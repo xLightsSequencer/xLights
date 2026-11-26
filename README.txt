@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
+    -enh (Upercat)               Sequencer: stopping with Space returns the playhead to the playback start (#7433)
+    -enh (Upercat)               Sequencer: click the ruler or waveform to park the playhead and preview that frame (#7433)
     -enh (Upercat)               Sequencer: press comma or period to step backward or forward one frame (#7432)
     -bug (dkulp)                 Resuming a paused sequence that has no music skipped ahead by the length of the pause
     -bug (dkulp)                 Sequencer: the time display dropped leading zeros, so 12.050 seconds showed as 12.50
