@@ -3837,6 +3837,7 @@ struct LayoutEditorView: View {
         case "DmxFloodlight":   return "DMX Floodlight"
         case "DmxFountain":     return "DMX Fountain"
         case "DmxColdSpark":    return "DMX Cold Spark"
+        case "DmxFlame":        return "DMX Flame"
         case "DmxGeneral":      return "DMX General"
         case "DmxMovingHead":   return "DMX Moving Head"
         case "DmxMovingHeadAdv":return "DMX Moving Head Adv"

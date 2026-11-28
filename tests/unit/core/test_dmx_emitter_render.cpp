@@ -171,3 +171,21 @@ TEST_CASE("Per Head holds pan and tilt at the fixed aim; the DMX effect moves th
     CHECK(d.at(kFrame, 1) == 3);
     CHECK(d.at(kFrame, 2) == 250);
 }
+
+TEST_CASE("Per Head fires flames with a safety value inside the window", "[dmx][flame][render]") {
+    const std::string xml = "<model name=\"L\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" "
+                            "EmitterHeads=\"2\" FlameSafetyMin=\"100\" FlameSafetyMax=\"200\"/>";
+    // A dim pixel still fires an on/off flame.
+    Rendered r = Render(OneEffect(xml, "L", "On", Pal("#202020"), "B_CHOICE_BufferStyle=Per Head"));
+    REQUIRE(r.rendered);
+    for (int k = 0; k < 2; ++k) {
+        INFO("head " << k);
+        CHECK(r.at(kFrame, k * 2 + 0) == 255);
+        CHECK(r.at(kFrame, k * 2 + 1) == 200);
+    }
+    const std::string var = "<model name=\"L\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" "
+                            "EmitterHeads=\"1\" FlameFireMode=\"1\" FlameSafety=\"0\"/>";
+    Rendered v = Render(OneEffect(var, "L", "On", Pal("#406080"), "B_CHOICE_BufferStyle=Per Head"));
+    REQUIRE(v.rendered);
+    CHECK(v.at(kFrame, 0) == 0x80); // variable: brightness is the flame height
+}

@@ -388,6 +388,53 @@ ShaderProgram normal3Program;
 ShaderProgram meshSolidProgram;
 ShaderProgram meshTextureProgram;
 
+// Procedural flame program; optional, so a driver that will not compile it
+// only loses the flame shader (callers fall back to their own drawing).
+ShaderProgram flameProgram;
+bool flameProgramValid = false;
+
+// GLSL body shared by the 3.3 core and 1.20 flame programs. Keep in step with
+// MetalShaders.metal and src-core/graphics/vulkan/shaders/flame.frag.
+static const char* FLAME_GLSL =
+    "float procHash(vec2 p) {\n"
+    "    p = fract(p * vec2(123.34, 456.21));\n"
+    "    p += dot(p, p + 45.32);\n"
+    "    return fract(p.x * p.y);\n"
+    "}\n"
+    "float procNoise(vec2 p) {\n"
+    "    vec2 i = floor(p);\n"
+    "    vec2 f = fract(p);\n"
+    "    vec2 u = f * f * (3.0 - 2.0 * f);\n"
+    "    return mix(mix(procHash(i), procHash(i + vec2(1.0, 0.0)), u.x),\n"
+    "               mix(procHash(i + vec2(0.0, 1.0)), procHash(i + vec2(1.0, 1.0)), u.x), u.y);\n"
+    "}\n"
+    "float procFbm(vec2 p) {\n"
+    "    float v = 0.0;\n"
+    "    float a = 0.5;\n"
+    "    for (int i = 0; i < 5; i++) {\n"
+    "        v += a * procNoise(p);\n"
+    "        p = p * 2.03 + vec2(1.7, 9.2);\n"
+    "        a *= 0.5;\n"
+    "    }\n"
+    "    return v;\n"
+    "}\n"
+    "vec4 procFlame(vec2 uv, float t, float seed, float intensity, float aspect, vec4 tint) {\n"
+    "    float x = (uv.x - 0.5) * 2.0;\n"
+    "    float y = uv.y;\n"
+    "    vec2 q = vec2(x * 1.2, y * aspect * 0.8);\n"
+    "    float n = procFbm(q * 2.0 + vec2(seed * 7.13, -t * 2.6));\n"
+    "    float n2 = procFbm(q * 4.0 + vec2(-seed * 3.1, -t * 4.3));\n"
+    "    x += (n - 0.5) * 0.9 * y;\n"
+    "    float w = 0.62 * pow(max(1.0 - y, 0.0), 0.55) * (0.6 + 0.6 * smoothstep(0.0, 0.18, y));\n"
+    "    float body = 1.0 - smoothstep(w * 0.45, w + 0.0001, abs(x));\n"
+    "    float tip = 1.0 - smoothstep(0.45, 0.95, y + (n2 - 0.5) * 0.5);\n"
+    "    float heat = body * tip * (0.75 + 0.5 * n2) * intensity;\n"
+    "    float core = (1.0 - smoothstep(0.0, w * 0.5 + 0.001, abs(x))) * (1.0 - smoothstep(0.1, 0.6, y));\n"
+    "    heat = clamp(heat + core * 0.35 * intensity, 0.0, 1.4);\n"
+    "    vec3 col = vec3(clamp(heat * 1.7, 0.0, 1.0), clamp(heat * heat * 1.3, 0.0, 1.0), clamp(heat * heat * heat * heat * 1.1, 0.0, 1.0));\n"
+    "    return vec4(col * tint.rgb, smoothstep(0.04, 0.35, heat) * tint.a);\n"
+    "}\n";
+
 bool xlOGL3GraphicsContext::InitializeSharedContext() {
 
     bool valid = true;
@@ -725,6 +772,56 @@ bool xlOGL3GraphicsContext::InitializeSharedContext() {
                               "    gl_FragColor = fragmentColor;\n"
                               "}\n"
                               );
+    }
+
+    if (valid) {
+        std::string vs, fs;
+        if (cp) {
+            vs = "#version 330 core\n"
+                 "layout(location = 0) in vec3 vertexPosition_modelspace;\n"
+                 "layout(location = 1) in vec2 vertexUV;\n"
+                 "out vec2 UV;\n"
+                 "uniform mat4 MVP;\n"
+                 "void main(){\n"
+                 "    gl_Position = MVP * vec4(vertexPosition_modelspace,1);\n"
+                 "    UV = vertexUV;\n"
+                 "}\n";
+            fs = std::string("#version 330 core\n"
+                             "in vec2 UV;\n"
+                             "out vec4 color;\n"
+                             "uniform vec4 procTint;\n"
+                             "uniform vec4 procParams;\n") +
+                 FLAME_GLSL +
+                 "void main(){\n"
+                 "    vec4 c = procFlame(UV, procParams.x, procParams.y, procParams.z, procParams.w, procTint);\n"
+                 "    if (c.a < 0.01) discard;\n"
+                 "    color = c;\n"
+                 "}\n";
+        } else {
+            vs = "#version 120\n"
+                 "attribute vec3 vertexPosition_modelspace;\n"
+                 "attribute vec2 vertexUV;\n"
+                 "varying vec2 UV;\n"
+                 "uniform mat4 MVP;\n"
+                 "void main(){\n"
+                 "    gl_Position = MVP * vec4(vertexPosition_modelspace,1);\n"
+                 "    UV = vertexUV;\n"
+                 "}\n";
+            fs = std::string("#version 120\n"
+                             "varying vec2 UV;\n"
+                             "uniform vec4 procTint;\n"
+                             "uniform vec4 procParams;\n") +
+                 FLAME_GLSL +
+                 "void main(){\n"
+                 "    vec4 c = procFlame(UV, procParams.x, procParams.y, procParams.z, procParams.w, procTint);\n"
+                 "    if (c.a < 0.01) discard;\n"
+                 "    gl_FragColor = c;\n"
+                 "}\n";
+        }
+        flameProgramValid = flameProgram.Init(vs.c_str(), fs.c_str());
+        if (!flameProgramValid) {
+            OpenGLShaders::DoLogGLError(__FILE__, __LINE__, "Flame shader did not compile; flames will be drawn as points.");
+        }
     }
 
     return valid;
@@ -1593,6 +1690,47 @@ xlGraphicsContext* xlOGL3GraphicsContext::drawTexture(xlVertexTextureAccumulator
     texture3Program.UnbindBuffer(vid);
     return this;
 }
+bool xlOGL3GraphicsContext::supportsProcedural(xlProceduralKind kind) const {
+    return kind == xlProceduralKind::Flame && flameProgramValid;
+}
+
+xlGraphicsContext* xlOGL3GraphicsContext::drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start, int count) {
+    xlOGL3VertexTextureAccumulator *va = dynamic_cast<xlOGL3VertexTextureAccumulator*>(vac);
+    if (va == nullptr || va->count == 0 || !supportsProcedural(kind)) {
+        return this;
+    }
+    int c = count < 0 ? va->count - start : count;
+    if (c <= 0) {
+        return this;
+    }
+    flameProgram.UseProgram();
+    flameProgram.SetMatrix(frameData.MVP);
+    int bid = 0;
+    int vid = 1;
+    if (!canvas->bindVertexArrayID(flameProgram.ProgramID)) {
+        bid = glGetAttribLocation(flameProgram.ProgramID, "vertexPosition_modelspace");
+        vid = glGetAttribLocation(flameProgram.ProgramID, "vertexUV");
+    }
+    va->SetBufferBytes(bid, vid);
+    LOG_GL_ERRORV(glUniform4f(glGetUniformLocation(flameProgram.ProgramID, "procTint"),
+                              params.tint.red / 255.0f, params.tint.green / 255.0f, params.tint.blue / 255.0f, params.tint.alpha / 255.0f));
+    LOG_GL_ERRORV(glUniform4f(glGetUniformLocation(flameProgram.ProgramID, "procParams"),
+                              params.time, params.seed, params.intensity, params.aspect));
+    if (enableCapabilities > 0) {
+        LOG_GL_ERRORV(glEnable(enableCapabilities));
+    }
+    // Translucent and self-overlapping: depth-test but do not write depth.
+    LOG_GL_ERRORV(glDepthMask(GL_FALSE));
+    LOG_GL_ERRORV(glDrawArrays(GL_TRIANGLES, start, c));
+    LOG_GL_ERRORV(glDepthMask(GL_TRUE));
+    if (enableCapabilities > 0) {
+        LOG_GL_ERRORV(glDisable(enableCapabilities));
+    }
+    flameProgram.UnbindBuffer(bid);
+    flameProgram.UnbindBuffer(vid);
+    return this;
+}
+
 xlGraphicsContext* xlOGL3GraphicsContext::drawTexture(xlVertexTextureAccumulator *vac, xlTexture *texture, const xlColor &color, int start, int count) {
     xlOGL3VertexTextureAccumulator *va = dynamic_cast<xlOGL3VertexTextureAccumulator*>(vac);
     xlGLTexture *t = (xlGLTexture*)texture;

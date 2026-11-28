@@ -32,8 +32,8 @@ class EmitterChannelNode : public NodeBaseClass {
 public:
     enum class Kind { Level, Red, Green, Blue, White, Gate, Center };
 
-    EmitterChannelNode(const NodeBaseClass& src, Kind kind) :
-        NodeBaseClass(src), _kind(kind) {
+    EmitterChannelNode(const NodeBaseClass& src, Kind kind, uint8_t gateOn = 255) :
+        NodeBaseClass(src), _kind(kind), _gateOn(gateOn) {
         chanCnt = NODE_SINGLE_COLOR_CHAN_CNT;
     }
 
@@ -56,7 +56,7 @@ public:
             v = std::min(color.red, std::min(color.green, color.blue));
             break;
         case Kind::Gate:
-            v = (color.red | color.green | color.blue) ? 255 : 0;
+            v = (color.red | color.green | color.blue) ? _gateOn : 0;
             break;
         case Kind::Center:
             v = 128;
@@ -82,6 +82,7 @@ public:
 
 private:
     Kind _kind;
+    uint8_t _gateOn;
 };
 } // namespace
 
@@ -239,10 +240,14 @@ bool DmxEmitter::ParticlePosition(const Emission& e, float v0, float theta, floa
     if (p.y < 0.0f) {
         return false;
     }
-    x = e.x + p.x / _maxHeightM * e.aspectX;
-    y = -0.47f + p.y / _maxHeightM;
-    z = e.z + p.z / _maxHeightM * e.aspectZ;
+    ToUnitBox(e, p, x, y, z);
     return true;
+}
+
+void DmxEmitter::ToUnitBox(const Emission& e, const EmitterPhysics::Vec3& m, float& x, float& y, float& z) const {
+    x = e.x + m.x / _maxHeightM * e.aspectX;
+    y = -0.47f + m.y / _maxHeightM;
+    z = e.z + m.z / _maxHeightM * e.aspectZ;
 }
 
 int DmxEmitter::GetChannelsPerHead() const {
@@ -336,13 +341,15 @@ void DmxEmitter::InitRenderBufferNodes(const std::string& type, const std::strin
         // Outside "Per Head" the valve/arm keeps the raw level, so a value
         // set with the DMX effect reaches the controller unchanged.
         case ChannelRole::Gate: kind = perHead ? Kind::Gate : Kind::Level; break;
+        case ChannelRole::Trigger: kind = perHead ? Kind::Gate : Kind::Level; break;
         // A pixel says nothing about aim, so Per Head holds pan and tilt at
         // the middle of their range: the fixed aim.
         case ChannelRole::Pan:
         case ChannelRole::Tilt: kind = perHead ? Kind::Center : Kind::Level; break;
         default: break;
         }
-        newNodes.push_back(NodeBaseClassPtr(new EmitterChannelNode(*Nodes[cur], kind)));
+        const uint8_t gateOn = ci.role == ChannelRole::Trigger ? 255 : GetGateOnValue();
+        newNodes.push_back(NodeBaseClassPtr(new EmitterChannelNode(*Nodes[cur], kind, gateOn)));
         for (auto& coord : newNodes.back()->Coords) {
             coord.bufX = perHead ? std::max(0, ci.head) : (int)cur;
             coord.bufY = 0;
@@ -481,9 +488,17 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
             e.aspectZ = aspectZ;
             GetHeadPosition(i, e.x, e.z);
             e.dir = GetAimDirection(i, 0.5f, 0.5f);
+            float px = e.x, py = -0.47f, pz = e.z;
+            if (!IsBallistic()) {
+                // A straight reach along the aim, full height long.
+                float qx, qy, qz;
+                ToUnitBox(e, { e.dir.x * _maxHeightM, e.dir.y * _maxHeightM, e.dir.z * _maxHeightM }, qx, qy, qz);
+                tvac->AddVertex(px, py, pz, guide);
+                tvac->AddVertex(qx, qy, qz, guide);
+                continue;
+            }
             const float flight = EmitterPhysics::DragFlightTime(v0 * e.dir.y, k);
             constexpr int segs = 32;
-            float px = e.x, py = -0.47f, pz = e.z;
             for (int s = 1; s <= segs; ++s) {
                 e.ageS = flight * (float)s / (float)segs * 0.999f;
                 float qx, qy, qz;
@@ -519,6 +534,8 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     const int64_t emissionsPerHead = keepMs / kEmitIntervalMs + 1;
     const int particles = std::clamp((int)(kParticleBudget / std::max<int64_t>(1, emissionsPerHead * _numHeads)), 1, kMaxParticlesPerEmission);
 
+    const auto procKind = GetProceduralKind();
+    std::vector<HeadNow> heads;
     int pStart = tvac->getCount();
     for (int i = 0; i < _numHeads; ++i) {
         HeadState hs = ReadHeadState(i);
@@ -529,6 +546,16 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
                                    tiltCh >= 0 ? (float)GetChannelValue(tiltCh, false) / 255.0f : 0.5f };
         EmitterHistory& hist = st.heads[i];
         hist.Advance(now, targets, hs.enabled, hs.color, responses, keepMs);
+        if (procKind) {
+            HeadNow hn;
+            hn.at.head = i;
+            hn.at.aspectX = aspectX;
+            hn.at.aspectZ = aspectZ;
+            GetHeadPosition(i, hn.at.x, hn.at.z);
+            hn.history = &hist;
+            hn.responses = responses;
+            heads.push_back(hn);
+        }
 
         Emission e;
         e.head = i;
@@ -553,10 +580,33 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
         }
     }
     int pEnd = tvac->getCount();
-    if (pEnd > pStart) {
-        float pointSize = std::max(1.5f, (float)(preview->calcPixelSize(pixelSize) * preview->getViewScale()) * GetPointScale());
+    std::vector<ProceduralQuads> quads;
+    if (procKind) {
+        BuildProceduralQuads(heads, now, quads);
+    }
+    const float pointSize = std::max(1.5f, (float)(preview->calcPixelSize(pixelSize) * preview->getViewScale()) * GetPointScale());
+    if (pEnd > pStart || !quads.empty()) {
         tprogram->addStep([=](xlGraphicsContext* ctx) {
-            ctx->drawPoints(tvac, pointSize, true, pStart, pEnd - pStart);
+            if (procKind && ctx->supportsProcedural(*procKind)) {
+                if (quads.empty()) {
+                    return;
+                }
+                xlVertexTextureAccumulator* va = ctx->createVertexTextureAccumulator();
+                for (const auto& q : quads) {
+                    for (size_t v = 0; v + 4 < q.verts.size(); v += 5) {
+                        va->AddVertex(q.verts[v], q.verts[v + 1], q.verts[v + 2], q.verts[v + 3], q.verts[v + 4]);
+                    }
+                }
+                int start = 0;
+                for (const auto& q : quads) {
+                    int n = (int)(q.verts.size() / 5);
+                    ctx->drawProcedural(*procKind, va, q.params, start, n);
+                    start += n;
+                }
+                delete va;
+            } else if (pEnd > pStart) {
+                ctx->drawPoints(tvac, pointSize, true, pStart, pEnd - pStart);
+            }
         });
     }
 }

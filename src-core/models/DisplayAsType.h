@@ -30,6 +30,7 @@ enum class DisplayAsType {
     DmxFloodlight,
     DmxFountain,
     DmxColdSpark,
+    DmxFlame,
     DmxGeneral,
     DmxServo,
     DmxServo3d,

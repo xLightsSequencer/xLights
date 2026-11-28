@@ -22,6 +22,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Outward, Inward or Alternate patterns (leaping jets, converging rings, crossing
                                  jets), and optional pan and tilt channels for moving nozzles. Fountain jets can be
                                  drawn as a spray of drops or as a smooth laminar stream
+    -enh (dkulp)                 New DMX Flame model: a line or ring of flame projectors with on/off or variable-height
+                                 fire and an optional safety channel with a value window, previewed with a shader-drawn
+                                 flame that flares up, flickers and burns off
     -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
                                  fixed three
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries

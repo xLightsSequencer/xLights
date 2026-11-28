@@ -161,6 +161,7 @@
 #include "models/DMX/DmxMovingHeadComm.h"
 #include "models/DMX/DmxFountain.h"
 #include "models/DMX/DmxColdSpark.h"
+#include "models/DMX/DmxFlame.h"
 #include "models/DMX/DmxGeneral.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
 #include "models/DMX/DmxSkull.h"
@@ -6089,6 +6090,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
         // the existing tap-to-place flow commits immediately (none use a
         // poly-point location).
         @"DmxColdSpark",
+        @"DmxFlame",
         @"DmxFloodArea",
         @"DmxFloodlight",
         @"DmxFountain",
@@ -10027,6 +10029,25 @@ static void BuildDmxFountainProps(DmxFountain* f, NSMutableArray* out) {
     }
 }
 
+static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(fl, out);
+    [out addObject:MakeEnumProp(@"FlameFireMode", @"Fire Mode",
+                                 (int)fl->GetFireMode(), @[ @"On/Off", @"Variable Height" ])];
+    [out addObject:MakeBoolProp(@"FlameSafety", @"Safety Channel",
+                                  fl->HasSafety() ? YES : NO)];
+    if (fl->HasSafety()) {
+        [out addObject:MakeIntProp(@"FlameSafetyMin", @"Safety Window Min",
+                                     fl->GetSafetyMin(), 0, 255)];
+        [out addObject:MakeIntProp(@"FlameSafetyMax", @"Safety Window Max",
+                                     fl->GetSafetyMax(), 0, 255)];
+    }
+    AppendDmxEmitterMotionChannelProps(fl, out);
+    AppendDmxEmitterTailProps(fl, out, @"Response (ms)");
+    if (fl->HasPresetAbility()) {
+        AppendDmxPresetProps(*fl->GetPresetAbility(), out);
+    }
+}
+
 static void BuildDmxColdSparkProps(DmxColdSpark* c, NSMutableArray* out) {
     AppendDmxEmitterHeadProps(c, out);
     [out addObject:MakeBoolProp(@"ColdSparkArm", @"Arm Channel",
@@ -10239,6 +10260,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         break;
     case DisplayAsType::DmxColdSpark:
         BuildDmxColdSparkProps(static_cast<DmxColdSpark*>(m), out);
+        break;
+    case DisplayAsType::DmxFlame:
+        BuildDmxFlameProps(static_cast<DmxFlame*>(m), out);
         break;
     case DisplayAsType::DmxSkull:
         BuildDmxSkullProps(static_cast<DmxSkull*>(m), out);
@@ -10942,11 +10966,12 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     // once their builders land.
     // DmxEmitter (fountain, cold spark, ...) — keys that change the channel
     // map also resize the model's channel count so start channels get recomputed.
-    else if ((k.rfind("Emitter", 0) == 0 || k.rfind("Fountain", 0) == 0 || k.rfind("ColdSpark", 0) == 0)
+    else if ((k.rfind("Emitter", 0) == 0 || k.rfind("Fountain", 0) == 0 || k.rfind("ColdSpark", 0) == 0 || k.rfind("Flame", 0) == 0)
              && dynamic_cast<DmxEmitter*>(m)) {
         auto* e = static_cast<DmxEmitter*>(m);
         auto* f = dynamic_cast<DmxFountain*>(m);
         auto* c = dynamic_cast<DmxColdSpark*>(m);
+        auto* fl = dynamic_cast<DmxFlame*>(m);
         bool channelMap = false;
         if (k == "EmitterHeads") {
             int v = asInt(&ok); if (!ok) return NO;
@@ -11008,6 +11033,18 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FountainColor" && f) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)f->GetColorMode() != v) { f->SetColorMode((DmxFountain::ColorMode)v); changed = YES; channelMap = true; }
+        } else if (k == "FlameFireMode" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)fl->GetFireMode() != v) { fl->SetFireMode((DmxFlame::FireMode)v); changed = YES; channelMap = true; }
+        } else if (k == "FlameSafety" && fl) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (fl->HasSafety() != (bool)v) { fl->SetHasSafety(v); changed = YES; channelMap = true; }
+        } else if (k == "FlameSafetyMin" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (fl->GetSafetyMin() != v) { fl->SetSafetyMin(v); changed = YES; channelMap = true; }
+        } else if (k == "FlameSafetyMax" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (fl->GetSafetyMax() != v) { fl->SetSafetyMax(v); changed = YES; channelMap = true; }
         } else if (k == "ColdSparkArm" && c) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (c->HasArm() != (bool)v) { c->SetHasArm(v); changed = YES; channelMap = true; }

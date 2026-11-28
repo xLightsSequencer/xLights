@@ -682,6 +682,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFountainPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxEmitterPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxColdSparkPropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadAdvPropertyAdapter.cpp" />
@@ -734,6 +735,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\models\DMX\EmitterPhysics.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxEmitter.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxColdSpark.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxFlame.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxImage.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxModel.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxMovingHead.cpp" />
@@ -1455,6 +1457,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\models\DMX\EmitterPhysics.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxEmitter.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxColdSpark.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxFlame.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxImage.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxModel.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxMovingHead.h" />
@@ -1964,6 +1967,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFountainPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxEmitterPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxColdSparkPropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadAdvPropertyAdapter.h" />

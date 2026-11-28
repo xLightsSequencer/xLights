@@ -51,6 +51,7 @@
 #include "../models/DMX/DmxFloodlight.h"
 #include "../models/DMX/DmxFountain.h"
 #include "../models/DMX/DmxColdSpark.h"
+#include "../models/DMX/DmxFlame.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxMovingHeadAdv.h"
@@ -234,6 +235,8 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
         model = DeserializeDmxFountain(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxColdSparkType) {
         model = DeserializeDmxColdSpark(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxFlameType) {
+        model = DeserializeDmxFlame(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxGeneralType || node_name == "dmxgeneral") {
         model = DeserializeDmxGeneral(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxServoType || node_name == "dmxservo") {
@@ -1401,6 +1404,20 @@ Model* XmlDeserializingModelFactory::DeserializeDmxColdSpark(pugi::xml_node node
     DeserializeDmxEmitter(model, node);
     model->SetHasArm(node.attribute(XmlNodeKeys::ColdSparkArmAttribute).as_bool(true));
     model->SetBurnTimeMs(node.attribute(XmlNodeKeys::ColdSparkBurnTimeAttribute).as_int(model->GetBurnTimeMs()));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxFlame(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxFlame* model = new DmxFlame(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    model->SetFireMode(static_cast<DmxFlame::FireMode>(node.attribute(XmlNodeKeys::FlameFireModeAttribute).as_int(0)));
+    model->SetHasSafety(node.attribute(XmlNodeKeys::FlameSafetyAttribute).as_bool(true));
+    model->SetSafetyMax(node.attribute(XmlNodeKeys::FlameSafetyMaxAttribute).as_int(255));
+    model->SetSafetyMin(node.attribute(XmlNodeKeys::FlameSafetyMinAttribute).as_int(128));
+    DeserializeDmxEmitter(model, node);
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;

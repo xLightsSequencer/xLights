@@ -38,6 +38,7 @@ class DmxFloodArea;
 class DmxFloodlight;
 class DmxFountain;
 class DmxColdSpark;
+class DmxFlame;
 class DmxEmitter;
 class DmxGeneral;
 class DmxMotor;
@@ -114,6 +115,7 @@ public:
     void Visit(const DmxFloodlight& model) override;
     void Visit(const DmxFountain& model) override;
     void Visit(const DmxColdSpark& model) override;
+    void Visit(const DmxFlame& model) override;
     void Visit(const DmxGeneral& model) override;
     void Visit(const DmxMovingHeadAdv& model) override;
     void Visit(const DmxMovingHead& model) override;

@@ -64,6 +64,7 @@
 #include "../models/DMX/DmxFloodlight.h"
 #include "../models/DMX/DmxFountain.h"
 #include "../models/DMX/DmxColdSpark.h"
+#include "../models/DMX/DmxFlame.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxShutterAbility.h"
@@ -1132,6 +1133,21 @@ void BaseSerializingVisitor::Visit(const DmxColdSpark& model) {
     AddDmxEmitterAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::ColdSparkArmAttribute, model.HasArm() ? "1" : "0");
     attrs.Add(XmlNodeKeys::ColdSparkBurnTimeAttribute, std::to_string(model.GetBurnTimeMs()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxFlame& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::FlameFireModeAttribute, std::to_string(static_cast<int>(model.GetFireMode())));
+    attrs.Add(XmlNodeKeys::FlameSafetyAttribute, model.HasSafety() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FlameSafetyMinAttribute, std::to_string(model.GetSafetyMin()));
+    attrs.Add(XmlNodeKeys::FlameSafetyMaxAttribute, std::to_string(model.GetSafetyMax()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

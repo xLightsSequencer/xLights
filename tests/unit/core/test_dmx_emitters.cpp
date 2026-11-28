@@ -11,6 +11,7 @@
 
 #include "XmlSerializer/XmlSerializer.h"
 #include "models/DMX/DmxColdSpark.h"
+#include "models/DMX/DmxFlame.h"
 #include "models/DMX/DmxFountain.h"
 #include "models/DMX/EmitterPhysics.h"
 #include "models/Model.h"
@@ -674,4 +675,80 @@ TEST_CASE("Fountain stream style survives a save and load", "[dmx][fountain]") {
     ShowFixture f3;
     CHECK(AsFountain(f3.Add(Fountain("FountainStream=\"9\"")))->GetStreamStyle() == DmxFountain::StreamStyle::Spray);
     CHECK(AsFountain(f3.Add(Fountain("")))->GetStreamStyle() == DmxFountain::StreamStyle::Spray);
+}
+
+// --- flame -------------------------------------------------------------------
+
+namespace {
+DmxFlame* AsFlame(Model* m) {
+    auto* f = dynamic_cast<DmxFlame*>(m);
+    REQUIRE(f != nullptr);
+    return f;
+}
+std::string Flame(const std::string& attrs) {
+    return "<model name=\"L\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" " + attrs + "/>";
+}
+} // namespace
+
+TEST_CASE("Default flame is two heads with fire and safety", "[dmx][flame]") {
+    ShowFixture f;
+    Model* m = f.mm.CreateDefaultModel("DmxFlame", "1");
+    REQUIRE(m != nullptr);
+    f.mm.AddModel(m);
+    auto* fl = AsFlame(m);
+    CHECK(fl->GetNumHeads() == 2);
+    CHECK(fl->GetFireMode() == DmxFlame::FireMode::OnOff);
+    CHECK(fl->HasSafety());
+    CHECK(m->GetChanCount() == 4);
+    CHECK(m->GetNodeName(0) == "Head 1 Fire");
+    CHECK(m->GetNodeName(1) == "Head 1 Safety");
+    CHECK(!fl->IsBallistic());
+}
+
+TEST_CASE("Flame channel maps for each fire mode", "[dmx][flame]") {
+    ShowFixture f;
+    auto* v = AsFlame(f.Add(Flame("EmitterHeads=\"2\" FlameFireMode=\"1\" EmitterHeight16Bit=\"1\" EmitterTiltChannel=\"1\"")));
+    CHECK(v->GetChanCount() == 8);
+    CHECK(v->GetFireChannel(1) == 4);
+    CHECK(v->GetNodeName(5) == "-Head 2 Fire Fine");
+    CHECK(v->GetSafetyChannel(1) == 6);
+    CHECK(v->GetRoleChannel(1, DmxEmitter::ChannelRole::Tilt) == 7);
+
+    ShowFixture f2;
+    auto* g = AsFlame(f2.Add(Flame("EmitterHeads=\"3\" FlameSafety=\"0\" EmitterHeight16Bit=\"1\"")));
+    // 16 bit only applies to a variable-height fire channel.
+    CHECK(g->GetChanCount() == 3);
+    CHECK(g->GetSafetyChannel(0) == -1);
+}
+
+TEST_CASE("Flame settings survive a save and load", "[dmx][flame]") {
+    ShowFixture f;
+    auto* fl = AsFlame(f.Add(Flame("EmitterHeads=\"5\" FlameFireMode=\"1\" FlameSafetyMin=\"60\" FlameSafetyMax=\"90\" EmitterMaxHeight=\"6\"")));
+    std::string xml = Serialize(fl);
+    ShowFixture f2;
+    auto* back = AsFlame(f2.Add(xml));
+    CHECK(back->GetFireMode() == DmxFlame::FireMode::Variable);
+    CHECK(back->GetSafetyMin() == 60);
+    CHECK(back->GetSafetyMax() == 90);
+    CHECK(back->GetGateOnValue() == 90);
+    CHECK(back->GetMaxHeight() == Approx(6.0f));
+    CHECK(Serialize(back) == xml);
+
+    // The window never inverts.
+    back->SetSafetyMin(200);
+    CHECK(back->GetSafetyMax() == 200);
+    back->SetSafetyMax(10);
+    CHECK(back->GetSafetyMin() == 10);
+}
+
+TEST_CASE("Flame colour runs from a bright core to fading embers", "[dmx][flame]") {
+    xlColor core = DmxFlame::FlameColor(0.0f);
+    xlColor mid = DmxFlame::FlameColor(0.5f);
+    xlColor end = DmxFlame::FlameColor(1.0f);
+    CHECK(core.blue > 150);
+    CHECK(mid.green < core.green);
+    CHECK(mid.alpha > 200);
+    CHECK(end.alpha == 0);
+    CHECK(end.red > end.green);
+    CHECK(DmxFlame::PuffLife(3.0f) > DmxFlame::PuffLife(0.5f));
 }

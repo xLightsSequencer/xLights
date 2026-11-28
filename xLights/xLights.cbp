@@ -1309,6 +1309,8 @@
 		<Unit filename="../src-core/models/DMX/DmxColdSpark.h" />
 		<Unit filename="../src-core/models/DMX/DmxEmitter.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxEmitter.h" />
+		<Unit filename="../src-core/models/DMX/DmxFlame.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxFlame.h" />
 		<Unit filename="../src-core/models/DMX/DmxFountain.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxFountain.h" />
 		<Unit filename="../src-core/models/DMX/EmitterPhysics.cpp" />
@@ -1670,6 +1672,8 @@
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxColdSparkPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxEmitterPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxEmitterPropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFlamePropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFlamePropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFountainPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFountainPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFloodlightPropertyAdapter.cpp" />

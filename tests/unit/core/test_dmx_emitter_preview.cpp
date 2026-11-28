@@ -9,6 +9,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "models/DMX/DmxFlame.h"
 #include "models/DMX/DmxFountain.h"
 #include "models/DMX/EmitterPhysics.h"
 #include "test_dmx2_support.h"
@@ -110,4 +111,233 @@ TEST_CASE("A closed valve cuts a laminar jet into a flying slug", "[dmx][emitter
     }
     CHECK(minX > vx * 0.28f);
     CHECK(maxX <= vx * 0.5f + 1e-3f);
+}
+
+// --- flame -------------------------------------------------------------------
+
+namespace {
+// Each call uses its own preview, so it starts from a steady state at these
+// channel values instead of continuing the previous call's history.
+std::vector<RecVertex> DrawFlameAt(DmxFlame* f, uint8_t fire, uint8_t safety, uint32_t ms = 3000) {
+    static int calls = 0;
+    FakePreview p;
+    p.name = "Preview" + std::to_string(++calls);
+    Chan(f, 1, fire);
+    Chan(f, 2, safety);
+    p.frameTime = ms;
+    DrawEffect(f, p);
+    return p.TransAcc().v;
+}
+} // namespace
+
+TEST_CASE("Flame fires only with the safety inside its window", "[dmx][flame][preview]") {
+    Show s;
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafetyMin=\"100\" FlameSafetyMax=\"200\"")));
+    CHECK(f->GetFireChannel(0) == 0);
+    CHECK(f->GetSafetyChannel(0) == 1);
+    CHECK(!DrawFlameAt(f, 255, 150).empty());
+    CHECK(DrawFlameAt(f, 255, 99).empty());
+    CHECK(DrawFlameAt(f, 255, 201).empty());
+    CHECK(DrawFlameAt(f, 255, 100).size() > 0);
+    CHECK(DrawFlameAt(f, 255, 200).size() > 0);
+    // On/Off fire channel: 128 and above.
+    CHECK(DrawFlameAt(f, 127, 150).empty());
+    CHECK(!DrawFlameAt(f, 128, 150).empty());
+}
+
+TEST_CASE("A flame rises to its height inside its cone", "[dmx][flame][preview]") {
+    Show s;
+    // 2 m flame, 20 degree spread, square box so unit-box units are metres / 2.
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\" EmitterMaxHeight=\"2\"")));
+    FakePreview p;
+    Chan(f, 1, 255);
+    p.frameTime = 3000;
+    DrawEffect(f, p);
+    const auto& v = p.TransAcc().v;
+    REQUIRE(v.size() > 50);
+    const float maxH = 2.0f;
+    float top = 0.0f;
+    for (const auto& q : v) {
+        float y = (q.y + 0.47f) * maxH;
+        float r = std::hypot(q.x, q.z) * maxH;
+        CHECK(y >= -1e-4f);
+        CHECK(y <= maxH * 1.1f + 1e-3f);
+        // Within the spray cone plus the nozzle width and the sideways lick.
+        CHECK(r <= 0.02f * maxH + y * std::tan(10.0f * 3.14159265f / 180.0f) + 0.08f * maxH + 1e-3f);
+        top = std::max(top, y);
+    }
+    CHECK(top > 0.7f * maxH);
+
+    // Variable height: a half value gives a clearly lower flame.
+    Show s2;
+    auto* g = As<DmxFlame>(s2.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\" FlameFireMode=\"1\" EmitterMaxHeight=\"2\"")));
+    FakePreview p2;
+    Chan(g, 1, 100);
+    p2.frameTime = 3000;
+    DrawEffect(g, p2);
+    float top2 = 0.0f;
+    for (const auto& q : p2.TransAcc().v) {
+        top2 = std::max(top2, (q.y + 0.47f) * maxH);
+    }
+    REQUIRE(!p2.TransAcc().v.empty());
+    CHECK(top2 <= (100.0f / 255.0f) * maxH * 1.1f + 1e-3f);
+    CHECK(top2 > 0.5f * (100.0f / 255.0f) * maxH);
+}
+
+TEST_CASE("A flame's layout guide is a straight reach along its aim", "[dmx][flame][preview]") {
+    Show s;
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" EmitterFixedTilt=\"30\"")));
+    FakePreview p;
+    DrawLayout(f, p);
+    const auto& v = p.TransAcc().v;
+    REQUIRE(v.size() >= 2);
+    const auto& end = v[1];
+    CHECK(end.x == Approx(std::sin(30.0f * 3.14159265f / 180.0f)).epsilon(1e-4));
+    CHECK(end.y == Approx(-0.47f + std::cos(30.0f * 3.14159265f / 180.0f)).epsilon(1e-4));
+}
+
+// --- flame drawn by the procedural program -----------------------------------
+
+namespace {
+// Runs frames every 50 ms from 0 to `untilMs`, with the fire channel on while
+// fireOn(ms) is true, and returns the procedural draws of the last frame.
+// Like the real preview, each frame gets fresh draw programs; the shared
+// preview name carries the model's history from frame to frame.
+template <class F>
+std::vector<ProcDraw> RunFlame(DmxFlame* f, const std::string& name, uint32_t untilMs, F fireOn) {
+    std::vector<ProcDraw> last;
+    for (uint32_t ms = 0; ms <= untilMs; ms += 50) {
+        FakePreview p;
+        p.name = name;
+        p.ctx.procedural = true;
+        Chan(f, 1, fireOn(ms) ? 255 : 0);
+        p.frameTime = ms;
+        DrawEffect(f, p);
+        last = p.ctx.procs;
+    }
+    return last;
+}
+
+float MinY(const ProcDraw& d) {
+    float m = 10.0f;
+    for (const auto& v : d.verts) m = std::min(m, v.y);
+    return m;
+}
+float MaxY(const ProcDraw& d) {
+    float m = -10.0f;
+    for (const auto& v : d.verts) m = std::max(m, v.y);
+    return m;
+}
+} // namespace
+
+TEST_CASE("Without a flame program the flame falls back to points", "[dmx][flame][preview]") {
+    Show s;
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\"")));
+    FakePreview p;
+    Chan(f, 1, 255);
+    p.frameTime = 2000;
+    DrawEffect(f, p);
+    CHECK(p.ctx.procs.empty());
+    CHECK(p.ctx.pointDraws == 1);
+}
+
+TEST_CASE("With a flame program each burning head is one flame on its nozzle", "[dmx][flame][preview]") {
+    Show s;
+    // 2 m flames; square box so unit-box height is metres / 2.
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"3\" FlameSafety=\"0\" EmitterMaxHeight=\"2\"")));
+    FakePreview p;
+    p.ctx.procedural = true;
+    Chan(f, 1, 255);
+    Chan(f, 2, 0);   // head 2 off
+    Chan(f, 3, 255);
+    p.frameTime = 2000;
+    DrawEffect(f, p);
+    CHECK(p.ctx.pointDraws == 0);
+    REQUIRE(p.ctx.procs.size() == 2);
+    float hx[3], hz[3];
+    for (int i = 0; i < 3; ++i) {
+        f->GetHeadPosition(i, hx[i], hz[i]);
+    }
+    for (size_t k = 0; k < 2; ++k) {
+        const auto& d = p.ctx.procs[k];
+        INFO("draw " << k);
+        CHECK(d.kind == xlProceduralKind::Flame);
+        CHECK(d.verts.size() == 12);
+        CHECK(d.params.time == Approx(2.0f));
+        CHECK(d.params.intensity == Approx(1.0f));
+        CHECK(d.params.aspect > 1.0f);
+        // Sits on its nozzle and reaches 1.25 x the flame height.
+        CHECK(MinY(d) == Approx(-0.47f).margin(1e-4));
+        CHECK(MaxY(d) == Approx(-0.47f + 1.25f).margin(1e-3));
+        float cx = 0.0f;
+        for (const auto& v : d.verts) cx += v.x;
+        cx /= (float)d.verts.size();
+        CHECK(cx == Approx(hx[k == 0 ? 0 : 2]).margin(1e-4));
+        // u runs across and v from the nozzle to the tip.
+        for (const auto& v : d.verts) {
+            CHECK((v.u == 0.0f || v.u == 1.0f));
+            CHECK((v.v == 0.0f || v.v == 1.0f));
+            CHECK((v.v == 0.0f) == (v.y < -0.4f));
+        }
+    }
+    CHECK(p.ctx.procs[0].params.seed != p.ctx.procs[1].params.seed);
+}
+
+TEST_CASE("A stopped flame burns off, lifting and fading, then is gone", "[dmx][flame][preview]") {
+    Show s;
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\" EmitterMaxHeight=\"2\" EmitterResponse=\"0\"")));
+    auto onUntil1000 = [](uint32_t ms) { return ms < 1000; };
+    {
+        auto d = RunFlame(f, "burning", 950, onUntil1000);
+        REQUIRE(d.size() == 1);
+        CHECK(d[0].params.intensity == Approx(1.0f));
+        CHECK(MinY(d[0]) == Approx(-0.47f).margin(1e-4));
+    }
+    {
+        auto d = RunFlame(f, "burnoff", 1100, onUntil1000);
+        REQUIRE(d.size() == 1);
+        // Last burning at 950-1000 ms: 100-150 ms ago.
+        CHECK(d[0].params.intensity < 1.0f - 0.09f / DmxFlame::kBurnOffS);
+        CHECK(d[0].params.intensity > 1.0f - 0.16f / DmxFlame::kBurnOffS);
+        CHECK(MinY(d[0]) > -0.47f + 0.09f * DmxFlame::kBurnOffRise / 2.0f);
+    }
+    {
+        auto d = RunFlame(f, "gone", 1400, onUntil1000);
+        CHECK(d.empty());
+    }
+}
+
+TEST_CASE("No flame without the safety, and an aimed flame leans", "[dmx][flame][preview]") {
+    Show s;
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" EmitterFixedTilt=\"30\"")));
+    FakePreview p;
+    p.ctx.procedural = true;
+    Chan(f, 1, 255);
+    Chan(f, 2, 0);
+    p.frameTime = 2000;
+    DrawEffect(f, p);
+    CHECK(p.ctx.procs.empty());
+
+    FakePreview p2;
+    p2.name = "armed";
+    p2.ctx.procedural = true;
+    Chan(f, 2, 255);
+    p2.frameTime = 2000;
+    DrawEffect(f, p2);
+    REQUIRE(p2.ctx.procs.size() == 1);
+    // The tip end leans toward +x by tan(30) of its height. Triangles repeat
+    // corners, so average the distinct tip corners.
+    std::vector<RecTexVertex> tips;
+    for (const auto& v : p2.ctx.procs[0].verts) {
+        if (v.v == 1.0f && std::none_of(tips.begin(), tips.end(), [&](const auto& t) { return t.x == v.x && t.y == v.y && t.z == v.z; })) {
+            tips.push_back(v);
+        }
+    }
+    REQUIRE(tips.size() == 4);
+    float tipX = 0.0f, tipY = 0.0f;
+    for (const auto& t : tips) {
+        tipX += t.x / 4.0f;
+        tipY += t.y / 4.0f;
+    }
+    CHECK(tipX / (tipY + 0.47f) == Approx(std::tan(30.0f * 3.14159265f / 180.0f)).epsilon(1e-3));
 }

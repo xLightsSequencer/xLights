@@ -65,6 +65,7 @@
 #include "DMX/DmxFloodlight.h"
 #include "DMX/DmxFountain.h"
 #include "DMX/DmxColdSpark.h"
+#include "DMX/DmxFlame.h"
 #include "DMX/DmxGeneral.h"
 #include "DMX/DmxMovingHead.h"
 #include "DMX/DmxMovingHeadAdv.h"
@@ -1722,6 +1723,12 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
         model = m;
     } else if (type == "DmxColdSpark") {
         auto* m = new DmxColdSpark(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(2);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxFlame") {
+        auto* m = new DmxFlame(*this);
         protocol = xlEMPTY_STRING;
         m->SetNumHeads(2);
         m->SetStringType("Single Color White");

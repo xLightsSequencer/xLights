@@ -12,8 +12,10 @@
 
 #include "DmxModel.h"
 #include "EmitterPhysics.h"
+#include "../../graphics/xlGraphicsContext.h"
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,7 +33,9 @@ public:
     enum class Arrangement { Line = 0, Ring = 1 };
     // What a channel does, which decides how a pixel colour drives it in the
     // "Per Head" buffer style.
-    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White, Pan, Tilt };
+    // Trigger: an on/off output channel (e.g. a flame unit's fire channel);
+    // in Per Head any lit pixel turns it fully on.
+    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White, Pan, Tilt, Trigger };
     // How each head's fixed pan is chosen: all the same way, away from or
     // toward the middle of the line/ring, or alternating (crossing jets).
     enum class AimPattern { Same = 0, Outward = 1, Inward = 2, Alternate = 3 };
@@ -104,6 +108,11 @@ public:
     [[nodiscard]] int GetRoleChannel(int head, ChannelRole role) const;
     // Air drag on the particles (1/s); 0 for water.
     [[nodiscard]] virtual float GetDrag() const { return 0.0f; }
+    // False for emitters whose particles do not fly ballistically (flames).
+    [[nodiscard]] virtual bool IsBallistic() const { return true; }
+    // Value a lit pixel writes to the valve / arm / safety channel in the
+    // Per Head style; must be one the head treats as "on".
+    [[nodiscard]] virtual uint8_t GetGateOnValue() const { return 255; }
 
     [[nodiscard]] std::vector<std::string> GenerateNodeNames() const override;
     virtual std::list<std::string> CheckModelSettings() override;
@@ -179,6 +188,25 @@ protected:
     // `phi` around it, is now, in the unit box. False once it is below the
     // launch height (landed).
     bool ParticlePosition(const Emission& e, float v0, float theta, float phi, float& x, float& y, float& z) const;
+    // A point `m` metres from the emission's head, in the unit box.
+    void ToUnitBox(const Emission& e, const EmitterPhysics::Vec3& m, float& x, float& y, float& z) const;
+    // Emitters whose look is better drawn by a procedural program (flames)
+    // name it here; the particle points are then only the fallback for
+    // contexts without that program.
+    [[nodiscard]] virtual std::optional<xlProceduralKind> GetProceduralKind() const { return std::nullopt; }
+    struct HeadNow {
+        Emission at;                 // head position and box aspect (age/command unused)
+        const EmitterHistory* history = nullptr;
+        EmitterAxes responses{};
+    };
+    // One procedurally shaded quad set: vertices as x,y,z,u,v (unit box),
+    // drawn as triangles with `params`.
+    struct ProceduralQuads {
+        std::vector<float> verts;
+        xlProceduralParams params;
+    };
+    // Builds this frame's quads from the heads' histories at time `nowMs`.
+    virtual void BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const {}
     [[nodiscard]] virtual float GetPointScale() const { return 1.0f; }
     [[nodiscard]] virtual xlColor GetGuideColor() const { return xlColor(120, 170, 255, 80); }
 
