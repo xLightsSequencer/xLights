@@ -18,6 +18,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 DMX Fountain and Cold Spark models have a "Per Head" render style so pixel effects
                                  (Bars, Shimmer, Single Strand, ...) can drive the heads: brightness sets the height,
                                  colour sets the lights, and a lit pixel opens the valve / arms the machine
+    -enh (dkulp)                 DMX Fountain and Cold Spark heads can be aimed: a fixed tilt and pan with Same,
+                                 Outward, Inward or Alternate patterns (leaping jets, converging rings, crossing
+                                 jets), and optional pan and tilt channels for moving nozzles. Fountain jets can be
+                                 drawn as a spray of drops or as a smooth laminar stream
     -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
                                  fixed three
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries

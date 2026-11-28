@@ -30,7 +30,7 @@ constexpr float kPi = 3.14159265358979f;
 // level kind unchanged.
 class EmitterChannelNode : public NodeBaseClass {
 public:
-    enum class Kind { Level, Red, Green, Blue, White, Gate };
+    enum class Kind { Level, Red, Green, Blue, White, Gate, Center };
 
     EmitterChannelNode(const NodeBaseClass& src, Kind kind) :
         NodeBaseClass(src), _kind(kind) {
@@ -57,6 +57,9 @@ public:
             break;
         case Kind::Gate:
             v = (color.red | color.green | color.blue) ? 255 : 0;
+            break;
+        case Kind::Center:
+            v = 128;
             break;
         }
         c[0] = c[1] = c[2] = v;
@@ -140,6 +143,106 @@ void DmxEmitter::SetResponseMs(int ms) {
 
 void DmxEmitter::SetSprayAngle(float deg) {
     _sprayAngle = std::clamp(deg, 0.0f, 90.0f);
+}
+
+void DmxEmitter::SetFixedTilt(float deg) {
+    _fixedTilt = std::clamp(deg, -85.0f, 85.0f);
+}
+
+void DmxEmitter::SetFixedPan(float deg) {
+    _fixedPan = std::clamp(deg, -360.0f, 360.0f);
+}
+
+void DmxEmitter::SetAimPattern(AimPattern p) {
+    if (p != AimPattern::Same && p != AimPattern::Outward && p != AimPattern::Inward && p != AimPattern::Alternate) {
+        p = AimPattern::Same;
+    }
+    _aimPattern = p;
+}
+
+void DmxEmitter::SetHasPanChannel(bool b) {
+    if (b != _hasPan) {
+        _hasPan = b;
+        ChannelMapChanged();
+    }
+}
+
+void DmxEmitter::SetHasTiltChannel(bool b) {
+    if (b != _hasTilt) {
+        _hasTilt = b;
+        ChannelMapChanged();
+    }
+}
+
+void DmxEmitter::SetPanRange(float deg) {
+    _panRange = std::clamp(deg, 0.0f, 720.0f);
+}
+
+void DmxEmitter::SetTiltRange(float deg) {
+    _tiltRange = std::clamp(deg, 0.0f, 170.0f);
+}
+
+void DmxEmitter::SetMotionResponseMs(int ms) {
+    _motionResponseMs = std::clamp(ms, 0, 30000);
+}
+
+void DmxEmitter::AppendMotionGroups(std::vector<ChannelGroup>& groups) const {
+    if (_hasPan) {
+        groups.push_back({ { "Pan" }, { ChannelRole::Pan } });
+    }
+    if (_hasTilt) {
+        groups.push_back({ { "Tilt" }, { ChannelRole::Tilt } });
+    }
+}
+
+int DmxEmitter::GetRoleChannel(int head, ChannelRole role) const {
+    const auto groups = GetChannelGroups();
+    for (int g = 0; g < (int)groups.size(); ++g) {
+        for (int s = 0; s < (int)groups[g].roles.size(); ++s) {
+            if (groups[g].roles[s] == role) {
+                return GroupChannel(head, g, s);
+            }
+        }
+    }
+    return -1;
+}
+
+float DmxEmitter::GetHeadPatternPan(int head) const {
+    switch (_aimPattern) {
+    case AimPattern::Alternate:
+        return (head % 2) ? 180.0f : 0.0f;
+    case AimPattern::Outward:
+    case AimPattern::Inward: {
+        float x, z;
+        GetHeadPosition(head, x, z);
+        float out = 0.0f;
+        if (_arrangement == Arrangement::Ring && _numHeads > 1) {
+            out = std::atan2(z, x) * 180.0f / kPi;
+        } else {
+            out = x < 0.0f ? 180.0f : 0.0f;
+        }
+        return _aimPattern == AimPattern::Outward ? out : out + 180.0f;
+    }
+    default:
+        return 0.0f;
+    }
+}
+
+EmitterPhysics::Vec3 DmxEmitter::GetAimDirection(int head, float pan01, float tilt01) const {
+    const float pan = GetHeadPatternPan(head) + _fixedPan + (_hasPan ? (pan01 - 0.5f) * _panRange : 0.0f);
+    const float tilt = std::clamp(_fixedTilt + (_hasTilt ? (tilt01 - 0.5f) * _tiltRange : 0.0f), -90.0f, 90.0f);
+    return EmitterPhysics::AimDirection(tilt, pan);
+}
+
+bool DmxEmitter::ParticlePosition(const Emission& e, float v0, float theta, float phi, float& x, float& y, float& z) const {
+    const auto p = EmitterPhysics::PositionAt(EmitterPhysics::ConeVelocity(e.dir, v0, theta, phi), GetDrag(), e.ageS);
+    if (p.y < 0.0f) {
+        return false;
+    }
+    x = e.x + p.x / _maxHeightM * e.aspectX;
+    y = -0.47f + p.y / _maxHeightM;
+    z = e.z + p.z / _maxHeightM * e.aspectZ;
+    return true;
 }
 
 int DmxEmitter::GetChannelsPerHead() const {
@@ -233,6 +336,10 @@ void DmxEmitter::InitRenderBufferNodes(const std::string& type, const std::strin
         // Outside "Per Head" the valve/arm keeps the raw level, so a value
         // set with the DMX effect reaches the controller unchanged.
         case ChannelRole::Gate: kind = perHead ? Kind::Gate : Kind::Level; break;
+        // A pixel says nothing about aim, so Per Head holds pan and tilt at
+        // the middle of their range: the fixed aim.
+        case ChannelRole::Pan:
+        case ChannelRole::Tilt: kind = perHead ? Kind::Center : Kind::Level; break;
         default: break;
         }
         newNodes.push_back(NodeBaseClassPtr(new EmitterChannelNode(*Nodes[cur], kind)));
@@ -354,24 +461,53 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
         ctx->drawTriangles(vac, triStart, triEnd - triStart);
     });
 
+    // Keep the spray's proportions physical when the box is not square.
+    const float sy = std::abs(screenLocation.GetScaleY());
+    const float sx = std::abs(screenLocation.GetScaleX());
+    const float sz = std::abs(screenLocation.GetScaleZ());
+    const float aspectX = sx > 0.0001f ? sy / sx : 1.0f;
+    const float aspectZ = sz > 0.0001f ? sy / sz : 1.0f;
+
     if (!active) {
-        // Layout editing: show how high each head reaches at full output.
+        // Layout editing: draw the path each head throws along at full output
+        // with its fixed aim, so jets can be aimed at a target.
         xlColor guide = GetGuideColor();
+        const float k = GetDrag();
+        const float v0 = EmitterPhysics::DragLaunchSpeed(_maxHeightM, k);
         int gStart = tvac->getCount();
         for (int i = 0; i < _numHeads; ++i) {
-            float x, z;
-            GetHeadPosition(i, x, z);
-            tvac->AddVertex(x, -0.47f, z, guide);
-            tvac->AddVertex(x, 0.5f, z, guide);
+            Emission e;
+            e.aspectX = aspectX;
+            e.aspectZ = aspectZ;
+            GetHeadPosition(i, e.x, e.z);
+            e.dir = GetAimDirection(i, 0.5f, 0.5f);
+            const float flight = EmitterPhysics::DragFlightTime(v0 * e.dir.y, k);
+            constexpr int segs = 32;
+            float px = e.x, py = -0.47f, pz = e.z;
+            for (int s = 1; s <= segs; ++s) {
+                e.ageS = flight * (float)s / (float)segs * 0.999f;
+                float qx, qy, qz;
+                if (!ParticlePosition(e, v0, 0.0f, 0.0f, qx, qy, qz)) {
+                    break;
+                }
+                tvac->AddVertex(px, py, pz, guide);
+                tvac->AddVertex(qx, qy, qz, guide);
+                px = qx;
+                py = qy;
+                pz = qz;
+            }
         }
         int gEnd = tvac->getCount();
-        tprogram->addStep([=](xlGraphicsContext* ctx) {
-            ctx->drawLines(tvac, gStart, gEnd - gStart);
-        });
+        if (gEnd > gStart) {
+            tprogram->addStep([=](xlGraphicsContext* ctx) {
+                ctx->drawLines(tvac, gStart, gEnd - gStart);
+            });
+        }
         return;
     }
 
     const float response = (float)_responseMs;
+    const EmitterAxes responses{ response, (float)_motionResponseMs, (float)_motionResponseMs };
     const int64_t now = preview->getCurrentFrameTime();
     const int64_t keepMs = GetMaxParticleLifeMs() + 2 * kEmitIntervalMs;
 
@@ -383,18 +519,16 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     const int64_t emissionsPerHead = keepMs / kEmitIntervalMs + 1;
     const int particles = std::clamp((int)(kParticleBudget / std::max<int64_t>(1, emissionsPerHead * _numHeads)), 1, kMaxParticlesPerEmission);
 
-    // Keep the spray's proportions physical when the box is not square.
-    const float sy = std::abs(screenLocation.GetScaleY());
-    const float sx = std::abs(screenLocation.GetScaleX());
-    const float sz = std::abs(screenLocation.GetScaleZ());
-    const float aspectX = sx > 0.0001f ? sy / sx : 1.0f;
-    const float aspectZ = sz > 0.0001f ? sy / sz : 1.0f;
-
     int pStart = tvac->getCount();
     for (int i = 0; i < _numHeads; ++i) {
         HeadState hs = ReadHeadState(i);
+        const int panCh = _hasPan ? GetRoleChannel(i, ChannelRole::Pan) : -1;
+        const int tiltCh = _hasTilt ? GetRoleChannel(i, ChannelRole::Tilt) : -1;
+        const EmitterAxes targets{ hs.target,
+                                   panCh >= 0 ? (float)GetChannelValue(panCh, false) / 255.0f : 0.5f,
+                                   tiltCh >= 0 ? (float)GetChannelValue(tiltCh, false) / 255.0f : 0.5f };
         EmitterHistory& hist = st.heads[i];
-        hist.Advance(now, hs.target, hs.enabled, hs.color, response, keepMs);
+        hist.Advance(now, targets, hs.enabled, hs.color, responses, keepMs);
 
         Emission e;
         e.head = i;
@@ -407,9 +541,12 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
         for (int64_t k = k0; k <= k1; ++k) {
             double t = (double)(k * kEmitIntervalMs);
             bool enabled;
-            if (!hist.StateAt(t, response, e.command, enabled, e.color) || !enabled || e.command < 0.002f) {
+            EmitterAxes cmd;
+            if (!hist.StateAt(t, responses, cmd, enabled, e.color) || !enabled || cmd[kAxisHeight] < 0.002f) {
                 continue;
             }
+            e.command = cmd[kAxisHeight];
+            e.dir = GetAimDirection(i, cmd[kAxisPan], cmd[kAxisTilt]);
             e.index = k;
             e.ageS = (float)(((double)now - t) / 1000.0);
             EmitParticles(e, tvac);

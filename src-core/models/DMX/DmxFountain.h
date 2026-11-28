@@ -18,12 +18,17 @@
 class DmxFountain : public DmxEmitter {
 public:
     enum class ColorMode { None = 0, RGB = 1, RGBW = 2 };
+    // Spray: a jet of separate drops. Laminar: one smooth, unbroken rod of
+    // water (leaping-jet nozzles).
+    enum class StreamStyle { Spray = 0, Laminar = 1 };
 
     // 0-based channel (node) indexes for one nozzle; -1 when not present.
     struct NozzleChannels {
         int height = -1;
         int heightFine = -1;
         int valve = -1;
+        int pan = -1;
+        int tilt = -1;
         int red = -1;
         int green = -1;
         int blue = -1;
@@ -39,6 +44,8 @@ public:
     [[nodiscard]] ColorMode GetColorMode() const { return _colorMode; }
     void SetHasValve(bool b);
     void SetColorMode(ColorMode m);
+    [[nodiscard]] StreamStyle GetStreamStyle() const { return _streamStyle; }
+    void SetStreamStyle(StreamStyle s) { _streamStyle = s == StreamStyle::Laminar ? StreamStyle::Laminar : StreamStyle::Spray; }
 
     [[nodiscard]] NozzleChannels GetNozzleChannels(int nozzle) const;
 
@@ -54,4 +61,5 @@ protected:
 private:
     bool _hasValve = false;
     ColorMode _colorMode = ColorMode::RGB;
+    StreamStyle _streamStyle = StreamStyle::Spray;
 };

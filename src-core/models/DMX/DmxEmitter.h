@@ -31,7 +31,10 @@ public:
     enum class Arrangement { Line = 0, Ring = 1 };
     // What a channel does, which decides how a pixel colour drives it in the
     // "Per Head" buffer style.
-    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White };
+    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White, Pan, Tilt };
+    // How each head's fixed pan is chosen: all the same way, away from or
+    // toward the middle of the line/ring, or alternating (crossing jets).
+    enum class AimPattern { Same = 0, Outward = 1, Inward = 2, Alternate = 3 };
 
     // Buffer style where each buffer pixel is one head: its brightness is the
     // height, its colour the lights, and any lit pixel opens the valve / arms
@@ -52,6 +55,14 @@ public:
     [[nodiscard]] float GetHeightGamma() const { return _heightGamma; }
     [[nodiscard]] int GetResponseMs() const { return _responseMs; }
     [[nodiscard]] float GetSprayAngle() const { return _sprayAngle; }
+    [[nodiscard]] float GetFixedTilt() const { return _fixedTilt; }
+    [[nodiscard]] float GetFixedPan() const { return _fixedPan; }
+    [[nodiscard]] AimPattern GetAimPattern() const { return _aimPattern; }
+    [[nodiscard]] bool HasPanChannel() const { return _hasPan; }
+    [[nodiscard]] bool HasTiltChannel() const { return _hasTilt; }
+    [[nodiscard]] float GetPanRange() const { return _panRange; }
+    [[nodiscard]] float GetTiltRange() const { return _tiltRange; }
+    [[nodiscard]] int GetMotionResponseMs() const { return _motionResponseMs; }
 
     // Setters that change the channel map also refresh the channel count and
     // regenerate the default node names on the next InitModel.
@@ -63,6 +74,14 @@ public:
     void SetHeightGamma(float g);
     void SetResponseMs(int ms);
     void SetSprayAngle(float deg);
+    void SetFixedTilt(float deg);
+    void SetFixedPan(float deg);
+    void SetAimPattern(AimPattern p);
+    void SetHasPanChannel(bool b);
+    void SetHasTiltChannel(bool b);
+    void SetPanRange(float deg);
+    void SetTiltRange(float deg);
+    void SetMotionResponseMs(int ms);
     // Loading a saved model must keep its saved node names.
     void SetUpdateNodeNames(bool b) { _updateNodeNames = b; }
 
@@ -76,6 +95,15 @@ public:
 
     // Head base position in the model's unit box (x, z), base at y = -0.5.
     void GetHeadPosition(int head, float& x, float& z) const;
+    // The head's fixed pan (degrees) from the aim pattern, before Fixed Pan.
+    [[nodiscard]] float GetHeadPatternPan(int head) const;
+    // Launch direction of `head` with its pan and tilt channels at pan01 and
+    // tilt01 (0..1; 0.5 is the middle of the range, i.e. the fixed aim).
+    [[nodiscard]] EmitterPhysics::Vec3 GetAimDirection(int head, float pan01, float tilt01) const;
+    // 0-based channel with `role` on `head`, -1 when the head has none.
+    [[nodiscard]] int GetRoleChannel(int head, ChannelRole role) const;
+    // Air drag on the particles (1/s); 0 for water.
+    [[nodiscard]] virtual float GetDrag() const { return 0.0f; }
 
     [[nodiscard]] std::vector<std::string> GenerateNodeNames() const override;
     virtual std::list<std::string> CheckModelSettings() override;
@@ -114,6 +142,9 @@ protected:
     [[nodiscard]] virtual std::vector<ChannelGroup> GetChannelGroups() const = 0;
     // 0-based channel of sub-channel `sub` of group `group` on `head`; -1 when absent.
     [[nodiscard]] int GroupChannel(int head, int group, int sub = 0) const;
+    // Adds the optional Pan and Tilt groups; subclasses call it where those
+    // channels sit in their head's block.
+    void AppendMotionGroups(std::vector<ChannelGroup>& groups) const;
 
     // The head's state for the current frame, read from its channels.
     struct HeadState {
@@ -140,9 +171,14 @@ protected:
         float aspectX = 1.0f; // horizontal metres -> unit box, per axis, relative to height
         float aspectZ = 1.0f;
         int particles = 1;  // particles to draw for this emission
+        EmitterPhysics::Vec3 dir{ 0.0f, 1.0f, 0.0f }; // launch direction
     };
     // Adds the particles of one emission to `tvac` as points.
     virtual void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const = 0;
+    // Where a particle launched at v0 m/s, `theta` off the emission's axis at
+    // `phi` around it, is now, in the unit box. False once it is below the
+    // launch height (landed).
+    bool ParticlePosition(const Emission& e, float v0, float theta, float phi, float& x, float& y, float& z) const;
     [[nodiscard]] virtual float GetPointScale() const { return 1.0f; }
     [[nodiscard]] virtual xlColor GetGuideColor() const { return xlColor(120, 170, 255, 80); }
 
@@ -165,6 +201,14 @@ protected:
     float _heightGamma = 1.0f;
     int _responseMs = 1000;
     float _sprayAngle = 4.0f;
+    float _fixedTilt = 0.0f;
+    float _fixedPan = 0.0f;
+    AimPattern _aimPattern = AimPattern::Same;
+    bool _hasPan = false;
+    bool _hasTilt = false;
+    float _panRange = 180.0f;
+    float _tiltRange = 60.0f;
+    int _motionResponseMs = 1000;
     bool _updateNodeNames = false;
 
 private:

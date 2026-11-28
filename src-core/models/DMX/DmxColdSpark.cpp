@@ -54,6 +54,7 @@ std::vector<DmxEmitter::ChannelGroup> DmxColdSpark::GetChannelGroups() const {
     if (_hasArm) {
         g.push_back({ { "Arm" }, { R::Gate } });
     }
+    AppendMotionGroups(g);
     return g;
 }
 
@@ -91,8 +92,7 @@ xlColor DmxColdSpark::SparkColor(float f) {
 
 void DmxColdSpark::EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const {
     using namespace EmitterPhysics;
-    const float maxH = _maxHeightM;
-    const float h = e.command * maxH;
+    const float h = e.command * _maxHeightM;
     const float v0 = DragLaunchSpeed(h, kSparkDrag);
     const float spray = SprayHalfAngle(_sprayAngle);
     const float burnS = (float)_burnTimeMs / 1000.0f;
@@ -107,21 +107,13 @@ void DmxColdSpark::EmitParticles(const Emission& e, xlVertexColorAccumulator* tv
         if (e.ageS >= life) {
             continue;
         }
-        float theta = spray * std::sqrt(r1);
-        float phi = 2.0f * kPi * r2;
-        float speed = v0 * (1.0f - 0.15f * r3);
-        float vy = speed * std::cos(theta);
-        float vh = speed * std::sin(theta);
-        float y = DragHeightAt(vy, kSparkDrag, e.ageS);
-        if (y < 0.0f) {
+        float x, y, z;
+        if (!ParticlePosition(e, v0 * (1.0f - 0.15f * r3), spray * std::sqrt(r1), 2.0f * kPi * r2, x, y, z)) {
             continue;
         }
-        float dist = DragDistanceAt(vh, kSparkDrag, e.ageS);
-        float lx = e.x + dist * std::cos(phi) / maxH * e.aspectX;
-        float lz = e.z + dist * std::sin(phi) / maxH * e.aspectZ;
         xlColor c = SparkColor(e.ageS / life);
         float flicker = 0.6f + 0.4f * Hash01(e.head + 7919u, e.index * 64 + flickerStep, d);
         c.alpha = (uint8_t)((float)c.alpha * flicker);
-        tvac->AddVertex(lx, -0.47f + y / maxH, lz, c);
+        tvac->AddVertex(x, y, z, c);
     }
 }

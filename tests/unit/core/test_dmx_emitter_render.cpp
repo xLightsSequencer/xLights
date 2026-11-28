@@ -152,3 +152,22 @@ TEST_CASE("A colour on a Per Head buffer fires the cold spark heads", "[dmx][col
     CHECK(r.at(r.frames - 1, 0) == 0);
     CHECK(r.at(r.frames - 1, 1) == 0);
 }
+
+TEST_CASE("Per Head holds pan and tilt at the fixed aim; the DMX effect moves them", "[dmx][emitter][render][aim]") {
+    const std::string xml = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" "
+                            "EmitterHeads=\"2\" FountainColor=\"0\" EmitterPanChannel=\"1\" EmitterTiltChannel=\"1\"/>";
+    // Per head: height, pan, tilt.
+    Rendered r = Render(OneEffect(xml, "F", "On", Pal("#FF0000"), "B_CHOICE_BufferStyle=Per Head"));
+    REQUIRE(r.rendered);
+    for (int k = 0; k < 2; ++k) {
+        INFO("nozzle " << k);
+        CHECK(r.at(kFrame, k * 3 + 0) == 255);
+        CHECK(r.at(kFrame, k * 3 + 1) == 128);
+        CHECK(r.at(kFrame, k * 3 + 2) == 128);
+    }
+    Rendered d = Render(OneEffect(xml, "F", "DMX", Pal("#FFFFFF"), "E_SLIDER_DMX1=255,E_SLIDER_DMX2=3,E_SLIDER_DMX3=250"));
+    REQUIRE(d.rendered);
+    CHECK(d.at(kFrame, 0) == 255);
+    CHECK(d.at(kFrame, 1) == 3);
+    CHECK(d.at(kFrame, 2) == 250);
+}

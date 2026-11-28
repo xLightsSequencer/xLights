@@ -1101,6 +1101,14 @@ void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, At
     attrs.Add(XmlNodeKeys::EmitterHeightGammaAttribute, FloatToString(model.GetHeightGamma()));
     attrs.Add(XmlNodeKeys::EmitterResponseAttribute, std::to_string(model.GetResponseMs()));
     attrs.Add(XmlNodeKeys::EmitterSprayAngleAttribute, FloatToString(model.GetSprayAngle()));
+    attrs.Add(XmlNodeKeys::EmitterFixedTiltAttribute, FloatToString(model.GetFixedTilt()));
+    attrs.Add(XmlNodeKeys::EmitterFixedPanAttribute, FloatToString(model.GetFixedPan()));
+    attrs.Add(XmlNodeKeys::EmitterAimPatternAttribute, std::to_string(static_cast<int>(model.GetAimPattern())));
+    attrs.Add(XmlNodeKeys::EmitterPanChannelAttribute, model.HasPanChannel() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterTiltChannelAttribute, model.HasTiltChannel() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterPanRangeAttribute, FloatToString(model.GetPanRange()));
+    attrs.Add(XmlNodeKeys::EmitterTiltRangeAttribute, FloatToString(model.GetTiltRange()));
+    attrs.Add(XmlNodeKeys::EmitterMotionResponseAttribute, std::to_string(model.GetMotionResponseMs()));
 }
 
 void BaseSerializingVisitor::Visit(const DmxFountain& model) {
@@ -1110,6 +1118,7 @@ void BaseSerializingVisitor::Visit(const DmxFountain& model) {
     AddDmxEmitterAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::FountainValveAttribute, model.HasValve() ? "1" : "0");
     attrs.Add(XmlNodeKeys::FountainColorAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
+    attrs.Add(XmlNodeKeys::FountainStreamAttribute, std::to_string(static_cast<int>(model.GetStreamStyle())));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

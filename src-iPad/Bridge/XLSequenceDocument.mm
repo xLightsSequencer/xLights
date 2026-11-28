@@ -9967,6 +9967,14 @@ static void AppendDmxEmitterHeadProps(DmxEmitter* e, NSMutableArray* out) {
                                   e->IsHeight16Bit() ? YES : NO)];
 }
 
+// Optional per-head motion channels; shown after the type's own channel options.
+static void AppendDmxEmitterMotionChannelProps(DmxEmitter* e, NSMutableArray* out) {
+    [out addObject:MakeBoolProp(@"EmitterPanChannel", @"Pan Channel",
+                                  e->HasPanChannel() ? YES : NO)];
+    [out addObject:MakeBoolProp(@"EmitterTiltChannel", @"Tilt Channel",
+                                  e->HasTiltChannel() ? YES : NO)];
+}
+
 static void AppendDmxEmitterTailProps(DmxEmitter* e, NSMutableArray* out, NSString* responseLabel) {
     NSString* head = [NSString stringWithUTF8String:e->GetHeadLabel().c_str()];
     [out addObject:MakeEnumProp(@"EmitterChannelLayout", @"Channel Layout",
@@ -9984,6 +9992,24 @@ static void AppendDmxEmitterTailProps(DmxEmitter* e, NSMutableArray* out, NSStri
                                  e->GetResponseMs(), 0, 30000)];
     [out addObject:MakeDoubleProp(@"EmitterSprayAngle", @"Spray Angle",
                                     e->GetSprayAngle(), 0.0, 90.0, 0.5, 1)];
+    [out addObject:MakeDoubleProp(@"EmitterFixedTilt", @"Fixed Tilt",
+                                    e->GetFixedTilt(), -85.0, 85.0, 1.0, 1)];
+    [out addObject:MakeDoubleProp(@"EmitterFixedPan", @"Fixed Pan",
+                                    e->GetFixedPan(), -360.0, 360.0, 5.0, 1)];
+    [out addObject:MakeEnumProp(@"EmitterAimPattern", @"Aim Pattern",
+                                 (int)e->GetAimPattern(), @[ @"Same", @"Outward", @"Inward", @"Alternate" ])];
+    if (e->HasPanChannel()) {
+        [out addObject:MakeDoubleProp(@"EmitterPanRange", @"Pan Range",
+                                        e->GetPanRange(), 0.0, 720.0, 5.0, 0)];
+    }
+    if (e->HasTiltChannel()) {
+        [out addObject:MakeDoubleProp(@"EmitterTiltRange", @"Tilt Range",
+                                        e->GetTiltRange(), 0.0, 170.0, 5.0, 0)];
+    }
+    if (e->HasPanChannel() || e->HasTiltChannel()) {
+        [out addObject:MakeIntProp(@"EmitterMotionResponse", @"Motion Response (ms)",
+                                     e->GetMotionResponseMs(), 0, 30000)];
+    }
 }
 
 static void BuildDmxFountainProps(DmxFountain* f, NSMutableArray* out) {
@@ -9992,7 +10018,10 @@ static void BuildDmxFountainProps(DmxFountain* f, NSMutableArray* out) {
                                   f->HasValve() ? YES : NO)];
     [out addObject:MakeEnumProp(@"FountainColor", @"Lights",
                                  (int)f->GetColorMode(), @[ @"None", @"RGB", @"RGBW" ])];
+    AppendDmxEmitterMotionChannelProps(f, out);
     AppendDmxEmitterTailProps(f, out, @"Pump Response (ms)");
+    [out addObject:MakeEnumProp(@"FountainStream", @"Stream",
+                                 (int)f->GetStreamStyle(), @[ @"Spray", @"Laminar" ])];
     if (f->HasPresetAbility()) {
         AppendDmxPresetProps(*f->GetPresetAbility(), out);
     }
@@ -10002,6 +10031,7 @@ static void BuildDmxColdSparkProps(DmxColdSpark* c, NSMutableArray* out) {
     AppendDmxEmitterHeadProps(c, out);
     [out addObject:MakeBoolProp(@"ColdSparkArm", @"Arm Channel",
                                   c->HasArm() ? YES : NO)];
+    AppendDmxEmitterMotionChannelProps(c, out);
     AppendDmxEmitterTailProps(c, out, @"Response (ms)");
     [out addObject:MakeIntProp(@"ColdSparkBurnTime", @"Spark Burn Time (ms)",
                                  c->GetBurnTimeMs(), 100, 10000)];
@@ -10945,9 +10975,36 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "EmitterSprayAngle") {
             double v = asDouble(&ok); if (!ok) return NO;
             if (e->GetSprayAngle() != (float)v) { e->SetSprayAngle((float)v); changed = YES; }
+        } else if (k == "EmitterPanChannel") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->HasPanChannel() != (bool)v) { e->SetHasPanChannel(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterTiltChannel") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->HasTiltChannel() != (bool)v) { e->SetHasTiltChannel(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFixedTilt") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetFixedTilt() != (float)v) { e->SetFixedTilt((float)v); changed = YES; }
+        } else if (k == "EmitterFixedPan") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetFixedPan() != (float)v) { e->SetFixedPan((float)v); changed = YES; }
+        } else if (k == "EmitterAimPattern") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetAimPattern() != v) { e->SetAimPattern((DmxEmitter::AimPattern)v); changed = YES; }
+        } else if (k == "EmitterPanRange") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetPanRange() != (float)v) { e->SetPanRange((float)v); changed = YES; }
+        } else if (k == "EmitterTiltRange") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetTiltRange() != (float)v) { e->SetTiltRange((float)v); changed = YES; }
+        } else if (k == "EmitterMotionResponse") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetMotionResponseMs() != v) { e->SetMotionResponseMs(v); changed = YES; }
         } else if (k == "FountainValve" && f) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (f->HasValve() != (bool)v) { f->SetHasValve(v); changed = YES; channelMap = true; }
+        } else if (k == "FountainStream" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)f->GetStreamStyle() != v) { f->SetStreamStyle((DmxFountain::StreamStyle)v); changed = YES; }
         } else if (k == "FountainColor" && f) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)f->GetColorMode() != v) { f->SetColorMode((DmxFountain::ColorMode)v); changed = YES; channelMap = true; }

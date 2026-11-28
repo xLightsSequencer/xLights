@@ -17,6 +17,9 @@
 static const char* FOUNTAIN_COLOR_VALUES[] = { "None", "RGB", "RGBW" };
 static wxPGChoices FOUNTAIN_COLOR(wxArrayString(3, FOUNTAIN_COLOR_VALUES));
 
+static const char* FOUNTAIN_STREAM_VALUES[] = { "Spray", "Laminar" };
+static wxPGChoices FOUNTAIN_STREAM(wxArrayString(2, FOUNTAIN_STREAM_VALUES));
+
 DmxFountainPropertyAdapter::DmxFountainPropertyAdapter(Model& model)
     : DmxEmitterPropertyAdapter(model), _fountain(static_cast<DmxFountain&>(model)) {}
 
@@ -28,11 +31,20 @@ void DmxFountainPropertyAdapter::AddChannelProperties(wxPropertyGridInterface* g
     grid->Append(new wxEnumProperty("Lights", "FountainColor", FOUNTAIN_COLOR, static_cast<int>(_fountain.GetColorMode())));
 }
 
+void DmxFountainPropertyAdapter::AddLookProperties(wxPropertyGridInterface* grid) {
+    wxPGProperty* p = grid->Append(new wxEnumProperty("Stream", "FountainStream", FOUNTAIN_STREAM, static_cast<int>(_fountain.GetStreamStyle())));
+    p->SetHelpString("Spray: a jet of separate drops. Laminar: one smooth, unbroken rod of water, like leaping-jet nozzles.");
+}
+
 int DmxFountainPropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
     const wxString name = event.GetPropertyName();
     if (name == "FountainValve") {
         _fountain.SetHasValve(event.GetPropertyValue().GetBool());
         ChannelMapChanged("DmxFountainPropertyAdapter::FountainValve");
+        return 0;
+    } else if (name == "FountainStream") {
+        _fountain.SetStreamStyle(static_cast<DmxFountain::StreamStyle>(event.GetPropertyValue().GetLong()));
+        LookChanged("DmxFountainPropertyAdapter::FountainStream");
         return 0;
     } else if (name == "FountainColor") {
         _fountain.SetColorMode(static_cast<DmxFountain::ColorMode>(event.GetPropertyValue().GetLong()));

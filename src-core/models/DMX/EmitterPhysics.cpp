@@ -139,6 +139,33 @@ float DragFlightTime(float vy, float k) {
     return 0.5f * (lo + hi);
 }
 
+Vec3 AimDirection(float tiltDeg, float panDeg) {
+    constexpr float kDeg = 3.14159265358979f / 180.0f;
+    const float t = tiltDeg * kDeg;
+    const float p = panDeg * kDeg;
+    return { std::sin(t) * std::cos(p), std::cos(t), std::sin(t) * std::sin(p) };
+}
+
+Vec3 ConeVelocity(const Vec3& dir, float speed, float theta, float phi) {
+    // Two unit vectors perpendicular to dir.
+    Vec3 a = std::abs(dir.y) < 0.99f ? Vec3{ 0.0f, 1.0f, 0.0f } : Vec3{ 1.0f, 0.0f, 0.0f };
+    Vec3 u{ dir.y * a.z - dir.z * a.y, dir.z * a.x - dir.x * a.z, dir.x * a.y - dir.y * a.x };
+    float ul = std::sqrt(u.x * u.x + u.y * u.y + u.z * u.z);
+    u = { u.x / ul, u.y / ul, u.z / ul };
+    Vec3 w{ dir.y * u.z - dir.z * u.y, dir.z * u.x - dir.x * u.z, dir.x * u.y - dir.y * u.x };
+    const float ca = std::cos(theta);
+    const float sa = std::sin(theta);
+    const float cp = std::cos(phi);
+    const float sp = std::sin(phi);
+    return { speed * (ca * dir.x + sa * (cp * u.x + sp * w.x)),
+             speed * (ca * dir.y + sa * (cp * u.y + sp * w.y)),
+             speed * (ca * dir.z + sa * (cp * u.z + sp * w.z)) };
+}
+
+Vec3 PositionAt(const Vec3& v, float k, float ageS) {
+    return { DragDistanceAt(v.x, k, ageS), DragHeightAt(v.y, k, ageS), DragDistanceAt(v.z, k, ageS) };
+}
+
 float Hash01(uint32_t a, int64_t b, uint32_t c) {
     uint64_t x = ((uint64_t)a << 40) ^ (uint64_t)b ^ ((uint64_t)c << 52) ^ 0x9E3779B97F4A7C15ull;
     x ^= x >> 30;
@@ -151,29 +178,40 @@ float Hash01(uint32_t a, int64_t b, uint32_t c) {
 
 } // namespace EmitterPhysics
 
-void EmitterHistory::Reset(int64_t ms, float target, bool enabled, const xlColor& color, int64_t keepMs) {
+namespace {
+EmitterAxes SlewAxes(const EmitterSample& s, double dtMs, const EmitterAxes& responsesMs) {
+    EmitterAxes out;
+    for (int a = 0; a < kEmitterAxes; ++a) {
+        out[a] = EmitterPhysics::Slew(s.command[a], s.target[a], dtMs, responsesMs[a]);
+    }
+    return out;
+}
+} // namespace
+
+void EmitterHistory::Reset(int64_t ms, const EmitterAxes& targets, bool enabled, const xlColor& color, int64_t keepMs) {
     _samples.clear();
-    _samples.push_back({ ms - std::max<int64_t>(keepMs, 0), target, target, enabled, color });
-    _samples.push_back({ ms, target, target, enabled, color });
+    _samples.push_back({ ms - std::max<int64_t>(keepMs, 0), targets, targets, enabled, color });
+    _samples.push_back({ ms, targets, targets, enabled, color });
 }
 
-bool EmitterHistory::Advance(int64_t ms, float target, bool enabled, const xlColor& color, float responseMs, int64_t keepMs) {
+bool EmitterHistory::Advance(int64_t ms, const EmitterAxes& targets, bool enabled, const xlColor& color,
+                             const EmitterAxes& responsesMs, int64_t keepMs) {
     if (_samples.empty() || ms < _samples.back().ms || ms - _samples.back().ms > kSeekThresholdMs) {
-        Reset(ms, target, enabled, color, keepMs);
+        Reset(ms, targets, enabled, color, keepMs);
         return true;
     }
     if (ms == _samples.back().ms) {
         // Redraw of the same frame. The channel values may have been edited, so
         // replace this frame's sample rather than keeping the stale one.
         if (_samples.size() < 2) {
-            Reset(ms, target, enabled, color, keepMs);
+            Reset(ms, targets, enabled, color, keepMs);
             return false;
         }
         _samples.pop_back();
     }
     const EmitterSample& prev = _samples.back();
-    float command = EmitterPhysics::Slew(prev.command, prev.target, (double)(ms - prev.ms), responseMs);
-    _samples.push_back({ ms, target, command, enabled, color });
+    EmitterAxes command = SlewAxes(prev, (double)(ms - prev.ms), responsesMs);
+    _samples.push_back({ ms, targets, command, enabled, color });
 
     // Keep one sample at or before the cutoff so StateAt can answer for it.
     int64_t cutoff = ms - std::max<int64_t>(keepMs, 0);
@@ -183,15 +221,28 @@ bool EmitterHistory::Advance(int64_t ms, float target, bool enabled, const xlCol
     return false;
 }
 
-bool EmitterHistory::StateAt(double tMs, float responseMs, float& command, bool& enabled, xlColor& color) const {
+bool EmitterHistory::StateAt(double tMs, const EmitterAxes& responsesMs, EmitterAxes& commands, bool& enabled, xlColor& color) const {
     if (_samples.empty() || tMs < (double)_samples.front().ms) {
         return false;
     }
     auto it = std::upper_bound(_samples.begin(), _samples.end(), tMs,
                                [](double t, const EmitterSample& s) { return t < (double)s.ms; });
     const EmitterSample& s = *(it - 1);
-    command = EmitterPhysics::Slew(s.command, s.target, tMs - (double)s.ms, responseMs);
+    commands = SlewAxes(s, tMs - (double)s.ms, responsesMs);
     enabled = s.enabled;
     color = s.color;
+    return true;
+}
+
+bool EmitterHistory::Advance(int64_t ms, float target, bool enabled, const xlColor& color, float responseMs, int64_t keepMs) {
+    return Advance(ms, { target, 0.5f, 0.5f }, enabled, color, { responseMs, 0.0f, 0.0f }, keepMs);
+}
+
+bool EmitterHistory::StateAt(double tMs, float responseMs, float& command, bool& enabled, xlColor& color) const {
+    EmitterAxes c;
+    if (!StateAt(tMs, { responseMs, 0.0f, 0.0f }, c, enabled, color)) {
+        return false;
+    }
+    command = c[kAxisHeight];
     return true;
 }

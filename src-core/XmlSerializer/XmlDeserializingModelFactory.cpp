@@ -1371,6 +1371,14 @@ static void DeserializeDmxEmitter(DmxEmitter* model, pugi::xml_node node) {
     model->SetHeightGamma(node.attribute(XmlNodeKeys::EmitterHeightGammaAttribute).as_float(model->GetHeightGamma()));
     model->SetResponseMs(node.attribute(XmlNodeKeys::EmitterResponseAttribute).as_int(model->GetResponseMs()));
     model->SetSprayAngle(node.attribute(XmlNodeKeys::EmitterSprayAngleAttribute).as_float(model->GetSprayAngle()));
+    model->SetFixedTilt(node.attribute(XmlNodeKeys::EmitterFixedTiltAttribute).as_float(0.0f));
+    model->SetFixedPan(node.attribute(XmlNodeKeys::EmitterFixedPanAttribute).as_float(0.0f));
+    model->SetAimPattern(static_cast<DmxEmitter::AimPattern>(node.attribute(XmlNodeKeys::EmitterAimPatternAttribute).as_int(0)));
+    model->SetHasPanChannel(node.attribute(XmlNodeKeys::EmitterPanChannelAttribute).as_bool(false));
+    model->SetHasTiltChannel(node.attribute(XmlNodeKeys::EmitterTiltChannelAttribute).as_bool(false));
+    model->SetPanRange(node.attribute(XmlNodeKeys::EmitterPanRangeAttribute).as_float(model->GetPanRange()));
+    model->SetTiltRange(node.attribute(XmlNodeKeys::EmitterTiltRangeAttribute).as_float(model->GetTiltRange()));
+    model->SetMotionResponseMs(node.attribute(XmlNodeKeys::EmitterMotionResponseAttribute).as_int(model->GetMotionResponseMs()));
 }
 
 Model* XmlDeserializingModelFactory::DeserializeDmxFountain(pugi::xml_node node, ModelManager& modelManager, bool importing) {
@@ -1380,6 +1388,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFountain(pugi::xml_node node,
     DeserializeDmxEmitter(model, node);
     model->SetHasValve(node.attribute(XmlNodeKeys::FountainValveAttribute).as_bool(false));
     model->SetColorMode(static_cast<DmxFountain::ColorMode>(node.attribute(XmlNodeKeys::FountainColorAttribute).as_int(1)));
+    model->SetStreamStyle(static_cast<DmxFountain::StreamStyle>(node.attribute(XmlNodeKeys::FountainStreamAttribute).as_int(0)));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;

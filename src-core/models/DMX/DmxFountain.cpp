@@ -53,6 +53,7 @@ std::vector<DmxEmitter::ChannelGroup> DmxFountain::GetChannelGroups() const {
     if (_hasValve) {
         g.push_back({ { "Valve" }, { R::Gate } });
     }
+    AppendMotionGroups(g);
     if (_colorMode == ColorMode::RGB) {
         g.push_back({ { "Red", "Green", "Blue" }, { R::Red, R::Green, R::Blue } });
     } else if (_colorMode == ColorMode::RGBW) {
@@ -66,19 +67,15 @@ DmxFountain::NozzleChannels DmxFountain::GetNozzleChannels(int nozzle) const {
     if (nozzle < 0 || nozzle >= _numHeads) {
         return ch;
     }
-    int g = 0;
-    ch.height = GroupChannel(nozzle, g, 0);
-    ch.heightFine = GroupChannel(nozzle, g, 1);
-    ++g;
-    if (_hasValve) {
-        ch.valve = GroupChannel(nozzle, g++, 0);
-    }
-    if (_colorMode != ColorMode::None) {
-        ch.red = GroupChannel(nozzle, g, 0);
-        ch.green = GroupChannel(nozzle, g, 1);
-        ch.blue = GroupChannel(nozzle, g, 2);
-        ch.white = GroupChannel(nozzle, g, 3);
-    }
+    ch.height = GetRoleChannel(nozzle, ChannelRole::Height);
+    ch.heightFine = GetRoleChannel(nozzle, ChannelRole::HeightFine);
+    ch.valve = GetRoleChannel(nozzle, ChannelRole::Gate);
+    ch.pan = GetRoleChannel(nozzle, ChannelRole::Pan);
+    ch.tilt = GetRoleChannel(nozzle, ChannelRole::Tilt);
+    ch.red = GetRoleChannel(nozzle, ChannelRole::Red);
+    ch.green = GetRoleChannel(nozzle, ChannelRole::Green);
+    ch.blue = GetRoleChannel(nozzle, ChannelRole::Blue);
+    ch.white = GetRoleChannel(nozzle, ChannelRole::White);
     return ch;
 }
 
@@ -104,9 +101,10 @@ int64_t DmxFountain::GetMaxParticleLifeMs() const {
 
 void DmxFountain::EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const {
     using namespace EmitterPhysics;
-    const float maxH = _maxHeightM;
-    const float h = e.command * maxH;
+    const float h = e.command * _maxHeightM;
     const float v0 = LaunchSpeed(h);
+    // The vertical jet stays up longest; a tilted one lands sooner and is
+    // dropped by ParticlePosition.
     const float flight = FlightTime(h);
     if (e.ageS > flight * 1.05f) {
         return;
@@ -114,21 +112,30 @@ void DmxFountain::EmitParticles(const Emission& e, xlVertexColorAccumulator* tva
     const float spray = SprayHalfAngle(_sprayAngle);
     const float fade = 1.0f - 0.7f * std::min(1.0f, e.ageS / std::max(flight, 0.001f));
     const xlColor dc(e.color.red, e.color.green, e.color.blue, (uint8_t)(220.0f * fade));
+    if (_streamStyle == StreamStyle::Laminar) {
+        // One unbroken rod: fill this emission's slice of launch times with
+        // points on the jet's centre path, with no spray or speed jitter.
+        const float slice = (float)kEmitIntervalMs / 1000.0f;
+        Emission s = e;
+        for (int d = 0; d < e.particles; ++d) {
+            s.ageS = e.ageS - slice * (float)d / (float)e.particles;
+            if (s.ageS < 0.0f) {
+                break;
+            }
+            float x, y, z;
+            if (ParticlePosition(s, v0, 0.0f, 0.0f, x, y, z)) {
+                tvac->AddVertex(x, y, z, dc);
+            }
+        }
+        return;
+    }
     for (int d = 0; d < e.particles; ++d) {
         float r1 = Hash01(e.head, e.index, d * 3);
         float r2 = Hash01(e.head, e.index, d * 3 + 1);
         float r3 = Hash01(e.head, e.index, d * 3 + 2);
-        float theta = spray * std::sqrt(r1);
-        float phi = 2.0f * kPi * r2;
-        float speed = v0 * (1.0f - 0.06f * r3);
-        float vy = speed * std::cos(theta);
-        float vh = speed * std::sin(theta);
-        float y = HeightAt(vy, e.ageS);
-        if (y < 0.0f) {
-            continue;
+        float x, y, z;
+        if (ParticlePosition(e, v0 * (1.0f - 0.06f * r3), spray * std::sqrt(r1), 2.0f * kPi * r2, x, y, z)) {
+            tvac->AddVertex(x, y, z, dc);
         }
-        float lx = e.x + vh * std::cos(phi) * e.ageS / maxH * e.aspectX;
-        float lz = e.z + vh * std::sin(phi) * e.ageS / maxH * e.aspectZ;
-        tvac->AddVertex(lx, -0.47f + y / maxH, lz, dc);
     }
 }

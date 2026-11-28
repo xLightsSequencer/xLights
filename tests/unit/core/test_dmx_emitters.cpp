@@ -499,3 +499,179 @@ TEST_CASE("Emitter types keep their own defaults when attributes are missing", "
     CHECK(s->GetResponseMs() == 300);
     CHECK(fn->GetResponseMs() == 1000);
 }
+
+// --- aim, pan and tilt -------------------------------------------------------
+
+TEST_CASE("Aim direction follows tilt from vertical and pan around it", "[dmx][emitter][aim]") {
+    using namespace EmitterPhysics;
+    auto near = [](const Vec3& v, float x, float y, float z) {
+        return std::abs(v.x - x) < 1e-4f && std::abs(v.y - y) < 1e-4f && std::abs(v.z - z) < 1e-4f;
+    };
+    CHECK(near(AimDirection(0.0f, 123.0f), 0.0f, 1.0f, 0.0f));
+    CHECK(near(AimDirection(90.0f, 0.0f), 1.0f, 0.0f, 0.0f));
+    CHECK(near(AimDirection(90.0f, 90.0f), 0.0f, 0.0f, 1.0f));
+    CHECK(near(AimDirection(-30.0f, 0.0f), AimDirection(30.0f, 180.0f).x, AimDirection(30.0f, 180.0f).y, AimDirection(30.0f, 180.0f).z));
+    const float r = std::sqrt(0.5f);
+    CHECK(near(AimDirection(45.0f, 90.0f), 0.0f, r, r));
+}
+
+TEST_CASE("A spray cone keeps the speed and leans by the cone angle", "[dmx][emitter][aim]") {
+    using namespace EmitterPhysics;
+    for (auto dir : { AimDirection(0.0f, 0.0f), AimDirection(40.0f, 30.0f), AimDirection(80.0f, -120.0f) }) {
+        for (float theta : { 0.0f, 0.05f, 0.4f }) {
+            for (float phi : { 0.0f, 1.0f, 4.0f }) {
+                Vec3 v = ConeVelocity(dir, 7.0f, theta, phi);
+                float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+                CHECK(len == Approx(7.0f).epsilon(1e-4));
+                float cosOff = (v.x * dir.x + v.y * dir.y + v.z * dir.z) / len;
+                CHECK(cosOff == Approx(std::cos(theta)).epsilon(1e-4));
+            }
+        }
+    }
+}
+
+TEST_CASE("A 45 degree jet lands twice its vertical height away", "[dmx][emitter][aim]") {
+    // Range formula: R = v0^2 sin(2a) / g, and v0^2 = 2 g h for a jet that
+    // reaches h straight up, so at 45 degrees R = 2h.
+    using namespace EmitterPhysics;
+    const float h = 3.0f;
+    Vec3 v = ConeVelocity(AimDirection(45.0f, 0.0f), LaunchSpeed(h), 0.0f, 0.0f);
+    float flight = 2.0f * v.y / kGravity;
+    Vec3 p = PositionAt(v, 0.0f, flight);
+    CHECK(p.x == Approx(2.0f * h).epsilon(1e-3));
+    CHECK(p.y == Approx(0.0f).margin(1e-3));
+    CHECK(p.z == Approx(0.0f).margin(1e-4));
+    // Apex of the tilted jet is half the vertical height.
+    CHECK(PositionAt(v, 0.0f, flight / 2.0f).y == Approx(h / 2.0f).epsilon(1e-3));
+}
+
+TEST_CASE("Pan and tilt slew at the motion response, separately from height", "[dmx][emitter][aim]") {
+    EmitterHistory h;
+    const EmitterAxes resp{ 0.0f, 1000.0f, 1000.0f };
+    h.Advance(0, { 1.0f, 0.0f, 0.5f }, true, xlBLUE, resp, 3000);
+    h.Advance(50, { 1.0f, 1.0f, 0.5f }, true, xlBLUE, resp, 3000);
+    for (int64_t ms = 100; ms <= 1500; ms += 50) {
+        h.Advance(ms, { 1.0f, 1.0f, 0.5f }, true, xlBLUE, resp, 3000);
+    }
+    EmitterAxes c;
+    bool on = false;
+    xlColor col;
+    REQUIRE(h.StateAt(550.0, resp, c, on, col));
+    CHECK(c[kAxisHeight] == Approx(1.0f));
+    CHECK(c[kAxisPan] == Approx(0.5f));
+    CHECK(c[kAxisTilt] == Approx(0.5f));
+    REQUIRE(h.StateAt(1200.0, resp, c, on, col));
+    CHECK(c[kAxisPan] == Approx(1.0f));
+}
+
+TEST_CASE("Pan and tilt channels join each head's block", "[dmx][emitter][aim]") {
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"2\" FountainValve=\"1\" FountainColor=\"1\" EmitterPanChannel=\"1\" EmitterTiltChannel=\"1\"")));
+    CHECK(fn->GetChannelsPerHead() == 7);
+    CHECK(fn->GetChanCount() == 14);
+    auto ch = fn->GetNozzleChannels(1);
+    CHECK(ch.height == 7);
+    CHECK(ch.valve == 8);
+    CHECK(ch.pan == 9);
+    CHECK(ch.tilt == 10);
+    CHECK(ch.red == 11);
+    CHECK(fn->GetNodeName(9) == "Nozzle 2 Pan");
+    CHECK(fn->GetNodeName(10) == "Nozzle 2 Tilt");
+
+    ShowFixture f2;
+    auto* g = AsFountain(f2.Add(Fountain("EmitterHeads=\"3\" FountainColor=\"0\" EmitterTiltChannel=\"1\" EmitterChannelLayout=\"1\"")));
+    CHECK(g->GetChanCount() == 6);
+    CHECK(g->GetNozzleChannels(2).height == 2);
+    CHECK(g->GetNozzleChannels(0).tilt == 3);
+    CHECK(g->GetNozzleChannels(2).tilt == 5);
+    CHECK(g->GetNozzleChannels(2).pan == -1);
+
+    ShowFixture f3;
+    auto* s = AsColdSpark(f3.Add(ColdSpark("EmitterHeads=\"2\" EmitterPanChannel=\"1\"")));
+    CHECK(s->GetChanCount() == 6);
+    CHECK(s->GetArmChannel(1) == 4);
+    CHECK(s->GetRoleChannel(1, DmxEmitter::ChannelRole::Pan) == 5);
+}
+
+TEST_CASE("Fixed aim and aim patterns point each head", "[dmx][emitter][aim]") {
+    auto near = [](const EmitterPhysics::Vec3& a, const EmitterPhysics::Vec3& b) {
+        return std::abs(a.x - b.x) < 1e-4f && std::abs(a.y - b.y) < 1e-4f && std::abs(a.z - b.z) < 1e-4f;
+    };
+    using EmitterPhysics::AimDirection;
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"4\" EmitterFixedTilt=\"45\"")));
+    for (int i = 0; i < 4; ++i) {
+        CHECK(near(fn->GetAimDirection(i, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    }
+    // Without the channels, pan/tilt positions are ignored.
+    CHECK(near(fn->GetAimDirection(0, 1.0f, 0.0f), AimDirection(45.0f, 0.0f)));
+
+    fn->SetAimPattern(DmxEmitter::AimPattern::Outward);
+    CHECK(near(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(near(fn->GetAimDirection(1, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(near(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    fn->SetAimPattern(DmxEmitter::AimPattern::Inward);
+    CHECK(near(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(near(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    fn->SetAimPattern(DmxEmitter::AimPattern::Alternate);
+    CHECK(near(fn->GetAimDirection(2, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(near(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+
+    // A ring aimed inward leans every jet toward the middle.
+    fn->SetArrangement(DmxEmitter::Arrangement::Ring);
+    fn->SetAimPattern(DmxEmitter::AimPattern::Inward);
+    for (int i = 0; i < 4; ++i) {
+        float x, z;
+        fn->GetHeadPosition(i, x, z);
+        auto d = fn->GetAimDirection(i, 0.5f, 0.5f);
+        CHECK(d.x * x + d.z * z < 0.0f);
+        CHECK(std::abs(d.x * z - d.z * x) < 1e-4f); // along the radius
+    }
+
+    // Channels add their range around the fixed aim.
+    ShowFixture f2;
+    auto* m = AsFountain(f2.Add(Fountain("EmitterHeads=\"1\" EmitterFixedTilt=\"45\" EmitterFixedPan=\"90\" "
+                                         "EmitterTiltChannel=\"1\" EmitterTiltRange=\"60\" EmitterPanChannel=\"1\" EmitterPanRange=\"180\"")));
+    CHECK(near(m->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 90.0f)));
+    CHECK(near(m->GetAimDirection(0, 0.5f, 1.0f), AimDirection(75.0f, 90.0f)));
+    CHECK(near(m->GetAimDirection(0, 0.5f, 0.0f), AimDirection(15.0f, 90.0f)));
+    CHECK(near(m->GetAimDirection(0, 1.0f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(near(m->GetAimDirection(0, 0.0f, 0.5f), AimDirection(45.0f, 0.0f)));
+}
+
+TEST_CASE("Aim and motion settings survive a save and load", "[dmx][emitter][aim]") {
+    ShowFixture f;
+    auto* s = AsColdSpark(f.Add(ColdSpark("EmitterHeads=\"3\" EmitterFixedTilt=\"-20\" EmitterFixedPan=\"30\" EmitterAimPattern=\"3\" "
+                                          "EmitterPanChannel=\"1\" EmitterTiltChannel=\"1\" EmitterPanRange=\"270\" EmitterTiltRange=\"90\" "
+                                          "EmitterMotionResponse=\"450\"")));
+    std::string xml = Serialize(s);
+    ShowFixture f2;
+    auto* back = AsColdSpark(f2.Add(xml));
+    CHECK(back->GetFixedTilt() == Approx(-20.0f));
+    CHECK(back->GetFixedPan() == Approx(30.0f));
+    CHECK(back->GetAimPattern() == DmxEmitter::AimPattern::Alternate);
+    CHECK(back->HasPanChannel());
+    CHECK(back->HasTiltChannel());
+    CHECK(back->GetPanRange() == Approx(270.0f));
+    CHECK(back->GetTiltRange() == Approx(90.0f));
+    CHECK(back->GetMotionResponseMs() == 450);
+    CHECK(back->GetChanCount() == 12);
+    CHECK(Serialize(back) == xml);
+
+    ShowFixture f3;
+    auto* bad = AsFountain(f3.Add(Fountain("EmitterAimPattern=\"17\" EmitterFixedTilt=\"500\"")));
+    CHECK(bad->GetAimPattern() == DmxEmitter::AimPattern::Same);
+    CHECK(bad->GetFixedTilt() == Approx(85.0f));
+}
+
+TEST_CASE("Fountain stream style survives a save and load", "[dmx][fountain]") {
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("FountainStream=\"1\"")));
+    CHECK(fn->GetStreamStyle() == DmxFountain::StreamStyle::Laminar);
+    ShowFixture f2;
+    auto* back = AsFountain(f2.Add(Serialize(fn)));
+    CHECK(back->GetStreamStyle() == DmxFountain::StreamStyle::Laminar);
+    ShowFixture f3;
+    CHECK(AsFountain(f3.Add(Fountain("FountainStream=\"9\"")))->GetStreamStyle() == DmxFountain::StreamStyle::Spray);
+    CHECK(AsFountain(f3.Add(Fountain("")))->GetStreamStyle() == DmxFountain::StreamStyle::Spray);
+}

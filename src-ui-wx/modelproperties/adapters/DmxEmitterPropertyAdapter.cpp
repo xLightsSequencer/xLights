@@ -19,6 +19,9 @@
 static const char* EMITTER_ARRANGEMENT_VALUES[] = { "Line", "Ring" };
 static wxPGChoices EMITTER_ARRANGEMENT(wxArrayString(2, EMITTER_ARRANGEMENT_VALUES));
 
+static const char* EMITTER_AIM_VALUES[] = { "Same", "Outward", "Inward", "Alternate" };
+static wxPGChoices EMITTER_AIM(wxArrayString(4, EMITTER_AIM_VALUES));
+
 DmxEmitterPropertyAdapter::DmxEmitterPropertyAdapter(Model& model)
     : DmxPropertyAdapter(model), _emitter(static_cast<DmxEmitter&>(model)) {}
 
@@ -35,6 +38,13 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
     p->SetEditor("CheckBox");
 
     AddChannelProperties(grid);
+
+    p = grid->Append(new wxBoolProperty("Pan Channel", "EmitterPanChannel", _emitter.HasPanChannel()));
+    p->SetEditor("CheckBox");
+    p->SetHelpString("A channel per " + head.Lower() + " that turns it about the vertical. 128 is the fixed aim.");
+    p = grid->Append(new wxBoolProperty("Tilt Channel", "EmitterTiltChannel", _emitter.HasTiltChannel()));
+    p->SetEditor("CheckBox");
+    p->SetHelpString("A channel per " + head.Lower() + " that leans it away from its fixed tilt. 128 is the fixed aim. Tilt alone is a swing nozzle.");
 
     wxPGChoices layouts;
     layouts.Add("Per " + head);
@@ -74,6 +84,51 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
     p->SetAttribute("Step", 0.5);
     p->SetEditor("SpinCtrl");
     p->SetHelpString("Full width of the spray cone in degrees.");
+
+    p = grid->Append(new wxFloatProperty("Fixed Tilt", "EmitterFixedTilt", _emitter.GetFixedTilt()));
+    p->SetAttribute("Min", -85.0);
+    p->SetAttribute("Max", 85.0);
+    p->SetAttribute("Precision", 1);
+    p->SetAttribute("Step", 1.0);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Degrees each " + head.Lower() + " leans from vertical. Leaning jets fly lower and further, e.g. jets that leap from one basin to the next.");
+
+    p = grid->Append(new wxFloatProperty("Fixed Pan", "EmitterFixedPan", _emitter.GetFixedPan()));
+    p->SetAttribute("Min", -360.0);
+    p->SetAttribute("Max", 360.0);
+    p->SetAttribute("Precision", 1);
+    p->SetAttribute("Step", 5.0);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Direction of the lean in degrees: 0 is to the right, 90 toward the front.");
+
+    p = grid->Append(new wxEnumProperty("Aim Pattern", "EmitterAimPattern", EMITTER_AIM, static_cast<int>(_emitter.GetAimPattern())));
+    p->SetHelpString("Same: every " + head.Lower() + " leans the same way. Outward/Inward: away from or toward the middle of the line or ring. Alternate: every other one turned around.");
+
+    if (_emitter.HasPanChannel()) {
+        p = grid->Append(new wxFloatProperty("Pan Range", "EmitterPanRange", _emitter.GetPanRange()));
+        p->SetAttribute("Min", 0.0);
+        p->SetAttribute("Max", 720.0);
+        p->SetAttribute("Precision", 0);
+        p->SetAttribute("Step", 5.0);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Degrees the pan channel covers from 0 to 255, centred on the fixed aim.");
+    }
+    if (_emitter.HasTiltChannel()) {
+        p = grid->Append(new wxFloatProperty("Tilt Range", "EmitterTiltRange", _emitter.GetTiltRange()));
+        p->SetAttribute("Min", 0.0);
+        p->SetAttribute("Max", 170.0);
+        p->SetAttribute("Precision", 0);
+        p->SetAttribute("Step", 5.0);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Degrees the tilt channel covers from 0 to 255, centred on the fixed tilt.");
+    }
+    if (_emitter.HasPanChannel() || _emitter.HasTiltChannel()) {
+        p = grid->Append(new wxUIntProperty("Motion Response (ms)", "EmitterMotionResponse", _emitter.GetMotionResponseMs()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 30000);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Time for the " + head.Lower() + " to move across its whole pan or tilt range.");
+    }
 
     AddLookProperties(grid);
 
@@ -127,6 +182,38 @@ int DmxEmitterPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gri
     } else if (name == "EmitterSprayAngle") {
         _emitter.SetSprayAngle((float)event.GetPropertyValue().GetDouble());
         LookChanged("DmxEmitterPropertyAdapter::EmitterSprayAngle");
+        return 0;
+    } else if (name == "EmitterPanChannel") {
+        _emitter.SetHasPanChannel(event.GetPropertyValue().GetBool());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterPanChannel");
+        return 0;
+    } else if (name == "EmitterTiltChannel") {
+        _emitter.SetHasTiltChannel(event.GetPropertyValue().GetBool());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterTiltChannel");
+        return 0;
+    } else if (name == "EmitterFixedTilt") {
+        _emitter.SetFixedTilt((float)event.GetPropertyValue().GetDouble());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterFixedTilt");
+        return 0;
+    } else if (name == "EmitterFixedPan") {
+        _emitter.SetFixedPan((float)event.GetPropertyValue().GetDouble());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterFixedPan");
+        return 0;
+    } else if (name == "EmitterAimPattern") {
+        _emitter.SetAimPattern(static_cast<DmxEmitter::AimPattern>(event.GetPropertyValue().GetLong()));
+        LookChanged("DmxEmitterPropertyAdapter::EmitterAimPattern");
+        return 0;
+    } else if (name == "EmitterPanRange") {
+        _emitter.SetPanRange((float)event.GetPropertyValue().GetDouble());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterPanRange");
+        return 0;
+    } else if (name == "EmitterTiltRange") {
+        _emitter.SetTiltRange((float)event.GetPropertyValue().GetDouble());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterTiltRange");
+        return 0;
+    } else if (name == "EmitterMotionResponse") {
+        _emitter.SetMotionResponseMs((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterMotionResponse");
         return 0;
     }
 

@@ -33,10 +33,11 @@ public:
 
     [[nodiscard]] int GetHeightChannel(int head) const { return GroupChannel(head, 0, 0); }
     [[nodiscard]] int GetHeightFineChannel(int head) const { return GroupChannel(head, 0, 1); }
-    [[nodiscard]] int GetArmChannel(int head) const { return _hasArm ? GroupChannel(head, 1, 0) : -1; }
+    [[nodiscard]] int GetArmChannel(int head) const { return GetRoleChannel(head, ChannelRole::Gate); }
 
     [[nodiscard]] std::string GetHeadLabel() const override { return "Head"; }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Cold spark"; }
+    [[nodiscard]] float GetDrag() const override { return kSparkDrag; }
 
     // Spark colour and alpha for a spark that has used `lifeFraction` (0..1) of its burn time.
     static xlColor SparkColor(float lifeFraction);

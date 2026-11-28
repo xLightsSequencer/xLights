@@ -212,8 +212,17 @@ namespace XmlNodeKeys {
     constexpr auto EmitterHeightGammaAttribute    = "EmitterHeightGamma";
     constexpr auto EmitterResponseAttribute       = "EmitterResponse";
     constexpr auto EmitterSprayAngleAttribute     = "EmitterSprayAngle";
+    constexpr auto EmitterFixedTiltAttribute      = "EmitterFixedTilt";
+    constexpr auto EmitterFixedPanAttribute       = "EmitterFixedPan";
+    constexpr auto EmitterAimPatternAttribute     = "EmitterAimPattern";
+    constexpr auto EmitterPanChannelAttribute     = "EmitterPanChannel";
+    constexpr auto EmitterTiltChannelAttribute    = "EmitterTiltChannel";
+    constexpr auto EmitterPanRangeAttribute       = "EmitterPanRange";
+    constexpr auto EmitterTiltRangeAttribute      = "EmitterTiltRange";
+    constexpr auto EmitterMotionResponseAttribute = "EmitterMotionResponse";
     constexpr auto FountainValveAttribute         = "FountainValve";
     constexpr auto FountainColorAttribute         = "FountainColor";
+    constexpr auto FountainStreamAttribute        = "FountainStream";
     constexpr auto ColdSparkArmAttribute          = "ColdSparkArm";
     constexpr auto ColdSparkBurnTimeAttribute     = "ColdSparkBurnTime";
 
