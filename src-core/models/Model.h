@@ -236,6 +236,9 @@ public:
         return DEFAULT_BUFFER_STYLES;
     };
     virtual const std::string AdjustBufferStyle(const std::string &style) const;
+    // Whether a render buffer of this style routes pixels through the DMX
+    // colour handling (only the first pixel counts) rather than storing them.
+    [[nodiscard]] virtual bool IsDmxBufferStyle(const std::string& style) const;
     virtual void GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform, int& BufferWi, int& BufferHi, int stagger) const;
     virtual void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
         std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger, bool deep = false) const;

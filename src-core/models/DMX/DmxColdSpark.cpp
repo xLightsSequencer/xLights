@@ -48,9 +48,11 @@ void DmxColdSpark::SetBurnTimeMs(int ms) {
 
 std::vector<DmxEmitter::ChannelGroup> DmxColdSpark::GetChannelGroups() const {
     std::vector<ChannelGroup> g;
-    g.push_back(_height16Bit ? ChannelGroup{ { "Height", "-Height Fine" } } : ChannelGroup{ { "Height" } });
+    using R = ChannelRole;
+    g.push_back(_height16Bit ? ChannelGroup{ { "Height", "-Height Fine" }, { R::Height, R::HeightFine } }
+                             : ChannelGroup{ { "Height" }, { R::Height } });
     if (_hasArm) {
-        g.push_back({ { "Arm" } });
+        g.push_back({ { "Arm" }, { R::Gate } });
     }
     return g;
 }

@@ -22,7 +22,67 @@
 
 namespace {
 constexpr float kPi = 3.14159265358979f;
+
+// Render-buffer node for one emitter channel. A buffer pixel's colour becomes
+// this channel's single value according to the channel's job, so in the
+// "Per Head" style one pixel per head drives height, lights and valve
+// together. A grey pixel (what the DMX effect writes) passes through every
+// level kind unchanged.
+class EmitterChannelNode : public NodeBaseClass {
+public:
+    enum class Kind { Level, Red, Green, Blue, White, Gate };
+
+    EmitterChannelNode(const NodeBaseClass& src, Kind kind) :
+        NodeBaseClass(src), _kind(kind) {
+        chanCnt = NODE_SINGLE_COLOR_CHAN_CNT;
+    }
+
+    void SetColor(const xlColor& color) override {
+        uint8_t v = 0;
+        switch (_kind) {
+        case Kind::Level:
+            v = std::max(color.red, std::max(color.green, color.blue));
+            break;
+        case Kind::Red:
+            v = color.red;
+            break;
+        case Kind::Green:
+            v = color.green;
+            break;
+        case Kind::Blue:
+            v = color.blue;
+            break;
+        case Kind::White:
+            v = std::min(color.red, std::min(color.green, color.blue));
+            break;
+        case Kind::Gate:
+            v = (color.red | color.green | color.blue) ? 255 : 0;
+            break;
+        }
+        c[0] = c[1] = c[2] = v;
+    }
+    void SetFromChannels(const unsigned char* buf) override {
+        c[0] = c[1] = c[2] = buf[0];
+    }
+    void GetForChannels(unsigned char* buf) const override {
+        buf[0] = c[0];
+    }
+    void GetColor(xlColor& color) const override {
+        color.Set(c[0], c[0], c[0]);
+    }
+    const std::string& GetNodeType() const override {
+        return WHITE;
+    }
+    NodeBaseClass* clone() const override {
+        return new EmitterChannelNode(*this);
+    }
+
+private:
+    Kind _kind;
+};
 } // namespace
+
+const std::string DmxEmitter::PER_HEAD_BUFFER_STYLE = "Per Head";
 
 DmxEmitter::DmxEmitter(const ModelManager& manager, int defaultHeads, float defaultMaxHeight,
                        int defaultResponseMs, float defaultSprayAngle) :
@@ -113,6 +173,74 @@ int DmxEmitter::GroupChannel(int head, int group, int sub) const {
     // Grouped: every head's first function, then every head's second, ...
     // Matches installs where pumps and lights are on separate DMX decoders.
     return before * _numHeads + head * width + sub;
+}
+
+std::vector<DmxEmitter::ChannelInfo> DmxEmitter::GetChannelInfo() const {
+    std::vector<ChannelInfo> info(ComputeChannelCount());
+    const auto groups = GetChannelGroups();
+    for (int h = 0; h < _numHeads; ++h) {
+        for (int g = 0; g < (int)groups.size(); ++g) {
+            for (int s = 0; s < (int)groups[g].names.size(); ++s) {
+                int idx = GroupChannel(h, g, s);
+                if (idx >= 0 && idx < (int)info.size()) {
+                    info[idx].head = h;
+                    info[idx].role = s < (int)groups[g].roles.size() ? groups[g].roles[s] : ChannelRole::Height;
+                }
+            }
+        }
+    }
+    return info;
+}
+
+const std::vector<std::string>& DmxEmitter::GetBufferStyles() const {
+    static const std::vector<std::string> styles = [] {
+        std::vector<std::string> s = Model::DEFAULT_BUFFER_STYLES;
+        s.insert(s.begin() + 1, PER_HEAD_BUFFER_STYLE);
+        return s;
+    }();
+    return styles;
+}
+
+bool DmxEmitter::IsDmxBufferStyle(const std::string& style) const {
+    return style != PER_HEAD_BUFFER_STYLE;
+}
+
+void DmxEmitter::GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform,
+                               int& BufferWi, int& BufferHi, int stagger) const {
+    if (type == PER_HEAD_BUFFER_STYLE) {
+        BufferHi = 1;
+        BufferWi = _numHeads;
+        return;
+    }
+    DmxModel::GetBufferSize(type, camera, transform, BufferWi, BufferHi, stagger);
+}
+
+void DmxEmitter::InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                                       std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger, bool deep) const {
+    using Kind = EmitterChannelNode::Kind;
+    const bool perHead = type == PER_HEAD_BUFFER_STYLE;
+    const auto info = GetChannelInfo();
+    BufferHi = 1;
+    BufferWi = perHead ? _numHeads : (int)Nodes.size();
+    for (size_t cur = 0; cur < Nodes.size(); ++cur) {
+        const ChannelInfo ci = cur < info.size() ? info[cur] : ChannelInfo();
+        Kind kind = Kind::Level;
+        switch (ci.role) {
+        case ChannelRole::Red: kind = Kind::Red; break;
+        case ChannelRole::Green: kind = Kind::Green; break;
+        case ChannelRole::Blue: kind = Kind::Blue; break;
+        case ChannelRole::White: kind = Kind::White; break;
+        // Outside "Per Head" the valve/arm keeps the raw level, so a value
+        // set with the DMX effect reaches the controller unchanged.
+        case ChannelRole::Gate: kind = perHead ? Kind::Gate : Kind::Level; break;
+        default: break;
+        }
+        newNodes.push_back(NodeBaseClassPtr(new EmitterChannelNode(*Nodes[cur], kind)));
+        for (auto& coord : newNodes.back()->Coords) {
+            coord.bufX = perHead ? std::max(0, ci.head) : (int)cur;
+            coord.bufY = 0;
+        }
+    }
 }
 
 float DmxEmitter::ReadHeightCommand(int coarse, int fine) const {

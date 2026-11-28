@@ -2309,6 +2309,7 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
             inf->buffer.Nodes.clear();
             model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
         }
+        inf->buffer.dmx_buffer = model->IsDmxBufferStyle(tt);
 
         ComputeSubBuffer(subBuffer, inf->buffer.Nodes,
                          inf->BufferWi, inf->BufferHt,

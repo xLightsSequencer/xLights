@@ -1400,6 +1400,11 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // unresolvable model.
 - (NSArray<NSString*>*)statesForRow:(int)rowIndex atIndex:(int)effectIndex;
 
+// Render styles the row's own model (or submodel / group) offers, from
+// Model::GetBufferStyles — the same list desktop's BufferPanel shows
+// (BufferPanel::UpdateBufferStyles). Empty on unresolvable model.
+- (NSArray<NSString*>*)bufferStylesForRow:(int)rowIndex atIndex:(int)effectIndex;
+
 // Settings a freshly-created effect of `effectName` should start with
 // on `rowIndex`, as a comma-separated settings string ("" for most
 // effects). Desktop does this in each panel's `SetDefaultParameters`;

@@ -47,14 +47,16 @@ void DmxFountain::SetColorMode(ColorMode m) {
 
 std::vector<DmxEmitter::ChannelGroup> DmxFountain::GetChannelGroups() const {
     std::vector<ChannelGroup> g;
-    g.push_back(_height16Bit ? ChannelGroup{ { "Height", "-Height Fine" } } : ChannelGroup{ { "Height" } });
+    using R = ChannelRole;
+    g.push_back(_height16Bit ? ChannelGroup{ { "Height", "-Height Fine" }, { R::Height, R::HeightFine } }
+                             : ChannelGroup{ { "Height" }, { R::Height } });
     if (_hasValve) {
-        g.push_back({ { "Valve" } });
+        g.push_back({ { "Valve" }, { R::Gate } });
     }
     if (_colorMode == ColorMode::RGB) {
-        g.push_back({ { "Red", "Green", "Blue" } });
+        g.push_back({ { "Red", "Green", "Blue" }, { R::Red, R::Green, R::Blue } });
     } else if (_colorMode == ColorMode::RGBW) {
-        g.push_back({ { "Red", "Green", "Blue", "White" } });
+        g.push_back({ { "Red", "Green", "Blue", "White" }, { R::Red, R::Green, R::Blue, R::White } });
     }
     return g;
 }

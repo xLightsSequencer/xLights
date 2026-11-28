@@ -15,6 +15,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  valve and RGB/RGBW light channels, previewed as a water spray
     -enh (dkulp)                 New DMX Cold Spark model: a line or ring of cold spark machines with an optional arm
                                  channel, previewed as sparks that hang, drift down and burn out
+    -enh (dkulp)                 DMX Fountain and Cold Spark models have a "Per Head" render style so pixel effects
+                                 (Bars, Shimmer, Single Strand, ...) can drive the heads: brightness sets the height,
+                                 colour sets the lights, and a lit pixel opens the valve / arms the machine
+    -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
+                                 fixed three
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
     -enh (dkulp)                 Export a model or model group as an fseq that holds only its channels (row
                                  heading Export menus, desktop and iPad)

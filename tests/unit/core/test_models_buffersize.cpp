@@ -44,6 +44,8 @@ struct ShowFixture {
         // One white channel lighting several cells, as a dumb string drawn as a shape
         Add(R"(<model name="CustomSingle" DisplayAs="Custom" CustomWidth="3" CustomHeight="2" CustomModel="1,1,1;1,,1" StringType="Single Color White" StartChannel="1" WorldPosX="80" WorldPosY="450"/>)");
         Add(R"(<model name="Custom3D" DisplayAs="Custom" CustomWidth="3" CustomHeight="2" Depth="2" CMDepth="2" CustomModel="1,,2;3,4,5|6,7,;,8," StartChannel="1" WorldPosX="120" WorldPosY="450"/>)");
+        Add(R"(<model name="Fountain" DisplayAs="DmxFountain" EmitterHeads="5" FountainValve="1" EmitterChannelLayout="1" StringType="Single Color White" StartChannel="1" WorldPosX="600" WorldPosY="450"/>)");
+        Add(R"(<model name="Sparks" DisplayAs="DmxColdSpark" EmitterHeads="3" StringType="Single Color White" StartChannel="1" WorldPosX="700" WorldPosY="450"/>)");
         mm.RecalcStartChannels();
     }
 
@@ -101,7 +103,7 @@ const char* kTransforms[] = { "None", "Rotate CC 90", "Rotate CW 90", "Rotate 18
 TEST_CASE("Model buffer size matches the buffer built for every style", "[models][buffersize]") {
     ShowFixture f;
     f.Populate();
-    for (const char* name : { "Line", "Matrix", "Tree", "Star", "Arches", "Arch1", "Circle", "Custom", "CustomSingle", "Custom3D" }) {
+    for (const char* name : { "Line", "Matrix", "Tree", "Star", "Arches", "Arch1", "Circle", "Custom", "CustomSingle", "Custom3D", "Fountain", "Sparks" }) {
         Model* m = f.mm.GetModel(name);
         REQUIRE(m != nullptr);
         for (const auto& style : m->GetBufferStyles()) {

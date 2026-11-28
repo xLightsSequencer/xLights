@@ -1919,6 +1919,10 @@ void Model::ApplyTransform(const std::string& type,
     }
 }
 
+bool Model::IsDmxBufferStyle(const std::string& style) const {
+    return IsDmxDisplayType(DisplayAs);
+}
+
 const std::string Model::AdjustBufferStyle(const std::string &style) const {
     auto styles = GetBufferStyles();
     if (std::find(styles.begin(), styles.end(), style) == styles.end()) {

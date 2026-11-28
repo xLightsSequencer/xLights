@@ -4321,6 +4321,8 @@ class SequencerViewModel {
         switch source {
         case "states":
             return document.states(forRow: row, at: idx)
+        case "bufferStyles":
+            return document.bufferStyles(forRow: row, at: idx)
         case "faces":
             return document.faces(forRow: row, at: idx)
         case "modelNodeNames":

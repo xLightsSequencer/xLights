@@ -29,6 +29,14 @@ class DmxEmitter : public DmxModel {
 public:
     enum class ChannelLayout { PerHead = 0, Grouped = 1 };
     enum class Arrangement { Line = 0, Ring = 1 };
+    // What a channel does, which decides how a pixel colour drives it in the
+    // "Per Head" buffer style.
+    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White };
+
+    // Buffer style where each buffer pixel is one head: its brightness is the
+    // height, its colour the lights, and any lit pixel opens the valve / arms
+    // the machine. Lets ordinary pixel effects choreograph the heads.
+    static const std::string PER_HEAD_BUFFER_STYLE;
 
     static constexpr int kMaxHeads = 128;
 
@@ -72,6 +80,20 @@ public:
     [[nodiscard]] std::vector<std::string> GenerateNodeNames() const override;
     virtual std::list<std::string> CheckModelSettings() override;
 
+    // Head and role of each channel, indexed by 0-based channel.
+    struct ChannelInfo {
+        int head = -1;
+        ChannelRole role = ChannelRole::Height;
+    };
+    [[nodiscard]] std::vector<ChannelInfo> GetChannelInfo() const;
+
+    [[nodiscard]] const std::vector<std::string>& GetBufferStyles() const override;
+    [[nodiscard]] bool IsDmxBufferStyle(const std::string& style) const override;
+    void GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform,
+                       int& BufferWi, int& BufferHi, int stagger) const override;
+    void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                               std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger, bool deep = false) const override;
+
     virtual void DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
                                       xlGraphicsProgram* solidProgram, xlGraphicsProgram* transparentProgram, bool is_3d = false,
                                       const xlColor* color = nullptr, bool allowSelected = false, bool wiring = false,
@@ -85,6 +107,7 @@ protected:
     // front of the head prefix.
     struct ChannelGroup {
         std::vector<std::string> names;
+        std::vector<ChannelRole> roles; // one per name
     };
     // The groups every head has, in channel order. In the grouped layout all
     // heads' first group comes first, then all heads' second group, and so on.
