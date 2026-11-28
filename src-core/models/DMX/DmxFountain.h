@@ -1,0 +1,57 @@
+#pragma once
+
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "DmxEmitter.h"
+
+// A row or ring of water jets. Each nozzle has a variable-height pump channel
+// (8 or 16 bit), an optional on/off valve and optional RGB(W) lights, and the
+// preview draws the water as ballistic drops coloured by the lights.
+class DmxFountain : public DmxEmitter {
+public:
+    enum class ColorMode { None = 0, RGB = 1, RGBW = 2 };
+
+    // 0-based channel (node) indexes for one nozzle; -1 when not present.
+    struct NozzleChannels {
+        int height = -1;
+        int heightFine = -1;
+        int valve = -1;
+        int red = -1;
+        int green = -1;
+        int blue = -1;
+        int white = -1;
+    };
+
+    DmxFountain(const ModelManager& manager);
+    virtual ~DmxFountain();
+
+    void Accept(BaseObjectVisitor& visitor) const override { return visitor.Visit(*this); }
+
+    [[nodiscard]] bool HasValve() const { return _hasValve; }
+    [[nodiscard]] ColorMode GetColorMode() const { return _colorMode; }
+    void SetHasValve(bool b);
+    void SetColorMode(ColorMode m);
+
+    [[nodiscard]] NozzleChannels GetNozzleChannels(int nozzle) const;
+
+    [[nodiscard]] std::string GetHeadLabel() const override { return "Nozzle"; }
+    [[nodiscard]] std::string GetTypeLabel() const override { return "Fountain"; }
+
+protected:
+    [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
+    [[nodiscard]] HeadState ReadHeadState(int head) const override;
+    [[nodiscard]] int64_t GetMaxParticleLifeMs() const override;
+    void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const override;
+
+private:
+    bool _hasValve = false;
+    ColorMode _colorMode = ColorMode::RGB;
+};

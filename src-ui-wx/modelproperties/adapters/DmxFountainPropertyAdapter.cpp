@@ -1,0 +1,43 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include <wx/propgrid/propgrid.h>
+#include <wx/propgrid/advprops.h>
+
+#include "DmxFountainPropertyAdapter.h"
+#include "models/DMX/DmxFountain.h"
+
+static const char* FOUNTAIN_COLOR_VALUES[] = { "None", "RGB", "RGBW" };
+static wxPGChoices FOUNTAIN_COLOR(wxArrayString(3, FOUNTAIN_COLOR_VALUES));
+
+DmxFountainPropertyAdapter::DmxFountainPropertyAdapter(Model& model)
+    : DmxEmitterPropertyAdapter(model), _fountain(static_cast<DmxFountain&>(model)) {}
+
+void DmxFountainPropertyAdapter::AddChannelProperties(wxPropertyGridInterface* grid) {
+    wxPGProperty* p = grid->Append(new wxBoolProperty("Valve Channel", "FountainValve", _fountain.HasValve()));
+    p->SetEditor("CheckBox");
+    p->SetHelpString("An on/off channel per nozzle. 128 and above opens the valve.");
+
+    grid->Append(new wxEnumProperty("Lights", "FountainColor", FOUNTAIN_COLOR, static_cast<int>(_fountain.GetColorMode())));
+}
+
+int DmxFountainPropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
+    const wxString name = event.GetPropertyName();
+    if (name == "FountainValve") {
+        _fountain.SetHasValve(event.GetPropertyValue().GetBool());
+        ChannelMapChanged("DmxFountainPropertyAdapter::FountainValve");
+        return 0;
+    } else if (name == "FountainColor") {
+        _fountain.SetColorMode(static_cast<DmxFountain::ColorMode>(event.GetPropertyValue().GetLong()));
+        ChannelMapChanged("DmxFountainPropertyAdapter::FountainColor");
+        return 0;
+    }
+    return -1;
+}

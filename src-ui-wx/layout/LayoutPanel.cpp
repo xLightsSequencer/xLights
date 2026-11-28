@@ -524,6 +524,8 @@ const long LayoutPanel::ID_ADD_OBJECT_MESH = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_MOVING_HEAD = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_MOVING_HEAD_ADV = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_GENERAL = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_FOUNTAIN = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_COLD_SPARK = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SKULL = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO_3D = wxNewId();
@@ -10238,6 +10240,8 @@ void LayoutPanel::DisplayAddDmxPopup() {
     AddObjectButton(mnuObjects, ID_ADD_DMX_GENERAL, "General", add_dmx_general_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODLIGHT, "Floodlight", add_dmx_floodlight_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODAREA, "Area Flood", add_dmx_floodlight_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_FOUNTAIN, "Fountain", add_dmx_general_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_COLD_SPARK, "Cold Spark", add_dmx_general_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD_ADV, "Moving Head Adv", dmx_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD, "Moving Head", add_dmx_moving_head_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_SERVO, "Servo", add_dmx_servo_xpm);
@@ -10266,6 +10270,16 @@ void LayoutPanel::OnAddDmxPopup(wxCommandEvent& event)
     else if (id == ID_ADD_DMX_GENERAL) {
         spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_GENERAL");
         selectedDmxModelType = "DmxGeneral";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_FOUNTAIN) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_FOUNTAIN");
+        selectedDmxModelType = "DmxFountain";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_COLD_SPARK) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_COLD_SPARK");
+        selectedDmxModelType = "DmxColdSpark";
         object_created = true;
     }
     else if (id == ID_ADD_DMX_FLOODAREA) {

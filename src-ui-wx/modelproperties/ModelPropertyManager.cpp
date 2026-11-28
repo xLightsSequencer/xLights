@@ -30,6 +30,8 @@
 #include "adapters/PolyLinePropertyAdapter.h"
 #include "adapters/MultiPointPropertyAdapter.h"
 #include "adapters/DmxPropertyAdapter.h"
+#include "adapters/DmxFountainPropertyAdapter.h"
+#include "adapters/DmxColdSparkPropertyAdapter.h"
 #include "adapters/DmxGeneralPropertyAdapter.h"
 #include "adapters/DmxFloodlightPropertyAdapter.h"
 #include "adapters/DmxMovingHeadPropertyAdapter.h"
@@ -85,6 +87,10 @@ std::unique_ptr<ModelPropertyAdapter> ModelPropertyManager::CreateAdapter(Model&
         case DisplayAsType::DmxFloodArea:
         case DisplayAsType::DmxFloodlight:
             return std::make_unique<DmxFloodlightPropertyAdapter>(model);
+        case DisplayAsType::DmxFountain:
+            return std::make_unique<DmxFountainPropertyAdapter>(model);
+        case DisplayAsType::DmxColdSpark:
+            return std::make_unique<DmxColdSparkPropertyAdapter>(model);
         case DisplayAsType::DmxGeneral:
             return std::make_unique<DmxGeneralPropertyAdapter>(model);
         case DisplayAsType::DmxMovingHead:

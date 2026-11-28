@@ -1,0 +1,55 @@
+#pragma once
+
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "DmxEmitter.h"
+
+// A row or ring of cold spark machines. Each head has an output/height channel
+// (8 or 16 bit) and an optional arm channel (the heat or safety channel most
+// machines need before they fire). The preview draws sparks that slow in the
+// air, drift down and burn out.
+class DmxColdSpark : public DmxEmitter {
+public:
+    // Air drag on a spark (1/s). Terminal fall speed is g / k, about 6 m/s.
+    static constexpr float kSparkDrag = 1.6f;
+
+    DmxColdSpark(const ModelManager& manager);
+    virtual ~DmxColdSpark();
+
+    void Accept(BaseObjectVisitor& visitor) const override { return visitor.Visit(*this); }
+
+    [[nodiscard]] bool HasArm() const { return _hasArm; }
+    [[nodiscard]] int GetBurnTimeMs() const { return _burnTimeMs; }
+    void SetHasArm(bool b);
+    void SetBurnTimeMs(int ms);
+
+    [[nodiscard]] int GetHeightChannel(int head) const { return GroupChannel(head, 0, 0); }
+    [[nodiscard]] int GetHeightFineChannel(int head) const { return GroupChannel(head, 0, 1); }
+    [[nodiscard]] int GetArmChannel(int head) const { return _hasArm ? GroupChannel(head, 1, 0) : -1; }
+
+    [[nodiscard]] std::string GetHeadLabel() const override { return "Head"; }
+    [[nodiscard]] std::string GetTypeLabel() const override { return "Cold spark"; }
+
+    // Spark colour and alpha for a spark that has used `lifeFraction` (0..1) of its burn time.
+    static xlColor SparkColor(float lifeFraction);
+
+protected:
+    [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
+    [[nodiscard]] HeadState ReadHeadState(int head) const override;
+    [[nodiscard]] int64_t GetMaxParticleLifeMs() const override;
+    void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const override;
+    [[nodiscard]] float GetPointScale() const override { return 0.8f; }
+    [[nodiscard]] xlColor GetGuideColor() const override { return xlColor(255, 170, 60, 80); }
+
+private:
+    bool _hasArm = true;
+    int _burnTimeMs = 1500;
+};

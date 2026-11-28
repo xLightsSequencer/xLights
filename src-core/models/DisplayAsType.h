@@ -28,6 +28,8 @@ enum class DisplayAsType {
     DmxMovingHeadAdv,
     DmxFloodArea,
     DmxFloodlight,
+    DmxFountain,
+    DmxColdSpark,
     DmxGeneral,
     DmxServo,
     DmxServo3d,

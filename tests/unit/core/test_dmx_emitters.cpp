@@ -1,0 +1,501 @@
+#include <cmath>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <pugixml.hpp>
+
+#include "XmlSerializer/XmlSerializer.h"
+#include "models/DMX/DmxColdSpark.h"
+#include "models/DMX/DmxFountain.h"
+#include "models/DMX/EmitterPhysics.h"
+#include "models/Model.h"
+#include "models/ModelManager.h"
+#include "outputs/OutputManager.h"
+
+using Catch::Approx;
+
+namespace {
+
+struct ShowFixture {
+    OutputManager om;
+    ModelManager mm{ &om };
+
+    Model* Add(const std::string& xml) {
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(xml.c_str()));
+        Model* m = mm.createAndAddModel(doc.first_child(), 100, 100);
+        mm.RecalcStartChannels();
+        return m;
+    }
+};
+
+std::string Serialize(const Model* m) {
+    pugi::xml_document doc;
+    XmlSerializingVisitor v(&doc);
+    m->Accept(v);
+    std::ostringstream os;
+    doc.save(os, "", pugi::format_raw);
+    return os.str();
+}
+
+std::string Fountain(const std::string& attrs) {
+    return "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" " + attrs + "/>";
+}
+
+DmxFountain* AsFountain(Model* m) {
+    auto* f = dynamic_cast<DmxFountain*>(m);
+    REQUIRE(f != nullptr);
+    return f;
+}
+
+std::string ColdSpark(const std::string& attrs) {
+    return "<model name=\"S\" DisplayAs=\"DmxColdSpark\" StartChannel=\"1\" StringType=\"Single Color White\" " + attrs + "/>";
+}
+
+DmxColdSpark* AsColdSpark(Model* m) {
+    auto* s = dynamic_cast<DmxColdSpark*>(m);
+    REQUIRE(s != nullptr);
+    return s;
+}
+
+} // namespace
+
+// --- physics ---------------------------------------------------------------
+
+TEST_CASE("Fountain command follows the height curve", "[dmx][fountain]") {
+    using namespace EmitterPhysics;
+    CHECK(CommandFromValue(0, 255, 1.0f) == 0.0f);
+    CHECK(CommandFromValue(255, 255, 1.0f) == Approx(1.0f));
+    CHECK(CommandFromValue(300, 255, 1.0f) == Approx(1.0f));
+    CHECK(CommandFromValue(-4, 255, 1.0f) == 0.0f);
+    CHECK(CommandFromValue(51, 255, 1.0f) == Approx(0.2f));
+    CHECK(CommandFromValue(32768, 65535, 2.0f) == Approx(0.25f).epsilon(0.001));
+    // A bad curve falls back to linear rather than producing NaN.
+    CHECK(CommandFromValue(51, 255, 0.0f) == Approx(0.2f));
+}
+
+TEST_CASE("Fountain pump slews at the response rate", "[dmx][fountain]") {
+    using namespace EmitterPhysics;
+    CHECK(Slew(0.0f, 1.0f, 250.0, 1000.0f) == Approx(0.25f));
+    CHECK(Slew(1.0f, 0.0f, 250.0, 1000.0f) == Approx(0.75f));
+    CHECK(Slew(0.0f, 0.1f, 250.0, 1000.0f) == Approx(0.1f)); // no overshoot
+    CHECK(Slew(0.3f, 0.9f, 10.0, 0.0f) == Approx(0.9f));     // instant pump
+    CHECK(Slew(0.3f, 0.9f, -50.0, 1000.0f) == Approx(0.3f)); // time never runs backwards
+}
+
+TEST_CASE("Fountain ballistics reach the requested height", "[dmx][fountain]") {
+    using namespace EmitterPhysics;
+    for (float h : { 0.5f, 3.0f, 10.0f, 40.0f }) {
+        INFO(h);
+        float v0 = LaunchSpeed(h);
+        float t = FlightTime(h);
+        CHECK(HeightAt(v0, t / 2.0f) == Approx(h).epsilon(0.001));
+        CHECK(HeightAt(v0, t) == Approx(0.0f).margin(0.001));
+    }
+    CHECK(LaunchSpeed(0.0f) == 0.0f);
+    CHECK(FlightTime(-1.0f) == 0.0f);
+    // A 10 m jet stays up for about 2.86 s.
+    CHECK(FlightTime(10.0f) == Approx(2.856f).epsilon(0.01));
+}
+
+TEST_CASE("Fountain spray angle is the full cone width", "[dmx][fountain]") {
+    using namespace EmitterPhysics;
+    constexpr float kDeg = 3.14159265f / 180.0f;
+    CHECK(SprayHalfAngle(4.0f) == Approx(2.0f * kDeg));
+    CHECK(SprayHalfAngle(30.0f) == Approx(15.0f * kDeg));
+    // Zero still gives the drops a little spread so the jet is visible.
+    CHECK(SprayHalfAngle(0.0f) == Approx(0.25f * kDeg));
+    // The edge drop of a 4 degree cone on a 3 m jet lands about 0.42 m out.
+    float v0 = LaunchSpeed(3.0f);
+    float landing = v0 * std::sin(SprayHalfAngle(4.0f)) * FlightTime(3.0f);
+    CHECK(landing == Approx(0.42f).epsilon(0.02));
+}
+
+TEST_CASE("Fountain drop hash is deterministic and in range", "[dmx][fountain]") {
+    using namespace EmitterPhysics;
+    std::set<float> seen;
+    for (uint32_t a = 0; a < 4; ++a) {
+        for (int64_t b = -50; b < 50; ++b) {
+            for (uint32_t c = 0; c < 6; ++c) {
+                float v = Hash01(a, b, c);
+                CHECK(v >= 0.0f);
+                CHECK(v < 1.0f);
+                CHECK(v == Hash01(a, b, c));
+                seen.insert(v);
+            }
+        }
+    }
+    CHECK(seen.size() > 2000); // 2400 inputs, essentially no collisions
+}
+
+// --- jet history -------------------------------------------------------------
+
+TEST_CASE("Fountain history starts steady so a scrubbed-to jet is fully formed", "[dmx][fountain]") {
+    EmitterHistory h;
+    CHECK(h.Advance(10000, 0.8f, true, xlRED, 1000.0f, 3000));
+    float cmd = 0;
+    bool open = false;
+    xlColor c;
+    REQUIRE(h.StateAt(7000.0, 1000.0f, cmd, open, c));
+    CHECK(cmd == Approx(0.8f));
+    CHECK(open);
+    CHECK(c == xlRED);
+    REQUIRE(h.StateAt(10000.0, 1000.0f, cmd, open, c));
+    CHECK(cmd == Approx(0.8f));
+    CHECK_FALSE(h.StateAt(6999.0, 1000.0f, cmd, open, c));
+}
+
+TEST_CASE("Fountain history ramps the pump between frames", "[dmx][fountain]") {
+    EmitterHistory h;
+    h.Advance(0, 0.0f, true, xlBLUE, 1000.0f, 3000);
+    // Frame at 50 ms asks for full height; the pump needs 1 s to get there.
+    for (int64_t ms = 50; ms <= 1500; ms += 50) {
+        CHECK_FALSE(h.Advance(ms, 1.0f, true, xlBLUE, 1000.0f, 3000));
+    }
+    float cmd = 0;
+    bool open = false;
+    xlColor c;
+    REQUIRE(h.StateAt(50.0, 1000.0f, cmd, open, c));
+    CHECK(cmd == Approx(0.0f));
+    REQUIRE(h.StateAt(550.0, 1000.0f, cmd, open, c));
+    CHECK(cmd == Approx(0.5f));
+    REQUIRE(h.StateAt(575.0, 1000.0f, cmd, open, c)); // between frames
+    CHECK(cmd == Approx(0.525f));
+    REQUIRE(h.StateAt(1200.0, 1000.0f, cmd, open, c));
+    CHECK(cmd == Approx(1.0f));
+}
+
+TEST_CASE("Fountain history treats jumps as seeks", "[dmx][fountain]") {
+    EmitterHistory h;
+    h.Advance(1000, 0.0f, true, xlBLUE, 1000.0f, 3000);
+    CHECK_FALSE(h.Advance(1050, 1.0f, true, xlBLUE, 1000.0f, 3000));
+    CHECK(h.Advance(900, 1.0f, true, xlBLUE, 1000.0f, 3000));  // backwards
+    CHECK(h.Advance(1500, 0.5f, true, xlBLUE, 1000.0f, 3000)); // > 500 ms forward
+    float cmd = 0;
+    bool open = false;
+    xlColor c;
+    REQUIRE(h.StateAt(1000.0, 1000.0f, cmd, open, c));
+    CHECK(cmd == Approx(0.5f));
+}
+
+TEST_CASE("Fountain history redraw of the same frame picks up edited values", "[dmx][fountain]") {
+    EmitterHistory h;
+    h.Advance(0, 1.0f, true, xlBLUE, 0.0f, 3000);
+    h.Advance(50, 1.0f, true, xlBLUE, 0.0f, 3000);
+    size_t n = h.Samples().size();
+    h.Advance(50, 0.2f, false, xlGREEN, 0.0f, 3000);
+    CHECK(h.Samples().size() == n);
+    float cmd = 0;
+    bool open = true;
+    xlColor c;
+    REQUIRE(h.StateAt(50.0, 0.0f, cmd, open, c));
+    CHECK(cmd == Approx(0.2f));
+    CHECK_FALSE(open);
+    CHECK(c == xlGREEN);
+    REQUIRE(h.StateAt(25.0, 0.0f, cmd, open, c));
+    CHECK(cmd == Approx(1.0f));
+    CHECK(open);
+}
+
+TEST_CASE("Fountain history prunes old frames but keeps the cutoff covered", "[dmx][fountain]") {
+    EmitterHistory h;
+    h.Advance(0, 0.5f, true, xlBLUE, 0.0f, 1000);
+    for (int64_t ms = 50; ms <= 20000; ms += 50) {
+        h.Advance(ms, (ms / 50) % 2 ? 1.0f : 0.0f, true, xlBLUE, 0.0f, 1000);
+    }
+    CHECK(h.Samples().size() <= 1000 / 50 + 3);
+    float cmd = 0;
+    bool open = false;
+    xlColor c;
+    CHECK(h.StateAt(19000.0, 0.0f, cmd, open, c));
+    CHECK_FALSE(h.StateAt(18000.0, 0.0f, cmd, open, c));
+}
+
+// --- model -----------------------------------------------------------------
+
+TEST_CASE("Default fountain is five RGB nozzles", "[dmx][fountain]") {
+    ShowFixture f;
+    Model* m = f.mm.CreateDefaultModel("DmxFountain", "1");
+    REQUIRE(m != nullptr);
+    f.mm.AddModel(m);
+    auto* fn = AsFountain(m);
+    CHECK(fn->GetNumHeads() == 5);
+    CHECK(fn->GetChannelsPerHead() == 4);
+    CHECK(m->GetChanCount() == 20);
+    CHECK(m->IsDMXModel());
+    CHECK(m->GetNodeCount() == 20);
+}
+
+TEST_CASE("Fountain per-nozzle channel map", "[dmx][fountain]") {
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"3\" EmitterHeight16Bit=\"1\" FountainValve=\"1\" FountainColor=\"2\"")));
+    CHECK(fn->GetChannelsPerHead() == 7);
+    CHECK(fn->GetChanCount() == 21);
+    auto ch = fn->GetNozzleChannels(1);
+    CHECK(ch.height == 7);
+    CHECK(ch.heightFine == 8);
+    CHECK(ch.valve == 9);
+    CHECK(ch.red == 10);
+    CHECK(ch.green == 11);
+    CHECK(ch.blue == 12);
+    CHECK(ch.white == 13);
+    auto bad = fn->GetNozzleChannels(3);
+    CHECK(bad.height == -1);
+}
+
+TEST_CASE("Fountain grouped channel map", "[dmx][fountain]") {
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"4\" FountainValve=\"1\" FountainColor=\"1\" EmitterChannelLayout=\"1\"")));
+    CHECK(fn->GetChanCount() == 20);
+    auto ch = fn->GetNozzleChannels(2);
+    CHECK(ch.height == 2);
+    CHECK(ch.heightFine == -1);
+    CHECK(ch.valve == 6);
+    CHECK(ch.red == 8 + 2 * 3);
+    CHECK(ch.blue == 8 + 2 * 3 + 2);
+    CHECK(ch.white == -1);
+
+    // Every channel belongs to exactly one nozzle function.
+    std::set<int> used;
+    for (int i = 0; i < fn->GetNumHeads(); ++i) {
+        auto c = fn->GetNozzleChannels(i);
+        for (int idx : { c.height, c.valve, c.red, c.green, c.blue }) {
+            CHECK(used.insert(idx).second);
+        }
+    }
+    CHECK(used.size() == 20);
+    CHECK(*used.rbegin() == 19);
+}
+
+TEST_CASE("Fountain with no lights is just heights", "[dmx][fountain]") {
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"6\" FountainColor=\"0\"")));
+    CHECK(fn->GetChanCount() == 6);
+    CHECK(fn->GetNozzleChannels(5).height == 5);
+    CHECK(fn->GetNozzleChannels(5).red == -1);
+}
+
+TEST_CASE("Fountain names its channels", "[dmx][fountain]") {
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"2\" EmitterHeight16Bit=\"1\" FountainColor=\"0\"")));
+    auto names = fn->GenerateNodeNames();
+    REQUIRE(names.size() == 4);
+    CHECK(names[0] == "Nozzle 1 Height");
+    CHECK(names[1] == "-Nozzle 1 Height Fine");
+    CHECK(names[2] == "Nozzle 2 Height");
+    CHECK(fn->GetNodeName(2) == "Nozzle 2 Height");
+
+    ShowFixture f2;
+    auto* one = AsFountain(f2.Add(Fountain("EmitterHeads=\"1\" FountainValve=\"1\" FountainColor=\"1\"")));
+    auto n1 = one->GenerateNodeNames();
+    REQUIRE(n1.size() == 5);
+    CHECK(n1[0] == "Height");
+    CHECK(n1[1] == "Valve");
+    CHECK(n1[2] == "Red");
+}
+
+TEST_CASE("Fountain settings and edited node names survive a save and load", "[dmx][fountain]") {
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"3\" FountainValve=\"1\" FountainColor=\"0\" EmitterChannelLayout=\"1\" "
+                                         "EmitterArrangement=\"1\" EmitterMaxHeight=\"7.5\" EmitterHeightGamma=\"2\" "
+                                         "EmitterResponse=\"600\" EmitterSprayAngle=\"12\" NodeNames=\"Left,Middle,Right,LV,MV,RV\"")));
+    CHECK(fn->GetNodeName(0) == "Left");
+    std::string xml = Serialize(fn);
+
+    ShowFixture f2;
+    auto* back = AsFountain(f2.Add(xml));
+    CHECK(back->GetNumHeads() == 3);
+    CHECK(back->HasValve());
+    CHECK(back->GetColorMode() == DmxFountain::ColorMode::None);
+    CHECK(back->GetChannelLayout() == DmxFountain::ChannelLayout::Grouped);
+    CHECK(back->GetArrangement() == DmxFountain::Arrangement::Ring);
+    CHECK(back->GetMaxHeight() == Approx(7.5f));
+    CHECK(back->GetHeightGamma() == Approx(2.0f));
+    CHECK(back->GetResponseMs() == 600);
+    CHECK(back->GetSprayAngle() == Approx(12.0f));
+    CHECK(back->GetChanCount() == 6);
+    CHECK(back->GetNodeName(0) == "Left");
+    CHECK(back->GetNodeName(5) == "RV");
+    CHECK(Serialize(back) == xml);
+}
+
+TEST_CASE("Fountain channel count follows nozzle changes", "[dmx][fountain]") {
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"2\" FountainColor=\"1\"")));
+    CHECK(fn->GetNodeCount() == 8);
+    fn->SetNumHeads(5);
+    fn->Reinitialize();
+    CHECK(fn->GetDmxChannelCount() == 20);
+    CHECK(fn->GetNodeCount() == 20);
+    // Changing the channel map regenerates names instead of keeping stale ones.
+    CHECK(fn->GetNodeName(16) == "Nozzle 5 Height");
+
+    fn->SetNumHeads(0);
+    CHECK(fn->GetNumHeads() == 1);
+    fn->SetNumHeads(100000);
+    CHECK(fn->GetNumHeads() == DmxFountain::kMaxHeads);
+}
+
+TEST_CASE("Fountain ignores out-of-range enum values from a file", "[dmx][fountain]") {
+    ShowFixture f;
+    auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"2\" FountainColor=\"9\" EmitterChannelLayout=\"-3\" EmitterMaxHeight=\"-4\"")));
+    CHECK(fn->GetColorMode() == DmxFountain::ColorMode::None);
+    CHECK(fn->GetChannelLayout() == DmxFountain::ChannelLayout::PerHead);
+    CHECK(fn->GetMaxHeight() > 0.0f);
+    CHECK(fn->GetChanCount() == 2);
+}
+
+TEST_CASE("Fountain nozzles sit inside the model box", "[dmx][fountain]") {
+    ShowFixture f;
+    for (const char* arr : { "0", "1" }) {
+        auto* fn = AsFountain(f.Add(Fountain(std::string("EmitterHeads=\"7\" EmitterArrangement=\"") + arr + "\"")));
+        float lastX = -1.0f;
+        for (int i = 0; i < 7; ++i) {
+            float x = 0, z = 0;
+            fn->GetHeadPosition(i, x, z);
+            CHECK(x > -0.5f);
+            CHECK(x < 0.5f);
+            CHECK(z > -0.5f);
+            CHECK(z < 0.5f);
+            if (std::string(arr) == "0") {
+                CHECK(x > lastX);
+                CHECK(z == 0.0f);
+                lastX = x;
+            }
+        }
+    }
+}
+
+// --- cold spark --------------------------------------------------------------
+
+// Independent check of the closed-form drag ballistics: step the equations of
+// motion (dv/dt = -g - k v) numerically.
+static void IntegrateDrag(float vy, float vh, float k, float t, float& y, float& x) {
+    double vY = vy, vX = vh, Y = 0, X = 0;
+    const double dt = 1e-5;
+    for (double s = 0; s < t; s += dt) {
+        Y += vY * dt;
+        X += vX * dt;
+        vY += (-EmitterPhysics::kGravity - k * vY) * dt;
+        vX += (-k * vX) * dt;
+    }
+    y = (float)Y;
+    x = (float)X;
+}
+
+TEST_CASE("Spark drag ballistics match a numerical integration", "[dmx][coldspark]") {
+    using namespace EmitterPhysics;
+    const float k = DmxColdSpark::kSparkDrag;
+    for (float t : { 0.1f, 0.5f, 1.0f, 2.0f }) {
+        INFO(t);
+        float y, x;
+        IntegrateDrag(9.0f, 2.0f, k, t, y, x);
+        CHECK(DragHeightAt(9.0f, k, t) == Approx(y).margin(0.002));
+        CHECK(DragDistanceAt(2.0f, k, t) == Approx(x).margin(0.002));
+    }
+    // No drag falls back to the plain forms.
+    CHECK(DragHeightAt(5.0f, 0.0f, 0.4f) == Approx(HeightAt(5.0f, 0.4f)));
+    CHECK(DragLaunchSpeed(3.0f, 0.0f) == Approx(LaunchSpeed(3.0f)));
+}
+
+TEST_CASE("Spark launch speed reaches the requested height", "[dmx][coldspark]") {
+    using namespace EmitterPhysics;
+    const float k = DmxColdSpark::kSparkDrag;
+    for (float h : { 0.5f, 3.0f, 6.0f }) {
+        INFO(h);
+        float v0 = DragLaunchSpeed(h, k);
+        CHECK(v0 > LaunchSpeed(h)); // drag needs a harder launch
+        CHECK(DragApexHeight(v0, k) == Approx(h).epsilon(0.001));
+        float flight = DragFlightTime(v0, k);
+        CHECK(DragHeightAt(v0, k, flight) == Approx(0.0f).margin(0.001));
+        // Sparks hang: the trip takes longer than a drag-free one to the same height.
+        CHECK(flight > FlightTime(h));
+    }
+    CHECK(DragLaunchSpeed(0.0f, k) == 0.0f);
+    CHECK(DragFlightTime(0.0f, k) == 0.0f);
+}
+
+TEST_CASE("Spark colour cools and fades as it burns", "[dmx][coldspark]") {
+    xlColor start = DmxColdSpark::SparkColor(0.0f);
+    xlColor mid = DmxColdSpark::SparkColor(0.5f);
+    xlColor end = DmxColdSpark::SparkColor(1.0f);
+    CHECK(start.alpha == 255);
+    CHECK(start.blue > 180); // white-hot
+    CHECK(mid.alpha == 255);
+    CHECK(mid.blue < start.blue);
+    CHECK(end.alpha == 0);
+    CHECK(end.red > end.green);
+    CHECK(end.green > end.blue);
+    CHECK(DmxColdSpark::SparkColor(-1.0f) == start);
+}
+
+TEST_CASE("Default cold spark is two armed heads", "[dmx][coldspark]") {
+    ShowFixture f;
+    Model* m = f.mm.CreateDefaultModel("DmxColdSpark", "1");
+    REQUIRE(m != nullptr);
+    f.mm.AddModel(m);
+    auto* s = AsColdSpark(m);
+    CHECK(s->GetNumHeads() == 2);
+    CHECK(s->HasArm());
+    CHECK(m->GetChanCount() == 4);
+    CHECK(m->IsDMXModel());
+    CHECK(m->GetNodeName(0) == "Head 1 Height");
+    CHECK(m->GetNodeName(1) == "Head 1 Arm");
+    CHECK(m->GetNodeName(3) == "Head 2 Arm");
+}
+
+TEST_CASE("Cold spark channel maps", "[dmx][coldspark]") {
+    ShowFixture f;
+    auto* g = AsColdSpark(f.Add(ColdSpark("EmitterHeads=\"3\" EmitterChannelLayout=\"1\"")));
+    CHECK(g->GetChanCount() == 6);
+    CHECK(g->GetHeightChannel(2) == 2);
+    CHECK(g->GetArmChannel(0) == 3);
+    CHECK(g->GetArmChannel(2) == 5);
+    CHECK(g->GetHeightFineChannel(1) == -1);
+
+    ShowFixture f2;
+    auto* p = AsColdSpark(f2.Add(ColdSpark("EmitterHeads=\"2\" EmitterHeight16Bit=\"1\" ColdSparkArm=\"0\"")));
+    CHECK(p->GetChanCount() == 4);
+    CHECK(p->GetHeightChannel(1) == 2);
+    CHECK(p->GetHeightFineChannel(1) == 3);
+    CHECK(p->GetArmChannel(1) == -1);
+    CHECK(p->GetNodeName(1) == "-Head 1 Height Fine");
+    CHECK(p->GetHeightChannel(2) == -1);
+}
+
+TEST_CASE("Cold spark settings survive a save and load", "[dmx][coldspark]") {
+    ShowFixture f;
+    auto* s = AsColdSpark(f.Add(ColdSpark("EmitterHeads=\"4\" EmitterArrangement=\"1\" EmitterMaxHeight=\"5\" "
+                                          "EmitterResponse=\"250\" EmitterSprayAngle=\"25\" ColdSparkBurnTime=\"2200\"")));
+    std::string xml = Serialize(s);
+
+    ShowFixture f2;
+    auto* back = AsColdSpark(f2.Add(xml));
+    CHECK(back->GetNumHeads() == 4);
+    CHECK(back->HasArm());
+    CHECK(back->GetArrangement() == DmxEmitter::Arrangement::Ring);
+    CHECK(back->GetMaxHeight() == Approx(5.0f));
+    CHECK(back->GetResponseMs() == 250);
+    CHECK(back->GetSprayAngle() == Approx(25.0f));
+    CHECK(back->GetBurnTimeMs() == 2200);
+    CHECK(back->GetChanCount() == 8);
+    CHECK(Serialize(back) == xml);
+
+    back->SetBurnTimeMs(5);
+    CHECK(back->GetBurnTimeMs() == 100);
+}
+
+TEST_CASE("Emitter types keep their own defaults when attributes are missing", "[dmx][coldspark][fountain]") {
+    ShowFixture f;
+    auto* s = AsColdSpark(f.Add(ColdSpark("")));
+    auto* fn = AsFountain(f.Add(Fountain("")));
+    CHECK(s->GetSprayAngle() == Approx(15.0f));
+    CHECK(fn->GetSprayAngle() == Approx(4.0f));
+    CHECK(s->GetResponseMs() == 300);
+    CHECK(fn->GetResponseMs() == 1000);
+}

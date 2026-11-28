@@ -63,6 +63,8 @@
 #include "../outputs/OutputManager.h"
 #include "DMX/DmxFloodArea.h"
 #include "DMX/DmxFloodlight.h"
+#include "DMX/DmxFountain.h"
+#include "DMX/DmxColdSpark.h"
 #include "DMX/DmxGeneral.h"
 #include "DMX/DmxMovingHead.h"
 #include "DMX/DmxMovingHeadAdv.h"
@@ -1710,6 +1712,18 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
         protocol = xlEMPTY_STRING;
         m->SetDmxChannelCount(8);
         m->SetDmxStyle("Moving Head Top");
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxFountain") {
+        auto* m = new DmxFountain(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(5);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxColdSpark") {
+        auto* m = new DmxColdSpark(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(2);
         m->SetStringType("Single Color White");
         model = m;
     } else if (type == "DmxGeneral") {

@@ -1,0 +1,384 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "DmxEmitter.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include <spdlog/fmt/fmt.h>
+
+#include "../ModelScreenLocation.h"
+#include "../../graphics/IModelPreview.h"
+#include "../../graphics/xlGraphicsContext.h"
+#include "../../graphics/xlGraphicsAccumulators.h"
+
+namespace {
+constexpr float kPi = 3.14159265358979f;
+} // namespace
+
+DmxEmitter::DmxEmitter(const ModelManager& manager, int defaultHeads, float defaultMaxHeight,
+                       int defaultResponseMs, float defaultSprayAngle) :
+    DmxModel(manager),
+    _numHeads(std::clamp(defaultHeads, 1, kMaxHeads)),
+    _maxHeightM(defaultMaxHeight),
+    _responseMs(defaultResponseMs),
+    _sprayAngle(defaultSprayAngle) {
+}
+
+DmxEmitter::~DmxEmitter() {
+}
+
+void DmxEmitter::ChannelMapChanged() {
+    _updateNodeNames = true;
+    _dmxChannelCount = ComputeChannelCount();
+}
+
+void DmxEmitter::SetNumHeads(int n) {
+    n = std::clamp(n, 1, kMaxHeads);
+    if (n != _numHeads) {
+        _numHeads = n;
+        ChannelMapChanged();
+    }
+}
+
+void DmxEmitter::SetHeight16Bit(bool b) {
+    if (b != _height16Bit) {
+        _height16Bit = b;
+        ChannelMapChanged();
+    }
+}
+
+void DmxEmitter::SetChannelLayout(ChannelLayout l) {
+    if (l != ChannelLayout::PerHead && l != ChannelLayout::Grouped) {
+        l = ChannelLayout::PerHead;
+    }
+    if (l != _channelLayout) {
+        _channelLayout = l;
+        ChannelMapChanged();
+    }
+}
+
+void DmxEmitter::SetMaxHeight(float m) {
+    _maxHeightM = std::clamp(m, 0.1f, 200.0f);
+}
+
+void DmxEmitter::SetHeightGamma(float g) {
+    _heightGamma = std::clamp(g, 0.1f, 5.0f);
+}
+
+void DmxEmitter::SetResponseMs(int ms) {
+    _responseMs = std::clamp(ms, 0, 30000);
+}
+
+void DmxEmitter::SetSprayAngle(float deg) {
+    _sprayAngle = std::clamp(deg, 0.0f, 90.0f);
+}
+
+int DmxEmitter::GetChannelsPerHead() const {
+    int c = 0;
+    for (const auto& g : GetChannelGroups()) {
+        c += (int)g.names.size();
+    }
+    return c;
+}
+
+int DmxEmitter::GroupChannel(int head, int group, int sub) const {
+    if (head < 0 || head >= _numHeads || group < 0) {
+        return -1;
+    }
+    const auto groups = GetChannelGroups();
+    if (group >= (int)groups.size() || sub < 0 || sub >= (int)groups[group].names.size()) {
+        return -1;
+    }
+    int before = 0;
+    int perHead = 0;
+    for (int g = 0; g < (int)groups.size(); ++g) {
+        if (g < group) {
+            before += (int)groups[g].names.size();
+        }
+        perHead += (int)groups[g].names.size();
+    }
+    const int width = (int)groups[group].names.size();
+    if (_channelLayout == ChannelLayout::PerHead) {
+        return head * perHead + before + sub;
+    }
+    // Grouped: every head's first function, then every head's second, ...
+    // Matches installs where pumps and lights are on separate DMX decoders.
+    return before * _numHeads + head * width + sub;
+}
+
+float DmxEmitter::ReadHeightCommand(int coarse, int fine) const {
+    if (coarse < 0) {
+        return 0.0f;
+    }
+    if (fine >= 0) {
+        return EmitterPhysics::CommandFromValue(GetChannelValue(coarse, fine), 65535, _heightGamma);
+    }
+    return EmitterPhysics::CommandFromValue(GetChannelValue(coarse, false), 255, _heightGamma);
+}
+
+void DmxEmitter::GetHeadPosition(int head, float& x, float& z) const {
+    x = 0.0f;
+    z = 0.0f;
+    if (_numHeads <= 1) {
+        return;
+    }
+    if (_arrangement == Arrangement::Ring) {
+        float a = 2.0f * kPi * (float)head / (float)_numHeads;
+        x = 0.45f * std::cos(a);
+        z = 0.45f * std::sin(a);
+    } else {
+        x = -0.5f + ((float)head + 0.5f) / (float)_numHeads;
+    }
+}
+
+std::vector<std::string> DmxEmitter::GenerateNodeNames() const {
+    std::vector<std::string> names = DmxModel::GenerateNodeNames();
+    const auto groups = GetChannelGroups();
+    for (int i = 0; i < _numHeads; ++i) {
+        std::string pfx = _numHeads == 1 ? "" : fmt::format("{} {} ", GetHeadLabel(), i + 1);
+        for (int g = 0; g < (int)groups.size(); ++g) {
+            for (int s = 0; s < (int)groups[g].names.size(); ++s) {
+                int idx = GroupChannel(i, g, s);
+                if (idx < 0 || idx >= (int)names.size() || !names[idx].empty()) {
+                    continue;
+                }
+                const std::string& n = groups[g].names[s];
+                names[idx] = (!n.empty() && n[0] == '-') ? "-" + pfx + n.substr(1) : pfx + n;
+            }
+        }
+    }
+    return names;
+}
+
+std::list<std::string> DmxEmitter::CheckModelSettings() {
+    std::list<std::string> res;
+    if (ComputeChannelCount() > 512) {
+        res.push_back(fmt::format("    WARN: {} '{}' uses {} channels, more than one DMX universe. Make sure the controller output it is on can carry them all.", GetTypeLabel(), GetName(), ComputeChannelCount()));
+    }
+    res.splice(res.end(), DmxModel::CheckModelSettings());
+    return res;
+}
+
+void DmxEmitter::InitModel() {
+    _dmxChannelCount = ComputeChannelCount();
+    // Reinitialize() reaches here without UpdateChannels() clearing the old
+    // nodes first, and a head-count change resizes the node list.
+    Nodes.clear();
+    DmxModel::InitModel();
+    screenLocation.SetRenderSize(1, 1, 1);
+
+    std::string names;
+    for (const auto& n : GenerateNodeNames()) {
+        if (!names.empty()) {
+            names += ",";
+        }
+        names += n;
+    }
+    // Preserve user-edited names unless the channel map itself changed.
+    SetNodeNames(names, _updateNodeNames);
+    _updateNodeNames = false;
+}
+
+void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool active) {
+    auto vac = sprogram->getAccumulator();
+    auto tvac = tprogram->getAccumulator();
+
+    xlColor baseColor(110, 110, 120);
+    xlColor headColor(60, 60, 60);
+    ApplyTransparency(baseColor, transparency, transparency);
+    ApplyTransparency(headColor, transparency, transparency);
+
+    // Base outline: a line for a row of heads, a circle for a ring.
+    int lineStart = vac->getCount();
+    if (_arrangement == Arrangement::Ring && _numHeads > 1) {
+        constexpr int segs = 48;
+        for (int s = 0; s < segs; ++s) {
+            float a0 = 2.0f * kPi * (float)s / (float)segs;
+            float a1 = 2.0f * kPi * (float)(s + 1) / (float)segs;
+            vac->AddVertex(0.5f * std::cos(a0), -0.5f, 0.5f * std::sin(a0), baseColor);
+            vac->AddVertex(0.5f * std::cos(a1), -0.5f, 0.5f * std::sin(a1), baseColor);
+        }
+    } else {
+        vac->AddVertex(-0.5f, -0.5f, 0.0f, baseColor);
+        vac->AddVertex(0.5f, -0.5f, 0.0f, baseColor);
+    }
+    int lineEnd = vac->getCount();
+
+    int triStart = vac->getCount();
+    const float headHalf = std::min(0.02f, 0.3f / (float)_numHeads);
+    for (int i = 0; i < _numHeads; ++i) {
+        float x, z;
+        GetHeadPosition(i, x, z);
+        vac->AddRectAsTriangles(x - headHalf, -0.5f, x + headHalf, -0.47f, z, headColor);
+    }
+    int triEnd = vac->getCount();
+    sprogram->addStep([=](xlGraphicsContext* ctx) {
+        ctx->drawLines(vac, lineStart, lineEnd - lineStart);
+        ctx->drawTriangles(vac, triStart, triEnd - triStart);
+    });
+
+    if (!active) {
+        // Layout editing: show how high each head reaches at full output.
+        xlColor guide = GetGuideColor();
+        int gStart = tvac->getCount();
+        for (int i = 0; i < _numHeads; ++i) {
+            float x, z;
+            GetHeadPosition(i, x, z);
+            tvac->AddVertex(x, -0.47f, z, guide);
+            tvac->AddVertex(x, 0.5f, z, guide);
+        }
+        int gEnd = tvac->getCount();
+        tprogram->addStep([=](xlGraphicsContext* ctx) {
+            ctx->drawLines(tvac, gStart, gEnd - gStart);
+        });
+        return;
+    }
+
+    const float response = (float)_responseMs;
+    const int64_t now = preview->getCurrentFrameTime();
+    const int64_t keepMs = GetMaxParticleLifeMs() + 2 * kEmitIntervalMs;
+
+    PreviewState& st = _previewStates[preview->getName()];
+    if ((int)st.heads.size() != _numHeads) {
+        st.heads.assign(_numHeads, EmitterHistory());
+    }
+
+    const int64_t emissionsPerHead = keepMs / kEmitIntervalMs + 1;
+    const int particles = std::clamp((int)(kParticleBudget / std::max<int64_t>(1, emissionsPerHead * _numHeads)), 1, kMaxParticlesPerEmission);
+
+    // Keep the spray's proportions physical when the box is not square.
+    const float sy = std::abs(screenLocation.GetScaleY());
+    const float sx = std::abs(screenLocation.GetScaleX());
+    const float sz = std::abs(screenLocation.GetScaleZ());
+    const float aspectX = sx > 0.0001f ? sy / sx : 1.0f;
+    const float aspectZ = sz > 0.0001f ? sy / sz : 1.0f;
+
+    int pStart = tvac->getCount();
+    for (int i = 0; i < _numHeads; ++i) {
+        HeadState hs = ReadHeadState(i);
+        EmitterHistory& hist = st.heads[i];
+        hist.Advance(now, hs.target, hs.enabled, hs.color, response, keepMs);
+
+        Emission e;
+        e.head = i;
+        e.aspectX = aspectX;
+        e.aspectZ = aspectZ;
+        e.particles = particles;
+        GetHeadPosition(i, e.x, e.z);
+        int64_t k0 = (int64_t)std::ceil((double)(now - keepMs) / kEmitIntervalMs);
+        int64_t k1 = (int64_t)std::floor((double)now / kEmitIntervalMs);
+        for (int64_t k = k0; k <= k1; ++k) {
+            double t = (double)(k * kEmitIntervalMs);
+            bool enabled;
+            if (!hist.StateAt(t, response, e.command, enabled, e.color) || !enabled || e.command < 0.002f) {
+                continue;
+            }
+            e.index = k;
+            e.ageS = (float)(((double)now - t) / 1000.0);
+            EmitParticles(e, tvac);
+        }
+    }
+    int pEnd = tvac->getCount();
+    if (pEnd > pStart) {
+        float pointSize = std::max(1.5f, (float)(preview->calcPixelSize(pixelSize) * preview->getViewScale()) * GetPointScale());
+        tprogram->addStep([=](xlGraphicsContext* ctx) {
+            ctx->drawPoints(tvac, pointSize, true, pStart, pEnd - pStart);
+        });
+    }
+}
+
+void DmxEmitter::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
+                                      xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool is_3d,
+                                      const xlColor* c, bool allowSelected, bool wiring,
+                                      bool highlightFirst, int highlightpixel,
+                                      float* boundingBox) {
+    if (!IsActive()) {
+        return;
+    }
+
+    screenLocation.PrepareToDraw(is_3d, allowSelected);
+    screenLocation.UpdateBoundingBox(Nodes);
+    if (boundingBox) {
+        boundingBox[0] = -0.5;
+        boundingBox[1] = -0.5;
+        boundingBox[2] = -0.5;
+        boundingBox[3] = 0.5;
+        boundingBox[4] = 0.5;
+        boundingBox[5] = 0.5;
+    }
+
+    auto pushModelMatrix = [=, this](xlGraphicsContext* ctx) {
+        ctx->PushMatrix();
+        if (!is_3d) {
+            // not 3d, flatten to the 0.5 plane
+            ctx->Translate(0, 0, 0.5f);
+            ctx->ScaleViewMatrix(1.0f, 1.0f, 0.001f);
+        }
+        GetModelScreenLocation().ApplyModelViewMatrices(ctx);
+    };
+    sprogram->addStep(pushModelMatrix);
+    tprogram->addStep(pushModelMatrix);
+    DrawModel(preview, sprogram, tprogram, !allowSelected);
+    sprogram->addStep([](xlGraphicsContext* ctx) { ctx->PopMatrix(); });
+    tprogram->addStep([](xlGraphicsContext* ctx) { ctx->PopMatrix(); });
+
+    if ((Selected() || (Highlighted() && is_3d)) && c != nullptr && allowSelected) {
+        if (is_3d) {
+            GetModelScreenLocation().DrawHandles(tprogram, preview->GetCameraZoomForHandles(), preview->GetHandleScale(), Highlighted(), IsFromBase());
+        } else {
+            GetModelScreenLocation().DrawHandles(tprogram, preview->GetCameraZoomForHandles(), preview->GetHandleScale(), IsFromBase());
+        }
+    }
+}
+
+void DmxEmitter::DisplayEffectOnWindow(IModelPreview* preview, double pointSize) {
+    if (!IsActive() && preview->IsNoCurrentModel()) {
+        return;
+    }
+
+    bool mustEnd = false;
+    xlGraphicsContext* ctx = preview->getCurrentGraphicsContext();
+    if (ctx == nullptr) {
+        if (preview->StartDrawing(pointSize)) {
+            ctx = preview->getCurrentGraphicsContext();
+            mustEnd = true;
+        }
+    }
+    if (ctx) {
+        int w = preview->getWidth();
+        int h = preview->getHeight();
+        float scaleX = float(w) * 0.95f / float(GetModelScreenLocation().RenderWi);
+        float scaleY = float(h) * 0.95f / float(GetModelScreenLocation().RenderHt);
+
+        float aspect = screenLocation.GetScaleX();
+        aspect /= screenLocation.GetScaleY();
+        if (scaleY < scaleX) {
+            scaleX = scaleY * aspect;
+        } else {
+            scaleY = scaleX / aspect;
+        }
+
+        auto push = [=](xlGraphicsContext* ctx) {
+            ctx->PushMatrix();
+            ctx->Translate(w / 2.0f, h / 2.0f, 0.5f);
+            ctx->Scale(scaleX, scaleY, 0.001f);
+        };
+        preview->getCurrentTransparentProgram()->addStep(push);
+        preview->getCurrentSolidProgram()->addStep(push);
+        DrawModel(preview, preview->getCurrentSolidProgram(), preview->getCurrentTransparentProgram(), true);
+        preview->getCurrentTransparentProgram()->addStep([](xlGraphicsContext* ctx) { ctx->PopMatrix(); });
+        preview->getCurrentSolidProgram()->addStep([](xlGraphicsContext* ctx) { ctx->PopMatrix(); });
+    }
+    if (mustEnd) {
+        preview->EndDrawing();
+    }
+}

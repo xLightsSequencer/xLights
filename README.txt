@@ -11,6 +11,10 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.22  November ??, 2026
+    -enh (dkulp)                 New DMX Fountain model: a line or ring of variable-height water jets with optional
+                                 valve and RGB/RGBW light channels, previewed as a water spray
+    -enh (dkulp)                 New DMX Cold Spark model: a line or ring of cold spark machines with an optional arm
+                                 channel, previewed as sparks that hang, drift down and burn out
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
     -enh (dkulp)                 Export a model or model group as an fseq that holds only its channels (row
                                  heading Export menus, desktop and iPad)

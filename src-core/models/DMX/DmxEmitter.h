@@ -1,0 +1,152 @@
+#pragma once
+
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "DmxModel.h"
+#include "EmitterPhysics.h"
+
+#include <map>
+#include <string>
+#include <vector>
+
+class xlVertexColorAccumulator;
+
+// Base for DMX props that throw something into the air from a line or ring of
+// identical heads: water jets, cold spark machines, and later flame, CO2 or
+// confetti units. Each head repeats the same block of channels. The base owns
+// the head layout, the channel map, node names and the per-preview command
+// history; a subclass says which channels a head has, how to read them, and
+// how to draw what one emission throws.
+class DmxEmitter : public DmxModel {
+public:
+    enum class ChannelLayout { PerHead = 0, Grouped = 1 };
+    enum class Arrangement { Line = 0, Ring = 1 };
+
+    static constexpr int kMaxHeads = 128;
+
+    DmxEmitter(const ModelManager& manager, int defaultHeads, float defaultMaxHeight,
+               int defaultResponseMs, float defaultSprayAngle);
+    virtual ~DmxEmitter();
+
+    [[nodiscard]] int GetNumHeads() const { return _numHeads; }
+    [[nodiscard]] bool IsHeight16Bit() const { return _height16Bit; }
+    [[nodiscard]] ChannelLayout GetChannelLayout() const { return _channelLayout; }
+    [[nodiscard]] Arrangement GetArrangement() const { return _arrangement; }
+    [[nodiscard]] float GetMaxHeight() const { return _maxHeightM; }
+    [[nodiscard]] float GetHeightGamma() const { return _heightGamma; }
+    [[nodiscard]] int GetResponseMs() const { return _responseMs; }
+    [[nodiscard]] float GetSprayAngle() const { return _sprayAngle; }
+
+    // Setters that change the channel map also refresh the channel count and
+    // regenerate the default node names on the next InitModel.
+    void SetNumHeads(int n);
+    void SetHeight16Bit(bool b);
+    void SetChannelLayout(ChannelLayout l);
+    void SetArrangement(Arrangement a) { _arrangement = a; }
+    void SetMaxHeight(float m);
+    void SetHeightGamma(float g);
+    void SetResponseMs(int ms);
+    void SetSprayAngle(float deg);
+    // Loading a saved model must keep its saved node names.
+    void SetUpdateNodeNames(bool b) { _updateNodeNames = b; }
+
+    // "Nozzle", "Head", ...: used in channel names.
+    [[nodiscard]] virtual std::string GetHeadLabel() const = 0;
+    // "Fountain", "Cold spark", ...: used in check-sequence messages.
+    [[nodiscard]] virtual std::string GetTypeLabel() const = 0;
+
+    [[nodiscard]] int GetChannelsPerHead() const;
+    [[nodiscard]] int ComputeChannelCount() const { return _numHeads * GetChannelsPerHead(); }
+
+    // Head base position in the model's unit box (x, z), base at y = -0.5.
+    void GetHeadPosition(int head, float& x, float& z) const;
+
+    [[nodiscard]] std::vector<std::string> GenerateNodeNames() const override;
+    virtual std::list<std::string> CheckModelSettings() override;
+
+    virtual void DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
+                                      xlGraphicsProgram* solidProgram, xlGraphicsProgram* transparentProgram, bool is_3d = false,
+                                      const xlColor* color = nullptr, bool allowSelected = false, bool wiring = false,
+                                      bool highlightFirst = false, int highlightpixel = 0,
+                                      float* boundingBox = nullptr) override;
+    virtual void DisplayEffectOnWindow(IModelPreview* preview, double pointSize) override;
+
+protected:
+    // One function of a head (height, valve, lights, ...) and the names of its
+    // channels. A name starting with '-' (a fine channel) keeps the '-' in
+    // front of the head prefix.
+    struct ChannelGroup {
+        std::vector<std::string> names;
+    };
+    // The groups every head has, in channel order. In the grouped layout all
+    // heads' first group comes first, then all heads' second group, and so on.
+    [[nodiscard]] virtual std::vector<ChannelGroup> GetChannelGroups() const = 0;
+    // 0-based channel of sub-channel `sub` of group `group` on `head`; -1 when absent.
+    [[nodiscard]] int GroupChannel(int head, int group, int sub = 0) const;
+
+    // The head's state for the current frame, read from its channels.
+    struct HeadState {
+        float target = 0.0f; // [0,1] height command
+        bool enabled = true;
+        xlColor color = xlWHITE;
+    };
+    [[nodiscard]] virtual HeadState ReadHeadState(int head) const = 0;
+    // Command from a height channel pair (fine is -1 for 8 bit).
+    [[nodiscard]] float ReadHeightCommand(int coarse, int fine) const;
+
+    // How far back emissions can still be in the air at full height (ms).
+    [[nodiscard]] virtual int64_t GetMaxParticleLifeMs() const = 0;
+
+    // One emission instant of one head that is still worth drawing.
+    struct Emission {
+        int head = 0;
+        int64_t index = 0;  // emission number, for the particle hash
+        float x = 0.0f;     // head position in the unit box
+        float z = 0.0f;
+        float ageS = 0.0f;  // seconds since emission
+        float command = 0.0f;
+        xlColor color;
+        float aspectX = 1.0f; // horizontal metres -> unit box, per axis, relative to height
+        float aspectZ = 1.0f;
+        int particles = 1;  // particles to draw for this emission
+    };
+    // Adds the particles of one emission to `tvac` as points.
+    virtual void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const = 0;
+    [[nodiscard]] virtual float GetPointScale() const { return 1.0f; }
+    [[nodiscard]] virtual xlColor GetGuideColor() const { return xlColor(120, 170, 255, 80); }
+
+    virtual void InitModel() override;
+    void DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool active);
+    void ChannelMapChanged();
+
+    // Upper bound on particles drawn per frame for the whole model.
+    static constexpr int kParticleBudget = 40000;
+    static constexpr int kMaxParticlesPerEmission = 8;
+    // Spacing of emission instants in sequence time. A fixed grid (not the
+    // frame times) keeps the pattern stable between redraws and frame rates.
+    static constexpr int kEmitIntervalMs = 20;
+
+    int _numHeads = 1;
+    bool _height16Bit = false;
+    ChannelLayout _channelLayout = ChannelLayout::PerHead;
+    Arrangement _arrangement = Arrangement::Line;
+    float _maxHeightM = 3.0f;
+    float _heightGamma = 1.0f;
+    int _responseMs = 1000;
+    float _sprayAngle = 4.0f;
+    bool _updateNodeNames = false;
+
+private:
+    struct PreviewState {
+        std::vector<EmitterHistory> heads;
+    };
+    std::map<std::string, PreviewState> _previewStates;
+};

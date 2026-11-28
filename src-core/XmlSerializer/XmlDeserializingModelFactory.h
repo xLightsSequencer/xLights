@@ -87,6 +87,8 @@ private:
     void DeserializeServo(Servo* servo, pugi::xml_node node);
     void DeserializeDmxMovingHeadComm(DmxMovingHeadComm* model, pugi::xml_node node);
 
+    Model* DeserializeDmxFountain(pugi::xml_node node, ModelManager& modelManager, bool importing);
+    Model* DeserializeDmxColdSpark(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxGeneral(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxFloodArea(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxFloodlight(pugi::xml_node node, ModelManager& modelManager, bool importing);

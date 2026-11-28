@@ -203,6 +203,20 @@ namespace XmlNodeKeys {
     constexpr auto DmxStyleAttribute       = "DmxStyle";        // old MH model
     constexpr auto HideBodyAttribute       = "HideBody";        // old MH model
 
+    // DMX Emitter (fountain, cold spark, ...) Attributes
+    constexpr auto EmitterHeadsAttribute          = "EmitterHeads";
+    constexpr auto EmitterHeight16BitAttribute    = "EmitterHeight16Bit";
+    constexpr auto EmitterChannelLayoutAttribute  = "EmitterChannelLayout";
+    constexpr auto EmitterArrangementAttribute    = "EmitterArrangement";
+    constexpr auto EmitterMaxHeightAttribute      = "EmitterMaxHeight";
+    constexpr auto EmitterHeightGammaAttribute    = "EmitterHeightGamma";
+    constexpr auto EmitterResponseAttribute       = "EmitterResponse";
+    constexpr auto EmitterSprayAngleAttribute     = "EmitterSprayAngle";
+    constexpr auto FountainValveAttribute         = "FountainValve";
+    constexpr auto FountainColorAttribute         = "FountainColor";
+    constexpr auto ColdSparkArmAttribute          = "ColdSparkArm";
+    constexpr auto ColdSparkBurnTimeAttribute     = "ColdSparkBurnTime";
+
     // DmxColorAbilityRGB Attributes
     constexpr auto DmxRedChannelAttribute   = "DmxRedChannel";
     constexpr auto DmxGreenChannelAttribute = "DmxGreenChannel";
@@ -458,6 +472,8 @@ namespace XmlNodeKeys {
     constexpr auto DmxMovingHeadAdvType = "DmxMovingHeadAdv";
     constexpr auto DmxFloodAreaType     = "DmxFloodArea";
     constexpr auto DmxFloodlightType    = "DmxFloodlight";
+    constexpr auto DmxFountainType      = "DmxFountain";
+    constexpr auto DmxColdSparkType     = "DmxColdSpark";
     constexpr auto DmxGeneralType       = "DmxGeneral";
     constexpr auto DmxServoType         = "DmxServo";
     constexpr auto DmxServo3dType       = "DmxServo3d";
