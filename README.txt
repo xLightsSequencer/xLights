@@ -24,7 +24,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  drawn as a spray of drops or as a smooth laminar stream
     -enh (dkulp)                 New DMX Flame model: a line or ring of flame projectors with on/off or variable-height
                                  fire and an optional safety channel with a value window, previewed with a shader-drawn
-                                 flame that flares up, flickers and burns off
+                                 flame that flares up, flickers and burns off. A Poofer style rolls each burst off as a
+                                 fireball that floats up and burns out
     -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
                                  fixed three
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries

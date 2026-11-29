@@ -13,9 +13,13 @@
 
 #include "DmxFlamePropertyAdapter.h"
 #include "models/DMX/DmxFlame.h"
+#include "models/OutputModelManager.h"
 
 static const char* FLAME_FIRE_MODE_VALUES[] = { "On/Off", "Variable Height" };
 static wxPGChoices FLAME_FIRE_MODE(wxArrayString(2, FLAME_FIRE_MODE_VALUES));
+
+static const char* FLAME_STYLE_VALUES[] = { "Projector", "Poofer" };
+static wxPGChoices FLAME_STYLE(wxArrayString(2, FLAME_STYLE_VALUES));
 
 DmxFlamePropertyAdapter::DmxFlamePropertyAdapter(Model& model)
     : DmxEmitterPropertyAdapter(model), _flame(static_cast<DmxFlame&>(model)) {}
@@ -39,11 +43,45 @@ void DmxFlamePropertyAdapter::AddChannelProperties(wxPropertyGridInterface* grid
     }
 }
 
+void DmxFlamePropertyAdapter::AddLookProperties(wxPropertyGridInterface* grid) {
+    wxPGProperty* p = grid->Append(new wxEnumProperty("Flame Style", "FlameStyle", FLAME_STYLE, static_cast<int>(_flame.GetFlameStyle())));
+    p->SetHelpString("Projector: a column of flame that dies away when the fire stops. Poofer: each burst rolls off as a fireball that floats up and burns out.");
+    if (_flame.GetFlameStyle() == DmxFlame::FlameStyle::Poofer) {
+        p = grid->Append(new wxFloatProperty("Burn-Off Time (s)", "FlameBurnOff", _flame.GetBurnOffS()));
+        p->SetAttribute("Min", 0.2);
+        p->SetAttribute("Max", 5.0);
+        p->SetAttribute("Precision", 2);
+        p->SetAttribute("Step", 0.1);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("How long a released fireball burns as it rises.");
+        p = grid->Append(new wxFloatProperty("Rise Speed (m/s)", "FlameRise", _flame.GetRiseSpeed()));
+        p->SetAttribute("Min", 0.0);
+        p->SetAttribute("Max", 10.0);
+        p->SetAttribute("Precision", 1);
+        p->SetAttribute("Step", 0.5);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("How fast a fireball starts floating up; it slows as it cools.");
+    }
+}
+
 int DmxFlamePropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
     const wxString name = event.GetPropertyName();
     if (name == "FlameFireMode") {
         _flame.SetFireMode(static_cast<DmxFlame::FireMode>(event.GetPropertyValue().GetLong()));
         ChannelMapChanged("DmxFlamePropertyAdapter::FlameFireMode");
+        return 0;
+    } else if (name == "FlameStyle") {
+        _flame.SetFlameStyle(static_cast<DmxFlame::FlameStyle>(event.GetPropertyValue().GetLong()));
+        _flame.IncrementChangeCount();
+        _flame.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_PROPERTYGRID, "DmxFlamePropertyAdapter::FlameStyle");
+        return 0;
+    } else if (name == "FlameBurnOff") {
+        _flame.SetBurnOffS((float)event.GetPropertyValue().GetDouble());
+        LookChanged("DmxFlamePropertyAdapter::FlameBurnOff");
+        return 0;
+    } else if (name == "FlameRise") {
+        _flame.SetRiseSpeed((float)event.GetPropertyValue().GetDouble());
+        LookChanged("DmxFlamePropertyAdapter::FlameRise");
         return 0;
     } else if (name == "FlameSafety") {
         _flame.SetHasSafety(event.GetPropertyValue().GetBool());

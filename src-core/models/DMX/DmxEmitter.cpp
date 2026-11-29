@@ -534,7 +534,8 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     const int64_t emissionsPerHead = keepMs / kEmitIntervalMs + 1;
     const int particles = std::clamp((int)(kParticleBudget / std::max<int64_t>(1, emissionsPerHead * _numHeads)), 1, kMaxParticlesPerEmission);
 
-    const auto procKind = GetProceduralKind();
+    const auto procKinds = GetProceduralKinds();
+    const bool procedural = !procKinds.empty();
     std::vector<HeadNow> heads;
     int pStart = tvac->getCount();
     for (int i = 0; i < _numHeads; ++i) {
@@ -546,7 +547,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
                                    tiltCh >= 0 ? (float)GetChannelValue(tiltCh, false) / 255.0f : 0.5f };
         EmitterHistory& hist = st.heads[i];
         hist.Advance(now, targets, hs.enabled, hs.color, responses, keepMs);
-        if (procKind) {
+        if (procedural) {
             HeadNow hn;
             hn.at.head = i;
             hn.at.aspectX = aspectX;
@@ -581,13 +582,17 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     }
     int pEnd = tvac->getCount();
     std::vector<ProceduralQuads> quads;
-    if (procKind) {
+    if (procedural) {
         BuildProceduralQuads(heads, now, quads);
     }
     const float pointSize = std::max(1.5f, (float)(preview->calcPixelSize(pixelSize) * preview->getViewScale()) * GetPointScale());
     if (pEnd > pStart || !quads.empty()) {
         tprogram->addStep([=](xlGraphicsContext* ctx) {
-            if (procKind && ctx->supportsProcedural(*procKind)) {
+            bool supported = procedural;
+            for (auto k : procKinds) {
+                supported = supported && ctx->supportsProcedural(k);
+            }
+            if (supported) {
                 if (quads.empty()) {
                     return;
                 }
@@ -600,7 +605,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
                 int start = 0;
                 for (const auto& q : quads) {
                     int n = (int)(q.verts.size() / 5);
-                    ctx->drawProcedural(*procKind, va, q.params, start, n);
+                    ctx->drawProcedural(q.kind, va, q.params, start, n);
                     start += n;
                 }
                 delete va;

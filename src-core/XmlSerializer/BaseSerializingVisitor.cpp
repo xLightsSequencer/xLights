@@ -1148,6 +1148,9 @@ void BaseSerializingVisitor::Visit(const DmxFlame& model) {
     attrs.Add(XmlNodeKeys::FlameSafetyAttribute, model.HasSafety() ? "1" : "0");
     attrs.Add(XmlNodeKeys::FlameSafetyMinAttribute, std::to_string(model.GetSafetyMin()));
     attrs.Add(XmlNodeKeys::FlameSafetyMaxAttribute, std::to_string(model.GetSafetyMax()));
+    attrs.Add(XmlNodeKeys::FlameStyleAttribute, std::to_string(static_cast<int>(model.GetFlameStyle())));
+    attrs.Add(XmlNodeKeys::FlameBurnOffAttribute, FloatToString(model.GetBurnOffS()));
+    attrs.Add(XmlNodeKeys::FlameRiseAttribute, FloatToString(model.GetRiseSpeed()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

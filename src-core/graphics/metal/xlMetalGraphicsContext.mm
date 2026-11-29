@@ -1757,11 +1757,11 @@ xlGraphicsContext* xlMetalGraphicsContext::drawTexture(xlVertexTextureAccumulato
     return this;
 }
 bool xlMetalGraphicsContext::supportsProcedural(xlProceduralKind kind) const {
-    return kind == xlProceduralKind::Flame;
+    return kind == xlProceduralKind::Flame || kind == xlProceduralKind::Fireball;
 }
 
 xlGraphicsContext* xlMetalGraphicsContext::drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start, int count) {
-    if (vac == nullptr || vac->getCount() == 0 || kind != xlProceduralKind::Flame) {
+    if (vac == nullptr || vac->getCount() == 0 || !supportsProcedural(kind)) {
         return this;
     }
     int c = count < 0 ? (int)vac->getCount() - start : count;
@@ -1769,7 +1769,11 @@ xlGraphicsContext* xlMetalGraphicsContext::drawProcedural(xlProceduralKind kind,
         return this;
     }
     xlMetalVertexTextureAccumulator *mva = (xlMetalVertexTextureAccumulator*)vac;
-    setPipelineState("flameProgram", "textureVertexShader", "flameFragmentShader");
+    if (kind == xlProceduralKind::Fireball) {
+        setPipelineState("fireballProgram", "textureVertexShader", "fireballFragmentShader");
+    } else {
+        setPipelineState("flameProgram", "textureVertexShader", "flameFragmentShader");
+    }
     if (vac != lastAccumulator || !mva->finalized) {
         lastAccumulator = vac;
         mva->SetBufferBytes(delegate->getMTLDevice(), encoder, BufferIndexMeshPositions, BufferIndexTexturePositions);

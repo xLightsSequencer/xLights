@@ -190,10 +190,10 @@ protected:
     bool ParticlePosition(const Emission& e, float v0, float theta, float phi, float& x, float& y, float& z) const;
     // A point `m` metres from the emission's head, in the unit box.
     void ToUnitBox(const Emission& e, const EmitterPhysics::Vec3& m, float& x, float& y, float& z) const;
-    // Emitters whose look is better drawn by a procedural program (flames)
-    // name it here; the particle points are then only the fallback for
-    // contexts without that program.
-    [[nodiscard]] virtual std::optional<xlProceduralKind> GetProceduralKind() const { return std::nullopt; }
+    // Emitters whose look is better drawn by procedural programs (flames)
+    // list them here; the particle points are then only the fallback for
+    // contexts that lack any of them.
+    [[nodiscard]] virtual std::vector<xlProceduralKind> GetProceduralKinds() const { return {}; }
     struct HeadNow {
         Emission at;                 // head position and box aspect (age/command unused)
         const EmitterHistory* history = nullptr;
@@ -202,6 +202,7 @@ protected:
     // One procedurally shaded quad set: vertices as x,y,z,u,v (unit box),
     // drawn as triangles with `params`.
     struct ProceduralQuads {
+        xlProceduralKind kind = xlProceduralKind::Flame;
         std::vector<float> verts;
         xlProceduralParams params;
     };

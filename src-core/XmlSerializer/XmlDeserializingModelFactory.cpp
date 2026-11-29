@@ -1417,6 +1417,9 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFlame(pugi::xml_node node, Mo
     model->SetHasSafety(node.attribute(XmlNodeKeys::FlameSafetyAttribute).as_bool(true));
     model->SetSafetyMax(node.attribute(XmlNodeKeys::FlameSafetyMaxAttribute).as_int(255));
     model->SetSafetyMin(node.attribute(XmlNodeKeys::FlameSafetyMinAttribute).as_int(128));
+    model->SetFlameStyle(static_cast<DmxFlame::FlameStyle>(node.attribute(XmlNodeKeys::FlameStyleAttribute).as_int(0)));
+    model->SetBurnOffS(node.attribute(XmlNodeKeys::FlameBurnOffAttribute).as_float(model->GetBurnOffS()));
+    model->SetRiseSpeed(node.attribute(XmlNodeKeys::FlameRiseAttribute).as_float(model->GetRiseSpeed()));
     DeserializeDmxEmitter(model, node);
     model->SetUpdateNodeNames(false);
     model->Setup();

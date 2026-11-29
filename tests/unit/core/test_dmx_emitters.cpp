@@ -752,3 +752,98 @@ TEST_CASE("Flame colour runs from a bright core to fading embers", "[dmx][flame]
     CHECK(end.red > end.green);
     CHECK(DmxFlame::PuffLife(3.0f) > DmxFlame::PuffLife(0.5f));
 }
+
+// --- poofer fireballs --------------------------------------------------------
+
+TEST_CASE("Flame bursts are found in the head's history", "[dmx][flame][poofer]") {
+    EmitterHistory h;
+    // 50 ms frames: on 100-200, on 500-550, on again from 900 and still on at 1000.
+    for (int64_t ms = 0; ms <= 1000; ms += 50) {
+        bool on = (ms >= 100 && ms < 200) || (ms >= 500 && ms < 550) || ms >= 900;
+        h.Advance(ms, on ? 1.0f : 0.0f, true, xlWHITE, 0.0f, 3000);
+    }
+    auto b = DmxFlame::FindBursts(h, 1000, 2000);
+    REQUIRE(b.size() == 3);
+    CHECK(b[0].startMs == 100);
+    CHECK(b[0].endMs == 200);
+    CHECK_FALSE(b[0].burning);
+    CHECK(b[1].startMs == 500);
+    CHECK(b[1].endMs == 550);
+    CHECK(b[2].startMs == 900);
+    CHECK(b[2].burning);
+    CHECK(b[0].height01 == Approx(1.0f));
+    // A short window drops bursts that ended before it.
+    auto recent = DmxFlame::FindBursts(h, 1000, 300);
+    REQUIRE(recent.size() == 1);
+    CHECK(recent[0].burning);
+    // A disabled (valve closed / unarmed) head is not burning.
+    EmitterHistory off;
+    for (int64_t ms = 0; ms <= 500; ms += 50) {
+        off.Advance(ms, 1.0f, false, xlWHITE, 0.0f, 3000);
+    }
+    CHECK(DmxFlame::FindBursts(off, 500, 1000).empty());
+}
+
+TEST_CASE("A released fireball floats up, grows, cools and burns out", "[dmx][flame][poofer]") {
+    using EmitterPhysics::Vec3;
+    DmxFlame::Burst b;
+    b.startMs = 0;
+    b.endMs = 100;
+    b.height01 = 1.0f;
+    const Vec3 up{ 0.0f, 1.0f, 0.0f };
+    const float maxH = 2.0f, burnOff = 1.2f, rise = 3.0f;
+    float lastY = -1.0f, lastR = 0.0f, lastHeat = 2.0f, lastStep = 1e9f;
+    for (float age = 0.0f; age < burnOff; age += 0.1f) {
+        INFO(age);
+        auto fb = DmxFlame::FireballAt(b, up, maxH, burnOff, rise, age);
+        REQUIRE(fb);
+        CHECK(fb->center.y > lastY);
+        if (lastY >= 0.0f) {
+            float step = fb->center.y - lastY;
+            CHECK(step < lastStep + 1e-6f); // slows as it rises
+            lastStep = step;
+        }
+        CHECK(fb->radius > lastR);
+        CHECK(fb->heat < lastHeat);
+        lastY = fb->center.y;
+        lastR = fb->radius;
+        lastHeat = fb->heat;
+    }
+    // Starts where the column's top rolls off, at full heat.
+    auto first = DmxFlame::FireballAt(b, up, maxH, burnOff, rise, 0.0f);
+    CHECK(first->center.y == Approx(0.75f * maxH));
+    CHECK(first->heat == Approx(1.0f));
+    CHECK_FALSE(DmxFlame::FireballAt(b, up, maxH, burnOff, rise, burnOff));
+    // Still burning: no fireball yet.
+    DmxFlame::Burst live = b;
+    live.burning = true;
+    CHECK_FALSE(DmxFlame::FireballAt(live, up, maxH, burnOff, rise, 0.1f));
+    // A longer burst releases more fuel: a bigger ball.
+    DmxFlame::Burst big = b;
+    big.endMs = 400;
+    CHECK(DmxFlame::FireballAt(big, up, maxH, burnOff, rise, 0.2f)->radius > DmxFlame::FireballAt(b, up, maxH, burnOff, rise, 0.2f)->radius);
+    // An aimed nozzle releases it along its aim, then it rises straight up.
+    const Vec3 lean = EmitterPhysics::AimDirection(30.0f, 0.0f);
+    auto a0 = DmxFlame::FireballAt(b, lean, maxH, burnOff, rise, 0.0f);
+    auto a1 = DmxFlame::FireballAt(b, lean, maxH, burnOff, rise, 0.5f);
+    CHECK(a0->center.x > 0.0f);
+    CHECK(a1->center.x == Approx(a0->center.x));
+    CHECK(a1->center.y > a0->center.y);
+}
+
+TEST_CASE("Flame style settings survive a save and load", "[dmx][flame][poofer]") {
+    ShowFixture f;
+    auto* fl = AsFlame(f.Add(Flame("FlameStyle=\"1\" FlameBurnOff=\"1.6\" FlameRise=\"4.5\"")));
+    CHECK(fl->GetFlameStyle() == DmxFlame::FlameStyle::Poofer);
+    std::string xml = Serialize(fl);
+    ShowFixture f2;
+    auto* back = AsFlame(f2.Add(xml));
+    CHECK(back->GetFlameStyle() == DmxFlame::FlameStyle::Poofer);
+    CHECK(back->GetBurnOffS() == Approx(1.6f));
+    CHECK(back->GetRiseSpeed() == Approx(4.5f));
+    CHECK(Serialize(back) == xml);
+    back->SetBurnOffS(99.0f);
+    CHECK(back->GetBurnOffS() == Approx(5.0f));
+    back->SetFlameStyle(static_cast<DmxFlame::FlameStyle>(7));
+    CHECK(back->GetFlameStyle() == DmxFlame::FlameStyle::Projector);
+}

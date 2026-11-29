@@ -229,6 +229,9 @@ namespace XmlNodeKeys {
     constexpr auto FlameSafetyAttribute           = "FlameSafety";
     constexpr auto FlameSafetyMinAttribute        = "FlameSafetyMin";
     constexpr auto FlameSafetyMaxAttribute        = "FlameSafetyMax";
+    constexpr auto FlameStyleAttribute            = "FlameStyle";
+    constexpr auto FlameBurnOffAttribute          = "FlameBurnOff";
+    constexpr auto FlameRiseAttribute             = "FlameRise";
 
     // DmxColorAbilityRGB Attributes
     constexpr auto DmxRedChannelAttribute   = "DmxRedChannel";

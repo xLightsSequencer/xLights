@@ -27,6 +27,7 @@
 #include "shaders/compiled/texture_nearest.frag.spv.h"
 #include "shaders/compiled/texture_color.frag.spv.h"
 #include "shaders/compiled/flame.frag.spv.h"
+#include "shaders/compiled/fireball.frag.spv.h"
 #include "shaders/compiled/mesh.vert.spv.h"
 #include "shaders/compiled/mesh_wireframe.vert.spv.h"
 #include "shaders/compiled/mesh_solid.frag.spv.h"
@@ -48,6 +49,7 @@ enum ShaderModuleId : size_t {
     MOD_TEXTURE_NEAREST_FRAG,
     MOD_TEXTURE_COLOR_FRAG,
     MOD_FLAME_FRAG,
+    MOD_FIREBALL_FRAG,
     MOD_MESH_VERT,
     MOD_MESH_WIREFRAME_VERT,
     MOD_MESH_SOLID_FRAG,
@@ -305,6 +307,7 @@ bool VulkanPipelineCache::doInit() {
     modules[MOD_TEXTURE_NEAREST_FRAG] = createModule(texture_nearest_frag_spv, sizeof(texture_nearest_frag_spv));
     modules[MOD_TEXTURE_COLOR_FRAG] = createModule(texture_color_frag_spv, sizeof(texture_color_frag_spv));
     modules[MOD_FLAME_FRAG] = createModule(flame_frag_spv, sizeof(flame_frag_spv));
+    modules[MOD_FIREBALL_FRAG] = createModule(fireball_frag_spv, sizeof(fireball_frag_spv));
     for (VkShaderModule m : modules) {
         if (m == VK_NULL_HANDLE) {
             return false;
@@ -366,6 +369,10 @@ VkPipeline VulkanPipelineCache::getPipeline(ShaderSet set, VkPrimitiveTopology t
         vertMod = MOD_TEXTURE_VERT;
         fragMod = MOD_FLAME_FRAG;
         break;
+    case ShaderSet::Fireball:
+        vertMod = MOD_TEXTURE_VERT;
+        fragMod = MOD_FIREBALL_FRAG;
+        break;
     case ShaderSet::MeshSolid:
         vertMod = MOD_MESH_VERT;
         fragMod = MOD_MESH_SOLID_FRAG;
@@ -418,6 +425,7 @@ VkPipeline VulkanPipelineCache::getPipeline(ShaderSet set, VkPrimitiveTopology t
     case ShaderSet::TextureNearest:
     case ShaderSet::TextureColor:
     case ShaderSet::Flame:
+    case ShaderSet::Fireball:
         bindings.push_back({ 0, 12, VK_VERTEX_INPUT_RATE_VERTEX });
         bindings.push_back({ 1, 8, VK_VERTEX_INPUT_RATE_VERTEX });
         attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 });
@@ -466,7 +474,7 @@ VkPipeline VulkanPipelineCache::getPipeline(ShaderSet set, VkPrimitiveTopology t
     ds.depthTestEnable = depthTest ? VK_TRUE : VK_FALSE;
     // Procedural effects are translucent and overlap themselves: depth-test
     // them against solid geometry but never let them write depth.
-    ds.depthWriteEnable = (depthTest && set != ShaderSet::Flame) ? VK_TRUE : VK_FALSE;
+    ds.depthWriteEnable = (depthTest && !isProceduralSet(set)) ? VK_TRUE : VK_FALSE;
     ds.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
 
     VkPipelineColorBlendAttachmentState blend = {};
@@ -474,7 +482,8 @@ VkPipeline VulkanPipelineCache::getPipeline(ShaderSet set, VkPrimitiveTopology t
                            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     if (blending) {
         blend.blendEnable = VK_TRUE;
-        blend.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        // Procedural shaders output premultiplied light.
+        blend.srcColorBlendFactor = isProceduralSet(set) ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
         blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
         blend.colorBlendOp = VK_BLEND_OP_ADD;
         blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;

@@ -1221,18 +1221,19 @@ xlGraphicsContext* xlVulkanGraphicsContext::drawTexture(xlVertexTextureAccumulat
 }
 
 bool xlVulkanGraphicsContext::supportsProcedural(xlProceduralKind kind) const {
-    return kind == xlProceduralKind::Flame;
+    return kind == xlProceduralKind::Flame || kind == xlProceduralKind::Fireball;
 }
 
 xlGraphicsContext* xlVulkanGraphicsContext::drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator* vac, const xlProceduralParams& params, int start, int count) {
-    if (vac == nullptr || vac->getCount() == 0 || kind != xlProceduralKind::Flame) {
+    if (vac == nullptr || vac->getCount() == 0 || !supportsProcedural(kind)) {
         return this;
     }
     int c = count < 0 ? (int)vac->getCount() - start : count;
     if (c <= 0) {
         return this;
     }
-    if (!setPipeline(VulkanPipelineCache::ShaderSet::Flame, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)) {
+    const auto set = kind == xlProceduralKind::Fireball ? VulkanPipelineCache::ShaderSet::Fireball : VulkanPipelineCache::ShaderSet::Flame;
+    if (!setPipeline(set, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)) {
         return this;
     }
     if (!((xlVulkanVertexTextureAccumulator*)vac)->bind(this, cmd)) {

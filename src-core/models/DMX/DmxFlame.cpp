@@ -51,6 +51,14 @@ void DmxFlame::SetHasSafety(bool b) {
     }
 }
 
+void DmxFlame::SetBurnOffS(float s) {
+    _burnOffS = std::clamp(s, 0.2f, 5.0f);
+}
+
+void DmxFlame::SetRiseSpeed(float mps) {
+    _riseSpeed = std::clamp(mps, 0.0f, 10.0f);
+}
+
 void DmxFlame::SetSafetyMin(int v) {
     _safetyMin = std::clamp(v, 0, 255);
     _safetyMax = std::max(_safetyMax, _safetyMin);
@@ -100,8 +108,14 @@ float DmxFlame::PuffLife(float heightM) {
 }
 
 int64_t DmxFlame::GetMaxParticleLifeMs() const {
-    // Also covers the look-back for a flame that is burning off.
-    return (int64_t)(std::max(PuffLife(_maxHeightM), kBurnOffS) * 1000.0f) + 1;
+    // Also covers the look-back for a flame that is burning off, and for a
+    // poofer the whole life of a fireball plus the burst that made it.
+    float s = std::max(PuffLife(_maxHeightM), kBurnOffS);
+    int64_t ms = (int64_t)(s * 1000.0f) + 1;
+    if (_style == FlameStyle::Poofer) {
+        ms = std::max(ms, (int64_t)(_burnOffS * 1000.0f) + kMaxBurstMs);
+    }
+    return ms;
 }
 
 xlColor DmxFlame::FlameColor(float f) {
@@ -167,18 +181,114 @@ void DmxFlame::EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) 
     }
 }
 
+std::vector<DmxFlame::Burst> DmxFlame::FindBursts(const EmitterHistory& history, int64_t nowMs, int64_t windowMs) {
+    std::vector<Burst> out;
+    const auto& samples = history.Samples();
+    const double from = (double)(nowMs - windowMs);
+    bool in = false;
+    Burst cur;
+    for (size_t i = 0; i < samples.size(); ++i) {
+        const auto& sm = samples[i];
+        if (sm.ms > nowMs) {
+            break;
+        }
+        // This sample's state holds until the next sample (or now).
+        const double until = (i + 1 < samples.size() && samples[i + 1].ms <= nowMs) ? (double)samples[i + 1].ms : (double)nowMs;
+        const bool burning = sm.enabled && sm.target[kAxisHeight] >= 0.002f;
+        if (burning) {
+            if (!in) {
+                in = true;
+                cur = Burst();
+                cur.startMs = std::max((double)sm.ms, (double)nowMs - (double)(windowMs + kMaxBurstMs));
+            }
+            cur.height01 = std::max(cur.height01, sm.target[kAxisHeight]);
+            cur.axes = sm.command;
+            cur.endMs = until;
+        } else if (in) {
+            in = false;
+            if (cur.endMs >= from) {
+                out.push_back(cur);
+            }
+        }
+    }
+    if (in) {
+        cur.burning = true;
+        cur.endMs = (double)nowMs;
+        out.push_back(cur);
+    }
+    return out;
+}
+
+std::optional<DmxFlame::Fireball> DmxFlame::FireballAt(const Burst& burst, const EmitterPhysics::Vec3& dir, float maxHeightM,
+                                                       float burnOffS, float riseSpeed, float ageS) {
+    if (burst.burning || ageS < 0.0f || burnOffS <= 0.0f || ageS >= burnOffS) {
+        return std::nullopt;
+    }
+    const float u = ageS / burnOffS;
+    const float h = std::max(burst.height01 * maxHeightM, 0.05f);
+    // More fuel, bigger ball: radius goes with the cube root of the burst length.
+    const float durS = (float)std::clamp(burst.endMs - burst.startMs, 20.0, (double)kMaxBurstMs) / 1000.0f;
+    const float r0 = 0.22f * h * std::clamp(std::cbrt(durS / 0.15f), 0.6f, 1.8f);
+    Fireball fb;
+    fb.radius = r0 * (1.0f + 0.9f * u);
+    // Rolls off the top of the column, then buoyancy carries it straight up,
+    // slowing as it cools.
+    const float tc = 0.5f * burnOffS;
+    const float lift = riseSpeed * tc * (1.0f - std::exp(-ageS / tc));
+    fb.center = { dir.x * 0.75f * h, dir.y * 0.75f * h + lift, dir.z * 0.75f * h };
+    fb.heat = std::pow(1.0f - u, 1.3f);
+    return fb;
+}
+
+void DmxFlame::AddCrossedQuads(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
+                               xlProceduralKind kind, const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const {
+    using namespace EmitterPhysics;
+    ProceduralQuads q;
+    q.kind = kind;
+    q.params = params;
+    const Vec3 tip{ base.x + axis.x * len, base.y + axis.y * len, base.z + axis.z * len };
+    // Two crossed quads so the shape has body from any 3D view; in the flat
+    // 2D view the side-on one has no area.
+    for (float phi : { 0.0f, 0.5f * kPi }) {
+        const Vec3 side = ConeVelocity(axis, 0.5f * width, 0.5f * kPi, phi);
+        const Vec3 corners[4] = {
+            { base.x - side.x, base.y - side.y, base.z - side.z },
+            { base.x + side.x, base.y + side.y, base.z + side.z },
+            { tip.x + side.x, tip.y + side.y, tip.z + side.z },
+            { tip.x - side.x, tip.y - side.y, tip.z - side.z },
+        };
+        const float uv[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+        for (int idx : { 0, 1, 2, 0, 2, 3 }) {
+            float x, y, z;
+            ToUnitBox(hn.at, corners[idx], x, y, z);
+            q.verts.insert(q.verts.end(), { x, y, z, uv[idx][0], uv[idx][1] });
+        }
+    }
+    out.push_back(std::move(q));
+}
+
+float DmxFlame::ColumnWidth(float heightM, float spreadTan) const {
+    // The shader's flame fills about 80% of the quad's length and the middle
+    // of its width.
+    return 2.6f * (0.05f * _maxHeightM + heightM * spreadTan) + 0.25f * heightM;
+}
+
 void DmxFlame::BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const {
     using namespace EmitterPhysics;
     const float spreadTan = std::tan(SprayHalfAngle(_sprayAngle));
+    const bool poofer = _style == FlameStyle::Poofer;
+    const float columnOffS = poofer ? kPooferColumnFadeS : kBurnOffS;
+    const float columnRise = poofer ? 0.0f : kBurnOffRise;
+    const float time = (float)nowMs / 1000.0f;
     for (const auto& hn : heads) {
         if (hn.history == nullptr) {
             continue;
         }
-        // The latest moment this head was burning, looking back far enough
-        // for the flame to burn off.
+        // The column: the latest moment this head was burning, looking back
+        // far enough for the flame to die away.
         float offAge = -1.0f;
         EmitterAxes cmd{};
-        for (int64_t back = 0; back <= (int64_t)(kBurnOffS * 1000.0f); back += 10) {
+        for (int64_t back = 0; back <= (int64_t)(columnOffS * 1000.0f); back += 10) {
             bool on = false;
             xlColor c;
             EmitterAxes a;
@@ -188,44 +298,64 @@ void DmxFlame::BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t n
                 break;
             }
         }
-        if (offAge < 0.0f) {
+        const std::vector<Burst> bursts = poofer ? FindBursts(*hn.history, nowMs, (int64_t)(_burnOffS * 1000.0f)) : std::vector<Burst>();
+        // A poofer's column becomes its fireball the moment the fire stops,
+        // without waiting for the flame height to slew down.
+        const bool pooferBurning = !bursts.empty() && bursts.back().burning;
+        const float fade = offAge < 0.0f || (poofer && (offAge > 0.0f || !pooferBurning)) ? 0.0f : 1.0f - offAge / columnOffS;
+        if (fade > 0.0f) {
+            const float h = std::max(cmd[kAxisHeight] * _maxHeightM, 0.02f);
+            const Vec3 dir = GetAimDirection(hn.at.head, cmd[kAxisPan], cmd[kAxisTilt]);
+            const float len = h * 1.25f;
+            const float width = ColumnWidth(h, spreadTan);
+            const float lift = offAge * columnRise;
+            xlProceduralParams p;
+            p.time = time;
+            p.seed = std::fmod(0.37f + 1.618f * (float)hn.at.head, 1.0f) * 10.0f;
+            p.intensity = fade;
+            p.aspect = len / width;
+            AddCrossedQuads(hn, { dir.x * lift, dir.y * lift, dir.z * lift }, dir, len, width, xlProceduralKind::Flame, p, out);
+        }
+        if (!poofer) {
             continue;
         }
-        const float fade = 1.0f - offAge / kBurnOffS;
-        if (fade <= 0.0f) {
-            continue;
-        }
-        const float h = std::max(cmd[kAxisHeight] * _maxHeightM, 0.02f);
-        const Vec3 dir = GetAimDirection(hn.at.head, cmd[kAxisPan], cmd[kAxisTilt]);
-        // The shader's flame fills about 80% of the quad's length and the
-        // middle of its width.
-        const float len = h * 1.25f;
-        const float width = 2.6f * (0.05f * _maxHeightM + h * spreadTan) + 0.25f * h;
-        const float lift = offAge * kBurnOffRise;
-        const Vec3 base{ dir.x * lift, dir.y * lift, dir.z * lift };
-        const Vec3 tip{ base.x + dir.x * len, base.y + dir.y * len, base.z + dir.z * len };
-        ProceduralQuads q;
-        q.params.time = (float)nowMs / 1000.0f;
-        q.params.seed = std::fmod(0.37f + 1.618f * (float)hn.at.head, 1.0f) * 10.0f;
-        q.params.intensity = fade;
-        q.params.aspect = len / width;
-        // Two crossed quads so the flame has body from any 3D view; in the
-        // flat 2D view the side-on one has no area.
-        for (float phi : { 0.0f, 0.5f * kPi }) {
-            const Vec3 side = ConeVelocity(dir, 0.5f * width, 0.5f * kPi, phi);
-            const Vec3 corners[4] = {
-                { base.x - side.x, base.y - side.y, base.z - side.z },
-                { base.x + side.x, base.y + side.y, base.z + side.z },
-                { tip.x + side.x, tip.y + side.y, tip.z + side.z },
-                { tip.x - side.x, tip.y - side.y, tip.z - side.z },
-            };
-            const float uv[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-            for (int idx : { 0, 1, 2, 0, 2, 3 }) {
-                float x, y, z;
-                ToUnitBox(hn.at, corners[idx], x, y, z);
-                q.verts.insert(q.verts.end(), { x, y, z, uv[idx][0], uv[idx][1] });
+        // Each finished burst rolled off as a fireball, oldest first so the
+        // newer ones draw over them.
+        for (const auto& b : bursts) {
+            const float age = (float)((double)nowMs - b.endMs) / 1000.0f;
+            const Vec3 dir = GetAimDirection(hn.at.head, b.axes[kAxisPan], b.axes[kAxisTilt]);
+            auto fb = FireballAt(b, dir, _maxHeightM, _burnOffS, _riseSpeed, age);
+            if (!fb) {
+                continue;
             }
+            xlProceduralParams p;
+            p.time = time;
+            p.seed = std::fmod((float)hn.at.head * 0.618f + (float)(b.startMs * 0.0137), 1.0f) * 10.0f;
+            p.intensity = fb->heat;
+            p.aspect = 1.0f;
+            // The ball itself, upright.
+            Vec3 base{ fb->center.x, fb->center.y - fb->radius, fb->center.z };
+            Vec3 axis{ 0.0f, 1.0f, 0.0f };
+            float len = 2.0f * fb->radius;
+            float width = len;
+            if (age < kPooferColumnFadeS) {
+                // Just released, it is still the column of burning fuel,
+                // pulling together into the ball.
+                const float s = age / kPooferColumnFadeS;
+                const float e = s * s * (3.0f - 2.0f * s);
+                const float h = std::max(b.height01 * _maxHeightM, 0.05f);
+                const Vec3 colBase{ dir.x * 0.1f * h, dir.y * 0.1f * h, dir.z * 0.1f * h };
+                const float colLen = 0.9f * h;
+                const float colWidth = 0.5f * ColumnWidth(h, spreadTan);
+                base = { colBase.x + (base.x - colBase.x) * e, colBase.y + (base.y - colBase.y) * e, colBase.z + (base.z - colBase.z) * e };
+                axis = { dir.x + (axis.x - dir.x) * e, dir.y + (axis.y - dir.y) * e, dir.z + (axis.z - dir.z) * e };
+                const float al = std::max(std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z), 0.0001f);
+                axis = { axis.x / al, axis.y / al, axis.z / al };
+                len = colLen + (len - colLen) * e;
+                width = colWidth + (width - colWidth) * e;
+            }
+            p.aspect = len / width;
+            AddCrossedQuads(hn, base, axis, len, width, xlProceduralKind::Fireball, p, out);
         }
-        out.push_back(std::move(q));
     }
 }

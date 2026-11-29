@@ -15,7 +15,8 @@ class xlMesh;
 
 // Built-in fragment programs that shade a quad procedurally (no texture).
 enum class xlProceduralKind : uint8_t {
-    Flame = 0,
+    Flame = 0,    // a tongue of flame rising from the bottom edge (v = 0)
+    Fireball = 1, // a round, billowing ball of fire centred in the quad
 };
 
 // Inputs to a procedural program. The quad's texture coordinates give the

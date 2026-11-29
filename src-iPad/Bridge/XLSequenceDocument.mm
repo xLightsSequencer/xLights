@@ -10043,6 +10043,14 @@ static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
     }
     AppendDmxEmitterMotionChannelProps(fl, out);
     AppendDmxEmitterTailProps(fl, out, @"Response (ms)");
+    [out addObject:MakeEnumProp(@"FlameStyle", @"Flame Style",
+                                 (int)fl->GetFlameStyle(), @[ @"Projector", @"Poofer" ])];
+    if (fl->GetFlameStyle() == DmxFlame::FlameStyle::Poofer) {
+        [out addObject:MakeDoubleProp(@"FlameBurnOff", @"Burn-Off Time (s)",
+                                        fl->GetBurnOffS(), 0.2, 5.0, 0.1, 2)];
+        [out addObject:MakeDoubleProp(@"FlameRise", @"Rise Speed (m/s)",
+                                        fl->GetRiseSpeed(), 0.0, 10.0, 0.5, 1)];
+    }
     if (fl->HasPresetAbility()) {
         AppendDmxPresetProps(*fl->GetPresetAbility(), out);
     }
@@ -11036,6 +11044,15 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FlameFireMode" && fl) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)fl->GetFireMode() != v) { fl->SetFireMode((DmxFlame::FireMode)v); changed = YES; channelMap = true; }
+        } else if (k == "FlameStyle" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)fl->GetFlameStyle() != v) { fl->SetFlameStyle((DmxFlame::FlameStyle)v); changed = YES; }
+        } else if (k == "FlameBurnOff" && fl) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (fl->GetBurnOffS() != (float)v) { fl->SetBurnOffS((float)v); changed = YES; }
+        } else if (k == "FlameRise" && fl) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (fl->GetRiseSpeed() != (float)v) { fl->SetRiseSpeed((float)v); changed = YES; }
         } else if (k == "FlameSafety" && fl) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (fl->HasSafety() != (bool)v) { fl->SetHasSafety(v); changed = YES; channelMap = true; }

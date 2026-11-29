@@ -341,3 +341,94 @@ TEST_CASE("No flame without the safety, and an aimed flame leans", "[dmx][flame]
     }
     CHECK(tipX / (tipY + 0.47f) == Approx(std::tan(30.0f * 3.14159265f / 180.0f)).epsilon(1e-3));
 }
+
+TEST_CASE("Quick poofs leave a train of rising fireballs", "[dmx][flame][poofer][preview]") {
+    Show s;
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\" EmitterMaxHeight=\"2\" EmitterResponse=\"0\" "
+                                                 "FlameStyle=\"1\" FlameBurnOff=\"1.2\" FlameRise=\"3\"")));
+    // A 50 ms poof every 300 ms.
+    auto poofs = [](uint32_t ms) { return ms % 300 == 0; };
+    auto d = RunFlame(f, "poofs", 2000 - 50, poofs);
+    std::vector<ProcDraw> balls;
+    for (const auto& q : d) {
+        if (q.kind == xlProceduralKind::Fireball) {
+            balls.push_back(q);
+        }
+    }
+    // Poofs within the last 1.2 s burn-off: 900, 1200, 1500, 1800.
+    REQUIRE(balls.size() == 4);
+    // Oldest first: each is higher, bigger and cooler than the next.
+    for (size_t i = 1; i < balls.size(); ++i) {
+        INFO(i);
+        CHECK(MinY(balls[i - 1]) > MinY(balls[i]));
+        CHECK(MaxY(balls[i - 1]) - MinY(balls[i - 1]) > MaxY(balls[i]) - MinY(balls[i]));
+        CHECK(balls[i - 1].params.intensity < balls[i].params.intensity);
+        CHECK(balls[i - 1].params.seed != balls[i].params.seed);
+    }
+    // Settled balls are round; the newest, 100 ms old, is still pulling
+    // together from its column.
+    for (size_t i = 0; i + 1 < balls.size(); ++i) {
+        CHECK(balls[i].params.aspect == Approx(1.0f));
+    }
+    CHECK(balls.back().params.aspect > 1.0f);
+
+    // The same poofs on a projector: just the dying column, no fireballs.
+    Show s2;
+    auto* g = As<DmxFlame>(s2.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\" EmitterMaxHeight=\"2\" EmitterResponse=\"0\"")));
+    auto d2 = RunFlame(g, "projector", 2000 - 50, poofs);
+    for (const auto& q : d2) {
+        CHECK(q.kind == xlProceduralKind::Flame);
+    }
+}
+
+TEST_CASE("A poofer's column pulls together into its fireball when the fire stops", "[dmx][flame][poofer][preview]") {
+    Show s;
+    // 2 m flames; square box so unit-box height is metres / 2 and the nozzle
+    // is at -0.47. A slow 100 ms height response, which the column must not
+    // wait for once the fire stops.
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\" EmitterMaxHeight=\"2\" EmitterResponse=\"100\" "
+                                                 "FlameStyle=\"1\"")));
+    // A 100 ms poof.
+    auto poof = [](uint32_t ms) { return ms >= 900 && ms < 1000; };
+    auto count = [](const std::vector<ProcDraw>& d, xlProceduralKind k) {
+        return std::count_if(d.begin(), d.end(), [k](const ProcDraw& q) { return q.kind == k; });
+    };
+    auto burning = RunFlame(f, "poof-burning", 950, poof);
+    REQUIRE(burning.size() == 1);
+    CHECK(burning[0].kind == xlProceduralKind::Flame);
+
+    // 50 ms after the fire stopped: no column, and the fireball still
+    // stretches along where the column was.
+    auto pulling = RunFlame(f, "poof-pulling", 1050, poof);
+    REQUIRE(pulling.size() == 1);
+    REQUIRE(pulling[0].kind == xlProceduralKind::Fireball);
+    const float pullHeight = MaxY(pulling[0]) - MinY(pulling[0]);
+    CHECK(pulling[0].params.aspect > 1.2f);
+    CHECK(MinY(pulling[0]) < -0.47f + 0.5f);
+
+    // Then it is a round ball, gathered up from the column.
+    auto ball = RunFlame(f, "poof-ball", 1200, poof);
+    CHECK(count(ball, xlProceduralKind::Flame) == 0);
+    REQUIRE(count(ball, xlProceduralKind::Fireball) == 1);
+    CHECK(ball[0].params.aspect == Approx(1.0f));
+    const float ballHeight = MaxY(ball[0]) - MinY(ball[0]);
+    CHECK(ballHeight < pullHeight);
+    CHECK(MinY(ball[0]) > MinY(pulling[0]));
+}
+
+TEST_CASE("A context without the fireball program falls back to points", "[dmx][flame][poofer][preview]") {
+    struct FlameOnly : FakeContext {
+        bool supportsProcedural(xlProceduralKind k) const override { return k == xlProceduralKind::Flame; }
+    };
+    Show s;
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\" FlameStyle=\"1\"")));
+    Chan(f, 1, 255);
+    FakePreview p;
+    p.frameTime = 1000;
+    f->DisplayEffectOnWindow(&p, 2.0);
+    FlameOnly ctx;
+    p.solid.runSteps(&ctx);
+    p.transparent.runSteps(&ctx);
+    CHECK(ctx.procs.empty());
+    CHECK(ctx.pointDraws == 1);
+}
