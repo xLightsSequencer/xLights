@@ -221,10 +221,12 @@ namespace XmlNodeKeys {
     constexpr auto EmitterTiltRangeAttribute      = "EmitterTiltRange";
     constexpr auto EmitterMotionResponseAttribute = "EmitterMotionResponse";
     constexpr auto FountainValveAttribute         = "FountainValve";
+    constexpr auto FountainMinValveCycleAttribute = "FountainMinValveCycle";
     constexpr auto FountainColorAttribute         = "FountainColor";
     constexpr auto FountainStreamAttribute        = "FountainStream";
     constexpr auto ColdSparkArmAttribute          = "ColdSparkArm";
     constexpr auto ColdSparkBurnTimeAttribute     = "ColdSparkBurnTime";
+    constexpr auto ColdSparkWarmUpAttribute       = "ColdSparkWarmUp";
     constexpr auto FlameFireModeAttribute         = "FlameFireMode";
     constexpr auto FlameSafetyAttribute           = "FlameSafety";
     constexpr auto FlameSafetyMinAttribute        = "FlameSafetyMin";
@@ -232,6 +234,8 @@ namespace XmlNodeKeys {
     constexpr auto FlameStyleAttribute            = "FlameStyle";
     constexpr auto FlameBurnOffAttribute          = "FlameBurnOff";
     constexpr auto FlameRiseAttribute             = "FlameRise";
+    constexpr auto FlameMaxBurnAttribute          = "FlameMaxBurn";
+    constexpr auto FlameMaxDutyAttribute          = "FlameMaxDuty";
 
     // DmxColorAbilityRGB Attributes
     constexpr auto DmxRedChannelAttribute   = "DmxRedChannel";

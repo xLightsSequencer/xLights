@@ -14,6 +14,8 @@
 #include "EmitterPhysics.h"
 #include "../../graphics/xlGraphicsContext.h"
 
+#include <functional>
+#include <list>
 #include <map>
 #include <optional>
 #include <string>
@@ -138,6 +140,19 @@ public:
                                       float* boundingBox = nullptr) override;
     virtual void DisplayEffectOnWindow(IModelPreview* preview, double pointSize) override;
 
+    // Reads 0-based channel `ch` of this model (0..255).
+    using ChannelSource = std::function<int(int ch)>;
+    // A rendered run of this model's output that the hardware can't do or
+    // shouldn't be asked to (valve chatter, firing before warm-up, ...),
+    // for Check Sequence. `channel(frame, ch)` reads 0-based channel `ch`
+    // at `frame`; frames are `frameMs` apart.
+    struct TimingIssue {
+        std::string message;
+        int timeMs = 0; // first time it happens
+    };
+    [[nodiscard]] std::vector<TimingIssue> CheckOutputTiming(int numFrames, int frameMs,
+                                                             const std::function<int(int frame, int ch)>& channel) const;
+
 protected:
     // One function of a head (height, valve, lights, ...) and the names of its
     // channels. A name starting with '-' (a fine channel) keeps the '-' in
@@ -161,9 +176,22 @@ protected:
         bool enabled = true;
         xlColor color = xlWHITE;
     };
-    [[nodiscard]] virtual HeadState ReadHeadState(int head) const = 0;
+    [[nodiscard]] virtual HeadState ReadHeadState(int head, const ChannelSource& ch) const = 0;
+    // From the model's current channel values.
+    [[nodiscard]] HeadState ReadCurrentHeadState(int head) const;
     // Command from a height channel pair (fine is -1 for 8 bit).
-    [[nodiscard]] float ReadHeightCommand(int coarse, int fine) const;
+    [[nodiscard]] float ReadHeightCommand(int coarse, int fine, const ChannelSource& ch) const;
+
+    // One rule broken by one head at one time, found by FindTimingEvents.
+    struct TimingEvent {
+        int rule = 0; // subclass-defined
+        int head = 0;
+        int timeMs = 0;
+    };
+    // Rule breaks in one head's states, one per frame, `frameMs` apart.
+    virtual void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {}
+    // What breaking `rule` means, for the check message.
+    [[nodiscard]] virtual std::string TimingRuleMessage(int rule) const { return {}; }
 
     // How far back emissions can still be in the air at full height (ms).
     [[nodiscard]] virtual int64_t GetMaxParticleLifeMs() const = 0;

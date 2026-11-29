@@ -49,16 +49,28 @@ public:
 
     [[nodiscard]] NozzleChannels GetNozzleChannels(int nozzle) const;
 
+    // Check Sequence warns when a valve opens again sooner than this after
+    // it last opened (ms); 0 turns the check off.
+    [[nodiscard]] int GetMinValveCycleMs() const { return _minValveCycleMs; }
+    void SetMinValveCycleMs(int ms);
+    // Without a valve the pump does the switching; Check Sequence warns when
+    // it restarts sooner than this after it last started (ms).
+    static constexpr int kMinPumpCycleMs = 1000;
+
     [[nodiscard]] std::string GetHeadLabel() const override { return "Nozzle"; }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Fountain"; }
 
 protected:
     [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
-    [[nodiscard]] HeadState ReadHeadState(int head) const override;
+    [[nodiscard]] HeadState ReadHeadState(int head, const ChannelSource& value) const override;
     [[nodiscard]] int64_t GetMaxParticleLifeMs() const override;
     void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const override;
+    enum TimingRule { kValveCycle = 0, kPumpCycle = 1 };
+    void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
+    [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
 private:
+    int _minValveCycleMs = 250;
     bool _hasValve = false;
     ColorMode _colorMode = ColorMode::RGB;
     StreamStyle _streamStyle = StreamStyle::Spray;

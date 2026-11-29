@@ -11,10 +11,12 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.22  November ??, 2026
-    -enh (dkulp)                 New DMX Fountain model: a line or ring of variable-height water jets with optional
-                                 valve and RGB/RGBW light channels, previewed as a water spray
-    -enh (dkulp)                 New DMX Cold Spark model: a line or ring of cold spark machines with an optional arm
-                                 channel, previewed as sparks that hang, drift down and burn out
+    -enh (dkulp)                 Experimental, subject to change - New DMX Fountain model: a line or ring of
+                                 variable-height water jets with optional valve and RGB/RGBW light channels,
+                                 previewed as a water spray
+    -enh (dkulp)                 Experimental, subject to change - New DMX Cold Spark model: a line or ring of cold
+                                 spark machines with an optional arm channel, previewed as sparks that hang, drift
+                                 down and burn out
     -enh (dkulp)                 DMX Fountain and Cold Spark models have a "Per Head" render style so pixel effects
                                  (Bars, Shimmer, Single Strand, ...) can drive the heads: brightness sets the height,
                                  colour sets the lights, and a lit pixel opens the valve / arms the machine
@@ -22,10 +24,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Outward, Inward or Alternate patterns (leaping jets, converging rings, crossing
                                  jets), and optional pan and tilt channels for moving nozzles. Fountain jets can be
                                  drawn as a spray of drops or as a smooth laminar stream
-    -enh (dkulp)                 New DMX Flame model: a line or ring of flame projectors with on/off or variable-height
-                                 fire and an optional safety channel with a value window, previewed with a shader-drawn
-                                 flame that flares up, flickers and burns off. A Poofer style rolls each burst off as a
-                                 fireball that floats up and burns out
+    -enh (dkulp)                 Experimental, subject to change - New DMX Flame model: a line or ring of flame
+                                 projectors with on/off or variable-height fire and an optional safety channel with a
+                                 value window, previewed with a shader-drawn flame that flares up, flickers and burns
+                                 off. A Poofer style rolls each burst off as a fireball that floats up and burns out
+    -enh (dkulp)                 Check Sequence checks the rendered DMX Fountain, Cold Spark and Flame output against
+                                 per-model hardware limits: valves or pumps switched too fast, sparks fired while
+                                 disarmed or before warming up, fire outside the safety window, and flame burns that
+                                 are too long or too frequent
     -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
                                  fixed three
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries

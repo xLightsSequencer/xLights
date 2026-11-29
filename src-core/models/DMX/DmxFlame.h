@@ -44,6 +44,13 @@ public:
     void SetBurnOffS(float s);
     void SetRiseSpeed(float mps);
     void SetHasSafety(bool b);
+    // Check Sequence limits: the longest single burn (s) and the most of
+    // any minute a head may burn (%). 0 turns a check off.
+    [[nodiscard]] float GetMaxBurnS() const { return _maxBurnS; }
+    [[nodiscard]] int GetMaxDutyPct() const { return _maxDutyPct; }
+    void SetMaxBurnS(float s);
+    void SetMaxDutyPct(int pct);
+    static constexpr int kDutyWindowMs = 60000;
     // The safety channel enables the unit while its value is in [min, max].
     void SetSafetyMin(int v);
     void SetSafetyMax(int v);
@@ -95,7 +102,7 @@ public:
 
 protected:
     [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
-    [[nodiscard]] HeadState ReadHeadState(int head) const override;
+    [[nodiscard]] HeadState ReadHeadState(int head, const ChannelSource& value) const override;
     [[nodiscard]] int64_t GetMaxParticleLifeMs() const override;
     void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const override;
     [[nodiscard]] float GetPointScale() const override { return 2.5f; }
@@ -104,6 +111,9 @@ protected:
     }
     void BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const override;
     [[nodiscard]] xlColor GetGuideColor() const override { return xlColor(255, 120, 40, 90); }
+    enum TimingRule { kNoSafety = 0, kLongBurn = 1, kDuty = 2 };
+    void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
+    [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
 private:
     // Quad width (m) for a column of flame `heightM` tall.
@@ -117,6 +127,8 @@ private:
     FlameStyle _style = FlameStyle::Projector;
     float _burnOffS = 1.2f;
     float _riseSpeed = 3.0f;
+    float _maxBurnS = 5.0f;
+    int _maxDutyPct = 50;
     bool _hasSafety = true;
     int _safetyMin = 128;
     int _safetyMax = 255;

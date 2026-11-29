@@ -30,6 +30,11 @@ public:
     [[nodiscard]] int GetBurnTimeMs() const { return _burnTimeMs; }
     void SetHasArm(bool b);
     void SetBurnTimeMs(int ms);
+    // How long the machine needs after its arm (heat) channel comes on
+    // before it fires properly (s); Check Sequence warns about firing
+    // sooner. 0 turns the check off.
+    [[nodiscard]] int GetWarmUpS() const { return _warmUpS; }
+    void SetWarmUpS(int s);
 
     [[nodiscard]] int GetHeightChannel(int head) const { return GroupChannel(head, 0, 0); }
     [[nodiscard]] int GetHeightFineChannel(int head) const { return GroupChannel(head, 0, 1); }
@@ -44,13 +49,17 @@ public:
 
 protected:
     [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
-    [[nodiscard]] HeadState ReadHeadState(int head) const override;
+    [[nodiscard]] HeadState ReadHeadState(int head, const ChannelSource& value) const override;
     [[nodiscard]] int64_t GetMaxParticleLifeMs() const override;
     void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const override;
     [[nodiscard]] float GetPointScale() const override { return 0.8f; }
     [[nodiscard]] xlColor GetGuideColor() const override { return xlColor(255, 170, 60, 80); }
+    enum TimingRule { kNotArmed = 0, kWarmUp = 1 };
+    void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
+    [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
 private:
     bool _hasArm = true;
     int _burnTimeMs = 1500;
+    int _warmUpS = 180;
 };

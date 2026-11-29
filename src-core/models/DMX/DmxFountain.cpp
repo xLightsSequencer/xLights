@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <spdlog/fmt/fmt.h>
+
 #include "../../graphics/xlGraphicsAccumulators.h"
 
 namespace {
@@ -33,6 +35,39 @@ void DmxFountain::SetHasValve(bool b) {
         _hasValve = b;
         ChannelMapChanged();
     }
+}
+
+void DmxFountain::SetMinValveCycleMs(int ms) {
+    _minValveCycleMs = std::clamp(ms, 0, 10000);
+}
+
+void DmxFountain::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
+    // With a valve, its openings; without one, the pump starting.
+    const bool valve = _hasValve;
+    const int minCycle = valve ? _minValveCycleMs : kMinPumpCycleMs;
+    if (minCycle <= 0) {
+        return;
+    }
+    bool was = false;
+    int lastOpen = -1;
+    for (size_t f = 0; f < states.size(); ++f) {
+        const bool on = valve ? states[f].enabled : states[f].target >= 0.002f;
+        const int t = (int)f * frameMs;
+        if (on && !was) {
+            if (lastOpen >= 0 && t - lastOpen < minCycle) {
+                out.push_back({ valve ? kValveCycle : kPumpCycle, head, t });
+            }
+            lastOpen = t;
+        }
+        was = on;
+    }
+}
+
+std::string DmxFountain::TimingRuleMessage(int rule) const {
+    if (rule == kValveCycle) {
+        return fmt::format("the valve opens again less than {} ms after it last opened. Switching a valve this fast causes water hammer and wears it out", _minValveCycleMs);
+    }
+    return fmt::format("the pump starts again less than {} ms after it last started. Restarting a pump this often wears it out; a valve channel is better for fast on/off", kMinPumpCycleMs);
 }
 
 void DmxFountain::SetColorMode(ColorMode m) {
@@ -79,18 +114,18 @@ DmxFountain::NozzleChannels DmxFountain::GetNozzleChannels(int nozzle) const {
     return ch;
 }
 
-DmxEmitter::HeadState DmxFountain::ReadHeadState(int head) const {
+DmxEmitter::HeadState DmxFountain::ReadHeadState(int head, const ChannelSource& value) const {
     NozzleChannels ch = GetNozzleChannels(head);
     HeadState hs;
-    hs.target = ReadHeightCommand(ch.height, ch.heightFine);
-    hs.enabled = !_hasValve || GetChannelValue(ch.valve, false) >= 128;
+    hs.target = ReadHeightCommand(ch.height, ch.heightFine, value);
+    hs.enabled = !_hasValve || value(ch.valve) >= 128;
     hs.color = xlColor(200, 220, 255);
     if (_colorMode != ColorMode::None) {
-        int w = ch.white >= 0 ? GetChannelValue(ch.white, false) : 0;
+        int w = ch.white >= 0 ? value(ch.white) : 0;
         // Unlit water still catches some ambient light.
-        hs.color = xlColor((uint8_t)std::min(255, GetChannelValue(ch.red, false) + w + 25),
-                           (uint8_t)std::min(255, GetChannelValue(ch.green, false) + w + 30),
-                           (uint8_t)std::min(255, GetChannelValue(ch.blue, false) + w + 40));
+        hs.color = xlColor((uint8_t)std::min(255, value(ch.red) + w + 25),
+                           (uint8_t)std::min(255, value(ch.green) + w + 30),
+                           (uint8_t)std::min(255, value(ch.blue) + w + 40));
     }
     return hs;
 }

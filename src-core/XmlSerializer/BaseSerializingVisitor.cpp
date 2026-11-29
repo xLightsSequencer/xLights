@@ -1118,6 +1118,7 @@ void BaseSerializingVisitor::Visit(const DmxFountain& model) {
     AddDmxModelAttributes(model, attrs);
     AddDmxEmitterAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::FountainValveAttribute, model.HasValve() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FountainMinValveCycleAttribute, std::to_string(model.GetMinValveCycleMs()));
     attrs.Add(XmlNodeKeys::FountainColorAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
     attrs.Add(XmlNodeKeys::FountainStreamAttribute, std::to_string(static_cast<int>(model.GetStreamStyle())));
     SortAttributes(attrs);
@@ -1133,6 +1134,7 @@ void BaseSerializingVisitor::Visit(const DmxColdSpark& model) {
     AddDmxEmitterAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::ColdSparkArmAttribute, model.HasArm() ? "1" : "0");
     attrs.Add(XmlNodeKeys::ColdSparkBurnTimeAttribute, std::to_string(model.GetBurnTimeMs()));
+    attrs.Add(XmlNodeKeys::ColdSparkWarmUpAttribute, std::to_string(model.GetWarmUpS()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));
@@ -1151,6 +1153,8 @@ void BaseSerializingVisitor::Visit(const DmxFlame& model) {
     attrs.Add(XmlNodeKeys::FlameStyleAttribute, std::to_string(static_cast<int>(model.GetFlameStyle())));
     attrs.Add(XmlNodeKeys::FlameBurnOffAttribute, FloatToString(model.GetBurnOffS()));
     attrs.Add(XmlNodeKeys::FlameRiseAttribute, FloatToString(model.GetRiseSpeed()));
+    attrs.Add(XmlNodeKeys::FlameMaxBurnAttribute, FloatToString(model.GetMaxBurnS()));
+    attrs.Add(XmlNodeKeys::FlameMaxDutyAttribute, std::to_string(model.GetMaxDutyPct()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

@@ -5758,6 +5758,7 @@ std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
     DesktopCheckCallbacks cb(this, &prog);
     SequenceChecker checker(_sequenceElements, AllModels, _outputManager,
                             CurrentSeqXmlFile, GetShowDirectory(), &cb);
+    checker.SetSequenceData(&_seqData);
 
     int sectionStartErrors = report.GetTotalErrors();
     int sectionStartWarnings = report.GetTotalWarnings();

@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <spdlog/fmt/fmt.h>
+
 #include "../../graphics/xlGraphicsAccumulators.h"
 
 namespace {
@@ -46,6 +48,50 @@ void DmxColdSpark::SetBurnTimeMs(int ms) {
     _burnTimeMs = std::clamp(ms, 100, 10000);
 }
 
+void DmxColdSpark::SetWarmUpS(int s) {
+    _warmUpS = std::clamp(s, 0, 1800);
+}
+
+void DmxColdSpark::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
+    if (!_hasArm || states.empty()) {
+        return;
+    }
+    // When the arm came on during the sequence; -1 when armed from the
+    // first frame, since it may have been warmed up before the sequence.
+    int armedAt = -1;
+    bool wasArmed = states[0].enabled;
+    bool wasDisarmedOutput = false;
+    bool wasFiring = false;
+    for (size_t f = 0; f < states.size(); ++f) {
+        const HeadState& s = states[f];
+        const int t = (int)f * frameMs;
+        if (s.enabled && !wasArmed) {
+            armedAt = t;
+        }
+        wasArmed = s.enabled;
+        const bool output = s.target >= 0.002f;
+        const bool disarmedOutput = output && !s.enabled;
+        if (disarmedOutput && !wasDisarmedOutput) {
+            out.push_back({ kNotArmed, head, t });
+        }
+        wasDisarmedOutput = disarmedOutput;
+        const bool firing = output && s.enabled;
+        if (firing && !wasFiring && _warmUpS > 0 && armedAt >= 0 &&
+            (int64_t)t - armedAt < (int64_t)_warmUpS * 1000) {
+            out.push_back({ kWarmUp, head, t });
+        }
+        wasFiring = firing;
+    }
+}
+
+std::string DmxColdSpark::TimingRuleMessage(int rule) const {
+    if (rule == kNotArmed) {
+        return "the output is on while the arm channel is off, so the machine won't fire";
+    }
+    return fmt::format("it fires less than {} s after its arm channel came on. Most machines have to warm up first: arm it earlier, "
+                       "or from the start of the sequence if the show warms the machines up beforehand", _warmUpS);
+}
+
 std::vector<DmxEmitter::ChannelGroup> DmxColdSpark::GetChannelGroups() const {
     std::vector<ChannelGroup> g;
     using R = ChannelRole;
@@ -58,10 +104,10 @@ std::vector<DmxEmitter::ChannelGroup> DmxColdSpark::GetChannelGroups() const {
     return g;
 }
 
-DmxEmitter::HeadState DmxColdSpark::ReadHeadState(int head) const {
+DmxEmitter::HeadState DmxColdSpark::ReadHeadState(int head, const ChannelSource& value) const {
     HeadState hs;
-    hs.target = ReadHeightCommand(GetHeightChannel(head), GetHeightFineChannel(head));
-    hs.enabled = !_hasArm || GetChannelValue(GetArmChannel(head), false) >= 128;
+    hs.target = ReadHeightCommand(GetHeightChannel(head), GetHeightFineChannel(head), value);
+    hs.enabled = !_hasArm || value(GetArmChannel(head)) >= 128;
     return hs;
 }
 

@@ -21,6 +21,7 @@ public:
 protected:
     void AddChannelProperties(wxPropertyGridInterface* grid) override;
     void AddLookProperties(wxPropertyGridInterface* grid) override;
+    void AddCheckProperties(wxPropertyGridInterface* grid) override;
     int OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) override;
     [[nodiscard]] const char* ResponseLabel() const override { return "Pump Response (ms)"; }
     [[nodiscard]] const char* ResponseHelp() const override { return "Time for the pump to go from off to full height."; }

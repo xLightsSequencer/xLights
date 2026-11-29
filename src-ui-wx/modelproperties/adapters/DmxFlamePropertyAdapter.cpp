@@ -64,6 +64,21 @@ void DmxFlamePropertyAdapter::AddLookProperties(wxPropertyGridInterface* grid) {
     }
 }
 
+void DmxFlamePropertyAdapter::AddCheckProperties(wxPropertyGridInterface* grid) {
+    wxPGProperty* p = grid->Append(new wxFloatProperty("Max Burn (s)", "FlameMaxBurn", _flame.GetMaxBurnS()));
+    p->SetAttribute("Min", 0.0);
+    p->SetAttribute("Max", 600.0);
+    p->SetAttribute("Precision", 1);
+    p->SetAttribute("Step", 0.5);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Check Sequence warns about a single burn longer than this. 0 turns the check off.");
+    p = grid->Append(new wxUIntProperty("Max Duty (%)", "FlameMaxDuty", _flame.GetMaxDutyPct()));
+    p->SetAttribute("Min", 0);
+    p->SetAttribute("Max", 100);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Check Sequence warns when a head burns more than this share of any minute. 0 or 100 turns the check off.");
+}
+
 int DmxFlamePropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
     const wxString name = event.GetPropertyName();
     if (name == "FlameFireMode") {
@@ -82,6 +97,14 @@ int DmxFlamePropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid,
     } else if (name == "FlameRise") {
         _flame.SetRiseSpeed((float)event.GetPropertyValue().GetDouble());
         LookChanged("DmxFlamePropertyAdapter::FlameRise");
+        return 0;
+    } else if (name == "FlameMaxBurn") {
+        _flame.SetMaxBurnS((float)event.GetPropertyValue().GetDouble());
+        CheckLimitChanged("DmxFlamePropertyAdapter::FlameMaxBurn");
+        return 0;
+    } else if (name == "FlameMaxDuty") {
+        _flame.SetMaxDutyPct((int)event.GetPropertyValue().GetLong());
+        CheckLimitChanged("DmxFlamePropertyAdapter::FlameMaxDuty");
         return 0;
     } else if (name == "FlameSafety") {
         _flame.SetHasSafety(event.GetPropertyValue().GetBool());

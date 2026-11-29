@@ -131,6 +131,7 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
     }
 
     AddLookProperties(grid);
+    AddCheckProperties(grid);
 
     if (_emitter.HasPresetAbility()) {
         DmxAbilityPropertyHelpers::AddPresetProperties(grid, *_emitter.GetPresetAbility(), _emitter.GetDmxChannelCount());
@@ -147,6 +148,11 @@ void DmxEmitterPropertyAdapter::ChannelMapChanged(const char* reason) {
 void DmxEmitterPropertyAdapter::LookChanged(const char* reason) {
     _emitter.IncrementChangeCount();
     _emitter.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, reason);
+}
+
+void DmxEmitterPropertyAdapter::CheckLimitChanged(const char* reason) {
+    _emitter.IncrementChangeCount();
+    _emitter.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, reason);
 }
 
 int DmxEmitterPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {

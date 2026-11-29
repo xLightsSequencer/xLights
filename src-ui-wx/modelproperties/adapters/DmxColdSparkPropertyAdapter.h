@@ -21,6 +21,7 @@ public:
 protected:
     void AddChannelProperties(wxPropertyGridInterface* grid) override;
     void AddLookProperties(wxPropertyGridInterface* grid) override;
+    void AddCheckProperties(wxPropertyGridInterface* grid) override;
     int OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) override;
 
 private:

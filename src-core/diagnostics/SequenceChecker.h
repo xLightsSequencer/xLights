@@ -11,6 +11,7 @@ class Element;
 class ModelManager;
 class OutputManager;
 class SequenceElements;
+class SequenceData;
 class SequenceFile;
 
 // Optional callback surface for knobs that don't have a portable
@@ -73,6 +74,11 @@ public:
     SequenceChecker(const SequenceChecker&) = delete;
     SequenceChecker& operator=(const SequenceChecker&) = delete;
 
+    // The rendered output of the sequence, for the checks that look at what
+    // the channels actually do over time (DMX fountain / spark / flame
+    // timing). Optional: without it those checks are skipped with a note.
+    void SetSequenceData(const SequenceData* data) { _seqData = data; }
+
     // Runs every check this layer supports and writes to `report`.
     // Caller is responsible for adding `REPORT_SECTIONS` first.
     // Returns the total error count.
@@ -124,6 +130,9 @@ private:
                       bool& usesShader,
                       std::list<std::string>& allFiles);
 
+    // Timing rules for DMX emitter models over the rendered output.
+    void RunEmitterTimingChecks(CheckSequenceReport& report);
+
     // Recursive start-channel chain check for "model after model"
     // references. Returns true if the chain terminates normally;
     // false if a loop was detected (issue already added to report).
@@ -144,6 +153,7 @@ private:
     SequenceFile* _sequenceFile;
     std::string _showFolder;
     SequenceCheckerCallbacks* _callbacks;
+    const SequenceData* _seqData = nullptr;
 
     // Mutable counters threaded through the granular Run* entry
     // points — kept as members so the desktop wrapper can read

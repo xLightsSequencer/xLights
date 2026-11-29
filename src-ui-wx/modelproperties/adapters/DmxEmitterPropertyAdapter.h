@@ -28,6 +28,8 @@ protected:
     virtual void AddChannelProperties(wxPropertyGridInterface* grid) {}
     // Type-specific look settings, shown after the shared ones.
     virtual void AddLookProperties(wxPropertyGridInterface* grid) {}
+    // Hardware limits that Check Sequence holds the sequence to.
+    virtual void AddCheckProperties(wxPropertyGridInterface* grid) {}
     // Returns 0 when the event was handled.
     virtual int OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) { return -1; }
     [[nodiscard]] virtual const char* ResponseLabel() const { return "Response (ms)"; }
@@ -35,6 +37,8 @@ protected:
 
     void ChannelMapChanged(const char* reason);
     void LookChanged(const char* reason);
+    // A setting that only Check Sequence reads: save it, nothing to redraw.
+    void CheckLimitChanged(const char* reason);
 
     DmxEmitter& _emitter;
 };

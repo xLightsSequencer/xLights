@@ -1390,6 +1390,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFountain(pugi::xml_node node,
     DeserializeDmxModel(model, node);
     DeserializeDmxEmitter(model, node);
     model->SetHasValve(node.attribute(XmlNodeKeys::FountainValveAttribute).as_bool(false));
+    model->SetMinValveCycleMs(node.attribute(XmlNodeKeys::FountainMinValveCycleAttribute).as_int(model->GetMinValveCycleMs()));
     model->SetColorMode(static_cast<DmxFountain::ColorMode>(node.attribute(XmlNodeKeys::FountainColorAttribute).as_int(1)));
     model->SetStreamStyle(static_cast<DmxFountain::StreamStyle>(node.attribute(XmlNodeKeys::FountainStreamAttribute).as_int(0)));
     model->SetUpdateNodeNames(false);
@@ -1404,6 +1405,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxColdSpark(pugi::xml_node node
     DeserializeDmxEmitter(model, node);
     model->SetHasArm(node.attribute(XmlNodeKeys::ColdSparkArmAttribute).as_bool(true));
     model->SetBurnTimeMs(node.attribute(XmlNodeKeys::ColdSparkBurnTimeAttribute).as_int(model->GetBurnTimeMs()));
+    model->SetWarmUpS(node.attribute(XmlNodeKeys::ColdSparkWarmUpAttribute).as_int(model->GetWarmUpS()));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;
@@ -1420,6 +1422,8 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFlame(pugi::xml_node node, Mo
     model->SetFlameStyle(static_cast<DmxFlame::FlameStyle>(node.attribute(XmlNodeKeys::FlameStyleAttribute).as_int(0)));
     model->SetBurnOffS(node.attribute(XmlNodeKeys::FlameBurnOffAttribute).as_float(model->GetBurnOffS()));
     model->SetRiseSpeed(node.attribute(XmlNodeKeys::FlameRiseAttribute).as_float(model->GetRiseSpeed()));
+    model->SetMaxBurnS(node.attribute(XmlNodeKeys::FlameMaxBurnAttribute).as_float(model->GetMaxBurnS()));
+    model->SetMaxDutyPct(node.attribute(XmlNodeKeys::FlameMaxDutyAttribute).as_int(model->GetMaxDutyPct()));
     DeserializeDmxEmitter(model, node);
     model->SetUpdateNodeNames(false);
     model->Setup();

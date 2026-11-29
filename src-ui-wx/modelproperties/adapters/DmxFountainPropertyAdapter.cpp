@@ -36,11 +36,26 @@ void DmxFountainPropertyAdapter::AddLookProperties(wxPropertyGridInterface* grid
     p->SetHelpString("Spray: a jet of separate drops. Laminar: one smooth, unbroken rod of water, like leaping-jet nozzles.");
 }
 
+void DmxFountainPropertyAdapter::AddCheckProperties(wxPropertyGridInterface* grid) {
+    if (!_fountain.HasValve()) {
+        return;
+    }
+    wxPGProperty* p = grid->Append(new wxUIntProperty("Min Valve Cycle (ms)", "FountainMinValveCycle", _fountain.GetMinValveCycleMs()));
+    p->SetAttribute("Min", 0);
+    p->SetAttribute("Max", 10000);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Check Sequence warns when a valve opens again sooner than this after it last opened. 0 turns the check off.");
+}
+
 int DmxFountainPropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
     const wxString name = event.GetPropertyName();
     if (name == "FountainValve") {
         _fountain.SetHasValve(event.GetPropertyValue().GetBool());
         ChannelMapChanged("DmxFountainPropertyAdapter::FountainValve");
+        return 0;
+    } else if (name == "FountainMinValveCycle") {
+        _fountain.SetMinValveCycleMs((int)event.GetPropertyValue().GetLong());
+        CheckLimitChanged("DmxFountainPropertyAdapter::FountainMinValveCycle");
         return 0;
     } else if (name == "FountainStream") {
         _fountain.SetStreamStyle(static_cast<DmxFountain::StreamStyle>(event.GetPropertyValue().GetLong()));

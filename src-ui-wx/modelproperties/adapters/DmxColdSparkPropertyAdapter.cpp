@@ -31,11 +31,26 @@ void DmxColdSparkPropertyAdapter::AddLookProperties(wxPropertyGridInterface* gri
     p->SetHelpString("How long the longest-lived sparks glow before burning out.");
 }
 
+void DmxColdSparkPropertyAdapter::AddCheckProperties(wxPropertyGridInterface* grid) {
+    if (!_spark.HasArm()) {
+        return;
+    }
+    wxPGProperty* p = grid->Append(new wxUIntProperty("Warm-Up Time (s)", "ColdSparkWarmUp", _spark.GetWarmUpS()));
+    p->SetAttribute("Min", 0);
+    p->SetAttribute("Max", 1800);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("How long the machine needs after its arm channel comes on before it fires. Check Sequence warns about firing sooner. 0 turns the check off.");
+}
+
 int DmxColdSparkPropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
     const wxString name = event.GetPropertyName();
     if (name == "ColdSparkArm") {
         _spark.SetHasArm(event.GetPropertyValue().GetBool());
         ChannelMapChanged("DmxColdSparkPropertyAdapter::ColdSparkArm");
+        return 0;
+    } else if (name == "ColdSparkWarmUp") {
+        _spark.SetWarmUpS((int)event.GetPropertyValue().GetLong());
+        CheckLimitChanged("DmxColdSparkPropertyAdapter::ColdSparkWarmUp");
         return 0;
     } else if (name == "ColdSparkBurnTime") {
         _spark.SetBurnTimeMs((int)event.GetPropertyValue().GetLong());

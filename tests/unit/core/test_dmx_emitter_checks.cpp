@@ -1,0 +1,307 @@
+// Check Sequence timing rules for the DMX fountain, cold spark and flame
+// models: what the rendered channels ask the hardware to do over time.
+
+#include <functional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <pugixml.hpp>
+
+#include "XmlSerializer/XmlSerializer.h"
+#include "diagnostics/CheckSequenceReport.h"
+#include "diagnostics/SequenceChecker.h"
+#include "models/DMX/DmxColdSpark.h"
+#include "models/DMX/DmxFlame.h"
+#include "models/DMX/DmxFountain.h"
+#include "models/ModelManager.h"
+#include "outputs/OutputManager.h"
+#include "render/SequenceData.h"
+#include "render/SequenceElements.h"
+
+using Catch::Approx;
+
+namespace {
+
+struct ShowFixture {
+    OutputManager om;
+    ModelManager mm{ &om };
+
+    template <class T>
+    T* Add(const std::string& displayAs, const std::string& name, const std::string& attrs, const std::string& start = "1") {
+        std::string xml = "<model name=\"" + name + "\" DisplayAs=\"" + displayAs + "\" StartChannel=\"" + start +
+                          "\" StringType=\"Single Color White\" " + attrs + "/>";
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(xml.c_str()));
+        Model* m = mm.createAndAddModel(doc.first_child(), 100, 100);
+        mm.RecalcStartChannels();
+        auto* t = dynamic_cast<T*>(m);
+        REQUIRE(t != nullptr);
+        return t;
+    }
+};
+
+std::string Serialize(const Model* m) {
+    pugi::xml_document doc;
+    XmlSerializingVisitor v(&doc);
+    m->Accept(v);
+    std::ostringstream os;
+    doc.save(os, "", pugi::format_raw);
+    return os.str();
+}
+
+// A model's channels over time: frames[f][ch], 20 ms apart.
+struct Channels {
+    static constexpr int kFrameMs = 20;
+    std::vector<std::vector<int>> frames;
+    Channels(int seconds, int channels) : frames((size_t)(seconds * 1000 / kFrameMs), std::vector<int>((size_t)channels, 0)) {}
+    // Sets `ch` to `v` from `fromMs` up to (not including) `toMs`.
+    void Set(int ch, int v, int fromMs, int toMs) {
+        for (int f = fromMs / kFrameMs; f < toMs / kFrameMs && f < (int)frames.size(); ++f) {
+            frames[(size_t)f][(size_t)ch] = v;
+        }
+    }
+    std::vector<DmxEmitter::TimingIssue> Check(const DmxEmitter* e) const {
+        return e->CheckOutputTiming((int)frames.size(), kFrameMs, [this](int f, int ch) {
+            return ch < (int)frames[(size_t)f].size() ? frames[(size_t)f][(size_t)ch] : 0;
+        });
+    }
+};
+
+bool Has(const std::vector<DmxEmitter::TimingIssue>& issues, const std::string& text) {
+    for (const auto& i : issues) {
+        if (i.message.find(text) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string All(const std::vector<DmxEmitter::TimingIssue>& issues) {
+    std::string s;
+    for (const auto& i : issues) {
+        s += i.message + "\n";
+    }
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("Fountain: a valve switched faster than its cycle is reported", "[dmx][fountain][check]") {
+    ShowFixture show;
+    auto* f = show.Add<DmxFountain>("DmxFountain", "Jets", "EmitterHeads=\"3\" FountainValve=\"1\" FountainColor=\"0\"");
+    CHECK(f->GetMinValveCycleMs() == 250);
+    Channels c(10, f->GetDmxChannelCount());
+    for (int h = 0; h < 3; ++h) {
+        c.Set(f->GetRoleChannel(h, DmxEmitter::ChannelRole::Height), 255, 0, 10000);
+    }
+    const int v0 = f->GetRoleChannel(0, DmxEmitter::ChannelRole::Gate);
+    const int v2 = f->GetRoleChannel(2, DmxEmitter::ChannelRole::Gate);
+    // Nozzle 1 opens every 100 ms from 1 s to 2 s; nozzle 3 every 500 ms.
+    for (int t = 1000; t < 2000; t += 100) {
+        c.Set(v0, 255, t, t + 50);
+    }
+    for (int t = 0; t < 10000; t += 500) {
+        c.Set(v2, 255, t, t + 200);
+    }
+    auto issues = c.Check(f);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    CHECK(Has(issues, "Fountain 'Jets' nozzle 1: the valve opens again less than 250 ms"));
+    CHECK(Has(issues, "(9 times, first at 0:01.100)"));
+    CHECK(issues[0].timeMs == 1100);
+
+    // A longer limit catches nozzle 3 too; 0 turns the check off.
+    f->SetMinValveCycleMs(600);
+    issues = c.Check(f);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    CHECK(Has(issues, "nozzles 1, 3:"));
+    f->SetMinValveCycleMs(0);
+    CHECK(c.Check(f).empty());
+}
+
+TEST_CASE("Fountain: without a valve, a pump restarted too often is reported", "[dmx][fountain][check]") {
+    ShowFixture show;
+    auto* f = show.Add<DmxFountain>("DmxFountain", "Pumps", "EmitterHeads=\"2\" FountainColor=\"0\"");
+    Channels c(10, f->GetDmxChannelCount());
+    const int p0 = f->GetRoleChannel(0, DmxEmitter::ChannelRole::Height);
+    const int p1 = f->GetRoleChannel(1, DmxEmitter::ChannelRole::Height);
+    for (int t = 0; t < 4000; t += 400) {
+        c.Set(p0, 200, t, t + 200);
+    }
+    for (int t = 0; t < 10000; t += 2000) {
+        c.Set(p1, 200, t, t + 1000);
+    }
+    auto issues = c.Check(f);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    CHECK(Has(issues, "nozzle 1: the pump starts again less than 1000 ms"));
+    CHECK(issues[0].timeMs == 400);
+}
+
+TEST_CASE("Cold spark: firing before warm-up or while disarmed is reported", "[dmx][coldspark][check]") {
+    ShowFixture show;
+    auto* s = show.Add<DmxColdSpark>("DmxColdSpark", "Sparks", "EmitterHeads=\"3\"");
+    CHECK(s->GetWarmUpS() == 180);
+    Channels c(240, s->GetDmxChannelCount());
+    // Head 1: armed from the start, fires at 10 s: may have been warmed
+    // before the sequence, so fine.
+    c.Set(s->GetArmChannel(0), 255, 0, 240000);
+    c.Set(s->GetHeightChannel(0), 255, 10000, 12000);
+    // Head 2: armed at 20 s, fires at 30 s (too soon) and 210 s (warm).
+    c.Set(s->GetArmChannel(1), 255, 20000, 240000);
+    c.Set(s->GetHeightChannel(1), 255, 30000, 31000);
+    c.Set(s->GetHeightChannel(1), 255, 210000, 211000);
+    // Head 3: never armed, output at 5 s.
+    c.Set(s->GetHeightChannel(2), 255, 5000, 6000);
+    auto issues = c.Check(s);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 2);
+    CHECK(Has(issues, "head 3: the output is on while the arm channel is off"));
+    CHECK(Has(issues, "head 2: it fires less than 180 s after its arm channel came on."));
+    CHECK(Has(issues, "beforehand (1 time, first at 0:30.000)."));
+
+    s->SetWarmUpS(0);
+    issues = c.Check(s);
+    INFO(All(issues));
+    CHECK(issues.size() == 1);
+    // No arm channel: nothing to hold it to.
+    s->SetHasArm(false);
+    CHECK(c.Check(s).empty());
+}
+
+TEST_CASE("Flame: fire without the safety, long burns and high duty are reported", "[dmx][flame][check]") {
+    ShowFixture show;
+    auto* fl = show.Add<DmxFlame>("DmxFlame", "Fire", "EmitterHeads=\"4\"");
+    CHECK(fl->GetMaxBurnS() == Approx(5.0f));
+    CHECK(fl->GetMaxDutyPct() == 50);
+    Channels c(180, fl->GetDmxChannelCount());
+    for (int h = 0; h < 3; ++h) {
+        c.Set(fl->GetSafetyChannel(h), 200, 0, 180000);
+    }
+    // Head 1: a 4 s burn (fine) and a 6 s burn (too long).
+    c.Set(fl->GetFireChannel(0), 255, 1000, 5000);
+    c.Set(fl->GetFireChannel(0), 255, 10000, 16000);
+    // Head 2: 3 s on, 2 s off for a while: 60% of each minute.
+    for (int t = 60000; t < 180000; t += 5000) {
+        c.Set(fl->GetFireChannel(1), 255, t, t + 3000);
+    }
+    // Head 3: 2 s on, 3 s off: 40%, fine.
+    for (int t = 0; t < 180000; t += 5000) {
+        c.Set(fl->GetFireChannel(2), 255, t, t + 2000);
+    }
+    // Head 4: fire with the safety never set.
+    c.Set(fl->GetFireChannel(3), 255, 3000, 3500);
+    auto issues = c.Check(fl);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 3);
+    CHECK(Has(issues, "head 4: the fire channel is on while the safety channel is outside its window"));
+    CHECK(Has(issues, "head 1: a single burn lasts longer than 5 s, more than most flame units allow (1 time, first at 0:10.000)"));
+    CHECK(Has(issues, "head 2: it burns more than 50% of the time in a minute"));
+
+    // The limits are settings.
+    fl->SetMaxBurnS(10.0f);
+    fl->SetMaxDutyPct(70);
+    issues = c.Check(fl);
+    INFO(All(issues));
+    CHECK(issues.size() == 1);
+    fl->SetMaxDutyPct(35);
+    issues = c.Check(fl);
+    INFO(All(issues));
+    CHECK(Has(issues, "heads 2, 3: it burns more than 35%"));
+}
+
+TEST_CASE("Emitter check limits survive a save and load", "[dmx][check]") {
+    ShowFixture show;
+    auto* f = show.Add<DmxFountain>("DmxFountain", "F", "FountainValve=\"1\" FountainMinValveCycle=\"400\"");
+    auto* s = show.Add<DmxColdSpark>("DmxColdSpark", "S", "ColdSparkWarmUp=\"90\"", "100");
+    auto* fl = show.Add<DmxFlame>("DmxFlame", "L", "FlameMaxBurn=\"2.5\" FlameMaxDuty=\"30\"", "200");
+    CHECK(f->GetMinValveCycleMs() == 400);
+    CHECK(s->GetWarmUpS() == 90);
+    CHECK(fl->GetMaxBurnS() == Approx(2.5f));
+    CHECK(fl->GetMaxDutyPct() == 30);
+    ShowFixture back;
+    auto* f2 = back.Add<DmxFountain>("DmxFountain", "F", "");
+    auto* s2 = back.Add<DmxColdSpark>("DmxColdSpark", "S", "", "100");
+    auto* fl2 = back.Add<DmxFlame>("DmxFlame", "L", "", "200");
+    // Defaults when the attributes are missing.
+    CHECK(f2->GetMinValveCycleMs() == 250);
+    CHECK(s2->GetWarmUpS() == 180);
+    CHECK(fl2->GetMaxBurnS() == Approx(5.0f));
+    CHECK(fl2->GetMaxDutyPct() == 50);
+    for (const Model* m : { (const Model*)f, (const Model*)s, (const Model*)fl }) {
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(Serialize(m).c_str()));
+        ShowFixture again;
+        Model* r = again.mm.createAndAddModel(doc.first_child(), 100, 100);
+        REQUIRE(r != nullptr);
+        CHECK(Serialize(r) == Serialize(m));
+    }
+    f->SetMinValveCycleMs(-5);
+    CHECK(f->GetMinValveCycleMs() == 0);
+    s->SetWarmUpS(99999);
+    CHECK(s->GetWarmUpS() == 1800);
+    fl->SetMaxDutyPct(150);
+    CHECK(fl->GetMaxDutyPct() == 100);
+    fl->SetMaxBurnS(-1.0f);
+    CHECK(fl->GetMaxBurnS() == 0.0f);
+}
+
+TEST_CASE("Check Sequence reports emitter timing from the rendered output", "[dmx][check][sequencechecker]") {
+    ShowFixture show;
+    // Another model first so the flame does not start at channel 1.
+    show.Add<DmxFountain>("DmxFountain", "Jets", "EmitterHeads=\"2\"");
+    auto* fl = show.Add<DmxFlame>("DmxFlame", "Fire", "EmitterHeads=\"1\" FlameSafety=\"0\"", "50");
+    const uint32_t first = fl->GetFirstChannel();
+    REQUIRE(first == 49);
+
+    SequenceElements elements(nullptr);
+    auto run = [&](const SequenceData* data) {
+        CheckSequenceReport report;
+        for (const auto& sec : CheckSequenceReport::REPORT_SECTIONS) {
+            report.AddSection(sec);
+        }
+        SequenceChecker checker(elements, show.mm, show.om, nullptr, "");
+        checker.SetSequenceData(data);
+        checker.RunSequenceChecks(report);
+        std::vector<CheckSequenceReport::ReportIssue> out;
+        for (const auto& sec : report.GetSections()) {
+            for (const auto& i : sec.issues) {
+                if (i.category == "sfx") {
+                    out.push_back(i);
+                }
+            }
+        }
+        return out;
+    };
+
+    // Not rendered: a note, not a warning.
+    auto none = run(nullptr);
+    REQUIRE(none.size() == 1);
+    CHECK(none[0].type == CheckSequenceReport::ReportIssue::INFO);
+
+    SequenceData data;
+    data.init(128, 500, 20); // 10 s
+    // An 8 s burn from 1 s on the flame's fire channel.
+    for (unsigned int f = 50; f < 450; ++f) {
+        data[f][first + (uint32_t)fl->GetFireChannel(0)] = 255;
+    }
+    auto issues = run(&data);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].type == CheckSequenceReport::ReportIssue::WARNING);
+    CHECK(issues[0].modelName == "Fire");
+    CHECK(issues[0].startTimeMS == 1000);
+    CHECK(issues[0].message.find("longer than 5 s") != std::string::npos);
+
+    // The same values on the channel before the flame are not the flame's.
+    SequenceData shifted;
+    shifted.init(128, 500, 20);
+    for (unsigned int f = 50; f < 450; ++f) {
+        shifted[f][first - 1] = 255;
+    }
+    CHECK(run(&shifted).empty());
+}

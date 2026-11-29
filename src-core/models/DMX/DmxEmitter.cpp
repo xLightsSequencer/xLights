@@ -11,7 +11,9 @@
 #include "DmxEmitter.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <set>
 
 #include <spdlog/fmt/fmt.h>
 
@@ -357,14 +359,63 @@ void DmxEmitter::InitRenderBufferNodes(const std::string& type, const std::strin
     }
 }
 
-float DmxEmitter::ReadHeightCommand(int coarse, int fine) const {
+float DmxEmitter::ReadHeightCommand(int coarse, int fine, const ChannelSource& value) const {
     if (coarse < 0) {
         return 0.0f;
     }
     if (fine >= 0) {
-        return EmitterPhysics::CommandFromValue(GetChannelValue(coarse, fine), 65535, _heightGamma);
+        return EmitterPhysics::CommandFromValue((value(coarse) << 8) | value(fine), 65535, _heightGamma);
     }
-    return EmitterPhysics::CommandFromValue(GetChannelValue(coarse, false), 255, _heightGamma);
+    return EmitterPhysics::CommandFromValue(value(coarse), 255, _heightGamma);
+}
+
+DmxEmitter::HeadState DmxEmitter::ReadCurrentHeadState(int head) const {
+    return ReadHeadState(head, [this](int ch) { return ch < 0 ? 0 : GetChannelValue(ch, false); });
+}
+
+std::vector<DmxEmitter::TimingIssue> DmxEmitter::CheckOutputTiming(int numFrames, int frameMs,
+                                                                   const std::function<int(int frame, int ch)>& channel) const {
+    std::vector<TimingIssue> issues;
+    if (numFrames <= 0 || frameMs <= 0) {
+        return issues;
+    }
+    std::vector<TimingEvent> events;
+    std::vector<HeadState> states((size_t)numFrames);
+    for (int h = 0; h < _numHeads; ++h) {
+        for (int f = 0; f < numFrames; ++f) {
+            states[(size_t)f] = ReadHeadState(h, [&channel, f](int ch) { return ch < 0 ? 0 : channel(f, ch); });
+        }
+        FindTimingEvents(h, states, frameMs, events);
+    }
+    // One issue per rule: which heads, how often, and the first time.
+    std::map<int, std::vector<TimingEvent>> byRule;
+    for (const auto& e : events) {
+        byRule[e.rule].push_back(e);
+    }
+    for (auto& [rule, list] : byRule) {
+        std::sort(list.begin(), list.end(), [](const TimingEvent& a, const TimingEvent& b) {
+            return a.timeMs != b.timeMs ? a.timeMs < b.timeMs : a.head < b.head;
+        });
+        std::set<int> heads;
+        for (const auto& e : list) {
+            heads.insert(e.head + 1);
+        }
+        std::string headList;
+        for (int h : heads) {
+            headList += (headList.empty() ? "" : ", ") + std::to_string(h);
+        }
+        const int first = list.front().timeMs;
+        TimingIssue issue;
+        issue.timeMs = first;
+        std::string label = GetHeadLabel();
+        std::transform(label.begin(), label.end(), label.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        issue.message = fmt::format("    WARN: {} '{}' {}{} {}: {} ({} time{}, first at {}:{:02d}.{:03d}).",
+                                    GetTypeLabel(), GetName(), label, heads.size() == 1 ? "" : "s", headList,
+                                    TimingRuleMessage(rule), list.size(), list.size() == 1 ? "" : "s",
+                                    first / 60000, (first / 1000) % 60, first % 1000);
+        issues.push_back(std::move(issue));
+    }
+    return issues;
 }
 
 void DmxEmitter::GetHeadPosition(int head, float& x, float& z) const {
@@ -539,7 +590,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     std::vector<HeadNow> heads;
     int pStart = tvac->getCount();
     for (int i = 0; i < _numHeads; ++i) {
-        HeadState hs = ReadHeadState(i);
+        HeadState hs = ReadCurrentHeadState(i);
         const int panCh = _hasPan ? GetRoleChannel(i, ChannelRole::Pan) : -1;
         const int tiltCh = _hasTilt ? GetRoleChannel(i, ChannelRole::Tilt) : -1;
         const EmitterAxes targets{ hs.target,

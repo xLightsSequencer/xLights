@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <spdlog/fmt/fmt.h>
+
 #include "../../graphics/xlGraphicsAccumulators.h"
 
 namespace {
@@ -59,6 +61,71 @@ void DmxFlame::SetRiseSpeed(float mps) {
     _riseSpeed = std::clamp(mps, 0.0f, 10.0f);
 }
 
+void DmxFlame::SetMaxBurnS(float s) {
+    _maxBurnS = std::clamp(s, 0.0f, 600.0f);
+}
+
+void DmxFlame::SetMaxDutyPct(int pct) {
+    _maxDutyPct = std::clamp(pct, 0, 100);
+}
+
+void DmxFlame::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
+    const int maxBurnMs = (int)std::lround(_maxBurnS * 1000.0f);
+    const bool checkDuty = _maxDutyPct > 0 && _maxDutyPct < 100;
+    const size_t window = (size_t)std::max(1, kDutyWindowMs / frameMs);
+    // Burning frames in the last minute; frames before the start count as off.
+    size_t inWindow = 0;
+    bool overDuty = false;
+    bool wasBlocked = false;
+    int burnStart = -1;
+    bool reportedBurn = false;
+    for (size_t f = 0; f < states.size(); ++f) {
+        const HeadState& s = states[f];
+        const int t = (int)f * frameMs;
+        const bool fire = s.target >= 0.002f;
+        const bool blocked = fire && !s.enabled;
+        if (blocked && !wasBlocked) {
+            out.push_back({ kNoSafety, head, t });
+        }
+        wasBlocked = blocked;
+
+        const bool burning = fire && s.enabled;
+        if (!burning) {
+            burnStart = -1;
+            reportedBurn = false;
+        } else if (burnStart < 0) {
+            burnStart = t;
+        }
+        if (burning && maxBurnMs > 0 && !reportedBurn && t + frameMs - burnStart > maxBurnMs) {
+            out.push_back({ kLongBurn, head, burnStart });
+            reportedBurn = true;
+        }
+
+        if (checkDuty) {
+            inWindow += burning ? 1 : 0;
+            if (f >= window && states[f - window].target >= 0.002f && states[f - window].enabled) {
+                --inWindow;
+            }
+            const bool over = inWindow * 100 > window * (size_t)_maxDutyPct;
+            if (over && !overDuty) {
+                out.push_back({ kDuty, head, std::max(0, t + frameMs - kDutyWindowMs) });
+            }
+            overDuty = over;
+        }
+    }
+}
+
+std::string DmxFlame::TimingRuleMessage(int rule) const {
+    switch (rule) {
+    case kNoSafety:
+        return "the fire channel is on while the safety channel is outside its window, so the unit won't fire";
+    case kLongBurn:
+        return fmt::format("a single burn lasts longer than {:g} s, more than most flame units allow", _maxBurnS);
+    default:
+        return fmt::format("it burns more than {}% of the time in a minute, starting from the time given", _maxDutyPct);
+    }
+}
+
 void DmxFlame::SetSafetyMin(int v) {
     _safetyMin = std::clamp(v, 0, 255);
     _safetyMax = std::max(_safetyMax, _safetyMin);
@@ -89,15 +156,15 @@ int DmxFlame::GetFireChannel(int head) const {
     return _fireMode == FireMode::Variable ? GetRoleChannel(head, ChannelRole::Height) : GetRoleChannel(head, ChannelRole::Trigger);
 }
 
-DmxEmitter::HeadState DmxFlame::ReadHeadState(int head) const {
+DmxEmitter::HeadState DmxFlame::ReadHeadState(int head, const ChannelSource& value) const {
     HeadState hs;
     if (_fireMode == FireMode::Variable) {
-        hs.target = ReadHeightCommand(GetRoleChannel(head, ChannelRole::Height), GetRoleChannel(head, ChannelRole::HeightFine));
+        hs.target = ReadHeightCommand(GetRoleChannel(head, ChannelRole::Height), GetRoleChannel(head, ChannelRole::HeightFine), value);
     } else {
-        hs.target = GetChannelValue(GetFireChannel(head), false) >= 128 ? 1.0f : 0.0f;
+        hs.target = value(GetFireChannel(head)) >= 128 ? 1.0f : 0.0f;
     }
     if (_hasSafety) {
-        int v = GetChannelValue(GetSafetyChannel(head), false);
+        int v = value(GetSafetyChannel(head));
         hs.enabled = v >= _safetyMin && v <= _safetyMax;
     }
     return hs;

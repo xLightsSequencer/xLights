@@ -10024,6 +10024,10 @@ static void BuildDmxFountainProps(DmxFountain* f, NSMutableArray* out) {
     AppendDmxEmitterTailProps(f, out, @"Pump Response (ms)");
     [out addObject:MakeEnumProp(@"FountainStream", @"Stream",
                                  (int)f->GetStreamStyle(), @[ @"Spray", @"Laminar" ])];
+    if (f->HasValve()) {
+        [out addObject:MakeIntProp(@"FountainMinValveCycle", @"Min Valve Cycle (ms)",
+                                     f->GetMinValveCycleMs(), 0, 10000)];
+    }
     if (f->HasPresetAbility()) {
         AppendDmxPresetProps(*f->GetPresetAbility(), out);
     }
@@ -10051,6 +10055,10 @@ static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
         [out addObject:MakeDoubleProp(@"FlameRise", @"Rise Speed (m/s)",
                                         fl->GetRiseSpeed(), 0.0, 10.0, 0.5, 1)];
     }
+    [out addObject:MakeDoubleProp(@"FlameMaxBurn", @"Max Burn (s)",
+                                    fl->GetMaxBurnS(), 0.0, 600.0, 0.5, 1)];
+    [out addObject:MakeIntProp(@"FlameMaxDuty", @"Max Duty (%)",
+                                 fl->GetMaxDutyPct(), 0, 100)];
     if (fl->HasPresetAbility()) {
         AppendDmxPresetProps(*fl->GetPresetAbility(), out);
     }
@@ -10064,6 +10072,10 @@ static void BuildDmxColdSparkProps(DmxColdSpark* c, NSMutableArray* out) {
     AppendDmxEmitterTailProps(c, out, @"Response (ms)");
     [out addObject:MakeIntProp(@"ColdSparkBurnTime", @"Spark Burn Time (ms)",
                                  c->GetBurnTimeMs(), 100, 10000)];
+    if (c->HasArm()) {
+        [out addObject:MakeIntProp(@"ColdSparkWarmUp", @"Warm-Up Time (s)",
+                                     c->GetWarmUpS(), 0, 1800)];
+    }
     if (c->HasPresetAbility()) {
         AppendDmxPresetProps(*c->GetPresetAbility(), out);
     }
@@ -11035,6 +11047,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FountainValve" && f) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (f->HasValve() != (bool)v) { f->SetHasValve(v); changed = YES; channelMap = true; }
+        } else if (k == "FountainMinValveCycle" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (f->GetMinValveCycleMs() != v) { f->SetMinValveCycleMs(v); changed = YES; }
         } else if (k == "FountainStream" && f) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)f->GetStreamStyle() != v) { f->SetStreamStyle((DmxFountain::StreamStyle)v); changed = YES; }
@@ -11053,6 +11068,12 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FlameRise" && fl) {
             double v = asDouble(&ok); if (!ok) return NO;
             if (fl->GetRiseSpeed() != (float)v) { fl->SetRiseSpeed((float)v); changed = YES; }
+        } else if (k == "FlameMaxBurn" && fl) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (fl->GetMaxBurnS() != (float)v) { fl->SetMaxBurnS((float)v); changed = YES; }
+        } else if (k == "FlameMaxDuty" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (fl->GetMaxDutyPct() != v) { fl->SetMaxDutyPct(v); changed = YES; }
         } else if (k == "FlameSafety" && fl) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (fl->HasSafety() != (bool)v) { fl->SetHasSafety(v); changed = YES; channelMap = true; }
@@ -11065,6 +11086,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "ColdSparkArm" && c) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (c->HasArm() != (bool)v) { c->SetHasArm(v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkWarmUp" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetWarmUpS() != v) { c->SetWarmUpS(v); changed = YES; }
         } else if (k == "ColdSparkBurnTime" && c) {
             int v = asInt(&ok); if (!ok) return NO;
             if (c->GetBurnTimeMs() != v) { c->SetBurnTimeMs(v); changed = YES; }
@@ -15238,6 +15262,7 @@ NSString* OptionalString(const std::string& s) {
                              _context->GetSequenceFile(),
                              _context->GetShowDirectory(),
                              &callbacks);
+    checker.SetSequenceData(&_context->GetSequenceData());
 
     CheckSequenceReport report;
     for (const auto& section : CheckSequenceReport::REPORT_SECTIONS) {
