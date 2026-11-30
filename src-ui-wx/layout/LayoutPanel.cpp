@@ -10241,9 +10241,9 @@ void LayoutPanel::DisplayAddDmxPopup() {
     AddObjectButton(mnuObjects, ID_ADD_DMX_GENERAL, "General", add_dmx_general_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODLIGHT, "Floodlight", add_dmx_floodlight_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODAREA, "Area Flood", add_dmx_floodlight_xpm);
-    AddObjectButton(mnuObjects, ID_ADD_DMX_FOUNTAIN, "Fountain", add_dmx_general_xpm);
-    AddObjectButton(mnuObjects, ID_ADD_DMX_COLD_SPARK, "Cold Spark", add_dmx_general_xpm);
-    AddObjectButton(mnuObjects, ID_ADD_DMX_FLAME, "Flame", add_dmx_general_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_FOUNTAIN, "Fountain", add_dmx_fountain_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_COLD_SPARK, "Cold Spark", add_dmx_cold_spark_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_FLAME, "Flame", add_dmx_flame_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD_ADV, "Moving Head Adv", dmx_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD, "Moving Head", add_dmx_moving_head_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_SERVO, "Servo", add_dmx_servo_xpm);

@@ -2376,6 +2376,9 @@ struct LayoutEditorView: View {
         if displayAs == "Channel Block"     { return "rectangle.split.3x1" }
         if displayAs == "Cube"              { return "cube" }
         if displayAs == "Custom"            { return "square.grid.3x3" }
+        if displayAs == "DmxFountain"       { return "drop.fill" }
+        if displayAs == "DmxColdSpark"      { return "sparkles" }
+        if displayAs == "DmxFlame"          { return "flame.fill" }
         if displayAs.contains("Dmx") || displayAs.contains("DMX") {
             return "lightbulb.led"
         }
