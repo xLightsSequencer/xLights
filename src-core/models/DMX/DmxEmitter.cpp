@@ -15,6 +15,7 @@
 #include <cmath>
 #include <set>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <spdlog/fmt/fmt.h>
 
 #include "../ModelScreenLocation.h"
@@ -588,15 +589,18 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     const auto procKinds = GetProceduralKinds();
     const bool procedural = !procKinds.empty();
     // Where the camera looks from, in the heads' metre space. Metres map to
-    // the unit box scaled by (aspectX, 1, aspectZ) / max height, and the box
-    // to the camera by the model and view matrices: together a rotation and
-    // one overall scale, so the rows of the normalised result are the
-    // camera's axes.
+    // the unit box scaled by (aspectX, 1, aspectZ) / max height, the box is
+    // drawn scaled by the location's scale and then placed by the model
+    // matrix (which holds no scale), and the view matrix takes it to the
+    // camera. That chain is a rotation and one overall scale, so the rows of
+    // the normalised result are the camera's axes.
     EmitterPhysics::Vec3 viewAxes[3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };
     if (procedural && is3d) {
-        const glm::mat4 vm = preview->GetViewMatrix() * GetModelScreenLocation().GetModelMatrix();
+        const glm::vec3 boxScale = GetModelScreenLocation().GetScaleMatrix();
+        const glm::mat4 vm = preview->GetViewMatrix() * GetModelScreenLocation().GetModelMatrix() *
+                             glm::scale(glm::mat4(1.0f), glm::vec3(boxScale.x * aspectX, boxScale.y, boxScale.z * aspectZ));
         for (int r = 0; r < 3; ++r) {
-            EmitterPhysics::Vec3 v{ vm[0][r] * aspectX, vm[1][r], vm[2][r] * aspectZ };
+            EmitterPhysics::Vec3 v{ vm[0][r], vm[1][r], vm[2][r] };
             const float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
             if (l > 1e-6f) {
                 viewAxes[r] = { v.x / l, v.y / l, v.z / l };

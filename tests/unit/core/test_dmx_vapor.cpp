@@ -333,6 +333,52 @@ TEST_CASE("Each puff is one quad facing the camera, lit from the top of the scre
     }
 }
 
+TEST_CASE("Puffs stay square to an oblique camera when the model's box is not a cube", "[dmx][vapor][preview]") {
+    Show s;
+    auto* c = As<DmxCO2>(s.Add(Dmx("DmxCO2", "EmitterHeads=\"1\" EmitterMaxHeight=\"2\" EmitterResponse=\"0\" ScaleX=\"3\" ScaleY=\"1\" ScaleZ=\"0.4\"")));
+    Chan(c, 1, 255);
+    FakePreview p;
+    p.name = "3d";
+    p.is3d = true;
+    p.ctx.procedural = true;
+    p.frameTime = 2000;
+    p.m = glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
+          glm::rotate(glm::mat4(1.0f), glm::radians(35.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    c->DisplayModelOnWindow(&p, &p.ctx, &p.solid, &p.transparent, true, nullptr, false);
+    p.Run();
+    REQUIRE(p.ctx.procs.size() == 1);
+    const auto& loc = c->GetModelScreenLocation();
+    // The same chain the preview draws through: camera, model placement,
+    // then the box's own scale.
+    const glm::mat4 toView = p.m * loc.GetModelMatrix() *
+                             glm::scale(glm::mat4(1.0f), glm::vec3(loc.GetScaleMatrix()));
+    const auto& d = p.ctx.procs[0];
+    REQUIRE(d.verts.size() >= 6);
+    REQUIRE(d.verts.size() % 6 == 0);
+    for (size_t q = 0; q < d.verts.size(); q += 6) {
+        std::vector<glm::vec3> corners;
+        for (size_t i = q; i < q + 6; ++i) {
+            const glm::vec3 v = glm::vec3(toView * glm::vec4(d.verts[i].x, d.verts[i].y, d.verts[i].z, 1.0f));
+            bool seen = false;
+            for (const auto& k : corners) {
+                seen = seen || glm::length(k - v) < 1e-4f;
+            }
+            if (!seen) {
+                corners.push_back(v);
+            }
+        }
+        REQUIRE(corners.size() == 4);
+        const glm::vec3 mid = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25f;
+        const float r = glm::length(corners[0] - mid);
+        for (const auto& k : corners) {
+            // Flat to the camera...
+            CHECK(k.z == Approx(mid.z).margin(r * 0.01f));
+            // ...and a rectangle, not a sheared parallelogram.
+            CHECK(glm::length(k - mid) == Approx(r).epsilon(0.01));
+        }
+    }
+}
+
 TEST_CASE("Without the vapour program, CO2 and smoke fall back to points", "[dmx][co2][smoke][preview]") {
     Show s;
     for (const char* type : { "DmxCO2", "DmxSmoke" }) {
