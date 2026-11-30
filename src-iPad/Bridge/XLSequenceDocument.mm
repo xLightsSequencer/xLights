@@ -10070,6 +10070,7 @@ static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
                                     fl->GetMaxBurnS(), 0.0, 600.0, 0.5, 1)];
     [out addObject:MakeIntProp(@"FlameMaxDuty", @"Max Duty (%)",
                                  fl->GetMaxDutyPct(), 0, 100)];
+    [out addObject:MakeBoolProp(@"FlameRequireSafety", @"Require Safety", fl->GetRequireSafety() ? YES : NO)];
     if (fl->HasPresetAbility()) {
         AppendDmxPresetProps(*fl->GetPresetAbility(), out);
     }
@@ -11135,6 +11136,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FlameMaxDuty" && fl) {
             int v = asInt(&ok); if (!ok) return NO;
             if (fl->GetMaxDutyPct() != v) { fl->SetMaxDutyPct(v); changed = YES; }
+        } else if (k == "FlameRequireSafety" && fl) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (fl->GetRequireSafety() != (bool)v) { fl->SetRequireSafety(v); changed = YES; }
         } else if (k == "FlameSafety" && fl) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (fl->HasSafety() != (bool)v) { fl->SetHasSafety(v); changed = YES; channelMap = true; }

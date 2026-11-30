@@ -247,6 +247,17 @@ TEST_CASE("A CO2 jet draws one vapour cloud per open valve, which lingers briefl
         REQUIRE(d.size() == 1);
         CHECK(MinY(d[0]) >= -0.47f - 1e-4f);
         CHECK(MinY(d[0]) < -0.47f + 0.05f);
+        // And no gap above it: the quads that reach the nozzle meet it
+        // inside the puff, where the shader draws it dense, rather than with
+        // the faint rim at the quad's edge (v = 0).
+        int atNozzle = 0;
+        for (const auto& v : d[0].verts) {
+            if (v.y < -0.47f + 1e-3f) {
+                ++atNozzle;
+                CHECK(Unpack(v.u, v.v).v > 0.2f);
+            }
+        }
+        CHECK(atNozzle > 0);
     }
     {
         // 250 ms after the valve shut: the plume is still there, but has

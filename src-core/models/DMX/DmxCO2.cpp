@@ -121,11 +121,14 @@ DmxEmitter::VaporPuff DmxCO2::PuffAt(const EmitterPhysics::Vec3& dir, float heig
     // stalls and billows.
     const Vec3 off = ConeVelocity(dir, (r1 - 0.5f) * 0.6f * std::max(0.0f, ageS - 0.3f), 0.5f * kPi, 2.0f * kPi * r2);
     // Stretched forward past the next puff out, so the fast part near the
-    // nozzle is one solid stream rather than a row of beads, but never back
-    // through the nozzle.
+    // nozzle is one solid stream rather than a row of beads. The shader's
+    // puff fades out well inside its quad, so a young puff sits low enough
+    // for its dense middle to reach the nozzle; the drawing cuts off what
+    // would poke out behind it.
     const float step = std::max(0.0f, Reach(heightM, ageS + intervalS) - d);
     p.rAxis = r + step;
-    const float c = std::max(d + 0.5f * step, p.rAxis);
+    const float c = std::max(d + 0.5f * step, 0.45f * p.rAxis);
+    p.clipAtNozzle = true;
     p.center = { dir.x * c + off.x, dir.y * c + off.y, dir.z * c + off.z };
     p.rSide = r;
     p.rUp = r;

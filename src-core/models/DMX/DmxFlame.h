@@ -50,6 +50,9 @@ public:
     [[nodiscard]] int GetMaxDutyPct() const { return _maxDutyPct; }
     void SetMaxBurnS(float s);
     void SetMaxDutyPct(int pct);
+    // Check Sequence warns when a model with no safety channel fires.
+    [[nodiscard]] bool GetRequireSafety() const { return _requireSafety; }
+    void SetRequireSafety(bool b) { _requireSafety = b; }
     static constexpr int kDutyWindowMs = 60000;
     // The safety channel enables the unit while its value is in [min, max].
     void SetSafetyMin(int v);
@@ -111,7 +114,7 @@ protected:
     }
     void BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const override;
     [[nodiscard]] xlColor GetGuideColor() const override { return xlColor(255, 120, 40, 90); }
-    enum TimingRule { kNoSafety = 0, kLongBurn = 1, kDuty = 2 };
+    enum TimingRule { kNoSafety = 0, kLongBurn = 1, kDuty = 2, kNoSafetyChannel = 3 };
     void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
     [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
@@ -130,6 +133,7 @@ private:
     float _maxBurnS = 5.0f;
     int _maxDutyPct = 50;
     bool _hasSafety = true;
+    bool _requireSafety = true;
     int _safetyMin = 128;
     int _safetyMax = 255;
 };

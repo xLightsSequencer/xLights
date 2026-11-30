@@ -828,16 +828,34 @@ void DmxEmitter::AddVaporPuff(const HeadNow& hn, const VaporPuff& puff, int seed
     const float eu = extent(w2);
     const Vec3 along{ w1.x * ev, w1.y * ev, w1.z * ev };
     const Vec3 across{ w2.x * eu, w2.y * eu, w2.z * eu };
+    // The quad runs from sv = lo to hi (in half-extents along w1). A puff
+    // clipped at the nozzle loses the end that points back at it, when the
+    // camera sees the jet side-on enough for that end to be the nozzle's.
+    float lo = -1.0f;
+    float hi = 1.0f;
+    const float aw = dot(puff.axis, w1);
+    if (puff.clipAtNozzle && ev > 1e-6f && std::abs(aw) > 0.3f) {
+        const float sn = -dot(puff.center, w1) / ev;
+        if (aw > 0.0f) {
+            lo = std::max(lo, sn);
+        } else {
+            hi = std::min(hi, sn);
+        }
+        if (hi - lo < 1e-3f) {
+            return;
+        }
+    }
     const float corner[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
     for (int idx : { 0, 1, 2, 0, 2, 3 }) {
         const float su = corner[idx][0] * 2.0f - 1.0f;
-        const float sv = corner[idx][1] * 2.0f - 1.0f;
+        const float sv = corner[idx][1] > 0.5f ? hi : lo;
+        const float tv = (sv + 1.0f) * 0.5f;
         const Vec3 m{ puff.center.x + across.x * su + along.x * sv,
                       puff.center.y + across.y * su + along.y * sv,
                       puff.center.z + across.z * su + along.z * sv };
         float x, y, z, pu, pv;
         ToUnitBox(hn.at, m, x, y, z);
-        xlPackVaporUV(corner[idx][0], corner[idx][1], seed, puff.density, pu, pv);
+        xlPackVaporUV(corner[idx][0], tv, seed, puff.density, pu, pv);
         verts.insert(verts.end(), { x, y, z, pu, pv });
     }
 }

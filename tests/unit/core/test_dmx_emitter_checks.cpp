@@ -217,6 +217,38 @@ TEST_CASE("Flame: fire without the safety, long burns and high duty are reported
     CHECK(Has(issues, "heads 2, 3: it burns more than 35%"));
 }
 
+TEST_CASE("Flame: a model with no safety channel is reported when it fires", "[dmx][flame][check]") {
+    ShowFixture show;
+    auto* fl = show.Add<DmxFlame>("DmxFlame", "Bare", "EmitterHeads=\"3\" FlameSafety=\"0\"");
+    REQUIRE_FALSE(fl->HasSafety());
+    CHECK(fl->GetRequireSafety());
+    Channels c(20, fl->GetDmxChannelCount());
+    // Heads 1 and 2 fire (head 1 twice); head 3 never does.
+    c.Set(fl->GetFireChannel(0), 255, 2000, 2500);
+    c.Set(fl->GetFireChannel(0), 255, 6000, 6500);
+    c.Set(fl->GetFireChannel(1), 255, 4000, 4500);
+    auto issues = c.Check(fl);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    // Once per head, at its first burn.
+    CHECK(Has(issues, "heads 1, 2: it fires, but the model has no safety channel"));
+    CHECK(Has(issues, "(2 times, first at 0:02.000)"));
+
+    // Turned off for a unit that has none.
+    fl->SetRequireSafety(false);
+    CHECK(c.Check(fl).empty());
+
+    // A model with a safety channel is held to its window instead.
+    fl->SetRequireSafety(true);
+    fl->SetHasSafety(true);
+    Channels c2(20, fl->GetDmxChannelCount());
+    for (int h = 0; h < 3; ++h) {
+        c2.Set(fl->GetSafetyChannel(h), 200, 0, 20000);
+    }
+    c2.Set(fl->GetFireChannel(0), 255, 2000, 2500);
+    CHECK(c2.Check(fl).empty());
+}
+
 TEST_CASE("CO2: valve chatter and long blasts are reported", "[dmx][co2][check]") {
     ShowFixture show;
     auto* c = show.Add<DmxCO2>("DmxCO2", "Jets", "EmitterHeads=\"3\"");
@@ -284,8 +316,9 @@ TEST_CASE("Emitter check limits survive a save and load", "[dmx][check]") {
     ShowFixture show;
     auto* f = show.Add<DmxFountain>("DmxFountain", "F", "FountainValve=\"1\" FountainMinValveCycle=\"400\"");
     auto* s = show.Add<DmxColdSpark>("DmxColdSpark", "S", "ColdSparkWarmUp=\"90\"", "100");
-    auto* fl = show.Add<DmxFlame>("DmxFlame", "L", "FlameMaxBurn=\"2.5\" FlameMaxDuty=\"30\"", "200");
+    auto* fl = show.Add<DmxFlame>("DmxFlame", "L", "FlameMaxBurn=\"2.5\" FlameMaxDuty=\"30\" FlameRequireSafety=\"0\"", "200");
     CHECK(f->GetMinValveCycleMs() == 400);
+    CHECK_FALSE(fl->GetRequireSafety());
     CHECK(s->GetWarmUpS() == 90);
     CHECK(fl->GetMaxBurnS() == Approx(2.5f));
     CHECK(fl->GetMaxDutyPct() == 30);
@@ -298,6 +331,7 @@ TEST_CASE("Emitter check limits survive a save and load", "[dmx][check]") {
     CHECK(s2->GetWarmUpS() == 180);
     CHECK(fl2->GetMaxBurnS() == Approx(5.0f));
     CHECK(fl2->GetMaxDutyPct() == 50);
+    CHECK(fl2->GetRequireSafety());
     for (const Model* m : { (const Model*)f, (const Model*)s, (const Model*)fl }) {
         pugi::xml_document doc;
         REQUIRE(doc.load_string(Serialize(m).c_str()));
@@ -340,7 +374,7 @@ TEST_CASE("Check Sequence reports emitter timing from the rendered output", "[dm
     ShowFixture show;
     // Another model first so the flame does not start at channel 1.
     show.Add<DmxFountain>("DmxFountain", "Jets", "EmitterHeads=\"2\"");
-    auto* fl = show.Add<DmxFlame>("DmxFlame", "Fire", "EmitterHeads=\"1\" FlameSafety=\"0\"", "50");
+    auto* fl = show.Add<DmxFlame>("DmxFlame", "Fire", "EmitterHeads=\"1\" FlameSafety=\"0\" FlameRequireSafety=\"0\"", "50");
     const uint32_t first = fl->GetFirstChannel();
     REQUIRE(first == 49);
 

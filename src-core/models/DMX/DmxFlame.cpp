@@ -79,6 +79,7 @@ void DmxFlame::FindTimingEvents(int head, const std::vector<HeadState>& states, 
     bool wasBlocked = false;
     int burnStart = -1;
     bool reportedBurn = false;
+    bool reportedNoSafety = false;
     for (size_t f = 0; f < states.size(); ++f) {
         const HeadState& s = states[f];
         const int t = (int)f * frameMs;
@@ -88,6 +89,10 @@ void DmxFlame::FindTimingEvents(int head, const std::vector<HeadState>& states, 
             out.push_back({ kNoSafety, head, t });
         }
         wasBlocked = blocked;
+        if (fire && !_hasSafety && _requireSafety && !reportedNoSafety) {
+            out.push_back({ kNoSafetyChannel, head, t });
+            reportedNoSafety = true;
+        }
 
         const bool burning = fire && s.enabled;
         if (!burning) {
@@ -119,6 +124,8 @@ std::string DmxFlame::TimingRuleMessage(int rule) const {
     switch (rule) {
     case kNoSafety:
         return "the fire channel is on while the safety channel is outside its window, so the unit won't fire";
+    case kNoSafetyChannel:
+        return "it fires, but the model has no safety channel. Most flame units need one to fire, and it is the interlock that stops a stray value from firing them. Turn off Require Safety if this unit has none";
     case kLongBurn:
         return fmt::format("a single burn lasts longer than {:g} s, more than most flame units allow", _maxBurnS);
     default:

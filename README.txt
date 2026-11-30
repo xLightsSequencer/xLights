@@ -33,9 +33,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  into a cloud or, for low fog, settles into a layer along the ground
     -enh (dkulp)                 Check Sequence checks the rendered DMX Fountain, Cold Spark, Flame, CO2 Jet and Smoke
                                  Machine output against per-model hardware limits: valves or pumps switched too fast,
-                                 sparks fired while disarmed or before warming up, fire outside the safety window,
-                                 flame burns or CO2 blasts that are too long, flames burning too often, and smoke
-                                 machines run too long without a break
+                                 sparks fired while disarmed or before warming up, fire outside the safety window
+                                 or from a flame model with no safety channel, flame burns or CO2 blasts that are
+                                 too long, flames burning too often, and smoke machines run too long without a break
     -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
                                  fixed three
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries

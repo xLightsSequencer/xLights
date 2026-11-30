@@ -1431,6 +1431,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFlame(pugi::xml_node node, Mo
     model->SetRiseSpeed(node.attribute(XmlNodeKeys::FlameRiseAttribute).as_float(model->GetRiseSpeed()));
     model->SetMaxBurnS(node.attribute(XmlNodeKeys::FlameMaxBurnAttribute).as_float(model->GetMaxBurnS()));
     model->SetMaxDutyPct(node.attribute(XmlNodeKeys::FlameMaxDutyAttribute).as_int(model->GetMaxDutyPct()));
+    model->SetRequireSafety(node.attribute(XmlNodeKeys::FlameRequireSafetyAttribute).as_bool(true));
     DeserializeDmxEmitter(model, node);
     model->SetUpdateNodeNames(false);
     model->Setup();

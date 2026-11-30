@@ -164,6 +164,9 @@ public:
         float rSide = 0.1f;
         float rUp = 0.1f;
         float density = 0.0f; // 0..1
+        // Cut off where it would reach back past the nozzle (the origin),
+        // for a jet that leaves the nozzle as a solid stream.
+        bool clipAtNozzle = false;
     };
     // The two unit axes square to `axis` that a puff's other radii lie
     // along: `side` level where possible, `up` = axis x side.
