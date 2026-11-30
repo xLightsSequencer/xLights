@@ -481,7 +481,7 @@ void DmxEmitter::InitModel() {
     _updateNodeNames = false;
 }
 
-void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool active) {
+void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool active, bool is3d) {
     auto vac = sprogram->getAccumulator();
     auto tvac = tprogram->getAccumulator();
 
@@ -587,6 +587,22 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
 
     const auto procKinds = GetProceduralKinds();
     const bool procedural = !procKinds.empty();
+    // Where the camera looks from, in the heads' metre space. Metres map to
+    // the unit box scaled by (aspectX, 1, aspectZ) / max height, and the box
+    // to the camera by the model and view matrices: together a rotation and
+    // one overall scale, so the rows of the normalised result are the
+    // camera's axes.
+    EmitterPhysics::Vec3 viewAxes[3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };
+    if (procedural && is3d) {
+        const glm::mat4 vm = preview->GetViewMatrix() * GetModelScreenLocation().GetModelMatrix();
+        for (int r = 0; r < 3; ++r) {
+            EmitterPhysics::Vec3 v{ vm[0][r] * aspectX, vm[1][r], vm[2][r] * aspectZ };
+            const float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+            if (l > 1e-6f) {
+                viewAxes[r] = { v.x / l, v.y / l, v.z / l };
+            }
+        }
+    }
     std::vector<HeadNow> heads;
     int pStart = tvac->getCount();
     for (int i = 0; i < _numHeads; ++i) {
@@ -606,6 +622,9 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
             GetHeadPosition(i, hn.at.x, hn.at.z);
             hn.history = &hist;
             hn.responses = responses;
+            hn.viewRight = viewAxes[0];
+            hn.viewUp = viewAxes[1];
+            hn.viewFwd = viewAxes[2];
             heads.push_back(hn);
         }
 
@@ -698,7 +717,7 @@ void DmxEmitter::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext*
     };
     sprogram->addStep(pushModelMatrix);
     tprogram->addStep(pushModelMatrix);
-    DrawModel(preview, sprogram, tprogram, !allowSelected);
+    DrawModel(preview, sprogram, tprogram, !allowSelected, is_3d);
     sprogram->addStep([](xlGraphicsContext* ctx) { ctx->PopMatrix(); });
     tprogram->addStep([](xlGraphicsContext* ctx) { ctx->PopMatrix(); });
 
@@ -751,5 +770,70 @@ void DmxEmitter::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)
     }
     if (mustEnd) {
         preview->EndDrawing();
+    }
+}
+
+void DmxEmitter::VaporPuffFrame(const EmitterPhysics::Vec3& a, EmitterPhysics::Vec3& side, EmitterPhysics::Vec3& up) {
+    // side = (0, 1, 0) x a, level, so that up = a x side points upward for a
+    // level axis; for an upright axis, +x so the puff faces the flat 2D view.
+    EmitterPhysics::Vec3 s{ a.z, 0.0f, -a.x };
+    float sl = std::sqrt(s.x * s.x + s.z * s.z);
+    if (sl < 0.001f) {
+        s = { 1.0f, 0.0f, 0.0f };
+        sl = 1.0f;
+    }
+    side = { s.x / sl, 0.0f, s.z / sl };
+    up = { a.y * side.z - a.z * side.y, a.z * side.x - a.x * side.z, a.x * side.y - a.y * side.x };
+}
+
+void DmxEmitter::AddVaporPuff(const HeadNow& hn, const VaporPuff& puff, int seed, std::vector<float>& verts) const {
+    using EmitterPhysics::Vec3;
+    // Too faint to survive packing (xlPackVaporUV): nothing to draw.
+    if (puff.density < 0.5f / 255.0f) {
+        return;
+    }
+    auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const Vec3& right = hn.viewRight;
+    const Vec3& upView = hn.viewUp;
+    const Vec3& fwd = hn.viewFwd;
+    Vec3 side, up;
+    VaporPuffFrame(puff.axis, side, up);
+    // Lay the quad along the puff's axis as the camera sees it (so a long
+    // puff stays long), or upright when the axis points at the camera.
+    const float ar = dot(puff.axis, right);
+    const float au = dot(puff.axis, upView);
+    const float al = std::sqrt(ar * ar + au * au);
+    Vec3 w1 = al > 0.05f ? Vec3{ (right.x * ar + upView.x * au) / al, (right.y * ar + upView.y * au) / al, (right.z * ar + upView.z * au) / al }
+                         : upView;
+    Vec3 w2{ fwd.y * w1.z - fwd.z * w1.y, fwd.z * w1.x - fwd.x * w1.z, fwd.x * w1.y - fwd.y * w1.x };
+    // The shader lights the puff from v = 1: run v up the screen.
+    if (std::abs(dot(w2, upView)) > std::abs(dot(w1, upView))) {
+        std::swap(w1, w2);
+    }
+    if (dot(w1, upView) < 0.0f) {
+        w1 = { -w1.x, -w1.y, -w1.z };
+    }
+    // Half the ellipsoid's width across the screen direction w.
+    auto extent = [&](const Vec3& w) {
+        const float a = puff.rAxis * dot(puff.axis, w);
+        const float b = puff.rSide * dot(side, w);
+        const float c = puff.rUp * dot(up, w);
+        return std::sqrt(a * a + b * b + c * c);
+    };
+    const float ev = extent(w1);
+    const float eu = extent(w2);
+    const Vec3 along{ w1.x * ev, w1.y * ev, w1.z * ev };
+    const Vec3 across{ w2.x * eu, w2.y * eu, w2.z * eu };
+    const float corner[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+    for (int idx : { 0, 1, 2, 0, 2, 3 }) {
+        const float su = corner[idx][0] * 2.0f - 1.0f;
+        const float sv = corner[idx][1] * 2.0f - 1.0f;
+        const Vec3 m{ puff.center.x + across.x * su + along.x * sv,
+                      puff.center.y + across.y * su + along.y * sv,
+                      puff.center.z + across.z * su + along.z * sv };
+        float x, y, z, pu, pv;
+        ToUnitBox(hn.at, m, x, y, z);
+        xlPackVaporUV(corner[idx][0], corner[idx][1], seed, puff.density, pu, pv);
+        verts.insert(verts.end(), { x, y, z, pu, pv });
     }
 }

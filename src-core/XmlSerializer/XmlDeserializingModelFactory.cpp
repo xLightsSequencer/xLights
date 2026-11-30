@@ -52,6 +52,8 @@
 #include "../models/DMX/DmxFountain.h"
 #include "../models/DMX/DmxColdSpark.h"
 #include "../models/DMX/DmxFlame.h"
+#include "../models/DMX/DmxCO2.h"
+#include "../models/DMX/DmxSmoke.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxMovingHeadAdv.h"
@@ -237,6 +239,10 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
         model = DeserializeDmxColdSpark(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxFlameType) {
         model = DeserializeDmxFlame(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxCO2Type) {
+        model = DeserializeDmxCO2(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxSmokeType) {
+        model = DeserializeDmxSmoke(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxGeneralType || node_name == "dmxgeneral") {
         model = DeserializeDmxGeneral(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxServoType || node_name == "dmxservo") {
@@ -1374,8 +1380,8 @@ static void DeserializeDmxEmitter(DmxEmitter* model, pugi::xml_node node) {
     model->SetHeightGamma(node.attribute(XmlNodeKeys::EmitterHeightGammaAttribute).as_float(model->GetHeightGamma()));
     model->SetResponseMs(node.attribute(XmlNodeKeys::EmitterResponseAttribute).as_int(model->GetResponseMs()));
     model->SetSprayAngle(node.attribute(XmlNodeKeys::EmitterSprayAngleAttribute).as_float(model->GetSprayAngle()));
-    model->SetFixedTilt(node.attribute(XmlNodeKeys::EmitterFixedTiltAttribute).as_float(0.0f));
-    model->SetFixedPan(node.attribute(XmlNodeKeys::EmitterFixedPanAttribute).as_float(0.0f));
+    model->SetFixedTilt(node.attribute(XmlNodeKeys::EmitterFixedTiltAttribute).as_float(model->GetFixedTilt()));
+    model->SetFixedPan(node.attribute(XmlNodeKeys::EmitterFixedPanAttribute).as_float(model->GetFixedPan()));
     model->SetAimPattern(static_cast<DmxEmitter::AimPattern>(node.attribute(XmlNodeKeys::EmitterAimPatternAttribute).as_int(0)));
     model->SetHasPanChannel(node.attribute(XmlNodeKeys::EmitterPanChannelAttribute).as_bool(false));
     model->SetHasTiltChannel(node.attribute(XmlNodeKeys::EmitterTiltChannelAttribute).as_bool(false));
@@ -1425,6 +1431,27 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFlame(pugi::xml_node node, Mo
     model->SetMaxBurnS(node.attribute(XmlNodeKeys::FlameMaxBurnAttribute).as_float(model->GetMaxBurnS()));
     model->SetMaxDutyPct(node.attribute(XmlNodeKeys::FlameMaxDutyAttribute).as_int(model->GetMaxDutyPct()));
     DeserializeDmxEmitter(model, node);
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxCO2(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxCO2* model = new DmxCO2(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxSmoke(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxSmoke* model = new DmxSmoke(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetSmokeStyle(static_cast<DmxSmoke::SmokeStyle>(node.attribute(XmlNodeKeys::SmokeStyleAttribute).as_int(0)));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;

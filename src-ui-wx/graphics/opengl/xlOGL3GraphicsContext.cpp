@@ -394,9 +394,11 @@ ShaderProgram flameProgram;
 bool flameProgramValid = false;
 ShaderProgram fireballProgram;
 bool fireballProgramValid = false;
+ShaderProgram vaporProgram;
+bool vaporProgramValid = false;
 
 // GLSL body shared by the 3.3 core and 1.20 flame programs. Keep in step with
-// MetalShaders.metal and src-core/graphics/vulkan/shaders/flame.frag.
+// MetalShaders.metal and src-core/graphics/vulkan/shaders/*.frag.
 static const char* FLAME_GLSL =
     "float procHash(vec2 p) {\n"
     "    p = fract(p * vec2(123.34, 456.21));\n"
@@ -453,6 +455,21 @@ static const char* FLAME_GLSL =
     "    float sa = smoke * (1.0 - smoothstep(0.04, 0.35, heat));\n"
     "    float a = clamp(0.5 * max(max(e.r, e.g), e.b) + sa, 0.0, 1.0);\n"
     "    return vec4((e + vec3(0.10, 0.09, 0.08) * sa) * tint.rgb * tint.a, a * tint.a);\n"
+    "}\n"
+    "vec4 procVapor(vec2 uv, float t, float seed, float intensity, float aspect, vec4 tint) {\n"
+    "    vec2 cell = floor(uv * 0.5);\n"
+    "    vec2 lp = uv - 2.0 * cell;\n"
+    "    float s = seed + fract(cell.x * 0.618) * 10.0;\n"
+    "    float dens = cell.y / 255.0 * intensity;\n"
+    "    vec2 q = (lp - 0.5) * 2.0;\n"
+    "    float n = procFbm(q * 1.6 + vec2(s * 3.7, s * 1.3 - t * 0.35));\n"
+    "    float n2 = procFbm(q * 3.1 + vec2(-s * 2.1 + t * 0.2, s * 4.9));\n"
+    "    float r = length(q + (vec2(n, n2) - 0.5) * 0.5);\n"
+    "    float edge = 0.8 + (n - 0.5) * 0.35;\n"
+    "    float body = 1.0 - smoothstep(edge * 0.2, edge, r);\n"
+    "    float a = clamp(body * (0.45 + 0.9 * n2) * dens, 0.0, 1.0) * tint.a;\n"
+    "    float shade = 0.72 + 0.28 * lp.y + 0.15 * (n2 - 0.5);\n"
+    "    return vec4(tint.rgb * shade * a, a);\n"
     "}\n";
 
 bool xlOGL3GraphicsContext::InitializeSharedContext() {
@@ -846,6 +863,10 @@ bool xlOGL3GraphicsContext::InitializeSharedContext() {
         fireballProgramValid = fireballProgram.Init(vs.c_str(), fragment("procFireball").c_str());
         if (!fireballProgramValid) {
             OpenGLShaders::DoLogGLError(__FILE__, __LINE__, "Fireball shader did not compile; flames will be drawn as points.");
+        }
+        vaporProgramValid = vaporProgram.Init(vs.c_str(), fragment("procVapor").c_str());
+        if (!vaporProgramValid) {
+            OpenGLShaders::DoLogGLError(__FILE__, __LINE__, "Vapor shader did not compile; smoke will be drawn as points.");
         }
     }
 
@@ -1719,6 +1740,7 @@ bool xlOGL3GraphicsContext::supportsProcedural(xlProceduralKind kind) const {
     switch (kind) {
     case xlProceduralKind::Flame: return flameProgramValid;
     case xlProceduralKind::Fireball: return fireballProgramValid;
+    case xlProceduralKind::Vapor: return vaporProgramValid;
     }
     return false;
 }
@@ -1732,7 +1754,7 @@ xlGraphicsContext* xlOGL3GraphicsContext::drawProcedural(xlProceduralKind kind, 
     if (c <= 0) {
         return this;
     }
-    ShaderProgram& prog = kind == xlProceduralKind::Fireball ? fireballProgram : flameProgram;
+    ShaderProgram& prog = kind == xlProceduralKind::Fireball ? fireballProgram : kind == xlProceduralKind::Vapor ? vaporProgram : flameProgram;
     prog.UseProgram();
     prog.SetMatrix(frameData.MVP);
     int bid = 0;

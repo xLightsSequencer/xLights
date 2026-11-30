@@ -34,6 +34,8 @@ protected:
     virtual int OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) { return -1; }
     [[nodiscard]] virtual const char* ResponseLabel() const { return "Response (ms)"; }
     [[nodiscard]] virtual const char* ResponseHelp() const { return "Time to go from off to full output."; }
+    [[nodiscard]] virtual const char* MaxHeightLabel() const { return "Max Height (m)"; }
+    [[nodiscard]] virtual const char* MaxHeightHelp() const { return "Height reached at full output."; }
 
     void ChannelMapChanged(const char* reason);
     void LookChanged(const char* reason);

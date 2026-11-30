@@ -782,6 +782,12 @@
     <ClCompile Include="..\src-core\models\DMX\DmxFlame.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxCO2.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxSmoke.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\app-shell\AboutDialog.cpp" />
     <ClCompile Include="..\src-core\outputs\KinetOutput.cpp">
       <Filter>Outputs</Filter>
@@ -1175,6 +1181,9 @@
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.cpp">
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.cpp">
@@ -2518,6 +2527,12 @@
     <ClInclude Include="..\src-core\models\DMX\DmxFlame.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxCO2.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxSmoke.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\app-shell\AboutDialog.h" />
     <ClInclude Include="..\src-core\outputs\KinetOutput.h">
       <Filter>Outputs</Filter>
@@ -2901,6 +2916,9 @@
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.h">
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.h">

@@ -1757,7 +1757,7 @@ xlGraphicsContext* xlMetalGraphicsContext::drawTexture(xlVertexTextureAccumulato
     return this;
 }
 bool xlMetalGraphicsContext::supportsProcedural(xlProceduralKind kind) const {
-    return kind == xlProceduralKind::Flame || kind == xlProceduralKind::Fireball;
+    return kind == xlProceduralKind::Flame || kind == xlProceduralKind::Fireball || kind == xlProceduralKind::Vapor;
 }
 
 xlGraphicsContext* xlMetalGraphicsContext::drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start, int count) {
@@ -1771,6 +1771,8 @@ xlGraphicsContext* xlMetalGraphicsContext::drawProcedural(xlProceduralKind kind,
     xlMetalVertexTextureAccumulator *mva = (xlMetalVertexTextureAccumulator*)vac;
     if (kind == xlProceduralKind::Fireball) {
         setPipelineState("fireballProgram", "textureVertexShader", "fireballFragmentShader");
+    } else if (kind == xlProceduralKind::Vapor) {
+        setPipelineState("vaporProgram", "textureVertexShader", "vaporFragmentShader");
     } else {
         setPipelineState("flameProgram", "textureVertexShader", "flameFragmentShader");
     }

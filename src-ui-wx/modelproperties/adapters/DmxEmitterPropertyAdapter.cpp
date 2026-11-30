@@ -34,8 +34,13 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
 
     grid->Append(new wxEnumProperty("Arrangement", "EmitterArrangement", EMITTER_ARRANGEMENT, static_cast<int>(_emitter.GetArrangement())));
 
-    p = grid->Append(new wxBoolProperty("16 Bit Height", "EmitterHeight16Bit", _emitter.IsHeight16Bit()));
-    p->SetEditor("CheckBox");
+    // On/off heads (a CO2 valve, a flame unit's fire switch) have no height
+    // channel to make 16 bit or shape.
+    const bool hasHeight = _emitter.GetRoleChannel(0, DmxEmitter::ChannelRole::Height) >= 0;
+    if (hasHeight) {
+        p = grid->Append(new wxBoolProperty("16 Bit Height", "EmitterHeight16Bit", _emitter.IsHeight16Bit()));
+        p->SetEditor("CheckBox");
+    }
 
     AddChannelProperties(grid);
 
@@ -55,21 +60,23 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
     p = grid->Append(new wxUIntProperty("# Channels", "EmitterChannels", _emitter.ComputeChannelCount()));
     p->Enable(false);
 
-    p = grid->Append(new wxFloatProperty("Max Height (m)", "EmitterMaxHeight", _emitter.GetMaxHeight()));
+    p = grid->Append(new wxFloatProperty(MaxHeightLabel(), "EmitterMaxHeight", _emitter.GetMaxHeight()));
     p->SetAttribute("Min", 0.1);
     p->SetAttribute("Max", 200.0);
     p->SetAttribute("Precision", 1);
     p->SetAttribute("Step", 0.5);
     p->SetEditor("SpinCtrl");
-    p->SetHelpString("Height reached at full output.");
+    p->SetHelpString(MaxHeightHelp());
 
-    p = grid->Append(new wxFloatProperty("Height Curve", "EmitterHeightGamma", _emitter.GetHeightGamma()));
-    p->SetAttribute("Min", 0.1);
-    p->SetAttribute("Max", 5.0);
-    p->SetAttribute("Precision", 2);
-    p->SetAttribute("Step", 0.1);
-    p->SetEditor("SpinCtrl");
-    p->SetHelpString("Height = (value / max) ^ curve. 1 is linear; a pump on a VFD is closer to 2.");
+    if (hasHeight) {
+        p = grid->Append(new wxFloatProperty("Height Curve", "EmitterHeightGamma", _emitter.GetHeightGamma()));
+        p->SetAttribute("Min", 0.1);
+        p->SetAttribute("Max", 5.0);
+        p->SetAttribute("Precision", 2);
+        p->SetAttribute("Step", 0.1);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Height = (value / max) ^ curve. 1 is linear; a pump on a VFD is closer to 2.");
+    }
 
     p = grid->Append(new wxUIntProperty(ResponseLabel(), "EmitterResponse", _emitter.GetResponseMs()));
     p->SetAttribute("Min", 0);

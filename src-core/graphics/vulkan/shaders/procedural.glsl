@@ -1,4 +1,4 @@
-// Shared by the procedural fragment programs (flame.frag, fireball.frag).
+// Shared by the procedural fragment programs (flame.frag, fireball.frag, vapor.frag).
 // Keep the noise in step with MetalShaders.metal and xlOGL3GraphicsContext.cpp.
 
 // Same layout as frame_data.glsl; drawProcedural fills the per-draw fields

@@ -48,3 +48,5 @@
 #include "add_dmx_fountain.xpm"
 #include "add_dmx_cold_spark.xpm"
 #include "add_dmx_flame.xpm"
+#include "add_dmx_co2.xpm"
+#include "add_dmx_smoke.xpm"

@@ -153,6 +153,22 @@ public:
     [[nodiscard]] std::vector<TimingIssue> CheckOutputTiming(int numFrames, int frameMs,
                                                              const std::function<int(int frame, int ch)>& channel) const;
 
+    // One soft, roughly ellipsoidal puff of smoke or vapour, in metres from
+    // its head. `axis` is a unit vector; `rAxis` is the radius along it,
+    // `rSide` the radius across it (level where possible) and `rUp` the
+    // radius along the third axis.
+    struct VaporPuff {
+        EmitterPhysics::Vec3 center;
+        EmitterPhysics::Vec3 axis{ 0.0f, 1.0f, 0.0f };
+        float rAxis = 0.1f;
+        float rSide = 0.1f;
+        float rUp = 0.1f;
+        float density = 0.0f; // 0..1
+    };
+    // The two unit axes square to `axis` that a puff's other radii lie
+    // along: `side` level where possible, `up` = axis x side.
+    static void VaporPuffFrame(const EmitterPhysics::Vec3& axis, EmitterPhysics::Vec3& side, EmitterPhysics::Vec3& up);
+
 protected:
     // One function of a head (height, valve, lights, ...) and the names of its
     // channels. A name starting with '-' (a fine channel) keeps the '-' in
@@ -226,6 +242,11 @@ protected:
         Emission at;                 // head position and box aspect (age/command unused)
         const EmitterHistory* history = nullptr;
         EmitterAxes responses{};
+        // The camera's right, up and toward-the-viewer directions in the
+        // head's metre space; the flat front view unless drawn in 3D.
+        EmitterPhysics::Vec3 viewRight{ 1.0f, 0.0f, 0.0f };
+        EmitterPhysics::Vec3 viewUp{ 0.0f, 1.0f, 0.0f };
+        EmitterPhysics::Vec3 viewFwd{ 0.0f, 0.0f, 1.0f };
     };
     // One procedurally shaded quad set: vertices as x,y,z,u,v (unit box),
     // drawn as triangles with `params`.
@@ -236,11 +257,14 @@ protected:
     };
     // Builds this frame's quads from the heads' histories at time `nowMs`.
     virtual void BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const {}
+    // Adds `puff` to a Vapor quad set as one quad facing the camera, sized to
+    // the puff's outline from there. `seed` (0..999) varies its pattern.
+    void AddVaporPuff(const HeadNow& hn, const VaporPuff& puff, int seed, std::vector<float>& verts) const;
     [[nodiscard]] virtual float GetPointScale() const { return 1.0f; }
     [[nodiscard]] virtual xlColor GetGuideColor() const { return xlColor(120, 170, 255, 80); }
 
     virtual void InitModel() override;
-    void DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool active);
+    void DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool active, bool is3d = false);
     void ChannelMapChanged();
 
     // Upper bound on particles drawn per frame for the whole model.

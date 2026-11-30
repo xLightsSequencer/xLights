@@ -162,6 +162,8 @@
 #include "models/DMX/DmxFountain.h"
 #include "models/DMX/DmxColdSpark.h"
 #include "models/DMX/DmxFlame.h"
+#include "models/DMX/DmxCO2.h"
+#include "models/DMX/DmxSmoke.h"
 #include "models/DMX/DmxGeneral.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
 #include "models/DMX/DmxSkull.h"
@@ -6089,6 +6091,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
         // in CreateDefaultModel and creates a single-point boxed model that
         // the existing tap-to-place flow commits immediately (none use a
         // poly-point location).
+        @"DmxCO2",
         @"DmxColdSpark",
         @"DmxFlame",
         @"DmxFloodArea",
@@ -6100,6 +6103,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
         @"DmxServo",
         @"DmxServo3d",
         @"DmxSkull",
+        @"DmxSmoke",
         @"Icicles",
         @"Image",
         @"Matrix",
@@ -9965,8 +9969,11 @@ static void AppendDmxEmitterHeadProps(DmxEmitter* e, NSMutableArray* out) {
                                  e->GetNumHeads(), 1, DmxEmitter::kMaxHeads)];
     [out addObject:MakeEnumProp(@"EmitterArrangement", @"Arrangement",
                                  (int)e->GetArrangement(), @[ @"Line", @"Ring" ])];
-    [out addObject:MakeBoolProp(@"EmitterHeight16Bit", @"16 Bit Height",
-                                  e->IsHeight16Bit() ? YES : NO)];
+    // On/off heads have no height channel to make 16 bit or shape.
+    if (e->GetRoleChannel(0, DmxEmitter::ChannelRole::Height) >= 0) {
+        [out addObject:MakeBoolProp(@"EmitterHeight16Bit", @"16 Bit Height",
+                                      e->IsHeight16Bit() ? YES : NO)];
+    }
 }
 
 // Optional per-head motion channels; shown after the type's own channel options.
@@ -9977,7 +9984,8 @@ static void AppendDmxEmitterMotionChannelProps(DmxEmitter* e, NSMutableArray* ou
                                   e->HasTiltChannel() ? YES : NO)];
 }
 
-static void AppendDmxEmitterTailProps(DmxEmitter* e, NSMutableArray* out, NSString* responseLabel) {
+static void AppendDmxEmitterTailProps(DmxEmitter* e, NSMutableArray* out, NSString* responseLabel,
+                                      NSString* maxHeightLabel = @"Max Height (m)") {
     NSString* head = [NSString stringWithUTF8String:e->GetHeadLabel().c_str()];
     [out addObject:MakeEnumProp(@"EmitterChannelLayout", @"Channel Layout",
                                  (int)e->GetChannelLayout(),
@@ -9986,10 +9994,12 @@ static void AppendDmxEmitterTailProps(DmxEmitter* e, NSMutableArray* out, NSStri
                                                  e->ComputeChannelCount(), 1, 4096);
     channels[@"enabled"] = @NO;
     [out addObject:channels];
-    [out addObject:MakeDoubleProp(@"EmitterMaxHeight", @"Max Height (m)",
+    [out addObject:MakeDoubleProp(@"EmitterMaxHeight", maxHeightLabel,
                                     e->GetMaxHeight(), 0.1, 200.0, 0.5, 1)];
-    [out addObject:MakeDoubleProp(@"EmitterHeightGamma", @"Height Curve",
-                                    e->GetHeightGamma(), 0.1, 5.0, 0.1, 2)];
+    if (e->GetRoleChannel(0, DmxEmitter::ChannelRole::Height) >= 0) {
+        [out addObject:MakeDoubleProp(@"EmitterHeightGamma", @"Height Curve",
+                                        e->GetHeightGamma(), 0.1, 5.0, 0.1, 2)];
+    }
     [out addObject:MakeIntProp(@"EmitterResponse", responseLabel,
                                  e->GetResponseMs(), 0, 30000)];
     [out addObject:MakeDoubleProp(@"EmitterSprayAngle", @"Spray Angle",
@@ -10061,6 +10071,26 @@ static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
                                  fl->GetMaxDutyPct(), 0, 100)];
     if (fl->HasPresetAbility()) {
         AppendDmxPresetProps(*fl->GetPresetAbility(), out);
+    }
+}
+
+static void BuildDmxCO2Props(DmxCO2* c, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(c, out);
+    AppendDmxEmitterMotionChannelProps(c, out);
+    AppendDmxEmitterTailProps(c, out, @"Response (ms)");
+    if (c->HasPresetAbility()) {
+        AppendDmxPresetProps(*c->GetPresetAbility(), out);
+    }
+}
+
+static void BuildDmxSmokeProps(DmxSmoke* sm, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(sm, out);
+    AppendDmxEmitterMotionChannelProps(sm, out);
+    AppendDmxEmitterTailProps(sm, out, @"Response (ms)", @"Throw (m)");
+    [out addObject:MakeEnumProp(@"SmokeStyle", @"Smoke Style",
+                                 (int)sm->GetSmokeStyle(), @[ @"Fog", @"Low Fog" ])];
+    if (sm->HasPresetAbility()) {
+        AppendDmxPresetProps(*sm->GetPresetAbility(), out);
     }
 }
 
@@ -10283,6 +10313,12 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         break;
     case DisplayAsType::DmxFlame:
         BuildDmxFlameProps(static_cast<DmxFlame*>(m), out);
+        break;
+    case DisplayAsType::DmxCO2:
+        BuildDmxCO2Props(static_cast<DmxCO2*>(m), out);
+        break;
+    case DisplayAsType::DmxSmoke:
+        BuildDmxSmokeProps(static_cast<DmxSmoke*>(m), out);
         break;
     case DisplayAsType::DmxSkull:
         BuildDmxSkullProps(static_cast<DmxSkull*>(m), out);
@@ -10986,12 +11022,14 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     // once their builders land.
     // DmxEmitter (fountain, cold spark, ...) — keys that change the channel
     // map also resize the model's channel count so start channels get recomputed.
-    else if ((k.rfind("Emitter", 0) == 0 || k.rfind("Fountain", 0) == 0 || k.rfind("ColdSpark", 0) == 0 || k.rfind("Flame", 0) == 0)
+    else if ((k.rfind("Emitter", 0) == 0 || k.rfind("Fountain", 0) == 0 || k.rfind("ColdSpark", 0) == 0 || k.rfind("Flame", 0) == 0
+              || k.rfind("Smoke", 0) == 0)
              && dynamic_cast<DmxEmitter*>(m)) {
         auto* e = static_cast<DmxEmitter*>(m);
         auto* f = dynamic_cast<DmxFountain*>(m);
         auto* c = dynamic_cast<DmxColdSpark*>(m);
         auto* fl = dynamic_cast<DmxFlame*>(m);
+        auto* sm = dynamic_cast<DmxSmoke*>(m);
         bool channelMap = false;
         if (k == "EmitterHeads") {
             int v = asInt(&ok); if (!ok) return NO;
@@ -11056,6 +11094,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FountainColor" && f) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)f->GetColorMode() != v) { f->SetColorMode((DmxFountain::ColorMode)v); changed = YES; channelMap = true; }
+        } else if (k == "SmokeStyle" && sm) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)sm->GetSmokeStyle() != v) { sm->SetSmokeStyle((DmxSmoke::SmokeStyle)v); changed = YES; }
         } else if (k == "FlameFireMode" && fl) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)fl->GetFireMode() != v) { fl->SetFireMode((DmxFlame::FireMode)v); changed = YES; channelMap = true; }

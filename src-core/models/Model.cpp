@@ -5074,6 +5074,14 @@ std::string Model::DetermineClass(const std::string& displayAs, bool isSingingFa
         return "Flame";
     }
 
+    if (displayAs == "DmxCO2") {
+        return "CO2 Jet";
+    }
+
+    if (displayAs == "DmxSmoke") {
+        return "Smoke Machine";
+    }
+
     if (displayAs == "DmxGeneral" || displayAs == "DmxServo" || displayAs == "DmxSkull") {
         return "DMX Special Purpose";
     }

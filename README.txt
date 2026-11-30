@@ -28,6 +28,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  projectors with on/off or variable-height fire and an optional safety channel with a
                                  value window, previewed with a shader-drawn flame that flares up, flickers and burns
                                  off. A Poofer style rolls each burst off as a fireball that floats up and burns out
+    -enh (dkulp)                 Experimental, subject to change - New DMX CO2 Jet and DMX Smoke Machine models,
+                                 previewed as white vapour jets that billow and vanish, and as smoke that drifts
+                                 into a cloud or, for low fog, settles into a layer along the ground
     -enh (dkulp)                 Check Sequence checks the rendered DMX Fountain, Cold Spark and Flame output against
                                  per-model hardware limits: valves or pumps switched too fast, sparks fired while
                                  disarmed or before warming up, fire outside the safety window, and flame burns that

@@ -46,9 +46,10 @@ public:
         MeshTexture,       // mesh.vert + mesh_texture.frag
         MeshWireframe,     // mesh_wireframe.vert + mesh_solid.frag
         Flame,             // texture.vert + flame.frag (procedural, no texture)
-        Fireball           // texture.vert + fireball.frag (procedural, no texture)
+        Fireball,          // texture.vert + fireball.frag (procedural, no texture)
+        Vapor              // texture.vert + vapor.frag (procedural, no texture)
     };
-    static bool isProceduralSet(ShaderSet s) { return s == ShaderSet::Flame || s == ShaderSet::Fireball; }
+    static bool isProceduralSet(ShaderSet s) { return s == ShaderSet::Flame || s == ShaderSet::Fireball || s == ShaderSet::Vapor; }
     static bool isMeshSet(ShaderSet s) { return s == ShaderSet::MeshSolid || s == ShaderSet::MeshTexture || s == ShaderSet::MeshWireframe; }
 
     static VulkanPipelineCache INSTANCE;
