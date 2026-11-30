@@ -49,6 +49,20 @@ public:
 
     [[nodiscard]] NozzleChannels GetNozzleChannels(int nozzle) const;
 
+    // Splash: water that lands at the jet's launch height (the basin)
+    // splashes back up and spreads out in rings of foam.
+    [[nodiscard]] bool HasSplash() const { return _splash; }
+    void SetSplash(bool b) { _splash = b; }
+    // How long a landed drop's splash lasts (s).
+    static constexpr float kSplashS = 0.45f;
+    // Where a splash droplet thrown up by a drop that hit the surface at
+    // `impact` (m/s, pointing down) is `splashAgeS` after it hit, relative to
+    // where it hit (m). `strength` scales the splash (a laminar stream enters
+    // the water cleanly); r1..r3 in [0, 1) vary it. False once it has
+    // fallen back or the splash is over.
+    static bool SplashOffset(const EmitterPhysics::Vec3& impact, float splashAgeS, float strength, float r1, float r2, float r3,
+                             EmitterPhysics::Vec3& out);
+
     // Check Sequence warns when a valve opens again sooner than this after
     // it last opened (ms); 0 turns the check off.
     [[nodiscard]] int GetMinValveCycleMs() const { return _minValveCycleMs; }
@@ -74,4 +88,5 @@ private:
     bool _hasValve = false;
     ColorMode _colorMode = ColorMode::RGB;
     StreamStyle _streamStyle = StreamStyle::Spray;
+    bool _splash = true;
 };

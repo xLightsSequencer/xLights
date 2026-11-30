@@ -34,6 +34,7 @@
 #include "adapters/DmxColdSparkPropertyAdapter.h"
 #include "adapters/DmxFlamePropertyAdapter.h"
 #include "adapters/DmxSmokePropertyAdapter.h"
+#include "adapters/DmxCO2PropertyAdapter.h"
 #include "adapters/DmxGeneralPropertyAdapter.h"
 #include "adapters/DmxFloodlightPropertyAdapter.h"
 #include "adapters/DmxMovingHeadPropertyAdapter.h"
@@ -96,7 +97,7 @@ std::unique_ptr<ModelPropertyAdapter> ModelPropertyManager::CreateAdapter(Model&
         case DisplayAsType::DmxFlame:
             return std::make_unique<DmxFlamePropertyAdapter>(model);
         case DisplayAsType::DmxCO2:
-            return std::make_unique<DmxEmitterPropertyAdapter>(model);
+            return std::make_unique<DmxCO2PropertyAdapter>(model);
         case DisplayAsType::DmxSmoke:
             return std::make_unique<DmxSmokePropertyAdapter>(model);
         case DisplayAsType::DmxGeneral:

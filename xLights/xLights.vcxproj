@@ -684,6 +684,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxColdSparkPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadAdvPropertyAdapter.cpp" />
@@ -1974,6 +1975,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxColdSparkPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadAdvPropertyAdapter.h" />

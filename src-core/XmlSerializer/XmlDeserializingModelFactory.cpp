@@ -1399,6 +1399,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFountain(pugi::xml_node node,
     model->SetMinValveCycleMs(node.attribute(XmlNodeKeys::FountainMinValveCycleAttribute).as_int(model->GetMinValveCycleMs()));
     model->SetColorMode(static_cast<DmxFountain::ColorMode>(node.attribute(XmlNodeKeys::FountainColorAttribute).as_int(1)));
     model->SetStreamStyle(static_cast<DmxFountain::StreamStyle>(node.attribute(XmlNodeKeys::FountainStreamAttribute).as_int(0)));
+    model->SetSplash(node.attribute(XmlNodeKeys::FountainSplashAttribute).as_bool(true));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;
@@ -1441,6 +1442,8 @@ Model* XmlDeserializingModelFactory::DeserializeDmxCO2(pugi::xml_node node, Mode
     CommonDeserializeSteps(model, node, modelManager, importing);
     DeserializeDmxModel(model, node);
     DeserializeDmxEmitter(model, node);
+    model->SetMinValveCycleMs(node.attribute(XmlNodeKeys::CO2MinValveCycleAttribute).as_int(model->GetMinValveCycleMs()));
+    model->SetMaxBlastS(node.attribute(XmlNodeKeys::CO2MaxBlastAttribute).as_float(model->GetMaxBlastS()));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;
@@ -1452,6 +1455,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxSmoke(pugi::xml_node node, Mo
     DeserializeDmxModel(model, node);
     DeserializeDmxEmitter(model, node);
     model->SetSmokeStyle(static_cast<DmxSmoke::SmokeStyle>(node.attribute(XmlNodeKeys::SmokeStyleAttribute).as_int(0)));
+    model->SetMaxRunS(node.attribute(XmlNodeKeys::SmokeMaxRunAttribute).as_float(model->GetMaxRunS()));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;

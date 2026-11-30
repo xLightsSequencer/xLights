@@ -34,6 +34,9 @@ void DmxFountainPropertyAdapter::AddChannelProperties(wxPropertyGridInterface* g
 void DmxFountainPropertyAdapter::AddLookProperties(wxPropertyGridInterface* grid) {
     wxPGProperty* p = grid->Append(new wxEnumProperty("Stream", "FountainStream", FOUNTAIN_STREAM, static_cast<int>(_fountain.GetStreamStyle())));
     p->SetHelpString("Spray: a jet of separate drops. Laminar: one smooth, unbroken rod of water, like leaping-jet nozzles.");
+    p = grid->Append(new wxBoolProperty("Splash", "FountainSplash", _fountain.HasSplash()));
+    p->SetEditor("CheckBox");
+    p->SetHelpString("Water landing back at the nozzles' height splashes up and spreads in rings of foam. Turn off when the water lands somewhere else.");
 }
 
 void DmxFountainPropertyAdapter::AddCheckProperties(wxPropertyGridInterface* grid) {
@@ -60,6 +63,10 @@ int DmxFountainPropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* gr
     } else if (name == "FountainStream") {
         _fountain.SetStreamStyle(static_cast<DmxFountain::StreamStyle>(event.GetPropertyValue().GetLong()));
         LookChanged("DmxFountainPropertyAdapter::FountainStream");
+        return 0;
+    } else if (name == "FountainSplash") {
+        _fountain.SetSplash(event.GetPropertyValue().GetBool());
+        LookChanged("DmxFountainPropertyAdapter::FountainSplash");
         return 0;
     } else if (name == "FountainColor") {
         _fountain.SetColorMode(static_cast<DmxFountain::ColorMode>(event.GetPropertyValue().GetLong()));

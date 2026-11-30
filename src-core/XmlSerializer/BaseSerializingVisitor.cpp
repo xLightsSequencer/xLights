@@ -1123,6 +1123,7 @@ void BaseSerializingVisitor::Visit(const DmxFountain& model) {
     attrs.Add(XmlNodeKeys::FountainMinValveCycleAttribute, std::to_string(model.GetMinValveCycleMs()));
     attrs.Add(XmlNodeKeys::FountainColorAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
     attrs.Add(XmlNodeKeys::FountainStreamAttribute, std::to_string(static_cast<int>(model.GetStreamStyle())));
+    attrs.Add(XmlNodeKeys::FountainSplashAttribute, model.HasSplash() ? "1" : "0");
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));
@@ -1168,6 +1169,8 @@ void BaseSerializingVisitor::Visit(const DmxCO2& model) {
     CommonVisitSteps(model, attrs);
     AddDmxModelAttributes(model, attrs);
     AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::CO2MinValveCycleAttribute, std::to_string(model.GetMinValveCycleMs()));
+    attrs.Add(XmlNodeKeys::CO2MaxBlastAttribute, FloatToString(model.GetMaxBlastS()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));
@@ -1180,6 +1183,7 @@ void BaseSerializingVisitor::Visit(const DmxSmoke& model) {
     AddDmxModelAttributes(model, attrs);
     AddDmxEmitterAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::SmokeStyleAttribute, std::to_string(static_cast<int>(model.GetSmokeStyle())));
+    attrs.Add(XmlNodeKeys::SmokeMaxRunAttribute, FloatToString(model.GetMaxRunS()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

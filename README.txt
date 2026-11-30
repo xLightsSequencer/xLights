@@ -13,7 +13,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.22  November ??, 2026
     -enh (dkulp)                 Experimental, subject to change - New DMX Fountain model: a line or ring of
                                  variable-height water jets with optional valve and RGB/RGBW light channels,
-                                 previewed as a water spray
+                                 previewed as a water spray that splashes up and foams where it lands
     -enh (dkulp)                 Experimental, subject to change - New DMX Cold Spark model: a line or ring of cold
                                  spark machines with an optional arm channel, previewed as sparks that hang, drift
                                  down and burn out
@@ -31,10 +31,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Experimental, subject to change - New DMX CO2 Jet and DMX Smoke Machine models,
                                  previewed as white vapour jets that billow and vanish, and as smoke that drifts
                                  into a cloud or, for low fog, settles into a layer along the ground
-    -enh (dkulp)                 Check Sequence checks the rendered DMX Fountain, Cold Spark and Flame output against
-                                 per-model hardware limits: valves or pumps switched too fast, sparks fired while
-                                 disarmed or before warming up, fire outside the safety window, and flame burns that
-                                 are too long or too frequent
+    -enh (dkulp)                 Check Sequence checks the rendered DMX Fountain, Cold Spark, Flame, CO2 Jet and Smoke
+                                 Machine output against per-model hardware limits: valves or pumps switched too fast,
+                                 sparks fired while disarmed or before warming up, fire outside the safety window,
+                                 flame burns or CO2 blasts that are too long, flames burning too often, and smoke
+                                 machines run too long without a break
     -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
                                  fixed three
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries

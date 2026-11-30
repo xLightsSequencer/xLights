@@ -224,10 +224,14 @@ namespace XmlNodeKeys {
     constexpr auto FountainMinValveCycleAttribute = "FountainMinValveCycle";
     constexpr auto FountainColorAttribute         = "FountainColor";
     constexpr auto FountainStreamAttribute        = "FountainStream";
+    constexpr auto FountainSplashAttribute        = "FountainSplash";
     constexpr auto ColdSparkArmAttribute          = "ColdSparkArm";
     constexpr auto ColdSparkBurnTimeAttribute     = "ColdSparkBurnTime";
     constexpr auto ColdSparkWarmUpAttribute       = "ColdSparkWarmUp";
     constexpr auto SmokeStyleAttribute            = "SmokeStyle";
+    constexpr auto SmokeMaxRunAttribute           = "SmokeMaxRun";
+    constexpr auto CO2MinValveCycleAttribute      = "CO2MinValveCycle";
+    constexpr auto CO2MaxBlastAttribute           = "CO2MaxBlast";
     constexpr auto FlameFireModeAttribute         = "FlameFireMode";
     constexpr auto FlameSafetyAttribute           = "FlameSafety";
     constexpr auto FlameSafetyMinAttribute        = "FlameSafetyMin";

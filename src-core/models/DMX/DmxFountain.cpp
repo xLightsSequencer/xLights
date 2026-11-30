@@ -131,7 +131,29 @@ DmxEmitter::HeadState DmxFountain::ReadHeadState(int head, const ChannelSource& 
 }
 
 int64_t DmxFountain::GetMaxParticleLifeMs() const {
-    return (int64_t)(EmitterPhysics::FlightTime(_maxHeightM) * 1000.0f);
+    return (int64_t)((EmitterPhysics::FlightTime(_maxHeightM) + (_splash ? kSplashS : 0.0f)) * 1000.0f);
+}
+
+bool DmxFountain::SplashOffset(const EmitterPhysics::Vec3& impact, float splashAgeS, float strength, float r1, float r2, float r3,
+                               EmitterPhysics::Vec3& out) {
+    using namespace EmitterPhysics;
+    if (splashAgeS < 0.0f || splashAgeS >= kSplashS || strength <= 0.0f) {
+        return false;
+    }
+    const float down = std::max(0.0f, -impact.y);
+    const float h = std::sqrt(impact.x * impact.x + impact.z * impact.z);
+    const float speed = std::sqrt(down * down + h * h);
+    // Thrown back up by a fraction of the fall, and outward: mostly onward
+    // for a drop that came in at a slant, all round for one that fell
+    // straight down.
+    const float up = strength * 0.5f * down * (0.4f + 0.6f * r1);
+    const float outSpeed = strength * 0.25f * speed * (0.5f + r2);
+    const float slant = speed > 0.0f ? std::min(1.0f, h / speed) : 0.0f;
+    const float heading = h > 1e-4f ? std::atan2(impact.z, impact.x) : 0.0f;
+    const float psi = heading + (r3 - 0.5f) * 2.0f * kPi * (1.0f - 0.6f * slant);
+    const float s = splashAgeS;
+    out = { outSpeed * std::cos(psi) * s, up * s - 0.5f * kGravity * s * s, outSpeed * std::sin(psi) * s };
+    return out.y >= 0.0f || s == 0.0f;
 }
 
 void DmxFountain::EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const {
@@ -141,36 +163,76 @@ void DmxFountain::EmitParticles(const Emission& e, xlVertexColorAccumulator* tva
     // The vertical jet stays up longest; a tilted one lands sooner and is
     // dropped by ParticlePosition.
     const float flight = FlightTime(h);
-    if (e.ageS > flight * 1.05f) {
+    if (e.ageS > flight * 1.05f + (_splash ? kSplashS : 0.0f)) {
         return;
     }
     const float spray = SprayHalfAngle(_sprayAngle);
     const float fade = 1.0f - 0.7f * std::min(1.0f, e.ageS / std::max(flight, 0.001f));
     const xlColor dc(e.color.red, e.color.green, e.color.blue, (uint8_t)(220.0f * fade));
-    if (_streamStyle == StreamStyle::Laminar) {
+    const bool laminar = _streamStyle == StreamStyle::Laminar;
+    // A drop launched at `v` and `ageS` old: in the air, or splashing where
+    // it landed (water has no drag, so it lands at 2 vy / g).
+    auto drop = [&](const Vec3& v, float ageS, float r1, float r2, float r3) {
+        if (v.y <= 0.0f) {
+            return;
+        }
+        const float landS = 2.0f * v.y / kGravity;
+        float x, y, z;
+        if (ageS < landS) {
+            Emission s = e;
+            s.ageS = ageS;
+            const Vec3 p = PositionAt(v, 0.0f, ageS);
+            ToUnitBox(s, p, x, y, z);
+            tvac->AddVertex(x, y, z, dc);
+            return;
+        }
+        Vec3 off;
+        if (!_splash || !SplashOffset({ v.x, -v.y, v.z }, ageS - landS, laminar ? 0.4f : 1.0f, r1, r2, r3, off)) {
+            return;
+        }
+        const Vec3 at{ v.x * landS + off.x, off.y, v.z * landS + off.z };
+        ToUnitBox(e, at, x, y, z);
+        const float f = 1.0f - (ageS - landS) / kSplashS;
+        tvac->AddVertex(x, y, z, xlColor(dc.red, dc.green, dc.blue, (uint8_t)(200.0f * f)));
+    };
+    if (laminar) {
         // One unbroken rod: fill this emission's slice of launch times with
         // points on the jet's centre path, with no spray or speed jitter.
         const float slice = (float)kEmitIntervalMs / 1000.0f;
-        Emission s = e;
+        const Vec3 v = ConeVelocity(e.dir, v0, 0.0f, 0.0f);
         for (int d = 0; d < e.particles; ++d) {
-            s.ageS = e.ageS - slice * (float)d / (float)e.particles;
-            if (s.ageS < 0.0f) {
+            const float age = e.ageS - slice * (float)d / (float)e.particles;
+            if (age < 0.0f) {
                 break;
             }
-            float x, y, z;
-            if (ParticlePosition(s, v0, 0.0f, 0.0f, x, y, z)) {
-                tvac->AddVertex(x, y, z, dc);
-            }
+            drop(v, age, Hash01(e.head, e.index, d * 3), Hash01(e.head, e.index, d * 3 + 1), Hash01(e.head, e.index, d * 3 + 2));
         }
+    } else {
+        for (int d = 0; d < e.particles; ++d) {
+            float r1 = Hash01(e.head, e.index, d * 3);
+            float r2 = Hash01(e.head, e.index, d * 3 + 1);
+            float r3 = Hash01(e.head, e.index, d * 3 + 2);
+            const Vec3 v = ConeVelocity(e.dir, v0 * (1.0f - 0.06f * r3), spray * std::sqrt(r1), 2.0f * kPi * r2);
+            drop(v, e.ageS, Hash01(e.head, e.index, d * 3 + 100), Hash01(e.head, e.index, d * 3 + 101), r3);
+        }
+    }
+    if (!_splash) {
         return;
     }
-    for (int d = 0; d < e.particles; ++d) {
-        float r1 = Hash01(e.head, e.index, d * 3);
-        float r2 = Hash01(e.head, e.index, d * 3 + 1);
-        float r3 = Hash01(e.head, e.index, d * 3 + 2);
+    // Foam: rings spreading out on the surface where the jet comes down.
+    const Vec3 vc = ConeVelocity(e.dir, v0, 0.0f, 0.0f);
+    const float landS = vc.y > 0.0f ? 2.0f * vc.y / kGravity : 0.0f;
+    const float s = e.ageS - landS;
+    if (landS <= 0.0f || s < 0.0f || s >= kSplashS) {
+        return;
+    }
+    const float f = 1.0f - s / kSplashS;
+    const float radius = 0.03f * h + (laminar ? 0.2f : 0.5f) * s;
+    for (int i = 0; i < 2; ++i) {
+        const float a = 2.0f * kPi * Hash01(e.head, e.index, 200 + i);
+        const Vec3 at{ vc.x * landS + radius * std::cos(a), 0.005f * h, vc.z * landS + radius * std::sin(a) };
         float x, y, z;
-        if (ParticlePosition(e, v0 * (1.0f - 0.06f * r3), spray * std::sqrt(r1), 2.0f * kPi * r2, x, y, z)) {
-            tvac->AddVertex(x, y, z, dc);
-        }
+        ToUnitBox(e, at, x, y, z);
+        tvac->AddVertex(x, y, z, xlColor(dc.red, dc.green, dc.blue, (uint8_t)(150.0f * f * f)));
     }
 }

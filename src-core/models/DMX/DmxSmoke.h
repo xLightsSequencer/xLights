@@ -37,6 +37,11 @@ public:
     [[nodiscard]] std::string GetTypeLabel() const override { return "Smoke machine"; }
     [[nodiscard]] bool IsBallistic() const override { return false; }
 
+    // Check Sequence limit: the longest a machine may run without a break
+    // (s). 0 turns the check off.
+    [[nodiscard]] float GetMaxRunS() const { return _maxRunS; }
+    void SetMaxRunS(float s);
+
     // Spacing of the puffs a machine releases (ms).
     static constexpr int kPuffIntervalMs = 80;
     // How long a puff of smoke lasts (s).
@@ -57,7 +62,11 @@ protected:
     [[nodiscard]] std::vector<xlProceduralKind> GetProceduralKinds() const override { return { xlProceduralKind::Vapor }; }
     void BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const override;
     [[nodiscard]] xlColor GetGuideColor() const override { return xlColor(200, 200, 210, 90); }
+    enum TimingRule { kLongRun = 0 };
+    void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
+    [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
 private:
     SmokeStyle _style = SmokeStyle::Fog;
+    float _maxRunS = 30.0f;
 };

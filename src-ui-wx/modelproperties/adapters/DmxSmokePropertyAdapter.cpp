@@ -25,10 +25,24 @@ void DmxSmokePropertyAdapter::AddLookProperties(wxPropertyGridInterface* grid) {
     p->SetHelpString("Fog: drifts and slowly rises. Low Fog: chilled smoke that sinks and spreads along the ground.");
 }
 
+void DmxSmokePropertyAdapter::AddCheckProperties(wxPropertyGridInterface* grid) {
+    wxPGProperty* p = grid->Append(new wxFloatProperty("Max Run (s)", "SmokeMaxRun", _smoke.GetMaxRunS()));
+    p->SetAttribute("Min", 0.0);
+    p->SetAttribute("Max", 3600.0);
+    p->SetAttribute("Precision", 1);
+    p->SetAttribute("Step", 5.0);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Check Sequence warns when a machine runs longer than this without a break. 0 turns the check off.");
+}
+
 int DmxSmokePropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
     if (event.GetPropertyName() == "SmokeStyle") {
         _smoke.SetSmokeStyle(static_cast<DmxSmoke::SmokeStyle>(event.GetPropertyValue().GetLong()));
         LookChanged("DmxSmokePropertyAdapter::SmokeStyle");
+        return 0;
+    } else if (event.GetPropertyName() == "SmokeMaxRun") {
+        _smoke.SetMaxRunS((float)event.GetPropertyValue().GetDouble());
+        CheckLimitChanged("DmxSmokePropertyAdapter::SmokeMaxRun");
         return 0;
     }
     return -1;

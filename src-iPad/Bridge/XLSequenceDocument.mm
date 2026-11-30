@@ -10034,6 +10034,7 @@ static void BuildDmxFountainProps(DmxFountain* f, NSMutableArray* out) {
     AppendDmxEmitterTailProps(f, out, @"Pump Response (ms)");
     [out addObject:MakeEnumProp(@"FountainStream", @"Stream",
                                  (int)f->GetStreamStyle(), @[ @"Spray", @"Laminar" ])];
+    [out addObject:MakeBoolProp(@"FountainSplash", @"Splash", f->HasSplash() ? YES : NO)];
     if (f->HasValve()) {
         [out addObject:MakeIntProp(@"FountainMinValveCycle", @"Min Valve Cycle (ms)",
                                      f->GetMinValveCycleMs(), 0, 10000)];
@@ -10078,6 +10079,10 @@ static void BuildDmxCO2Props(DmxCO2* c, NSMutableArray* out) {
     AppendDmxEmitterHeadProps(c, out);
     AppendDmxEmitterMotionChannelProps(c, out);
     AppendDmxEmitterTailProps(c, out, @"Response (ms)");
+    [out addObject:MakeIntProp(@"CO2MinValveCycle", @"Min Valve Cycle (ms)",
+                                 c->GetMinValveCycleMs(), 0, 10000)];
+    [out addObject:MakeDoubleProp(@"CO2MaxBlast", @"Max Blast (s)",
+                                    c->GetMaxBlastS(), 0.0, 600.0, 0.5, 1)];
     if (c->HasPresetAbility()) {
         AppendDmxPresetProps(*c->GetPresetAbility(), out);
     }
@@ -10089,6 +10094,8 @@ static void BuildDmxSmokeProps(DmxSmoke* sm, NSMutableArray* out) {
     AppendDmxEmitterTailProps(sm, out, @"Response (ms)", @"Throw (m)");
     [out addObject:MakeEnumProp(@"SmokeStyle", @"Smoke Style",
                                  (int)sm->GetSmokeStyle(), @[ @"Fog", @"Low Fog" ])];
+    [out addObject:MakeDoubleProp(@"SmokeMaxRun", @"Max Run (s)",
+                                    sm->GetMaxRunS(), 0.0, 3600.0, 5.0, 1)];
     if (sm->HasPresetAbility()) {
         AppendDmxPresetProps(*sm->GetPresetAbility(), out);
     }
@@ -11023,13 +11030,14 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     // DmxEmitter (fountain, cold spark, ...) — keys that change the channel
     // map also resize the model's channel count so start channels get recomputed.
     else if ((k.rfind("Emitter", 0) == 0 || k.rfind("Fountain", 0) == 0 || k.rfind("ColdSpark", 0) == 0 || k.rfind("Flame", 0) == 0
-              || k.rfind("Smoke", 0) == 0)
+              || k.rfind("Smoke", 0) == 0 || k.rfind("CO2", 0) == 0)
              && dynamic_cast<DmxEmitter*>(m)) {
         auto* e = static_cast<DmxEmitter*>(m);
         auto* f = dynamic_cast<DmxFountain*>(m);
         auto* c = dynamic_cast<DmxColdSpark*>(m);
         auto* fl = dynamic_cast<DmxFlame*>(m);
         auto* sm = dynamic_cast<DmxSmoke*>(m);
+        auto* co2 = dynamic_cast<DmxCO2*>(m);
         bool channelMap = false;
         if (k == "EmitterHeads") {
             int v = asInt(&ok); if (!ok) return NO;
@@ -11091,9 +11099,21 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FountainStream" && f) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)f->GetStreamStyle() != v) { f->SetStreamStyle((DmxFountain::StreamStyle)v); changed = YES; }
+        } else if (k == "FountainSplash" && f) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (f->HasSplash() != (bool)v) { f->SetSplash(v); changed = YES; }
         } else if (k == "FountainColor" && f) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)f->GetColorMode() != v) { f->SetColorMode((DmxFountain::ColorMode)v); changed = YES; channelMap = true; }
+        } else if (k == "SmokeMaxRun" && sm) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (sm->GetMaxRunS() != (float)v) { sm->SetMaxRunS((float)v); changed = YES; }
+        } else if (k == "CO2MinValveCycle" && co2) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (co2->GetMinValveCycleMs() != v) { co2->SetMinValveCycleMs(v); changed = YES; }
+        } else if (k == "CO2MaxBlast" && co2) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (co2->GetMaxBlastS() != (float)v) { co2->SetMaxBlastS((float)v); changed = YES; }
         } else if (k == "SmokeStyle" && sm) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)sm->GetSmokeStyle() != v) { sm->SetSmokeStyle((DmxSmoke::SmokeStyle)v); changed = YES; }

@@ -20,6 +20,7 @@ public:
 
 protected:
     void AddLookProperties(wxPropertyGridInterface* grid) override;
+    void AddCheckProperties(wxPropertyGridInterface* grid) override;
     int OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) override;
     [[nodiscard]] const char* MaxHeightLabel() const override { return "Throw (m)"; }
     [[nodiscard]] const char* MaxHeightHelp() const override { return "How far the smoke blows at full output."; }

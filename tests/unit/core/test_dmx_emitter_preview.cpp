@@ -20,10 +20,11 @@ using namespace dmx2;
 namespace {
 
 // One nozzle 1 m high at full pump, leaning 45 degrees toward +x, pump full.
-DmxFountain* LeapingJet(Show& s, const std::string& stream) {
+// Splash is off unless asked for, so only the flight is drawn.
+DmxFountain* LeapingJet(Show& s, const std::string& stream, bool splash = false) {
     auto* f = As<DmxFountain>(s.Add(Dmx("DmxFountain", "EmitterHeads=\"1\" FountainColor=\"0\" EmitterFixedTilt=\"45\" "
                                                        "EmitterMaxHeight=\"1\" EmitterResponse=\"0\" EmitterSprayAngle=\"1\" FountainStream=\"" +
-                                                           stream + "\"")));
+                                                           stream + "\" FountainSplash=\"" + (splash ? "1" : "0") + "\"")));
     Chan(f, 1, 255);
     return f;
 }
@@ -82,6 +83,92 @@ TEST_CASE("A spray jet scatters drops off the ideal arc", "[dmx][emitter][previe
         worst = std::max(worst, std::abs((v.y + 0.47f) - IdealHeight(v.x)));
     }
     CHECK(worst > 0.01f);
+}
+
+TEST_CASE("A landed drop splashes back up and out, then is gone", "[dmx][fountain][splash]") {
+    using EmitterPhysics::Vec3;
+    const Vec3 straightDown{ 0.0f, -4.4f, 0.0f };
+    const Vec3 slanted{ 3.1f, -3.1f, 0.0f }; // a 45 degree jet coming down toward +x
+    Vec3 o;
+    REQUIRE(DmxFountain::SplashOffset(slanted, 0.0f, 1.0f, 0.5f, 0.5f, 0.5f, o));
+    CHECK(o.x == 0.0f);
+    CHECK(o.y == 0.0f);
+    // Up, then back down into the water.
+    float peak = 0.0f;
+    bool landed = false;
+    for (float t = 0.01f; t < DmxFountain::kSplashS; t += 0.01f) {
+        if (!DmxFountain::SplashOffset(slanted, t, 1.0f, 0.9f, 0.5f, 0.5f, o)) {
+            landed = true;
+            break;
+        }
+        CHECK(o.y >= 0.0f);
+        peak = std::max(peak, o.y);
+    }
+    CHECK(landed);
+    CHECK(peak > 0.02f);
+    CHECK(peak < 0.3f);
+    CHECK_FALSE(DmxFountain::SplashOffset(slanted, DmxFountain::kSplashS, 1.0f, 0.1f, 0.5f, 0.5f, o));
+    CHECK_FALSE(DmxFountain::SplashOffset(slanted, 0.05f, 0.0f, 0.5f, 0.5f, 0.5f, o));
+    // Mostly onward for a slanted drop; all round for one falling straight down.
+    int onward = 0, right = 0;
+    const int n = 200;
+    for (int i = 0; i < n; ++i) {
+        const float r3 = (i + 0.5f) / (float)n;
+        REQUIRE(DmxFountain::SplashOffset(slanted, 0.05f, 1.0f, 0.5f, 0.5f, r3, o));
+        onward += o.x > 0.0f ? 1 : 0;
+        REQUIRE(DmxFountain::SplashOffset(straightDown, 0.05f, 1.0f, 0.5f, 0.5f, r3, o));
+        right += o.x > 0.0f ? 1 : 0;
+    }
+    CHECK(onward > n * 8 / 10);
+    CHECK(right > n * 4 / 10);
+    CHECK(right < n * 6 / 10);
+    // A laminar stream splashes less.
+    Vec3 full, soft;
+    REQUIRE(DmxFountain::SplashOffset(slanted, 0.05f, 1.0f, 0.9f, 0.9f, 0.5f, full));
+    REQUIRE(DmxFountain::SplashOffset(slanted, 0.05f, 0.4f, 0.9f, 0.9f, 0.5f, soft));
+    CHECK(soft.x < full.x);
+    CHECK(soft.y < full.y);
+}
+
+TEST_CASE("A jet splashes where it lands, and not when splash is off", "[dmx][fountain][splash][preview]") {
+    // Unit-box x and y are metres here; the 45 degree, 1 m jet lands 2 m out.
+    auto beyond = [](DmxFountain* f) {
+        FakePreview p;
+        p.frameTime = 5000;
+        DrawEffect(f, p);
+        // Past where the jet lands: droplets thrown up off the water, and
+        // foam on its surface.
+        struct Seen {
+            int droplets = 0;
+            int foam = 0;
+            float maxX = 0.0f;
+        } seen;
+        for (const auto& v : p.TransAcc().v) {
+            const float y = v.y + 0.47f;
+            if (v.x > 2.01f) {
+                // Low over the water, never below it.
+                CHECK(y >= -1e-4f);
+                CHECK(y < 0.3f);
+                if (y > 0.02f) {
+                    ++seen.droplets;
+                } else if (y < 0.01f) {
+                    ++seen.foam;
+                }
+            }
+            seen.maxX = std::max(seen.maxX, v.x);
+        }
+        return seen;
+    };
+    Show s;
+    const auto spray = beyond(LeapingJet(s, "0", true));
+    const auto laminar = beyond(LeapingJet(s, "1", true));
+    const auto off = beyond(LeapingJet(s, "0", false));
+    CHECK(spray.droplets > 10);
+    CHECK(spray.foam > 10);
+    CHECK(laminar.foam > 0);
+    CHECK(laminar.maxX < spray.maxX);
+    CHECK(off.droplets == 0);
+    CHECK(off.foam == 0);
 }
 
 TEST_CASE("A closed valve cuts a laminar jet into a flying slug", "[dmx][emitter][preview]") {

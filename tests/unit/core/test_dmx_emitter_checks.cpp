@@ -1,5 +1,5 @@
-// Check Sequence timing rules for the DMX fountain, cold spark and flame
-// models: what the rendered channels ask the hardware to do over time.
+// Check Sequence timing rules for the DMX fountain, cold spark, flame, CO2
+// and smoke models: what the rendered channels ask the hardware to do over time.
 
 #include <functional>
 #include <sstream>
@@ -14,9 +14,11 @@
 #include "XmlSerializer/XmlSerializer.h"
 #include "diagnostics/CheckSequenceReport.h"
 #include "diagnostics/SequenceChecker.h"
+#include "models/DMX/DmxCO2.h"
 #include "models/DMX/DmxColdSpark.h"
 #include "models/DMX/DmxFlame.h"
 #include "models/DMX/DmxFountain.h"
+#include "models/DMX/DmxSmoke.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
 #include "render/SequenceData.h"
@@ -215,6 +217,69 @@ TEST_CASE("Flame: fire without the safety, long burns and high duty are reported
     CHECK(Has(issues, "heads 2, 3: it burns more than 35%"));
 }
 
+TEST_CASE("CO2: valve chatter and long blasts are reported", "[dmx][co2][check]") {
+    ShowFixture show;
+    auto* c = show.Add<DmxCO2>("DmxCO2", "Jets", "EmitterHeads=\"3\"");
+    CHECK(c->GetMinValveCycleMs() == 100);
+    CHECK(c->GetMaxBlastS() == Approx(5.0f));
+    Channels ch(30, c->GetDmxChannelCount());
+    // Jet 1: shots 60 ms apart from 1 s (too fast), then 250 ms apart (fine).
+    for (int t = 1000; t < 2000; t += 60) {
+        ch.Set(c->GetValveChannel(0), 255, t, t + 20);
+    }
+    for (int t = 3000; t < 5000; t += 250) {
+        ch.Set(c->GetValveChannel(0), 255, t, t + 100);
+    }
+    // Jet 2: a 4 s blast (fine) and a 7 s blast (too long).
+    ch.Set(c->GetValveChannel(1), 255, 1000, 5000);
+    ch.Set(c->GetValveChannel(1), 255, 10000, 17000);
+    // Jet 3: half-open values below 128 don't fire the valve.
+    ch.Set(c->GetValveChannel(2), 100, 0, 30000);
+    auto issues = ch.Check(c);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 2);
+    CHECK(Has(issues, "CO2 jet 'Jets' jet 1: the valve opens again less than 100 ms after it last opened"));
+    CHECK(Has(issues, "jet 2: a single blast lasts longer than 5 s"));
+    CHECK(Has(issues, "(1 time, first at 0:10.000)"));
+
+    // The limits are settings; 0 turns them off.
+    c->SetMaxBlastS(8.0f);
+    c->SetMinValveCycleMs(300);
+    issues = ch.Check(c);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    CHECK(Has(issues, "jet 1: the valve opens again less than 300 ms"));
+    c->SetMinValveCycleMs(0);
+    c->SetMaxBlastS(0.0f);
+    CHECK(ch.Check(c).empty());
+}
+
+TEST_CASE("Smoke: a machine run too long without a break is reported", "[dmx][smoke][check]") {
+    ShowFixture show;
+    auto* m = show.Add<DmxSmoke>("DmxSmoke", "Fog", "EmitterHeads=\"2\"");
+    CHECK(m->GetMaxRunS() == Approx(30.0f));
+    Channels ch(120, m->GetDmxChannelCount());
+    // Machine 1: 20 s on, 10 s off, 40 s on at a low level (too long).
+    ch.Set(m->GetOutputChannel(0), 255, 0, 20000);
+    ch.Set(m->GetOutputChannel(0), 30, 30000, 70000);
+    // Machine 2: 25 s bursts with breaks.
+    for (int t = 0; t < 120000; t += 30000) {
+        ch.Set(m->GetOutputChannel(1), 200, t, t + 25000);
+    }
+    auto issues = ch.Check(m);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    CHECK(Has(issues, "Smoke machine 'Fog' machine 1: it runs for more than 30 s without a break"));
+    CHECK(issues[0].timeMs == 30000);
+
+    m->SetMaxRunS(20.0f);
+    issues = ch.Check(m);
+    INFO(All(issues));
+    CHECK(Has(issues, "machines 1, 2:"));
+    m->SetMaxRunS(0.0f);
+    CHECK(ch.Check(m).empty());
+}
+
 TEST_CASE("Emitter check limits survive a save and load", "[dmx][check]") {
     ShowFixture show;
     auto* f = show.Add<DmxFountain>("DmxFountain", "F", "FountainValve=\"1\" FountainMinValveCycle=\"400\"");
@@ -249,6 +314,26 @@ TEST_CASE("Emitter check limits survive a save and load", "[dmx][check]") {
     CHECK(fl->GetMaxDutyPct() == 100);
     fl->SetMaxBurnS(-1.0f);
     CHECK(fl->GetMaxBurnS() == 0.0f);
+
+    auto* c = show.Add<DmxCO2>("DmxCO2", "C", "CO2MinValveCycle=\"200\" CO2MaxBlast=\"2.5\"", "300");
+    auto* sm = show.Add<DmxSmoke>("DmxSmoke", "M", "SmokeMaxRun=\"45\"", "400");
+    CHECK(c->GetMinValveCycleMs() == 200);
+    CHECK(c->GetMaxBlastS() == Approx(2.5f));
+    CHECK(sm->GetMaxRunS() == Approx(45.0f));
+    for (const Model* m : { (const Model*)c, (const Model*)sm }) {
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(Serialize(m).c_str()));
+        ShowFixture again;
+        Model* r = again.mm.createAndAddModel(doc.first_child(), 100, 100);
+        REQUIRE(r != nullptr);
+        CHECK(Serialize(r) == Serialize(m));
+    }
+    c->SetMinValveCycleMs(20000);
+    CHECK(c->GetMinValveCycleMs() == 10000);
+    c->SetMaxBlastS(-1.0f);
+    CHECK(c->GetMaxBlastS() == 0.0f);
+    sm->SetMaxRunS(99999.0f);
+    CHECK(sm->GetMaxRunS() == Approx(3600.0f));
 }
 
 TEST_CASE("Check Sequence reports emitter timing from the rendered output", "[dmx][check][sequencechecker]") {

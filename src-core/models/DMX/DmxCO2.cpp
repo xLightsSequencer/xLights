@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <spdlog/fmt/fmt.h>
+
 #include "../../graphics/xlGraphicsAccumulators.h"
 
 namespace {
@@ -54,6 +56,44 @@ DmxEmitter::HeadState DmxCO2::ReadHeadState(int head, const ChannelSource& value
     HeadState hs;
     hs.target = value(GetValveChannel(head)) >= 128 ? 1.0f : 0.0f;
     return hs;
+}
+
+void DmxCO2::SetMinValveCycleMs(int ms) {
+    _minValveCycleMs = std::clamp(ms, 0, 10000);
+}
+
+void DmxCO2::SetMaxBlastS(float s) {
+    _maxBlastS = std::clamp(s, 0.0f, 600.0f);
+}
+
+void DmxCO2::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
+    const int maxBlastMs = (int)std::lround(_maxBlastS * 1000.0f);
+    bool was = false;
+    int lastOpen = -1;
+    bool reported = false;
+    for (size_t f = 0; f < states.size(); ++f) {
+        const bool open = states[f].target >= 0.5f;
+        const int t = (int)f * frameMs;
+        if (open && !was) {
+            if (_minValveCycleMs > 0 && lastOpen >= 0 && t - lastOpen < _minValveCycleMs) {
+                out.push_back({ kValveCycle, head, t });
+            }
+            lastOpen = t;
+            reported = false;
+        }
+        if (open && maxBlastMs > 0 && !reported && t + frameMs - lastOpen > maxBlastMs) {
+            out.push_back({ kLongBlast, head, lastOpen });
+            reported = true;
+        }
+        was = open;
+    }
+}
+
+std::string DmxCO2::TimingRuleMessage(int rule) const {
+    if (rule == kValveCycle) {
+        return fmt::format("the valve opens again less than {} ms after it last opened, too soon for a separate shot", _minValveCycleMs);
+    }
+    return fmt::format("a single blast lasts longer than {:g} s. Long blasts can freeze the valve and hose, and empty the tank fast", _maxBlastS);
 }
 
 float DmxCO2::PuffLife(float heightM) {

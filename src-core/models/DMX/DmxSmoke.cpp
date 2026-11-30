@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <spdlog/fmt/fmt.h>
+
 #include "../../graphics/xlGraphicsAccumulators.h"
 
 namespace {
@@ -51,6 +53,38 @@ DmxEmitter::HeadState DmxSmoke::ReadHeadState(int head, const ChannelSource& val
     HeadState hs;
     hs.target = ReadHeightCommand(GetOutputChannel(head), GetOutputFineChannel(head), value);
     return hs;
+}
+
+void DmxSmoke::SetMaxRunS(float s) {
+    _maxRunS = std::clamp(s, 0.0f, 3600.0f);
+}
+
+void DmxSmoke::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
+    const int maxRunMs = (int)std::lround(_maxRunS * 1000.0f);
+    if (maxRunMs <= 0) {
+        return;
+    }
+    int runStart = -1;
+    bool reported = false;
+    for (size_t f = 0; f < states.size(); ++f) {
+        const int t = (int)f * frameMs;
+        if (states[f].target < 0.002f) {
+            runStart = -1;
+            reported = false;
+            continue;
+        }
+        if (runStart < 0) {
+            runStart = t;
+        }
+        if (!reported && t + frameMs - runStart > maxRunMs) {
+            out.push_back({ kLongRun, head, runStart });
+            reported = true;
+        }
+    }
+}
+
+std::string DmxSmoke::TimingRuleMessage(int rule) const {
+    return fmt::format("it runs for more than {:g} s without a break. Most machines can't keep their heater up that long and start to sputter", _maxRunS);
 }
 
 float DmxSmoke::PuffLife(SmokeStyle style) {

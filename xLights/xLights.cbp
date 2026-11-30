@@ -1680,6 +1680,8 @@
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFlamePropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxSmokePropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxSmokePropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxCO2PropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxCO2PropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFountainPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFountainPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFloodlightPropertyAdapter.cpp" />

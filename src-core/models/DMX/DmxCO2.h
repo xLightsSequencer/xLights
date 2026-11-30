@@ -28,6 +28,13 @@ public:
     [[nodiscard]] std::string GetTypeLabel() const override { return "CO2 jet"; }
     [[nodiscard]] bool IsBallistic() const override { return false; }
 
+    // Check Sequence limits: the soonest a valve may open again after it
+    // last opened (ms), and the longest single blast (s). 0 turns a check off.
+    [[nodiscard]] int GetMinValveCycleMs() const { return _minValveCycleMs; }
+    [[nodiscard]] float GetMaxBlastS() const { return _maxBlastS; }
+    void SetMinValveCycleMs(int ms);
+    void SetMaxBlastS(float s);
+
     // How long a puff of vapour from a jet `heightM` tall lasts (s).
     static float PuffLife(float heightM);
     // The puff a jet `heightM` tall aimed along `dir` released `ageS` ago;
@@ -44,4 +51,11 @@ protected:
     [[nodiscard]] std::vector<xlProceduralKind> GetProceduralKinds() const override { return { xlProceduralKind::Vapor }; }
     void BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const override;
     [[nodiscard]] xlColor GetGuideColor() const override { return xlColor(200, 225, 255, 90); }
+    enum TimingRule { kValveCycle = 0, kLongBlast = 1 };
+    void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
+    [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
+
+private:
+    int _minValveCycleMs = 100;
+    float _maxBlastS = 5.0f;
 };

@@ -677,6 +677,16 @@ TEST_CASE("Fountain stream style survives a save and load", "[dmx][fountain]") {
     CHECK(AsFountain(f3.Add(Fountain("")))->GetStreamStyle() == DmxFountain::StreamStyle::Spray);
 }
 
+TEST_CASE("Fountain splash is on unless turned off, and survives a save and load", "[dmx][fountain][splash]") {
+    ShowFixture f;
+    CHECK(AsFountain(f.Add(Fountain("")))->HasSplash());
+    ShowFixture f2;
+    auto* off = AsFountain(f2.Add(Fountain("FountainSplash=\"0\"")));
+    CHECK(!off->HasSplash());
+    ShowFixture f3;
+    CHECK(!AsFountain(f3.Add(Serialize(off)))->HasSplash());
+}
+
 // --- flame -------------------------------------------------------------------
 
 namespace {
