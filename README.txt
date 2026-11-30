@@ -82,6 +82,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Exported .xmodel files carry the images, 3D meshes (with their materials and textures)
                                  and matrix face images the models use, so they work when shared; importing one puts
                                  the files in the show's modeldownload folder
+    -bug (dkulp)                 A crash that happened again while the crash report was being prepared left xLights
+                                 frozen at full CPU instead of closing
 
 2026.21  November 24, 2026
 

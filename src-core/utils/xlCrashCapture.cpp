@@ -397,6 +397,8 @@ struct FaultInfo {
 FaultInfo g_fault;
 struct sigaction g_faultPrevious[kFatalSignalCount];
 bool g_faultChainInstalled = false;
+volatile sig_atomic_t g_faultHandlerActive = 0;
+pthread_t g_faultHandlerThread {};
 
 // Records what the kernel handed us, then hands the signal to whoever was
 // handling it before.  Deliberately does nothing else: the host's hook is what
@@ -404,6 +406,24 @@ bool g_faultChainInstalled = false;
 // reporters racing over one crash.
 void faultInfoHandler(int sig, siginfo_t* info, void* uap)
 {
+    // A fault on a thread that is already inside this handler means the host's
+    // report itself crashed.  Chaining again would re-enter that report, so
+    // die with the default disposition and let the OS crash reporter have it.
+    // Other threads still chain normally; the host serializes those itself.
+    pthread_t const self = pthread_self();
+    if (g_faultHandlerActive && pthread_equal(g_faultHandlerThread, self)) {
+        for (int i = 0; i < kFatalSignalCount; ++i) {
+            signal(kFatalSignals[i], SIG_DFL);
+        }
+        raise(sig);
+        return;
+    }
+    g_faultHandlerThread = self;
+    g_faultHandlerActive = 1;
+    struct ClearActive {
+        ~ClearActive() { g_faultHandlerActive = 0; }
+    } clearActive;
+
     if (g_fault.captured == 0) {
         g_fault.sig = sig;
         g_fault.code = (info != nullptr) ? info->si_code : 0;
@@ -560,7 +580,9 @@ void InstallSignalHandlers(std::string const& recordPath,
 
     struct sigaction sa {};
     sa.sa_sigaction = fatalSignalHandler;
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    // SA_NODEFER so a fault inside the handler reaches its g_handlingCrash
+    // guard; a blocked synchronous fault on Darwin spins instead of dying.
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
     sigemptyset(&sa.sa_mask);
 
     for (int i = 0; i < kFatalSignalCount; ++i) {
@@ -597,7 +619,13 @@ void InstallFaultInfoCapture()
     // SA_ONSTACK matters twice: the capture below has to run with the stack
     // already blown, and the host handler we chain into inherits the same
     // alternate stack, so its report survives a stack overflow too.
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    // SA_NODEFER: the host's hook runs its whole report - dialogs and an event
+    // loop included - from inside this handler, and can fault again there.
+    // With the signal left blocked, Darwin re-executes the faulting
+    // instruction forever and the process spins at 100% CPU instead of dying.
+    // Unblocked, the second fault comes back through faultInfoHandler, which
+    // sees it is nested and lets the process die.
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
     sigemptyset(&sa.sa_mask);
 
     for (int i = 0; i < kFatalSignalCount; ++i) {
