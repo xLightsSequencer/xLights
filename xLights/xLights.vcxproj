@@ -455,6 +455,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\PositionZoneDialog.cpp" />
     <ClCompile Include="..\src-core\utils\FileUtils.cpp" />
     <ClCompile Include="..\src-core\utils\NodeUtils.cpp" />
+    <ClCompile Include="..\src-core\utils\NodeLabelLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\AboutDialog.cpp" />
     <ClCompile Include="..\src-core\ai\chatGPT.cpp" />
     <ClCompile Include="..\src-core\ai\claude.cpp" />
@@ -1227,6 +1228,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\PositionZoneDialog.h" />
     <ClInclude Include="..\src-core\utils\FileUtils.h" />
     <ClInclude Include="..\src-core\utils\NodeUtils.h" />
+    <ClInclude Include="..\src-core\utils\NodeLabelLayout.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\AboutDialog.h" />
     <ClInclude Include="..\src-core\ai\aiBase.h" />
     <ClInclude Include="..\src-core\ai\aiPlugin.h" />

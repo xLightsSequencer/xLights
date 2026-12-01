@@ -88,6 +88,9 @@ class PixelTestDialog: public wxDialog
         std::set<std::string> _uploadedControllers;
         ModelPreview* _modelPreview = nullptr;
         ModelPreview* _rightPreview = nullptr;
+        wxCheckBox* CheckBox_NodeNumbers = nullptr;
+        bool _showNodeNumbers = true;
+        std::set<std::string> _largeModelsWithNumbers;
         std::string _rightPreviewModel;
         bool _previewRefreshPending = false;
 
@@ -338,6 +341,10 @@ class PixelTestDialog: public wxDialog
         bool IsNodeLit(Model* m, int node);
         void LightModelFromTracker(Model* m);
         void RefreshVisiblePreview();
+        ModelPreview* VisiblePreview();
+        Model* VisiblePreviewModel();
+        bool ShowNodeNumbersFor(Model* m) const;
+        void SyncNodeNumbersCheckbox();
         void ChannelsChanged();
         void SetRightPreviewModel(const std::string& name);
         void UpdateRightPreviewVisibility();

@@ -5,6 +5,7 @@ set(XL_TEST_CORE_SOURCES
     ${XL_REPO_ROOT}/src-core/utils/string_utils.cpp
     ${XL_REPO_ROOT}/src-core/utils/AppCallbacks.cpp
     ${XL_REPO_ROOT}/src-core/utils/NodeUtils.cpp
+    ${XL_REPO_ROOT}/src-core/utils/NodeLabelLayout.cpp
     ${XL_REPO_ROOT}/src-core/utils/XsqFileScanner.cpp
     ${XL_REPO_ROOT}/src-core/utils/ShowRedactor.cpp
     ${XL_REPO_ROOT}/dependencies/pugixml/src/pugixml.cpp
