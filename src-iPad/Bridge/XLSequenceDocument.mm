@@ -20533,23 +20533,18 @@ NSString* fppTypeString(FPP_TYPE t) {
             [playlists addObject:[NSString stringWithUTF8String:p.c_str()]];
         }
 
-        // Resolve a user-facing cape / hat model name using the same
-        // logic as desktop's FPPConnectDialog::PopulateFPPInstanceList
-        // (line 685-707). Start with FPP::GetModel mapping; if the
-        // OutputManager has a matching ControllerEthernet whose caps
-        // report a model, prefer that. Empty result means the FPP has
-        // no cape worth offering an upload checkbox for — the SwiftUI
-        // sheet hides the Pixel Hat/Cape toggle in that case.
-        std::string capeModel = FPP::GetModel(fpp->pixelControllerType);
+        // Cape / hat name, resolved the same way as desktop's
+        // FPPConnectDialog. Empty means the FPP has no cape worth offering
+        // an upload checkbox for — the SwiftUI sheet hides the Pixel
+        // Hat/Cape toggle in that case.
+        const ControllerCaps* caps = nullptr;
         auto controllers = om.GetControllers(fpp->ipAddress);
         if (controllers.size() == 1) {
             if (auto* eth = dynamic_cast<ControllerEthernet*>(controllers.front())) {
-                if (const ControllerCaps* caps = eth->GetControllerCaps()) {
-                    std::string capsModel = caps->GetModel();
-                    if (!capsModel.empty()) capeModel = capsModel;
-                }
+                caps = eth->GetControllerCaps();
             }
         }
+        std::string capeModel = FPP::GetCapeDisplayName(fpp->pixelControllerType, caps);
         if (!capeModel.empty() && !fpp->panelSize.empty()) {
             capeModel += " - " + fpp->panelSize;
         }

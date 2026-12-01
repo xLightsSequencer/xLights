@@ -777,14 +777,13 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
         }
 
         auto c = _outputManager->GetControllers(inst->ipAddress);
-        std::string m = FPP::GetModel(inst->pixelControllerType);
+        const ControllerCaps* caps = nullptr;
         if (c.size() == 1) {
-            ControllerEthernet *controller = dynamic_cast<ControllerEthernet*>(c.front());
-            const ControllerCaps *a = controller->GetControllerCaps();
-            if (a) {
-                m = a->GetModel();
+            if (ControllerEthernet* controller = dynamic_cast<ControllerEthernet*>(c.front())) {
+                caps = controller->GetControllerCaps();
             }
         }
+        std::string m = FPP::GetCapeDisplayName(inst->pixelControllerType, caps);
         wxWindow* capeWidget = nullptr;
         if (m != "") {
             std::string desc = m;

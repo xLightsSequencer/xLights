@@ -95,6 +95,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Pictures, ...) when the cloud provider (Dropbox, iCloud, ...) is paused or offline:
                                  files that haven't downloaded are skipped and used on a later render once they
                                  arrive. Check Sequence flags Faces images that haven't downloaded
+    -bug (dkulp)                 FPP Connect's Upload Outputs column shows the cape variant (K8-Max, K32-Pro,
+                                 F32-B (4 Serial), ...) instead of only the family (K8, K32, F32-B). Controller
+                                 definitions can set a shorter DisplayName on a variant
 
 2026.21  November 24, 2026
 

@@ -2591,6 +2591,19 @@ std::string FPP::GetModel(const std::string& type)
     return m;
 }
 
+std::string FPP::GetCapeDisplayName(const std::string& type, const ControllerCaps* caps)
+{
+    if (caps == nullptr || caps->GetModel().empty()) {
+        caps = ControllerCaps::GetControllerConfigByID(type);
+    }
+    if (caps != nullptr && !caps->GetModel().empty()) {
+        return caps->GetDisplayName();
+    }
+    std::string v, m, var;
+    Controller::ConvertOldTypeToVendorModel(type, v, m, var);
+    return ControllerCaps::MakeDisplayName(m, var);
+}
+
 #ifndef DISCOVERYONLY
 bool FPP::SetInputUniverses(Controller* controller, UICallbacks* uiWin) {
     _ui = uiWin;
