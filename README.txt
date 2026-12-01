@@ -87,6 +87,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the files in the show's modeldownload folder
     -bug (dkulp)                 A crash that happened again while the crash report was being prepared left xLights
                                  frozen at full CPU instead of closing
+    -enh (scott)                 Taking a sequence's audio from an .xsqz/.zip package adds that package to
+                                 Import > Open Original File
 
 2026.21  November 24, 2026
 
