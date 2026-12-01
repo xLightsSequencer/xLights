@@ -19,6 +19,7 @@
 #include "models/ModelManager.h"
 #include "models/SingleLineModel.h"
 #include <log.h>
+#include "utils/FadeUtils.h"
 #include "utils/FloatChecks.h"
 #include "utils/xlPoint.h"
 #include <cassert>
@@ -2168,8 +2169,14 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
     inf->maskSize = 0;
 
     inf->renderingDisabled = !layerEnabled || settingsMap.Contains(X_Effect_RenderDisabled);
-    inf->fadeInSteps = (int)(settingsMap.GetFloat(TEXTCTRL_Fadein, 0.0f) * 1000.0f) / frameTimeInMs;
-    inf->fadeOutSteps = (int)(settingsMap.GetFloat(TEXTCTRL_Fadeout, 0.0f) * 1000.0f) / frameTimeInMs;
+    inf->fadeInSetting = settingsMap.Get(TEXTCTRL_Fadein, "");
+    inf->fadeOutSetting = settingsMap.Get(TEXTCTRL_Fadeout, "");
+    // Dynamic fade values need the effect duration, which SetTimes supplies
+    // right after this call. Until then render them as no fade.
+    auto fadeIn = fade::Parse(inf->fadeInSetting);
+    auto fadeOut = fade::Parse(inf->fadeOutSetting);
+    inf->fadeInSteps = fadeIn.dynamic ? 0 : fade::SecondsToSteps(fadeIn.value, frameTimeInMs);
+    inf->fadeOutSteps = fadeOut.dynamic ? 0 : fade::SecondsToSteps(fadeOut.value, frameTimeInMs);
 
     inf->inTransitionType = settingsMap.Get(CHOICE_In_Transition_Type, STR_FADE);
     inf->outTransitionType = settingsMap.Get(CHOICE_Out_Transition_Type, STR_FADE);
@@ -2744,6 +2751,19 @@ void PixelBufferClass::SetLayer(int layer, int period, bool resetState) {
 
 void PixelBufferClass::SetTimes(int layer, int startTime, int endTime) {
     layers[layer]->buffer.SetEffectDuration(startTime, endTime);
+
+    // Resolve "*" / "*/N" fade times now that the effect duration is known.
+    // Fixed values are unaffected; both sides are always recomputed because
+    // the two dynamic fades have to share the duration.
+    const double durationSeconds = (endTime - startTime) / 1000.0;
+    auto fadeTimes = fade::Resolve(layers[layer]->fadeInSetting,
+                                   layers[layer]->fadeOutSetting,
+                                   durationSeconds);
+    layers[layer]->fadeInSteps = fade::SecondsToSteps(fadeTimes.inSeconds,
+                                                      layers[layer]->buffer.frameTimeInMs);
+    layers[layer]->fadeOutSteps = fade::SecondsToSteps(fadeTimes.outSeconds,
+                                                       layers[layer]->buffer.frameTimeInMs);
+
     if (layers[layer]->modelBuffers) {
         for (const auto& it : *(layers[layer]->modelBuffers)) {
             it->SetEffectDuration(startTime, endTime);

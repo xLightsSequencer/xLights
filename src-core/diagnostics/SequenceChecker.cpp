@@ -45,6 +45,7 @@
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
 #include "utils/ExternalHooks.h"
+#include "utils/FadeUtils.h"
 #include "utils/FileUtils.h"
 #include "utils/UtilClasses.h"
 #include "utils/UtilFunctions.h"
@@ -1242,9 +1243,12 @@ void SequenceChecker::CheckEffect(Effect* ef, CheckSequenceReport& report,
         }
     }
 
-    float fadein = sm.GetFloat("T_TEXTCTRL_Fadein", 0.0);
-    float fadeout = sm.GetFloat("T_TEXTCTRL_Fadeout", 0.0);
     float efdur = (ef->GetEndTimeMS() - ef->GetStartTimeMS()) / 1000.0;
+    auto resolvedFades = fade::Resolve(sm.Get("T_TEXTCTRL_Fadein", ""),
+                                       sm.Get("T_TEXTCTRL_Fadeout", ""),
+                                       efdur);
+    float fadein = resolvedFades.inSeconds;
+    float fadeout = resolvedFades.outSeconds;
 
     if (sm.Get("T_CHECKBOX_Canvas", "0") == "1") {
         if (ef->GetEffectName() != "Off" && ef->GetEffectName() != "Warp" &&
@@ -1356,6 +1360,12 @@ void SequenceChecker::CheckEffect(Effect* ef, CheckSequenceReport& report,
                 key.find("_SPINCTRL_") != std::string::npos) {
                 checkAsNumeric = true;
             } else if (key == "T_TEXTCTRL_Fadein" || key == "T_TEXTCTRL_Fadeout") {
+                // "*" and "*/N" are deliberate dynamic fade values, not
+                // corrupt numbers. Anything else still gets validated.
+                auto fadeValue = fade::Parse(val);
+                if (fadeValue.dynamic && fadeValue.valid) {
+                    continue;
+                }
                 checkAsNumeric = true;
             } else if (key.find("_TEXTCTRL_") != std::string::npos) {
                 // Validate only when the stored value looks like it was meant

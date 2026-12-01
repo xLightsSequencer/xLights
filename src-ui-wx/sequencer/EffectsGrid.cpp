@@ -66,6 +66,7 @@
 #include "models/DMX/DmxMovingHeadComm.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
+#include "utils/FadeUtils.h"
 #include "utils/string_utils.h"
 #include "xLightsVersion.h"
 
@@ -89,6 +90,20 @@
 #define FADE_HANDLE_CENTER_Y_OFFSET 4
 #define FADE_HANDLE_SIZE 4
 #define FADE_HANDLE_HIT_SLOP 6
+
+namespace {
+// Fade times as the renderer will apply them. For "*" / "*/N" values this
+// resolves against the effect duration (and shares it between the two fades).
+void GetEffectFadeTimes(const Effect* effect, double& fadeInSeconds, double& fadeOutSeconds) {
+    const SettingsMap& settings = effect->GetSettings();
+    const double durationSeconds = (effect->GetEndTimeMS() - effect->GetStartTimeMS()) / 1000.0;
+    auto resolved = fade::Resolve(settings.Get("T_TEXTCTRL_Fadein", ""),
+                                  settings.Get("T_TEXTCTRL_Fadeout", ""),
+                                  durationSeconds);
+    fadeInSeconds = resolved.inSeconds;
+    fadeOutSeconds = resolved.outSeconds;
+}
+} // namespace
 
 BEGIN_EVENT_TABLE(EffectsGrid, GRAPHICS_BASE_CLASS)
 EVT_MOTION(EffectsGrid::mouseMoved)
@@ -2169,8 +2184,9 @@ Effect* EffectsGrid::GetEffectAtRowAndTime(int row, int ms, int& index, HitLocat
         if (effectLayer->IsFixedTimingLayer()) {
             selectionType = HitLocation::NONE;
         } else {
-            double fadeInTime = eff->GetSettings().GetDouble("T_TEXTCTRL_Fadein");
-            double fadeOutTime = eff->GetSettings().GetDouble("T_TEXTCTRL_Fadeout");
+            double fadeInTime = 0.0;
+            double fadeOutTime = 0.0;
+            GetEffectFadeTimes(eff, fadeInTime, fadeOutTime);
             int durationMS = eff->GetEndTimeMS() - eff->GetStartTimeMS();
 
             bool checkFadeIn = (fadeInTime > 0.0 && durationMS > 0);
@@ -2411,8 +2427,9 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
         } else if (mResizingMode != EFFECT_RESIZE_NO) {
             if (selectedEffect != nullptr) {
                 BeginLivePreview();
-                mStartFadeInSec = selectedEffect->GetSettings().GetDouble("T_TEXTCTRL_Fadein");
-                mStartFadeOutSec = selectedEffect->GetSettings().GetDouble("T_TEXTCTRL_Fadeout");
+                mStartFadeInSec = 0.0;
+                mStartFadeOutSec = 0.0;
+                GetEffectFadeTimes(selectedEffect, mStartFadeInSec, mStartFadeOutSec);
                 mResizing = true;
                 mDragThresholdExceeded = false;
                 mResizeEffectIndex = effectIndex;
@@ -7260,13 +7277,17 @@ void EffectsGrid::SetEffectStatusText(Effect* eff) const {
         wxString disabledStr = eff->IsEffectRenderDisabled() ? "DISABLED" : "";
 
         wxString fadeInfo = "";
-        double fadeInTime = eff->GetSettings().GetDouble("T_TEXTCTRL_Fadein");
-        double fadeOutTime = eff->GetSettings().GetDouble("T_TEXTCTRL_Fadeout");
+        double fadeInTime = 0.0;
+        double fadeOutTime = 0.0;
+        GetEffectFadeTimes(eff, fadeInTime, fadeOutTime);
+        const SettingsMap& effectSettings = eff->GetSettings();
+        bool dynamicFadeIn = fade::IsDynamic(effectSettings.Get("T_TEXTCTRL_Fadein", ""));
+        bool dynamicFadeOut = fade::IsDynamic(effectSettings.Get("T_TEXTCTRL_Fadeout", ""));
         if (fadeInTime > 0) {
-            fadeInfo += wxString::Format(" fadein: %.2fs", fadeInTime);
+            fadeInfo += wxString::Format(" fadein: %.2fs%s", fadeInTime, dynamicFadeIn ? " (*)" : "");
         }
         if (fadeOutTime > 0) {
-            fadeInfo += wxString::Format(" fadeout: %.2fs", fadeOutTime);
+            fadeInfo += wxString::Format(" fadeout: %.2fs%s", fadeOutTime, dynamicFadeOut ? " (*)" : "");
         }
 
         wxString e = wxString::Format("start: %s end: %s duration: %s%s%s %s %s %s",
@@ -8005,9 +8026,10 @@ void EffectsGrid::DrawEffects(xlGraphicsContext* ctx) {
 void EffectsGrid::DrawFadeHints(Effect* e, int x1, int y1, int x2, int y2, xlVertexColorAccumulator* backgrounds) const {
     if (xlights->IsSuppressFadeHints())
         return;
-    const SettingsMap& sm(e->GetSettings());
     int inTransitionEnd = 0, outTransitionStart = 0;
-    double fadeInTime = sm.GetDouble("T_TEXTCTRL_Fadein");
+    double fadeInTime = 0.0;
+    double fadeOutTime = 0.0;
+    GetEffectFadeTimes(e, fadeInTime, fadeOutTime);
     if (fadeInTime != 0.) {
         double fadeInTimeMS = fadeInTime * 1000;
         int durationMS = e->GetEndTimeMS() - e->GetStartTimeMS();
@@ -8019,7 +8041,6 @@ void EffectsGrid::DrawFadeHints(Effect* e, int x1, int y1, int x2, int y2, xlVer
             backgrounds->AddRectAsTriangles(x1, y1 + 2, inTransitionEnd, y1 + 3, xlBLACK);
         }
     }
-    double fadeOutTime = sm.GetDouble("T_TEXTCTRL_Fadeout");
     if (fadeOutTime != 0.) {
         double fadeOutTimeMS = fadeOutTime * 1000;
         int durationMS = e->GetEndTimeMS() - e->GetStartTimeMS();

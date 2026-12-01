@@ -42,6 +42,7 @@
 #include "utils/ShowPresence.h"
 #include "utils/ShowFileGuard.h"
 #include "utils/ShowGuid.h"
+#include "utils/FadeUtils.h"
 #include "utils/UtilFunctions.h"
 #include "utils/string_utils.h"
 #include "lyrics/PhonemeDictionary.h"
@@ -12930,24 +12931,38 @@ static bool isPaletteKey(const std::string& key) {
 static const char* kFadeInKey  = "T_TEXTCTRL_Fadein";
 static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 
+// Resolve fixed seconds or the desktop-compatible "*" / "*/N" dynamic
+// syntax against the effect duration. Both fades are read together because
+// two dynamic fades share the duration.
+static void ResolveEffectFades(const Effect* e, double& inSeconds, double& outSeconds) {
+    inSeconds = 0.0;
+    outSeconds = 0.0;
+    if (e == nullptr) return;
+    const SettingsMap& map = e->GetSettings();
+    const double durationSeconds = (e->GetEndTimeMS() - e->GetStartTimeMS()) / 1000.0;
+    auto resolved = fade::Resolve(map.Get(kFadeInKey, ""), map.Get(kFadeOutKey, ""), durationSeconds);
+    inSeconds = resolved.inSeconds;
+    outSeconds = resolved.outSeconds;
+}
+
 - (float)effectFadeInSecondsForRow:(int)rowIndex atIndex:(int)effectIndex {
     auto* layer = [self effectLayerForRow:rowIndex];
     if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return 0.0f;
     Effect* e = layer->GetEffect(effectIndex);
-    if (!e) return 0.0f;
-    const SettingsMap& map = e->GetSettings();
-    if (!map.Contains(kFadeInKey)) return 0.0f;
-    return (float)std::strtod(map[kFadeInKey].c_str(), nullptr);
+    double inSeconds = 0.0;
+    double outSeconds = 0.0;
+    ResolveEffectFades(e, inSeconds, outSeconds);
+    return static_cast<float>(inSeconds);
 }
 
 - (float)effectFadeOutSecondsForRow:(int)rowIndex atIndex:(int)effectIndex {
     auto* layer = [self effectLayerForRow:rowIndex];
     if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return 0.0f;
     Effect* e = layer->GetEffect(effectIndex);
-    if (!e) return 0.0f;
-    const SettingsMap& map = e->GetSettings();
-    if (!map.Contains(kFadeOutKey)) return 0.0f;
-    return (float)std::strtod(map[kFadeOutKey].c_str(), nullptr);
+    double inSeconds = 0.0;
+    double outSeconds = 0.0;
+    ResolveEffectFades(e, inSeconds, outSeconds);
+    return static_cast<float>(outSeconds);
 }
 
 - (BOOL)setEffectFadeInSeconds:(float)seconds

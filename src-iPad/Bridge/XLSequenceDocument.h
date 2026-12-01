@@ -2470,7 +2470,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
                             inRow:(int)rowIndex
                           atIndex:(int)effectIndex;
 
-// Fade in/out (seconds, stored as T_TEXTCTRL_Fadein / T_TEXTCTRL_Fadeout).
+// Fade in/out times resolved to seconds for the effect duration. Stored as
+// T_TEXTCTRL_Fadein / T_TEXTCTRL_Fadeout and may be fixed seconds or the
+// dynamic "*" / "*/N" syntax shared with desktop.
 - (float)effectFadeInSecondsForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (float)effectFadeOutSecondsForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (BOOL)setEffectFadeInSeconds:(float)seconds

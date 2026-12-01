@@ -212,6 +212,10 @@ private:
         bool renderingDisabled = false;
         int fadeInSteps;
         int fadeOutSteps;
+        // Raw T_TEXTCTRL_Fadein / Fadeout values. Kept so SetTimes can
+        // resolve "*" / "*/N" against the effect duration.
+        std::string fadeInSetting;
+        std::string fadeOutSetting;
         std::string inTransitionType;
         std::string outTransitionType;
         std::string type;

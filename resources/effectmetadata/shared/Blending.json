@@ -175,6 +175,7 @@
         "LayerMethod and EffectLayerMix are *also* surfaced in the Buffer panel and serialized as B_CHOICE_LayerMethod / B_SLIDER_EffectLayerMix. When both T_ and B_ copies exist on the same effect, the T_ copy is the authoritative value.",
         "In_Transition_Adjust and Reverse are enabled only when Fadein > 0 AND the transition type supports adjustment/reverse; this compound condition is implemented in BlendingPanel::ValidateWindow (it can't be expressed with the current JSON visibilityRules schema).",
         "Canvas mode requires a separate LayerSelectDialog invoked from the 'Layers ...' button; the selected source layers are persisted as T_LayersSelected by the subclass, not in the framework properties_ map.",
-        "Fade in/out times are specified in seconds in the UI but stored as string and converted to integer step counts at render time using the sequence's frameTimeInMs."
+        "Fade in/out times are specified in seconds in the UI but stored as string and converted to integer step counts at render time using the sequence's frameTimeInMs.",
+        "Fade in/out also accept dynamic '*' (whole effect) and '*/N' (one Nth of the effect) values. The renderer and iPad UI share the parser/resolver in src-core/utils/FadeUtils.h; two '*' fades split the effect 50/50."
     ]
 }

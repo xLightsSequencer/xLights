@@ -29,6 +29,7 @@
 #include "settings/XLightsConfigAdapter.h"
 #include "models/Model.h"
 #include "render/ValueCurveConsts.h"
+#include "utils/FadeUtils.h"
 #include "xLightsMain.h"
 #include "UtilFunctions.h"
 
@@ -286,11 +287,17 @@ wxWindow* BlendingPanel::BuildTransitionHeader(wxWindow* parentWin, wxSizer* siz
                                             wxDefaultPosition, wxSize(100, -1),
                                             0, nullptr, wxCB_SORT,
                                             wxDefaultValidator, comboName);
-    for (const auto& v : { "0.00", "0.25", "0.50", "0.75", "1.00", "1.50", "2.00" }) {
+    for (const auto& v : { "0.00", "0.25", "0.50", "0.75", "1.00", "1.50", "2.00",
+                           "*", "*/2", "*/3", "*/4" }) {
         fadeCombo->AppendDefault(v);
         fadeCombo->Append(wxString(v));
     }
     fadeCombo->SetValue("0.00");
+    fadeCombo->SetToolTip("Time in seconds, or a value relative to the effect duration:\n"
+                          "*    = the whole effect\n"
+                          "*/2  = half the effect\n"
+                          "*/3  = one third of the effect\n"
+                          "If both fades use *, each gets 50% of the effect.");
     fadeCombo->SetBESliderType(BE_FLOAT2);
     row->Add(fadeCombo, 1, wxALL | wxALIGN_CENTER_VERTICAL, 2);
     // Bind directly and explicitly start the save timer via FireChangeEvent.
@@ -311,8 +318,9 @@ wxWindow* BlendingPanel::BuildTransitionHeader(wxWindow* parentWin, wxSizer* siz
     // / unparseable values to "0.00" on commit (not on every keystroke, which
     // would clobber a mid-edit value like ".").
     fadeCombo->Bind(wxEVT_KILL_FOCUS, [this, fadeCombo](wxFocusEvent& e) {
-        double v = 0.0;
-        if (!fadeCombo->GetValue().ToCDouble(&v) || v < 0) {
+        wxString value = fadeCombo->GetValue();
+        auto parsed = fade::Parse(value.ToStdString());
+        if (value.Trim().IsEmpty() || !parsed.valid || (!parsed.dynamic && parsed.value < 0)) {
             fadeCombo->SetValue("0.00");
         }
         ValidateWindow();
@@ -482,25 +490,23 @@ void BlendingPanel::ValidateWindow() {
         }
     }
 
-    // Compute the numeric fade time for the enable/disable logic below. Do
-    // NOT rewrite the combo's text here — ValidateWindow runs on every
-    // wxEVT_TEXT keystroke, so an intermediate value like "." (user typed
-    // a decimal point and is about to type a digit) would otherwise get
-    // overwritten with "0.00", causing the next keystroke to land in the
-    // wrong cursor position (e.g. typing ".5" produces "50.00"). Text
-    // normalization happens on KILL_FOCUS instead.
-    // Use ToCDouble so '.' is the decimal separator regardless of the system
-    // locale — otherwise wxAtof would return 0 for "0.50" on locales that
-    // expect ',' as the separator and wrongly enable/disable the adjust rows.
-    double fadeIn = 0.0;
-    double fadeOut = 0.0;
+    // Compute whether the fade time is active (fixed > 0 or a dynamic
+    // "*" / "*/N" value) for the enable/disable logic below. Do NOT rewrite
+    // the combo's text here — ValidateWindow runs on every wxEVT_TEXT
+    // keystroke, so an intermediate value like "." (user typed a decimal
+    // point and is about to type a digit) would otherwise get overwritten
+    // with "0.00", causing the next keystroke to land in the wrong cursor
+    // position (e.g. typing ".5" produces "50.00"). Text normalization
+    // happens on KILL_FOCUS instead.
+    bool fadeInActive = false;
+    bool fadeOutActive = false;
     if (_fadeinCombo) {
-        wxString v = _fadeinCombo->GetValue();
-        if (!v.ToCDouble(&fadeIn) || fadeIn < 0) fadeIn = 0.0;
+        auto value = fade::Parse(_fadeinCombo->GetValue().ToStdString());
+        fadeInActive = value.valid && (value.dynamic || value.value > 0.0);
     }
     if (_fadeoutCombo) {
-        wxString v = _fadeoutCombo->GetValue();
-        if (!v.ToCDouble(&fadeOut) || fadeOut < 0) fadeOut = 0.0;
+        auto value = fade::Parse(_fadeoutCombo->GetValue().ToStdString());
+        fadeOutActive = value.valid && (value.dynamic || value.value > 0.0);
     }
 
     // Compound enable/disable: transition adjust / reverse are only active
@@ -531,13 +537,13 @@ void BlendingPanel::ValidateWindow() {
         return std::find(list.cbegin(), list.cend(), val) != list.cend();
     };
 
-    bool inEnable = fadeIn != 0.0;
+    bool inEnable = fadeInActive;
     wxString inTypeSel = _inTypeChoice ? _inTypeChoice->GetStringSelection() : wxString("Fade");
     enableRow(inAdjust, inEnable && !inList(TRANSITIONS_NO_ADJUST, inTypeSel));
     enableRow(inReverse, inEnable && !inList(TRANSITIONS_NO_REVERSE, inTypeSel));
     enableRow(inBlur, inEnable && inList(TRANSITIONS_WITH_BLUR, inTypeSel));
 
-    bool outEnable = fadeOut != 0.0;
+    bool outEnable = fadeOutActive;
     wxString outTypeSel = _outTypeChoice ? _outTypeChoice->GetStringSelection() : wxString("Fade");
     enableRow(outAdjust, outEnable && !inList(TRANSITIONS_NO_ADJUST, outTypeSel));
     enableRow(outReverse, outEnable && !inList(TRANSITIONS_NO_REVERSE, outTypeSel));

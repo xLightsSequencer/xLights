@@ -100,6 +100,7 @@ struct EffectPropertyView: View {
         let key = isIn ? "T_TEXTCTRL_Fadein" : "T_TEXTCTRL_Fadeout"
         let v = viewModel.settingValue(forKey: key, defaultValue: "0.00")
             .trimmingCharacters(in: .whitespaces)
+        if isDynamicFadeValue(v) { return false }
         return v.isEmpty || v == "0" || v == "0.0" || v == "0.00"
             || (Double(v) ?? 0) == 0
     }

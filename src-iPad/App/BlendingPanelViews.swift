@@ -71,8 +71,21 @@ let kTransitionsWithBlur: Set<String> = [
 ]
 
 /// Common preset fade times (seconds) shown in the drop-down — matches
-/// BlendingPanel.cpp:283.
-let kFadePresets: [String] = ["0.00", "0.25", "0.50", "0.75", "1.00", "1.50", "2.00"]
+/// BlendingPanel.cpp:283. The starred entries are dynamic: they resolve
+/// against the effect duration when rendered (desktop has the same syntax).
+let kFadePresets: [String] = ["0.00", "0.25", "0.50", "0.75", "1.00", "1.50", "2.00",
+                              "*", "*/2", "*/3"]
+
+/// True for desktop's effect-relative fade syntax: "*" (whole effect) or
+/// "*/N" (one Nth of the effect, N > 0).
+func isDynamicFadeValue(_ value: String) -> Bool {
+    let trimmed = value.trimmingCharacters(in: .whitespaces)
+    if trimmed == "*" { return true }
+    guard trimmed.hasPrefix("*/") else { return false }
+    let divisorPart = String(trimmed.dropFirst(2))
+    guard let divisor = Double(divisorPart), divisor > 0 else { return false }
+    return true
+}
 
 // MARK: - LayerMorphRow
 
@@ -456,7 +469,9 @@ struct TransitionHeaderRowView: View {
     }
     private var fadeSeconds: String {
         let v = viewModel.settingValue(forKey: fadeKey, defaultValue: defaultFade)
+            .trimmingCharacters(in: .whitespaces)
         if v.isEmpty { return defaultFade }
+        if isDynamicFadeValue(v) { return v }
         guard let d = Double(v), d >= 0 else { return defaultFade }
         return String(format: "%.2f", d)
     }
@@ -501,6 +516,7 @@ struct TransitionHeaderRowView: View {
                     .font(.caption2)
                     .frame(maxWidth: 90)
                     .multilineTextAlignment(.trailing)
+                    .help("Seconds, or * for the whole effect and */2, */3, … for a fraction. If both fades use *, each gets 50%.")
             }
 
             // Preset chips for the common fade durations. Desktop's
@@ -525,14 +541,15 @@ struct TransitionHeaderRowView: View {
         .padding(.vertical, 2)
     }
 
-    /// The stored fade time is a plain decimal string; trim whitespace
-    /// and reject non-numeric or negative input so the settings map
-    /// doesn't get garbage strings. Empty / "0" / negative variants
-    /// normalise to "0.00" which matches desktop's BlendingPanel
-    /// ValidateWindow clamp.
+    /// The stored fade time is normally a plain decimal string; trim
+    /// whitespace and reject non-numeric or negative input so the settings
+    /// map doesn't get garbage strings. Dynamic values ("*" / "*/N") are
+    /// preserved verbatim. Empty / "0" / negative variants normalise to
+    /// "0.00" which matches desktop's BlendingPanel ValidateWindow clamp.
     private func normalizeFade(_ s: String) -> String {
         let trimmed = s.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return defaultFade }
+        if isDynamicFadeValue(trimmed) { return trimmed }
         guard let d = Double(trimmed) else { return defaultFade }
         if d < 0 { return defaultFade }
         return String(format: "%.2f", d)
