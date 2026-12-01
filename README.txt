@@ -98,6 +98,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 FPP Connect's Upload Outputs column shows the cape variant (K8-Max, K32-Pro,
                                  F32-B (4 Serial), ...) instead of only the family (K8, K32, F32-B). Controller
                                  definitions can set a shorter DisplayName on a variant
+    -bug (dkulp)                 On macOS 27.2, stem separation (Drums / Bass / Other / Vocals) hung on the first
+                                 chunk and needed a Force Quit. It now skips the Neural Engine, which also makes it
+                                 faster, and falls back to the CPU if the GPU fails
 
 2026.21  November 24, 2026
 
