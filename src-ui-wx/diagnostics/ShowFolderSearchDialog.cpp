@@ -111,7 +111,10 @@ wxString ShowFolderSearchDialog::FindLogFolder() const
 
 wxArrayString ShowFolderSearchDialog::FindLogFiles(wxString const& folder) const{
     wxArrayString files;
-    GetAllFilesInDir(folder, files, "xLights_spdlog*|xLights_l4cpp.log*", wxDIR_DEFAULT);
+    // wxDir filespecs are a single wildcard; "a*|b*" matches nothing
+    for (auto const& spec : { "xLights_spdlog*", "xLights_l4cpp.log*" }) {
+        GetAllFilesInDir(folder, files, spec, wxDIR_DEFAULT);
+    }
     files.Sort();
     return files;
 }
@@ -130,9 +133,12 @@ void ShowFolderSearchDialog::FindShowFolders(wxArrayString const& logs, wxString
             wxFileInputStream input(fn.GetFullPath());
             if (input.IsOk()) {
                 wxTextInputStream text(input);
+                int lineCount = 0;
                 while (!input.Eof()) {
                     wxString const& line = text.ReadLine();
-                    dlg.Pulse();
+                    if ((++lineCount % 1000) == 0) {
+                        dlg.Pulse();
+                    }
                     if (line.Contains("Show directory set to")) {
                         if (logregex.Matches(line)) {
                             wxString const& folder = logregex.GetMatch(line, 1);
