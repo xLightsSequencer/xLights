@@ -41,6 +41,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
                                  fixed three
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
+    -bug (kylegrymonprez)        Tools > Search for Show Folders found no folders: it never found the log files
+                                 Also searches the logs older releases left in their previous locations
     -enh (dkulp)                 Export a model or model group as an fseq that holds only its channels (row
                                  heading Export menus, desktop and iPad)
     -bug (scott)                 Fix loading data layer's with relative path next to the xsq not in the show folder root.
