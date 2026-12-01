@@ -35,6 +35,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writes a mostly dark .fseq; it asks for Render All instead
     -bug (dkulp)                 iPad - The render-complete bell no longer sounds when low memory stops
                                  a render early
+    -enh (heffneil)              Tools > Test: node numbers on the model previews, with a Node numbers
+                                 checkbox (off at first for models over 1,000 nodes)
 
 2026.23  December 17, 2026
 
