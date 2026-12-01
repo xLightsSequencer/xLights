@@ -242,6 +242,24 @@ public:
     virtual void GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform, int& BufferWi, int& BufferHi, int stagger) const;
     virtual void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
         std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger, bool deep = false) const;
+    // The nodes this model adds to a model group's render buffer. A group's
+    // buffer always holds pixels, so a model whose own buffer styles write raw
+    // DMX channels can lay out its nodes differently here.
+    virtual void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+        std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger) const {
+        InitRenderBufferNodes(type, camera, transform, Nodes, BufferWi, BufferHi, stagger);
+    }
+    // Nonzero when InitGroupMemberNodes gives one buffer slot per head, this
+    // many, several nodes (channels) sharing each: its nodes' bufX is the
+    // slot, and the group styles that give every node its own slot, or size
+    // themselves by nodes or strands, count heads instead. Such a member's own
+    // Per Model buffer is a pixel buffer, not a DMX one.
+    [[nodiscard]] virtual int GetGroupHeadCount() const { return 0; }
+    // Places the nodes from firstNode on in a render buffer of the given
+    // style; InitRenderBufferNodes is a copy of the model's nodes followed by
+    // this.
+    void LayoutRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+        std::vector<NodeBaseClassPtr>& newNodes, int firstNode, int& bufferWi, int& bufferHt, int stagger) const;
     [[nodiscard]] const ModelManager& GetModelManager() const {
         return modelManager;
     }

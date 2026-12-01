@@ -210,6 +210,8 @@ namespace XmlNodeKeys {
     constexpr auto EmitterArrangementAttribute    = "EmitterArrangement";
     constexpr auto EmitterMaxHeightAttribute      = "EmitterMaxHeight";
     constexpr auto EmitterHeightGammaAttribute    = "EmitterHeightGamma";
+    constexpr auto EmitterHeightStartAttribute    = "EmitterHeightStart";
+    constexpr auto EmitterHeightMaxAttribute      = "EmitterHeightMax";
     constexpr auto EmitterResponseAttribute       = "EmitterResponse";
     constexpr auto EmitterSprayAngleAttribute     = "EmitterSprayAngle";
     constexpr auto EmitterFixedTiltAttribute      = "EmitterFixedTilt";

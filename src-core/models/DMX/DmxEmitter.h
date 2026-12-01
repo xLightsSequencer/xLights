@@ -59,6 +59,12 @@ public:
     [[nodiscard]] Arrangement GetArrangement() const { return _arrangement; }
     [[nodiscard]] float GetMaxHeight() const { return _maxHeightM; }
     [[nodiscard]] float GetHeightGamma() const { return _heightGamma; }
+    // Calibration of the height (output) channel, as 8 bit DMX values (a 16
+    // bit channel scales them): the value where water (output) first appears,
+    // and the value that gives Max Height. Lets pumps that differ reach the
+    // same heights. The DMX effect still writes raw values.
+    [[nodiscard]] int GetHeightStart() const { return _heightStart; }
+    [[nodiscard]] int GetHeightMax() const { return _heightMax; }
     [[nodiscard]] int GetResponseMs() const { return _responseMs; }
     [[nodiscard]] float GetSprayAngle() const { return _sprayAngle; }
     [[nodiscard]] float GetFixedTilt() const { return _fixedTilt; }
@@ -78,6 +84,11 @@ public:
     void SetArrangement(Arrangement a) { _arrangement = a; }
     void SetMaxHeight(float m);
     void SetHeightGamma(float g);
+    void SetHeightStart(int v);
+    void SetHeightMax(int v);
+    // The raw channel value (0..255, or 0..65535 for 16 bit) a pixel of
+    // brightness 0..255 writes through the calibration.
+    [[nodiscard]] int HeightValueForLevel(int level, bool sixteenBit) const;
     void SetResponseMs(int ms);
     void SetSprayAngle(float deg);
     void SetFixedTilt(float deg);
@@ -125,6 +136,8 @@ public:
         ChannelRole role = ChannelRole::Height;
     };
     [[nodiscard]] std::vector<ChannelInfo> GetChannelInfo() const;
+    // Height of a nozzle in its model's unit box (the box runs -0.5..0.5).
+    static constexpr float kNozzleY = -0.47f;
 
     [[nodiscard]] const std::vector<std::string>& GetBufferStyles() const override;
     [[nodiscard]] bool IsDmxBufferStyle(const std::string& style) const override;
@@ -132,6 +145,12 @@ public:
                        int& BufferWi, int& BufferHi, int stagger) const override;
     void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
                                std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger, bool deep = false) const override;
+    // In a model group (and in a group's Per Model buffers) the heads are
+    // always pixels, as in "Per Head": one slot per head, placed at the head
+    // for the Per Preview styles.
+    void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                              std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
+    [[nodiscard]] int GetGroupHeadCount() const override { return _numHeads; }
 
     virtual void DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
                                       xlGraphicsProgram* solidProgram, xlGraphicsProgram* transparentProgram, bool is_3d = false,
@@ -142,6 +161,9 @@ public:
 
     // Reads 0-based channel `ch` of this model (0..255).
     using ChannelSource = std::function<int(int ch)>;
+    // Command from a height channel pair (fine is -1 for 8 bit), through the
+    // calibration. `running` (optional) is set when the raw value is above 0.
+    [[nodiscard]] float ReadHeightCommand(int coarse, int fine, const ChannelSource& ch, bool* running = nullptr) const;
     // A rendered run of this model's output that the hardware can't do or
     // shouldn't be asked to (valve chatter, firing before warm-up, ...),
     // for Check Sequence. `channel(frame, ch)` reads 0-based channel `ch`
@@ -173,6 +195,11 @@ public:
     static void VaporPuffFrame(const EmitterPhysics::Vec3& axis, EmitterPhysics::Vec3& side, EmitterPhysics::Vec3& up);
 
 protected:
+    // The render nodes for every channel: pixel kinds (gates, centred aim)
+    // when `perHead`, raw levels otherwise. bufX is the head (perHead) or the
+    // channel.
+    void AppendChannelNodes(std::vector<NodeBaseClassPtr>& newNodes, bool perHead) const;
+
     // One function of a head (height, valve, lights, ...) and the names of its
     // channels. A name starting with '-' (a fine channel) keeps the '-' in
     // front of the head prefix.
@@ -192,14 +219,15 @@ protected:
     // The head's state for the current frame, read from its channels.
     struct HeadState {
         float target = 0.0f; // [0,1] height command
+        // The height channel is above 0: a pump idling below its start
+        // value is running though it gives no height.
+        bool running = false;
         bool enabled = true;
         xlColor color = xlWHITE;
     };
     [[nodiscard]] virtual HeadState ReadHeadState(int head, const ChannelSource& ch) const = 0;
     // From the model's current channel values.
     [[nodiscard]] HeadState ReadCurrentHeadState(int head) const;
-    // Command from a height channel pair (fine is -1 for 8 bit).
-    [[nodiscard]] float ReadHeightCommand(int coarse, int fine, const ChannelSource& ch) const;
 
     // One rule broken by one head at one time, found by FindTimingEvents.
     struct TimingEvent {
@@ -283,6 +311,8 @@ protected:
     Arrangement _arrangement = Arrangement::Line;
     float _maxHeightM = 3.0f;
     float _heightGamma = 1.0f;
+    int _heightStart = 0;
+    int _heightMax = 255;
     int _responseMs = 1000;
     float _sprayAngle = 4.0f;
     float _fixedTilt = 0.0f;

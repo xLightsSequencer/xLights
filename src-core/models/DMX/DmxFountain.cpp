@@ -57,7 +57,7 @@ void DmxFountain::FindTimingEvents(int head, const std::vector<HeadState>& state
     int lastOpen = -1;
     int lastStop = -1;
     for (size_t f = 0; f < states.size(); ++f) {
-        const bool on = valve ? states[f].enabled : states[f].target >= 0.002f;
+        const bool on = valve ? states[f].enabled : states[f].running;
         const int t = (int)f * frameMs;
         if (on && !was) {
             const int since = valve ? lastOpen : lastStop;
@@ -126,7 +126,7 @@ DmxFountain::NozzleChannels DmxFountain::GetNozzleChannels(int nozzle) const {
 DmxEmitter::HeadState DmxFountain::ReadHeadState(int head, const ChannelSource& value) const {
     NozzleChannels ch = GetNozzleChannels(head);
     HeadState hs;
-    hs.target = ReadHeightCommand(ch.height, ch.heightFine, value);
+    hs.target = ReadHeightCommand(ch.height, ch.heightFine, value, &hs.running);
     hs.enabled = !_hasValve || value(ch.valve) >= 128;
     hs.color = xlColor(200, 220, 255);
     if (_colorMode != ColorMode::None) {

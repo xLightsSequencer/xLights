@@ -67,9 +67,7 @@ public:
     // it last opened (ms); 0 turns the check off.
     [[nodiscard]] int GetMinValveCycleMs() const { return _minValveCycleMs; }
     void SetMinValveCycleMs(int ms);
-    // Without a valve the pump does the switching; Check Sequence warns when
-    // it restarts sooner than this after it last started (ms).
-    // Without a valve: the shortest time a pump should stay off before it is
+    // Without a valve the pump does the switching. This is the shortest time a pump should stay off before it is
     // started again (s). 0 turns the check off.
     [[nodiscard]] int GetMinPumpRestartS() const { return _minPumpRestartS; }
     void SetMinPumpRestartS(int s);

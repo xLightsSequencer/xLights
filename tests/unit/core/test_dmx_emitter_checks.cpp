@@ -468,3 +468,21 @@ TEST_CASE("Check Sequence reports emitter timing from the rendered output", "[dm
     }
     CHECK(run(&shifted).empty());
 }
+
+TEST_CASE("Fountain: a pump idling below its start value is not restarted", "[dmx][fountain][check][calibration]") {
+    ShowFixture show;
+    auto* f = show.Add<DmxFountain>("DmxFountain", "Idle", "EmitterHeads=\"1\" FountainColor=\"0\" EmitterHeightStart=\"40\"");
+    Channels c(30, f->GetDmxChannelCount());
+    const int p0 = f->GetRoleChannel(0, DmxEmitter::ChannelRole::Height);
+    // Jet, idle at 20 (no water, pump running), jet again after 6 s.
+    c.Set(p0, 200, 0, 8000);
+    c.Set(p0, 20, 8000, 14000);
+    c.Set(p0, 200, 14000, 20000);
+    CHECK(c.Check(f).empty());
+    // Stopped instead of idling, the same restart is too soon.
+    c.Set(p0, 0, 8000, 14000);
+    auto issues = c.Check(f);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].timeMs == 14000);
+}

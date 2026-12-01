@@ -1987,7 +1987,12 @@ void Model::InitRenderBufferNodes(const std::string& tp, const std::string& came
             }
         }
     }
+    LayoutRenderBufferNodes(tp, camera, transform, newNodes, firstNode, bufferWi, bufferHt, stagger);
+}
 
+void Model::LayoutRenderBufferNodes(const std::string& tp, const std::string& camera, const std::string& transform,
+                                    std::vector<NodeBaseClassPtr>& newNodes, int firstNode, int& bufferWi, int& bufferHt, int stagger) const {
+    std::string type = tp.starts_with("Per Model ") ? tp.substr(10) : tp;
     if (type == DEFAULT) {
         bufferHt = this->BufferHt;
         bufferWi = this->BufferWi;
@@ -2113,7 +2118,7 @@ void Model::InitRenderBufferNodes(const std::string& tp, const std::string& came
             }
             for (auto &c : mg->ActiveModels()) {
                 int bw, bh;
-                c->InitRenderBufferNodes("Per Preview No Offset", camera, transform, newNodes, bw, bh, stagger);
+                c->InitGroupMemberNodes("Per Preview No Offset", camera, transform, newNodes, bw, bh, stagger);
             }
         }
 

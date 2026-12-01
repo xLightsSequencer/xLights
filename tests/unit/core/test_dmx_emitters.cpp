@@ -2,6 +2,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
@@ -897,4 +898,56 @@ TEST_CASE("Flame style settings survive a save and load", "[dmx][flame][poofer]"
     CHECK(back->GetBurnOffS() == Approx(5.0f));
     back->SetFlameStyle(static_cast<DmxFlame::FlameStyle>(7));
     CHECK(back->GetFlameStyle() == DmxFlame::FlameStyle::Projector);
+}
+
+TEST_CASE("Height calibration defaults leave the written values unchanged", "[dmx][emitter][calibration]") {
+    ShowFixture f;
+    auto* fo = AsFountain(f.Add(Fountain("EmitterHeads=\"1\"")));
+    CHECK(fo->GetHeightStart() == 0);
+    CHECK(fo->GetHeightMax() == 255);
+    for (int b = 0; b < 256; ++b) {
+        INFO("level " << b);
+        CHECK(fo->HeightValueForLevel(b, false) == b);
+        CHECK(fo->HeightValueForLevel(b, true) == b * 257); // coarse and fine both b
+    }
+}
+
+TEST_CASE("Height calibration maps pixels between the start and max values", "[dmx][emitter][calibration]") {
+    ShowFixture f;
+    auto* fo = AsFountain(f.Add(Fountain("EmitterHeads=\"1\" EmitterHeightStart=\"40\" EmitterHeightMax=\"200\"")));
+    CHECK(fo->HeightValueForLevel(0, false) == 0);   // off stays off
+    CHECK(fo->HeightValueForLevel(1, false) == 41);  // the dimmest pixel is a real (low) jet
+    CHECK(fo->HeightValueForLevel(128, false) == 120);
+    CHECK(fo->HeightValueForLevel(255, false) == 200);
+    CHECK(fo->HeightValueForLevel(255, true) == 200 * 257);
+
+    // Reading back: at or below the start value there is no height, but the
+    // pump is running; the max value is full height.
+    const int h = fo->GetRoleChannel(0, DmxEmitter::ChannelRole::Height);
+    auto read = [&](int v) {
+        bool running = false;
+        float t = fo->ReadHeightCommand(h, -1, [&](int ch) { return ch == h ? v : 0; }, &running);
+        return std::make_pair(t, running);
+    };
+    CHECK(read(0) == std::make_pair(0.0f, false));
+    CHECK(read(20) == std::make_pair(0.0f, true));
+    CHECK(read(40) == std::make_pair(0.0f, true));
+    CHECK(read(200).first == 1.0f);
+    CHECK(read(255).first == 1.0f);
+    CHECK(std::abs(read(120).first - 0.5f) < 0.001f);
+
+    // Saved with the model, and kept in order.
+    ShowFixture f2;
+    auto* back = AsFountain(f2.Add(Serialize(fo)));
+    CHECK(back->GetHeightStart() == 40);
+    CHECK(back->GetHeightMax() == 200);
+    back->SetHeightStart(250);
+    CHECK(back->GetHeightStart() == 250);
+    CHECK(back->GetHeightMax() == 251);
+    back->SetHeightMax(10);
+    CHECK(back->GetHeightMax() == 10);
+    CHECK(back->GetHeightStart() == 9);
+    back->SetHeightMax(0);
+    CHECK(back->GetHeightMax() == 1);
+    CHECK(back->GetHeightStart() == 0);
 }

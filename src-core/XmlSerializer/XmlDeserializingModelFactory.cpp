@@ -1378,6 +1378,8 @@ static void DeserializeDmxEmitter(DmxEmitter* model, pugi::xml_node node) {
     model->SetArrangement(arrangement == 1 ? DmxEmitter::Arrangement::Ring : DmxEmitter::Arrangement::Line);
     model->SetMaxHeight(node.attribute(XmlNodeKeys::EmitterMaxHeightAttribute).as_float(model->GetMaxHeight()));
     model->SetHeightGamma(node.attribute(XmlNodeKeys::EmitterHeightGammaAttribute).as_float(model->GetHeightGamma()));
+    model->SetHeightMax(node.attribute(XmlNodeKeys::EmitterHeightMaxAttribute).as_int(model->GetHeightMax()));
+    model->SetHeightStart(node.attribute(XmlNodeKeys::EmitterHeightStartAttribute).as_int(model->GetHeightStart()));
     model->SetResponseMs(node.attribute(XmlNodeKeys::EmitterResponseAttribute).as_int(model->GetResponseMs()));
     model->SetSprayAngle(node.attribute(XmlNodeKeys::EmitterSprayAngleAttribute).as_float(model->GetSprayAngle()));
     model->SetFixedTilt(node.attribute(XmlNodeKeys::EmitterFixedTiltAttribute).as_float(model->GetFixedTilt()));

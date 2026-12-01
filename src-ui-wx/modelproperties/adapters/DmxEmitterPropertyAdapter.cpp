@@ -76,6 +76,18 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
         p->SetAttribute("Step", 0.1);
         p->SetEditor("SpinCtrl");
         p->SetHelpString("Height = (value / max) ^ curve. 1 is linear; a pump on a VFD is closer to 2.");
+        p = grid->Append(new wxUIntProperty("Start Value", "EmitterHeightStart", _emitter.GetHeightStart()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 254);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("The DMX value where water (or output) first appears; below it the pump only ticks over. "
+                         "Pixel effects write from here up, so the dimmest lit pixel gives the lowest real jet.");
+        p = grid->Append(new wxUIntProperty("Max Value", "EmitterHeightMax", _emitter.GetHeightMax()));
+        p->SetAttribute("Min", 1);
+        p->SetAttribute("Max", 255);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("The DMX value that gives the Max Height. Lower it on a stronger pump so pumps that differ "
+                         "reach the same heights. 16 bit channels scale both values.");
     }
 
     p = grid->Append(new wxUIntProperty(ResponseLabel(), "EmitterResponse", _emitter.GetResponseMs()));
@@ -187,6 +199,14 @@ int DmxEmitterPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gri
     } else if (name == "EmitterHeightGamma") {
         _emitter.SetHeightGamma((float)event.GetPropertyValue().GetDouble());
         LookChanged("DmxEmitterPropertyAdapter::EmitterHeightGamma");
+        return 0;
+    } else if (name == "EmitterHeightStart") {
+        _emitter.SetHeightStart((int)event.GetPropertyValue().GetLong());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterHeightStart");
+        return 0;
+    } else if (name == "EmitterHeightMax") {
+        _emitter.SetHeightMax((int)event.GetPropertyValue().GetLong());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterHeightMax");
         return 0;
     } else if (name == "EmitterResponse") {
         _emitter.SetResponseMs((int)event.GetPropertyValue().GetLong());

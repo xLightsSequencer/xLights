@@ -1051,7 +1051,10 @@ void PixelBufferClass::InitPerModelBuffers(const ModelGroup& model, int layer, i
         RenderBuffer* buf = new RenderBuffer(renderContext, this, m);
         buf->SetLayerIndex(layer);
         buf->SetFrameTimeInMs(timing);
-        m->InitRenderBufferNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        m->InitGroupMemberNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        if (m->GetGroupHeadCount() > 0) {
+            buf->dmx_buffer = false;
+        }
         buf->InitBuffer(buf->BufferHt, buf->BufferWi, "None");
         GPURenderUtils::setupRenderBuffer(this, buf, layer);
         buf->perModelIndex = layers[layer]->shallowModelBuffers.size();
@@ -1070,7 +1073,10 @@ void PixelBufferClass::InitPerModelBuffersDeep(const ModelGroup& model, int laye
         RenderBuffer* buf = new RenderBuffer(renderContext, this, m);
         buf->SetLayerIndex(layer);
         buf->SetFrameTimeInMs(timing);
-        m->InitRenderBufferNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        m->InitGroupMemberNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        if (m->GetGroupHeadCount() > 0) {
+            buf->dmx_buffer = false;
+        }
         buf->InitBuffer(buf->BufferHt, buf->BufferWi, "None");
         GPURenderUtils::setupRenderBuffer(this, buf, layer);
         buf->perModelIndex = layers[layer]->deepModelBuffers.size();
@@ -2367,7 +2373,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
                         std::string ntype = "Default"; // type.substr(10, type.length() - 10);
                         int bw, bh;
                         it->Nodes.clear();
-                        (*it_m)->InitRenderBufferNodes(ntype, camera, transform, it->Nodes, bw, bh, 0);
+                        (*it_m)->InitGroupMemberNodes(ntype, camera, transform, it->Nodes, bw, bh, 0);
+                        if ((*it_m)->GetGroupHeadCount() > 0) {
+                            it->dmx_buffer = false;
+                        }
                         if (bw == 0)
                             bw = 1; // zero sized buffers are a problem
                         if (bh == 0)
@@ -2389,7 +2398,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
                         if ((size_t)cnt < gp->ActiveModels().size()) {
                             Model *m = gp->ActiveModels()[cnt];
                             if (m) {
-                                m->InitRenderBufferNodes(type, camera, transform, it->Nodes, bw, bh, 0);
+                                m->InitGroupMemberNodes(type, camera, transform, it->Nodes, bw, bh, 0);
+                                if (m->GetGroupHeadCount() > 0) {
+                                    it->dmx_buffer = false;
+                                }
                             }
                         }
                         if (bw == 0)

@@ -9999,6 +9999,10 @@ static void AppendDmxEmitterTailProps(DmxEmitter* e, NSMutableArray* out, NSStri
     if (e->GetRoleChannel(0, DmxEmitter::ChannelRole::Height) >= 0) {
         [out addObject:MakeDoubleProp(@"EmitterHeightGamma", @"Height Curve",
                                         e->GetHeightGamma(), 0.1, 5.0, 0.1, 2)];
+        [out addObject:MakeIntProp(@"EmitterHeightStart", @"Start Value",
+                                     e->GetHeightStart(), 0, 254)];
+        [out addObject:MakeIntProp(@"EmitterHeightMax", @"Max Value",
+                                     e->GetHeightMax(), 1, 255)];
     }
     [out addObject:MakeIntProp(@"EmitterResponse", responseLabel,
                                  e->GetResponseMs(), 0, 30000)];
@@ -11071,6 +11075,12 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "EmitterHeightGamma") {
             double v = asDouble(&ok); if (!ok) return NO;
             if (e->GetHeightGamma() != (float)v) { e->SetHeightGamma((float)v); changed = YES; }
+        } else if (k == "EmitterHeightStart") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetHeightStart() != v) { e->SetHeightStart(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterHeightMax") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetHeightMax() != v) { e->SetHeightMax(v); changed = YES; channelMap = true; }
         } else if (k == "EmitterResponse") {
             int v = asInt(&ok); if (!ok) return NO;
             if (e->GetResponseMs() != v) { e->SetResponseMs(v); changed = YES; }

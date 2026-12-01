@@ -18,8 +18,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  spark machines with an optional arm channel (value window and on value), previewed as
                                  sparks that hang, drift down and burn out
     -enh (dkulp)                 DMX Fountain and Cold Spark models have a "Per Head" render style so pixel effects
-                                 (Bars, Shimmer, Single Strand, ...) can drive the heads: brightness sets the height,
-                                 colour sets the lights, and a lit pixel opens the valve / arms the machine
+                                 (Bars, Shimmer, Single Strand, ...) can drive the heads: brightness sets the height
+                                 (between each model's start and max values, so pumps that differ can be evened out),
+                                 colour sets the lights, and a lit pixel opens the valve / arms the machine.
+                                 In a model group every head works the same way, whatever the group's render style
     -enh (dkulp)                 DMX Fountain and Cold Spark heads can be aimed: a fixed tilt and pan with Same,
                                  Outward, Inward or Alternate patterns (leaping jets, converging rings, crossing
                                  jets), and optional pan and tilt channels for moving nozzles. Fountain jets can be

@@ -1102,6 +1102,8 @@ void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, At
     attrs.Add(XmlNodeKeys::EmitterArrangementAttribute, std::to_string(static_cast<int>(model.GetArrangement())));
     attrs.Add(XmlNodeKeys::EmitterMaxHeightAttribute, FloatToString(model.GetMaxHeight()));
     attrs.Add(XmlNodeKeys::EmitterHeightGammaAttribute, FloatToString(model.GetHeightGamma()));
+    attrs.Add(XmlNodeKeys::EmitterHeightStartAttribute, std::to_string(model.GetHeightStart()));
+    attrs.Add(XmlNodeKeys::EmitterHeightMaxAttribute, std::to_string(model.GetHeightMax()));
     attrs.Add(XmlNodeKeys::EmitterResponseAttribute, std::to_string(model.GetResponseMs()));
     attrs.Add(XmlNodeKeys::EmitterSprayAngleAttribute, FloatToString(model.GetSprayAngle()));
     attrs.Add(XmlNodeKeys::EmitterFixedTiltAttribute, FloatToString(model.GetFixedTilt()));

@@ -11,8 +11,10 @@
 #include "DmxEmitter.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
+#include <memory>
 #include <set>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -33,10 +35,14 @@ constexpr float kPi = 3.14159265358979f;
 // level kind unchanged.
 class EmitterChannelNode : public NodeBaseClass {
 public:
-    enum class Kind { Level, Red, Green, Blue, White, Gate, Center };
+    // Height: brightness through the model's height calibration (`heights`,
+    // indexed by brightness); HeightFine: the low byte of a 16 bit height.
+    enum class Kind { Level, Red, Green, Blue, White, Gate, Center, Height, HeightCoarse, HeightFine };
+    using HeightTable = std::array<uint16_t, 256>;
 
-    EmitterChannelNode(const NodeBaseClass& src, Kind kind, uint8_t gateOn = 255) :
-        NodeBaseClass(src), _kind(kind), _gateOn(gateOn) {
+    EmitterChannelNode(const NodeBaseClass& src, Kind kind, uint8_t gateOn = 255,
+                       std::shared_ptr<const HeightTable> heights = nullptr) :
+        NodeBaseClass(src), _kind(kind), _gateOn(gateOn), _heights(std::move(heights)) {
         chanCnt = NODE_SINGLE_COLOR_CHAN_CNT;
     }
 
@@ -64,6 +70,13 @@ public:
         case Kind::Center:
             v = 128;
             break;
+        case Kind::Height:
+        case Kind::HeightCoarse:
+        case Kind::HeightFine: {
+            const uint16_t h = (*_heights)[std::max(color.red, std::max(color.green, color.blue))];
+            v = _kind == Kind::HeightCoarse ? (uint8_t)(h >> 8) : (uint8_t)(h & 0xFF);
+            break;
+        }
         }
         c[0] = c[1] = c[2] = v;
     }
@@ -86,6 +99,7 @@ public:
 private:
     Kind _kind;
     uint8_t _gateOn;
+    std::shared_ptr<const HeightTable> _heights;
 };
 } // namespace
 
@@ -139,6 +153,16 @@ void DmxEmitter::SetMaxHeight(float m) {
 
 void DmxEmitter::SetHeightGamma(float g) {
     _heightGamma = std::clamp(g, 0.1f, 5.0f);
+}
+
+void DmxEmitter::SetHeightStart(int v) {
+    _heightStart = std::clamp(v, 0, 254);
+    _heightMax = std::max(_heightMax, _heightStart + 1);
+}
+
+void DmxEmitter::SetHeightMax(int v) {
+    _heightMax = std::clamp(v, 1, 255);
+    _heightStart = std::min(_heightStart, _heightMax - 1);
 }
 
 void DmxEmitter::SetResponseMs(int ms) {
@@ -249,7 +273,7 @@ bool DmxEmitter::ParticlePosition(const Emission& e, float v0, float theta, floa
 
 void DmxEmitter::ToUnitBox(const Emission& e, const EmitterPhysics::Vec3& m, float& x, float& y, float& z) const {
     x = e.x + m.x / _maxHeightM * e.aspectX;
-    y = -0.47f + m.y / _maxHeightM;
+    y = kNozzleY + m.y / _maxHeightM;
     z = e.z + m.z / _maxHeightM * e.aspectZ;
 }
 
@@ -328,15 +352,56 @@ void DmxEmitter::GetBufferSize(const std::string& type, const std::string& camer
 
 void DmxEmitter::InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
                                        std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger, bool deep) const {
-    using Kind = EmitterChannelNode::Kind;
     const bool perHead = type == PER_HEAD_BUFFER_STYLE;
-    const auto info = GetChannelInfo();
     BufferHi = 1;
     BufferWi = perHead ? _numHeads : (int)Nodes.size();
+    AppendChannelNodes(newNodes, perHead);
+}
+
+void DmxEmitter::InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                                      std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const {
+    const int first = (int)newNodes.size();
+    AppendChannelNodes(newNodes, true);
+    const std::string style = type.starts_with("Per Model ") ? type.substr(10) : type;
+    if (style == "Per Preview" || style == "Per Preview No Offset") {
+        // Every channel of a head sits on the head's nozzle, so the head
+        // lands on one spot of the preview.
+        const auto info = GetChannelInfo();
+        for (int n = first; n < (int)newNodes.size(); ++n) {
+            const size_t cur = (size_t)(n - first);
+            float x = 0.0f, z = 0.0f;
+            GetHeadPosition(cur < info.size() ? std::max(0, info[cur].head) : 0, x, z);
+            for (auto& coord : newNodes[n]->Coords) {
+                coord.screenX = x;
+                coord.screenY = kNozzleY;
+                coord.screenZ = z;
+            }
+        }
+        LayoutRenderBufferNodes(type, camera, transform, newNodes, first, BufferWi, BufferHi, stagger);
+        return;
+    }
+    BufferWi = _numHeads;
+    BufferHi = 1;
+    ApplyTransform(transform, newNodes, BufferWi, BufferHi, first);
+}
+
+void DmxEmitter::AppendChannelNodes(std::vector<NodeBaseClassPtr>& newNodes, bool perHead) const {
+    using Kind = EmitterChannelNode::Kind;
+    const auto info = GetChannelInfo();
+    std::shared_ptr<EmitterChannelNode::HeightTable> heights;
+    if (perHead) {
+        heights = std::make_shared<EmitterChannelNode::HeightTable>();
+        for (int b = 0; b < 256; ++b) {
+            (*heights)[b] = (uint16_t)HeightValueForLevel(b, _height16Bit);
+        }
+    }
     for (size_t cur = 0; cur < Nodes.size(); ++cur) {
         const ChannelInfo ci = cur < info.size() ? info[cur] : ChannelInfo();
         Kind kind = Kind::Level;
         switch (ci.role) {
+        // A pixel's brightness is the height, through the calibration.
+        case ChannelRole::Height: kind = !perHead ? Kind::Level : _height16Bit ? Kind::HeightCoarse : Kind::Height; break;
+        case ChannelRole::HeightFine: kind = perHead ? Kind::HeightFine : Kind::Level; break;
         case ChannelRole::Red: kind = Kind::Red; break;
         case ChannelRole::Green: kind = Kind::Green; break;
         case ChannelRole::Blue: kind = Kind::Blue; break;
@@ -352,7 +417,7 @@ void DmxEmitter::InitRenderBufferNodes(const std::string& type, const std::strin
         default: break;
         }
         const uint8_t gateOn = ci.role == ChannelRole::Trigger ? 255 : GetGateOnValue();
-        newNodes.push_back(NodeBaseClassPtr(new EmitterChannelNode(*Nodes[cur], kind, gateOn)));
+        newNodes.push_back(NodeBaseClassPtr(new EmitterChannelNode(*Nodes[cur], kind, gateOn, heights)));
         for (auto& coord : newNodes.back()->Coords) {
             coord.bufX = perHead ? std::max(0, ci.head) : (int)cur;
             coord.bufY = 0;
@@ -360,14 +425,28 @@ void DmxEmitter::InitRenderBufferNodes(const std::string& type, const std::strin
     }
 }
 
-float DmxEmitter::ReadHeightCommand(int coarse, int fine, const ChannelSource& value) const {
+float DmxEmitter::ReadHeightCommand(int coarse, int fine, const ChannelSource& value, bool* running) const {
+    if (running != nullptr) {
+        *running = false;
+    }
     if (coarse < 0) {
         return 0.0f;
     }
-    if (fine >= 0) {
-        return EmitterPhysics::CommandFromValue((value(coarse) << 8) | value(fine), 65535, _heightGamma);
+    const bool wide = fine >= 0;
+    const int raw = wide ? (value(coarse) << 8) | value(fine) : value(coarse);
+    if (running != nullptr) {
+        *running = raw > 0;
     }
-    return EmitterPhysics::CommandFromValue(value(coarse), 255, _heightGamma);
+    const int scale = wide ? 257 : 1;
+    return EmitterPhysics::CommandFromValue(raw - _heightStart * scale, (_heightMax - _heightStart) * scale, _heightGamma);
+}
+
+int DmxEmitter::HeightValueForLevel(int level, bool sixteenBit) const {
+    if (level <= 0) {
+        return 0;
+    }
+    const float v = (float)_heightStart + (float)(_heightMax - _heightStart) * (float)std::min(level, 255) / 255.0f;
+    return (int)std::lround(sixteenBit ? v * 257.0f : v);
 }
 
 DmxEmitter::HeadState DmxEmitter::ReadCurrentHeadState(int head) const {

@@ -51,7 +51,7 @@ std::vector<DmxEmitter::ChannelGroup> DmxSmoke::GetChannelGroups() const {
 
 DmxEmitter::HeadState DmxSmoke::ReadHeadState(int head, const ChannelSource& value) const {
     HeadState hs;
-    hs.target = ReadHeightCommand(GetOutputChannel(head), GetOutputFineChannel(head), value);
+    hs.target = ReadHeightCommand(GetOutputChannel(head), GetOutputFineChannel(head), value, &hs.running);
     return hs;
 }
 
@@ -68,7 +68,7 @@ void DmxSmoke::FindTimingEvents(int head, const std::vector<HeadState>& states, 
     bool reported = false;
     for (size_t f = 0; f < states.size(); ++f) {
         const int t = (int)f * frameMs;
-        if (states[f].target < 0.002f) {
+        if (!states[f].running) {
             runStart = -1;
             reported = false;
             continue;
