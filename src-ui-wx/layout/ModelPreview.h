@@ -32,6 +32,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "utils/NodeLabelLayout.h"
+
 // This does not actually fix the pixel size on dialog problem but consolidating this value into one location makes sense
 // This is the default size pixels render in things like submodel, faces etc dialogs
 #define PIXEL_SIZE_ON_DIALOGS 2
@@ -63,6 +65,18 @@ class ModelPreview : public GRAPHICS_BASE_CLASS, public IModelPreview
     bool _hasClearColor = false;
     xlColor _clearColor = xlBLACK;
     xlTexture* _fontTexture = nullptr;
+    // DrawNodeNumbers result, reused while the model, view and lit set are unchanged (e.g. during a drag-select).
+    struct NodeLabelCache {
+        std::string model;
+        unsigned long changeCount = 0;
+        size_t width = 0, height = 0;
+        glm::mat4 projView{ 0.0f };
+        std::vector<bool> lit;
+        std::shared_ptr<const std::vector<xlnodelabels::NodeLabel>> labels;
+        std::shared_ptr<const std::vector<bool>> isLit;
+        float labelHeight = 0.0f;
+        float factor = 1.0f;
+    } _nodeLabelCache;
     // Keyed by model name, not Model*: the highlight outlives model list
     // rebuilds, and a recycled allocation would otherwise highlight the wrong
     // model.
@@ -141,6 +155,8 @@ public:
     double getBackingScaleFactor() const override;
 
     void SetModel(const Model* model, bool wiring = false, bool highlightFirst = false);
+    // Between StartDrawing and EndDrawing: node numbers over the model's dots, lit nodes always labelled.
+    void DrawNodeNumbers(Model* m, const std::vector<bool>& lit);
     void SetActiveLayoutGroup(const std::string &grp = "Default") {
         currentLayoutGroup = grp;
         Refresh();

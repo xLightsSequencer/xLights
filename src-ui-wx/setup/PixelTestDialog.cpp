@@ -44,6 +44,8 @@
 // convert hold durations into frame counts.
 static constexpr int TEST_TIMER_INTERVAL_MS = 50;
 static constexpr int MODEL_TAB_INDEX = 3;
+// Above this, node numbers start off for the model (they get dense) until ticked for it.
+static constexpr uint32_t LARGE_MODEL_NODE_COUNT = 1000;
 
 #pragma region TestItems
 
@@ -1526,6 +1528,28 @@ void PixelTestDialog::CreateRightPreview()
     _rightPreview->Connect(wxEVT_MOTION, (wxObjectEventFunction)&PixelTestDialog::OnPreviewMouseMove, nullptr, this);
     _rightPreview->Connect(wxEVT_LEAVE_WINDOW, (wxObjectEventFunction)&PixelTestDialog::OnPreviewMouseLeave, nullptr, this);
     _rightPreview->Connect(wxEVT_LEFT_DCLICK, (wxObjectEventFunction)&PixelTestDialog::OnPreviewLeftDClick, nullptr, this);
+
+    CheckBox_NodeNumbers = new wxCheckBox(Panel2, wxID_ANY, _("Node numbers"));
+    _showNodeNumbers = GetConfigBool("PixelTestShowNodeNumbers", true);
+    CheckBox_NodeNumbers->SetValue(_showNodeNumbers);
+    if (wxSizer* sizer = CheckBox_SuppressUnusedOutputs->GetContainingSizer()) {
+        sizer->Add(CheckBox_NodeNumbers, 1, wxALL | wxEXPAND, 5);
+    }
+    CheckBox_NodeNumbers->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        const bool show = CheckBox_NodeNumbers->GetValue();
+        Model* m = VisiblePreviewModel();
+        if (m != nullptr && m->GetNodeCount() > LARGE_MODEL_NODE_COUNT) {
+            if (show) {
+                _largeModelsWithNumbers.insert(m->GetName());
+            } else {
+                _largeModelsWithNumbers.erase(m->GetName());
+            }
+        } else {
+            _showNodeNumbers = show;
+            SetConfigBool("PixelTestShowNodeNumbers", show);
+        }
+        RefreshVisiblePreview();
+    });
     Panel2->Layout();
 }
 
@@ -1907,6 +1931,7 @@ void PixelTestDialog::SelectVisualModel(const std::string& model)
     _modelPreview->SetModel(m);
 
     LightModelFromTracker(m);
+    if (VisiblePreview() == _modelPreview) SyncNodeNumbersCheckbox();
     RenderPreview(_modelPreview);
 }
 
@@ -1940,10 +1965,37 @@ void PixelTestDialog::LightModelFromTracker(Model* m)
     }
 }
 
+ModelPreview* PixelTestDialog::VisiblePreview()
+{
+    return (_rightPreview != nullptr && _rightPreview->IsShown()) ? _rightPreview : _modelPreview;
+}
+
+Model* PixelTestDialog::VisiblePreviewModel()
+{
+    return PreviewModel(VisiblePreview());
+}
+
+bool PixelTestDialog::ShowNodeNumbersFor(Model* m) const
+{
+    if (m == nullptr) return false;
+    if (m->GetNodeCount() > LARGE_MODEL_NODE_COUNT) {
+        return _largeModelsWithNumbers.count(m->GetName()) > 0;
+    }
+    return _showNodeNumbers;
+}
+
+void PixelTestDialog::SyncNodeNumbersCheckbox()
+{
+    if (CheckBox_NodeNumbers == nullptr) return;
+    Model* m = VisiblePreviewModel();
+    CheckBox_NodeNumbers->SetValue(m != nullptr ? ShowNodeNumbersFor(m) : _showNodeNumbers);
+}
+
 void PixelTestDialog::RefreshVisiblePreview()
 {
-    ModelPreview* p = (_rightPreview != nullptr && _rightPreview->IsShown()) ? _rightPreview : _modelPreview;
+    ModelPreview* p = VisiblePreview();
     LightModelFromTracker(PreviewModel(p));
+    SyncNodeNumbersCheckbox();
     RenderPreview(p);
 }
 
@@ -1966,6 +2018,7 @@ void PixelTestDialog::SetRightPreviewModel(const std::string& name)
     if (m == nullptr) _rightPreviewModel.clear();
     _rightPreview->SetModel(m);
     LightModelFromTracker(m);
+    if (_rightPreview->IsShown()) SyncNodeNumbersCheckbox();
     RenderPreview(_rightPreview);
 }
 
@@ -2080,6 +2133,13 @@ void PixelTestDialog::RenderPreview(ModelPreview* preview)
             preview->AddBoundingBoxToAccumulator(m_bound_start_x, m_bound_start_y, m_bound_end_x, m_bound_end_y);
         }
         model->DisplayEffectOnWindow(preview, mPointSize);
+        if (CheckBox_NodeNumbers != nullptr && ShowNodeNumbersFor(model)) {
+            std::vector<bool> lit(model->GetNodeCount());
+            for (size_t n = 0; n < lit.size(); ++n) {
+                lit[n] = IsNodeLit(model, (int)n);
+            }
+            preview->DrawNodeNumbers(model, lit);
+        }
     }
     preview->EndDrawing();
 }
