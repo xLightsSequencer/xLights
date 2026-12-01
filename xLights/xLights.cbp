@@ -18,7 +18,7 @@
 					<Add option="-Wall" />
 					<Add option="-g" />
 					<Add option="-std=gnu++20" />
-					<Add option="`wx-config --version=3.3 --cflags`" />
+					<Add option="`wx-config --version=3.4 --cflags`" />
 					<Add option="`pkg-config --cflags gtk+-3.0`" />
 					<Add option="`pkg-config --cflags libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0`" />
@@ -60,7 +60,7 @@
 					<Add option="-lGL -lGLU -lglut -ldl -lX11 -lXrandr -lEGL -lcurl" />
 					<Add option="`pkg-config --libs libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`sdl2-config --libs`" />
-					<Add option="`wx-config --version=3.3 --libs std,media,gl,aui,propgrid`" />
+					<Add option="`wx-config --version=3.4 --libs std,media,gl,aui,propgrid`" />
 					<Add option="`pkg-config --libs gtk+-3.0`" />
 					<Add option="`pkg-config --libs gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --libs lua53`" />
@@ -98,7 +98,7 @@
 					<Add option="-ffast-math" />
 					<Add option="-Wall" />
 					<Add option="-std=gnu++20" />
-					<Add option="`wx-config --version=3.3 --cflags`" />
+					<Add option="`wx-config --version=3.4 --cflags`" />
 					<Add option="`pkg-config --cflags gtk+-3.0`" />
 					<Add option="`pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --cflags libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
@@ -140,7 +140,7 @@
 					<Add option="-lGL -lGLU -lglut -ldl -lX11 -lXrandr -lEGL -lcurl" />
 					<Add option="`pkg-config --libs libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`sdl2-config --libs`" />
-					<Add option="`wx-config --version=3.3 --libs std,media,gl,aui,propgrid`" />
+					<Add option="`wx-config --version=3.4 --libs std,media,gl,aui,propgrid`" />
 					<Add option="`pkg-config --libs gtk+-3.0`" />
 					<Add option="`pkg-config --libs gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --libs lua53`" />

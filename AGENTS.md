@@ -7,7 +7,7 @@ Single source of truth for AI agents working on the xLights codebase.
 ## 1. Project Overview
 
 xLights is a cross-platform (Windows/macOS/Linux) C++20 show sequencer for
-controlling lighting via USB/DMX/sACN/ArtNet/DDP. Built on wxWidgets 3.3
+controlling lighting via USB/DMX/sACN/ArtNet/DDP. Built on wxWidgets 3.4
 (custom fork: `xLightsSequencer/wxWidgets`).
 
 **Minimum supported platforms:** macOS 12 (Monterey), Linux (Debian 12 /
@@ -724,7 +724,7 @@ preserve them across upstream merges.
 
 | Dependency | Notes |
 |---|---|
-| wxWidgets 3.3 | Custom fork: `xLightsSequencer/wxWidgets` |
+| wxWidgets 3.4 | Custom fork: `xLightsSequencer/wxWidgets` |
 | spdlog | Logging (bundles fmt — include `<spdlog/fmt/fmt.h>`) |
 | nlohmann/json | JSON parsing |
 | FFmpeg | Media decode/encode (Linux/Windows) |
