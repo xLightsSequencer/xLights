@@ -69,7 +69,10 @@ public:
     void SetMinValveCycleMs(int ms);
     // Without a valve the pump does the switching; Check Sequence warns when
     // it restarts sooner than this after it last started (ms).
-    static constexpr int kMinPumpCycleMs = 1000;
+    // Without a valve: the shortest time a pump should stay off before it is
+    // started again (s). 0 turns the check off.
+    [[nodiscard]] int GetMinPumpRestartS() const { return _minPumpRestartS; }
+    void SetMinPumpRestartS(int s);
 
     [[nodiscard]] std::string GetHeadLabel() const override { return "Nozzle"; }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Fountain"; }
@@ -85,6 +88,7 @@ protected:
 
 private:
     int _minValveCycleMs = 250;
+    int _minPumpRestartS = 10;
     bool _hasValve = false;
     ColorMode _colorMode = ColorMode::RGB;
     StreamStyle _streamStyle = StreamStyle::Spray;

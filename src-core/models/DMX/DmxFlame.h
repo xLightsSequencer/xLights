@@ -10,6 +10,8 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
+
 #include "DmxEmitter.h"
 
 // A row or ring of DMX flame projectors. Each head has a fire channel (on/off
@@ -55,8 +57,12 @@ public:
     void SetRequireSafety(bool b) { _requireSafety = b; }
     static constexpr int kDutyWindowMs = 60000;
     // The safety channel enables the unit while its value is in [min, max].
+    // Makers disagree on the window (and some treat 255 as an emergency
+    // stop), so a lit head writes the on value, kept inside the window.
     void SetSafetyMin(int v);
     void SetSafetyMax(int v);
+    [[nodiscard]] int GetSafetyOn() const { return _safetyOn; }
+    void SetSafetyOn(int v);
 
     [[nodiscard]] int GetFireChannel(int head) const;
     [[nodiscard]] int GetSafetyChannel(int head) const { return GetRoleChannel(head, ChannelRole::Gate); }
@@ -64,7 +70,7 @@ public:
     [[nodiscard]] std::string GetHeadLabel() const override { return "Head"; }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Flame"; }
     [[nodiscard]] bool IsBallistic() const override { return false; }
-    [[nodiscard]] uint8_t GetGateOnValue() const override { return (uint8_t)_safetyMax; }
+    [[nodiscard]] uint8_t GetGateOnValue() const override { return (uint8_t)std::clamp(_safetyOn, _safetyMin, _safetyMax); }
 
     // How long a puff of flame lasts (s) for a flame `heightM` tall.
     static float PuffLife(float heightM);
@@ -134,6 +140,7 @@ private:
     int _maxDutyPct = 50;
     bool _hasSafety = true;
     bool _requireSafety = true;
-    int _safetyMin = 128;
-    int _safetyMax = 255;
+    int _safetyMin = 102;
+    int _safetyMax = 204;
+    int _safetyOn = 153;
 };

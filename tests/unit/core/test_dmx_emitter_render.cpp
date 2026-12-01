@@ -146,7 +146,7 @@ TEST_CASE("A colour on a Per Head buffer fires the cold spark heads", "[dmx][col
     for (int k = 0; k < 3; ++k) {
         INFO("head " << k);
         CHECK(r.at(kFrame, k * 2 + 0) == 0x80); // height = brightest component
-        CHECK(r.at(kFrame, k * 2 + 1) == 255);  // armed while lit
+        CHECK(r.at(kFrame, k * 2 + 1) == 250);  // armed (the default arm on value) while lit
     }
     // After the effect ends the heads are off and disarmed.
     CHECK(r.at(r.frames - 1, 0) == 0);
@@ -181,7 +181,7 @@ TEST_CASE("Per Head fires flames with a safety value inside the window", "[dmx][
     for (int k = 0; k < 2; ++k) {
         INFO("head " << k);
         CHECK(r.at(kFrame, k * 2 + 0) == 255);
-        CHECK(r.at(kFrame, k * 2 + 1) == 200);
+        CHECK(r.at(kFrame, k * 2 + 1) == 153); // the safety on value, inside the window
     }
     const std::string var = "<model name=\"L\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" "
                             "EmitterHeads=\"1\" FlameFireMode=\"1\" FlameSafety=\"0\"/>";

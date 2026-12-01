@@ -1121,6 +1121,7 @@ void BaseSerializingVisitor::Visit(const DmxFountain& model) {
     AddDmxEmitterAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::FountainValveAttribute, model.HasValve() ? "1" : "0");
     attrs.Add(XmlNodeKeys::FountainMinValveCycleAttribute, std::to_string(model.GetMinValveCycleMs()));
+    attrs.Add(XmlNodeKeys::FountainMinPumpRestartAttribute, std::to_string(model.GetMinPumpRestartS()));
     attrs.Add(XmlNodeKeys::FountainColorAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
     attrs.Add(XmlNodeKeys::FountainStreamAttribute, std::to_string(static_cast<int>(model.GetStreamStyle())));
     attrs.Add(XmlNodeKeys::FountainSplashAttribute, model.HasSplash() ? "1" : "0");
@@ -1138,6 +1139,9 @@ void BaseSerializingVisitor::Visit(const DmxColdSpark& model) {
     attrs.Add(XmlNodeKeys::ColdSparkArmAttribute, model.HasArm() ? "1" : "0");
     attrs.Add(XmlNodeKeys::ColdSparkBurnTimeAttribute, std::to_string(model.GetBurnTimeMs()));
     attrs.Add(XmlNodeKeys::ColdSparkWarmUpAttribute, std::to_string(model.GetWarmUpS()));
+    attrs.Add(XmlNodeKeys::ColdSparkArmMinAttribute, std::to_string(model.GetArmMin()));
+    attrs.Add(XmlNodeKeys::ColdSparkArmMaxAttribute, std::to_string(model.GetArmMax()));
+    attrs.Add(XmlNodeKeys::ColdSparkArmOnAttribute, std::to_string(model.GetArmOn()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));
@@ -1153,6 +1157,7 @@ void BaseSerializingVisitor::Visit(const DmxFlame& model) {
     attrs.Add(XmlNodeKeys::FlameSafetyAttribute, model.HasSafety() ? "1" : "0");
     attrs.Add(XmlNodeKeys::FlameSafetyMinAttribute, std::to_string(model.GetSafetyMin()));
     attrs.Add(XmlNodeKeys::FlameSafetyMaxAttribute, std::to_string(model.GetSafetyMax()));
+    attrs.Add(XmlNodeKeys::FlameSafetyOnAttribute, std::to_string(model.GetSafetyOn()));
     attrs.Add(XmlNodeKeys::FlameStyleAttribute, std::to_string(static_cast<int>(model.GetFlameStyle())));
     attrs.Add(XmlNodeKeys::FlameBurnOffAttribute, FloatToString(model.GetBurnOffS()));
     attrs.Add(XmlNodeKeys::FlameRiseAttribute, FloatToString(model.GetRiseSpeed()));

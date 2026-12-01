@@ -52,6 +52,20 @@ void DmxColdSpark::SetWarmUpS(int s) {
     _warmUpS = std::clamp(s, 0, 1800);
 }
 
+void DmxColdSpark::SetArmMin(int v) {
+    _armMin = std::clamp(v, 0, 255);
+    _armMax = std::max(_armMax, _armMin);
+}
+
+void DmxColdSpark::SetArmMax(int v) {
+    _armMax = std::clamp(v, 0, 255);
+    _armMin = std::min(_armMin, _armMax);
+}
+
+void DmxColdSpark::SetArmOn(int v) {
+    _armOn = std::clamp(v, 0, 255);
+}
+
 void DmxColdSpark::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
     if (!_hasArm || states.empty()) {
         return;
@@ -86,7 +100,7 @@ void DmxColdSpark::FindTimingEvents(int head, const std::vector<HeadState>& stat
 
 std::string DmxColdSpark::TimingRuleMessage(int rule) const {
     if (rule == kNotArmed) {
-        return "the output is on while the arm channel is off, so the machine won't fire";
+        return "the output is on while the arm channel is outside its window, so the machine won't fire";
     }
     return fmt::format("it fires less than {} s after its arm channel came on. Most machines have to warm up first: arm it earlier, "
                        "or from the start of the sequence if the show warms the machines up beforehand", _warmUpS);
@@ -107,7 +121,10 @@ std::vector<DmxEmitter::ChannelGroup> DmxColdSpark::GetChannelGroups() const {
 DmxEmitter::HeadState DmxColdSpark::ReadHeadState(int head, const ChannelSource& value) const {
     HeadState hs;
     hs.target = ReadHeightCommand(GetHeightChannel(head), GetHeightFineChannel(head), value);
-    hs.enabled = !_hasArm || value(GetArmChannel(head)) >= 128;
+    if (_hasArm) {
+        const int v = value(GetArmChannel(head));
+        hs.enabled = v >= _armMin && v <= _armMax;
+    }
     return hs;
 }
 

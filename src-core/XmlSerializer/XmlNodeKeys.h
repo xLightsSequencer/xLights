@@ -222,12 +222,16 @@ namespace XmlNodeKeys {
     constexpr auto EmitterMotionResponseAttribute = "EmitterMotionResponse";
     constexpr auto FountainValveAttribute         = "FountainValve";
     constexpr auto FountainMinValveCycleAttribute = "FountainMinValveCycle";
+    constexpr auto FountainMinPumpRestartAttribute = "FountainMinPumpRestart";
     constexpr auto FountainColorAttribute         = "FountainColor";
     constexpr auto FountainStreamAttribute        = "FountainStream";
     constexpr auto FountainSplashAttribute        = "FountainSplash";
     constexpr auto ColdSparkArmAttribute          = "ColdSparkArm";
     constexpr auto ColdSparkBurnTimeAttribute     = "ColdSparkBurnTime";
     constexpr auto ColdSparkWarmUpAttribute       = "ColdSparkWarmUp";
+    constexpr auto ColdSparkArmMinAttribute       = "ColdSparkArmMin";
+    constexpr auto ColdSparkArmMaxAttribute       = "ColdSparkArmMax";
+    constexpr auto ColdSparkArmOnAttribute        = "ColdSparkArmOn";
     constexpr auto SmokeStyleAttribute            = "SmokeStyle";
     constexpr auto SmokeMaxRunAttribute           = "SmokeMaxRun";
     constexpr auto CO2MinValveCycleAttribute      = "CO2MinValveCycle";
@@ -236,6 +240,7 @@ namespace XmlNodeKeys {
     constexpr auto FlameSafetyAttribute           = "FlameSafety";
     constexpr auto FlameSafetyMinAttribute        = "FlameSafetyMin";
     constexpr auto FlameSafetyMaxAttribute        = "FlameSafetyMax";
+    constexpr auto FlameSafetyOnAttribute         = "FlameSafetyOn";
     constexpr auto FlameStyleAttribute            = "FlameStyle";
     constexpr auto FlameBurnOffAttribute          = "FlameBurnOff";
     constexpr auto FlameRiseAttribute             = "FlameRise";

@@ -10038,6 +10038,9 @@ static void BuildDmxFountainProps(DmxFountain* f, NSMutableArray* out) {
     if (f->HasValve()) {
         [out addObject:MakeIntProp(@"FountainMinValveCycle", @"Min Valve Cycle (ms)",
                                      f->GetMinValveCycleMs(), 0, 10000)];
+    } else {
+        [out addObject:MakeIntProp(@"FountainMinPumpRestart", @"Min Pump Restart (s)",
+                                     f->GetMinPumpRestartS(), 0, 600)];
     }
     if (f->HasPresetAbility()) {
         AppendDmxPresetProps(*f->GetPresetAbility(), out);
@@ -10055,6 +10058,8 @@ static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
                                      fl->GetSafetyMin(), 0, 255)];
         [out addObject:MakeIntProp(@"FlameSafetyMax", @"Safety Window Max",
                                      fl->GetSafetyMax(), 0, 255)];
+        [out addObject:MakeIntProp(@"FlameSafetyOn", @"Safety On Value",
+                                     fl->GetSafetyOn(), 0, 255)];
     }
     AppendDmxEmitterMotionChannelProps(fl, out);
     AppendDmxEmitterTailProps(fl, out, @"Response (ms)");
@@ -10106,6 +10111,11 @@ static void BuildDmxColdSparkProps(DmxColdSpark* c, NSMutableArray* out) {
     AppendDmxEmitterHeadProps(c, out);
     [out addObject:MakeBoolProp(@"ColdSparkArm", @"Arm Channel",
                                   c->HasArm() ? YES : NO)];
+    if (c->HasArm()) {
+        [out addObject:MakeIntProp(@"ColdSparkArmMin", @"Arm Window Min", c->GetArmMin(), 0, 255)];
+        [out addObject:MakeIntProp(@"ColdSparkArmMax", @"Arm Window Max", c->GetArmMax(), 0, 255)];
+        [out addObject:MakeIntProp(@"ColdSparkArmOn", @"Arm On Value", c->GetArmOn(), 0, 255)];
+    }
     AppendDmxEmitterMotionChannelProps(c, out);
     AppendDmxEmitterTailProps(c, out, @"Response (ms)");
     [out addObject:MakeIntProp(@"ColdSparkBurnTime", @"Spark Burn Time (ms)",
@@ -11094,6 +11104,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FountainValve" && f) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (f->HasValve() != (bool)v) { f->SetHasValve(v); changed = YES; channelMap = true; }
+        } else if (k == "FountainMinPumpRestart" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (f->GetMinPumpRestartS() != v) { f->SetMinPumpRestartS(v); changed = YES; }
         } else if (k == "FountainMinValveCycle" && f) {
             int v = asInt(&ok); if (!ok) return NO;
             if (f->GetMinValveCycleMs() != v) { f->SetMinValveCycleMs(v); changed = YES; }
@@ -11148,6 +11161,18 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FlameSafetyMax" && fl) {
             int v = asInt(&ok); if (!ok) return NO;
             if (fl->GetSafetyMax() != v) { fl->SetSafetyMax(v); changed = YES; channelMap = true; }
+        } else if (k == "FlameSafetyOn" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (fl->GetSafetyOn() != v) { fl->SetSafetyOn(v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkArmMin" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetArmMin() != v) { c->SetArmMin(v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkArmMax" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetArmMax() != v) { c->SetArmMax(v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkArmOn" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetArmOn() != v) { c->SetArmOn(v); changed = YES; channelMap = true; }
         } else if (k == "ColdSparkArm" && c) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (c->HasArm() != (bool)v) { c->SetHasArm(v); changed = YES; channelMap = true; }

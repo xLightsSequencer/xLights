@@ -36,10 +36,17 @@ void DmxFlamePropertyAdapter::AddChannelProperties(wxPropertyGridInterface* grid
         p->SetAttribute("Min", 0);
         p->SetAttribute("Max", 255);
         p->SetEditor("SpinCtrl");
+        p->SetHelpString("The lowest safety value that arms the unit. Check the unit's manual: makers differ (e.g. 102-153, 153-204, 50-200, 128-255).");
         p = grid->Append(new wxUIntProperty("Safety Window Max", "FlameSafetyMax", _flame.GetSafetyMax()));
         p->SetAttribute("Min", 0);
         p->SetAttribute("Max", 255);
         p->SetEditor("SpinCtrl");
+        p->SetHelpString("The highest safety value that arms the unit. On many units a value above the window (often 255) is an emergency stop.");
+        p = grid->Append(new wxUIntProperty("Safety On Value", "FlameSafetyOn", _flame.GetSafetyOn()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 255);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("The value a lit head writes to the safety channel. Kept inside the safety window.");
     }
 }
 
@@ -124,6 +131,10 @@ int DmxFlamePropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid,
     } else if (name == "FlameSafetyMax") {
         _flame.SetSafetyMax((int)event.GetPropertyValue().GetLong());
         ChannelMapChanged("DmxFlamePropertyAdapter::FlameSafetyMax");
+        return 0;
+    } else if (name == "FlameSafetyOn") {
+        _flame.SetSafetyOn((int)event.GetPropertyValue().GetLong());
+        ChannelMapChanged("DmxFlamePropertyAdapter::FlameSafetyOn");
         return 0;
     }
     return -1;

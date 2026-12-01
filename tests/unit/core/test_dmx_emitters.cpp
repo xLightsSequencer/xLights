@@ -479,6 +479,9 @@ TEST_CASE("Cold spark settings survive a save and load", "[dmx][coldspark]") {
     auto* back = AsColdSpark(f2.Add(xml));
     CHECK(back->GetNumHeads() == 4);
     CHECK(back->HasArm());
+    CHECK(back->GetArmMin() == 240);
+    CHECK(back->GetArmMax() == 255);
+    CHECK(back->GetGateOnValue() == 250);
     CHECK(back->GetArrangement() == DmxEmitter::Arrangement::Ring);
     CHECK(back->GetMaxHeight() == Approx(5.0f));
     CHECK(back->GetResponseMs() == 250);
@@ -489,6 +492,21 @@ TEST_CASE("Cold spark settings survive a save and load", "[dmx][coldspark]") {
 
     back->SetBurnTimeMs(5);
     CHECK(back->GetBurnTimeMs() == 100);
+
+    // A machine armed by 50-200, writing 120.
+    ShowFixture f3;
+    auto* w = AsColdSpark(f3.Add(ColdSpark("EmitterHeads=\"1\" ColdSparkArmMin=\"50\" ColdSparkArmMax=\"200\" ColdSparkArmOn=\"120\"")));
+    ShowFixture f4;
+    auto* wb = AsColdSpark(f4.Add(Serialize(w)));
+    CHECK(wb->GetArmMin() == 50);
+    CHECK(wb->GetArmMax() == 200);
+    CHECK(wb->GetArmOn() == 120);
+    CHECK(wb->GetGateOnValue() == 120);
+    // The on value is written inside the window, and the window never inverts.
+    wb->SetArmOn(255);
+    CHECK(wb->GetGateOnValue() == 200);
+    wb->SetArmMin(230);
+    CHECK(wb->GetArmMax() == 230);
 }
 
 TEST_CASE("Emitter types keep their own defaults when attributes are missing", "[dmx][coldspark][fountain]") {
@@ -744,11 +762,34 @@ TEST_CASE("Flame settings survive a save and load", "[dmx][flame]") {
     CHECK(back->GetMaxHeight() == Approx(6.0f));
     CHECK(Serialize(back) == xml);
 
+    // The on value is written inside the window.
+    CHECK(back->GetSafetyOn() == 153);
+    back->SetSafetyOn(70);
+    CHECK(back->GetGateOnValue() == 70);
+    back->SetSafetyOn(300);
+    CHECK(back->GetSafetyOn() == 255);
+    CHECK(back->GetGateOnValue() == 90);
+
     // The window never inverts.
     back->SetSafetyMin(200);
     CHECK(back->GetSafetyMax() == 200);
     back->SetSafetyMax(10);
     CHECK(back->GetSafetyMin() == 10);
+}
+
+TEST_CASE("Flame safety defaults arm the common units without hitting their emergency stop", "[dmx][flame]") {
+    ShowFixture f;
+    auto* fl = AsFlame(f.Add(Flame("EmitterHeads=\"1\"")));
+    CHECK(fl->GetSafetyMin() == 102);
+    CHECK(fl->GetSafetyMax() == 204);
+    CHECK(fl->GetSafetyOn() == 153);
+    // 153 is inside every published arm range found: 102-153, 153-204,
+    // 50-200 and 128-255.
+    CHECK(fl->GetGateOnValue() == 153);
+    fl->SetSafetyOn(180);
+    std::string xml = Serialize(fl);
+    ShowFixture f2;
+    CHECK(AsFlame(f2.Add(xml))->GetSafetyOn() == 180);
 }
 
 TEST_CASE("Flame colour runs from a bright core to fading embers", "[dmx][flame]") {

@@ -15,8 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  variable-height water jets with optional valve and RGB/RGBW light channels,
                                  previewed as a water spray that splashes up and foams where it lands
     -enh (dkulp)                 Experimental, subject to change - New DMX Cold Spark model: a line or ring of cold
-                                 spark machines with an optional arm channel, previewed as sparks that hang, drift
-                                 down and burn out
+                                 spark machines with an optional arm channel (value window and on value), previewed as
+                                 sparks that hang, drift down and burn out
     -enh (dkulp)                 DMX Fountain and Cold Spark models have a "Per Head" render style so pixel effects
                                  (Bars, Shimmer, Single Strand, ...) can drive the heads: brightness sets the height,
                                  colour sets the lights, and a lit pixel opens the valve / arms the machine
@@ -26,7 +26,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  drawn as a spray of drops or as a smooth laminar stream
     -enh (dkulp)                 Experimental, subject to change - New DMX Flame model: a line or ring of flame
                                  projectors with on/off or variable-height fire and an optional safety channel with a
-                                 value window, previewed with a shader-drawn flame that flares up, flickers and burns
+                                 value window and on value, previewed with a shader-drawn flame that flares up, flickers and burns
                                  off. A Poofer style rolls each burst off as a fireball that floats up and burns out
     -enh (dkulp)                 Experimental, subject to change - New DMX CO2 Jet and DMX Smoke Machine models,
                                  previewed as white vapour jets that billow and vanish, and as smoke that drifts

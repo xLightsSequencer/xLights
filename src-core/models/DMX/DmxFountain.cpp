@@ -41,23 +41,32 @@ void DmxFountain::SetMinValveCycleMs(int ms) {
     _minValveCycleMs = std::clamp(ms, 0, 10000);
 }
 
+void DmxFountain::SetMinPumpRestartS(int s) {
+    _minPumpRestartS = std::clamp(s, 0, 600);
+}
+
 void DmxFountain::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
-    // With a valve, its openings; without one, the pump starting.
+    // With a valve, the time from one opening to the next; without one,
+    // how long the pump was off before it started again.
     const bool valve = _hasValve;
-    const int minCycle = valve ? _minValveCycleMs : kMinPumpCycleMs;
-    if (minCycle <= 0) {
+    const int64_t minGap = valve ? _minValveCycleMs : (int64_t)_minPumpRestartS * 1000;
+    if (minGap <= 0) {
         return;
     }
     bool was = false;
     int lastOpen = -1;
+    int lastStop = -1;
     for (size_t f = 0; f < states.size(); ++f) {
         const bool on = valve ? states[f].enabled : states[f].target >= 0.002f;
         const int t = (int)f * frameMs;
         if (on && !was) {
-            if (lastOpen >= 0 && t - lastOpen < minCycle) {
+            const int since = valve ? lastOpen : lastStop;
+            if (since >= 0 && t - since < minGap) {
                 out.push_back({ valve ? kValveCycle : kPumpCycle, head, t });
             }
             lastOpen = t;
+        } else if (!on && was) {
+            lastStop = t;
         }
         was = on;
     }
@@ -67,7 +76,7 @@ std::string DmxFountain::TimingRuleMessage(int rule) const {
     if (rule == kValveCycle) {
         return fmt::format("the valve opens again less than {} ms after it last opened. Switching a valve this fast causes water hammer and wears it out", _minValveCycleMs);
     }
-    return fmt::format("the pump starts again less than {} ms after it last started. Restarting a pump this often wears it out; a valve channel is better for fast on/off", kMinPumpCycleMs);
+    return fmt::format("the pump starts again less than {} s after it stopped. Restarting a pump this often overheats and wears it out; a valve channel is better for fast on/off", _minPumpRestartS);
 }
 
 void DmxFountain::SetColorMode(ColorMode m) {

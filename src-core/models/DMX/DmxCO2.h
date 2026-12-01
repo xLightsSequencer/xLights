@@ -57,5 +57,5 @@ protected:
 
 private:
     int _minValveCycleMs = 100;
-    float _maxBlastS = 5.0f;
+    float _maxBlastS = 3.0f;
 };

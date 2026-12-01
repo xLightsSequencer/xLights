@@ -405,10 +405,19 @@ TEST_CASE("No flame without the safety, and an aimed flame leans", "[dmx][flame]
     DrawEffect(f, p);
     CHECK(p.ctx.procs.empty());
 
+    // 255 is above the default window (the emergency stop on many units).
+    FakePreview p3;
+    p3.name = "full";
+    p3.ctx.procedural = true;
+    Chan(f, 2, 255);
+    p3.frameTime = 2000;
+    DrawEffect(f, p3);
+    CHECK(p3.ctx.procs.empty());
+
     FakePreview p2;
     p2.name = "armed";
     p2.ctx.procedural = true;
-    Chan(f, 2, 255);
+    Chan(f, 2, 153); // inside the default 102-204 window
     p2.frameTime = 2000;
     DrawEffect(f, p2);
     REQUIRE(p2.ctx.procs.size() == 1);

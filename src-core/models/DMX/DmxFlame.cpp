@@ -138,6 +138,10 @@ void DmxFlame::SetSafetyMin(int v) {
     _safetyMax = std::max(_safetyMax, _safetyMin);
 }
 
+void DmxFlame::SetSafetyOn(int v) {
+    _safetyOn = std::clamp(v, 0, 255);
+}
+
 void DmxFlame::SetSafetyMax(int v) {
     _safetyMax = std::clamp(v, 0, 255);
     _safetyMin = std::min(_safetyMin, _safetyMax);

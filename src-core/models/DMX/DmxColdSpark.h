@@ -10,6 +10,8 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
+
 #include "DmxEmitter.h"
 
 // A row or ring of cold spark machines. Each head has an output/height channel
@@ -35,6 +37,16 @@ public:
     // sooner. 0 turns the check off.
     [[nodiscard]] int GetWarmUpS() const { return _warmUpS; }
     void SetWarmUpS(int s);
+    // The arm channel enables the machine while its value is in [min, max];
+    // a lit head writes the on value, kept inside the window. Makers
+    // disagree on the window, and some treat 255 as an emergency stop.
+    [[nodiscard]] int GetArmMin() const { return _armMin; }
+    [[nodiscard]] int GetArmMax() const { return _armMax; }
+    [[nodiscard]] int GetArmOn() const { return _armOn; }
+    void SetArmMin(int v);
+    void SetArmMax(int v);
+    void SetArmOn(int v);
+    [[nodiscard]] uint8_t GetGateOnValue() const override { return (uint8_t)std::clamp(_armOn, _armMin, _armMax); }
 
     [[nodiscard]] int GetHeightChannel(int head) const { return GroupChannel(head, 0, 0); }
     [[nodiscard]] int GetHeightFineChannel(int head) const { return GroupChannel(head, 0, 1); }
@@ -61,5 +73,8 @@ protected:
 private:
     bool _hasArm = true;
     int _burnTimeMs = 1500;
-    int _warmUpS = 180;
+    int _warmUpS = 300;
+    int _armMin = 240;
+    int _armMax = 255;
+    int _armOn = 250;
 };

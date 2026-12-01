@@ -126,45 +126,60 @@ TEST_CASE("Fountain: a valve switched faster than its cycle is reported", "[dmx]
     CHECK(c.Check(f).empty());
 }
 
-TEST_CASE("Fountain: without a valve, a pump restarted too often is reported", "[dmx][fountain][check]") {
+TEST_CASE("Fountain: without a valve, a pump restarted too soon after it stopped is reported", "[dmx][fountain][check]") {
     ShowFixture show;
     auto* f = show.Add<DmxFountain>("DmxFountain", "Pumps", "EmitterHeads=\"2\" FountainColor=\"0\"");
-    Channels c(10, f->GetDmxChannelCount());
+    CHECK(f->GetMinPumpRestartS() == 10);
+    Channels c(60, f->GetDmxChannelCount());
     const int p0 = f->GetRoleChannel(0, DmxEmitter::ChannelRole::Height);
     const int p1 = f->GetRoleChannel(1, DmxEmitter::ChannelRole::Height);
-    for (int t = 0; t < 4000; t += 400) {
-        c.Set(p0, 200, t, t + 200);
-    }
-    for (int t = 0; t < 10000; t += 2000) {
-        c.Set(p1, 200, t, t + 1000);
-    }
+    // Pump 1: runs 0-8 s, off 6 s, runs again at 14 s (too soon).
+    c.Set(p0, 200, 0, 8000);
+    c.Set(p0, 200, 14000, 20000);
+    // Pump 2: runs 0-20 s, off 12 s, runs again at 32 s (rested long
+    // enough, though it is only 32 s after its first start). Its height
+    // changes while running are not restarts.
+    c.Set(p1, 200, 0, 10000);
+    c.Set(p1, 90, 10000, 20000);
+    c.Set(p1, 200, 32000, 40000);
     auto issues = c.Check(f);
     INFO(All(issues));
     REQUIRE(issues.size() == 1);
-    CHECK(Has(issues, "nozzle 1: the pump starts again less than 1000 ms"));
-    CHECK(issues[0].timeMs == 400);
+    CHECK(Has(issues, "nozzle 1: the pump starts again less than 10 s after it stopped"));
+    CHECK(issues[0].timeMs == 14000);
+
+    // A setting; 0 turns it off.
+    f->SetMinPumpRestartS(5);
+    CHECK(c.Check(f).empty());
+    f->SetMinPumpRestartS(15);
+    issues = c.Check(f);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    CHECK(Has(issues, "nozzles 1, 2: the pump starts again less than 15 s"));
+    f->SetMinPumpRestartS(0);
+    CHECK(c.Check(f).empty());
 }
 
 TEST_CASE("Cold spark: firing before warm-up or while disarmed is reported", "[dmx][coldspark][check]") {
     ShowFixture show;
     auto* s = show.Add<DmxColdSpark>("DmxColdSpark", "Sparks", "EmitterHeads=\"3\"");
-    CHECK(s->GetWarmUpS() == 180);
-    Channels c(240, s->GetDmxChannelCount());
+    CHECK(s->GetWarmUpS() == 300);
+    Channels c(360, s->GetDmxChannelCount());
     // Head 1: armed from the start, fires at 10 s: may have been warmed
     // before the sequence, so fine.
-    c.Set(s->GetArmChannel(0), 255, 0, 240000);
+    c.Set(s->GetArmChannel(0), 255, 0, 360000);
     c.Set(s->GetHeightChannel(0), 255, 10000, 12000);
-    // Head 2: armed at 20 s, fires at 30 s (too soon) and 210 s (warm).
-    c.Set(s->GetArmChannel(1), 255, 20000, 240000);
+    // Head 2: armed at 20 s, fires at 30 s (too soon) and 330 s (warm).
+    c.Set(s->GetArmChannel(1), 250, 20000, 360000);
     c.Set(s->GetHeightChannel(1), 255, 30000, 31000);
-    c.Set(s->GetHeightChannel(1), 255, 210000, 211000);
+    c.Set(s->GetHeightChannel(1), 255, 330000, 331000);
     // Head 3: never armed, output at 5 s.
     c.Set(s->GetHeightChannel(2), 255, 5000, 6000);
     auto issues = c.Check(s);
     INFO(All(issues));
     REQUIRE(issues.size() == 2);
-    CHECK(Has(issues, "head 3: the output is on while the arm channel is off"));
-    CHECK(Has(issues, "head 2: it fires less than 180 s after its arm channel came on."));
+    CHECK(Has(issues, "head 3: the output is on while the arm channel is outside its window"));
+    CHECK(Has(issues, "head 2: it fires less than 300 s after its arm channel came on."));
     CHECK(Has(issues, "beforehand (1 time, first at 0:30.000)."));
 
     s->SetWarmUpS(0);
@@ -217,6 +232,31 @@ TEST_CASE("Flame: fire without the safety, long burns and high duty are reported
     CHECK(Has(issues, "heads 2, 3: it burns more than 35%"));
 }
 
+TEST_CASE("Cold spark: the arm channel arms only inside its window", "[dmx][coldspark][check]") {
+    ShowFixture show;
+    auto* s = show.Add<DmxColdSpark>("DmxColdSpark", "Sparks", "EmitterHeads=\"1\"");
+    CHECK(s->GetArmMin() == 240);
+    CHECK(s->GetArmMax() == 255);
+    CHECK(s->GetArmOn() == 250);
+    s->SetWarmUpS(0);
+    // Arm held at 200 (a mid-range value some machines use) while firing.
+    Channels c(10, s->GetDmxChannelCount());
+    c.Set(s->GetArmChannel(0), 200, 0, 10000);
+    c.Set(s->GetHeightChannel(0), 255, 2000, 3000);
+    auto issues = c.Check(s);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    CHECK(Has(issues, "the arm channel is outside its window"));
+    // A machine armed by 50-200, where 255 is an emergency stop.
+    s->SetArmMin(50);
+    s->SetArmMax(200);
+    CHECK(c.Check(s).empty());
+    Channels top(10, s->GetDmxChannelCount());
+    top.Set(s->GetArmChannel(0), 255, 0, 10000);
+    top.Set(s->GetHeightChannel(0), 255, 2000, 3000);
+    CHECK(top.Check(s).size() == 1);
+}
+
 TEST_CASE("Flame: a model with no safety channel is reported when it fires", "[dmx][flame][check]") {
     ShowFixture show;
     auto* fl = show.Add<DmxFlame>("DmxFlame", "Bare", "EmitterHeads=\"3\" FlameSafety=\"0\"");
@@ -253,7 +293,7 @@ TEST_CASE("CO2: valve chatter and long blasts are reported", "[dmx][co2][check]"
     ShowFixture show;
     auto* c = show.Add<DmxCO2>("DmxCO2", "Jets", "EmitterHeads=\"3\"");
     CHECK(c->GetMinValveCycleMs() == 100);
-    CHECK(c->GetMaxBlastS() == Approx(5.0f));
+    CHECK(c->GetMaxBlastS() == Approx(3.0f));
     Channels ch(30, c->GetDmxChannelCount());
     // Jet 1: shots 60 ms apart from 1 s (too fast), then 250 ms apart (fine).
     for (int t = 1000; t < 2000; t += 60) {
@@ -262,8 +302,8 @@ TEST_CASE("CO2: valve chatter and long blasts are reported", "[dmx][co2][check]"
     for (int t = 3000; t < 5000; t += 250) {
         ch.Set(c->GetValveChannel(0), 255, t, t + 100);
     }
-    // Jet 2: a 4 s blast (fine) and a 7 s blast (too long).
-    ch.Set(c->GetValveChannel(1), 255, 1000, 5000);
+    // Jet 2: a 2.5 s blast (fine) and a 7 s blast (too long).
+    ch.Set(c->GetValveChannel(1), 255, 1000, 3500);
     ch.Set(c->GetValveChannel(1), 255, 10000, 17000);
     // Jet 3: half-open values below 128 don't fire the valve.
     ch.Set(c->GetValveChannel(2), 100, 0, 30000);
@@ -271,7 +311,7 @@ TEST_CASE("CO2: valve chatter and long blasts are reported", "[dmx][co2][check]"
     INFO(All(issues));
     REQUIRE(issues.size() == 2);
     CHECK(Has(issues, "CO2 jet 'Jets' jet 1: the valve opens again less than 100 ms after it last opened"));
-    CHECK(Has(issues, "jet 2: a single blast lasts longer than 5 s"));
+    CHECK(Has(issues, "jet 2: a single blast lasts longer than 3 s"));
     CHECK(Has(issues, "(1 time, first at 0:10.000)"));
 
     // The limits are settings; 0 turns them off.
@@ -314,10 +354,11 @@ TEST_CASE("Smoke: a machine run too long without a break is reported", "[dmx][sm
 
 TEST_CASE("Emitter check limits survive a save and load", "[dmx][check]") {
     ShowFixture show;
-    auto* f = show.Add<DmxFountain>("DmxFountain", "F", "FountainValve=\"1\" FountainMinValveCycle=\"400\"");
+    auto* f = show.Add<DmxFountain>("DmxFountain", "F", "FountainValve=\"1\" FountainMinValveCycle=\"400\" FountainMinPumpRestart=\"25\"");
     auto* s = show.Add<DmxColdSpark>("DmxColdSpark", "S", "ColdSparkWarmUp=\"90\"", "100");
     auto* fl = show.Add<DmxFlame>("DmxFlame", "L", "FlameMaxBurn=\"2.5\" FlameMaxDuty=\"30\" FlameRequireSafety=\"0\"", "200");
     CHECK(f->GetMinValveCycleMs() == 400);
+    CHECK(f->GetMinPumpRestartS() == 25);
     CHECK_FALSE(fl->GetRequireSafety());
     CHECK(s->GetWarmUpS() == 90);
     CHECK(fl->GetMaxBurnS() == Approx(2.5f));
@@ -328,7 +369,8 @@ TEST_CASE("Emitter check limits survive a save and load", "[dmx][check]") {
     auto* fl2 = back.Add<DmxFlame>("DmxFlame", "L", "", "200");
     // Defaults when the attributes are missing.
     CHECK(f2->GetMinValveCycleMs() == 250);
-    CHECK(s2->GetWarmUpS() == 180);
+    CHECK(f2->GetMinPumpRestartS() == 10);
+    CHECK(s2->GetWarmUpS() == 300);
     CHECK(fl2->GetMaxBurnS() == Approx(5.0f));
     CHECK(fl2->GetMaxDutyPct() == 50);
     CHECK(fl2->GetRequireSafety());
@@ -342,6 +384,8 @@ TEST_CASE("Emitter check limits survive a save and load", "[dmx][check]") {
     }
     f->SetMinValveCycleMs(-5);
     CHECK(f->GetMinValveCycleMs() == 0);
+    f->SetMinPumpRestartS(9999);
+    CHECK(f->GetMinPumpRestartS() == 600);
     s->SetWarmUpS(99999);
     CHECK(s->GetWarmUpS() == 1800);
     fl->SetMaxDutyPct(150);

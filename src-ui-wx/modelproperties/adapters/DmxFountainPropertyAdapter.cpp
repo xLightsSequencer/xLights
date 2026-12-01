@@ -41,13 +41,18 @@ void DmxFountainPropertyAdapter::AddLookProperties(wxPropertyGridInterface* grid
 
 void DmxFountainPropertyAdapter::AddCheckProperties(wxPropertyGridInterface* grid) {
     if (!_fountain.HasValve()) {
+        wxPGProperty* p = grid->Append(new wxUIntProperty("Min Pump Restart (s)", "FountainMinPumpRestart", _fountain.GetMinPumpRestartS()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 600);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Check Sequence warns when a pump is started again sooner than this after it stopped. Pump makers ask for at least about 10 s off between starts. 0 turns the check off.");
         return;
     }
     wxPGProperty* p = grid->Append(new wxUIntProperty("Min Valve Cycle (ms)", "FountainMinValveCycle", _fountain.GetMinValveCycleMs()));
     p->SetAttribute("Min", 0);
     p->SetAttribute("Max", 10000);
     p->SetEditor("SpinCtrl");
-    p->SetHelpString("Check Sequence warns when a valve opens again sooner than this after it last opened. 0 turns the check off.");
+    p->SetHelpString("Check Sequence warns when a valve opens again sooner than this after it last opened. Fast fountain valves manage about 100 ms; irrigation (pilot-operated) valves need 1000-2000 ms. 0 turns the check off.");
 }
 
 int DmxFountainPropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
@@ -55,6 +60,10 @@ int DmxFountainPropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* gr
     if (name == "FountainValve") {
         _fountain.SetHasValve(event.GetPropertyValue().GetBool());
         ChannelMapChanged("DmxFountainPropertyAdapter::FountainValve");
+        return 0;
+    } else if (name == "FountainMinPumpRestart") {
+        _fountain.SetMinPumpRestartS((int)event.GetPropertyValue().GetLong());
+        CheckLimitChanged("DmxFountainPropertyAdapter::FountainMinPumpRestart");
         return 0;
     } else if (name == "FountainMinValveCycle") {
         _fountain.SetMinValveCycleMs((int)event.GetPropertyValue().GetLong());
