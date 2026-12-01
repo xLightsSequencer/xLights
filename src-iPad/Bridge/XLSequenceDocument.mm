@@ -15766,7 +15766,7 @@ int cleanupExternalMedia(iPadRenderContext& ctx, bool execute,
     int moved = 0;
 
     const std::string bg = _context->GetBackgroundImage();
-    if (!bg.empty() && FileExists(bg) && !_context->IsInShowFolder(bg)) {
+    if (!bg.empty() && !_context->IsInShowFolder(bg) && FileExists(bg)) {
         std::string dest = _context->MoveToShowFolder(
             bg, std::string(1, std::filesystem::path::preferred_separator),
             /*reuse*/ false);

@@ -4811,11 +4811,10 @@ bool Model::CleanupFileLocations(RenderContext* ctx)
         if (it.second.find("Type") != it.second.end() && it.second.at("Type") == "Matrix") {
             for (auto& it2 : it.second) {
                 if (it2.first != "CustomColors" && it2.first != "ImagePlacement" && it2.first != "Type" && it2.second != "") {
-                    if (FileExists(it2.second)) {
-                        if (!ctx->IsInShowFolder(it2.second)) {
-                            it2.second = ctx->MoveToShowFolder(it2.second, std::string(1, std::filesystem::path::preferred_separator) + "Faces");
-                            rc = true;
-                        }
+                    // Show-folder check first: FileExists waits for an online-only file to download.
+                    if (!ctx->IsInShowFolder(it2.second) && FileExists(it2.second)) {
+                        it2.second = ctx->MoveToShowFolder(it2.second, std::string(1, std::filesystem::path::preferred_separator) + "Faces");
+                        rc = true;
                     }
                 }
             }

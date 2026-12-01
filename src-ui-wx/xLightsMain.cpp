@@ -6787,7 +6787,7 @@ bool xLightsFrame::CleanupSequenceFileLocations()
     }
 
     wxString media = CurrentSeqXmlFile->GetMediaFile();
-    if (FileExists(media) && !IsInShowFolder(media)) {
+    if (!IsInShowFolder(media) && FileExists(media)) {
         CurrentSeqXmlFile->SetMediaFile(GetShowDirectory(), MoveToShowFolder(media, wxString(wxFileName::GetPathSeparator()) + "Audio"), false);
         _sequenceElements.IncrementChangeCount(nullptr);
     }
@@ -6821,7 +6821,7 @@ bool xLightsFrame::CleanupSequenceFileLocations()
 
 bool xLightsFrame::CleanupRGBEffectsFileLocations()
 {
-    if (FileExists(mBackgroundImage) && !IsInShowFolder(mBackgroundImage)) {
+    if (!IsInShowFolder(mBackgroundImage) && FileExists(mBackgroundImage)) {
         wxString bi = MoveToShowFolder(mBackgroundImage, wxString(wxFileName::GetPathSeparator()));
         SetPreviewBackgroundImage(bi);
         GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "CleanupRGBEffectsFileLocations");
