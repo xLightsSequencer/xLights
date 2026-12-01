@@ -279,6 +279,24 @@ bool ReplaceTarget(const std::filesystem::path& tmp, const std::filesystem::path
 #elif defined(_WIN32)
     const std::wstring wt = target.wstring();
     const std::wstring wr = tmp.wstring();
+    // Samba shares (QNAP, Synology...) mark names starting with "." hidden and
+    // store that in the file, so the new copy arrives hidden from its temp
+    // name. Leave the target hidden only if it already was.
+    const DWORD targetAttrs = targetExists ? GetFileAttributesW(wt.c_str()) : INVALID_FILE_ATTRIBUTES;
+    const bool wantHidden = targetAttrs != INVALID_FILE_ATTRIBUTES && (targetAttrs & FILE_ATTRIBUTE_HIDDEN);
+    auto restoreHidden = [&]() {
+        const DWORD now = GetFileAttributesW(wt.c_str());
+        if (now == INVALID_FILE_ATTRIBUTES || ((now & FILE_ATTRIBUTE_HIDDEN) != 0) == wantHidden) {
+            return;
+        }
+        DWORD fixed = wantHidden ? (now | FILE_ATTRIBUTE_HIDDEN) : (now & ~FILE_ATTRIBUTE_HIDDEN);
+        if (fixed == 0) {
+            fixed = FILE_ATTRIBUTE_NORMAL;
+        }
+        if (!SetFileAttributesW(wt.c_str(), fixed)) {
+            spdlog::warn("ShowFileGuard: could not reset the hidden attribute on '{}' (error {})", ToUtf8(target), (unsigned)GetLastError());
+        }
+    };
     if (targetExists) {
         // ReplaceFileW keeps the target's ACLs, attributes, creation time and
         // alternate data streams. Antivirus and sync clients briefly open new
@@ -286,6 +304,7 @@ bool ReplaceTarget(const std::filesystem::path& tmp, const std::filesystem::path
         DWORD err = 0;
         for (int attempt = 0; attempt < 5; ++attempt) {
             if (ReplaceFileW(wt.c_str(), wr.c_str(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS, nullptr, nullptr)) {
+                restoreHidden();
                 return true;
             }
             err = GetLastError();
@@ -296,7 +315,11 @@ bool ReplaceTarget(const std::filesystem::path& tmp, const std::filesystem::path
         }
         if (!std::filesystem::exists(tmp, ec)) {
             error = "ReplaceFileW error " + std::to_string(err);
-            return std::filesystem::exists(target, ec);
+            if (std::filesystem::exists(target, ec)) {
+                restoreHidden();
+                return true;
+            }
+            return false;
         }
         // ERROR_UNABLE_TO_MOVE_REPLACEMENT means the target is already gone and
         // the new copy is intact; other failures (a file system without
@@ -304,6 +327,7 @@ bool ReplaceTarget(const std::filesystem::path& tmp, const std::filesystem::path
         spdlog::warn("ShowFileGuard: ReplaceFileW failed for '{}' (error {}); moving the new copy over it", ToUtf8(target), (unsigned)err);
     }
     if (MoveFileExW(wr.c_str(), wt.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        restoreHidden();
         return true;
     }
     error = "MoveFileExW error " + std::to_string(GetLastError());
