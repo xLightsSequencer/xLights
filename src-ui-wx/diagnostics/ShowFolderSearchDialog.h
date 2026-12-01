@@ -21,6 +21,8 @@
  #include <wx/treelist.h>
  #include <wx/progdlg.h>
 
+#include <vector>
+
 class wxMouseEvent;
 class wxCommandEvent;
 class xLightsFrame;
@@ -55,9 +57,13 @@ protected:
 private:
 
         void ValidateWindow();
-        wxString FindLogFolder() const;
-        wxArrayString FindLogFiles(wxString const& folder) const;
-        void FindShowFolders(wxArrayString const& logs, wxString const& folder);
+        struct LogFolder {
+            wxString path;
+            int dirFlags;
+        };
+        std::vector<LogFolder> FindLogFolders() const;
+        wxArrayString FindLogFiles(std::vector<LogFolder> const& folders) const;
+        void FindShowFolders(wxArrayString const& logs);
 
     public:
         //(*Handlers(ShowFolderSearchDialog)
