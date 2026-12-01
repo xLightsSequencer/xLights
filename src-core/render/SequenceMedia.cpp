@@ -87,6 +87,20 @@ void MediaCacheEntry::LoadRawFromFile(const std::string& path) {
     _resolvedPath = filepath;
     bool accessOK = ObtainAccessToURL(filepath);
     bool exists = FileExists(filepath, true);
+    // FileExists stops waiting for a cloud download that is not arriving (provider paused or offline), and opening
+    // the file would then block until the provider delivers it. Leave it unread so a later load tries again.
+    _awaitingDownload = exists && !FileIsLocal(filepath);
+    if (_awaitingDownload) {
+        static std::atomic_bool logged{false};
+        if (!logged.exchange(true)) {
+            spdlog::warn("MediaCacheEntry::LoadRawFromFile: '{}' is online-only and has not downloaded; not reading it "
+                         "until it does (cloud provider paused or offline?). Further files are logged at debug level.",
+                         filepath);
+        } else {
+            spdlog::debug("MediaCacheEntry::LoadRawFromFile: '{}' has not downloaded yet; not reading it", filepath);
+        }
+        return;
+    }
     std::ifstream stream(filepath, std::ios::binary | std::ios::ate);
     if (stream.is_open()) {
         auto size = stream.tellg();
@@ -249,7 +263,7 @@ void ImageCacheEntry::Load() {
         } else {
             LoadFromFile(_filePath);
         }
-        _loadingDone = true;
+        _loadingDone = !_awaitingDownload;
     }
 }
 
@@ -857,7 +871,7 @@ std::shared_ptr<ImageCacheEntry> SequenceMedia::GetImage(const std::string& file
     // so this path is quiet; on iPad the path can mis-resolve
     // (sandbox, missing bookmark, desktop-saved absolute path with no
     // matching file in the show folder) and we need visibility.
-    if (!np->IsOk()) {
+    if (!np->IsOk() && !np->IsAwaitingDownload()) {
         spdlog::warn("SequenceMedia::GetImage: not OK after load. "
                      "requested='{}' resolved='{}'",
                      filepath, loadPath);

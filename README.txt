@@ -89,9 +89,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  frozen at full CPU instead of closing
     -enh (scott)                 Taking a sequence's audio from an .xsqz/.zip package adds that package to
                                  Import > Open Original File
-    -bug (heffneil)              On macOS and iPad, a show with many online-only cloud files no longer takes
-                                 minutes per file to open when the cloud provider (Dropbox, iCloud, ...) is
-                                 paused or offline
+    -bug (heffneil)              On macOS and iPad, rendering no longer stalls on online-only cloud files (Faces,
+                                 Pictures, ...) when the cloud provider (Dropbox, iCloud, ...) is paused or offline:
+                                 files that haven't downloaded are skipped and used on a later render once they
+                                 arrive. Check Sequence flags Faces images that haven't downloaded
 
 2026.21  November 24, 2026
 

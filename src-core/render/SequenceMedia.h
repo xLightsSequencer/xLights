@@ -137,6 +137,8 @@ public:
     virtual void Load() = 0;
     bool isLoaded() const { return _loadingDone; }
     virtual bool IsOk() const { return _loadingDone; }
+    // The last load found the file online-only and not downloaded yet, so it was not read; a later load retries.
+    bool IsAwaitingDownload() const { return _awaitingDownload; }
 
     // Check if the on-disk file has changed since last load; reload if so.
     virtual void ReloadIfChanged();
@@ -169,6 +171,7 @@ protected:
     std::atomic_bool _usedByMetadata{false};
     std::atomic_bool _loadingDone{false};
     std::atomic_bool _isEmbedded{false};
+    std::atomic_bool _awaitingDownload{false};
     std::filesystem::file_time_type _fileTimestamp{}; // mtime when loaded from disk
     mutable std::recursive_mutex _cacheMutex;
 

@@ -136,13 +136,10 @@ bool TextEffect::CleanupFileLocations(RenderContext* ctx, SettingsMap &SettingsM
 {
     bool rc = false;
     std::string file = SettingsMap["E_FILEPICKERCTRL_Text_File"];
-    if (FileExists(file))
+    if (!ctx->IsInShowFolder(file) && FileExists(file))
     {
-        if (!ctx->IsInShowFolder(file))
-        {
-            SettingsMap["E_FILEPICKERCTRL_Text_File"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator));
-            rc = true;
-        }
+        SettingsMap["E_FILEPICKERCTRL_Text_File"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator));
+        rc = true;
     }
 
     return rc;
