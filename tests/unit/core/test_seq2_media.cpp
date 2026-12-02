@@ -150,6 +150,69 @@ TEST_CASE("An svg file loads as a vector image that redraws at any size", "[seq2
     CHECK(e->GetPreviewFrameTime(3) == 50);
 }
 
+TEST_CASE("Raster images scale for render with hard pixel edges", "[seq2][media]") {
+    // 2x2 checkerboard: white, black / black, white
+    xlImage src(2, 2);
+    src.SetRGBA(0, 0, 255, 255, 255, 255);
+    src.SetRGBA(1, 0, 0, 0, 0, 255);
+    src.SetRGBA(0, 1, 0, 0, 0, 255);
+    src.SetRGBA(1, 1, 255, 255, 255, 255);
+    std::vector<uint8_t> png;
+    src.SaveAsPNG(png);
+
+    TempDir d;
+    auto path = d.Write("checker.png", std::string(png.begin(), png.end()));
+    SequenceMedia m;
+    auto e = m.GetImage(path);
+    REQUIRE(e->IsOk());
+
+    auto up = e->GetScaledImage(0, 8, 8, false);
+    REQUIRE(up);
+    REQUIRE(up->GetWidth() == 8);
+    REQUIRE(up->GetHeight() == 8);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            uint8_t expect = ((x < 4) == (y < 4)) ? 255 : 0;
+            INFO("x=" << x << " y=" << y);
+            CHECK(up->GetRed(x, y) == expect);
+            CHECK(up->GetGreen(x, y) == expect);
+            CHECK(up->GetBlue(x, y) == expect);
+        }
+    }
+
+    // Non-integer factor still produces only source colours
+    auto odd = e->GetScaledImage(0, 5, 3, false);
+    REQUIRE(odd);
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 0; x < 5; ++x) {
+            uint8_t r = odd->GetRed(x, y);
+            CHECK((r == 0 || r == 255));
+        }
+    }
+}
+
+TEST_CASE("xlImage::RescaleNearest picks source pixels like wxImage::Rescale", "[seq2][media]") {
+    xlImage img(3, 1);
+    img.SetRGBA(0, 0, 10, 0, 0, 255);
+    img.SetRGBA(1, 0, 20, 0, 0, 128);
+    img.SetRGBA(2, 0, 30, 0, 0, 0);
+    img.RescaleNearest(7, 2);
+    REQUIRE(img.GetWidth() == 7);
+    REQUIRE(img.GetHeight() == 2);
+    // 16.16 step = (3<<16)/7; source x = floor(i*3/7)
+    const uint8_t expect[7] = { 10, 10, 10, 20, 20, 30, 30 };
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 7; ++x) {
+            CHECK(img.GetRed(x, y) == expect[x]);
+        }
+    }
+    CHECK(img.GetAlpha(3, 1) == 128);
+
+    img.RescaleNearest(2, 1);
+    CHECK(img.GetRed(0, 0) == 10);
+    CHECK(img.GetRed(1, 0) == 20);
+}
+
 TEST_CASE("A huge svg is capped when rasterized at its own size", "[seq2][media]") {
     SequenceMedia m;
     m.AddEmbeddedImage("big.svg", B64(Svg(8000, 4000)));

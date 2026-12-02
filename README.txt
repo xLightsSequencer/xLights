@@ -14,6 +14,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (Scott)                 Fix the model group editor flashing blank when moving/adding/removing
                                  models in a group
     -bug (derwin12)              Link controller upload preference changes are saved again
+    -bug (derwin12)              Scaled Faces and Pictures images are no longer blurred; they keep hard pixel
+                                 edges again (#7458)
     -bug (derwin12)              Batch Render's Last Render Date shows the right date for sequences in show
                                  subfolders when a separate FSEQ folder is set
     -enh (dkulp)                 Live collaboration (beta, off by default): host or join a session on the local

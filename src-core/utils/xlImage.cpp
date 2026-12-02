@@ -442,6 +442,32 @@ void xlImage::Rescale(int newWidth, int newHeight) {
     _height = newHeight;
 }
 
+void xlImage::RescaleNearest(int newWidth, int newHeight) {
+    if (!IsOk() || newWidth <= 0 || newHeight <= 0) return;
+    if (newWidth == _width && newHeight == _height) return;
+
+    uint8_t* resized = new uint8_t[static_cast<size_t>(newWidth) * newHeight * 4];
+    const uint64_t xDelta = (static_cast<uint64_t>(_width) << 16) / newWidth;
+    const uint64_t yDelta = (static_cast<uint64_t>(_height) << 16) / newHeight;
+    const uint8_t* src = _data.get();
+    uint8_t* dst = resized;
+    uint64_t sy = 0;
+    for (int y = 0; y < newHeight; y++) {
+        const uint8_t* srcLine = src + static_cast<size_t>(sy >> 16) * _width * 4;
+        uint64_t sx = 0;
+        for (int x = 0; x < newWidth; x++) {
+            std::memcpy(dst, srcLine + (sx >> 16) * 4, 4);
+            dst += 4;
+            sx += xDelta;
+        }
+        sy += yDelta;
+    }
+
+    _data.reset(resized);
+    _width = newWidth;
+    _height = newHeight;
+}
+
 void xlImage::Clear() {
     if (_data && _width > 0 && _height > 0) {
         std::memset(_data.get(), 0, static_cast<size_t>(_width) * _height * 4);

@@ -123,6 +123,8 @@ public:
 
     // Operations
     void Rescale(int width, int height);
+    // Nearest-neighbour, same sampling as wxImage::Rescale's default quality, so pixel art stays sharp.
+    void RescaleNearest(int width, int height);
     xlImage Copy() const { return xlImage(*this); }
     void Clear();
     xlImage Mirror(bool horizontal) const;

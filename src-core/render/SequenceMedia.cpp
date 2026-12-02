@@ -748,7 +748,7 @@ std::shared_ptr<xlImage> ImageCacheEntry::GetScaledImage(int frameNumber, int wi
         return img;
     }
     xlImage *image = new xlImage(*img);
-    image->Rescale(width, height);
+    image->RescaleNearest(width, height);
     _scaledImageCache.emplace(key, image);
     return _scaledImageCache[key];
 }
