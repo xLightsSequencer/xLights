@@ -13,6 +13,7 @@
 // iPadRenderContext — RenderContext for loading, rendering, and displaying
 // sequences on iPad.  Includes RenderEngine for effect rendering.
 
+#include <functional>
 #include "render/RenderContext.h"
 #include "render/xLightsShowContext.h"
 #include "render/SequenceData.h"
@@ -23,6 +24,13 @@
 #include "render/RenderCache.h"
 #include "render/IRenderProgressSink.h"
 #include "render/ViewpointMgr.h"
+#include "utils/LayoutDirt.h"
+#include "utils/LayoutObjectId.h"
+#include "utils/ShowAutosave.h"
+#include "utils/ShowConflictedCopies.h"
+#include "utils/ShowSaveMerge.h"
+#include "utils/ShowFileWatcher.h"
+#include "render/ShowFileLiveMerge.h"
 #include "effects/EffectManager.h"
 #include "effects/EffectPresetManager.h"
 #include "outputs/OutputManager.h"
@@ -32,10 +40,12 @@
 #include "utils/JobPool.h"
 #include "lyrics/PhonemeDictionary.h"
 #include "utils/xlImage.h"
+#include "XmlSerializer/LayoutRecordPatch.h"
 
 #include <atomic>
 #include <list>
 #include <map>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -121,6 +131,9 @@ public:
     std::string CopyToMediaFolder(const std::string& file,
                                    const std::string& mediaFolderPath,
                                    const std::string& subdirectory);
+    // Also resolve media against `folder` (files a collaboration session
+    // received) until the next show-folder load.
+    void AddSessionMediaFolder(const std::string& folder);
     SequenceViewManager& GetSequenceViewManager() { return _sequenceViewManager; }
     const std::string& GetHeaderInfo(HEADER_INFO_TYPES type) const override;
 
@@ -150,8 +163,10 @@ public:
     EffectPresetManager& GetEffectPresetManager() { return _effectPresetManager; }
     // Persist the preset library to disk. Writes the backup copy first
     // (best-effort), then the main JSON file. Returns false on write
-    // failure of the main file.
-    bool SaveEffectPresets();
+    // failure of the main file, or -- unless overwriteExternalChanges --
+    // when someone else changed the main file since it was loaded.
+    bool SaveEffectPresets(bool overwriteExternalChanges = false);
+    std::string GetEffectPresetsPath() const;
 
     // #6450 — read-only preset library loaded from the base show
     // folder's `xlights_effectpresets.json`, surfaced as the desktop's
@@ -182,6 +197,12 @@ public:
     TimingElement* AddTimingElement(const std::string& name,
                                     const std::string& subType = "") override;
     void SuspendAutoSave(bool) override {}
+    // Set by XLSequenceDocument to tell the SwiftUI layer the layout lock
+    // changed; runs on the thread that changed it.
+    std::function<void()> _layoutLockChanged;
+    void OnLayoutLockChanged() override {
+        if (_layoutLockChanged) _layoutLockChanged();
+    }
     // Opt-in app preference (default OFF = full-definition render). See the
     // .cpp — reads the `render.lowDefinition` UserDefaults key the SwiftUI
     // toggle writes. Defaulting off matches desktop and keeps final FSEQ output
@@ -412,6 +433,9 @@ public:
         int backgroundBrightness = 100;
         int backgroundAlpha = 100;
         bool scaleBackgroundImage = false;
+        // Permanent layout record id (utils/LayoutObjectId.h). A new group gets
+        // one here; a loaded one takes the file's. Kept through a rename.
+        std::string objectId = LayoutObjectId::Generate();
     };
     const std::vector<NamedLayoutGroup>& GetNamedLayoutGroups() const { return _namedLayoutGroups; }
 
@@ -438,7 +462,7 @@ public:
     // Layout groups removed since the last save. SaveLayoutChanges
     // drops their `<layoutGroup>` entries; without this a deleted group
     // would come back on the next load.
-    const std::set<std::string>& GetDeletedLayoutGroups() const { return _deletedLayoutGroups; }
+    const std::set<std::string>& GetDeletedLayoutGroups() const { return _layoutDirt.DeletedLayoutGroups(); }
 
     // Active House-Preview layout group. "Default" means the implicit
     // default preview (models with layout_group == "Default" or
@@ -457,7 +481,7 @@ public:
 
     // J-8 (2D Background pseudo-object) — write through to the
     // correct storage (default <settings> or named group) and
-    // record the group name in `_dirtyBackgroundGroups`. The save
+    // record the group name as a dirty background. The save
     // patcher rewrites the matching XML attributes in place. Each
     // setter returns YES iff the value actually changed (matching
     // the layout-property setter convention).
@@ -533,185 +557,230 @@ public:
     // the save.
     bool SaveModelStates();
 
-    // Phase J-1 — layout-property edits (transforms, dimensions,
-    // rotation, locked, name, layoutGroup, controllerName). Each
-    // edit calls MarkLayoutModelDirty; SaveLayoutChanges() rewrites
-    // the on-disk `<model>` for every dirty entry by serializing the
-    // in-memory Model with `XmlSerializer::SerializeModel()` and
-    // replacing the matching node in xlights_rgbeffects.xml.
-    void MarkLayoutModelDirty(const std::string& modelName) {
-        if (!modelName.empty()) _dirtyLayoutModels.insert(modelName);
-    }
-    // J-6 (view object editing) — view objects live in their own
-    // XML section (`<view_objects>`); SaveLayoutChanges() walks
-    // this set separately so a dirty model + dirty object can both
-    // land in a single save.
-    void MarkLayoutViewObjectDirty(const std::string& objectName) {
-        if (!objectName.empty()) _dirtyLayoutViewObjects.insert(objectName);
-    }
-    // J-12 (view object CRUD) — structural lifecycle. Mirrors
-    // the J-7 group create/delete plumbing.
-    void MarkViewObjectCreated(const std::string& objectName) {
-        if (objectName.empty()) return;
-        _createdViewObjects.insert(objectName);
-        _deletedViewObjects.erase(objectName);
-    }
-    void MarkViewObjectDeleted(const std::string& objectName) {
-        if (objectName.empty()) return;
-        if (_createdViewObjects.erase(objectName) > 0) {
-            _dirtyLayoutViewObjects.erase(objectName);
-            _renamedViewObjects.erase(objectName);
-            return;
-        }
-        _deletedViewObjects.insert(objectName);
-        _dirtyLayoutViewObjects.erase(objectName);
-        if (auto it = _renamedViewObjects.find(objectName); it != _renamedViewObjects.end()) {
-            _deletedViewObjects.insert(it->second);
-            _deletedViewObjects.erase(objectName);
-            _renamedViewObjects.erase(it);
-        }
-    }
-    // J-17 (view object rename) — same plumbing pattern as the
-    // group rename: track new→old so the save patcher can locate
-    // the on-disk element by its original name.
-    void MarkViewObjectRenamed(const std::string& oldName, const std::string& newName) {
-        if (oldName.empty() || newName.empty() || oldName == newName) return;
-        if (_createdViewObjects.erase(oldName) > 0) {
-            _createdViewObjects.insert(newName);
-            return;
-        }
-        std::string disk = oldName;
-        if (auto it = _renamedViewObjects.find(disk); it != _renamedViewObjects.end()) {
-            disk = it->second;
-            _renamedViewObjects.erase(it);
-        }
-        if (disk == newName) {
-            _renamedViewObjects.erase(newName);
-            return;
-        }
-        _renamedViewObjects[newName] = disk;
-    }
-    // J-18 (model rename) — same pattern. Models don't have a
-    // "created in memory" path on iPad yet (Add Model goes
-    // through the regular CreateDefaultModel + immediate save),
-    // so no created-rename interaction to worry about.
-    void MarkModelRenamed(const std::string& oldName, const std::string& newName) {
-        if (oldName.empty() || newName.empty() || oldName == newName) return;
-        std::string disk = oldName;
-        if (auto it = _renamedModels.find(disk); it != _renamedModels.end()) {
-            disk = it->second;
-            _renamedModels.erase(it);
-        }
-        if (disk == newName) {
-            _renamedModels.erase(newName);
-            return;
-        }
-        _renamedModels[newName] = disk;
-    }
-    // J-7 (group CRUD) — structural group lifecycle. A newly-
-    // created group needs a fresh `<modelGroup>` element appended;
-    // a deleted group needs its element removed. Plain edits go
-    // through the normal dirty set.
-    void MarkGroupCreated(const std::string& groupName) {
-        if (groupName.empty()) return;
-        _createdGroups.insert(groupName);
-        // If the user deletes then re-creates with the same name,
-        // cancel the pending delete.
-        _deletedGroups.erase(groupName);
-    }
-    void MarkGroupDeleted(const std::string& groupName) {
-        if (groupName.empty()) return;
-        // If the group was created in-memory and never saved, the
-        // delete cancels out — nothing on disk to remove.
-        if (_createdGroups.erase(groupName) > 0) {
-            _dirtyLayoutModels.erase(groupName);
-            _renamedGroups.erase(groupName);
-            return;
-        }
-        _deletedGroups.insert(groupName);
-        _dirtyLayoutModels.erase(groupName);
-        // Collapse any pending rename onto the on-disk name so the
-        // patcher's delete pass finds the right `<modelGroup>`.
-        if (auto it = _renamedGroups.find(groupName); it != _renamedGroups.end()) {
-            _deletedGroups.insert(it->second);
-            _deletedGroups.erase(groupName);
-            _renamedGroups.erase(it);
-        }
-    }
-    // J-16 (group rename) — record a pending rename so
-    // SaveLayoutChanges can locate the on-disk `<modelGroup>` by
-    // its OLD name, then update the name attribute. Keyed by NEW
-    // name (the value already living in ModelManager). Handles
-    // rename chains by collapsing to the original on-disk name.
-    void MarkGroupRenamed(const std::string& oldName, const std::string& newName) {
-        if (oldName.empty() || newName.empty() || oldName == newName) return;
-        // If the group was created in-memory and never saved, the
-        // rename just retitles the pending creation — no on-disk
-        // node to find.
-        if (_createdGroups.erase(oldName) > 0) {
-            _createdGroups.insert(newName);
-            return;
-        }
-        // Walk back to the original on-disk name in case of
-        // rename-after-rename (A → B → C — patcher needs to find
-        // <modelGroup name="A"> not B).
-        std::string disk = oldName;
-        if (auto it = _renamedGroups.find(disk); it != _renamedGroups.end()) {
-            disk = it->second;
-            _renamedGroups.erase(it);
-        }
-        // Renaming back to the original drops the pending rename.
-        if (disk == newName) {
-            _renamedGroups.erase(newName);
-            return;
-        }
-        _renamedGroups[newName] = disk;
-    }
-    bool HasDirtyLayoutModels() const {
-        return !_dirtyLayoutModels.empty() ||
-               !_dirtyLayoutViewObjects.empty() ||
-               !_createdGroups.empty() ||
-               !_deletedGroups.empty() ||
-               !_dirtyBackgroundGroups.empty() ||
-               !_createdViewObjects.empty() ||
-               !_deletedViewObjects.empty() ||
-               !_renamedGroups.empty() ||
-               !_renamedViewObjects.empty() ||
-               !_renamedModels.empty() ||
-               !_deletedLayoutGroups.empty() ||
-               _controllersDirty;
-    }
-    // J-31 — Controllers tab edits live in xlights_networks.xml,
-    // not rgbeffects.xml. Track them with a single flag (no
-    // per-controller dirty granularity needed today —
-    // `OutputManager::Save()` rewrites the entire networks file).
-    void MarkControllersDirty() { _controllersDirty = true; }
-    bool AreControllersDirty() const { return _controllersDirty; }
-    bool SaveLayoutChanges();
-    // Layout autosave: write the pending edits to
-    // `xlights_rgbeffects.xbkp` without touching the real file or
-    // clearing the dirty sets, so unsaved layout work survives a crash
-    // or a force-quit. Desktop's equivalent is
+    // Layout edits. Every edit marks what it changed; a save patches those
+    // records from memory into the file (see utils/LayoutDirt.h), and the
+    // marks move LayoutGeneration(), which a live session watches.
+    void MarkLayoutModelDirty(const std::string& modelName) { _layoutDirt.MarkModel(modelName); }
+    void MarkLayoutViewObjectDirty(const std::string& objectName) { _layoutDirt.MarkViewObject(objectName); }
+    void MarkViewObjectCreated(const std::string& objectName) { _layoutDirt.MarkViewObjectCreated(objectName); }
+    void MarkViewObjectDeleted(const std::string& objectName) { _layoutDirt.MarkViewObjectDeleted(objectName); }
+    void MarkViewObjectRenamed(const std::string& oldName, const std::string& newName) { _layoutDirt.MarkViewObjectRenamed(oldName, newName); }
+    void MarkModelRenamed(const std::string& oldName, const std::string& newName) { _layoutDirt.MarkModelRenamed(oldName, newName); }
+    // A model (not a group) was deleted from the manager.
+    void MarkModelDeleted(const std::string& modelName) { _layoutDirt.MarkModelDeleted(modelName); }
+    void MarkGroupCreated(const std::string& groupName) { _layoutDirt.MarkGroupCreated(groupName); }
+    void MarkGroupDeleted(const std::string& groupName) { _layoutDirt.MarkGroupDeleted(groupName); }
+    void MarkGroupRenamed(const std::string& oldName, const std::string& newName) { _layoutDirt.MarkGroupRenamed(oldName, newName); }
+    bool HasDirtyLayoutModels() const { return _layoutDirt.HasChanges(); }
+    // xlights_networks.xml is always rewritten whole.
+    void MarkControllersDirty() { _layoutDirt.MarkControllers(); }
+    bool AreControllersDirty() const { return _layoutDirt.Controllers(); }
+    // Refuses (returns false, edits stay pending) to overwrite
+    // xlights_rgbeffects.xml or xlights_networks.xml when someone else
+    // changed it since it was loaded, unless overwriteExternalChanges.
+    bool SaveLayoutChanges(bool overwriteExternalChanges = false);
+    // Paths of the files the next SaveLayoutChanges() has edits for that
+    // were changed on disk by someone else.
+    std::vector<std::string> LayoutFilesChangedOnDisk() const;
+    // Writes this session's version of each file in LayoutFilesChangedOnDisk()
+    // to a timestamped copy beside it, leaving the changed files alone, and
+    // saves the rest as usual. Returns the copies written.
+    std::vector<std::string> SaveLayoutChangesAsCopies();
+    // Layout autosave: write the pending edits to this install's
+    // autosave folder (ShowAutosave::LayoutAutosavePath) without touching
+    // the real file or clearing the dirty sets, so unsaved layout work
+    // survives a crash or a force-quit. Desktop's equivalent is
     // `SaveWorkingLayout()` → `SaveEffectsFile(true)`; it can rebuild
     // the whole file from memory, whereas this patches a copy of the
-    // live file, which is why the two share only the file name.
+    // live file, which is why the two share only the location.
     // Returns false when there is nothing pending or the write fails.
     bool AutosaveLayoutChanges();
-    // True when a `.xbkp` sits alongside the show's rgbeffects file and
-    // is newer than it — an autosave that outlived the session that
-    // wrote it. Desktop offers the same file back at load
-    // (TabSequence.cpp:204-251).
-    bool HasNewerLayoutAutosave() const;
-    // Adopt the autosave: back up the current rgbeffects file, then
-    // copy the `.xbkp` over it. Call before the show loads.
-    bool RestoreLayoutAutosave();
-    // Drop a stale/declined autosave so it stops being offered.
+    // Whether a layout autosave from an earlier session should be offered
+    // back: this install's (checked first), else one an older version left
+    // in the show folder. A stale one of ours is removed. The checked
+    // autosave is what the calls below act on.
+    AutosaveCheck CheckLayoutAutosave();
+    // Writes the checked autosave over the rgbeffects file (keeping the
+    // current file as a copy first when keepCurrentAsCopy). Reload the show
+    // afterwards.
+    bool RestoreLayoutAutosave(bool keepCurrentAsCopy, std::string* keptCopyPath = nullptr);
+    // Writes the checked autosave beside the rgbeffects file as a copy.
+    std::string SaveLayoutAutosaveAsCopy();
+    // Keeps the checked autosave but stops offering it.
+    void DeclineLayoutAutosave();
+    // Removes this install's layout autosave.
     void DiscardLayoutAutosave();
 
+    // Merging with what someone else saved (the files LayoutFilesChangedOnDisk()
+    // names, or the effect presets). This session's side of the layout is the
+    // version that was loaded with this session's edits applied, so an item
+    // both sides edited is a conflict rather than silently patched over.
+    enum class ShowFileSet { Layout, Presets };
+    // Builds the merge; it stays pending until committed or cancelled. False
+    // when a changed file cannot be merged (its loaded version is not known).
+    bool PrepareShowFileMerge(ShowFileSet which);
+    ShowSaveMerge::Plan* PendingShowFileMerge() {
+        return _pendingMergeLive && _pendingIncoming ? &_pendingIncoming->Plan() : _pendingMerge.get();
+    }
+    // Writes the merged files once every conflict is resolved, brings memory
+    // up to them and clears the edits it saved. On success *report holds the
+    // save report when it has something to say (else empty). When a file
+    // changed again meanwhile and the new merge needs decisions, returns false
+    // with *needsDecisions set and the new merge pending.
+    bool CommitShowFileMerge(std::string* report, std::string* error, bool* needsDecisions);
+    void CancelShowFileMerge() {
+        if (_pendingMergeLive) {
+            _pendingMergeLive = false;
+            return;
+        }
+        _pendingMerge.reset();
+        _pendingCopy.reset();
+    }
+
+    // Someone else's changes to the shared show files, brought into the open
+    // show as soon as they land (iPadShowFileWatch.cpp). Main thread, on a
+    // timer. No edits here to a changed file: it is reloaded in place. Edits
+    // here: merged in memory (the edits stay unsaved on top of their file).
+    // Conflicts: nothing changes until ReviewIncomingShowChanges and the
+    // conflict sheet decide them; until then a save merges as usual.
+    enum class IncomingShowChanges {
+        None,           // nothing new
+        Applied,        // brought in; *banner says what
+        NeedsDecisions, // *banner says how many; offer Review
+        CannotMerge,    // *banner says so; the save asks what to do
+        Cleared,        // pending changes were settled by a save
+    };
+    IncomingShowChanges CheckShowFilesOnDisk(std::string* banner);
+    // Merges the pending incoming changes again (memory may have changed) and,
+    // when they still need decisions, makes them the merge the conflict sheet
+    // shows (PendingShowFileMerge, IsShowFileMergeLive); CommitShowFileMerge
+    // then brings them into memory without writing anything. They may also
+    // have been applied (nothing to decide any more) or cleared.
+    IncomingShowChanges ReviewIncomingShowChanges(std::string* banner);
+    bool IsShowFileMergeLive() const { return _pendingMergeLive; }
+    void StopWatchingShowFiles();
+
+    // Conflicted copies a sync client left of the show files
+    // (ShowConflictedCopies), offered after the show loads. Preparing one
+    // makes its merge the pending merge: the same conflict list, then
+    // CommitShowFileMerge writes it, moves the copy to the backup folder and
+    // brings memory up to the merged file.
+    std::vector<ShowConflictedCopies::Found> FindConflictedCopies() const;
+    bool IgnoreConflictedCopy(const std::string& copyPath);
+    bool PrepareConflictedCopyMerge(const std::string& copyPath, std::string* error);
+    bool PendingMergeIsConflictedCopy() const { return _pendingCopy.has_value(); }
+
+    // ---- Collaboration sessions ----
+    // Set by the collaboration bridge whenever the session changes.
+    // liveLayout: the session edits the layout together; host: this
+    // device hosts it.
+    void SetCollabSession(bool inSession, bool liveLayout, bool host);
+    bool InCollabSession() const { return _collabInSession; }
+    bool InLiveLayoutSession() const { return _collabInSession && _collabLiveLayout; }
+    bool IsCollabHost() const { return _collabInSession && _collabHost; }
+    // The sequence settings (header, media, timing, type, render mode,
+    // alternate tracks) stay frozen for the whole session, whether or not
+    // the layout is live. True (and logged) when `what` is refused.
+    bool RefusesSequenceSettingsWrite(const char* what) const;
+    // In a live layout session only the host writes the layout and
+    // controller files; a client keeps its edits in memory, where the
+    // session carries them to the host. True (and logged) when refused.
+    bool RefusesLayoutFileWrite(const char* what) const;
+    // A live layout session: changes that are normally written straight to
+    // the layout file (views, viewpoints, model states) are kept as edits
+    // instead, so they travel with the layout and only the host saves them.
+    bool DefersLayoutWrites() const { return InLiveLayoutSession(); }
+    // Bringing changes others saved on disk into memory: a client in a
+    // live layout session leaves that to the host.
+    bool HoldsIncomingShowChanges() const { return InLiveLayoutSession() && !_collabHost; }
+
+    // Moves whenever the layout or controllers in memory may have changed:
+    // every marked edit, NoteLayoutEdit, a model added / replaced / removed,
+    // and the recorded layout files changing (a save or a merge). Main
+    // thread.
+    uint64_t LayoutGeneration();
+    // A layout editor action is about to change memory (called by the
+    // bridges' layout-edit gate), so the generation moves even for an edit
+    // that marks nothing.
+    void NoteLayoutEdit();
+    // A touch gesture that moves or resizes layout objects is under way.
+    void SetLayoutGestureActive(bool active) { _layoutGestureActive = active; }
+    // Layout objects (by name) someone else in the session has open in a
+    // modal editor: read-only here until they close it.
+    void SetCollabReadOnlyObjects(std::set<std::string> names) { _collabReadOnly = std::move(names); }
+    bool IsCollabReadOnly(const std::string& name) const { return _collabReadOnly.count(name) != 0; }
+    // Edits are still arriving: a gesture is active, or the layout changed
+    // within the last `quietMs`.
+    bool LayoutEditRecentlyActive(int quietMs);
+    // xlights_rgbeffects.xml and xlights_networks.xml as memory holds them
+    // (what a save would write). Writes nothing and leaves the edits
+    // pending. False when no loaded version of the layout file is known.
+    bool SerializeLayoutFiles(std::string& rgbEffects, std::string& networks);
+    // Brings memory from `currentRgb` (SerializeLayoutFiles now) to
+    // `targetRgb` and, when `networksDiffer`, the controllers to
+    // `targetNetworks`. Stops rendering first and returns false when it
+    // could not (try again). The applied layout stays an unsaved change, so
+    // a host's next save writes it.
+    bool ApplyLiveLayout(const std::string& currentRgb, const std::string& targetRgb, bool rgbDiffers,
+                         const std::string& targetNetworks, bool networksDiffer, ShowMergeApply::LayoutChanges& changes);
+    // Deletes a model or group and marks it, and the groups and chained
+    // models the delete changes, for the save.
+    bool DeleteModelMarked(const std::string& name);
+    // ModelManager reports its own layout changes (a delete) here.
+    void MarkRgbEffectsChanged() override { NoteLayoutEdit(); }
+
 private:
+    bool _collabInSession = false;
+    bool _collabLiveLayout = false;
+    bool _collabHost = false;
+    uint64_t _layoutGeneration = 0;
+    uint64_t _layoutEditNotes = 0;
+    uint64_t _seenDirtGeneration = 0;
+    uint64_t _seenEditNotes = 0;
+    unsigned int _seenModelGeneration = 0;
+    uint64_t _seenRecordedHash = 0;
+    bool _layoutGestureActive = false;
+    std::set<std::string> _collabReadOnly;
+    std::chrono::steady_clock::time_point _layoutChangedAt{};
+    // This session's xlights_rgbeffects.xml: the base memory is patched
+    // from, with the edits applied. nullopt when the base is unknown.
+    std::optional<std::string> MemoryLayoutText();
+    // Reloads what this app keeps of the layout sections only the host's
+    // editors handle (settings, layoutGroups, colors) from `root`.
+    void ReloadHostLayoutSections(pugi::xml_node root, const std::set<std::string>& sections);
+    void LoadLayoutSettings(pugi::xml_node settingsNode);
+    void LoadNamedLayoutGroups(pugi::xml_node root);
+    void LoadPalette(pugi::xml_node root);
+    void WriteViewsTo(pugi::xml_node root);
+    void WriteViewpointsTo(pugi::xml_node root);
+
+    std::vector<ShowFileLiveMerge::LocalFile> LiveShowFiles();
+    void KeepLiveSessionBase(const ShowFileLiveMerge::Applied& applied);
+    // userInitiated (Review) may wait for the render to stop; the timer only
+    // tries briefly and backs off, since it runs on the main actor.
+    IncomingShowChanges HandleIncomingShowChanges(std::string* banner, bool userInitiated = false);
+    bool CommitIncomingShowChanges(std::string* report, std::string* error, bool* needsDecisions);
+    std::unique_ptr<ShowFileWatcher> _showFileWatcher;
+    std::chrono::steady_clock::time_point _incomingRetryAt{};
+    int _incomingRetries = 0;
+    std::unique_ptr<ShowFileLiveMerge::Incoming> _pendingIncoming;
+    bool _pendingMergeLive = false;
+    std::vector<ShowSaveMerge::FileToSave> ShowFilesToMerge(ShowFileSet which);
+    void ClearLayoutDirt();
+    std::unique_ptr<ShowSaveMerge::Plan> _pendingMerge;
+    ShowFileSet _pendingMergeSet = ShowFileSet::Layout;
+    std::optional<ShowConflictedCopies::Found> _pendingCopy;
+    ShowConflictedCopies::BaseChoice _pendingCopyBase;
+    bool CommitConflictedCopyMerge(std::string* report, std::string* error, bool* needsDecisions);
+    std::string _checkedLayoutAutosavePath;
     // Shared body of SaveLayoutChanges / AutosaveLayoutChanges. Empty
     // targetPath means the real rgbeffects file.
-    bool SaveLayoutChangesTo(const std::string& targetPath, bool clearDirty);
+    bool SaveLayoutChangesTo(const std::string& targetPath, bool clearDirty, bool overwriteExternalChanges = false);
+    bool PatchLayoutDocument(pugi::xml_document& doc);
+    bool HasLayoutDirt() const;
+    // Writes every in-memory layout id into a patched rgbeffects document
+    // before it goes to disk. Every rgbeffects write calls this.
+    void StampLayoutIds(pugi::xml_node root) const;
 
 public:
     // Clear the dirty set without writing to disk — used after a
@@ -720,18 +789,13 @@ public:
     // model dirty; without this clear, hasUnsavedLayoutChanges()
     // reports true and the Save button stays enabled.
     void ClearDirtyLayoutModels() {
-        _dirtyLayoutModels.clear();
-        _dirtyLayoutViewObjects.clear();
-        _createdGroups.clear();
-        _deletedGroups.clear();
-        _dirtyBackgroundGroups.clear();
-        _createdViewObjects.clear();
-        _deletedViewObjects.clear();
-        _renamedGroups.clear();
-        _renamedViewObjects.clear();
-        _renamedModels.clear();
-        _deletedLayoutGroups.clear();
-        _controllersDirty = false;
+        // A layout a live session brought in is still not on disk.
+        if (_layoutDirt.Base()) {
+            _layoutDirt.AdoptBase(*_layoutDirt.Base());
+        } else {
+            _layoutDirt.ClearLayout();
+        }
+        _layoutDirt.ClearControllers();
     }
 
     // Phase J-2 — layout undo. Snapshot the common-properties
@@ -889,50 +953,8 @@ private:
     // this set.
     std::set<std::string> _dirtyStateModels;
 
-    // J-1 — models whose layout-relevant in-memory state (transforms,
-    // dimensions, rotation, locked, name, layoutGroup, controllerName)
-    // has diverged from the on-disk file. SaveLayoutChanges() reads +
-    // drains this set.
-    std::set<std::string> _dirtyLayoutModels;
-    // J-6 — view objects with pending edits in the
-    // `<view_objects>` section. SaveLayoutChanges() patches each
-    // matching `<view_object>` element in place; the on-disk form
-    // is a flat attribute list so we don't need full serialization.
-    std::set<std::string> _dirtyLayoutViewObjects;
-    // J-7 — model groups that exist in-memory but not yet on
-    // disk. SaveLayoutChanges() appends fresh `<modelGroup>`
-    // elements for these. Cleared on save.
-    std::set<std::string> _createdGroups;
-    // J-7 — model groups that should be removed from disk on
-    // next save (already gone from in-memory ModelManager).
-    std::set<std::string> _deletedGroups;
-    // J-16 — pending group renames. Key = current name in
-    // ModelManager (the NEW name); value = on-disk name (the
-    // OLD name) so the save patcher can locate the
-    // `<modelGroup>` element via the original.
-    std::map<std::string, std::string> _renamedGroups;
-    // J-17 — same plumbing for view-object renames.
-    std::map<std::string, std::string> _renamedViewObjects;
-    // J-18 — same plumbing for model renames. Tracked separately
-    // because models live in `<models>` (and the patcher needs
-    // to find by old name) while groups live in `<modelGroups>`.
-    std::map<std::string, std::string> _renamedModels;
-    // J-12 — view objects created in-memory that need full
-    // serialization on next save (append to <view_objects>).
-    std::set<std::string> _createdViewObjects;
-    // J-12 — view objects to drop from disk on next save.
-    std::set<std::string> _deletedViewObjects;
-    // J-8 (2D Background pseudo-object) — set of layout-group
-    // names whose background settings have unsaved edits.
-    // "Default" means the top-level `<settings>` element;
-    // anything else maps into `<layoutGroups>`.
-    std::set<std::string> _dirtyBackgroundGroups;
-    std::set<std::string> _deletedLayoutGroups;
-
-    // J-31 — Controllers tab edit tracking. Single coarse flag —
-    // `OutputManager::Save()` rewrites the entire networks file
-    // so per-controller granularity buys nothing.
-    bool _controllersDirty = false;
+    // Layout and controller edits not saved yet.
+    LayoutDirt _layoutDirt;
 
     // J-2 — undo stack for layout edits. Bounded to 100 steps.
     std::deque<LayoutUndoStep> _layoutUndoStack;

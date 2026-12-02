@@ -8,6 +8,8 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
+#include <cmath>
 #include <spdlog/fmt/fmt.h>
 
 #include <glm/mat4x4.hpp>
@@ -66,7 +68,7 @@ void DmxModel::InitRenderBufferNodes(const std::string& type, const std::string&
 
 void DmxModel::UpdateChannelCount(int num_channels, bool do_work)
 {
-    _dmxChannelCount = num_channels;
+    _dmxChannelCount = std::max(0, num_channels);
     if (do_work) {
         AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxModel::UpdateChannelCount::DMXChannelCount");
         AddASAPWork(OutputModelManager::WORK_RELOAD_MODELLIST |
@@ -83,8 +85,9 @@ void DmxModel::InitModel()
     SetNodeCount(numChannels, 1, rgbOrder);
 
     int curNode = 0;
+    int32_t startChan = stringStartChan.empty() ? 0 : stringStartChan[0];
     for (int x = 0; x < numChannels; x++) {
-        Nodes[curNode]->ActChan = stringStartChan[0] + curNode * GetNodeChannelCount(StringType);
+        Nodes[curNode]->ActChan = startChan + curNode * GetNodeChannelCount(StringType);
         Nodes[curNode]->StringNum = 0;
         // the screenx/screeny positions are used to fake it into giving a bigger selection area
         if (x == 0) {
@@ -106,13 +109,35 @@ void DmxModel::InitModel()
     SetBufferSize(1, _dmxChannelCount);
 }
 
-int DmxModel::GetChannelValue(int channel, bool bits16)
+bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const
+{
+    const std::vector<std::string> parts = GetMotionParts();
+    auto it = std::find(parts.begin(), parts.end(), part);
+    if (it == parts.end()) {
+        return false;
+    }
+    glm::mat4 local;
+    if (!GetPartLocalMotion((int)(it - parts.begin()), is_3d, local)) {
+        return false;
+    }
+    const glm::mat4 world = screenLocation.GetModelViewMatrix(is_3d);
+    if (std::abs(glm::determinant(world)) < 1e-12f) {
+        return false;
+    }
+    motion = world * local * glm::inverse(world);
+    return true;
+}
+
+int DmxModel::GetChannelValue(int channel, bool bits16) const
 {
     xlColor color_angle;
     int lsb = 0;
     int msb = 0;
     int ret_val = 0;
 
+    if (channel < 0) {
+        return 0;
+    }
     if (bits16) {
         if ((int)Nodes.size() > channel + 1) {
             Nodes[channel]->GetColor(color_angle);
@@ -132,19 +157,18 @@ int DmxModel::GetChannelValue(int channel, bool bits16)
 }
 
 // support for moving heads or devices where coarse and fine channels are not contiguous
-int DmxModel::GetChannelValue(int channel_coarse, int channel_fine)
+int DmxModel::GetChannelValue(int channel_coarse, int channel_fine) const
 {
     xlColor color_angle;
     int lsb = 0;
     int msb = 0;
     int ret_val = 0;
 
-    if ((int)Nodes.size() > channel_coarse + 1) {
+    if (channel_coarse >= 0 && channel_coarse < (int)Nodes.size()) {
         Nodes[channel_coarse]->GetColor(color_angle);
         msb = color_angle.red;
     }
-    if( channel_fine >= 0 )
-    if ((int)Nodes.size() > channel_fine + 1) {
+    if (channel_fine >= 0 && channel_fine < (int)Nodes.size()) {
         Nodes[channel_fine]->GetColor(color_angle);
         lsb = color_angle.red;
     }

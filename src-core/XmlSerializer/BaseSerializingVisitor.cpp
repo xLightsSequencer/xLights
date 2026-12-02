@@ -14,9 +14,11 @@
 #include "BaseSerializingVisitor.h"
 
 #include <charconv>
+#include <cmath>
 
 #include "../models/ArchesModel.h"
 #include "../models/BaseObject.h"
+#include "../utils/LayoutObjectId.h"
 #include "../models/BaseObjectVisitor.h"
 #include "../models/CandyCaneModel.h"
 #include "../models/ChannelBlockModel.h"
@@ -24,6 +26,7 @@
 #include "Color.h"
 #include "../models/CubeModel.h"
 #include "../models/CustomModel.h"
+#include "XModelFiles.h"
 #include "DimmingCurve.h"
 #include "../models/GridlinesObject.h"
 #include "../models/IciclesModel.h"
@@ -59,6 +62,11 @@
 #include "../models/DMX/DmxDimmerAbility.h"
 #include "../models/DMX/DmxFloodArea.h"
 #include "../models/DMX/DmxFloodlight.h"
+#include "../models/DMX/DmxFountain.h"
+#include "../models/DMX/DmxColdSpark.h"
+#include "../models/DMX/DmxFlame.h"
+#include "../models/DMX/DmxCO2.h"
+#include "../models/DMX/DmxSmoke.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxShutterAbility.h"
@@ -91,7 +99,21 @@ static std::string LowerStr(const std::string& s) {
 // moved or synced across platforms; anything else keeps its absolute path.
 // forExport keeps everything absolute so an exported document stands alone.
 std::string BaseSerializingVisitor::FilePathToWrite(const std::string& file) const {
-    return forExport ? file : FileUtils::MakeRelativeFileOrOriginal(file);
+    if (forExport) {
+        return packer != nullptr ? packer->Add(file) : file;
+    }
+    return FileUtils::MakeRelativeFileOrOriginal(file);
+}
+
+void BaseSerializingVisitor::WriteEmbeddedFiles() {
+    if (packer == nullptr) return;
+    for (const auto& f : packer->TakePending()) {
+        AttrCollector attrs;
+        attrs.Add(XModelFiles::PathAttribute, f.path);
+        WriteOpenTag(XModelFiles::NodeName, attrs, false);
+        WriteBodyText(f.base64);
+        WriteCloseTag();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -146,6 +168,15 @@ void BaseSerializingVisitor::AddBaseObjectAttributes(const BaseObject& base, Att
     if (base.IsFromBase()) {
         attrs.Add(XmlNodeKeys::FromBaseAttribute, "1");
     }
+    AddObjectId(base.GetObjectId(), attrs);
+}
+
+// An exported document becomes a new record wherever it is imported, so it
+// carries no identity of its own.
+void BaseSerializingVisitor::AddObjectId(const std::string& id, AttrCollector& attrs) const {
+    if (!forExport && !id.empty()) {
+        attrs.Add(LayoutObjectId::ATTRIBUTE, id);
+    }
 }
 
 void BaseSerializingVisitor::AddCommonModelAttributes(const Model& model, AttrCollector& attrs) {
@@ -166,7 +197,7 @@ void BaseSerializingVisitor::AddCommonModelAttributes(const Model& model, AttrCo
     if (!model.GetDescription().empty()) {
         attrs.Add(XmlNodeKeys::DescriptionAttribute, model.GetDescription());
     }
-    if (model.GetTagColourAsString() != "#000000") {
+    if (!model.GetTagColourAsString().empty() && model.GetTagColourAsString() != "#000000") {
         attrs.Add(XmlNodeKeys::TagColourAttribute, model.GetTagColourAsString());
     }
     attrs.Add(XmlNodeKeys::StartChannelAttribute, model.GetModelStartChannel());
@@ -197,6 +228,10 @@ void BaseSerializingVisitor::AddCommonModelAttributes(const Model& model, AttrCo
     }
     if (!model.GetShadowModelFor().empty()) {
         attrs.Add(XmlNodeKeys::ShadowModelAttribute, model.GetShadowModelFor());
+    }
+    if (!model.GetMotionParent().empty()) {
+        attrs.Add(XmlNodeKeys::MotionParentAttribute, model.GetMotionParent());
+        attrs.Add(XmlNodeKeys::MotionParentPartAttribute, model.GetMotionParentPart());
     }
 
     // Individual Start Channels
@@ -427,14 +462,17 @@ void BaseSerializingVisitor::WriteMeshElement(const Mesh* mesh) {
 }
 
 void BaseSerializingVisitor::WriteServoElement(const Servo* servo) {
+    if (servo == nullptr) {
+        return;
+    }
     AttrCollector attrs;
     attrs.Add("Channel",             std::to_string(servo->GetChannel()));
     attrs.Add("MinLimit",            std::to_string(servo->GetMinLimit()));
     attrs.Add("MaxLimit",            std::to_string(servo->GetMaxLimit()));
     attrs.Add("RangeOfMotion",       std::to_string(servo->GetRangeOfMotion()));
-    attrs.Add("PivotOffsetX",        std::to_string(servo->GetPivotOffsetX()));
-    attrs.Add("PivotOffsetY",        std::to_string(servo->GetPivotOffsetY()));
-    attrs.Add("PivotOffsetZ",        std::to_string(servo->GetPivotOffsetZ()));
+    attrs.Add("PivotOffsetX",        std::to_string(servo->GetScaledPivotOffsetX()));
+    attrs.Add("PivotOffsetY",        std::to_string(servo->GetScaledPivotOffsetY()));
+    attrs.Add("PivotOffsetZ",        std::to_string(servo->GetScaledPivotOffsetZ()));
     attrs.Add("ServoStyle",          servo->GetStyle());
     attrs.Add("ControllerMin",       std::to_string(servo->GetControllerMin()));
     attrs.Add("ControllerMax",       std::to_string(servo->GetControllerMax()));
@@ -453,9 +491,9 @@ void BaseSerializingVisitor::WriteDmxImageElement(const DmxImage* img) {
     attrs.Add(XmlNodeKeys::RotateXAttribute, std::to_string(img->GetRotateX()));
     attrs.Add(XmlNodeKeys::RotateYAttribute, std::to_string(img->GetRotateY()));
     attrs.Add(XmlNodeKeys::RotateZAttribute, std::to_string(img->GetRotateZ()));
-    attrs.Add(XmlNodeKeys::OffsetXAttribute, std::to_string(img->GetOffsetX()));
-    attrs.Add(XmlNodeKeys::OffsetYAttribute, std::to_string(img->GetOffsetY()));
-    attrs.Add(XmlNodeKeys::OffsetZAttribute, std::to_string(img->GetOffsetZ()));
+    attrs.Add(XmlNodeKeys::OffsetXAttribute, std::to_string(img->GetOffsetX() * img->OFFSET_SCALE));
+    attrs.Add(XmlNodeKeys::OffsetYAttribute, std::to_string(img->GetOffsetY() * img->OFFSET_SCALE));
+    attrs.Add(XmlNodeKeys::OffsetZAttribute, std::to_string(img->GetOffsetZ() * img->OFFSET_SCALE));
     WriteOpenTag(img->GetName(), attrs, true);
 }
 
@@ -464,8 +502,13 @@ void BaseSerializingVisitor::WriteFacesAndStates(const Model* m) {
     for (const auto& f : faces) {
         AttrCollector attrs;
         attrs.Add(XmlNodeKeys::StateNameAttribute, f.first);
+        auto type = f.second.find(XmlNodeKeys::StateTypeAttribute);
+        const bool matrix = type != f.second.end() && type->second == XmlNodeKeys::MatrixType;
         for (const auto& f2 : f.second) {
-            if (!f2.first.empty()) attrs.Add(f2.first, f2.second);
+            if (f2.first.empty()) continue;
+            // a matrix face's Mouth/Eyes entries name image files
+            const bool image = matrix && (f2.first.rfind("Mouth", 0) == 0 || f2.first.rfind("Eyes", 0) == 0);
+            attrs.Add(f2.first, image && forExport && !f2.second.empty() ? FilePathToWrite(f2.second) : f2.second);
         }
         SortAttributes(attrs);
         WriteOpenTag(XmlNodeKeys::FaceNodeName, attrs, true);
@@ -521,6 +564,7 @@ void BaseSerializingVisitor::WriteSubmodels(const Model* m) {
         attrs.Add(XmlNodeKeys::LayoutAttribute,      submodel->GetSubModelLayout());
         attrs.Add(XmlNodeKeys::SMTypeAttribute,      submodel->GetSubModelType());
         attrs.Add(XmlNodeKeys::BufferStyleAttribute, submodel->GetSubModelBufferStyle());
+        AddObjectId(s->GetObjectId(), attrs);
         if (submodel->IsRanges()) {
             for (int x = 0; x < submodel->GetNumRanges(); ++x) {
                 attrs.Add("line" + std::to_string(x), std::string(submodel->GetRange(x)));
@@ -554,6 +598,7 @@ void BaseSerializingVisitor::WriteOtherElements(const Model* m) {
     WriteDimmingCurve(m);
     WriteAliases(m->GetAliases());
     WriteSubmodels(m);
+    WriteEmbeddedFiles();
 }
 
 void BaseSerializingVisitor::WriteDimensionsElement(const Model& model) {
@@ -834,10 +879,15 @@ void BaseSerializingVisitor::Visit(const ModelGroup& model) {
     attrs.Add("layout",        model.GetLayout());
     attrs.Add("DefaultCamera", model.GetDefaultCamera());
 
-    int xOffset = model.GetXCentreOffset();
-    int yOffset = model.GetYCentreOffset();
-    if (xOffset != 0) attrs.Add("XCentreOffset", std::to_string(xOffset));
-    if (yOffset != 0) attrs.Add("YCentreOffset", std::to_string(yOffset));
+    // Whole offsets keep their integer form; %.6g would switch large ones to an exponent.
+    auto offsetString = [](float o) {
+        float whole = std::trunc(o);
+        return (o == whole && std::abs(o) < 2e9f) ? std::to_string(static_cast<long>(whole)) : FloatToString(o);
+    };
+    float xOffset = model.GetXCentreOffset();
+    float yOffset = model.GetYCentreOffset();
+    if (xOffset != 0) attrs.Add("XCentreOffset", offsetString(xOffset));
+    if (yOffset != 0) attrs.Add("YCentreOffset", offsetString(yOffset));
 
     std::string modelsStr;
     const auto& modelNames = model.ModelNames();
@@ -856,7 +906,7 @@ void BaseSerializingVisitor::Visit(const ModelGroup& model) {
         attrs.Add("centreMaxx",    std::to_string(model.GetCentreMaxx()));
         attrs.Add("centreMaxy",    std::to_string(model.GetCentreMaxy()));
     }
-    if (model.GetTagColourAsString() != "#000000") {
+    if (!model.GetTagColourAsString().empty() && model.GetTagColourAsString() != "#000000") {
         attrs.Add(XmlNodeKeys::TagColourAttribute, model.GetTagColourAsString());
     }
 
@@ -1039,6 +1089,109 @@ void BaseSerializingVisitor::Visit(const DmxFloodlight& model) {
     AttrCollector attrs;
     CommonVisitSteps(model, attrs);
     AddDmxModelAttributes(model, attrs);
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, AttrCollector& attrs) {
+    attrs.Add(XmlNodeKeys::EmitterHeadsAttribute, std::to_string(model.GetNumHeads()));
+    attrs.Add(XmlNodeKeys::EmitterHeight16BitAttribute, model.IsHeight16Bit() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterChannelLayoutAttribute, std::to_string(static_cast<int>(model.GetChannelLayout())));
+    attrs.Add(XmlNodeKeys::EmitterArrangementAttribute, std::to_string(static_cast<int>(model.GetArrangement())));
+    attrs.Add(XmlNodeKeys::EmitterMaxHeightAttribute, FloatToString(model.GetMaxHeight()));
+    attrs.Add(XmlNodeKeys::EmitterHeightGammaAttribute, FloatToString(model.GetHeightGamma()));
+    attrs.Add(XmlNodeKeys::EmitterHeightStartAttribute, std::to_string(model.GetHeightStart()));
+    attrs.Add(XmlNodeKeys::EmitterHeightMaxAttribute, std::to_string(model.GetHeightMax()));
+    attrs.Add(XmlNodeKeys::EmitterResponseAttribute, std::to_string(model.GetResponseMs()));
+    attrs.Add(XmlNodeKeys::EmitterSprayAngleAttribute, FloatToString(model.GetSprayAngle()));
+    attrs.Add(XmlNodeKeys::EmitterFixedTiltAttribute, FloatToString(model.GetFixedTilt()));
+    attrs.Add(XmlNodeKeys::EmitterFixedPanAttribute, FloatToString(model.GetFixedPan()));
+    attrs.Add(XmlNodeKeys::EmitterAimPatternAttribute, std::to_string(static_cast<int>(model.GetAimPattern())));
+    attrs.Add(XmlNodeKeys::EmitterPanChannelAttribute, model.HasPanChannel() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterTiltChannelAttribute, model.HasTiltChannel() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterPanRangeAttribute, FloatToString(model.GetPanRange()));
+    attrs.Add(XmlNodeKeys::EmitterTiltRangeAttribute, FloatToString(model.GetTiltRange()));
+    attrs.Add(XmlNodeKeys::EmitterMotionResponseAttribute, std::to_string(model.GetMotionResponseMs()));
+}
+
+void BaseSerializingVisitor::Visit(const DmxFountain& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::FountainValveAttribute, model.HasValve() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FountainMinValveCycleAttribute, std::to_string(model.GetMinValveCycleMs()));
+    attrs.Add(XmlNodeKeys::FountainMinPumpRestartAttribute, std::to_string(model.GetMinPumpRestartS()));
+    attrs.Add(XmlNodeKeys::FountainColorAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
+    attrs.Add(XmlNodeKeys::FountainStreamAttribute, std::to_string(static_cast<int>(model.GetStreamStyle())));
+    attrs.Add(XmlNodeKeys::FountainSplashAttribute, model.HasSplash() ? "1" : "0");
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxColdSpark& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::ColdSparkArmAttribute, model.HasArm() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::ColdSparkBurnTimeAttribute, std::to_string(model.GetBurnTimeMs()));
+    attrs.Add(XmlNodeKeys::ColdSparkWarmUpAttribute, std::to_string(model.GetWarmUpS()));
+    attrs.Add(XmlNodeKeys::ColdSparkArmMinAttribute, std::to_string(model.GetArmMin()));
+    attrs.Add(XmlNodeKeys::ColdSparkArmMaxAttribute, std::to_string(model.GetArmMax()));
+    attrs.Add(XmlNodeKeys::ColdSparkArmOnAttribute, std::to_string(model.GetArmOn()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxFlame& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::FlameFireModeAttribute, std::to_string(static_cast<int>(model.GetFireMode())));
+    attrs.Add(XmlNodeKeys::FlameSafetyAttribute, model.HasSafety() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FlameSafetyMinAttribute, std::to_string(model.GetSafetyMin()));
+    attrs.Add(XmlNodeKeys::FlameSafetyMaxAttribute, std::to_string(model.GetSafetyMax()));
+    attrs.Add(XmlNodeKeys::FlameSafetyOnAttribute, std::to_string(model.GetSafetyOn()));
+    attrs.Add(XmlNodeKeys::FlameStyleAttribute, std::to_string(static_cast<int>(model.GetFlameStyle())));
+    attrs.Add(XmlNodeKeys::FlameBurnOffAttribute, FloatToString(model.GetBurnOffS()));
+    attrs.Add(XmlNodeKeys::FlameRiseAttribute, FloatToString(model.GetRiseSpeed()));
+    attrs.Add(XmlNodeKeys::FlameMaxBurnAttribute, FloatToString(model.GetMaxBurnS()));
+    attrs.Add(XmlNodeKeys::FlameMaxDutyAttribute, std::to_string(model.GetMaxDutyPct()));
+    attrs.Add(XmlNodeKeys::FlameRequireSafetyAttribute, model.GetRequireSafety() ? "1" : "0");
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxCO2& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::CO2MinValveCycleAttribute, std::to_string(model.GetMinValveCycleMs()));
+    attrs.Add(XmlNodeKeys::CO2MaxBlastAttribute, FloatToString(model.GetMaxBlastS()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxSmoke& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::SmokeStyleAttribute, std::to_string(static_cast<int>(model.GetSmokeStyle())));
+    attrs.Add(XmlNodeKeys::SmokeMaxRunAttribute, FloatToString(model.GetMaxRunS()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

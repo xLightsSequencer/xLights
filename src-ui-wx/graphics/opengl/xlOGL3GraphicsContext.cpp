@@ -388,6 +388,90 @@ ShaderProgram normal3Program;
 ShaderProgram meshSolidProgram;
 ShaderProgram meshTextureProgram;
 
+// Procedural flame program; optional, so a driver that will not compile it
+// only loses the flame shader (callers fall back to their own drawing).
+ShaderProgram flameProgram;
+bool flameProgramValid = false;
+ShaderProgram fireballProgram;
+bool fireballProgramValid = false;
+ShaderProgram vaporProgram;
+bool vaporProgramValid = false;
+
+// GLSL body shared by the 3.3 core and 1.20 flame programs. Keep in step with
+// MetalShaders.metal and src-core/graphics/vulkan/shaders/*.frag.
+static const char* FLAME_GLSL =
+    "float procHash(vec2 p) {\n"
+    "    p = fract(p * vec2(123.34, 456.21));\n"
+    "    p += dot(p, p + 45.32);\n"
+    "    return fract(p.x * p.y);\n"
+    "}\n"
+    "float procNoise(vec2 p) {\n"
+    "    vec2 i = floor(p);\n"
+    "    vec2 f = fract(p);\n"
+    "    vec2 u = f * f * (3.0 - 2.0 * f);\n"
+    "    return mix(mix(procHash(i), procHash(i + vec2(1.0, 0.0)), u.x),\n"
+    "               mix(procHash(i + vec2(0.0, 1.0)), procHash(i + vec2(1.0, 1.0)), u.x), u.y);\n"
+    "}\n"
+    "float procFbm(vec2 p) {\n"
+    "    float v = 0.0;\n"
+    "    float a = 0.5;\n"
+    "    for (int i = 0; i < 5; i++) {\n"
+    "        v += a * procNoise(p);\n"
+    "        p = p * 2.03 + vec2(1.7, 9.2);\n"
+    "        a *= 0.5;\n"
+    "    }\n"
+    "    return v;\n"
+    "}\n"
+    "vec4 procFlame(vec2 uv, float t, float seed, float intensity, float aspect, vec4 tint) {\n"
+    "    float x = (uv.x - 0.5) * 2.0;\n"
+    "    float y = uv.y;\n"
+    "    vec2 q = vec2(x * 1.2, y * aspect * 0.8);\n"
+    "    float n = procFbm(q * 2.0 + vec2(seed * 7.13, -t * 2.6));\n"
+    "    float n2 = procFbm(q * 4.0 + vec2(-seed * 3.1, -t * 4.3));\n"
+    "    x += (n - 0.5) * 0.9 * y;\n"
+    "    float w = 0.62 * pow(max(1.0 - y, 0.0), 0.55) * (0.6 + 0.6 * smoothstep(0.0, 0.18, y));\n"
+    "    float body = 1.0 - smoothstep(w * 0.45, w + 0.0001, abs(x));\n"
+    "    float tip = 1.0 - smoothstep(0.45, 0.95, y + (n2 - 0.5) * 0.5);\n"
+    "    float heat = body * tip * (0.75 + 0.5 * n2) * intensity;\n"
+    "    float core = (1.0 - smoothstep(0.0, w * 0.5 + 0.001, abs(x))) * (1.0 - smoothstep(0.1, 0.6, y));\n"
+    "    heat = clamp(heat + core * 0.35 * intensity, 0.0, 1.4);\n"
+    "    vec3 col = vec3(clamp(heat * 1.7, 0.0, 1.0), clamp(heat * heat * 1.3, 0.0, 1.0), clamp(heat * heat * heat * heat * 1.1, 0.0, 1.0));\n"
+    "    vec3 e = col * smoothstep(0.04, 0.35, heat);\n"
+    "    return vec4(e * tint.rgb * tint.a, 0.5 * max(max(e.r, e.g), e.b) * tint.a);\n"
+    "}\n"
+    "vec4 procFireball(vec2 uv, float t, float seed, float intensity, float aspect, vec4 tint) {\n"
+    "    vec2 p = (uv - 0.5) * 2.0;\n"
+    "    float n = procFbm(p * 1.8 + vec2(seed * 5.3, -t * 1.6));\n"
+    "    float n2 = procFbm(p * 3.6 + vec2(-seed * 2.7, -t * 2.9));\n"
+    "    float r = length(p + (vec2(n, n2) - 0.5) * 0.35);\n"
+    "    float edge = 0.7 + (n2 - 0.5) * 0.45;\n"
+    "    float body = 1.0 - smoothstep(edge * 0.55, edge, r);\n"
+    "    float heat = body * (0.55 + 0.7 * n) * intensity;\n"
+    "    heat += (1.0 - smoothstep(0.0, 0.5, r)) * 0.3 * intensity * intensity;\n"
+    "    heat = clamp(heat, 0.0, 1.4);\n"
+    "    vec3 fire = vec3(clamp(heat * 1.7, 0.0, 1.0), clamp(heat * heat * 1.3, 0.0, 1.0), clamp(heat * heat * heat * heat * 1.1, 0.0, 1.0));\n"
+    "    float smoke = body * 1.1 * intensity * (1.0 - intensity);\n"
+    "    vec3 e = fire * smoothstep(0.04, 0.35, heat);\n"
+    "    float sa = smoke * (1.0 - smoothstep(0.04, 0.35, heat));\n"
+    "    float a = clamp(0.5 * max(max(e.r, e.g), e.b) + sa, 0.0, 1.0);\n"
+    "    return vec4((e + vec3(0.10, 0.09, 0.08) * sa) * tint.rgb * tint.a, a * tint.a);\n"
+    "}\n"
+    "vec4 procVapor(vec2 uv, float t, float seed, float intensity, float aspect, vec4 tint) {\n"
+    "    vec2 cell = floor(uv * 0.5);\n"
+    "    vec2 lp = uv - 2.0 * cell;\n"
+    "    float s = seed + fract(cell.x * 0.618) * 10.0;\n"
+    "    float dens = cell.y / 255.0 * intensity;\n"
+    "    vec2 q = (lp - 0.5) * 2.0;\n"
+    "    float n = procFbm(q * 1.6 + vec2(s * 3.7, s * 1.3 - t * 0.35));\n"
+    "    float n2 = procFbm(q * 3.1 + vec2(-s * 2.1 + t * 0.2, s * 4.9));\n"
+    "    float r = length(q + (vec2(n, n2) - 0.5) * 0.5);\n"
+    "    float edge = 0.8 + (n - 0.5) * 0.35;\n"
+    "    float body = 1.0 - smoothstep(edge * 0.2, edge, r);\n"
+    "    float a = clamp(body * (0.45 + 0.9 * n2) * dens, 0.0, 1.0) * tint.a;\n"
+    "    float shade = 0.72 + 0.28 * lp.y + 0.15 * (n2 - 0.5);\n"
+    "    return vec4(tint.rgb * shade * a, a);\n"
+    "}\n";
+
 bool xlOGL3GraphicsContext::InitializeSharedContext() {
 
     bool valid = true;
@@ -725,6 +809,65 @@ bool xlOGL3GraphicsContext::InitializeSharedContext() {
                               "    gl_FragColor = fragmentColor;\n"
                               "}\n"
                               );
+    }
+
+    if (valid) {
+        // Procedural programs: the same vertex stage, a fragment stage that
+        // calls one of the FLAME_GLSL functions.
+        std::string vs;
+        std::string fsHead;
+        std::string fsOut;
+        if (cp) {
+            vs = "#version 330 core\n"
+                 "layout(location = 0) in vec3 vertexPosition_modelspace;\n"
+                 "layout(location = 1) in vec2 vertexUV;\n"
+                 "out vec2 UV;\n"
+                 "uniform mat4 MVP;\n"
+                 "void main(){\n"
+                 "    gl_Position = MVP * vec4(vertexPosition_modelspace,1);\n"
+                 "    UV = vertexUV;\n"
+                 "}\n";
+            fsHead = "#version 330 core\n"
+                     "in vec2 UV;\n"
+                     "out vec4 color;\n";
+            fsOut = "color";
+        } else {
+            vs = "#version 120\n"
+                 "attribute vec3 vertexPosition_modelspace;\n"
+                 "attribute vec2 vertexUV;\n"
+                 "varying vec2 UV;\n"
+                 "uniform mat4 MVP;\n"
+                 "void main(){\n"
+                 "    gl_Position = MVP * vec4(vertexPosition_modelspace,1);\n"
+                 "    UV = vertexUV;\n"
+                 "}\n";
+            fsHead = "#version 120\n"
+                     "varying vec2 UV;\n";
+            fsOut = "gl_FragColor";
+        }
+        auto fragment = [&](const char* fn) {
+            return fsHead +
+                   "uniform vec4 procTint;\n"
+                   "uniform vec4 procParams;\n" +
+                   FLAME_GLSL +
+                   "void main(){\n"
+                   "    vec4 c = " + fn + "(UV, procParams.x, procParams.y, procParams.z, procParams.w, procTint);\n"
+                   "    if (max(max(c.r, c.g), max(c.b, c.a)) < 0.004) discard;\n"
+                   "    " + fsOut + " = c;\n"
+                   "}\n";
+        };
+        flameProgramValid = flameProgram.Init(vs.c_str(), fragment("procFlame").c_str());
+        if (!flameProgramValid) {
+            OpenGLShaders::DoLogGLError(__FILE__, __LINE__, "Flame shader did not compile; flames will be drawn as points.");
+        }
+        fireballProgramValid = fireballProgram.Init(vs.c_str(), fragment("procFireball").c_str());
+        if (!fireballProgramValid) {
+            OpenGLShaders::DoLogGLError(__FILE__, __LINE__, "Fireball shader did not compile; flames will be drawn as points.");
+        }
+        vaporProgramValid = vaporProgram.Init(vs.c_str(), fragment("procVapor").c_str());
+        if (!vaporProgramValid) {
+            OpenGLShaders::DoLogGLError(__FILE__, __LINE__, "Vapor shader did not compile; smoke will be drawn as points.");
+        }
     }
 
     return valid;
@@ -1593,6 +1736,56 @@ xlGraphicsContext* xlOGL3GraphicsContext::drawTexture(xlVertexTextureAccumulator
     texture3Program.UnbindBuffer(vid);
     return this;
 }
+bool xlOGL3GraphicsContext::supportsProcedural(xlProceduralKind kind) const {
+    switch (kind) {
+    case xlProceduralKind::Flame: return flameProgramValid;
+    case xlProceduralKind::Fireball: return fireballProgramValid;
+    case xlProceduralKind::Vapor: return vaporProgramValid;
+    }
+    return false;
+}
+
+xlGraphicsContext* xlOGL3GraphicsContext::drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start, int count) {
+    xlOGL3VertexTextureAccumulator *va = dynamic_cast<xlOGL3VertexTextureAccumulator*>(vac);
+    if (va == nullptr || va->count == 0 || !supportsProcedural(kind)) {
+        return this;
+    }
+    int c = count < 0 ? va->count - start : count;
+    if (c <= 0) {
+        return this;
+    }
+    ShaderProgram& prog = kind == xlProceduralKind::Fireball ? fireballProgram : kind == xlProceduralKind::Vapor ? vaporProgram : flameProgram;
+    prog.UseProgram();
+    prog.SetMatrix(frameData.MVP);
+    int bid = 0;
+    int vid = 1;
+    if (!canvas->bindVertexArrayID(prog.ProgramID)) {
+        bid = glGetAttribLocation(prog.ProgramID, "vertexPosition_modelspace");
+        vid = glGetAttribLocation(prog.ProgramID, "vertexUV");
+    }
+    va->SetBufferBytes(bid, vid);
+    LOG_GL_ERRORV(glUniform4f(glGetUniformLocation(prog.ProgramID, "procTint"),
+                              params.tint.red / 255.0f, params.tint.green / 255.0f, params.tint.blue / 255.0f, params.tint.alpha / 255.0f));
+    LOG_GL_ERRORV(glUniform4f(glGetUniformLocation(prog.ProgramID, "procParams"),
+                              params.time, params.seed, params.intensity, params.aspect));
+    if (enableCapabilities > 0) {
+        LOG_GL_ERRORV(glEnable(enableCapabilities));
+    }
+    // Translucent and self-overlapping: depth-test but do not write depth.
+    // The shaders output premultiplied light.
+    LOG_GL_ERRORV(glDepthMask(GL_FALSE));
+    LOG_GL_ERRORV(glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA));
+    LOG_GL_ERRORV(glDrawArrays(GL_TRIANGLES, start, c));
+    LOG_GL_ERRORV(glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+    LOG_GL_ERRORV(glDepthMask(GL_TRUE));
+    if (enableCapabilities > 0) {
+        LOG_GL_ERRORV(glDisable(enableCapabilities));
+    }
+    prog.UnbindBuffer(bid);
+    prog.UnbindBuffer(vid);
+    return this;
+}
+
 xlGraphicsContext* xlOGL3GraphicsContext::drawTexture(xlVertexTextureAccumulator *vac, xlTexture *texture, const xlColor &color, int start, int count) {
     xlOGL3VertexTextureAccumulator *va = dynamic_cast<xlOGL3VertexTextureAccumulator*>(vac);
     xlGLTexture *t = (xlGLTexture*)texture;

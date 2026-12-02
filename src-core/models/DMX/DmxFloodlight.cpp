@@ -66,6 +66,7 @@ void DmxFloodlight::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsConte
     int w, h;
     preview->GetVirtualCanvasSize(w, h);
     screenLocation.PrepareToDraw(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected);
     screenLocation.UpdateBoundingBox(1, 1, 1);
     if (boundingBox) {
         boundingBox[0] = -0.5;
@@ -192,7 +193,7 @@ std::vector<std::string> DmxFloodlight::GenerateNodeNames() const
 {
     std::vector<std::string> names = DmxModel::GenerateNodeNames();
 
-    if (0 != shutter_ability->GetShutterChannel() && shutter_ability->GetShutterChannel() < (int)names.size()) {
+    if (0 != shutter_ability->GetShutterChannel() && shutter_ability->GetShutterChannel() <= (int)names.size()) {
         names[shutter_ability->GetShutterChannel() - 1] = "Shutter";
     }
     return names;

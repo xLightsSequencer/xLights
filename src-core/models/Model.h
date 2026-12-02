@@ -131,8 +131,10 @@ public:
     void SetCustomColor(std::string const& color) { customColor = color; }
     [[nodiscard]] xlColor GetCustomColor() const { return customColor; }
     
-    void SetDirection( const std::string dir ) { _dir = dir; }
-    void SetStartSide( const std::string start_side ) { _startSide = start_side; }
+    // The strings are what gets saved; IsLtoR/isBotToTop are what renders and shows in the
+    // property grid. Keep them in step so a model never saves a different corner than it shows.
+    void SetDirection( const std::string dir ) { _dir = dir; IsLtoR = dir != "R"; }
+    void SetStartSide( const std::string start_side ) { _startSide = start_side; isBotToTop = start_side == "B"; }
 
     virtual bool SupportsChangingStringCount() const { return false; };
     virtual bool ChangeStringCount(long count,  std::string& message) { return false; };
@@ -234,9 +236,30 @@ public:
         return DEFAULT_BUFFER_STYLES;
     };
     virtual const std::string AdjustBufferStyle(const std::string &style) const;
+    // Whether a render buffer of this style routes pixels through the DMX
+    // colour handling (only the first pixel counts) rather than storing them.
+    [[nodiscard]] virtual bool IsDmxBufferStyle(const std::string& style) const;
     virtual void GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform, int& BufferWi, int& BufferHi, int stagger) const;
     virtual void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
         std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger, bool deep = false) const;
+    // The nodes this model adds to a model group's render buffer. A group's
+    // buffer always holds pixels, so a model whose own buffer styles write raw
+    // DMX channels can lay out its nodes differently here.
+    virtual void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+        std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger) const {
+        InitRenderBufferNodes(type, camera, transform, Nodes, BufferWi, BufferHi, stagger);
+    }
+    // Nonzero when InitGroupMemberNodes gives one buffer slot per head, this
+    // many, several nodes (channels) sharing each: its nodes' bufX is the
+    // slot, and the group styles that give every node its own slot, or size
+    // themselves by nodes or strands, count heads instead. Such a member's own
+    // Per Model buffer is a pixel buffer, not a DMX one.
+    [[nodiscard]] virtual int GetGroupHeadCount() const { return 0; }
+    // Places the nodes from firstNode on in a render buffer of the given
+    // style; InitRenderBufferNodes is a copy of the model's nodes followed by
+    // this.
+    void LayoutRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+        std::vector<NodeBaseClassPtr>& newNodes, int firstNode, int& bufferWi, int& bufferHt, int stagger) const;
     [[nodiscard]] const ModelManager& GetModelManager() const {
         return modelManager;
     }
@@ -367,7 +390,14 @@ protected:
     std::vector<Model*> subModels;
     std::map<std::string, Model*> sortedSubModels;
     std::string _modelChain = "";
+    std::string _motionParent;
+    std::string _motionParentPart;
     [[nodiscard]] uint32_t ApplyLowDefinition(uint32_t val) const;
+
+    // Called next to PrepareToDraw by each DisplayModelOnWindow so the model's
+    // placement follows its motion parent while a sequence plays.
+    void PreparePreviewMotion(bool is_3d, bool allowSelected);
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const;
 
     FaceStateData faceInfo;
     FaceStateNodes faceInfoNodes;
@@ -419,6 +449,20 @@ public:
     void SetAliases(const std::list<std::string>& aliases);
 
     void SetModelChain(const std::string& modelChain);
+
+    // Motion parent: in the preview this model follows a moving part (a servo
+    // image or mesh, a skull's head or jaw) of another model. Layout shows the
+    // part's rest pose, so the model is laid out where it sits at rest.
+    void SetMotionParent(const std::string& model, const std::string& part);
+    [[nodiscard]] const std::string& GetMotionParent() const { return _motionParent; }
+    [[nodiscard]] const std::string& GetMotionParentPart() const { return _motionParentPart; }
+    // Names of the moving parts other models can follow.
+    [[nodiscard]] virtual std::vector<std::string> GetMotionParts() const { return {}; }
+    // World-space transform taking the part from its rest pose to where the
+    // current channel values put it.
+    [[nodiscard]] virtual bool GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const { return false; }
+    // Combined world-space transform from the whole motion parent chain.
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion) const { return GetMotionTransform(is_3d, motion, 0); }
     [[nodiscard]] std::string GetModelChain() const;
     [[nodiscard]] const std::vector<Model*>& GetSubModels() const {
         return subModels;
@@ -485,7 +529,7 @@ public:
     virtual uint32_t GetFirstChannel() const;
     virtual uint32_t GetLastChannel() const;
     uint32_t GetNumChannels() const;
-    uint32_t GetNodeNumber(size_t nodenum) const;
+    [[nodiscard]] virtual uint32_t GetNodeNumber(size_t nodenum) const;
     uint32_t GetNodeNumber(int bufY, int bufX) const;
     int GetNumberFromChannelString(const std::string& sc) const;
     int GetNumberFromChannelString(const std::string& sc, bool& valid, std::string& dependsonmodel) const;
@@ -527,7 +571,8 @@ public:
 
     bool HitTest(IModelPreview* preview, glm::vec3& ray_origin, glm::vec3& ray_direction);
     const std::string& GetStringType() const { return StringType; }
-    void SetStringType(std::string const& st) { StringType = st; }
+    // Setup and the node-type helpers index up to StringType[3].
+    void SetStringType(std::string const& st) { StringType = st.size() < 3 ? std::string("RGB Nodes") : st; }
 
     virtual int NodesPerString() const;
     virtual int NodesPerString(int string) const;

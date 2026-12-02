@@ -144,6 +144,12 @@ struct LayoutEditorView: View {
     /// after every set + save.
     @State private var hasUnsavedChanges: Bool = false
     @State private var saveErrorMessage: String? = nil
+    // A save found xlights_rgbeffects.xml / xlights_networks.xml changed
+    // by someone else since the show was loaded.
+    @State private var layoutSaveConflict: ShowFileSaveConflict? = nil
+    @State private var layoutMergeSheet = false
+    @State private var layoutMergeReport: String? = nil
+    @State private var layoutSaveCopyNotice: String? = nil
     /// J-2 — mirrors `document.canUndoLayoutChange`. Updated after
     /// every edit + undo so the toolbar button can grey itself out.
     @State private var canUndo: Bool = false
@@ -887,7 +893,7 @@ struct LayoutEditorView: View {
         // cover on iPad so the canvas gets the whole window (the
         // detent-clamped sheet was way too small for placing
         // pixels on dense grids).
-        .fullScreenCover(item: $customModelEditorPayload) { payload in
+        .fullScreenCover(item: $customModelEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             CustomModelEditorSheet(payload: payload,
                                    commit: { w, h, d, locs in
                                        commitCustomModelGrid(
@@ -989,6 +995,17 @@ struct LayoutEditorView: View {
         } message: {
             Text(saveErrorMessage ?? "")
         }
+        .showFileConflictAlert($layoutSaveConflict,
+                               notice: $layoutSaveCopyNotice,
+                               onOverwrite: { _ in overwriteLayoutAfterConflict() },
+                               onSaveCopy: { saveLayoutCopiesAfterConflict($0) },
+                               onMerge: { _ in mergeLayoutAfterConflict() })
+        .modifier(ShowFileMergeFlow(document: viewModel.document,
+                                    showSheet: $layoutMergeSheet,
+                                    report: $layoutMergeReport,
+                                    onFinished: { afterLayoutMerge() }))
+        // Someone else's saved changes reached the open show.
+        .onChange(of: viewModel.showFilesReloadToken) { _, _ in afterLayoutMerge() }
         // IE-15 — Models report (.xlsx) export wiring is bundled
         // into a ViewModifier so the outer body's chain stays within
         // Swift's type-checker budget (same approach as the other
@@ -1025,6 +1042,9 @@ struct LayoutEditorView: View {
         .modifier(ControllerDiscoveryModifier(
             running: $controllerDiscoveryRunning,
             result: $controllerDiscoveryResult))
+        .modifier(NewControllersConfirmModifier(
+            names: pendingNewControllers?.names,
+            onResolve: { add in resolveNewControllers(add: add) }))
         .modifier(ControllerUploadModifier(
             pendingConfirmName: $pendingUploadConfirmName,
             running: $uploadRunning,
@@ -1251,6 +1271,7 @@ struct LayoutEditorView: View {
                                     Label("Delete", systemImage: "trash")
                                 }
                                 .tint(.red)
+                                .disabled(viewModel.isLayoutLocked)
                             }
                     }
                 } header: {
@@ -1263,6 +1284,7 @@ struct LayoutEditorView: View {
                             Image(systemName: "plus.circle.fill")
                         }
                         .buttonStyle(.plain)
+                        .disabled(viewModel.isLayoutLocked)
                         .accessibilityLabel("New group")
                     }
                 }
@@ -1279,6 +1301,7 @@ struct LayoutEditorView: View {
                             newGroupSheetVisible = true
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(viewModel.isLayoutLocked)
                     }
                 } else if filteredGroupNames.isEmpty {
                     ContentUnavailableView.search(text: groupFilter)
@@ -1337,6 +1360,7 @@ struct LayoutEditorView: View {
                             Image(systemName: "plus.circle.fill")
                         }
                         .buttonStyle(.plain)
+                        .disabled(!canAddViewObject)
                         .accessibilityLabel("New view object")
                     }
                 }
@@ -1358,6 +1382,7 @@ struct LayoutEditorView: View {
                             addViewObjectSheetVisible = true
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(!canAddViewObject)
                     }
                 } else if filteredObjectNames.isEmpty {
                     ContentUnavailableView.search(text: objectFilter)
@@ -1368,11 +1393,15 @@ struct LayoutEditorView: View {
         }
     }
 
+    /// Desktop's `LayoutPanel::UpdateAddObjectButton()`: view objects
+    /// live only in the Default preview, which is the 3D one.
+    private var canAddViewObject: Bool { settings.is3D && activeLayoutGroup == "Default" && !viewModel.isLayoutLocked }
+
     /// Desktop's `ControllerListPanel::NetworkChangesAllowed()` — no
     /// controller add/delete/reorder/edit/upload while the show is
     /// driving lights. The show-folder half of desktop's predicate is
     /// implied here: the Layout Editor can't open without one.
-    private var networkChangesAllowed: Bool { !viewModel.isOutputting }
+    private var networkChangesAllowed: Bool { !viewModel.isOutputting && !viewModel.isLayoutLocked }
 
     @ViewBuilder
     private var controllersList: some View {
@@ -1582,6 +1611,10 @@ struct LayoutEditorView: View {
     /// the wait.
     private func startControllerUpload(name: String) {
         guard !uploadRunning else { return }
+        if let refusal = viewModel.collabUploadRefusal {
+            uploadResult = refusal
+            return
+        }
         // Theme-07 — pre-upload FPP-proxy validation. Desktop calls
         // FPP::ValidateProxy before every upload and warns on failure;
         // the user may still continue. We do the (potentially slow)
@@ -1605,6 +1638,10 @@ struct LayoutEditorView: View {
 
     private func runControllerUpload(name: String) {
         guard !uploadRunning else { return }
+        if let refusal = viewModel.collabUploadRefusal {
+            uploadResult = refusal
+            return
+        }
         uploadRunning = true
         let doc = viewModel.document
         // Read the caps once on the main thread; the detached task
@@ -1683,6 +1720,10 @@ struct LayoutEditorView: View {
     /// callback. Closed-firmware controllers are skipped by the bridge.
     private func startBulkUpload() {
         guard bulkUploadState == nil else { return }
+        if let refusal = viewModel.collabUploadRefusal {
+            uploadResult = refusal
+            return
+        }
         let names = openSourceUploadableControllerNames()
         guard !names.isEmpty else {
             uploadResult = "No open-source-firmware controllers support upload. Closed-firmware vendor uploads are not available on iPad."
@@ -1786,9 +1827,8 @@ struct LayoutEditorView: View {
         let doc = viewModel.document
         Task.detached {
             let raw = doc.runControllerDiscovery() as NSDictionary
-            let added   = (raw["added"]   as? NSNumber)?.intValue ?? 0
             let already = (raw["already"] as? NSNumber)?.intValue ?? 0
-            let names   = (raw["addedNames"] as? [String]) ?? []
+            let pending = (raw["pendingNames"] as? [String]) ?? []
             // Coerce keys to String — ObjC NSDictionary bridges
             // to `[AnyHashable: Any]`, the descriptor renderer
             // needs string keys.
@@ -1803,34 +1843,54 @@ struct LayoutEditorView: View {
             }
             await MainActor.run {
                 controllerDiscoveryRunning = false
-                refreshModelList()
-                hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
-                if added == 0 && already == 0 && mismatches.isEmpty {
-                    controllerDiscoveryResult = "No controllers found. Make sure the iPad is on the same Wi-Fi network as your controllers, then try again."
-                } else if added == 0 && mismatches.isEmpty {
-                    controllerDiscoveryResult = "Discovery complete — all \(already) responding controllers are already in your show."
+                if pending.isEmpty {
+                    finishControllerDiscovery(added: [], already: already, mismatches: mismatches)
                 } else {
-                    // If there are conflicts to resolve, present
-                    // the resolution sheet FIRST. The auto-add
-                    // summary is folded into a follow-up alert
-                    // after the user finishes resolving.
-                    if !mismatches.isEmpty {
-                        pendingDiscoveryMismatches = mismatches
-                    } else {
-                        controllerDiscoveryResult =
-                            "Added \(added) controller\(added == 1 ? "" : "s")." +
-                            ((already > 0) ? " \(already) other\(already == 1 ? " was" : "s were") already in the show." : "") +
-                            (names.isEmpty ? "" : "\n\n• " + names.joined(separator: "\n• "))
-                        if let first = names.first {
-                            viewModel.layoutEditorSelectedController = first
-                        }
-                    }
-                    // Stash the auto-add summary so we can append
-                    // it to the mismatch-resolution completion
-                    // alert later.
-                    discoveryAutoAddSummary = (added, already, names)
+                    pendingNewControllers = (pending, already, mismatches)
                 }
             }
+        }
+    }
+
+    @State private var pendingNewControllers: (names: [String], already: Int, mismatches: [[String: Any]])? = nil
+
+    private func resolveNewControllers(add: Bool) {
+        guard let p = pendingNewControllers else { return }
+        pendingNewControllers = nil
+        let names = viewModel.document.resolvePendingDiscoveredControllers(add: add)
+        finishControllerDiscovery(added: names, declined: add ? 0 : p.names.count,
+                                  already: p.already, mismatches: p.mismatches)
+    }
+
+    private func finishControllerDiscovery(added names: [String], declined: Int = 0, already: Int, mismatches: [[String: Any]]) {
+        let added = names.count
+        refreshModelList()
+        hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
+        if added == 0 && declined == 0 && already == 0 && mismatches.isEmpty {
+            controllerDiscoveryResult = "No controllers found. Make sure the iPad is on the same Wi-Fi network as your controllers, then try again."
+        } else if added == 0 && mismatches.isEmpty {
+            controllerDiscoveryResult = (declined > 0 ? "Didn't add \(declined) new controller\(declined == 1 ? "" : "s")." : "Discovery complete —") +
+                (already > 0 ? " \(already) responding controller\(already == 1 ? " is" : "s are") already in your show." : "")
+        } else {
+            // If there are conflicts to resolve, present
+            // the resolution sheet FIRST. The auto-add
+            // summary is folded into a follow-up alert
+            // after the user finishes resolving.
+            if !mismatches.isEmpty {
+                pendingDiscoveryMismatches = mismatches
+            } else {
+                controllerDiscoveryResult =
+                    "Added \(added) controller\(added == 1 ? "" : "s")." +
+                    ((already > 0) ? " \(already) other\(already == 1 ? " was" : "s were") already in the show." : "") +
+                    (names.isEmpty ? "" : "\n\n• " + names.joined(separator: "\n• "))
+                if let first = names.first {
+                    viewModel.layoutEditorSelectedController = first
+                }
+            }
+            // Stash the auto-add summary so we can append
+            // it to the mismatch-resolution completion
+            // alert later.
+            discoveryAutoAddSummary = (added, already, names)
         }
     }
 
@@ -1864,7 +1924,7 @@ struct LayoutEditorView: View {
         var parts: [String] = []
         let summary = discoveryAutoAddSummary
         if summary.added > 0 {
-            parts.append("Auto-added \(summary.added) controller\(summary.added == 1 ? "" : "s").")
+            parts.append("Added \(summary.added) new controller\(summary.added == 1 ? "" : "s").")
         }
         if summary.already > 0 {
             parts.append("\(summary.already) other\(summary.already == 1 ? " was" : "s were") already in the show.")
@@ -2316,6 +2376,11 @@ struct LayoutEditorView: View {
         if displayAs == "Channel Block"     { return "rectangle.split.3x1" }
         if displayAs == "Cube"              { return "cube" }
         if displayAs == "Custom"            { return "square.grid.3x3" }
+        if displayAs == "DmxFountain"       { return "drop.fill" }
+        if displayAs == "DmxColdSpark"      { return "sparkles" }
+        if displayAs == "DmxFlame"          { return "flame.fill" }
+        if displayAs == "DmxCO2"            { return "carbon.dioxide.cloud.fill" }
+        if displayAs == "DmxSmoke"          { return "smoke.fill" }
         if displayAs.contains("Dmx") || displayAs.contains("DMX") {
             return "lightbulb.led"
         }
@@ -2434,6 +2499,17 @@ struct LayoutEditorView: View {
                         .font(.caption2)
                         .foregroundStyle(.blue)
                         .help("Linked to base show folder — most edits are disabled until Unlink from Base Show Folder.")
+                }
+                // Others in a live collaboration session who have it
+                // selected, or open in a modal editor.
+                if let mark = viewModel.collab.layoutMarks[name] {
+                    Spacer(minLength: 4)
+                    if !mark.outlines.isEmpty {
+                        CollabLayoutSelectionDots(colors: mark.outlines)
+                    }
+                    if mark.isLocked {
+                        CollabLayoutLockBadge(mark: mark)
+                    }
                 }
             }
             if let s = secondary, !s.isEmpty {
@@ -2657,13 +2733,30 @@ struct LayoutEditorView: View {
     /// current tab's selection. Empty-state hint when nothing is
     /// picked. Each tab's selection is independent — switching tabs
     /// shows the *other* tab's selection's properties.
+    /// The object whose properties the pane shows, when someone else in a
+    /// live collaboration session has it open in a modal editor.
+    private var propertyPaneReadOnlyReason: String? {
+        switch sidebarTab {
+        case .models: return viewModel.collabLayoutReadOnlyReason(viewModel.layoutEditorSelectedModel)
+        case .groups: return viewModel.collabLayoutReadOnlyReason(viewModel.layoutEditorSelectedGroup)
+        case .objects: return viewModel.collabLayoutReadOnlyReason(viewModel.layoutEditorSelectedObject)
+        case .controllers: return nil
+        }
+    }
+
     @ViewBuilder
     private var propertyPane: some View {
         VStack(alignment: .leading, spacing: 0) {
             propertyPaneHeader
             Divider()
+            if let why = propertyPaneReadOnlyReason {
+                CollabLayoutReadOnlyBanner(text: why)
+            }
             ScrollView {
+                // The controllers pane handles the lock through
+                // networkChangesAllowed so ping / open-web-UI still work.
                 propertyPaneBody
+                    .disabled((viewModel.isLayoutLocked && sidebarTab != .controllers) || propertyPaneReadOnlyReason != nil)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
@@ -2683,6 +2776,13 @@ struct LayoutEditorView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer()
+            if viewModel.isLayoutLocked {
+                Label(viewModel.layoutLockReason, systemImage: "lock.fill")
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                    .help(viewModel.layoutLockReason)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -2895,7 +2995,6 @@ struct LayoutEditorView: View {
                     LayoutEditorObjectPropertiesView(
                         objectName: name,
                         summary: summary,
-                        layoutGroups: layoutGroups,
                         token: summaryToken,
                         commit: { key, value in
                             commitObjectProperty(objectName: name, key: key, value: value)
@@ -3298,7 +3397,7 @@ struct LayoutEditorView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(!canUndo)
+                    .disabled(!canUndo || viewModel.isLayoutLocked)
 
                     Button {
                         showingSaveConfirm = true
@@ -3316,7 +3415,22 @@ struct LayoutEditorView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(!hasUnsavedChanges)
+                    .disabled(!hasUnsavedChanges || viewModel.isLayoutLocked || !viewModel.layoutSaveRefusal.isEmpty)
+
+                    if viewModel.isLayoutLocked {
+                        Label(viewModel.layoutLockReason, systemImage: "lock.fill")
+                            .font(.caption)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.regularMaterial, in: Capsule())
+                    } else if !viewModel.layoutSaveRefusal.isEmpty {
+                        Label("The session host saves the layout", systemImage: "person.2")
+                            .font(.caption)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.regularMaterial, in: Capsule())
+                            .help(viewModel.layoutSaveRefusal)
+                    }
 
                     Spacer()
                 }
@@ -3334,7 +3448,7 @@ struct LayoutEditorView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!viewModel.isShowFolderLoaded || availableModelTypes.isEmpty)
+                .disabled(!viewModel.isShowFolderLoaded || availableModelTypes.isEmpty || viewModel.isLayoutLocked)
 
                 // J-4 (import) — Import .xmodel. Opens the iPadOS
                 // file picker (iCloud Drive, Files, AirDrop receive
@@ -3349,7 +3463,7 @@ struct LayoutEditorView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!viewModel.isShowFolderLoaded)
+                .disabled(!viewModel.isShowFolderLoaded || viewModel.isLayoutLocked)
 
                 // Cross-show import — pull models, groups and
                 // viewpoints out of another show's rgbeffects file
@@ -3362,7 +3476,7 @@ struct LayoutEditorView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!viewModel.isShowFolderLoaded)
+                .disabled(!viewModel.isShowFolderLoaded || viewModel.isLayoutLocked)
 
                 // J-4 (download) — Download from vendor catalog.
                 // Sheet fetches xlights.org's vendor list +
@@ -3543,6 +3657,7 @@ struct LayoutEditorView: View {
             // since the inline bar's per-model actions don't make
             // sense across a set).
             if viewModel.layoutEditorSelection.count < 2,
+               !viewModel.isLayoutLocked,
                let selected = viewModel.layoutEditorSelectedModel,
                !selected.isEmpty {
                 InlineModelActionBar(modelName: selected,
@@ -3572,7 +3687,7 @@ struct LayoutEditorView: View {
             // Distribute ▾, Match Size ▾, and a Clear action.
             // Top-centered like the creation banner so it doesn't
             // fight the bottom tool toolbar.
-            if viewModel.layoutEditorSelection.count >= 2 {
+            if viewModel.layoutEditorSelection.count >= 2, !viewModel.isLayoutLocked {
                 VStack {
                     MultiSelectActionBar(
                         selection: viewModel.layoutEditorSelection,
@@ -3725,6 +3840,11 @@ struct LayoutEditorView: View {
         // LAY-1 — DMX / moving-head family.
         case "DmxFloodArea":    return "DMX Flood Area"
         case "DmxFloodlight":   return "DMX Floodlight"
+        case "DmxFountain":     return "DMX Fountain"
+        case "DmxColdSpark":    return "DMX Cold Spark"
+        case "DmxFlame":        return "DMX Flame"
+        case "DmxCO2":          return "DMX CO2 Jet"
+        case "DmxSmoke":        return "DMX Smoke Machine"
         case "DmxGeneral":      return "DMX General"
         case "DmxMovingHead":   return "DMX Moving Head"
         case "DmxMovingHeadAdv":return "DMX Moving Head Adv"
@@ -4054,6 +4174,7 @@ struct LayoutEditorView: View {
     /// the current 3D grid + dims + bg-image fields from the
     /// bridge into a payload, then surfaces the sheet.
     private func openCustomModelEditor(modelName: String) {
+        guard viewModel.beginCollabLayoutLock(on: modelName, what: "custom model") else { return }
         let raw = viewModel.document.customModelData(forModel: modelName) as NSDictionary
         let width  = (raw["width"]  as? NSNumber)?.intValue ?? 1
         let height = (raw["height"] as? NSNumber)?.intValue ?? 1
@@ -4820,12 +4941,59 @@ struct LayoutEditorView: View {
     }
 
     private func saveLayoutChanges() {
+        if !viewModel.layoutSaveRefusal.isEmpty {
+            saveErrorMessage = viewModel.layoutSaveRefusal
+            return
+        }
+        let changed = viewModel.document.layoutFilesChangedOnDisk()
+        if !changed.isEmpty {
+            layoutSaveConflict = ShowFileSaveConflict(kind: .layout, fileNames: changed)
+            return
+        }
         let ok = viewModel.document.saveLayoutChanges()
         if ok {
             hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
         } else {
             saveErrorMessage = "Couldn't write xlights_rgbeffects.xml. Check the Tools → Package Logs output for details."
         }
+    }
+
+    private func mergeLayoutAfterConflict() {
+        switch ShowFileMergeStart.start(document: viewModel.document, presets: false) {
+        case .needsDecisions:
+            layoutMergeSheet = true
+        case .committed(let report):
+            afterLayoutMerge()
+            if !report.isEmpty { layoutMergeReport = report }
+        case .failed(let message):
+            saveErrorMessage = message
+            hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
+        }
+    }
+
+    /// The merged files are saved and the open show was brought up to them.
+    private func afterLayoutMerge() {
+        hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
+        canUndo = viewModel.document.canUndoLayoutChange()
+        summaryToken &+= 1
+        refreshModelList()
+    }
+
+    private func overwriteLayoutAfterConflict() {
+        if !viewModel.document.saveLayoutChangesOverwritingExternalChanges() {
+            saveErrorMessage = "Couldn't write the layout files. Check the Tools → Package Logs output for details."
+        }
+        hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
+    }
+
+    private func saveLayoutCopiesAfterConflict(_ conflict: ShowFileSaveConflict) {
+        let copies = viewModel.document.saveLayoutChangesAsCopies()
+        if copies.isEmpty {
+            saveErrorMessage = "Couldn't save a copy of \(conflict.fileNames.joined(separator: " and ")). Check the Tools → Package Logs output for details."
+        } else {
+            layoutSaveCopyNotice = ShowFileSaveConflict.copyNotice(copies: copies, originals: conflict.fileNames)
+        }
+        hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
     }
 
     /// J-2 — roll back every staged in-memory layout edit by
@@ -4916,6 +5084,13 @@ private struct LayoutEditorPropertiesView: View {
     let onLoadDimming: () -> [String: [String: String]]
     let onCommitDimming: (_ entries: [String: [String: String]]) -> Void
     let onOpenCustomModelEditor: () -> Void
+    @Environment(SequencerViewModel.self) private var viewModel
+
+    /// A modal editor of this model opens only once a live collaboration
+    /// session grants it; the sheet's dismissal releases it.
+    private func openLocked(_ what: String, _ open: () -> Void) {
+        if viewModel.beginCollabLayoutLock(on: modelName, what: what) { open() }
+    }
 
     @State private var expandedTypeProps: Bool = true
     @State private var expandedController: Bool = false
@@ -5023,6 +5198,14 @@ private struct LayoutEditorPropertiesView: View {
                     row("Low Def Factor") { lowDefFactorField }
                 }
                 row("Shadow Model For") { shadowModelPicker }
+                row("Motion Parent") {
+                    stringMenuPicker(key: "motionParent", optionsKey: "motionParentOptions")
+                }
+                if !(((summary["motionParent"] as? String) ?? "").isEmpty) {
+                    row("Motion Part") {
+                        stringMenuPicker(key: "motionParentPart", optionsKey: "motionParentPartOptions")
+                    }
+                }
                 let hasMulti = (summary["hasMultipleStrings"] as? Bool) ?? false
                 let hasIndiv = (summary["hasIndividualStartChannels"] as? Bool) ?? false
                 if hasMulti {
@@ -5116,7 +5299,7 @@ private struct LayoutEditorPropertiesView: View {
                             // its own attribute map (type / gamma
                             // / offset / etc.).
                             Button {
-                                dimmingEditorVisible = true
+                                openLocked("dimming curve") { dimmingEditorVisible = true }
                             } label: {
                                 Image(systemName: "pencil")
                                     .font(.caption2)
@@ -5140,7 +5323,7 @@ private struct LayoutEditorPropertiesView: View {
                 }
                 .opacity(isDisabled("dimmingCurve") ? 0.45 : 1.0)
             }
-            .sheet(isPresented: $dimmingEditorVisible) {
+            .sheet(isPresented: $dimmingEditorVisible, onDismiss: { viewModel.endCollabLayoutLock() }) {
                 FaceStateEditorSheet(
                     payload: FaceStatePayload(
                         kind: .dimming,
@@ -5258,28 +5441,28 @@ private struct LayoutEditorPropertiesView: View {
             }
         }
         .font(.caption.monospacedDigit())
-        .sheet(item: $layerSizesEditorPayload) { payload in
+        .sheet(item: $layerSizesEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             LayerSizesEditorSheet(initial: payload.sizes,
                                   commit: { sizes in
                                       typeCommit("LayerSizes",
                                                   sizes.map { NSNumber(value: $0) } as NSArray)
                                   })
         }
-        .sheet(item: $dmxPresetEditorPayload) { payload in
+        .sheet(item: $dmxPresetEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             DmxPresetListEditorSheet(initial: payload.entries,
                                       commit: { newEntries in
                                           typeCommit("DmxPresetList",
                                                       newEntries as NSArray)
                                       })
         }
-        .sheet(item: $dmxWheelColorEditorPayload) { payload in
+        .sheet(item: $dmxWheelColorEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             DmxWheelColorListEditorSheet(initial: payload.entries,
                                           commit: { newEntries in
                                               typeCommit("DmxWheelColorList",
                                                           newEntries as NSArray)
                                           })
         }
-        .sheet(item: $dmxPositionZoneEditorPayload) { payload in
+        .sheet(item: $dmxPositionZoneEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             DmxPositionZoneListEditorSheet(initial: payload.entries,
                                             commit: { newEntries in
                                                 typeCommit("DmxPositionZoneList",
@@ -5297,7 +5480,7 @@ private struct LayoutEditorPropertiesView: View {
                     commit(pendingStartChannelKey, newValue as NSString)
                 })
         }
-        .sheet(item: $modelDataViewer) { kind in
+        .sheet(item: $modelDataViewer, onDismiss: { viewModel.endCollabLayoutLock() }) { kind in
             if kind == .aliases {
                 AliasEditorSheet(modelName: modelName,
                                  initial: entries(for: kind),
@@ -6048,6 +6231,34 @@ private struct LayoutEditorPropertiesView: View {
         .controlSize(.mini)
     }
 
+    /// Menu over a list of strings from the summary; "" reads as "(none)".
+    /// Used for Motion Parent and its part.
+    private func stringMenuPicker(key: String, optionsKey: String) -> some View {
+        let opts = (summary[optionsKey] as? [String]) ?? [""]
+        let current = summary[key] as? String ?? ""
+        return Menu {
+            ForEach(opts, id: \.self) { name in
+                Button {
+                    commit(key, name as NSString)
+                } label: {
+                    HStack {
+                        Text(name.isEmpty ? "(none)" : name)
+                        if name == current {
+                            Spacer()
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            Text(current.isEmpty ? "(none)" : current)
+                .truncationMode(.middle)
+                .frame(maxWidth: 180, alignment: .trailing)
+        }
+        .menuStyle(.button)
+        .controlSize(.mini)
+    }
+
     /// J-19 — String color for single-color string types. Uses a
     /// SwiftUI ColorPicker that round-trips through the bridge's
     /// hex setter.
@@ -6317,7 +6528,11 @@ private struct LayoutEditorPropertiesView: View {
                     .foregroundStyle(.secondary)
                 if !disabled && (editable || !list.isEmpty) {
                     Button {
-                        modelDataViewer = kind
+                        if editable {
+                            openLocked(kind.lockDescription) { modelDataViewer = kind }
+                        } else {
+                            modelDataViewer = kind
+                        }
                     } label: {
                         Image(systemName: editable ? "pencil" : "list.bullet")
                             .font(.caption2)
@@ -6592,8 +6807,9 @@ private struct LayoutEditorPropertiesView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    dmxPresetEditorPayload = DmxPresetListPayload(
-                        entries: entries)
+                    openLocked("DMX presets") {
+                        dmxPresetEditorPayload = DmxPresetListPayload(entries: entries)
+                    }
                 } label: {
                     Image(systemName: "pencil")
                         .font(.caption2)
@@ -6610,8 +6826,9 @@ private struct LayoutEditorPropertiesView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    dmxWheelColorEditorPayload = DmxWheelColorListPayload(
-                        entries: entries)
+                    openLocked("DMX wheel colours") {
+                        dmxWheelColorEditorPayload = DmxWheelColorListPayload(entries: entries)
+                    }
                 } label: {
                     Image(systemName: "pencil")
                         .font(.caption2)
@@ -6628,8 +6845,9 @@ private struct LayoutEditorPropertiesView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    dmxPositionZoneEditorPayload = DmxPositionZoneListPayload(
-                        entries: entries)
+                    openLocked("DMX position zones") {
+                        dmxPositionZoneEditorPayload = DmxPositionZoneListPayload(entries: entries)
+                    }
                 } label: {
                     Image(systemName: "pencil")
                         .font(.caption2)
@@ -6652,7 +6870,7 @@ private struct LayoutEditorPropertiesView: View {
                     .truncationMode(.middle)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    layerSizesEditorPayload = LayerSizesPayload(sizes: sizes)
+                    openLocked("layer sizes") { layerSizesEditorPayload = LayerSizesPayload(sizes: sizes) }
                 } label: {
                     Image(systemName: "pencil")
                         .font(.caption2)
@@ -6731,6 +6949,19 @@ private enum ModelDataKind: String, Identifiable {
             return true
         default:
             return false
+        }
+    }
+
+    /// For "Sam is editing Arch 1's submodels".
+    var lockDescription: String {
+        switch self {
+        case .submodels: return "submodels"
+        case .faces:     return "faces"
+        case .states:    return "states"
+        case .aliases:   return "aliases"
+        case .strands:   return "strand names"
+        case .nodes:     return "node names"
+        case .groups:    return "groups"
         }
     }
 }
@@ -11449,6 +11680,26 @@ private struct DiscoveryMismatchResolveSheet: View {
     }
 }
 
+private struct NewControllersConfirmModifier: ViewModifier {
+    let names: [String]?
+    let onResolve: (_ add: Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Add New Controllers",
+                      isPresented: Binding(get: { names != nil },
+                                           set: { if !$0 && names != nil { onResolve(false) } })) {
+            Button("Add") { onResolve(true) }
+            Button("Don't Add", role: .cancel) { onResolve(false) }
+        } message: {
+            let list = names ?? []
+            Text("Discovery found \(list.count) controller\(list.count == 1 ? "" : "s") that aren't in your controller list:\n\n• " +
+                 list.prefix(20).joined(separator: "\n• ") +
+                 (list.count > 20 ? "\n…and \(list.count - 20) more" : "") +
+                 "\n\nAre you sure you want to add them?")
+        }
+    }
+}
+
 /// J-31.4 — Discovery progress overlay + result alert. Bundles
 /// both into a single modifier so the outer body chain stays
 /// within Swift's type-checker budget (same pattern as the
@@ -12902,7 +13153,6 @@ private struct LayoutEditorObjectPropertiesView: View {
     @Environment(SequencerViewModel.self) var viewModel
     let objectName: String
     let summary: [String: Any]
-    let layoutGroups: [String]
     let token: Int
     let commit: (_ key: String, _ value: Any) -> Void
     let onPickFile: (_ key: String, _ accepting: [UTType]) -> Void
@@ -12956,7 +13206,10 @@ private struct LayoutEditorObjectPropertiesView: View {
                         .labelsHidden()
                         .controlSize(.mini)
                 }
-                row("Layout group") { layoutGroupPicker }
+                row("Layout group") {
+                    Text(summary["layoutGroup"] as? String ?? "Default")
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if !((summary["twoPoint"] as? Bool) ?? false) {
@@ -13300,29 +13553,6 @@ private struct LayoutEditorObjectPropertiesView: View {
         )
     }
 
-    private var layoutGroupPicker: some View {
-        Menu {
-            ForEach(layoutGroups, id: \.self) { name in
-                Button {
-                    commit("layoutGroup", name as NSString)
-                } label: {
-                    HStack {
-                        Text(name)
-                        if name == (summary["layoutGroup"] as? String) {
-                            Spacer()
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            }
-        } label: {
-            Text(summary["layoutGroup"] as? String ?? "Default")
-                .truncationMode(.middle)
-        }
-        .menuStyle(.button)
-        .controlSize(.mini)
-    }
-
     private func doubleVal(_ key: String) -> Double {
         (summary[key] as? NSNumber)?.doubleValue ?? 0.0
     }
@@ -13365,6 +13595,7 @@ private struct LayoutEditorDoubleField: View {
             .keyboardType(.numbersAndPunctuation)
             .textFieldStyle(.roundedBorder)
             .focused($focused)
+            .modifier(CollabLayoutFieldFocus(focused: focused))
             .id(id)
             .onAppear { draft = format(initial) }
             .onChange(of: id) { _, _ in
@@ -13426,6 +13657,7 @@ private struct LayoutEditorIntSpin: View {
                 // without being clipped.
                 .frame(maxWidth: 95)
                 .focused($focused)
+                .modifier(CollabLayoutFieldFocus(focused: focused))
                 .id(id)
                 .onAppear { draft = "\(initial)" }
                 .onChange(of: id) { _, _ in
@@ -13493,6 +13725,7 @@ private struct LayoutEditorDoubleSpin: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 80)
                 .focused($focused)
+                .modifier(CollabLayoutFieldFocus(focused: focused))
                 .id(id)
                 .onAppear { draft = format(initial) }
                 .onChange(of: id) { _, _ in
@@ -13559,6 +13792,7 @@ private struct LayoutEditorStringField: View {
             .multilineTextAlignment(.trailing)
             .textFieldStyle(.roundedBorder)
             .focused($focused)
+            .modifier(CollabLayoutFieldFocus(focused: focused))
             .id(id)
             .onAppear { draft = initial }
             .onChange(of: id) { _, _ in
@@ -14924,17 +15158,45 @@ struct LayoutEditorWindowRoot: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openWindow) private var openWindow
     @State private var suppressed: Bool = false
+    @State private var incomingReviewSheet = false
+    @State private var incomingReviewReport: String?
 
     var body: some View {
         Group {
             if suppressed {
                 Color.black
             } else {
-                LayoutEditorView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    // Someone else sharing the show folder is editing the
+                    // layout or controllers (their presence file).
+                    if let hint = viewModel.presenceHint {
+                        PresenceHintBanner(message: hint)
+                    }
+                    // Someone else's saved changes, brought in or waiting
+                    // for a decision.
+                    if let update = viewModel.showFileUpdate {
+                        ShowFileUpdateBanner(update: update,
+                                             onReview: {
+                                                 if viewModel.reviewIncomingShowChanges() {
+                                                     incomingReviewSheet = true
+                                                 }
+                                             },
+                                             onDismiss: { viewModel.showFileUpdate = nil })
+                    }
+                    if let notice = viewModel.collab.layoutNotice {
+                        CollabLayoutNoticeBanner(notice: notice,
+                                                 onDismiss: { viewModel.collab.layoutNotice = nil })
+                    }
+                    LayoutEditorView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .frame(minWidth: 480, minHeight: 360)
+        .modifier(ShowFileMergeFlow(document: viewModel.document,
+                                    showSheet: $incomingReviewSheet,
+                                    report: $incomingReviewReport,
+                                    onFinished: { viewModel.finishIncomingShowChangesReview() }))
         .navigationTitle("Edit Layout")
         .onAppear {
             if viewModel.pendingDetachTokens.remove("layout-editor") != nil {

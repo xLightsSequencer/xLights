@@ -59,18 +59,16 @@ void MeshObject::SetObjectFile(const std::string & objFile)
 bool MeshObject::CleanupFileLocations(RenderContext* ctx)
 {
     bool rc = false;
-    if (FileExists(_objFile)) {
-        if (!ctx->IsInShowFolder(_objFile)) {
-            auto fr = GetFileReferences();
-            for (auto f: fr) {
-                if (f != _objFile) {
-                    ctx->MoveToShowFolder(f, std::string(1, std::filesystem::path::preferred_separator) + "3D");
-                }
+    if (!ctx->IsInShowFolder(_objFile) && FileExists(_objFile)) {
+        auto fr = GetFileReferences();
+        for (auto f: fr) {
+            if (f != _objFile) {
+                ctx->MoveToShowFolder(f, std::string(1, std::filesystem::path::preferred_separator) + "3D");
             }
-
-            _objFile = ctx->MoveToShowFolder(_objFile, std::string(1, std::filesystem::path::preferred_separator) + "3D");
-            rc = true;
         }
+
+        _objFile = ctx->MoveToShowFolder(_objFile, std::string(1, std::filesystem::path::preferred_separator) + "3D");
+        rc = true;
     }
     return BaseObject::CleanupFileLocations(ctx) || rc;
 }

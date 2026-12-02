@@ -69,6 +69,7 @@ class OtherSettingsPanel: public wxPanel
 		wxChoice* GraphicsBackendChoice = nullptr;
 		// hand-added outside the wxSmith guards
 		wxChoice* Choice_DuplicateGroups = nullptr;
+		wxCheckBox* CollaborationCheckBox = nullptr;
 
         virtual bool TransferDataFromWindow() override;
         virtual bool TransferDataToWindow() override;

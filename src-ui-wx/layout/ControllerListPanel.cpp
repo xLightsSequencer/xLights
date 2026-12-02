@@ -513,7 +513,14 @@ void ControllerListPanel::SelectController(const std::string& name, bool dropMod
 }
 
 bool ControllerListPanel::NetworkChangesAllowed() const {
-    return !_frame->GetOutputManager()->IsOutputting() && !_frame->GetCurrentDir().empty();
+    return !_frame->GetOutputManager()->IsOutputting() && !_frame->GetCurrentDir().empty() && !_frame->IsLayoutLocked();
+}
+
+wxString ControllerListPanel::NetworkChangesBlockedReason() const {
+    if (_frame->IsLayoutLocked()) {
+        return _frame->GetLayoutLockReason();
+    }
+    return "Properties cannot be edited when outputting to lights.";
 }
 
 void ControllerListPanel::OnControllerFilterCancelBtn(wxCommandEvent& event) {
@@ -950,15 +957,11 @@ void ControllerListPanel::OnPopup(wxCommandEvent& event) {
                 if (targetIp.empty()) {
                     targetIp = c->GetIP();
                 }
-                if (!targetIp.empty() && targetIp != "MULTICAST") {
+                if (!targetIp.empty() && targetIp != "MULTICAST" && !_frame->RefuseIfCollabHostOnly("upload to controllers", this)) {
                     _layoutPanel->UnSelectAllModels();
                     _frame->RecalcModels();
 
-                    if (_frame->mSavedChangeCount != _frame->_sequenceElements.GetChangeCount()) {
-                        if (wxMessageBox("Open sequence has not been saved. If you plan on uploading it to FPP then it needs to be saved. Do you want to save it now?", "Save Sequence", wxYES_NO | wxCENTRE, _frame) == wxYES) {
-                            _frame->SaveSequence();
-                        }
-                    }
+                    _frame->OfferSaveBeforeUpload(_frame);
 
                     FPPConnectDialog dlg(_frame, _frame->GetOutputManager(), targetIp);
                     dlg.ShowModal();
@@ -1175,6 +1178,11 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
     _ledPingBitmaps = CreateControllerLedBitmaps(20);
     _ledPing = new wxStaticBitmap(_propsPanel, wxID_ANY, _ledPingBitmaps.gray, wxDefaultPosition, FromDIP(wxSize(20, 20)));
     _ledPing->Disable();
+    _ledPing->SetToolTip("Controller status - click to check now");
+    _ledPing->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent& e) {
+        _frame->PingControllerAsync(GetFirstSelectedController());
+        e.Skip();
+    });
     leftColSizer->Add(_ledPing, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 2);
 
     _btnAddController = new wxButton(_propsPanel, wxID_ANY, "Add");
@@ -1266,7 +1274,6 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
         }
     });
     _btnOpen->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-        if (!NetworkChangesAllowed()) return;
         auto controller = GetFirstSelectedController();
         if (controller != nullptr && controller->GetIP() != "") {
             if (controller->GetFPPProxy() != "" && controller->GetFPPProxy() != controller->GetIP()) {
@@ -1277,7 +1284,6 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
         }
     });
     _btnOpenProxy->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-        if (!NetworkChangesAllowed()) return;
         auto controller = GetFirstSelectedController();
         if (controller != nullptr && controller->GetFPPProxy() != "") {
             ::wxLaunchDefaultBrowser("http://" + controller->GetFPPProxy());
@@ -1343,7 +1349,7 @@ void ControllerListPanel::UpdateControllerProperties() {
         _btnOpen->Enable(false);
         bool showOpenProxy = (om->GetGlobalFPPProxy() != "");
         _btnOpenProxy->Show(showOpenProxy);
-        _btnOpenProxy->Enable(NetworkChangesAllowed() && showOpenProxy);
+        _btnOpenProxy->Enable(showOpenProxy);
 
         wxPGProperty* p = _propGrid->Append(new wxBoolProperty("Controller Sync", "ControllerSync", _frame->E131Sync()));
         p->SetEditor("CheckBox");
@@ -1372,7 +1378,7 @@ void ControllerListPanel::UpdateControllerProperties() {
         _propGrid->Append(new wxStringProperty("Global FPP Proxy", "GlobalFPPProxy", om->GetGlobalFPPProxy()));
 
         if (!NetworkChangesAllowed()) {
-            _propGrid->SetToolTip("Properties cannot be edited when outputting to lights.");
+            _propGrid->SetToolTip(NetworkChangesBlockedReason());
             auto it = _propGrid->GetIterator(wxPG_ITERATE_ALL, nullptr);
             while (!it.AtEnd()) {
                 auto* prop = it.GetProperty();
@@ -1390,6 +1396,7 @@ void ControllerListPanel::UpdateControllerProperties() {
 
             _ledPing->Enable();
             RefreshPingIndicator(controller);
+            _frame->PingControllerAsync(controller);
 
             bool allowed = NetworkChangesAllowed();
             _btnVisualise->Enable(allowed && usingip == 1 && controller->CanVisualise());
@@ -1408,7 +1415,7 @@ void ControllerListPanel::UpdateControllerProperties() {
             }
 
             _btnUploadOutput->Enable(allowed && usingip == 1 && _frame->ControllerSupportsOutputUpload(controller));
-            _btnOpen->Enable(allowed && eth != nullptr && eth->GetIP() != "MULTICAST" && eth->GetIP() != "" && (caps == nullptr || !caps->NoWebUI()));
+            _btnOpen->Enable(eth != nullptr && eth->GetIP() != "MULTICAST" && eth->GetIP() != "" && (caps == nullptr || !caps->NoWebUI()));
 
             // Whether to show "Open Proxy" only depends on whether a proxy is configured, not
             // whether it currently resolves/responds - checking reachability here would mean
@@ -1419,7 +1426,7 @@ void ControllerListPanel::UpdateControllerProperties() {
             bool showOpenProxy = (eth != nullptr && !eth->GetControllerFPPProxy().empty()) ||
                                   (om->GetGlobalFPPProxy() != "" && (eth == nullptr || eth->GetIP() != om->GetGlobalFPPProxy()));
             _btnOpenProxy->Show(showOpenProxy);
-            _btnOpenProxy->Enable(allowed && showOpenProxy);
+            _btnOpenProxy->Enable(showOpenProxy);
 
             if (!_adapter || _adapter->GetController() != controller) {
                 _propGrid->Clear();
@@ -1478,7 +1485,7 @@ void ControllerListPanel::UpdateControllerProperties() {
                 if (controller->IsFromBase()) {
                     _propGrid->SetToolTip("This controller comes from the base folder and its properties cannot be edited.");
                 } else {
-                    _propGrid->SetToolTip("Properties cannot be edited when outputting to lights.");
+                    _propGrid->SetToolTip(NetworkChangesBlockedReason());
                 }
                 auto it = _propGrid->GetIterator(wxPG_ITERATE_ALL, nullptr);
                 while (!it.AtEnd()) {
@@ -1551,6 +1558,9 @@ void ControllerListPanel::OnControllerPropertyGridChange(wxPropertyGridEvent& ev
     if (!NetworkChangesAllowed()) {
         return;
     }
+    // A ping thread may be using this controller's outputs, and some edits
+    // (e.g. Protocol) delete and recreate them.
+    _frame->waitForPingsToComplete();
     wxString name = event.GetPropertyName();
     auto* om = _frame->GetOutputManager();
     auto* omm = _frame->GetOutputModelManager();

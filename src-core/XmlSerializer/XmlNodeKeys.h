@@ -113,6 +113,8 @@ namespace XmlNodeKeys {
     constexpr auto NodeNamesAttribute       = "NodeNames";
     constexpr auto StrandNamesAttribute     = "StrandNames";
     constexpr auto ShadowModelAttribute     = "ShadowModelFor";
+    constexpr auto MotionParentAttribute    = "MotionParent";
+    constexpr auto MotionParentPartAttribute = "MotionParentPart";
     constexpr auto ControllerAttribute      = "Controller";
     constexpr auto VisibilityAttribute      = "Visibility";
     constexpr auto ShowLabelAttribute       = "ShowLabel";
@@ -200,6 +202,53 @@ namespace XmlNodeKeys {
     constexpr auto DmxBeamWidthAttribute   = "DmxBeamWidth";    // old MH model
     constexpr auto DmxStyleAttribute       = "DmxStyle";        // old MH model
     constexpr auto HideBodyAttribute       = "HideBody";        // old MH model
+
+    // DMX Emitter (fountain, cold spark, ...) Attributes
+    constexpr auto EmitterHeadsAttribute          = "EmitterHeads";
+    constexpr auto EmitterHeight16BitAttribute    = "EmitterHeight16Bit";
+    constexpr auto EmitterChannelLayoutAttribute  = "EmitterChannelLayout";
+    constexpr auto EmitterArrangementAttribute    = "EmitterArrangement";
+    constexpr auto EmitterMaxHeightAttribute      = "EmitterMaxHeight";
+    constexpr auto EmitterHeightGammaAttribute    = "EmitterHeightGamma";
+    constexpr auto EmitterHeightStartAttribute    = "EmitterHeightStart";
+    constexpr auto EmitterHeightMaxAttribute      = "EmitterHeightMax";
+    constexpr auto EmitterResponseAttribute       = "EmitterResponse";
+    constexpr auto EmitterSprayAngleAttribute     = "EmitterSprayAngle";
+    constexpr auto EmitterFixedTiltAttribute      = "EmitterFixedTilt";
+    constexpr auto EmitterFixedPanAttribute       = "EmitterFixedPan";
+    constexpr auto EmitterAimPatternAttribute     = "EmitterAimPattern";
+    constexpr auto EmitterPanChannelAttribute     = "EmitterPanChannel";
+    constexpr auto EmitterTiltChannelAttribute    = "EmitterTiltChannel";
+    constexpr auto EmitterPanRangeAttribute       = "EmitterPanRange";
+    constexpr auto EmitterTiltRangeAttribute      = "EmitterTiltRange";
+    constexpr auto EmitterMotionResponseAttribute = "EmitterMotionResponse";
+    constexpr auto FountainValveAttribute         = "FountainValve";
+    constexpr auto FountainMinValveCycleAttribute = "FountainMinValveCycle";
+    constexpr auto FountainMinPumpRestartAttribute = "FountainMinPumpRestart";
+    constexpr auto FountainColorAttribute         = "FountainColor";
+    constexpr auto FountainStreamAttribute        = "FountainStream";
+    constexpr auto FountainSplashAttribute        = "FountainSplash";
+    constexpr auto ColdSparkArmAttribute          = "ColdSparkArm";
+    constexpr auto ColdSparkBurnTimeAttribute     = "ColdSparkBurnTime";
+    constexpr auto ColdSparkWarmUpAttribute       = "ColdSparkWarmUp";
+    constexpr auto ColdSparkArmMinAttribute       = "ColdSparkArmMin";
+    constexpr auto ColdSparkArmMaxAttribute       = "ColdSparkArmMax";
+    constexpr auto ColdSparkArmOnAttribute        = "ColdSparkArmOn";
+    constexpr auto SmokeStyleAttribute            = "SmokeStyle";
+    constexpr auto SmokeMaxRunAttribute           = "SmokeMaxRun";
+    constexpr auto CO2MinValveCycleAttribute      = "CO2MinValveCycle";
+    constexpr auto CO2MaxBlastAttribute           = "CO2MaxBlast";
+    constexpr auto FlameFireModeAttribute         = "FlameFireMode";
+    constexpr auto FlameSafetyAttribute           = "FlameSafety";
+    constexpr auto FlameSafetyMinAttribute        = "FlameSafetyMin";
+    constexpr auto FlameSafetyMaxAttribute        = "FlameSafetyMax";
+    constexpr auto FlameSafetyOnAttribute         = "FlameSafetyOn";
+    constexpr auto FlameStyleAttribute            = "FlameStyle";
+    constexpr auto FlameBurnOffAttribute          = "FlameBurnOff";
+    constexpr auto FlameRiseAttribute             = "FlameRise";
+    constexpr auto FlameMaxBurnAttribute          = "FlameMaxBurn";
+    constexpr auto FlameMaxDutyAttribute          = "FlameMaxDuty";
+    constexpr auto FlameRequireSafetyAttribute    = "FlameRequireSafety";
 
     // DmxColorAbilityRGB Attributes
     constexpr auto DmxRedChannelAttribute   = "DmxRedChannel";
@@ -456,6 +505,11 @@ namespace XmlNodeKeys {
     constexpr auto DmxMovingHeadAdvType = "DmxMovingHeadAdv";
     constexpr auto DmxFloodAreaType     = "DmxFloodArea";
     constexpr auto DmxFloodlightType    = "DmxFloodlight";
+    constexpr auto DmxFountainType      = "DmxFountain";
+    constexpr auto DmxColdSparkType     = "DmxColdSpark";
+    constexpr auto DmxFlameType         = "DmxFlame";
+    constexpr auto DmxCO2Type           = "DmxCO2";
+    constexpr auto DmxSmokeType         = "DmxSmoke";
     constexpr auto DmxGeneralType       = "DmxGeneral";
     constexpr auto DmxServoType         = "DmxServo";
     constexpr auto DmxServo3dType       = "DmxServo3d";

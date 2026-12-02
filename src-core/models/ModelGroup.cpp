@@ -12,6 +12,8 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <set>
 #include <vector>
 
 #include "ModelGroup.h"
@@ -82,20 +84,20 @@ Model* ModelGroup::GetFirstModel() const
 std::list<Model*> ModelGroup::GetFlatModels(bool removeDuplicates, bool activeOnly) const
 {
     std::list<Model*> res;
+    std::set<const ModelGroup*> visited;
+    visited.insert(this);
 
-    for (const auto& it : modelNames) {
-        Model* m = modelManager[it];
-        if (m != nullptr) {
+    std::function<void(const ModelGroup*)> flatten = [&](const ModelGroup* group) {
+        for (const auto& it : group->modelNames) {
+            Model* m = modelManager[it];
+            if (m == nullptr) {
+                continue;
+            }
             if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 auto mg = dynamic_cast<ModelGroup*>(m);
-                if (mg != nullptr) {
-                    for (const auto& it : mg->GetFlatModels(removeDuplicates, activeOnly)) {
-                        if (!removeDuplicates || (std::find(begin(res), end(res), it) == end(res))) {
-                            if (!activeOnly || m->IsActive()) {
-                                res.push_back(it);
-                            }
-                        }
-                    }
+                if (mg != nullptr && visited.insert(mg).second) {
+                    flatten(mg);
+                    visited.erase(mg);
                 }
             } else if (!removeDuplicates || (std::find(begin(res), end(res), m) == end(res))) {
                 if (!activeOnly || m->IsActive()) {
@@ -103,7 +105,8 @@ std::list<Model*> ModelGroup::GetFlatModels(bool removeDuplicates, bool activeOn
                 }
             }
         }
-    }
+    };
+    flatten(this);
     return res;
 }
 
@@ -187,6 +190,11 @@ bool ModelGroup::DirectlyContainsModel(std::string const& m) const
     return std::find(modelNames.begin(), modelNames.end(), m) != modelNames.end();
 }
 
+static bool IsModelOrSubmodelName(const std::string& fullName, const std::string& name)
+{
+    return fullName == name || (fullName.size() > name.size() && fullName[name.size()] == '/' && StartsWith(fullName, name));
+}
+
 bool ModelGroup::ContainsModelOrSubmodel(const Model* m) const
 {
     EnsureModelsCurrent();
@@ -204,7 +212,7 @@ bool ModelGroup::ContainsModelOrSubmodel(const Model* m) const
                 // already seen this group so dont follow
             }
         } else {
-            if (StartsWith((*it)->GetFullName(), m->GetName())) {
+            if (IsModelOrSubmodelName((*it)->GetFullName(), m->GetName())) {
                 found = true;
             }
         }
@@ -296,7 +304,7 @@ bool ModelGroup::ContainsModelOrSubmodel(const Model* m, std::list<const Model*>
                 // already seen this group so dont follow
             }
         } else {
-            if (StartsWith(it->GetFullName(), m->GetName())) {
+            if (IsModelOrSubmodelName(it->GetFullName(), m->GetName())) {
                 found = true;
                 break;
             }
@@ -312,7 +320,7 @@ bool ModelGroup::OnlyContainsModel(const std::string& name) const
     if (modelNames.size() == 0) return false;
 
     for (const auto& it : modelNames) {
-        if (!StartsWith(it, name)) return false;
+        if (!IsModelOrSubmodelName(it, name)) return false;
     }
     return true;
 }
@@ -479,7 +487,7 @@ namespace {
     };
 }
 
-void LoadRenderBufferNodes(Model *m, const std::string &type, const std::string &camera, std::vector<NodeBaseClassPtr> &newNodes, int &bufferWi, int &bufferHi, int stagger) {
+static void LoadRenderBufferNodes(Model *m, const std::string &type, const std::string &camera, std::vector<NodeBaseClassPtr> &newNodes, int &bufferWi, int &bufferHi, int stagger, std::set<const ModelGroup*>& visiting) {
 
     if (m == nullptr) return;
 
@@ -493,18 +501,26 @@ void LoadRenderBufferNodes(Model *m, const std::string &type, const std::string 
     {
         ModelGroup *g = dynamic_cast<ModelGroup*>(m);
         if (g != nullptr) {
-            for (const auto& it : g->ActiveModels()) {
-                LoadRenderBufferNodes(it, type, camera, newNodes, bufferWi, bufferHi, stagger);
+            if (visiting.insert(g).second) {
+                for (const auto& it : g->ActiveModels()) {
+                    LoadRenderBufferNodes(it, type, camera, newNodes, bufferWi, bufferHi, stagger, visiting);
+                }
+                visiting.erase(g);
             }
         }
         else {
-            m->InitRenderBufferNodes(type, camera, "None", newNodes, bufferWi, bufferHi, stagger);
+            m->InitGroupMemberNodes(type, camera, "None", newNodes, bufferWi, bufferHi, stagger);
         }
     }
     else
     {
-        m->InitRenderBufferNodes(type, camera, "None", newNodes, bufferWi, bufferHi, stagger);
+        m->InitGroupMemberNodes(type, camera, "None", newNodes, bufferWi, bufferHi, stagger);
     }
+}
+
+void LoadRenderBufferNodes(Model *m, const std::string &type, const std::string &camera, std::vector<NodeBaseClassPtr> &newNodes, int &bufferWi, int &bufferHi, int stagger) {
+    std::set<const ModelGroup*> visiting;
+    LoadRenderBufferNodes(m, type, camera, newNodes, bufferWi, bufferHi, stagger, visiting);
 }
 
 int ModelGroup::GetGridSize() const
@@ -512,24 +528,24 @@ int ModelGroup::GetGridSize() const
     return m_gridSize;
 }
 
-int ModelGroup::GetXCentreOffset() const
+float ModelGroup::GetXCentreOffset() const
 {
     return m_xCentreOffset;
 }
 
-int ModelGroup::GetYCentreOffset() const
+float ModelGroup::GetYCentreOffset() const
 {
     return m_yCentreOffset;
 }
 
 void ModelGroup::SetXCentreOffset( float cx )
 {
-    m_xCentreOffset = static_cast<int>(cx);
+    m_xCentreOffset = cx;
 }
 
 void ModelGroup::SetYCentreOffset( float cy )
 {
-    m_yCentreOffset = static_cast<int>(cy);
+    m_yCentreOffset = cy;
 }
 
 std::string ModelGroup::GetDefaultCamera() const
@@ -833,8 +849,8 @@ bool ModelGroup::RebuildBuffers() {
                 offsetY = ((cy - ((xminy + xmaxy) / 2.0)) * 2000.0) / (xmaxy - xminy);
             }
         } else {
-            offsetX = GetXCentreOffset();
-            offsetY = GetYCentreOffset();
+            offsetX = static_cast<int>(GetXCentreOffset());
+            offsetY = static_cast<int>(GetYCentreOffset());
         }
 
         int offx = (offsetX * BufferWi) / 1000;
@@ -967,17 +983,25 @@ void ModelGroup::AddModel(const std::string &name) {
     ResetModels();
 }
 
-void ModelGroup::ModelRemoved(const std::string &oldName) {
-    std::string trimmedOldName = Trim(oldName);
+bool ModelGroup::MemberGoesWithModel(const std::string& member, const std::string& name) {
+    // Submodel references are stored as "BaseName/SubModel" (see ModelRenamed
+    // for the same base-name extraction).
+    std::string trimmedName = Trim(name);
+    std::string trimmed = Trim(member);
+    std::string base = trimmed.substr(0, trimmed.find('/'));
+    return trimmed == trimmedName || base == trimmedName;
+}
 
-    // Remove all instances of the model from modelNames, including submodel
-    // references stored as "BaseName/SubModel" (see ModelRenamed for the
-    // same base-name extraction).
+bool ModelGroup::ListsModelOrSubmodelOf(const std::string& name) const {
+    return std::any_of(modelNames.begin(), modelNames.end(), [&](const std::string& m) { return MemberGoesWithModel(m, name); });
+}
+
+void ModelGroup::ModelRemoved(const std::string &oldName) {
+    // Remove all instances of the model from modelNames, including its
+    // submodel references.
     auto it = modelNames.begin();
     while (it != modelNames.end()) {
-        std::string trimmed = Trim(*it);
-        std::string base = trimmed.substr(0, trimmed.find('/'));
-        if (trimmed == trimmedOldName || base == trimmedOldName) {
+        if (MemberGoesWithModel(*it, oldName)) {
             it = modelNames.erase(it);
         } else {
             ++it;
@@ -1156,6 +1180,18 @@ void ModelGroup::GetBufferSize(const std::string &tp, const std::string &camera,
             totWid += m->GetDefaultBufferWi();
             totHi += m->GetDefaultBufferHt();
             maxStrandLen = std::max(maxStrandLen, bh);
+        } else if (m != nullptr && m->IsActive() && m->GetGroupHeadCount() > 0) {
+            // One slot per head: a strand of one pixel each.
+            const int heads = m->GetGroupHeadCount();
+            models++;
+            strands += heads;
+            total += heads;
+            maxNodes = std::max(maxNodes, (size_t)heads);
+            maxStrandLen = std::max(maxStrandLen, 1);
+            maxWid = std::max(maxWid, heads);
+            maxHi = std::max(maxHi, 1);
+            totWid += heads;
+            totHi += 1;
         } else if (m != nullptr && m->IsActive()) {
             models++;
             strands += m->GetNumStrands();
@@ -1265,6 +1301,29 @@ static inline void SetCoords(NodeBaseClass::CoordStruct &it2, int x, int y, int 
 //    assert(mgNodesDefault.size() == totalSingleLine);
 //}
 
+// Places a member's nodes (from `start`, `memberWi` wide) on the end of a
+// single-line group buffer `bufferWi` wide: one pixel per node, or one per
+// head for a member whose nodes share head slots.
+static void AppendSingleLine(const Model* m, std::vector<NodeBaseClassPtr>& nodes, int start, int memberWi, int& bufferWi) {
+    if (m->GetGroupHeadCount() > 0) {
+        for (int n = start; n < (int)nodes.size(); ++n) {
+            for (auto& it2 : nodes[n]->Coords) {
+                it2.bufX += bufferWi;
+                it2.bufY = 0;
+            }
+        }
+        bufferWi += memberWi;
+        return;
+    }
+    for (int n = start; n < (int)nodes.size(); ++n) {
+        for (auto& it2 : nodes[n]->Coords) {
+            it2.bufX = bufferWi;
+            it2.bufY = 0;
+        }
+        bufferWi++;
+    }
+}
+
 void ModelGroup::InitRenderBufferNodes(const std::string& tp,
                                        const std::string& camera,
                                        const std::string& transform,
@@ -1289,15 +1348,20 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
             if (m != nullptr && m->IsActive()) {
                 int start = (int)Nodes.size();
                 int x, y;
-                m->InitRenderBufferNodes("Default", "2D", "None", Nodes, x, y, stagger);
+                m->InitGroupMemberNodes("Default", "2D", "None", Nodes, x, y, stagger);
+                const bool perHead = m->GetGroupHeadCount() > 0;
                 y = 0;
                 while (start < (int)Nodes.size()) {
                     for (auto& it2 : Nodes[start]->Coords) {
+                        const int slot = perHead ? it2.bufX : y;
                         it2.bufX = BufferWi;
-                        it2.bufY = y;
+                        it2.bufY = slot;
                     }
                     y++;
                     start++;
+                }
+                if (perHead) {
+                    y = x;
                 }
                 if (y > BufferHt) {
                     BufferHt = y;
@@ -1314,7 +1378,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
             if (m != nullptr && m->IsActive()) {
                 int start = (int)Nodes.size();
                 int x, y;
-                m->InitRenderBufferNodes("Default", "2D", "None", Nodes, x, y, stagger);
+                m->InitGroupMemberNodes("Default", "2D", "None", Nodes, x, y, stagger);
                 while (start < (int)Nodes.size()) {
                     for (auto& it2 : Nodes[start]->Coords) {
                         it2.bufX = it2.bufX + modelX;
@@ -1351,7 +1415,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
             if (m != nullptr && m->IsActive()) {
                 int start = (int)Nodes.size();
                 int x, y;
-                m->InitRenderBufferNodes("Default", "2D", "None", Nodes, x, y, stagger);
+                m->InitGroupMemberNodes("Default", "2D", "None", Nodes, x, y, stagger);
                 while (start < (int)Nodes.size()) {
                     for (auto& it2 : Nodes[start]->Coords) {
                         it2.bufY = it2.bufY + modelY;
@@ -1394,7 +1458,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
                 if (m != nullptr && m->IsActive()) {
                     int start = (int)Nodes.size();
                     int x, y;
-                    m->InitRenderBufferNodes("Default", "2D", "None", Nodes, x, y, stagger);
+                    m->InitGroupMemberNodes("Default", "2D", "None", Nodes, x, y, stagger);
                     while (start < (int)Nodes.size()) {
                         for (auto& it2 : Nodes[start]->Coords) {
                             it2.bufX = (double)it2.bufX * ((double)modBufferWi / (double)x) + (double)modelX;
@@ -1422,7 +1486,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
                 if (m != nullptr && m->IsActive()) {
                     int start = (int)Nodes.size();
                     int x, y;
-                    m->InitRenderBufferNodes("Default", "2D", "None", Nodes, x, y, stagger);
+                    m->InitGroupMemberNodes("Default", "2D", "None", Nodes, x, y, stagger);
                     while (start < (int)Nodes.size()) {
                         for (auto& it2 : Nodes[start]->Coords) {
                             it2.bufX = (double)it2.bufX * ((double)BufferWi / (double)x);
@@ -1441,15 +1505,20 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
             if (m != nullptr && m->IsActive()) {
                 int start = (int)Nodes.size();
                 int x, y;
-                m->InitRenderBufferNodes("Default", "2D", "None", Nodes, x, y, stagger);
+                m->InitGroupMemberNodes("Default", "2D", "None", Nodes, x, y, stagger);
+                const bool perHead = m->GetGroupHeadCount() > 0;
                 y = 0;
                 while (start < (int)Nodes.size()) {
                     for (auto& it2 : Nodes[start]->Coords) {
+                        const int slot = perHead ? it2.bufX : y;
                         it2.bufY = BufferHt;
-                        it2.bufX = y;
+                        it2.bufX = slot;
                     }
                     y++;
                     start++;
+                }
+                if (perHead) {
+                    y = x;
                 }
                 if (y > BufferWi) {
                     BufferWi = y;
@@ -1467,7 +1536,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
                 int start = (int)Nodes.size();
                 int x = 0;
                 int y = 0;
-                m->InitRenderBufferNodes("As Pixel", "2D", "None", Nodes, x, y, stagger);
+                m->InitGroupMemberNodes("As Pixel", "2D", "None", Nodes, x, y, stagger);
                 while (start < (int)Nodes.size()) {
                     for (auto& it2 : Nodes[start]->Coords) {
                         it2.bufY = 0;
@@ -1540,7 +1609,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
             } else if (m != nullptr && m->IsActive()) {
                 int bw, bh;
                 bw = bh = 0;
-                m->InitRenderBufferNodes(type, "2D", "None", Nodes, bw, bh, stagger);
+                m->InitGroupMemberNodes(type, "2D", "None", Nodes, bw, bh, stagger);
                 for (int x = startBM; x < (int)Nodes.size(); x++) {
                     for (auto& it2 : Nodes[x]->Coords) {
                         if (horiz) {
@@ -1577,15 +1646,8 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
                 if (!m->IsActive()) continue;
                 int start = (int)Nodes.size();
                 int x, y;
-                m->InitRenderBufferNodes("Single Line", "2D", "None", Nodes, x, y, stagger);
-                while (start < (int)Nodes.size()) {
-                    for (auto& it2 : Nodes[start]->Coords) {
-                        it2.bufX = BufferWi;
-                        it2.bufY = 0;
-                    }
-                    start++;
-                    BufferWi++;
-                }
+                m->InitGroupMemberNodes("Single Line", "2D", "None", Nodes, x, y, stagger);
+                AppendSingleLine(m, Nodes, start, x, BufferWi);
             }
         } else {
             for (const auto& it : modelNames) {
@@ -1593,15 +1655,8 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
                 if (m != nullptr && m->IsActive()) {
                     int start = (int)Nodes.size();
                     int x, y;
-                    m->InitRenderBufferNodes("Single Line", "2D", "None", Nodes, x, y, stagger);
-                    while (start < (int)Nodes.size()) {
-                        for (auto& it2 : Nodes[start]->Coords) {
-                            it2.bufX = BufferWi;
-                            it2.bufY = 0;
-                        }
-                        start++;
-                        BufferWi++;
-                    }
+                    m->InitGroupMemberNodes("Single Line", "2D", "None", Nodes, x, y, stagger);
+                    AppendSingleLine(m, Nodes, start, x, BufferWi);
                 }
             }
         }
@@ -1619,7 +1674,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
             if (m != nullptr && m->IsActive()) {
                 int start = (int)Nodes.size();
                 int bw, bh;
-                m->InitRenderBufferNodes("Default", "2D", "None", Nodes, bw, bh, stagger);
+                m->InitGroupMemberNodes("Default", "2D", "None", Nodes, bw, bh, stagger);
                 if (bw != BufferWi || bh != BufferHt) {
                     //need to either scale or center
                     int offx = (BufferWi - bw) / 2;

@@ -18,11 +18,14 @@
 #include "utils/JobPool.h"
 #include "render/RenderCache.h"
 #include "render/RenderEngine.h"
+#include "render/RemoteRenderScheduler.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceViewManager.h"
 #include "render/SequenceData.h"
 #include "render/SequenceFile.h"
 #include "render/ViewpointMgr.h"
+#include "utils/LayoutLock.h"
+#include "utils/LayoutRenameHints.h"
 #include "effects/EffectManager.h"
 #include "effects/EffectPresetManager.h"
 
@@ -52,7 +55,12 @@ public:
         AllModels(&_outputManager, static_cast<RenderContext*>(this)),
         AllObjects(static_cast<RenderContext*>(this)),
         jobPool("RenderPool"),
-        _sequenceElements(static_cast<RenderContext*>(this)) {}
+        _sequenceElements(static_cast<RenderContext*>(this)) {
+        _outputManager.SetLayoutLock(&_layoutLock);
+        AllModels.SetLayoutLock(&_layoutLock);
+        AllObjects.SetLayoutLock(&_layoutLock);
+        ApplyLayoutLockFromEnvironment();
+    }
     ~xLightsShowContext() override;
 
     // The render engine (and other managers) hold a back-reference to this
@@ -65,6 +73,12 @@ public:
     // ---- managers (pulled up out of xLightsFrame / iPadRenderContext) ----
     // Declaration order matters: AllModels/AllObjects take &_outputManager and
     // the RenderContext* (this) in their constructors.
+private:
+    // Before the managers: they hold a pointer to it until they are destroyed.
+    LayoutLock _layoutLock;
+    LayoutLock _sequenceSettingsLock;
+
+public:
     OutputManager _outputManager;
     OutputModelManager _outputModelManager;
     ModelManager AllModels;
@@ -109,6 +123,50 @@ public:
     // "Per Preview" 3D effect rendering via GetNamedCamera3D.
     ViewpointMgr viewpoint_mgr;
 
+    // The rename hints kept in the layout file's <renames> section (see
+    // LayoutRenameHints). Loaded with the layout; every host writes them back.
+    LayoutRenameHints _renameHints;
+    // Moves the renames the model, view object and controller managers queued
+    // since the last call into _renameHints, then prunes it. Run when building
+    // the layout file to write.
+    void CollectRenameHints();
+
+    // ---- Layout lock (collaboration session) ----
+    // While set, every peer treats the layout (models, groups, submodels,
+    // faces, states, view objects, views), controller setup and sequence
+    // settings as read-only; sequence editing is untouched. The model, view
+    // object and output managers refuse their deletes, renames and the
+    // controller save themselves; hosts disable their editors, show
+    // GetLayoutLockReason() and check RefusesLayoutWrite() before writing
+    // xlights_rgbeffects.xml. Session start/end turns it on/off; for testing,
+    // XL_COLLAB_LAYOUT_LOCK=1 in the environment sets it at construction.
+    void SetCollaborationLock(bool locked, const std::string& reason = std::string());
+    bool IsLayoutLocked() const override { return _layoutLock.IsLocked(); }
+    // Empty when not locked.
+    std::string GetLayoutLockReason() const { return _layoutLock.GetReason(); }
+    // For a host's layout-file save: true (and logged) while locked. Autosave
+    // copies and backups are not the layout file and need not ask.
+    bool RefusesLayoutWrite(const char* what) const { return LayoutLock::Refuses(&_layoutLock, what); }
+    // The sequence settings (timing, media, frame rate, ...) alone: a session
+    // that edits the layout live keeps them frozen while the layout is open.
+    // The layout lock freezes them too.
+    void SetSequenceSettingsLock(bool locked, const std::string& reason = std::string());
+    bool IsSequenceSettingsLocked() const { return _layoutLock.IsLocked() || _sequenceSettingsLock.IsLocked(); }
+    // Empty when not locked.
+    std::string GetSequenceSettingsLockReason() const {
+        return _layoutLock.IsLocked() ? _layoutLock.GetReason() : _sequenceSettingsLock.GetReason();
+    }
+    // For the sequence settings editors and setters: true (and logged) while
+    // either lock is on.
+    bool RefusesSequenceSettingsWrite(const char* what) const {
+        return LayoutLock::Refuses(&_layoutLock, what) || LayoutLock::Refuses(&_sequenceSettingsLock, what);
+    }
+    // Runs on the thread that called SetCollaborationLock, after the change,
+    // so the host can refresh its editors. Not called for the environment
+    // switch (a host reads IsLayoutLocked() when it builds its UI). Also runs
+    // after SetSequenceSettingsLock changes it.
+    virtual void OnLayoutLockChanged() {}
+
     OutputManager* GetOutputManager() { return &_outputManager; }
     PreviewCamera* GetNamedCamera3D(const std::string& name) override { return viewpoint_mgr.GetNamedCamera3D(name); }
     OutputModelManager* GetOutputModelManager() override { return &_outputModelManager; }
@@ -135,6 +193,27 @@ public:
     // report the mismatch. wx-free; hosts drive resolution off the result.
     MissingModelScan ScanForMissingModels() const;
 
+    // Renames the rows of models the sequence refers to by a name the layout
+    // no longer has, when the rename hints say (unambiguously) which model or
+    // group that name became and the sequence has no row for it yet. Part of
+    // opening the sequence: no undo step. Runs first in CheckForValidModels,
+    // so only what it could not map reaches the missing-model prompt. Returns
+    // (old name, new name) for each row it renamed; the last open's list
+    // stays in _autoMappedModels for the host's notice.
+    std::vector<std::pair<std::string, std::string>> MapRenamedModels();
+    std::vector<std::pair<std::string, std::string>> _autoMappedModels;
+
+    // For a host that saves xlights_rgbeffects.xml by patching the file on disk
+    // (the iPad) rather than rebuilding it from memory (the desktop): writes the
+    // in-memory layout id of every model, submodel, group, view object and view
+    // onto its record in `root` (matched by name), and of every layout group
+    // `layoutGroupIdForName` knows. Then any record still without an id - or
+    // repeating one - gets a fresh one, which covers records the host does not
+    // hold in memory at all. Run on every write so ids assigned at load reach
+    // the file even for records the save did not otherwise touch.
+    void StampLayoutObjectIds(pugi::xml_node root,
+                              std::function<std::string(const std::string&)> const& layoutGroupIdForName = {}) const;
+
     // The shared "load the sequence's elements from an open SequenceFile" steps,
     // in the one correct order. Every host (desktop frame, iPad, headless) ran
     // these open-coded and each ordering/migration bug (frequency rounding,
@@ -145,7 +224,7 @@ public:
     bool LoadSequenceElements(SequenceFile& file, pugi::xml_document& doc);
 
     // Resolve models the sequence references that aren't in the layout. The base
-    // (headless) just logs them; the desktop overrides with the interactive
+    // (headless, iPad) maps the ones the rename hints know, then logs the rest; the desktop overrides with the interactive
     // remap dialog, the iPad with its own mapping UI. Called from
     // LoadSequenceElements after migration, before PrepareViews.
     virtual void CheckForValidModels();
@@ -213,7 +292,35 @@ public:
     // the lock held: it must not call back into IsRenderDone()/AbortRender().
     void ForEachRenderProgress(const std::function<void(RenderProgressInfo*)>& fn) const;
 
+    // ---- Edits from other participants in a shared session ----
+    // Re-render rows another participant changed (SequenceChange::rows /
+    // startMS / endMS; -1 / -1 for the whole sequence). Rows in or near the
+    // visible range, or in the range being played, render now; the rest wait
+    // for one of the calls below (see RemoteRenderScheduler). Main thread.
+    void MarkRemoteChange(const std::vector<SeqObjectId>& rows, int startMS, int endMS);
+    // The sequencer's visible time range changed. Until a host calls this,
+    // nothing waits.
+    void SetVisibleTimeRange(int startMS, int endMS);
+    // Before the first frame of playback (startMS / endMS < 0: everything),
+    // and when it stops.
+    void RemoteRendersPlaybackStarted(int startMS = -1, int endMS = -1);
+    void RemoteRendersPlaybackStopped();
+    // Call periodically (any interval up to a second or so) with a monotonic
+    // time; renders waiting rows a few at a time once the app has been quiet
+    // and the renderer is idle. True while rows are still waiting.
+    bool RemoteRendersIdle(uint64_t nowMs);
+    // Start rendering everything still waiting (before writing the fseq).
+    void FlushRemoteRenders();
+    RemoteRenderScheduler& GetRemoteRenderScheduler() { return _remoteRenders; }
+
 private:
+    void RenderRemoteRow(SeqObjectId row, int startMS, int endMS, RemoteRenderScheduler::Reason why);
+    RemoteRenderScheduler _remoteRenders{ [this](RemoteRenderScheduler::Row row, int s, int e, RemoteRenderScheduler::Reason why) {
+        RenderRemoteRow(row, s, e, why);
+    } };
+
+    void ApplyLayoutLockFromEnvironment();
+
     // Serializes the drain in IsRenderDone(). Two threads reach it: the host's
     // completion poll and AbortRender() on whichever thread asked for the
     // abort. Unsynchronized, both could pull the same RenderProgressInfo off

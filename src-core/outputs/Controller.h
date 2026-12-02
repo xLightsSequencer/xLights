@@ -45,6 +45,7 @@ protected:
     OutputManager* _outputManager = nullptr;   // we need this from time to time
     bool _dirty = false;                       // dirty means it needs saving
     int _id = 64001;                           // the controller id ... a unique number
+    std::string _objectId;                     // permanent layout record id (utils/LayoutObjectId.h)
     std::string _name;                         // a unique name for the controller
     std::string _description;                  // a description for the controller
     bool _ok = false;                          // controller initiated ok
@@ -97,13 +98,14 @@ public:
     Output* GetOutput(int32_t absoluteChannel, int32_t& startChannel) const;
     const std::list<Output*> &GetOutputs() const { return _outputs; }
     int GetOutputCount() const { return _outputs.size(); }
-    Output* GetFirstOutput() const { return _outputs.front(); }
+    Output* GetFirstOutput() const { return _outputs.empty() ? nullptr : _outputs.front(); }
 
     void DeleteAllOutputs();
 
     int32_t GetStartChannel() const;
     int32_t GetEndChannel() const;
     int32_t GetChannels() const;
+    // 1-based inclusive channel range; true if it overlaps this controller
     bool ContainsChannels(uint32_t start, uint32_t end) const;
 
     bool IsDirty() const;
@@ -123,9 +125,12 @@ public:
     }
 
     const std::string& GetName() const { return _name; }
-    void SetName(const std::string& name) { if (_name != name) { _name = name; _dirty = true; } }
+    void SetName(const std::string& name);
 
     virtual int GetId() const { return _id; }
+    // Setting it is not a configuration change: nothing is marked dirty.
+    const std::string& GetObjectId() const { return _objectId; }
+    void SetObjectId(const std::string& id) { _objectId = id; }
     void EnsureUniqueId();
     void EnsureUniqueName();
 

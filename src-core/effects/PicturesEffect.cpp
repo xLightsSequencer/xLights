@@ -349,11 +349,9 @@ bool PicturesEffect::CleanupFileLocations(RenderContext* ctx, SettingsMap &Setti
 {
     bool rc = false;
     std::string file = SettingsMap["E_TEXTCTRL_Pictures_Filename"];
-    if (FileExists(file)) {
-        if (!ctx->IsInShowFolder(file)) {
-            SettingsMap["E_TEXTCTRL_Pictures_Filename"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Images");
-            rc = true;
-        }
+    if (!ctx->IsInShowFolder(file) && FileExists(file)) {
+        SettingsMap["E_TEXTCTRL_Pictures_Filename"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Images");
+        rc = true;
     }
 
     return rc;

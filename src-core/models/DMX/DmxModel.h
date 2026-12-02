@@ -12,6 +12,7 @@
 
 #include "../Model.h"
 
+#include <algorithm>
 #include <memory>
 class DmxBeamAbility;
 class DmxColorAbility;
@@ -54,7 +55,7 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         virtual bool IsDMXModel() const override { return true; }
 
         [[nodiscard]] int GetDmxChannelCount() const { return _dmxChannelCount; }
-        void SetDmxChannelCount(int val) { _dmxChannelCount = val; }
+        void SetDmxChannelCount(int val) { _dmxChannelCount = std::max(0, val); }
         virtual std::list<std::string> CheckModelSettings() override;
 
         [[nodiscard]] virtual std::vector<std::string> GenerateNodeNames() const;
@@ -63,11 +64,17 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         virtual void GetPWMOutputs(std::map<uint32_t, PWMOutput> &channels) const;
         void UpdateChannelCount(int num_channels, bool do_work);
 
+        [[nodiscard]] bool GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const override;
+
     protected:
         virtual void InitModel() override;
 
-        virtual int GetChannelValue( int channel, bool bits16);
-        int GetChannelValue(int channel_coarse, int channel_fine);
+        // Motion of moving part `index` (an entry of GetMotionParts()) in
+        // model-local coordinates, from the current channel values.
+        virtual bool GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) const { return false; }
+
+        virtual int GetChannelValue( int channel, bool bits16) const;
+        int GetChannelValue(int channel_coarse, int channel_fine) const;
         void SetNodeNames(const std::string& default_names, bool force = false);
 
         int _dmxChannelCount = 1;

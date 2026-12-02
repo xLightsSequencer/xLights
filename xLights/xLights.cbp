@@ -18,7 +18,7 @@
 					<Add option="-Wall" />
 					<Add option="-g" />
 					<Add option="-std=gnu++20" />
-					<Add option="`wx-config --version=3.3 --cflags`" />
+					<Add option="`wx-config --version=3.4 --cflags`" />
 					<Add option="`pkg-config --cflags gtk+-3.0`" />
 					<Add option="`pkg-config --cflags libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0`" />
@@ -52,6 +52,7 @@
 					<Add directory="../dependencies/pugixml/src" />
 					<Add directory="../dependencies/spdlog/include" />
 					<Add directory="../dependencies/midifile/include" />
+					<Add directory="../dependencies/mbedtls/include" />
 					<Add directory="../dependencies/liquidfun/liquidfun/Box2D" />
 					<Add option="`sdl2-config --cflags`" />
 				</Compiler>
@@ -59,7 +60,7 @@
 					<Add option="-lGL -lGLU -lglut -ldl -lX11 -lXrandr -lEGL -lcurl" />
 					<Add option="`pkg-config --libs libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`sdl2-config --libs`" />
-					<Add option="`wx-config --version=3.3 --libs std,media,gl,aui,propgrid`" />
+					<Add option="`wx-config --version=3.4 --libs std,media,gl,aui,propgrid`" />
 					<Add option="`pkg-config --libs gtk+-3.0`" />
 					<Add option="`pkg-config --libs gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --libs lua53`" />
@@ -97,7 +98,7 @@
 					<Add option="-ffast-math" />
 					<Add option="-Wall" />
 					<Add option="-std=gnu++20" />
-					<Add option="`wx-config --version=3.3 --cflags`" />
+					<Add option="`wx-config --version=3.4 --cflags`" />
 					<Add option="`pkg-config --cflags gtk+-3.0`" />
 					<Add option="`pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --cflags libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
@@ -131,6 +132,7 @@
 					<Add directory="../dependencies/pugixml/src" />
 					<Add directory="../dependencies/spdlog/include" />
 					<Add directory="../dependencies/midifile/include" />
+					<Add directory="../dependencies/mbedtls/include" />
 					<Add directory="../dependencies/liquidfun/liquidfun/Box2D" />
 					<Add option="`sdl2-config --cflags`" />
 				</Compiler>
@@ -138,7 +140,7 @@
 					<Add option="-lGL -lGLU -lglut -ldl -lX11 -lXrandr -lEGL -lcurl" />
 					<Add option="`pkg-config --libs libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`sdl2-config --libs`" />
-					<Add option="`wx-config --version=3.3 --libs std,media,gl,aui,propgrid`" />
+					<Add option="`wx-config --version=3.4 --libs std,media,gl,aui,propgrid`" />
 					<Add option="`pkg-config --libs gtk+-3.0`" />
 					<Add option="`pkg-config --libs gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --libs lua53`" />
@@ -338,6 +340,45 @@
 		<Unit filename="../src-core/render/DimmingCurve.h" />
 		<Unit filename="../src-ui-wx/color/DimmingCurvePanel.cpp" />
 		<Unit filename="../src-ui-wx/color/DimmingCurvePanel.h" />
+		<Unit filename="../src-core/collab/CollabCommandInfo.cpp" />
+		<Unit filename="../src-core/collab/CollabCommandInfo.h" />
+		<Unit filename="../src-core/collab/CollabController.cpp" />
+		<Unit filename="../src-core/collab/CollabController.h" />
+		<Unit filename="../src-core/collab/CollabDocHash.cpp" />
+		<Unit filename="../src-core/collab/CollabDocHash.h" />
+		<Unit filename="../src-core/collab/CollabFiles.cpp" />
+		<Unit filename="../src-core/collab/CollabFiles.h" />
+		<Unit filename="../src-core/collab/CollabGroup.cpp" />
+		<Unit filename="../src-core/collab/CollabGroup.h" />
+		<Unit filename="../src-core/collab/CollabGroupWire.h" />
+		<Unit filename="../src-core/collab/CollabLayout.cpp" />
+		<Unit filename="../src-core/collab/CollabLayout.h" />
+		<Unit filename="../src-core/collab/CollabManifest.cpp" />
+		<Unit filename="../src-core/collab/CollabManifest.h" />
+		<Unit filename="../src-core/collab/CollabMessages.cpp" />
+		<Unit filename="../src-core/collab/CollabMessages.h" />
+		<Unit filename="../src-core/collab/CollabNet.cpp" />
+		<Unit filename="../src-core/collab/CollabNet.h" />
+		<Unit filename="../src-core/collab/CollabNetPortable.cpp" />
+		<Unit filename="../src-core/collab/CollabNetWire.h" />
+		<Unit filename="../src-core/collab/CollabRoles.cpp" />
+		<Unit filename="../src-core/collab/CollabRoles.h" />
+		<Unit filename="../src-core/collab/CollabSession.cpp" />
+		<Unit filename="../src-core/collab/CollabSession.h" />
+		<Unit filename="../src-core/collab/CollabTlsClient.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="../src-core/collab/CollabTlsConfig.h" />
+		<Unit filename="../src-core/collab/CollabTlsCrypto.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="../src-core/collab/CollabTlsServer.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="../src-core/collab/CollabTransport.cpp" />
+		<Unit filename="../src-core/collab/CollabTransport.h" />
+		<Unit filename="../src-core/collab/CollabUidTable.cpp" />
+		<Unit filename="../src-core/collab/CollabUidTable.h" />
 		<Unit filename="../src-core/discovery/Discovery.cpp" />
 		<Unit filename="../src-core/discovery/Discovery.h" />
 		<Unit filename="../src-ui-wx/setup/DiscoveryAuthDialog.cpp" />
@@ -417,6 +458,17 @@
 		<Unit filename="../src-core/utils/AppCallbacks.h" />
 		<Unit filename="../src-core/utils/JobPool.cpp" />
 		<Unit filename="../src-core/utils/JobPool.h" />
+		<Unit filename="../src-core/utils/LayoutObjectId.cpp" />
+		<Unit filename="../src-core/utils/LayoutObjectId.h" />
+		<Unit filename="../src-core/utils/LayoutRecords.cpp" />
+		<Unit filename="../src-core/utils/LayoutRecords.h" />
+		<Unit filename="../src-core/utils/LayoutRenameHints.cpp" />
+		<Unit filename="../src-core/utils/LayoutRenameHints.h" />
+		<Unit filename="../src-core/utils/LayoutRenameLog.cpp" />
+		<Unit filename="../src-core/utils/LayoutLock.cpp" />
+		<Unit filename="../src-core/utils/LayoutRenameLog.h" />
+		<Unit filename="../src-core/utils/LayoutDirt.h" />
+		<Unit filename="../src-core/utils/LayoutLock.h" />
 		<Unit filename="../src-ui-wx/media/JukeboxPanel.cpp" />
 		<Unit filename="../src-ui-wx/media/JukeboxPanel.h" />
 		<Unit filename="../src-ui-wx/app-shell/KeyBindingEditDialog.cpp" />
@@ -547,6 +599,8 @@
 		<Unit filename="../src-ui-wx/sequencer/RenameTextDialog.h" />
 		<Unit filename="../src-core/render/RenderEngine.cpp" />
 		<Unit filename="../src-core/render/RenderEngine.h" />
+		<Unit filename="../src-core/render/RemoteRenderScheduler.cpp" />
+		<Unit filename="../src-core/render/RemoteRenderScheduler.h" />
 		<Unit filename="../src-core/render/xLightsShowContext.cpp" />
 		<Unit filename="../src-core/render/xLightsShowContext.h" />
 		<Unit filename="../src-core/render/ViewpointMgr.cpp" />
@@ -574,6 +628,8 @@
 		<Unit filename="../src-ui-wx/app-shell/RestoreBackupDialog.h" />
 		<Unit filename="../src-ui-wx/app-shell/SaveChangesDialog.cpp" />
 		<Unit filename="../src-ui-wx/app-shell/SaveChangesDialog.h" />
+		<Unit filename="../src-ui-wx/app-shell/ShowFileMergeDialog.cpp" />
+		<Unit filename="../src-ui-wx/app-shell/ShowFileMergeDialog.h" />
 		<Unit filename="../src-ui-wx/automation/ScriptsDialog.cpp" />
 		<Unit filename="../src-ui-wx/automation/ScriptsDialog.h" />
 		<Unit filename="../src-ui-wx/diagnostics/SearchPanel.cpp" />
@@ -628,6 +684,9 @@
 		<Unit filename="../src-ui-wx/app-shell/TabConvert.cpp" />
 		<Unit filename="../src-ui-wx/app-shell/TabPreview.cpp" />
 		<Unit filename="../src-ui-wx/app-shell/TabSequence.cpp" />
+		<Unit filename="../src-ui-wx/app-shell/Collaboration.cpp" />
+		<Unit filename="../src-ui-wx/app-shell/Collaboration.h" />
+		<Unit filename="../src-ui-wx/app-shell/ShowFileWatch.cpp" />
 		<Unit filename="../src-ui-wx/app-shell/DiscoveryHelpers.cpp" />
 		<Unit filename="../src-ui-wx/app-shell/TabSetup.cpp" />
 		<Unit filename="../src-core/utils/TempFileManager.cpp" />
@@ -640,6 +699,20 @@
 		<Unit filename="../src-ui-wx/sequencer/TopEffectsPanel.h" />
 		<Unit filename="../src-core/utils/ShowGuid.cpp" />
 		<Unit filename="../src-core/utils/ShowGuid.h" />
+		<Unit filename="../src-core/utils/ShowAutosave.cpp" />
+		<Unit filename="../src-core/utils/ShowAutosave.h" />
+		<Unit filename="../src-core/utils/ShowFileGuard.cpp" />
+		<Unit filename="../src-core/utils/ShowFileGuard.h" />
+		<Unit filename="../src-core/utils/ShowFileMerge.cpp" />
+		<Unit filename="../src-core/utils/ShowFileMerge.h" />
+		<Unit filename="../src-core/utils/ShowSaveMerge.cpp" />
+		<Unit filename="../src-core/utils/ShowSaveMerge.h" />
+		<Unit filename="../src-core/utils/ShowConflictedCopies.cpp" />
+		<Unit filename="../src-core/utils/ShowConflictedCopies.h" />
+		<Unit filename="../src-core/utils/ShowPresence.cpp" />
+		<Unit filename="../src-core/utils/ShowPresence.h" />
+		<Unit filename="../src-core/utils/ShowFileWatcher.cpp" />
+		<Unit filename="../src-core/utils/ShowFileWatcher.h" />
 		<Unit filename="../src-core/utils/ShowRedactor.cpp" />
 		<Unit filename="../src-core/utils/ShowRedactor.h" />
 		<Unit filename="../src-core/utils/TraceLog.cpp" />
@@ -716,6 +789,10 @@
 		<Unit filename="../src-core/XmlSerializer/XmlDeserializingObjectFactory.h" />
 		<Unit filename="../src-core/XmlSerializer/LayoutGroupData.h" />
 		<Unit filename="../src-core/XmlSerializer/XmlNodeKeys.h" />
+		<Unit filename="../src-core/XmlSerializer/LayoutRecordPatch.cpp" />
+		<Unit filename="../src-core/XmlSerializer/LayoutRecordPatch.h" />
+		<Unit filename="../src-core/XmlSerializer/XModelFiles.cpp" />
+		<Unit filename="../src-core/XmlSerializer/XModelFiles.h" />
 		<Unit filename="../src-core/XmlSerializer/XmlSerializeFunctions.cpp" />
 		<Unit filename="../src-core/XmlSerializer/XmlSerializeFunctions.h" />
 		<Unit filename="../src-core/XmlSerializer/XmlSerializer.h" />
@@ -1228,6 +1305,20 @@
 		<Unit filename="../src-core/models/DMX/DmxFloodlight.h" />
 		<Unit filename="../src-core/models/DMX/DmxGeneral.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxGeneral.h" />
+		<Unit filename="../src-core/models/DMX/DmxColdSpark.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxColdSpark.h" />
+		<Unit filename="../src-core/models/DMX/DmxEmitter.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxEmitter.h" />
+		<Unit filename="../src-core/models/DMX/DmxFlame.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxFlame.h" />
+		<Unit filename="../src-core/models/DMX/DmxCO2.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxCO2.h" />
+		<Unit filename="../src-core/models/DMX/DmxSmoke.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxSmoke.h" />
+		<Unit filename="../src-core/models/DMX/DmxFountain.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxFountain.h" />
+		<Unit filename="../src-core/models/DMX/EmitterPhysics.cpp" />
+		<Unit filename="../src-core/models/DMX/EmitterPhysics.h" />
 		<Unit filename="../src-core/models/DMX/DmxImage.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxImage.h" />
 		<Unit filename="../src-core/models/DMX/DmxModel.cpp" />
@@ -1443,6 +1534,8 @@
 		<Unit filename="../src-ui-wx/sequencer/DragEffectBitmapButton.h" />
 		<Unit filename="../src-core/render/Effect.cpp" />
 		<Unit filename="../src-core/render/Effect.h" />
+		<Unit filename="../src-core/render/EffectEditCoalescer.cpp" />
+		<Unit filename="../src-core/render/EffectEditCoalescer.h" />
 		<Unit filename="../src-core/render/EffectSymbol.cpp" />
 		<Unit filename="../src-core/render/EffectSymbol.h" />
 		<Unit filename="../src-core/render/EffectSymbolManager.cpp" />
@@ -1455,6 +1548,7 @@
 		<Unit filename="../src-core/render/EffectLayer.h" />
 		<Unit filename="../src-ui-wx/sequencer/ElementLayers.h" />
 		<Unit filename="../src-ui-wx/sequencer/EffectsGrid.cpp" />
+		<Unit filename="../src-ui-wx/sequencer/CollabOverlay.h" />
 		<Unit filename="../src-ui-wx/sequencer/EffectsGrid.h" />
 		<Unit filename="../src-core/render/Element.cpp" />
 		<Unit filename="../src-core/render/Element.h" />
@@ -1466,12 +1560,20 @@
 		<Unit filename="../src-ui-wx/sequencer/RowHeading.h" />
 		<Unit filename="../src-core/render/SequenceElements.cpp" />
 		<Unit filename="../src-core/render/SequenceElements.h" />
+		<Unit filename="../src-core/render/SequenceCommands.cpp" />
+		<Unit filename="../src-core/render/SequenceCommands.h" />
+		<Unit filename="../src-core/render/SequenceElementCommands.cpp" />
+		<Unit filename="../src-core/render/SequenceElementCommands.h" />
+		<Unit filename="../src-core/render/SequenceIds.h" />
+		<Unit filename="../src-core/render/SequenceMutationGuard.h" />
 		<Unit filename="../src-core/render/SongStructureManager.cpp" />
 		<Unit filename="../src-core/render/SongStructureManager.h" />
 		<Unit filename="../src-core/render/SeqMediaMigration.cpp" />
 		<Unit filename="../src-core/render/SeqMediaMigration.h" />
 		<Unit filename="../src-core/render/SequenceMedia.cpp" />
 		<Unit filename="../src-core/render/SequenceMedia.h" />
+		<Unit filename="../src-core/render/SequenceMediaCommands.cpp" />
+		<Unit filename="../src-core/render/SequenceMediaCommands.h" />
 		<Unit filename="../src-core/render/SequenceFaces.cpp" />
 		<Unit filename="../src-core/render/SequenceFaces.h" />
 		<Unit filename="../src-core/render/TextDrawingContext.cpp" />
@@ -1483,6 +1585,12 @@
 		<Unit filename="../src-core/render/UICallbacks.h" />
 		<Unit filename="../src-core/render/UndoManager.cpp" />
 		<Unit filename="../src-core/render/UndoManager.h" />
+		<Unit filename="../src-core/render/CommandExecutor.cpp" />
+		<Unit filename="../src-core/render/CommandExecutor.h" />
+		<Unit filename="../src-core/render/SequenceEditCapture.cpp" />
+		<Unit filename="../src-core/render/SequenceEditCapture.h" />
+		<Unit filename="../src-core/render/SequenceBulkEdits.cpp" />
+		<Unit filename="../src-core/render/SequenceBulkEdits.h" />
 		<Unit filename="../src-ui-wx/sequencer/Waveform.cpp" />
 		<Unit filename="../src-ui-wx/sequencer/Waveform.h" />
 		<Unit filename="../src-ui-wx/sequencer/tabSequencer.cpp" />
@@ -1516,6 +1624,8 @@
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerSerialPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/controllerproperties/OutputPropertyAdapters.cpp" />
 		<Unit filename="../src-ui-wx/controllerproperties/OutputPropertyAdapters.h" />
+		<Unit filename="../src-ui-wx/modelproperties/BulkEditModelPropertiesDialog.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/BulkEditModelPropertiesDialog.h" />
 		<Unit filename="../src-ui-wx/modelproperties/ModelPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/ModelPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/ModelPropertyManager.cpp" />
@@ -1562,6 +1672,18 @@
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxGeneralPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxGeneralPropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxColdSparkPropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxColdSparkPropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxEmitterPropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxEmitterPropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFlamePropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFlamePropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxSmokePropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxSmokePropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxCO2PropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxCO2PropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFountainPropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFountainPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFloodlightPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFloodlightPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxMovingHeadPropertyAdapter.cpp" />
@@ -1594,6 +1716,7 @@
 		<Unit filename="../src-ui-wx/shared/controls/MediaPickerCtrl.h" />
 		<Unit filename="../src-ui-wx/graphics/wxTextDrawingContext.cpp" />
 		<Unit filename="../src-ui-wx/graphics/wxTextDrawingContext.h" />
+		<Unit filename="../src-ui-wx/layout/CollabLayoutOverlay.h" />
 		<Unit filename="../src-ui-wx/layout/ControllerListPanel.cpp" />
 		<Unit filename="../src-ui-wx/layout/ControllerListPanel.h" />
 		<Unit filename="../src-ui-wx/layout/ControllerTreeUtils.cpp" />
@@ -1786,6 +1909,10 @@
 		<Unit filename="../src-ui-wx/wxsmith/xlColorPickerFields.wxs" />
 		<Unit filename="../src-core/render/HeadlessRenderContext.cpp" />
 		<Unit filename="../src-core/render/HeadlessRenderContext.h" />
+		<Unit filename="../src-core/render/ShowMergeApply.cpp" />
+		<Unit filename="../src-core/render/ShowMergeApply.h" />
+		<Unit filename="../src-core/render/ShowFileLiveMerge.cpp" />
+		<Unit filename="../src-core/render/ShowFileLiveMerge.h" />
 		<Unit filename="../src-ui-wx/xLightsApp.cpp" />
 		<Unit filename="../src-ui-wx/xLightsApp.h" />
 		<Unit filename="../src-ui-wx/import_export/xLightsImportChannelMapDialog.cpp" />

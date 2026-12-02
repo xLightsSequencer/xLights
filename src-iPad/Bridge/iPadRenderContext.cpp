@@ -14,6 +14,8 @@
 
 #include "render/Element.h"
 #include "render/EffectLayer.h"
+#include "render/SequenceMutationGuard.h"
+#include "render/SequenceElementCommands.h"
 #include "render/Effect.h"
 #include "render/FSEQFile.h"
 #include "render/FSEQFileIO.h"
@@ -25,6 +27,7 @@
 #include "media/MediaCompatibility.h"
 #include "xLightsVersion.h"
 #include <map>
+#include <sstream>
 #include "effects/ShaderEffect.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
@@ -49,7 +52,11 @@
 #include "XmlSerializer/XmlSerializer.h"
 
 #include <pugixml.hpp>
+#include <nlohmann/json.hpp>
 #include "utils/FileUtils.h"
+#include "utils/ShowFileGuard.h"
+#include "utils/ShowSaveMerge.h"
+#include "render/ShowMergeApply.h"
 #include "utils/CachedFileDownloader.h"
 #include <globals.h>
 #include <log.h>
@@ -57,11 +64,13 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <ctime>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -146,6 +155,23 @@ iPadRenderContext::ModelMutationScope::ModelMutationScope(iPadRenderContext& ctx
     }
 }
 
+namespace {
+// The section-only saves (show id, viewpoints, views, model states) patch the
+// file as it is on disk now, so they keep other people's changes; they must
+// not mark an outstanding external change as seen either.
+bool SavePatchedXml(const pugi::xml_document& doc, const std::string& path, const char* indent) {
+    std::ostringstream out;
+    doc.save(out, indent);
+    return ShowFileGuard::Instance().SavePatchedFile(path, out.str());
+}
+
+std::string XmlToString(const pugi::xml_document& doc, const char* indent) {
+    std::ostringstream out;
+    doc.save(out, indent);
+    return out.str();
+}
+} // namespace
+
 bool iPadRenderContext::LoadShowFolder(const std::string& showDir) {
     return LoadShowFolder(showDir, {});
 }
@@ -178,6 +204,8 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
 
     showDirectory = showDir;
     fseqDirectory = showDir; // iPad writes the fseq into the show folder
+    // Memory is rebuilt from the files below.
+    _layoutDirt.ClearAll();
     mediaDirectories.clear();
 
     if (!ObtainAccessToURL(showDir, false)) {
@@ -210,6 +238,8 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
     FileUtils::SetFixFileDirectories(mediaDirectories);
     FileUtils::ClearNonExistentFiles();
 
+    ShowFileGuard::RemoveStaleTempFiles(showDir);
+
     // Load network/controller configuration
     if (!_outputManager.Load(showDir)) {
         spdlog::warn("iPadRenderContext: Failed to load xlights_networks.xml from {}", showDir);
@@ -229,6 +259,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
     // render worker still holds a Model* before we free them.
     AllModels.clear();
     AllObjects.clear();
+    _renameHints.Clear();
     _sequenceViewManager.SetModelManager(&AllModels);
 
     // Load models from xlights_rgbeffects.xml
@@ -242,6 +273,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
         spdlog::error("iPadRenderContext: File NOT found: {}", rgbPath);
     }
 
+    ShowFileGuard::Instance().RecordFromDisk(rgbPath);
     pugi::xml_document doc;
     auto result = doc.load_file(rgbPath.c_str());
     if (result) {
@@ -257,42 +289,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
             // <previewWidth value="..."/> / <previewHeight value="..."/>.
             // Desktop falls back to 1280x720 when absent; match that.
             auto settingsNode = xlightsNode.child("settings");
-            if (settingsNode) {
-                for (auto s = settingsNode.first_child(); s; s = s.next_sibling()) {
-                    std::string name = s.name();
-                    const char* v = s.attribute("value").as_string();
-                    if (name == "ShowGUID") {
-                        _showGuid = v;
-                    } else if (name == "previewWidth") {
-                        int w = (int)std::strtol(v, nullptr, 10);
-                        if (w > 0) _previewWidth = w;
-                    } else if (name == "previewHeight") {
-                        int h = (int)std::strtol(v, nullptr, 10);
-                        if (h > 0) _previewHeight = h;
-                    } else if (name == "Display2DCenter0") {
-                        _display2DCenter0 = (std::string(v) == "1");
-                    } else if (name == "Display2DGrid") {
-                        _display2DGrid = (std::string(v) == "1");
-                    } else if (name == "Display2DGridSpacing") {
-                        long sp = std::strtol(v, nullptr, 10);
-                        if (sp > 0) _display2DGridSpacing = sp;
-                    } else if (name == "Display2DBoundingBox") {
-                        _display2DBoundingBox = (std::string(v) == "1");
-                    } else if (name == "LayoutMode3D") {
-                        _layoutMode3D = (std::string(v) == "1");
-                    } else if (name == "backgroundImage") {
-                        _backgroundImage = v;
-                    } else if (name == "backgroundBrightness") {
-                        int b = (int)std::strtol(v, nullptr, 10);
-                        if (b >= 0) _backgroundBrightness = b;
-                    } else if (name == "backgroundAlpha") {
-                        int a = (int)std::strtol(v, nullptr, 10);
-                        if (a >= 0) _backgroundAlpha = a;
-                    } else if (name == "scaleImage") {
-                        _scaleBackgroundImage = (std::strtol(v, nullptr, 10) > 0);
-                    }
-                }
-            }
+            LoadLayoutSettings(settingsNode);
             // Mint the show's id if this is the first client ever to open it.
             // Written straight back rather than deferred to SaveLayoutChanges:
             // an id that only lives in memory would differ every launch, which
@@ -311,7 +308,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
                         settingsNode = xlightsNode.append_child("settings");
                     }
                     settingsNode.append_child("ShowGUID").append_attribute("value") = guid.c_str();
-                    if (doc.save_file(rgbPath.c_str())) {
+                    if (SavePatchedXml(doc, rgbPath, "\t")) {
                         _showGuid = guid;
                     } else {
                         spdlog::warn("iPadRenderContext: unable to write ShowGUID to {}", rgbPath);
@@ -324,18 +321,6 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
             // it reaches an automatic report outside the counts sidecar.
             spdlog::info("Show id: {}", _showGuid.empty() ? std::string("none") : _showGuid);
 
-            // Resolve the background image against the show folder / media
-            // directories. FixFile handles both absolute paths (from a
-            // different machine's filesystem) and plain filenames.
-            if (!_backgroundImage.empty()) {
-                _backgroundImage = FileUtils::FixFile(showDirectory, _backgroundImage);
-                ObtainAccessToURL(_backgroundImage, false);
-                if (!FileExists(_backgroundImage)) {
-                    spdlog::warn("iPadRenderContext: background image not found: {}",
-                                 _backgroundImage);
-                    _backgroundImage.clear();
-                }
-            }
             spdlog::info("iPadRenderContext: Preview canvas {}x{}, mode3D={}, center2D0={}, bg='{}' bri={} alpha={} scale={}",
                          _previewWidth, _previewHeight, _layoutMode3D,
                          _display2DCenter0, _backgroundImage,
@@ -345,32 +330,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
             // Named layout groups — each gets its own background stack.
             // Desktop writes these under `<layoutGroups><layoutGroup …/>`
             // with attribute-style values (not `<settings>` children).
-            _namedLayoutGroups.clear();
-            auto layoutGroupsNode = xlightsNode.child("layoutGroups");
-            if (layoutGroupsNode) {
-                for (auto lg = layoutGroupsNode.first_child(); lg; lg = lg.next_sibling()) {
-                    if (std::string_view(lg.name()) != "layoutGroup") continue;
-                    NamedLayoutGroup g;
-                    g.name = lg.attribute("name").as_string("");
-                    if (g.name.empty()) continue;
-                    g.backgroundImage = lg.attribute("backgroundImage").as_string("");
-                    g.backgroundBrightness = lg.attribute("backgroundBrightness").as_int(100);
-                    g.backgroundAlpha = lg.attribute("backgroundAlpha").as_int(100);
-                    g.scaleBackgroundImage = lg.attribute("scaleImage").as_int(0) > 0;
-                    if (!g.backgroundImage.empty()) {
-                        g.backgroundImage = FileUtils::FixFile(showDirectory, g.backgroundImage);
-                        ObtainAccessToURL(g.backgroundImage, false);
-                        if (!FileExists(g.backgroundImage)) {
-                            spdlog::warn("iPadRenderContext: layoutGroup '{}' bg not found: {}",
-                                         g.name, g.backgroundImage);
-                            g.backgroundImage.clear();
-                        }
-                    }
-                    _namedLayoutGroups.push_back(std::move(g));
-                }
-                spdlog::info("iPadRenderContext: Loaded {} named layout groups",
-                             _namedLayoutGroups.size());
-            }
+            LoadNamedLayoutGroups(xlightsNode);
 
             auto modelsNode = xlightsNode.child("models");
             if (!modelsNode) {
@@ -397,6 +357,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
                 AllModels.GetSetManager().Load(xlightsNode.child("modelSets"));
                 spdlog::info("iPadRenderContext: Loaded {} model sets",
                              AllModels.GetSetManager().GetAllSets().size());
+                _renameHints.Load(xlightsNode.child(LayoutRenameHints::SECTION));
 
                 // Load view objects (house meshes, ground images, gridlines, terrain, rulers)
                 auto viewObjectsNode = xlightsNode.child("view_objects");
@@ -439,21 +400,10 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
     // Re-uses the doc loaded above when possible, falls through to a
     // separate parse if loading failed.
     _palette.clear();
-    auto loadPaletteFrom = [this](const pugi::xml_node& root) {
-        auto colorsNode = root.child("colors");
-        if (!colorsNode) return;
-        for (auto c = colorsNode.first_child(); c; c = c.next_sibling()) {
-            PaletteColor pc;
-            pc.r = (uint8_t)std::clamp(c.attribute("Red").as_int(0), 0, 255);
-            pc.g = (uint8_t)std::clamp(c.attribute("Green").as_int(0), 0, 255);
-            pc.b = (uint8_t)std::clamp(c.attribute("Blue").as_int(0), 0, 255);
-            _palette[c.name()] = pc;
-        }
-    };
     if (result) {
         auto root = doc.child("xrgb");
         if (!root) root = doc.child("xlights");
-        if (root) loadPaletteFrom(root);
+        if (root) LoadPalette(root);
     }
 
     // PRE-1 — load the persistent effect preset library. Prefer the
@@ -497,6 +447,111 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
     return true;
 }
 
+void iPadRenderContext::LoadLayoutSettings(pugi::xml_node settingsNode) {
+    // The background is per show: none unless this file sets one.
+    _backgroundImage.clear();
+    _backgroundBrightness = 100;
+    _backgroundAlpha = 100;
+    _scaleBackgroundImage = false;
+    if (!settingsNode) return;
+    for (auto s = settingsNode.first_child(); s; s = s.next_sibling()) {
+        std::string name = s.name();
+        const char* v = s.attribute("value").as_string();
+        if (name == "ShowGUID") {
+            _showGuid = v;
+        } else if (name == "previewWidth") {
+            int w = (int)std::strtol(v, nullptr, 10);
+            if (w > 0) _previewWidth = w;
+        } else if (name == "previewHeight") {
+            int h = (int)std::strtol(v, nullptr, 10);
+            if (h > 0) _previewHeight = h;
+        } else if (name == "Display2DCenter0") {
+            _display2DCenter0 = (std::string(v) == "1");
+        } else if (name == "Display2DGrid") {
+            _display2DGrid = (std::string(v) == "1");
+        } else if (name == "Display2DGridSpacing") {
+            long sp = std::strtol(v, nullptr, 10);
+            if (sp > 0) _display2DGridSpacing = sp;
+        } else if (name == "Display2DBoundingBox") {
+            _display2DBoundingBox = (std::string(v) == "1");
+        } else if (name == "LayoutMode3D") {
+            _layoutMode3D = (std::string(v) == "1");
+        } else if (name == "backgroundImage") {
+            _backgroundImage = v;
+        } else if (name == "backgroundBrightness") {
+            int b = (int)std::strtol(v, nullptr, 10);
+            if (b >= 0) _backgroundBrightness = b;
+        } else if (name == "backgroundAlpha") {
+            int a = (int)std::strtol(v, nullptr, 10);
+            if (a >= 0) _backgroundAlpha = a;
+        } else if (name == "scaleImage") {
+            _scaleBackgroundImage = (std::strtol(v, nullptr, 10) > 0);
+        }
+    }
+
+    // Resolve the background image against the show folder / media
+    // directories. FixFile handles both absolute paths (from a
+    // different machine's filesystem) and plain filenames.
+    if (!_backgroundImage.empty()) {
+        _backgroundImage = FileUtils::FixFile(showDirectory, _backgroundImage);
+        ObtainAccessToURL(_backgroundImage, false);
+        if (!FileExists(_backgroundImage)) {
+            spdlog::warn("iPadRenderContext: background image not found: {}",
+                         _backgroundImage);
+            _backgroundImage.clear();
+        }
+    }
+}
+
+void iPadRenderContext::LoadNamedLayoutGroups(pugi::xml_node root) {
+    _namedLayoutGroups.clear();
+    auto layoutGroupsNode = root.child("layoutGroups");
+    if (layoutGroupsNode) {
+        for (auto lg = layoutGroupsNode.first_child(); lg; lg = lg.next_sibling()) {
+            if (std::string_view(lg.name()) != "layoutGroup") continue;
+            NamedLayoutGroup g;
+            g.name = lg.attribute("name").as_string("");
+            if (g.name.empty()) continue;
+            g.backgroundImage = lg.attribute("backgroundImage").as_string("");
+            g.backgroundBrightness = lg.attribute("backgroundBrightness").as_int(100);
+            g.backgroundAlpha = lg.attribute("backgroundAlpha").as_int(100);
+            g.scaleBackgroundImage = lg.attribute("scaleImage").as_int(0) > 0;
+            g.objectId = LayoutObjectId::Read(lg);
+            if (!g.backgroundImage.empty()) {
+                g.backgroundImage = FileUtils::FixFile(showDirectory, g.backgroundImage);
+                ObtainAccessToURL(g.backgroundImage, false);
+                if (!FileExists(g.backgroundImage)) {
+                    spdlog::warn("iPadRenderContext: layoutGroup '{}' bg not found: {}",
+                                 g.name, g.backgroundImage);
+                    g.backgroundImage.clear();
+                }
+            }
+            _namedLayoutGroups.push_back(std::move(g));
+        }
+        // A missing id is assigned, the later of two repeats is
+        // replaced. Written on the next save, never marked dirty.
+        std::unordered_set<std::string> usedIds;
+        for (auto& g : _namedLayoutGroups) {
+            LayoutObjectId::Claim(g.objectId, usedIds);
+        }
+        spdlog::info("iPadRenderContext: Loaded {} named layout groups",
+                     _namedLayoutGroups.size());
+    }
+}
+
+void iPadRenderContext::LoadPalette(pugi::xml_node root) {
+    _palette.clear();
+    auto colorsNode = root.child("colors");
+    if (!colorsNode) return;
+    for (auto c = colorsNode.first_child(); c; c = c.next_sibling()) {
+        PaletteColor pc;
+        pc.r = (uint8_t)std::clamp(c.attribute("Red").as_int(0), 0, 255);
+        pc.g = (uint8_t)std::clamp(c.attribute("Green").as_int(0), 0, 255);
+        pc.b = (uint8_t)std::clamp(c.attribute("Blue").as_int(0), 0, 255);
+        _palette[c.name()] = pc;
+    }
+}
+
 bool iPadRenderContext::LoadBasePresets() {
     _basePresetManager.Reset();
     std::string baseDir = _outputManager.GetBaseShowDir();
@@ -513,22 +568,34 @@ bool iPadRenderContext::LoadBasePresets() {
     return false;
 }
 
-bool iPadRenderContext::SaveEffectPresets() {
+std::string iPadRenderContext::GetEffectPresetsPath() const {
+    return showDirectory.empty() ? std::string() : showDirectory + "/" + XLIGHTS_PRESETS_FILE;
+}
+
+bool iPadRenderContext::SaveEffectPresets(bool overwriteExternalChanges) {
     if (showDirectory.empty())
         return false;
     if (_effectPresetManager.GetVersion().empty()) {
         _effectPresetManager.SetVersion(XLIGHTS_RGBEFFECTS_VERSION);
     }
-    std::string backupPath = showDirectory + "/" + XLIGHTS_PRESETS_FILE_BACKUP;
-    ObtainAccessToURL(backupPath, true);
-    _effectPresetManager.SaveJsonFile(backupPath); // best-effort
-
-    std::string presetsPath = showDirectory + "/" + XLIGHTS_PRESETS_FILE;
+    std::string presetsPath = GetEffectPresetsPath();
     ObtainAccessToURL(presetsPath, true);
+    // Best effort: this install's autosave of the presets, kept when the
+    // real save below does not happen.
+    const std::string backupPath = ShowAutosave::PrepareLayoutAutosavePath(showDirectory, XLIGHTS_PRESETS_FILE);
+    if (!backupPath.empty() && _effectPresetManager.SaveJsonFile(backupPath)) {
+        ShowAutosave::WriteSidecarAndBase(backupPath, presetsPath, ShowFileGuard::Instance());
+    }
+
+    if (!overwriteExternalChanges && ShowFileGuard::Instance().HasChangedOnDisk(presetsPath)) {
+        spdlog::warn("iPadRenderContext: {} was changed by someone else; not overwriting it (the autosave copy has these presets)", presetsPath);
+        return false;
+    }
     if (!_effectPresetManager.SaveJsonFile(presetsPath)) {
         spdlog::warn("iPadRenderContext: failed to save effect presets to {}", presetsPath);
         return false;
     }
+    ShowAutosave::RemoveIfMine(backupPath);
     return true;
 }
 
@@ -596,7 +663,7 @@ bool iPadRenderContext::RegenerateShowGuid() {
     } else {
         guidNode.append_attribute("value") = guid.c_str();
     }
-    if (!doc.save_file(rgbPath.c_str())) {
+    if (!SavePatchedXml(doc, rgbPath, "\t")) {
         spdlog::warn("iPadRenderContext: unable to write the re-minted show id to '{}'", rgbPath);
         return false;
     }
@@ -605,7 +672,31 @@ bool iPadRenderContext::RegenerateShowGuid() {
     return true;
 }
 
+void iPadRenderContext::WriteViewpointsTo(pugi::xml_node root) {
+    // ViewpointMgr::Save walks the visitor, which creates a fresh
+    // <Viewpoints> child under the target node.
+    while (auto existing = root.child("Viewpoints")) {
+        root.remove_child(existing);
+    }
+    XmlSerializingVisitor visitor(root);
+    viewpoint_mgr.Save(visitor);
+}
+
+void iPadRenderContext::WriteViewsTo(pugi::xml_node root) {
+    while (auto existing = root.child("views")) {
+        root.remove_child(existing);
+    }
+    XmlSerializingVisitor visitor(root);
+    _sequenceViewManager.Save(visitor);
+}
+
 bool iPadRenderContext::SaveViewpoints() {
+    if (RefusesLayoutWrite("saving viewpoints")) return false;
+    if (DefersLayoutWrites()) {
+        // The whole layout is saved by the session host.
+        _layoutDirt.MarkViewpoints();
+        return true;
+    }
     if (showDirectory.empty()) return false;
     std::string rgbPath = showDirectory + "/xlights_rgbeffects.xml";
     if (!ObtainAccessToURL(rgbPath, true)) {
@@ -626,16 +717,10 @@ bool iPadRenderContext::SaveViewpoints() {
         return false;
     }
 
-    // Remove the old Viewpoints subtree and rewrite from the in-memory
-    // ViewpointMgr. ViewpointMgr::Save walks the visitor which creates
-    // a fresh <Viewpoints> child under the target node.
-    while (auto existing = root.child("Viewpoints")) {
-        root.remove_child(existing);
-    }
-    XmlSerializingVisitor visitor(root);
-    viewpoint_mgr.Save(visitor);
+    WriteViewpointsTo(root);
+    StampLayoutIds(root);
 
-    if (!doc.save_file(rgbPath.c_str(), "  ")) {
+    if (!SavePatchedXml(doc, rgbPath, "  ")) {
         spdlog::error("iPadRenderContext::SaveViewpoints: write failed for {}",
                       rgbPath);
         return false;
@@ -644,6 +729,11 @@ bool iPadRenderContext::SaveViewpoints() {
 }
 
 bool iPadRenderContext::SaveViews() {
+    if (RefusesLayoutWrite("saving views")) return false;
+    if (DefersLayoutWrites()) {
+        _layoutDirt.MarkViews();
+        return true;
+    }
     if (showDirectory.empty()) return false;
     std::string rgbPath = showDirectory + "/xlights_rgbeffects.xml";
     if (!ObtainAccessToURL(rgbPath, true)) {
@@ -664,13 +754,10 @@ bool iPadRenderContext::SaveViews() {
         return false;
     }
 
-    while (auto existing = root.child("views")) {
-        root.remove_child(existing);
-    }
-    XmlSerializingVisitor visitor(root);
-    _sequenceViewManager.Save(visitor);
+    WriteViewsTo(root);
+    StampLayoutIds(root);
 
-    if (!doc.save_file(rgbPath.c_str(), "  ")) {
+    if (!SavePatchedXml(doc, rgbPath, "  ")) {
         spdlog::error("iPadRenderContext::SaveViews: write failed for {}",
                       rgbPath);
         return false;
@@ -680,6 +767,15 @@ bool iPadRenderContext::SaveViews() {
 
 bool iPadRenderContext::SaveModelStates() {
     if (_dirtyStateModels.empty()) return true;
+    if (RefusesLayoutWrite("saving model states")) return false;
+    if (DefersLayoutWrites()) {
+        // The model's whole record, states included, is patched in.
+        for (const auto& name : _dirtyStateModels) {
+            _layoutDirt.MarkModel(name);
+        }
+        _dirtyStateModels.clear();
+        return true;
+    }
     if (showDirectory.empty()) return false;
 
     std::string rgbPath = showDirectory + "/xlights_rgbeffects.xml";
@@ -736,8 +832,9 @@ bool iPadRenderContext::SaveModelStates() {
         }
         Model::WriteStateInfo(modelNode, m->GetStateInfo());
     }
+    StampLayoutIds(root);
 
-    if (!doc.save_file(rgbPath.c_str(), "  ")) {
+    if (!SavePatchedXml(doc, rgbPath, "  ")) {
         spdlog::error("iPadRenderContext::SaveModelStates: write failed for {}",
                       rgbPath);
         return false;
@@ -746,140 +843,132 @@ bool iPadRenderContext::SaveModelStates() {
     return true;
 }
 
-bool iPadRenderContext::SaveLayoutChanges() {
-    return SaveLayoutChangesTo("", /*clearDirty*/ true);
+void iPadRenderContext::StampLayoutIds(pugi::xml_node root) const {
+    StampLayoutObjectIds(root, [this](const std::string& name) {
+        for (const auto& g : _namedLayoutGroups) {
+            if (g.name == name) return g.objectId;
+        }
+        return std::string();
+    });
 }
 
-namespace {
-std::string LayoutAutosavePathFor(const std::string& showDir) {
-    return showDir + "/xlights_rgbeffects.xbkp";
-}
-}  // namespace
-
-bool iPadRenderContext::HasNewerLayoutAutosave() const {
-    if (showDirectory.empty()) return false;
-    const std::string autosave = LayoutAutosavePathFor(showDirectory);
-    const std::string live = showDirectory + "/xlights_rgbeffects.xml";
-    if (!FileExists(autosave)) return false;
-    auto autoTicks = FileUtils::GetFileModTimeTicks(autosave);
-    if (!autoTicks) return false;
-    auto liveTicks = FileUtils::GetFileModTimeTicks(live);
-    // No live file at all: anything we autosaved is worth offering.
-    if (!liveTicks) return true;
-    return *autoTicks > *liveTicks;
+bool iPadRenderContext::SaveLayoutChanges(bool overwriteExternalChanges) {
+    return SaveLayoutChangesTo("", /*clearDirty*/ true, overwriteExternalChanges);
 }
 
-bool iPadRenderContext::RestoreLayoutAutosave() {
-    if (showDirectory.empty()) return false;
-    const std::string autosave = LayoutAutosavePathFor(showDirectory);
-    const std::string live = showDirectory + "/xlights_rgbeffects.xml";
-    if (!FileExists(autosave)) return false;
-    ObtainAccessToURL(live, true);
+bool iPadRenderContext::HasLayoutDirt() const {
+    return _layoutDirt.HasLayoutChanges();
+}
 
-    // Keep the file we're about to replace — the same one-step
-    // recovery the ordinary save path leaves behind.
-    std::error_code ec;
-    if (FileExists(live)) {
-        std::filesystem::copy_file(live, live + ".iPad-bkp",
-                                    std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec) {
-            spdlog::warn("iPadRenderContext::RestoreLayoutAutosave: backup of {} failed: {}",
-                         live, ec.message());
-            ec.clear();
+std::vector<std::string> iPadRenderContext::LayoutFilesChangedOnDisk() const {
+    std::vector<std::string> changed;
+    if (showDirectory.empty()) return changed;
+    const std::string rgbPath = showDirectory + "/xlights_rgbeffects.xml";
+    if (HasLayoutDirt() && ShowFileGuard::Instance().HasChangedOnDisk(rgbPath)) {
+        changed.push_back(rgbPath);
+    }
+    const std::string& networksPath = _outputManager.GetNetworksFilePath();
+    if (_layoutDirt.Controllers() && ShowFileGuard::Instance().HasChangedOnDisk(networksPath)) {
+        changed.push_back(networksPath);
+    }
+    return changed;
+}
+
+std::vector<std::string> iPadRenderContext::SaveLayoutChangesAsCopies() {
+    std::vector<std::string> copies;
+    if (showDirectory.empty()) return copies;
+    const std::string rgbPath = showDirectory + "/xlights_rgbeffects.xml";
+    for (const auto& path : LayoutFilesChangedOnDisk()) {
+        const std::string copy = ShowFileGuard::MakeCopyPath(path);
+        ObtainAccessToURL(copy, true);
+        // The rgbeffects copy is the on-disk file with these edits applied,
+        // the same document a save would have written.
+        const bool ok = (path == rgbPath) ? SaveLayoutChangesTo(copy, /*clearDirty*/ false)
+                                          : _outputManager.SaveCopyTo(copy);
+        if (ok) {
+            spdlog::info("iPadRenderContext: {} was changed by someone else; saved this session's version to {}", path, copy);
+            copies.push_back(copy);
+        } else {
+            spdlog::error("iPadRenderContext: could not write a copy of {} to {}", path, copy);
         }
     }
-    std::filesystem::copy_file(autosave, live,
-                                std::filesystem::copy_options::overwrite_existing, ec);
-    if (ec) {
-        spdlog::error("iPadRenderContext::RestoreLayoutAutosave: copy failed: {}", ec.message());
-        return false;
+    // Whatever did not conflict is saved as usual; the conflicting files are
+    // skipped again and their edits stay pending.
+    SaveLayoutChangesTo("", /*clearDirty*/ true, /*overwriteExternalChanges*/ false);
+    return copies;
+}
+
+AutosaveCheck iPadRenderContext::CheckLayoutAutosave() {
+    _checkedLayoutAutosavePath.clear();
+    if (showDirectory.empty()) return AutosaveCheck{};
+    const std::string live = showDirectory + "/" + XLIGHTS_RGBEFFECTS_FILE;
+    for (const std::string& backup : { ShowAutosave::LayoutAutosavePath(showDirectory, XLIGHTS_RGBEFFECTS_FILE),
+                                       ShowAutosave::LegacyLayoutAutosavePath(showDirectory, XLIGHTS_RGBEFFECTS_FILE) }) {
+        AutosaveCheck check = ShowAutosave::Check(live, backup);
+        if (check.offer == AutosaveOffer::Stale) {
+            ShowAutosave::Remove(backup);
+            continue;
+        }
+        if (check.offer != AutosaveOffer::None) {
+            _checkedLayoutAutosavePath = backup;
+            return check;
+        }
     }
-    DiscardLayoutAutosave();
-    return true;
+    return AutosaveCheck{};
+}
+
+bool iPadRenderContext::RestoreLayoutAutosave(bool keepCurrentAsCopy, std::string* keptCopyPath) {
+    if (RefusesLayoutFileWrite("restoring the layout autosave")) return false;
+    if (showDirectory.empty() || _checkedLayoutAutosavePath.empty()) return false;
+    const std::string live = showDirectory + "/" + XLIGHTS_RGBEFFECTS_FILE;
+    const bool ok = ShowAutosave::Restore(live, _checkedLayoutAutosavePath, keepCurrentAsCopy,
+                                          ShowFileGuard::Instance(), keptCopyPath);
+    if (ok) _checkedLayoutAutosavePath.clear();
+    return ok;
+}
+
+std::string iPadRenderContext::SaveLayoutAutosaveAsCopy() {
+    if (showDirectory.empty() || _checkedLayoutAutosavePath.empty()) return std::string();
+    const std::string copy = ShowAutosave::SaveAsCopy(showDirectory + "/" + XLIGHTS_RGBEFFECTS_FILE,
+                                                      _checkedLayoutAutosavePath);
+    if (!copy.empty()) _checkedLayoutAutosavePath.clear();
+    return copy;
+}
+
+void iPadRenderContext::DeclineLayoutAutosave() {
+    if (_checkedLayoutAutosavePath.empty()) return;
+    ShowAutosave::Decline(_checkedLayoutAutosavePath);
+    _checkedLayoutAutosavePath.clear();
 }
 
 void iPadRenderContext::DiscardLayoutAutosave() {
+    _checkedLayoutAutosavePath.clear();
     if (showDirectory.empty()) return;
-    std::error_code ec;
-    std::filesystem::remove(LayoutAutosavePathFor(showDirectory), ec);
+    ShowAutosave::Remove(ShowAutosave::LayoutAutosavePath(showDirectory, XLIGHTS_RGBEFFECTS_FILE));
 }
 
-// Autosave target: the patched document goes to
-// `xlights_rgbeffects.xbkp` (desktop's name, so either platform
-// recognises the file) and the dirty sets are left alone, so the
-// pending edits still land in the real file on the next explicit save.
+// The patched document goes to this install's autosave folder and the
+// dirty sets are left alone, so the pending edits still land in the real
+// file on the next explicit save. The patch is applied to the live file
+// as it is now, so that -- not what was loaded -- is the autosave's base.
 bool iPadRenderContext::AutosaveLayoutChanges() {
-    if (showDirectory.empty()) return false;
-    return SaveLayoutChangesTo(LayoutAutosavePathFor(showDirectory),
-                               /*clearDirty*/ false);
+    if (showDirectory.empty() || !HasLayoutDirt()) return false;
+    const std::string target = ShowAutosave::PrepareLayoutAutosavePath(showDirectory, XLIGHTS_RGBEFFECTS_FILE);
+    if (target.empty()) return false;
+    const std::string live = showDirectory + "/" + XLIGHTS_RGBEFFECTS_FILE;
+    auto base = ShowFileGuard::ReadFile(live);
+    if (!SaveLayoutChangesTo(target, /*clearDirty*/ false)) return false;
+    ShowAutosave::WriteSidecar(target, base ? base->second : ShowFileFingerprint{});
+    if (base) {
+        ShowAutosave::WriteBaseCopy(target, base->first);
+    }
+    return true;
 }
 
-bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool clearDirty) {
-    const bool hasLayoutDirt =
-        !_deletedLayoutGroups.empty() ||
-        !_dirtyLayoutModels.empty() ||
-        !_dirtyLayoutViewObjects.empty() ||
-        !_createdGroups.empty() ||
-        !_deletedGroups.empty() ||
-        !_createdViewObjects.empty() ||
-        !_deletedViewObjects.empty() ||
-        !_dirtyBackgroundGroups.empty() ||
-        !_renamedGroups.empty() ||
-        !_renamedViewObjects.empty() ||
-        !_renamedModels.empty();
-    if (!hasLayoutDirt && !_controllersDirty) {
-        return true;
-    }
-    if (showDirectory.empty()) return false;
-
-    // J-31 — Controllers tab edits live in xlights_networks.xml.
-    // Save them first; if the layout side has no other changes,
-    // we're done.
-    if (_controllersDirty && clearDirty) {
-        if (!_outputManager.Save()) {
-            spdlog::warn("iPadRenderContext::SaveLayoutChanges: OutputManager::Save() failed");
-            // Continue to layout save — partial saves are still
-            // useful, and the dirty flag stays set until success.
-        } else {
-            _controllersDirty = false;
-        }
-        if (!hasLayoutDirt) return true;
-    }
-    if (!hasLayoutDirt) return true;
-
-    // Read the live file, patch it, then write wherever the caller
-    // asked — the real file for a save, the .xbkp copy for an autosave.
-    std::string rgbPath = showDirectory + "/xlights_rgbeffects.xml";
-    const std::string writePath = targetPath.empty() ? rgbPath : targetPath;
-    if (!ObtainAccessToURL(rgbPath, true)) {
-        spdlog::warn("iPadRenderContext::SaveLayoutChanges: ObtainAccessToURL failed for '{}' — write will likely fail", rgbPath);
-    }
-
-    // Always copy the current on-disk file to a single rolling
-    // backup before overwriting. The user can `cp` it back if a
-    // session of testing turns out badly. The backup intentionally
-    // overwrites itself each save so it doesn't accumulate; one
-    // step of recovery is the explicit goal. Skipped for an autosave,
-    // which doesn't touch the real file and so has nothing to protect.
-    if (clearDirty && FileExists(rgbPath)) {
-        std::string backupPath = rgbPath + ".iPad-bkp";
-        std::error_code ec;
-        std::filesystem::copy_file(rgbPath, backupPath,
-                                    std::filesystem::copy_options::overwrite_existing,
-                                    ec);
-        if (ec) {
-            spdlog::warn("iPadRenderContext::SaveLayoutChanges: backup copy {} failed: {}",
-                         backupPath, ec.message());
-        }
-    }
-
-    pugi::xml_document doc;
-    auto result = doc.load_file(rgbPath.c_str());
-    if (!result) {
-        spdlog::error("iPadRenderContext::SaveLayoutChanges: load failed: {}",
-                      result.description());
-        return false;
-    }
+// Applies this session's layout edits (the dirty sets) to `doc`, a version
+// of xlights_rgbeffects.xml: the file on disk for a save, or the version that
+// was loaded when building this session's side of a merge.
+bool iPadRenderContext::PatchLayoutDocument(pugi::xml_document& doc) {
     auto root = doc.child("xrgb");
     if (!root) root = doc.child("xlights");
     if (!root) {
@@ -896,14 +985,14 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
     // any groups, ensure the <modelGroups> container exists. The
     // desktop happily reads xml without a <modelGroups> node, so
     // any show that's never had groups won't have one.
-    if (!modelGroupsNode && !_createdGroups.empty()) {
+    if (!modelGroupsNode && !_layoutDirt.CreatedGroups().empty()) {
         modelGroupsNode = root.append_child("modelGroups");
     }
 
     // J-7 (group CRUD) — Pass 0a: drop deleted groups so the
     // subsequent passes don't find stale elements.
-    if (modelGroupsNode && !_deletedGroups.empty()) {
-        for (const auto& deletedName : _deletedGroups) {
+    if (modelGroupsNode && !_layoutDirt.DeletedGroups().empty()) {
+        for (const auto& deletedName : _layoutDirt.DeletedGroups()) {
             for (auto n = modelGroupsNode.first_child(); n; ) {
                 auto next = n.next_sibling();
                 if (std::string_view(n.name()) == "modelGroup" &&
@@ -919,8 +1008,8 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
     // newly-created group, populated from the live in-memory
     // ModelGroup. Subsequent passes may patch additional attrs if
     // the user edited the group after creating it.
-    if (modelGroupsNode && !_createdGroups.empty()) {
-        for (const auto& createdName : _createdGroups) {
+    if (modelGroupsNode && !_layoutDirt.CreatedGroups().empty()) {
+        for (const auto& createdName : _layoutDirt.CreatedGroups()) {
             Model* m = AllModels.GetModel(createdName);
             if (!m || m->GetDisplayAs() != DisplayAsType::ModelGroup) {
                 spdlog::warn("iPadRenderContext::SaveLayoutChanges: created group '{}' not in manager — skipping",
@@ -944,11 +1033,13 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
                 members += g->ModelNames()[i];
             }
             node.append_attribute("models") = members.c_str();
-            // Strip from dirty set — we've just written everything
-            // we know about this group, no need to patch it too.
-            _dirtyLayoutModels.erase(createdName);
         }
     }
+
+    // Drop deleted models (under the name they have in the file) before the
+    // dirty pass, which appends a model it can't find: one deleted and then
+    // replaced by an import of the same name is removed here and appended there.
+    LayoutRecordPatch::RemoveNamed(modelsNode, "model", _layoutDirt.DeletedModels());
 
     // For each dirty model, serialize the in-memory Model into a fresh
     // pugi::xml_document via the canonical XmlSerializer (same path
@@ -957,7 +1048,7 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
     // every attribute the Model owns — transforms, dimensions,
     // rotation, locked, layoutGroup, controllerName, plus model-type-
     // specific attributes the live edit may have side-effected.
-    for (const auto& modelName : _dirtyLayoutModels) {
+    for (const auto& modelName : _layoutDirt.Models()) {
         Model* m = AllModels.GetModel(modelName);
         if (!m) {
             spdlog::warn("iPadRenderContext::SaveLayoutChanges: model '{}' not in manager — skipping",
@@ -981,7 +1072,7 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
             // name, then update the name attribute below.
             std::string findName = modelName;
             bool renamed = false;
-            if (auto it = _renamedGroups.find(modelName); it != _renamedGroups.end()) {
+            if (auto it = _layoutDirt.RenamedGroups().find(modelName); it != _layoutDirt.RenamedGroups().end()) {
                 findName = it->second;
                 renamed = true;
             }
@@ -1058,7 +1149,7 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
         // new) and let `insert_copy_before` swap it for the
         // serialized copy (which already carries the new name).
         std::string findName = modelName;
-        if (auto it = _renamedModels.find(modelName); it != _renamedModels.end()) {
+        if (auto it = _layoutDirt.RenamedModels().find(modelName); it != _layoutDirt.RenamedModels().end()) {
             findName = it->second;
         }
         pugi::xml_node existing;
@@ -1081,6 +1172,10 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
         modelsNode.remove_child(existing);
     }
 
+    // Created view objects get the full patch below as well.
+    std::set<std::string> dirtyViewObjects = _layoutDirt.ViewObjects();
+    dirtyViewObjects.insert(_layoutDirt.CreatedViewObjects().begin(), _layoutDirt.CreatedViewObjects().end());
+
     // J-6 — patch `<view_object>` attributes in place for each
     // dirty view object. View-object on-disk form is a flat
     // attribute list, so we patch the screen-location attribs the
@@ -1088,18 +1183,18 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
     // LayoutGroup). Per-type attributes (Mesh's ObjFile, Image's
     // bitmap path) round-trip untouched.
     // J-12 — view-object create/delete + per-object patch.
-    if (!_dirtyLayoutViewObjects.empty() ||
-        !_createdViewObjects.empty() ||
-        !_deletedViewObjects.empty()) {
+    if (!dirtyViewObjects.empty() ||
+        !_layoutDirt.CreatedViewObjects().empty() ||
+        !_layoutDirt.DeletedViewObjects().empty()) {
         auto viewObjectsNode = root.child("view_objects");
-        if (!viewObjectsNode && !_createdViewObjects.empty()) {
+        if (!viewObjectsNode && !_layoutDirt.CreatedViewObjects().empty()) {
             viewObjectsNode = root.append_child("view_objects");
         }
         if (!viewObjectsNode) {
             spdlog::warn("iPadRenderContext::SaveLayoutChanges: dirty view objects but no <view_objects> element — skipping");
         } else {
             // Drop deleted view objects first.
-            for (const auto& deletedName : _deletedViewObjects) {
+            for (const auto& deletedName : _layoutDirt.DeletedViewObjects()) {
                 for (auto n = viewObjectsNode.first_child(); n; ) {
                     auto next = n.next_sibling();
                     if (std::string_view(n.name()) == "view_object" &&
@@ -1111,10 +1206,9 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
             }
             // Append fresh elements for created view objects. The
             // common patcher below then writes their per-type
-            // attrs (since we add the name to the dirty set
-            // before falling through).
+            // attrs.
             {
-                for (const auto& createdName : _createdViewObjects) {
+                for (const auto& createdName : _layoutDirt.CreatedViewObjects()) {
                     ViewObject* vo = AllObjects.GetViewObject(createdName);
                     if (!vo) {
                         spdlog::warn("iPadRenderContext::SaveLayoutChanges: created VO '{}' not in manager",
@@ -1124,19 +1218,17 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
                     pugi::xml_node node = viewObjectsNode.append_child("view_object");
                     node.append_attribute("name") = createdName.c_str();
                     node.append_attribute("DisplayAs") = vo->GetDisplayAsString().c_str();
-                    // Defer the rest to the dirty patcher.
-                    _dirtyLayoutViewObjects.insert(createdName);
                 }
             }
         }
     }
-    if (!_dirtyLayoutViewObjects.empty()) {
+    if (!dirtyViewObjects.empty()) {
         auto viewObjectsNode = root.child("view_objects");
         if (!viewObjectsNode) {
             spdlog::warn("iPadRenderContext::SaveLayoutChanges: dirty view objects but no <view_objects> element — skipping");
         } else {
             ViewObjectManager& vm = AllObjects;
-            for (const auto& objName : _dirtyLayoutViewObjects) {
+            for (const auto& objName : dirtyViewObjects) {
                 ViewObject* vo = vm.GetViewObject(objName);
                 if (!vo) {
                     spdlog::warn("iPadRenderContext::SaveLayoutChanges: view object '{}' not in manager — skipping",
@@ -1149,8 +1241,8 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
                 // and update the name attribute below.
                 std::string findName = objName;
                 bool renamed = false;
-                if (auto it = _renamedViewObjects.find(objName);
-                    it != _renamedViewObjects.end()) {
+                if (auto it = _layoutDirt.RenamedViewObjects().find(objName);
+                    it != _layoutDirt.RenamedViewObjects().end()) {
                     findName = it->second;
                     renamed = true;
                 }
@@ -1295,9 +1387,9 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
     // Deleted layout groups first: their entries must go before the
     // dirty pass, so a rename (delete old + add new) can't have the
     // removal wipe the freshly-written entry.
-    if (!_deletedLayoutGroups.empty()) {
+    if (!_layoutDirt.DeletedLayoutGroups().empty()) {
         if (auto lgs = root.child("layoutGroups")) {
-            for (const auto& gone : _deletedLayoutGroups) {
+            for (const auto& gone : _layoutDirt.DeletedLayoutGroups()) {
                 for (auto n = lgs.first_child(); n;) {
                     auto next = n.next_sibling();
                     if (std::string_view(n.name()) == "layoutGroup" &&
@@ -1310,7 +1402,7 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
         }
     }
 
-    for (const auto& grpName : _dirtyBackgroundGroups) {
+    for (const auto& grpName : _layoutDirt.Backgrounds()) {
         std::string bgPath;
         int bri, alpha;
         bool scale;
@@ -1370,6 +1462,13 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
         patchInt("scaleImage", scale ? 1 : 0);
     }
 
+    if (_layoutDirt.Views()) {
+        WriteViewsTo(root);
+    }
+    if (_layoutDirt.Viewpoints()) {
+        WriteViewpointsTo(root);
+    }
+
     // Model Sets. Rewritten wholesale from the manager, matching desktop's
     // `xLightsFrame::SerializeModelSets` (including its skip of degenerate
     // <2-member Sets). Safe to do unconditionally because the manager was
@@ -1387,24 +1486,397 @@ bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool 
         }
     }
 
+    StampLayoutIds(root);
+    // The file keeps the rename hints of everyone who saved it: add this
+    // session's to the ones in the version being patched.
+    CollectRenameHints();
+    for (const auto& e : LayoutRenameHints::Read(root.child(LayoutRenameHints::SECTION))) {
+        _renameHints.Add(e);
+    }
+    _renameHints.Prune(std::time(nullptr));
+    _renameHints.WriteTo(root);
+    return true;
+}
+
+bool iPadRenderContext::SaveLayoutChangesTo(const std::string& targetPath, bool clearDirty, bool overwriteExternalChanges) {
+    const bool hasLayoutDirt = HasLayoutDirt();
+    if (!hasLayoutDirt && !_layoutDirt.Controllers()) {
+        return true;
+    }
+    if (showDirectory.empty()) return false;
+    // A copy (autosave, conflict copy) is not the layout file; the real
+    // files wait until the collaboration session ends, or are the host's.
+    if (targetPath.empty() && RefusesLayoutFileWrite("saving the layout and controllers")) return false;
+
+    // A real save never overwrites a file someone else changed unless the
+    // user chose to; the edits stay pending and the next explicit save asks.
+    bool skippedConflict = false;
+
+    // J-31 — Controllers tab edits live in xlights_networks.xml.
+    // Save them first; if the layout side has no other changes,
+    // we're done.
+    if (_layoutDirt.Controllers() && clearDirty && !overwriteExternalChanges &&
+        ShowFileGuard::Instance().HasChangedOnDisk(_outputManager.GetNetworksFilePath())) {
+        spdlog::warn("iPadRenderContext::SaveLayoutChanges: {} was changed by someone else; not overwriting it",
+                     _outputManager.GetNetworksFilePath());
+        skippedConflict = true;
+    } else if (_layoutDirt.Controllers() && clearDirty) {
+        if (!_outputManager.Save()) {
+            spdlog::warn("iPadRenderContext::SaveLayoutChanges: OutputManager::Save() failed");
+            // Continue to layout save — partial saves are still
+            // useful, and the dirty flag stays set until success.
+        } else {
+            _layoutDirt.ClearControllers();
+            _outputManager.GetRenameLog().Clear();
+        }
+        if (!hasLayoutDirt) return true;
+    }
+    if (!hasLayoutDirt) return !skippedConflict;
+
+    // Read the live file, patch it, then write wherever the caller
+    // asked — the real file for a save, the .xbkp copy for an autosave.
+    std::string rgbPath = showDirectory + "/xlights_rgbeffects.xml";
+    const std::string writePath = targetPath.empty() ? rgbPath : targetPath;
+    if (targetPath.empty() && !overwriteExternalChanges && ShowFileGuard::Instance().HasChangedOnDisk(rgbPath)) {
+        spdlog::warn("iPadRenderContext::SaveLayoutChanges: {} was changed by someone else; not overwriting it", rgbPath);
+        return false;
+    }
+    if (!ObtainAccessToURL(rgbPath, true)) {
+        spdlog::warn("iPadRenderContext::SaveLayoutChanges: ObtainAccessToURL failed for '{}' — write will likely fail", rgbPath);
+    }
+
+    // Always copy the current on-disk file to a single rolling
+    // backup before overwriting. The user can `cp` it back if a
+    // session of testing turns out badly. The backup intentionally
+    // overwrites itself each save so it doesn't accumulate; one
+    // step of recovery is the explicit goal. Skipped for an autosave,
+    // which doesn't touch the real file and so has nothing to protect.
+    if (clearDirty && FileExists(rgbPath)) {
+        std::string backupPath = rgbPath + ".iPad-bkp";
+        std::error_code ec;
+        std::filesystem::copy_file(rgbPath, backupPath,
+                                    std::filesystem::copy_options::overwrite_existing,
+                                    ec);
+        if (ec) {
+            spdlog::warn("iPadRenderContext::SaveLayoutChanges: backup copy {} failed: {}",
+                         backupPath, ec.message());
+        }
+    }
+
+    // Memory is patched from the layout a live session brought in when
+    // there is one (the file does not have it), else from the file.
+    pugi::xml_document doc;
+    auto result = _layoutDirt.Base() ? doc.load_string(_layoutDirt.Base()->c_str()) : doc.load_file(rgbPath.c_str());
+    if (!result) {
+        spdlog::error("iPadRenderContext::SaveLayoutChanges: load failed: {}",
+                      result.description());
+        return false;
+    }
+    if (!PatchLayoutDocument(doc)) {
+        return false;
+    }
     if (writePath != rgbPath) ObtainAccessToURL(writePath, true);
-    if (!doc.save_file(writePath.c_str(), "  ")) {
+    const std::string xml = XmlToString(doc, "  ");
+    const bool written = (writePath == rgbPath) ? ShowFileGuard::Instance().SaveFile(writePath, xml)
+                                                : ShowFileGuard::WriteFileAtomically(writePath, xml);
+    if (!written) {
         spdlog::error("iPadRenderContext::SaveLayoutChanges: write failed for {}",
                       writePath);
         return false;
     }
-    if (!clearDirty) return true;
-    _dirtyLayoutModels.clear();
-    _dirtyLayoutViewObjects.clear();
-    _createdGroups.clear();
-    _deletedGroups.clear();
-    _dirtyBackgroundGroups.clear();
-    _createdViewObjects.clear();
-    _deletedViewObjects.clear();
-    _renamedGroups.clear();
-    _renamedViewObjects.clear();
-    _renamedModels.clear();
-    _deletedLayoutGroups.clear();
+    if (!clearDirty) return !skippedConflict;
+    if (writePath == rgbPath) {
+        ShowAutosave::RemoveIfMine(ShowAutosave::LayoutAutosavePath(showDirectory, XLIGHTS_RGBEFFECTS_FILE));
+        AllModels.GetRenameLog().Clear();
+        AllObjects.GetRenameLog().Clear();
+    }
+    ClearLayoutDirt();
+    return !skippedConflict;
+}
+
+void iPadRenderContext::ClearLayoutDirt() {
+    _layoutDirt.ClearLayout();
+}
+
+std::vector<ShowSaveMerge::FileToSave> iPadRenderContext::ShowFilesToMerge(ShowFileSet which) {
+    using ShowSaveMerge::FileKind;
+    std::vector<ShowSaveMerge::FileToSave> files;
+    if (showDirectory.empty()) return files;
+    if (which == ShowFileSet::Presets) {
+        if (_effectPresetManager.GetVersion().empty()) {
+            _effectPresetManager.SetVersion(XLIGHTS_RGBEFFECTS_VERSION);
+        }
+        files.push_back({ FileKind::Presets, GetEffectPresetsPath(), _effectPresetManager.SaveToText(), true });
+        return files;
+    }
+    auto& guard = ShowFileGuard::Instance();
+    const std::string rgbPath = showDirectory + "/" + XLIGHTS_RGBEFFECTS_FILE;
+    const std::string& networksPath = _outputManager.GetNetworksFilePath();
+    if (_layoutDirt.Controllers()) {
+        files.push_back({ FileKind::Networks, networksPath, _outputManager.SaveToString(), true });
+    }
+    if (HasLayoutDirt()) {
+        // This session's version: the loaded file with the edits applied.
+        // With no loaded version known the merge reports it unmergeable.
+        files.push_back({ FileKind::RgbEffects, rgbPath, MemoryLayoutText().value_or(std::string()), true });
+        if (!_layoutDirt.Controllers() && !networksPath.empty() && guard.HasChangedOnDisk(networksPath)) {
+            // Consulted only, so the layout follows controller renames
+            // someone else saved.
+            files.push_back({ FileKind::Networks, networksPath, _outputManager.SaveToString(), false });
+        }
+    }
+    return files;
+}
+
+bool iPadRenderContext::PrepareShowFileMerge(ShowFileSet which) {
+    _pendingMerge.reset();
+    _pendingMergeLive = false;
+    auto files = ShowFilesToMerge(which);
+    if (files.empty()) return false;
+    for (const auto& f : files) {
+        ObtainAccessToURL(f.path, f.write);
+    }
+    ShowFileMerge::Options options;
+    options.modelRenames = &AllModels.GetRenameLog();
+    options.viewObjectRenames = &AllObjects.GetRenameLog();
+    options.controllerRenames = &_outputManager.GetRenameLog();
+    _pendingMerge = std::make_unique<ShowSaveMerge::Plan>(ShowSaveMerge::Plan::Prepare(files, options, ShowFileGuard::Instance(), ShowMergeApply::SequenceUseOf(*this)));
+    _pendingMergeSet = which;
+    for (size_t i = 0; i < _pendingMerge->FileCount(); ++i) {
+        if (_pendingMerge->Writes(i) && _pendingMerge->Kind(i) == ShowSaveMerge::FileKind::RgbEffects && _pendingMerge->Mine(i).empty()) {
+            spdlog::warn("iPadRenderContext: the loaded version of {} is not known; it cannot be merged", _pendingMerge->Path(i));
+        }
+    }
+    return _pendingMerge->CanMerge();
+}
+
+std::vector<ShowConflictedCopies::Found> iPadRenderContext::FindConflictedCopies() const {
+    if (showDirectory.empty()) return {};
+    return ShowConflictedCopies::Find(showDirectory, ShowAutosave::InstallId());
+}
+
+bool iPadRenderContext::IgnoreConflictedCopy(const std::string& copyPath) {
+    for (const auto& f : FindConflictedCopies()) {
+        if (f.copyPath == copyPath) {
+            return ShowConflictedCopies::Ignore(showDirectory, ShowAutosave::InstallId(), f);
+        }
+    }
+    return false;
+}
+
+bool iPadRenderContext::PrepareConflictedCopyMerge(const std::string& copyPath, std::string* error) {
+    CancelShowFileMerge();
+    for (const auto& f : FindConflictedCopies()) {
+        if (f.copyPath != copyPath) continue;
+        // Memory has to hold the file as loaded for the merge to be brought
+        // in place; unsaved edits to it would be lost or saved over it.
+        if ((f.kind == ShowFileMerge::FileKind::RgbEffects && HasLayoutDirt()) ||
+            (f.kind == ShowFileMerge::FileKind::Networks && _layoutDirt.Controllers())) {
+            if (error) *error = "Save or discard your layout changes first.";
+            return false;
+        }
+        ObtainAccessToURL(f.realPath, true);
+        ObtainAccessToURL(f.copyPath, true);
+        _pendingCopyBase = ShowConflictedCopies::ChooseBase(f, showDirectory, ShowAutosave::InstallId(),
+                                                             ShowConflictedCopies::BackupRootFor(showDirectory));
+        auto plan = ShowConflictedCopies::PrepareMerge(f, _pendingCopyBase, error);
+        if (!plan || !plan->CanMerge()) {
+            if (error && error->empty()) *error = "The conflicted copy cannot be merged.";
+            return false;
+        }
+        _pendingMerge = std::make_unique<ShowSaveMerge::Plan>(std::move(*plan));
+        _pendingCopy = f;
+        return true;
+    }
+    if (error) *error = "The conflicted copy is no longer there.";
+    return false;
+}
+
+bool iPadRenderContext::CommitConflictedCopyMerge(std::string* report, std::string* error, bool* needsDecisions) {
+    using namespace ShowSaveMerge;
+    auto fail = [&](const std::string& msg) {
+        if (error) *error = msg;
+        return false;
+    };
+    const ShowConflictedCopies::Found copy = *_pendingCopy;
+    const std::string backupRoot = ShowConflictedCopies::BackupRootFor(showDirectory);
+    // What memory holds: the file as this session loaded it.
+    const std::optional<std::string> loaded = ShowFileGuard::Instance().RecordedText(copy.realPath);
+    std::optional<ModelMutationScope> mutate;
+    if (copy.kind != FileKind::Presets) {
+        mutate.emplace(*this);
+        if (!mutate->ok()) return fail("A render is still running. Nothing was merged; try again in a moment.");
+    }
+    ShowConflictedCopies::FinishResult done;
+    for (int attempt = 0;; ++attempt) {
+        if (!_pendingMerge->AllResolved()) {
+            if (needsDecisions) *needsDecisions = true;
+            return fail(attempt == 0 ? "Choose a version for every conflict first."
+                                     : "The file changed again while merging. Review the conflicts again.");
+        }
+        done = ShowConflictedCopies::Finish(*_pendingMerge, copy, backupRoot, ShowFileGuard::Instance());
+        if (done.writeResult == WriteResult::ChangedAgain && attempt < 3) {
+            std::string err;
+            auto again = ShowConflictedCopies::PrepareMerge(copy, _pendingCopyBase, &err);
+            if (!again || !again->CanMerge()) return fail(err.empty() ? std::string("The file can no longer be merged.") : err);
+            again->AdoptResolutions(*_pendingMerge);
+            _pendingMerge = std::make_unique<Plan>(std::move(*again));
+            continue;
+        }
+        break;
+    }
+    if (!done.written) return fail(done.error.empty() ? std::string("Unable to write the merged file.") : done.error);
+
+    SaveReport rep;
+    const std::string result = _pendingMerge->Result(0);
+    switch (copy.kind) {
+    case FileKind::RgbEffects: {
+        pugi::xml_document mineDoc, resultDoc;
+        if (loaded && mineDoc.load_string(loaded->c_str()) && resultDoc.load_string(result.c_str())) {
+            auto changes = ShowMergeApply::ApplyLayout(*this, mineDoc, resultDoc);
+            auto d = changes.Describe();
+            rep.changes.insert(rep.changes.end(), d.begin(), d.end());
+            auto w = changes.Warnings();
+            rep.warnings.insert(rep.warnings.end(), w.begin(), w.end());
+        }
+        break;
+    }
+    case FileKind::Networks:
+        ShowMergeApply::ReloadControllers(*this);
+        _outputManager.MarkSaved();
+        break;
+    case FileKind::Presets: {
+        nlohmann::json j = nlohmann::json::parse(result, nullptr, false);
+        if (!j.is_discarded()) _effectPresetManager.LoadFromJson(j);
+        break;
+    }
+    }
+    std::string text = std::filesystem::path(copy.copyPath).filename().string() + " was merged into " +
+                       std::filesystem::path(copy.realPath).filename().string() + " and moved to the Backup folder.";
+    if (!done.error.empty()) text += "\n" + done.error;
+    auto more = _pendingMerge->Report().Text();
+    if (!rep.changes.empty() || !rep.warnings.empty()) more += (more.empty() ? "" : "\n") + rep.Text();
+    if (!more.empty()) text += "\n\n" + more;
+    if (report) *report = text;
+    _pendingMerge.reset();
+    _pendingCopy.reset();
+    return true;
+}
+
+bool iPadRenderContext::CommitShowFileMerge(std::string* report, std::string* error, bool* needsDecisions) {
+    using namespace ShowSaveMerge;
+    if (_pendingMergeLive) {
+        return CommitIncomingShowChanges(report, error, needsDecisions);
+    }
+    if (needsDecisions) *needsDecisions = false;
+    if (_pendingCopy && _pendingMerge) return CommitConflictedCopyMerge(report, error, needsDecisions);
+    auto fail = [&](const std::string& msg) {
+        if (error) *error = msg;
+        return false;
+    };
+    if (!_pendingMerge) return fail("Nothing to save.");
+
+    // Bringing memory up to the merged layout frees models a render may
+    // hold: hold the gate and stop rendering before anything is written.
+    std::optional<ModelMutationScope> mutate;
+    std::vector<std::string> checksBefore;
+    for (int attempt = 0;; ++attempt) {
+        Plan& current = *_pendingMerge;
+        if (!current.CanMerge()) return fail("The changed files cannot be merged.");
+        if (!current.AllResolved()) {
+            if (needsDecisions) *needsDecisions = true;
+            return fail(attempt == 0 ? "Choose a version for every conflict first."
+                                     : "The files changed again while saving. Review the conflicts again.");
+        }
+        bool memoryChanges = false;
+        for (size_t i = 0; i < current.FileCount(); ++i) {
+            memoryChanges |= current.Writes(i) && current.ResultDiffersFromMine(i);
+        }
+        if (memoryChanges && !mutate) {
+            mutate.emplace(*this);
+            if (!mutate->ok()) {
+                return fail("A render is still running. Nothing was saved; try again in a moment.");
+            }
+            checksBefore = ShowMergeApply::ModelCheckMessages(*this);
+        }
+        if (auto rgbIndex = current.Find(FileKind::RgbEffects); rgbIndex && FileExists(current.Path(*rgbIndex))) {
+            std::error_code ec;
+            std::filesystem::copy_file(current.Path(*rgbIndex), current.Path(*rgbIndex) + ".iPad-bkp",
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+        }
+        std::string err;
+        WriteResult wr = current.Write(ShowFileGuard::Instance(), &err);
+        if (wr == WriteResult::Written) break;
+        if (wr == WriteResult::ChangedAgain && attempt < 3) {
+            ShowFileMerge::Options options;
+            options.modelRenames = &AllModels.GetRenameLog();
+            options.viewObjectRenames = &AllObjects.GetRenameLog();
+            options.controllerRenames = &_outputManager.GetRenameLog();
+            auto again = std::make_unique<Plan>(Plan::Prepare(ShowFilesToMerge(_pendingMergeSet), options, ShowFileGuard::Instance(), ShowMergeApply::SequenceUseOf(*this)));
+            again->AdoptResolutions(current);
+            _pendingMerge = std::move(again);
+            continue;
+        }
+        return fail(err.empty() ? std::string("Unable to write the merged files.") : err);
+    }
+    Plan& plan = *_pendingMerge;
+    const bool memoryChanges = mutate.has_value();
+
+    SaveReport rep = plan.Report();
+    // The sequence side of the deletions goes first, as one undo step, so
+    // the layout's own deletes find no rows left to take effects with.
+    if (int dropped = ShowMergeApply::ApplySequenceChanges(*this, plan.SequenceChanges()); dropped > 0) {
+        rep.warnings.push_back(std::to_string(dropped) + " effects on submodel or strand rows the new model does not have were dropped.");
+    }
+    for (size_t i = 0; i < plan.FileCount(); ++i) {
+        if (!plan.Writes(i)) continue;
+        const bool differs = plan.ResultDiffersFromMine(i);
+        switch (plan.Kind(i)) {
+        case FileKind::RgbEffects: {
+            if (differs) {
+                pugi::xml_document mineDoc, resultDoc;
+                const std::string resultText = plan.Result(i);
+                if (mineDoc.load_string(plan.Mine(i).c_str()) && resultDoc.load_string(resultText.c_str())) {
+                    auto changes = ShowMergeApply::ApplyLayout(*this, mineDoc, resultDoc);
+                    auto d = changes.Describe();
+                    rep.changes.insert(rep.changes.end(), d.begin(), d.end());
+                    auto w = changes.Warnings();
+                    rep.warnings.insert(rep.warnings.end(), w.begin(), w.end());
+                }
+            }
+            ShowAutosave::RemoveIfMine(ShowAutosave::LayoutAutosavePath(showDirectory, XLIGHTS_RGBEFFECTS_FILE));
+            ClearLayoutDirt();
+            break;
+        }
+        case FileKind::Networks:
+            if (differs) {
+                ShowMergeApply::ReloadControllers(*this);
+                rep.changes.push_back("Controllers reloaded");
+            }
+            _outputManager.MarkSaved();
+            _layoutDirt.ClearControllers();
+            break;
+        case FileKind::Presets:
+            if (differs) {
+                nlohmann::json j = nlohmann::json::parse(plan.Result(i), nullptr, false);
+                if (!j.is_discarded()) {
+                    _effectPresetManager.LoadFromJson(j);
+                    rep.changes.push_back("Effect presets reloaded");
+                }
+            }
+            ShowAutosave::RemoveIfMine(ShowAutosave::LayoutAutosavePath(showDirectory, XLIGHTS_PRESETS_FILE));
+            break;
+        }
+    }
+    if (memoryChanges) {
+        rep.checks = ShowMergeApply::NewMessages(checksBefore, ShowMergeApply::ModelCheckMessages(*this));
+    }
+    ClearRenameLogs(plan, &AllModels.GetRenameLog(), &AllObjects.GetRenameLog(), &_outputManager.GetRenameLog());
+    if (!rep.mergedFiles.empty()) {
+        spdlog::info("iPadRenderContext: saved merged with someone else's changes:\n{}", rep.Text());
+    }
+    if (report) *report = rep.HasSomethingToSay() ? rep.Text() : std::string();
+    _pendingMerge.reset();
     return true;
 }
 
@@ -1620,8 +2092,7 @@ bool iPadRenderContext::DeleteNamedLayoutGroup(const std::string& name) {
         }
     }
 
-    _dirtyBackgroundGroups.erase(name);
-    _deletedLayoutGroups.insert(name);
+    _layoutDirt.MarkLayoutGroupDeleted(name);
     if (_activeLayoutGroup == name) _activeLayoutGroup = "Default";
     return true;
 }
@@ -1652,9 +2123,8 @@ bool iPadRenderContext::RenameNamedLayoutGroup(const std::string& oldName,
     // The old entry has to go and the new one be written: the save
     // patcher matches `<layoutGroup>` by name attribute, so a rename is
     // a delete plus an add as far as the file is concerned.
-    _dirtyBackgroundGroups.erase(oldName);
-    _deletedLayoutGroups.insert(oldName);
-    _dirtyBackgroundGroups.insert(newName);
+    _layoutDirt.MarkLayoutGroupDeleted(oldName);
+    _layoutDirt.MarkBackground(newName);
     if (_activeLayoutGroup == oldName) _activeLayoutGroup = newName;
     return true;
 }
@@ -1675,11 +2145,11 @@ bool iPadRenderContext::AddNamedLayoutGroup(const std::string& name) {
     NamedLayoutGroup g;
     g.name = name;
     _namedLayoutGroups.push_back(std::move(g));
-    // The save patcher walks _dirtyBackgroundGroups and appends a
+    // The save patcher walks _layoutDirt.Backgrounds() and appends a
     // `<layoutGroup name="…">` for any name not already in the
     // file. We have no background image yet, so the saved entry
     // is empty except for the name attribute.
-    _dirtyBackgroundGroups.insert(name);
+    _layoutDirt.MarkBackground(name);
     return true;
 }
 
@@ -1732,7 +2202,7 @@ bool iPadRenderContext::GetActiveScaleBackgroundImage() const {
 
 // J-8 (2D Background pseudo-object) — setters write through to
 // the correct storage (default <settings> vs a named layout
-// group) and record the group name in `_dirtyBackgroundGroups`
+// group) and record the group name in `_layoutDirt.Backgrounds()`
 // so SaveLayoutChanges patches the matching XML attributes.
 namespace {
 template <typename T>
@@ -1757,7 +2227,7 @@ bool iPadRenderContext::SetActiveBackgroundImage(const std::string& path) {
         g->backgroundImage = path;
     }
     if (!path.empty()) ObtainAccessToURL(path, false);
-    _dirtyBackgroundGroups.insert(_activeLayoutGroup);
+    _layoutDirt.MarkBackground(_activeLayoutGroup);
     return true;
 }
 
@@ -1773,7 +2243,7 @@ bool iPadRenderContext::SetActiveBackgroundBrightness(int brightness) {
         if (brightness == g->backgroundBrightness) return false;
         g->backgroundBrightness = brightness;
     }
-    _dirtyBackgroundGroups.insert(_activeLayoutGroup);
+    _layoutDirt.MarkBackground(_activeLayoutGroup);
     return true;
 }
 
@@ -1789,7 +2259,7 @@ bool iPadRenderContext::SetActiveBackgroundAlpha(int alpha) {
         if (alpha == g->backgroundAlpha) return false;
         g->backgroundAlpha = alpha;
     }
-    _dirtyBackgroundGroups.insert(_activeLayoutGroup);
+    _layoutDirt.MarkBackground(_activeLayoutGroup);
     return true;
 }
 
@@ -1803,7 +2273,7 @@ bool iPadRenderContext::SetActiveScaleBackgroundImage(bool scale) {
         if (scale == g->scaleBackgroundImage) return false;
         g->scaleBackgroundImage = scale;
     }
-    _dirtyBackgroundGroups.insert(_activeLayoutGroup);
+    _layoutDirt.MarkBackground(_activeLayoutGroup);
     return true;
 }
 
@@ -1872,6 +2342,15 @@ std::vector<Model*> iPadRenderContext::GetModelsForActivePreview() const {
     return out;
 }
 
+void iPadRenderContext::AddSessionMediaFolder(const std::string& folder) {
+    if (folder.empty()) return;
+    if (std::find(mediaDirectories.begin(), mediaDirectories.end(), folder) == mediaDirectories.end()) {
+        mediaDirectories.push_back(folder);
+    }
+    FileUtils::SetFixFileDirectories(mediaDirectories);
+    FileUtils::ClearNonExistentFiles();
+}
+
 bool iPadRenderContext::OpenSequence(const std::string& path) {
     // A close that could not drain the render released nothing. Loading over the
     // top would clear and repopulate _sequenceElements (destroying the Elements
@@ -1886,6 +2365,14 @@ bool iPadRenderContext::OpenSequence(const std::string& path) {
     }
 
     _sequenceFile = std::make_unique<SequenceFile>(path);
+    // Render workers (audio-reactive effects) and playback can still be using an
+    // AudioManager the sequence is about to delete on a media/type/alt-track change.
+    _sequenceFile->SetAudioReleasingCallback([this](AudioManager* audio) {
+        if (!AbortRender(5000)) {
+            spdlog::warn("iPadRenderContext: render did not stop before the sequence audio was replaced");
+        }
+        audio->Stop();
+    });
     _sequenceDoc = _sequenceFile->Open(showDirectory, false, path);
 
     if (!_sequenceDoc) {
@@ -2162,18 +2649,13 @@ TimingElement* iPadRenderContext::AddTimingElement(const std::string& name,
     while (_sequenceElements.GetElement(n) != nullptr) {
         n = name + "_" + std::to_string(nn++);
     }
-    _sequenceElements.DeactivateAllTimingElements();
-    int timingCount = _sequenceElements.GetNumberOfTimingElements();
-    Element* raw = _sequenceElements.AddElement(timingCount, n, "timing",
-                                                 /*visible*/ true,
-                                                 /*collapsed*/ false,
-                                                 /*active*/ true,
-                                                 /*selected*/ false,
-                                                 /*renderDisabled*/ false);
-    TimingElement* e = dynamic_cast<TimingElement*>(raw);
+    // No undo step here: the bridge calls that create tracks wrap this in a
+    // NewElementsRecorder, which records the new track (with its marks) as
+    // the one undo step.
+    TimingElement* e = ElementEdits::AddTimingTrack(_sequenceElements, -1, n, subType, false);
     if (!e) return nullptr;
-    e->SetSubType(subType);
-    e->AddEffectLayer();
+    _sequenceElements.DeactivateAllTimingElements();
+    e->SetActive(true);
     _sequenceElements.AddTimingToCurrentView(n);
     _sequenceElements.PopulateRowInformation();
     return e;
@@ -2321,6 +2803,11 @@ void iPadRenderContext::DeferEditRender(const std::string& model,
 }
 
 int iPadRenderContext::RenderDependentModels() {
+    // Other participants' edits waiting for a quiet moment. Before the gate:
+    // the renders they start take it themselves.
+    RemoteRendersIdle((uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now().time_since_epoch())
+                          .count());
     // Driven by a 0.5s main-run-loop timer, so it keeps firing right through a
     // detached show-folder load. Without this gate that tick was the writer in
     // the LoadShowFolder-vs-render use-after-free: it started jobs after the
@@ -2519,14 +3006,14 @@ void iPadRenderContext::HandleMemoryCritical() {
         _presetModelManager.reset();
     }
 
-    // Drop media entries that aren't referenced by any current
-    // effect. `MarkAllUnused` + render path would normally flag
-    // what's in use, but by the time we're critical we can't
-    // afford another render pass — walk every effect's settings
-    // and palette maps to build the "in-use" set, then remove the
-    // rest. `RemoveUnusedMedia` does exactly this on the
-    // caller's behalf.
-    _sequenceElements.GetSequenceMedia().RemoveUnusedMedia();
+    // Trim media the last render didn't touch. Embedded and
+    // metadata-referenced entries keep their entry and only drop
+    // decoded data, so the document is unchanged; the user-facing
+    // "Remove Unused" edit is SequenceElements::RemoveUnreferencedMedia.
+    {
+        SeqMutationGuard::Scope cacheOnly;
+        _sequenceElements.GetSequenceMedia().RemoveUnusedMedia();
+    }
 
     spdlog::error("iPadRenderContext: memory critical handled "
                   "(render aborted, preset data freed, unused media removed)");
@@ -2952,6 +3439,8 @@ void iPadRenderContext::GenerateShaderPreview(ShaderMediaCacheEntry* entry) {
 
     Element* elem = _presetSequenceElements.GetElement(_presetModel->GetName());
     if (!elem) return;
+    // The preset scratch sequence is never edited by the user.
+    SeqMutationGuard::Scope scratchSequence;
 
     for (const auto& it : elem->GetEffectLayers()) {
         it->DeleteAllEffects();
@@ -2985,6 +3474,9 @@ void iPadRenderContext::GenerateShaderPreview(ShaderMediaCacheEntry* entry) {
 
 bool iPadRenderContext::WriteFseq(const std::string& path) {
     if (!IsSequenceLoaded()) return false;
+    // The fseq is written from what has been rendered so far (there is no
+    // render wait on this path); at least start what is waiting.
+    FlushRemoteRenders();
 
     // FSEQ-1 — honor the Folder Config → Rendering compression preference.
     FSEQFileIO::WriteOptions opts;

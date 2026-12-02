@@ -16,17 +16,49 @@
 #include "render/RenderProgressInfo.h"
 #include "render/IRenderProgressSink.h"
 #include "render/SequenceFile.h"
+#include "render/SequenceMutationGuard.h"
+#include "render/SequenceElementCommands.h"
 #include "models/Model.h"
 #include "models/DisplayAsType.h"
+#include "models/ViewObject.h"
 #include "utils/FileUtils.h"
+#include "utils/LayoutObjectId.h"
 
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
+#include <string_view>
 #include <cstdlib>
 #include <thread>
 #include <vector>
+
+void xLightsShowContext::SetCollaborationLock(bool locked, const std::string& reason) {
+    if (locked == _layoutLock.IsLocked() && (!locked || reason.empty() || reason == _layoutLock.GetReason())) {
+        return;
+    }
+    _layoutLock.Set(locked, reason);
+    spdlog::info("Layout lock {}{}", locked ? "on: " : "off", locked ? _layoutLock.GetReason() : std::string());
+    OnLayoutLockChanged();
+}
+
+void xLightsShowContext::SetSequenceSettingsLock(bool locked, const std::string& reason) {
+    if (locked == _sequenceSettingsLock.IsLocked() && (!locked || reason.empty() || reason == _sequenceSettingsLock.GetReason())) {
+        return;
+    }
+    _sequenceSettingsLock.Set(locked, reason);
+    spdlog::info("Sequence settings lock {}{}", locked ? "on: " : "off", locked ? _sequenceSettingsLock.GetReason() : std::string());
+    OnLayoutLockChanged();
+}
+
+void xLightsShowContext::ApplyLayoutLockFromEnvironment() {
+    const char* e = std::getenv("XL_COLLAB_LAYOUT_LOCK");
+    if (e != nullptr && *e != '\0' && std::string_view(e) != "0") {
+        _layoutLock.Set(true);
+        spdlog::info("Layout lock on from XL_COLLAB_LAYOUT_LOCK: {}", _layoutLock.GetReason());
+    }
+}
 
 xLightsShowContext::~xLightsShowContext() {
     // jobPool is declared (and so, by plain member-destruction order, would be
@@ -83,9 +115,83 @@ xLightsShowContext::MissingModelScan xLightsShowContext::ScanForMissingModels() 
     return scan;
 }
 
+void xLightsShowContext::CollectRenameHints() {
+    _renameHints.Absorb(LayoutRenameHints::TYPE_MODEL, AllModels.GetRenameLog().TakeUnpersisted());
+    _renameHints.Absorb(LayoutRenameHints::TYPE_VIEW_OBJECT, AllObjects.GetRenameLog().TakeUnpersisted());
+    _renameHints.Absorb(LayoutRenameHints::TYPE_CONTROLLER, _outputManager.GetRenameLog().TakeUnpersisted());
+    if (size_t dropped = _renameHints.Prune(std::time(nullptr)); dropped > 0) {
+        spdlog::debug("Rename hints: dropped {} old entries", dropped);
+    }
+}
+
+std::vector<std::pair<std::string, std::string>> xLightsShowContext::MapRenamedModels() {
+    _autoMappedModels.clear();
+    if (_renameHints.Empty()) {
+        return {};
+    }
+    // Reconciling the sequence with the layout is part of opening it.
+    SeqMutationGuard::Scope opening;
+    auto exists = [this](const std::string& n) { return AllModels.GetModel(n) != nullptr; };
+    auto nameForId = [this](const std::string& id) {
+        Model* m = AllModels.GetModelByObjectId(id);
+        return m != nullptr ? m->GetName() : std::string();
+    };
+    std::vector<std::pair<std::string, std::string>> mapped;
+    for (int x = 0; x < (int)_sequenceElements.GetElementCount(); ++x) {
+        Element* el = _sequenceElements.GetElement(x);
+        if (el == nullptr || el->GetType() != ElementType::ELEMENT_TYPE_MODEL) {
+            continue;
+        }
+        const std::string name = el->GetName();
+        if (AllModels.GetModel(name) != nullptr) {
+            continue;
+        }
+        bool aliased = false;
+        for (const auto& it : AllModels) {
+            if (it.second != nullptr && it.second->IsAlias(name, true)) {
+                aliased = true; // an "oldname:" alias maps it already
+                break;
+            }
+        }
+        if (aliased) {
+            continue;
+        }
+        auto r = _renameHints.Resolve(LayoutRenameHints::TYPE_MODEL, name, exists, nameForId);
+        if (r.outcome == LayoutRenameHints::Outcome::Ambiguous) {
+            spdlog::info("Rename hints: '{}' was renamed to more than one model; asking instead", name);
+            continue;
+        }
+        if (r.outcome != LayoutRenameHints::Outcome::Mapped) {
+            continue;
+        }
+        Model* target = AllModels.GetModel(r.target);
+        if (target == nullptr || target->GetDisplayAs() == DisplayAsType::SubModel) {
+            continue;
+        }
+        if (_sequenceElements.GetElement(r.target) != nullptr) {
+            spdlog::info("Rename hints: '{}' became '{}', but the sequence already has a row for it; asking instead", name, r.target);
+            continue;
+        }
+        auto result = _sequenceElements.GetCommandExecutor().ExecuteInStep(std::make_unique<RenameModelElementCommand>(el->GetUid(), r.target), false);
+        if (!result.Ok() || el->GetName() != r.target) {
+            continue;
+        }
+        static_cast<ModelElement*>(el)->Init(*target);
+        spdlog::info("Rename hints: mapped '{}' to '{}'", name, r.target);
+        mapped.emplace_back(name, r.target);
+    }
+    if (!mapped.empty()) {
+        _sequenceElements.PopulateRowInformation();
+    }
+    _autoMappedModels = mapped;
+    return mapped;
+}
+
 void xLightsShowContext::CheckForValidModels() {
-    // Base (headless) behavior: no interactive remap — just report. The desktop
-    // frame overrides this with the SeqElementMismatchDialog flow.
+    // Base (headless, iPad) behavior: no interactive remap. Follow the rename
+    // hints, then report the rest. The desktop frame overrides this with the
+    // SeqElementMismatchDialog flow; the iPad asks after the open.
+    MapRenamedModels();
     const MissingModelScan scan = ScanForMissingModels();
     for (const auto& m : scan.missing) {
         spdlog::warn("Sequence references a model that is not in the layout: {}", m);
@@ -93,6 +199,7 @@ void xLightsShowContext::CheckForValidModels() {
 }
 
 bool xLightsShowContext::LoadSequenceElements(SequenceFile& file, pugi::xml_document& doc) {
+    _remoteRenders.Reset();
     const bool profileLoad = std::getenv("XL_LOAD_PROFILE") != nullptr;
     auto phaseStart = std::chrono::steady_clock::time_point{};
     auto profilePhase = [&](const char* phase) {
@@ -103,6 +210,11 @@ bool xLightsShowContext::LoadSequenceElements(SequenceFile& file, pugi::xml_docu
         phaseStart = now;
     };
     if (profileLoad) phaseStart = std::chrono::steady_clock::now();
+
+    // Opening builds the sequence (load, migrations, file resolution); none
+    // of it is an edit.
+    SeqMutationGuard::Scope loading;
+    _autoMappedModels.clear();
 
     // A fresh open must see fresh filesystem state: a file that was missing on
     // the previous load may have been put in place since, so forget cached
@@ -289,9 +401,119 @@ bool xLightsShowContext::CloseSequence() {
         spdlog::error("xLightsShowContext: could not abort in-flight render; leaving the sequence data allocated rather than freeing it under a live render job");
         return false;
     }
+    _remoteRenders.Reset();
     _sequenceElements.Clear();
     _seqData.Cleanup();
     _sequenceDoc.reset();
     _sequenceFile.reset();
     return true;
+}
+
+void xLightsShowContext::StampLayoutObjectIds(pugi::xml_node root,
+                                              std::function<std::string(const std::string&)> const& layoutGroupIdForName) const
+{
+    if (!root) {
+        return;
+    }
+
+    // Models, their submodels and groups share one id space, as they do in ModelManager.
+    std::unordered_set<std::string> modelIds;
+    for (pugi::xml_node mn = root.child("models").child("model"); mn; mn = mn.next_sibling("model")) {
+        Model* m = AllModels.GetModel(mn.attribute("name").as_string(""));
+        if (m != nullptr && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            m = nullptr;
+        }
+        std::string id = m != nullptr ? m->GetObjectId() : std::string();
+        if (id.empty()) {
+            id = LayoutObjectId::Read(mn);
+        }
+        LayoutObjectId::Claim(id, modelIds);
+        LayoutObjectId::Write(mn, id);
+        LayoutObjectId::StampChildren(
+            mn, "subModel",
+            [m](const std::string& name) {
+                Model* sm = m != nullptr ? m->GetSubModel(name) : nullptr;
+                return sm != nullptr ? sm->GetObjectId() : std::string();
+            },
+            modelIds);
+    }
+    LayoutObjectId::StampChildren(
+        root.child("modelGroups"), "modelGroup",
+        [this](const std::string& name) {
+            Model* g = AllModels.GetModel(name);
+            return g != nullptr && g->GetDisplayAs() == DisplayAsType::ModelGroup ? g->GetObjectId() : std::string();
+        },
+        modelIds);
+
+    std::unordered_set<std::string> objectIds;
+    LayoutObjectId::StampChildren(
+        root.child("view_objects"), "view_object",
+        [this](const std::string& name) {
+            ViewObject* vo = AllObjects.GetViewObject(name);
+            return vo != nullptr ? vo->GetObjectId() : std::string();
+        },
+        objectIds);
+
+    std::unordered_set<std::string> viewIds;
+    LayoutObjectId::StampChildren(
+        root.child("views"), "view",
+        [this](const std::string& name) {
+            SequenceView* v = _sequenceViewManager.GetView(name);
+            return v != nullptr ? v->GetObjectId() : std::string();
+        },
+        viewIds);
+
+    std::unordered_set<std::string> layoutGroupIds;
+    LayoutObjectId::StampChildren(root.child("layoutGroups"), "layoutGroup", layoutGroupIdForName, layoutGroupIds);
+
+    std::unordered_set<std::string> perspectiveIds;
+    LayoutObjectId::StampChildren(root.child("perspectives"), "perspective", {}, perspectiveIds);
+}
+
+void xLightsShowContext::RenderRemoteRow(SeqObjectId row, int startMS, int endMS, RemoteRenderScheduler::Reason why) {
+    Element* el = _sequenceElements.GetElementFromUid(row);
+    if (auto* sub = dynamic_cast<SubModelElement*>(el)) {
+        el = sub->GetModelElement();
+    }
+    // A deleted row has nothing left to render; a timing track's dependent
+    // models are queued by SequenceElements when the track changes.
+    if (el == nullptr || el->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+        return;
+    }
+    if (why == RemoteRenderScheduler::Reason::Playback || why == RemoteRenderScheduler::Reason::Flush) {
+        // Started before playback shows a frame / before the caller goes on.
+        RenderEffectForModel(el->GetModelName(), startMS, endMS);
+    } else {
+        RequestRenderForModel(el->GetModelName(), startMS, endMS);
+    }
+}
+
+void xLightsShowContext::MarkRemoteChange(const std::vector<SeqObjectId>& rows, int startMS, int endMS) {
+    if (_remoteRenders.Mark(rows, startMS, endMS)) {
+        // Desktop: keeps its output timer, which drives RemoteRendersIdle, running.
+        StartOutputTimer();
+    }
+}
+
+void xLightsShowContext::SetVisibleTimeRange(int startMS, int endMS) {
+    _remoteRenders.SetVisible(startMS, endMS);
+}
+
+void xLightsShowContext::RemoteRendersPlaybackStarted(int startMS, int endMS) {
+    _remoteRenders.PlaybackStarted(startMS, endMS);
+}
+
+void xLightsShowContext::RemoteRendersPlaybackStopped() {
+    _remoteRenders.PlaybackStopped();
+}
+
+bool xLightsShowContext::RemoteRendersIdle(uint64_t nowMs) {
+    if (!_remoteRenders.HasDeferred()) {
+        return false;
+    }
+    return _remoteRenders.Idle(nowMs, IsRenderDone());
+}
+
+void xLightsShowContext::FlushRemoteRenders() {
+    _remoteRenders.Flush();
 }

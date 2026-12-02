@@ -77,7 +77,7 @@ class FPP : public BaseController
     std::string controllerVendor;
     std::string controllerModel;
     std::string controllerVariant;
-    bool upload;
+    bool upload{ false };
     bool canZipUpload = false;
 
     UICallbacks *_ui = nullptr;
@@ -98,6 +98,9 @@ class FPP : public BaseController
     std::list<std::string> messages;
     std::list<std::string> faileduploads;
     int defaultConnectTimeout = 2000;
+    // V7 chunked uploads queued on CurlManager that still point at this
+    // instance; the destructor drains them so none outlives it.
+    int pendingV7Uploads = 0;
 
     std::map<int, int> GetExpansionPorts(ControllerCaps* caps) const;
     bool AuthenticateAndUpdateVersions();
@@ -109,6 +112,8 @@ class FPP : public BaseController
     bool IsDDPInputEnabled();
 
     [[nodiscard]] bool IsVersionAtLeast(uint32_t maj, uint32_t min, uint32_t patch = 0) const;
+
+    enum class MediaUploadState { None, Checking, UpToDate, Uploading, NotFound };
 
 #ifndef DISCOVERYONLY
     bool PrepareUploadSequence(FSEQFile *file,
@@ -127,12 +132,28 @@ class FPP : public BaseController
     bool FinalizeUploadSequence();
     std::string GetTempFile() const { return tempFileName; }
     void ClearTempFile() { tempFileName = ""; }
+    // Describes the sequence prepared by the most recent PrepareUploadSequence() call,
+    // valid until FinalizeUploadSequence(). For UI/logging only.
+    uint32_t GetUploadChannelCount() const { return lastUploadChannelCount; }
+    FSEQFile::CompressionType GetUploadCompressionType() const { return lastUploadCompressionType; }
+    bool GetUploadSparse() const { return lastUploadSparse; }
+    int GetUploadFSEQVersion() const { return lastUploadFSEQVersion; }
+    // What CheckUploadMedia decided for the prepared sequence's media; final once
+    // the meta GET it queues has been processed.
+    MediaUploadState GetUploadMediaState() const { return lastUploadMediaState; }
+    const std::string &GetUploadMediaName() const { return lastUploadMediaName; }
+    uint64_t GetUploadMediaSize() const { return lastUploadMediaSize; }
+    // The prepared sequence was skipped because none of its channels are on this controller.
+    bool GetUploadNoChannels() const { return lastUploadNoChannels; }
 #endif
     bool supportedForFPPConnect() const;
 
     bool UploadUDPOutputsForProxy(OutputManager* outputManager);
     
     bool UploadPlaylist(const std::string &playlist);
+    // The playlist gets every sequence prepared since the last clear, so call this
+    // at the start of each upload when the instance is reused (FPP Connect kept open).
+    void ClearUploadedSequences() { sequences.clear(); }
     bool UploadModels(const nlohmann::json& models);
     bool UploadSubModelsAndGroups(ModelManager* allmodels, int32_t startChan, int32_t endChannel);
     bool UploadDisplayMap(std::map<std::string, std::string> &virtualDisplayData);
@@ -194,6 +215,9 @@ class FPP : public BaseController
     using BaseController::GetModel;
     static std::string GetVendor(const std::string& type);
     static std::string GetModel(const std::string& type);
+    // Name shown for the cape/hat (ControllerCaps::GetDisplayName). caps, when
+    // set, wins over the FPP-reported type.
+    static std::string GetCapeDisplayName(const std::string& type, const ControllerCaps* caps);
 
 #pragma region Getters and Setters
 #ifndef DISCOVERYONLY
@@ -265,6 +289,14 @@ private:
     std::string baseSeqName;
     FSEQFile *outputFile = nullptr;
     bool outputFileIsOriginal = false;
+    uint32_t lastUploadChannelCount = 0;
+    FSEQFile::CompressionType lastUploadCompressionType = FSEQFile::CompressionType::none;
+    bool lastUploadSparse = false;
+    int lastUploadFSEQVersion = 0;
+    MediaUploadState lastUploadMediaState = MediaUploadState::None;
+    std::string lastUploadMediaName;
+    uint64_t lastUploadMediaSize = 0;
+    bool lastUploadNoChannels = false;
 
     CURL *setupCurl(const std::string &url, bool isGet = true, int timeout = 30000);
     std::string curlInputBuffer;

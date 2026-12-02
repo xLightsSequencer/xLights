@@ -57,6 +57,7 @@
 #include <wx/appprogress.h>
 
 #include <atomic>
+#include <mutex>
 #include <memory>
 #include <unordered_map>
 #include <map>
@@ -79,6 +80,7 @@
 
 #include "../common/xlBaseApp.h"
 #include "outputs/OutputManager.h"
+#include "utils/LayoutObjectId.h"
 #include "render/PixelBuffer.h"
 #include "render/SequenceData.h"
 #include "import_export/SuperStarImporter.h"
@@ -97,6 +99,7 @@
 #include "render/SequenceFile.h"
 #include "sequencer/EffectsGrid.h"
 #include "render/RenderCache.h"
+#include "render/EffectEditCoalescer.h"
 #include "outputs/ZCPP.h"
 #include "models/OutputModelManager.h"
 #include "render/RenderContext.h"
@@ -116,9 +119,14 @@
 
 class wxDebugReport;
 namespace seqmedia { struct VideoConversionResult; }
+namespace ShowSaveMerge { struct FileToSave; class Plan; struct SaveReport; }
 
 class aiBase;
 class BaseSerializingVisitor;
+class ShowFileWatcher;
+class DesktopCollab;
+namespace ShowFileLiveMerge { class Incoming; struct LocalFile; struct Applied; }
+namespace Collab { struct LayoutFiles; struct LayoutApplied; }
 class CopyFormat1;
 class Controller;
 class ControllerCaps;
@@ -348,9 +356,13 @@ public:
         _value = v.value;
         _reason.clear();
         _detail.clear();
+        ++_generation;
         return *this;
     }
     operator bool() const { return _value; }
+    // Moves on every assignment: each edit sets the flag again even when it
+    // is already set, so this counts edits, not clean/dirty transitions.
+    uint64_t Generation() const { return _generation; }
     // Used for the log if the next assignment dirties the flag and gives no reason of its own.
     void SetReason(const std::string& reason, const std::string& detail) {
         _reason = reason;
@@ -363,6 +375,7 @@ private:
     std::string _reason;
     std::string _detail;
     bool _value = false;
+    uint64_t _generation = 0;
 };
 
 class xLightsFrame: public xlFrame, public xLightsShowContext, public UICallbacks
@@ -435,6 +448,9 @@ public:
         std::string version;
         int gridSpacing = 0;
         int iconSize = 0;
+        // Permanent layout record id (utils/LayoutObjectId.h). A new
+        // perspective gets one here; a loaded one takes the file's.
+        std::string objectId = LayoutObjectId::Generate();
     };
 
     void CapturePerspectiveViewSettings(Perspective& p) const;
@@ -450,6 +466,48 @@ public:
     void OnMenuItemLoadPerspectiveSelected(wxCommandEvent& event);
 	bool SaveEffectsFile(bool backup = false);
     void SavePresetsFile(bool backup = false);
+    // Saves the shared show files (layout, controllers, presets). When someone
+    // else changed one on disk since it was loaded or last saved here, asks
+    // Merge / Overwrite / Save Mine as a Copy / Cancel; Merge lists the
+    // conflicts to decide, writes the merged files and brings memory up to
+    // them. writeCopy saves this session's version of a file to the path it
+    // is given (nullptr: the file's text as given). Batch, command line and
+    // automation saves never prompt: they merge when nothing conflicts and
+    // otherwise save nothing.
+    enum class ShowFileConflict { NoConflict, Merge, Overwrite, SavedCopy, Cancel };
+    // LayoutHeld: a collaboration session kept the layout and controllers
+    // files from being written; the rest of the save was written.
+    enum class ShowSaveResult { Saved, SavedCopy, Cancelled, Failed, LayoutHeld };
+    ShowSaveResult SaveShowFiles(const std::vector<ShowSaveMerge::FileToSave>& files,
+                                 const std::function<bool(const ShowSaveMerge::FileToSave&, const std::string& copyPath)>& writeCopy,
+                                 wxWindow* parent = nullptr);
+    ShowFileConflict AskShowFileConflict(const std::vector<std::string>& paths, bool canMerge, wxWindow* parent);
+    void ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSaveMerge::SaveReport& report);
+    void ReloadMergedLayoutSections(pugi::xml_node root, const std::set<std::string>& sections);
+    // Writes the controllers file through SaveShowFiles.
+    bool WriteNetworksFile(wxWindow* parent = nullptr);
+    bool IsNonInteractiveSave() const;
+    // Shared show folders: publishes what this install is doing and shows who
+    // else is editing the layout or controllers. Runs on a timer.
+    void UpdatePresence();
+    void ShowPresenceHint(const std::string& hint);
+    // Shared show folders: brings changes someone else saved to the layout,
+    // controllers or presets into the open show as soon as they land
+    // (ShowFileWatch.cpp). Runs on a timer.
+    void CheckShowFilesOnDisk();
+    void ReviewIncomingShowChanges();
+    // Before opening sequencePath: when someone else sharing the show folder
+    // has it open, asks whether to open it anyway. True to go ahead.
+    bool ConfirmOpenSequenceOpenElsewhere(const wxString& sequencePath);
+    // At load: offers an autosave of realPath back when this install wrote it
+    // (or an older version did) and it holds changes the real file lacks.
+    // backupFirst runs a forced backup of the show folder before replacing the
+    // real file. True when the real file was replaced.
+    bool OfferAutosaveRecovery(const std::string& realPath, const std::string& backupPath,
+                               const wxString& what, bool backupFirst);
+    // At load, before the show files are read: offers to merge each conflicted
+    // copy a sync client left of them (ShowConflictedCopies) into the file.
+    void OfferConflictedCopies(const std::string& showDir);
     void SaveModelsFile();
     void MarkEffectsFileDirty(std::source_location loc = std::source_location::current());
     void MarkPresetsDirty(std::source_location loc = std::source_location::current());
@@ -495,6 +553,7 @@ public:
     AudioManager* GetCurrentMediaManager() const override;
     AudioManager* GetPlaybackAudio() const; // Returns active alt track audio if selected, else main media
     void ReleaseAudio(AudioManager* audio); // Call before the sequence deletes audio the UI may still hold
+    void WatchSequenceAudio(SequenceFile* sf);
     void ReleaseAltAudioTrack(int altIndex, bool removing);
     const std::string& GetHeaderInfo(HEADER_INFO_TYPES type) const override;
     static wxString GetFilename() { return xlightsFilename; }
@@ -510,6 +569,9 @@ public:
     void ClearSequenceData();
     void LoadAudioData(SequenceFile& xml_file);
     virtual void CreateDebugReport(xlCrashHandler* crashHandler) override;
+#ifdef __WXMSW__
+    virtual WXLRESULT MSWWindowProc(WXUINT message, WXWPARAM wParam, WXLPARAM lParam) override;
+#endif
     virtual std::string GetCurrentDir() const override { return CurrentDir.ToStdString(); }
     wxString GetThreadStatusReport();
     void PushTraceContext();
@@ -578,6 +640,33 @@ public:
 		return readOnlyMode;
 	}
     void UpdateReadOnlyState();
+
+    // Collaboration-session layout lock (xLightsShowContext::SetCollaborationLock).
+    void OnLayoutLockChanged() override;
+    void UpdateLayoutLockState();
+    // Shows the lock reason and returns true while the layout is locked.
+    bool RefuseIfLayoutLocked(wxWindow* parent = nullptr);
+
+    // Live collaboration (app-shell/Collaboration.cpp).
+    DesktopCollab* GetCollab() { return _collab.get(); }
+    // Why the open sequence's settings can't be changed now; empty when they can.
+    std::string SequenceSettingsFreezeReason() const;
+    // Why `action` ("upload to controllers") is refused here: only the
+    // session host may do it. Empty when allowed.
+    std::string CollabHostOnlyReason(const std::string& action) const;
+    // Shows CollabHostOnlyReason and returns true when it is not empty.
+    bool RefuseIfCollabHostOnly(const std::string& action, wxWindow* parent = nullptr);
+    // Before an upload: offers to save unsaved sequence changes, except for
+    // scripted runs and a collaboration session's temporary copy.
+    void OfferSaveBeforeUpload(wxWindow* parent);
+    // Changes whenever the layout or controllers in memory may have changed.
+    uint64_t LayoutGeneration() const;
+    // A layout edit is under way: a drag, a model being created, a modal
+    // dialog, typing not yet committed in a property grid.
+    bool LayoutEditInProgress();
+    // Brings memory from `current` to `target` (collaboration session
+    // layout commit). False when it can't be done now (try again later).
+    bool ApplySessionLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, Collab::LayoutApplied& out);
 
 
     bool ImportLMS(pugi::xml_document &doc, const wxFileName &filename);
@@ -1400,6 +1489,10 @@ public:
     void SetEnablePositionZones(bool b) { _enablePositionZones = b; }
     bool GetShowZoneIndicator() const override { return _showZoneIndicator; }
     void SetShowZoneIndicator(bool b) { _showZoneIndicator = b; }
+    // "Live collaboration (beta)": shown only where a transport exists.
+    bool CollaborationAvailable() const;
+    bool GetCollaborationEnabled() const;
+    void SetCollaborationEnabled(bool b);
 
     bool GetRecycleTips() const;
     void SetRecycleTips(bool b);
@@ -1511,6 +1604,8 @@ public:
     void OnPingTimer(wxTimerEvent& event);
     void waitForPingsToComplete();
     void PingActiveControllers();
+    void PingControllerAsync(Controller* controller);
+    void RestartPingTimer();
     void RefreshControllerStatusColumn();
     void OnControllerPingComplete();
     void RefreshControllerStatusNow();
@@ -1586,7 +1681,45 @@ public:
 public:
     xlUnsavedFlag UnsavedRgbEffectsChanges{ "Models, Views and Perspectives" };
     xlUnsavedFlag UnsavedPresetChanges{ "Effect Presets" };
+    wxTimer _presenceTimer;
+    wxStaticText* _presenceHint = nullptr;
+    // Presence file I/O runs on a worker thread (the show folder can be a
+    // stalled network share). The worker posts its result back only while
+    // `alive`, which closing the frame clears under `lock`.
+    struct PresenceWorkerLink {
+        std::mutex lock;
+        bool alive = true;
+        std::atomic<bool> busy{ false };
+    };
+    std::shared_ptr<PresenceWorkerLink> _presenceLink = std::make_shared<PresenceWorkerLink>();
+    wxTimer _showFileWatchTimer;
+    std::unique_ptr<ShowFileWatcher> _showFileWatcher;
+    // Live collaboration (app-shell/Collaboration.cpp).
+    std::unique_ptr<DesktopCollab> _collab;
+    // Menu help texts as built, put back once a session no longer refuses
+    // the item (UpdateLayoutLockState shows the refusal in their place).
+    std::map<wxMenuItem*, wxString> _unlockedMenuHelp;
+    std::unique_ptr<ShowFileLiveMerge::Incoming> _pendingIncoming;
+    wxPanel* _showFileBanner = nullptr;
+    wxStaticText* _showFileBannerText = nullptr;
+    wxButton* _showFileBannerReview = nullptr;
+    long long _showFileBannerHideAt = 0;
+    bool _inShowFileCheck = false;
+    bool _autoReloadShowFiles = true;
+    void StartShowFileWatch();
+    void StopShowFileWatch();
+    void CreateShowFileBanner();
+    void ShowShowFileBanner(const wxString& text, bool review);
+    void HideShowFileBanner();
+    std::vector<ShowFileLiveMerge::LocalFile> LiveShowFiles();
+    // The layout and controller files as memory holds them (what a save
+    // would write); either pointer may be null. Writes nothing.
+    void SerializeLayoutFiles(std::string* rgbEffects, std::string* networks);
+    uint64_t _layoutChanges = 0;
+    void HandleIncomingShowChanges(bool review);
+    void RefreshAfterIncomingShowChanges(const ShowFileLiveMerge::Applied& applied);
     bool _renderMode = false;
+    int _automationDepth = 0;
     std::vector<std::string> _sequenceBusy;
     std::vector<std::function<void()>> _runWhenSequenceNotBusy;
     bool _checkSequenceMode = false;
@@ -1802,7 +1935,7 @@ public:
     // Now" action. `offerSuppress` adds the don't-show-again-this-version box.
     // Returns the conversion outcome (empty when the user didn't convert).
     seqmedia::VideoConversionResult ShowMediaCompatibilityIssues(const std::vector<MediaCompatibilityIssue>& issues, bool offerSuppress);
-    void SaveSequence();
+    bool SaveSequence(); // false when the xsq was not written
     void SetSequenceTiming(int timingMS);
     bool CloseSequence();
 
@@ -1826,9 +1959,12 @@ public:
     void RunWhenSequenceNotBusy(std::function<void()> fn);
 
     void NewSequence(const std::string& media = "", uint32_t durationMS = 0, uint32_t frameMS = 0, const std::string& defView = "");
-    void SaveAsSequence();
-    void SaveAsSequence(const std::string& filename);
+    bool SaveAsSequence();
+    bool SaveAsSequence(const std::string& filename);
     bool IsSequenceInShowDir(const wxString& filename) const;
+    // Why the open sequence can't be saved to `path` ("" = it can). An empty
+    // path skips the show-folder check.
+    std::string SequenceSaveRefusal(const wxString& path) const;
     wxString GetLastSequenceDialogDir() const;
     void SetLastSequenceDialogDir(const wxString& dir);
     void SetPasteByCell();
@@ -1902,6 +2038,8 @@ private:
     std::string selectedEffectName;
     std::string selectedEffectString;
     std::string selectedEffectPalette;
+    // Groups settings-panel edits of the selected effect into undo steps.
+    EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;
 
     std::string lastPlayEffect;
@@ -1978,6 +2116,14 @@ public:
     void ResetAllPanelDefaultSettings();
 
     void UnselectEffect();
+    // Drops the selected effect and the effect panel's hold on it without
+    // touching playback; for changes (undo/redo, merges) that can delete it.
+    void ClearEffectSelectionForDocumentChange();
+    // The next settings-panel change to the selected effect starts a new undo step.
+    void EndPanelEditBurst() { _panelEditCoalescer.EndBurst(); }
+    // The next effect panel change joins the undo step just recorded (a
+    // panel that embedded the media it is about to point the effect at).
+    void JoinNextPanelEditToLastStep() { _panelEditCoalescer.JoinNextToCurrentStep(_sequenceElements); }
     FindDataPanel* GetFindDataPanel() const
     {
         return _findDataPanel;
@@ -2130,8 +2276,6 @@ private:
     void CheckForUpdate(int maxRetries, bool canSkipUpdates, bool showMessageBoxes);
     void RequestReleaseList(int retriesLeft, bool canSkipUpdates, bool showMessageBoxes);
     void HandleReleaseList(const std::string& resp, bool canSkipUpdates, bool showMessageBoxes);
-    void ShiftEffectsOnLayer(EffectLayer* el, int milliseconds);
-    void ShiftSelectedEffectsOnLayer(EffectLayer* el, int milliseconds);
     void InitSequencer();
     void CreateSequencer();
     void DoStopSequence();
@@ -2145,6 +2289,7 @@ private:
 
     DECLARE_EVENT_TABLE()
     friend class xLightsApp; //kludge: allow xLightsApp to call OnPaneNutcrackerChar -DJ
+    friend class DesktopCollab;
 
 public:
     FILE* _logfile = nullptr;

@@ -36,6 +36,7 @@ class wxStaticText;
 #include <pugixml.hpp>
 
 #include "models/handles/Handles.h"
+#include "utils/LayoutObjectId.h"
 #include "models/handles/DragSession.h"
 #include "models/handles/SpaceMouseSession.h"
 
@@ -44,6 +45,7 @@ class wxStaticText;
 #include <wx/aui/aui.h>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -116,9 +118,11 @@ public:
     OwnedXmlNode GetBaseObjectXml() const {
         if (!_xmlDoc)
             return {};
-        // Return a deep copy so callers can modify without affecting the stored XML
+        // Return a deep copy so callers can modify without affecting the stored XML.
+        // Whatever is built from it is a new record, so it must not carry the
+        // source's layout id.
         auto copy = std::make_shared<pugi::xml_document>();
-        copy->append_copy(_xmlDoc->document_element());
+        LayoutObjectId::StripFromXml(copy->append_copy(_xmlDoc->document_element()));
         return {copy};
     }
     void SetBaseObject(BaseObject* model);
@@ -270,6 +274,9 @@ class LayoutPanel: public wxPanel
         static const long ID_PREVIEW_BULKEDIT_TRANSPARENCY;
         static const long ID_PREVIEW_BULKEDIT_BLACKTRANSPARENCY;
         static const long ID_PREVIEW_BULKEDIT_SHADOWMODELFOR;
+        // Generic bulk-edit popup - offered whenever 2+ selected models
+        // share the same DisplayAsType, whatever that type is.
+        static const long ID_PREVIEW_BULKEDIT_MODELPROPERTIES;
         static const long ID_PREVIEW_BULKEDIT_CONTROLLERDIRECTION;
         static const long ID_PREVIEW_BULKEDIT_CONTROLLERSTARTNULLNODES;
         static const long ID_PREVIEW_BULKEDIT_CONTROLLERENDNULLNODES;
@@ -332,6 +339,11 @@ class LayoutPanel: public wxPanel
         static const long ID_ADD_OBJECT_MESH;
         static const long ID_ADD_DMX_MOVING_HEAD;
         static const long ID_ADD_DMX_GENERAL;
+        static const long ID_ADD_DMX_FOUNTAIN;
+        static const long ID_ADD_DMX_COLD_SPARK;
+        static const long ID_ADD_DMX_FLAME;
+        static const long ID_ADD_DMX_CO2;
+        static const long ID_ADD_DMX_SMOKE;
         static const long ID_ADD_DMX_MOVING_HEAD_ADV;
         static const long ID_ADD_DMX_SERVO;
         static const long ID_ADD_DMX_SERVO_3D;
@@ -436,6 +448,23 @@ class LayoutPanel: public wxPanel
         bool IsNewModel(Model* m) const;
         void ClearUndo() { undoBuffer.clear(); }
         bool SaveEffects();
+        // Enables/disables the editors for the collaboration-session layout lock.
+        void UpdateLayoutLockState();
+        // Live collaboration: a drag, handle move or model creation is under way.
+        bool IsLayoutEditInProgress() const;
+        // The models, submodels and view objects selected here.
+        std::vector<BaseObject*> GetSelectedLayoutObjects() const;
+        // The object the property grid shows; null when none (or it was freed).
+        BaseObject* GetSelectedBaseObject() const { return IsSelectedBaseObjectValid() ? selectedBaseObject : nullptr; }
+        // Others' selections and modal-editor locks changed: redraw outlines,
+        // badges and the property grid's read-only state.
+        void UpdateCollabPresence();
+        // Before layout records are rebuilt from a collaboration commit: when
+        // the selection (or the hovered object) is one `touched` says will be
+        // replaced, drops it and returns the key of the object to select again
+        // afterwards (empty for none). nullopt when the selection is unaffected.
+        std::optional<std::string> ReleaseSelectionFor(const std::function<bool(const std::string&)>& touched);
+        void ReselectLayoutObject(const std::string& key);
         void UpdatePreview();
         void SelectBaseObject(const std::string & name, bool highlight_tree = true);
         void SelectBaseObject(BaseObject *base_object, bool highlight_tree = true);
@@ -456,6 +485,8 @@ class LayoutPanel: public wxPanel
         void SelectAllModels();
         void SetupPropGrid(BaseObject *model);
         void AddPreviewChoice(const std::string &name);
+        // A layout group that is gone (someone else deleted it); shows Default when it was current.
+        void RemovePreviewChoice(const std::string& name);
         ModelPreview* GetMainPreview() const {return modelPreview;}
         bool GetBackgroundScaledForSelectedPreview();
         int GetBackgroundBrightnessForSelectedPreview();
@@ -510,6 +541,7 @@ class LayoutPanel: public wxPanel
         void BulkEditTransparency();
         void BulkEditBlackTranparency();   
         void BulkEditShadowModelFor();
+        void BulkEditModelProperties();
         void BulkEditControllerConnection(int type);
         void BulkEditControllerPreview();
         void BulkEditGroupControllerPreview();
@@ -531,6 +563,7 @@ class LayoutPanel: public wxPanel
         void ExportLayoutDXF();
         void ExportFacesStatesSubModels();
         bool IsAllSelectedModelsArePixelProtocol() const;
+        bool IsAllSelectedModelsSameDisplayType() const;
         void AddSingleModelOptionsToBaseMenu(wxMenu &menu);
         void AddBulkEditOptionsToMenu(wxMenu* bulkEditMenu);
         void AddModelSetOptionsToMenu(wxMenu& menu);
@@ -678,6 +711,10 @@ class LayoutPanel: public wxPanel
         bool dimensionsVisible = false;
         bool colSizesSet = false;
         bool layersVisible = false;
+        // Empty `reason`: the layout lock's.
+        void DisablePropertyGridForLock(const std::string& reason = std::string());
+        // Popup entries that only show or export the layout; allowed while it is locked.
+        static bool IsViewOnlyMenuId(int id);
         std::vector<NewModelBitmapButton*> buttons;
         NewModelBitmapButton *selectedButton = nullptr;
         NewModelBitmapButton *obj_button = nullptr;
@@ -687,6 +724,14 @@ class LayoutPanel: public wxPanel
         // copy name -> source placement, for the last duplicate
         std::vector<std::pair<std::string, DuplicatePose>> _lastDuplicate;
         bool _lastDuplicateWasModels = true;
+        int _collabLockIcon = -1;
+        std::set<std::string> _collabBadged;
+        std::string _collabReadOnlyShown;
+        void UpdateCollabBadges(wxTreeListCtrl* tree);
+        void RefreshCollabBadges();
+        // Why the selected object can't be edited here (someone else holds
+        // it in a modal editor); empty when it can.
+        std::string CollabReadOnlyReason(const BaseObject* obj) const;
         ModelGroupPanel *model_grp_panel = nullptr;
         ViewObjectPanel *objects_panel = nullptr;
         ControllerListPanel* controllers_panel = nullptr;
@@ -789,10 +834,13 @@ class LayoutPanel: public wxPanel
         void SetCurrentLayoutGroup(const std::string& group);
         void UpdateAddObjectButton();
         void FinalizeModel();
+        void ExitModelDrawMode();
+        void CancelNewModel();
         void SelectBaseObject3D();
         void ProcessLeftMouseClick3D(wxMouseEvent& event);
         wxTreeListCtrl* CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols);
         int AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& cols, Model *model, wxTreeListItem* parent, bool expanded, std::list<wxTreeListItem> &toExpand, int nativeOrder, bool fullName = false);
+        bool RefreshGroupTreeNode(ModelGroup* grp);
         void refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const TreeChanColumns& cols);
         wxTreeListCtrl* ActiveModelTree() const;
         void RenameModelInTree(Model* model, const std::string& new_name);

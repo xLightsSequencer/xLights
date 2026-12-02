@@ -23,6 +23,7 @@
 #include "effects/FacesEffect.h"
 #include "effects/RenderableEffect.h"
 #include "effects/StateEffect.h"
+#include "models/DMX/DmxEmitter.h"
 #include "models/DMX/DmxMovingHeadComm.h"
 #include "models/DisplayAsType.h"
 #include "models/Model.h"
@@ -39,6 +40,8 @@
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
+#include "render/RenderUtils.h"
+#include "render/SequenceData.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
 #include "utils/ExternalHooks.h"
@@ -96,6 +99,14 @@ SequenceChecker::SequenceChecker(SequenceElements& elements,
     _sequenceFile(sequenceFile),
     _showFolder(std::move(showFolder)),
     _callbacks(callbacks) {
+}
+
+int SequenceChecker::GetSequenceEndMS(int sequenceDurationMS, int frequency) {
+    // Keep this identical to the renderer's own end-of-sequence calculation
+    // (SequenceElements and SequenceFile both round the stored duration to a
+    // frame boundary). RoundToMultipleOfPeriod returns the input unchanged
+    // when the frequency is not usable, which is the safe fallback here too.
+    return RoundToMultipleOfPeriod(sequenceDurationMS, frequency);
 }
 
 void SequenceChecker::RecordIssue(CheckSequenceReport& report,
@@ -1275,15 +1286,23 @@ void SequenceChecker::CheckEffect(Effect* ef, CheckSequenceReport& report,
         }
     }
 
-    if (_sequenceFile != nullptr && ef->GetEndTimeMS() > _sequenceFile->GetSequenceDurationMS()) {
-        std::string msg = fmt::format("    WARN: Effect {} ends at {} after the sequence end {}. Model: '{}' Start: {}",
-                                      ef->GetEffectName(), FORMATTIME(ef->GetEndTimeMS()),
-                                      FORMATTIME(_sequenceFile->GetSequenceDurationMS()), elementName,
-                                      FORMATTIME(ef->GetStartTimeMS()));
-        RecordIssue(report, "sequence",
-                    CheckSequenceReport::ReportIssue::ForEffect(
-                        CheckSequenceReport::ReportIssue::WARNING, msg, "timing",
-                        modelName, ef->GetEffectName(), ef->GetStartTimeMS(), layerIndex));
+    if (_sequenceFile != nullptr) {
+        // Compare against the frame-rounded sequence end the renderer uses.
+        // The raw duration is the media length and is usually not a multiple
+        // of the frame period, so a duration of e.g. 235.299s would otherwise
+        // flag every effect that ends on the final frame (235.300s).
+        const int sequenceEndMS = GetSequenceEndMS(_sequenceFile->GetSequenceDurationMS(),
+                                                   _sequenceFile->GetFrequency());
+        if (ef->GetEndTimeMS() > sequenceEndMS) {
+            std::string msg = fmt::format("    WARN: Effect {} ends at {} after the sequence end {}. Model: '{}' Start: {}",
+                                          ef->GetEffectName(), FORMATTIME(ef->GetEndTimeMS()),
+                                          FORMATTIME(sequenceEndMS), elementName,
+                                          FORMATTIME(ef->GetStartTimeMS()));
+            RecordIssue(report, "sequence",
+                        CheckSequenceReport::ReportIssue::ForEffect(
+                            CheckSequenceReport::ReportIssue::WARNING, msg, "timing",
+                            modelName, ef->GetEffectName(), ef->GetStartTimeMS(), layerIndex));
+        }
     }
 
     auto looksNumericEnough = [](const std::string& v) -> bool {
@@ -1557,8 +1576,49 @@ void SequenceChecker::CheckElement(Element* e, CheckSequenceReport& report,
     }
 }
 
+void SequenceChecker::RunEmitterTimingChecks(CheckSequenceReport& report) {
+    std::vector<const DmxEmitter*> emitters;
+    for (const auto& it : _models) {
+        if (const auto* e = dynamic_cast<const DmxEmitter*>(it.second)) {
+            emitters.push_back(e);
+        }
+    }
+    if (emitters.empty()) {
+        return;
+    }
+    if (_seqData == nullptr || !_seqData->IsValidData() || _seqData->NumFrames() == 0 || _seqData->FrameTime() == 0) {
+        RecordIssue(report, "sequence",
+                    CheckSequenceReport::ReportIssue(
+                        CheckSequenceReport::ReportIssue::INFO,
+                        "    INFO: DMX fountain, cold spark and flame timing was not checked because the sequence has no rendered output.",
+                        "sfx"));
+        return;
+    }
+    const int frameMs = (int)_seqData->FrameTime();
+    int numFrames = (int)_seqData->NumFrames();
+    if (_sequenceFile != nullptr && _sequenceFile->GetSequenceDurationMS() > 0) {
+        numFrames = std::min(numFrames, GetSequenceEndMS(_sequenceFile->GetSequenceDurationMS(), _sequenceFile->GetFrequency()) / frameMs);
+    }
+    const SequenceData& data = *_seqData;
+    const unsigned int numChannels = data.NumChannels();
+    for (const DmxEmitter* e : emitters) {
+        const uint32_t first = e->GetFirstChannel();
+        auto issues = e->CheckOutputTiming(numFrames, frameMs, [&data, first, numChannels](int frame, int ch) {
+            const uint64_t abs = (uint64_t)first + (uint64_t)ch;
+            return abs < numChannels ? (int)data[(unsigned int)frame][(unsigned int)abs][0] : 0;
+        });
+        for (const auto& issue : issues) {
+            auto r = CheckSequenceReport::ReportIssue::ForModel(CheckSequenceReport::ReportIssue::WARNING,
+                                                                issue.message, "sfx", e->GetName());
+            r.startTimeMS = issue.timeMs;
+            RecordIssue(report, "sequence", r);
+        }
+    }
+}
+
 int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
     int startErrors = _errors;
+    RunEmitterTimingChecks(report);
 
     if (_sequenceFile != nullptr) {
         if (_sequenceFile->GetRenderMode() == SequenceFile::CANVAS_MODE) {

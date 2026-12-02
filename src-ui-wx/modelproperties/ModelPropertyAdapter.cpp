@@ -14,6 +14,7 @@
 #include <wx/propgrid/advprops.h>
 #include <wx/wx.h>
 
+#include "app-shell/Collaboration.h"
 #include "ModelPropertyAdapter.h"
 #include "PropertyGridHelpers.h"
 #include "ScreenLocationPropertyHelper.h"
@@ -53,6 +54,8 @@
 static wxArrayString LAYOUT_GROUPS;
 static wxArrayString CONTROLLERS;
 static wxArrayString OTHERMODELLIST;
+static wxArrayString MOTIONPARENTLIST;
+static wxArrayString MOTIONPARTLIST;
 
 //--- Dialog adapter classes (moved from Model.cpp) ---
 
@@ -60,6 +63,10 @@ class StrandNodeNamesDialogAdapter : public wxPGEditorDialogAdapter {
 public:
     StrandNodeNamesDialogAdapter(Model* model) : wxPGEditorDialogAdapter(), m_model(model) {}
     virtual bool DoShowDialog(wxPropertyGrid* propGrid, wxPGProperty* WXUNUSED(property)) override {
+        CollabLayoutEditLock collabLock(m_model, "node names", propGrid);
+        if (!collabLock.Granted()) {
+            return false;
+        }
         StrandNodeNamesDialog dlg(propGrid);
         dlg.Setup(m_model, m_model->GetNodeNames(), m_model->GetStrandNames());
         if (dlg.ShowModal() == wxID_OK) {
@@ -79,6 +86,10 @@ class FacesDialogAdapter : public wxPGEditorDialogAdapter {
 public:
     FacesDialogAdapter(Model* model, OutputManager* om) : wxPGEditorDialogAdapter(), m_model(model), _outputManager(om) {}
     virtual bool DoShowDialog(wxPropertyGrid* propGrid, wxPGProperty* WXUNUSED(property)) override {
+        CollabLayoutEditLock collabLock(m_model, "faces", propGrid);
+        if (!collabLock.Granted()) {
+            return false;
+        }
         ModelDefinitionsDialog dlg(propGrid, _outputManager, m_model, TAB_FACES);
         if (dlg.ShowModal() == wxID_OK && dlg.HasContentChanged()) {
             if (xLightsApp::GetFrame() != nullptr) {
@@ -101,6 +112,10 @@ class AliasDialogAdapter : public wxPGEditorDialogAdapter {
 public:
     AliasDialogAdapter(Model* model) : wxPGEditorDialogAdapter(), m_model(model) {}
     virtual bool DoShowDialog(wxPropertyGrid* propGrid, wxPGProperty* WXUNUSED(property)) override {
+        CollabLayoutEditLock collabLock(m_model, "aliases", propGrid);
+        if (!collabLock.Granted()) {
+            return false;
+        }
         EditAliasesDialog dlg(propGrid, m_model);
         if (dlg.ShowModal() == wxID_OK) {
             wxVariant v(CLICK_TO_EDIT);
@@ -117,6 +132,10 @@ class StatesDialogAdapter : public wxPGEditorDialogAdapter {
 public:
     StatesDialogAdapter(Model* model, OutputManager* om) : wxPGEditorDialogAdapter(), m_model(model), _outputManager(om) {}
     virtual bool DoShowDialog(wxPropertyGrid* propGrid, wxPGProperty* WXUNUSED(property)) override {
+        CollabLayoutEditLock collabLock(m_model, "states", propGrid);
+        if (!collabLock.Granted()) {
+            return false;
+        }
         ModelDefinitionsDialog dlg(propGrid, _outputManager, m_model, TAB_STATES);
         if (dlg.ShowModal() == wxID_OK && dlg.HasContentChanged()) {
             wxVariant v(CLICK_TO_EDIT);
@@ -134,6 +153,10 @@ class DimmingCurveDialogAdapter : public wxPGEditorDialogAdapter {
 public:
     DimmingCurveDialogAdapter(Model* model) : wxPGEditorDialogAdapter(), m_model(model) {}
     virtual bool DoShowDialog(wxPropertyGrid* propGrid, wxPGProperty* WXUNUSED(property)) override {
+        CollabLayoutEditLock collabLock(m_model, "dimming curve", propGrid);
+        if (!collabLock.Granted()) {
+            return false;
+        }
         ModelDimmingCurveDialog dlg(propGrid);
         auto di = m_model->GetDimmingInfo();
         if (di.empty()) {
@@ -159,6 +182,10 @@ class SubModelsDialogAdapter : public wxPGEditorDialogAdapter {
 public:
     SubModelsDialogAdapter(Model* model, OutputManager* om) : wxPGEditorDialogAdapter(), m_model(model), _outputManager(om) {}
     virtual bool DoShowDialog(wxPropertyGrid* propGrid, wxPGProperty* WXUNUSED(property)) override {
+        CollabLayoutEditLock collabLock(m_model, "submodels", propGrid);
+        if (!collabLock.Granted()) {
+            return false;
+        }
         ModelDefinitionsDialog dlg(propGrid, _outputManager, m_model, TAB_SUBMODELS);
         bool const ok = dlg.ShowModal() == wxID_OK;
         // Export SubModels To Other Models mutates other models immediately, so this
@@ -418,6 +445,36 @@ void ModelPropertyAdapter::AddProperties(wxPropertyGridInterface* grid, OutputMa
     }
 
     grid->Append(new wxEnumProperty("Shadow Model For", "ShadowModelFor", OTHERMODELLIST, wxArrayInt(), shadowModelFor));
+
+    int motionParent = 0;
+    MOTIONPARENTLIST.clear();
+    MOTIONPARENTLIST.Add("");
+    for (const auto& it : _model.GetModelManager()) {
+        if (it.first != _model.GetName() && !it.second->GetMotionParts().empty()) {
+            if (_model.GetMotionParent() == it.first) {
+                motionParent = MOTIONPARENTLIST.size();
+            }
+            MOTIONPARENTLIST.Add(it.first);
+        }
+    }
+    p = grid->Append(new wxEnumProperty("Motion Parent", "MotionParent", MOTIONPARENTLIST, wxArrayInt(), motionParent));
+    p->SetHelpString("Follow a moving part of a servo model in the preview. Lay this model out over the part at its rest position.");
+    MOTIONPARTLIST.clear();
+    if (motionParent > 0) {
+        Model* parent = _model.GetModelManager().GetModel(_model.GetMotionParent());
+        int motionPart = 0;
+        if (parent != nullptr) {
+            for (const auto& part : parent->GetMotionParts()) {
+                if (part == _model.GetMotionParentPart()) {
+                    motionPart = MOTIONPARTLIST.size();
+                }
+                MOTIONPARTLIST.Add(part);
+            }
+        }
+        if (!MOTIONPARTLIST.empty()) {
+            grid->Append(new wxEnumProperty("Motion Part", "MotionParentPart", MOTIONPARTLIST, wxArrayInt(), motionPart));
+        }
+    }
 
     int layout_group_number = 0;
     for (int grp = 0; grp < (int)LAYOUT_GROUPS.Count(); ++grp) {
@@ -1298,6 +1355,34 @@ int ModelPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wx
         _model.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                     OutputModelManager::WORK_CALCULATE_START_CHANNELS |
                     OutputModelManager::WORK_RELOAD_PROPERTYGRID, "Model::OnPropertyGridChange::ShadowModelFor");
+        return 0;
+    } else if (event.GetPropertyName() == "MotionParent") {
+        int idx = event.GetValue().GetInteger();
+        if (idx >= 0 && idx < (int)MOTIONPARENTLIST.size()) {
+            const std::string newVal = MOTIONPARENTLIST[idx].ToStdString();
+            if (_model.GetMotionParent() != newVal) {
+                std::string part;
+                if (Model* parent = _model.GetModelManager().GetModel(newVal); parent != nullptr) {
+                    auto parts = parent->GetMotionParts();
+                    if (!parts.empty()) {
+                        part = parts.front();
+                    }
+                }
+                _model.SetMotionParent(newVal, part);
+                _model.IncrementChangeCount();
+            }
+        }
+        _model.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
+                    OutputModelManager::WORK_RELOAD_PROPERTYGRID |
+                    OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "Model::OnPropertyGridChange::MotionParent");
+        return 0;
+    } else if (event.GetPropertyName() == "MotionParentPart") {
+        int idx = event.GetValue().GetInteger();
+        if (idx >= 0 && idx < (int)MOTIONPARTLIST.size()) {
+            _model.SetMotionParent(_model.GetMotionParent(), MOTIONPARTLIST[idx].ToStdString());
+            _model.IncrementChangeCount();
+        }
+        _model.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Model::OnPropertyGridChange::MotionParentPart");
         return 0;
     } else if (event.GetPropertyName() == "Controller") {
         if (_model.GetControllerName() != CONTROLLERS[event.GetValue().GetInteger()]) {

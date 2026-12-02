@@ -25,6 +25,8 @@
 #include <log.h>
 #include <wx/regex.h>
 
+#include <set>
+
 //(*IdInit(ShowFolderSearchDialog)
 const wxWindowID ShowFolderSearchDialog::ID_LISTCTRL_FOLDERS = wxNewId();
 const wxWindowID ShowFolderSearchDialog::ID_STATICTEXT_BACKUPFOLDER = wxNewId();
@@ -78,9 +80,8 @@ ShowFolderSearchDialog::ShowFolderSearchDialog(xLightsFrame* parent)
     ListCtrl_Folders->AppendColumn("Opens", wxLIST_FORMAT_CENTRE);
 
     _xLights = parent;
-    auto const& folder =  FindLogFolder();
-    auto const& files = FindLogFiles(folder);
-    FindShowFolders(files, folder);
+    auto const& files = FindLogFiles(FindLogFolders());
+    FindShowFolders(files);
     ValidateWindow();
 }
 
@@ -103,24 +104,53 @@ void ShowFolderSearchDialog::ValidateWindow()
     ButtonTemp->Enable(ListCtrl_Folders->GetSelectedItemCount() > 0);
 }
 
-wxString ShowFolderSearchDialog::FindLogFolder() const
+std::vector<ShowFolderSearchDialog::LogFolder> ShowFolderSearchDialog::FindLogFolders() const
 {
-    wxString const dir = GetLogFileFolder().string();
-    return dir;
+    std::vector<LogFolder> folders;
+    folders.push_back({ wxString(GetLogFileFolder().string()), wxDIR_DEFAULT });
+
+    // Older releases wrote their logs elsewhere; those files are never rotated
+    // away once the app moves, so they hold the longest show-folder history.
+    // Searched non-recursively: these are shared system folders.
+#if defined(_WIN32) || defined(__WXMSW__)
+    // log4cpp (<= 2026.03) and spdlog (2026.04 - 2026.06) logged straight into %APPDATA%
+    wxString appData;
+    if (wxGetEnv("APPDATA", &appData) && !appData.empty()) {
+        folders.push_back({ appData, wxDIR_FILES });
+    }
+#elif !defined(__APPLE__)
+    // Linux logged to /tmp until 2026.15
+    folders.push_back({ "/tmp", wxDIR_FILES });
+#endif
+    return folders;
 }
 
-wxArrayString ShowFolderSearchDialog::FindLogFiles(wxString const& folder) const{
+wxArrayString ShowFolderSearchDialog::FindLogFiles(std::vector<LogFolder> const& folders) const
+{
+    std::set<wxString> unique;
+    for (auto const& [folder, flags] : folders) {
+        if (!wxDir::Exists(folder)) {
+            continue;
+        }
+        // wxDir filespecs are a single wildcard; "a*|b*" matches nothing
+        for (auto const& spec : { "xLights_spdlog*", "xLights_l4cpp.log*" }) {
+            wxArrayString found;
+            GetAllFilesInDir(folder, found, spec, flags);
+            unique.insert(found.begin(), found.end());
+        }
+    }
     wxArrayString files;
-    GetAllFilesInDir(folder, files, "xLights_spdlog*|xLights_l4cpp.log*", wxDIR_DEFAULT);
-    files.Sort();
+    for (auto const& f : unique) {
+        files.push_back(f);
+    }
     return files;
 }
 
-void ShowFolderSearchDialog::FindShowFolders(wxArrayString const& logs, wxString const& folder) {
+void ShowFolderSearchDialog::FindShowFolders(wxArrayString const& logs) {
     std::map<wxString, int> showFolders;
     //Show directory set to : D:\lights_data\cubicle.
     static wxRegEx logregex("Show directory set to : (.*)\\.");
-    wxProgressDialog dlg("Searching " + folder, "Searching " + folder, logs.size(), this, wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT);
+    wxProgressDialog dlg("Searching Log Files", "Searching log files", logs.size(), this, wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT);
     dlg.Show();
     int i{ 0 };
     for (auto const& log : logs) {
@@ -130,9 +160,12 @@ void ShowFolderSearchDialog::FindShowFolders(wxArrayString const& logs, wxString
             wxFileInputStream input(fn.GetFullPath());
             if (input.IsOk()) {
                 wxTextInputStream text(input);
+                int lineCount = 0;
                 while (!input.Eof()) {
                     wxString const& line = text.ReadLine();
-                    dlg.Pulse();
+                    if ((++lineCount % 1000) == 0) {
+                        dlg.Pulse();
+                    }
                     if (line.Contains("Show directory set to")) {
                         if (logregex.Matches(line)) {
                             wxString const& folder = logregex.GetMatch(line, 1);

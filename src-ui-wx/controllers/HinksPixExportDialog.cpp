@@ -1775,6 +1775,12 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
     
     spdlog::debug("HinksPix HSEQ Creation from {}", fseqFile);
 
+    if (hix->GetControllerCaps() == nullptr) {
+        errorMsg = fmt::format("HinksPix controller '{}' has no model/variant selected that xLights recognizes. Select the HinksPix model in the controller settings.", hix->GetName());
+        spdlog::error(errorMsg);
+        return false;
+    }
+
     std::unique_ptr<FSEQFile> xf(FSEQFile::openFSEQFile(fseqFile));
     if (!xf) {
         errorMsg = fmt::format("HinksPix Failed opening FSEQ {}", fseqFile);
@@ -1835,7 +1841,8 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
 
     // The layout's channel ranges can extend past the end of an FSEQ rendered against
     // an older layout; size the read buffer to cover them so those channels export as off.
-    int64_t readBufSize = ogNumChannels;
+    // getMaxChannel(), not getChannelCount(): a sparse FSEQ's ranges are absolute channel numbers.
+    int64_t readBufSize = std::max<int64_t>(ogNumChannels, xf->getMaxChannel());
     for (auto const& modelChan : modelStarts) {
         readBufSize = std::max<int64_t>(readBufSize, (int64_t)modelChan.OrgStartChannel - 1 + modelChan.ChannelCount);
     }
@@ -1872,7 +1879,7 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
             }
             std::fill(tmpBuf.begin(), tmpBuf.end(), 0);
         } else {
-            data->readFrame(tmpBuf.data(), ogNumChannels); // we have a read frame
+            data->readFrame(tmpBuf.data(), (uint32_t)tmpBuf.size()); // we have a read frame
         }
 
         int64_t dest = 0;
@@ -2007,10 +2014,11 @@ std::vector<HinksChannelMap> HinksPixExportDialog::getModelChannelMap(Controller
     UDController cud(hinks, m_outputManager, m_modelManager, false);
     int32_t hinkstartChan = 1;
 
-    wxASSERT(hinks->GetControllerCaps()->DMXAfterPixels());
+    ControllerCaps const* caps = hinks->GetControllerCaps();
+    wxASSERT(caps->DMXAfterPixels());
 
     //pixels first
-    for (int port = 1; port <= hinks->GetControllerCaps()->GetMaxPixelPort(); port++) {
+    for (int port = 1; port <= caps->GetMaxPixelPort(); port++) {
         if (cud.HasPixelPort(port)) {
             UDControllerPort* portData = cud.GetControllerPixelPort(port);
             for (auto const& m : portData->GetModels()) {
@@ -2024,7 +2032,7 @@ std::vector<HinksChannelMap> HinksPixExportDialog::getModelChannelMap(Controller
     }
 
     // serial second
-    for (int port = 1; port <= hinks->GetControllerCaps()->GetMaxSerialPort(); port++) {
+    for (int port = 1; port <= caps->GetMaxSerialPort(); port++) {
         if (cud.HasSerialPort(port)) {
             UDControllerPort* portData = cud.GetControllerSerialPort(port);
             for (auto const& m : portData->GetModels()) {
@@ -2211,7 +2219,9 @@ void HinksPixExportDialog::RedrawPlayList(std::string const& new_playlist, bool 
         int index = 0;
         for (auto const& [seq, media,h,au] : nplaylist.Items) {
             int const i = CheckListBox_Sequences->FindItem(0, seq);
-            if (i != -1) {
+            // A playlist that names the same sequence twice finds it again
+            // above index; moving it would push index past the last row.
+            if (i >= index) {
                 CheckListBox_Sequences->CheckItem(i, true);
                 moveSequenceItem(index, i, false);
                 index++;

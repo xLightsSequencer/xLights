@@ -20,11 +20,13 @@
 #include <string>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 
 class AnimatedImage;
 class ImageLoadJob;
+class MediaCacheEntry;
 class JobPool;
 namespace pugi { class xml_node; }
 
@@ -48,6 +50,45 @@ struct ResolvedMediaPath {
     // show/media folders.
     std::string settingsPath;
     std::string loadPath;
+};
+
+// The document content of one media entry: what the sequence file stores for
+// it, independent of anything loaded or derived from it. Embedded entries
+// carry their bytes (base64, exactly as the .xsq stores them) or, for a frame
+// series, one base64 PNG per frame. Others are a reference to a file, named
+// by the key itself (the path as stored in effect settings); the bytes stay on
+// disk and each machine resolves the key against its own show folders.
+struct MediaEntryState {
+    struct Frame {
+        int timeMS = 0;
+        std::shared_ptr<const std::string> data;
+    };
+
+    std::string key;
+    MediaType type = MediaType::Image;
+    std::string subtype; // binary files only (e.g. "glediator")
+    bool embedded = false;
+    // Shared so copies (undo history, serialized logs) don't duplicate a
+    // multi-megabyte payload. Embedded entries only.
+    std::shared_ptr<const std::string> data;
+    std::vector<Frame> frames;
+
+    bool HasPayload() const { return (data && !data->empty()) || !frames.empty(); }
+    // Same bytes (or frames) and the same type/flag; the key is not compared.
+    bool SameContent(const MediaEntryState& o) const;
+    bool operator==(const MediaEntryState& o) const { return key == o.key && SameContent(o); }
+
+    static bool IsEmbeddableType(MediaType t);
+    static const char* TypeName(MediaType t);
+    static bool TypeFromName(const std::string& name, MediaType& out);
+
+    // Embedded-state builders. Return an empty optional when there is nothing
+    // to embed (unreadable file, image that won't encode, no frames).
+    static std::optional<MediaEntryState> EmbeddedBytes(const std::string& key, MediaType type, const std::vector<uint8_t>& bytes);
+    static std::optional<MediaEntryState> EmbeddedFromFile(const std::string& key, MediaType type, const std::string& sourcePath);
+    static std::optional<MediaEntryState> EmbeddedImage(const std::string& key, const xlImage& image);
+    static std::optional<MediaEntryState> EmbeddedFrames(const std::string& key, const std::vector<xlImage>& frames, int frameTimeMs);
+    static MediaEntryState FileReference(const std::string& key, MediaType type, const std::string& subtype = "");
 };
 
 /**
@@ -96,6 +137,8 @@ public:
     virtual void Load() = 0;
     bool isLoaded() const { return _loadingDone; }
     virtual bool IsOk() const { return _loadingDone; }
+    // The last load found the file online-only and not downloaded yet, so it was not read; a later load retries.
+    bool IsAwaitingDownload() const { return _awaitingDownload; }
 
     // Check if the on-disk file has changed since last load; reload if so.
     virtual void ReloadIfChanged();
@@ -122,11 +165,13 @@ protected:
 
     MediaType _type;
     std::string _filePath;
+    std::string _resolvedPath;      // where _filePath was found on disk (FixFile-resolved); empty until loaded
     std::string _embeddedData;      // Base64 encoded data
     std::atomic_bool _used;
     std::atomic_bool _usedByMetadata{false};
     std::atomic_bool _loadingDone{false};
     std::atomic_bool _isEmbedded{false};
+    std::atomic_bool _awaitingDownload{false};
     std::filesystem::file_time_type _fileTimestamp{}; // mtime when loaded from disk
     mutable std::recursive_mutex _cacheMutex;
 
@@ -210,6 +255,8 @@ public:
 
     // Pre-cache a base64 PNG string for frame i to avoid re-encoding on save.
     void SetFrameData(std::vector<std::string> data) { _frameData = std::move(data); }
+    // The frames an embedded frame series saves as <Frame> nodes: {ms, base64 PNG}.
+    std::vector<std::pair<int, std::string>> GetFrameSeries() const;
 
     // Set animation loaders (called once during app init)
     static void SetWebPLoader(AnimationLoaderFunc loader) { _webpLoader = std::move(loader); }
@@ -382,7 +429,6 @@ public:
     void SaveToXml(pugi::xml_node& parent) const override;
 
 private:
-    std::string _resolvedPath;
     std::shared_ptr<xlImage> _thumbnail;
     int _thumbW = 0, _thumbH = 0;
     // -1 sentinel: not yet probed. 0: probed and failed. >0: duration.
@@ -468,7 +514,6 @@ public:
     bool RenameImage(const std::string& oldPath, const std::string& newPath);
     size_t GetImageCount() const { return _imageCache.size(); }
     std::vector<std::string> GetImagePaths() const;
-    void RemoveUnusedImages();
 
     std::vector<std::pair<std::string, std::string>> GetImageRelocations() const;
     void RecordRelocation(const std::string& from, const std::string& to);
@@ -514,11 +559,48 @@ public:
     // resolved path. Empty when there is none.
     std::string FindEmbeddedKey(const std::string& filepath) const;
 
+    // === Document-level entry access (used by the media commands) ===
+    // The stored content of the entry at exactly `key`; empty when none.
+    std::optional<MediaEntryState> GetEntryState(const std::string& key) const;
+    // Every embedded entry by key, held so a later look can tell which
+    // embedded entries were added, replaced or removed meanwhile.
+    std::map<std::string, std::shared_ptr<const MediaCacheEntry>> GetEmbeddedEntries() const;
+    // The stored content of `entry`, held under `key`.
+    static MediaEntryState StateOf(const std::string& key, const MediaCacheEntry& entry);
+    // The entry at `key` as it would be once embedded: its current bytes
+    // (loading them from disk if not yet loaded), embedded=true. Empty when
+    // there is no such entry, its type can't be embedded or it has no bytes.
+    std::optional<MediaEntryState> GetEmbeddableState(const std::string& key);
+    // The entry at `key` re-read from its file on disk, embedded=true.
+    std::optional<MediaEntryState> ReadEmbeddableStateFromDisk(const std::string& key) const;
+    // True when `key` resolves to a file on disk.
+    static bool ExistsOnDisk(const std::string& key);
+    // Write the embedded bytes of `key` to `path`. Not a document change.
+    bool WriteEmbeddedToFile(const std::string& key, const std::string& path) const;
+    // Make the entry at state.key hold `state`: creates it, replaces its
+    // content or type, embeds or extracts it. Usage marks are kept. A file
+    // reference is (re)loaded from disk; when the file isn't there and the
+    // entry already holds the same media embedded, the bytes stay in memory
+    // (marked not embedded) so nothing goes blank. `contentChanged` reports
+    // whether what renders from the entry may have changed (false for a pure
+    // embed/extract flag flip). Returns false, changing nothing, for an
+    // embedded state of a type that can't be embedded.
+    bool PutEntry(const MediaEntryState& state, bool* contentChanged = nullptr);
+
     // === Generalized embed/extract ===
     void EmbedMedia(const std::string& filepath);
     void EmbedAllMedia();
     void ExtractMedia(const std::string& filepath);
     void ExtractAllMedia();
+    // Text, SVG, shader and binary entries only. Re-reads an embedded entry
+    // from its file on disk and keeps it embedded. Returns false, leaving the
+    // entry as it was, when it isn't embedded or the file can't be read.
+    bool ReembedMediaFromDisk(const std::string& filepath);
+    // Text, SVG, shader and binary entries only. Makes an embedded entry
+    // external; when its file isn't on disk the embedded data is first written
+    // to `destPath`. The entry is then re-read from disk so later edits to the
+    // file are picked up. Returns false, leaving it embedded, if the write fails.
+    bool ExtractMediaToDisk(const std::string& filepath, const std::string& destPath);
 
     // === Query helpers ===
     std::vector<std::string> GetVideoFilePaths() const;
@@ -545,13 +627,22 @@ private:
     void LoadQueuedImage(const std::string& filepath);
     // Helper to resolve relative paths via FileUtils::FixFile
     static std::string ResolvePath(const std::string& filepath);
+    // ResolvePath, retried after dropping FixFile's memo of missing files
+    static std::string ResolveOnDisk(const std::string& filepath);
     void RegisterImage(const std::string& filepath, const std::string& loadPath);
+    // Exact-key lookup across every cache. Caller holds _cacheMutex.
+    std::shared_ptr<MediaCacheEntry> FindEntryLocked(const std::string& key) const;
+    // Erase `key` from every cache. Caller holds _cacheMutex.
+    void EraseEntryLocked(const std::string& key);
 
     std::vector<std::pair<std::string, std::string>> _pendingRelocations;
 
     // Per-type caches
     std::map<std::string, std::shared_ptr<ImageCacheEntry>> _imageCache;
     std::map<std::string, std::shared_ptr<ImageCacheEntry>> _imageResolvedCache;
+    // Removes an image from _imageCache and every _imageResolvedCache alias of it,
+    // so a later GetImage can't hand the dropped entry back. Caller holds _cacheMutex.
+    void EraseImageLocked(const std::string& filepath);
     std::map<std::string, std::shared_ptr<TextMediaCacheEntry>> _textCache;
     std::map<std::string, std::shared_ptr<SVGMediaCacheEntry>> _svgCache;
     std::map<std::string, std::shared_ptr<ShaderMediaCacheEntry>> _shaderCache;

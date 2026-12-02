@@ -36,13 +36,19 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         // void TestNodeInit() const; // This function should be uncommented for testing issues where model group buffer styles create different numbers of nodes
         virtual unsigned int GetFirstChannel() const override;
         virtual unsigned int GetLastChannel() const override;
+        // Whether the member entry `member` goes when the model `name` is
+        // removed: the model itself or one of its submodels ("name/sub"),
+        // ignoring surrounding whitespace. ModelRemoved's rule.
+        static bool MemberGoesWithModel(const std::string& member, const std::string& name);
+        // True when removing `name` changes this group's members.
+        bool ListsModelOrSubmodelOf(const std::string& name) const;
         void ModelRemoved(const std::string &name);
         virtual bool ModelRenamed(const std::string &oldName, const std::string &newName) override;
         bool SubModelRenamed(const std::string &oldName, const std::string &newName);
         void AddModel(const std::string &name);
         int GetGridSize() const;
-        int GetXCentreOffset() const;
-        int GetYCentreOffset() const;
+        float GetXCentreOffset() const;
+        float GetYCentreOffset() const;
         void SetXCentreOffset( float cx );
         void SetYCentreOffset( float cy );
         std::string GetDefaultCamera() const;
@@ -123,8 +129,8 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
 
     private:
         int m_gridSize = 400;
-        int m_xCentreOffset = 0;
-        int m_yCentreOffset = 0;
+        float m_xCentreOffset = 0;
+        float m_yCentreOffset = 0;
         std::string m_defaultCamera = "2D";
         std::string m_layout = "minimalGrid";
         std::vector<std::string> m_baseModels;  // Models from base show

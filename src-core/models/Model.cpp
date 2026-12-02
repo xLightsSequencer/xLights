@@ -58,6 +58,7 @@
 #include "../render/UICallbacks.h"
 #include "../utils/AppCallbacks.h"
 #include "../utils/string_utils.h"
+#include "../utils/LayoutObjectId.h"
 
 #define MOST_STRINGS_WE_EXPECT 480
 #define MOST_CONTROLLER_PORTS_WE_EXPECT 128
@@ -460,10 +461,13 @@ bool Model::AddAlias(const std::string& alias)
 
 void Model::DeleteAlias(const std::string& alias)
 {
+    // matches what IsAlias accepts: the alias itself or its "oldname:" form
     std::string lAlias = ::Lower(alias);
-    while (IsAlias(alias)) { // while should not be required ... but just in case it ever ends up there more than once
+    std::string oldAlias = ::Lower("oldname:" + alias);
+    size_t before = aliases.size();
+    aliases.remove_if([&](const std::string& a) { return a == lAlias || a == oldAlias; });
+    if (aliases.size() != before) {
         IncrementChangeCount();
-        aliases.remove(lAlias);
     }
 }
 
@@ -511,6 +515,17 @@ void Model::WriteFaceInfo(pugi::xml_node rootXml, const FaceStateData& faceInfo)
 
 void Model::AddSubmodel(SubModel* sm)
 {
+    // Every submodel has an id that no sibling (or the parent) shares. A copy of
+    // another submodel arrives without one; ModelManager keeps ids unique across
+    // the rest of the file.
+    bool clash = sm->GetObjectId().empty() || sm->GetObjectId() == GetObjectId();
+    for (const auto* s : subModels) {
+        if (clash) break;
+        clash = s->GetObjectId() == sm->GetObjectId();
+    }
+    if (clash) {
+        sm->SetObjectId(LayoutObjectId::Generate());
+    }
     subModels.push_back(sm);
     sortedSubModels[sm->GetName()] = sm;
     // Also notified on add, not just on delete: a group that names this
@@ -688,7 +703,8 @@ void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const st
     for (auto m = n.first_child(); m; m = m.next_sibling()) {
         bool cancelled = false;
         Model* model = modelMgr.CreateDefaultModel("Custom", "1"); // start with a custom model
-        model = model->CreateDefaultModelFromSavedModelNode(model, m, modelMgr, cancelled);
+        // only its cancelled answer is used; the model itself is deserialized again below
+        delete model->CreateDefaultModelFromSavedModelNode(model, m, modelMgr, cancelled);
         XmlSerializer serializer;
         model = serializer.DeserializeModel(m, modelMgr, true);
 
@@ -788,7 +804,7 @@ bool Model::ModelRenamed(const std::string& oldName, const std::string& newName)
 {
     bool changed = false;
     std::string sc = ModelStartChannel;
-    if ((sc[0] == '@' || sc[0] == '<' || sc[0] == '>') && sc.size() > 1) {
+    if (sc.size() > 1 && (sc[0] == '@' || sc[0] == '<' || sc[0] == '>') && sc.find(':') != std::string::npos) {
         std::string mn = sc.substr(1, sc.find(':') - 1);
         if (mn == oldName) {
             sc = sc[0] + newName + sc.substr(sc.find(':'), sc.size());
@@ -807,12 +823,17 @@ bool Model::ModelRenamed(const std::string& oldName, const std::string& newName)
         changed = true;
     }
 
+    if (_motionParent == oldName) {
+        _motionParent = newName;
+        changed = true;
+    }
+
     for (size_t i = 0; i < stringStartChan.size() && i < _indivStartChannels.size(); ++i) {
-        if ((sc[0] == '@' || sc[0] == '<' || sc[0] == '>') && sc.size() > 1) {
-            std::string mn = sc.substr(1, sc.find(':') - 1);
+        const std::string& isc = _indivStartChannels[i];
+        if (isc.size() > 1 && (isc[0] == '@' || isc[0] == '<' || isc[0] == '>') && isc.find(':') != std::string::npos) {
+            std::string mn = isc.substr(1, isc.find(':') - 1);
             if (mn == oldName) {
-                sc = sc[0] + newName + sc.substr(sc.find(':'), sc.size());
-                _indivStartChannels[i] = sc;
+                _indivStartChannels[i] = isc[0] + newName + isc.substr(isc.find(':'));
                 changed = true;
             }
         }
@@ -1066,7 +1087,9 @@ void Model::UpdateChannels()
     // alternative function that only performs channel calculation instead of calling the full Setup function
     CouldComputeStartChannel = false;
     std::string dependsonmodel;
-    int32_t StartChannel = GetNumberFromChannelString(ModelStartChannel, CouldComputeStartChannel, dependsonmodel);
+    bool startValid = false;
+    int32_t StartChannel = GetNumberFromChannelString(ModelStartChannel, startValid, dependsonmodel);
+    CouldComputeStartChannel = startValid;
 
     // calculate starting channel numbers for each string
     size_t NumberOfStrings = GetNumStrings();
@@ -1592,8 +1615,7 @@ std::string Model::GetChannelInStartChannelFormat(OutputManager* outputManager, 
         if (c != nullptr) {
             start = c->GetStartChannel();
         }
-        unsigned int lastChannel = GetLastChannel() + 1;
-        return Trim(BeforeFirst(modelFormat, ':')) + ":" + std::to_string(lastChannel - start + 1) + " (" + std::to_string(lastChannel) + ")";
+        return Trim(BeforeFirst(modelFormat, ':')) + ":" + std::to_string(channel - start + 1) + " (" + std::to_string(channel) + ")";
     } else if (firstChar == '@' || firstChar == '>' || CountChar(modelFormat, ':') == 0) {
         // absolute
         return std::to_string(channel);
@@ -1771,7 +1793,9 @@ void Model::GetBufferSize(const std::string& tp, const std::string& camera, cons
 void Model::AdjustForTransform(const std::string& transform,
                                int& bufferWi, int& bufferHi) const
 {
-    if (transform == "Rotate CC 90" || transform == "Rotate CW 90") {
+    // Every rotation by 90 degrees ApplyTransform performs swaps the sides
+    if (transform == "Rotate CC 90" || transform == "Rotate CW 90" ||
+        transform == "Rotate CC 90 Flip Horizontal" || transform == "Rotate CW 90 Flip Horizontal") {
         int x = bufferHi;
         bufferHi = bufferWi;
         bufferWi = x;
@@ -1887,12 +1911,16 @@ void Model::ApplyTransform(const std::string& type,
         }
         std::swap(bufferWi, bufferHi);
 
-        for (size_t x = 0; x < newNodes.size(); ++x) {
+        for (size_t x = startNode; x < newNodes.size(); ++x) {
             for (auto& it2 : newNodes[x]->Coords) {
                 SetCoords(it2, it2.bufX, bufferHi - it2.bufY - 1);
             }
         }
     }
+}
+
+bool Model::IsDmxBufferStyle(const std::string& style) const {
+    return IsDmxDisplayType(DisplayAs);
 }
 
 const std::string Model::AdjustBufferStyle(const std::string &style) const {
@@ -1959,7 +1987,12 @@ void Model::InitRenderBufferNodes(const std::string& tp, const std::string& came
             }
         }
     }
+    LayoutRenderBufferNodes(tp, camera, transform, newNodes, firstNode, bufferWi, bufferHt, stagger);
+}
 
+void Model::LayoutRenderBufferNodes(const std::string& tp, const std::string& camera, const std::string& transform,
+                                    std::vector<NodeBaseClassPtr>& newNodes, int firstNode, int& bufferWi, int& bufferHt, int stagger) const {
+    std::string type = tp.starts_with("Per Model ") ? tp.substr(10) : tp;
     if (type == DEFAULT) {
         bufferHt = this->BufferHt;
         bufferWi = this->BufferWi;
@@ -2085,7 +2118,7 @@ void Model::InitRenderBufferNodes(const std::string& tp, const std::string& came
             }
             for (auto &c : mg->ActiveModels()) {
                 int bw, bh;
-                c->InitRenderBufferNodes("Per Preview No Offset", camera, transform, newNodes, bw, bh, stagger);
+                c->InitGroupMemberNodes("Per Preview No Offset", camera, transform, newNodes, bw, bh, stagger);
             }
         }
 
@@ -2922,6 +2955,7 @@ void Model::ExportAsCustomXModel(BaseSerializingVisitor& visitor) const
     // Write dimensions element (when ruler is active)
     visitor.WriteDimensionsElement(*this);
 
+    visitor.WriteEmbeddedFiles();
     visitor.WriteCloseTag();
 }
 
@@ -3129,6 +3163,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
 
     ModelScreenLocation& screenLocation = GetModelScreenLocation();
     screenLocation.PrepareToDraw(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected);
 
     const std::string& cacheKey = allowSelected
                                       ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
@@ -4682,6 +4717,58 @@ void Model::SetShadowModelFor(const std::string& shadowModelFor, bool applyLink)
     }
 }
 
+void Model::SetMotionParent(const std::string& model, const std::string& part)
+{
+    if (model == name) {
+        return;
+    }
+    _motionParent = model;
+    _motionParentPart = model.empty() ? std::string() : part;
+}
+
+bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
+{
+    // a skull on an arm on a body is three levels; the cap also stops cycles
+    static constexpr int MAX_MOTION_DEPTH = 8;
+    if (_motionParent.empty() || depth >= MAX_MOTION_DEPTH) {
+        return false;
+    }
+    const Model* parent = GetModelManager().GetModel(_motionParent);
+    if (parent == nullptr || parent == this) {
+        return false;
+    }
+    glm::mat4 partMotion(1.0f);
+    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, partMotion);
+    if (!moved) {
+        partMotion = glm::mat4(1.0f);
+    }
+    glm::mat4 ancestors;
+    if (parent->GetMotionTransform(is_3d, ancestors, depth + 1)) {
+        partMotion = ancestors * partMotion;
+        moved = true;
+    }
+    if (moved) {
+        motion = partMotion;
+    }
+    return moved;
+}
+
+void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
+{
+    // A submodel shares its parent's screen location, so it has to follow
+    // the parent's motion rather than clear it.
+    const Model* owner = this;
+    if (GetDisplayAs() == DisplayAsType::SubModel) {
+        owner = static_cast<const SubModel*>(this)->GetParent();
+    }
+    glm::mat4 motion;
+    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, motion)) {
+        GetModelScreenLocation().SetPreviewMotion(motion);
+    } else {
+        GetModelScreenLocation().ClearPreviewMotion();
+    }
+}
+
 std::string Model::GetRGBWHandling() const {
     return RGBW_HANDLING[rgbwHandlingType];
 }
@@ -4724,11 +4811,10 @@ bool Model::CleanupFileLocations(RenderContext* ctx)
         if (it.second.find("Type") != it.second.end() && it.second.at("Type") == "Matrix") {
             for (auto& it2 : it.second) {
                 if (it2.first != "CustomColors" && it2.first != "ImagePlacement" && it2.first != "Type" && it2.second != "") {
-                    if (FileExists(it2.second)) {
-                        if (!ctx->IsInShowFolder(it2.second)) {
-                            it2.second = ctx->MoveToShowFolder(it2.second, std::string(1, std::filesystem::path::preferred_separator) + "Faces");
-                            rc = true;
-                        }
+                    // Show-folder check first: FileExists waits for an online-only file to download.
+                    if (!ctx->IsInShowFolder(it2.second) && FileExists(it2.second)) {
+                        it2.second = ctx->MoveToShowFolder(it2.second, std::string(1, std::filesystem::path::preferred_separator) + "Faces");
+                        rc = true;
                     }
                 }
             }
@@ -4879,7 +4965,7 @@ std::vector<PWMOutput> Model::GetPWMOutputs() const {
                 }
                 float g = _controllerConnection.GetGamma();
                 int b = _controllerConnection.GetBrightness();
-                ret.emplace_back(n->ActChan + 1, PWMOutput::Type::LED, 1, label, b, g);
+                ret.emplace_back(n->ActChan + x, PWMOutput::Type::LED, 1, label, b, g);
             }
             cur++;
         }
@@ -4940,7 +5026,8 @@ std::string Model::DetermineClass(const std::string& displayAs, bool isSingingFa
         auto drops = Split(dropPattern, ',');
         for (const auto& it : drops) {
             int i = (int)std::strtol(it.c_str(), nullptr, 10);
-            if (i != 0) {
+            // a drop of one light is no drop at all
+            if (std::abs(i) > 1) {
                 dropPatternDir = i < 0 ? -1 : 1;
                 break;
             }
@@ -4977,6 +5064,26 @@ std::string Model::DetermineClass(const std::string& displayAs, bool isSingingFa
 
     if (displayAs == "DmxFloodlight" || displayAs == "DmxFloodArea") {
         return "Floodlight";
+    }
+
+    if (displayAs == "DmxFountain") {
+        return "Fountain";
+    }
+
+    if (displayAs == "DmxColdSpark") {
+        return "Cold Spark";
+    }
+
+    if (displayAs == "DmxFlame") {
+        return "Flame";
+    }
+
+    if (displayAs == "DmxCO2") {
+        return "CO2 Jet";
+    }
+
+    if (displayAs == "DmxSmoke") {
+        return "Smoke Machine";
     }
 
     if (displayAs == "DmxGeneral" || displayAs == "DmxServo" || displayAs == "DmxSkull") {

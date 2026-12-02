@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "SequenceMedia.h"
+#include "SequenceMutationGuard.h"
 #include "utils/JobPool.h"
 #include "pugixml.hpp"
 #include "../utils/Base64.h"
@@ -77,9 +78,29 @@ MediaCacheEntry::MediaCacheEntry(MediaType type, const std::string& path, const 
 }
 MediaCacheEntry::~MediaCacheEntry() {}
 
-void MediaCacheEntry::LoadRawFromFile(const std::string& filepath) {
+void MediaCacheEntry::LoadRawFromFile(const std::string& path) {
+    // Entries read from <SequenceMedia> keep their stored path, which may be
+    // relative to the show folder. Resolve it the same way video entries do,
+    // otherwise the file is opened relative to the working directory.
+    const std::string resolved = FileUtils::FixFile("", path);
+    const std::string filepath = resolved.empty() ? path : resolved;
+    _resolvedPath = filepath;
     bool accessOK = ObtainAccessToURL(filepath);
     bool exists = FileExists(filepath, true);
+    // FileExists stops waiting for a cloud download that is not arriving (provider paused or offline), and opening
+    // the file would then block until the provider delivers it. Leave it unread so a later load tries again.
+    _awaitingDownload = exists && !FileIsLocal(filepath);
+    if (_awaitingDownload) {
+        static std::atomic_bool logged{false};
+        if (!logged.exchange(true)) {
+            spdlog::warn("MediaCacheEntry::LoadRawFromFile: '{}' is online-only and has not downloaded; not reading it "
+                         "until it does (cloud provider paused or offline?). Further files are logged at debug level.",
+                         filepath);
+        } else {
+            spdlog::debug("MediaCacheEntry::LoadRawFromFile: '{}' has not downloaded yet; not reading it", filepath);
+        }
+        return;
+    }
     std::ifstream stream(filepath, std::ios::binary | std::ios::ate);
     if (stream.is_open()) {
         auto size = stream.tellg();
@@ -159,9 +180,10 @@ bool MediaCacheEntry::SaveToFile(const std::string& path) const {
 }
 
 void MediaCacheEntry::RecordFileTimestamp() {
-    if (!_filePath.empty()) {
+    const std::string& path = _resolvedPath.empty() ? _filePath : _resolvedPath;
+    if (!path.empty()) {
         std::error_code ec;
-        _fileTimestamp = std::filesystem::last_write_time(_filePath, ec);
+        _fileTimestamp = std::filesystem::last_write_time(path, ec);
         // On error, _fileTimestamp stays default — HasFileChanged() will return false
     }
 }
@@ -171,7 +193,7 @@ bool MediaCacheEntry::HasFileChanged() const {
         return false;
     }
     std::error_code ec;
-    auto current = std::filesystem::last_write_time(_filePath, ec);
+    auto current = std::filesystem::last_write_time(_resolvedPath.empty() ? _filePath : _resolvedPath, ec);
     if (ec) return false;
     return current != _fileTimestamp;
 }
@@ -241,7 +263,7 @@ void ImageCacheEntry::Load() {
         } else {
             LoadFromFile(_filePath);
         }
-        _loadingDone = true;
+        _loadingDone = !_awaitingDownload;
     }
 }
 
@@ -849,7 +871,7 @@ std::shared_ptr<ImageCacheEntry> SequenceMedia::GetImage(const std::string& file
     // so this path is quiet; on iPad the path can mis-resolve
     // (sandbox, missing bookmark, desktop-saved absolute path with no
     // matching file in the show folder) and we need visibility.
-    if (!np->IsOk()) {
+    if (!np->IsOk() && !np->IsAwaitingDownload()) {
         spdlog::warn("SequenceMedia::GetImage: not OK after load. "
                      "requested='{}' resolved='{}'",
                      filepath, loadPath);
@@ -1034,10 +1056,20 @@ bool SequenceMedia::IsUsedByMetadata(const std::string& filepath) const
            check(_audioCache);
 }
 
+void SequenceMedia::EraseImageLocked(const std::string& filepath)
+{
+    auto it = _imageCache.find(filepath);
+    if (it == _imageCache.end()) return;
+    auto entry = it->second;
+    _imageCache.erase(it);
+    std::erase_if(_imageResolvedCache, [&](const auto& kv) { return kv.second == entry; });
+}
+
 void SequenceMedia::RemoveImage(const std::string& filepath)
 {
+    XL_SEQ_MUTATION("SequenceMedia::RemoveImage");
     std::scoped_lock lock(_cacheMutex);
-    _imageCache.erase(filepath);
+    EraseImageLocked(filepath);
     _missingImages.erase(filepath);
 }
 
@@ -1123,6 +1155,7 @@ void SequenceMedia::PurgePreviewCaches()
 
 void SequenceMedia::EmbedImage(const std::string& filepath)
 {
+    XL_SEQ_MUTATION("SequenceMedia::EmbedImage");
     std::scoped_lock lock(_cacheMutex);
     auto it = _imageCache.find(filepath);
     if (it != _imageCache.end()) {
@@ -1133,6 +1166,7 @@ void SequenceMedia::EmbedImage(const std::string& filepath)
 
 void SequenceMedia::EmbedAllImages()
 {
+    XL_SEQ_MUTATION("SequenceMedia::EmbedAllImages");
     std::scoped_lock lock(_cacheMutex);
     for (auto& pair : _imageCache) {
         pair.second->EmbedImage();
@@ -1140,6 +1174,7 @@ void SequenceMedia::EmbedAllImages()
     }
 }
 void SequenceMedia::AddEmbeddedImage(const std::string& name, const std::string& imageData) {
+    XL_SEQ_MUTATION("SequenceMedia::AddEmbeddedImage");
     std::shared_ptr<ImageCacheEntry> entry;
     {
         std::scoped_lock lock(_cacheMutex);
@@ -1152,6 +1187,7 @@ void SequenceMedia::AddEmbeddedImage(const std::string& name, const std::string&
 
 void SequenceMedia::AddEmbeddedImage(const std::string& name, const xlImage& image)
 {
+    XL_SEQ_MUTATION("SequenceMedia::AddEmbeddedImage");
     // Encode the xlImage as PNG, then base64-encode it
     std::vector<uint8_t> pngData;
     if (!image.SaveAsPNG(pngData)) {
@@ -1171,6 +1207,7 @@ void SequenceMedia::AddEmbeddedImage(const std::string& name, const xlImage& ima
 
 void SequenceMedia::AddEmbeddedImageFromFile(const std::string& name, const std::string& sourceFilePath)
 {
+    XL_SEQ_MUTATION("SequenceMedia::AddEmbeddedImageFromFile");
     if (name.empty() || sourceFilePath.empty()) {
         return;
     }
@@ -1203,6 +1240,7 @@ void SequenceMedia::AddEmbeddedImageFromFile(const std::string& name, const std:
 
 void SequenceMedia::AddEmbeddedImage(const std::string& name, const std::vector<xlImage>& frames, int frameTimeMs)
 {
+    XL_SEQ_MUTATION("SequenceMedia::AddEmbeddedImage");
     if (frames.empty()) return;
     std::scoped_lock lock(_cacheMutex);
     if (_imageCache.find(name) != _imageCache.end()) return;
@@ -1220,6 +1258,7 @@ void SequenceMedia::AddEmbeddedImage(const std::string& name, const std::vector<
 
 void SequenceMedia::ExtractImage(const std::string& filepath)
 {
+    XL_SEQ_MUTATION("SequenceMedia::ExtractImage");
     std::scoped_lock lock(_cacheMutex);
     auto it = _imageCache.find(filepath);
     if (it != _imageCache.end()) {
@@ -1229,6 +1268,7 @@ void SequenceMedia::ExtractImage(const std::string& filepath)
 
 void SequenceMedia::ExtractAllImages()
 {
+    XL_SEQ_MUTATION("SequenceMedia::ExtractAllImages");
     std::scoped_lock lock(_cacheMutex);
     for (auto& pair : _imageCache) {
         pair.second->ExtractImage();
@@ -1237,6 +1277,7 @@ void SequenceMedia::ExtractAllImages()
 
 bool SequenceMedia::ExtractImageToFile(const std::string& oldPath, const std::string& newPath)
 {
+    XL_SEQ_MUTATION("SequenceMedia::ExtractImageToFile");
     std::shared_ptr<ImageCacheEntry> entry;
     {
         std::scoped_lock lock(_cacheMutex);
@@ -1253,6 +1294,7 @@ bool SequenceMedia::ExtractImageToFile(const std::string& oldPath, const std::st
 
 bool SequenceMedia::RenameImage(const std::string& oldPath, const std::string& newPath)
 {
+    XL_SEQ_MUTATION("SequenceMedia::RenameImage");
     if (oldPath == newPath) return true;
     std::scoped_lock lock(_cacheMutex);
     auto it = _imageCache.find(oldPath);
@@ -1267,6 +1309,7 @@ bool SequenceMedia::RenameImage(const std::string& oldPath, const std::string& n
 
 bool SequenceMedia::RenameMedia(const std::string& oldPath, const std::string& newPath)
 {
+    XL_SEQ_MUTATION("SequenceMedia::RenameMedia");
     if (oldPath == newPath) return true;
     std::scoped_lock lock(_cacheMutex);
 
@@ -1444,26 +1487,6 @@ void SequenceMedia::ClearRelocations()
 {
     std::scoped_lock lock(_cacheMutex);
     _pendingRelocations.clear();
-}
-
-void SequenceMedia::RemoveUnusedImages()
-{
-
-    std::scoped_lock lock(_cacheMutex);
-
-    // Remove unused static images
-    std::vector<std::string> toRemove;
-
-    for (const auto& pair : _imageCache) {
-        if (!pair.second->IsUsed()) {
-            toRemove.push_back(pair.first);
-        }
-    }
-
-    for (const auto& path : toRemove) {
-        spdlog::debug("Removing unused image from cache: {}", path);
-        _imageCache.erase(path);
-    }
 }
 
 void SequenceMedia::MarkAllUnused() {
@@ -2230,6 +2253,7 @@ std::string SequenceMedia::FindEmbeddedKey(const std::string& filepath) const {
 }
 
 bool SequenceMedia::CopyEmbeddedMedia(const SequenceMedia& src, const std::string& filepath) {
+    XL_SEQ_MUTATION("SequenceMedia::CopyEmbeddedMedia");
     if (filepath.empty() || &src == this) return false;
 
     MediaType type = MediaType::Image;
@@ -2275,8 +2299,9 @@ bool SequenceMedia::CopyEmbeddedMedia(const SequenceMedia& src, const std::strin
 }
 
 void SequenceMedia::RemoveMedia(const std::string& filepath) {
+    XL_SEQ_MUTATION("SequenceMedia::RemoveMedia");
     std::scoped_lock lock(_cacheMutex);
-    _imageCache.erase(filepath);
+    EraseImageLocked(filepath);
     _textCache.erase(filepath);
     _svgCache.erase(filepath);
     _shaderCache.erase(filepath);
@@ -2297,7 +2322,7 @@ bool SequenceMedia::ReloadMedia(const std::string& filepath) {
     };
 
     if (found(_imageCache)) {
-        _imageCache.erase(filepath);
+        EraseImageLocked(filepath);
         GetImage(filepath);
         return true;
     }
@@ -2444,6 +2469,7 @@ std::vector<std::string> SequenceMedia::GetVideoFilePaths() const {
 // =====================================================================
 
 void SequenceMedia::EmbedMedia(const std::string& filepath) {
+    XL_SEQ_MUTATION("SequenceMedia::EmbedMedia");
     std::scoped_lock lock(_cacheMutex);
     auto ii = _imageCache.find(filepath);
     if (ii != _imageCache.end()) { ii->second->Embed(); ii->second->SetFilePath(filepath); return; }
@@ -2459,6 +2485,7 @@ void SequenceMedia::EmbedMedia(const std::string& filepath) {
 }
 
 void SequenceMedia::EmbedAllMedia() {
+    XL_SEQ_MUTATION("SequenceMedia::EmbedAllMedia");
     std::scoped_lock lock(_cacheMutex);
     for (auto& p : _imageCache) { p.second->Embed(); p.second->SetFilePath(p.first); }
     for (auto& p : _textCache) { p.second->Embed(); p.second->SetFilePath(p.first); }
@@ -2469,6 +2496,7 @@ void SequenceMedia::EmbedAllMedia() {
 }
 
 void SequenceMedia::ExtractMedia(const std::string& filepath) {
+    XL_SEQ_MUTATION("SequenceMedia::ExtractMedia");
     std::scoped_lock lock(_cacheMutex);
     auto ii = _imageCache.find(filepath);
     if (ii != _imageCache.end()) { ii->second->Extract(); return; }
@@ -2482,7 +2510,86 @@ void SequenceMedia::ExtractMedia(const std::string& filepath) {
     if (ib != _binaryCache.end()) { ib->second->Extract(); return; }
 }
 
+// Calls fn(cache, makeEntry) for the text/SVG/shader/binary cache holding
+// `filepath`, where makeEntry(loadPath) builds an unloaded entry of that type.
+// Returns false when no such cache holds it. Caller holds _cacheMutex.
+template<typename Fn>
+static bool WithFileEntry(const std::string& filepath,
+                          std::map<std::string, std::shared_ptr<TextMediaCacheEntry>>& text,
+                          std::map<std::string, std::shared_ptr<SVGMediaCacheEntry>>& svg,
+                          std::map<std::string, std::shared_ptr<ShaderMediaCacheEntry>>& shader,
+                          std::map<std::string, std::shared_ptr<BinaryMediaCacheEntry>>& binary,
+                          Fn&& fn) {
+    if (text.count(filepath)) return fn(text, [](const std::string& p) { return std::make_shared<TextMediaCacheEntry>(p); });
+    if (svg.count(filepath)) return fn(svg, [](const std::string& p) { return std::make_shared<SVGMediaCacheEntry>(p); });
+    if (shader.count(filepath)) return fn(shader, [](const std::string& p) { return std::make_shared<ShaderMediaCacheEntry>(p); });
+    if (auto it = binary.find(filepath); it != binary.end()) {
+        std::string subtype = it->second->GetSubtype();
+        return fn(binary, [subtype](const std::string& p) { return std::make_shared<BinaryMediaCacheEntry>(p, subtype); });
+    }
+    return false;
+}
+
+std::string SequenceMedia::ResolveOnDisk(const std::string& filepath) {
+    std::string loadPath = ResolvePath(filepath);
+    if (!FileExists(loadPath)) {
+        // FixFile remembers misses; the file may have been put there since
+        FileUtils::ClearNonExistentFiles();
+        loadPath = ResolvePath(filepath);
+    }
+    return loadPath;
+}
+
+bool SequenceMedia::ReembedMediaFromDisk(const std::string& filepath) {
+    XL_SEQ_MUTATION("SequenceMedia::ReembedMediaFromDisk");
+    std::scoped_lock lock(_cacheMutex);
+    return WithFileEntry(filepath, _textCache, _svgCache, _shaderCache, _binaryCache, [&](auto& cache, auto makeEntry) {
+        auto& slot = cache[filepath];
+        if (!slot->IsEmbedded()) return false;
+        std::string loadPath = ResolveOnDisk(filepath);
+        if (!FileExists(loadPath)) return false;
+        auto fresh = makeEntry(loadPath);
+        fresh->Load();
+        if (!fresh->isLoaded()) return false;
+        fresh->MarkIsUsed(slot->IsUsed());
+        fresh->SetUsedByMetadata(slot->IsUsedByMetadata());
+        fresh->Embed();
+        fresh->SetFilePath(filepath);
+        slot = fresh;
+        return true;
+    });
+}
+
+bool SequenceMedia::ExtractMediaToDisk(const std::string& filepath, const std::string& destPath) {
+    XL_SEQ_MUTATION("SequenceMedia::ExtractMediaToDisk");
+    std::scoped_lock lock(_cacheMutex);
+    return WithFileEntry(filepath, _textCache, _svgCache, _shaderCache, _binaryCache, [&](auto& cache, auto makeEntry) {
+        auto& slot = cache[filepath];
+        if (!slot->IsEmbedded()) return false;
+        std::string loadPath = ResolveOnDisk(filepath);
+        if (!FileExists(loadPath)) {
+            if (destPath.empty()) return false;
+            std::error_code ec;
+            auto parent = std::filesystem::path(destPath).parent_path();
+            if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+            if (!slot->SaveToFile(destPath)) return false;
+            // FixFile may still remember the path as missing, so load from where it was written
+            loadPath = destPath;
+        }
+        slot->Extract();
+        auto fresh = makeEntry(loadPath);
+        fresh->Load();
+        if (fresh->isLoaded()) {
+            fresh->MarkIsUsed(slot->IsUsed());
+            fresh->SetUsedByMetadata(slot->IsUsedByMetadata());
+            slot = fresh;
+        }
+        return true;
+    });
+}
+
 void SequenceMedia::ExtractAllMedia() {
+    XL_SEQ_MUTATION("SequenceMedia::ExtractAllMedia");
     std::scoped_lock lock(_cacheMutex);
     for (auto& p : _imageCache) p.second->Extract();
     for (auto& p : _textCache) p.second->Extract();
@@ -2492,6 +2599,7 @@ void SequenceMedia::ExtractAllMedia() {
 }
 
 void SequenceMedia::RemoveUnusedMedia() {
+    XL_SEQ_MUTATION("SequenceMedia::RemoveUnusedMedia");
     std::scoped_lock lock(_cacheMutex);
     auto removeUnused = [](auto& cache, const char* typeName) {
         std::vector<std::string> toRemove;
@@ -2521,4 +2629,388 @@ void SequenceMedia::RemoveUnusedMedia() {
     removeUnused(_shaderCache, "shader");
     removeUnused(_binaryCache, "binary file");
     removeUnused(_videoCache, "video");
+}
+
+// =====================================================================
+// MediaEntryState and document-level entry access
+// =====================================================================
+
+namespace {
+bool SameBytes(const std::shared_ptr<const std::string>& a, const std::shared_ptr<const std::string>& b) {
+    if (a == b) return true;
+    std::string_view av = a ? std::string_view(*a) : std::string_view();
+    std::string_view bv = b ? std::string_view(*b) : std::string_view();
+    return av == bv;
+}
+
+std::optional<std::vector<uint8_t>> ReadFileBytes(const std::string& path) {
+    ObtainAccessToURL(path);
+    std::ifstream stream(path, std::ios::binary | std::ios::ate);
+    if (!stream.is_open()) return std::nullopt;
+    auto size = stream.tellg();
+    if (size <= 0) return std::nullopt;
+    stream.seekg(0);
+    std::vector<uint8_t> buffer(static_cast<size_t>(size));
+    stream.read(reinterpret_cast<char*>(buffer.data()), size);
+    if (!stream) return std::nullopt;
+    return buffer;
+}
+
+// The stored content of `e` under `key`; with asEmbedded the bytes it holds
+// are included even when it is currently a file reference.
+MediaEntryState StateOfEntry(const std::string& key, const MediaCacheEntry& e, bool asEmbedded) {
+    MediaEntryState s;
+    s.key = key;
+    s.type = e.GetType();
+    if (s.type == MediaType::BinaryFile) {
+        s.subtype = static_cast<const BinaryMediaCacheEntry&>(e).GetSubtype();
+    }
+    s.embedded = asEmbedded;
+    if (!asEmbedded) return s;
+    if (!e.GetEmbeddedData().empty()) {
+        s.data = std::make_shared<const std::string>(e.GetEmbeddedData());
+    } else if (s.type == MediaType::Image) {
+        for (auto& [ms, b64] : static_cast<const ImageCacheEntry&>(e).GetFrameSeries()) {
+            s.frames.push_back({ ms, std::make_shared<const std::string>(std::move(b64)) });
+        }
+    }
+    return s;
+}
+
+// Builds an embedded entry the way a sequence load does, from the XML the
+// .xsq would hold for it.
+template<typename T>
+std::shared_ptr<T> EmbeddedEntryFromState(const char* tag, const MediaEntryState& s) {
+    pugi::xml_document doc;
+    auto node = doc.append_child(tag);
+    node.append_attribute("path") = s.key.c_str();
+    if (!s.subtype.empty()) node.append_attribute("subtype") = s.subtype.c_str();
+    if (s.data && !s.data->empty()) {
+        node.append_child("Data").text().set(s.data->c_str());
+    } else {
+        for (const auto& f : s.frames) {
+            auto fn = node.append_child("Frame");
+            fn.append_attribute("time") = f.timeMS;
+            fn.text().set(f.data ? f.data->c_str() : "");
+        }
+    }
+    auto e = std::make_shared<T>();
+    e->LoadFromXml(node);
+    return e;
+}
+} // namespace
+
+bool MediaEntryState::SameContent(const MediaEntryState& o) const {
+    if (type != o.type || subtype != o.subtype || embedded != o.embedded) return false;
+    if (!SameBytes(data, o.data) || frames.size() != o.frames.size()) return false;
+    for (size_t i = 0; i < frames.size(); ++i) {
+        if (frames[i].timeMS != o.frames[i].timeMS || !SameBytes(frames[i].data, o.frames[i].data)) return false;
+    }
+    return true;
+}
+
+bool MediaEntryState::IsEmbeddableType(MediaType t) {
+    return t == MediaType::Image || t == MediaType::SVG || t == MediaType::Shader || t == MediaType::TextFile;
+}
+
+const char* MediaEntryState::TypeName(MediaType t) {
+    switch (t) {
+    case MediaType::Image: return "Image";
+    case MediaType::SVG: return "SVG";
+    case MediaType::Shader: return "Shader";
+    case MediaType::TextFile: return "TextFile";
+    case MediaType::BinaryFile: return "BinaryFile";
+    case MediaType::Video: return "Video";
+    case MediaType::Audio: return "Audio";
+    }
+    return "";
+}
+
+bool MediaEntryState::TypeFromName(const std::string& name, MediaType& out) {
+    for (MediaType t : { MediaType::Image, MediaType::SVG, MediaType::Shader, MediaType::TextFile,
+                         MediaType::BinaryFile, MediaType::Video, MediaType::Audio }) {
+        if (name == TypeName(t)) {
+            out = t;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<MediaEntryState> MediaEntryState::EmbeddedBytes(const std::string& key, MediaType type, const std::vector<uint8_t>& bytes) {
+    if (key.empty() || bytes.empty() || !IsEmbeddableType(type)) return std::nullopt;
+    MediaEntryState s;
+    s.key = key;
+    s.type = type;
+    s.embedded = true;
+    s.data = std::make_shared<const std::string>(Base64::Encode(bytes.data(), bytes.size()));
+    return s;
+}
+
+std::optional<MediaEntryState> MediaEntryState::EmbeddedFromFile(const std::string& key, MediaType type, const std::string& sourcePath) {
+    if (sourcePath.empty()) return std::nullopt;
+    auto bytes = ReadFileBytes(sourcePath);
+    if (!bytes) {
+        spdlog::warn("MediaEntryState::EmbeddedFromFile: could not read '{}'", sourcePath);
+        return std::nullopt;
+    }
+    return EmbeddedBytes(key, type, *bytes);
+}
+
+std::optional<MediaEntryState> MediaEntryState::EmbeddedImage(const std::string& key, const xlImage& image) {
+    std::vector<uint8_t> png;
+    if (!image.SaveAsPNG(png)) return std::nullopt;
+    return EmbeddedBytes(key, MediaType::Image, png);
+}
+
+std::optional<MediaEntryState> MediaEntryState::EmbeddedFrames(const std::string& key, const std::vector<xlImage>& frames, int frameTimeMs) {
+    if (key.empty() || frames.empty()) return std::nullopt;
+    MediaEntryState s;
+    s.key = key;
+    s.type = MediaType::Image;
+    s.embedded = true;
+    for (const auto& f : frames) {
+        s.frames.push_back({ frameTimeMs, std::make_shared<const std::string>(PngToBase64(f)) });
+    }
+    return s;
+}
+
+MediaEntryState MediaEntryState::FileReference(const std::string& key, MediaType type, const std::string& subtype) {
+    MediaEntryState s;
+    s.key = key;
+    s.type = type;
+    s.subtype = subtype;
+    return s;
+}
+
+std::vector<std::pair<int, std::string>> ImageCacheEntry::GetFrameSeries() const {
+    std::scoped_lock lock(_cacheMutex);
+    std::vector<std::pair<int, std::string>> out;
+    if (!_embeddedData.empty()) return out;
+    // Same frames, in the same order, as SaveToXml writes.
+    if (_deferredFrames) {
+        for (size_t i = 0; i < _frameData.size(); i++) {
+            out.emplace_back((int)(i < _frameTimes.size() ? _frameTimes[i] : 0), _frameData[i]);
+        }
+    } else {
+        for (int i = 0; i < _imageCount && i < (int)_frameImages.size(); i++) {
+            std::string b64;
+            if (i < (int)_frameData.size()) {
+                b64 = _frameData[i];
+            } else if (_frameImages[i] && _frameImages[i]->IsOk()) {
+                b64 = PngToBase64(*_frameImages[i]);
+            }
+            if (!b64.empty()) {
+                out.emplace_back((int)(i < (int)_frameTimes.size() ? _frameTimes[i] : 0), std::move(b64));
+            }
+        }
+    }
+    return out;
+}
+
+std::shared_ptr<MediaCacheEntry> SequenceMedia::FindEntryLocked(const std::string& key) const {
+    if (auto it = _imageCache.find(key); it != _imageCache.end()) return it->second;
+    if (auto it = _textCache.find(key); it != _textCache.end()) return it->second;
+    if (auto it = _svgCache.find(key); it != _svgCache.end()) return it->second;
+    if (auto it = _shaderCache.find(key); it != _shaderCache.end()) return it->second;
+    if (auto it = _binaryCache.find(key); it != _binaryCache.end()) return it->second;
+    if (auto it = _videoCache.find(key); it != _videoCache.end()) return it->second;
+    if (auto it = _audioCache.find(key); it != _audioCache.end()) return it->second;
+    return nullptr;
+}
+
+void SequenceMedia::EraseEntryLocked(const std::string& key) {
+    EraseImageLocked(key);
+    _textCache.erase(key);
+    _svgCache.erase(key);
+    _shaderCache.erase(key);
+    _binaryCache.erase(key);
+    _videoCache.erase(key);
+    _audioCache.erase(key);
+}
+
+std::optional<MediaEntryState> SequenceMedia::GetEntryState(const std::string& key) const {
+    std::scoped_lock lock(_cacheMutex);
+    auto e = FindEntryLocked(key);
+    if (!e) return std::nullopt;
+    return StateOfEntry(key, *e, e->IsEmbedded());
+}
+
+std::map<std::string, std::shared_ptr<const MediaCacheEntry>> SequenceMedia::GetEmbeddedEntries() const {
+    std::scoped_lock lock(_cacheMutex);
+    std::map<std::string, std::shared_ptr<const MediaCacheEntry>> out;
+    auto add = [&](const auto& cache) {
+        for (const auto& [key, entry] : cache) {
+            if (entry && entry->IsEmbedded()) {
+                out.emplace(key, entry);
+            }
+        }
+    };
+    add(_imageCache);
+    add(_textCache);
+    add(_svgCache);
+    add(_shaderCache);
+    add(_binaryCache);
+    add(_videoCache);
+    add(_audioCache);
+    return out;
+}
+
+MediaEntryState SequenceMedia::StateOf(const std::string& key, const MediaCacheEntry& entry) {
+    return StateOfEntry(key, entry, entry.IsEmbedded());
+}
+
+std::optional<MediaEntryState> SequenceMedia::GetEmbeddableState(const std::string& key) {
+    std::shared_ptr<MediaCacheEntry> e;
+    {
+        std::scoped_lock lock(_cacheMutex);
+        e = FindEntryLocked(key);
+    }
+    if (!e || !MediaEntryState::IsEmbeddableType(e->GetType())) return std::nullopt;
+    if (!e->IsEmbedded() && !e->isLoaded()) e->Load();
+    MediaEntryState s = StateOfEntry(key, *e, true);
+    if (!s.HasPayload()) return std::nullopt;
+    return s;
+}
+
+std::optional<MediaEntryState> SequenceMedia::ReadEmbeddableStateFromDisk(const std::string& key) const {
+    MediaType type;
+    {
+        std::scoped_lock lock(_cacheMutex);
+        auto e = FindEntryLocked(key);
+        if (!e) return std::nullopt;
+        type = e->GetType();
+    }
+    if (!MediaEntryState::IsEmbeddableType(type)) return std::nullopt;
+    std::string loadPath = ResolveOnDisk(key);
+    if (!FileExists(loadPath)) return std::nullopt;
+    return MediaEntryState::EmbeddedFromFile(key, type, loadPath);
+}
+
+bool SequenceMedia::ExistsOnDisk(const std::string& key) {
+    return !key.empty() && FileExists(ResolveOnDisk(key));
+}
+
+bool SequenceMedia::WriteEmbeddedToFile(const std::string& key, const std::string& path) const {
+    if (path.empty()) return false;
+    std::shared_ptr<MediaCacheEntry> e;
+    {
+        std::scoped_lock lock(_cacheMutex);
+        e = FindEntryLocked(key);
+    }
+    if (!e) return false;
+    std::error_code ec;
+    auto parent = std::filesystem::path(path).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+    return e->SaveToFile(path);
+}
+
+bool SequenceMedia::PutEntry(const MediaEntryState& state, bool* contentChanged) {
+    XL_SEQ_MUTATION("SequenceMedia::PutEntry");
+    if (contentChanged) *contentChanged = false;
+    if (state.key.empty()) return false;
+    if (state.embedded && !MediaEntryState::IsEmbeddableType(state.type)) return false;
+    const std::string& key = state.key;
+
+    std::shared_ptr<MediaCacheEntry> fresh;
+    std::optional<MediaEntryState> before;
+    {
+        std::scoped_lock lock(_cacheMutex);
+        auto existing = FindEntryLocked(key);
+        bool sameKind = existing && existing->GetType() == state.type &&
+                        (state.type != MediaType::BinaryFile ||
+                         static_cast<BinaryMediaCacheEntry&>(*existing).GetSubtype() == state.subtype);
+
+        // Embedding bytes the entry already holds is only a flag change.
+        if (sameKind && state.embedded && StateOfEntry(key, *existing, true).SameContent(state)) {
+            existing->Embed();
+            existing->SetFilePath(key);
+            return true;
+        }
+
+        std::string loadPath;
+        if (!state.embedded) {
+            loadPath = ResolveOnDisk(key);
+            if (sameKind && existing->IsEmbedded() && !FileExists(loadPath)) {
+                existing->Extract();
+                return true;
+            }
+        }
+
+        switch (state.type) {
+        case MediaType::Image: {
+            auto e = state.embedded ? EmbeddedEntryFromState<ImageCacheEntry>("Image", state)
+                                    : std::make_shared<ImageCacheEntry>(loadPath);
+            fresh = e;
+            EraseEntryLocked(key);
+            _imageCache[key] = e;
+            if (!state.embedded) _imageResolvedCache.emplace(loadPath, e);
+            break;
+        }
+        case MediaType::TextFile: {
+            auto e = state.embedded ? EmbeddedEntryFromState<TextMediaCacheEntry>("TextFile", state)
+                                    : std::make_shared<TextMediaCacheEntry>(loadPath);
+            fresh = e;
+            EraseEntryLocked(key);
+            _textCache[key] = e;
+            break;
+        }
+        case MediaType::SVG: {
+            auto e = state.embedded ? EmbeddedEntryFromState<SVGMediaCacheEntry>("SVG", state)
+                                    : std::make_shared<SVGMediaCacheEntry>(loadPath);
+            fresh = e;
+            EraseEntryLocked(key);
+            _svgCache[key] = e;
+            break;
+        }
+        case MediaType::Shader: {
+            auto e = state.embedded ? EmbeddedEntryFromState<ShaderMediaCacheEntry>("Shader", state)
+                                    : std::make_shared<ShaderMediaCacheEntry>(loadPath);
+            fresh = e;
+            EraseEntryLocked(key);
+            _shaderCache[key] = e;
+            break;
+        }
+        case MediaType::BinaryFile: {
+            auto e = std::make_shared<BinaryMediaCacheEntry>(loadPath, state.subtype);
+            fresh = e;
+            EraseEntryLocked(key);
+            _binaryCache[key] = e;
+            break;
+        }
+        case MediaType::Video: {
+            auto e = std::make_shared<VideoMediaCacheEntry>(key);
+            fresh = e;
+            EraseEntryLocked(key);
+            _videoCache[key] = e;
+            break;
+        }
+        case MediaType::Audio: {
+            auto e = std::make_shared<AudioMediaCacheEntry>(key);
+            fresh = e;
+            EraseEntryLocked(key);
+            _audioCache[key] = e;
+            break;
+        }
+        }
+        if (!fresh) return false;
+        if (existing) {
+            before = StateOfEntry(key, *existing, true);
+            fresh->MarkIsUsed(existing->IsUsed());
+            fresh->SetUsedByMetadata(existing->IsUsedByMetadata());
+        }
+        _missingImages.erase(key);
+    }
+    fresh->Load();
+    if (contentChanged) {
+        // Re-reading a file that holds the bytes the entry already had (an
+        // extract, a reload of an unchanged file) changes nothing that renders.
+        bool same = false;
+        if (before && before->HasPayload()) {
+            MediaEntryState after = StateOfEntry(key, *fresh, true);
+            same = after.SameContent(*before);
+        }
+        *contentChanged = !same;
+    }
+    return true;
 }
