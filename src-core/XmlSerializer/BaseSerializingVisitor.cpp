@@ -62,6 +62,11 @@
 #include "../models/DMX/DmxDimmerAbility.h"
 #include "../models/DMX/DmxFloodArea.h"
 #include "../models/DMX/DmxFloodlight.h"
+#include "../models/DMX/DmxFountain.h"
+#include "../models/DMX/DmxColdSpark.h"
+#include "../models/DMX/DmxFlame.h"
+#include "../models/DMX/DmxCO2.h"
+#include "../models/DMX/DmxSmoke.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxShutterAbility.h"
@@ -1084,6 +1089,109 @@ void BaseSerializingVisitor::Visit(const DmxFloodlight& model) {
     AttrCollector attrs;
     CommonVisitSteps(model, attrs);
     AddDmxModelAttributes(model, attrs);
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, AttrCollector& attrs) {
+    attrs.Add(XmlNodeKeys::EmitterHeadsAttribute, std::to_string(model.GetNumHeads()));
+    attrs.Add(XmlNodeKeys::EmitterHeight16BitAttribute, model.IsHeight16Bit() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterChannelLayoutAttribute, std::to_string(static_cast<int>(model.GetChannelLayout())));
+    attrs.Add(XmlNodeKeys::EmitterArrangementAttribute, std::to_string(static_cast<int>(model.GetArrangement())));
+    attrs.Add(XmlNodeKeys::EmitterMaxHeightAttribute, FloatToString(model.GetMaxHeight()));
+    attrs.Add(XmlNodeKeys::EmitterHeightGammaAttribute, FloatToString(model.GetHeightGamma()));
+    attrs.Add(XmlNodeKeys::EmitterHeightStartAttribute, std::to_string(model.GetHeightStart()));
+    attrs.Add(XmlNodeKeys::EmitterHeightMaxAttribute, std::to_string(model.GetHeightMax()));
+    attrs.Add(XmlNodeKeys::EmitterResponseAttribute, std::to_string(model.GetResponseMs()));
+    attrs.Add(XmlNodeKeys::EmitterSprayAngleAttribute, FloatToString(model.GetSprayAngle()));
+    attrs.Add(XmlNodeKeys::EmitterFixedTiltAttribute, FloatToString(model.GetFixedTilt()));
+    attrs.Add(XmlNodeKeys::EmitterFixedPanAttribute, FloatToString(model.GetFixedPan()));
+    attrs.Add(XmlNodeKeys::EmitterAimPatternAttribute, std::to_string(static_cast<int>(model.GetAimPattern())));
+    attrs.Add(XmlNodeKeys::EmitterPanChannelAttribute, model.HasPanChannel() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterTiltChannelAttribute, model.HasTiltChannel() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterPanRangeAttribute, FloatToString(model.GetPanRange()));
+    attrs.Add(XmlNodeKeys::EmitterTiltRangeAttribute, FloatToString(model.GetTiltRange()));
+    attrs.Add(XmlNodeKeys::EmitterMotionResponseAttribute, std::to_string(model.GetMotionResponseMs()));
+}
+
+void BaseSerializingVisitor::Visit(const DmxFountain& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::FountainValveAttribute, model.HasValve() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FountainMinValveCycleAttribute, std::to_string(model.GetMinValveCycleMs()));
+    attrs.Add(XmlNodeKeys::FountainMinPumpRestartAttribute, std::to_string(model.GetMinPumpRestartS()));
+    attrs.Add(XmlNodeKeys::FountainColorAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
+    attrs.Add(XmlNodeKeys::FountainStreamAttribute, std::to_string(static_cast<int>(model.GetStreamStyle())));
+    attrs.Add(XmlNodeKeys::FountainSplashAttribute, model.HasSplash() ? "1" : "0");
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxColdSpark& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::ColdSparkArmAttribute, model.HasArm() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::ColdSparkBurnTimeAttribute, std::to_string(model.GetBurnTimeMs()));
+    attrs.Add(XmlNodeKeys::ColdSparkWarmUpAttribute, std::to_string(model.GetWarmUpS()));
+    attrs.Add(XmlNodeKeys::ColdSparkArmMinAttribute, std::to_string(model.GetArmMin()));
+    attrs.Add(XmlNodeKeys::ColdSparkArmMaxAttribute, std::to_string(model.GetArmMax()));
+    attrs.Add(XmlNodeKeys::ColdSparkArmOnAttribute, std::to_string(model.GetArmOn()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxFlame& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::FlameFireModeAttribute, std::to_string(static_cast<int>(model.GetFireMode())));
+    attrs.Add(XmlNodeKeys::FlameSafetyAttribute, model.HasSafety() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FlameSafetyMinAttribute, std::to_string(model.GetSafetyMin()));
+    attrs.Add(XmlNodeKeys::FlameSafetyMaxAttribute, std::to_string(model.GetSafetyMax()));
+    attrs.Add(XmlNodeKeys::FlameSafetyOnAttribute, std::to_string(model.GetSafetyOn()));
+    attrs.Add(XmlNodeKeys::FlameStyleAttribute, std::to_string(static_cast<int>(model.GetFlameStyle())));
+    attrs.Add(XmlNodeKeys::FlameBurnOffAttribute, FloatToString(model.GetBurnOffS()));
+    attrs.Add(XmlNodeKeys::FlameRiseAttribute, FloatToString(model.GetRiseSpeed()));
+    attrs.Add(XmlNodeKeys::FlameMaxBurnAttribute, FloatToString(model.GetMaxBurnS()));
+    attrs.Add(XmlNodeKeys::FlameMaxDutyAttribute, std::to_string(model.GetMaxDutyPct()));
+    attrs.Add(XmlNodeKeys::FlameRequireSafetyAttribute, model.GetRequireSafety() ? "1" : "0");
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxCO2& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::CO2MinValveCycleAttribute, std::to_string(model.GetMinValveCycleMs()));
+    attrs.Add(XmlNodeKeys::CO2MaxBlastAttribute, FloatToString(model.GetMaxBlastS()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxSmoke& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::SmokeStyleAttribute, std::to_string(static_cast<int>(model.GetSmokeStyle())));
+    attrs.Add(XmlNodeKeys::SmokeMaxRunAttribute, FloatToString(model.GetMaxRunS()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

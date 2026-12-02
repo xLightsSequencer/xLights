@@ -1919,6 +1919,10 @@ void Model::ApplyTransform(const std::string& type,
     }
 }
 
+bool Model::IsDmxBufferStyle(const std::string& style) const {
+    return IsDmxDisplayType(DisplayAs);
+}
+
 const std::string Model::AdjustBufferStyle(const std::string &style) const {
     auto styles = GetBufferStyles();
     if (std::find(styles.begin(), styles.end(), style) == styles.end()) {
@@ -1983,7 +1987,12 @@ void Model::InitRenderBufferNodes(const std::string& tp, const std::string& came
             }
         }
     }
+    LayoutRenderBufferNodes(tp, camera, transform, newNodes, firstNode, bufferWi, bufferHt, stagger);
+}
 
+void Model::LayoutRenderBufferNodes(const std::string& tp, const std::string& camera, const std::string& transform,
+                                    std::vector<NodeBaseClassPtr>& newNodes, int firstNode, int& bufferWi, int& bufferHt, int stagger) const {
+    std::string type = tp.starts_with("Per Model ") ? tp.substr(10) : tp;
     if (type == DEFAULT) {
         bufferHt = this->BufferHt;
         bufferWi = this->BufferWi;
@@ -2109,7 +2118,7 @@ void Model::InitRenderBufferNodes(const std::string& tp, const std::string& came
             }
             for (auto &c : mg->ActiveModels()) {
                 int bw, bh;
-                c->InitRenderBufferNodes("Per Preview No Offset", camera, transform, newNodes, bw, bh, stagger);
+                c->InitGroupMemberNodes("Per Preview No Offset", camera, transform, newNodes, bw, bh, stagger);
             }
         }
 
@@ -4802,11 +4811,10 @@ bool Model::CleanupFileLocations(RenderContext* ctx)
         if (it.second.find("Type") != it.second.end() && it.second.at("Type") == "Matrix") {
             for (auto& it2 : it.second) {
                 if (it2.first != "CustomColors" && it2.first != "ImagePlacement" && it2.first != "Type" && it2.second != "") {
-                    if (FileExists(it2.second)) {
-                        if (!ctx->IsInShowFolder(it2.second)) {
-                            it2.second = ctx->MoveToShowFolder(it2.second, std::string(1, std::filesystem::path::preferred_separator) + "Faces");
-                            rc = true;
-                        }
+                    // Show-folder check first: FileExists waits for an online-only file to download.
+                    if (!ctx->IsInShowFolder(it2.second) && FileExists(it2.second)) {
+                        it2.second = ctx->MoveToShowFolder(it2.second, std::string(1, std::filesystem::path::preferred_separator) + "Faces");
+                        rc = true;
                     }
                 }
             }
@@ -5056,6 +5064,26 @@ std::string Model::DetermineClass(const std::string& displayAs, bool isSingingFa
 
     if (displayAs == "DmxFloodlight" || displayAs == "DmxFloodArea") {
         return "Floodlight";
+    }
+
+    if (displayAs == "DmxFountain") {
+        return "Fountain";
+    }
+
+    if (displayAs == "DmxColdSpark") {
+        return "Cold Spark";
+    }
+
+    if (displayAs == "DmxFlame") {
+        return "Flame";
+    }
+
+    if (displayAs == "DmxCO2") {
+        return "CO2 Jet";
+    }
+
+    if (displayAs == "DmxSmoke") {
+        return "Smoke Machine";
     }
 
     if (displayAs == "DmxGeneral" || displayAs == "DmxServo" || displayAs == "DmxSkull") {

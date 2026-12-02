@@ -11,11 +11,51 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.22  November ??, 2026
-    -bug (Scott)                 Fix the model group editor flashing blank when moving/adding/removing
+    -enh (dkulp)                 Experimental, subject to change - New DMX Fountain model: a line or ring of
+                                 variable-height water jets with optional valve and RGB/RGBW light channels,
+                                 previewed as a water spray that splashes up and foams where it lands
+    -enh (dkulp)                 Experimental, subject to change - New DMX Cold Spark model: a line or ring of cold
+                                 spark machines with an optional arm channel (value window and on value), previewed as
+                                 sparks that hang, drift down and burn out
+    -enh (dkulp)                 DMX Fountain and Cold Spark models have a "Per Head" render style so pixel effects
+                                 (Bars, Shimmer, Single Strand, ...) can drive the heads: brightness sets the height
+                                 (between each model's start and max values, so pumps that differ can be evened out),
+                                 colour sets the lights, and a lit pixel opens the valve / arms the machine.
+                                 In a model group every head works the same way, whatever the group's render style
+    -enh (dkulp)                 DMX Fountain and Cold Spark heads can be aimed: a fixed tilt and pan with Same,
+                                 Outward, Inward or Alternate patterns (leaping jets, converging rings, crossing
+                                 jets), and optional pan and tilt channels for moving nozzles. Fountain jets can be
+                                 drawn as a spray of drops or as a smooth laminar stream
+    -enh (dkulp)                 Experimental, subject to change - New DMX Flame model: a line or ring of flame
+                                 projectors with on/off or variable-height fire and an optional safety channel with a
+                                 value window and on value, previewed with a shader-drawn flame that flares up, flickers and burns
+                                 off. A Poofer style rolls each burst off as a fireball that floats up and burns out
+    -enh (dkulp)                 Experimental, subject to change - New DMX CO2 Jet and DMX Smoke Machine models,
+                                 previewed as white vapour jets that billow and vanish, and as smoke that drifts
+                                 into a cloud or, for low fog, settles into a layer along the ground
+    -enh (dkulp)                 Check Sequence checks the rendered DMX Fountain, Cold Spark, Flame, CO2 Jet and Smoke
+                                 Machine output against per-model hardware limits: valves or pumps switched too fast,
+                                 sparks fired while disarmed or before warming up, fire outside the safety window
+                                 or from a flame model with no safety channel, flame burns or CO2 blasts that are
+                                 too long, flames burning too often, and smoke machines run too long without a break
+    -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
+                                 fixed three
+    -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
+    -bug (kylegrymonprez)        Tools > Search for Show Folders found no folders: it never found the log files
+                                 Also searches the logs older releases left in their previous locations
+    -enh (dkulp)                 Export a model or model group as an fseq that holds only its channels (row
+                                 heading Export menus, desktop and iPad)
+    -bug (scott)                 Fix loading data layer's with relative path next to the xsq not in the show folder root.
+    -enh (scott)                 Color preferences for the Import Effects compare previews (background, vendor model,
+                                 your model and the rest of the model) so they can be made visible in dark mode
+    -bug (scott)                 Fix the model group editor flashing blank when moving/adding/removing
                                  models in a group
+    -enh (scott)                 Model group editor: compact Group Settings layout, and the group can be
+                                 renamed directly from its Name field
     -bug (derwin12)              Link controller upload preference changes are saved again
     -bug (derwin12)              Scaled Faces and Pictures images are no longer blurred; they keep hard pixel
                                  edges again (#7458)
+    -bug (derwin12)              Files saved to a show folder on a NAS / network share are no longer marked hidden
     -bug (derwin12)              Batch Render's Last Render Date shows the right date for sequences in show
                                  subfolders when a separate FSEQ folder is set
     -enh (dkulp)                 Live collaboration (beta, off by default): host or join a session on the local
@@ -49,6 +89,20 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Exported .xmodel files carry the images, 3D meshes (with their materials and textures)
                                  and matrix face images the models use, so they work when shared; importing one puts
                                  the files in the show's modeldownload folder
+    -bug (dkulp)                 A crash that happened again while the crash report was being prepared left xLights
+                                 frozen at full CPU instead of closing
+    -enh (scott)                 Taking a sequence's audio from an .xsqz/.zip package adds that package to
+                                 Import > Open Original File
+    -bug (heffneil)              On macOS and iPad, rendering no longer stalls on online-only cloud files (Faces,
+                                 Pictures, ...) when the cloud provider (Dropbox, iCloud, ...) is paused or offline:
+                                 files that haven't downloaded are skipped and used on a later render once they
+                                 arrive. Check Sequence flags Faces images that haven't downloaded
+    -bug (dkulp)                 FPP Connect's Upload Outputs column shows the cape variant (K8-Max, K32-Pro,
+                                 F32-B (4 Serial), ...) instead of only the family (K8, K32, F32-B). Controller
+                                 definitions can set a shorter DisplayName on a variant
+    -bug (dkulp)                 On macOS 27.2, stem separation (Drums / Bass / Other / Vocals) hung on the first
+                                 chunk and needed a Force Quit. It now skips the Neural Engine, which also makes it
+                                 faster, and falls back to the CPU if the GPU fails
 
 2026.21  November 24, 2026
 

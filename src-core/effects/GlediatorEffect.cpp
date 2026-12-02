@@ -270,13 +270,10 @@ bool GlediatorEffect::CleanupFileLocations(RenderContext* ctx, SettingsMap &Sett
 {
     bool rc = false;
     std::string file = SettingsMap["E_FILEPICKERCTRL_Glediator_Filename"];
-    if (FileExists(file))
+    if (!ctx->IsInShowFolder(file) && FileExists(file))
     {
-        if (!ctx->IsInShowFolder(file))
-        {
-            SettingsMap["E_FILEPICKERCTRL_Glediator_Filename"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Glediator");
-            rc = true;
-        }
+        SettingsMap["E_FILEPICKERCTRL_Glediator_Filename"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Glediator");
+        rc = true;
     }
 
     return rc;

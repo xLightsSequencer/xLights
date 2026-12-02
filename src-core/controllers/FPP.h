@@ -215,6 +215,9 @@ class FPP : public BaseController
     using BaseController::GetModel;
     static std::string GetVendor(const std::string& type);
     static std::string GetModel(const std::string& type);
+    // Name shown for the cape/hat (ControllerCaps::GetDisplayName). caps, when
+    // set, wins over the FPP-reported type.
+    static std::string GetCapeDisplayName(const std::string& type, const ControllerCaps* caps);
 
 #pragma region Getters and Setters
 #ifndef DISCOVERYONLY

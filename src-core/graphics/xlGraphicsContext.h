@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <vector>
 #include <map>
 #include <memory>
@@ -12,6 +13,38 @@
 #include "xlFontInfo.h"
 
 class xlMesh;
+
+// Built-in fragment programs that shade a quad procedurally (no texture).
+enum class xlProceduralKind : uint8_t {
+    Flame = 0,    // a tongue of flame rising from the bottom edge (v = 0)
+    Fireball = 1, // a round, billowing ball of fire centred in the quad
+    // A soft puff of smoke or vapour centred in the quad, coloured by the
+    // tint. Each puff carries its own pattern seed and density in its
+    // texture coordinates, so a whole cloud of puffs is one draw: u is the
+    // position across plus 2 * seed (a whole number), v the position up plus
+    // 2 * density (a whole number 0..255). See xlPackVaporUV.
+    Vapor = 2,
+};
+
+// Texture coordinate for corner (u, v) of a Vapor puff with pattern seed
+// `seed` (0..999) and `density` (0..1).
+inline void xlPackVaporUV(float u, float v, int seed, float density, float& pu, float& pv) {
+    const int d = density <= 0.0f ? 0 : density >= 1.0f ? 255 : (int)(density * 255.0f + 0.5f);
+    const int s = seed < 0 ? 0 : seed % 1000;
+    // Keep the corner inside its [2k, 2k + 1] cell.
+    pu = std::min(std::max(u, 0.0f), 0.999f) + 2.0f * (float)s;
+    pv = std::min(std::max(v, 0.0f), 0.999f) + 2.0f * (float)d;
+}
+
+// Inputs to a procedural program. The quad's texture coordinates give the
+// position inside it: u across (0..1), v from base (0) to tip (1).
+struct xlProceduralParams {
+    float time = 0.0f;      // seconds; animates the pattern (sequence time, so redraws repeat)
+    float seed = 0.0f;      // varies the pattern between quads
+    float intensity = 1.0f; // 0..1 overall strength
+    float aspect = 1.0f;    // quad height / width, so the pattern is not stretched
+    xlColor tint = xlWHITE; // multiplies the program's colour; alpha scales its opacity
+};
 
 class xlGraphicsContext {
 public:
@@ -85,6 +118,12 @@ public:
     }
     virtual xlGraphicsContext* drawTexture(xlVertexTextureAccumulator *vac, xlTexture *texture, const xlColor &c, int start = 0, int count = -1) = 0;
     virtual xlGraphicsContext* drawTexture(xlVertexTextureAccumulator *vac, xlTexture *texture, int brightness, uint8_t alpha, int start, int count) = 0;
+
+    // Procedural quads (triangles with texture coordinates). A context that
+    // has no program for `kind` reports false and draws nothing, so callers
+    // check first and draw their own fallback.
+    virtual bool supportsProcedural(xlProceduralKind kind) const { return false; }
+    virtual xlGraphicsContext* drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start = 0, int count = -1) { return this; }
 
     virtual xlGraphicsContext* drawMeshSolids(xlMesh *mesh, int brightness, bool useViewMatrix) = 0;
     virtual xlGraphicsContext* drawMeshTransparents(xlMesh *mesh, int brightness) = 0;

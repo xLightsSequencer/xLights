@@ -157,6 +157,12 @@ public:
 
     std::string GetVariantName() const;
     std::string GetID() const;
+    // Short name for lists: the Variant's DisplayName attribute if set,
+    // otherwise MakeDisplayName(model, variant).
+    std::string GetDisplayName() const;
+    // The variant alone when it already names the model (e.g. "K8-Max"),
+    // "model (variant)" when it only qualifies it, the model when it is empty.
+    static std::string MakeDisplayName(const std::string& model, const std::string& variant);
 
     std::string GetPreferredInputProtocol() const;
     std::string GetPreferredState() const;

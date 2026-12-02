@@ -78,9 +78,29 @@ MediaCacheEntry::MediaCacheEntry(MediaType type, const std::string& path, const 
 }
 MediaCacheEntry::~MediaCacheEntry() {}
 
-void MediaCacheEntry::LoadRawFromFile(const std::string& filepath) {
+void MediaCacheEntry::LoadRawFromFile(const std::string& path) {
+    // Entries read from <SequenceMedia> keep their stored path, which may be
+    // relative to the show folder. Resolve it the same way video entries do,
+    // otherwise the file is opened relative to the working directory.
+    const std::string resolved = FileUtils::FixFile("", path);
+    const std::string filepath = resolved.empty() ? path : resolved;
+    _resolvedPath = filepath;
     bool accessOK = ObtainAccessToURL(filepath);
     bool exists = FileExists(filepath, true);
+    // FileExists stops waiting for a cloud download that is not arriving (provider paused or offline), and opening
+    // the file would then block until the provider delivers it. Leave it unread so a later load tries again.
+    _awaitingDownload = exists && !FileIsLocal(filepath);
+    if (_awaitingDownload) {
+        static std::atomic_bool logged{false};
+        if (!logged.exchange(true)) {
+            spdlog::warn("MediaCacheEntry::LoadRawFromFile: '{}' is online-only and has not downloaded; not reading it "
+                         "until it does (cloud provider paused or offline?). Further files are logged at debug level.",
+                         filepath);
+        } else {
+            spdlog::debug("MediaCacheEntry::LoadRawFromFile: '{}' has not downloaded yet; not reading it", filepath);
+        }
+        return;
+    }
     std::ifstream stream(filepath, std::ios::binary | std::ios::ate);
     if (stream.is_open()) {
         auto size = stream.tellg();
@@ -160,9 +180,10 @@ bool MediaCacheEntry::SaveToFile(const std::string& path) const {
 }
 
 void MediaCacheEntry::RecordFileTimestamp() {
-    if (!_filePath.empty()) {
+    const std::string& path = _resolvedPath.empty() ? _filePath : _resolvedPath;
+    if (!path.empty()) {
         std::error_code ec;
-        _fileTimestamp = std::filesystem::last_write_time(_filePath, ec);
+        _fileTimestamp = std::filesystem::last_write_time(path, ec);
         // On error, _fileTimestamp stays default — HasFileChanged() will return false
     }
 }
@@ -172,7 +193,7 @@ bool MediaCacheEntry::HasFileChanged() const {
         return false;
     }
     std::error_code ec;
-    auto current = std::filesystem::last_write_time(_filePath, ec);
+    auto current = std::filesystem::last_write_time(_resolvedPath.empty() ? _filePath : _resolvedPath, ec);
     if (ec) return false;
     return current != _fileTimestamp;
 }
@@ -242,7 +263,7 @@ void ImageCacheEntry::Load() {
         } else {
             LoadFromFile(_filePath);
         }
-        _loadingDone = true;
+        _loadingDone = !_awaitingDownload;
     }
 }
 
@@ -850,7 +871,7 @@ std::shared_ptr<ImageCacheEntry> SequenceMedia::GetImage(const std::string& file
     // so this path is quiet; on iPad the path can mis-resolve
     // (sandbox, missing bookmark, desktop-saved absolute path with no
     // matching file in the show folder) and we need visibility.
-    if (!np->IsOk()) {
+    if (!np->IsOk() && !np->IsAwaitingDownload()) {
         spdlog::warn("SequenceMedia::GetImage: not OK after load. "
                      "requested='{}' resolved='{}'",
                      filepath, loadPath);

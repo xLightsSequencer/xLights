@@ -21,6 +21,7 @@
                 "Per Preview",
                 "As Pixel"
             ],
+            "dynamicOptions": "bufferStyles",
             "default": "Default",
             "expandToFill": true,
             "suppressIfDefault": true,

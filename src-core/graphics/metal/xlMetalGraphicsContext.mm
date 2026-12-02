@@ -1756,6 +1756,65 @@ xlGraphicsContext* xlMetalGraphicsContext::drawTexture(xlVertexTextureAccumulato
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:vac->getCount()];
     return this;
 }
+bool xlMetalGraphicsContext::supportsProcedural(xlProceduralKind kind) const {
+    return kind == xlProceduralKind::Flame || kind == xlProceduralKind::Fireball || kind == xlProceduralKind::Vapor;
+}
+
+xlGraphicsContext* xlMetalGraphicsContext::drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start, int count) {
+    if (vac == nullptr || vac->getCount() == 0 || !supportsProcedural(kind)) {
+        return this;
+    }
+    int c = count < 0 ? (int)vac->getCount() - start : count;
+    if (c <= 0) {
+        return this;
+    }
+    xlMetalVertexTextureAccumulator *mva = (xlMetalVertexTextureAccumulator*)vac;
+    if (kind == xlProceduralKind::Fireball) {
+        setPipelineState("fireballProgram", "textureVertexShader", "fireballFragmentShader");
+    } else if (kind == xlProceduralKind::Vapor) {
+        setPipelineState("vaporProgram", "textureVertexShader", "vaporFragmentShader");
+    } else {
+        setPipelineState("flameProgram", "textureVertexShader", "flameFragmentShader");
+    }
+    if (vac != lastAccumulator || !mva->finalized) {
+        lastAccumulator = vac;
+        mva->SetBufferBytes(delegate->getMTLDevice(), encoder, BufferIndexMeshPositions, BufferIndexTexturePositions);
+    }
+    if (frameDataChanged) {
+        [encoder setVertexBytes:&frameData  length:sizeof(frameData) atIndex:BufferIndexFrameData];
+        frameDataChanged = false;
+    }
+    MTLProceduralData pd;
+    pd.tint = { params.tint.red / 255.0f, params.tint.green / 255.0f, params.tint.blue / 255.0f, params.tint.alpha / 255.0f };
+    pd.time = params.time;
+    pd.seed = params.seed;
+    pd.intensity = params.intensity;
+    pd.aspect = params.aspect;
+    [encoder setFragmentBytes:&pd length:sizeof(pd) atIndex:FragmentBufferIndexProcedural];
+    // Procedural effects are translucent and overlap themselves (crossed
+    // quads): test depth so solid things hide them, but do not write it, or
+    // a nearly transparent edge would cut a slit in whatever is drawn behind.
+    const bool depth = canvas->RequiresDepthBuffer();
+    if (depth) {
+        static id<MTLDevice> noWriteDevice = nil;
+        static id<MTLDepthStencilState> noWriteState = nil;
+        id<MTLDevice> dev = delegate->getMTLDevice();
+        if (noWriteState == nil || noWriteDevice != dev) {
+            MTLDepthStencilDescriptor* d = [MTLDepthStencilDescriptor new];
+            d.depthCompareFunction = MTLCompareFunctionLessEqual;
+            d.depthWriteEnabled = NO;
+            noWriteState = [dev newDepthStencilStateWithDescriptor:d];
+            noWriteDevice = dev;
+        }
+        [encoder setDepthStencilState:noWriteState];
+    }
+    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:start vertexCount:c];
+    if (depth) {
+        [encoder setDepthStencilState:delegate->getDepthStencilStateLE()];
+    }
+    return this;
+}
+
 xlGraphicsContext* xlMetalGraphicsContext::drawTexture(xlVertexTextureAccumulator *vac, xlTexture *texture, const xlColor &c, int start, int count) {
     if (vac->getCount() == 0 || texture == nullptr || ((xlMetalTexture*)texture)->texture == nil) {
         return this;

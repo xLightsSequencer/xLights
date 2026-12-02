@@ -301,13 +301,10 @@ bool ShaderEffect::CleanupFileLocations(RenderContext* ctx, SettingsMap& Setting
 {
     bool rc = false;
     std::string file = SettingsMap["E_0FILEPICKERCTRL_IFS"];
-    if (FileExists(file))
+    if (!ctx->IsInShowFolder(file) && FileExists(file))
     {
-        if (!ctx->IsInShowFolder(file))
-        {
-            SettingsMap["E_0FILEPICKERCTRL_IFS"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Shaders", true);
-            rc = true;
-        }
+        SettingsMap["E_0FILEPICKERCTRL_IFS"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Shaders", true);
+        rc = true;
     }
 
     return rc;

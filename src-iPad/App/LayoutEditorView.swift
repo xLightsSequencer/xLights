@@ -2376,6 +2376,11 @@ struct LayoutEditorView: View {
         if displayAs == "Channel Block"     { return "rectangle.split.3x1" }
         if displayAs == "Cube"              { return "cube" }
         if displayAs == "Custom"            { return "square.grid.3x3" }
+        if displayAs == "DmxFountain"       { return "drop.fill" }
+        if displayAs == "DmxColdSpark"      { return "sparkles" }
+        if displayAs == "DmxFlame"          { return "flame.fill" }
+        if displayAs == "DmxCO2"            { return "carbon.dioxide.cloud.fill" }
+        if displayAs == "DmxSmoke"          { return "smoke.fill" }
         if displayAs.contains("Dmx") || displayAs.contains("DMX") {
             return "lightbulb.led"
         }
@@ -3835,6 +3840,11 @@ struct LayoutEditorView: View {
         // LAY-1 — DMX / moving-head family.
         case "DmxFloodArea":    return "DMX Flood Area"
         case "DmxFloodlight":   return "DMX Floodlight"
+        case "DmxFountain":     return "DMX Fountain"
+        case "DmxColdSpark":    return "DMX Cold Spark"
+        case "DmxFlame":        return "DMX Flame"
+        case "DmxCO2":          return "DMX CO2 Jet"
+        case "DmxSmoke":        return "DMX Smoke Machine"
         case "DmxGeneral":      return "DMX General"
         case "DmxMovingHead":   return "DMX Moving Head"
         case "DmxMovingHeadAdv":return "DMX Moving Head Adv"

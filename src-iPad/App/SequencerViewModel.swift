@@ -4321,6 +4321,8 @@ class SequencerViewModel {
         switch source {
         case "states":
             return document.states(forRow: row, at: idx)
+        case "bufferStyles":
+            return document.bufferStyles(forRow: row, at: idx)
         case "faces":
             return document.faces(forRow: row, at: idx)
         case "modelNodeNames":
@@ -6491,6 +6493,18 @@ class SequencerViewModel {
     func exportModelAsFSEQ(rowIndex: Int, path: String,
                            startMS: Int? = nil, endMS: Int? = nil) -> Bool {
         return document.exportModelAsFSEQ(
+            atRow: Int32(rowIndex),
+            toPath: path,
+            startMS: Int32(startMS ?? -1),
+            endMS: Int32(endMS ?? -1))
+    }
+
+    /// Export the model or group at `rowIndex` as a full `.fseq` sparse to
+    /// just its channels. Window semantics match `exportModelAsFSEQ`.
+    @discardableResult
+    func exportModelAsSparseFSEQ(rowIndex: Int, path: String,
+                                 startMS: Int? = nil, endMS: Int? = nil) -> Bool {
+        return document.exportModelAsSparseFSEQ(
             atRow: Int32(rowIndex),
             toPath: path,
             startMS: Int32(startMS ?? -1),

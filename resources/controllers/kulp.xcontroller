@@ -274,7 +274,10 @@
     </Controller>
 
     <Controller Name="K2-Pi0">
-        <Variant Name="No Expansion" ID="K2-Pi0" Base="FPP:FPPStringDPIPiHat">
+        <Variant Name="" ID="K2-Pi0" Base="FPP:FPPStringDPIPiHat">
+            <AltVariantNames>
+                <AltVariantName>No Expansion</AltVariantName>
+            </AltVariantNames>
             <MaxPixelPort>2</MaxPixelPort>
             <MaxSerialPort>0</MaxSerialPort>
             <SupportsVirtualMatrix/>
@@ -283,7 +286,10 @@
         </Variant>
     </Controller>
     <Controller Name="K2-Pi-Servo">
-        <Variant Name="No Expansion" ID="K2-Pi-Servo" Base="FPP:FPPStringDPIPiHat">
+        <Variant Name="" ID="K2-Pi-Servo" Base="FPP:FPPStringDPIPiHat">
+            <AltVariantNames>
+                <AltVariantName>No Expansion</AltVariantName>
+            </AltVariantNames>
             <MaxPixelPort>2</MaxPixelPort>
             <MaxSerialPort>0</MaxSerialPort>
             <MaxPWMPort>16</MaxPWMPort>

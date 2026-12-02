@@ -489,13 +489,10 @@ bool VideoEffect::CleanupFileLocations(RenderContext* ctx, SettingsMap &Settings
 {
     bool rc = false;
     std::string file = SettingsMap["E_FILEPICKERCTRL_Video_Filename"];
-    if (FileExists(file))
+    if (!ctx->IsInShowFolder(file) && FileExists(file))
     {
-        if (!ctx->IsInShowFolder(file))
-        {
-            SettingsMap["E_FILEPICKERCTRL_Video_Filename"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Videos");
-            rc = true;
-        }
+        SettingsMap["E_FILEPICKERCTRL_Video_Filename"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Videos");
+        rc = true;
     }
 
     return rc;
