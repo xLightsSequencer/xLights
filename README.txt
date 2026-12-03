@@ -53,6 +53,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (scott)                 Model group editor: compact Group Settings layout, and the group can be
                                  renamed directly from its Name field
     -bug (derwin12)              Link controller upload preference changes are saved again
+    -bug (derwin12)              Scaled Faces and Pictures images are no longer blurred; they keep hard pixel
+                                 edges again (#7458)
     -bug (derwin12)              Files saved to a show folder on a NAS / network share are no longer marked hidden
     -bug (derwin12)              Batch Render's Last Render Date shows the right date for sequences in show
                                  subfolders when a separate FSEQ folder is set

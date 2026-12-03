@@ -150,6 +150,115 @@ TEST_CASE("An svg file loads as a vector image that redraws at any size", "[seq2
     CHECK(e->GetPreviewFrameTime(3) == 50);
 }
 
+TEST_CASE("Raster images scale for render with hard pixel edges", "[seq2][media]") {
+    // 2x2 checkerboard: white, black / black, white
+    xlImage src(2, 2);
+    src.SetRGBA(0, 0, 255, 255, 255, 255);
+    src.SetRGBA(1, 0, 0, 0, 0, 255);
+    src.SetRGBA(0, 1, 0, 0, 0, 255);
+    src.SetRGBA(1, 1, 255, 255, 255, 255);
+    std::vector<uint8_t> png;
+    src.SaveAsPNG(png);
+
+    TempDir d;
+    auto path = d.Write("checker.png", std::string(png.begin(), png.end()));
+    SequenceMedia m;
+    auto e = m.GetImage(path);
+    REQUIRE(e->IsOk());
+
+    auto up = e->GetScaledImage(0, 8, 8, false);
+    REQUIRE(up);
+    REQUIRE(up->GetWidth() == 8);
+    REQUIRE(up->GetHeight() == 8);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            uint8_t expect = ((x < 4) == (y < 4)) ? 255 : 0;
+            INFO("x=" << x << " y=" << y);
+            CHECK(up->GetRed(x, y) == expect);
+            CHECK(up->GetGreen(x, y) == expect);
+            CHECK(up->GetBlue(x, y) == expect);
+        }
+    }
+
+    // Non-integer factor still produces only source colours
+    auto odd = e->GetScaledImage(0, 5, 3, false);
+    REQUIRE(odd);
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 0; x < 5; ++x) {
+            uint8_t r = odd->GetRed(x, y);
+            CHECK((r == 0 || r == 255));
+        }
+    }
+}
+
+TEST_CASE("xlImage::Rescale point-samples from pixel centres when enlarging", "[seq2][media]") {
+    xlImage img(3, 1);
+    img.SetRGBA(0, 0, 10, 0, 0, 255);
+    img.SetRGBA(1, 0, 20, 0, 0, 255);
+    img.SetRGBA(2, 0, 30, 0, 0, 255);
+    img.Rescale(7, 2);
+    REQUIRE(img.GetWidth() == 7);
+    REQUIRE(img.GetHeight() == 2);
+    // Same pixels wxImage::Rescale's default (centre-sampled nearest) picked
+    const uint8_t expect[7] = { 10, 10, 20, 20, 20, 30, 30 };
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 7; ++x) {
+            INFO("x=" << x << " y=" << y);
+            CHECK(img.GetRed(x, y) == expect[x]);
+            CHECK(img.GetAlpha(x, y) == 255);
+        }
+    }
+}
+
+TEST_CASE("xlImage::Rescale filters when shrinking", "[seq2][media]") {
+    // 1px checkerboard: nearest-neighbour would give pure black or white, a filter gives grey
+    xlImage img(4, 4);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            uint8_t v = ((x + y) % 2) ? 255 : 0;
+            img.SetRGBA(x, y, v, v, v, 255);
+        }
+    img.Rescale(2, 2);
+    REQUIRE(img.GetWidth() == 2);
+    REQUIRE(img.GetHeight() == 2);
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            INFO("x=" << x << " y=" << y);
+            CHECK(img.GetRed(x, y) > 64);
+            CHECK(img.GetRed(x, y) < 192);
+        }
+    }
+}
+
+TEST_CASE("xlImage::Rescale picks the filter per axis", "[seq2][media]") {
+    // Row 0 alternates black/white, row 1 is solid red. Shrink the width, grow the height.
+    xlImage img(4, 2);
+    for (int x = 0; x < 4; ++x) {
+        uint8_t v = (x % 2) ? 255 : 0;
+        img.SetRGBA(x, 0, v, v, v, 255);
+        img.SetRGBA(x, 1, 255, 0, 0, 255);
+    }
+    img.Rescale(2, 6);
+    REQUIRE(img.GetWidth() == 2);
+    REQUIRE(img.GetHeight() == 6);
+    for (int x = 0; x < 2; ++x) {
+        for (int y = 0; y < 3; ++y) {
+            INFO("x=" << x << " y=" << y);
+            // Width was filtered: grey, not black or white
+            CHECK(img.GetRed(x, y) > 64);
+            CHECK(img.GetRed(x, y) < 192);
+            CHECK(img.GetRed(x, y) == img.GetGreen(x, y));
+        }
+        for (int y = 3; y < 6; ++y) {
+            INFO("x=" << x << " y=" << y);
+            // Height was point-sampled: no blend with the grey row above
+            CHECK(img.GetRed(x, y) == 255);
+            CHECK(img.GetGreen(x, y) == 0);
+            CHECK(img.GetBlue(x, y) == 0);
+        }
+    }
+}
+
 TEST_CASE("A huge svg is capped when rasterized at its own size", "[seq2][media]") {
     SequenceMedia m;
     m.AddEmbeddedImage("big.svg", B64(Svg(8000, 4000)));
