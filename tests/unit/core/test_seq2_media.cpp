@@ -191,26 +191,72 @@ TEST_CASE("Raster images scale for render with hard pixel edges", "[seq2][media]
     }
 }
 
-TEST_CASE("xlImage::RescaleNearest picks source pixels like wxImage::Rescale", "[seq2][media]") {
+TEST_CASE("xlImage::Rescale point-samples from pixel centres when enlarging", "[seq2][media]") {
     xlImage img(3, 1);
     img.SetRGBA(0, 0, 10, 0, 0, 255);
-    img.SetRGBA(1, 0, 20, 0, 0, 128);
-    img.SetRGBA(2, 0, 30, 0, 0, 0);
-    img.RescaleNearest(7, 2);
+    img.SetRGBA(1, 0, 20, 0, 0, 255);
+    img.SetRGBA(2, 0, 30, 0, 0, 255);
+    img.Rescale(7, 2);
     REQUIRE(img.GetWidth() == 7);
     REQUIRE(img.GetHeight() == 2);
-    // 16.16 step = (3<<16)/7; source x = floor(i*3/7)
-    const uint8_t expect[7] = { 10, 10, 10, 20, 20, 30, 30 };
+    // Same pixels wxImage::Rescale's default (centre-sampled nearest) picked
+    const uint8_t expect[7] = { 10, 10, 20, 20, 20, 30, 30 };
     for (int y = 0; y < 2; ++y) {
         for (int x = 0; x < 7; ++x) {
+            INFO("x=" << x << " y=" << y);
             CHECK(img.GetRed(x, y) == expect[x]);
+            CHECK(img.GetAlpha(x, y) == 255);
         }
     }
-    CHECK(img.GetAlpha(3, 1) == 128);
+}
 
-    img.RescaleNearest(2, 1);
-    CHECK(img.GetRed(0, 0) == 10);
-    CHECK(img.GetRed(1, 0) == 20);
+TEST_CASE("xlImage::Rescale filters when shrinking", "[seq2][media]") {
+    // 1px checkerboard: nearest-neighbour would give pure black or white, a filter gives grey
+    xlImage img(4, 4);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            uint8_t v = ((x + y) % 2) ? 255 : 0;
+            img.SetRGBA(x, y, v, v, v, 255);
+        }
+    img.Rescale(2, 2);
+    REQUIRE(img.GetWidth() == 2);
+    REQUIRE(img.GetHeight() == 2);
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            INFO("x=" << x << " y=" << y);
+            CHECK(img.GetRed(x, y) > 64);
+            CHECK(img.GetRed(x, y) < 192);
+        }
+    }
+}
+
+TEST_CASE("xlImage::Rescale picks the filter per axis", "[seq2][media]") {
+    // Row 0 alternates black/white, row 1 is solid red. Shrink the width, grow the height.
+    xlImage img(4, 2);
+    for (int x = 0; x < 4; ++x) {
+        uint8_t v = (x % 2) ? 255 : 0;
+        img.SetRGBA(x, 0, v, v, v, 255);
+        img.SetRGBA(x, 1, 255, 0, 0, 255);
+    }
+    img.Rescale(2, 6);
+    REQUIRE(img.GetWidth() == 2);
+    REQUIRE(img.GetHeight() == 6);
+    for (int x = 0; x < 2; ++x) {
+        for (int y = 0; y < 3; ++y) {
+            INFO("x=" << x << " y=" << y);
+            // Width was filtered: grey, not black or white
+            CHECK(img.GetRed(x, y) > 64);
+            CHECK(img.GetRed(x, y) < 192);
+            CHECK(img.GetRed(x, y) == img.GetGreen(x, y));
+        }
+        for (int y = 3; y < 6; ++y) {
+            INFO("x=" << x << " y=" << y);
+            // Height was point-sampled: no blend with the grey row above
+            CHECK(img.GetRed(x, y) == 255);
+            CHECK(img.GetGreen(x, y) == 0);
+            CHECK(img.GetBlue(x, y) == 0);
+        }
+    }
 }
 
 TEST_CASE("A huge svg is capped when rasterized at its own size", "[seq2][media]") {

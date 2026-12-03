@@ -388,19 +388,25 @@ void xlImage::Rescale(int newWidth, int newHeight) {
     if (!IsOk() || newWidth <= 0 || newHeight <= 0) return;
     if (newWidth == _width && newHeight == _height) return;
 
-    uint8_t* resized = new uint8_t[newWidth * newHeight * 4];
+    uint8_t* resized = new uint8_t[static_cast<size_t>(newWidth) * newHeight * 4];
+
+    STBIR_RESIZE resize;
+    stbir_resize_init(&resize,
+                      _data.get(), _width, _height, _width * 4,
+                      resized, newWidth, newHeight, newWidth * 4,
+                      STBIR_RGBA, STBIR_TYPE_UINT8);
+    // Enlarging point-samples so small pixel-art images (faces) keep hard edges, as
+    // wxImage::Rescale did before 2026.04; shrinking keeps the filtered default so
+    // detail averages instead of aliasing. Chosen per axis for mixed cases.
+    stbir_set_filters(&resize,
+                      newWidth >= _width ? STBIR_FILTER_POINT_SAMPLE : STBIR_FILTER_DEFAULT,
+                      newHeight >= _height ? STBIR_FILTER_POINT_SAMPLE : STBIR_FILTER_DEFAULT);
 
     // Use threaded resize for large images (>512px on either dimension)
     constexpr int THREADED_SIZE_THRESHOLD = 512;
     bool useThreaded = (_width > THREADED_SIZE_THRESHOLD || _height > THREADED_SIZE_THRESHOLD
                         || newWidth > THREADED_SIZE_THRESHOLD || newHeight > THREADED_SIZE_THRESHOLD);
     if (useThreaded) {
-        STBIR_RESIZE resize;
-        stbir_resize_init(&resize,
-                          _data.get(), _width, _height, _width * 4,
-                          resized, newWidth, newHeight, newWidth * 4,
-                          STBIR_RGBA, STBIR_TYPE_UINT8);
-
         int numThreads = ParallelForPool().Workers();
         if (numThreads < 2) numThreads = 2;
         int actualSplits = stbir_build_samplers_with_splits(&resize, numThreads);
@@ -428,39 +434,10 @@ void xlImage::Rescale(int newWidth, int newHeight) {
         }
         stbir_free_samplers(&resize);
     } else {
-        if (!stbir_resize_uint8_linear(
-                _data.get(), _width, _height, _width * 4,
-                resized, newWidth, newHeight, newWidth * 4,
-                STBIR_RGBA)) {
-            spdlog::error("xlImage::Rescale linear resize failed {}x{} -> {}x{}",
+        if (!stbir_resize_extended(&resize)) {
+            spdlog::error("xlImage::Rescale resize failed {}x{} -> {}x{}",
                           _width, _height, newWidth, newHeight);
         }
-    }
-
-    _data.reset(resized);
-    _width = newWidth;
-    _height = newHeight;
-}
-
-void xlImage::RescaleNearest(int newWidth, int newHeight) {
-    if (!IsOk() || newWidth <= 0 || newHeight <= 0) return;
-    if (newWidth == _width && newHeight == _height) return;
-
-    uint8_t* resized = new uint8_t[static_cast<size_t>(newWidth) * newHeight * 4];
-    const uint64_t xDelta = (static_cast<uint64_t>(_width) << 16) / newWidth;
-    const uint64_t yDelta = (static_cast<uint64_t>(_height) << 16) / newHeight;
-    const uint8_t* src = _data.get();
-    uint8_t* dst = resized;
-    uint64_t sy = 0;
-    for (int y = 0; y < newHeight; y++) {
-        const uint8_t* srcLine = src + static_cast<size_t>(sy >> 16) * _width * 4;
-        uint64_t sx = 0;
-        for (int x = 0; x < newWidth; x++) {
-            std::memcpy(dst, srcLine + (sx >> 16) * 4, 4);
-            dst += 4;
-            sx += xDelta;
-        }
-        sy += yDelta;
     }
 
     _data.reset(resized);
