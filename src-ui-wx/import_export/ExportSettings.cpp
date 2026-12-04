@@ -34,6 +34,7 @@ namespace ExportSettings
         choices.Add("Model Channel Count");
         choices.Add("Model Pixel Count");
         choices.Add("Model Current");
+        choices.Add("Model NULL Pixels");
 
         wxMultiChoiceDialog dlg(parent, "Export to XLSX Options", "Fields to Include", choices);
         //OptimiseDialogPosition(&dlg);

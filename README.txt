@@ -103,6 +103,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 On macOS 27.2, stem separation (Drums / Bass / Other / Vocals) hung on the first
                                  chunk and needed a Force Quit. It now skips the Neural Engine, which also makes it
                                  faster, and falls back to the CPU if the GPU fails
+    -enh (derwin12)              Controller spreadsheet exports can include start / end NULL pixels as their own
+                                 cells before / after each model (new "Model NULL Pixels" field; always on for iPad)
 
 2026.21  November 24, 2026
 

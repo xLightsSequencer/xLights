@@ -520,6 +520,31 @@ TEST_CASE("UDController ExportAsCSV lays out ports and models with the chosen co
     CHECK(lines[3][1] == "D(SC:100)(UNI:#1:100)(CHANS:12)");
 }
 
+TEST_CASE("UDController ExportAsCSV puts NULL pixels in their own cells when asked", "[fpp3][uploaddata]") {
+    FppShow s;
+    s.OnPort("A", "ws2811", 1, 10, "!Ctl:1", "nullNodes=\"2\"");
+    s.OnPort("B", "ws2811", 1, 5, "!Ctl:31", "endNullNodes=\"3\"");
+    s.OnPort("C", "ws2811", 1, 5, "!Ctl:46");
+    s.OnPort("R", "ws2811", 2, 4, "!Ctl:100", "SmartRemote=\"2\" nullNodes=\"1\" endNullNodes=\"4\"");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+
+    int columns = 0;
+    auto plain = cud.ExportAsCSV(ExportSettings::SETTINGS_NONE, 100.0f, columns);
+    CHECK(columns == 3);
+    REQUIRE(plain.size() >= 3);
+    CHECK(plain[0] == std::vector<std::string>{ "Output", "Model 1", "Model 2", "Model 3" });
+    CHECK(plain[1] == std::vector<std::string>{ "Pixel Port 1", "A", "B", "C" });
+    CHECK(plain[2] == std::vector<std::string>{ "Pixel Port 2", "Remote B:R" });
+
+    auto lines = cud.ExportAsCSV(ExportSettings::SETTINGS_MODEL_NULLS, 100.0f, columns);
+    CHECK(columns == 5);
+    REQUIRE(lines.size() >= 3);
+    CHECK(lines[0] == std::vector<std::string>{ "Output", "Connection 1", "Connection 2", "Connection 3", "Connection 4", "Connection 5" });
+    CHECK(lines[1] == std::vector<std::string>{ "Pixel Port 1", "NULL Pixels:2", "A", "B", "NULL Pixels:3", "C" });
+    CHECK(lines[2] == std::vector<std::string>{ "Pixel Port 2", "Remote B:NULL Pixels:1", "Remote B:R", "Remote B:NULL Pixels:4" });
+}
+
 TEST_CASE("UDController renames, re-protocols and clears models on its ports", "[fpp3][uploaddata]") {
     FppShow s;
     Model* a = s.OnPort("A", "ws2811", 1, 10, "!Ctl:1", "SmartRemote=\"1\"");
