@@ -652,6 +652,8 @@ void SequencePackage::ImportFaceInfo(Effect* mappedEffect, EffectLayer* target, 
 {
     if (_modelManager == nullptr)
         return;
+    if (!_importFacesToLayout && !IsTargetFromBase(target))
+        return;
 
     // A base show folder model is replaced by the base copy on the next
     // load, so a face added to it here would be silently lost.

@@ -196,3 +196,115 @@ TEST_CASE("Import: the whole import is one undo step", "[automation][import]") {
     CHECK(f.Count("Line") == 1);
     CHECK(f.se.GetTimingElement("Beats") != nullptr);
 }
+
+namespace {
+// The source with Line's effect also placed on Grid's second strand.
+std::string SourceWithStrand() {
+    std::string xml = SourceXsq();
+    const std::string lineEl = "<Element type=\"model\" name=\"Line\">";
+    const size_t lp = xml.find(lineEl);
+    REQUIRE(lp != std::string::npos);
+    const size_t es = xml.find("<Effect ", lp);
+    const size_t ee = xml.find("/>", es) + 2;
+    const std::string effect = xml.substr(es, ee - es);
+    const size_t gp = xml.find("<Element type=\"model\" name=\"Grid\">");
+    REQUIRE(gp != std::string::npos);
+    const size_t gend = xml.find("</Element>", gp);
+    xml.insert(gend, "<Strand index=\"1\">" + effect + "</Strand>");
+    return xml;
+}
+
+StrandElement* GridStrand(SequenceElements& se, int strand) {
+    auto* grid = dynamic_cast<ModelElement*>(se.GetElement("Grid"));
+    REQUIRE(grid != nullptr);
+    for (int i = 0; i < grid->GetSubModelAndStrandCount(); ++i) {
+        if (auto* s = dynamic_cast<StrandElement*>(grid->GetSubModel(i)); s != nullptr && s->GetStrand() == strand) return s;
+    }
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("Import: strand rows map onto the target's strands", "[automation][import]") {
+    ImportFixture f;
+    f.file = f.show.dir.Write("strand.xsq", SourceWithStrand());
+    auto preview = f.Run("previewImport", { { "file", f.file } });
+    INFO(preview.body.dump());
+    REQUIRE(preview.code == 200);
+    std::string strandName;
+    for (const auto& row : preview.body["rows"]) {
+        if (row["type"] == "Strand") strandName = row["name"];
+    }
+    REQUIRE(strandName == "Grid/Strand 2");
+    std::string targetName;
+    for (const auto& t : preview.body["targets"]) {
+        if (t["type"] == "Strand" && t["name"].get<std::string>().find("2") != std::string::npos) targetName = t["name"];
+    }
+    REQUIRE_FALSE(targetName.empty());
+
+    auto r = f.Run("importSequence", { { "file", f.file }, { "mapping", { { targetName, strandName } } } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    StrandElement* s2 = GridStrand(f.se, 1);
+    REQUIRE(s2 != nullptr);
+    REQUIRE(s2->GetEffectLayerCount() >= 1);
+    CHECK(s2->GetEffectLayer(0)->GetEffectCount() == 1);
+    CHECK(s2->GetEffectLayer(0)->GetEffect(0)->GetEffectName() == "Twinkle");
+    StrandElement* s1 = GridStrand(f.se, 0);
+    CHECK((s1 == nullptr || s1->GetEffectLayer(0)->GetEffectCount() == 0));
+    CHECK(f.Count("Grid") == 0); // the model row itself was not mapped
+}
+
+TEST_CASE("Import: extra sources stack on new layers below a separator", "[automation][import]") {
+    ImportFixture f;
+    auto r = f.Run("importSequence", { { "file", f.file }, { "mapping", { { "Line", json::array({ "Line", "Grid" }) } } } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    Element* line = f.se.GetElement("Line");
+    REQUIRE(line->GetEffectLayerCount() == 3);
+    CHECK(line->GetEffectLayer(0)->GetEffectCount() == 1); // Line's own effect
+    CHECK(line->GetEffectLayer(0)->GetEffect(0)->GetEffectName() == "Twinkle");
+    CHECK(line->GetEffectLayer(1)->GetEffectCount() == 0); // separator
+    CHECK(line->GetEffectLayer(2)->GetEffectCount() == 2); // Grid's two effects
+    REQUIRE(f.Run("undo", json::object()).code == 200);
+    CHECK(f.Count("Line") == 0);
+}
+
+TEST_CASE("Import: eraseExisting won't delete locked effects; the host hears about imported videos", "[automation][import]") {
+    ImportFixture f;
+    Effect* keep = f.Seed("Line", 0, "Fire", 3000, 3500);
+    keep->SetLocked(true);
+    const std::string before = f.Describe();
+    const auto undoBefore = f.Undoable();
+    auto r = f.Run("importSequence", { { "file", f.file }, { "mapping", { { "Line", "Line" } } }, { "eraseExisting", true } });
+    INFO(r.body.dump());
+    CHECK(r.code == 409);
+    f.RequireNoChange(r, before, undoBefore);
+    CHECK(f.host.importedVideos.empty());
+
+    auto ok = f.Run("importSequence", { { "file", f.file }, { "mapping", { { "Line", "Line" } } } });
+    INFO(ok.body.dump());
+    CHECK(ok.code == 200);
+    CHECK(f.host.importedVideos.size() == 1);
+}
+
+TEST_CASE("Import: a package model face goes to the sequence's faces when the layout can't change", "[automation][import]") {
+    ImportFixture f;
+    renderhelp::ShowSpec spec;
+    spec.modelElements = { "Grid" };
+    spec.durationMs = 2000;
+    spec.frameMs = 25;
+    spec.effects.push_back({ "Grid", 0, "Faces", 0, 1000, "E_CHOICE_Faces_FaceDefinition=Happy" });
+    std::filesystem::create_directories(f.show.dir.path / "src");
+    const std::string src = f.show.dir.Write("src/faces.xsq", renderhelp::BuildXsq(spec));
+    f.show.dir.Write("src/xlights_rgbeffects.xml",
+                     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb><models><model name=\"Grid\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"4\">"
+                     "<faceInfo Name=\"Happy\" Type=\"Matrix\" Mouth-AI-EyesOpen=\"faces/m.png\" CustomColors=\"0\"/></model></models></xrgb>\n");
+    REQUIRE(f.se.GetSequenceFaces().GetFace("Happy") == nullptr);
+    auto r = f.Run("importSequence", { { "file", src }, { "mapping", { { "Grid", "Grid" } } } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(f.Count("Grid") == 1);
+    const auto* def = f.se.GetSequenceFaces().GetFace("Happy");
+    REQUIRE(def != nullptr);
+    CHECK(def->at("Type") == "Matrix");
+}

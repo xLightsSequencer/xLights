@@ -135,6 +135,9 @@ class SequencePackage {
         // both packages and plain .xsq imports. Node/Coro (non-Matrix) faces are
         // unaffected and continue through the legacy layout path.
         void SetImportFacesToSequence(bool b) { _importFacesToSequence = b; }
+        // Off: a Faces effect never adds its face definition to a layout model
+        // (a change to the layout, outside the sequence's undo).
+        void SetImportFacesToLayout(bool b) { _importFacesToLayout = b; }
         bool IsImportFacesToSequence() const { return _importFacesToSequence; }
         // Faces for this target go into the sequence: the option is set, or the
         // target model comes from the base show folder (its local copy is
@@ -196,6 +199,7 @@ class SequencePackage {
         std::map<std::string, std::filesystem::path> _media;
         bool _modelsChanged = false;
         bool _importFacesToSequence = false;
+        bool _importFacesToLayout = true;
         SeqPkgImportOptions _importOptions;
         SequenceElements *sequenceElements;
         ProgressCallback _progressCb;
