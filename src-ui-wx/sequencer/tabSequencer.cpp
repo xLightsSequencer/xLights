@@ -1287,6 +1287,38 @@ void xLightsFrame::ClearEffectSelectionForDocumentChange() {
     }
 }
 
+void xLightsFrame::ClearEffectSelectionIfRemoved() {
+    if (selectedEffect == nullptr || _sequenceElements.IsValidEffect(selectedEffect)) {
+        return;
+    }
+    // IsValidEffect leaves timing tracks out.
+    for (size_t i = 0; i < _sequenceElements.GetElementCount(); ++i) {
+        Element* e = _sequenceElements.GetElement(i);
+        if (e->GetType() == ElementType::ELEMENT_TYPE_TIMING && e->IsEffectValid(selectedEffect)) {
+            return;
+        }
+    }
+    ClearEffectSelectionForDocumentChange();
+}
+
+void xLightsFrame::ReloadSelectedEffectPanels() {
+    if (selectedEffect == nullptr || !_sequenceElements.IsValidEffect(selectedEffect)) {
+        return;
+    }
+    // The panels still show the effect as it was; their next edit would write
+    // all of it back over whatever changed it.
+    _panelEditCoalescer.EndBurst();
+    Effect* effect = selectedEffect;
+    SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
+                      effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
+                      effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
+    selectedEffectName = effect->GetEffectName();
+    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+    if (m_mgr->GetPane("EffectAssist").IsShown()) {
+        sEffectAssist->ForceRefresh();
+    }
+}
+
 void xLightsFrame::EffectChanged(wxCommandEvent& event)
 {
     Effect* effect = (Effect*)event.GetClientData();

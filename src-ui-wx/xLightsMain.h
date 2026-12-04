@@ -2114,6 +2114,9 @@ public:
     // Drops the selected effect and the effect panel's hold on it without
     // touching playback; for changes (undo/redo, merges) that can delete it.
     void ClearEffectSelectionForDocumentChange();
+    // After an edit that may have removed effects (collaboration, automation): drops the settings panel's effect if it is gone.
+    void ClearEffectSelectionIfRemoved();
+    void ReloadSelectedEffectPanels();
     // The next settings-panel change to the selected effect starts a new undo step.
     void EndPanelEditBurst() { _panelEditCoalescer.EndBurst(); }
     // The next effect panel change joins the undo step just recorded (a

@@ -1591,6 +1591,13 @@
 		<Unit filename="../src-core/render/SequenceEditCapture.h" />
 		<Unit filename="../src-core/render/SequenceBulkEdits.cpp" />
 		<Unit filename="../src-core/render/SequenceBulkEdits.h" />
+		<Unit filename="../src-core/render/SeqAutomation.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationTiming.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationBatch.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayers.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationQuery.cpp" />
+		<Unit filename="../src-core/render/SeqAutomation.h" />
+		<Unit filename="../src-core/render/SeqAutomationInternal.h" />
 		<Unit filename="../src-ui-wx/sequencer/Waveform.cpp" />
 		<Unit filename="../src-ui-wx/sequencer/Waveform.h" />
 		<Unit filename="../src-ui-wx/sequencer/tabSequencer.cpp" />

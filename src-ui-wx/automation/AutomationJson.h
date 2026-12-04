@@ -51,7 +51,9 @@ inline void FlattenAutomationParams(const nlohmann::json& obj, std::map<std::str
             paramMap[mn] = v.get<bool>() ? "true" : "false";
         } else if (v.is_array()) {
             for (size_t x = 0; x < v.size(); x++) {
-                paramMap[mn + "_" + std::to_string(x)] = v[x].get<std::string>();
+                // Non-string elements (the new sequence commands take arrays of
+                // numbers or objects; they read "_JSON") keep their JSON text.
+                paramMap[mn + "_" + std::to_string(x)] = v[x].is_string() ? v[x].get<std::string>() : v[x].dump();
             }
         } else if (v.is_object()) {
             paramMap[mn] = v.dump();

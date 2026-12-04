@@ -249,7 +249,7 @@ CommandResult CheckNewEffect(const SequenceElements& seq, const EffectLayer* lay
         return CommandResult::Fail(CommandStatus::Invalid, "bad effect times");
     }
     const Element* el = layer->GetParentElement();
-    if (el != nullptr && el->GetType() == ElementType::ELEMENT_TYPE_MODEL && !s.name.empty() && s.name != "Random") {
+    if (el != nullptr && el->GetType() != ElementType::ELEMENT_TYPE_TIMING && !s.name.empty() && s.name != "Random") {
         // GetEffectManager() is a non-const getter; looking a name up doesn't mutate.
         if (const_cast<SequenceElements&>(seq).GetEffectManager().GetEffectIndex(s.name) == -1) {
             return CommandResult::Fail(CommandStatus::Invalid, "unknown effect " + s.name);
@@ -889,6 +889,7 @@ std::unique_ptr<SequenceCommand> SetLayerNameCommand::ApplyImpl(SequenceElements
     EffectLayer* layer = FindLayer(seq, _layer);
     std::string prior = layer->GetLayerName();
     layer->SetLayerName(_name);
+    seq.IncrementChangeCount(nullptr);
     return Succeeded(result, std::make_unique<SetLayerNameCommand>(_layer, std::move(prior)));
 }
 

@@ -1,0 +1,164 @@
+#pragma once
+
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+// Helpers shared by the SeqAutomation*.cpp command modules and their tests.
+// Not for use elsewhere.
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "SeqAutomation.h"
+#include "SequenceCommands.h"
+#include "SequenceIds.h"
+
+class Effect;
+class EffectLayer;
+class Element;
+class SequenceElements;
+class CommandExecutor;
+
+namespace SeqAuto {
+
+// ---- results -------------------------------------------------------------
+SeqAutomationResult Ok(nlohmann::json body = nlohmann::json::object());
+SeqAutomationResult Error(int code, const std::string& msg);
+inline SeqAutomationResult BadArgs(const std::string& msg) { return Error(400, msg); }
+inline SeqAutomationResult NotFound(const std::string& msg) { return Error(404, msg); }
+inline SeqAutomationResult Refused(const std::string& msg) { return Error(409, msg); }
+
+// ---- argument readers ----------------------------------------------------
+// Numbers may arrive as JSON numbers or numeric strings (path-style REST sends
+// only strings). A present but unparsable value is an error, reported through
+// `err` (set to a message) with the default returned.
+std::optional<long long> GetInt(const nlohmann::json& args, const char* key, std::string& err);
+std::optional<bool> GetBool(const nlohmann::json& args, const char* key, std::string& err);
+std::optional<std::string> GetString(const nlohmann::json& args, const char* key, std::string& err);
+long long IntOr(const nlohmann::json& args, const char* key, long long def, std::string& err);
+// A relative path that stays inside the show folder: no leading / or \,
+// drive letter, or ".." part. Callers that may not use file paths
+// (CallerMayUseFiles) are held to these, so they can't point xLights at
+// arbitrary files to write, or to read back through a picture.
+bool PathStaysInShow(const std::string& path);
+// A path that stays in the show (above) and names embedded media or a file
+// that exists under the show folder or a media folder. What callers that may
+// not use file paths are held to for files xLights will read.
+bool FileInShow(ISeqAutomationHost& host, const std::string& path);
+// The first file setting (a FILEPICKER or Filename key) in `settings` (an
+// object of strings, or a native settings string) that isn't FileInShow, or "".
+std::string FileSettingOutsideShow(ISeqAutomationHost& host, const nlohmann::json& settings);
+
+// An integer, or a string holding one, that fits an int.
+bool JsonToInt(const nlohmann::json& v, int& out);
+bool BoolOr(const nlohmann::json& args, const char* key, bool def, std::string& err);
+std::string StringOr(const nlohmann::json& args, const char* key, const std::string& def, std::string& err);
+// A list of strings: a JSON array of strings, or a single string.
+std::optional<std::vector<std::string>> GetStringList(const nlohmann::json& args, const char* key, std::string& err);
+
+// ---- identity -------------------------------------------------------------
+std::string UidString(SeqObjectId uid);
+// A uid given as a decimal string or a non-negative integer.
+std::optional<SeqObjectId> ParseUid(const nlohmann::json& v);
+
+// ---- sequence lookups ----------------------------------------------------
+SequenceElements& Seq(ISeqAutomationHost& host);
+CommandExecutor& Exec(ISeqAutomationHost& host);
+int FrameMS(ISeqAutomationHost& host);
+// Round to the nearest frame boundary (no-op if the frame time is unknown).
+int SnapMS(ISeqAutomationHost& host, long long ms);
+
+// Model, submodel ("Model/Sub"), strand ("Model/Strand 2") or timing row by
+// its full name.
+Element* FindRow(ISeqAutomationHost& host, const std::string& fullName);
+
+enum class RowKind { Model, Group, SubModel, Strand, Timing };
+const char* RowKindName(RowKind k);
+RowKind KindOf(ISeqAutomationHost& host, const Element* row);
+
+// Every addressable row in display (master view) order: each model followed by
+// its submodel / strand rows when includeSubRows, timing tracks where they sit.
+std::vector<Element*> AllRows(ISeqAutomationHost& host, bool includeSubRows, bool includeTiming);
+
+struct EffectRef {
+    Element* row = nullptr;
+    EffectLayer* layer = nullptr;
+    int layerIndex = -1;
+    Effect* effect = nullptr;
+    explicit operator bool() const { return effect != nullptr; }
+};
+// Finds an effect (or timing mark) anywhere in the sequence by its uid.
+EffectRef FindEffect(ISeqAutomationHost& host, SeqObjectId uid);
+// The row / layer an effect lives in.
+EffectRef RefOf(Effect* effect);
+
+// ---- JSON views ------------------------------------------------------------
+struct EffectJsonOptions {
+    bool settings = false;
+    bool palette = false;
+    bool colors = false;
+};
+// {"uid","row","layer","name","start","end","locked","renderDisabled","selected"}
+// plus settings / palette / colors objects as requested.
+nlohmann::json EffectToJson(const EffectRef& ref, const EffectJsonOptions& opts = {});
+// {"uid","label","start","end"}
+nlohmann::json MarkToJson(const Effect* mark);
+// The enabled palette colours in order, "#RRGGBB" (a colour curve gives its first colour).
+std::vector<std::string> PaletteColors(const Effect* effect);
+// Reads "include":["settings","palette","colors"] into options.
+EffectJsonOptions IncludeOptions(const nlohmann::json& args, const EffectJsonOptions& def);
+
+// ---- settings / palette arguments ---------------------------------------
+// `v` is a JSON object (key -> string|number|bool|null; null removes the key)
+// or xLights' native "k=v,k2=v2" string. With replace, the result is the
+// complete new map. Returns std::nullopt and sets err when malformed.
+std::optional<SettingsChange> ToSettingsChange(const nlohmann::json& v, bool replace, std::string& err);
+// The native settings-string form of a JSON object or native string (for
+// CommandExecutor::AddEffect).
+std::optional<std::string> ToNativeSettings(const nlohmann::json& v, std::string& err);
+
+// ---- edits ----------------------------------------------------------------
+// Runs `body` inside one ScopedCommandBatch labeled `label`. If `body` returns
+// an error after it recorded anything, that step is undone (and its redo entry
+// dropped) so the command leaves no trace. On success adds "undo":label to the
+// result and calls host.AfterEdit(rowsChanged).
+// Undoes the step an edit just recorded and clears redo. When the undo
+// fails, `r` becomes a 500 saying the sequence may be partly changed.
+bool RollBackLastStep(ISeqAutomationHost& host, bool rowsChanged, SeqAutomationResult& r);
+SeqAutomationResult RunEdit(ISeqAutomationHost& host, const std::string& label, bool rowsChanged,
+                            const std::function<SeqAutomationResult()>& body);
+// The "label" argument, or `def`.
+std::string LabelOr(const nlohmann::json& args, const std::string& def);
+
+// ---- registration -----------------------------------------------------------
+// Each module appends its commands. Implemented in its own SeqAutomation<Module>.cpp.
+void RegisterCoreCommands(std::vector<SeqAutomationCommand>& out);   // SeqAutomation.cpp (phase 5)
+void RegisterTimingCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationTiming.cpp
+void RegisterBatchCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutomationBatch.cpp
+void RegisterLayerCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutomationLayers.cpp
+void RegisterQueryCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutomationQuery.cpp
+
+// Clears [startMS, endMS) on one layer with clearTimeRange semantics, through
+// the executor (call inside RunEdit). mode: "trim" | "overlapping" | "inside".
+// Implemented in SeqAutomationLayers.cpp; also used by editEffects
+// onOverlap:"trim".
+struct ClearStats {
+    int deleted = 0;
+    int trimmed = 0;
+    int split = 0;
+    std::vector<SeqObjectId> skippedLocked;
+    std::vector<SeqObjectId> created;
+};
+bool ClearLayerWindow(ISeqAutomationHost& host, EffectLayer* layer, int startMS, int endMS,
+                      const std::string& mode, bool includeLocked, ClearStats& stats, std::string& err);
+
+} // namespace SeqAuto

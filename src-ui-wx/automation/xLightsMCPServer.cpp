@@ -22,6 +22,7 @@
 #include "nlohmann/json.hpp"
 
 #include "AutomationJson.h"
+#include "render/SeqAutomation.h"
 #include "../../dependencies/wxHTTPServer/wxhttpserver.h"
 
 #include <log.h>
@@ -164,8 +165,24 @@ namespace {
         return tools;
     }
 
+    // The core sequence-editing commands (SeqAutomation.h) are tools too; each
+    // routes to the automation command of the same name.
+    const std::vector<MCPToolDef>& GetSeqAutomationTools() {
+        static const std::vector<MCPToolDef> tools = [] {
+            std::vector<MCPToolDef> t;
+            for (const auto& c : SeqAutomationCommands()) {
+                t.push_back({ c.name, c.description, c.name, c.inputSchema });
+            }
+            return t;
+        }();
+        return tools;
+    }
+
     const MCPToolDef* FindMCPTool(const std::string& name) {
         for (auto& t : GetMCPTools()) {
+            if (t.name == name) return &t;
+        }
+        for (auto& t : GetSeqAutomationTools()) {
             if (t.name == name) return &t;
         }
         return nullptr;
@@ -178,12 +195,18 @@ namespace {
     // the wrong shape with no compile error. Explicit construction has no such ambiguity.
     nlohmann::json MakeToolListJson() {
         nlohmann::json arr = nlohmann::json::array();
-        for (auto& t : GetMCPTools()) {
+        auto add = [&arr](const MCPToolDef& t) {
             nlohmann::json tj = nlohmann::json::object();
             tj["name"] = t.name;
             tj["description"] = t.description;
             tj["inputSchema"] = t.inputSchema;
             arr.push_back(tj);
+        };
+        for (auto& t : GetMCPTools()) {
+            add(t);
+        }
+        for (auto& t : GetSeqAutomationTools()) {
+            add(t);
         }
         nlohmann::json result = nlohmann::json::object();
         result["tools"] = arr;
@@ -304,6 +327,7 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
                 autoPaths.push_back(args["cmd"].get<std::string>());
                 if (args.contains("params") && args["params"].is_object()) {
                     FlattenAutomationParams(args["params"], autoParams);
+                    autoParams["_JSON"] = args["params"].dump();
                 }
             } else {
                 const MCPToolDef* tool = FindMCPTool(toolName);
@@ -313,6 +337,7 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
                 }
                 autoPaths.push_back(tool->automationCmd);
                 FlattenAutomationParams(args, autoParams);
+                autoParams["_JSON"] = args.dump();
             }
             autoParams["_METHOD"] = "POST";
 

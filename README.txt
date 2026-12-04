@@ -40,6 +40,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  too long, flames burning too often, and smoke machines run too long without a break
     -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
                                  fixed three
+    -enh (dkulp)                 Automation (xlDo, MCP, Lua) can edit the open sequence live, each command one undo
+                                 step: read and write timing tracks and lyrics, add / change / move / delete many
+                                 effects at once, insert and delete layers, clear a time range, find effects by row,
+                                 type or time, and undo / redo. Effects are identified by a stable id
+    -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open, and
+                                 "force" / "promptIssues" in a JSON body are honoured
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
     -bug (kylegrymonprez)        Tools > Search for Show Folders found no folders: it never found the log files
                                  Also searches the logs older releases left in their previous locations

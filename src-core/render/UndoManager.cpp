@@ -111,6 +111,24 @@ void UndoManager::Clear() {
     ClearRedo();
 }
 
+UndoManager::RedoSnapshot UndoManager::CopyRedo() const {
+    RedoSnapshot snap;
+    snap.steps.reserve(mRedoSteps.size());
+    for (const Entry& e : mRedoSteps) {
+        Entry c;
+        c.kind = e.kind;
+        c.label = e.label;
+        if (e.inverse) c.inverse = e.inverse->Clone();
+        snap.steps.push_back(std::move(c));
+    }
+    return snap;
+}
+
+void UndoManager::RestoreRedo(RedoSnapshot&& snapshot) {
+    mRedoSteps = std::move(snapshot.steps);
+    ++mHistorySerial;
+}
+
 void UndoManager::ClearRedo() {
     mRedoSteps.clear();
 }
@@ -276,6 +294,17 @@ bool UndoManager::UndoLastStep()
     if (mRedirect != nullptr) {
         return mRedirect->RedirectUndo();
     }
+    return Replay(mUndoSteps, mRedoSteps);
+}
+
+bool UndoManager::CanUndoLocal()
+{
+    RemoveUnusedMarkers();
+    return !mUndoSteps.empty();
+}
+
+bool UndoManager::UndoLastStepLocal()
+{
     return Replay(mUndoSteps, mRedoSteps);
 }
 

@@ -1077,6 +1077,11 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\CommandExecutor.cpp" />
     <ClCompile Include="..\src-core\render\SequenceEditCapture.cpp" />
     <ClCompile Include="..\src-core\render\SequenceBulkEdits.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomation.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationTiming.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationBatch.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayers.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationQuery.cpp" />
     <ClCompile Include="..\src-core\render\SongStructureManager.cpp" />
     <ClCompile Include="..\src-core\render\SeqMediaMigration.cpp" />
     <ClCompile Include="..\src-core\render\D2DTextDrawingContext.cpp" />
@@ -1807,6 +1812,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\CommandExecutor.h" />
     <ClInclude Include="..\src-core\render\SequenceEditCapture.h" />
     <ClInclude Include="..\src-core\render\SequenceBulkEdits.h" />
+    <ClInclude Include="..\src-core\render\SeqAutomation.h" />
+    <ClInclude Include="..\src-core\render\SeqAutomationInternal.h" />
     <ClInclude Include="..\src-core\render\SongStructureManager.h" />
     <ClInclude Include="..\src-core\render\SeqMediaMigration.h" />
     <ClInclude Include="..\src-core\render\SequenceMedia.h" />

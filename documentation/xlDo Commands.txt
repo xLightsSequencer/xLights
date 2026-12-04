@@ -16,11 +16,15 @@ GET /openSequence - returns the currently open sequence
 
 GET /openSequence/My%20Sequence.xsq - opens the "My Sequence.xsq" sequence
     Can have optional query params of:
-    force=true to force opening even if a current sequence is open
+    force=true to open it even if the open sequence has unsaved changes (they are discarded);
+        without it, that case is refused with 409
+    reload=true to reload the sequence from disk when it is already the open one
     promptIssues=true to prompt for any issues during opening
 
 POST /openSequence - opens a sequence, the payload needs to be application/json:
-    {"seq":"My Sequence.xsq", "promptIssues":true|false, "force":true|false}
+    {"seq":"My Sequence.xsq", "promptIssues":true|false, "force":true|false, "reload":true|false}
+
+getOpenSequence only reports the open sequence; it never opens one.
 
 GET /renderAll - renders the open sequence
     {"highdef":"false|true"}
@@ -592,3 +596,71 @@ Command
 	{"cmd":"getFseqDirectory"}
 Response
     {"res":200, "folder":"C:\ShowFolder"}
+
+Live sequence editing
+=====================
+These commands read and edit the open sequence. Each edit command is one undo step (it shows in
+Edit > Undo, with the "label" you pass or a default), redraws the grid and renders what changed, and is
+all-or-nothing: if any part fails nothing changes. They are also MCP tools (POST /mcp, tools/list gives
+each one's JSON schema). Arguments may be nested JSON (arrays, objects).
+
+Conventions
+    Times are milliseconds and snap to the sequence's frames unless "snap":false.
+    Rows are full names: "Arch 1", "Arch 1/Left" (submodel), "Arch 1/Strand 2", or a timing track name.
+    Layers are 0-based, 0 = top.
+    Effects (and timing marks) are identified by "uid", a decimal string that stays the same for the
+    effect's life (sorting, moves, undo). The older "id" of getEffectIDs is a position and changes
+    whenever the layer changes; getEffectIDs now also returns "uids", and getEffectSettings,
+    setEffectSettings and deleteEffect accept "uid".
+    settings / palette: {"E_SLIDER_Bars_BarCount":"4"} or the native "k=v,k2=v2" string.
+    Errors: 400 bad arguments, 404 not found, 409 refused (locked, overlap, collaboration rules),
+    503 no sequence open. "msg" says what to change.
+
+Query
+    {"cmd":"getSequenceSummary"}            rows (with type, layers, effect count), effect types, timing tracks
+    {"cmd":"getRows","allSubRows":true}
+    {"cmd":"findEffects","rows":["Arch 1"],"types":["Bars"],"start":0,"end":30000,
+     "include":["settings","palette","colors"],"limit":2000,"offset":0}
+        also: rowPrefix, includeSubRows, layers, settingsMatch, includeTiming. Returns effects, total, truncated.
+    {"cmd":"getEffect","uid":"123"}
+
+Timing tracks
+    {"cmd":"getTimingTracks"}
+    {"cmd":"getTimingMarks","track":"Lyrics","layer":1,"start":0,"end":10000}
+    {"cmd":"addTimingTrack","name":"Bars","marks":[{"start":0,"end":2000,"label":"1"}]}
+        "lyrics":true makes a phrase/word/phoneme track; "layerMarks":[[...],[...]] fills several
+        layers; "ifExists":"error"|"replace"|"unique".
+    {"cmd":"setTimingMarks","track":"Lyrics","layer":0,"start":10000,"end":12000,"marks":[...]}
+        replaces the marks of one layer (in the window, if given).
+    {"cmd":"breakdownLyrics","track":"Lyrics","start":0,"end":30000}
+        rebuilds words from phrases and phonemes from words.
+    {"cmd":"renameTimingTrack","track":"Bars","name":"Bars 4/4"}
+        also updates effects that name the track; in a session limited to some rows, refused when
+        effects outside those rows use it.
+    {"cmd":"deleteTimingTrack","track":"Bars"}
+
+Batch effect edits
+    {"cmd":"editEffects","label":"Chorus","onOverlap":"error","atomic":true,"ops":[
+        {"op":"add","ref":"a","row":"Matrix","layer":"auto","name":"Pictures","start":1000,"end":2000,
+         "settings":{...},"palette":{...}},
+        {"op":"update","uid":"123","palette":{"C_BUTTON_Palette1":"#0000FF"}},
+        {"op":"update","ref":"a","start":900},
+        {"op":"move","uid":"124","row":"Arch 2","layer":1,"start":3000,"end":4000},
+        {"op":"delete","uid":"125"},
+        {"op":"setRenderDisabled","uid":"126","value":true},
+        {"op":"setLocked","uid":"127","value":false}]}
+        update merges settings/palette keys (null removes one; "replace":true replaces the whole map).
+        layer "auto" = the top layer where the effect fits. onOverlap: "error", "skip" or "trim" (clears
+        the window first). A move to another row/layer gives the effect a new uid ("uid", "oldUid").
+        Returns one result per op.
+    {"cmd":"undo","steps":1}   {"cmd":"redo"}   {"cmd":"getUndoState"}
+
+Layers
+    {"cmd":"getLayers","row":"Matrix"}
+    {"cmd":"insertLayer","row":"Matrix","index":0,"count":1}
+    {"cmd":"deleteLayer","row":"Matrix","index":2,"ifNotEmpty":"error"}
+    {"cmd":"setLayerName","row":"Matrix","index":0,"name":"Story"}
+    {"cmd":"clearTimeRange","rows":["Matrix"],"layers":"all","start":10000,"end":20000,"mode":"trim"}
+        mode "trim" deletes effects inside, trims those crossing an edge and splits one spanning the
+        window; "overlapping" deletes anything touching it; "inside" only what is entirely inside.
+        Locked effects are skipped unless "includeLocked":true.

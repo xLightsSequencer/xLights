@@ -92,7 +92,7 @@ class MainSequencer: public wxPanel
         void DoRedo(wxCommandEvent& event);
         // Every undo/redo entry point: clears selections that may point at
         // what the step removes, replays it and refreshes the grid and rows.
-        void UndoOrRedo(bool redo);
+        bool UndoOrRedo(bool redo); // whether a step was replayed
 
         void SetLargeWaveform();
         void SetSmallWaveform();

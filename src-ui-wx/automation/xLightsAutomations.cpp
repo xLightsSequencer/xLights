@@ -15,6 +15,9 @@
 
 #include "render/SequenceEditCapture.h"
 #include "render/CommandExecutor.h"
+#include "render/SeqAutomation.h"
+#include "render/SeqAutomationInternal.h"
+#include "../app-shell/Collaboration.h"
 #include "render/SequenceMediaCommands.h"
 #include "render/FSEQFile.h"
 #include "render/SeqMediaMigration.h"
@@ -59,6 +62,81 @@ std::string xLightsFrame::FindSequence(const std::string& seq)
 
     return "";
 }
+namespace {
+// Serves the core sequence-editing automation commands (SeqAutomation.h)
+// from the desktop frame.
+class FrameSeqAutomationHost : public ISeqAutomationHost {
+public:
+    explicit FrameSeqAutomationHost(xLightsFrame& f) : _f(f) {}
+    xLightsShowContext& Show() override { return _f; }
+    bool HasOpenSequence() const override { return _f.CurrentSeqXmlFile != nullptr; }
+    int SequenceDurationMS() const override {
+        return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetSequenceDurationMS() : 0;
+    }
+    std::string SequenceName() const override {
+        return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetName() : std::string();
+    }
+    std::string SequenceFile() const override {
+        return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetFullPath() : std::string();
+    }
+    std::string SequenceMedia() const override {
+        return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetMediaFile() : std::string();
+    }
+    void AfterEdit(bool rowsChanged) override {
+        _f.ClearEffectSelectionIfRemoved();
+        _f.ReloadSelectedEffectPanels();
+        if (_f.GetMainSequencer() == nullptr || _f.GetMainSequencer()->PanelEffectGrid == nullptr) {
+            return;
+        }
+        if (rowsChanged) {
+            wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
+            wxPostEvent(&_f, eventRowHeaderChanged);
+        }
+        _f.GetMainSequencer()->PanelEffectGrid->Draw();
+        _f.GetMainSequencer()->PanelEffectGrid->sendRenderDirtyEvent();
+    }
+    bool UndoRedo(bool redo) override {
+        if (_f.GetMainSequencer() == nullptr) {
+            return ISeqAutomationHost::UndoRedo(redo);
+        }
+        return _f.GetMainSequencer()->UndoOrRedo(redo);
+    }
+    PhonemeDictionary* Phonemes() override { return &_f.dictionary; }
+    bool IsCollabClient() const override {
+        DesktopCollab* c = _f.GetCollab();
+        return c != nullptr && c->Controller().GetRole() == Collab::CollabController::Role::Client;
+    }
+
+private:
+    xLightsFrame& _f;
+};
+
+// The arguments of a request as one JSON object: the untouched object the
+// JSON transports stored in "_JSON", else the flat string params of a
+// path-style request.
+nlohmann::json AutomationArgs(const std::map<std::string, std::string>& params) {
+    auto it = params.find("_JSON");
+    if (it != params.end() && !it->second.empty()) {
+        try {
+            nlohmann::json j = nlohmann::json::parse(it->second);
+            if (j.is_object()) {
+                j.erase("cmd");
+                return j;
+            }
+        } catch (const std::exception&) {
+        }
+    }
+    nlohmann::json j = nlohmann::json::object();
+    for (const auto& [k, v] : params) {
+        if (!k.empty() && k[0] == '_') {
+            continue;
+        }
+        j[k] = v;
+    }
+    return j;
+}
+} // namespace
+
 static const char HTTP_ERROR_PAGE[] = "Could not process xLights Automation";
 static bool HttpRequestFunction(HttpConnection &connection, HttpRequest &request) {
     return xLightsApp::__frame->ProcessHttpRequest(connection, request);
@@ -163,6 +241,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     if (IsSequenceBusy() && cmd != "getVersion") {
         return sendResponse("xLights is busy (" + SequenceBusyReason() + "); try again when it has finished.", "msg", 503, false);
     }
+    if (FindSeqAutomationCommand(cmd) != nullptr) {
+        FrameSeqAutomationHost host(*this);
+        auto r = RunSeqAutomation(host, cmd, AutomationArgs(params));
+        if (r) {
+            return sendResponse(AutomationJsonText(r->body), "", r->code, true);
+        }
+    }
     if (cmd == "getVersion") {
         return sendResponse(GetDisplayVersionString(), "version", 200, false);
     } else if (cmd == "openSequence" || cmd == "getOpenSequence" || cmd == "loadSequence") {
@@ -172,6 +257,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
         bool force = false;
         bool prompt = false;
+        bool reload = ReadBool(params["reload"]);
         
         if (params["_METHOD"] == "POST" && !params["_DATA"].empty()) {
             wxString data = params["_DATA"];
@@ -182,10 +268,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 {
                     fname = val["seq"].get<std::string>();
                     if (val.contains("promptIssues")) {
-                        prompt = ReadBool(params["promptIssues"]);
+                        prompt = ReadBool(val["promptIssues"]);
                     }
                     if (val.contains("force")) {
-                        force = ReadBool(params["force"]);
+                        force = ReadBool(val["force"]);
+                    }
+                    if (val.contains("reload")) {
+                        reload = ReadBool(val["reload"]);
                     }
                 }
             } catch (const std::exception& e) {
@@ -197,6 +286,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             }
             prompt = ReadBool(params["promptIssues"]);
             force = ReadBool(params["force"]);
+        }
+        // getOpenSequence only reports: it skips the approval check for callers
+        // that aren't trusted, so it must never open or reload anything.
+        if (cmd == "getOpenSequence") {
+            fname = "";
         }
         if (fname.empty()) {
             if (CurrentSeqXmlFile != nullptr) {
@@ -215,8 +309,23 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             if (seq.empty()) {
                 return sendResponse("Sequence not found.", "msg", 503, false);
             }
-            if (CurrentSeqXmlFile != nullptr && force) {
-                return sendResponse("Sequence already open.", "msg", 503, false);
+            const bool alreadyOpen = CurrentSeqXmlFile != nullptr &&
+                                     wxFileName(CurrentSeqXmlFile->GetFullPath()).SameAs(wxFileName(seq));
+            if (alreadyOpen && !reload) {
+                nlohmann::json j;
+                j["seq"] = CurrentSeqXmlFile->GetName();
+                j["fullseq"] = CurrentSeqXmlFile->GetFullPath();
+                j["media"] = CurrentSeqXmlFile->GetMediaFile();
+                j["len"] = CurrentSeqXmlFile->GetSequenceDurationMS();
+                j["framems"] = CurrentSeqXmlFile->GetFrameMS();
+                j["alreadyOpen"] = true;
+                return sendResponse(j.dump(), "", 200, true);
+            }
+            // Without promptIssues the open runs in render mode, where closing the
+            // current sequence doesn't ask about unsaved changes, so refuse to throw
+            // them away unless the caller says to.
+            if (CurrentSeqXmlFile != nullptr && !force && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+                return sendResponse("The open sequence has unsaved changes. Save or close it first, or pass force=true to discard them.", "msg", 409, false);
             }
             auto oldPrompt = _promptBatchRenderIssues;
             auto oldRenderMode = _renderMode;
@@ -1033,8 +1142,19 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             }, false);
         }
         mainSequencer->PanelEffectGrid->Refresh();
-        std::string response = wxString::Format("{\"msg\":\"Added Effects.\",\"worked\":\"%s\"}", JSONSafe(toStr(valid != nullptr)));
-        return sendResponse(response, "", 200, true);
+        nlohmann::json res;
+        res["msg"] = "Added Effects.";
+        res["worked"] = toStr(valid != nullptr);
+        if (valid != nullptr) {
+            res["uid"] = SeqAuto::UidString(valid->GetUid());
+            res["row"] = to->GetFullName();
+            res["layer"] = layer;
+            res["start"] = valid->GetStartTimeMS();
+            res["end"] = valid->GetEndTimeMS();
+            RenderCommandEvent event(to->GetModelName(), valid->GetStartTimeMS(), valid->GetEndTimeMS(), true, true);
+            wxPostEvent(this, event);
+        }
+        return sendResponse(res.dump(), "", 200, true);
     } else if (cmd == "getModels") {
         std::string models;
         bool includeModels {true};
@@ -1161,23 +1281,24 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (ele == nullptr) {
             return sendResponse("target element doesn't exists.", "msg", 503, false);
         }
-        std::string layers = "[";
+        // "effects" holds position ids (valid until the layer changes);
+        // "uids" the same effects' stable uids.
+        nlohmann::json ids = nlohmann::json::array();
+        nlohmann::json uids = nlohmann::json::array();
         for (size_t i = 0; i < ele->GetEffectLayerCount(); ++i) {
-            std::string ids;
-            auto effects = ele->GetEffectLayer(i)->GetAllEffects();
-            for (auto* eff : effects) {
-                ids += "\"" + std::to_string(eff->GetID()) + "\",";
+            nlohmann::json layerIds = nlohmann::json::array();
+            nlohmann::json layerUids = nlohmann::json::array();
+            for (auto* eff : ele->GetEffectLayer(i)->GetAllEffects()) {
+                layerIds.push_back(std::to_string(eff->GetID()));
+                layerUids.push_back(SeqAuto::UidString(eff->GetUid()));
             }
-            if (!ids.empty()) {
-                ids.pop_back(); // remove last comma
-            }
-            ids.insert(0, "[");
-            ids.append("],");
-            layers.append(ids);
+            ids.push_back(layerIds);
+            uids.push_back(layerUids);
         }
-        layers.pop_back(); // remove last comma
-        layers += "]";
-        return sendResponse(layers, "effects", 200, true);
+        nlohmann::json res;
+        res["effects"] = ids;
+        res["uids"] = uids;
+        return sendResponse(res.dump(), "", 200, true);
     } else if (cmd == "cleanupFileLocations") {
 
         bool res = CleanupRGBEffectsFileLocations();
@@ -1199,25 +1320,39 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
         }
-        int id = 0;
-        int layer = 0;
+        Element* ele = nullptr;
+        Effect* eff = nullptr;
+        if (!params["uid"].empty()) {
+            // Stable uid (see getEffectIDs "uids"); model/layer/id is a position.
+            FrameSeqAutomationHost host(*this);
+            auto uid = SeqAuto::ParseUid(nlohmann::json(params["uid"]));
+            SeqAuto::EffectRef ref = uid ? SeqAuto::FindEffect(host, *uid) : SeqAuto::EffectRef{};
+            if (!ref) {
+                return sendResponse("target effect doesn't exists.", "msg", 503, false);
+            }
+            ele = ref.row;
+            eff = ref.effect;
+        } else {
+            int id = 0;
+            int layer = 0;
 
-        if (!params["id"].empty()) {
-            id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            if (!params["id"].empty()) {
+                id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            }
+            if (!params["layer"].empty()) {
+                layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
+            }
+            auto const& model = params["model"];
+            ele = _sequenceElements.GetElement(model);
+            if (ele == nullptr) {
+                return sendResponse("target element doesn't exists.", "msg", 503, false);
+            }
+            auto* lay = ele->GetEffectLayer(layer);
+            if (lay == nullptr) {
+                return sendResponse("target layer doesn't exists.", "msg", 503, false);
+            }
+            eff = lay->GetEffectFromID(id);
         }
-        if (!params["layer"].empty()) {
-            layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
-        }
-        auto const& model = params["model"];
-        Element* ele = _sequenceElements.GetElement(model);
-        if (ele == nullptr) {
-            return sendResponse("target element doesn't exists.", "msg", 503, false);
-        }
-        auto* lay = ele->GetEffectLayer(layer);
-        if (lay == nullptr) {
-            return sendResponse("target layer doesn't exists.", "msg", 503, false);
-        }
-        auto* eff = lay->GetEffectFromID(id);
         if (eff != nullptr) {
 
             std::string json = "{\"name\":\"" + eff->GetEffectName() + "\"" +
@@ -1225,7 +1360,8 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                                ",\"palette\":" + eff->GetPaletteAsJSON() +
                                ",\"startTime\":" + std::to_string(eff->GetStartTimeMS()) +
                                ",\"endTime\":" + std::to_string(eff->GetEndTimeMS()) +
-                                ",\"selected\":" + std::to_string(eff->GetSelected()) + "}";
+                                ",\"selected\":" + std::to_string(eff->GetSelected()) +
+                               ",\"uid\":\"" + SeqAuto::UidString(eff->GetUid()) + "\"}";
             return sendResponse(json, "", 200, true);
         }
         return sendResponse("target effect doesn't exists.", "msg", 503, false);
@@ -1233,25 +1369,39 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
         }
-        int id = 0;
-        int layer = 0;
+        Element* ele = nullptr;
+        Effect* eff = nullptr;
+        if (!params["uid"].empty()) {
+            // Stable uid (see getEffectIDs "uids"); model/layer/id is a position.
+            FrameSeqAutomationHost host(*this);
+            auto uid = SeqAuto::ParseUid(nlohmann::json(params["uid"]));
+            SeqAuto::EffectRef ref = uid ? SeqAuto::FindEffect(host, *uid) : SeqAuto::EffectRef{};
+            if (!ref) {
+                return sendResponse("target effect doesn't exists.", "msg", 503, false);
+            }
+            ele = ref.row;
+            eff = ref.effect;
+        } else {
+            int id = 0;
+            int layer = 0;
 
-        if (!params["id"].empty()) {
-            id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            if (!params["id"].empty()) {
+                id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            }
+            if (!params["layer"].empty()) {
+                layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
+            }
+            auto const& model = params["model"];
+            ele = _sequenceElements.GetElement(model);
+            if (ele == nullptr) {
+                return sendResponse("target element doesn't exists.", "msg", 503, false);
+            }
+            auto* lay = ele->GetEffectLayer(layer);
+            if (lay == nullptr) {
+                return sendResponse("target layer doesn't exists.", "msg", 503, false);
+            }
+            eff = lay->GetEffectFromID(id);
         }
-        if (!params["layer"].empty()) {
-            layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
-        }
-        auto const& model = params["model"];
-        Element* ele = _sequenceElements.GetElement(model);
-        if (ele == nullptr) {
-            return sendResponse("target element doesn't exists.", "msg", 503, false);
-        }
-        auto* lay = ele->GetEffectLayer(layer);
-        if (lay == nullptr) {
-            return sendResponse("target layer doesn't exists.", "msg", 503, false);
-        }
-        auto* eff = lay->GetEffectFromID(id);
         if (eff != nullptr) {
 
             int origStart = eff->GetStartTimeMS();
@@ -1288,25 +1438,39 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
         }
-        int id = 0;
-        int layer = 0;
+        Element* ele = nullptr;
+        Effect* eff = nullptr;
+        if (!params["uid"].empty()) {
+            // Stable uid (see getEffectIDs "uids"); model/layer/id is a position.
+            FrameSeqAutomationHost host(*this);
+            auto uid = SeqAuto::ParseUid(nlohmann::json(params["uid"]));
+            SeqAuto::EffectRef ref = uid ? SeqAuto::FindEffect(host, *uid) : SeqAuto::EffectRef{};
+            if (!ref) {
+                return sendResponse("target effect doesn't exists.", "msg", 503, false);
+            }
+            ele = ref.row;
+            eff = ref.effect;
+        } else {
+            int id = 0;
+            int layer = 0;
 
-        if (!params["id"].empty()) {
-            id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            if (!params["id"].empty()) {
+                id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            }
+            if (!params["layer"].empty()) {
+                layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
+            }
+            auto const& model = params["model"];
+            ele = _sequenceElements.GetElement(model);
+            if (ele == nullptr) {
+                return sendResponse("target element doesn't exists.", "msg", 503, false);
+            }
+            auto* lay = ele->GetEffectLayer(layer);
+            if (lay == nullptr) {
+                return sendResponse("target layer doesn't exists.", "msg", 503, false);
+            }
+            eff = lay->GetEffectFromID(id);
         }
-        if (!params["layer"].empty()) {
-            layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
-        }
-        auto const& model = params["model"];
-        Element* ele = _sequenceElements.GetElement(model);
-        if (ele == nullptr) {
-            return sendResponse("target element doesn't exists.", "msg", 503, false);
-        }
-        auto* lay = ele->GetEffectLayer(layer);
-        if (lay == nullptr) {
-            return sendResponse("target layer doesn't exists.", "msg", 503, false);
-        }
-        auto* eff = lay->GetEffectFromID(id);
         if (eff == nullptr) {
             return sendResponse("target effect doesn't exists.", "msg", 503, false);
         }
@@ -1886,6 +2050,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
                 } else {
                     paramMap["_METHOD"] = "POST";
                 }
+                paramMap["_JSON"] = val.dump();
             }
         } catch (const std::exception& ex) {
             // Answer here: falling through with no command made this look like
@@ -1999,6 +2164,7 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
             } else {
                 paramMap["_METHOD"] = "POST";
             }
+            paramMap["_JSON"] = val.dump();
 
             std::string result;
             bool processed = ProcessAutomation(paths, paramMap, [&](const std::string &msg,

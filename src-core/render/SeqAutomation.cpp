@@ -1,0 +1,728 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "SeqAutomation.h"
+#include "SeqAutomationInternal.h"
+
+#include "CommandExecutor.h"
+#include "Effect.h"
+#include "EffectLayer.h"
+#include "Element.h"
+#include "SequenceElements.h"
+#include "UndoManager.h"
+#include "xLightsShowContext.h"
+#include "../models/ModelGroup.h"
+#include "../models/ModelManager.h"
+#include "../utils/UtilClasses.h"
+
+#include <spdlog/spdlog.h>
+
+#include <cerrno>
+#include <filesystem>
+#include <limits>
+#include <cmath>
+#include <cstdlib>
+
+bool ISeqAutomationHost::UndoRedo(bool redo) {
+    UndoManager& undo = Show().GetSequenceElements().get_undo_mgr();
+    if (redo ? !undo.CanRedo() : !undo.CanUndo()) {
+        return false;
+    }
+    return redo ? undo.RedoLastStep() : undo.UndoLastStep();
+}
+
+namespace SeqAuto {
+
+// ---- results -------------------------------------------------------------
+
+SeqAutomationResult Ok(nlohmann::json body) {
+    SeqAutomationResult r;
+    r.code = 200;
+    r.body = body.is_object() ? std::move(body) : nlohmann::json::object();
+    r.body["worked"] = true;
+    return r;
+}
+
+SeqAutomationResult Error(int code, const std::string& msg) {
+    SeqAutomationResult r;
+    r.code = code;
+    r.body = nlohmann::json::object();
+    r.body["worked"] = false;
+    r.body["msg"] = msg;
+    return r;
+}
+
+// ---- argument readers ----------------------------------------------------
+
+bool PathStaysInShow(const std::string& name) {
+    if (name.empty() || name[0] == '/' || name[0] == '\\') return false;
+    if (name.size() > 1 && name[1] == ':') return false; // C:...
+    size_t start = 0;
+    while (start <= name.size()) {
+        size_t end = name.find_first_of("/\\", start);
+        if (end == std::string::npos) end = name.size();
+        if (name.compare(start, end - start, "..") == 0) return false;
+        start = end + 1;
+    }
+    return true;
+}
+
+bool FileInShow(ISeqAutomationHost& host, const std::string& path) {
+    if (!PathStaysInShow(path)) return false;
+    // Must resolve here, not through FixFile: when nothing in the show or
+    // media folders matches, FixFile tries the path against the app's working
+    // directory.
+    if (host.HasOpenSequence() && Seq(host).GetSequenceMedia().HasMedia(path)) return true;
+    auto existsUnder = [&](const std::string& dir) {
+        if (dir.empty()) return false;
+        std::error_code ec;
+        return std::filesystem::exists(std::filesystem::path(dir) / std::filesystem::path(path), ec);
+    };
+    if (existsUnder(host.Show().GetShowDirectory())) return true;
+    for (const auto& dir : host.Show().GetMediaFolders()) {
+        if (existsUnder(dir)) return true;
+    }
+    return false;
+}
+
+std::string FileSettingOutsideShow(ISeqAutomationHost& host, const nlohmann::json& settings) {
+    auto isFileKey = [](const std::string& k) { return k.find("FILEPICKER") != std::string::npos || k.find("Filename") != std::string::npos; };
+    std::vector<std::pair<std::string, std::string>> kv;
+    if (settings.is_object()) {
+        for (auto it = settings.begin(); it != settings.end(); ++it) {
+            if (it.value().is_string()) kv.emplace_back(it.key(), it.value().get<std::string>());
+        }
+    } else if (settings.is_string()) {
+        SettingsMap m;
+        m.Parse(nullptr, settings.get<std::string>(), "");
+        for (const auto& [k, v] : m) kv.emplace_back(k, (const std::string&)v);
+    }
+    for (const auto& [k, v] : kv) {
+        if (isFileKey(k) && !v.empty() && !FileInShow(host, v)) return k;
+    }
+    return {};
+}
+
+bool JsonToInt(const nlohmann::json& v, int& out) {
+    long long n = 0;
+    if (v.is_number_unsigned()) {
+        if (v.get<unsigned long long>() > (unsigned long long)std::numeric_limits<int>::max()) return false;
+        n = (long long)v.get<unsigned long long>();
+    } else if (v.is_number_integer()) {
+        n = v.get<long long>();
+    } else if (v.is_number_float()) {
+        const double d = v.get<double>();
+        if (!(d >= (double)std::numeric_limits<int>::min() && d <= (double)std::numeric_limits<int>::max())) return false;
+        n = std::llround(d);
+    } else if (v.is_string()) {
+        const std::string s = v.get<std::string>();
+        char* end = nullptr;
+        errno = 0;
+        n = std::strtoll(s.c_str(), &end, 10);
+        if (s.empty() || end == nullptr || *end != '\0' || errno == ERANGE) return false;
+    } else {
+        return false;
+    }
+    // Every integer argument is a count, index or time that fits an int; a
+    // larger one would wrap when cast (4294967296 becoming layer 0).
+    if (n < std::numeric_limits<int>::min() || n > std::numeric_limits<int>::max()) return false;
+    out = (int)n;
+    return true;
+}
+
+std::optional<long long> GetInt(const nlohmann::json& args, const char* key, std::string& err) {
+    if (!args.is_object() || !args.contains(key) || args[key].is_null()) {
+        return std::nullopt;
+    }
+    int n = 0;
+    if (JsonToInt(args[key], n)) {
+        return n;
+    }
+    err = std::string("'") + key + "' must be an integer from " + std::to_string(std::numeric_limits<int>::min()) + " to " +
+          std::to_string(std::numeric_limits<int>::max()) + ".";
+    return std::nullopt;
+}
+
+std::optional<bool> GetBool(const nlohmann::json& args, const char* key, std::string& err) {
+    if (!args.is_object() || !args.contains(key) || args[key].is_null()) {
+        return std::nullopt;
+    }
+    const auto& v = args[key];
+    if (v.is_boolean()) {
+        return v.get<bool>();
+    }
+    if (v.is_number_integer()) {
+        return v.get<long long>() != 0;
+    }
+    if (v.is_string()) {
+        const std::string s = v.get<std::string>();
+        if (s == "true" || s == "1") return true;
+        if (s == "false" || s == "0") return false;
+    }
+    err = std::string("'") + key + "' must be true or false.";
+    return std::nullopt;
+}
+
+std::optional<std::string> GetString(const nlohmann::json& args, const char* key, std::string& err) {
+    if (!args.is_object() || !args.contains(key) || args[key].is_null()) {
+        return std::nullopt;
+    }
+    const auto& v = args[key];
+    if (v.is_string()) {
+        return v.get<std::string>();
+    }
+    if (v.is_number_integer()) {
+        return std::to_string(v.get<long long>());
+    }
+    err = std::string("'") + key + "' must be a string.";
+    return std::nullopt;
+}
+
+long long IntOr(const nlohmann::json& args, const char* key, long long def, std::string& err) {
+    auto v = GetInt(args, key, err);
+    return v ? *v : def;
+}
+
+bool BoolOr(const nlohmann::json& args, const char* key, bool def, std::string& err) {
+    auto v = GetBool(args, key, err);
+    return v ? *v : def;
+}
+
+std::string StringOr(const nlohmann::json& args, const char* key, const std::string& def, std::string& err) {
+    auto v = GetString(args, key, err);
+    return v ? *v : def;
+}
+
+std::optional<std::vector<std::string>> GetStringList(const nlohmann::json& args, const char* key, std::string& err) {
+    if (!args.is_object() || !args.contains(key) || args[key].is_null()) {
+        return std::nullopt;
+    }
+    const auto& v = args[key];
+    std::vector<std::string> out;
+    if (v.is_string()) {
+        out.push_back(v.get<std::string>());
+        return out;
+    }
+    if (v.is_array()) {
+        for (const auto& e : v) {
+            if (!e.is_string()) {
+                err = std::string("'") + key + "' must be a list of strings.";
+                return std::nullopt;
+            }
+            out.push_back(e.get<std::string>());
+        }
+        return out;
+    }
+    err = std::string("'") + key + "' must be a string or a list of strings.";
+    return std::nullopt;
+}
+
+// ---- identity -------------------------------------------------------------
+
+std::string UidString(SeqObjectId uid) {
+    return std::to_string((unsigned long long)uid);
+}
+
+std::optional<SeqObjectId> ParseUid(const nlohmann::json& v) {
+    if (v.is_number_unsigned()) {
+        return (SeqObjectId)v.get<unsigned long long>();
+    }
+    if (v.is_number_integer()) {
+        long long n = v.get<long long>();
+        if (n > 0) return (SeqObjectId)n;
+        return std::nullopt;
+    }
+    if (v.is_string()) {
+        const std::string s = v.get<std::string>();
+        if (s.empty() || s[0] == '-') return std::nullopt;
+        char* end = nullptr;
+        unsigned long long n = std::strtoull(s.c_str(), &end, 10);
+        if (end != nullptr && *end == '\0' && n != 0) {
+            return (SeqObjectId)n;
+        }
+    }
+    return std::nullopt;
+}
+
+// ---- sequence lookups ----------------------------------------------------
+
+SequenceElements& Seq(ISeqAutomationHost& host) {
+    return host.Show().GetSequenceElements();
+}
+
+CommandExecutor& Exec(ISeqAutomationHost& host) {
+    return Seq(host).GetCommandExecutor();
+}
+
+int FrameMS(ISeqAutomationHost& host) {
+    return Seq(host).GetFrameMS();
+}
+
+int SnapMS(ISeqAutomationHost& host, long long ms) {
+    const int frame = FrameMS(host);
+    if (frame <= 0) {
+        return (int)ms;
+    }
+    long long f = ms >= 0 ? (ms + frame / 2) / frame : -((-ms + frame / 2) / frame);
+    // Near the int limits rounding can step past them; stay on the last
+    // frame inside instead of wrapping to the other sign.
+    const long long hi = std::numeric_limits<int>::max() / frame;
+    const long long lo = std::numeric_limits<int>::min() / frame;
+    if (f > hi) f = hi;
+    if (f < lo) f = lo;
+    return (int)(f * frame);
+}
+
+Element* FindRow(ISeqAutomationHost& host, const std::string& fullName) {
+    if (fullName.empty()) {
+        return nullptr;
+    }
+    return Seq(host).GetElement(fullName);
+}
+
+const char* RowKindName(RowKind k) {
+    switch (k) {
+    case RowKind::Model: return "model";
+    case RowKind::Group: return "group";
+    case RowKind::SubModel: return "submodel";
+    case RowKind::Strand: return "strand";
+    case RowKind::Timing: return "timing";
+    }
+    return "model";
+}
+
+RowKind KindOf(ISeqAutomationHost& host, const Element* row) {
+    switch (row->GetType()) {
+    case ElementType::ELEMENT_TYPE_TIMING: return RowKind::Timing;
+    case ElementType::ELEMENT_TYPE_SUBMODEL: return RowKind::SubModel;
+    case ElementType::ELEMENT_TYPE_STRAND: return RowKind::Strand;
+    case ElementType::ELEMENT_TYPE_MODEL: break;
+    }
+    const Model* m = host.Show().AllModels.GetModel(row->GetName());
+    if (m != nullptr && dynamic_cast<const ModelGroup*>(m) != nullptr) {
+        return RowKind::Group;
+    }
+    return RowKind::Model;
+}
+
+std::vector<Element*> AllRows(ISeqAutomationHost& host, bool includeSubRows, bool includeTiming) {
+    std::vector<Element*> out;
+    SequenceElements& se = Seq(host);
+    const size_t n = se.GetElementCount(MASTER_VIEW);
+    for (size_t i = 0; i < n; ++i) {
+        Element* el = se.GetElement(i, MASTER_VIEW);
+        if (el == nullptr) continue;
+        if (el->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+            if (includeTiming) out.push_back(el);
+            continue;
+        }
+        out.push_back(el);
+        if (!includeSubRows || el->GetType() != ElementType::ELEMENT_TYPE_MODEL) continue;
+        ModelElement* me = dynamic_cast<ModelElement*>(el);
+        if (me == nullptr) continue;
+        for (int s = 0; s < me->GetSubModelAndStrandCount(); ++s) {
+            if (Element* sub = me->GetSubModel(s)) {
+                out.push_back(sub);
+            }
+        }
+    }
+    return out;
+}
+
+EffectRef RefOf(Effect* effect) {
+    EffectRef r;
+    if (effect == nullptr) return r;
+    r.effect = effect;
+    r.layer = effect->GetParentEffectLayer();
+    if (r.layer != nullptr) {
+        r.row = r.layer->GetParentElement();
+        r.layerIndex = r.layer->GetLayerNumber() - 1; // GetLayerNumber is 1-based
+    }
+    return r;
+}
+
+EffectRef FindEffect(ISeqAutomationHost& host, SeqObjectId uid) {
+    if (uid == kNoSeqObjectId) return {};
+    for (Element* row : AllRows(host, true, true)) {
+        for (size_t l = 0; l < row->GetEffectLayerCount(); ++l) {
+            EffectLayer* layer = row->GetEffectLayer((int)l);
+            if (layer == nullptr) continue;
+            if (Effect* e = layer->GetEffectFromUid(uid)) {
+                EffectRef r;
+                r.row = row;
+                r.layer = layer;
+                r.layerIndex = (int)l;
+                r.effect = e;
+                return r;
+            }
+        }
+    }
+    return {};
+}
+
+// ---- JSON views ------------------------------------------------------------
+
+static nlohmann::json MapToJson(const SettingsMap& m) {
+    nlohmann::json o = nlohmann::json::object();
+    for (const auto& it : m) {
+        o[it.first] = (const std::string&)it.second;
+    }
+    return o;
+}
+
+std::vector<std::string> PaletteColors(const Effect* effect) {
+    std::vector<std::string> out;
+    const SettingsMap& pm = effect->GetPaletteMap();
+    for (int i = 1; i <= 8; ++i) {
+        const std::string n = std::to_string(i);
+        if (pm.Get("C_CHECKBOX_Palette" + n, "0") != "1") continue;
+        const std::string v = pm.Get("C_BUTTON_Palette" + n, "");
+        size_t hash = v.find('#');
+        if (hash == std::string::npos || hash + 7 > v.size()) continue;
+        std::string c = v.substr(hash, 7);
+        for (size_t k = 1; k < c.size(); ++k) c[k] = (char)std::toupper((unsigned char)c[k]);
+        out.push_back(c);
+    }
+    return out;
+}
+
+nlohmann::json EffectToJson(const EffectRef& ref, const EffectJsonOptions& opts) {
+    nlohmann::json j = nlohmann::json::object();
+    const Effect* e = ref.effect;
+    if (e == nullptr) return j;
+    j["uid"] = UidString(e->GetUid());
+    j["row"] = ref.row != nullptr ? ref.row->GetFullName() : std::string();
+    j["layer"] = ref.layerIndex;
+    j["name"] = e->GetEffectName();
+    j["start"] = e->GetStartTimeMS();
+    j["end"] = e->GetEndTimeMS();
+    j["locked"] = e->IsLocked();
+    j["renderDisabled"] = e->IsEffectRenderDisabled();
+    j["selected"] = e->GetSelected() != 0;
+    if (opts.settings) j["settings"] = MapToJson(e->GetSettings());
+    if (opts.palette) j["palette"] = MapToJson(e->GetPaletteMap());
+    if (opts.colors) j["colors"] = PaletteColors(e);
+    return j;
+}
+
+nlohmann::json MarkToJson(const Effect* mark) {
+    nlohmann::json j = nlohmann::json::object();
+    j["uid"] = UidString(mark->GetUid());
+    j["label"] = mark->GetEffectName();
+    j["start"] = mark->GetStartTimeMS();
+    j["end"] = mark->GetEndTimeMS();
+    return j;
+}
+
+EffectJsonOptions IncludeOptions(const nlohmann::json& args, const EffectJsonOptions& def) {
+    if (!args.is_object() || !args.contains("include")) return def;
+    EffectJsonOptions o;
+    const auto& inc = args["include"];
+    auto apply = [&](const std::string& s) {
+        if (s == "settings") o.settings = true;
+        else if (s == "palette") o.palette = true;
+        else if (s == "colors") o.colors = true;
+        else if (s == "all") o.settings = o.palette = o.colors = true;
+    };
+    if (inc.is_string()) apply(inc.get<std::string>());
+    else if (inc.is_array()) {
+        for (const auto& s : inc) {
+            if (s.is_string()) apply(s.get<std::string>());
+        }
+    }
+    return o;
+}
+
+// ---- settings / palette arguments ---------------------------------------
+
+static std::optional<std::string> ScalarToString(const nlohmann::json& v) {
+    if (v.is_string()) return v.get<std::string>();
+    if (v.is_boolean()) return std::string(v.get<bool>() ? "1" : "0");
+    if (v.is_number_integer()) return std::to_string(v.get<long long>());
+    if (v.is_number_float()) {
+        std::string s = v.dump();
+        return s;
+    }
+    return std::nullopt;
+}
+
+std::optional<SettingsChange> ToSettingsChange(const nlohmann::json& v, bool replace, std::string& err) {
+    SettingsChange ch;
+    ch.replaceAll = replace;
+    if (v.is_string()) {
+        const std::string s = v.get<std::string>();
+        SettingsMap m;
+        m.Parse(nullptr, s, "");
+        for (const auto& it : m) {
+            ch.keys[it.first] = (const std::string&)it.second;
+        }
+        return ch;
+    }
+    if (!v.is_object()) {
+        err = "settings / palette must be an object of key -> value or a \"k=v,k2=v2\" string.";
+        return std::nullopt;
+    }
+    for (auto& [k, val] : v.items()) {
+        if (val.is_null()) {
+            if (!replace) ch.keys[k] = std::nullopt;
+            continue;
+        }
+        auto s = ScalarToString(val);
+        if (!s) {
+            err = "value of '" + k + "' must be a string, number, boolean or null.";
+            return std::nullopt;
+        }
+        ch.keys[k] = *s;
+    }
+    return ch;
+}
+
+std::optional<std::string> ToNativeSettings(const nlohmann::json& v, std::string& err) {
+    if (v.is_null()) return std::string();
+    if (v.is_string()) return v.get<std::string>();
+    if (!v.is_object()) {
+        err = "settings / palette must be an object of key -> value or a \"k=v,k2=v2\" string.";
+        return std::nullopt;
+    }
+    SettingsMap m;
+    for (auto& [k, val] : v.items()) {
+        if (val.is_null()) continue;
+        auto s = ScalarToString(val);
+        if (!s) {
+            err = "value of '" + k + "' must be a string, number or boolean.";
+            return std::nullopt;
+        }
+        m[k] = *s;
+    }
+    return m.AsString();
+}
+
+// ---- edits ----------------------------------------------------------------
+
+std::string LabelOr(const nlohmann::json& args, const std::string& def) {
+    if (args.is_object() && args.contains("label") && args["label"].is_string()) {
+        std::string l = args["label"].get<std::string>();
+        if (!l.empty()) return l;
+    }
+    return def;
+}
+
+static void FinishRollback(ISeqAutomationHost& host, bool undone, bool rowsChanged, SeqAutomationResult& r) {
+    UndoManager& undo = Seq(host).get_undo_mgr();
+    if (undone) {
+        undo.ClearRedo();
+    } else {
+        // Undo can fail (the render didn't stop in time); the step is still
+        // on the stack for the user, but the caller must not be told nothing changed.
+        const std::string why = r.body.is_object() && r.body.contains("msg") && r.body["msg"].is_string() ? r.body["msg"].get<std::string>() : std::string();
+        r = Error(500, (why.empty() ? std::string() : why + " ") +
+                           "Undoing the partial edit failed, so the sequence may be partly changed; the user can undo it with Undo.");
+        r.body["rollbackFailed"] = true;
+    }
+    host.AfterEdit(rowsChanged);
+}
+
+bool RollBackLastStep(ISeqAutomationHost& host, bool rowsChanged, SeqAutomationResult& r) {
+    UndoManager& undo = Seq(host).get_undo_mgr();
+    if (undo.GetRedirect() != nullptr) {
+        // The step has already gone to the collaboration session; undoing it
+        // there could take back someone else's step instead. It stays, and
+        // the caller is told so.
+        const std::string why = r.body.is_object() && r.body.contains("msg") && r.body["msg"].is_string() ? r.body["msg"].get<std::string>() : std::string();
+        r = Error(500, (why.empty() ? std::string() : why + " ") +
+                           "The edit was already shared with the collaboration session, so it was not undone; the user can undo it with Undo.");
+        r.body["rollbackFailed"] = true;
+        host.AfterEdit(rowsChanged);
+        return false;
+    }
+    const bool undone = undo.CanUndo() && undo.UndoLastStep();
+    FinishRollback(host, undone, rowsChanged, r);
+    return undone;
+}
+
+SeqAutomationResult RunEdit(ISeqAutomationHost& host, const std::string& label, bool rowsChanged,
+                            const std::function<SeqAutomationResult()>& body) {
+    SequenceElements& se = Seq(host);
+    UndoManager& undo = se.get_undo_mgr();
+    const uint64_t before = undo.GetHistorySerial();
+    SeqAutomationResult r;
+    // A failed edit is closed without telling the observers (the
+    // collaboration session among them), so nothing is published and the
+    // rollback below is local: it can't reach the user's own earlier steps.
+    {
+        ScopedCommandBatch batch(se.GetCommandExecutor(), label);
+        try {
+            r = body();
+        } catch (const std::exception& ex) {
+            spdlog::error("Automation edit '{}' threw: {}", label, ex.what());
+            r = Error(500, label + " failed: " + ex.what());
+        }
+        if (r.code >= 400) {
+            batch.Abort();
+        }
+    }
+    const bool recorded = undo.GetHistorySerial() != before;
+    if (r.code >= 400) {
+        if (recorded) {
+            const bool undone = undo.CanUndoLocal() && undo.UndoLastStepLocal();
+            if (!undone) {
+                // The step stays applied here, so it must reach collaborators
+                // and the redirect's undo stack too: never applied but unpublished.
+                se.GetCommandExecutor().CommitAbortedBatch();
+
+                const std::string why = r.body.is_object() && r.body.contains("msg") && r.body["msg"].is_string() ? r.body["msg"].get<std::string>() : std::string();
+                r = Error(500, (why.empty() ? std::string() : why + " ") +
+                                   "Undoing the failed edit did not complete, so the edit was applied; it is on the Undo stack and can be undone with Undo.");
+                r.body["rollbackFailed"] = true;
+                r.body["undo"] = label;
+                host.AfterEdit(rowsChanged);
+            } else {
+                undo.ClearRedo();
+                host.AfterEdit(rowsChanged);
+            }
+        }
+        return r;
+    }
+    if (recorded) {
+        r.body["undo"] = label;
+        host.AfterEdit(rowsChanged);
+    }
+    return r;
+}
+
+// ---- phase 5: getEffect --------------------------------------------------
+
+static SeqAutomationResult CmdGetEffect(ISeqAutomationHost& host, const nlohmann::json& args) {
+    if (!args.contains("uid")) return BadArgs("'uid' is required.");
+    auto uid = ParseUid(args["uid"]);
+    if (!uid) return BadArgs("'uid' must be an effect uid (a decimal string).");
+    EffectRef ref = FindEffect(host, *uid);
+    if (!ref) return NotFound("No effect with uid " + UidString(*uid) + ".");
+    EffectJsonOptions def;
+    def.settings = def.palette = def.colors = true;
+    nlohmann::json body;
+    body["effect"] = EffectToJson(ref, IncludeOptions(args, def));
+    return Ok(body);
+}
+
+void RegisterCoreCommands(std::vector<SeqAutomationCommand>& out) {
+    out.push_back({ "getEffect",
+                    "Get one effect (or timing mark) of the open sequence by its uid: row, layer, type, times, "
+                    "settings, palette and enabled colours.",
+                    nlohmann::json::parse(R"({"type":"object","properties":{
+                        "uid":{"type":"string","description":"The effect's uid."},
+                        "include":{"type":"array","items":{"type":"string","enum":["settings","palette","colors","all"]},
+                                   "description":"What to return besides the basics (default: all)."}},
+                        "required":["uid"]})"),
+                    &CmdGetEffect, false, false, true });
+}
+
+} // namespace SeqAuto
+
+// ---- table and dispatch ----------------------------------------------------
+
+const std::vector<SeqAutomationCommand>& SeqAutomationCommands() {
+    static const std::vector<SeqAutomationCommand> table = [] {
+        std::vector<SeqAutomationCommand> t;
+        SeqAuto::RegisterCoreCommands(t);
+        SeqAuto::RegisterTimingCommands(t);
+        SeqAuto::RegisterBatchCommands(t);
+        SeqAuto::RegisterLayerCommands(t);
+        SeqAuto::RegisterQueryCommands(t);
+        return t;
+    }();
+    return table;
+}
+
+const SeqAutomationCommand* FindSeqAutomationCommand(const std::string& name) {
+    for (const auto& c : SeqAutomationCommands()) {
+        if (c.name == name) return &c;
+    }
+    return nullptr;
+}
+
+std::string AutomationJsonText(const nlohmann::json& j) {
+    return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, const std::string& name, const nlohmann::json& args) {
+    const SeqAutomationCommand* cmd = FindSeqAutomationCommand(name);
+    if (cmd == nullptr || cmd->handler == nullptr) {
+        return std::nullopt;
+    }
+    if (!args.is_object()) {
+        return SeqAuto::BadArgs("Arguments must be a JSON object.");
+    }
+    if (cmd->edits && host.HasOpenSequence()) {
+        // The user is mid-gesture (a drag records into a preview step) or
+        // undo is replaying: an edit now would land inside their step, out
+        // of sight of the session check and of the rollback.
+        CommandExecutor& exec = SeqAuto::Exec(host);
+        if (exec.InBatch() || exec.InPreview() || exec.IsApplying() || exec.IsCapturing() || SeqAuto::Seq(host).get_undo_mgr().IsReplaying()) {
+            return SeqAuto::Error(503, "xLights is busy (the user is in the middle of an edit); try again in a moment.");
+        }
+    }
+    if (cmd->needsSequence && !host.HasOpenSequence()) {
+        return SeqAuto::Error(503, "No sequence is open.");
+    }
+    if (cmd->structural && host.IsCollabClient()) {
+        return SeqAuto::Refused("'" + name + "' is not available while joined to a collaboration session; run it on the host.");
+    }
+    UndoManager& undo = SeqAuto::Seq(host).get_undo_mgr();
+    const uint64_t historyBefore = undo.GetHistorySerial();
+    // A failed edit leaves the document as it was (RunEdit rolls back), but
+    // its step cleared the user's redo list on the way; keep a copy to put back.
+    std::optional<UndoManager::RedoSnapshot> redo;
+    if (cmd->edits && host.HasOpenSequence() && name != "undo" && name != "redo" && undo.CanRedo()) {
+        redo = undo.CopyRedo();
+    }
+    // With a capped history (the iPad keeps 50 steps) the edit's step would
+    // push the user's oldest step out for good even when it is rolled back;
+    // make room for it, and let the cap apply again only once it has stuck.
+    const size_t maxSteps = undo.GetMaxSteps();
+    const bool raiseCap = cmd->edits && maxSteps != 0 && name != "undo" && name != "redo";
+    if (raiseCap) {
+        undo.SetMaxSteps(maxSteps + 1);
+    }
+    SeqAutomationResult r;
+    bool threw = false;
+    try {
+        r = cmd->handler(host, args);
+    } catch (const std::exception& ex) {
+        // Nothing above the handler catches on every path (the desktop's
+        // HTTP handler doesn't), and an escape there ends the app.
+        spdlog::error("Automation '{}' threw: {}", name, ex.what());
+        r = SeqAuto::Error(500, std::string("'") + name + "' failed: " + ex.what());
+        threw = true;
+    }
+    if (threw && cmd->edits && host.HasOpenSequence() && undo.GetHistorySerial() != historyBefore && name != "undo" && name != "redo") {
+        SeqAuto::RollBackLastStep(host, true, r);
+    }
+    bool rollbackFailed = false;
+    if (r.body.is_object() && r.body.contains("rollbackFailed")) {
+        rollbackFailed = true;
+        r.body.erase("rollbackFailed");
+    }
+    if (raiseCap) {
+        undo.SetMaxSteps(maxSteps);
+    }
+    if (redo && r.code >= 400 && !rollbackFailed && host.HasOpenSequence()) {
+        undo.ClearRedo();
+        undo.RestoreRedo(std::move(*redo));
+    }
+    redo.reset();
+    if (!r.body.is_object()) {
+        r.body = nlohmann::json::object();
+    }
+    if (!r.body.contains("worked")) {
+        r.body["worked"] = r.code < 400;
+    }
+    return r;
+}

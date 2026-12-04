@@ -1052,12 +1052,7 @@ void DesktopCollab::OnSequenceChanged(const Collab::SequenceChange& c) {
         return;
     }
     // The effect open in the settings panel may be one the change removed.
-    if (Effect* sel = _frame->selectedEffect) {
-        bool touched = c.everything || c.rowsRemoved || std::find(c.effects.begin(), c.effects.end(), sel->GetUid()) != c.effects.end();
-        if (touched && FindEffect(_frame->_sequenceElements, LocatorOf(sel)) != sel) {
-            _frame->ClearEffectSelectionForDocumentChange();
-        }
-    }
+    _frame->ClearEffectSelectionIfRemoved();
     if (c.rowsAdded || c.rowsRemoved || c.rowsReordered || c.rowsRenamed || c.everything) {
         wxCommandEvent rows(EVT_ROW_HEADINGS_CHANGED);
         wxPostEvent(_frame, rows);
