@@ -604,9 +604,46 @@ Edit > Undo, with the "label" you pass or a default), redraws the grid and rende
 all-or-nothing: if any part fails nothing changes. They are also MCP tools (POST /mcp, tools/list gives
 each one's JSON schema). Arguments may be nested JSON (arrays, objects).
 
-Approval (edit sessions)
-    Over the network (REST, xlDoAutomation, MCP) every command below that changes the sequence needs
-    the user's approval. Scripts run inside xLights (Lua) don't.
+Approval
+    Preferences > Output > API Edit Approval decides who needs the user's approval to make changes:
+      Auto (default)  web pages and other computers; programs on this computer don't
+      Always          every caller outside xLights
+      Never           nobody
+    Scripts run inside xLights (Lua, Python) never need it.
+
+    A web page is recognised by the Origin / Sec-Fetch-* headers browsers add (a page can't remove
+    them) or a Host header that isn't localhost / 127.0.0.1 / [::1]; another computer by its address.
+
+    Older commands (addEffect, saveSequence, render, upload, runScript...): when the caller needs
+    approval, every command that does more than report state (getVersion, getModels, getModel,
+    getViews, getControllers..., getEffectIDs, getEffectSettings, getOpenSequence, getShowFolder,
+    getMedia...) answers 403 and xLights asks the user to allow that caller. Retry after they allow
+    it. Allowing lasts until Tools > End Automation Edit Sessions or 30 idle minutes; after the user
+    declines, xLights doesn't ask about that caller again for 10 minutes. A page xLights can't tell
+    apart from others (a sandboxed frame or local file, Origin "null", or a browser request with no
+    Origin) is never asked about: serve it from its own address.
+
+    Callers that need approval can't name files outside the show folder: media names, face images
+    and effect or symbol file settings must be relative, without "..", and a file xLights will read
+    must be embedded media or exist under the show folder or a media folder. Programs on this
+    computer can name any file. A browser request from another computer with no Origin (a link or
+    picture on some page there) is treated like the pages above: it never shares that computer's
+    approval. After the user declines an edit-session request from a web page or another computer,
+    a new request from it is refused (403) for 10 minutes, and at most 2 requests per caller (8 in
+    all) wait at once.
+
+    While the user is in the middle of an edit (dragging an effect) or undo is replaying, commands
+    that change the sequence answer 503; retry shortly. If an edit fails and undoing its partial
+    change also fails, the reply is a 500 saying the sequence may be partly changed.
+
+    CORS: replies are readable by a web page only once it is allowed (getVersion, requestEditSession
+    and getEditSession always are, so a page can ask). With approval set to Never every reply carries
+    access-control-allow-origin: *. OPTIONS preflights are answered and never run as a command.
+
+Edit sessions
+    Unless approval is set to Never, every command below that changes the sequence or layout needs an
+    edit session when it comes over the network (REST, xlDoAutomation, MCP), even from a program on this
+    computer, so an assistant asks before editing. (Scripts run inside xLights need none.) A caller the user allowed as a whole needs no session.
     {"cmd":"requestEditSession","client":"Claude","purpose":"Align the arches","rows":["Arch 1","Arch 2"]}
         -> {"request":"<id>","status":"pending"}; xLights asks the user. "rows" (optional) limits the session.
     {"cmd":"getEditSession","request":"<id>"}

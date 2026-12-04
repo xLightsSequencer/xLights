@@ -913,6 +913,9 @@
     <ClCompile Include="..\src-core\render\SeqAutomationQuery.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationCaller.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -2687,6 +2690,9 @@
     <ClInclude Include="..\src-core\render\SeqAutomationInternal.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationCaller.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\SeqAutomationConsent.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -2781,6 +2787,9 @@
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\AutomationConsent.h">
+      <Filter>automation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\AutomationRequestCaller.h">
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\LuaRunner.h">

@@ -112,8 +112,19 @@ private:
 };
 
 std::string PromptText(const EditSessionRequest& req) {
+    if (req.callerGrant) {
+        return req.callerDescription +
+               " wants to control xLights through its automation interface.\n\n"
+               "If you allow it, it can do anything a script can: change and save sequences and the layout, render, "
+               "upload to controllers, turn on output to lights, and run scripts.\n\n"
+               "Only allow this if you started it. It lasts until you end it with Tools > End Automation Edit Sessions "
+               "or it is unused for 30 minutes.";
+    }
     std::string seq = xLightsFrame::CurrentSeqXmlFile != nullptr ? xLightsFrame::CurrentSeqXmlFile->GetName() : std::string("the open sequence");
     std::string msg = req.client + " wants to edit \"" + seq + "\".";
+    if (!req.callerDescription.empty()) {
+        msg += "\n\nRequest from: " + req.callerDescription + ".";
+    }
     if (!req.purpose.empty()) {
         msg += "\n\n\"" + req.purpose + "\"";
     }
@@ -145,7 +156,7 @@ void DesktopAutomationConsent::ShowPending() {
         _prompt = nullptr;
         _promptId.clear();
         _expiryTimer->Stop();
-        const bool counted = allow ? _sessions.Approve(id, NowMS()) : _sessions.Deny(id);
+        const bool counted = allow ? _sessions.Approve(id, NowMS()) : _sessions.Deny(id, NowMS());
         if (!counted) {
             _frame->SetStatusText("That automation edit request had already ended; nothing was allowed.");
         }
@@ -174,7 +185,7 @@ void DesktopAutomationConsent::WithdrawIfAnswered() {
 }
 
 void DesktopAutomationConsent::SequenceClosed() {
-    _sessions.EndAll();
+    _sessions.EndSequenceSessions();
 }
 
 void DesktopAutomationConsent::Update() {
@@ -185,6 +196,9 @@ void DesktopAutomationConsent::Update() {
     std::vector<std::string> names;
     for (const auto& s : _sessions.Active(NowMS())) {
         names.push_back(s.client);
+    }
+    for (const auto& g : _sessions.ActiveGrants(NowMS())) {
+        names.push_back(g.description);
     }
     if (_endItem != nullptr) {
         _endItem->Enable(!names.empty());

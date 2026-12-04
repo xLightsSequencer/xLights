@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "SeqAutomationConsent.h"
+#include "AutomationCaller.h"
 
 #include <random>
 
@@ -61,7 +62,17 @@ void SeqAutomationSessions::Expire(int64_t nowMS) {
             ++it;
         }
     }
-
+    for (auto it = _grants.begin(); it != _grants.end();) {
+        if (nowMS - it->second.lastUsedMS > _idleMS) {
+            it = _grants.erase(it);
+            changed = true;
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = _declinedUntil.begin(); it != _declinedUntil.end();) {
+        it = nowMS >= it->second ? _declinedUntil.erase(it) : std::next(it);
+    }
     // Answered requests are kept for an hour so a late poll still gets an answer.
     for (auto it = _requests.begin(); it != _requests.end();) {
         if (it->second.state != State::Pending && nowMS - it->second.req.createdMS > 60LL * 60 * 1000) {
@@ -74,13 +85,27 @@ void SeqAutomationSessions::Expire(int64_t nowMS) {
 }
 
 std::string SeqAutomationSessions::Request(const std::string& client, const std::string& purpose, const std::vector<std::string>& rows,
-                                           const std::string& sequenceFile, int64_t nowMS) {
+                                           const std::string& sequenceFile, int64_t nowMS, const std::string& callerId,
+                                           const std::string& callerDescription, RequestRefusal* why) {
     Expire(nowMS);
-    size_t pending = 0;
-    for (const auto& [id, r] : _requests) {
-        if (r.state == State::Pending) ++pending;
+    if (why != nullptr) *why = RequestRefusal::None;
+    const std::string peer = AutomationCallerPeer(callerId);
+    if (!callerId.empty() && (_declinedUntil.count(callerId) != 0 || (!peer.empty() && _declinedUntil.count(PeerKey(peer)) != 0))) {
+        if (why != nullptr) *why = RequestRefusal::Declined;
+        return {};
     }
-    if (pending >= kMaxPending) return {};
+    size_t pending = 0;
+    size_t mine = 0;
+    for (const auto& [id, r] : _requests) {
+        if (r.state != State::Pending) continue;
+        ++pending;
+        if (callerId.empty()) continue;
+        if (r.req.callerId == callerId || (!peer.empty() && AutomationCallerPeer(r.req.callerId) == peer)) ++mine;
+    }
+    if (pending >= kMaxPending || mine >= kMaxPendingPerCaller) {
+        if (why != nullptr) *why = RequestRefusal::TooMany;
+        return {};
+    }
     RequestEntry e;
     e.req.id = NewSessionSecret();
     e.req.client = client;
@@ -88,6 +113,8 @@ std::string SeqAutomationSessions::Request(const std::string& client, const std:
     e.req.rows = rows;
     e.req.sequenceFile = sequenceFile;
     e.req.createdMS = nowMS;
+    e.req.callerId = callerId;
+    e.req.callerDescription = callerDescription;
     const std::string id = e.req.id;
     _requests[id] = std::move(e);
     Changed();
@@ -123,6 +150,16 @@ bool SeqAutomationSessions::Approve(const std::string& id, int64_t nowMS, const 
     if (it == _requests.end() || it->second.state != State::Pending) return false;
     RequestEntry& r = it->second;
     r.state = State::Approved;
+    if (r.req.callerGrant) {
+        CallerGrant g;
+        g.callerId = r.req.callerId;
+        g.description = r.req.callerDescription;
+        g.lastUsedMS = nowMS;
+        _grants[g.callerId] = g;
+        _declinedUntil.erase(g.callerId);
+        Changed();
+        return true;
+    }
     r.token = NewSessionSecret();
     r.approvedRows = (rows != nullptr && !rows->empty()) ? *rows : r.req.rows;
     EditSession s;
@@ -131,6 +168,7 @@ bool SeqAutomationSessions::Approve(const std::string& id, int64_t nowMS, const 
     s.purpose = r.req.purpose;
     s.rows = r.approvedRows;
     s.sequenceFile = r.req.sequenceFile;
+    s.callerId = r.req.callerId;
     s.createdMS = nowMS;
     s.lastUsedMS = nowMS;
     _sessions[s.token] = s;
@@ -138,12 +176,88 @@ bool SeqAutomationSessions::Approve(const std::string& id, int64_t nowMS, const 
     return true;
 }
 
-bool SeqAutomationSessions::Deny(const std::string& id) {
+bool SeqAutomationSessions::Deny(const std::string& id, int64_t nowMS) {
     auto it = _requests.find(id);
     if (it == _requests.end() || it->second.state != State::Pending) return false;
     it->second.state = State::Denied;
+    const std::string& caller = it->second.req.callerId;
+    const std::string peer = AutomationCallerPeer(caller);
+    int64_t until = -1;
+    if (it->second.req.callerGrant) {
+        const int64_t when = nowMS >= 0 ? nowMS : it->second.req.createdMS;
+        until = when + kDeclinedMS;
+    } else if (nowMS >= 0 && !caller.empty() && caller != "local") {
+        // Otherwise a page could keep putting the prompt back up until
+        // someone clicks Allow.
+        until = nowMS + kDeclinedMS;
+    }
+    if (until >= 0) {
+        _declinedUntil[caller] = until;
+        if (!peer.empty()) _declinedUntil[PeerKey(peer)] = until;
+    }
     Changed();
     return true;
+}
+
+SeqAutomationSessions::CallerAccess SeqAutomationSessions::CheckCaller(const std::string& callerId, const std::string& description,
+                                                                       int64_t nowMS, std::string& requestId) {
+    requestId.clear();
+    if (IsSharedAutomationCallerId(callerId)) return CallerAccess::Shared;
+    Expire(nowMS);
+    auto g = _grants.find(callerId);
+    if (g != _grants.end()) {
+        g->second.lastUsedMS = nowMS;
+        return CallerAccess::Allowed;
+    }
+    const std::string peer = AutomationCallerPeer(callerId);
+    if (_declinedUntil.count(callerId) != 0 || (!peer.empty() && _declinedUntil.count(PeerKey(peer)) != 0)) return CallerAccess::Declined;
+    size_t pending = 0;
+    size_t mine = 0;
+    for (const auto& [id, r] : _requests) {
+        if (r.state != State::Pending) continue;
+        if (r.req.callerGrant && r.req.callerId == callerId) return CallerAccess::Waiting;
+        ++pending;
+        if (r.req.callerId == callerId || (!peer.empty() && AutomationCallerPeer(r.req.callerId) == peer)) ++mine;
+    }
+    if (pending >= kMaxPending || mine >= kMaxPendingPerCaller) return CallerAccess::TooMany;
+    RequestEntry e;
+    e.req.id = NewSessionSecret();
+    e.req.client = description;
+    e.req.callerId = callerId;
+    e.req.callerDescription = description;
+    e.req.callerGrant = true;
+    e.req.createdMS = nowMS;
+    requestId = e.req.id;
+    _requests[requestId] = std::move(e);
+    Changed();
+    return CallerAccess::Asked;
+}
+
+bool SeqAutomationSessions::UseGrant(const std::string& callerId, int64_t nowMS) {
+    Expire(nowMS);
+    auto g = _grants.find(callerId);
+    if (callerId.empty() || IsSharedAutomationCallerId(callerId) || g == _grants.end()) return false;
+    g->second.lastUsedMS = nowMS;
+    return true;
+}
+
+bool SeqAutomationSessions::CallerHasAccess(const std::string& callerId, int64_t nowMS) {
+    Expire(nowMS);
+    if (callerId.empty() || IsSharedAutomationCallerId(callerId)) return false;
+    if (_grants.count(callerId) != 0) return true;
+    for (const auto& [t, s] : _sessions) {
+        if (s.callerId == callerId) return true;
+    }
+    return false;
+}
+
+std::vector<CallerGrant> SeqAutomationSessions::ActiveGrants(int64_t nowMS) {
+    Expire(nowMS);
+    std::vector<CallerGrant> out;
+    for (const auto& [id, g] : _grants) {
+        out.push_back(g);
+    }
+    return out;
 }
 
 SeqAutomationSessions::Status SeqAutomationSessions::Poll(const std::string& id, int64_t nowMS) {
@@ -199,10 +313,23 @@ bool SeqAutomationSessions::End(const std::string& token) {
 }
 
 void SeqAutomationSessions::EndAll() {
+    bool changed = !_sessions.empty() || !_grants.empty();
+    _sessions.clear();
+    _grants.clear();
+    for (auto& [id, r] : _requests) {
+        if (r.state == State::Pending) {
+            r.state = State::Expired;
+            changed = true;
+        }
+    }
+    if (changed) Changed();
+}
+
+void SeqAutomationSessions::EndSequenceSessions() {
     bool changed = !_sessions.empty();
     _sessions.clear();
     for (auto& [id, r] : _requests) {
-        if (r.state == State::Pending) {
+        if (r.state == State::Pending && !r.req.callerGrant) {
             r.state = State::Expired;
             changed = true;
         }

@@ -68,6 +68,19 @@ public:
         return false;
     }
     virtual int64_t NowMS() const;
+    // Who sent the request (AutomationCaller): recorded on session requests so
+    // the prompt can name it and its replies can be shared with it (CORS).
+    virtual std::string CallerId() const { return {}; }
+    virtual std::string CallerDescription() const { return {}; }
+    // The rows the request's edit session is limited to (empty: not limited),
+    // set by RunSeqAutomation while the handler runs. For a command that
+    // changes rows without a recorded command, which the session's watcher
+    // can't see.
+    const std::vector<std::string>& SessionRows() const { return _sessionRows; }
+    void SetSessionRows(std::vector<std::string> rows) { _sessionRows = std::move(rows); }
+
+protected:
+    std::vector<std::string> _sessionRows;
 };
 
 struct SeqAutomationResult {

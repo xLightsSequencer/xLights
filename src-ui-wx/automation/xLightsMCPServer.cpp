@@ -24,6 +24,7 @@
 #include "AutomationJson.h"
 #include "render/SeqAutomation.h"
 #include "../../dependencies/wxHTTPServer/wxhttpserver.h"
+#include "AutomationRequestCaller.h"
 
 #include <log.h>
 #include <map>
@@ -247,9 +248,15 @@ namespace {
 
 bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& request)
 {
+    std::map<std::string, std::string> callerParams;
+    MarkAutomationCaller(callerParams, AutomationCallerOf(connection, request));
     auto send = [&](HttpStatus::HttpStatusCode code, const wxString& mime, const std::string& body) {
         HttpResponse resp(connection, request, code);
-        resp.AddHeader("access-control-allow-origin", "*");
+        const std::string cors = AutomationCorsOrigin(callerParams, "mcp");
+        if (!cors.empty()) {
+            resp.AddHeader("access-control-allow-origin", cors);
+            resp.AddHeader("vary", "Origin");
+        }
         resp.MakeFromText(body, mime);
         if (_automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
             connection.SendResponse(resp);
@@ -340,6 +347,9 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
                 autoParams["_JSON"] = args.dump();
             }
             autoParams["_METHOD"] = "POST";
+            for (const auto& [k, v] : callerParams) {
+                autoParams[k] = v;
+            }
 
             std::string msgOut, jsonKeyOut;
             int codeOut = 200;
@@ -359,7 +369,7 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
             response = MakeRpcError(id, -32601, "Method not found: '" + method + "'.");
         }
 
-        return send(HttpStatus::OK, MIME_JSON, response.dump());
+        return send(HttpStatus::OK, MIME_JSON, AutomationJsonText(response));
     } catch (const std::exception& ex) {
         spdlog::warn("MCP request rejected: {}", ex.what());
         return send(HttpStatus::OK, MIME_JSON, MakeRpcError(id, -32602, std::string("Invalid params: ") + ex.what()).dump());

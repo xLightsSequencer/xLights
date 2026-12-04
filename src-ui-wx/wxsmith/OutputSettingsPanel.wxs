@@ -93,6 +93,33 @@
 				<border>5</border>
 				<option>1</option>
 			</object>
+			<object class="sizeritem">
+				<object class="wxStaticText" name="wxID_ANY" variable="StaticText4" member="no">
+					<label>API Edit Approval</label>
+				</object>
+				<col>0</col>
+				<row>4</row>
+				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+				<border>5</border>
+				<option>1</option>
+			</object>
+			<object class="sizeritem">
+				<object class="wxChoice" name="ID_CHOICE4" variable="ApprovalChoice" member="yes">
+					<content>
+						<item>Auto (web pages and other computers)</item>
+						<item>Always</item>
+						<item>Never</item>
+					</content>
+					<selection>0</selection>
+					<tooltip>Whether changes made through the automation API need your approval. Auto asks for web pages and other computers, not programs on this computer. Scripts run inside xLights never ask.</tooltip>
+					<handler function="OnApprovalChoiceSelect" entry="EVT_CHOICE" />
+				</object>
+				<col>1</col>
+				<row>4</row>
+				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+				<border>5</border>
+				<option>1</option>
+			</object>
 		</object>
 	</object>
 </wxsmith>

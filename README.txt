@@ -46,6 +46,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  type or time, and undo / redo. Effects are identified by a stable id. Edits sent
                                  over the network need the user's approval first (an edit session, optionally
                                  limited to some rows; Tools > End Automation Edit Sessions stops it)
+    -change (dkulp)              Automation: web pages and other computers must be allowed by the user before they can
+                                 change anything, including with the older commands (Preferences > Output > API Edit
+                                 Approval: Auto, Always or Never). Programs on the same computer work as before.
+                                 Browser preflight (OPTIONS) requests are no longer run as commands
     -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open, and
                                  "force" / "promptIssues" in a JSON body are honoured
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries

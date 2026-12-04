@@ -30,6 +30,7 @@ class OutputSettingsPanel: public wxPanel
 		wxCheckBox* FrameSyncCheckBox;
 		wxChoice* DuplicateSuppressChoice;
 		wxChoice* ForceLocalIPChoice;
+		wxChoice* ApprovalChoice;
 		wxChoice* xFadexScheduleChoice;
 		wxStaticText* StaticText1;
 		//*)
@@ -45,6 +46,7 @@ class OutputSettingsPanel: public wxPanel
 		static const long ID_CHOICE1;
 		static const long ID_CHOICE2;
 		static const long ID_CHOICE3;
+		static const long ID_CHOICE4;
 		//*)
 
 	private:
@@ -55,6 +57,7 @@ class OutputSettingsPanel: public wxPanel
 		void OnForceLocalIPChoiceSelect(wxCommandEvent& event);
 		void OnDuplicateSuppressChoiceSelect(wxCommandEvent& event);
 		void OnxFadexScheduleChoiceSelect(wxCommandEvent& event);
+		void OnApprovalChoiceSelect(wxCommandEvent& event);
 		//*)
 
 		DECLARE_EVENT_TABLE()

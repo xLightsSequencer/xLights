@@ -99,6 +99,10 @@ struct TestHost : ISeqAutomationHost {
         return true;
     }
     int64_t NowMS() const override { return now; }
+    std::string callerId;
+    std::string callerDescription;
+    std::string CallerId() const override { return callerId; }
+    std::string CallerDescription() const override { return callerDescription; }
 };
 
 struct AutoRenderContext : HeadlessRenderContext {

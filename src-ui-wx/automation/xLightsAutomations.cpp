@@ -43,6 +43,7 @@
 #include "../sequencer/RenderCommandEvent.h"
 #include "../layout/ModelPreview.h"
 #include "AutomationJson.h"
+#include "AutomationRequestCaller.h"
 #include <wx/uri.h>
 
 #include "LuaRunner.h"
@@ -68,10 +69,11 @@ namespace {
 // from the desktop frame.
 class FrameSeqAutomationHost : public ISeqAutomationHost {
 public:
-    // requireConsent: the request came over the network (not from a script
-    // the user runs inside xLights), so edits need an approved session.
-    explicit FrameSeqAutomationHost(xLightsFrame& f, bool requireConsent = false) :
-        _f(f), _requireConsent(requireConsent) {}
+    // requireConsent: edits need an approved session (the request came over
+    // the network, not from a script the user runs inside xLights, and the
+    // approval preference isn't Off).
+    explicit FrameSeqAutomationHost(xLightsFrame& f, AutomationCaller caller = {}, bool requireConsent = false) :
+        _f(f), _caller(std::move(caller)), _requireConsent(requireConsent) {}
     xLightsShowContext& Show() override { return _f; }
     bool HasOpenSequence() const override { return _f.CurrentSeqXmlFile != nullptr; }
     int SequenceDurationMS() const override {
@@ -120,9 +122,12 @@ public:
         return c != nullptr && c->Prompt(request);
     }
     int64_t NowMS() const override { return DesktopAutomationConsent::NowMS(); }
+    std::string CallerId() const override { return _caller.id; }
+    std::string CallerDescription() const override { return _caller.description; }
 
 private:
     xLightsFrame& _f;
+    AutomationCaller _caller;
     bool _requireConsent;
 };
 
@@ -259,11 +264,51 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     if (IsSequenceBusy() && cmd != "getVersion") {
         return sendResponse("xLights is busy (" + SequenceBusyReason() + "); try again when it has finished.", "msg", 503, false);
     }
+    const AutomationCaller caller = AutomationCallerFromParams(params);
+    const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
     if (FindSeqAutomationCommand(cmd) != nullptr) {
-        FrameSeqAutomationHost host(*this, params["_INPROCESS"] != "1");
+        const bool needsSession = approval != AutomationApproval::Off && caller.kind != AutomationCaller::Kind::InProcess;
+        FrameSeqAutomationHost host(*this, caller, needsSession);
         auto r = RunSeqAutomation(host, cmd, AutomationArgs(params));
         if (r) {
             return sendResponse(AutomationJsonText(r->body), "", r->code, true);
+        }
+    }
+    // The old-style commands carry no session token, so a caller that isn't
+    // trusted needs the user to allow it as a whole before any of them that
+    // does more than report state.
+    // A page that rebound its own domain to loopback is same-origin with the
+    // replies, so reads need the user's allowance too.
+    if ((!caller.Trusted(approval) && !IsAutomationReadOnlyCommand(cmd)) ||
+        AutomationNeedsGrantForForeignHost(caller, approval != AutomationApproval::Off, cmd)) {
+        DesktopAutomationConsent* consent = GetAutomationConsent();
+        if (consent == nullptr) {
+            return sendResponse("'" + cmd + "' needs the user's approval, and xLights can't ask for it.", "msg", 403, false);
+        }
+        std::string requestId;
+        auto access = consent->Sessions().CheckCaller(caller.id, caller.description, DesktopAutomationConsent::NowMS(), requestId);
+        switch (access) {
+        case SeqAutomationSessions::CallerAccess::Allowed:
+            break;
+        case SeqAutomationSessions::CallerAccess::Asked:
+            if (const EditSessionRequest* req = consent->Sessions().FindRequest(requestId)) {
+                consent->Prompt(*req);
+            }
+            return sendResponse("'" + cmd + "' needs the user's approval. xLights is asking them to allow changes from this caller (" +
+                                    caller.description + "); try again after they allow it.",
+                                "msg", 403, false);
+        case SeqAutomationSessions::CallerAccess::Waiting:
+            return sendResponse("'" + cmd + "' needs the user's approval; xLights is still waiting for them to answer. Try again after they allow it.",
+                                "msg", 403, false);
+        case SeqAutomationSessions::CallerAccess::Declined:
+            return sendResponse("The user declined changes from this caller (" + caller.description + "). xLights won't ask again for 10 minutes.",
+                                "msg", 403, false);
+        case SeqAutomationSessions::CallerAccess::TooMany:
+            return sendResponse("'" + cmd + "' needs the user's approval, and too many requests are already waiting for them.", "msg", 403, false);
+        case SeqAutomationSessions::CallerAccess::Shared:
+            return sendResponse("'" + cmd + "' needs the user's approval, and this caller (" + caller.description +
+                                    ") can't be told apart from other web pages, so xLights won't ask. Serve the page from its own address.",
+                                "msg", 403, false);
         }
     }
     if (cmd == "getVersion") {
@@ -2019,6 +2064,32 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 }
 
 
+static void AddAutomationCors(HttpResponse& resp, const std::string& origin) {
+    if (!origin.empty()) {
+        resp.AddHeader("access-control-allow-origin", origin);
+        resp.AddHeader("vary", "Origin");
+    }
+}
+
+std::string xLightsFrame::AutomationCorsOrigin(const std::map<std::string, std::string>& params, const std::string& cmd) {
+    if (AutomationApprovalFromInt(_automationApproval) == AutomationApproval::Off) {
+        return "*";
+    }
+    const AutomationCaller caller = AutomationCallerFromParams(params);
+    if (caller.origin.empty()) {
+        return {}; // not a browser: CORS doesn't apply
+    }
+    // Answering these leaks nothing, and a page must read them to ask for approval.
+    if (cmd == "OPTIONS" || cmd == "getVersion" || cmd == "requestEditSession" || cmd == "getEditSession") {
+        return caller.origin;
+    }
+    DesktopAutomationConsent* consent = GetAutomationConsent();
+    if (consent != nullptr && consent->Sessions().CallerHasAccess(caller.id, DesktopAutomationConsent::NowMS())) {
+        return caller.origin;
+    }
+    return {};
+}
+
 bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& request)
 {
     wxString uri = request.URI();
@@ -2041,6 +2112,23 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
     }
     paths.push_back(wxURI::Unescape(uri));
 
+    MarkAutomationCaller(paramMap, AutomationCallerOf(connection, request));
+
+    if (request.Method() == "OPTIONS") {
+        // A CORS preflight: it only asks whether the browser may send the
+        // request, which is then judged on its own. Never run it as a command.
+        HttpResponse resp(connection, request, HttpStatus::NoContent);
+        const std::string origin = AutomationCorsOrigin(paramMap, "OPTIONS");
+        if (!origin.empty()) {
+            resp.AddHeader("access-control-allow-origin", origin);
+        }
+        resp.AddHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+        resp.AddHeader("access-control-allow-headers", "Content-Type");
+        resp.AddHeader("vary", "Origin");
+        resp.MakeFromText("", MIME_TEXT);
+        connection.SendResponse(resp);
+        return true;
+    }
     if (paths[0] == "mcp") {
         return ProcessMCPRequest(connection, request);
     }
@@ -2055,7 +2143,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
             nlohmann::json val = nlohmann::json::parse(request.Data().ToStdString());
             if (!val.contains("cmd")) {
                 HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)503);
-                resp.AddHeader("access-control-allow-origin", "*");
+                AddAutomationCors(resp, AutomationCorsOrigin(paramMap, ""));
                 resp.MakeFromText("{\"res\":503,\"msg\":\"Missing cmd.\"}", MIME_JSON);
                 connection.SendResponse(resp);
                 return true;
@@ -2083,7 +2171,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
             }
             err["msg"] = msg;
             HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)503);
-            resp.AddHeader("access-control-allow-origin", "*");
+            AddAutomationCors(resp, AutomationCorsOrigin(paramMap, ""));
             resp.MakeFromText(err.dump(), MIME_JSON);
             connection.SendResponse(resp);
             return true;
@@ -2095,39 +2183,56 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
         }
     }
 
-    return ProcessAutomation(paths, paramMap, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
-        
-        HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)responseCode);
-        resp.AddHeader("access-control-allow-origin", "*");
-
-        if (accept == MIME_JSON) {
-            if (isJson) {
-                if (jsonKey == "") {
-                    resp.MakeFromText(msg, MIME_JSON);
+    bool answered = false;
+    try {
+        return ProcessAutomation(paths, paramMap, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
+            
+            HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)responseCode);
+            AddAutomationCors(resp, AutomationCorsOrigin(paramMap, paths.empty() ? std::string() : paths[0]));
+    
+            if (accept == MIME_JSON) {
+                if (isJson) {
+                    if (jsonKey == "") {
+                        resp.MakeFromText(msg, MIME_JSON);
+                    } else {
+                        wxString json = "{\"" + jsonKey + "\":" + msg + "}";
+                        resp.MakeFromText(json, MIME_JSON);
+                    }
                 } else {
-                    wxString json = "{\"" + jsonKey + "\":" + msg + "}";
+                    wxString json = "{\"" + jsonKey + "\":\"" + msg + "\"}";
                     resp.MakeFromText(json, MIME_JSON);
                 }
+            } else if (isJson) {
+                resp.MakeFromText(msg, MIME_JSON);
             } else {
-                wxString json = "{\"" + jsonKey + "\":\"" + msg + "\"}";
-                resp.MakeFromText(json, MIME_JSON);
+                resp.MakeFromText(msg, MIME_TEXT);
             }
-        } else if (isJson) {
-            resp.MakeFromText(msg, MIME_JSON);
-        } else {
-            resp.MakeFromText(msg, MIME_TEXT);
-        }
-        // The problem here is the connection may no longer be valid ... but i am not sure how to safely detect this
-        // This means if the client suddenly disconnects then xLights crashes on the SendResponse call as connection and request objects have all been destroyed from under us with no way to know it has happened
-        // adding this check helps but it still has a race condition
-        if (_automationServer->IsConnectionValid(&connection)) {
-            connection.SendResponse(resp);
-            return true;
-        } else {
-            spdlog::warn("Automation did not send result because connection lost.");
-        }
-        return false;
-    });
+            // The problem here is the connection may no longer be valid ... but i am not sure how to safely detect this
+            // This means if the client suddenly disconnects then xLights crashes on the SendResponse call as connection and request objects have all been destroyed from under us with no way to know it has happened
+            // adding this check helps but it still has a race condition
+            answered = true;
+            if (_automationServer->IsConnectionValid(&connection)) {
+                connection.SendResponse(resp);
+                return true;
+            } else {
+                spdlog::warn("Automation did not send result because connection lost.");
+            }
+            return false;
+        });
+    } catch (const std::exception& ex) {
+        // A request must never take the app down; a throw escaping this
+        // handler would.
+        spdlog::error("Automation request '{}' threw: {}", paths.empty() ? std::string() : paths[0], ex.what());
+        if (answered || !_automationServer->IsConnectionValid(&connection)) return true;
+        nlohmann::json err;
+        err["res"] = 500;
+        err["msg"] = std::string("The request failed: ") + ex.what();
+        HttpResponse resp(connection, request, HttpStatus::InternalServerError);
+        AddAutomationCors(resp, AutomationCorsOrigin(paramMap, paths.empty() ? std::string() : paths[0]));
+        resp.MakeFromText(AutomationJsonText(err), MIME_JSON);
+        connection.SendResponse(resp);
+        return true;
+    }
 }
 
 void xLightsFrame::StartAutomationListener()

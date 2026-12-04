@@ -18,8 +18,11 @@
 // ends when the user ends it, the sequence closes, the client ends it, or it
 // sits idle.
 //
-// This is a consent step, not a security boundary: the automation port is
-// local and the legacy edit commands are not gated.
+// A caller that isn't trusted (a web page, another computer; see
+// AutomationCaller.h) can also be allowed as a whole, so it can use the
+// old-style commands, which carry no token: a "caller grant". It lasts until
+// the user ends it or it sits idle, not just for one sequence, because those
+// commands open, close and create sequences.
 
 #include <cstdint>
 #include <functional>
@@ -35,6 +38,9 @@ struct EditSessionRequest {
     std::vector<std::string> rows; // empty = the whole sequence
     std::string sequenceFile;
     int64_t createdMS = 0;
+    std::string callerId;          // who sent it (AutomationCaller::id)
+    std::string callerDescription; // for the user: "A web page at https://x"
+    bool callerGrant = false;      // asks to allow the caller as a whole, not a session
 };
 
 struct EditSession {
@@ -43,9 +49,16 @@ struct EditSession {
     std::string purpose;
     std::vector<std::string> rows;
     std::string sequenceFile;
+    std::string callerId;
     int64_t createdMS = 0;
     int64_t lastUsedMS = 0;
     int edits = 0;
+};
+
+struct CallerGrant {
+    std::string callerId;
+    std::string description;
+    int64_t lastUsedMS = 0;
 };
 
 class SeqAutomationSessions {
@@ -61,6 +74,21 @@ public:
     static constexpr int64_t kDefaultIdleMS = 30LL * 60 * 1000;
     static constexpr int64_t kPendingMS = 10LL * 60 * 1000;
     static constexpr size_t kMaxPending = 8;
+    // Per caller, so one caller can't fill the queue for everyone. A remote
+    // computer gets this for all its caller ids together (AutomationCallerPeer),
+    // and a decline holds against all of them.
+    static constexpr size_t kMaxPendingPerCaller = 2;
+    // After the user declines a caller, it isn't asked about again for this long.
+    static constexpr int64_t kDeclinedMS = 10LL * 60 * 1000;
+
+    enum class CallerAccess {
+        Allowed,  // the caller has a grant
+        Asked,    // a new request was made: show it to the user (requestId)
+        Waiting,  // the user hasn't answered the earlier request yet
+        Declined, // the user declined recently
+        TooMany,  // too many requests are waiting
+        Shared    // the caller can't be told apart from other pages (IsSharedAutomationCallerId)
+    };
 
     explicit SeqAutomationSessions(int64_t idleMS = kDefaultIdleMS) : _idleMS(idleMS) {}
 
@@ -68,7 +96,8 @@ public:
     // A new request; its id, or "" when too many are already waiting (in all,
     // or from this caller) or the user declined this caller recently (`why`).
     std::string Request(const std::string& client, const std::string& purpose, const std::vector<std::string>& rows,
-                        const std::string& sequenceFile, int64_t nowMS);
+                        const std::string& sequenceFile, int64_t nowMS, const std::string& callerId = {},
+                        const std::string& callerDescription = {}, RequestRefusal* why = nullptr);
     const EditSessionRequest* FindRequest(const std::string& id) const;
     // The oldest request still waiting for the user, if any.
     std::optional<EditSessionRequest> NextPending(int64_t nowMS);
@@ -78,7 +107,20 @@ public:
 
     // The user's answer. Approve may narrow the rows (empty = as requested).
     bool Approve(const std::string& id, int64_t nowMS, const std::vector<std::string>* rows = nullptr);
-    bool Deny(const std::string& id);
+    // With nowMS (the user's answer), a web page or another computer isn't
+    // asked about again for kDeclinedMS; without it (the app couldn't ask)
+    // nothing is held against the caller.
+    bool Deny(const std::string& id, int64_t nowMS = -1);
+
+    // Whether an untrusted caller may use the old-style commands now. With no
+    // grant, makes one request for it (Asked, with `requestId` set) and then
+    // answers Waiting or Declined until the user decides or the request lapses.
+    CallerAccess CheckCaller(const std::string& callerId, const std::string& description, int64_t nowMS, std::string& requestId);
+    // A grant, or a live session the caller requested: may read replies (CORS).
+    bool CallerHasAccess(const std::string& callerId, int64_t nowMS);
+    // Whether the caller has a grant (refreshing its idle timer); never asks.
+    bool UseGrant(const std::string& callerId, int64_t nowMS);
+    std::vector<CallerGrant> ActiveGrants(int64_t nowMS);
 
     Status Poll(const std::string& id, int64_t nowMS);
 
@@ -88,7 +130,9 @@ public:
     // The live session for `token`, or nullptr; doesn't refresh it.
     EditSession* Find(const std::string& token);
     bool End(const std::string& token);
-    void EndAll();
+    void EndAll(); // sessions, grants and waiting requests
+    // The sequence closed: its sessions and the requests for them end; caller grants stay.
+    void EndSequenceSessions();
     std::vector<EditSession> Active(int64_t nowMS);
     bool HasActive(int64_t nowMS) { return !Active(nowMS).empty(); }
 
@@ -111,6 +155,8 @@ private:
     int64_t _idleMS;
     std::map<std::string, RequestEntry> _requests;
     std::map<std::string, EditSession> _sessions;
+    std::map<std::string, CallerGrant> _grants;            // by caller id
+    std::map<std::string, int64_t> _declinedUntil;         // by caller id
 };
 
 std::string NewSessionSecret(); // 128 random bits as 32 hex digits

@@ -831,6 +831,7 @@
 		<Unit filename="../src-ui-wx/automation/PythonRunner.h" />
 		<Unit filename="../src-ui-wx/automation/AutomationConsent.cpp" />
 		<Unit filename="../src-ui-wx/automation/AutomationConsent.h" />
+		<Unit filename="../src-ui-wx/automation/AutomationRequestCaller.h" />
 		<Unit filename="../src-ui-wx/automation/LuaRunner.cpp" />
 		<Unit filename="../src-ui-wx/automation/LuaRunner.h" />
 		<Unit filename="../src-ui-wx/automation/automation.cpp" />
@@ -1598,6 +1599,8 @@
 		<Unit filename="../src-core/render/SeqAutomationBatch.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayers.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationQuery.cpp" />
+		<Unit filename="../src-core/render/AutomationCaller.cpp" />
+		<Unit filename="../src-core/render/AutomationCaller.h" />
 		<Unit filename="../src-core/render/SeqAutomationConsent.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsentCommands.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsent.h" />

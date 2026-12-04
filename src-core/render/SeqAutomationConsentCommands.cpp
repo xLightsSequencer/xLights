@@ -8,6 +8,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include "AutomationCaller.h"
 #include "SeqAutomationConsent.h"
 #include "SeqAutomationInternal.h"
 
@@ -17,8 +18,11 @@ namespace {
 
 SeqAutomationResult CmdRequestEditSession(ISeqAutomationHost& host, const nlohmann::json& args) {
     std::string err;
-    const std::string client = StringOr(args, "client", "", err);
-    const std::string purpose = StringOr(args, "purpose", "", err);
+    // Both are shown in the approval prompt as sent; a line break there could
+    // fake a line of the prompt's own (another "Request from:").
+    auto plain = [](const std::string& s) { return PlainPromptText(s); };
+    const std::string client = plain(StringOr(args, "client", "", err));
+    const std::string purpose = plain(StringOr(args, "purpose", "", err));
     auto rows = GetStringList(args, "rows", err);
     if (!err.empty()) return BadArgs(err);
     if (client.empty()) return BadArgs("'client' is required: the name the user will see (e.g. \"Claude\").");
@@ -41,12 +45,21 @@ SeqAutomationResult CmdRequestEditSession(ISeqAutomationHost& host, const nlohma
         body["msg"] = "Edits from this caller don't need an edit session.";
         return Ok(body);
     }
+    if (IsSharedAutomationCallerId(host.CallerId())) {
+        return Error(403, "This caller (" + host.CallerDescription() +
+                              ") can't be told apart from other web pages, so xLights won't ask the user about it. Serve the page from its own address.");
+    }
     SeqAutomationSessions* sessions = host.Sessions();
     if (sessions == nullptr) {
         return Error(503, "This app can't ask the user for approval.");
     }
-    const std::string id = sessions->Request(client, purpose, rowList, host.SequenceFile(), host.NowMS());
+    SeqAutomationSessions::RequestRefusal why = SeqAutomationSessions::RequestRefusal::None;
+    const std::string id = sessions->Request(client, purpose, rowList, host.SequenceFile(), host.NowMS(), host.CallerId(),
+                                             host.CallerDescription(), &why);
     if (id.empty()) {
+        if (why == SeqAutomationSessions::RequestRefusal::Declined) {
+            return Error(403, "The user declined an edit request from you recently; try again in a few minutes.");
+        }
         return Refused("Too many edit-session requests are waiting for the user; try again later.");
     }
     const EditSessionRequest* req = sessions->FindRequest(id);

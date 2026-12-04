@@ -554,6 +554,15 @@ SeqAutomationResult CmdBreakdownLyrics(ISeqAutomationHost& host, const nlohmann:
 
 // ---- renameTimingTrack / deleteTimingTrack ------------------------------
 
+static bool SameSettings(const SettingsMap& a, const SettingsMap& b) {
+    if (a.size() != b.size()) return false;
+    auto ib = b.begin();
+    for (auto ia = a.begin(); ia != a.end(); ++ia, ++ib) {
+        if (ia->first != ib->first || (const std::string&)ia->second != (const std::string&)ib->second) return false;
+    }
+    return true;
+}
+
 SeqAutomationResult CmdRenameTimingTrack(ISeqAutomationHost& host, const nlohmann::json& args) {
     std::string err;
     auto track = GetString(args, "track", err);
@@ -567,9 +576,56 @@ SeqAutomationResult CmdRenameTimingTrack(ISeqAutomationHost& host, const nlohman
     if (*name != *track && FindRow(host, *name) != nullptr) {
         return Refused("'" + *name + "' already exists.");
     }
+    // The rename rewrites the effects that name the track, on whatever row
+    // they are, in one command the session check can't see inside. So in a
+    // session limited to some rows, note every effect outside them that has
+    // a setting naming the track (each effect type picks its own keys), and
+    // refuse (rolling back) if the rename changed any of them.
+    std::vector<std::pair<Effect*, SettingsMap>> outside;
+    if (const auto& allowed = host.SessionRows(); !allowed.empty()) {
+        std::set<Element*> ok;
+        for (const auto& a : allowed) {
+            Element* el = FindRow(host, a);
+            if (el == nullptr) continue;
+            ok.insert(el);
+            if (auto* me = dynamic_cast<ModelElement*>(el)) {
+                for (int i = 0; i < me->GetSubModelAndStrandCount(); ++i) ok.insert(me->GetSubModel(i));
+            }
+        }
+        auto note = [&](Element* row, EffectLayer* layer) {
+            if (ok.count(row) != 0) return;
+            for (Effect* e : layer->GetAllEffects()) {
+                for (const auto& kv : e->GetSettings()) {
+                    if ((const std::string&)kv.second == *track) {
+                        outside.emplace_back(e, e->GetSettings());
+                        break;
+                    }
+                }
+            }
+        };
+        for (Element* row : AllRows(host, false, false)) {
+            for (size_t l = 0; l < row->GetEffectLayerCount(); ++l) note(row, row->GetEffectLayer((int)l));
+            if (auto* me = dynamic_cast<ModelElement*>(row)) {
+                for (int i = 0; i < me->GetSubModelAndStrandCount(); ++i) {
+                    SubModelElement* sub = me->GetSubModel(i);
+                    if (sub == nullptr) continue;
+                    for (size_t l = 0; l < sub->GetEffectLayerCount(); ++l) note(sub, sub->GetEffectLayer((int)l));
+                    if (auto* st = dynamic_cast<StrandElement*>(sub)) {
+                        for (int n = 0; n < st->GetNodeLayerCount(); ++n) note(st, st->GetNodeLayer(n));
+                    }
+                }
+            }
+        }
+    }
     return RunEdit(host, LabelOr(args, "Rename Timing Track"), true, [&]() -> SeqAutomationResult {
         if (*name != *track && !ElementEdits::RenameTimingTrack(Seq(host), *track, *name)) {
             return Refused("Could not rename '" + *track + "'.");
+        }
+        for (const auto& [e, before] : outside) {
+            if (!SameSettings(e->GetSettings(), before)) {
+                return Refused("Effects on '" + e->GetParentEffectLayer()->GetParentElement()->GetFullName() +
+                               "', outside the edit session's rows, use '" + *track + "'; renaming it would change them. Nothing was changed.");
+            }
         }
         nlohmann::json body;
         body["track"] = *name;

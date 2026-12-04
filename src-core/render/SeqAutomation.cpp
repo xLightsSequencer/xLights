@@ -790,10 +790,13 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
         if (args.contains("session") && args["session"].is_string()) {
             token = args["session"].get<std::string>();
         }
-        std::string why;
-        session = sessions->Use(token, host.SequenceFile(), host.NowMS(), why);
-        if (session == nullptr) {
-            return SeqAuto::Error(401, why);
+        // A caller the user allowed as a whole needs no session.
+        if (!(token.empty() && sessions->UseGrant(host.CallerId(), host.NowMS()))) {
+            std::string why;
+            session = sessions->Use(token, host.SequenceFile(), host.NowMS(), why);
+            if (session == nullptr) {
+                return SeqAuto::Error(401, why);
+            }
         }
     }
     std::optional<SessionRowWatcher> watcher;
@@ -804,6 +807,11 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
         }
         watcher.emplace(host, session->rows);
     }
+    host.SetSessionRows(session != nullptr ? session->rows : std::vector<std::string>());
+    // The handler may end sessions (or the sequence may close), so count the
+    // edit against the session found again by its token afterwards.
+    const std::string sessionToken = session != nullptr ? session->token : std::string();
+    session = nullptr;
     UndoManager& undo = SeqAuto::Seq(host).get_undo_mgr();
     const uint64_t historyBefore = undo.GetHistorySerial();
     // A failed edit leaves the document as it was (RunEdit and the watcher
@@ -870,8 +878,11 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
         undo.RestoreRedo(std::move(*redo));
     }
     redo.reset();
-    if (session != nullptr && r.code < 400) {
-        ++session->edits;
+    host.SetSessionRows({});
+    if (!sessionToken.empty() && r.code < 400) {
+        if (EditSession* s = host.Sessions() != nullptr ? host.Sessions()->Find(sessionToken) : nullptr) {
+            ++s->edits;
+        }
     }
     if (!r.body.is_object()) {
         r.body = nlohmann::json::object();

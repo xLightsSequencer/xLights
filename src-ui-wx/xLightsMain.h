@@ -1316,6 +1316,7 @@ public:
 
     HttpServer* _automationServer = nullptr;
     int _xFadePort = 0;
+    int _automationApproval = 0; // AutomationApproval
 
     [[nodiscard]] bool IsRenderBell() const { return _renderBellEnabled; }
     void SetRenderBell(bool b) { _renderBellEnabled = b; }
@@ -1332,6 +1333,9 @@ public:
                                                     int responseCode,
                                                     bool msgIsJSON)> &sendResponse);
     [[nodiscard]] std::string ProcessxlDoAutomation(const std::string& msg);
+    // The access-control-allow-origin value for a reply to the caller marked in
+    // `params` (see MarkAutomationCaller), or "" for none.
+    [[nodiscard]] std::string AutomationCorsOrigin(const std::map<std::string, std::string>& params, const std::string& cmd);
     [[nodiscard]] std::string FindSequence(const std::string& seq);
 
     void CollectUserEmail();
@@ -1420,6 +1424,8 @@ public:
 
     int XFadePort() const { return _xFadePort; }
     void SetXFadePort(int i);
+    int AutomationApprovalMode() const { return _automationApproval; }
+    void SetAutomationApprovalMode(int mode);
 
     bool E131Sync() const {return me131Sync;}
     void SetE131Sync(bool b);
