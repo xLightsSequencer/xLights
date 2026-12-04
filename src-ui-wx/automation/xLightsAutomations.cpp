@@ -18,6 +18,7 @@
 #include "render/SeqAutomation.h"
 #include "render/SeqAutomationInternal.h"
 #include "../app-shell/Collaboration.h"
+#include "AutomationConsent.h"
 #include "render/SequenceMediaCommands.h"
 #include "render/FSEQFile.h"
 #include "render/SeqMediaMigration.h"
@@ -67,7 +68,10 @@ namespace {
 // from the desktop frame.
 class FrameSeqAutomationHost : public ISeqAutomationHost {
 public:
-    explicit FrameSeqAutomationHost(xLightsFrame& f) : _f(f) {}
+    // requireConsent: the request came over the network (not from a script
+    // the user runs inside xLights), so edits need an approved session.
+    explicit FrameSeqAutomationHost(xLightsFrame& f, bool requireConsent = false) :
+        _f(f), _requireConsent(requireConsent) {}
     xLightsShowContext& Show() override { return _f; }
     bool HasOpenSequence() const override { return _f.CurrentSeqXmlFile != nullptr; }
     int SequenceDurationMS() const override {
@@ -106,9 +110,20 @@ public:
         DesktopCollab* c = _f.GetCollab();
         return c != nullptr && c->Controller().GetRole() == Collab::CollabController::Role::Client;
     }
+    bool RequiresConsent() const override { return _requireConsent; }
+    SeqAutomationSessions* Sessions() override {
+        DesktopAutomationConsent* c = _f.GetAutomationConsent();
+        return c != nullptr ? &c->Sessions() : nullptr;
+    }
+    bool PromptForConsent(const EditSessionRequest& request) override {
+        DesktopAutomationConsent* c = _f.GetAutomationConsent();
+        return c != nullptr && c->Prompt(request);
+    }
+    int64_t NowMS() const override { return DesktopAutomationConsent::NowMS(); }
 
 private:
     xLightsFrame& _f;
+    bool _requireConsent;
 };
 
 // The arguments of a request as one JSON object: the untouched object the
@@ -162,6 +177,9 @@ static std::map<std::string, std::string> ParseParams(const wxString &params) {
         if (idx != std::string::npos) {
             value = np2.substr(idx + 1);
             np2 = np2.substr(0, idx);
+        }
+        if (!np2.empty() && np2[0] == '_') {
+            continue; // reserved for xLights' own markers (_METHOD, _DATA, _JSON, _INPROCESS)
         }
         p[np2] = wxURI::Unescape(value);
     }
@@ -242,7 +260,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         return sendResponse("xLights is busy (" + SequenceBusyReason() + "); try again when it has finished.", "msg", 503, false);
     }
     if (FindSeqAutomationCommand(cmd) != nullptr) {
-        FrameSeqAutomationHost host(*this);
+        FrameSeqAutomationHost host(*this, params["_INPROCESS"] != "1");
         auto r = RunSeqAutomation(host, cmd, AutomationArgs(params));
         if (r) {
             return sendResponse(AutomationJsonText(r->body), "", r->code, true);
@@ -2165,6 +2183,7 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
                 paramMap["_METHOD"] = "POST";
             }
             paramMap["_JSON"] = val.dump();
+            paramMap["_INPROCESS"] = "1";
 
             std::string result;
             bool processed = ProcessAutomation(paths, paramMap, [&](const std::string &msg,

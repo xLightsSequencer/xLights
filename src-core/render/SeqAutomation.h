@@ -21,6 +21,7 @@
 // leaves the sequence and the undo stack as they were. The command reference
 // for users is documentation/xlDo Commands.txt.
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -29,6 +30,8 @@
 
 class xLightsShowContext;
 class PhonemeDictionary;
+class SeqAutomationSessions;
+struct EditSessionRequest;
 
 class ISeqAutomationHost {
 public:
@@ -52,6 +55,19 @@ public:
     // remove effects, layers or rows are refused (the host would re-issue the
     // ids).
     virtual bool IsCollabClient() const { return false; }
+
+    // Consent (SeqAutomationConsent.h). When RequiresConsent(), every command
+    // that edits needs "session": a token from an approved edit session.
+    // Sessions() is the app's session table (nullptr: the host can't ask).
+    virtual bool RequiresConsent() const { return false; }
+    virtual SeqAutomationSessions* Sessions() { return nullptr; }
+    // Show the user the request (without blocking; the client polls). False
+    // when the host has no way to ask.
+    virtual bool PromptForConsent(const EditSessionRequest& request) {
+        (void)request;
+        return false;
+    }
+    virtual int64_t NowMS() const;
 };
 
 struct SeqAutomationResult {

@@ -16,6 +16,7 @@
 #include "render/Element.h"
 #include "render/HeadlessRenderContext.h"
 #include "render/SeqAutomation.h"
+#include "render/SeqAutomationConsent.h"
 #include "render/SeqAutomationInternal.h"
 #include "render/SequenceCommands.h"
 #include "render/SequenceElements.h"
@@ -66,6 +67,13 @@ struct TestHost : ISeqAutomationHost {
     int afterEdits = 0;
     bool lastRowsChanged = false;
     int undoRedoCalls = 0;
+    // Consent
+    bool requireConsent = false;
+    bool canPrompt = true;
+    SeqAutomationSessions* sessions = nullptr;
+    std::vector<std::string> prompted; // request ids shown to the "user"
+    int64_t now = 1000000;
+    std::string sequenceFile = "/show/Test.xsq";
 
     explicit TestHost(HeadlessRenderContext& c) : ctx(c) {}
     xLightsShowContext& Show() override { return ctx; }
@@ -82,6 +90,15 @@ struct TestHost : ISeqAutomationHost {
     }
     PhonemeDictionary* Phonemes() override { return phonemes; }
     bool IsCollabClient() const override { return collabClient; }
+    std::string SequenceFile() const override { return sequenceFile; }
+    bool RequiresConsent() const override { return requireConsent; }
+    SeqAutomationSessions* Sessions() override { return sessions; }
+    bool PromptForConsent(const EditSessionRequest& request) override {
+        if (!canPrompt) return false;
+        prompted.push_back(request.id);
+        return true;
+    }
+    int64_t NowMS() const override { return now; }
 };
 
 struct AutoRenderContext : HeadlessRenderContext {

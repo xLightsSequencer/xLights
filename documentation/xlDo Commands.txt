@@ -604,6 +604,19 @@ Edit > Undo, with the "label" you pass or a default), redraws the grid and rende
 all-or-nothing: if any part fails nothing changes. They are also MCP tools (POST /mcp, tools/list gives
 each one's JSON schema). Arguments may be nested JSON (arrays, objects).
 
+Approval (edit sessions)
+    Over the network (REST, xlDoAutomation, MCP) every command below that changes the sequence needs
+    the user's approval. Scripts run inside xLights (Lua) don't.
+    {"cmd":"requestEditSession","client":"Claude","purpose":"Align the arches","rows":["Arch 1","Arch 2"]}
+        -> {"request":"<id>","status":"pending"}; xLights asks the user. "rows" (optional) limits the session.
+    {"cmd":"getEditSession","request":"<id>"}
+        -> status pending | approved | denied | expired; when approved, "session":"<token>".
+    Then pass "session":"<token>" with each edit. Without it the edit answers 401.
+    {"cmd":"endEditSession","session":"<token>"}
+    A session ends when the user picks Tools > End Automation Edit Sessions, the sequence closes, the
+    client ends it, or after 30 idle minutes. A row-limited session can't change other rows (409) and
+    can't use undo / redo.
+
 Conventions
     Times are milliseconds and snap to the sequence's frames unless "snap":false.
     Rows are full names: "Arch 1", "Arch 1/Left" (submodel), "Arch 1/Strand 2", or a timing track name.

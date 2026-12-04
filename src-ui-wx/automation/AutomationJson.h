@@ -40,7 +40,8 @@ inline std::string BuildAutomationResponseJson(int responseCode, const std::stri
 inline void FlattenAutomationParams(const nlohmann::json& obj, std::map<std::string, std::string>& paramMap) {
     if (!obj.is_object()) return;
     for (auto& [mn, v] : obj.items()) {
-        if (mn == "cmd") continue;
+        // "_..." keys are set by xLights itself (_METHOD, _DATA, _JSON, _INPROCESS); a caller must not supply them.
+        if (mn == "cmd" || (!mn.empty() && mn[0] == '_')) continue;
         if (v.is_string()) {
             paramMap[mn] = v.get<std::string>();
         } else if (v.is_number_integer()) {

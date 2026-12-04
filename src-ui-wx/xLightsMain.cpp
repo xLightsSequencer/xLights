@@ -119,6 +119,7 @@
 #include "utils/ShowPresence.h"
 #include "utils/ShowFileWatcher.h"
 #include "app-shell/Collaboration.h"
+#include "automation/AutomationConsent.h"
 #include "render/ShowFileLiveMerge.h"
 #include "utils/ShowFileGuard.h"
 #include "utils/ShowGuid.h"
@@ -1617,6 +1618,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     CreateShowFileBanner();
     _collab = std::make_unique<DesktopCollab>(this);
     _collab->CreateUI(MenuFile, MenuItem_File_Close_Sequence);
+    _automationConsent = std::make_unique<DesktopAutomationConsent>(this);
+    _automationConsent->CreateUI(Menu1);
     StatusBarSizer->AddGrowableCol(1, 2);
     StatusBarSizer->AddGrowableCol(3, 1);
     ProgressBar->Connect(wxEVT_LEFT_DOWN, (wxObjectEventFunction)&xLightsFrame::OnProgressBarDoubleClick, nullptr, this);

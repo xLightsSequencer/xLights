@@ -125,6 +125,7 @@ class aiBase;
 class BaseSerializingVisitor;
 class ShowFileWatcher;
 class DesktopCollab;
+class DesktopAutomationConsent;
 namespace ShowFileLiveMerge { class Incoming; struct LocalFile; struct Applied; }
 namespace Collab { struct LayoutFiles; struct LayoutApplied; }
 class CopyFormat1;
@@ -648,6 +649,7 @@ public:
 
     // Live collaboration (app-shell/Collaboration.cpp).
     DesktopCollab* GetCollab() { return _collab.get(); }
+    DesktopAutomationConsent* GetAutomationConsent() { return _automationConsent.get(); }
     // Why the open sequence's settings can't be changed now; empty when they can.
     std::string SequenceSettingsFreezeReason() const;
     // Why `action` ("upload to controllers") is refused here: only the
@@ -1691,6 +1693,7 @@ public:
     std::unique_ptr<ShowFileWatcher> _showFileWatcher;
     // Live collaboration (app-shell/Collaboration.cpp).
     std::unique_ptr<DesktopCollab> _collab;
+    std::unique_ptr<DesktopAutomationConsent> _automationConsent;
     // Menu help texts as built, put back once a session no longer refuses
     // the item (UpdateLayoutLockState shows the refusal in their place).
     std::map<wxMenuItem*, wxString> _unlockedMenuHelp;

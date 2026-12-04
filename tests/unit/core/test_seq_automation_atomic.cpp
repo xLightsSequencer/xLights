@@ -101,6 +101,29 @@ TEST_CASE("timing marks are capped", "[automation][atomic]") {
     REQUIRE(r.body["msg"].get<std::string>().find("at most") != std::string::npos);
 }
 
+namespace {
+
+struct SessionFixture : AutoFixture {
+    SeqAutomationSessions table;
+    SessionFixture() {
+        host.sessions = &table;
+        host.requireConsent = true;
+    }
+    std::string Approved(const json& rows, bool layout = false) {
+        json args = { { "client", "Claude" }, { "purpose", "test" }, { "rows", rows }, { "layout", layout } };
+        auto r = Run("requestEditSession", args);
+        REQUIRE(r.code == 200);
+        const std::string id = r.body["request"];
+        REQUIRE(table.Approve(id, host.now));
+        return Run("getEditSession", { { "request", id } }).body["session"];
+    }
+    json AddOn(const std::string& row, int start, int end) {
+        return { { "op", "add" }, { "row", row }, { "layer", 0 }, { "name", "On" }, { "start", start }, { "end", end } };
+    }
+};
+
+} // namespace
+
 TEST_CASE("an unknown effect type is refused on submodel layers too", "[automation][atomic]") {
     AutoFixture f;
     auto* grid = dynamic_cast<ModelElement*>(f.se.GetElement("Grid"));
@@ -187,4 +210,19 @@ TEST_CASE("undo reports success when a redirect performed the step", "[automatio
     CHECK(r.body["undone"].size() == 1);
 
     f.Undo().SetRedirect(nullptr);
+}
+
+TEST_CASE("a row-limited session edit outside its rows is never published", "[automation][atomic]") {
+    SessionFixture f;
+    const std::string token = f.Approved(json::array({ "Grid" }));
+    CountingObserver obs;
+    f.se.GetCommandExecutor().AddObserver(&obs);
+    const std::string before = f.Describe();
+    const auto undoBefore = f.Undoable();
+    auto r = f.Run("editEffects", { { "session", token }, { "ops", json::array({ f.AddOn("Grid", 2000, 3000), f.AddOn("Line", 0, 1000) }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 409);
+    f.RequireNoChange(r, before, undoBefore);
+    REQUIRE(obs.applied == 0);
+    f.se.GetCommandExecutor().RemoveObserver(&obs);
 }

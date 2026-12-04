@@ -43,7 +43,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Automation (xlDo, MCP, Lua) can edit the open sequence live, each command one undo
                                  step: read and write timing tracks and lyrics, add / change / move / delete many
                                  effects at once, insert and delete layers, clear a time range, find effects by row,
-                                 type or time, and undo / redo. Effects are identified by a stable id
+                                 type or time, and undo / redo. Effects are identified by a stable id. Edits sent
+                                 over the network need the user's approval first (an edit session, optionally
+                                 limited to some rows; Tools > End Automation Edit Sessions stops it)
     -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open, and
                                  "force" / "promptIssues" in a JSON body are honoured
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries

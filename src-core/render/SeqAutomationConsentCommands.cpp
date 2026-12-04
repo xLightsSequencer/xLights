@@ -1,0 +1,135 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "SeqAutomationConsent.h"
+#include "SeqAutomationInternal.h"
+
+namespace SeqAuto {
+
+namespace {
+
+SeqAutomationResult CmdRequestEditSession(ISeqAutomationHost& host, const nlohmann::json& args) {
+    std::string err;
+    const std::string client = StringOr(args, "client", "", err);
+    const std::string purpose = StringOr(args, "purpose", "", err);
+    auto rows = GetStringList(args, "rows", err);
+    if (!err.empty()) return BadArgs(err);
+    if (client.empty()) return BadArgs("'client' is required: the name the user will see (e.g. \"Claude\").");
+    if (client.size() > 64) return BadArgs("'client' must be at most 64 characters.");
+    if (purpose.size() > 500) return BadArgs("'purpose' must be at most 500 characters.");
+    std::vector<std::string> rowList = rows ? *rows : std::vector<std::string>{};
+    std::vector<std::string> missing;
+    for (const auto& r : rowList) {
+        if (FindRow(host, r) == nullptr) missing.push_back(r);
+    }
+    if (!missing.empty()) {
+        std::string list;
+        for (const auto& m : missing) list += (list.empty() ? "" : ", ") + m;
+        return NotFound("No such rows: " + list + ".");
+    }
+
+    if (!host.RequiresConsent()) {
+        nlohmann::json body;
+        body["status"] = "notRequired";
+        body["msg"] = "Edits from this caller don't need an edit session.";
+        return Ok(body);
+    }
+    SeqAutomationSessions* sessions = host.Sessions();
+    if (sessions == nullptr) {
+        return Error(503, "This app can't ask the user for approval.");
+    }
+    const std::string id = sessions->Request(client, purpose, rowList, host.SequenceFile(), host.NowMS());
+    if (id.empty()) {
+        return Refused("Too many edit-session requests are waiting for the user; try again later.");
+    }
+    const EditSessionRequest* req = sessions->FindRequest(id);
+    if (req == nullptr || !host.PromptForConsent(*req)) {
+        sessions->Deny(id);
+        return Error(503, "This app can't ask the user for approval.");
+    }
+    nlohmann::json body;
+    body["request"] = id;
+    body["status"] = "pending";
+    body["msg"] = "Waiting for the user to approve this in xLights. Poll getEditSession with this request id every few seconds.";
+    return Ok(body);
+}
+
+SeqAutomationResult CmdGetEditSession(ISeqAutomationHost& host, const nlohmann::json& args) {
+    std::string err;
+    const std::string id = StringOr(args, "request", "", err);
+    if (!err.empty()) return BadArgs(err);
+    if (id.empty()) return BadArgs("'request' is required (the id requestEditSession returned).");
+    SeqAutomationSessions* sessions = host.Sessions();
+    if (sessions == nullptr) return NotFound("No such edit-session request.");
+    SeqAutomationSessions::Status st = sessions->Poll(id, host.NowMS());
+    if (st.state == SeqAutomationSessions::State::Unknown) return NotFound("No such edit-session request.");
+    nlohmann::json body;
+    body["status"] = SessionStateName(st.state);
+    switch (st.state) {
+    case SeqAutomationSessions::State::Approved:
+        body["session"] = st.token;
+        body["msg"] = "Approved. Pass \"session\" with every edit command. The session ends when the user ends it, the "
+                      "sequence closes, you call endEditSession, or it is idle for 30 minutes.";
+        body["rows"] = st.rows;
+        break;
+    case SeqAutomationSessions::State::Pending:
+        body["msg"] = "Still waiting for the user.";
+        break;
+    case SeqAutomationSessions::State::Denied:
+        body["msg"] = "The user declined.";
+        break;
+    case SeqAutomationSessions::State::Expired:
+        body["msg"] = "The request or its session has ended; request a new one if needed.";
+        break;
+    case SeqAutomationSessions::State::Unknown:
+        break;
+    }
+    return Ok(body);
+}
+
+SeqAutomationResult CmdEndEditSession(ISeqAutomationHost& host, const nlohmann::json& args) {
+    std::string err;
+    const std::string token = StringOr(args, "session", "", err);
+    if (!err.empty()) return BadArgs(err);
+    if (token.empty()) return BadArgs("'session' is required.");
+    SeqAutomationSessions* sessions = host.Sessions();
+    nlohmann::json body;
+    body["ended"] = sessions != nullptr && sessions->End(token);
+    return Ok(body);
+}
+
+} // namespace
+
+void RegisterConsentCommands(std::vector<SeqAutomationCommand>& out) {
+    out.push_back({ "requestEditSession",
+                    "Ask the user for permission to edit the open sequence. Call this before any command that changes the "
+                    "sequence; xLights shows the request to the user. Then poll getEditSession until it is approved and pass "
+                    "the returned \"session\" token with every edit. Optionally limit the request to some rows.",
+                    nlohmann::json::parse(R"({"type":"object","properties":{
+                        "client":{"type":"string","description":"Your name as the user should see it, e.g. \"Claude\"."},
+                        "purpose":{"type":"string","description":"One sentence on what you are going to do."},
+                        "rows":{"type":"array","items":{"type":"string"},"description":"Only these rows (full names) may be changed. Omit for the whole sequence."}},
+                        "required":["client"]})"),
+                    &CmdRequestEditSession, false, false, true });
+    out.push_back({ "getEditSession",
+                    "Check an edit-session request: pending, approved (with the \"session\" token), denied or expired.",
+                    nlohmann::json::parse(R"({"type":"object","properties":{
+                        "request":{"type":"string","description":"The id requestEditSession returned."}},
+                        "required":["request"]})"),
+                    &CmdGetEditSession, false, false, false });
+    out.push_back({ "endEditSession",
+                    "End your edit session when you are done editing.",
+                    nlohmann::json::parse(R"({"type":"object","properties":{
+                        "session":{"type":"string","description":"The session token."}},
+                        "required":["session"]})"),
+                    &CmdEndEditSession, false, false, false });
+}
+
+} // namespace SeqAuto

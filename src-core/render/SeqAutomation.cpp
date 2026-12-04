@@ -10,6 +10,7 @@
 
 #include "SeqAutomation.h"
 #include "SeqAutomationInternal.h"
+#include "SeqAutomationConsent.h"
 
 #include "CommandExecutor.h"
 #include "Effect.h"
@@ -18,6 +19,7 @@
 #include "SequenceElements.h"
 #include "UndoManager.h"
 #include "xLightsShowContext.h"
+#include "../collab/CollabRoles.h"
 #include "../models/ModelGroup.h"
 #include "../models/ModelManager.h"
 #include "../utils/UtilClasses.h"
@@ -27,8 +29,14 @@
 #include <cerrno>
 #include <filesystem>
 #include <limits>
+#include <chrono>
 #include <cmath>
+#include <set>
 #include <cstdlib>
+
+int64_t ISeqAutomationHost::NowMS() const {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 bool ISeqAutomationHost::UndoRedo(bool redo) {
     UndoManager& undo = Show().GetSequenceElements().get_undo_mgr();
@@ -547,13 +555,19 @@ bool RollBackLastStep(ISeqAutomationHost& host, bool rowsChanged, SeqAutomationR
     return undone;
 }
 
+namespace {
+// Set by RunSeqAutomation while an edit session limits rows: returns the
+// refusal text once an edit has touched a row outside the session.
+thread_local const std::function<std::string()>* g_editVeto = nullptr;
+} // namespace
+
 SeqAutomationResult RunEdit(ISeqAutomationHost& host, const std::string& label, bool rowsChanged,
                             const std::function<SeqAutomationResult()>& body) {
     SequenceElements& se = Seq(host);
     UndoManager& undo = se.get_undo_mgr();
     const uint64_t before = undo.GetHistorySerial();
     SeqAutomationResult r;
-    // A failed edit is closed without telling the observers (the
+    // A failed or vetoed edit is closed without telling the observers (the
     // collaboration session among them), so nothing is published and the
     // rollback below is local: it can't reach the user's own earlier steps.
     {
@@ -563,6 +577,11 @@ SeqAutomationResult RunEdit(ISeqAutomationHost& host, const std::string& label, 
         } catch (const std::exception& ex) {
             spdlog::error("Automation edit '{}' threw: {}", label, ex.what());
             r = Error(500, label + " failed: " + ex.what());
+        }
+        if (r.code < 400 && g_editVeto != nullptr) {
+            if (std::string why = (*g_editVeto)(); !why.empty()) {
+                r = Refused(why);
+            }
         }
         if (r.code >= 400) {
             batch.Abort();
@@ -636,6 +655,16 @@ const std::vector<SeqAutomationCommand>& SeqAutomationCommands() {
         SeqAuto::RegisterBatchCommands(t);
         SeqAuto::RegisterLayerCommands(t);
         SeqAuto::RegisterQueryCommands(t);
+        SeqAuto::RegisterConsentCommands(t);
+        for (auto& c : t) {
+            if (!c.edits) continue;
+            if (!c.inputSchema.is_object()) c.inputSchema = nlohmann::json::object();
+            if (!c.inputSchema.contains("properties")) c.inputSchema["properties"] = nlohmann::json::object();
+            nlohmann::json prop = nlohmann::json::object();
+            prop["type"] = "string";
+            prop["description"] = "The edit-session token from requestEditSession / getEditSession (required when xLights asks the user to approve edits).";
+            c.inputSchema["properties"]["session"] = prop;
+        }
         return t;
     }();
     return table;
@@ -647,6 +676,82 @@ const SeqAutomationCommand* FindSeqAutomationCommand(const std::string& name) {
     }
     return nullptr;
 }
+
+namespace {
+// Watches what an edit for a row-limited session writes. The executor's edit
+// methods aren't gated, so instead the commands are checked as they are
+// recorded and a step that wrote any other row is undone afterwards.
+class SessionRowWatcher : public ICommandObserver {
+public:
+    SessionRowWatcher(ISeqAutomationHost& host, const std::vector<std::string>& rows) :
+        _exec(SeqAuto::Exec(host)), _names(rows) {
+        for (const auto& name : rows) {
+            Element* el = SeqAuto::FindRow(host, name);
+            if (el == nullptr) continue;
+            _allowed.insert(el->GetUid());
+            if (ModelElement* me = dynamic_cast<ModelElement*>(el)) {
+                for (int s = 0; s < me->GetSubModelAndStrandCount(); ++s) {
+                    if (Element* sub = me->GetSubModel(s)) _allowed.insert(sub->GetUid());
+                }
+            }
+        }
+        _exec.AddObserver(this);
+        _exec.AddRecordListener(this);
+    }
+    ~SessionRowWatcher() override {
+        _exec.RemoveObserver(this);
+        _exec.RemoveRecordListener(this);
+    }
+    SessionRowWatcher(const SessionRowWatcher&) = delete;
+    SessionRowWatcher& operator=(const SessionRowWatcher&) = delete;
+
+    void OnCommandApplied(const SequenceCommand& applied, const SequenceCommand& inverse) override {
+        (void)inverse;
+        Check(applied);
+    }
+    bool Violated() const { return _violated; }
+    std::string Message() const {
+        std::string list;
+        for (const auto& n : _names) list += (list.empty() ? "" : ", ") + n;
+        if (_wholeSequence) {
+            return "That changes the whole sequence, not a row, and the edit session only allows changes to: " + list +
+                   ". Ask for a session without a row list. Nothing was changed.";
+        }
+        return "The edit session only allows changes to: " + list + ". Nothing was changed.";
+    }
+
+private:
+    // Each member of a batch on its own: CommandRows of the whole batch drops
+    // the members that have no row, which would let a whole-sequence change
+    // ride along with an allowed row change.
+    void Check(const SequenceCommand& cmd) {
+        if (cmd.Type() == CommandType::Batch) {
+            for (const auto& m : static_cast<const BatchCommand&>(cmd).GetCommands()) {
+                Check(*m);
+            }
+            return;
+        }
+        const std::vector<SeqObjectId> rows = Collab::CommandRows(cmd);
+        if (rows.empty()) {
+            // Belongs to the whole sequence (media, tags, song structure,
+            // symbols, faces), so no row list can allow it.
+            _wholeSequence = true;
+            _violated = true;
+        }
+        for (SeqObjectId row : rows) {
+            if (_allowed.find(row) == _allowed.end()) {
+                _violated = true;
+            }
+        }
+    }
+
+    CommandExecutor& _exec;
+    std::vector<std::string> _names;
+    std::set<SeqObjectId> _allowed;
+    bool _violated = false;
+    bool _wholeSequence = false;
+};
+} // namespace
 
 std::string AutomationJsonText(const nlohmann::json& j) {
     return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
@@ -675,10 +780,35 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
     if (cmd->structural && host.IsCollabClient()) {
         return SeqAuto::Refused("'" + name + "' is not available while joined to a collaboration session; run it on the host.");
     }
+    EditSession* session = nullptr;
+    if (cmd->edits && host.RequiresConsent()) {
+        SeqAutomationSessions* sessions = host.Sessions();
+        if (sessions == nullptr) {
+            return SeqAuto::Error(503, "Edits need the user's approval, and this app can't ask for it.");
+        }
+        std::string token;
+        if (args.contains("session") && args["session"].is_string()) {
+            token = args["session"].get<std::string>();
+        }
+        std::string why;
+        session = sessions->Use(token, host.SequenceFile(), host.NowMS(), why);
+        if (session == nullptr) {
+            return SeqAuto::Error(401, why);
+        }
+    }
+    std::optional<SessionRowWatcher> watcher;
+    if (session != nullptr && !session->rows.empty()) {
+        if (name == "undo" || name == "redo") {
+            // The undo stack is shared with the user, so a replay could change rows outside the session.
+            return SeqAuto::Refused("'" + name + "' is not available in an edit session limited to some rows; revert with editEffects instead.");
+        }
+        watcher.emplace(host, session->rows);
+    }
     UndoManager& undo = SeqAuto::Seq(host).get_undo_mgr();
     const uint64_t historyBefore = undo.GetHistorySerial();
-    // A failed edit leaves the document as it was (RunEdit rolls back), but
-    // its step cleared the user's redo list on the way; keep a copy to put back.
+    // A failed edit leaves the document as it was (RunEdit and the watcher
+    // roll back), but its step cleared the user's redo list on the way; keep
+    // a copy to put back.
     std::optional<UndoManager::RedoSnapshot> redo;
     if (cmd->edits && host.HasOpenSequence() && name != "undo" && name != "redo" && undo.CanRedo()) {
         redo = undo.CopyRedo();
@@ -693,6 +823,18 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
     }
     SeqAutomationResult r;
     bool threw = false;
+    // Lets RunEdit abort an edit that left the session's rows before it is
+    // published, instead of undoing it afterwards.
+    std::function<std::string()> veto;
+    if (watcher) {
+        veto = [&watcher]() { return watcher->Violated() ? watcher->Message() : std::string(); };
+    }
+    const auto* const priorVeto = SeqAuto::g_editVeto;
+    SeqAuto::g_editVeto = watcher ? &veto : nullptr;
+    struct RestoreVeto {
+        const std::function<std::string()>* prior;
+        ~RestoreVeto() { SeqAuto::g_editVeto = prior; }
+    } restoreVeto{ priorVeto };
     try {
         r = cmd->handler(host, args);
     } catch (const std::exception& ex) {
@@ -705,6 +847,16 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
     if (threw && cmd->edits && host.HasOpenSequence() && undo.GetHistorySerial() != historyBefore && name != "undo" && name != "redo") {
         SeqAuto::RollBackLastStep(host, true, r);
     }
+    const bool rollbackAlreadyFailed = r.body.is_object() && r.body.contains("rollbackFailed");
+    if (watcher && watcher->Violated() && !rollbackAlreadyFailed) {
+        // A failed command has already undone its own step.
+        const bool undoIt = r.code < 400 && undo.GetHistorySerial() != historyBefore;
+        r = SeqAuto::Refused(watcher->Message());
+        if (undoIt) {
+            SeqAuto::RollBackLastStep(host, true, r);
+        }
+    }
+    watcher.reset();
     bool rollbackFailed = false;
     if (r.body.is_object() && r.body.contains("rollbackFailed")) {
         rollbackFailed = true;
@@ -718,6 +870,9 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
         undo.RestoreRedo(std::move(*redo));
     }
     redo.reset();
+    if (session != nullptr && r.code < 400) {
+        ++session->edits;
+    }
     if (!r.body.is_object()) {
         r.body = nlohmann::json::object();
     }
