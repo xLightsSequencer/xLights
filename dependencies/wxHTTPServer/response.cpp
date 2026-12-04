@@ -80,6 +80,12 @@ void HttpResponse::MakeFromFile(const wxString &fileName, const wxString &charse
 
 void HttpResponse::MakeFromText(const wxString &text, const wxString &mimeType /*= "text/html"*/)
 {
+	// Replaces any body set so far: an error status already put its default
+	// error page (and its Content-Type / Content-Length) in from the constructor.
+	_content.SetDataLen(0);
+	_headers.Remove("Content-Type");
+	_headers.Remove("Content-Length");
+
 	wxScopedCharBuffer buffer = text.ToUTF8();
 
 	_content.AppendData(buffer.data(), buffer.length());

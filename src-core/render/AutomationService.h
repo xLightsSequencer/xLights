@@ -24,6 +24,8 @@
 #include "AutomationCaller.h"
 #include "AutomationHttp.h"
 
+#include "nlohmann/json.hpp"
+
 class ISeqAutomationHost;
 
 struct AutomationServiceOptions {
@@ -31,6 +33,11 @@ struct AutomationServiceOptions {
     std::string appVersion;  // getVersion, MCP serverInfo
     std::string serverName = "xlights-automation";
 };
+
+// An MCP tools/call result for a command's reply. A reply carrying a PNG
+// ("image" base64 + "mimeType") becomes an image block the model can look at,
+// plus the rest of the reply as text.
+nlohmann::json AutomationMcpToolResult(const std::string& replyText, bool isError);
 
 AutomationHttpResponse HandleAutomationHttp(ISeqAutomationHost& host, const AutomationHttpRequest& request,
                                             const std::string& peerAddress, const AutomationServiceOptions& options);

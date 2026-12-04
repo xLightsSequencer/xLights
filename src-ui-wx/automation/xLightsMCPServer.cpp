@@ -22,6 +22,7 @@
 #include "nlohmann/json.hpp"
 
 #include "AutomationJson.h"
+#include "render/AutomationService.h"
 #include "render/SeqAutomation.h"
 #include "../../dependencies/wxHTTPServer/wxhttpserver.h"
 #include "AutomationRequestCaller.h"
@@ -215,15 +216,7 @@ namespace {
     }
 
     nlohmann::json MakeToolResultJson(const std::string& text, bool isError) {
-        nlohmann::json contentItem = nlohmann::json::object();
-        contentItem["type"] = "text";
-        contentItem["text"] = text;
-        nlohmann::json arr = nlohmann::json::array();
-        arr.push_back(contentItem);
-        nlohmann::json result = nlohmann::json::object();
-        result["content"] = arr;
-        result["isError"] = isError;
-        return result;
+        return AutomationMcpToolResult(text, isError);
     }
 
     nlohmann::json MakeRpcResult(const nlohmann::json& id, const nlohmann::json& result) {

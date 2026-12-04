@@ -182,6 +182,16 @@ public:
 	inline wxString operator[](int index) const
 	{ return Item(index); }
 
+	// Drops every header with this name.
+	void Remove(const wxString &key)
+	{
+		for (size_t i = Count(); i-- > 0;)
+		{
+			if (Item(i)._key == key)
+				RemoveAt(i);
+		}
+	}
+
 	wxString operator[](const wxString &key) const
 	{
 		for (size_t i = 0; i < Count(); i++)

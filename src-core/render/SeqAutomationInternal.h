@@ -147,6 +147,7 @@ void RegisterBatchCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutom
 void RegisterLayerCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutomationLayers.cpp
 void RegisterQueryCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutomationQuery.cpp
 void RegisterConsentCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationConsentCommands.cpp
+void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutomationRender.cpp
 
 // Clears [startMS, endMS) on one layer with clearTimeRange semantics, through
 // the executor (call inside RunEdit). mode: "trim" | "overlapping" | "inside".

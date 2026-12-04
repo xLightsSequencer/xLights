@@ -316,3 +316,19 @@ TEST_CASE("Undo step count tells a kept step from one that was rolled back", "[a
     CHECK(failedRollback.body["rollbackFailed"] == true);
     CHECK(undo.GetUndoStepCount() == base + 2);
 }
+
+TEST_CASE("Automation service: MCP returns pictures as image blocks", "[automation][service]") {
+    json withImage = { { "image", "iVBORw0KGgo=" }, { "mimeType", "image/png" }, { "width", 4 }, { "worked", true } };
+    json r = AutomationMcpToolResult(withImage.dump(), false);
+    REQUIRE(r["content"].size() == 2);
+    REQUIRE(r["content"][0]["type"] == "image");
+    REQUIRE(r["content"][0]["data"] == "iVBORw0KGgo=");
+    REQUIRE(r["content"][0]["mimeType"] == "image/png");
+    json rest = json::parse(r["content"][1]["text"].get<std::string>());
+    REQUIRE_FALSE(rest.contains("image"));
+    REQUIRE(rest["width"] == 4);
+    json plain = AutomationMcpToolResult("{\"rows\":[]}", false);
+    REQUIRE(plain["content"].size() == 1);
+    REQUIRE(plain["content"][0]["type"] == "text");
+    REQUIRE(AutomationMcpToolResult("not json", true)["isError"] == true);
+}

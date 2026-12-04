@@ -162,18 +162,36 @@ AutomationHttpResponse HandleMcp(ISeqAutomationHost& host, const AutomationHttpR
         const nlohmann::json args = params.contains("arguments") && params["arguments"].is_object() ? params["arguments"]
                                                                                                    : nlohmann::json::object();
         SeqAutomationResult r = RunCommand(host, name, args, options);
-        nlohmann::json content = nlohmann::json::object();
-        content["type"] = "text";
-        content["text"] = r.body.dump();
-        nlohmann::json result = nlohmann::json::object();
-        result["content"] = nlohmann::json::array({ content });
-        result["isError"] = r.code >= 400;
-        return Json(200, RpcResult(id, result));
+        return Json(200, RpcResult(id, AutomationMcpToolResult(AutomationJsonText(r.body), r.code >= 400)));
     }
     return Json(200, RpcError(id, -32601, "Method not found: '" + method + "'."));
 }
 
 } // namespace
+
+nlohmann::json AutomationMcpToolResult(const std::string& replyText, bool isError) {
+    nlohmann::json content = nlohmann::json::array();
+    std::string text = replyText;
+    nlohmann::json reply = nlohmann::json::parse(replyText, nullptr, false);
+    if (!reply.is_discarded() && reply.is_object() && reply.contains("image") && reply["image"].is_string() &&
+        reply.contains("mimeType") && reply["mimeType"].is_string()) {
+        nlohmann::json image = nlohmann::json::object();
+        image["type"] = "image";
+        image["data"] = reply["image"];
+        image["mimeType"] = reply["mimeType"];
+        content.push_back(image);
+        reply.erase("image");
+        text = AutomationJsonText(reply);
+    }
+    nlohmann::json t = nlohmann::json::object();
+    t["type"] = "text";
+    t["text"] = text;
+    content.push_back(t);
+    nlohmann::json result = nlohmann::json::object();
+    result["content"] = content;
+    result["isError"] = isError;
+    return result;
+}
 
 AutomationHttpResponse HandleAutomationHttp(ISeqAutomationHost& host, const AutomationHttpRequest& request,
                                             const std::string& peerAddress, const AutomationServiceOptions& options) {

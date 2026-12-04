@@ -1605,6 +1605,9 @@
 		<Unit filename="../src-core/render/AutomationHttp.h" />
 		<Unit filename="../src-core/render/AutomationService.cpp" />
 		<Unit filename="../src-core/render/AutomationService.h" />
+		<Unit filename="../src-core/render/LayoutRaster.cpp" />
+		<Unit filename="../src-core/render/LayoutRaster.h" />
+		<Unit filename="../src-core/render/SeqAutomationRender.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsent.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsentCommands.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsent.h" />
