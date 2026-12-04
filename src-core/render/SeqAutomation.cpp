@@ -523,6 +523,11 @@ std::string LabelOr(const nlohmann::json& args, const std::string& def) {
     return def;
 }
 
+bool CallerMayUseFiles(ISeqAutomationHost& host) {
+    const auto kind = host.Caller().kind;
+    return kind == AutomationCaller::Kind::InProcess || kind == AutomationCaller::Kind::Local;
+}
+
 static void FinishRollback(ISeqAutomationHost& host, bool undone, bool rowsChanged, SeqAutomationResult& r) {
     UndoManager& undo = Seq(host).get_undo_mgr();
     if (undone) {
@@ -658,6 +663,12 @@ const std::vector<SeqAutomationCommand>& SeqAutomationCommands() {
         SeqAuto::RegisterQueryCommands(t);
         SeqAuto::RegisterConsentCommands(t);
         SeqAuto::RegisterRenderCommands(t);
+        SeqAuto::RegisterSongStructureCommands(t);
+        SeqAuto::RegisterMediaCommands(t);
+        SeqAuto::RegisterRowsCommands(t);
+        SeqAuto::RegisterCopyCommands(t);
+        SeqAuto::RegisterMiscCommands(t);
+        SeqAuto::RegisterImportCommands(t);
         for (auto& c : t) {
             if (!c.edits) continue;
             if (!c.inputSchema.is_object()) c.inputSchema = nlohmann::json::object();

@@ -77,6 +77,10 @@ public:
 
     // Loading
     bool LoadFromMemory(const uint8_t* data, size_t len);
+    // Reads the size (and a GIF's frame count) from the header without decoding
+    // any pixels, so a caller can refuse an image that would decode to far more
+    // memory than its bytes suggest.
+    static bool ProbeMemory(const uint8_t* data, size_t len, int& width, int& height, int& frames);
     bool LoadFromFile(const std::string& filepath);
 
     // Saving
@@ -156,6 +160,9 @@ struct AnimatedImageData {
     int width = 0;
     int height = 0;
 };
+
+// Upper bound on canvas pixels x frames for a decoded animated image.
+constexpr long long kMaxAnimatedImagePixels = 64LL * 1024 * 1024;
 
 // Decode all frames of an animated GIF from raw memory using stb_image.
 // Handles GIF disposal methods (keep, restore-to-bg, restore-to-prev) internally.

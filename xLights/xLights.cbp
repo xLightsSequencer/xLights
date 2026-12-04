@@ -1608,6 +1608,12 @@
 		<Unit filename="../src-core/render/LayoutRaster.cpp" />
 		<Unit filename="../src-core/render/LayoutRaster.h" />
 		<Unit filename="../src-core/render/SeqAutomationRender.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationSongStructure.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationMedia.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationRows.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationCopy.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationMisc.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationImport.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsent.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsentCommands.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsent.h" />

@@ -393,3 +393,31 @@ TEST_CASE("Automation caller: a loopback request under another host name is flag
     CHECK_FALSE(AutomationNeedsGrantForForeignHost(post, true, "getVersion"));
     CHECK_FALSE(AutomationNeedsGrantForForeignHost(Classify("127.0.0.1", { { "Host", "localhost" } }), true, "getModels"));
 }
+
+TEST_CASE("Automation caller: a rebound host name is refused reads until allowed", "[automation][caller]") {
+    AutoFixture f;
+    SeqAutomationSessions table;
+    f.host.sessions = &table;
+    f.host.requireConsent = true;
+    f.host.SetCaller(Classify("127.0.0.1", { { "Host", "rebind.example:49913" } }));
+
+    auto denied = f.Run("getSongStructure");
+    CHECK(denied.code == 403);
+    CHECK(f.Run("getUndoState").code == 403);
+
+    // The page can still ask, and a session the user approves lets it read.
+    auto asked = f.Run("requestEditSession", { { "client", "Page" }, { "purpose", "look" } });
+    REQUIRE(asked.code == 200);
+    REQUIRE(table.Approve(asked.body["request"], f.host.now));
+    CHECK(f.Run("getSongStructure").code == 200);
+
+    // With approval off nobody is held back.
+    f.host.requireConsent = false;
+    table.EndAll();
+    CHECK(f.Run("getSongStructure").code == 200);
+
+    // A program on this computer is not affected.
+    f.host.requireConsent = true;
+    f.host.SetCaller(Classify("127.0.0.1", { { "Host", "127.0.0.1:49913" } }));
+    CHECK(f.Run("getSongStructure").code == 200);
+}

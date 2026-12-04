@@ -139,6 +139,10 @@ SeqAutomationResult RunEdit(ISeqAutomationHost& host, const std::string& label, 
 // The "label" argument, or `def`.
 std::string LabelOr(const nlohmann::json& args, const std::string& def);
 
+// Whether the caller may read or write arbitrary paths on this computer: a
+// program on this computer (or in-process), or approval switched off.
+bool CallerMayUseFiles(ISeqAutomationHost& host);
+
 // ---- registration -----------------------------------------------------------
 // Each module appends its commands. Implemented in its own SeqAutomation<Module>.cpp.
 void RegisterCoreCommands(std::vector<SeqAutomationCommand>& out);   // SeqAutomation.cpp (phase 5)
@@ -148,6 +152,12 @@ void RegisterLayerCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutom
 void RegisterQueryCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutomationQuery.cpp
 void RegisterConsentCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationConsentCommands.cpp
 void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out);  // SeqAutomationRender.cpp
+void RegisterSongStructureCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationSongStructure.cpp
+void RegisterMediaCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationMedia.cpp
+void RegisterRowsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationRows.cpp
+void RegisterCopyCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationCopy.cpp
+void RegisterMiscCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationMisc.cpp
+void RegisterImportCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationImport.cpp
 
 // Clears [startMS, endMS) on one layer with clearTimeRange semantics, through
 // the executor (call inside RunEdit). mode: "trim" | "overlapping" | "inside".

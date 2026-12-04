@@ -561,6 +561,11 @@ SeqAutomationResult CmdEditEffects(ISeqAutomationHost& host, const nlohmann::jso
             if (!p.start || !p.end) return FailOp(i, p.type, { 400, "'start' and 'end' are required." });
             if (auto er = ParseLayer(op, p)) return FailOp(i, p.type, *er);
             if (auto er = ParseSettings(op, true, p)) return FailOp(i, p.type, *er);
+            if (op.contains("settings") && !CallerMayUseFiles(host)) {
+                if (std::string k = FileSettingOutsideShow(host, op["settings"]); !k.empty()) {
+                    return FailOp(i, p.type, { 403, "'" + k + "' names a file that isn't in the show or media folders; only programs on this computer may do that." });
+                }
+            }
         } else {
             const bool hasUid = op.contains("uid") && !op["uid"].is_null();
             if (hasUid) {
@@ -584,6 +589,11 @@ SeqAutomationResult CmdEditEffects(ISeqAutomationHost& host, const nlohmann::jso
                     p.hasName = true;
                 }
                 if (auto er = ParseSettings(op, false, p)) return FailOp(i, p.type, *er);
+                if (op.contains("settings") && !CallerMayUseFiles(host)) {
+                    if (std::string k = FileSettingOutsideShow(host, op["settings"]); !k.empty()) {
+                        return FailOp(i, p.type, { 403, "'" + k + "' names a file that isn't in the show or media folders; only programs on this computer may do that." });
+                    }
+                }
             } else if (p.type == "move") {
                 if (op.contains("row") && !op["row"].is_null()) {
                     const std::string rowName = StringOr(op, "row", "", e2);

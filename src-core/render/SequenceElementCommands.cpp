@@ -753,6 +753,7 @@ std::unique_ptr<SequenceCommand> RenameTimingTrackCommand::ApplyImpl(SequenceEle
         rc->AbortRender();
     }
     el->SetName(_name);
+    seq.IncrementChangeCount(nullptr);
 
     // Inverse: put the name back without touching references, then restore
     // exactly the settings this rename rewrote.
@@ -828,6 +829,7 @@ std::unique_ptr<SequenceCommand> SetTimingFixedCommand::ApplyImpl(SequenceElemen
     auto* te = dynamic_cast<TimingElement*>(TopLevelElement(seq, _element));
     int prior = te->GetFixedTiming();
     te->SetFixedTiming(_fixed);
+    seq.IncrementChangeCount(te);
     return Succeeded(result, std::make_unique<SetTimingFixedCommand>(_element, prior));
 }
 
@@ -864,6 +866,7 @@ std::unique_ptr<SequenceCommand> SetTagCommand::ApplyImpl(SequenceElements& seq,
     }
     int prior = seq.GetTagPosition(_tag);
     seq.SetTagPosition(_tag, _position);
+    seq.IncrementChangeCount(nullptr);
     return Succeeded(result, std::make_unique<SetTagCommand>(_tag, prior));
 }
 
@@ -912,6 +915,7 @@ std::unique_ptr<SequenceCommand> SetSequenceFaceCommand::ApplyImpl(SequenceEleme
     } else {
         faces.RemoveFace(_name);
     }
+    seq.IncrementChangeCount(nullptr);
     return Succeeded(result, std::make_unique<SetSequenceFaceCommand>(_name, std::move(prior)));
 }
 
@@ -936,8 +940,8 @@ std::unique_ptr<SequenceCommand> SetSequenceFaceCommand::Clone() const {
 // SetSongStructure
 // ---------------------------------------------------------------------------
 
-SetSongStructureCommand::SetSongStructureCommand(std::vector<SongStructureView> views) :
-    _views(std::move(views)) {
+SetSongStructureCommand::SetSongStructureCommand(std::vector<SongStructureView> views, std::optional<int> activeView) :
+    _views(std::move(views)), _activeView(activeView) {
 }
 
 CommandResult SetSongStructureCommand::Validate(const SequenceElements&, ApplyMode) const {
@@ -957,8 +961,13 @@ std::unique_ptr<SequenceCommand> SetSongStructureCommand::ApplyImpl(SequenceElem
         return Failed(result, r);
     }
     SongStructureManager& ssm = seq.GetSongStructureManager();
-    auto inverse = std::make_unique<SetSongStructureCommand>(ssm.GetViews());
+    auto inverse = std::make_unique<SetSongStructureCommand>(
+        ssm.GetViews(), _activeView ? std::optional<int>(ssm.GetActiveViewIndex()) : std::nullopt);
     ssm.ReplaceViews(_views);
+    if (_activeView) {
+        ssm.SetActiveView(*_activeView);
+    }
+    seq.IncrementChangeCount(nullptr);
     return Succeeded(result, std::move(inverse));
 }
 
@@ -1625,21 +1634,34 @@ bool EditSequenceFaces(SequenceElements& seq, const std::function<void(SequenceF
         }
     }
     exec.EndBatch();
+    if (changed) {
+        seq.IncrementChangeCount(nullptr);
+    }
     return changed;
 }
 
-bool EditSongStructure(SequenceElements& seq, const std::function<void(SongStructureManager&)>& edit, bool recordUndo) {
+bool EditSongStructure(SequenceElements& seq, const std::function<void(SongStructureManager&)>& edit, bool recordUndo,
+                       bool includeActiveView) {
     SongStructureManager& ssm = seq.GetSongStructureManager();
     std::vector<SongStructureView> before = ssm.GetViews();
+    const int activeBefore = ssm.GetActiveViewIndex();
     {
         SeqMutationGuard::Scope recorded;
         edit(ssm);
     }
-    if (SameViews(before, ssm.GetViews())) {
+    const bool activeChanged = includeActiveView && ssm.GetActiveViewIndex() != activeBefore;
+    if (SameViews(before, ssm.GetViews()) && !activeChanged) {
         return false;
     }
-    seq.GetCommandExecutor().RecordExternal(std::make_unique<SetSongStructureCommand>(ssm.GetViews()),
-                                            std::make_unique<SetSongStructureCommand>(std::move(before)), recordUndo);
+    seq.IncrementChangeCount(nullptr);
+    std::optional<int> activeAfter;
+    std::optional<int> priorActive;
+    if (includeActiveView) {
+        activeAfter = ssm.GetActiveViewIndex();
+        priorActive = activeBefore;
+    }
+    seq.GetCommandExecutor().RecordExternal(std::make_unique<SetSongStructureCommand>(ssm.GetViews(), activeAfter),
+                                            std::make_unique<SetSongStructureCommand>(std::move(before), priorActive), recordUndo);
     return true;
 }
 

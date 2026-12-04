@@ -248,10 +248,12 @@ private:
 };
 
 // Replaces the song structure (every view and its regions). Which view is
-// active is per-user and is kept, clamped to the new view count.
+// active is per-user and is kept, clamped to the new view count, unless the
+// command names one. That choice is local: Serialize leaves it out, so
+// other collaborators keep their own.
 class SetSongStructureCommand : public SequenceCommand {
 public:
-    explicit SetSongStructureCommand(std::vector<SongStructureView> views);
+    explicit SetSongStructureCommand(std::vector<SongStructureView> views, std::optional<int> activeView = std::nullopt);
     CommandType Type() const override { return CommandType::SetSongStructure; }
     CommandResult Validate(const SequenceElements& seq, ApplyMode mode = ApplyMode::Strict) const override;
     void Serialize(nlohmann::json& out) const override;
@@ -264,6 +266,7 @@ protected:
 
 private:
     std::vector<SongStructureView> _views;
+    std::optional<int> _activeView;
 };
 
 // Sets whether a model, submodel, strand or timing row is left out of
@@ -428,8 +431,11 @@ bool SetTagPosition(SequenceElements& seq, int tag, int positionMS, bool recordU
 // anything changed.
 bool EditSequenceFaces(SequenceElements& seq, const std::function<void(SequenceFaces&)>& edit, bool recordUndo = true);
 // Runs `edit` on the song structure, then records the change as a
-// SetSongStructureCommand. Returns true if anything changed.
-bool EditSongStructure(SequenceElements& seq, const std::function<void(SongStructureManager&)>& edit, bool recordUndo = true);
+// SetSongStructureCommand. Returns true if anything changed. The active view
+// is per-user state, so a change to it alone is not an edit unless
+// `includeActiveView`, which also makes undo and redo restore it.
+bool EditSongStructure(SequenceElements& seq, const std::function<void(SongStructureManager&)>& edit, bool recordUndo = true,
+                       bool includeActiveView = false);
 bool SetRenderDisabled(SequenceElements& seq, Element* element, bool disabled, bool recordUndo = true);
 // Follows a model renamed in the layout: renames its element, if the
 // sequence has one. The layout rename itself is not undoable from the

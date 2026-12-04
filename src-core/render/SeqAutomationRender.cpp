@@ -70,11 +70,6 @@ bool RenderIdle(ISeqAutomationHost& host, std::vector<std::string>* dirty = null
 }
 
 // Files are written only for callers trusted with the whole computer.
-bool MayWriteFiles(ISeqAutomationHost& host) {
-    const auto kind = host.Caller().kind;
-    return kind == AutomationCaller::Kind::InProcess || kind == AutomationCaller::Kind::Local;
-}
-
 // Puts the PNG in the reply, or writes it to args["file"].
 std::optional<SeqAutomationResult> DeliverImage(ISeqAutomationHost& host, const nlohmann::json& args, const xlImage& image,
                                                 nlohmann::json& body) {
@@ -86,7 +81,7 @@ std::optional<SeqAutomationResult> DeliverImage(ISeqAutomationHost& host, const 
     const std::string file = StringOr(args, "file", "", err);
     if (!err.empty()) return BadArgs(err);
     if (!file.empty()) {
-        if (!MayWriteFiles(host)) {
+        if (!CallerMayUseFiles(host)) {
             return Error(403, "Only programs on this computer may write files; leave out 'file' to get the image in the reply.");
         }
         ObtainAccessToURL(file, true);
@@ -349,7 +344,7 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     if (count > 3600) return BadArgs("At most 3600 video frames (e.g. 3 minutes at 20 fps).");
     const std::string file = StringOr(args, "file", "", err);
     if (!err.empty()) return BadArgs(err);
-    if (!file.empty() && !MayWriteFiles(host)) {
+    if (!file.empty() && !CallerMayUseFiles(host)) {
         return Error(403, "Only programs on this computer may write files; leave out 'file' to get the video in the reply.");
     }
     LayoutRasterizer raster(host.Show().AllModels, o);

@@ -764,3 +764,87 @@ Seeing the show (these need no edit session)
         channels per node, first channel, controller, render buffer size, submodels, groups
         containing it, faces and states; groups give their members. With neither argument: every
         model briefly (type, layout group, light count, centre, extent), "preview" to filter.
+
+More sequence edits (each is one undo step and needs an edit session; whole-sequence edits are refused
+in a session limited to some rows)
+    getSongStructure / setSongStructure: read or replace the song structure, the named views of labelled
+    time regions (intro, verse, chorus...) shown above the timeline. getSongStructure returns
+    {views:[{name, regions:[{name, start, end, color}]}], activeView}, times in ms and color as
+    "#AARRGGBB". setSongStructure takes the same "views" shape and replaces everything in one undo step;
+    an empty array clears it. Within a view, regions must be sorted, must not overlap and must lie
+    inside the sequence (start < end), and view names must be unique. color is optional ("#RRGGBB" or
+    "#AARRGGBB"; a palette colour by default), and activeView picks the view to show. The reply carries
+    changed (false when nothing differs) and the resulting structure. An edit session limited to some
+    rows refuses it (409), because the song structure belongs to the whole sequence.
+
+    Display elements (sequence rows). addRows adds model or group rows from the layout to the master
+    view ("models" or "model", placed with "before", "after" or "index"; default the end). Rows already
+    present are listed in alreadyPresent, and timing tracks use addTimingTrack. removeRows deletes model
+    or group rows with all their layers and effects; it refuses timing tracks (use deleteTimingTrack),
+    sub rows and rows holding locked effects, and one undo restores the rows and their effects. Named
+    views keep the removed rows' names, so they show there again if the rows come back. moveRow
+    reorders one model row ("before", "after" or "index" among model rows; timing tracks always stay on
+    top). Submodel and strand rows ("Model/Sub") follow their model and cannot be added, removed or
+    moved alone. setRowVisible shows or hides rows in the master view (the Display Elements checkboxes).
+    It is a display setting, so it is not undoable and is not sent to collaborators, but like the other
+    row commands it needs an edit session. Adds, removes and moves are structural edits, each one undo
+    step, and are refused on a collaboration client.
+
+    Copying effects. copyEffects {from, to, layers, toLayer, start, end, offset, mode, move}. Copies the
+    effects in a time window of one row to one or more other rows, or to the same row shifted by offset
+    to repeat a phrase, as one undo step. "to" is a row name or a list of names. Settings, palette,
+    times and the locked flag are kept; effects crossing the window edges are clipped. Source layer i
+    lands on target layer i (or toLayer + position), creating layers as needed. mode "replace" (default)
+    clears the target window first, leaving locked effects in place; "merge" keeps existing effects and
+    skips any copy that would overlap. move:true removes the copied part from the source (a remap);
+    locked source effects are left alone. A copy is clipped to the sequence and the reply's "clipped"
+    lists the source uids that were; a move that would clip any effect is refused (409, nothing
+    changed). Replies with the new effect uids per target and copied/skipped counts.
+
+    Embedded media. listSequenceMedia lists every media entry of the open sequence (name as effect
+    settings store it, type, embedded or a file on disk, embedded size and image dimensions, and the
+    uids of the effects using it); type filters by image, svg, shader, text, binary, video or audio.
+    putSequenceMedia embeds a file from base64 bytes (up to 32 MB; an image must decode, an svg must be
+    an svg document) under the given name and type (image by default, or svg, shader, text); effect
+    settings, e.g. a Pictures effect's filename, then refer to it by that name. It refuses an existing
+    name unless replace is true. renameSequenceMedia renames an embedded entry and rewrites every effect
+    setting that used the old name. removeSequenceMedia removes an entry and is refused with 409
+    (listing the effect uids) while effects still use it, unless force is true. Each is one undo step.
+    An edit session limited to some rows cannot change media, because media belongs to the whole
+    sequence.
+
+    Effect symbols are shared effect definitions (effect type, settings, palette) that effects can be
+    linked to; changing a symbol changes every linked effect. A symbol is named by name or id.
+    listSymbols returns each symbol's id, name, effect, settings, palette and the uids of its linked
+    effects. createSymbol {name, effect | effectType+settings+palette, link} makes one (from an effect's
+    uid, linking it unless link is false, or from an effect type with optional settings and palette).
+    updateSymbol {symbol, effect} redefines it from an effect, and linked effects follow. linkSymbol
+    {symbol, effects:[uids]} links effects, which take the symbol's type, settings and palette.
+    unlinkSymbol {effects:[uids]} unlinks them, keeping current settings. renameSymbol {symbol, name}
+    and deleteSymbol {symbol} rename and remove one; deleting leaves linked effects with their current
+    settings. getSequenceFaces lists the image-based Faces shared by the whole sequence, and
+    setSequenceFace {name, definition} creates, replaces or (definition null) deletes one. getTags lists
+    the ten timeline tags (bookmarks 0-9) with their position in ms, and setTag {index, ms} moves one or
+    (ms null) clears it. setRowRenderDisabled {rows, disabled} leaves model, submodel, strand or timing
+    rows out of rendering (or puts them back). setTimingFixed {track, ms, discardMarks} sets a timing track's fixed
+    interval (0 makes it variable; otherwise at least one frame). A fixed track is saved as its interval
+    alone, so making a track with marks fixed is refused (409) unless discardMarks is true. linkSymbol and
+    updateSymbol refuse (409) to change locked effects, and importSequence with eraseExisting refuses when a
+    mapped target has locked effects. Each edit is one undo step. Symbols,
+    faces and tags belong to the whole sequence, so an edit session limited to some rows refuses them
+    (409) and changes nothing; setRowRenderDisabled and setTimingFixed are row edits and work inside
+    such a session.
+
+    Importing from another sequence. previewImport {file} looks inside an .xsq (or a packaged .xsqz /
+    .zip) on this computer and changes nothing: it lists the source rows that have effects (models,
+    submodels, strands, nodes, with effect counts and durations), its timing tracks, this sequence's
+    rows an import could fill, and the matches Auto Map would make (suggestions: target row -> source
+    row). importSequence {file, mapping} copies effects across as one undo step: mapping is {"Target
+    row": "Source row"}, with "Model/Submodel" and "Model/Strand 1" names allowed and a list of sources
+    stacking them on new layers. auto maps the targets you left out by name, eraseExisting clears each
+    mapped target first, lock locks the imported effects, convertRender adapts render styles to the
+    target model, importFaces keeps source face definitions, and timingTracks copies the named timing
+    tracks. Media in a package is copied into the show's media folders (an existing file is never
+    overwritten); undo removes the effects, not those copies. The layout itself is never changed: without
+    importFaces, a Faces effect keeps only its face name. Both commands read a file path, so only
+    programs on this computer may use them; callers on other computers get 403.

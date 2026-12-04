@@ -226,3 +226,35 @@ TEST_CASE("a row-limited session edit outside its rows is never published", "[au
     REQUIRE(obs.applied == 0);
     f.se.GetCommandExecutor().RemoveObserver(&obs);
 }
+
+TEST_CASE("move that would lose effects is refused with nothing changed", "[automation][atomic]") {
+    AutoFixture f;
+    f.Seed("Grid", 0, "On", 1000, 2000);
+    f.Seed("Grid", 0, "On", 59000, 60000);
+    const std::string before = f.Describe();
+    const auto undoBefore = f.Undoable();
+    auto r = f.Run("copyEffects", { { "from", "Grid" }, { "to", "Line" }, { "offset", 500 }, { "move", true } });
+    INFO(r.body.dump());
+    f.RequireNoChange(r, before, undoBefore);
+    REQUIRE(r.code == 409);
+
+    AutoFixture g;
+    g.Seed("Grid", 0, "On", 1000, 2000);
+    g.Seed("Grid", 0, "On", 59000, 60000);
+    const std::string before2 = g.Describe();
+    const auto undo2 = g.Undoable();
+    auto out = g.Run("copyEffects", { { "from", "Grid" }, { "to", "Line" }, { "offset", 60000 }, { "move", true } });
+    g.RequireNoChange(out, before2, undo2);
+    REQUIRE(out.code == 409);
+
+    AutoFixture h;
+    h.Seed("Grid", 0, "On", 1000, 2000);
+    h.Seed("Line", 0, "On", 1500, 2500);
+    const std::string before3 = h.Describe();
+    const auto undo3 = h.Undoable();
+    auto overlap = h.Run("copyEffects", { { "from", "Grid" }, { "to", "Line" }, { "move", true }, { "mode", "merge" } });
+    h.RequireNoChange(overlap, before3, undo3);
+    REQUIRE(overlap.code == 409);
+    (void)before;
+    (void)undoBefore;
+}
