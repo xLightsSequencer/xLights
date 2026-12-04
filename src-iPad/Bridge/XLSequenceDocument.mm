@@ -20243,7 +20243,8 @@ static std::string CSVQuote(const std::string& s) {
         SETTINGS_MODEL_DESCRIPTIONS |
         SETTINGS_MODEL_ABSADDRESS |
         SETTINGS_MODEL_CHANNELS |
-        SETTINGS_MODEL_PIXELS);
+        SETTINGS_MODEL_PIXELS |
+        SETTINGS_MODEL_NULLS);
     int columnSize = 0;
     auto rows = cud.ExportAsCSV(settings, /*brightness=*/100.0f, columnSize);
 
@@ -21263,7 +21264,8 @@ NSString* fppTypeString(FPP_TYPE t) {
         ExportSettings::SETTINGS_MODEL_UNIADDRESS |
         ExportSettings::SETTINGS_MODEL_CHANNELS |
         ExportSettings::SETTINGS_MODEL_PIXELS |
-        ExportSettings::SETTINGS_MODEL_CURRENT;
+        ExportSettings::SETTINGS_MODEL_CURRENT |
+        ExportSettings::SETTINGS_MODEL_NULLS;
 
     lxw_workbook* workbook = workbook_new(path.UTF8String);
     if (!workbook) return NO;
