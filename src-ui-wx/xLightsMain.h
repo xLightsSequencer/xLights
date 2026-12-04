@@ -1315,8 +1315,11 @@ public:
     std::unique_ptr< wxTaskBarIcon > _taskBarIcon;
 
     HttpServer* _automationServer = nullptr;
+    std::atomic<int> _automationRequestsInFlight{ 0 };      // requests being served; the listener isn't replaced meanwhile
+    bool _automationRestartPending = false;   // a listener change arrived during one
     int _xFadePort = 0;
     int _automationApproval = 0; // AutomationApproval
+    bool _automationAllowNetwork = false; // listen on every interface, not just this computer
 
     [[nodiscard]] bool IsRenderBell() const { return _renderBellEnabled; }
     void SetRenderBell(bool b) { _renderBellEnabled = b; }
@@ -1324,6 +1327,8 @@ public:
     void SetPasteAsLayers(bool b) { _pasteAsLayers = b; }
 	[[nodiscard]] bool IsIgnoreVendorModelRecommendations() const { return _ignoreVendorModelRecommendations; }
     void StartAutomationListener();
+    void BeginAutomationRequest();
+    void EndAutomationRequest();
     [[nodiscard]] bool ProcessHttpRequest(HttpConnection& connection, HttpRequest& request);
     [[nodiscard]] bool ProcessMCPRequest(HttpConnection& connection, HttpRequest& request);
     [[nodiscard]] bool ProcessAutomation(std::vector<std::string>& paths,
@@ -1426,6 +1431,8 @@ public:
     void SetXFadePort(int i);
     int AutomationApprovalMode() const { return _automationApproval; }
     void SetAutomationApprovalMode(int mode);
+    bool AutomationAllowNetwork() const { return _automationAllowNetwork; }
+    void SetAutomationAllowNetwork(bool allow);
 
     bool E131Sync() const {return me131Sync;}
     void SetE131Sync(bool b);

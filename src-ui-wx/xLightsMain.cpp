@@ -1979,6 +1979,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     config->Read("xFadePort", &_xFadePort, 0);
     config->Read("AutomationEditApproval", &_automationApproval, 0);
+    config->Read("AutomationAllowNetwork", &_automationAllowNetwork, false);
 
     // overide ab setting from command line
     if (ab != 0) {
@@ -2404,6 +2405,7 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsAltBackupDir", mAltBackupDir);
     config->Write("xFadePort", _xFadePort);
     config->Write("AutomationEditApproval", _automationApproval);
+    config->Write("AutomationAllowNetwork", _automationAllowNetwork);
     config->Write("xLightsModelHandleSize", _modelHandleSize);
     config->Write("xLightsCrosshairSize", _crosshairSize);
     config->Write("xLightsPlayVolume", playVolume);
@@ -8396,6 +8398,17 @@ void xLightsFrame::SetXFadePort(int i)
 void xLightsFrame::SetAutomationApprovalMode(int mode)
 {
     _automationApproval = (mode >= 0 && mode <= 2) ? mode : 0;
+}
+
+void xLightsFrame::SetAutomationAllowNetwork(bool allow)
+{
+    if (allow == _automationAllowNetwork) {
+        return;
+    }
+    _automationAllowNetwork = allow;
+    if (_automationServer != nullptr) {
+        StartAutomationListener();
+    }
 }
 
 void xLightsFrame::LoadPhonemeDictionaries()

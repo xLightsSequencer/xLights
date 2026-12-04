@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "../xLightsMain.h"
+#include <wx/modalhook.h>
 #include "xLightsVersion.h"
 
 #include "nlohmann/json.hpp"
@@ -65,6 +66,35 @@ std::string xLightsFrame::FindSequence(const std::string& seq)
     return "";
 }
 namespace {
+// Requests are serviced by the event loop of whatever modal dialog is open,
+// and a dialog may hold raw pointers into the document (a timing track
+// being edited, an effect). Counts the open modal dialogs, wxMessageBox included.
+class OpenModalDialogs : public wxModalDialogHook {
+public:
+    OpenModalDialogs() { Register(); }
+    ~OpenModalDialogs() override { Unregister(); }
+    int Depth() const { return _depth; }
+
+protected:
+    int Enter(wxDialog*) override {
+        ++_depth;
+        return wxID_NONE;
+    }
+    void Exit(wxDialog*) override {
+        if (_depth > 0) {
+            --_depth;
+        }
+    }
+
+private:
+    int _depth = 0;
+};
+
+OpenModalDialogs& ModalDialogs() {
+    static OpenModalDialogs hook;
+    return hook;
+}
+
 // Serves the core sequence-editing automation commands (SeqAutomation.h)
 // from the desktop frame.
 class FrameSeqAutomationHost : public ISeqAutomationHost {
@@ -159,7 +189,16 @@ nlohmann::json AutomationArgs(const std::map<std::string, std::string>& params) 
 
 static const char HTTP_ERROR_PAGE[] = "Could not process xLights Automation";
 static bool HttpRequestFunction(HttpConnection &connection, HttpRequest &request) {
-    return xLightsApp::__frame->ProcessHttpRequest(connection, request);
+    xLightsFrame* frame = xLightsApp::__frame;
+    // A command can run a nested event loop (opening a sequence) in which the
+    // user changes the listener settings; the server and this connection must
+    // outlive the request, so a restart waits for it to finish.
+    frame->BeginAutomationRequest();
+    struct Done {
+        xLightsFrame* f;
+        ~Done() { f->EndAutomationRequest(); }
+    } done{ frame };
+    return frame->ProcessHttpRequest(connection, request);
 }
 
 static wxString MIME_JSON = "application/json";
@@ -266,7 +305,10 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     }
     const AutomationCaller caller = AutomationCallerFromParams(params);
     const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
-    if (FindSeqAutomationCommand(cmd) != nullptr) {
+    if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
+        if (found->edits && caller.kind != AutomationCaller::Kind::InProcess && ModalDialogs().Depth() > 0) {
+            return sendResponse("{\"worked\":false,\"msg\":\"A dialog is open in xLights; close it, or try again when it has closed.\"}", "", 503, true);
+        }
         const bool needsSession = approval != AutomationApproval::Off && caller.kind != AutomationCaller::Kind::InProcess;
         FrameSeqAutomationHost host(*this, caller, needsSession);
         auto r = RunSeqAutomation(host, cmd, AutomationArgs(params));
@@ -2211,7 +2253,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
             // This means if the client suddenly disconnects then xLights crashes on the SendResponse call as connection and request objects have all been destroyed from under us with no way to know it has happened
             // adding this check helps but it still has a race condition
             answered = true;
-            if (_automationServer->IsConnectionValid(&connection)) {
+            if (_automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
                 connection.SendResponse(resp);
                 return true;
             } else {
@@ -2223,7 +2265,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
         // A request must never take the app down; a throw escaping this
         // handler would.
         spdlog::error("Automation request '{}' threw: {}", paths.empty() ? std::string() : paths[0], ex.what());
-        if (answered || !_automationServer->IsConnectionValid(&connection)) return true;
+        if (answered || _automationServer == nullptr || !_automationServer->IsConnectionValid(&connection)) return true;
         nlohmann::json err;
         err["res"] = 500;
         err["msg"] = std::string("The request failed: ") + ex.what();
@@ -2235,9 +2277,26 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
     }
 }
 
+void xLightsFrame::BeginAutomationRequest()
+{
+    ++_automationRequestsInFlight;
+}
+
+void xLightsFrame::EndAutomationRequest()
+{
+    if (--_automationRequestsInFlight == 0 && _automationRestartPending) {
+        CallAfter([this]() { StartAutomationListener(); });
+    }
+}
+
 void xLightsFrame::StartAutomationListener()
 {
-    
+    ModalDialogs(); // counting starts before any request can arrive
+    if (_automationRequestsInFlight > 0) {
+        _automationRestartPending = true;
+        return;
+    }
+    _automationRestartPending = false;
 
     if (_automationServer != nullptr) {
         _automationServer->Stop();
@@ -2251,6 +2310,7 @@ void xLightsFrame::StartAutomationListener()
     HttpServer *server = new HttpServer();
     HttpContext ctx;
     ctx.Port = ::GetxFadePort(_xFadePort);
+    ctx.LocalOnly = !_automationAllowNetwork;
 
     ctx.RequestHandler = HttpRequestFunction;
     ctx.MessageHandler = nullptr;

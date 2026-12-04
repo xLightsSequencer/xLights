@@ -48,8 +48,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  limited to some rows; Tools > End Automation Edit Sessions stops it)
     -change (dkulp)              Automation: web pages and other computers must be allowed by the user before they can
                                  change anything, including with the older commands (Preferences > Output > API Edit
-                                 Approval: Auto, Always or Never). Programs on the same computer work as before.
-                                 Browser preflight (OPTIONS) requests are no longer run as commands
+                                 Approval: Auto, Always or Never). Programs on the same computer skip the prompt for
+                                 the older commands but need an edit session for the new live-editing ones; Never turns
+                                 the prompts off and trusts every caller, including web pages open in your browser and,
+                                 with API Access From set to "Other computers too", other computers; Auto is
+                                 recommended. A web page reaching xLights under a name that isn't this computer's own
+                                 is not answered, even for reads, until the user allows it. Browser preflight (OPTIONS) requests are no longer run as commands.
+                                 The API now accepts connections from this computer only: if you drive xLights from
+                                 another machine, set Preferences > Output > API Access From to "Other computers too"
+                                 (iPad: Settings > Automation > Access from)
     -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open, and
                                  "force" / "promptIssues" in a JSON body are honoured
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries

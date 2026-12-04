@@ -604,15 +604,30 @@ Edit > Undo, with the "label" you pass or a default), redraws the grid and rende
 all-or-nothing: if any part fails nothing changes. They are also MCP tools (POST /mcp, tools/list gives
 each one's JSON schema). Arguments may be nested JSON (arrays, objects).
 
+Network access
+    By default the automation port listens on 127.0.0.1 only, so only programs on this computer can
+    reach it. Preferences > Output > API Access From > "Other computers too" listens on every
+    interface (other computers then need approval to make changes; see below).
+
 Approval
     Preferences > Output > API Edit Approval decides who needs the user's approval to make changes:
-      Auto (default)  web pages and other computers; programs on this computer don't
-      Always          every caller outside xLights
-      Never           nobody
+      Auto (default)  web pages and other computers for everything that changes anything; programs
+                      on this computer only for the live-editing commands below (they need an
+                      edit session) and not for the older commands
+      Always          every caller outside xLights, for everything
+      Never           turns the prompts off: no caller is asked
+    Never trusts every caller, including any web page open in your browser and, with API Access From
+    set to "Other computers too", other computers: they can run the older commands (addEffect, runScript,
+    uploads, openSequence with a path...) and read the replies. Auto is recommended. Never does not
+    widen file access for the live-editing commands (their file paths stay limited to programs on this
+    computer).
     Scripts run inside xLights (Lua, Python) never need it.
 
     A web page is recognised by the Origin / Sec-Fetch-* headers browsers add (a page can't remove
     them) or a Host header that isn't localhost / 127.0.0.1 / [::1]; another computer by its address.
+    A request that reaches this computer under another Host name (a page that pointed its own domain
+    at 127.0.0.1) is not answered at all, reads included, until the user allows that caller (except
+    getVersion, requestEditSession and getEditSession): it would otherwise be able to read the replies.
 
     Older commands (addEffect, saveSequence, render, upload, runScript...): when the caller needs
     approval, every command that does more than report state (getVersion, getModels, getModel,

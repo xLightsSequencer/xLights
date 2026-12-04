@@ -120,6 +120,32 @@
 				<border>5</border>
 				<option>1</option>
 			</object>
+			<object class="sizeritem">
+				<object class="wxStaticText" name="wxID_ANY" variable="StaticText5" member="no">
+					<label>API Access From</label>
+				</object>
+				<col>0</col>
+				<row>5</row>
+				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+				<border>5</border>
+				<option>1</option>
+			</object>
+			<object class="sizeritem">
+				<object class="wxChoice" name="ID_CHOICE5" variable="NetworkAccessChoice" member="yes">
+					<content>
+						<item>This computer only</item>
+						<item>Other computers too</item>
+					</content>
+					<selection>0</selection>
+					<tooltip>Whether other computers on the network can reach the automation API. With &quot;This computer only&quot; it listens on 127.0.0.1.</tooltip>
+					<handler function="OnNetworkAccessChoiceSelect" entry="EVT_CHOICE" />
+				</object>
+				<col>1</col>
+				<row>5</row>
+				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+				<border>5</border>
+				<option>1</option>
+			</object>
 		</object>
 	</object>
 </wxsmith>

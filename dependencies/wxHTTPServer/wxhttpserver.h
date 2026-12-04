@@ -59,6 +59,8 @@ public:
 
 	// listening port
 	int           Port;
+	// listen on the loopback interface only (127.0.0.1), not on every interface
+	bool          LocalOnly = false;
 	// default server directory
 	wxString      DefaultDirectory;
 	// list of predefined documents

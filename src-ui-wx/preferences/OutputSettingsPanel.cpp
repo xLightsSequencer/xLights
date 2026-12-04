@@ -30,6 +30,7 @@ const long OutputSettingsPanel::ID_CHOICE1 = wxNewId();
 const long OutputSettingsPanel::ID_CHOICE2 = wxNewId();
 const long OutputSettingsPanel::ID_CHOICE3 = wxNewId();
 const long OutputSettingsPanel::ID_CHOICE4 = wxNewId();
+const long OutputSettingsPanel::ID_CHOICE5 = wxNewId();
 //*)
 
 BEGIN_EVENT_TABLE(OutputSettingsPanel,wxPanel)
@@ -44,6 +45,7 @@ OutputSettingsPanel::OutputSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWind
 	wxStaticText* StaticText2;
 	wxStaticText* StaticText3;
 	wxStaticText* StaticText4;
+	wxStaticText* StaticText5;
 
 	Create(parent, id, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("id"));
 	GridBagSizer1 = new wxGridBagSizer(0, 0);
@@ -76,8 +78,15 @@ OutputSettingsPanel::OutputSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWind
 	ApprovalChoice->SetSelection( ApprovalChoice->Append(_("Auto (web pages and other computers)")) );
 	ApprovalChoice->Append(_("Always"));
 	ApprovalChoice->Append(_("Never"));
-	ApprovalChoice->SetToolTip(_("Whether changes made through the automation API need your approval. Auto asks for web pages and other computers, not programs on this computer. Scripts run inside xLights never ask."));
+	ApprovalChoice->SetToolTip(_("Whether changes made through the automation API need your approval. Auto asks for web pages and other computers, and for programs on this computer that edit the open sequence or layout live (an edit session); the older commands from programs on this computer, such as addEffect or runScript, do not ask. Always asks for every program outside xLights. Never turns the prompts off and trusts every caller, including any web page open in your browser and, with API Access From set to \"Other computers too\", other computers: they can run the older commands (runScript, uploads) and read the replies. Auto is recommended. Scripts run inside xLights never ask."));
 	GridBagSizer1->Add(ApprovalChoice, wxGBPosition(4, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	StaticText5 = new wxStaticText(this, wxID_ANY, _("API Access From"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	GridBagSizer1->Add(StaticText5, wxGBPosition(5, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	NetworkAccessChoice = new wxChoice(this, ID_CHOICE5, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE5"));
+	NetworkAccessChoice->SetSelection( NetworkAccessChoice->Append(_("This computer only")) );
+	NetworkAccessChoice->Append(_("Other computers too"));
+	NetworkAccessChoice->SetToolTip(_("Whether other computers on the network can reach the automation API. With \"This computer only\" it listens on 127.0.0.1."));
+	GridBagSizer1->Add(NetworkAccessChoice, wxGBPosition(5, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	SetSizer(GridBagSizer1);
 	GridBagSizer1->Fit(this);
 	GridBagSizer1->SetSizeHints(this);
@@ -87,6 +96,7 @@ OutputSettingsPanel::OutputSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWind
 	Connect(ID_CHOICE2,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnDuplicateSuppressChoiceSelect);
 	Connect(ID_CHOICE3,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnxFadexScheduleChoiceSelect);
 	Connect(ID_CHOICE4,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnApprovalChoiceSelect);
+	Connect(ID_CHOICE5,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnNetworkAccessChoiceSelect);
 	//*)
     
     std::string localIP = frame->_outputManager.GetGlobalForceLocalIP();
@@ -125,6 +135,7 @@ OutputSettingsPanel::~OutputSettingsPanel()
 }
 
 bool OutputSettingsPanel::TransferDataFromWindow() {
+    frame->SetAutomationAllowNetwork(NetworkAccessChoice->GetSelection() == 1);
     frame->SetXFadePort(xFadexScheduleChoice->GetSelection());
     frame->SetAutomationApprovalMode(ApprovalChoice->GetSelection());
     frame->SetE131Sync(FrameSyncCheckBox->IsChecked());
@@ -148,6 +159,7 @@ bool OutputSettingsPanel::TransferDataFromWindow() {
 bool OutputSettingsPanel::TransferDataToWindow() {
     xFadexScheduleChoice->SetSelection(frame->XFadePort());
     ApprovalChoice->SetSelection(frame->AutomationApprovalMode());
+    NetworkAccessChoice->SetSelection(frame->AutomationAllowNetwork() ? 1 : 0);
     FrameSyncCheckBox->SetValue(frame->E131Sync());
     switch (frame->SuppressDuplicateFrames()) {
         case 40:
@@ -195,6 +207,13 @@ void OutputSettingsPanel::OnxFadexScheduleChoiceSelect(wxCommandEvent& event)
 }
 
 void OutputSettingsPanel::OnApprovalChoiceSelect(wxCommandEvent& event)
+{
+    if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
+        TransferDataFromWindow();
+    }
+}
+
+void OutputSettingsPanel::OnNetworkAccessChoiceSelect(wxCommandEvent& event)
 {
     if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
         TransferDataFromWindow();
