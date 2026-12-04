@@ -1,6 +1,7 @@
 #include "test_seq_automation_common.h"
 
 #include "render/SequenceData.h"
+#include "render/ViewpointMgr.h"
 
 #include <catch2/catch_approx.hpp>
 #include "utils/Base64.h"
@@ -282,4 +283,145 @@ TEST_CASE("Render: model info places two-point models where they are", "[automat
     REQUIRE(b["minX"].get<float>() == Catch::Approx(10).margin(1));
     REQUIRE(b["maxX"].get<float>() == Catch::Approx(110).margin(1));
     REQUIRE(b["minY"].get<float>() == Catch::Approx(20).margin(1));
+}
+
+TEST_CASE("Render: orbit view turns the layout", "[automation][render]") {
+    HouseShow h;
+    // The line runs along x at z 0: wide from the front, nearly a point from the side.
+    json front = h.Run("exportLayoutImage", { { "width", 400 }, { "yaw", 0 }, { "pitch", 0 } });
+    json side = h.Run("exportLayoutImage", { { "width", 400 }, { "yaw", 90 }, { "pitch", 0 } });
+    INFO(front.dump().substr(0, 300) << "\n" << side.dump().substr(0, 300));
+    REQUIRE(Box(front, "House")["w"].get<int>() > 100);
+    REQUIRE(Box(side, "House")["w"].get<int>() < 20);
+    // Seen from above, still wide across.
+    json above = h.Run("exportLayoutImage", { { "width", 400 }, { "yaw", 0 }, { "pitch", 80 } });
+    REQUIRE(Box(above, "House")["w"].get<int>() > 100);
+}
+
+TEST_CASE("Render: 3D cameras by name", "[automation][render]") {
+    HouseShow h;
+    auto missing = RunSeqAutomation(*h.host, "exportLayoutImage", { { "camera", "Street" } });
+    REQUIRE(missing);
+    REQUIRE(missing->code == 404);
+    REQUIRE(missing->body["msg"].get<std::string>().find("Cameras:") != std::string::npos);
+
+    PreviewCamera cam(true);
+    cam.SetDistance(-400);
+    cam.SetPosX(-60);
+    cam.SetPosY(-50);
+    h.ctx.viewpoint_mgr.AddCamera("Street", &cam, true);
+    json layout = h.Run("exportLayoutImage", { { "width", 640 } });
+    REQUIRE(std::find(layout["cameras"].begin(), layout["cameras"].end(), "Street") != layout["cameras"].end());
+    json street = h.Run("exportLayoutImage", { { "width", 640 }, { "camera", "Street" } });
+    INFO(street.dump().substr(0, 400));
+    int pw = 0, ph = 0;
+    h.ctx.GetRenderPreviewSize(pw, ph);
+    REQUIRE(street["height"].get<int>() == (int)std::lround(640.0 * ph / pw)); // the camera's framing
+    REQUIRE(Count(Decode(street), [](int r, int g, int b) { return r || g || b; }) > 0);
+}
+
+TEST_CASE("Render: a clip as a contact sheet and as a video", "[automation][render]") {
+    RenderFixture f;
+    f.InitData();
+    const int lit = 30;
+    f.LightLine(lit);
+    // Four moments from frame 0 to frame 30: only the last has the light on.
+    auto sheet = f.Run("exportClip", { { "start", 0 }, { "end", (lit + 1) * f.frameMS }, { "frames", 4 }, { "columns", 2 },
+                                       { "preview", "All Models" }, { "width", 200 } });
+    INFO(sheet.body.dump().substr(0, 500));
+    REQUIRE(sheet.code == 200);
+    REQUIRE(sheet.body["tiles"].size() == 4);
+    REQUIRE(sheet.body["tiles"][3]["frame"] == lit);
+    REQUIRE(sheet.body["tiles"][3]["lit"] == 1);
+    REQUIRE(sheet.body["tiles"][0]["lit"] == 0);
+    xlImage img = Decode(sheet.body);
+    const int tw = sheet.body["tileWidth"], th = sheet.body["tileHeight"];
+    REQUIRE(img.GetWidth() == 2 * tw + 4);
+    REQUIRE(img.GetHeight() == 2 * th + 4);
+    // The red light is in the bottom-right tile only.
+    auto red = [](int r, int g, int b) { return r > 200 && g < 40 && b < 40; };
+    int redOutside = 0, redInside = 0;
+    const uint8_t* p = img.GetData();
+    for (int y = 0; y < img.GetHeight(); ++y) {
+        for (int x = 0; x < img.GetWidth(); ++x) {
+            const uint8_t* q = p + ((size_t)y * img.GetWidth() + x) * 4;
+            if (!red(q[0], q[1], q[2])) continue;
+            (x >= tw + 4 && y >= th + 4 ? redInside : redOutside)++;
+        }
+    }
+    REQUIRE(redInside > 0);
+    REQUIRE(redOutside == 0);
+
+    REQUIRE(f.Run("exportClip", { { "start", 100 }, { "end", 50 } }).code == 400);
+    REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "frames", 0 } }).code == 400);
+    REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "gif" } }).code == 400);
+    REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "mp4" }, { "file", true } }).code == 400);
+
+    auto video = f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "mp4" }, { "fps", 10 },
+                                       { "preview", "All Models" }, { "width", 128 } });
+    INFO(video.body.dump().substr(0, 300));
+#ifndef __APPLE__
+    // FFmpeg builds without an H.264 encoder can't make the video; AVFoundation always can.
+    if (video.code == 500) {
+        SKIP("No H.264 encoder here: " << video.body["msg"].get<std::string>());
+    }
+#endif
+    REQUIRE(video.code == 200);
+    REQUIRE(video.body["frames"] == 10);
+    REQUIRE(video.body["mimeType"] == "video/mp4");
+    std::vector<uint8_t> mp4 = Base64::Decode(video.body["video"].get<std::string>());
+    REQUIRE(mp4.size() > 100);
+    REQUIRE(std::string(mp4.begin() + 4, mp4.begin() + 8) == "ftyp");
+}
+
+TEST_CASE("Render: sizes, dot size, times and clip length are bounded", "[automation][render]") {
+    RenderFixture f;
+    f.InitData();
+    REQUIRE(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "pointSize", 64 } }).code == 200);
+    CHECK(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "pointSize", 65 } }).code == 400);
+    CHECK(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "pointSize", 2147483647 } }).code == 400);
+    // 4294967296 + 800 would wrap to a valid width when cast to int.
+    CHECK(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "width", 4294968096LL } }).code == 400);
+
+    CHECK(f.Run("getModelPixels", { { "model", "Line" }, { "time", -1 } }).code == 400);
+    CHECK(f.Run("getModelPixels", { { "model", "Line" }, { "time", f.host.durationMS + 1000 } }).code == 400);
+
+    auto big = f.Run("exportClip", { { "start", 0 }, { "end", 60000 }, { "format", "mp4" }, { "fps", 60 }, { "width", 4096 }, { "preview", "All Models" } });
+    INFO(big.body.dump());
+    CHECK(big.code == 400);
+
+    // A dot may be at most half the width: 64 pixel dots on a 16 pixel picture are all overdraw.
+    CHECK(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "width", 16 }, { "pointSize", 64 } }).code == 400);
+    CHECK(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "width", 128 }, { "pointSize", 64 } }).code == 200);
+}
+
+TEST_CASE("Render: drawing work is bounded, not just the output size", "[automation][render]") {
+    TempDir dir;
+    FixFileReset reset;
+    dir.Write("xlights_networks.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb version=\"2\"/>\n");
+    dir.Write("xlights_rgbeffects.xml",
+              "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb>\n<models>\n"
+              "<model name=\"Big\" LayoutGroup=\"Default\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"200\" NodesPerString=\"200\" StrandsPerString=\"1\" "
+              "WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\"/>\n</models>\n<modelGroups/>\n</xrgb>\n");
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(dir.path.string()));
+    TestHost host(ctx);
+    ctx.GetSeqData().init(120000, 100, 50);
+    auto run = [&](const json& args) {
+        auto r = RunSeqAutomation(host, "exportClip", args);
+        REQUIRE(r);
+        INFO(r->body.dump().substr(0, 300));
+        return r->code;
+    };
+    // 16 pixels wide is under the output cap at any length, but each frame draws 40,000 dots.
+    CHECK(run({ { "start", 0 }, { "end", 60000 }, { "format", "mp4" }, { "fps", 60 }, { "width", 16 }, { "pointSize", 8 } }) == 400);
+    // The same picture as a sheet of 64 frames is within the work cap.
+    CHECK(run({ { "start", 0 }, { "end", 4000 }, { "frames", 64 }, { "width", 320 } }) == 200);
+}
+
+TEST_CASE("Render: reply text survives names that aren't UTF-8", "[automation]") {
+    const nlohmann::json j = { { "label", std::string("caf\xe9") } }; // CP1252
+    std::string text;
+    REQUIRE_NOTHROW(text = AutomationJsonText(j));
+    CHECK(text.find("caf") != std::string::npos);
 }

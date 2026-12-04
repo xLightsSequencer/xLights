@@ -18,7 +18,10 @@
 #include "LayoutRaster.h"
 #include "SequenceData.h"
 #include "SequenceElements.h"
+#include "ViewpointMgr.h"
 #include "xLightsShowContext.h"
+
+#include "../media/VideoWriter.h"
 
 #include "../models/Model.h"
 #include "../models/ModelGroup.h"
@@ -28,7 +31,11 @@
 #include "../utils/ExternalHooks.h"
 
 #include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <random>
 
 namespace SeqAuto {
 
@@ -94,9 +101,9 @@ std::optional<SeqAutomationResult> DeliverImage(ISeqAutomationHost& host, const 
     return std::nullopt;
 }
 
-nlohmann::json ModelBoxes(const LayoutRasterResult& r, bool withColour, bool withLit) {
+nlohmann::json ModelBoxes(const std::vector<LayoutRasterModel>& models, bool withColour, bool withLit) {
     nlohmann::json arr = nlohmann::json::array();
-    for (const auto& m : r.models) {
+    for (const auto& m : models) {
         nlohmann::json j = nlohmann::json::object();
         j["name"] = m.name;
         j["x"] = m.x;
@@ -111,15 +118,30 @@ nlohmann::json ModelBoxes(const LayoutRasterResult& r, bool withColour, bool wit
     return arr;
 }
 
-std::optional<SeqAutomationResult> ReadRasterArgs(const nlohmann::json& args, LayoutRasterOptions& o) {
+// "3D" (the preview's saved 3D view, when there is one) and the named 3D cameras.
+std::vector<std::string> CameraNames(ISeqAutomationHost& host) {
+    std::vector<std::string> names;
+    ViewpointMgr& vm = host.Show().viewpoint_mgr;
+    if (vm.GetDefaultCamera3D() != nullptr) names.push_back("3D");
+    for (int i = 0; i < vm.GetNum3DCameras(); ++i) {
+        if (PreviewCamera* c = vm.GetCamera3D(i)) names.push_back(c->GetName());
+    }
+    return names;
+}
+
+std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, const nlohmann::json& args, LayoutRasterOptions& o,
+                                                  int defaultWidth = 800) {
     std::string err;
-    const long long width = IntOr(args, "width", 800, err);
+    const long long width = IntOr(args, "width", defaultWidth, err);
     const long long height = IntOr(args, "height", 0, err);
     const long long pointSize = IntOr(args, "pointSize", 0, err);
     o.layoutGroup = StringOr(args, "preview", "Default", err);
     o.showOff = BoolOr(args, "showOff", true, err);
     auto models = GetStringList(args, "models", err);
     const std::string one = StringOr(args, "model", "", err);
+    const std::string camera = StringOr(args, "camera", "", err);
+    auto yaw = GetInt(args, "yaw", err);
+    auto pitch = GetInt(args, "pitch", err);
     if (!err.empty()) return BadArgs(err);
     if (models) o.models = *models;
     if (!one.empty()) o.models.push_back(one);
@@ -135,7 +157,59 @@ std::optional<SeqAutomationResult> ReadRasterArgs(const nlohmann::json& args, La
     o.width = (int)width;
     o.height = (int)height;
     o.pointSize = (int)pointSize;
+    if (yaw || pitch) {
+        o.orbit = true;
+        o.yaw = (float)yaw.value_or(0);
+        o.pitch = (float)pitch.value_or(0);
+    } else if (!camera.empty() && camera != "2D") {
+        ViewpointMgr& vm = host.Show().viewpoint_mgr;
+        o.camera = camera == "3D" ? vm.GetDefaultCamera3D() : vm.GetNamedCamera3D(camera);
+        if (o.camera == nullptr) {
+            std::string list;
+            for (const auto& n : CameraNames(host)) list += (list.empty() ? "" : ", ") + n;
+            return NotFound("No 3D camera '" + camera + "'. Cameras: " + (list.empty() ? std::string("none (use yaw / pitch for a 3D view)") : list) + ".");
+        }
+        host.Show().GetRenderPreviewSize(o.cameraAspectW, o.cameraAspectH);
+    }
     return std::nullopt;
+}
+
+// Drawing runs on the app's main thread and any caller may ask for it, so
+// the total drawing work is bounded, not just the size of the output. A 30
+// second clip of a 50,000 node show at 20 fps and small dots is about a fifth
+// of this.
+constexpr double kMaxDrawWork = 4e9;
+
+std::optional<SeqAutomationResult> CheckDrawWork(const LayoutRasterizer& raster, double frames) {
+    if (raster.FrameCost() * frames > kMaxDrawWork) {
+        return BadArgs("That would take too long to draw; use a smaller width or dot size, fewer frames, or fewer models.");
+    }
+    return std::nullopt;
+}
+
+// A directory only this user can enter, created fresh (create_directory fails
+// on anything already there, symlinks included), so a shared temp folder can't
+// be used to pre-place or read the clip.
+std::filesystem::path MakePrivateTempDir() {
+    std::error_code ec;
+    const std::filesystem::path base = std::filesystem::temp_directory_path(ec);
+    if (ec) return {};
+    std::random_device rd;
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        const uint64_t r = ((uint64_t)rd() << 32) ^ rd();
+        char name[40];
+        snprintf(name, sizeof(name), "xlights-clip-%016llx", (unsigned long long)r);
+        const std::filesystem::path dir = base / name;
+        if (std::filesystem::create_directory(dir, ec) && !ec) {
+            std::filesystem::permissions(dir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, ec);
+            return dir;
+        }
+    }
+    return {};
+}
+
+int TimeToFrame(ISeqAutomationHost& host, long long ms) {
+    return (int)(ms / std::max(1, FrameMS(host)));
 }
 
 SeqAutomationResult CmdGetRenderStatus(ISeqAutomationHost& host, const nlohmann::json& args) {
@@ -160,37 +234,196 @@ SeqAutomationResult CmdExportFrame(ISeqAutomationHost& host, const nlohmann::jso
     if (!data.IsValidData()) return Error(503, "The sequence has no rendered data yet.");
 
     LayoutRasterOptions o;
-    if (auto bad = ReadRasterArgs(args, o)) return *bad;
+    if (auto bad = ReadRasterArgs(host, args, o)) return *bad;
     o.bufferView = view == "buffer";
     if (o.bufferView && o.models.size() != 1) return BadArgs("view \"buffer\" needs one 'model'.");
-    o.data = &data;
-    o.frame = (int)(*time / std::max(1, FrameMS(host)));
-    LayoutRasterResult r = RasterizeLayout(host.Show().AllModels, o);
-    if (!r.error.empty()) return NotFound(r.error);
+    if (o.bufferView && (o.camera != nullptr || o.orbit)) return BadArgs("view \"buffer\" has no camera.");
+    const int frame = TimeToFrame(host, *time);
+    LayoutRasterizer raster(host.Show().AllModels, o);
+    if (!raster.Error().empty()) return NotFound(raster.Error());
+    if (auto bad = CheckDrawWork(raster, 1)) return *bad;
+    LayoutRasterResult r;
+    r.image = raster.Draw(&data, frame, &r.models);
 
     nlohmann::json body = nlohmann::json::object();
-    body["time"] = o.frame * FrameMS(host);
-    body["frame"] = o.frame;
+    body["time"] = frame * FrameMS(host);
+    body["frame"] = frame;
     body["rendered"] = RenderIdle(host);
-    body["models"] = ModelBoxes(r, false, true);
+    body["models"] = ModelBoxes(r.models, false, true);
     if (auto bad = DeliverImage(host, args, r.image, body)) return *bad;
     return Ok(body);
 }
 
 SeqAutomationResult CmdExportLayoutImage(ISeqAutomationHost& host, const nlohmann::json& args) {
     LayoutRasterOptions o;
-    if (auto bad = ReadRasterArgs(args, o)) return *bad;
-    LayoutRasterResult r = RasterizeLayout(host.Show().AllModels, o);
-    if (!r.error.empty()) return NotFound(r.error);
+    if (auto bad = ReadRasterArgs(host, args, o)) return *bad;
+    LayoutRasterizer raster(host.Show().AllModels, o);
+    if (!raster.Error().empty()) return NotFound(raster.Error());
+    if (auto bad = CheckDrawWork(raster, 1)) return *bad;
+    LayoutRasterResult r;
+    r.image = raster.Draw(nullptr, -1, &r.models);
     nlohmann::json body = nlohmann::json::object();
-    body["models"] = ModelBoxes(r, true, false);
+    body["models"] = ModelBoxes(r.models, true, false);
     nlohmann::json bounds = nlohmann::json::object();
-    bounds["minX"] = r.minX;
-    bounds["minY"] = r.minY;
-    bounds["maxX"] = r.maxX;
-    bounds["maxY"] = r.maxY;
+    bounds["minX"] = raster.MinX();
+    bounds["minY"] = raster.MinY();
+    bounds["maxX"] = raster.MaxX();
+    bounds["maxY"] = raster.MaxY();
     body["worldBounds"] = bounds;
+    body["cameras"] = CameraNames(host);
     if (auto bad = DeliverImage(host, args, r.image, body)) return *bad;
+    return Ok(body);
+}
+
+// Several moments of a range: tiled into one PNG ("sheet", what a model can
+// look at), or an MP4 video.
+SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json& args) {
+    std::string err;
+    auto start = GetInt(args, "start", err);
+    auto end = GetInt(args, "end", err);
+    const std::string format = StringOr(args, "format", "sheet", err);
+    const int frames = (int)IntOr(args, "frames", 12, err);
+    const int columnsArg = (int)IntOr(args, "columns", 0, err);
+    const int fps = (int)IntOr(args, "fps", 20, err);
+    if (!err.empty()) return BadArgs(err);
+    if (!start || !end) return BadArgs("'start' and 'end' (ms) are required.");
+    if (*start < 0 || *end <= *start || *end > host.SequenceDurationMS()) return BadArgs("'start' / 'end' must be a range inside the sequence.");
+    if (format != "sheet" && format != "mp4") return BadArgs("'format' must be \"sheet\" or \"mp4\".");
+    const SequenceData& data = host.Show().GetSeqData();
+    if (!data.IsValidData()) return Error(503, "The sequence has no rendered data yet.");
+
+    LayoutRasterOptions o;
+    if (auto bad = ReadRasterArgs(host, args, o, format == "sheet" ? 320 : 640)) return *bad;
+    const int frameMS = std::max(1, FrameMS(host));
+    nlohmann::json body = nlohmann::json::object();
+    body["rendered"] = RenderIdle(host);
+
+    if (format == "sheet") {
+        if (frames < 1 || frames > 64) return BadArgs("'frames' must be 1 to 64.");
+        const int columns = columnsArg > 0 ? std::min(columnsArg, frames) : (int)std::ceil(std::sqrt((double)frames));
+        const int rows = (frames + columns - 1) / columns;
+        constexpr int gap = 4;
+        // Shrink tiles so the sheet fits 4096 pixels across.
+        o.width = std::min(o.width, (4096 - gap * (columns - 1)) / columns);
+        if (o.width < 16) return BadArgs("Too many columns for the sheet width.");
+        LayoutRasterizer raster(host.Show().AllModels, o);
+        if (!raster.Error().empty()) return NotFound(raster.Error());
+        if (auto bad = CheckDrawWork(raster, frames)) return *bad;
+        const int tw = raster.Width(), th = raster.Height();
+        if ((long long)rows * (th + gap) > 4096) return BadArgs("The sheet would be taller than 4096 pixels; use fewer frames or a smaller width.");
+        xlImage sheet(columns * tw + gap * (columns - 1), rows * th + gap * (rows - 1));
+        uint8_t* sp = sheet.GetData();
+        for (int i = 0; i < sheet.GetWidth() * sheet.GetHeight(); ++i) {
+            sp[i * 4 + 0] = sp[i * 4 + 1] = sp[i * 4 + 2] = 40; // gaps between tiles
+            sp[i * 4 + 3] = 255;
+        }
+        nlohmann::json tiles = nlohmann::json::array();
+        std::vector<LayoutRasterModel> boxes;
+        for (int k = 0; k < frames; ++k) {
+            const long long t = frames == 1 ? *start : *start + (long long)(*end - frameMS - *start) * k / (frames - 1);
+            const int frame = TimeToFrame(host, t);
+            std::vector<LayoutRasterModel> info;
+            xlImage tile = raster.Draw(&data, frame, &info);
+            if (k == 0) boxes = info;
+            const int tx = (k % columns) * (tw + gap), ty = (k / columns) * (th + gap);
+            for (int y = 0; y < th; ++y) {
+                std::copy_n(tile.GetData() + (size_t)y * tw * 4, (size_t)tw * 4, sp + ((size_t)(ty + y) * sheet.GetWidth() + tx) * 4);
+            }
+            int lit = 0;
+            for (const auto& m : info) lit += m.lit;
+            tiles.push_back({ { "index", k }, { "time", frame * frameMS }, { "frame", frame }, { "x", tx }, { "y", ty }, { "lit", lit } });
+        }
+        body["format"] = "sheet";
+        body["tiles"] = tiles;
+        body["tileWidth"] = tw;
+        body["tileHeight"] = th;
+        body["models"] = ModelBoxes(boxes, false, false); // boxes within a tile
+        if (auto bad = DeliverImage(host, args, sheet, body)) return *bad;
+        return Ok(body);
+    }
+
+    // MP4.
+    if (fps < 1 || fps > 60) return BadArgs("'fps' must be 1 to 60.");
+    const long long count = (*end - *start) * fps / 1000;
+    if (count < 1) return BadArgs("The range is shorter than one video frame.");
+    if (count > 3600) return BadArgs("At most 3600 video frames (e.g. 3 minutes at 20 fps).");
+    const std::string file = StringOr(args, "file", "", err);
+    if (!err.empty()) return BadArgs(err);
+    if (!file.empty() && !MayWriteFiles(host)) {
+        return Error(403, "Only programs on this computer may write files; leave out 'file' to get the video in the reply.");
+    }
+    LayoutRasterizer raster(host.Show().AllModels, o);
+    if (!raster.Error().empty()) return NotFound(raster.Error());
+    const int vw = raster.Width() & ~1, vh = raster.Height() & ~1; // H.264 wants even sizes
+    // Encoding runs on the app's main thread, so bound the work: about 30
+    // seconds of 1280x720 at 20 fps.
+    constexpr long long kMaxClipPixels = 1280LL * 720 * 600;
+    if ((long long)vw * vh * count > kMaxClipPixels) {
+        return BadArgs("That clip is too big to encode (" + std::to_string(vw) + "x" + std::to_string(vh) + ", " + std::to_string(count) +
+                       " frames); use a smaller width, a lower fps or a shorter range.");
+    }
+    if (auto bad = CheckDrawWork(raster, (double)count)) return *bad;
+    std::error_code ec;
+    const std::filesystem::path tempDir = MakePrivateTempDir();
+    if (tempDir.empty()) return Error(500, "Could not make a temporary folder for the video.");
+    const std::string temp = (tempDir / "clip.mp4").string();
+    try {
+        VideoWriterParams params;
+        params.width = vw;
+        params.height = vh;
+        params.fps = fps;
+        params.inputChannels = 3;
+        params.cpuFrames = true;
+        params.videoCodec = "H.264";
+        VideoWriter writer(temp, params, /*videoOnly*/ true);
+        writer.setGetVideoCallback([&](VideoWriterFrame& vf, unsigned index) {
+            const long long t = std::min<long long>(*start + (long long)index * 1000 / fps, *end - 1);
+            xlImage img = raster.Draw(&data, TimeToFrame(host, t));
+            const uint8_t* rgba = img.GetData();
+            for (int y = 0; y < vh; ++y) {
+                for (int x = 0; x < vw; ++x) {
+                    const uint8_t* src = rgba + ((size_t)y * raster.Width() + x) * 4;
+                    uint8_t* dst = vf.rgbBuffer + ((size_t)y * vw + x) * 3;
+                    dst[0] = src[0];
+                    dst[1] = src[1];
+                    dst[2] = src[2];
+                }
+            }
+            return true;
+        });
+        writer.initialize();
+        writer.exportFrames((int)count);
+        writer.completeExport();
+    } catch (const std::exception& ex) {
+        std::filesystem::remove_all(tempDir, ec);
+        return Error(500, std::string("Could not write the video: ") + ex.what());
+    }
+    const uintmax_t size = std::filesystem::file_size(temp, ec);
+    if (!ec && file.empty() && size > 32u * 1024 * 1024) {
+        std::filesystem::remove_all(tempDir, ec);
+        return Error(413, "The video is over 32 MB; pass 'file', or a smaller width / shorter range.");
+    }
+    std::ifstream in(temp, std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    std::filesystem::remove_all(tempDir, ec);
+    if (bytes.empty()) return Error(500, "The video came out empty.");
+    body["format"] = "mp4";
+    body["width"] = vw;
+    body["height"] = vh;
+    body["fps"] = fps;
+    body["frames"] = count;
+    if (!file.empty()) {
+        ObtainAccessToURL(file, true);
+        std::ofstream out(file, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()), (std::streamsize)bytes.size());
+        if (!out) return Error(500, "Could not write '" + file + "'.");
+        body["file"] = file;
+    } else {
+        if (bytes.size() > 32u * 1024 * 1024) return Error(413, "The video is over 32 MB; pass 'file', or a smaller width / shorter range.");
+        body["video"] = Base64::Encode(bytes.data(), bytes.size());
+        body["mimeType"] = "video/mp4";
+    }
     return Ok(body);
 }
 
@@ -332,7 +565,10 @@ constexpr const char* kRasterProps = R"(
     "model":{"type":"string","description":"Only this model."},
     "pointSize":{"type":"integer","description":"Dot size in pixels, 1 to 64; default from the density."},
     "showOff":{"type":"boolean","description":"Draw unlit lights dimly so the layout shows (default true)."},
-    "file":{"type":"string","description":"Write the PNG here instead of returning it (programs on this computer only)."})";
+    "camera":{"type":"string","description":"\"2D\" (default, front view), \"3D\" (the preview's saved 3D view) or a named 3D camera (exportLayoutImage lists them); keeps that camera's framing."},
+    "yaw":{"type":"integer","description":"Orbit view: degrees around the layout's centre (0 front, positive from the right). Overrides camera."},
+    "pitch":{"type":"integer","description":"Orbit view: degrees from above (positive) or below."},
+    "file":{"type":"string","description":"Write the file here instead of returning it (programs on this computer only)."})";
 
 } // namespace
 
@@ -356,6 +592,19 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
                     "colour, with each model's box in image pixels and colour, so you can see which models exist and where.",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{)") + kRasterProps + R"(}})"),
                     &CmdExportLayoutImage, false, false, false });
+    out.push_back({ "exportClip",
+                    "Several moments of a time range. format \"sheet\" (default): frames tiled into one PNG you can look at, "
+                    "with each tile's time and position, to judge motion. format \"mp4\": a video (MCP: an embedded "
+                    "resource), for people. Same view options as exportFrame.",
+                    nlohmann::json::parse(std::string(R"({"type":"object","properties":{
+                        "start":{"type":"integer","description":"Milliseconds."},
+                        "end":{"type":"integer","description":"Milliseconds."},
+                        "format":{"type":"string","enum":["sheet","mp4"]},
+                        "frames":{"type":"integer","description":"sheet: how many moments, evenly spaced (1-64, default 12)."},
+                        "columns":{"type":"integer","description":"sheet: tiles per row (default about square)."},
+                        "fps":{"type":"integer","description":"mp4: frames per second (1-60, default 20). A clip is limited to about 30 s of 1280x720 at 20 fps."},)") +
+                                          kRasterProps + R"(},"required":["start","end"]})"),
+                    &CmdExportClip, false, false, true });
     out.push_back({ "getModelPixels",
                     "The colour (#rrggbb) of each light of one model at one moment, from the rendered sequence, in node order.",
                     nlohmann::json::parse(R"({"type":"object","properties":{

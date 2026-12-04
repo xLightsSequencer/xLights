@@ -10,12 +10,16 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-// A flat (front view) picture of the layout drawn on the CPU, with no GPU
-// or window: each light is a dot at its place in the layout, coloured from a
-// rendered frame or, for a plain layout picture, by model. Meant for an
-// automation client to see the show (an AI checking its edits), not to match
-// the preview pixel for pixel.
+// A picture of the layout drawn on the CPU, with no GPU or window: each light
+// is a dot at its place in the layout, coloured from a rendered frame or, for
+// a plain layout picture, by model. Meant for an automation client to see the
+// show (an AI checking its edits), not to match the preview pixel for pixel.
+//
+// Views: the front view (2D layout, fitted to the picture); a 3D camera
+// (a named one, or the preview's saved 3D view) keeping that camera's
+// framing; or an orbit around the layout's centre (yaw / pitch, fitted).
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -24,42 +28,80 @@
 
 class Model;
 class ModelManager;
+class PreviewCamera;
 class SequenceData;
 
 struct LayoutRasterOptions {
     int width = 800;  // image width in pixels
-    int height = 0;   // 0: from the layout's aspect
+    int height = 0;   // 0: from the layout's (or camera's) aspect
     // Which models: these (groups expand to their members), else every model
-    // in `layoutGroup` ("All Models" for every model).
+    // in `layoutGroup` ("All Models" for every model; "All Previews" models
+    // are always included).
     std::vector<std::string> models;
     std::string layoutGroup = "Default";
-    // Colours from this frame of `data`; without data, each model gets its own colour.
-    const SequenceData* data = nullptr;
-    int frame = 0;
     bool showOff = true; // draw unlit lights dimly so the layout shows
-    int pointSize = 0;   // dot diameter in pixels; 0: from the density
+    int pointSize = 0;   // dot diameter in pixels; 0: from each model's light spacing
     // Each light at its buffer position (the grid effects render into)
     // instead of its place in the layout. One model only.
     bool bufferView = false;
+    // A 3D camera: its view and framing (perspective, the preview's aspect).
+    PreviewCamera* camera = nullptr;
+    int cameraAspectW = 1280;
+    int cameraAspectH = 720;
+    // An orbit view around the layout's centre, fitted to the picture.
+    bool orbit = false;
+    float yaw = 0.0f;   // degrees, 0 = from the front, positive = from the right
+    float pitch = 0.0f; // degrees, positive = from above
 };
 
 struct LayoutRasterModel {
     std::string name;
-    int x = 0, y = 0, w = 0, h = 0; // bounding box in image pixels
+    int x = 0, y = 0, w = 0, h = 0; // bounding box in image pixels (of its visible lights)
     xlColor colour;                 // its colour in a plain layout picture
     int nodes = 0;
     int lit = 0; // lights not black in the frame
 };
 
+// Builds the geometry once; draws any number of frames.
+class LayoutRasterizer {
+public:
+    LayoutRasterizer(ModelManager& models, const LayoutRasterOptions& options);
+    ~LayoutRasterizer();
+    LayoutRasterizer(const LayoutRasterizer&) = delete;
+    LayoutRasterizer& operator=(const LayoutRasterizer&) = delete;
+
+    const std::string& Error() const { return _error; } // nothing to draw, and why
+    int Width() const { return _width; }
+    int Height() const { return _height; }
+    // Without data (or frame < 0), each model is drawn in its own colour.
+    xlImage Draw(const SequenceData* data, int frame, std::vector<LayoutRasterModel>* models = nullptr);
+    // An upper bound on the work of one Draw, in about-a-pixel-write units: the
+    // clear, a colour fetch per node and the box each dot loops over.
+    double FrameCost() const;
+    // The layout's bounds in world units (front view).
+    float MinX() const { return _minX; }
+    float MinY() const { return _minY; }
+    float MaxX() const { return _maxX; }
+    float MaxY() const { return _maxY; }
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> _impl;
+    std::string _error;
+    int _width = 0, _height = 0;
+    float _minX = 0, _minY = 0, _maxX = 0, _maxY = 0;
+};
+
 struct LayoutRasterResult {
     xlImage image;
     std::vector<LayoutRasterModel> models;
-    std::string error; // nothing drawn, and why
-    // The layout's bounds in world units (for mapping image pixels back).
+    std::string error;
     float minX = 0, minY = 0, maxX = 0, maxY = 0;
 };
 
-LayoutRasterResult RasterizeLayout(ModelManager& models, const LayoutRasterOptions& options);
+// One picture: a frame of `data` (or the plain layout without data).
+LayoutRasterResult RasterizeLayout(ModelManager& models, const LayoutRasterOptions& options, const SequenceData* data = nullptr,
+                                   int frame = -1);
 
 // The colour of every light of `model` in `frame` (sets the model's node
 // colours from the frame, as the preview does). Main thread.

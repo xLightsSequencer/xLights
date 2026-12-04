@@ -182,6 +182,18 @@ nlohmann::json AutomationMcpToolResult(const std::string& replyText, bool isErro
         content.push_back(image);
         reply.erase("image");
         text = AutomationJsonText(reply);
+    } else if (!reply.is_discarded() && reply.is_object() && reply.contains("video") && reply["video"].is_string() &&
+               reply.contains("mimeType") && reply["mimeType"].is_string()) {
+        nlohmann::json res = nlohmann::json::object();
+        res["uri"] = "xlights://clip.mp4";
+        res["mimeType"] = reply["mimeType"];
+        res["blob"] = reply["video"];
+        nlohmann::json block = nlohmann::json::object();
+        block["type"] = "resource";
+        block["resource"] = res;
+        content.push_back(block);
+        reply.erase("video");
+        text = AutomationJsonText(reply);
     }
     nlohmann::json t = nlohmann::json::object();
     t["type"] = "text";

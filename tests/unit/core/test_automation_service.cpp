@@ -332,3 +332,15 @@ TEST_CASE("Automation service: MCP returns pictures as image blocks", "[automati
     REQUIRE(plain["content"][0]["type"] == "text");
     REQUIRE(AutomationMcpToolResult("not json", true)["isError"] == true);
 }
+
+TEST_CASE("Automation service: MCP returns videos as embedded resources", "[automation][service]") {
+    json withVideo = { { "video", "AAAAGGZ0eXA=" }, { "mimeType", "video/mp4" }, { "frames", 10 }, { "worked", true } };
+    json r = AutomationMcpToolResult(withVideo.dump(), false);
+    REQUIRE(r["content"].size() == 2);
+    REQUIRE(r["content"][0]["type"] == "resource");
+    REQUIRE(r["content"][0]["resource"]["blob"] == "AAAAGGZ0eXA=");
+    REQUIRE(r["content"][0]["resource"]["mimeType"] == "video/mp4");
+    json rest = json::parse(r["content"][1]["text"].get<std::string>());
+    REQUIRE_FALSE(rest.contains("video"));
+    REQUIRE(rest["frames"] == 10);
+}

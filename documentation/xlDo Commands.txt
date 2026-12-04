@@ -742,10 +742,20 @@ Seeing the show (these need no edit session)
         Options: "models":[...] or "model" (groups expand to members), "preview" (layout group;
         "All Models" for every model; "All Previews" models are always included), "height",
         "pointSize" (1-64), "view":"buffer" (one model's lights on its render grid), "file" (write the PNG
-        there instead; only programs on this computer, or when approval is Never).
+        there instead; only programs on this computer).
+    Views (exportFrame, exportLayoutImage, exportClip): the front view by default;
+        "camera":"3D" (the preview's saved 3D view) or a named 3D camera, keeping its framing;
+        or "yaw" / "pitch" (degrees) to orbit around the layout's centre, fitted to the picture.
     {"cmd":"exportLayoutImage","width":800,"preview":"Default"}
         The same picture of the layout with each model in its own colour; returns each model's box
-        and colour, and the layout's world bounds.
+        and colour, the layout's world bounds, and the 3D camera names ("cameras").
+    {"cmd":"exportClip","start":0,"end":8000,"frames":12}
+        Several moments of a range. format "sheet" (default): the frames tiled into one PNG
+        ("columns", default about square), with each tile's time, position and lit count, to judge
+        motion by eye. format "mp4": an H.264 video ("fps", default 20; up to 3600 frames and about 30 s of
+        1280x720 worth of pixels), returned
+        as base64 "video" (MCP: an embedded resource) or written to "file" (programs on this
+        computer only). Same model and view options as exportFrame.
     {"cmd":"getModelPixels","model":"Arch 1","time":12000}
         -> {"pixels":["#ff0000",...],"nodes","lit","truncated","rendered"} in node order
         ("maxNodes", default 5000).

@@ -57,8 +57,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  The API now accepts connections from this computer only: if you drive xLights from
                                  another machine, set Preferences > Output > API Access From to "Other computers too"
                                  (iPad: Settings > Automation > Access from)
-    -enh (dkulp)                 Automation can show what it did: pictures of a frame or of the layout (also as images
-                                 over MCP), each light's colour, render status, and model positions and details
+    -enh (dkulp)                 Automation can show what it did: pictures of a frame or of the layout from the front,
+                                 a 3D camera or any angle (also as images over MCP), contact sheets and MP4 clips of a
+                                 time range, each light's colour, render status, and model positions and details
     -enh (dkulp)                 iPad - Optional automation API (Settings > Automation, off by default): assistants
                                  such as Claude Desktop or Claude Code can edit the open sequence live over MCP or
                                  xlDo, after you allow them, while xLights is on screen; it answers only on the iPad
