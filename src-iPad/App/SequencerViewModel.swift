@@ -17,6 +17,7 @@ class SequencerViewModel {
     var document = XLSequenceDocument()
     /// Live collaboration (Collaboration.swift).
     var collab = CollabState()
+    var automation = AutomationState()
     @ObservationIgnored var collabVisibleRange: (Int, Int) = (-1, -1)
     @ObservationIgnored var collabPresencePending = false
     @ObservationIgnored var collabLayoutSelectionPending = false
@@ -2662,6 +2663,7 @@ class SequencerViewModel {
         defer { openInFlight = false }
 
         // The document a session edits is going away.
+        automationSequenceClosed()
         if collab.inSession {
             if collab.role == .host { endCollabSession() } else { leaveCollabSession() }
         }

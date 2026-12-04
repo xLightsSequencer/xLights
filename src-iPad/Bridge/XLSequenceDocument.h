@@ -2430,6 +2430,11 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
                 toEndMS:(int)newEndMS;
 - (NSArray<NSString*>*)availableEffectNames;
 
+// An effect's id, which survives edits that move it to another index (0: none).
+- (uint64_t)effectUidForRow:(int)rowIndex atIndex:(int)effectIndex NS_SWIFT_NAME(effectUid(forRow:at:));
+// Where the effect with that id is now, as @[row, index], or nil when it is gone.
+- (nullable NSArray<NSNumber*>*)locationOfEffectUid:(uint64_t)uid NS_SWIFT_NAME(location(ofEffectUid:));
+
 // Effect settings for selected effect
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (NSDictionary<NSString*, NSString*>*)effectPaletteForRow:(int)rowIndex atIndex:(int)effectIndex;

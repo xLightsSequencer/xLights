@@ -28,10 +28,15 @@
 
 #include "nlohmann/json.hpp"
 
+#include "AutomationCaller.h"
+
 class xLightsShowContext;
 class PhonemeDictionary;
 class SeqAutomationSessions;
 struct EditSessionRequest;
+namespace Collab {
+struct SequenceChange;
+}
 
 class ISeqAutomationHost {
 public:
@@ -70,8 +75,10 @@ public:
     virtual int64_t NowMS() const;
     // Who sent the request (AutomationCaller): recorded on session requests so
     // the prompt can name it and its replies can be shared with it (CORS).
-    virtual std::string CallerId() const { return {}; }
-    virtual std::string CallerDescription() const { return {}; }
+    void SetCaller(AutomationCaller caller) { _caller = std::move(caller); }
+    const AutomationCaller& Caller() const { return _caller; }
+    virtual std::string CallerId() const { return _caller.id; }
+    virtual std::string CallerDescription() const { return _caller.description; }
     // The rows the request's edit session is limited to (empty: not limited),
     // set by RunSeqAutomation while the handler runs. For a command that
     // changes rows without a recorded command, which the session's watcher
@@ -79,7 +86,16 @@ public:
     const std::vector<std::string>& SessionRows() const { return _sessionRows; }
     void SetSessionRows(std::vector<std::string> rows) { _sessionRows = std::move(rows); }
 
+    // After a command changed the sequence: the rows and time span it touched,
+    // merged over the command, for a host that re-renders them itself.
+    virtual void EditsApplied(const Collab::SequenceChange& change) { (void)change; }
+    // Why the app can't take commands now (an operation in progress), or "".
+    virtual std::string BusyReason() const { return {}; }
+    // importSequence brought in these video files (inside its undo step).
+    virtual void ImportedVideos(const std::vector<std::string>& files) { (void)files; }
+
 protected:
+    AutomationCaller _caller;
     std::vector<std::string> _sessionRows;
 };
 

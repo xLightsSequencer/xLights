@@ -916,6 +916,12 @@
     <ClCompile Include="..\src-core\render\AutomationCaller.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationHttp.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationService.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -2691,6 +2697,12 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\AutomationCaller.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationHttp.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationService.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\SeqAutomationConsent.h">

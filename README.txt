@@ -57,8 +57,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  The API now accepts connections from this computer only: if you drive xLights from
                                  another machine, set Preferences > Output > API Access From to "Other computers too"
                                  (iPad: Settings > Automation > Access from)
-    -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open, and
-                                 "force" / "promptIssues" in a JSON body are honoured
+    -enh (dkulp)                 iPad - Optional automation API (Settings > Automation, off by default): assistants
+                                 such as Claude Desktop or Claude Code can edit the open sequence live over MCP or
+                                 xlDo, after you allow them, while xLights is on screen; it answers only on the iPad
+                                 unless Access from is set to Other computers too, and Settings shows the address
+                                 to connect to
+    -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open (reload=true
+                                 does), no longer discards unsaved changes to the open sequence unless force=true,
+                                 and honours "force" / "promptIssues" in a JSON body. getOpenSequence only reports
+                                 the open sequence; it no longer opens one
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
     -bug (kylegrymonprez)        Tools > Search for Show Folders found no folders: it never found the log files
                                  Also searches the logs older releases left in their previous locations

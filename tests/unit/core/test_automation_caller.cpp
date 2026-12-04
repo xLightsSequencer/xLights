@@ -169,8 +169,12 @@ TEST_CASE("Caller grants: an allowed caller needs no session; requests name thei
     SeqAutomationSessions table;
     f.host.sessions = &table;
     f.host.requireConsent = true;
-    f.host.callerId = "origin:https://a.test";
-    f.host.callerDescription = "A web page at https://a.test";
+    AutomationCaller pageA;
+    pageA.kind = AutomationCaller::Kind::Browser;
+    pageA.id = "origin:https://a.test";
+    pageA.description = "A web page at https://a.test";
+    pageA.origin = "https://a.test";
+    f.host.SetCaller(pageA);
     json add = { { "op", "add" }, { "row", "Grid" }, { "layer", 0 }, { "name", "On" }, { "start", 0 }, { "end", 1000 } };
 
     REQUIRE(f.Run("editEffects", { { "ops", json::array({ add }) } }).code == 401);
@@ -183,13 +187,15 @@ TEST_CASE("Caller grants: an allowed caller needs no session; requests name thei
     REQUIRE(r->callerId == "origin:https://a.test");
 
     std::string req;
-    REQUIRE(table.CheckCaller(f.host.callerId, f.host.callerDescription, f.host.now, req) == SeqAutomationSessions::CallerAccess::Asked);
+    REQUIRE(table.CheckCaller(pageA.id, pageA.description, f.host.now, req) == SeqAutomationSessions::CallerAccess::Asked);
     REQUIRE(table.Approve(req, f.host.now));
     auto ok = f.Run("editEffects", { { "ops", json::array({ add }) } });
     INFO(ok.body.dump());
     REQUIRE(ok.code == 200);
 
-    f.host.callerId = "origin:https://b.test"; // another caller still needs a session
+    AutomationCaller pageB = pageA;
+    pageB.id = "origin:https://b.test"; // another caller still needs a session
+    f.host.SetCaller(pageB);
     add["start"] = 2000;
     add["end"] = 3000;
     REQUIRE(f.Run("editEffects", { { "ops", json::array({ add }) } }).code == 401);
@@ -213,8 +219,11 @@ TEST_CASE("Caller grants: callers many pages share can't be approved", "[automat
     AutoFixture f;
     f.host.sessions = &table;
     f.host.requireConsent = true;
-    f.host.callerId = "origin:null";
-    f.host.callerDescription = "A web page with no address";
+    AutomationCaller frame;
+    frame.kind = Kind::Browser;
+    frame.id = "origin:null";
+    frame.origin = "null";
+    f.host.SetCaller(frame);
     auto r = f.Run("requestEditSession", { { "client", "Claude" }, { "purpose", "test" } });
     CHECK(r.code == 403);
     CHECK(f.host.prompted.empty());
@@ -259,8 +268,11 @@ TEST_CASE("Edit session requests: a declined caller can't keep asking, and one c
     f.host.sessions = &table;
     f.host.requireConsent = true;
     auto asPage = [&](const std::string& origin) {
-        f.host.callerId = "origin:" + origin;
-        f.host.callerDescription = "A web page at " + origin;
+        AutomationCaller page;
+        page.kind = Kind::Browser;
+        page.id = "origin:" + origin;
+        page.origin = origin;
+        f.host.SetCaller(page);
     };
     asPage("https://nag.test");
     auto first = f.Run("requestEditSession", { { "client", "Nag" } });

@@ -103,7 +103,9 @@ public:
     // the network, not from a script the user runs inside xLights, and the
     // approval preference isn't Off).
     explicit FrameSeqAutomationHost(xLightsFrame& f, AutomationCaller caller = {}, bool requireConsent = false) :
-        _f(f), _caller(std::move(caller)), _requireConsent(requireConsent) {}
+        _f(f), _requireConsent(requireConsent) {
+        SetCaller(std::move(caller));
+    }
     xLightsShowContext& Show() override { return _f; }
     bool HasOpenSequence() const override { return _f.CurrentSeqXmlFile != nullptr; }
     int SequenceDurationMS() const override {
@@ -152,12 +154,9 @@ public:
         return c != nullptr && c->Prompt(request);
     }
     int64_t NowMS() const override { return DesktopAutomationConsent::NowMS(); }
-    std::string CallerId() const override { return _caller.id; }
-    std::string CallerDescription() const override { return _caller.description; }
 
 private:
     xLightsFrame& _f;
-    AutomationCaller _caller;
     bool _requireConsent;
 };
 

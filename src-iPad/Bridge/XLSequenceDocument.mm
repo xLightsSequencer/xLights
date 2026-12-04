@@ -12769,6 +12769,26 @@ std::string buildXccDocument(const std::string& serialised) {
     return out;
 }
 
+- (uint64_t)effectUidForRow:(int)rowIndex atIndex:(int)effectIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return 0;
+    Effect* e = layer->GetEffect(effectIndex);
+    return e ? (uint64_t)e->GetUid() : 0;
+}
+
+- (nullable NSArray<NSNumber*>*)locationOfEffectUid:(uint64_t)uid {
+    if (uid == 0 || !_context->IsSequenceLoaded()) return nil;
+    const int rows = _context->GetSequenceElements().GetRowInformationSize();
+    for (int r = 0; r < rows; ++r) {
+        auto* layer = [self effectLayerForRow:r];
+        if (!layer) continue;
+        for (int i = 0; i < layer->GetEffectCount(); ++i) {
+            if ((uint64_t)layer->GetEffect(i)->GetUid() == uid) return @[ @(r), @(i) ];
+        }
+    }
+    return nil;
+}
+
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex {
     auto* layer = [self effectLayerForRow:rowIndex];
     if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return @{};

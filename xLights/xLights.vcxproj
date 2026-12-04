@@ -1084,6 +1084,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\SeqAutomationLayers.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationQuery.cpp" />
     <ClCompile Include="..\src-core\render\AutomationCaller.cpp" />
+    <ClCompile Include="..\src-core\render\AutomationHttp.cpp" />
+    <ClCompile Include="..\src-core\render\AutomationService.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationConsentCommands.cpp" />
     <ClCompile Include="..\src-core\render\SongStructureManager.cpp" />
@@ -1821,6 +1823,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\SeqAutomation.h" />
     <ClInclude Include="..\src-core\render\SeqAutomationInternal.h" />
     <ClInclude Include="..\src-core\render\AutomationCaller.h" />
+    <ClInclude Include="..\src-core\render\AutomationHttp.h" />
+    <ClInclude Include="..\src-core\render\AutomationService.h" />
     <ClInclude Include="..\src-core\render\SeqAutomationConsent.h" />
     <ClInclude Include="..\src-core\render\SongStructureManager.h" />
     <ClInclude Include="..\src-core\render\SeqMediaMigration.h" />

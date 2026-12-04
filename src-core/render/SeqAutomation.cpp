@@ -19,6 +19,7 @@
 #include "SequenceElements.h"
 #include "UndoManager.h"
 #include "xLightsShowContext.h"
+#include "../collab/CollabController.h"
 #include "../collab/CollabRoles.h"
 #include "../models/ModelGroup.h"
 #include "../models/ModelManager.h"
@@ -681,6 +682,31 @@ namespace {
 // Watches what an edit for a row-limited session writes. The executor's edit
 // methods aren't gated, so instead the commands are checked as they are
 // recorded and a step that wrote any other row is undone afterwards.
+// The rows and time span a command's edits touched, for EditsApplied.
+class ChangeCollector : public ICommandObserver {
+public:
+    explicit ChangeCollector(ISeqAutomationHost& host) :
+        _host(host), _exec(SeqAuto::Exec(host)) {
+        _exec.AddObserver(this);
+    }
+    ~ChangeCollector() override { _exec.RemoveObserver(this); }
+    ChangeCollector(const ChangeCollector&) = delete;
+    ChangeCollector& operator=(const ChangeCollector&) = delete;
+
+    void OnCommandApplied(const SequenceCommand& applied, const SequenceCommand& inverse) override {
+        Collab::MergeChange(_change, Collab::SummarizeChange(SeqAuto::Seq(_host), applied, inverse));
+        _any = true;
+    }
+    bool Any() const { return _any; }
+    const Collab::SequenceChange& Change() const { return _change; }
+
+private:
+    ISeqAutomationHost& _host;
+    CommandExecutor& _exec;
+    Collab::SequenceChange _change;
+    bool _any = false;
+};
+
 class SessionRowWatcher : public ICommandObserver {
 public:
     SessionRowWatcher(ISeqAutomationHost& host, const std::vector<std::string>& rows) :
@@ -765,6 +791,16 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
     if (!args.is_object()) {
         return SeqAuto::BadArgs("Arguments must be a JSON object.");
     }
+    if (AutomationNeedsGrantForForeignHost(host.Caller(), host.RequiresConsent(), name)) {
+        SeqAutomationSessions* sessions = host.Sessions();
+        if (sessions == nullptr || !sessions->CallerHasAccess(host.CallerId(), host.NowMS())) {
+            return SeqAuto::Error(403, "This request came through a web address that isn't this computer's own (" + host.CallerDescription() +
+                                           "), so it needs the user's approval before it is answered: call requestEditSession and wait for the user to allow it.");
+        }
+    }
+    if (std::string busy = host.BusyReason(); !busy.empty()) {
+        return SeqAuto::Error(503, "xLights is busy (" + busy + "); try again when it has finished.");
+    }
     if (cmd->edits && host.HasOpenSequence()) {
         // The user is mid-gesture (a drag records into a preview step) or
         // undo is replaying: an edit now would land inside their step, out
@@ -814,6 +850,10 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
     session = nullptr;
     UndoManager& undo = SeqAuto::Seq(host).get_undo_mgr();
     const uint64_t historyBefore = undo.GetHistorySerial();
+    std::optional<ChangeCollector> collector;
+    if (cmd->edits && host.HasOpenSequence()) {
+        collector.emplace(host);
+    }
     // A failed edit leaves the document as it was (RunEdit and the watcher
     // roll back), but its step cleared the user's redo list on the way; keep
     // a copy to put back.
@@ -863,6 +903,7 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
         if (undoIt) {
             SeqAuto::RollBackLastStep(host, true, r);
         }
+        collector.reset(); // rolled back: nothing to report
     }
     watcher.reset();
     bool rollbackFailed = false;
@@ -878,6 +919,12 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
         undo.RestoreRedo(std::move(*redo));
     }
     redo.reset();
+    if (collector && collector->Any() && r.code < 400) {
+        Collab::SequenceChange change = collector->Change();
+        collector.reset();
+        host.EditsApplied(change);
+    }
+    collector.reset();
     host.SetSessionRows({});
     if (!sessionToken.empty() && r.code < 400) {
         if (EditSession* s = host.Sessions() != nullptr ? host.Sessions()->Find(sessionToken) : nullptr) {

@@ -103,6 +103,16 @@ class UndoManager
         // the step it recorded last can compare this to know nothing else
         // has been recorded or undone since.
         uint64_t GetHistorySerial() const { return mHistorySerial; }
+        // How many steps are on the local undo stack. Unlike the serials it
+        // tells a step that stayed from one that was recorded and undone.
+        size_t GetUndoStepCount() const {
+            size_t n = 0;
+            for (const Entry& e : mUndoSteps) {
+                if (e.kind == UNDO_MARKER) ++n;
+            }
+            if (!mUndoSteps.empty() && mUndoSteps.back().kind == UNDO_MARKER) --n;
+            return n;
+        }
 
         // The document changed outside undo/redo (recorded or not): drops
         // the redo history, which no longer applies to it.

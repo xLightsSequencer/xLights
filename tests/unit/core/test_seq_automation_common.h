@@ -16,6 +16,7 @@
 #include "render/Element.h"
 #include "render/HeadlessRenderContext.h"
 #include "render/SeqAutomation.h"
+#include "collab/CollabController.h"
 #include "render/SeqAutomationConsent.h"
 #include "render/SeqAutomationInternal.h"
 #include "render/SequenceCommands.h"
@@ -99,10 +100,12 @@ struct TestHost : ISeqAutomationHost {
         return true;
     }
     int64_t NowMS() const override { return now; }
-    std::string callerId;
-    std::string callerDescription;
-    std::string CallerId() const override { return callerId; }
-    std::string CallerDescription() const override { return callerDescription; }
+    std::vector<Collab::SequenceChange> applied;
+    std::string busy;
+    void EditsApplied(const Collab::SequenceChange& change) override { applied.push_back(change); }
+    std::string BusyReason() const override { return busy; }
+    std::vector<std::vector<std::string>> importedVideos;
+    void ImportedVideos(const std::vector<std::string>& files) override { importedVideos.push_back(files); }
 };
 
 struct AutoRenderContext : HeadlessRenderContext {
