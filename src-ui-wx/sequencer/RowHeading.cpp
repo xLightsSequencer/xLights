@@ -2460,20 +2460,9 @@ bool RowHeading::ExpandElementIfEffects(Element* e)
     return hasEffects;
 }
 
-// The group effect indicator asks, for every member of every group row on
-// screen, "is this member a model element with effects that is not shown in
-// the current view?". Answering that with GetElement(name) and ModelInView()
-// meant two linear searches per member, and GetElement(name) also builds the
-// full name of every submodel and strand it passes. On a large show that
-// was millions of string allocations per paint, so scrolling the row
-// headings crawled. These two tables answer both questions in O(1).
-//
-// masterByName maps a name to the first master-view element with that name,
-// which is what GetElement(name) returns for a top-level name. (Submodel
-// matches are not needed: the caller only accepts a ModelElement.)
-// visibleInView holds the names of the visible elements in the current view,
-// matching ModelInView(). The keys point into the elements' own names, so the
-// tables are only valid for the paint that built them.
+// O(1) replacements for GetElement(name) and ModelInView() in the group effect
+// indicator: calling those per group member made scrolling a large show slow.
+// The keys point into the elements' names, so only use them within one paint.
 static void BuildGroupEffectLookups(const SequenceElements* sequenceElements,
                                     std::unordered_map<std::string_view, Element*>& masterByName,
                                     std::unordered_set<std::string_view>& visibleInView)
@@ -2719,8 +2708,7 @@ void RowHeading::render( wxPaintEvent& event )
 
     const int indentPerLevel = FromDIP(8);
 
-    // Group effect indicator lookups, built the first time a group row needs
-    // them in this paint (see BuildGroupEffectLookups).
+    // built on first use by a group row (see BuildGroupEffectLookups)
     std::unordered_map<std::string_view, Element*> masterByName;
     std::unordered_set<std::string_view> visibleInView;
     bool groupLookupsBuilt = false;
