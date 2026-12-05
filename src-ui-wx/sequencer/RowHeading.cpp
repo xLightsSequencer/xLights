@@ -49,6 +49,9 @@
 #include "TimeLine.h"
 
 #include <sstream>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 
 #define ICON_SPACE FromDIP(25)
 
@@ -2457,6 +2460,33 @@ bool RowHeading::ExpandElementIfEffects(Element* e)
     return hasEffects;
 }
 
+// O(1) replacements for GetElement(name) and ModelInView() in the group effect
+// indicator: calling those per group member made scrolling a large show slow.
+// The keys point into the elements' names, so only use them within one paint.
+static void BuildGroupEffectLookups(const SequenceElements* sequenceElements,
+                                    std::unordered_map<std::string_view, Element*>& masterByName,
+                                    std::unordered_set<std::string_view>& visibleInView)
+{
+    const size_t masterCount = sequenceElements->GetElementCount(MASTER_VIEW);
+    masterByName.reserve(masterCount);
+    for (size_t j = 0; j < masterCount; ++j) {
+        Element* e = sequenceElements->GetElement(j, MASTER_VIEW);
+        if (e != nullptr) {
+            masterByName.try_emplace(e->GetName(), e);
+        }
+    }
+
+    const int view = sequenceElements->GetCurrentView();
+    const size_t viewCount = sequenceElements->GetElementCount(view);
+    visibleInView.reserve(viewCount);
+    for (size_t j = 0; j < viewCount; ++j) {
+        Element* e = sequenceElements->GetElement(j, view);
+        if (e != nullptr && e->GetVisible()) {
+            visibleInView.insert(e->GetName());
+        }
+    }
+}
+
 bool RowHeading::ModelInView(const std::string& model, int view) const
 {
     for (int j = 0; j < (int)mSequenceElements->GetElementCount(view); ++j) {
@@ -2678,6 +2708,11 @@ void RowHeading::render( wxPaintEvent& event )
 
     const int indentPerLevel = FromDIP(8);
 
+    // built on first use by a group row (see BuildGroupEffectLookups)
+    std::unordered_map<std::string_view, Element*> masterByName;
+    std::unordered_set<std::string_view> visibleInView;
+    bool groupLookupsBuilt = false;
+
     for (int i = 0; i < (int)mSequenceElements->GetVisibleRowInformationSize(); i++) {
         Row_Information_Struct* rowInfo = mSequenceElements->GetVisibleRowInformation(i);
         wxString layers;
@@ -2878,14 +2913,20 @@ void RowHeading::render( wxPaintEvent& event )
                 bool hasEffects = rowInfo->element->HasEffects();
                 if (!hasEffects && groupEffectIndicator && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
                     // model groups are only marked if model group has direct effects or the model with effects is otherwise hidden in the view
-                    int view = mSequenceElements->GetCurrentView();
+                    if (!groupLookupsBuilt) {
+                        BuildGroupEffectLookups(mSequenceElements, masterByName, visibleInView);
+                        groupLookupsBuilt = true;
+                    }
                     ModelGroup* mg = dynamic_cast<ModelGroup*>(m);
-                    auto models = mg->ModelNames();
-                    for (auto it = models.begin(); !hasEffects && it != models.end(); ++it) {
-                        ModelElement* mm = dynamic_cast<ModelElement*>(mSequenceElements->GetElement(*it));
-
-                        if (mm != nullptr && !ModelInView(*it, view)) {
-                            hasEffects = mm->HasEffects();
+                    for (const auto& member : mg->ModelNames()) {
+                        auto found = masterByName.find(member);
+                        if (found == masterByName.end()) {
+                            continue;
+                        }
+                        ModelElement* mm = dynamic_cast<ModelElement*>(found->second);
+                        if (mm != nullptr && !visibleInView.contains(member) && mm->HasEffects()) {
+                            hasEffects = true;
+                            break;
                         }
                     }
                 }
