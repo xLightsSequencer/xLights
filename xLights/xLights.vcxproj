@@ -1095,6 +1095,10 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\SeqAutomationCopy.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationMisc.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationImport.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayout.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutLocation.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutModels.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationConsentCommands.cpp" />
     <ClCompile Include="..\src-core\render\SongStructureManager.cpp" />

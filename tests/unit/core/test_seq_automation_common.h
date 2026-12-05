@@ -24,6 +24,10 @@
 #include "render/SequenceMutationGuard.h"
 #include "render/SequenceViewManager.h"
 #include "render/UndoManager.h"
+#include "render/ShowMergeApply.h"
+#include "collab/CollabLayout.h"
+#include "XmlSerializer/StringSerializingVisitor.h"
+#include "XmlSerializer/XmlSerializer.h"
 #include "utils/FileUtils.h"
 
 #include <nlohmann/json.hpp>
@@ -106,6 +110,73 @@ struct TestHost : ISeqAutomationHost {
     std::string BusyReason() const override { return busy; }
     std::vector<std::vector<std::string>> importedVideos;
     void ImportedVideos(const std::vector<std::string>& files) override { importedVideos.push_back(files); }
+
+    // Layout: memory's models, groups, view objects and model sets as the
+    // apps' layout file would hold them, applied with ShowMergeApply like the
+    // apps' collaboration apply.
+    bool layoutEditable = true;
+    std::string layoutBusy;
+    std::string applyRefusal; // ApplyLayout fails with this when set
+    int layoutApplies = 0;
+    struct LayoutUndoStep {
+        std::string label;
+        Collab::LayoutFiles before, after;
+    };
+    std::vector<LayoutUndoStep> layoutUndo;
+    bool SerializeLayout(Collab::LayoutFiles& out) override {
+        if (!layoutEditable) return false;
+        StringSerializingVisitor visitor;
+        visitor.WriteOpenTag("xrgb");
+        XmlSerializer::SerializeAllModels(ctx.AllModels, visitor);
+        XmlSerializer::SerializeAllObjects(ctx.AllObjects, visitor);
+        XmlSerializer::SerializeAllModelSets(ctx.AllModels.GetSetManager(), visitor);
+        ctx._sequenceViewManager.Save(visitor);
+        ctx._renameHints.Serialize(visitor);
+        visitor.WriteCloseTag();
+        out.rgbEffects = visitor.GetResult();
+        out.networks = "<xrgb/>";
+        return true;
+    }
+    bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
+        if (!applyRefusal.empty()) {
+            why = applyRefusal;
+            return false;
+        }
+        pugi::xml_document mine, result;
+        if (!mine.load_string(current.rgbEffects.c_str()) || !result.load_string(target.rgbEffects.c_str())) {
+            why = "unparseable";
+            return false;
+        }
+        ShowMergeApply::ApplyLayout(ctx, mine, result);
+        ++layoutApplies;
+        return true;
+    }
+    void PushLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) override {
+        layoutUndo.push_back({ label, before, after });
+    }
+    std::string LayoutBusyReason() const override { return layoutBusy; }
+    int layoutSaves = 0;
+    bool SaveLayout(std::string&) override {
+        ++layoutSaves;
+        return true;
+    }
+    // The app's layout Undo: the last step taken back, later changes kept.
+    bool UndoLayout() {
+        if (layoutUndo.empty()) return false;
+        Collab::LayoutFiles now, target;
+        SerializeLayout(now);
+        std::string why;
+        if (!LayoutUndoTarget(layoutUndo.back().before, layoutUndo.back().after, now, target, why)) return false;
+        if (!LayoutUndoModelsWithEffects(now, target, ctx.GetSequenceElements()).empty()) return false;
+        const bool ok = ApplyLayout(now, target, why);
+        layoutUndo.pop_back();
+        return ok;
+    }
+    std::string LayoutText() {
+        Collab::LayoutFiles f;
+        SerializeLayout(f);
+        return f.rgbEffects;
+    }
 };
 
 struct AutoRenderContext : HeadlessRenderContext {

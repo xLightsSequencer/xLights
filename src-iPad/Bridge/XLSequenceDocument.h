@@ -2402,6 +2402,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // the stack was empty or the model has since been removed.
 - (BOOL)undoLastLayoutChange;
 
+// Why the last undoLastLayoutChange did not apply, or nil.
+- (nullable NSString*)layoutUndoMessage;
+
 // YES iff there's at least one layout-undo snapshot pending.
 - (BOOL)canUndoLayoutChange;
 

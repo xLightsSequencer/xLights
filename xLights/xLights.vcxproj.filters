@@ -947,6 +947,18 @@
     <ClCompile Include="..\src-core\render\SeqAutomationImport.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayout.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutLocation.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutModels.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp">
       <Filter>render</Filter>
     </ClCompile>

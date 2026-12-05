@@ -29,14 +29,14 @@ fine-grained — a menu entry, a dialog field, a gesture):
 | 09 Render & playback | 63 | 11 | 18 | 9 | 14 | No render dependency tracking (stale effects); no per-model render progress; no FSEQ version selector |
 | 10 Presets, views, jukebox | 56 | 14 | 15 | 6 | 3 | Preset formats don't interchange; jukebox ported 2026-08-10; no workspace layouts |
 | 11 Preferences & shortcuts | 33 | 19 | 51 | 0 | 2 | No unified settings surface — 33 parity settings scattered across six unrelated places (redo approved 2026-08-01; see Decisions) |
-| 12 AI, automation, scripting | 48 | 10 | 3 | 102 | 4 | AI at near-parity; the automation listener serves the core live-editing commands while in the foreground (rows 50-56, 103f-103i); the old-style desktop commands and scripting are absent (no interpreter on iOS — App Intents is the sanctioned path) |
+| 12 AI, automation, scripting | 49 | 10 | 3 | 102 | 4 | AI at near-parity; the automation listener serves the core live-editing and layout commands while in the foreground (rows 50-56, 103f-103l); the old-style desktop commands and scripting are absent (no interpreter on iOS — App Intents is the sanctioned path) |
 | 13 Tools, diagnostics, help | 58 | 13 | 12 | 4 | 6 | Light test & Check Sequence share core engines; gaps are targeting trees, report export, crash-time capture |
-| **Total (01–13)** | **1035** | **289** | **344** | **159** | **88** | |
+| **Total (01–13)** | **1036** | **289** | **344** | **159** | **88** | |
 
 Theme 11 additionally has 8 ➖ rows. Theme 14 (reverse parity) now has **49** 🔵 rows with a
 14-rank desktop-adoption shortlist. Theme 15 has 143 desktop cross-OS rows with no iPad status.
 
-**Parity index:** of the 1,654 rows where an iPad status is meaningful (✅+🟡+❌), **62%** are
+**Parity index:** of the 1,655 rows where an iPad status is meaningful (✅+🟡+❌), **62%** are
 at full parity and **79%** at full-or-partial. Counting partials at half weight the iPad sits
 at **≈71% of desktop**, with the shortfall concentrated in Layout depth (06), Import/Export
 writers (08), Preferences (11), and a long tail of small grid/file affordances. The 🚫 bucket (165) is dominated by one block: 108 automation verbs/endpoints iOS cannot host (theme 12).

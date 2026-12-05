@@ -86,7 +86,8 @@ void SeqAutomationSessions::Expire(int64_t nowMS) {
 
 std::string SeqAutomationSessions::Request(const std::string& client, const std::string& purpose, const std::vector<std::string>& rows,
                                            const std::string& sequenceFile, int64_t nowMS, const std::string& callerId,
-                                           const std::string& callerDescription, RequestRefusal* why) {
+                                           const std::string& callerDescription, RequestRefusal* why, bool layout,
+                                           const std::string& showDirectory) {
     Expire(nowMS);
     if (why != nullptr) *why = RequestRefusal::None;
     const std::string peer = AutomationCallerPeer(callerId);
@@ -111,7 +112,9 @@ std::string SeqAutomationSessions::Request(const std::string& client, const std:
     e.req.client = client;
     e.req.purpose = purpose;
     e.req.rows = rows;
+    e.req.layout = layout;
     e.req.sequenceFile = sequenceFile;
+    e.req.showDirectory = showDirectory;
     e.req.createdMS = nowMS;
     e.req.callerId = callerId;
     e.req.callerDescription = callerDescription;
@@ -167,7 +170,9 @@ bool SeqAutomationSessions::Approve(const std::string& id, int64_t nowMS, const 
     s.client = r.req.client;
     s.purpose = r.req.purpose;
     s.rows = r.approvedRows;
+    s.layout = r.req.layout;
     s.sequenceFile = r.req.sequenceFile;
+    s.showDirectory = r.req.showDirectory;
     s.callerId = r.req.callerId;
     s.createdMS = nowMS;
     s.lastUsedMS = nowMS;
@@ -269,6 +274,7 @@ SeqAutomationSessions::Status SeqAutomationSessions::Poll(const std::string& id,
     st.state = r.state;
     if (r.state == State::Approved) {
         st.rows = r.approvedRows;
+        st.layout = r.req.layout;
         // Returned on every poll: a poll whose connection dropped must not lose it,
         // and the request id is itself a secret only the requester has.
         if (_sessions.find(r.token) == _sessions.end()) {
@@ -280,7 +286,8 @@ SeqAutomationSessions::Status SeqAutomationSessions::Poll(const std::string& id,
     return st;
 }
 
-EditSession* SeqAutomationSessions::Use(const std::string& token, const std::string& sequenceFile, int64_t nowMS, std::string& why) {
+EditSession* SeqAutomationSessions::Use(const std::string& token, const std::string& sequenceFile, int64_t nowMS, std::string& why,
+                                        const std::string& showDirectory) {
     Expire(nowMS);
     if (token.empty()) {
         why = "This command changes the sequence and needs an approved edit session: call requestEditSession, wait for the user "
@@ -295,6 +302,10 @@ EditSession* SeqAutomationSessions::Use(const std::string& token, const std::str
     }
     if (it->second.sequenceFile != sequenceFile) {
         why = "The edit session was approved for another sequence. Request a new one with requestEditSession.";
+        return nullptr;
+    }
+    if (it->second.showDirectory != showDirectory) {
+        why = "The edit session was approved for another show folder. Request a new one with requestEditSession.";
         return nullptr;
     }
     it->second.lastUsedMS = nowMS;

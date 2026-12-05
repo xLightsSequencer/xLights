@@ -128,6 +128,8 @@
 #include <wx/aui/dockart.h>
 #include "utils/CursorType.h"
 #include "layout/CollabLayoutOverlay.h"
+#include "collab/CollabLayout.h"
+#include "render/SeqAutomation.h"
 #include "app-shell/Collaboration.h"
 
 inline wxCursor CursorTypeToWx(CursorType ct) {
@@ -11615,6 +11617,33 @@ void LayoutPanel::DoUndo(wxCommandEvent& event) {
                                                           OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
                                                           OutputModelManager::WORK_RELOAD_ALLMODELS, "LayoutPanel::DoUndo", nullptr, nullptr, origName);
         }
+        else if (undoBuffer[sz].type == "LayoutFiles") {
+            spdlog::debug("LayoutPanel::DoUndo LayoutFiles '{}'", undoBuffer[sz].model);
+            Collab::LayoutFiles now;
+            xlights->SerializeLayoutFiles(&now.rgbEffects, &now.networks);
+            // data/key hold the layout before the step, models/objects after it.
+            Collab::LayoutFiles before{ undoBuffer[sz].data, undoBuffer[sz].key };
+            Collab::LayoutFiles after{ undoBuffer[sz].models, undoBuffer[sz].sharedNetworks ? undoBuffer[sz].key : undoBuffer[sz].objects };
+            Collab::LayoutFiles target;
+            std::string why;
+            if (!LayoutUndoTarget(before, after, now, target, why)) {
+                wxMessageBox(wxString::FromUTF8("This step can't be undone: " + why), "Undo", wxOK | wxICON_INFORMATION, this);
+                undoBuffer.resize(sz);
+                return;
+            }
+            if (const auto lost = LayoutUndoModelsWithEffects(now, target, xlights->GetSequenceElements()); !lost.empty()) {
+                std::string names;
+                for (const auto& n : lost) names += (names.empty() ? "" : ", ") + n;
+                // Kept on the stack: the user can delete the rows first, or leave the model.
+                wxMessageBox(wxString::FromUTF8("This step can't be undone: it would remove models that have effects in the open sequence (" + names + "). Delete those rows' effects first, or keep the models."), "Undo", wxOK | wxICON_INFORMATION, this);
+                return;
+            }
+            if (!xlights->ApplyAutomationLayout(now, target, why)) {
+                // Kept on the stack: the user can try again.
+                wxMessageBox(wxString::FromUTF8("The layout can't be undone right now: " + why), "Undo", wxOK | wxICON_INFORMATION, this);
+                return;
+            }
+        }
         else
         {
             wxASSERT(false);
@@ -11653,6 +11682,39 @@ bool LayoutPanel::IsSelectedBaseObjectValid() const {
         }
     }
     return false;
+}
+
+void LayoutPanel::PushLayoutFilesUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) {
+    if (undoBuffer.size() >= 100) {
+        undoBuffer.erase(undoBuffer.begin());
+    }
+    UndoStep step;
+    step.type = "LayoutFiles";
+    step.model = label;
+    step.data = before.rgbEffects;
+    step.key = before.networks;
+    step.models = after.rgbEffects;
+    step.sharedNetworks = before.networks == after.networks;
+    if (!step.sharedNetworks) step.objects = after.networks;
+    undoBuffer.push_back(std::move(step));
+
+    // A LayoutFiles step holds up to three copies of the layout; keep the
+    // newest regardless, and drop the oldest of them past the byte cap.
+    constexpr size_t kLayoutUndoMaxFileBytes = 64u * 1024u * 1024u;
+    auto fileBytes = [](const UndoStep& st) {
+        return st.type == "LayoutFiles" ? st.data.size() + st.key.size() + st.models.size() + st.objects.size() : (size_t)0;
+    };
+    size_t total = 0;
+    for (const auto& st : undoBuffer) total += fileBytes(st);
+    for (auto it = undoBuffer.begin(); total > kLayoutUndoMaxFileBytes && it + 1 != undoBuffer.end();) {
+        const size_t b = fileBytes(*it);
+        if (b == 0) {
+            ++it;
+            continue;
+        }
+        total -= b;
+        it = undoBuffer.erase(it);
+    }
 }
 
 void LayoutPanel::CreateUndoPoint(const std::string &tp, const std::string &model, const std::string &key, const std::string &data) {

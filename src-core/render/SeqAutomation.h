@@ -33,9 +33,11 @@
 class xLightsShowContext;
 class PhonemeDictionary;
 class SeqAutomationSessions;
+class SequenceElements;
 struct EditSessionRequest;
 namespace Collab {
 struct SequenceChange;
+struct LayoutFiles;
 }
 
 class ISeqAutomationHost {
@@ -94,6 +96,38 @@ public:
     // importSequence brought in these video files (inside its undo step).
     virtual void ImportedVideos(const std::vector<std::string>& files) { (void)files; }
 
+    // ---- Layout (SeqAutomationLayout.cpp) ----
+    // The layout files as memory holds them now (the text a save would
+    // write). False: this app can't change its layout from automation.
+    virtual bool SerializeLayout(Collab::LayoutFiles& out) { (void)out; return false; }
+    // Brings memory from `current` (SerializeLayout now) to `target` like a
+    // local layout edit: rebuilds only the records that differ, keeps the
+    // open sequence (a renamed model's row is renamed), marks the layout
+    // changed (unsaved), refreshes the layout UI and queues the re-render, so
+    // a live-layout collaboration session proposes it like any local edit.
+    // False with `why` when it can't now (rendering did not stop).
+    virtual bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) {
+        (void)current; (void)target;
+        why = "This app can't change its layout from automation.";
+        return false;
+    }
+    // One step on the app's layout undo stack, shown to the user as `label`,
+    // that takes back the change from `before` to `after` (LayoutUndoTarget,
+    // then the same apply).
+    virtual void PushLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) {
+        (void)label; (void)before; (void)after;
+    }
+    // Why the layout can't be changed now ("" when it can): a collaboration
+    // session without live layout locks it, or the user is in the middle of a
+    // layout edit (a drag, an open layout editor).
+    virtual std::string LayoutBusyReason() const { return {}; }
+    // Writes the layout files the way the app's own Save Layout does. False
+    // with `why` when it didn't (or the app can't).
+    virtual bool SaveLayout(std::string& why) {
+        why = "This app can't save its layout from automation.";
+        return false;
+    }
+
 protected:
     AutomationCaller _caller;
     std::vector<std::string> _sessionRows;
@@ -115,6 +149,8 @@ struct SeqAutomationCommand {
     bool edits = false;           // changes the sequence
     bool structural = false;      // adds / removes effects, layers or rows (refused on a collab client)
     bool needsSequence = true;    // 503 when no sequence is open
+    bool layout = false;          // changes the layout (needs a session that allows it)
+    bool trustLocal = false;      // needs no session from a script or program on this computer (it only persists what memory holds)
 };
 
 const std::vector<SeqAutomationCommand>& SeqAutomationCommands();
@@ -123,6 +159,19 @@ const SeqAutomationCommand* FindSeqAutomationCommand(const std::string& name);
 // Runs `name` if it is one of SeqAutomationCommands(); std::nullopt otherwise.
 // `args` must be a JSON object (anything else is a 400).
 std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, const std::string& name, const nlohmann::json& args);
+
+// What undoing an automation layout step should bring the layout to: `current`
+// with the step (`before` -> `after`) taken back, keeping whatever changed
+// since. False, with `why`, when it can't be taken back (a record the step
+// removed has been added again).
+bool LayoutUndoTarget(const Collab::LayoutFiles& before, const Collab::LayoutFiles& after, const Collab::LayoutFiles& current,
+                      Collab::LayoutFiles& target, std::string& why);
+
+// The models `current` has that `target` doesn't (applying `target` removes
+// their sequence rows with no prompt and no sequence undo) and that carry
+// effects in `seq` on the model, submodel or strand rows. Empty when taking
+// the step back loses no effects.
+std::vector<std::string> LayoutUndoModelsWithEffects(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, SequenceElements& seq);
 
 // JSON text for a reply. Names from the show can hold bytes that aren't UTF-8
 // (an older file's labels); they become U+FFFD instead of throwing.

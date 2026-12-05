@@ -11854,6 +11854,11 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     return _context->UndoLastLayoutChange() ? YES : NO;
 }
 
+- (NSString*)layoutUndoMessage {
+    if (!_context || _context->LayoutUndoMessage().empty()) return nil;
+    return [NSString stringWithUTF8String:_context->LayoutUndoMessage().c_str()];
+}
+
 - (BOOL)canUndoLayoutChange {
     if (!_context) return NO;
     return _context->CanUndoLayoutChange() ? YES : NO;

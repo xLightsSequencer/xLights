@@ -120,15 +120,22 @@ std::string PromptText(const EditSessionRequest& req) {
                "Only allow this if you started it. It lasts until you end it with Tools > End Automation Edit Sessions "
                "or it is unused for 30 minutes.";
     }
-    std::string seq = xLightsFrame::CurrentSeqXmlFile != nullptr ? xLightsFrame::CurrentSeqXmlFile->GetName() : std::string("the open sequence");
-    std::string msg = req.client + " wants to edit \"" + seq + "\".";
+    std::string msg;
+    if (req.sequenceFile.empty()) {
+        msg = req.client + " wants to change the layout (models, groups and view objects).";
+    } else {
+        std::string seq = xLightsFrame::CurrentSeqXmlFile != nullptr ? xLightsFrame::CurrentSeqXmlFile->GetName() : std::string("the open sequence");
+        msg = req.client + " wants to edit \"" + seq + "\"" + (req.layout ? " and the layout (models, groups and view objects)." : ".");
+    }
     if (!req.callerDescription.empty()) {
         msg += "\n\nRequest from: " + req.callerDescription + ".";
     }
     if (!req.purpose.empty()) {
         msg += "\n\n\"" + req.purpose + "\"";
     }
-    if (req.rows.empty()) {
+    if (req.sequenceFile.empty()) {
+        // No sequence: there are no rows to list.
+    } else if (req.rows.empty()) {
         msg += "\n\nIt may change any row.";
     } else {
         std::string list;
@@ -137,8 +144,8 @@ std::string PromptText(const EditSessionRequest& req) {
         }
         msg += "\n\nOnly these rows: " + list + ".";
     }
-    msg += "\n\nEach change appears as it is made and can be undone. You can stop it at any time with "
-           "Tools > End Automation Edit Sessions.";
+    msg += std::string("\n\nEach change appears as it is made and can be undone") + (req.layout ? " (layout changes with the Layout tab's Undo)" : "") +
+           ". You can stop it at any time with Tools > End Automation Edit Sessions.";
     return msg;
 }
 } // namespace

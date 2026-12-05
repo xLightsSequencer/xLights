@@ -451,7 +451,7 @@ EffectJsonOptions IncludeOptions(const nlohmann::json& args, const EffectJsonOpt
 
 // ---- settings / palette arguments ---------------------------------------
 
-static std::optional<std::string> ScalarToString(const nlohmann::json& v) {
+std::optional<std::string> ScalarToString(const nlohmann::json& v) {
     if (v.is_string()) return v.get<std::string>();
     if (v.is_boolean()) return std::string(v.get<bool>() ? "1" : "0");
     if (v.is_number_integer()) return std::to_string(v.get<long long>());
@@ -669,6 +669,10 @@ const std::vector<SeqAutomationCommand>& SeqAutomationCommands() {
         SeqAuto::RegisterCopyCommands(t);
         SeqAuto::RegisterMiscCommands(t);
         SeqAuto::RegisterImportCommands(t);
+        SeqAuto::RegisterLayoutCommands(t);
+        SeqAuto::RegisterLayoutLocationCommands(t);
+        SeqAuto::RegisterLayoutModelsCommands(t);
+        SeqAuto::RegisterLayoutObjectsCommands(t);
         for (auto& c : t) {
             if (!c.edits) continue;
             if (!c.inputSchema.is_object()) c.inputSchema = nlohmann::json::object();
@@ -825,11 +829,17 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
     if (cmd->needsSequence && !host.HasOpenSequence()) {
         return SeqAuto::Error(503, "No sequence is open.");
     }
+    if (cmd->layout) {
+        if (std::string why = host.LayoutBusyReason(); !why.empty()) {
+            return SeqAuto::Refused("The layout can't be changed now: " + why + ".");
+        }
+    }
     if (cmd->structural && host.IsCollabClient()) {
         return SeqAuto::Refused("'" + name + "' is not available while joined to a collaboration session; run it on the host.");
     }
     EditSession* session = nullptr;
-    if (cmd->edits && host.RequiresConsent()) {
+    const bool trustedCaller = cmd->trustLocal && (host.Caller().kind == AutomationCaller::Kind::InProcess || host.Caller().kind == AutomationCaller::Kind::Local);
+    if (cmd->edits && host.RequiresConsent() && !trustedCaller) {
         SeqAutomationSessions* sessions = host.Sessions();
         if (sessions == nullptr) {
             return SeqAuto::Error(503, "Edits need the user's approval, and this app can't ask for it.");
@@ -841,9 +851,19 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
         // A caller the user allowed as a whole needs no session.
         if (!(token.empty() && sessions->UseGrant(host.CallerId(), host.NowMS()))) {
             std::string why;
-            session = sessions->Use(token, host.SequenceFile(), host.NowMS(), why);
+            session = sessions->Use(token, host.HasOpenSequence() ? host.SequenceFile() : std::string(), host.NowMS(), why, host.Show().GetShowDirectory());
             if (session == nullptr) {
+                if (token.empty() && cmd->layout) {
+                    why = "This command changes the layout and needs an approved edit session: call requestEditSession with "
+                          "\"layout\": true, wait for the user to approve it (getEditSession), then pass \"session\":\"<token>\" "
+                          "with each edit.";
+                }
                 return SeqAuto::Error(401, why);
+            }
+            if (cmd->layout && !session->layout) {
+                // The layout is the whole show, beyond the sequence the user approved.
+                return SeqAuto::Error(401, "This command changes the layout, and the edit session doesn't allow that. Request a new "
+                                           "session with \"layout\": true.");
             }
         }
     }

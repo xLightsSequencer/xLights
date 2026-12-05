@@ -63,6 +63,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Automation can show what it did: pictures of a frame or of the layout from the front,
                                  a 3D camera or any angle (also as images over MCP), contact sheets and MP4 clips of a
                                  time range, each light's colour, render status, and model positions and details
+    -enh (dkulp)                 Automation can set up the layout live, after you allow it: place, size and rotate
+                                 models and view objects in 3D, add, rename and delete models, groups and view objects
+                                 (such as a house mesh), set any model property, and save the layout; each change is
+                                 one layout undo step
     -enh (dkulp)                 iPad - Optional automation API (Settings > Automation, off by default): assistants
                                  such as Claude Desktop or Claude Code can edit the open sequence live over MCP or
                                  xlDo, after you allow them, while xLights is on screen; it answers only on the iPad

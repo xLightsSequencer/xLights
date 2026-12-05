@@ -26,6 +26,7 @@
 #include "media/MediaCompatibility.h"
 #include "outputs/Controller.h"
 #include "outputs/ControllerEthernet.h"
+#include "collab/CollabLayout.h"
 #include "layout/LayoutPanel.h"
 #include "layout/ViewsModelsPanel.h"
 #include "controllers/ControllerCaps.h"
@@ -154,6 +155,22 @@ public:
         return c != nullptr && c->Prompt(request);
     }
     int64_t NowMS() const override { return DesktopAutomationConsent::NowMS(); }
+
+    bool SerializeLayout(Collab::LayoutFiles& out) override {
+        if (_f.CurrentDir.empty() || LayoutPanel::IsFinalizingModel()) {
+            return false;
+        }
+        _f.SerializeLayoutFiles(&out.rgbEffects, &out.networks);
+        return !out.rgbEffects.empty();
+    }
+    bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
+        return _f.ApplyAutomationLayout(current, target, why);
+    }
+    void PushLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) override {
+        _f.PushAutomationLayoutUndo(label, before, after);
+    }
+    std::string LayoutBusyReason() const override { return _f.AutomationLayoutBusyReason(); }
+    bool SaveLayout(std::string& why) override { return _f.SaveLayoutForAutomation(why); }
 
 private:
     xLightsFrame& _f;
@@ -305,7 +322,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     const AutomationCaller caller = AutomationCallerFromParams(params);
     const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
     if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
-        if (found->edits && caller.kind != AutomationCaller::Kind::InProcess && ModalDialogs().Depth() > 0) {
+        if ((found->edits || found->layout) && caller.kind != AutomationCaller::Kind::InProcess && ModalDialogs().Depth() > 0) {
             return sendResponse("{\"worked\":false,\"msg\":\"A dialog is open in xLights; close it, or try again when it has closed.\"}", "", 503, true);
         }
         const bool needsSession = approval != AutomationApproval::Off && caller.kind != AutomationCaller::Kind::InProcess;
@@ -465,17 +482,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
         AskCloseSequence();
         return sendResponse("Sequence closed.", "msg", 200, false);
-    } else if (cmd == "saveLayout") {
-        if (!layoutPanel->SaveEffects()) {
-            return sendResponse("Failed to save layout.", "msg", 503, false);
-        }
-
-        if (!SaveNetworksFile()) {
-            return sendResponse("Failed to controller tab.", "msg", 503, false);
-        }
-
-        return sendResponse("Layout and controller tab saved.", "msg", 200, false);
-
     } else if (cmd == "newSequence") {
         if (CurrentSeqXmlFile != nullptr && !ReadBool(params["force"])) {
             return sendResponse("Sequence already open.", "msg", 503, false);

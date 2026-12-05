@@ -195,3 +195,26 @@ TEST_CASE("Consent: edit commands advertise the session argument", "[automation]
         REQUIRE(has == c.edits);
     }
 }
+
+TEST_CASE("Consent: saveLayout needs no session from programs on this computer", "[automation][consent]") {
+    ConsentFixture f;
+    AutomationCaller caller;
+    for (auto kind : { AutomationCaller::Kind::InProcess, AutomationCaller::Kind::Local }) {
+        caller.kind = kind;
+        f.host.SetCaller(caller);
+        const int saves = f.host.layoutSaves;
+        auto r = f.Run("saveLayout");
+        INFO(r.body.dump());
+        REQUIRE(r.code == 200);
+        REQUIRE(r.body["msg"] == "Layout and controller tab saved.");
+        REQUIRE(f.host.layoutSaves == saves + 1);
+    }
+    for (auto kind : { AutomationCaller::Kind::Browser, AutomationCaller::Kind::Remote }) {
+        caller.kind = kind;
+        f.host.SetCaller(caller);
+        const int saves = f.host.layoutSaves;
+        auto r = f.Run("saveLayout");
+        REQUIRE(r.code == 401);
+        REQUIRE(f.host.layoutSaves == saves);
+    }
+}

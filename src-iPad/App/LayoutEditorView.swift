@@ -4408,7 +4408,11 @@ struct LayoutEditorView: View {
     }
 
     private func performUndo() {
-        guard viewModel.document.undoLastLayoutChange() else { return }
+        guard viewModel.document.undoLastLayoutChange() else {
+            canUndo = viewModel.document.canUndoLayoutChange()
+            if let why = viewModel.document.layoutUndoMessage() { layoutHousekeepingMessage = why }
+            return
+        }
         summaryToken &+= 1
         hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
         canUndo = viewModel.document.canUndoLayoutChange()

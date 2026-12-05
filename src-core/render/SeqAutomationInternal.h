@@ -22,11 +22,14 @@
 #include "SequenceCommands.h"
 #include "SequenceIds.h"
 
+#include <pugixml.hpp>
+
 class Effect;
 class EffectLayer;
 class Element;
 class SequenceElements;
 class CommandExecutor;
+class Model;
 
 namespace SeqAuto {
 
@@ -124,6 +127,9 @@ EffectJsonOptions IncludeOptions(const nlohmann::json& args, const EffectJsonOpt
 std::optional<SettingsChange> ToSettingsChange(const nlohmann::json& v, bool replace, std::string& err);
 // The native settings-string form of a JSON object or native string (for
 // CommandExecutor::AddEffect).
+// A JSON string, number or boolean as attribute / setting text (booleans as
+// "1" / "0"); nullopt for anything else.
+std::optional<std::string> ScalarToString(const nlohmann::json& v);
 std::optional<std::string> ToNativeSettings(const nlohmann::json& v, std::string& err);
 
 // ---- edits ----------------------------------------------------------------
@@ -158,6 +164,51 @@ void RegisterRowsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomat
 void RegisterCopyCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationCopy.cpp
 void RegisterMiscCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationMisc.cpp
 void RegisterImportCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationImport.cpp
+void RegisterLayoutCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayout.cpp
+void RegisterLayoutLocationCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutLocation.cpp
+void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutModels.cpp
+void RegisterLayoutObjectsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutObjects.cpp
+
+// ---- layout edits (SeqAutomationLayout.cpp) ----
+// A record of xlights_rgbeffects.xml an automation command can address.
+enum class LayoutKind { Model, Group, Object };
+const char* LayoutKindName(LayoutKind k);
+// "model" | "group" | "object" (case-insensitive); nullopt otherwise.
+std::optional<LayoutKind> ParseLayoutKind(const std::string& s);
+// The section of `root` that holds records of `kind`, created when missing.
+pugi::xml_node LayoutSection(pugi::xml_node root, LayoutKind kind);
+// The record named `name` (a model, group or view object; only `*kind` when
+// given). Sets `found` to its kind.
+pugi::xml_node FindLayoutRecord(pugi::xml_node root, const std::string& name, const std::optional<LayoutKind>& kind, LayoutKind& found);
+// Builds a model or group from a record without adding it (nullptr when the
+// record doesn't make one). The caller deletes it.
+Model* ScratchModel(ISeqAutomationHost& host, pugi::xml_node record);
+
+// Checks one attribute a caller sets on a layout record before it is written:
+// file-valued attributes must stay in the show for callers that may not use
+// other files (403), spacings can't be below 1, and counts and group grid
+// sizes stay within what the editors allow (400). Returns code 0 when fine.
+SeqAutomationResult CheckLayoutAttribute(ISeqAutomationHost& host, LayoutKind kind, const std::string& key, const std::string& value);
+// Whether `key` is one CheckLayoutRecordSize looks at.
+bool IsModelSizeAttribute(const std::string& key);
+// Whether `key` is a view-object size CheckLayoutRecordSize looks at.
+bool IsObjectSizeAttribute(const std::string& key);
+// Refuses (400) a model record whose counts would make more nodes than the
+// editors allow; run before the record is built. Returns code 0 when fine.
+SeqAutomationResult CheckLayoutRecordSize(pugi::xml_node rec);
+
+// Runs one layout command: serializes memory's layout, lets `body` edit the
+// rgbeffects document (its root element) and, when it succeeded and changed
+// any record, applies the result (ISeqAutomationHost::ApplyLayout) and pushes
+// one layout undo step labelled `label`. A failing body changes nothing. The
+// reply gets "undo" and "changed" (the records touched).
+SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& label,
+                                  const std::function<SeqAutomationResult(pugi::xml_node root)>& body);
+// Applies one setModelLocation change ({center, rotation, ...}, the same
+// fields and meaning) to a model or view object record. "" on success, else
+// why not (the record may be partly written then; callers fail the edit).
+// SeqAutomationLayoutLocation.cpp.
+std::string SetRecordLocation(ISeqAutomationHost& host, pugi::xml_node rec, LayoutKind kind, const nlohmann::json& change, bool& changed);
 
 // Clears [startMS, endMS) on one layer with clearTimeRange semantics, through
 // the executor (call inside RunEdit). mode: "trim" | "overlapping" | "inside".

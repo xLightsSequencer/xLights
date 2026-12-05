@@ -26,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSString* client;  // the name the client gave
 @property (nonatomic, readonly) NSString* purpose;
 @property (nonatomic, readonly) NSArray<NSString*>* rows; // empty: the whole sequence
+@property (nonatomic, readonly) BOOL layout;               // may also change the layout
+@property (nonatomic, readonly) BOOL forLayoutOnly;        // asked with no sequence open: only the layout
 @property (nonatomic, readonly) NSString* callerDescription; // "The computer at 192.168.1.20"
 @end
 
@@ -41,8 +43,16 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
     XLAutomationEventPrompt,          // payload: XLAutomationRequest
     XLAutomationEventEditApplied,     // payload: XLAutomationEdit
     XLAutomationEventSessionsChanged, // payload: nil
-    XLAutomationEventStateChanged     // payload: nil (listening / statusText changed)
+    XLAutomationEventStateChanged,    // payload: nil (listening / statusText changed)
+    XLAutomationEventLayoutApplied    // payload: XLAutomationLayoutChange (an automation layout edit or save; refresh the layout UI)
 };
+
+// What an automation layout edit removed or renamed (models, groups, view
+// objects), so the layout editor's selection can follow.
+@interface XLAutomationLayoutChange : NSObject
+@property (nonatomic, readonly) NSArray<NSString*>* removed;
+@property (nonatomic, readonly) NSArray<NSArray<NSString*>*>* renamed; // pairs of old, new
+@end
 
 @interface XLAutomationServer : NSObject
 

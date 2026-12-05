@@ -11,6 +11,7 @@
 #include "AutomationCaller.h"
 #include "SeqAutomationConsent.h"
 #include "SeqAutomationInternal.h"
+#include "xLightsShowContext.h"
 
 namespace SeqAuto {
 
@@ -24,7 +25,11 @@ SeqAutomationResult CmdRequestEditSession(ISeqAutomationHost& host, const nlohma
     const std::string client = plain(StringOr(args, "client", "", err));
     const std::string purpose = plain(StringOr(args, "purpose", "", err));
     auto rows = GetStringList(args, "rows", err);
+    const bool layout = BoolOr(args, "layout", false, err);
     if (!err.empty()) return BadArgs(err);
+    if (!layout && !host.HasOpenSequence()) {
+        return Error(503, "No sequence is open. To change only the layout, ask with \"layout\": true.");
+    }
     if (client.empty()) return BadArgs("'client' is required: the name the user will see (e.g. \"Claude\").");
     if (client.size() > 64) return BadArgs("'client' must be at most 64 characters.");
     if (purpose.size() > 500) return BadArgs("'purpose' must be at most 500 characters.");
@@ -54,8 +59,8 @@ SeqAutomationResult CmdRequestEditSession(ISeqAutomationHost& host, const nlohma
         return Error(503, "This app can't ask the user for approval.");
     }
     SeqAutomationSessions::RequestRefusal why = SeqAutomationSessions::RequestRefusal::None;
-    const std::string id = sessions->Request(client, purpose, rowList, host.SequenceFile(), host.NowMS(), host.CallerId(),
-                                             host.CallerDescription(), &why);
+    const std::string id = sessions->Request(client, purpose, rowList, host.HasOpenSequence() ? host.SequenceFile() : std::string(),
+                                             host.NowMS(), host.CallerId(), host.CallerDescription(), &why, layout, host.Show().GetShowDirectory());
     if (id.empty()) {
         if (why == SeqAutomationSessions::RequestRefusal::Declined) {
             return Error(403, "The user declined an edit request from you recently; try again in a few minutes.");
@@ -91,6 +96,7 @@ SeqAutomationResult CmdGetEditSession(ISeqAutomationHost& host, const nlohmann::
         body["msg"] = "Approved. Pass \"session\" with every edit command. The session ends when the user ends it, the "
                       "sequence closes, you call endEditSession, or it is idle for 30 minutes.";
         body["rows"] = st.rows;
+        body["layout"] = st.layout;
         break;
     case SeqAutomationSessions::State::Pending:
         body["msg"] = "Still waiting for the user.";
@@ -124,13 +130,16 @@ void RegisterConsentCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "requestEditSession",
                     "Ask the user for permission to edit the open sequence. Call this before any command that changes the "
                     "sequence; xLights shows the request to the user. Then poll getEditSession until it is approved and pass "
-                    "the returned \"session\" token with every edit. Optionally limit the request to some rows.",
+                    "the returned \"session\" token with every edit. Optionally limit the request to some rows. Commands that change "
+                    "the layout (models, groups, view objects) need a session asked for with \"layout\": true, which also "
+                    "works with no sequence open.",
                     nlohmann::json::parse(R"({"type":"object","properties":{
                         "client":{"type":"string","description":"Your name as the user should see it, e.g. \"Claude\"."},
                         "purpose":{"type":"string","description":"One sentence on what you are going to do."},
-                        "rows":{"type":"array","items":{"type":"string"},"description":"Only these rows (full names) may be changed. Omit for the whole sequence."}},
+                        "rows":{"type":"array","items":{"type":"string"},"description":"Only these rows (full names) may be changed. Omit for the whole sequence."},
+                        "layout":{"type":"boolean","description":"Also change the layout: models, groups and view objects (positions, sizes, properties). Default false."}},
                         "required":["client"]})"),
-                    &CmdRequestEditSession, false, false, true });
+                    &CmdRequestEditSession, false, false, false });
     out.push_back({ "getEditSession",
                     "Check an edit-session request: pending, approved (with the \"session\" token), denied or expired.",
                     nlohmann::json::parse(R"({"type":"object","properties":{

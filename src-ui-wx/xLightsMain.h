@@ -668,6 +668,13 @@ public:
     // Brings memory from `current` to `target` (collaboration session
     // layout commit). False when it can't be done now (try again later).
     bool ApplySessionLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, Collab::LayoutApplied& out);
+    // Automation layout edits (SeqAutomationLayout): the same apply as a
+    // collaboration commit, but as this user's own edit (marked unsaved, so a
+    // live-layout session proposes it), and why the layout can't be changed now.
+    bool ApplyAutomationLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why);
+    std::string AutomationLayoutBusyReason();
+    bool SaveLayoutForAutomation(std::string& why);
+    void PushAutomationLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after);
 
 
     bool ImportLMS(pugi::xml_document &doc, const wxFileName &filename);

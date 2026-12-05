@@ -386,6 +386,8 @@ typedef void (^XLCollabEventHandler)(XLCollabEvent event, id _Nullable payload);
 // A layout text field gained or lost focus: proposals wait while one holds
 // uncommitted typing.
 + (void)noteLayoutFieldFocused:(BOOL)focused NS_SWIFT_NAME(noteLayoutFieldFocused(_:));
+// A layout property field has focus (typing not yet committed).
++ (BOOL)layoutFieldFocused;
 
 @end
 

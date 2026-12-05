@@ -258,3 +258,34 @@ TEST_CASE("move that would lose effects is refused with nothing changed", "[auto
     (void)before;
     (void)undoBefore;
 }
+
+TEST_CASE("deleteModels with deleteEffects is refused up front outside the session rows", "[automation][atomic]") {
+    SessionFixture f;
+    const std::string token = f.Approved(json::array({ "Grid" }), true);
+    f.Seed("Line", 0, "On", 0, 1000);
+    const std::string before = f.Describe();
+    const auto undoBefore = f.Undoable();
+    auto r = f.Run("deleteModels", { { "session", token }, { "names", json::array({ "Line" }) }, { "deleteEffects", true } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 409);
+    REQUIRE(r.body["msg"].get<std::string>().find("Nothing was deleted") != std::string::npos);
+    REQUIRE(f.host.layoutApplies == 0);
+    REQUIRE(f.host.layoutUndo.empty());
+    f.RequireNoChange(r, before, undoBefore);
+    REQUIRE(f.se.GetElement("Line") != nullptr);
+}
+
+TEST_CASE("a step already shared with a collaboration session is not rolled back through it", "[automation][atomic]") {
+    AutoFixture f;
+    f.Seed("Grid", 0, "On", 0, 1000);
+    CountingRedirect redirect;
+    f.Undo().SetRedirect(&redirect);
+    // The rows go first as a sequence step; then the layout apply fails.
+    f.host.applyRefusal = "the render did not stop";
+    auto r = f.Run("deleteModels", { { "names", json::array({ "Grid" }) }, { "deleteEffects", true } });
+    INFO(r.body.dump());
+    CHECK(r.code == 500);
+    CHECK(redirect.undos == 0);
+    CHECK(r.body["msg"].get<std::string>().find("collaboration") != std::string::npos);
+    f.Undo().SetRedirect(nullptr);
+}

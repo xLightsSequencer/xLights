@@ -10,6 +10,7 @@
 
 #import "XLAutomationServer.h"
 #import "XLSequenceDocument.h"
+#import "XLCollabSession.h"
 
 #include "iPadRenderContext.h"
 #include "collab/CollabController.h"
@@ -20,6 +21,8 @@
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
 #include "render/UndoManager.h"
+#include "render/ShowMergeApply.h"
+#include "collab/CollabLayout.h"
 #include "utils/ip_utils.h"
 #include "xLightsVersion.h"
 
@@ -38,6 +41,8 @@
 @property (nonatomic, readwrite) NSString* client;
 @property (nonatomic, readwrite) NSString* purpose;
 @property (nonatomic, readwrite) NSArray<NSString*>* rows;
+@property (nonatomic, readwrite) BOOL layout;
+@property (nonatomic, readwrite) BOOL forLayoutOnly;
 @property (nonatomic, readwrite) NSString* callerDescription;
 @end
 @implementation XLAutomationRequest
@@ -49,6 +54,20 @@
 @property (nonatomic, readwrite) BOOL stepKept;
 @end
 @implementation XLAutomationEdit
+@end
+
+@interface XLAutomationLayoutChange ()
+@property (nonatomic, readwrite) NSArray<NSString*>* removed;
+@property (nonatomic, readwrite) NSArray<NSArray<NSString*>*>* renamed;
+@end
+@implementation XLAutomationLayoutChange
+- (instancetype)init {
+    if ((self = [super init])) {
+        _removed = @[];
+        _renamed = @[];
+    }
+    return self;
+}
 @end
 
 @interface XLAutomationServer ()
@@ -76,6 +95,8 @@ XLAutomationRequest* RequestObject(const EditSessionRequest& r) {
         [rows addObject:NS(row)];
     }
     o.rows = rows;
+    o.layout = r.layout;
+    o.forLayoutOnly = r.sequenceFile.empty();
     o.callerDescription = NS(r.callerDescription);
     return o;
 }
@@ -182,6 +203,69 @@ public:
         e.rowsChanged = YES;
         e.stepKept = kept;
         [_server fireEvent:XLAutomationEventEditApplied payload:e];
+    }
+
+    bool SerializeLayout(Collab::LayoutFiles& out) override {
+        iPadRenderContext* ctx = Context();
+        return ctx != nullptr && ctx->SerializeLayoutFiles(out.rgbEffects, out.networks);
+    }
+    bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
+        iPadRenderContext* ctx = Context();
+        if (ctx == nullptr) {
+            why = "No show folder is open.";
+            return false;
+        }
+        ShowMergeApply::LayoutChanges changes;
+        if (!ctx->ApplyLiveLayout(current.rgbEffects, target.rgbEffects, current.rgbEffects != target.rgbEffects, target.networks,
+                                  current.networks != target.networks, changes)) {
+            why = "The layout could not be changed right now (the render is busy or a model is being dragged).";
+            return false;
+        }
+        XLAutomationLayoutChange* c = [XLAutomationLayoutChange new];
+        NSMutableArray<NSString*>* removed = [NSMutableArray array];
+        for (const auto& n : changes.modelsRemoved) [removed addObject:NS(n)];
+        for (const auto& n : changes.objectsRemoved) [removed addObject:NS(n)];
+        NSMutableArray<NSArray<NSString*>*>* renamed = [NSMutableArray array];
+        for (const auto& [from, to] : changes.modelsRenamed) [renamed addObject:@[ NS(from), NS(to) ]];
+        c.removed = removed;
+        c.renamed = renamed;
+        [_server fireEvent:XLAutomationEventLayoutApplied payload:c];
+        return true;
+    }
+    void PushLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) override {
+        (void)label;
+        if (iPadRenderContext* ctx = Context()) ctx->PushLayoutFilesUndo(before, after);
+    }
+    std::string LayoutBusyReason() const override {
+        iPadRenderContext* ctx = Context();
+        if (ctx == nullptr || !ctx->HasModelManager()) return "no show folder is open";
+        if (ctx->IsLayoutLocked()) {
+            const std::string why = ctx->GetLayoutLockReason();
+            return why.empty() ? std::string("the layout is locked") : why;
+        }
+        if (ctx->IsLayoutGestureActive() || [XLCollabSession layoutFieldFocused]) {
+            return "the user is in the middle of a layout edit; try again in a moment";
+        }
+        return {};
+    }
+    bool SaveLayout(std::string& why) override {
+        iPadRenderContext* ctx = Context();
+        if (ctx == nullptr) {
+            why = "No show folder is open.";
+            return false;
+        }
+        if (ctx->RefusesLayoutFileWrite("an automation layout save")) {
+            why = ctx->IsLayoutLocked() ? "The layout is locked: " + ctx->GetLayoutLockReason() : "Only the collaboration session host saves the layout.";
+            return false;
+        }
+        if (!ctx->SaveLayoutChanges()) {
+            why = ctx->LayoutFilesChangedOnDisk().empty()
+                      ? "Saving the layout failed (see the log)."
+                      : "The layout files were changed on disk by another app; save from the layout editor to choose what to keep.";
+            return false;
+        }
+        [_server fireEvent:XLAutomationEventLayoutApplied payload:[XLAutomationLayoutChange new]];
+        return true;
     }
 
 private:

@@ -36,7 +36,9 @@ struct EditSessionRequest {
     std::string client;
     std::string purpose;
     std::vector<std::string> rows; // empty = the whole sequence
+    bool layout = false;           // may also change the layout (models, groups, view objects)
     std::string sequenceFile;
+    std::string showDirectory;     // the show folder it was asked in
     int64_t createdMS = 0;
     std::string callerId;          // who sent it (AutomationCaller::id)
     std::string callerDescription; // for the user: "A web page at https://x"
@@ -48,7 +50,9 @@ struct EditSession {
     std::string client;
     std::string purpose;
     std::vector<std::string> rows;
+    bool layout = false;
     std::string sequenceFile;
+    std::string showDirectory;
     std::string callerId;
     int64_t createdMS = 0;
     int64_t lastUsedMS = 0;
@@ -69,6 +73,7 @@ public:
         State state = State::Unknown;
         std::string token; // while approved and the session is live
         std::vector<std::string> rows;
+        bool layout = false;
     };
 
     static constexpr int64_t kDefaultIdleMS = 30LL * 60 * 1000;
@@ -97,7 +102,8 @@ public:
     // or from this caller) or the user declined this caller recently (`why`).
     std::string Request(const std::string& client, const std::string& purpose, const std::vector<std::string>& rows,
                         const std::string& sequenceFile, int64_t nowMS, const std::string& callerId = {},
-                        const std::string& callerDescription = {}, RequestRefusal* why = nullptr);
+                        const std::string& callerDescription = {}, RequestRefusal* why = nullptr, bool layout = false,
+                        const std::string& showDirectory = {});
     const EditSessionRequest* FindRequest(const std::string& id) const;
     // The oldest request still waiting for the user, if any.
     std::optional<EditSessionRequest> NextPending(int64_t nowMS);
@@ -125,8 +131,11 @@ public:
     Status Poll(const std::string& id, int64_t nowMS);
 
     // The live session for `token` on `sequenceFile`, refreshing its idle
-    // timer; nullptr with `why` set otherwise.
-    EditSession* Use(const std::string& token, const std::string& sequenceFile, int64_t nowMS, std::string& why);
+    // timer; nullptr with `why` set otherwise. A session also belongs to the
+    // show folder it was approved in: a layout-only one has no sequence to tell
+    // shows apart.
+    EditSession* Use(const std::string& token, const std::string& sequenceFile, int64_t nowMS, std::string& why,
+                     const std::string& showDirectory = {});
     // The live session for `token`, or nullptr; doesn't refresh it.
     EditSession* Find(const std::string& token);
     bool End(const std::string& token);

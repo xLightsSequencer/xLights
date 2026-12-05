@@ -1616,6 +1616,10 @@
 		<Unit filename="../src-core/render/SeqAutomationCopy.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationMisc.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationImport.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayout.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayoutLocation.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayoutModels.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayoutObjects.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsent.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsentCommands.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsent.h" />

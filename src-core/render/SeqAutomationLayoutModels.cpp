@@ -1,0 +1,684 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+// Layout commands that add, rename and delete models and edit groups. Like
+// every layout command they edit the layout's records and let the app apply
+// the result, so the references other records hold to a model (group member
+// lists, chained start channels, model sets) are rewritten here, the way
+// ModelManager::Rename and Delete update the objects in memory.
+
+#include "SeqAutomationInternal.h"
+
+#include <algorithm>
+#include <cctype>
+#include <map>
+#include <ctime>
+#include <set>
+
+#include <nlohmann/json.hpp>
+
+#include "Element.h"
+#include "SequenceElements.h"
+#include "ShowMergeApply.h"
+#include "XmlSerializer/XmlSerializer.h"
+#include "models/Model.h"
+#include "models/ModelManager.h"
+#include "models/ModelScreenLocation.h"
+#include "utils/LayoutObjectId.h"
+#include "utils/LayoutRenameHints.h"
+#include "utils/LayoutRecords.h"
+#include "utils/ShowSaveMerge.h"
+#include "xLightsShowContext.h"
+
+namespace SeqAuto {
+
+namespace {
+
+// What CreateDefaultModel builds. It reports anything else through a dialog,
+// so the types are checked here first.
+struct ModelTypeInfo {
+    const char* type;
+    const char* description;
+};
+const ModelTypeInfo kModelTypes[] = {
+    { "Arches", "Arches (strings of lights over a path)" },
+    { "Candy Canes", "Candy canes" },
+    { "Channel Block", "Channel block: plain channels with no pixels" },
+    { "Circle", "Circle or ring of lights" },
+    { "Cube", "Cube (3D)" },
+    { "Custom", "Custom: any shape drawn on a grid" },
+    { "DmxColdSpark", "DMX cold spark machines" },
+    { "DmxCO2", "DMX CO2 jets" },
+    { "DmxFlame", "DMX flame effect" },
+    { "DmxFloodArea", "DMX flood area light" },
+    { "DmxFloodlight", "DMX floodlight" },
+    { "DmxFountain", "DMX fountain" },
+    { "DmxGeneral", "DMX fixture, general" },
+    { "DmxMovingHead", "DMX moving head" },
+    { "DmxMovingHeadAdv", "DMX moving head, advanced" },
+    { "DmxServo", "DMX servo" },
+    { "DmxServo3d", "DMX servo, 3D" },
+    { "DmxServo3Axis", "DMX servo with three axes" },
+    { "DmxSkull", "DMX skull" },
+    { "DmxSmoke", "DMX smoke machine" },
+    { "Icicles", "Icicles" },
+    { "Image", "A picture shown in the layout" },
+    { "Label", "A text label" },
+    { "Matrix", "Matrix or panel of pixels" },
+    { "MultiPoint", "Multi point line" },
+    { "Poly Line", "Poly line: a line through several points" },
+    { "Single Line", "Single line of lights" },
+    { "Sphere", "Sphere (3D)" },
+    { "Spinner", "Spinner or starburst" },
+    { "Star", "Star" },
+    { "Tree", "Tree: a cone, flat or ribbon of strings" },
+    { "Window Frame", "Window frame" },
+    { "Wreath", "Wreath" },
+};
+
+bool KnownModelType(const std::string& type) {
+    return std::any_of(std::begin(kModelTypes), std::end(kModelTypes), [&](const ModelTypeInfo& t) { return type == t.type; });
+}
+
+bool NameTaken(pugi::xml_node root, const std::string& name) {
+    LayoutKind k;
+    return (bool)FindLayoutRecord(root, name, std::nullopt, k);
+}
+
+// Model, group and view object names share one space. The editors strip
+// these characters from a name, so a name that has any is refused rather than
+// quietly changed.
+bool ValidName(const std::string& name, std::string& why) {
+    if (name.empty()) {
+        why = "the name is empty";
+        return false;
+    }
+    if (Model::SafeModelName(name) != name) {
+        why = "names can't start or end with a space or contain , ~ ! ; < > \" ' & : | / \\ @ or control characters";
+        return false;
+    }
+    return true;
+}
+
+// `base`, then base-2, base-3 ... the first name no record has.
+std::string UniqueName(pugi::xml_node root, const std::string& base) {
+    if (!NameTaken(root, base)) return base;
+    for (int i = 2;; ++i) {
+        std::string n = base + "-" + std::to_string(i);
+        if (!NameTaken(root, n)) return n;
+    }
+}
+
+// A member of a group list or model set: the model itself, or "Model/Sub".
+bool MemberIs(const std::string& member, const std::string& name) {
+    return member == name || member.substr(0, member.find('/')) == name;
+}
+
+bool RenameMember(std::string& member, const std::string& from, const std::string& to) {
+    if (member == from) {
+        member = to;
+        return true;
+    }
+    const size_t slash = member.find('/');
+    if (slash != std::string::npos && member.substr(0, slash) == from) {
+        member = to + member.substr(slash);
+        return true;
+    }
+    return false;
+}
+
+bool RenameInList(pugi::xml_node node, const char* attr, const std::string& from, const std::string& to) {
+    pugi::xml_attribute a = node.attribute(attr);
+    if (!a) return false;
+    std::vector<std::string> members = LayoutRecords::SplitMembers(a.value());
+    bool changed = false;
+    for (auto& m : members) changed |= RenameMember(m, from, to);
+    if (!changed) return false;
+    std::vector<std::string> unique;
+    for (auto& m : members) {
+        if (std::find(unique.begin(), unique.end(), m) == unique.end()) unique.push_back(m);
+    }
+    a.set_value(LayoutRecords::JoinMembers(unique).c_str());
+    return true;
+}
+
+// "@Model:1", "<Model:1" and ">Model:1" start channels name another model.
+bool RenameChainedStart(pugi::xml_attribute a, const std::string& from, const std::string& to) {
+    const std::string v = a.value();
+    if (v.size() < 2 || (v[0] != '@' && v[0] != '<' && v[0] != '>')) return false;
+    const size_t colon = v.find(':');
+    if (colon == std::string::npos || v.substr(1, colon - 1) != from) return false;
+    a.set_value((v.substr(0, 1) + to + v.substr(colon)).c_str());
+    return true;
+}
+
+bool IsIndividualStartAttribute(const std::string& n) {
+    return n.size() > 6 && n.compare(0, 6, "String") == 0 && std::all_of(n.begin() + 6, n.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+}
+
+void CascadeRename(pugi::xml_node root, const std::string& from, const std::string& to) {
+    for (pugi::xml_node m : LayoutSection(root, LayoutKind::Model).children("model")) {
+        for (pugi::xml_attribute a : m.attributes()) {
+            const std::string n = a.name();
+            if (n == "StartChannel" || IsIndividualStartAttribute(n)) {
+                RenameChainedStart(a, from, to);
+            } else if (n == "ModelChain") {
+                if (std::string(a.value()) == ">" + from) a.set_value((">" + to).c_str());
+            } else if (n == "MotionParent" || n == "ShadowModelFor") {
+                if (std::string(a.value()) == from) a.set_value(to.c_str());
+            }
+        }
+    }
+    for (pugi::xml_node g : LayoutSection(root, LayoutKind::Group).children("modelGroup")) {
+        RenameInList(g, "models", from, to);
+    }
+    for (pugi::xml_node s : root.child("modelSets").children("modelSet")) {
+        RenameInList(s, "models", from, to);
+    }
+    for (pugi::xml_node v : root.child("views").children("view")) {
+        RenameInList(v, "models", from, to);
+    }
+}
+
+void CascadeDelete(pugi::xml_node root, const std::string& name, const std::string& startChannel) {
+    for (pugi::xml_node g : LayoutSection(root, LayoutKind::Group).children("modelGroup")) {
+        pugi::xml_attribute a = g.attribute("models");
+        if (!a) continue;
+        std::vector<std::string> kept;
+        for (auto& m : LayoutRecords::SplitMembers(a.value())) {
+            if (!MemberIs(m, name)) kept.push_back(m);
+        }
+        a.set_value(LayoutRecords::JoinMembers(kept).c_str());
+    }
+    // A set needs two members to exist (ModelSet::IsPersistable).
+    std::vector<pugi::xml_node> emptied;
+    for (pugi::xml_node s : root.child("modelSets").children("modelSet")) {
+        pugi::xml_attribute a = s.attribute("models");
+        if (!a) continue;
+        std::vector<std::string> kept;
+        for (auto& m : LayoutRecords::SplitMembers(a.value())) {
+            if (m != name) kept.push_back(m);
+        }
+        a.set_value(LayoutRecords::JoinMembers(kept).c_str());
+        if (kept.size() < 2) emptied.push_back(s);
+    }
+    for (auto& s : emptied) s.parent().remove_child(s);
+    const std::string chained = ">" + name + ":1";
+    for (pugi::xml_node m : LayoutSection(root, LayoutKind::Model).children("model")) {
+        if (std::string(m.attribute("StartChannel").value()) == chained) {
+            LayoutRecords::SetAttribute(m, "StartChannel", startChannel);
+        }
+        if (std::string(m.attribute("MotionParent").value()) == name) {
+            m.remove_attribute("MotionParent");
+            m.remove_attribute("MotionParentPart");
+        }
+    }
+}
+
+bool ReadNames(const nlohmann::json& args, const char* key, std::vector<std::string>& out, std::string& err) {
+    auto l = GetStringList(args, key, err);
+    if (!err.empty()) return false;
+    if (l) out = *l;
+    return true;
+}
+
+// ---- listModelTypes ------------------------------------------------------
+
+SeqAutomationResult CmdListModelTypes(ISeqAutomationHost& host, const nlohmann::json& args) {
+    (void)args;
+    ModelManager& mm = host.Show().AllModels;
+    nlohmann::json types = nlohmann::json::array();
+    for (const auto& t : kModelTypes) {
+        nlohmann::json j;
+        j["type"] = t.type;
+        j["description"] = t.description;
+        Model* m = mm.CreateDefaultModel(t.type);
+        if (m != nullptr) {
+            pugi::xml_document doc = XmlSerializer().SerializeModel(m);
+            nlohmann::json attrs = nlohmann::json::object();
+            for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
+                const std::string n = a.name();
+                if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
+                attrs[n] = a.value();
+            }
+            j["defaults"] = attrs;
+            delete m;
+        }
+        types.push_back(j);
+    }
+    nlohmann::json body;
+    body["types"] = types;
+    body["msg"] = "Pass a type to addModel. 'defaults' are the attributes a new model of the type starts with; override any of them through addModel's attributes (the string / node counts are NumStrings, NodesPerString and similar).";
+    return Ok(body);
+}
+
+// ---- addModel ------------------------------------------------------------
+
+SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const nlohmann::json& spec, const std::string& at, nlohmann::json& made) {
+    if (!spec.is_object()) return BadArgs(at + "must be an object.");
+    std::string err;
+    const std::string type = StringOr(spec, "type", "", err);
+    const std::string wanted = StringOr(spec, "name", "", err);
+    const std::string layoutGroup = StringOr(spec, "layoutGroup", "", err);
+    if (!err.empty()) return BadArgs(at + err);
+    if (type.empty()) return BadArgs(at + "'type' is required (see listModelTypes).");
+    if (!KnownModelType(type)) return BadArgs(at + "'" + type + "' is not a model type addModel makes; see listModelTypes. Nothing was changed.");
+
+    std::string name;
+    if (!wanted.empty()) {
+        std::string why;
+        if (!ValidName(wanted, why)) return BadArgs(at + "'" + wanted + "' can't be a name: " + why + ". Nothing was changed.");
+        if (NameTaken(root, wanted)) return Refused(at + "the name '" + wanted + "' is already used by a model, group or view object. Nothing was changed.");
+        name = wanted;
+    } else {
+        name = UniqueName(root, type);
+    }
+
+    ModelManager& mm = host.Show().AllModels;
+    Model* m = mm.CreateDefaultModel(type);
+    if (m == nullptr) return Error(500, at + "xLights could not make a default '" + type + "'.");
+    m->SetName(name);
+    pugi::xml_document one = XmlSerializer().SerializeModel(m);
+    delete m;
+    pugi::xml_node src = one.document_element().child("model");
+    if (!src) return Error(500, at + "the new model could not be written out.");
+
+    pugi::xml_node rec = LayoutSection(root, LayoutKind::Model).append_copy(src);
+    LayoutObjectId::Write(rec, LayoutObjectId::Generate());
+    if (!layoutGroup.empty()) LayoutRecords::SetAttribute(rec, "LayoutGroup", layoutGroup);
+    if (spec.contains("attributes") && !spec["attributes"].is_null()) {
+        if (!spec["attributes"].is_object()) return BadArgs(at + "'attributes' must be an object of key -> value.");
+        for (auto& [key, val] : spec["attributes"].items()) {
+            std::string why;
+            if (key.empty()) return BadArgs(at + "an attribute name is empty.");
+            if (!LayoutRecords::IsValidAttributeName(key)) return BadArgs(at + "'" + key + "' isn't a valid attribute name.");
+            if (key == "name" || key == "Name") return BadArgs(at + "use 'name', not an attribute, to name the model.");
+            if (key == "DisplayAs") return BadArgs(at + "the model type is 'type', not an attribute.");
+            if (LayoutRecords::IsBookkeepingAttribute(key)) return BadArgs(at + "'" + key + "' is bookkeeping xLights keeps itself.");
+            if (val.is_null()) {
+                rec.remove_attribute(key.c_str());
+                continue;
+            }
+            auto s = ScalarToString(val);
+            if (!s) return BadArgs(at + "the value of '" + key + "' must be a string, number, boolean or null.");
+            if (auto bad = CheckLayoutAttribute(host, LayoutKind::Model, key, *s); bad.code != 0) return bad;
+            LayoutRecords::SetAttribute(rec, key.c_str(), *s);
+        }
+    }
+    if (auto bad = CheckLayoutRecordSize(rec); bad.code != 0) return bad;
+    Model* check = ScratchModel(host, rec);
+    if (check == nullptr) return BadArgs(at + "with those attributes the new " + type + " isn't a valid model. Nothing was changed.");
+    delete check;
+    if (spec.contains("center") && !spec["center"].is_null()) {
+        bool moved = false;
+        const std::string why = SetRecordLocation(host, rec, LayoutKind::Model, { { "center", spec["center"] } }, moved);
+        if (!why.empty()) return BadArgs(at + why + ". Nothing was changed.");
+    }
+    made = { { "name", name }, { "type", type } };
+    return Ok();
+}
+
+SeqAutomationResult CmdAddModel(ISeqAutomationHost& host, const nlohmann::json& args) {
+    std::vector<nlohmann::json> specs;
+    const bool many = args.contains("models");
+    if (many) {
+        if (!args["models"].is_array() || args["models"].empty()) return BadArgs("'models' must be a non-empty array of {type, name?, layoutGroup?, attributes?, center?}.");
+        for (const auto& s : args["models"]) specs.push_back(s);
+    } else {
+        specs.push_back(args);
+    }
+    return RunLayoutEdit(host, LabelOr(args, many ? "Add models" : "Add model"), [&](pugi::xml_node root) -> SeqAutomationResult {
+        nlohmann::json made = nlohmann::json::array();
+        for (size_t i = 0; i < specs.size(); ++i) {
+            nlohmann::json one;
+            auto r = AddOne(host, root, specs[i], many ? "models[" + std::to_string(i) + "]: " : "", one);
+            if (r.code >= 400) return r;
+            made.push_back(one);
+        }
+        nlohmann::json body;
+        body["models"] = made;
+        if (!many) body["name"] = made[0]["name"];
+        return Ok(body);
+    });
+}
+
+// ---- renameModel ---------------------------------------------------------
+
+SeqAutomationResult CmdRenameModel(ISeqAutomationHost& host, const nlohmann::json& args) {
+    std::string err;
+    const std::string from = StringOr(args, "from", "", err);
+    const std::string to = StringOr(args, "to", "", err);
+    if (!err.empty()) return BadArgs(err);
+    if (from.empty() || to.empty()) return BadArgs("'from' (the current name) and 'to' (the new name) are required.");
+    if (from == to) return BadArgs("'from' and 'to' are the same name.");
+    std::string why;
+    if (!ValidName(to, why)) return BadArgs("'" + to + "' can't be a name: " + why + ".");
+    // The sequence's timing tracks are rows named like models; the row rename
+    // would fail and the effects on the model's row be left behind.
+    if (host.HasOpenSequence()) {
+        Element* clash = Seq(host).GetElement(to);
+        if (clash != nullptr && clash->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+            return Refused("The open sequence has a timing track named '" + to + "'; pick another name. Nothing was changed.");
+        }
+    }
+    // The rename carries the model's sequence row (and the submodel and strand
+    // rows that have effects) to the new name, which an edit session limited to
+    // some rows can't do.
+    if (host.HasOpenSequence()) {
+        if (const auto& allowed = host.SessionRows(); !allowed.empty()) {
+            Element* el = Seq(host).GetElement(from);
+            if (el != nullptr && el->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
+                std::vector<Element*> rows{ el };
+                auto* me = dynamic_cast<ModelElement*>(el);
+                if (me != nullptr) {
+                    for (int i = 0; i < me->GetSubModelCount(); ++i) {
+                        if (me->GetSubModel(i) != nullptr && me->GetSubModel(i)->HasEffects()) rows.push_back(me->GetSubModel(i));
+                    }
+                    for (int i = 0; i < me->GetStrandCount(); ++i) {
+                        if (me->GetStrand(i) != nullptr && me->GetStrand(i)->HasEffects()) rows.push_back(me->GetStrand(i));
+                    }
+                }
+                for (Element* row : rows) {
+                    const bool ok = row == nullptr || std::any_of(allowed.begin(), allowed.end(), [&](const std::string& a) { return FindRow(host, a) == row; });
+                    if (!ok) {
+                        return Refused("Renaming '" + from + "' renames its sequence rows, and the edit session only allows changes to some rows. Nothing was changed.");
+                    }
+                }
+            }
+        }
+    }
+    return RunLayoutEdit(host, LabelOr(args, "Rename " + from), [&](pugi::xml_node root) -> SeqAutomationResult {
+        LayoutKind kind = LayoutKind::Model;
+        pugi::xml_node rec = FindLayoutRecord(root, from, std::nullopt, kind);
+        if (!rec) return NotFound("No model or group named '" + from + "'.");
+        if (kind == LayoutKind::Object) return BadArgs("'" + from + "' is a view object; only models and groups are renamed here.");
+        if (NameTaken(root, to)) return Refused("The name '" + to + "' is already used by a model, group or view object. Nothing was changed.");
+        LayoutRecords::SetAttribute(rec, "name", to);
+        CascadeRename(root, from, to);
+        // So other sequences saved under the old name can follow the rename.
+        LayoutRenameHints hints;
+        hints.Load(root.child(LayoutRenameHints::SECTION));
+        hints.Add({ LayoutRenameHints::TYPE_MODEL, from, to, std::time(nullptr), LayoutObjectId::Read(rec) });
+        hints.WriteTo(root);
+        nlohmann::json body;
+        body["from"] = from;
+        body["to"] = to;
+        body["kind"] = LayoutKindName(kind);
+        return Ok(body);
+    });
+}
+
+// ---- deleteModels --------------------------------------------------------
+
+SeqAutomationResult CmdDeleteModels(ISeqAutomationHost& host, const nlohmann::json& args) {
+    std::string err;
+    std::vector<std::string> names;
+    if (!ReadNames(args, "names", names, err)) return BadArgs(err);
+    const bool deleteEffects = BoolOr(args, "deleteEffects", false, err);
+    if (!err.empty()) return BadArgs(err);
+    if (names.empty()) return BadArgs("'names' is required: the models and groups to delete.");
+    {
+        std::set<std::string> seen;
+        std::vector<std::string> unique;
+        for (auto& n : names) {
+            if (seen.insert(n).second) unique.push_back(n);
+        }
+        names = unique;
+    }
+
+    bool sequenceChanged = false;
+    SeqAutomationResult r = RunLayoutEdit(host, LabelOr(args, names.size() == 1 ? "Delete " + names[0] : "Delete models"), [&](pugi::xml_node root) -> SeqAutomationResult {
+        std::vector<pugi::xml_node> records;
+        for (const auto& n : names) {
+            LayoutKind kind = LayoutKind::Model;
+            pugi::xml_node rec = FindLayoutRecord(root, n, std::nullopt, kind);
+            if (!rec) return NotFound("No model or group named '" + n + "'. Nothing was deleted.");
+            if (kind == LayoutKind::Object) return BadArgs("'" + n + "' is a view object; only models and groups are deleted here. Nothing was deleted.");
+            records.push_back(rec);
+        }
+        std::vector<ShowSaveMerge::SequenceChange> rows;
+        nlohmann::json withEffects = nlohmann::json::array();
+        if (host.HasOpenSequence()) {
+            for (const auto& n : names) {
+                Element* el = Seq(host).GetElement(n);
+                if (el == nullptr || el->GetType() != ElementType::ELEMENT_TYPE_MODEL) continue;
+                ShowSaveMerge::SequenceChange c;
+                c.model = n;
+                c.effects = el->GetEffectCount();
+                if (c.effects > 0) withEffects.push_back({ { "name", n }, { "effects", c.effects } });
+                rows.push_back(c);
+            }
+        }
+        if (!withEffects.empty() && !deleteEffects) {
+            SeqAutomationResult refusal = Refused("The open sequence has effects on rows of these models (including their submodel and strand rows). "
+                                                  "Nothing was deleted. Pass deleteEffects:true to remove the rows and their effects.");
+            refusal.body["withEffects"] = withEffects;
+            return refusal;
+        }
+        if (!rows.empty() && host.IsCollabClient()) {
+            return Refused("Deleting models removes their sequence rows, which is not available while joined to a collaboration session; run it on the host. Nothing was deleted.");
+        }
+        if (const auto& allowed = host.SessionRows(); !allowed.empty()) {
+            // The rows go through the sequence, which the edit session
+            // limits; the layout change can't be taken back by the row check.
+            for (const auto& c : rows) {
+                Element* row = Seq(host).GetElement(c.model);
+                const bool ok = std::any_of(allowed.begin(), allowed.end(), [&](const std::string& a) { return FindRow(host, a) == row; });
+                if (!ok) {
+                    return Refused("Deleting '" + c.model + "' removes its sequence rows, and the edit session only allows changes to some rows. Nothing was deleted.");
+                }
+            }
+        }
+        for (size_t i = 0; i < names.size(); ++i) {
+            const std::string chainStart = records[i].attribute("StartChannel").value();
+            CascadeDelete(root, names[i], chainStart);
+            records[i].parent().remove_child(records[i]);
+        }
+        // Last, once nothing can refuse: the rows go first as their own
+        // sequence undo step (the layout apply would remove them without one).
+        if (!rows.empty()) {
+            ShowMergeApply::ApplySequenceChanges(host.Show(), rows);
+            sequenceChanged = true;
+        }
+        nlohmann::json body;
+        body["deleted"] = names;
+        body["effectsDeleted"] = withEffects;
+        if (sequenceChanged) body["sequenceUndo"] = "The rows were removed as one sequence undo step, separate from the layout undo step.";
+        return Ok(body);
+    });
+    if (r.code >= 400 && sequenceChanged) {
+        // The layout could not be applied after the rows were removed.
+        RollBackLastStep(host, true, r);
+    }
+    return r;
+}
+
+// ---- setGroup ------------------------------------------------------------
+
+bool GroupMemberExists(pugi::xml_node root, const std::string& member) {
+    if (NameTaken(root, member)) {
+        LayoutKind k;
+        FindLayoutRecord(root, member, std::nullopt, k);
+        return k != LayoutKind::Object;
+    }
+    const size_t slash = member.find('/');
+    if (slash == std::string::npos) return false;
+    LayoutKind k;
+    pugi::xml_node parent = FindLayoutRecord(root, member.substr(0, slash), LayoutKind::Model, k);
+    if (!parent) return false;
+    for (pugi::xml_node s : parent.children("subModel")) {
+        if (member.substr(slash + 1) == s.attribute("name").value()) return true;
+    }
+    return false;
+}
+
+// Whether `group` can be reached from `from` through groups listing groups.
+bool GroupReaches(pugi::xml_node root, const std::string& from, const std::string& group, std::set<std::string>& seen) {
+    if (!seen.insert(from).second) return false;
+    LayoutKind k;
+    pugi::xml_node g = FindLayoutRecord(root, from, LayoutKind::Group, k);
+    if (!g) return false;
+    for (auto& m : LayoutRecords::SplitMembers(g.attribute("models").value())) {
+        if (m == group || GroupReaches(root, m, group, seen)) return true;
+    }
+    return false;
+}
+
+SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& args) {
+    std::string err;
+    const std::string name = StringOr(args, "name", "", err);
+    const bool create = BoolOr(args, "create", false, err);
+    const std::string layoutGroup = StringOr(args, "layoutGroup", "", err);
+    if (!err.empty()) return BadArgs(err);
+    if (name.empty()) return BadArgs("'name' is required: the group to create or edit.");
+    std::vector<std::string> members, add, remove;
+    const bool setMembers = args.contains("members") && !args["members"].is_null();
+    if (!ReadNames(args, "members", members, err) || !ReadNames(args, "addMembers", add, err) || !ReadNames(args, "removeMembers", remove, err)) return BadArgs(err);
+    if (setMembers && (!add.empty() || !remove.empty())) return BadArgs("Use 'members' (the whole list) or 'addMembers' / 'removeMembers', not both.");
+    if (args.contains("attributes") && !args["attributes"].is_null() && !args["attributes"].is_object()) return BadArgs("'attributes' must be an object of key -> value.");
+
+    return RunLayoutEdit(host, LabelOr(args, (create ? "Add group " : "Edit group ") + name), [&](pugi::xml_node root) -> SeqAutomationResult {
+        LayoutKind kind = LayoutKind::Group;
+        pugi::xml_node rec = FindLayoutRecord(root, name, std::nullopt, kind);
+        if (rec && kind != LayoutKind::Group) return Refused("'" + name + "' is a " + LayoutKindName(kind) + ", not a group.");
+        if (rec && create) return Refused("A group named '" + name + "' already exists (leave 'create' out to edit it).");
+        if (!rec) {
+            if (!create) return NotFound("No group named '" + name + "'. Pass create:true to make one.");
+            std::string why;
+            if (!ValidName(name, why)) return BadArgs("'" + name + "' can't be a name: " + why + ".");
+            rec = LayoutSection(root, LayoutKind::Group).append_child("modelGroup");
+            LayoutRecords::SetAttribute(rec, "name", name);
+            LayoutRecords::SetAttribute(rec, "DisplayAs", "ModelGroup");
+            LayoutRecords::SetAttribute(rec, "LayoutGroup", "Default");
+            LayoutRecords::SetAttribute(rec, "GridSize", "400");
+            LayoutRecords::SetAttribute(rec, "layout", "minimalGrid");
+            LayoutRecords::SetAttribute(rec, "DefaultCamera", "2D");
+            LayoutRecords::SetAttribute(rec, "models", "");
+            LayoutObjectId::Write(rec, LayoutObjectId::Generate());
+        }
+        if (!layoutGroup.empty()) LayoutRecords::SetAttribute(rec, "LayoutGroup", layoutGroup);
+
+        if (args.contains("attributes") && args["attributes"].is_object()) {
+            for (auto& [key, val] : args["attributes"].items()) {
+                if (key.empty()) return BadArgs("an attribute name is empty.");
+                if (!LayoutRecords::IsValidAttributeName(key)) return BadArgs("'" + key + "' isn't a valid attribute name.");
+                if (key == "name" || key == "Name") return BadArgs("a group is renamed with renameModel.");
+                if (key == "DisplayAs") return BadArgs("'DisplayAs' can't be changed.");
+                if (key == "models") return BadArgs("set the members with 'members', 'addMembers' and 'removeMembers'.");
+                if (LayoutRecords::IsBookkeepingAttribute(key)) return BadArgs("'" + key + "' is bookkeeping xLights keeps itself.");
+                if (val.is_null()) {
+                    rec.remove_attribute(key.c_str());
+                    continue;
+                }
+                auto s = ScalarToString(val);
+                if (!s) return BadArgs("the value of '" + key + "' must be a string, number, boolean or null.");
+                if (auto bad = CheckLayoutAttribute(host, LayoutKind::Group, key, *s); bad.code != 0) return bad;
+                LayoutRecords::SetAttribute(rec, key.c_str(), *s);
+            }
+        }
+
+        if (setMembers || !add.empty() || !remove.empty()) {
+            std::vector<std::string> list = setMembers ? std::vector<std::string>() : LayoutRecords::SplitMembers(rec.attribute("models").value());
+            const std::vector<std::string>& adding = setMembers ? members : add;
+            for (const auto& m : adding) {
+                if (m == name) return BadArgs("A group can't contain itself. Nothing was changed.");
+                if (!GroupMemberExists(root, m)) return NotFound("'" + m + "' isn't a model, group or Model/SubModel in the layout. Nothing was changed.");
+                std::set<std::string> seen;
+                if (GroupReaches(root, m, name, seen)) return BadArgs("'" + m + "' already contains '" + name + "', so the group would contain itself. Nothing was changed.");
+                if (std::find(list.begin(), list.end(), m) == list.end()) list.push_back(m);
+            }
+            for (const auto& m : remove) {
+                list.erase(std::remove(list.begin(), list.end(), m), list.end());
+            }
+            LayoutRecords::SetAttribute(rec, "models", LayoutRecords::JoinMembers(list));
+        }
+        nlohmann::json body;
+        body["name"] = name;
+        body["created"] = create;
+        body["members"] = LayoutRecords::SplitMembers(rec.attribute("models").value());
+        return Ok(body);
+    });
+}
+
+} // namespace
+
+void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
+    out.push_back({ "listModelTypes",
+                    "List the model types addModel can make, each with a description and 'defaults': the attributes a new model "
+                    "of that type starts with (counts of strings and nodes, orientation...), which addModel's attributes override.",
+                    nlohmann::json::parse(R"({"type":"object","properties":{}})"), &CmdListModelTypes, false, false, false });
+
+    SeqAutomationCommand add{ "addModel",
+                              "Add one model (or several, with 'models') to the layout as one layout undo step, all or nothing. It "
+                              "starts as xLights' default model of that type (see listModelTypes), with a name made unique when none "
+                              "is given, no controller and start channel 1, and is placed at the origin unless 'center' is given. "
+                              "'attributes' override the defaults (the same attributes getLayoutRecord shows; the name and type "
+                              "can't be set there). Replies with the final name. Needs an edit session asked for with \"layout\": true.",
+                              nlohmann::json::parse(R"({"type":"object","properties":{
+                        "type":{"type":"string","description":"A type from listModelTypes, for example \"Arches\" or \"Matrix\"."},
+                        "name":{"type":"string","description":"The name; refused (409) when taken. Made unique when left out."},
+                        "layoutGroup":{"type":"string","description":"The layout preview group, for example \"Default\"."},
+                        "attributes":{"type":"object","description":"key -> value; null removes the attribute."},
+                        "center":{"type":"object","description":"Where to put it: the same 'center' as setModelLocation and getLayout (world units, y up); omitted axes stay at 0. Size, rotation and end points are set afterwards with setModelLocation.","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y"]},
+                        "models":{"type":"array","description":"Add several: each item takes the fields above (type, name, layoutGroup, attributes, center). Use this or the top-level fields.","items":{"type":"object"}},
+                        "label":{"type":"string","description":"The undo step's name."}}})"),
+                              &CmdAddModel, true, false, false };
+    add.layout = true;
+    out.push_back(std::move(add));
+
+    SeqAutomationCommand rename{ "renameModel",
+                                 "Rename a model or group as one layout undo step. Everything that refers to it follows: group member "
+                                 "lists (including Model/SubModel entries), start channels chained to it, model sets, and the "
+                                 "sequence's row for it, which keeps its effects. Refused (409) when the new name is taken by a "
+                                 "model, group or view object, and (400) when it has characters names can't hold. Needs an edit "
+                                 "session asked for with \"layout\": true.",
+                                 nlohmann::json::parse(R"({"type":"object","properties":{
+                        "from":{"type":"string","description":"The current name."},
+                        "to":{"type":"string","description":"The new name."},
+                        "label":{"type":"string"}},"required":["from","to"]})"),
+                                 &CmdRenameModel, true, false, false };
+    rename.layout = true;
+    out.push_back(std::move(rename));
+
+    SeqAutomationCommand del{ "deleteModels",
+                              "Delete models and groups from the layout as one layout undo step, all or nothing. They are taken out "
+                              "of groups and model sets, and models chained to one start where it started. When the open sequence has "
+                              "effects on their rows (submodel and strand rows included) the call is refused (409, listing them) "
+                              "unless deleteEffects is true; then the rows and their effects are removed first as one sequence undo "
+                              "step. The sequence and layout undo stacks are separate: undoing the layout brings the models back "
+                              "but not the rows, so undo the sequence step too. Needs an edit session asked for with \"layout\": true.",
+                              nlohmann::json::parse(R"({"type":"object","properties":{
+                        "names":{"type":"array","items":{"type":"string"},"description":"Models and groups to delete."},
+                        "deleteEffects":{"type":"boolean","description":"Also remove their rows and effects from the open sequence."},
+                        "label":{"type":"string"}},"required":["names"]})"),
+                              &CmdDeleteModels, true, false, false };
+    del.layout = true;
+    out.push_back(std::move(del));
+
+    SeqAutomationCommand group{ "setGroup",
+                                "Create or edit a model group as one layout undo step. 'members' replaces the member list; "
+                                "'addMembers' / 'removeMembers' change it. Members are models, groups or \"Model/SubModel\" and "
+                                "must exist; a group can't contain itself, directly or through another group. A new group needs "
+                                "create:true. Needs an edit session asked for with \"layout\": true.",
+                                nlohmann::json::parse(R"({"type":"object","properties":{
+                        "name":{"type":"string","description":"The group."},
+                        "create":{"type":"boolean","description":"Make a new group (409 when it exists). Without it the group must exist."},
+                        "members":{"type":"array","items":{"type":"string"},"description":"The complete member list."},
+                        "addMembers":{"type":"array","items":{"type":"string"}},
+                        "removeMembers":{"type":"array","items":{"type":"string"}},
+                        "layoutGroup":{"type":"string","description":"The layout preview group."},
+                        "attributes":{"type":"object","description":"Other group attributes (see getLayoutRecord); null removes one."},
+                        "label":{"type":"string"}},"required":["name"]})"),
+                                &CmdSetGroup, true, false, false };
+    group.layout = true;
+    out.push_back(std::move(group));
+}
+
+} // namespace SeqAuto

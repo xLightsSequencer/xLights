@@ -86,7 +86,8 @@ GET /cleanupFileLocations
     cleans up file locations in layout and any open sequence. You must save both the sequence and the layout to ensure it isnt lost.
 
 GET /saveLayout
-    saves the layout and controller settings
+    saves the layout and controller settings. Programs on this computer need no edit session;
+    web pages and other computers need an approved session with "layout": true.
 
 GET /uploadController
 GET /uploadFPPConfig
@@ -848,3 +849,52 @@ in a session limited to some rows)
     overwritten); undo removes the effects, not those copies. The layout itself is never changed: without
     importFaces, a Faces effect keeps only its face name. Both commands read a file path, so only
     programs on this computer may use them; callers on other computers get 403.
+
+    Layout. These commands read and change the layout (models, groups and view objects) live, so an
+    assistant can help place props in 3D. Each change is one step on the layout Undo (the Layout tab's
+    Undo on the desktop, the layout editor's Undo on the iPad), not Edit > Undo, and is all-or-nothing.
+    Changes stay in memory until saved: saveLayout saves them the way the app's Save Layout does (it needs no session from
+    programs on this computer, only from web pages and other computers). A
+    command that changes the layout needs an edit session asked for with "layout": true
+    (requestEditSession {client, purpose, layout:true}); that also works with no sequence open, and a
+    session without it is refused (401). Layout changes are refused (409) while the layout is locked
+    (a collaboration session without live layout, or a collaboration client that may not change it) or
+    the user is in the middle of a layout edit (a drag, an open editor, typing in the properties). In a
+    live-layout collaboration session they reach the others like the user's own edits.
+
+    Coordinates are world units: x to the right, y up, z toward the viewer; rotations are degrees.
+    getLayout {names, layoutGroup, bounds} lists the preview canvas size, the layout groups, and every
+    model, group and view object with its layout group, locked flag and location: locationType
+    ("boxed", "twoPoint", "threePoint", "polyPoint", "terrain"), center, and by type rotation, scale
+    and size (boxed, terrain), start, end and length (two- and three-point; center is their midpoint),
+    height, rotation.x, angle and shear (three-point, e.g. arches and candy canes), points (poly lines),
+    and the bounds of the lights. Groups list their members. setModelLocation {changes:[{name, center,
+    rotation, scale, size, start, end, points, height, angle, shear}]} moves models and view objects;
+    omitted fields and axes keep their value, so a getLayout location can be sent back as is (read-only
+    fields are ignored). A field that doesn't apply to the location type, two ways of saying the same
+    thing with different values (center and start/end, scale and size), or a non-finite number is
+    refused (400); a locked model is refused (409; unlock it with setLayoutAttributes Locked:null).
+
+    getLayoutRecord {name, kind, children} returns a record as stored: every attribute, and child
+    elements (submodels, faces, states) as XML. setLayoutAttributes {changes:[{name, kind, attributes:
+    {key: value or null}}]} sets or removes attributes of models, groups and view objects (null
+    removes); the name, the model type (DisplayAs) and the layout id can't be set, and a change that
+    makes a record fail to build is refused.
+
+    listModelTypes lists the model types addModel takes, with each one's default attributes. addModel
+    {type, name, layoutGroup, attributes, center} (or {models:[...]} for several in one step) adds a
+    model with the editor's defaults, start channel 1 and no controller; without a name it gets a
+    unique one. renameModel {from, to} renames a model or group and updates every reference: group
+    members (including Model/Submodel), model sets, chained start channels, and the sequence row, which
+    keeps its effects. deleteModels {names, deleteEffects} deletes models and groups and takes them out
+    of groups and model sets; when the open sequence has effects on their rows it is refused (409,
+    listing them) unless deleteEffects is true, which first removes the rows as one sequence undo step
+    (Edit > Undo) and then the layout change (layout Undo). setGroup {name, create, members,
+    addMembers, removeMembers, layoutGroup, attributes} creates or edits a group; members must exist
+    and a group can't contain itself.
+
+    listViewObjectTypes lists the view object types (Mesh, Image, Gridlines, Ruler, Terrain).
+    addViewObject {type, name, layoutGroup, file, center, attributes} (or {objects:[...]}) adds one,
+    e.g. the house as a 3D mesh to place props around; file names the mesh or image (callers on other
+    computers may only name files in the show or media folders). deleteViewObjects {names} removes
+    view objects.

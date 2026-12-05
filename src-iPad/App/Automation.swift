@@ -282,6 +282,19 @@ extension SequencerViewModel {
             }
         case .stateChanged:
             refreshAutomationState()
+        case .layoutApplied:
+            // Records were rebuilt: the layout selection follows renames and
+            // drops what was removed.
+            if let c = payload as? XLAutomationLayoutChange, !c.removed.isEmpty || !c.renamed.isEmpty {
+                var renames: [String: String] = [:]
+                for pair in c.renamed where pair.count == 2 { renames[pair[0]] = pair[1] }
+                let removed = Set(c.removed)
+                let fix: (String) -> String? = { removed.contains($0) ? nil : (renames[$0] ?? $0) }
+                layoutEditorSelection = Set(layoutEditorSelection.compactMap(fix))
+                if let one = layoutEditorSelectedModel { layoutEditorSelectedModel = fix(one) }
+            }
+            afterIncomingShowChanges()
+            NotificationCenter.default.post(name: .layoutEditorModelMoved, object: "LayoutEditor", userInfo: [:])
         @unknown default:
             break
         }
@@ -322,15 +335,25 @@ struct AutomationPromptModifier: ViewModifier {
     }
 
     static func message(for req: XLAutomationRequest, sequence: String) -> String {
-        var msg = "\(req.client) wants to edit \"\(sequence.isEmpty ? "the open sequence" : sequence)\"."
+        var msg: String
+        if req.forLayoutOnly {
+            msg = "\(req.client) wants to change the layout (models, groups and view objects)."
+        } else {
+            msg = "\(req.client) wants to edit \"\(sequence.isEmpty ? "the open sequence" : sequence)\""
+                + (req.layout ? " and the layout (models, groups and view objects)." : ".")
+        }
         if !req.callerDescription.isEmpty {
             msg += "\n\nRequest from: \(req.callerDescription)."
         }
         if !req.purpose.isEmpty {
             msg += "\n\n\"\(req.purpose)\""
         }
-        msg += req.rows.isEmpty ? "\n\nIt may change any row." : "\n\nOnly these rows: \(req.rows.joined(separator: ", "))."
-        msg += "\n\nEach change appears as it is made and can be undone. You can stop it in Settings > Automation."
+        if !req.forLayoutOnly {
+            msg += req.rows.isEmpty ? "\n\nIt may change any row." : "\n\nOnly these rows: \(req.rows.joined(separator: ", "))."
+        }
+        msg += "\n\nEach change appears as it is made and can be undone"
+            + (req.layout ? " (layout changes with the layout editor's Undo)" : "")
+            + ". You can stop it in Settings > Automation."
         return msg
     }
 }
