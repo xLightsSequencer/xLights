@@ -208,6 +208,8 @@ void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::strin
     //wxASSERT(NumPixels < 500000);
 
     if (NumPixels != pixelVector.size()) {
+        // A deferred GPU readback (Vulkan Shader) still points at the old pixels.
+        GPURenderUtils::waitForRenderCompletion(this);
         bool resetPtr = pixelVector.size() == 0 || pixels == pixelVector.data();
         pixelVector.resize(NumPixels);
         if (resetPtr) {

@@ -9,6 +9,7 @@
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "render/ColorCurve.h"
+#include "render/GPURenderUtils.h"
 #include "render/HeadlessRenderContext.h"
 #include "render/RenderBuffer.h"
 #include "utils/Color.h"
@@ -604,4 +605,69 @@ TEST_CASE("Shrinking and regrowing a buffer keeps it consistent", "[render][buff
     CHECK(rb->GetPixelCount() == 600);
     rb->Clear();
     CHECK(CountColor(*rb, kClear) == 600);
+}
+
+namespace {
+
+// Stands in for a GPU backend whose effect output lands in the buffer's pixels
+// later, when the buffer is waited on (the Vulkan Shader effect's deferred
+// readback).
+class DeferredReadbackGPU : public GPURenderUtils {
+public:
+    static GPURenderUtils* Current() { return INSTANCE; }
+    static void Restore(GPURenderUtils* gpu) { INSTANCE = gpu; }
+
+    void Defer(RenderBuffer& rb) {
+        pendingBuffer = &rb;
+        pending = rb.GetPixels();
+        pendingCount = rb.GetPixelCount();
+    }
+    bool HasPending() const { return pending != nullptr; }
+
+protected:
+    bool enabled() override { return true; }
+    void enable(bool) override {}
+    void doCleanUp(PixelBufferClass*) override {}
+    void doCleanUp(RenderBuffer*) override {}
+    void doSetupRenderBuffer(PixelBufferClass*, RenderBuffer*, int) override {}
+    void doCommitRenderBuffer(RenderBuffer*) override {}
+    void doWaitForRenderCompletion(RenderBuffer* rb) override {
+        if (rb == pendingBuffer && pending != nullptr) {
+            std::fill(pending, pending + pendingCount, kRed);
+            pending = nullptr;
+            pendingBuffer = nullptr;
+        }
+    }
+    bool doHasPendingGPUWork(RenderBuffer* rb) override { return rb == pendingBuffer && pending != nullptr; }
+    bool doBlur(RenderBuffer*, int) override { return false; }
+    bool doRotoZoom(RenderBuffer*, RotoZoomSettings&) override { return false; }
+    bool doTransitions(PixelBufferClass*, int, RenderBuffer*) override { return false; }
+    bool doBlendLayers(PixelBufferClass*, int, const std::vector<bool>&, int, bool) override { return false; }
+    void setPrioritizeGraphics(bool) override {}
+
+private:
+    RenderBuffer* pendingBuffer = nullptr;
+    xlColor* pending = nullptr;
+    size_t pendingCount = 0;
+};
+
+// Puts the real backend back after the fake's destructor has cleared INSTANCE.
+struct RestoreGPU {
+    GPURenderUtils* saved = DeferredReadbackGPU::Current();
+    ~RestoreGPU() { DeferredReadbackGPU::Restore(saved); }
+};
+
+} // namespace
+
+TEST_CASE("Growing a buffer lands deferred GPU output before reallocating", "[render][buffer]") {
+    RestoreGPU restore;
+    DeferredReadbackGPU gpu;
+    BufferFixture f;
+    auto rb = f.Make(4, 4);
+    gpu.Defer(*rb);
+    rb->InitBuffer(40, 40, "None");
+    CHECK_FALSE(gpu.HasPending());
+    CHECK(CountColor(*rb, kRed) == 16);
+    // The engine's next wait on this buffer; without the fix this is the late write into the freed pixels.
+    GPURenderUtils::waitForRenderCompletion(rb.get());
 }
