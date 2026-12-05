@@ -10,6 +10,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <functional>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -262,6 +263,21 @@ std::string GenerateGuid();
         Split(frag, splitBy, r, trim);
         return r;
     }
+
+    // Split a comma-joined list of names where a name may itself contain a
+    // comma, such as the selected-sequence lists the Batch Render and FPP
+    // Connect dialogs save ("Song One, Part Two.xsq").
+    //
+    // The list stays in the plain comma-joined format every xLights version has
+    // written, so lists saved by older versions read correctly and lists saved
+    // here still read in older versions. The comma ambiguity is resolved with
+    // `isKnown`, which says whether a candidate is a real name: starting at each
+    // piece, the shortest run of consecutive pieces whose comma-joined text is
+    // known becomes one entry. A piece that starts no known run (a sequence
+    // deleted since the list was saved) is skipped, so it cannot swallow the
+    // entries after it.
+    std::vector<std::string> SplitKnownCommaList(const std::string& list,
+                                                 const std::function<bool(const std::string&)>& isKnown);
 
     template <class T>
     inline std::string Join(T const &strings, std::string delim)

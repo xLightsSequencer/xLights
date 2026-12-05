@@ -44,6 +44,7 @@
 #include "controllers/PowerDMX.h"
 #include <algorithm>
 #include <iterator>
+#include <set>
 #include <memory>
 
 //(*IdInit(FPPConnectDialog)
@@ -941,14 +942,25 @@ void FPPConnectDialog::SequenceSelector(const std::string regexKey) {
     config->Read(regexKey, &itcsv, "");
 
     if (!itcsv.IsEmpty()) {
-        auto const& list = wxSplit(itcsv, ',');
         xLightsFrame* frame = _frame;
         wxString const& showDirectory = frame->GetShowDirectory();
         wxString const& fseqDirectory = frame->GetFseqDirectory();
 
-        if (list.empty()) {
-            return;
+        auto const toFseqPath = [&showDirectory, &fseqDirectory](const wxString& seq) {
+            wxFileName fseqFile(showDirectory + wxFileName::GetPathSeparator() + seq);
+            fseqFile.SetExt("fseq");
+            if (fseqDirectory != showDirectory) {
+                fseqFile.SetPath(fseqDirectory);
+            }
+            return fseqFile.GetFullPath();
+        };
+        std::set<wxString> rows;
+        for (auto item = CheckListBox_Sequences->GetFirstItem(); item.IsOk(); item = CheckListBox_Sequences->GetNextItem(item)) {
+            rows.insert(GetSequencePath(CheckListBox_Sequences, item));
         }
+        // Not wxSplit: a sequence name may contain a comma.
+        auto const list = SplitSavedNameList(itcsv, [&rows, &toFseqPath](const wxString& n) { return rows.count(toFseqPath(n)) != 0; });
+
         auto uitem = CheckListBox_Sequences->GetFirstItem();
         while (uitem.IsOk()) {
             auto const& isChecked = CheckListBox_Sequences->GetCheckedState(uitem) == wxCHK_CHECKED;
@@ -958,14 +970,7 @@ void FPPConnectDialog::SequenceSelector(const std::string regexKey) {
             uitem = CheckListBox_Sequences->GetNextItem(uitem);
         }
         for (auto const& seq : list) {
-            auto const& xsqName = showDirectory + wxFileName::GetPathSeparator() + seq;
-            wxFileName fseqFile(xsqName);
-            fseqFile.SetExt("fseq");
-            
-            if (fseqDirectory != showDirectory) {
-                fseqFile.SetPath(fseqDirectory);
-            }
-            auto const& fseqName = fseqFile.GetFullPath();
+            auto const fseqName = toFseqPath(seq);
             auto item = CheckListBox_Sequences->GetFirstItem();
             while (item.IsOk()) {
                 if (GetSequencePath(CheckListBox_Sequences, item) == fseqName) {
@@ -1219,11 +1224,17 @@ void FPPConnectDialog::LoadSequences()
         const wxString itcsv = wxString(config->Read("FPPConnectSelectedSequences"));
 
         if (!itcsv.IsEmpty()) {
-            wxArrayString savedUploadItems = wxSplit(itcsv, ',');
+            std::set<wxString> rows;
+            for (auto item = CheckListBox_Sequences->GetFirstItem(); item.IsOk(); item = CheckListBox_Sequences->GetNextItem(item)) {
+                rows.insert(GetSequencePath(CheckListBox_Sequences, item));
+            }
+            // Not wxSplit: a sequence name may contain a comma.
+            auto const saved = SplitSavedNameList(itcsv, [&rows](const wxString& n) { return rows.count(n) != 0; });
+            std::set<wxString> const savedUploadItems(saved.begin(), saved.end());
 
             wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
             while (item.IsOk()) {
-                if (savedUploadItems.Index(GetSequencePath(CheckListBox_Sequences, item)) != wxNOT_FOUND) {
+                if (savedUploadItems.count(GetSequencePath(CheckListBox_Sequences, item)) != 0) {
                     CheckListBox_Sequences->CheckItem(item);
                 }
                 item = CheckListBox_Sequences->GetNextItem(item);

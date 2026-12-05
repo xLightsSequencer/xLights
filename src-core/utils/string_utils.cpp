@@ -32,3 +32,35 @@ std::string GenerateGuid()
     }
     return guid;
 }
+
+std::vector<std::string> SplitKnownCommaList(const std::string& list,
+                                             const std::function<bool(const std::string&)>& isKnown)
+{
+    std::vector<std::string> result;
+    if (list.empty()) {
+        return result;
+    }
+    std::vector<std::string> const pieces = Split(list, ',');
+    size_t i = 0;
+    while (i < pieces.size()) {
+        std::string candidate;
+        size_t matchedTo = pieces.size();
+        for (size_t j = i; j < pieces.size(); ++j) {
+            if (j > i) {
+                candidate += ',';
+            }
+            candidate += pieces[j];
+            if (isKnown(candidate)) {
+                matchedTo = j;
+                break;
+            }
+        }
+        if (matchedTo < pieces.size()) {
+            result.push_back(candidate);
+            i = matchedTo + 1;
+        } else {
+            ++i;
+        }
+    }
+    return result;
+}

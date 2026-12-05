@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -76,6 +77,18 @@ inline wxString ToWXString(const std::string& stdstr)
 }
 inline wxString FromUTF8(const std::string& str) {
     return ToWXString(str);
+}
+
+// Read a comma-joined name list saved in the config (selected sequences and the
+// like) so a name that contains a comma comes back whole. `isKnown(name)` says
+// whether a candidate is a real name; see SplitKnownCommaList in string_utils.h.
+inline std::vector<wxString> SplitSavedNameList(const wxString& saved, const std::function<bool(const wxString&)>& isKnown)
+{
+    std::vector<wxString> names;
+    for (auto const& n : SplitKnownCommaList(ToUTF8(saved), [&isKnown](const std::string& s) { return isKnown(FromUTF8(s)); })) {
+        names.push_back(FromUTF8(n));
+    }
+    return names;
 }
 
 inline int wxStringNumberAwareStringCompare(const wxString& a, const wxString& b) { return NumberAwareStringCompare(a.ToStdString(), b.ToStdString()); }
