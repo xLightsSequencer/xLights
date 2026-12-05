@@ -58,6 +58,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (derwin12)              Files saved to a show folder on a NAS / network share are no longer marked hidden
     -bug (derwin12)              Batch Render's Last Render Date shows the right date for sequences in show
                                  subfolders when a separate FSEQ folder is set
+    -bug (derwin12)              macOS: FPP Connect opens much faster with a large number of sequences
     -enh (dkulp)                 Live collaboration (beta, off by default): host or join a session on the local
                                  network and edit one sequence together (File > Collaborate)
     -enh (dkulp)                 iPad - Live collaboration (beta, off by default): host a sequence or join one from
