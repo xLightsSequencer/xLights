@@ -11,15 +11,17 @@
 #include "PythonRunner.h"
 #include "xLightsMain.h"
 #include "sequencer/BatchRenderDialog.h"
+#include "shared/dialogs/CheckboxSelectDialog.h"
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
 
 #include <log.h>
 
+#include <wx/dirdlg.h>
 #include <wx/stdpaths.h>
 
-#include <cmath>
+#include <stdexcept>
 
 #if __has_include("Python.h") && __has_include(<pybind11/pybind11.h>)
 #include <pybind11/embed.h>
@@ -29,7 +31,6 @@
 namespace py = pybind11;
 using namespace py::literals;
 #define PYTHON_RUNNER
-#pragma message("Compiling with pybind11")
 #endif
 
 PythonRunner::PythonRunner(xLightsFrame* frame) :
@@ -44,13 +45,32 @@ std::string PythonRunner::GetUserScriptFolder() const
 std::string PythonRunner::GetSystemScriptFolder()
 {
 #ifndef __WXMSW__
-    return wxStandardPaths::Get().GetResourcesDir() + GetPathSeparator() + "scripts";
+    return (wxStandardPaths::Get().GetResourcesDir() + GetPathSeparator() + "scripts").utf8_string();
 #else
-    return wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath() + GetPathSeparator() + "scripts";
+    return (wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath() + GetPathSeparator() + "scripts").utf8_string();
 #endif
 }
 
-void PythonRunner::ShowMessage(std::string text) const
+std::string PythonRunner::GetShowFolder() const
+{
+    return _frame->GetShowDirectory();
+}
+
+std::string PythonRunner::RunCommand(std::string const& jsonRequest) const
+{
+    return _frame->ProcessxlDoAutomation(jsonRequest);
+}
+
+void PythonRunner::Log(std::string const& msg) const
+{
+    if (_log) {
+        _log(msg);
+    } else {
+        spdlog::info("PythonRunner: {}", msg);
+    }
+}
+
+void PythonRunner::ShowMessage(std::string const& text) const
 {
     wxMessageBox(text, text, wxOK);
 }
@@ -59,7 +79,23 @@ std::string PythonRunner::PromptString(std::string const& message) const
 {
     wxTextEntryDialog dialog(_frame, message, message);
     if (dialog.ShowModal() == wxID_OK) {
-        return dialog.GetValue();
+        return dialog.GetValue().utf8_string();
+    }
+    return {};
+}
+
+std::string PythonRunner::PromptOption(std::string const& question, std::string const& title, std::string const& button1, std::string const& button2) const
+{
+    wxMessageDialog dlg(_frame, question, title, wxYES_NO | wxICON_QUESTION);
+    dlg.SetYesNoLabels(button1.c_str(), button2.c_str());
+    return dlg.ShowModal() == wxID_YES ? button1 : button2;
+}
+
+std::string PythonRunner::PromptDirectory(std::string const& message, std::string const& defaultPath) const
+{
+    wxDirDialog dialog(_frame, message, defaultPath, wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+    if (dialog.ShowModal() == wxID_OK) {
+        return dialog.GetPath().utf8_string();
     }
     return {};
 }
@@ -67,23 +103,41 @@ std::string PythonRunner::PromptString(std::string const& message) const
 std::string PythonRunner::PromptSelection(std::list<std::string> const& items, std::string const& message) const
 {
     wxArrayString itemList;
-
-    std::transform(items.begin(), items.end(),
-                           std::back_inserter(itemList), [](auto const& str) { return str; });
-
+    for (auto const& item : items) {
+        itemList.Add(wxString::FromUTF8(item));
+    }
     itemList.Sort();
     wxSingleChoiceDialog dlg(_frame, message, message, itemList);
 
     if (dlg.ShowModal() == wxID_OK) {
-        return dlg.GetStringSelection();
+        return dlg.GetStringSelection().utf8_string();
     }
     return {};
 }
 
-std::list<std::string> PythonRunner::PromptSequences() const
+std::list<std::string> PythonRunner::PromptMultiSelection(std::list<std::string> const& items, std::string const& message) const
+{
+    wxArrayString itemList;
+    for (auto const& item : items) {
+        itemList.Add(wxString::FromUTF8(item));
+    }
+
+    // pre-select all items, as the Lua version does
+    CheckboxSelectDialog dlg(_frame, message, itemList, itemList);
+
+    std::list<std::string> result;
+    if (dlg.ShowModal() == wxID_OK) {
+        for (auto const& item : dlg.GetSelectedItems()) {
+            result.push_back(ToStdString(item));
+        }
+    }
+    return result;
+}
+
+std::pair<std::list<std::string>, bool> PythonRunner::PromptSequences() const
 {
     std::list<std::string> sequenceList;
-    
+    bool forceHighDefinitionRender = false;
 
     BatchRenderDialog dlg(_frame, _frame->GetOutputManager());
     dlg.SetTitle("Select Sequences");
@@ -93,69 +147,319 @@ std::list<std::string> PythonRunner::PromptSequences() const
         for (auto const& f : files) {
             wxFileName fname(_frame->GetShowDirectory() + GetPathSeparator() + f);
             if (FileExists(fname)) {
-                sequenceList.push_back(fname.GetFullPath());
+                sequenceList.push_back(fname.GetFullPath().utf8_string());
             } else {
-                spdlog::info("PromptSequences: Sequence File not Found: {}.", (const char*)fname.GetFullPath().c_str());
+                spdlog::info("PromptSequences: Sequence File not Found: {}.", fname.GetFullPath().utf8_string());
             }
         }
+        if (dlg.CheckBox_ForceHighDefinition->IsChecked()) {
+            forceHighDefinitionRender = true;
+        }
     }
-    return sequenceList;
+    return std::make_pair(sequenceList, forceHighDefinitionRender);
 }
 
-bool PythonRunner::Run_Script(std::string const& filepath, std::function<void (std::string const& msg)> SendResponse)
-{
-    #if defined(PYTHON_RUNNER)
-    
-
-    std::string const user_scripts_folder = GetUserScriptFolder();
-    std::string const system_scripts_folder = GetUserScriptFolder();
-    std::string folder = _frame->GetShowDirectory();
-
-    py::scoped_interpreter guard{};
-
-    try {
-        auto locals = py::dict("showfolder"_a=folder,"userscripsfolder"_a=user_scripts_folder,"systemscripsfolder"_a=system_scripts_folder );
-
-        locals["showmessage"] = py::cpp_function([&](std::string const& value) { return ShowMessage( value); });
-        locals["promptsequences"] = py::cpp_function([&]() { return PromptSequences(); });
-        locals["PromptString"] = py::cpp_function([&](std::string const& value) { return PromptString(value); });
-        locals["PromptSelection"] = py::cpp_function([&](std::list<std::string> const& items, std::string const& value) { return PromptSelection(items,value); });
-        locals["log"] = py::cpp_function(SendResponse);
-        locals["runcommand"] = py::cpp_function([&](std::string const& cmd, const pybind11::dict& dict) { return RunCommand( cmd, dict); });
-
-        py::eval_file(filepath.ToStdString(), py::globals(), locals);
-
-    } catch (std::exception& e) {
-        spdlog::info("PythonRunner: Throw Running Script: {}.", (const char*)filepath.c_str());
-        spdlog::info("PythonRunner: Error: {}.", e.what());
-        SendResponse(e.what());
-        wxMessageBox(e.what(), "Error", wxOK);
-        return false;
-    }
-    #endif
-    return true;
-}
-
-std::string PythonRunner::RunCommand(std::string const& cmd, const pybind11::dict& dict)
-{
-    return _frame->ProcessxlDoAutomation(CommandtoString(cmd, dict));
-}
-
-std::string PythonRunner::JSONtoString(nlohmann::json const& json) const
-{
-    return json.dump(3);
-}
-
-std::string PythonRunner::CommandtoString(std::string const& cmd, const pybind11::dict& dict) const {
-    nlohmann::json cmds;
-    cmds["cmd"] = cmd;
 #if defined(PYTHON_RUNNER)
-    for (auto item : dict) {
 
-        std::string key = std::string(py::str(item.first));
-        std::string value = std::string(py::str(item.second));
-        cmds[key] = value;
+namespace {
+
+PythonRunner* s_activeRunner = nullptr;
+
+PythonRunner const& ActiveRunner()
+{
+    if (s_activeRunner == nullptr) {
+        throw std::runtime_error("xlights functions can only be called while xLights is running a script");
     }
+    return *s_activeRunner;
+}
+
+std::list<std::string> ToStringList(py::handle items)
+{
+    std::list<std::string> result;
+    for (auto item : py::iter(items)) {
+        result.push_back(py::str(item).cast<std::string>());
+    }
+    return result;
+}
+
+// Values keep their JSON types (True -> true, lists -> arrays); anything json
+// can't encode is passed as its str().
+std::string BuildRequest(std::string const& cmd, py::object const& params, py::dict const& kwargs)
+{
+    py::dict request = params.is_none() ? py::dict() : py::dict(params);
+    request.attr("update")(kwargs);
+    request["cmd"] = cmd;
+    auto dumps = py::module_::import("json").attr("dumps");
+    return dumps(request, "default"_a = py::module_::import("builtins").attr("str")).cast<std::string>();
+}
+
+py::object ParseResponse(std::string const& response)
+{
+    try {
+        return py::module_::import("json").attr("loads")(response);
+    } catch (py::error_already_set&) {
+        return py::str(response);
+    }
+}
+
+std::string FormatException(py::error_already_set& e, bool withTraceback)
+{
+    try {
+        auto traceback = py::module_::import("traceback");
+        py::object trace = e.trace() ? py::reinterpret_borrow<py::object>(e.trace()) : py::none();
+        py::object lines = withTraceback ? traceback.attr("format_exception")(e.type(), e.value(), trace)
+                                         : traceback.attr("format_exception_only")(e.type(), e.value());
+        return py::str("").attr("join")(lines).cast<std::string>();
+    } catch (...) {
+        return e.what();
+    }
+}
+
+const char* const HELPER_SOURCE = R"PY(
+class _LogWriter:
+    """File-like object that sends whole lines to the script log."""
+
+    def __init__(self, prefix=""):
+        self._buffer = ""
+        self._prefix = prefix
+
+    def write(self, text):
+        self._buffer += text
+        while "\n" in self._buffer:
+            line, self._buffer = self._buffer.split("\n", 1)
+            Log(self._prefix + line)
+        return len(text)
+
+    def flush(self):
+        if self._buffer:
+            Log(self._prefix + self._buffer)
+            self._buffer = ""
+
+    def isatty(self):
+        return False
+
+
+def _forget_script_modules(before, folders):
+    """Drop modules imported from the script folders so edits are picked up next run."""
+    import os
+    import sys
+    roots = [os.path.join(os.path.normcase(os.path.abspath(f)), "") for f in folders if f]
+    for name in [n for n in sys.modules if n not in before]:
+        path = getattr(sys.modules[name], "__file__", None)
+        if path and any(os.path.normcase(os.path.abspath(path)).startswith(r) for r in roots):
+            del sys.modules[name]
+)PY";
+
+} // namespace
+
+PYBIND11_EMBEDDED_MODULE(xlights, m)
+{
+    m.doc() = "Access to xLights from scripts run in Tools > Run Script.";
+
+    m.attr("ShowFolder") = "";
+    m.attr("UserScriptsFolder") = "";
+    m.attr("SystemScriptsFolder") = "";
+
+    m.def(
+        "RunCommand", [](std::string const& cmd, py::object const& params, py::kwargs const& kwargs) {
+            return ParseResponse(ActiveRunner().RunCommand(BuildRequest(cmd, params, kwargs)));
+        },
+        "cmd"_a, "params"_a = py::none(),
+        "Run an xLights automation command and return the decoded JSON response. Parameters can be given as a dict, as keyword arguments, or both.");
+
+    m.def(
+        "Log", [](py::args const& args) {
+            std::string text;
+            for (auto const& arg : args) {
+                if (!text.empty()) {
+                    text += " ";
+                }
+                text += py::str(arg).cast<std::string>();
+            }
+            ActiveRunner().Log(text);
+        },
+        "Write a line to the script log.");
+
+    m.def(
+        "ShowMessage", [](std::string const& text) { ActiveRunner().ShowMessage(text); }, "text"_a);
+    m.def(
+        "PromptString", [](std::string const& message) { return ActiveRunner().PromptString(message); }, "message"_a);
+    m.def(
+        "PromptOption", [](std::string const& question, std::string const& title, std::string const& button1, std::string const& button2) {
+            return ActiveRunner().PromptOption(question, title, button1, button2);
+        },
+        "question"_a, "title"_a = "Question", "button1"_a = "Yes", "button2"_a = "No",
+        "Ask a two-button question and return the label of the button pressed.");
+    m.def(
+        "PromptDirectory", [](std::string const& message, std::string const& defaultPath) {
+            return ActiveRunner().PromptDirectory(message, defaultPath);
+        },
+        "message"_a, "default_path"_a = "", "Return the chosen folder, or an empty string if cancelled.");
+    m.def(
+        "PromptSelection", [](py::object const& items, std::string const& message) {
+            return ActiveRunner().PromptSelection(ToStringList(items), message);
+        },
+        "items"_a, "message"_a, "Return the chosen item, or an empty string if cancelled.");
+    m.def(
+        "PromptMultiSelection", [](py::object const& items, std::string const& message) {
+            return ActiveRunner().PromptMultiSelection(ToStringList(items), message);
+        },
+        "items"_a, "message"_a, "Return the list of checked items.");
+    m.def(
+        "PromptSequences", []() { return ActiveRunner().PromptSequences(); },
+        "Return (sequence_paths, force_high_definition) from the batch-render sequence picker.");
+
+    py::exec(HELPER_SOURCE, m.attr("__dict__"));
+}
+
+namespace {
+
+// Names from the original Python API, kept so existing scripts still run.
+void AddLegacyNames(py::dict& globals, py::module_& xl)
+{
+    globals["showfolder"] = xl.attr("ShowFolder");
+    globals["userscriptsfolder"] = xl.attr("UserScriptsFolder");
+    globals["systemscriptsfolder"] = xl.attr("SystemScriptsFolder");
+    globals["userscripsfolder"] = xl.attr("UserScriptsFolder");
+    globals["systemscripsfolder"] = xl.attr("SystemScriptsFolder");
+    globals["showmessage"] = xl.attr("ShowMessage");
+    globals["PromptString"] = xl.attr("PromptString");
+    globals["PromptSelection"] = xl.attr("PromptSelection");
+    globals["log"] = xl.attr("Log");
+    globals["promptsequences"] = py::cpp_function([]() { return ActiveRunner().PromptSequences().first; });
+    globals["runcommand"] = py::cpp_function(
+        [](std::string const& cmd, py::object const& params) {
+            return ActiveRunner().RunCommand(BuildRequest(cmd, params, py::dict()));
+        },
+        "cmd"_a, "params"_a = py::none());
+}
+
+// Puts sys.path / stdout / stderr / argv back however the script ends.
+class ScriptEnvironment
+{
+public:
+    ScriptEnvironment(py::module_& sys, py::module_& xl, std::string const& filepath, std::list<std::string> const& searchPaths) :
+        _sys(sys), _xl(xl)
+    {
+        _modules = py::set(sys.attr("modules"));
+        _folders = py::cast(searchPaths);
+        _path = sys.attr("path").attr("copy")();
+        _stdout = sys.attr("stdout");
+        _stderr = sys.attr("stderr");
+        _argv = py::getattr(sys, "argv", py::none());
+
+        py::list path = sys.attr("path");
+        for (auto it = searchPaths.rbegin(); it != searchPaths.rend(); ++it) {
+            path.insert(0, *it);
+        }
+        _out = xl.attr("_LogWriter")();
+        _err = xl.attr("_LogWriter")("ERROR: ");
+        sys.attr("stdout") = _out;
+        sys.attr("stderr") = _err;
+        py::list argv;
+        argv.append(filepath);
+        sys.attr("argv") = argv;
+    }
+
+    ~ScriptEnvironment()
+    {
+        try {
+            _out.attr("flush")();
+            _err.attr("flush")();
+            _sys.attr("stdout") = _stdout;
+            _sys.attr("stderr") = _stderr;
+            _sys.attr("path") = _path;
+            _xl.attr("_forget_script_modules")(_modules, _folders);
+            if (_argv.is_none()) {
+                if (py::hasattr(_sys, "argv")) {
+                    _sys.attr("__delattr__")("argv");
+                }
+            } else {
+                _sys.attr("argv") = _argv;
+            }
+        } catch (std::exception& e) {
+            spdlog::warn("PythonRunner: could not restore interpreter state: {}", e.what());
+        }
+    }
+
+private:
+    py::module_& _sys;
+    py::module_& _xl;
+    py::object _modules;
+    py::object _folders;
+    py::object _path;
+    py::object _stdout;
+    py::object _stderr;
+    py::object _argv;
+    py::object _out;
+    py::object _err;
+};
+
+} // namespace
+
 #endif
-    return JSONtoString(cmds);
+
+bool PythonRunner::Run_Script(std::string const& filepath, std::function<void(std::string const& msg)> SendResponse)
+{
+    _log = SendResponse;
+#if defined(PYTHON_RUNNER)
+    // The interpreter is started once and kept for the life of the app:
+    // restarting it per script breaks extension modules such as numpy.
+    // The main thread keeps the GIL, and scripts only run on the main thread.
+    if (!Py_IsInitialized()) {
+        py::initialize_interpreter();
+    }
+
+    s_activeRunner = this;
+    bool ok = true;
+    try {
+        auto sys = py::module_::import("sys");
+        auto xl = py::module_::import("xlights");
+        xl.attr("ShowFolder") = GetShowFolder();
+        xl.attr("UserScriptsFolder") = GetUserScriptFolder();
+        xl.attr("SystemScriptsFolder") = GetSystemScriptFolder();
+
+        std::string const scriptFolder = wxFileName(wxString::FromUTF8(filepath)).GetPath().utf8_string();
+        ScriptEnvironment env(sys, xl, filepath, { scriptFolder, GetUserScriptFolder(), GetSystemScriptFolder() });
+
+        // Each run gets fresh globals, so names don't leak between scripts and
+        // functions defined in the script can see the API.
+        py::dict globals;
+        globals["__builtins__"] = py::module_::import("builtins");
+        globals["__name__"] = "__main__";
+        globals["__file__"] = filepath;
+        globals["xlights"] = xl;
+        AddLegacyNames(globals, xl);
+
+        try {
+            py::eval_file(filepath, globals);
+        } catch (py::error_already_set& e) {
+            if (e.matches(PyExc_SystemExit)) {
+                py::object code = e.value().attr("code");
+                if (!code.is_none() && !(py::isinstance<py::int_>(code) && code.cast<long>() == 0)) {
+                    Log("Script exited with code " + py::str(code).cast<std::string>());
+                    ok = false;
+                }
+            } else {
+                std::string const details = FormatException(e, true);
+                spdlog::info("PythonRunner: Error Running Script: {}.", filepath);
+                spdlog::info("PythonRunner: Error: {}.", details);
+                Log(details);
+                wxMessageBox("Error Running Script: " + filepath + "\n\n" + FormatException(e, false), "Script Error", wxOK);
+                ok = false;
+            }
+        }
+    } catch (std::exception& e) {
+        spdlog::info("PythonRunner: Throw Running Script: {}.", filepath);
+        spdlog::info("PythonRunner: Error: {}.", e.what());
+        Log(e.what());
+        wxMessageBox(e.what(), "Error", wxOK);
+        ok = false;
+    }
+    s_activeRunner = nullptr;
+    return ok;
+#else
+    Log("This build of xLights does not include Python support.");
+    return false;
+#endif
 }
