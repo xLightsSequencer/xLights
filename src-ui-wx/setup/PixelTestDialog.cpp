@@ -43,6 +43,9 @@
 // Test frame rate. Doubles as the engine's frame time, which twinkle uses to
 // convert hold durations into frame counts.
 static constexpr int TEST_TIMER_INTERVAL_MS = 50;
+static constexpr int MODEL_TAB_INDEX = 3;
+// Above this, node numbers start off for the model (they get dense) until ticked for it.
+static constexpr uint32_t LARGE_MODEL_NODE_COUNT = 1000;
 
 #pragma region TestItems
 
@@ -163,6 +166,10 @@ public:
             _lastChannel = _absoluteStartChannel;
             return _lastChannel;
         }
+    }
+    long GetStartChannel() const
+    {
+        return _nonContiguousChannels.empty() ? _absoluteStartChannel : _nonContiguousChannels.front();
     }
     long GetLastChannel()
     {
@@ -450,6 +457,10 @@ public:
     virtual std::string GetType() const override
     {
         return "SubModel";
+    }
+    std::string GetModelName() const
+    {
+        return _modelName;
     }
 };
 
@@ -1461,6 +1472,7 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
     PopulateOutputTree(_outputManager);
     PopulateModelTree(_modelManager);
     PopulateVisualModelTree(_modelManager);
+    CreateRightPreview();
     PopulateModelGroupTree(_modelManager);
     PopulateControllerTree(_outputManager, _modelManager);
     DeactivateNotClickableModels(TreeListCtrl_Outputs);
@@ -1496,7 +1508,49 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
         DisplayWarning("Another process seems to be outputting to lights right now. This may not generate the result expected.", this);
     }
 
+    UpdateRightPreviewVisibility();
     Timer1.Start(TEST_TIMER_INTERVAL_MS, wxTIMER_CONTINUOUS);
+}
+
+void PixelTestDialog::CreateRightPreview()
+{
+    _rightPreview = new ModelPreview(Panel2);
+    _rightPreview->SetMinSize(wxSize(150, 150));
+    // The preview takes the spare height; the test controls keep their natural size below it.
+    if (auto* sizer = dynamic_cast<wxFlexGridSizer*>(Notebook2->GetContainingSizer())) {
+        sizer->RemoveGrowableRow(1);
+        sizer->Insert(1, _rightPreview, 1, wxALL | wxEXPAND, 5);
+        sizer->AddGrowableRow(1);
+    }
+
+    _rightPreview->Connect(wxEVT_LEFT_DOWN, (wxObjectEventFunction)&PixelTestDialog::OnPreviewLeftDown, nullptr, this);
+    _rightPreview->Connect(wxEVT_LEFT_UP, (wxObjectEventFunction)&PixelTestDialog::OnPreviewLeftUp, nullptr, this);
+    _rightPreview->Connect(wxEVT_MOTION, (wxObjectEventFunction)&PixelTestDialog::OnPreviewMouseMove, nullptr, this);
+    _rightPreview->Connect(wxEVT_LEAVE_WINDOW, (wxObjectEventFunction)&PixelTestDialog::OnPreviewMouseLeave, nullptr, this);
+    _rightPreview->Connect(wxEVT_LEFT_DCLICK, (wxObjectEventFunction)&PixelTestDialog::OnPreviewLeftDClick, nullptr, this);
+
+    CheckBox_NodeNumbers = new wxCheckBox(Panel2, wxID_ANY, _("Node numbers"));
+    _showNodeNumbers = GetConfigBool("PixelTestShowNodeNumbers", true);
+    CheckBox_NodeNumbers->SetValue(_showNodeNumbers);
+    if (wxSizer* sizer = CheckBox_SuppressUnusedOutputs->GetContainingSizer()) {
+        sizer->Add(CheckBox_NodeNumbers, 1, wxALL | wxEXPAND, 5);
+    }
+    CheckBox_NodeNumbers->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        const bool show = CheckBox_NodeNumbers->GetValue();
+        Model* m = VisiblePreviewModel();
+        if (m != nullptr && m->GetNodeCount() > LARGE_MODEL_NODE_COUNT) {
+            if (show) {
+                _largeModelsWithNumbers.insert(m->GetName());
+            } else {
+                _largeModelsWithNumbers.erase(m->GetName());
+            }
+        } else {
+            _showNodeNumbers = show;
+            SetConfigBool("PixelTestShowNodeNumbers", show);
+        }
+        RefreshVisiblePreview();
+    });
+    Panel2->Layout();
 }
 
 // Destructor
@@ -1605,6 +1659,25 @@ std::list<std::string> PixelTestDialog::GetModelsOnChannels(int start, int end)
     }
 
     return res;
+}
+
+std::string PixelTestDialog::ModelNameForTreeItem(wxTreeListCtrl* tree, wxTreeListItem item)
+{
+    if (tree == nullptr || !item.IsOk()) return "";
+    TestItemBase* selected = (TestItemBase*)tree->GetItemData(item);
+    for (wxTreeListItem i = item; i.IsOk() && i != tree->GetRootItem(); i = tree->GetItemParent(i)) {
+        TestItemBase* tib = (TestItemBase*)tree->GetItemData(i);
+        if (tib == nullptr) continue;
+        const std::string type = tib->GetType();
+        if (type == "Model") return ((ModelTestItem*)tib)->GetModelName();
+        if (type == "SubModel") return ((SubModelTestItem*)tib)->GetModelName();
+        if (type == "ModelGroup" || type == "ControllerRoot") return "";
+    }
+    if (selected == nullptr) return "";
+    const long ch = selected->GetStartChannel();
+    if (ch < 1) return "";
+    auto models = GetModelsOnChannels(ch, ch);
+    return models.empty() ? "" : models.front();
 }
 
 // Populate the tree functions
@@ -1857,62 +1930,140 @@ void PixelTestDialog::SelectVisualModel(const std::string& model)
     }
     _modelPreview->SetModel(m);
 
-    UpdateVisualModelFromTracker();
-    RenderModel();
+    LightModelFromTracker(m);
+    if (VisiblePreview() == _modelPreview) SyncNodeNumbersCheckbox();
+    RenderPreview(_modelPreview);
 }
 
-void PixelTestDialog::UpdateVisualModelFromTracker()
+Model* PixelTestDialog::PreviewModel(ModelPreview* preview)
 {
-    Model* m = _modelManager->GetModel(Choice_VisualModel->GetStringSelection());
+    if (preview == nullptr) return nullptr;
+    if (preview == _rightPreview) {
+        return _rightPreviewModel.empty() ? nullptr : _modelManager->GetModel(_rightPreviewModel);
+    }
+    return _modelManager->GetModel(Choice_VisualModel->GetStringSelection());
+}
 
-    if (m != nullptr) {
-        xlColor c(xlDARK_GREY);
-        xlColor cc(xlWHITE);
-        int nn = m->GetNodeCount();
-        for (int node = 0; node < nn; node++) {
-            auto n = m->GetNode(node);
-            bool on = false;
-            if (n != nullptr) {
-                for (uint8_t c = 0; c < m->GetChanCountPerNode() && !on; ++c) {
-                    on = on || _channelTracker.IsChannelOn(n->ActChan + c + 1);
-                }
-            }
-            if (on) {
-                m->SetNodeColor(node, cc);
-            } else {
-                m->SetNodeColor(node, c);
-            }
-        }
+bool PixelTestDialog::IsNodeLit(Model* m, int node)
+{
+    auto n = m->GetNode(node);
+    if (n == nullptr) return false;
+    for (uint8_t c = 0; c < m->GetChanCountPerNode(); ++c) {
+        if (_channelTracker.IsChannelOn(n->ActChan + c + 1)) return true;
+    }
+    return false;
+}
+
+void PixelTestDialog::LightModelFromTracker(Model* m)
+{
+    if (m == nullptr) return;
+    const xlColor off(xlDARK_GREY);
+    const xlColor on(xlWHITE);
+    const int nn = m->GetNodeCount();
+    for (int node = 0; node < nn; node++) {
+        m->SetNodeColor(node, IsNodeLit(m, node) ? on : off);
+    }
+}
+
+ModelPreview* PixelTestDialog::VisiblePreview()
+{
+    return (_rightPreview != nullptr && _rightPreview->IsShown()) ? _rightPreview : _modelPreview;
+}
+
+Model* PixelTestDialog::VisiblePreviewModel()
+{
+    return PreviewModel(VisiblePreview());
+}
+
+bool PixelTestDialog::ShowNodeNumbersFor(Model* m) const
+{
+    if (m == nullptr) return false;
+    if (m->GetNodeCount() > LARGE_MODEL_NODE_COUNT) {
+        return _largeModelsWithNumbers.count(m->GetName()) > 0;
+    }
+    return _showNodeNumbers;
+}
+
+void PixelTestDialog::SyncNodeNumbersCheckbox()
+{
+    if (CheckBox_NodeNumbers == nullptr) return;
+    Model* m = VisiblePreviewModel();
+    CheckBox_NodeNumbers->SetValue(m != nullptr ? ShowNodeNumbersFor(m) : _showNodeNumbers);
+}
+
+void PixelTestDialog::RefreshVisiblePreview()
+{
+    ModelPreview* p = VisiblePreview();
+    LightModelFromTracker(PreviewModel(p));
+    SyncNodeNumbersCheckbox();
+    RenderPreview(p);
+}
+
+void PixelTestDialog::ChannelsChanged()
+{
+    _checkChannelList = true;
+    if (_previewRefreshPending) return;
+    _previewRefreshPending = true;
+    CallAfter([this]() {
+        _previewRefreshPending = false;
+        RefreshVisiblePreview();
+    });
+}
+
+void PixelTestDialog::SetRightPreviewModel(const std::string& name)
+{
+    if (_rightPreview == nullptr) return;
+    _rightPreviewModel = name;
+    Model* m = PreviewModel(_rightPreview);
+    if (m == nullptr) _rightPreviewModel.clear();
+    _rightPreview->SetModel(m);
+    LightModelFromTracker(m);
+    if (_rightPreview->IsShown()) SyncNodeNumbersCheckbox();
+    RenderPreview(_rightPreview);
+}
+
+void PixelTestDialog::UpdateRightPreviewVisibility()
+{
+    if (_rightPreview == nullptr) return;
+    const bool show = Notebook1->GetSelection() != MODEL_TAB_INDEX;
+    if (_rightPreview->IsShown() != show) {
+        _rightPreview->Show(show);
+        Panel2->Layout();
+    }
+    if (show) {
+        RefreshVisiblePreview();
     }
 }
 
 void PixelTestDialog::OnPreviewLeftUp(wxMouseEvent& event)
 {
+    ModelPreview* preview = (ModelPreview*)event.GetEventObject();
     if (m_creating_bound_rect) {
         glm::vec3 ray_origin;
         glm::vec3 ray_direction;
-        GetMouseLocation(event.GetX(), event.GetY(), ray_origin, ray_direction);
+        GetMouseLocation(preview, event.GetX(), event.GetY(), ray_origin, ray_direction);
         m_bound_end_x = ray_origin.x;
         m_bound_end_y = ray_origin.y;
 
         m_creating_bound_rect = false;
-        SelectAllInBoundingRect(event.ShiftDown());
+        SelectAllInBoundingRect(preview, event.ShiftDown());
 
-        _modelPreview->ReleaseMouse();
+        if (preview->HasCapture()) preview->ReleaseMouse();
     }
 }
 
 void PixelTestDialog::OnPreviewMouseLeave(wxMouseEvent& event)
 {
-    RenderModel();
+    RenderPreview((ModelPreview*)event.GetEventObject());
 }
 
 void PixelTestDialog::OnPreviewLeftDown(wxMouseEvent& event)
 {
+    ModelPreview* preview = (ModelPreview*)event.GetEventObject();
     m_creating_bound_rect = true;
     glm::vec3 ray_origin;
     glm::vec3 ray_direction;
-    GetMouseLocation(event.GetX(), event.GetY(), ray_origin, ray_direction);
+    GetMouseLocation(preview, event.GetX(), event.GetY(), ray_origin, ray_direction);
     m_bound_start_x = ray_origin.x;
     m_bound_start_y = ray_origin.y;
     m_bound_end_x = m_bound_start_x;
@@ -1920,20 +2071,21 @@ void PixelTestDialog::OnPreviewLeftDown(wxMouseEvent& event)
 
     // Capture the mouse; this will keep it selecting even if the
     //  user temporarily leaves the preview area...
-    _modelPreview->CaptureMouse();
+    preview->CaptureMouse();
 }
 
 void PixelTestDialog::OnPreviewLeftDClick(wxMouseEvent& event)
 {
-    Model* model = _modelManager->GetModel(Choice_VisualModel->GetStringSelection());
+    ModelPreview* preview = (ModelPreview*)event.GetEventObject();
+    Model* model = PreviewModel(preview);
     if (model != nullptr) {
         glm::vec3 ray_origin;
         glm::vec3 ray_direction;
-        GetMouseLocation(event.GetX(), event.GetY(), ray_origin, ray_direction);
+        GetMouseLocation(preview, event.GetX(), event.GetY(), ray_origin, ray_direction);
         int x = ray_origin.x;
         int y = ray_origin.y;
 
-        wxString stNode = model->GetNodeNear(_modelPreview, xlPoint(x, y), false);
+        wxString stNode = model->GetNodeNear(preview, xlPoint(x, y), false);
         if (stNode.IsEmpty())
             return;
 
@@ -1941,20 +2093,16 @@ void PixelTestDialog::OnPreviewLeftDClick(wxMouseEvent& event)
         auto n = model->GetNode(node);
 
         if (n != nullptr) {
-            bool on = false;
-            for (uint8_t c = 0; c < model->GetChanCountPerNode() && !on; ++c) {
-                on = on || _channelTracker.IsChannelOn(n->ActChan + c + 1);
-            }
-
-            if (on) {
+            if (IsNodeLit(model, node)) {
                 _channelTracker.RemoveRange(n->ActChan + 1, n->ActChan + model->GetChanCountPerNode());
             }
             else {
+                EnsureControllerUploaded(n->ActChan + 1);
                 _channelTracker.AddRange(n->ActChan + 1, n->ActChan + model->GetChanCountPerNode());
             }
-            UpdateVisualModelFromTracker();
-            RenderModel();
-            _checkChannelList = true;
+            LightModelFromTracker(model);
+            RenderPreview(preview);
+            ChannelsChanged();
         }
     }
 }
@@ -1964,56 +2112,65 @@ void PixelTestDialog::OnPreviewMouseMove(wxMouseEvent& event)
     event.ResumePropagation(1);
     event.Skip();
     if (m_creating_bound_rect) {
+        ModelPreview* preview = (ModelPreview*)event.GetEventObject();
         glm::vec3 ray_origin;
         glm::vec3 ray_direction;
-        GetMouseLocation(event.GetX(), event.GetY(), ray_origin, ray_direction);
+        GetMouseLocation(preview, event.GetX(), event.GetY(), ray_origin, ray_direction);
         m_bound_end_x = ray_origin.x;
         m_bound_end_y = ray_origin.y;
-        RenderModel();
+        RenderPreview(preview);
     }
 }
 
-void PixelTestDialog::RenderModel()
+void PixelTestDialog::RenderPreview(ModelPreview* preview)
 {
-    if (_modelPreview == nullptr || !_modelPreview->StartDrawing(mPointSize))
+    if (preview == nullptr || !preview->StartDrawing(mPointSize))
         return;
 
-    Model* model = _modelManager->GetModel(Choice_VisualModel->GetStringSelection());
+    Model* model = PreviewModel(preview);
     if (model != nullptr) {
-        if (m_creating_bound_rect) {
-            _modelPreview->AddBoundingBoxToAccumulator(m_bound_start_x, m_bound_start_y, m_bound_end_x, m_bound_end_y);
+        if (m_creating_bound_rect && preview->HasCapture()) {
+            preview->AddBoundingBoxToAccumulator(m_bound_start_x, m_bound_start_y, m_bound_end_x, m_bound_end_y);
         }
-        model->DisplayEffectOnWindow(_modelPreview, mPointSize);
-        _modelPreview->EndDrawing();
+        model->DisplayEffectOnWindow(preview, mPointSize);
+        if (CheckBox_NodeNumbers != nullptr && ShowNodeNumbersFor(model)) {
+            std::vector<bool> lit(model->GetNodeCount());
+            for (size_t n = 0; n < lit.size(); ++n) {
+                lit[n] = IsNodeLit(model, (int)n);
+            }
+            preview->DrawNodeNumbers(model, lit);
+        }
     }
+    preview->EndDrawing();
 }
 
-void PixelTestDialog::GetMouseLocation(int x, int y, glm::vec3& ray_origin, glm::vec3& ray_direction)
+void PixelTestDialog::GetMouseLocation(ModelPreview* preview, int x, int y, glm::vec3& ray_origin, glm::vec3& ray_direction)
 {
     // Trim the mouse location to the preview area
     //   (It can go outside this area if the button is down and the mouse
     //    has been captured.)
     x = std::max(x, 0);
     y = std::max(y, 0);
-    x = std::min(x, _modelPreview->getWidth());
-    y = std::min(y, _modelPreview->getHeight());
+    x = std::min(x, preview->getWidth());
+    y = std::min(y, preview->getHeight());
 
     VectorMath::ScreenPosToWorldRay(
-        x, _modelPreview->getHeight() - y,
-        _modelPreview->getWidth(), _modelPreview->getHeight(),
-        _modelPreview->GetProjViewMatrix(),
+        x, preview->getHeight() - y,
+        preview->getWidth(), preview->getHeight(),
+        preview->GetProjViewMatrix(),
         ray_origin,
         ray_direction);
 }
 
-void PixelTestDialog::SelectAllInBoundingRect(bool shiftDwn)
+void PixelTestDialog::SelectAllInBoundingRect(ModelPreview* preview, bool shiftDwn)
 {
-    Model* model = _modelManager->GetModel(Choice_VisualModel->GetStringSelection());
+    Model* model = PreviewModel(preview);
     if (model != nullptr) {
-        std::vector<wxRealPoint> pts;
-        std::vector<int> nodes = model->GetNodesInBoundingBox(_modelPreview, xlPoint(m_bound_start_x, m_bound_start_y), xlPoint(m_bound_end_x, m_bound_end_y));
-        if (nodes.size() == 0)
+        std::vector<int> nodes = model->GetNodesInBoundingBox(preview, xlPoint(m_bound_start_x, m_bound_start_y), xlPoint(m_bound_end_x, m_bound_end_y));
+        if (nodes.size() == 0) {
+            RenderPreview(preview);
             return;
+        }
 
         for (auto const& n : nodes) {
             auto nn = model->GetNode(n-1);
@@ -2021,14 +2178,15 @@ void PixelTestDialog::SelectAllInBoundingRect(bool shiftDwn)
                 if (shiftDwn) {
                     _channelTracker.RemoveRange(nn->ActChan + 1, nn->ActChan + model->GetChanCountPerNode());
                 } else {
+                    EnsureControllerUploaded(nn->ActChan + 1);
                     _channelTracker.AddRange(nn->ActChan + 1, nn->ActChan + model->GetChanCountPerNode());
                 }
             }
         }
 
-        UpdateVisualModelFromTracker();
-        RenderModel();
-        _checkChannelList = true;
+        LightModelFromTracker(model);
+        RenderPreview(preview);
+        ChannelsChanged();
     }
 }
 #pragma endregion
@@ -2339,6 +2497,7 @@ void PixelTestDialog::OnTreeListCtrlItemSelected(wxTreeListEvent& event)
     wxTreeListCtrl* tree = (wxTreeListCtrl*)event.GetEventObject();
     wxTreeListItem item = event.GetItem();
     SetTreeTooltip(tree, item);
+    SetRightPreviewModel(ModelNameForTreeItem(tree, item));
 }
 
 void PixelTestDialog::AddChannel(wxTreeListCtrl* tree, wxTreeListItem parent, long absoluteChannel, long relativeChannel, char colour)
@@ -2508,7 +2667,7 @@ void PixelTestDialog::OnListPopup(wxCommandEvent& event)
                 }
             }
         }
-        _checkChannelList = true;
+        ChannelsChanged();
     } else if (id == ID_MNU_DESELECTHIGH) {
         wxTreeListItems selections;
         tree->GetSelections(selections);
@@ -2531,7 +2690,7 @@ void PixelTestDialog::OnListPopup(wxCommandEvent& event)
                 }
             }
         }
-        _checkChannelList = true;
+        ChannelsChanged();
     } else if (id == ID_MNU_TEST_SELECTN) {
         if (selected.IsOk()) {
             wxNumberEntryDialog dlg(this, "Number to select", "", "", 2, 1, 1000);
@@ -2738,6 +2897,7 @@ void PixelTestDialog::OnListPopup(wxCommandEvent& event)
             }
         }
     }
+    ChannelsChanged();
 }
 
 void PixelTestDialog::OnTreeListCtrlCheckboxtoggled(wxTreeListEvent& event)
@@ -2788,7 +2948,7 @@ void PixelTestDialog::OnTreeListCtrlCheckboxtoggled(wxTreeListEvent& event)
 
     RollUpAll(tree, item);
 
-    _checkChannelList = true;
+    ChannelsChanged();
 
     // handle multiple selected items
     wxTreeListItems selections;
@@ -2830,7 +2990,7 @@ void PixelTestDialog::OnTreeListCtrlCheckboxtoggled(wxTreeListEvent& event)
         }
     }
 
-    _checkChannelList = true;
+    ChannelsChanged();
 
     SetTreeTooltip(tree, item);
 
@@ -2897,7 +3057,7 @@ void PixelTestDialog::OnButton_LoadClick(wxCommandEvent& event)
 
     SetCheckBoxItemFromTracker(TreeListCtrl_Outputs, TreeListCtrl_Outputs->GetRootItem(), wxCheckBoxState::wxCHK_UNCHECKED);
 
-    _checkChannelList = true;
+    ChannelsChanged();
 }
 
 void PixelTestDialog::OnButton_SaveClick(wxCommandEvent& event)
@@ -3547,12 +3707,16 @@ void PixelTestDialog::OnNotebook1PageChanged(wxNotebookEvent& event)
     wxTreeListCtrl* tree = (event.GetSelection() == 0 ? TreeListCtrl_Outputs : (event.GetSelection() == 1 ? TreeListCtrl_ModelGroups : (event.GetSelection() == 2 ? TreeListCtrl_Models : (event.GetSelection() == 4 ? TreeListCtrl_Controllers : nullptr))));
     if (tree != nullptr) {
         SetCheckBoxItemFromTracker(tree, tree->GetRootItem(), wxCheckBoxState::wxCHK_UNCHECKED);
+        wxTreeListItems selections;
+        tree->GetSelections(selections);
+        SetRightPreviewModel(selections.empty() ? std::string() : ModelNameForTreeItem(tree, selections.front()));
     }
     else
     {
-        UpdateVisualModelFromTracker();
-        RenderModel();
+        LightModelFromTracker(PreviewModel(_modelPreview));
+        RenderPreview(_modelPreview);
     }
+    UpdateRightPreviewVisibility();
 }
 
 void PixelTestDialog::OnCheckBox_Tag50thClick(wxCommandEvent& event)

@@ -3559,36 +3559,14 @@ std::string Model::GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip)
         py = h - pt.y;
 
     // Pre-compute loop-invariant values to avoid O(n) GetMinScreenXY inside the O(n) node loop.
-    const bool centerBased = GetModelScreenLocation().IsCenterBased();
-    const float renderWi = GetModelScreenLocation().RenderWi;
-    const float renderHt = GetModelScreenLocation().RenderHt;
-    const float vScaleFactor = GetModelScreenLocation().GetVScaleFactor();
-    float ml = 0.0f, mb = 0.0f;
-    if (centerBased) {
-        GetMinScreenXY(ml, mb);
-        ml += renderWi / 2.0f;
-        mb += renderHt / 2.0f;
-    }
+    const PreviewXform xf = MakePreviewXform(scale, w, h);
 
     int i = 1;
     for (const auto& it : Nodes) {
         for (const auto& it2 : it->Coords) {
             float sx = it2.screenX;
             float sy = it2.screenY;
-            if (!centerBased) {
-                sx -= renderWi / 2.0f;
-                sy *= vScaleFactor;
-                if (vScaleFactor < 0.0f) {
-                    sy += renderHt / 2.0f;
-                } else {
-                    sy -= renderHt / 2.0f;
-                }
-                sy = (sy * scale) + (h / 2.0f);
-                sx = (sx * scale) + (w / 2.0f);
-            } else {
-                sx = ((sx - ml) * scale) + (w / 2.0f);
-                sy = ((sy - mb) * scale) + (h / 2.0f);
-            }
+            xf.Apply(sx, sy);
             if (sx >= (px - pointScale) && sx <= (px + pointScale) &&
                 sy >= (py - pointScale) && sy <= (py + pointScale)) {
                 return std::to_string(i);
@@ -3599,21 +3577,105 @@ std::string Model::GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip)
     return "";
 }
 
-bool Model::GetScreenLocations(IModelPreview* preview, std::map<int, std::pair<float, float>>& coords)
+Model::PreviewXform Model::MakePreviewXform(float scale, int w, int h)
+{
+    PreviewXform xf;
+    xf.centerBased = GetModelScreenLocation().IsCenterBased();
+    xf.renderWi = GetModelScreenLocation().RenderWi;
+    xf.renderHt = GetModelScreenLocation().RenderHt;
+    xf.vScaleFactor = GetModelScreenLocation().GetVScaleFactor();
+    xf.scale = scale;
+    xf.w = w;
+    xf.h = h;
+    if (xf.centerBased) {
+        GetMinScreenXY(xf.ml, xf.mb);
+        xf.ml += xf.renderWi / 2.0f;
+        xf.mb += xf.renderHt / 2.0f;
+    }
+    return xf;
+}
+
+void Model::PreviewXform::Apply(float& sx, float& sy) const
+{
+    if (!centerBased) {
+        sx -= renderWi / 2.0f;
+        sy *= vScaleFactor;
+        if (vScaleFactor < 0.0f) {
+            sy += renderHt / 2.0f;
+        } else {
+            sy -= renderHt / 2.0f;
+        }
+        sy = (sy * scale) + (h / 2.0f);
+        sx = (sx * scale) + (w / 2.0f);
+    } else {
+        sx = ((sx - ml) * scale) + (w / 2.0f);
+        sy = ((sy - mb) * scale) + (h / 2.0f);
+    }
+}
+
+void Model::BufCoordPreviewFrame(int w, int h, float& scale, float& ml, float& mb) const
+{
+    ml = GetModelScreenLocation().RenderWi / 2.0f;
+    mb = GetModelScreenLocation().RenderHt / 2.0f;
+    float mnX = 1e30f, mxX = -1e30f, mnY = 1e30f, mxY = -1e30f;
+    for (const auto& nd : Nodes) {
+        if (!nd) continue;
+        for (const auto& co : nd->Coords) {
+            mnX = std::min(mnX, (float)co.bufX);
+            mxX = std::max(mxX, (float)co.bufX);
+            mnY = std::min(mnY, (float)co.bufY);
+            mxY = std::max(mxY, (float)co.bufY);
+        }
+    }
+    if (mxX > mnX || mxY > mnY) {
+        float nw = mxX - mnX, nh = mxY - mnY;
+        float adjX = nw > 0.001f ? float(w) * 0.95f / nw : 1e30f;
+        float adjY = nh > 0.001f ? float(h) * 0.95f / nh : 1e30f;
+        scale = std::min(adjX, adjY);
+        ml = (mnX + mxX) / 2.0f;
+        mb = (mnY + mxY) / 2.0f;
+    }
+}
+
+void Model::GetNodePreviewPositions(IModelPreview* preview, std::vector<std::pair<float, float>>& pts)
 {
     int w, h;
     float scale = GetPreviewDimScale(preview, w, h);
 
-    const bool centerBased = GetModelScreenLocation().IsCenterBased();
-    const float renderWi = GetModelScreenLocation().RenderWi;
-    const float renderHt = GetModelScreenLocation().RenderHt;
-    const float vScaleFactor = GetModelScreenLocation().GetVScaleFactor();
-    float ml = 0.0f, mb = 0.0f;
-    if (centerBased) {
-        GetMinScreenXY(ml, mb);
-        ml += renderWi / 2.0f;
-        mb += renderHt / 2.0f;
+    // Match whichever coordinates DisplayEffectOnWindow draws the dots from.
+    const bool useBufCoords = UsesBufCoordsForModelPreview();
+    float bml = 0.0f, bmb = 0.0f;
+    PreviewXform xf;
+    if (useBufCoords) {
+        BufCoordPreviewFrame(w, h, scale, bml, bmb);
+    } else {
+        xf = MakePreviewXform(scale, w, h);
     }
+
+    pts.clear();
+    pts.reserve(Nodes.size());
+    for (const auto& it : Nodes) {
+        if (!it || it->Coords.empty()) {
+            pts.emplace_back(NO_PREVIEW_POSITION, NO_PREVIEW_POSITION);
+            continue;
+        }
+        const auto& c = it->Coords.front();
+        if (useBufCoords) {
+            pts.emplace_back((c.bufX - bml) * scale + w / 2.0f, (c.bufY - bmb) * scale + h / 2.0f);
+        } else {
+            float sx = c.screenX;
+            float sy = c.screenY;
+            xf.Apply(sx, sy);
+            pts.emplace_back(sx, sy);
+        }
+    }
+}
+
+bool Model::GetScreenLocations(IModelPreview* preview, std::map<int, std::pair<float, float>>& coords)
+{
+    int w, h;
+    float scale = GetPreviewDimScale(preview, w, h);
+    const PreviewXform xf = MakePreviewXform(scale, w, h);
 
     int i = 1;
     for (const auto& it : Nodes) {
@@ -3623,20 +3685,7 @@ bool Model::GetScreenLocations(IModelPreview* preview, std::map<int, std::pair<f
         for (const auto& it2 : c) {
             float sx = it2.screenX;
             float sy = it2.screenY;
-            if (!centerBased) {
-                sx -= renderWi / 2.0f;
-                sy *= vScaleFactor;
-                if (vScaleFactor < 0.0f) {
-                    sy += renderHt / 2.0f;
-                } else {
-                    sy -= renderHt / 2.0f;
-                }
-                sy = (sy * scale) + (h / 2.0f);
-                sx = (sx * scale) + (w / 2.0f);
-            } else {
-                sx = ((sx - ml) * scale) + (w / 2.0f);
-                sy = ((sy - mb) * scale) + (h / 2.0f);
-            }
+            xf.Apply(sx, sy);
             coords[i] = std::make_pair(sx, sy);
         }
         ++i;
@@ -3879,25 +3928,7 @@ void Model::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)
 
         float ml, mb;
         if (useBufCoords) {
-            ml = GetModelScreenLocation().RenderWi / 2.0f;
-            mb = GetModelScreenLocation().RenderHt / 2.0f;
-            float mnX = 1e30f, mxX = -1e30f, mnY = 1e30f, mxY = -1e30f;
-            for (const auto& nd : Nodes) {
-                for (const auto& co : nd->Coords) {
-                    mnX = std::min(mnX, (float)co.bufX);
-                    mxX = std::max(mxX, (float)co.bufX);
-                    mnY = std::min(mnY, (float)co.bufY);
-                    mxY = std::max(mxY, (float)co.bufY);
-                }
-            }
-            if (mxX > mnX || mxY > mnY) {
-                float nw = mxX - mnX, nh = mxY - mnY;
-                float adjX = nw > 0.001f ? float(w) * 0.95f / nw : 1e30f;
-                float adjY = nh > 0.001f ? float(h) * 0.95f / nh : 1e30f;
-                scale = std::min(adjX, adjY);
-                ml = (mnX + mxX) / 2.0f;
-                mb = (mnY + mxY) / 2.0f;
-            }
+            BufCoordPreviewFrame(w, h, scale, ml, mb);
         } else {
             GetMinScreenXY(ml, mb);
             ml += GetModelScreenLocation().RenderWi / 2;

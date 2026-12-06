@@ -1783,6 +1783,8 @@
 		<Unit filename="../src-core/utils/FileUtils.h" />
 		<Unit filename="../src-core/utils/NodeUtils.cpp" />
 		<Unit filename="../src-core/utils/NodeUtils.h" />
+		<Unit filename="../src-core/utils/NodeLabelLayout.cpp" />
+		<Unit filename="../src-core/utils/NodeLabelLayout.h" />
 		<Unit filename="../src-core/utils/ThreadUtils.h" />
 		<Unit filename="../src-core/utils/xlPoint.h" />
 		<Unit filename="../src-core/utils/xlRect.h" />
