@@ -168,6 +168,7 @@ void RegisterLayoutCommands(std::vector<SeqAutomationCommand>& out); // SeqAutom
 void RegisterLayoutLocationCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutLocation.cpp
 void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutModels.cpp
 void RegisterLayoutObjectsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutObjects.cpp
+void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutSubModels.cpp
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationEffectMeta.cpp
 
 // ---- layout edits (SeqAutomationLayout.cpp) ----

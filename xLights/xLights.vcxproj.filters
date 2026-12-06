@@ -962,6 +962,9 @@
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutSubModels.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp">
       <Filter>render</Filter>
     </ClCompile>

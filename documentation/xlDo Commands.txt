@@ -916,3 +916,43 @@ in a session limited to some rows)
     e.g. the house as a 3D mesh to place props around; file names the mesh or image (callers on other
     computers may only name files in the show or media folders). deleteViewObjects {names} removes
     view objects.
+
+    Submodels, faces and states. Each get returns the list in the shape its set takes, so a read can
+    be edited and written back. Node numbers start at 1; a list like "1-10,15,20-18" may run either way
+    and every node must be in the model (nodeCount comes with each get), else the call is refused (400).
+    Names can't start or end with a space or hold , ~ ! ; < > " ' & : | / \ (the editors' rule; @ is
+    fine). Each set, rename and delete is one layout undo step.
+    getSubModels {model} lists [{name, type, layout, bufferStyle, strands | subBuffer, aliases}].
+    setSubModel {model, name, type, layout, bufferStyle, strands, subBuffer} creates or replaces one:
+    type "ranges" (default) lists node lists row by row in strands (empty entries leave gaps), layout
+    "horizontal" (default) or "vertical", bufferStyle "Default", "Keep XY" or "Stacked Strands"; type
+    "subbuffer" takes subBuffer "x1xy1xx2xy2", a rectangle in percent of the model's buffer. Replacing
+    keeps the submodel's aliases and place. renameSubModel {model, from, to} renames one; groups that
+    list "Model/Old" follow, and so does its row in the open sequence with its effects (the layout Undo
+    renames the row back). deleteSubModel {model, name, deleteEffects} removes one and takes it out of
+    groups; with effects on its row it is refused (409) unless deleteEffects is true, which first removes
+    those effects as one sequence undo step (the empty row stays until the sequence is closed, so undoing
+    both steps brings everything back). With a row-limited edit session, renaming a submodel whose row
+    has effects, or deleting those effects, needs that row in the session (409 otherwise, before
+    anything changes).
+    getFaces {model} lists [{name, type, nodes, colors, customColors, images, imagePlacement, extra}].
+    setFace {model, name, type, nodes, colors, customColors, images, imagePlacement, extra} creates or
+    replaces a face for the Faces effect. type "NodeRange" maps parts to node lists, "SingleNode" maps
+    parts to node names ("Node 3", or a name given to the node), "Matrix" shows a picture per phoneme.
+    Parts: FaceOutline, Mouth-AI, Mouth-E, Mouth-etc, Mouth-FV, Mouth-L, Mouth-MBP, Mouth-O, Mouth-rest,
+    Mouth-U, Mouth-WQ, Eyes-Open, Eyes-Closed; NodeRange faces also FaceOutline2, Mouth-<phoneme>2,
+    Eyes-Open2, Eyes-Open3, Eyes-Closed2 and Eyes-Closed3. colors {part: "#RRGGBB"} turns customColors
+    on. Matrix images are keyed Mouth-<phoneme>-EyesOpen / Mouth-<phoneme>-EyesClosed; programs on this
+    computer may name any file, callers on other computers only files in the show or media folders
+    (403). imagePlacement is "Centered" (default), "Scaled", "Scale Keep Aspect Ratio" or "Scale Keep
+    Aspect Ratio Crop". extra keeps other stored attributes as getFaces reports them.
+    getStates {model} lists [{name, type, customColors, states:[{index, name, nodes, color}], extra}].
+    setState {model, name, type, customColors, states, extra} creates or replaces a state for the State
+    effect: type "NodeRange" (node lists) or "SingleNode" (node names); each state has a name (stored in
+    lower case, as the editor does), nodes and an optional color; index (1-999) keeps a state's slot,
+    the rest fill free slots in order.
+    renameFace / renameState {model, from, to} rename one and point the Faces / State effects on the
+    model's rows (and its submodel, strand and node rows) that use it at the new name, as one sequence
+    undo step next to the layout step. deleteFace / deleteState {model, name, force} are refused (409)
+    while effects in the open sequence use it, unless force is true (those effects then show nothing
+    until changed).
