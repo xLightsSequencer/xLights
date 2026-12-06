@@ -176,6 +176,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the preview like Square / Smooth pixels and are the same size as them
     -bug (dkulp)                 Windows/Linux: fix a possible crash when a Shader effect is edited while it is
                                  rendering
+    -bug (bcole808)              FPP Connect and Batch Render windows now remember if sequences with a comma in
+                                 their name are checked
 
 2026.21  November 24, 2026
 
