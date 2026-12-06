@@ -39,5 +39,9 @@ struct AutomationServiceOptions {
 // plus the rest of the reply as text.
 nlohmann::json AutomationMcpToolResult(const std::string& replyText, bool isError);
 
+// The MCP protocol version to answer initialize with: the client's own when
+// this server speaks it, else the newest one it does.
+std::string NegotiateMcpProtocolVersion(const std::string& requested);
+
 AutomationHttpResponse HandleAutomationHttp(ISeqAutomationHost& host, const AutomationHttpRequest& request,
                                             const std::string& peerAddress, const AutomationServiceOptions& options);

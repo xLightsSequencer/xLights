@@ -17,7 +17,7 @@
 
 namespace {
 
-constexpr const char* kMcpProtocolVersion = "2025-06-18";
+constexpr const char* kMcpProtocolVersion = "2025-11-25";
 
 AutomationHttpResponse Json(int status, const nlohmann::json& body) {
     AutomationHttpResponse r;
@@ -140,7 +140,7 @@ AutomationHttpResponse HandleMcp(ISeqAutomationHost& host, const AutomationHttpR
         info["name"] = options.serverName;
         info["version"] = options.appVersion;
         nlohmann::json result = nlohmann::json::object();
-        result["protocolVersion"] = kMcpProtocolVersion;
+        result["protocolVersion"] = NegotiateMcpProtocolVersion(params.value("protocolVersion", std::string()));
         result["capabilities"] = caps;
         result["serverInfo"] = info;
         return Json(200, RpcResult(id, result));
@@ -168,6 +168,14 @@ AutomationHttpResponse HandleMcp(ISeqAutomationHost& host, const AutomationHttpR
 }
 
 } // namespace
+
+std::string NegotiateMcpProtocolVersion(const std::string& requested) {
+    static const char* const kSupported[] = { kMcpProtocolVersion, "2025-06-18", "2025-03-26" };
+    for (const char* v : kSupported) {
+        if (requested == v) return requested;
+    }
+    return kMcpProtocolVersion;
+}
 
 nlohmann::json AutomationMcpToolResult(const std::string& replyText, bool isError) {
     nlohmann::json content = nlohmann::json::array();
@@ -231,8 +239,10 @@ AutomationHttpResponse HandleAutomationHttp(ISeqAutomationHost& host, const Auto
     try {
         if (path == "mcp") {
             if (request.method != "POST") {
-                r = Message(200, "xLights MCP server. POST JSON-RPC 2.0 requests here (Streamable HTTP transport, stateless).");
-                r.contentType = "application/json";
+                // A stateless server with no SSE stream: the transport spec
+                // wants 405 for the GET a client opens after initialize.
+                r = Message(405, "xLights MCP server. POST JSON-RPC 2.0 requests here (Streamable HTTP transport, stateless).");
+                r.headers.emplace_back("Allow", "POST, OPTIONS");
             } else {
                 r = HandleMcp(host, request, options);
             }

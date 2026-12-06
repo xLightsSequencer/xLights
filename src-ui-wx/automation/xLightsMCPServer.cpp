@@ -33,7 +33,6 @@
 #include <vector>
 
 namespace {
-    const char* MCP_PROTOCOL_VERSION = "2025-06-18";
     const wxString MIME_JSON = "application/json";
 
     struct MCPToolDef {
@@ -260,7 +259,9 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
     };
 
     if (request.Method() != "POST") {
-        return send(HttpStatus::OK, "text/plain",
+        // A stateless server with no SSE stream: the transport spec wants 405
+        // for the GET a client opens after initialize.
+        return send(HttpStatus::MethodNotAllowed, "text/plain",
                      "xLights MCP server. POST JSON-RPC 2.0 requests here (Streamable HTTP transport, stateless).");
     }
 
@@ -286,8 +287,8 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
     // nlohmann throws on a type mismatch (a non-string tool name, a number in
     // a string array). This runs on the main thread from a socket event, so an
     // escape here is an unhandled-exception crash, not a failed request.
+    const std::string method = req["method"].get<std::string>();
     try {
-        std::string method = req["method"].get<std::string>();
         nlohmann::json params = (req.contains("params") && req["params"].is_object()) ? req["params"] : nlohmann::json::object();
 
         if (isNotification) {
@@ -304,7 +305,7 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
             serverInfo["name"] = "xlights-automation";
             serverInfo["version"] = GetDisplayVersionString();
             nlohmann::json initResult = nlohmann::json::object();
-            initResult["protocolVersion"] = MCP_PROTOCOL_VERSION;
+            initResult["protocolVersion"] = NegotiateMcpProtocolVersion(params.value("protocolVersion", std::string()));
             initResult["capabilities"] = capabilities;
             initResult["serverInfo"] = serverInfo;
             response = MakeRpcResult(id, initResult);
@@ -321,7 +322,9 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
 
             if (toolName == "xlights_command") {
                 if (!args.contains("cmd") || !args["cmd"].is_string()) {
-                    response = MakeRpcError(id, -32602, "Missing required 'cmd' argument.");
+                    // Bad arguments are a tool error the model can see and fix,
+                    // not a protocol error (MCP 2025-11-25).
+                    response = MakeRpcResult(id, MakeToolResultJson("{\"res\":400,\"msg\":\"Missing required 'cmd' argument.\"}", true));
                     return send(HttpStatus::OK, MIME_JSON, response.dump());
                 }
                 autoPaths.push_back(args["cmd"].get<std::string>());
@@ -365,6 +368,9 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
         return send(HttpStatus::OK, MIME_JSON, AutomationJsonText(response));
     } catch (const std::exception& ex) {
         spdlog::warn("MCP request rejected: {}", ex.what());
+        if (method == "tools/call") {
+            return send(HttpStatus::OK, MIME_JSON, MakeRpcResult(id, MakeToolResultJson(nlohmann::json({ { "res", 400 }, { "msg", std::string("Invalid arguments: ") + ex.what() } }).dump(), true)).dump());
+        }
         return send(HttpStatus::OK, MIME_JSON, MakeRpcError(id, -32602, std::string("Invalid params: ") + ex.what()).dump());
     }
 }

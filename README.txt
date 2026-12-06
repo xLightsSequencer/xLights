@@ -78,6 +78,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  xlDo, after you allow them, while xLights is on screen; it answers only on the iPad
                                  unless Access from is set to Other computers too, and Settings shows the address
                                  to connect to
+    -bug (dkulp)                 The MCP server sends a valid Content-Type header and answers GET with 405, so strict
+                                 MCP clients (such as the OpenAI MCP tunnel) can connect
+    -enh (dkulp)                 The MCP server supports protocol version 2025-11-25 and answers with the client's
+                                 own version when it supports it; bad tool arguments come back as a tool error
     -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open (reload=true
                                  does), no longer discards unsaved changes to the open sequence unless force=true,
                                  and honours "force" / "promptIssues" in a JSON body. getOpenSequence only reports

@@ -223,6 +223,7 @@ TEST_CASE("Automation service: MCP", "[automation][service]") {
     auto rpc = [&f](const json& req) { return f.Body(f.Send(Post("/mcp", req))); };
     auto init = rpc({ { "jsonrpc", "2.0" }, { "id", 1 }, { "method", "initialize" } });
     REQUIRE(init["result"]["serverInfo"]["version"] == "9.9");
+    REQUIRE(init["result"]["protocolVersion"] == "2025-11-25");
     auto list = rpc({ { "jsonrpc", "2.0" }, { "id", 2 }, { "method", "tools/list" } });
     bool hasEdit = false;
     for (const auto& t : list["result"]["tools"]) {
@@ -343,4 +344,35 @@ TEST_CASE("Automation service: MCP returns videos as embedded resources", "[auto
     json rest = json::parse(r["content"][1]["text"].get<std::string>());
     REQUIRE_FALSE(rest.contains("video"));
     REQUIRE(rest["frames"] == 10);
+}
+
+TEST_CASE("Automation service: MCP version negotiation and the GET stream", "[automation][service]") {
+    ServiceFixture f;
+    auto init = [&f](const std::string& v) {
+        return f.Body(f.Send(Post("/mcp", { { "jsonrpc", "2.0" }, { "id", 1 }, { "method", "initialize" }, { "params", { { "protocolVersion", v } } } })))["result"]["protocolVersion"].get<std::string>();
+    };
+    // A version this server speaks is echoed; anything else gets the newest.
+    REQUIRE(init("2025-03-26") == "2025-03-26");
+    REQUIRE(init("2025-06-18") == "2025-06-18");
+    REQUIRE(init("2025-11-25") == "2025-11-25");
+    REQUIRE(init("2099-01-01") == "2025-11-25");
+    REQUIRE(NegotiateMcpProtocolVersion("") == "2025-11-25");
+
+    // Bad arguments are a tool error the model can read, not a protocol error.
+    json bad = f.Body(f.Send(Post("/mcp", { { "jsonrpc", "2.0" }, { "id", 2 }, { "method", "tools/call" },
+                                           { "params", { { "name", "getTimingMarks" }, { "arguments", { { "track", 42 } } } } } })));
+    REQUIRE_FALSE(bad.contains("error"));
+    REQUIRE(bad["result"]["isError"] == true);
+
+    // No SSE stream: the GET a Streamable HTTP client opens after initialize
+    // (and a DELETE ending a session) must get 405, not a 200 text reply.
+    for (const char* m : { "GET", "DELETE" }) {
+        AutomationHttpRequest r = Post("/mcp", json::object());
+        r.method = m;
+        r.body.clear();
+        r.headers.emplace_back("Accept", "text/event-stream");
+        AutomationHttpResponse resp = f.Send(r);
+        REQUIRE(resp.status == 405);
+        REQUIRE(HeaderOf(resp, "Allow") == "POST, OPTIONS");
+    }
 }
