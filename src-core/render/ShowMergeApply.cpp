@@ -99,6 +99,34 @@ bool HasEffects(xLightsShowContext& ctx, const std::string& name) {
     return false;
 }
 
+// The submodels of a model record that `result` renamed: the same layout id
+// under another name. Old name -> new name.
+std::vector<std::pair<std::string, std::string>> SubModelRenames(pugi::xml_node mine, pugi::xml_node result) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (pugi::xml_node s : mine.children("subModel")) {
+        const std::string id = LayoutObjectId::Read(s);
+        if (id.empty()) continue;
+        for (pugi::xml_node r : result.children("subModel")) {
+            if (LayoutObjectId::Read(r) != id) continue;
+            const std::string from = s.attribute("name").as_string();
+            const std::string to = r.attribute("name").as_string();
+            if (from != to && !to.empty()) out.emplace_back(from, to);
+            break;
+        }
+    }
+    return out;
+}
+
+// A sequence row is found by its name, so a renamed submodel's row is renamed
+// with it or its effects stay behind on a row no submodel has. This follows
+// the layout (layout undo and collaborators apply the reverse the same way).
+void RenameSubModelRows(xLightsShowContext& ctx, const std::string& model, const std::vector<std::pair<std::string, std::string>>& renames,
+                        LayoutChanges& changes) {
+    for (const auto& [from, to] : ElementEdits::RenameSubModelRows(ctx.GetSequenceElements(), model, renames)) {
+        changes.subModelsRenamed.emplace_back(model + "/" + from, model + "/" + to);
+    }
+}
+
 void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const std::vector<Rec>& result, LayoutChanges& changes) {
     ModelManager& mm = ctx.AllModels;
     const int w = mm.GetPreviewWidth();
@@ -159,6 +187,7 @@ void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const st
                 }
                 mm.ReplaceModel(m.name, nm);
                 changes.modelsChanged.push_back(r.name);
+                if (!groups) RenameSubModelRows(ctx, r.name, SubModelRenames(m.node, r.node), changes);
                 it = pending.erase(it);
                 progress = true;
             }

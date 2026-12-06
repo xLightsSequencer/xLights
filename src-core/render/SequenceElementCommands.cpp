@@ -1680,6 +1680,49 @@ bool SetRenderDisabled(SequenceElements& seq, Element* element, bool disabled, b
     return seq.GetCommandExecutor().ExecuteInStep(std::make_unique<SetElementRenderDisabledCommand>(element->GetUid(), disabled), recordUndo).Ok();
 }
 
+std::vector<std::pair<std::string, std::string>> RenameSubModelRows(SequenceElements& seq, const std::string& model,
+                                                                    const std::vector<std::pair<std::string, std::string>>& renames) {
+    std::vector<std::pair<std::string, std::string>> done;
+    if (renames.empty()) return done;
+    auto* me = dynamic_cast<ModelElement*>(seq.GetElement(model));
+    if (me == nullptr) return done;
+    auto rowNamed = [&](const std::string& name) -> SubModelElement* {
+        for (int i = 0; i < me->GetSubModelCount(); ++i) {
+            SubModelElement* s = me->GetSubModel(i);
+            if (s != nullptr && s->GetName() == name) return s;
+        }
+        return nullptr;
+    };
+    std::vector<std::pair<SubModelElement*, std::string>> todo;
+    for (const auto& [from, to] : renames) {
+        if (from == to) continue;
+        if (SubModelElement* row = rowNamed(from)) todo.emplace_back(row, to);
+    }
+    if (todo.empty()) return done;
+    auto renamed = [&](const SubModelElement* s) {
+        return std::any_of(todo.begin(), todo.end(), [&](const auto& t) { return t.first == s; });
+    };
+    // Render threads look rows up by name.
+    if (RenderContext* rc = seq.GetRenderContext()) {
+        rc->AbortRender();
+    }
+    SeqMutationGuard::Scope followsLayout;
+    for (const auto& [row, to] : todo) {
+        SubModelElement* other = rowNamed(to);
+        if (other != nullptr && other != row && !renamed(other)) {
+            if (other->HasEffects()) {
+                spdlog::warn("RenameSubModelRows: cannot rename the row '{}/{}' to '{}': a row with effects has that name", model, row->GetName(), to);
+                continue;
+            }
+            me->RemoveSubModel(to);
+        }
+        done.emplace_back(row->GetName(), to);
+        row->SetName(to);
+    }
+    if (!done.empty()) seq.PopulateRowInformation();
+    return done;
+}
+
 bool RenameModel(SequenceElements& seq, const std::string& oldName, const std::string& newName, bool recordUndo) {
     if (oldName == newName) {
         return false;

@@ -441,6 +441,13 @@ bool SetRenderDisabled(SequenceElements& seq, Element* element, bool disabled, b
 // sequence has one. The layout rename itself is not undoable from the
 // sequence, so callers pass recordUndo=false.
 bool RenameModel(SequenceElements& seq, const std::string& oldName, const std::string& newName, bool recordUndo = true);
+// Follows submodels of `model` renamed in the layout (old name -> new name):
+// renames their rows so the effects stay with them. A row already holding a
+// new name (left by a submodel removed earlier) is dropped when empty; when it
+// has effects that rename is skipped. Like the layout rename it is not a
+// sequence undo step. Returns the renames done.
+std::vector<std::pair<std::string, std::string>> RenameSubModelRows(SequenceElements& seq, const std::string& model,
+                                                                    const std::vector<std::pair<std::string, std::string>>& renames);
 
 } // namespace ElementEdits
 

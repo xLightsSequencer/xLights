@@ -6784,13 +6784,14 @@ static void repointSequenceFaceReferences(iPadRenderContext* ctx,
     std::string oldStd = oldName.UTF8String;
     std::string newStd = Model::SafeModelName(newName.UTF8String);
     if (newStd.empty() || oldStd == newStd) return NO;
-    Model* sm = parent->GetSubModel(oldStd);
-    if (!sm) return NO;
+    if (!parent->GetSubModel(oldStd)) return NO;
     if (parent->GetSubModel(newStd)) return NO; // collision
     _context->AbortRender(5000);
-    sm->name = newStd;
-    parent->IncrementChangeCount();
-    _context->MarkLayoutModelDirty(std::string(parentName.UTF8String));
+    const std::string parentStd = parentName.UTF8String;
+    if (!parent->RenameSubModel(oldStd, newStd)) return NO;
+    // Groups listing "Model/Old" and the submodel's sequence row follow.
+    _context->GetModelManager().RenameSubModel(parentStd + "/" + oldStd, parentStd + "/" + newStd);
+    _context->MarkLayoutModelDirty(parentStd);
     return YES;
 }
 

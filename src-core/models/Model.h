@@ -468,6 +468,8 @@ public:
         return subModels;
     }
     [[nodiscard]] Model* GetSubModel(const std::string& name) const;
+    // Renames one submodel (false when there is none named `from` or `to` is taken).
+    bool RenameSubModel(const std::string& from, const std::string& to);
     [[nodiscard]] std::string GenerateUniqueSubmodelName(const std::string suggested) const;
     [[nodiscard]] int GetNumSubModels() const {
         return subModels.size();

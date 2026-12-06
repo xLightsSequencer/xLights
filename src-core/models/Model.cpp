@@ -1348,6 +1348,20 @@ Model* Model::GetSubModel(const std::string& name) const
     return nullptr;
 }
 
+bool Model::RenameSubModel(const std::string& from, const std::string& to)
+{
+    auto it = sortedSubModels.find(from);
+    if (it == sortedSubModels.end() || to.empty() || sortedSubModels.count(to) != 0) {
+        return false;
+    }
+    Model* sm = it->second;
+    sortedSubModels.erase(it);
+    sm->name = to;
+    sortedSubModels[to] = sm;
+    IncrementChangeCount();
+    return true;
+}
+
 std::string Model::GenerateUniqueSubmodelName(const std::string suggested) const
 {
     if (GetSubModel(suggested) == nullptr)

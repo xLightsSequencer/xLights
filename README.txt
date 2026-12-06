@@ -79,6 +79,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the open sequence; it no longer opens one
     -bug (dkulp)                 iPad - A Glediator file or VU Meter SVG chosen on the iPad was saved under a name the
                                  render didn't read, so it was ignored. Affected sequences are repaired when opened
+    -bug (dkulp)                 Renaming a submodel lost the effects on its row in the open sequence; the row is now
+                                 renamed with it
+    -bug (dkulp)                 iPad - Renaming a submodel left its effects on a row under the old name and didn't
+                                 update groups that list it
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
     -bug (kylegrymonprez)        Tools > Search for Show Folders found no folders: it never found the log files
                                  Also searches the logs older releases left in their previous locations
