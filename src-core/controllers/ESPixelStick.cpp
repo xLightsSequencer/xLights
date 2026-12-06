@@ -8,6 +8,8 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <set>
+
 #include "ESPixelStick.h"
 #include "../models/Model.h"
 #include "../outputs/OutputManager.h"
@@ -791,6 +793,13 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
         }
 
         bool const fullControl = controller->IsFullxLightsControl();
+
+        // Pixel and serial ports can map onto the same ESPS output channel
+        // (e.g. pixel port 1 and serial port 1 are both channel "0"). Track
+        // the channels bound by the pixel pass so the serial pass does not
+        // disable them again when no serial model is assigned.
+        std::set<std::string> boundPorts;
+
         int const maxPixelPorts = fullControl ? rules->GetMaxPixelPort() : cud.GetMaxPixelPort();
 
         for (int currentPortId = 0; currentPortId < maxPixelPorts; currentPortId++)
@@ -809,15 +818,14 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
                 continue;
             }
 
-            EspsPort& CurrentEspsPort = EspsConfig[s_currentPortId];
-            UDControllerPort* port = cud.GetControllerPixelPort(currentPortId + 1);
-
             if (!EspsConfig.contains(s_currentPortId))
             {
                 // not a valid ESPS port
-                CurrentEspsPort.Disable();
                 continue;
             }
+
+            EspsPort& CurrentEspsPort = EspsConfig[s_currentPortId];
+            UDControllerPort* port = cud.GetControllerPixelPort(currentPortId + 1);
 
             auto const targetProtocolName = Lower(port->GetProtocol());
             auto const type = port->GetType();
@@ -842,6 +850,7 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
             // bind protocol to the port
             CurrentEspsPort.CurrentProtocolId = Protocol.Id();
             CurrentEspsPort.CurrentProtocolName = Protocol.Name();
+            boundPorts.insert(s_currentPortId);
 
             int const numberOfChannels = port->Channels();
 
@@ -882,8 +891,9 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
 
             if (!cud.HasSerialPort(currentPortId + 1))
             {
-                // no model assigned to this port — disable it when in full control
-                if (fullControl && EspsConfig.contains(s_currentPortId))
+                // no model assigned to this port — disable it when in full control,
+                // unless the pixel pass already bound this channel to a pixel protocol
+                if (fullControl && EspsConfig.contains(s_currentPortId) && !boundPorts.contains(s_currentPortId))
                 {
                     EspsPort& CurrentEspsPort = EspsConfig[s_currentPortId];
                     CurrentEspsPort.Disable();
@@ -892,14 +902,13 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
                 continue;
             }
 
-            EspsPort& CurrentEspsPort = EspsConfig[s_currentPortId];
-
             if (!EspsConfig.contains(s_currentPortId))
             {
                 // not a valid ESPS port
-                CurrentEspsPort.Disable();
                 continue;
             }
+
+            EspsPort& CurrentEspsPort = EspsConfig[s_currentPortId];
 
             UDControllerPort* port = cud.GetControllerSerialPort(currentPortId + 1);
             UDControllerPortModel* model = port->GetModels().front();
