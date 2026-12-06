@@ -70,6 +70,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  (such as a house mesh), set any model property, wire models to controller ports or
                                  start channels, edit model sets, set preview backgrounds, canvas size and 2D/3D, author
                                  submodels, faces and states, and save the layout; each change is one layout undo step
+    -enh (dkulp)                 Automation can describe each model type's settings and DMX channels, report the
+                                 layout's real-world scale from its ruler (and take feet or metres), and analyse the
+                                 music (loudness, beats, onsets, highlights) or save that as a timing track
     -enh (dkulp)                 iPad - Optional automation API (Settings > Automation, off by default): assistants
                                  such as Claude Desktop or Claude Code can edit the open sequence live over MCP or
                                  xlDo, after you allow them, while xLights is on screen; it answers only on the iPad

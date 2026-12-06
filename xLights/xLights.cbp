@@ -1613,12 +1613,14 @@
 		<Unit filename="../src-core/render/SeqAutomationRender.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationSongStructure.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationSplice.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationAudio.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationMedia.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationRows.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationCopy.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationMisc.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationImport.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationEffectMeta.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationModelMeta.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayout.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayoutLocation.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayoutModels.cpp" />
@@ -1630,6 +1632,7 @@
 		<Unit filename="../src-core/render/SeqAutomationConsent.h" />
 		<Unit filename="../src-core/render/SeqAutomation.h" />
 		<Unit filename="../src-core/render/SeqAutomationInternal.h" />
+		<Unit filename="../src-core/render/SeqAutomationModelMeta.h" />
 		<Unit filename="../src-ui-wx/sequencer/Waveform.cpp" />
 		<Unit filename="../src-ui-wx/sequencer/Waveform.h" />
 		<Unit filename="../src-ui-wx/sequencer/tabSequencer.cpp" />

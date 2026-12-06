@@ -15,6 +15,7 @@
 // ModelManager::Rename and Delete update the objects in memory.
 
 #include "SeqAutomationInternal.h"
+#include "SeqAutomationModelMeta.h"
 
 #include <algorithm>
 #include <cctype>
@@ -255,7 +256,109 @@ SeqAutomationResult CmdListModelTypes(ISeqAutomationHost& host, const nlohmann::
     }
     nlohmann::json body;
     body["types"] = types;
-    body["msg"] = "Pass a type to addModel. 'defaults' are the attributes a new model of the type starts with; override any of them through addModel's attributes (the string / node counts are NumStrings, NodesPerString and similar).";
+    body["msg"] = "Pass a type to addModel. 'defaults' are the attributes a new model of the type starts with; override any of them through addModel's attributes (the string / node counts are NumStrings, NodesPerString and similar). describeModelType says what each attribute means, its range and choices, where the model's location sits relative to its lights and, for DMX types, the channels and setup.";
+    return Ok(body);
+}
+
+// ---- describeModelType ---------------------------------------------------
+
+nlohmann::json AttrToJson(const ModelAttrMeta& a, const std::map<std::string, std::string>& defaults) {
+    nlohmann::json j = nlohmann::json::object();
+    j["key"] = a.key;
+    j["label"] = a.label;
+    j["valueType"] = a.type;
+    j["description"] = a.description;
+    j["section"] = a.section;
+    auto it = defaults.find(a.key);
+    if (it != defaults.end()) j["default"] = it->second;
+    if (a.hasRange) {
+        j["min"] = a.min;
+        j["max"] = a.max;
+    }
+    if (!a.units.empty()) j["units"] = a.units;
+    if (!a.choices.empty()) {
+        nlohmann::json ch = nlohmann::json::array();
+        for (const auto& [value, label] : a.choices) ch.push_back({ { "value", value }, { "label", label } });
+        j["choices"] = ch;
+    }
+    if (a.type == "bool") {
+        const std::string d = it != defaults.end() ? it->second : "";
+        if (d == "true" || d == "false") j["values"] = nlohmann::json::array({ "true", "false" });
+        else if (d == "True" || d == "False") j["values"] = nlohmann::json::array({ "True", "False" });
+        else if (d == "TRUE" || d == "FALSE") j["values"] = nlohmann::json::array({ "TRUE", "FALSE" });
+        else j["values"] = nlohmann::json::array({ "1", "0" });
+    }
+    if (a.optional && it == defaults.end()) j["optional"] = true;
+    return j;
+}
+
+SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohmann::json& args) {
+    std::string err;
+    const std::string type = StringOr(args, "type", "", err);
+    if (!err.empty()) return BadArgs(err);
+    nlohmann::json body = nlohmann::json::object();
+    if (type.empty()) {
+        nlohmann::json names = nlohmann::json::array();
+        for (const auto& t : kModelTypes) names.push_back(t.type);
+        body["types"] = names;
+        nlohmann::json common = nlohmann::json::array();
+        for (const auto& a : CommonModelAttributes()) common.push_back(AttrToJson(a, {}));
+        body["common"] = common;
+        body["msg"] = "Pass a type for that type's attributes, location and notes; 'common' are the attributes every type has.";
+        return Ok(body);
+    }
+    const ModelTypeInfo* info = nullptr;
+    for (const auto& t : kModelTypes) {
+        if (type == t.type) info = &t;
+    }
+    if (info == nullptr) return NotFound("'" + type + "' is not a model type addModel makes; see listModelTypes.");
+    const ModelTypeMeta* meta = FindModelTypeMeta(type);
+    if (meta == nullptr) return Error(500, "No description is written for '" + type + "'.");
+
+    std::map<std::string, std::string> defaults;
+    std::vector<std::string> styles;
+    if (Model* m = host.Show().AllModels.CreateDefaultModel(type)) {
+        pugi::xml_document doc = XmlSerializer().SerializeModel(m);
+        for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
+            const std::string n = a.name();
+            if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
+            defaults[n] = a.value();
+        }
+        styles = m->GetBufferStyles();
+        delete m;
+    }
+
+    body["type"] = type;
+    body["description"] = info->description;
+    body["locationType"] = meta->locationType;
+    body["location"] = meta->locationNote;
+    nlohmann::json notes = nlohmann::json::array();
+    for (const auto& n : meta->notes) {
+        if (!n.empty()) notes.push_back(n);
+    }
+    body["notes"] = notes;
+    nlohmann::json bs = nlohmann::json::array();
+    for (const auto& s : styles) bs.push_back({ { "name", s }, { "description", BufferStyleDescription(s) } });
+    body["bufferStyles"] = bs;
+    nlohmann::json attrs = nlohmann::json::array();
+    std::set<std::string> described;
+    for (const auto& a : meta->attributes) {
+        attrs.push_back(AttrToJson(a, defaults));
+        described.insert(a.key);
+    }
+    body["attributes"] = attrs;
+    nlohmann::json common = nlohmann::json::array();
+    for (const auto& a : CommonModelAttributes()) {
+        common.push_back(AttrToJson(a, defaults));
+        described.insert(a.key);
+    }
+    body["common"] = common;
+    nlohmann::json other = nlohmann::json::array();
+    for (const auto& [k, v] : defaults) {
+        if (!described.count(k)) other.push_back(k);
+    }
+    if (!other.empty()) body["undescribed"] = other;
+    body["msg"] = "attributes and common are the keys getLayoutRecord shows and addModel / setLayoutAttributes take. 'default' is what a new model starts with; an attribute without one is only present once set. Location attributes are best set with setModelLocation, wiring (controller, port, start channel) with setModelWiring. Values are strings; booleans use the 'values' given.";
     return Ok(body);
 }
 
@@ -317,8 +420,26 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
     if (check == nullptr) return BadArgs(at + "with those attributes the new " + type + " isn't a valid model. Nothing was changed.");
     delete check;
     if (spec.contains("center") && !spec["center"].is_null()) {
+        nlohmann::json change = { { "center", spec["center"] } };
+        // "units" may sit beside center or inside it.
+        if (spec.contains("units")) change["units"] = spec["units"];
+        if (spec["center"].is_object() && spec["center"].contains("units")) {
+            change["units"] = spec["center"]["units"];
+            change["center"].erase("units");
+        }
+        pugi::xml_node layoutRoot;
+        for (pugi::xml_node c : rec.root().children()) {
+            if (c.type() == pugi::node_element) {
+                layoutRoot = c;
+                break;
+            }
+        }
+        if (auto bad = ConvertLocationUnits(layoutRoot, change); bad.code != 0) {
+            bad.body["msg"] = at + bad.body.value("msg", std::string());
+            return bad;
+        }
         bool moved = false;
-        const std::string why = SetRecordLocation(host, rec, LayoutKind::Model, { { "center", spec["center"] } }, moved);
+        const std::string why = SetRecordLocation(host, rec, LayoutKind::Model, change, moved);
         if (!why.empty()) return BadArgs(at + why + ". Nothing was changed.");
     }
     made = { { "name", name }, { "type", type } };
@@ -612,8 +733,22 @@ SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& 
 void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "listModelTypes",
                     "List the model types addModel can make, each with a description and 'defaults': the attributes a new model "
-                    "of that type starts with (counts of strings and nodes, orientation...), which addModel's attributes override.",
+                    "of that type starts with (counts of strings and nodes, orientation...), which addModel's attributes override. "
+                    "Use describeModelType for what a type's attributes mean (labels, ranges, choices), where its location sits "
+                    "relative to its lights, and for DMX types their channels and setup.",
                     nlohmann::json::parse(R"({"type":"object","properties":{}})"), &CmdListModelTypes, false, false, false });
+
+    out.push_back({ "describeModelType",
+                    "Explain one model type (from listModelTypes): every attribute a client can set, with the exact stored key, a label, "
+                    "what it means for this type (counts, start corner, DMX channel settings...), value type, default, range, choices with "
+                    "their stored values and units; what the model's location (center, start/end, points) means relative to its lights; "
+                    "its buffer styles and what they do; and notes such as, for DMX emitters (cold spark, fountain, CO2, flame, smoke), the "
+                    "channel layout, calibration, arm/safety windows and the warm-up Check Sequence enforces. 'common' are the attributes "
+                    "every type has (string type, pixel style, start channel...). Without a type, lists the types and the common "
+                    "attributes.",
+                    nlohmann::json::parse(R"({"type":"object","properties":{
+                        "type":{"type":"string","description":"A type from listModelTypes, for example \"Tree\" or \"DmxColdSpark\"."}}})"),
+                    &CmdDescribeModelType, false, false, false });
 
     SeqAutomationCommand add{ "addModel",
                               "Add one model (or several, with 'models') to the layout as one layout undo step, all or nothing. It "
@@ -626,7 +761,8 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "name":{"type":"string","description":"The name; refused (409) when taken. Made unique when left out."},
                         "layoutGroup":{"type":"string","description":"The layout preview group, for example \"Default\"."},
                         "attributes":{"type":"object","description":"key -> value; null removes the attribute."},
-                        "center":{"type":"object","description":"Where to put it: the same 'center' as setModelLocation and getLayout (world units, y up); omitted axes stay at 0. Size, rotation and end points are set afterwards with setModelLocation.","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y"]},
+                        "center":{"type":"object","description":"Where to put it: the same 'center' as setModelLocation and getLayout (world units, y up, unless 'units' is given); omitted axes stay at 0. Size, rotation and end points are set afterwards with setModelLocation.","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"units":{"type":"string","enum":["ft","in","m","cm"],"description":"Same as the 'units' beside center."}},"required":["x","y"]},
+                        "units":{"type":"string","enum":["ft","in","m","cm"],"description":"Give center in feet, inches, metres or centimetres from the world origin instead of world units, converted with the layout's ruler (getLayout 'scale'). Refused (409) when the layout has no ruler; add one with addViewObject type Ruler."},
                         "models":{"type":"array","description":"Add several: each item takes the fields above (type, name, layoutGroup, attributes, center). Use this or the top-level fields.","items":{"type":"object"}},
                         "label":{"type":"string","description":"The undo step's name."}}})"),
                               &CmdAddModel, true, false, false };

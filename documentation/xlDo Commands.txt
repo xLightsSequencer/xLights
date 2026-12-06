@@ -783,6 +783,24 @@ Seeing the show (these need no edit session)
         channels per node, first channel, controller, render buffer size, submodels, groups
         containing it, faces and states; groups give their members. With neither argument: every
         model briefly (type, layout group, light count, centre, extent), "preview" to filter.
+        Also bufferStyles (name, width, height for this model); for DMX models channels (index,
+        absolute channel, name such as "Head 1 Height", head, role); for emitters (cold spark,
+        fountain, CO2, flame, smoke) emitter.headPositions with each head's world nozzle, reach, aim
+        and channels, and worldUnitsPerMetre.
+    {"cmd":"getAudioFeatures","start":120000,"end":180000}
+        analyses the open sequence's audio and changes nothing ("track" = an alternate track from
+        getAudioTracks). "include" picks any of loudness (RMS and peak per "resolutionMS" step, 0..1
+        against the loudest moment of the whole track, so windows compare), bands (low / mid / high
+        loudness on the same scale), onsets (ms, strength), beats (bpm, confidence, times) and
+        highlights (default: all but bands). Highlights are the strongest moments, best first:
+        loudness peaks, strong onsets, sudden rises and drops, each with ms, lengthMS, score, kind and
+        why ("maxHighlights", "minSpacingMS"). Long windows are coarsened (see notes). The first call
+        on a song analyses the whole track; later calls are cached. 503 while the audio is missing or
+        still loading.
+    addAnalysisTimingTrack {name, what: "beats" | "onsets" | "highlights", start, end, track, ifExists}
+        saves the same analysis as a timing track in one undo step (an edit, so it needs an edit
+        session). An existing track is refused unless ifExists is "replace" or "unique"; nothing found
+        in the window is refused (409).
 
 More sequence edits (each is one undo step and needs an edit session; whole-sequence edits are refused
 in a session limited to some rows)
@@ -924,6 +942,11 @@ in a session limited to some rows)
     fields are ignored). A field that doesn't apply to the location type, two ways of saying the same
     thing with different values (center and start/end, scale and size), or a non-finite number is
     refused (400); a locked model is refused (409; unlock it with setLayoutAttributes Locked:null).
+    getLayout also reports scale: with a ruler view object, its name, units and real length and the
+    world units per foot, inch, metre and centimetre; without one it says so (add one with
+    addViewObject type Ruler). setModelLocation changes, addModel and addViewObject then take "units":
+    "ft" | "in" | "m" | "cm", giving center, size, start, end and points in real units from the world
+    origin (409 when the layout has no ruler).
 
     getLayoutRecord {name, kind, children} returns a record as stored: every attribute, and child
     elements (submodels, faces, states) as XML. setLayoutAttributes {changes:[{name, kind, attributes:
@@ -933,7 +956,12 @@ in a session limited to some rows)
     ports decide are worked out again as the app does (a chained model moves along the port when the
     one before it grows; setModelWiring is the checked way to change wiring).
 
-    listModelTypes lists the model types addModel takes, with each one's default attributes. addModel
+    listModelTypes lists the model types addModel takes, with each one's default attributes.
+    describeModelType {type} explains one: every attribute you can set (exact stored key, label, what
+    it means for this type, value type, default, range, choices with their stored values, units), what
+    the model's location means relative to its lights, its buffer styles, and notes such as a DMX
+    emitter's channel layout, calibration, arm (safety) window and warm-up; with no type it lists the
+    types and the attributes every type has. addModel
     {type, name, layoutGroup, attributes, center} (or {models:[...]} for several in one step) adds a
     model with the editor's defaults, start channel 1 and no controller; without a name it gets a
     unique one. renameModel {from, to} renames a model or group and updates every reference: group

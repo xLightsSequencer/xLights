@@ -49,7 +49,7 @@ const ObjectType kTypes[] = {
       "Image (the picture), Transparency (0-100), Brightness, ScaleX/Y/Z, RotateX/Y/Z, WorldPosX/Y/Z" },
     { "Gridlines", "A ground grid to line things up against.",
       "GridLineSpacing, GridWidth, GridHeight, GridColor (#rrggbb), GridAxis (1 shows the axes), PointToFront" },
-    { "Ruler", "A measuring ruler drawn in the layout.", "Units (0 in, 1 ft, 2 yds, 3 mm, 4 cm, 5 m), Length" },
+    { "Ruler", "A measuring ruler drawn in the layout.", "Units (0 m, 1 cm, 2 mm, 3 yd, 4 ft, 5 in), Length (the real length of the ruler's drawn line, in Units)" },
     { "Terrain", "Ground terrain that can be shaped and have a picture on it. Give 'file' for the picture (optional).",
       "Image (the picture), Transparency, Brightness, Spacing, Width, Depth, HideGrid, HideImage, GridColor" },
 };
@@ -189,8 +189,18 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
     std::unique_ptr<ViewObject> check(vm.CreateObject(rec));
     if (!check) return BadArgs(at + "with those attributes the object can't be built.");
     if (a.contains("center") && !a["center"].is_null()) {
+        nlohmann::json change = { { "center", a["center"] } };
+        if (a.contains("units")) change["units"] = a["units"];
+        if (a["center"].is_object() && a["center"].contains("units")) {
+            change["units"] = a["center"]["units"];
+            change["center"].erase("units");
+        }
+        if (auto bad = ConvertLocationUnits(root, change); bad.code != 0) {
+            bad.body["msg"] = at + bad.body.value("msg", std::string());
+            return bad;
+        }
         bool moved = false;
-        const std::string why = SetRecordLocation(host, rec, LayoutKind::Object, { { "center", a["center"] } }, moved);
+        const std::string why = SetRecordLocation(host, rec, LayoutKind::Object, change, moved);
         if (!why.empty()) return BadArgs(at + why + ".");
     }
 
@@ -277,7 +287,8 @@ void RegisterLayoutObjectsCommands(std::vector<SeqAutomationCommand>& out) {
                         "name":{"type":"string","description":"Defaults to the type name, made unique. 409 if already used."},
                         "layoutGroup":{"type":"string","description":"The layout preview group it appears in (default: Default)."},
                         "file":{"type":"string","description":"For Mesh (.obj), Image and Terrain: a file in the show or media folder (relative path). Must exist."},
-                        "center":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"description":"Where to put it: the same 'center' as setModelLocation and getLayout (world units, y up); omitted axes keep the default."},
+                        "center":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"description":"Where to put it: the same 'center' as setModelLocation and getLayout (world units, y up, unless 'units' is given); omitted axes keep the default."},
+                        "units":{"type":"string","enum":["ft","in","m","cm"],"description":"Give center in feet, inches, metres or centimetres from the world origin, converted with the layout's ruler (getLayout 'scale'); refused (409) when the layout has no ruler."},
                         "attributes":{"type":"object","description":"Other attributes, key -> value (see listViewObjectTypes and getLayoutRecord)."},
                         "objects":{"type":"array","description":"Add several at once: each item takes the fields above.","items":{"type":"object"}},
                         "label":{"type":"string","description":"The undo step's name."}}})"),

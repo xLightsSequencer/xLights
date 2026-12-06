@@ -172,6 +172,11 @@ void RegisterLayoutWiringCommands(std::vector<SeqAutomationCommand>& out); // Se
 void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutSubModels.cpp
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationEffectMeta.cpp
 void RegisterSpliceCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationSplice.cpp
+void RegisterAudioCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationAudio.cpp
+// Audio analysis cache (SeqAutomationAudio.cpp): how many whole-track analysis
+// passes have run, and emptying the cache. For tests.
+int AudioAnalysisRuns();
+void ClearAudioAnalysisCache();
 
 // ---- layout edits (SeqAutomationLayout.cpp) ----
 // A record of xlights_rgbeffects.xml an automation command can address.
@@ -225,6 +230,13 @@ SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& l
 // why not (the record may be partly written then; callers fail the edit).
 // SeqAutomationLayoutLocation.cpp.
 std::string SetRecordLocation(ISeqAutomationHost& host, pugi::xml_node rec, LayoutKind kind, const nlohmann::json& change, bool& changed);
+// Rewrites a location change that carries "units" ("ft" | "in" | "m" | "cm")
+// into world units, using the layout's ruler (`root` is the rgbeffects root
+// element): center, size, start, end and points are scaled and "units" is
+// removed. A change without "units" is left alone. Code 0 when fine; 409 when
+// the layout has no usable ruler, 400 for an unknown unit or a scale.
+// SeqAutomationLayoutLocation.cpp.
+SeqAutomationResult ConvertLocationUnits(pugi::xml_node root, nlohmann::json& change);
 
 // Clears [startMS, endMS) on one layer with clearTimeRange semantics, through
 // the executor (call inside RunEdit). mode: "trim" | "overlapping" | "inside".

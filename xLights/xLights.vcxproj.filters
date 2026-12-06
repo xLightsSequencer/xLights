@@ -935,6 +935,9 @@
     <ClCompile Include="..\src-core\render\SeqAutomationSplice.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAudio.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationMedia.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -951,6 +954,9 @@
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationEffectMeta.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationModelMeta.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationLayout.cpp">
@@ -2744,6 +2750,9 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\SeqAutomationInternal.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationModelMeta.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\AutomationCaller.h">

@@ -17,10 +17,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <set>
+#include <string_view>
 
 #include <nlohmann/json.hpp>
 
@@ -31,6 +33,7 @@
 #include "models/ModelManager.h"
 #include "models/ModelScreenLocation.h"
 #include "models/PolyPointScreenLocation.h"
+#include "models/RulerObject.h"
 #include "models/TerrainScreenLocation.h"
 #include "models/ThreePointScreenLocation.h"
 #include "models/TwoPointScreenLocation.h"
@@ -208,6 +211,91 @@ json LocToJson(const LocValues& v) {
     return j;
 }
 
+// ---- real-world scale ---------------------------------------------------------
+// The layout's ruler (RulerObject) says how long its drawn line is in real
+// units; that is the only link between world units and feet or metres.
+
+struct RulerScale {
+    std::string name;
+    int units = RULER_UNITS_M;   // the ruler's own units (the desktop's numbering)
+    double realLength = 0;       // in `units`
+    double worldLength = 0;      // world units the ruler spans
+    [[nodiscard]] bool Usable() const { return realLength > 0 && worldLength > 0; }
+    // World units in one `unit`: "f" feet, "i" inches, "m" metres, "cm" centimetres.
+    [[nodiscard]] double WorldPer(const char* unit) const {
+        if (!Usable()) return 0;
+        return RulerObject::Convert(unit, units, 1.0f) * worldLength / realLength;
+    }
+};
+
+const char* RulerUnitName(int u) {
+    switch (u) {
+    case RULER_UNITS_M: return "m";
+    case RULER_UNITS_CM: return "cm";
+    case RULER_UNITS_MM: return "mm";
+    case RULER_UNITS_YARDS: return "yd";
+    case RULER_UNITS_FEET: return "ft";
+    case RULER_UNITS_INCHES: return "in";
+    }
+    return "m";
+}
+
+// The ruler of a layout record document (the root element of rgbeffects).
+std::optional<RulerScale> RulerFromRecords(pugi::xml_node root) {
+    for (pugi::xml_node o : root.child("view_objects").children("view_object")) {
+        if (std::string_view(o.attribute("DisplayAs").as_string()) != "Ruler") continue;
+        RulerScale s;
+        s.name = o.attribute("name").as_string();
+        s.units = o.attribute("Units").as_int(0);
+        s.realLength = o.attribute("Length").as_double(1);
+        const double dx = o.attribute("X2").as_double(0), dy = o.attribute("Y2").as_double(0), dz = o.attribute("Z2").as_double(0);
+        s.worldLength = std::sqrt(dx * dx + dy * dy + dz * dz);
+        return s;
+    }
+    return std::nullopt;
+}
+
+// Fallback when the layout can't be serialized: the show's live ruler.
+std::optional<RulerScale> RulerFromMemory(ISeqAutomationHost& host) {
+    for (auto it = host.Show().AllObjects.begin(); it != host.Show().AllObjects.end(); ++it) {
+        auto* r = dynamic_cast<RulerObject*>(it->second);
+        if (r == nullptr) continue;
+        const auto* tp = dynamic_cast<const TwoPointScreenLocation*>(&r->GetBaseObjectScreenLocation());
+        RulerScale s;
+        s.name = r->GetName();
+        s.units = RulerObject::GetUnits();
+        s.realLength = r->GetLength();
+        if (tp != nullptr) s.worldLength = std::sqrt((double)tp->GetX2() * tp->GetX2() + (double)tp->GetY2() * tp->GetY2() + (double)tp->GetZ2() * tp->GetZ2());
+        return s;
+    }
+    return std::nullopt;
+}
+
+json ScaleToJson(const std::optional<RulerScale>& s) {
+    json j = json::object();
+    if (!s) {
+        j["ruler"] = nullptr;
+        j["msg"] = "This layout has no ruler, so world units have no real-world size. Add one with addViewObject {\"type\":\"Ruler\"}, "
+                   "then set its Units and its Length (the real length of the ruler's drawn line) with setLayoutAttributes; "
+                   "setModelLocation and addModel then accept \"units\": \"ft\" | \"in\" | \"m\" | \"cm\".";
+        return j;
+    }
+    j["ruler"] = s->name;
+    j["rulerUnits"] = RulerUnitName(s->units);
+    j["rulerRealLength"] = Round5(s->realLength);
+    j["rulerWorldLength"] = Round5(s->worldLength);
+    if (!s->Usable()) {
+        j["msg"] = "The ruler has no length (its two ends are at the same point, or its Length is 0), so it gives no scale. Move its ends apart or set its Length.";
+        return j;
+    }
+    j["worldUnitsPerFoot"] = Round5(s->WorldPer("f"));
+    j["worldUnitsPerInch"] = Round5(s->WorldPer("i"));
+    j["worldUnitsPerMetre"] = Round5(s->WorldPer("m"));
+    j["worldUnitsPerCentimetre"] = Round5(s->WorldPer("cm"));
+    j["msg"] = "World units per real-world unit, from the ruler. setModelLocation and addModel accept \"units\": \"ft\" | \"in\" | \"m\" | \"cm\" to give positions and sizes in those (relative to the world origin; y up).";
+    return j;
+}
+
 // ---- getLayout --------------------------------------------------------------
 
 void AddBounds(json& j, Model* m, const ModelScreenLocation& loc) {
@@ -247,15 +335,21 @@ SeqAutomationResult CmdGetLayout(ISeqAutomationHost& host, const json& args) {
 
     std::set<std::string> groups{ "Default" };
     Collab::LayoutFiles files;
+    std::optional<RulerScale> ruler;
+    bool serialized = false;
     if (host.SerializeLayout(files)) {
         pugi::xml_document doc;
         if (doc.load_string(files.rgbEffects.c_str())) {
+            serialized = true;
             for (pugi::xml_node g : doc.document_element().child("layoutGroups").children("layoutGroup")) {
                 const std::string n = g.attribute("name").as_string();
                 if (!n.empty()) groups.insert(n);
             }
+            ruler = RulerFromRecords(doc.document_element());
         }
     }
+    if (!serialized) ruler = RulerFromMemory(host);
+    out["scale"] = ScaleToJson(ruler);
 
     json items = json::array();
     for (auto it = mm.begin(); it != mm.end(); ++it) {
@@ -630,7 +724,12 @@ SeqAutomationResult CmdSetModelLocation(ISeqAutomationHost& host, const json& ar
             if (!err.empty()) return BadArgs(at + ": " + err);
             if (name.empty()) return BadArgs(at + ": 'name' is required.");
             Request req;
-            if (!ParseRequest(c, req, err)) return BadArgs(at + ": " + err + " Nothing was changed.");
+            json converted = c;
+            if (auto bad = ConvertLocationUnits(root, converted); bad.code != 0) {
+                bad.body["msg"] = at + ": " + bad.body.value("msg", std::string());
+                return bad;
+            }
+            if (!ParseRequest(converted, req, err)) return BadArgs(at + ": " + err + " Nothing was changed.");
 
             LayoutKind found = LayoutKind::Model;
             pugi::xml_node rec = FindLayoutRecord(root, name, std::nullopt, found);
@@ -666,6 +765,48 @@ SeqAutomationResult CmdSetModelLocation(ISeqAutomationHost& host, const json& ar
 }
 
 } // namespace
+
+SeqAutomationResult ConvertLocationUnits(pugi::xml_node root, json& change) {
+    SeqAutomationResult ok;
+    ok.code = 0;
+    if (!change.is_object() || !change.contains("units")) return ok;
+    const json u = change["units"];
+    change.erase("units");
+    if (u.is_null()) return ok;
+    std::string name = u.is_string() ? u.get<std::string>() : std::string();
+    for (auto& c : name) c = (char)std::tolower((unsigned char)c);
+    const char* unit = nullptr;
+    if (name == "ft" || name == "foot" || name == "feet") unit = "f";
+    else if (name == "in" || name == "inch" || name == "inches") unit = "i";
+    else if (name == "m" || name == "metre" || name == "metres" || name == "meter" || name == "meters") unit = "m";
+    else if (name == "cm" || name == "centimetre" || name == "centimetres" || name == "centimeter" || name == "centimeters") unit = "cm";
+    if (unit == nullptr) return BadArgs("'units' must be \"ft\", \"in\", \"m\" or \"cm\" (or left out for world units). Nothing was changed.");
+    const std::optional<RulerScale> ruler = RulerFromRecords(root);
+    if (!ruler) {
+        return Refused("'units' needs a ruler in the layout to say how long a " + std::string(name) + " is, and this layout has none. Add one with addViewObject {\"type\":\"Ruler\"}, "
+                       "set its Units and its Length (the real length of its drawn line) with setLayoutAttributes, or give world units. Nothing was changed.");
+    }
+    const double factor = ruler->WorldPer(unit);
+    if (!(factor > 0)) {
+        return Refused("The ruler '" + ruler->name + "' has no length (its two ends are at the same point, or its Length is 0), so it gives no scale. Fix the ruler or give world units. Nothing was changed.");
+    }
+    if (change.contains("scale")) {
+        return BadArgs("'scale' is world units per light-grid step and can't be given with 'units'; give 'size' instead. Nothing was changed.");
+    }
+    auto scaleObj = [&](json& o) {
+        if (!o.is_object()) return;
+        for (auto& [k, v] : o.items()) {
+            if (v.is_number()) v = v.get<double>() * factor;
+        }
+    };
+    for (const char* k : { "center", "size", "start", "end" }) {
+        if (change.contains(k)) scaleObj(change[k]);
+    }
+    if (change.contains("points") && change["points"].is_array()) {
+        for (auto& p : change["points"]) scaleObj(p);
+    }
+    return ok;
+}
 
 std::string SetRecordLocation(ISeqAutomationHost& host, pugi::xml_node rec, LayoutKind kind, const json& change, bool& changed) {
     changed = false;
@@ -709,7 +850,9 @@ void RegisterLayoutLocationCommands(std::vector<SeqAutomationCommand>& out) {
                     "(world positions in order), scale, and center (the middle of the box the points span). \"terrain\" is "
                     "a boxed view object. Models also have bounds (the extent of their lights now, in world units; "
                     "pass bounds:false to skip). Groups only list their members. locked says the model can't be moved "
-                    "until unlocked. Optional names / layoutGroup narrow the list.",
+                    "until unlocked. Optional names / layoutGroup narrow the list. \"scale\" says how big world units are in the real world, "
+                    "from the layout's ruler view object: world units per foot / inch / metre / centimetre and the ruler's name; with no "
+                    "ruler it says so and how to add one (addViewObject type Ruler).",
                     json::parse(R"({"type":"object","properties":{
                         "names":{"description":"Only these models, groups or view objects (a name or an array of names).","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
                         "layoutGroup":{"type":"string","description":"Only items in this layout group (preview)."},
@@ -728,11 +871,15 @@ void RegisterLayoutLocationCommands(std::vector<SeqAutomationCommand>& out) {
                               "size). Vectors may be partial ({\"y\":3} moves only y). Differences under 0.0001 are ignored, so "
                               "sending back what getLayout gave changes nothing. Unknown names are 404; groups have no location "
                               "(400); a locked model is refused (409): unlock it first with setLayoutAttributes "
-                              "{\"attributes\":{\"Locked\":null}}. To align or distribute, send one change per model. Needs an "
+                              "{\"attributes\":{\"Locked\":null}}. To align or distribute, send one change per model. A change may carry "
+                              "\"units\": \"ft\" | \"in\" | \"m\" | \"cm\" to give center, size, start, end and points in real units "
+                              "from the world origin instead of world units (scale can't be combined with it); they are converted with the "
+                              "layout's ruler (getLayout \"scale\") and refused (409) when the layout has no ruler. Needs an "
                               "edit session asked for with \"layout\": true.",
                               json::parse(R"({"type":"object","properties":{
                         "changes":{"type":"array","items":{"type":"object","properties":{
                             "name":{"type":"string","description":"The model or view object."},
+                            "units":{"type":"string","enum":["ft","in","m","cm"],"description":"Give center, size, start, end and points in these real units instead of world units (needs a ruler in the layout)."},
                             "center":{"type":"object","description":"World position of the middle of the item (a line's midpoint, a poly line's box center). Moves the whole item.","properties":{"x":{"type":"number"},"y":{"type":"number","description":"Up."},"z":{"type":"number","description":"Depth, toward the viewer."}}},
                             "rotation":{"type":"object","description":"Degrees, -180..180 (wrapped into it). boxed/terrain: x, y, z. threePoint: x only.","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}}},
                             "scale":{"type":"object","description":"Per-axis scale, at least 0.001 (boxed, terrain, polyPoint).","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}}},

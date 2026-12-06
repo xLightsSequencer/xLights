@@ -23,6 +23,8 @@
 
 #include "../media/VideoWriter.h"
 
+#include "../models/DMX/DmxEmitter.h"
+#include "../models/DMX/DmxModel.h"
 #include "../models/Model.h"
 #include "../models/ModelGroup.h"
 #include "../models/ModelManager.h"
@@ -463,6 +465,92 @@ nlohmann::json Names(const std::vector<std::string>& v) {
     return a;
 }
 
+const char* EmitterRoleName(DmxEmitter::ChannelRole r) {
+    switch (r) {
+    case DmxEmitter::ChannelRole::Height: return "height";
+    case DmxEmitter::ChannelRole::HeightFine: return "heightFine";
+    case DmxEmitter::ChannelRole::Gate: return "gate";
+    case DmxEmitter::ChannelRole::Red: return "red";
+    case DmxEmitter::ChannelRole::Green: return "green";
+    case DmxEmitter::ChannelRole::Blue: return "blue";
+    case DmxEmitter::ChannelRole::White: return "white";
+    case DmxEmitter::ChannelRole::Pan: return "pan";
+    case DmxEmitter::ChannelRole::Tilt: return "tilt";
+    case DmxEmitter::ChannelRole::Trigger: return "trigger";
+    }
+    return "";
+}
+
+nlohmann::json WorldPoint(const ModelScreenLocation& loc, float x, float y, float z) {
+    loc.TranslatePoint(x, y, z);
+    return { { "x", x }, { "y", y }, { "z", z } };
+}
+
+// DMX models: what each channel is and its absolute number; for emitters
+// (cold spark, fountain, CO2, flame, smoke) each head's channels, nozzle and aim.
+void AddDmxInfo(nlohmann::json& j, Model* m) {
+    auto* dmx = dynamic_cast<DmxModel*>(m);
+    if (dmx == nullptr) return;
+    const int first = (int)m->GetFirstChannel() + 1;
+    const int count = dmx->GetDmxChannelCount();
+    auto* emitter = dynamic_cast<DmxEmitter*>(m);
+    std::vector<DmxEmitter::ChannelInfo> info;
+    if (emitter != nullptr) info = emitter->GetChannelInfo();
+    nlohmann::json chans = nlohmann::json::array();
+    for (int i = 0; i < count; ++i) {
+        nlohmann::json c = { { "index", i + 1 }, { "channel", first + i }, { "name", m->GetNodeName((size_t)i, true) } };
+        if ((size_t)i < info.size()) {
+            c["head"] = info[i].head + 1;
+            c["role"] = EmitterRoleName(info[i].role);
+        }
+        chans.push_back(c);
+    }
+    j["channelCount"] = count;
+    j["channels"] = chans;
+    if (emitter == nullptr) return;
+
+    const ModelScreenLocation& loc = m->GetModelScreenLocation();
+    loc.PrepareToDraw(false, false);
+    const glm::vec3 sc = loc.GetScaleMatrix();
+    const float sx = std::abs(sc.x), sy = std::abs(sc.y), sz = std::abs(sc.z);
+    const float maxH = emitter->GetMaxHeight();
+    nlohmann::json e = nlohmann::json::object();
+    e["heads"] = emitter->GetNumHeads();
+    e["maxHeightMetres"] = maxH;
+    e["ballistic"] = emitter->IsBallistic();
+    if (maxH > 0) e["worldUnitsPerMetre"] = sy / maxH;
+    e["note"] = "nozzle is where each head's output leaves, in world units (y up). reach is the point full output reaches along the head's fixed aim in a straight line (for sprays and sparks that fly in an arc, the real path is shorter sideways; a vertical jet's top is its reach). aim is the unit direction from nozzle to reach.";
+    nlohmann::json heads = nlohmann::json::array();
+    for (int h = 0; h < emitter->GetNumHeads(); ++h) {
+        float x = 0, z = 0;
+        emitter->GetHeadPosition(h, x, z);
+        const float y = DmxEmitter::kNozzleY;
+        nlohmann::json hj = nlohmann::json::object();
+        hj["head"] = h + 1;
+        hj["nozzle"] = WorldPoint(loc, x, y, z);
+        // The unit-box point full output reaches: the aim in metres over the max height,
+        // each axis scaled the way the preview draws it.
+        const auto dir = emitter->GetAimDirection(h, 0.5f, 0.5f);
+        const float ax = sx > 0.0001f ? sy / sx : 1.0f;
+        const float az = sz > 0.0001f ? sy / sz : 1.0f;
+        nlohmann::json reach = WorldPoint(loc, x + dir.x * ax, y + dir.y, z + dir.z * az);
+        hj["reach"] = reach;
+        const double dx = reach["x"].get<double>() - hj["nozzle"]["x"].get<double>();
+        const double dy = reach["y"].get<double>() - hj["nozzle"]["y"].get<double>();
+        const double dz = reach["z"].get<double>() - hj["nozzle"]["z"].get<double>();
+        const double len = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (len > 1e-9) hj["aim"] = { { "x", dx / len }, { "y", dy / len }, { "z", dz / len } };
+        nlohmann::json hc = nlohmann::json::object();
+        for (int i = 0; i < (int)info.size(); ++i) {
+            if (info[i].head == h) hc[EmitterRoleName(info[i].role)] = first + i;
+        }
+        hj["channels"] = hc;
+        heads.push_back(hj);
+    }
+    e["headPositions"] = heads;
+    j["emitter"] = e;
+}
+
 nlohmann::json ModelInfo(ISeqAutomationHost& host, Model* m, bool full) {
     nlohmann::json j = nlohmann::json::object();
     j["name"] = m->GetName();
@@ -501,6 +589,15 @@ nlohmann::json ModelInfo(ISeqAutomationHost& host, Model* m, bool full) {
     j["stringType"] = m->GetStringType();
     j["controller"] = m->GetControllerName();
     j["buffer"] = { { "width", m->GetDefaultBufferWi() }, { "height", m->GetDefaultBufferHt() } };
+    // The buffer styles effects can use on this model and the grid each gives.
+    nlohmann::json styles = nlohmann::json::array();
+    for (const auto& style : m->GetBufferStyles()) {
+        int w = 0, h = 0;
+        m->GetBufferSize(style, "2D", "None", w, h, 0);
+        styles.push_back({ { "name", style }, { "width", w }, { "height", h } });
+    }
+    j["bufferStyles"] = styles;
+    AddDmxInfo(j, m);
     nlohmann::json subs = nlohmann::json::array();
     for (Model* s : m->GetSubModels()) {
         if (s != nullptr) subs.push_back(m->GetName() + "/" + s->GetName());
@@ -611,7 +708,9 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getModelInfo",
                     "What models are and where they sit. With model / models: type, light count, centre, rotation and extent "
                     "in the layout (world units, y up), strings, channels, controller, render buffer size, submodels, groups "
-                    "containing it, faces and states (groups: their members). With neither: every model briefly (type, "
+                    "containing it, faces and states, its buffer styles with the grid each gives, and for DMX models each channel's name "
+                    "and absolute channel number and, for emitters (cold spark, fountain, CO2, flame, smoke), each head's world-space "
+                    "nozzle, where full output reaches and its channel numbers (groups: their members). With neither: every model briefly (type, "
                     "layout group, light count, centre, extent), optionally only one layout group (preview).",
                     nlohmann::json::parse(R"({"type":"object","properties":{
                         "model":{"type":"string"},
