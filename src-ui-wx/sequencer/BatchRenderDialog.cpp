@@ -28,7 +28,6 @@
 #include <wx/time.h>
 
 #include <memory>
-#include <set>
 
 #include "settings/XLightsConfigAdapter.h"
 #include "utils/ExternalHooks.h"
@@ -376,17 +375,11 @@ bool BatchRenderDialog::Prepare(const wxString &showDir)
         config->Read("BatchRendererItemList", &itcsv, "");
 
         if (!itcsv.IsEmpty()) {
-            std::set<wxString> rows;
-            for (auto item = CheckListBox_Sequences->GetFirstItem(); item.IsOk(); item = CheckListBox_Sequences->GetNextItem(item)) {
-                rows.insert(CheckListBox_Sequences->GetItemText(item));
-            }
-            // Not wxSplit: a sequence name may contain a comma.
-            auto const saved = SplitSavedNameList(itcsv, [&rows](const wxString& n) { return rows.count(n) != 0; });
-            std::set<wxString> const savedUploadItems(saved.begin(), saved.end());
+            wxArrayString const savedUploadItems = wxSplit(itcsv, ',');
 
             wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
             while (item.IsOk()) {
-                if (savedUploadItems.count(CheckListBox_Sequences->GetItemText(item)) != 0) {
+                if (savedUploadItems.Index(CheckListBox_Sequences->GetItemText(item)) != wxNOT_FOUND) {
                     CheckListBox_Sequences->CheckItem(item);
                 }
                 item = CheckListBox_Sequences->GetNextItem(item);
