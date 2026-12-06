@@ -1,6 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
 #include <set>
 #include <chrono>
 #include <thread>
@@ -8,10 +11,13 @@
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
+#include "render/GPURenderUtils.h"
 #include "render/IRenderProgressSink.h"
+#include "render/RenderBuffer.h"
 #include "render/RenderEngine.h"
 #include "render/RenderProgressInfo.h"
 #include "render/SequenceElements.h"
+#include "render/SequenceMutationGuard.h"
 
 #include "test_render_common.h"
 
@@ -436,4 +442,123 @@ TEST_CASE("SignalAbort on an idle engine is harmless", "[render2][engine]") {
     eng->LogUnfinishedRenderJobs("test");
     CHECK(eng->IsRenderDone());
     CHECK(RenderEngine::RecommendedPoolSize() >= 1);
+}
+
+namespace {
+
+// A GPU backend whose blur output on row "D" lands when the buffer is next
+// waited on, the way the Vulkan Shader effect's readback does.  It also plays
+// the effect edit that races a render: while D renders frame 0 it moves D's
+// effect out of the sequence, so D's gate no longer waits for row "U", which
+// it holds inside its own blur.  D's output for frame 0 is then skipped.
+class SkippedOutputGPU : public GPURenderUtils {
+public:
+    static GPURenderUtils* Current() { return INSTANCE; }
+    static void Restore(GPURenderUtils* gpu) { INSTANCE = gpu; }
+
+    EffectLayer* downstreamLayer = nullptr;
+    std::mutex lock;
+    std::condition_variable released;
+    bool upstreamHeld = false;
+    bool upstreamReleased = false;
+    bool deferred = false;
+    bool landed = false;
+    bool landedOnItsOwnPixels = false;
+
+protected:
+    bool enabled() override { return true; }
+    void enable(bool) override {}
+    void doCleanUp(PixelBufferClass*) override {}
+    void doCleanUp(RenderBuffer*) override {}
+    void doSetupRenderBuffer(PixelBufferClass*, RenderBuffer*, int) override {}
+    void doCommitRenderBuffer(RenderBuffer*) override {}
+    bool doBlur(RenderBuffer* rb, int) override {
+        if (rb->GetModelName() == "U") {
+            std::unique_lock<std::mutex> l(lock);
+            if (!upstreamHeld) {
+                upstreamHeld = true;
+                released.wait_for(l, std::chrono::seconds(5), [this] { return upstreamReleased; });
+            }
+            return false;
+        }
+        if (rb->GetModelName() != "D") {
+            return false;
+        }
+        {
+            std::unique_lock<std::mutex> l(lock);
+            if (deferred) {
+                return false;
+            }
+            deferred = true;
+            pending = rb;
+            pendingPixels.assign((const uint8_t*)rb->GetPixels(), (const uint8_t*)(rb->GetPixels() + rb->GetPixelCount()));
+        }
+        std::unique_lock<std::recursive_mutex> el(downstreamLayer->GetLock());
+        SeqMutationGuard::Scope edit;
+        Effect* e = downstreamLayer->GetEffect(0);
+        e->SetEndTimeMS(3000);
+        e->SetStartTimeMS(2000);
+        return true;
+    }
+    void doWaitForRenderCompletion(RenderBuffer* rb) override {
+        std::unique_lock<std::mutex> l(lock);
+        if (rb != pending) {
+            return;
+        }
+        landed = true;
+        // Landing anywhere but on the frame's own, unchanged pixels means the
+        // output outlived its frame.
+        landedOnItsOwnPixels = rb->GetPixelCount() * sizeof(xlColor) == pendingPixels.size() &&
+                               std::memcmp(rb->GetPixels(), pendingPixels.data(), pendingPixels.size()) == 0;
+        pending = nullptr;
+        upstreamReleased = true;
+        released.notify_all();
+    }
+    bool doHasPendingGPUWork(RenderBuffer* rb) override {
+        std::unique_lock<std::mutex> l(lock);
+        return rb == pending;
+    }
+    bool doRotoZoom(RenderBuffer*, RotoZoomSettings&) override { return false; }
+    bool doTransitions(PixelBufferClass*, int, RenderBuffer*) override { return false; }
+    bool doBlendLayers(PixelBufferClass*, int, const std::vector<bool>&, int, bool) override { return false; }
+    void setPrioritizeGraphics(bool) override {}
+
+private:
+    RenderBuffer* pending = nullptr;
+    std::vector<uint8_t> pendingPixels;
+};
+
+// Puts the real backend back after the fake's destructor has cleared INSTANCE.
+struct RestoreGPU {
+    GPURenderUtils* saved = SkippedOutputGPU::Current();
+    ~RestoreGPU() { SkippedOutputGPU::Restore(saved); }
+};
+
+} // namespace
+
+TEST_CASE("A skipped output lands the row's pending GPU work on its own frame", "[render2][engine][gpu-fake]") {
+    ShowSpec s;
+    s.models = Matrix("U", 1, 8, 8) + Matrix("D", 1, 8, 8);
+    s.modelElements = { "U", "D" };
+    s.effects.push_back(Eff("U", 0, "On", 0, 1000, Pal("#FF0000"), "B_SLIDER_Blur=4"));
+    s.effects.push_back(Eff("D", 0, "On", 0, 1000, Pal("#00FF00"), "B_SLIDER_Blur=4"));
+    RestoreGPU restore;
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    // D renders over U where they share channels
+    CHECK(show.result.rgb(0, 27) == kGreen);
+
+    SkippedOutputGPU gpu;
+    Element* d = show.ctx->_sequenceElements.GetElement("D");
+    REQUIRE(d != nullptr);
+    gpu.downstreamLayer = d->GetEffectLayer(0);
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    show.Capture();
+
+    // The setup worked: D's frame-0 output was skipped, leaving U's colour.
+    REQUIRE(gpu.deferred);
+    REQUIRE(show.result.rgb(0, 27) == kRed);
+
+    CHECK(gpu.landed);
+    CHECK(gpu.landedOnItsOwnPixels);
 }

@@ -167,6 +167,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the preview had when it first drew them, so they could be tiny (or too big) after
                                  the preview was resized or exported at another size. Circle pixels now scale with
                                  the preview like Square / Smooth pixels and are the same size as them
+    -bug (dkulp)                 Windows/Linux: fix a possible crash when a Shader effect is edited while it is
+                                 rendering
 
 2026.21  November 24, 2026
 
