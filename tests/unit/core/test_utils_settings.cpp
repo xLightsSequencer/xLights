@@ -229,3 +229,82 @@ TEST_CASE("XLightsSettings migration marker", "[utils]") {
     CHECK(cfg.WasMigrated());
     cfg.SetFilePath({});
 }
+
+TEST_CASE("XLightsSettings string list round trip keeps commas in entries", "[utils]") {
+    Section s("ut_list");
+    auto& cfg = XLightsSettings::Get();
+    const std::vector<std::string> list = {
+        "Intro.xsq",
+        "Song One, Part Two.xsq",
+        "Folder, With Comma/Finale.xsq",
+        "C:\\Show\\,Odd Folder\\Encore.xsq",
+        "/Users/me/Show/Niño, Remix.xsq",
+        "Intro.xsq",
+    };
+    cfg.WriteStringList("seqs", list, s.name);
+    CHECK(cfg.ReadStringList("seqs", s.name) == list);
+    CHECK(cfg.GetValueType("seqs", s.name) == XLightsSettings::ValueType::StringList);
+
+    cfg.WriteStringList("seqs", {}, s.name);
+    CHECK(cfg.HasEntry("seqs", s.name));
+    CHECK(cfg.ReadStringList("seqs", s.name).empty());
+}
+
+TEST_CASE("XLightsSettings reads a legacy comma-joined string as a list", "[utils]") {
+    Section s("ut_list_legacy");
+    auto& cfg = XLightsSettings::Get();
+    using V = std::vector<std::string>;
+    cfg.WriteString("seqs", "Intro.xsq,Finale.xsq", s.name);
+    CHECK(cfg.ReadStringList("seqs", s.name) == V { "Intro.xsq", "Finale.xsq" });
+    cfg.WriteString("seqs", "C:\\Show\\Intro.xsq", s.name);
+    CHECK(cfg.ReadStringList("seqs", s.name) == V { "C:\\Show\\Intro.xsq" });
+    cfg.WriteString("seqs", ",Intro.xsq,,Finale.xsq,", s.name);
+    CHECK(cfg.ReadStringList("seqs", s.name) == V { "Intro.xsq", "Finale.xsq" });
+    cfg.WriteString("seqs", "", s.name);
+    CHECK(cfg.ReadStringList("seqs", s.name).empty());
+    // A legacy entry containing a comma can't be recovered; it splits as before.
+    cfg.WriteString("seqs", "Song One, Part Two.xsq", s.name);
+    CHECK(cfg.ReadStringList("seqs", s.name) == V { "Song One", " Part Two.xsq" });
+}
+
+TEST_CASE("XLightsSettings string list with missing or other values", "[utils]") {
+    Section s("ut_list_other");
+    auto& cfg = XLightsSettings::Get();
+    CHECK(cfg.ReadStringList("nope", s.name).empty());
+    CHECK(cfg.ReadStringList("nope", "ut_no_such_section").empty());
+    cfg.WriteLong("n", 5, s.name);
+    CHECK(cfg.ReadStringList("n", s.name).empty());
+    cfg.WriteBool("b", true, s.name);
+    CHECK(cfg.ReadStringList("b", s.name).empty());
+    // What an older version sees when it reads a list as a string: the default.
+    cfg.WriteStringList("seqs", { "Intro.xsq" }, s.name);
+    CHECK(cfg.ReadString("seqs", "dflt", s.name) == "dflt");
+}
+
+TEST_CASE("XLightsSettings string list persists as a JSON array", "[utils]") {
+    TempDir dir;
+    auto& cfg = XLightsSettings::Get();
+    const std::string path = dir.Write("list.json",
+        R"({"main":{},"ut_list_file":{"mixed":["a.xsq",3,null,"b, c.xsq",true],"legacy":"x.xsq,y.xsq"}})");
+    cfg.SetFilePath(path);
+    cfg.Load();
+    using V = std::vector<std::string>;
+    CHECK(cfg.ReadStringList("mixed", "ut_list_file") == V { "a.xsq", "b, c.xsq" });
+    CHECK(cfg.ReadStringList("legacy", "ut_list_file") == V { "x.xsq", "y.xsq" });
+
+    cfg.WriteStringList("legacy", cfg.ReadStringList("legacy", "ut_list_file"), "ut_list_file");
+    cfg.WriteStringList("saved", { "Song One, Part Two.xsq" }, "ut_list_file");
+    cfg.Flush();
+    std::ifstream f(path);
+    std::stringstream text;
+    text << f.rdbuf();
+    const auto doc = nlohmann::json::parse(text.str());
+    CHECK(doc["ut_list_file"]["legacy"] == nlohmann::json::array({ "x.xsq", "y.xsq" }));
+    CHECK(doc["ut_list_file"]["saved"] == nlohmann::json::array({ "Song One, Part Two.xsq" }));
+
+    cfg.DeleteAll("ut_list_file");
+    cfg.Load();
+    CHECK(cfg.ReadStringList("saved", "ut_list_file") == V { "Song One, Part Two.xsq" });
+    cfg.DeleteAll("ut_list_file");
+    cfg.SetFilePath({});
+}
