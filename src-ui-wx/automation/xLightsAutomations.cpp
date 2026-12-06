@@ -2165,7 +2165,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
             resp.AddHeader("access-control-allow-origin", origin);
         }
         resp.AddHeader("access-control-allow-methods", "GET, POST, OPTIONS");
-        resp.AddHeader("access-control-allow-headers", "Content-Type");
+        resp.AddHeader("access-control-allow-headers", "Content-Type, MCP-Protocol-Version, Mcp-Method, Mcp-Name");
         resp.AddHeader("vary", "Origin");
         resp.MakeFromText("", MIME_TEXT);
         connection.SendResponse(resp);

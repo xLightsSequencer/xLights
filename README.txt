@@ -82,6 +82,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  lights on and off, and report the show folder, open sequence and controllers
     -bug (dkulp)                 The MCP server sends a valid Content-Type header and answers GET with 405, so strict
                                  MCP clients (such as the OpenAI MCP tunnel) can connect
+    -enh (dkulp)                 The MCP server supports protocol version 2026-07-28 (server/discover)
     -enh (dkulp)                 The MCP server supports protocol version 2025-11-25 and answers with the client's
                                  own version when it supports it; bad tool arguments come back as a tool error
     -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open (reload=true

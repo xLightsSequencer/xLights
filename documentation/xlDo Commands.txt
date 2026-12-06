@@ -113,8 +113,14 @@ POST /xlDoAutomation - runs one of the command JSON's below.
 POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aware
     AI clients/agents. This is the stateless flavor of MCP's "Streamable HTTP"
     transport: send one JSON-RPC 2.0 request, get one JSON-RPC 2.0 response, no
-    session id and no server-initiated SSE stream. Supported methods: initialize,
-    ping, tools/list, tools/call. tools/list returns a generic "xlights_command"
+    session id and no server-initiated SSE stream. Protocol versions 2026-07-28,
+    2025-11-25, 2025-06-18 and 2025-03-26. Older clients use initialize, ping,
+    tools/list and tools/call. 2026-07-28 clients use server/discover, tools/list and
+    tools/call, carrying the version and client capabilities in params._meta and the
+    MCP-Protocol-Version / Mcp-Method / Mcp-Name headers: a missing or mismatched
+    header gets 400 (-32020), an unsupported version 400 (-32022), an unknown method
+    404 (-32601). The four effect tools get/set/add/deleteEffect are deprecated in
+    favour of getEffect, findEffects and editEffects. tools/list returns a generic "xlights_command"
     tool (cmd + params, covering every command in this file) plus convenience
     tools for the most common commands (getVersion, openSequence, saveSequence,
     closeSequence, renderAll, getModels, getControllers, get/set/add/deleteEffect,
@@ -427,6 +433,12 @@ Command
     {"cmd":"getControllerIPs"}
 Response
     {"res":200, "controllers":[ "192.168.1.205","192.168.1.100"]}
+
+Deprecated: getEffectIDs, getEffectSettings, setEffectSettings, addEffect and deleteEffect keep
+working for existing scripts, but address an effect by its position in a layer, which changes as
+effects are added. New code should use the live sequence-editing commands (getEffect, findEffects,
+editEffects; see "Live sequence editing" below), which use stable effect ids and make each batch
+one undo step.
 
 Get List of all the Effect IDs by Layer for a model.
 Command

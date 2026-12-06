@@ -14,12 +14,17 @@
 #include "SeqAutomationConsent.h"
 
 #include <algorithm>
+#include <cstdint>
 
 #include "nlohmann/json.hpp"
 
 namespace {
 
 constexpr const char* kMcpProtocolVersion = "2025-11-25";
+constexpr const char* kMcpModernVersion = "2026-07-28";
+constexpr const char* kMetaVersionKey = "io.modelcontextprotocol/protocolVersion";
+constexpr const char* kMetaCapsKey = "io.modelcontextprotocol/clientCapabilities";
+constexpr const char* kMetaServerInfoKey = "io.modelcontextprotocol/serverInfo";
 
 AutomationHttpResponse Json(int status, const nlohmann::json& body) {
     AutomationHttpResponse r;
@@ -101,6 +106,163 @@ nlohmann::json RpcResult(const nlohmann::json& id, const nlohmann::json& result)
     return r;
 }
 
+nlohmann::json RpcErrorData(const nlohmann::json& id, int code, const std::string& message, const nlohmann::json& data) {
+    nlohmann::json r = RpcError(id, code, message);
+    r["error"]["data"] = data;
+    return r;
+}
+
+// Bad arguments are a tool error the model can read and fix, not a protocol
+// error (MCP 2025-11-25).
+AutomationMcpCallResult CallMcpTool(const AutomationMcpTools& tools, const std::string& name, const nlohmann::json& params) {
+    const nlohmann::json args = params.contains("arguments") && params["arguments"].is_object() ? params["arguments"]
+                                                                                               : nlohmann::json::object();
+    try {
+        return tools.run(name, args);
+    } catch (const std::exception& ex) {
+        nlohmann::json b = nlohmann::json::object();
+        b["res"] = 400;
+        b["msg"] = std::string("Invalid arguments: ") + ex.what();
+        return { AutomationJsonText(b), true };
+    }
+}
+
+// Mcp-Name may carry "=?base64?<utf-8 bytes>?=" when the name isn't plain
+// ASCII header text. False when it isn't well-formed base64.
+bool DecodeMcpNameHeader(const std::string& v, std::string& out) {
+    static const std::string kPre = "=?base64?";
+    static const std::string kPost = "?=";
+    out = v;
+    if (v.size() < kPre.size() + kPost.size() || v.compare(0, kPre.size(), kPre) != 0 ||
+        v.compare(v.size() - kPost.size(), kPost.size(), kPost) != 0) {
+        return true;
+    }
+    const std::string enc = v.substr(kPre.size(), v.size() - kPre.size() - kPost.size());
+    out.clear();
+    uint32_t acc = 0;
+    int bits = 0;
+    size_t i = 0;
+    for (; i < enc.size() && enc[i] != '='; ++i) {
+        const char c = enc[i];
+        int d;
+        if (c >= 'A' && c <= 'Z') d = c - 'A';
+        else if (c >= 'a' && c <= 'z') d = c - 'a' + 26;
+        else if (c >= '0' && c <= '9') d = c - '0' + 52;
+        else if (c == '+') d = 62;
+        else if (c == '/') d = 63;
+        else return false;
+        acc = (acc << 6) | static_cast<uint32_t>(d);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<char>((acc >> bits) & 0xFF));
+        }
+    }
+    for (; i < enc.size(); ++i) {
+        if (enc[i] != '=') return false;
+    }
+    return true;
+}
+
+nlohmann::json McpServerInfo(const AutomationServiceOptions& options) {
+    nlohmann::json info = nlohmann::json::object();
+    info["name"] = options.serverName;
+    info["version"] = options.appVersion;
+    return info;
+}
+
+// Every 2026-07-28 result: resultType, and the server's identity in _meta.
+nlohmann::json ModernResult(nlohmann::json result, const AutomationServiceOptions& options) {
+    result["resultType"] = "complete";
+    if (!result.contains("_meta") || !result["_meta"].is_object()) result["_meta"] = nlohmann::json::object();
+    result["_meta"][kMetaServerInfoKey] = McpServerInfo(options);
+    return result;
+}
+
+std::vector<std::string> McpSupportedVersions() {
+    return { kMcpModernVersion, kMcpProtocolVersion, "2025-06-18", "2025-03-26" };
+}
+
+// MCP 2026-07-28 (stateless, per-request _meta, header mirroring). Error
+// statuses follow the Streamable HTTP "Server Validation" rules.
+AutomationHttpResponse HandleModernMcp(const nlohmann::json& id, const std::string& method, const nlohmann::json& params,
+                                       const AutomationServiceOptions& options, const AutomationMcpTools& tools,
+                                       const std::function<std::string(const std::string&)>& header) {
+    auto hdr = [&header](const char* name) { return header ? header(name) : std::string(); };
+    const nlohmann::json meta = params.contains("_meta") && params["_meta"].is_object() ? params["_meta"] : nlohmann::json::object();
+    if (!meta.contains(kMetaVersionKey) || !meta[kMetaVersionKey].is_string() ||
+        !meta.contains(kMetaCapsKey) || !meta[kMetaCapsKey].is_object()) {
+        return Json(400, RpcError(id, -32602, std::string("Invalid params: _meta must carry '") + kMetaVersionKey + "' and '" + kMetaCapsKey + "'."));
+    }
+    const std::string requested = meta[kMetaVersionKey].get<std::string>();
+
+    auto mismatch = [&id](const std::string& why) { return Json(400, RpcError(id, -32020, "Header mismatch: " + why)); };
+    const std::string hv = hdr("MCP-Protocol-Version");
+    if (hv.empty()) return mismatch("MCP-Protocol-Version header is missing");
+    if (hv != requested) return mismatch("MCP-Protocol-Version header value '" + hv + "' does not match _meta value '" + requested + "'");
+
+    if (requested != kMcpModernVersion) {
+        nlohmann::json data = nlohmann::json::object();
+        data["supported"] = McpSupportedVersions();
+        data["requested"] = requested;
+        return Json(400, RpcErrorData(id, -32022, "Unsupported protocol version", data));
+    }
+
+    const std::string hm = hdr("Mcp-Method");
+    if (hm.empty()) return mismatch("Mcp-Method header is missing");
+    if (hm != method) return mismatch("Mcp-Method header value '" + hm + "' does not match body value '" + method + "'");
+
+    std::string toolName;
+    if (method == "tools/call") {
+        if (!params.contains("name") || !params["name"].is_string()) {
+            return Json(400, RpcError(id, -32602, "Missing tool name."));
+        }
+        toolName = params["name"].get<std::string>();
+        const std::string hn = hdr("Mcp-Name");
+        if (hn.empty()) return mismatch("Mcp-Name header is missing");
+        std::string decoded;
+        if (!DecodeMcpNameHeader(hn, decoded) || decoded != toolName) {
+            return mismatch("Mcp-Name header value '" + hn + "' does not match body value '" + toolName + "'");
+        }
+    }
+
+    if (method == "server/discover") {
+        nlohmann::json caps = nlohmann::json::object();
+        caps["tools"] = nlohmann::json::object();
+        nlohmann::json result = nlohmann::json::object();
+        result["supportedVersions"] = McpSupportedVersions();
+        result["capabilities"] = caps;
+        result["ttlMs"] = 60000;
+        result["cacheScope"] = "public";
+        return Json(200, RpcResult(id, ModernResult(result, options)));
+    }
+    if (method == "tools/list") {
+        nlohmann::json list = nlohmann::json::array();
+        for (const auto& t : tools.tools) {
+            nlohmann::json tj = nlohmann::json::object();
+            tj["name"] = t.name;
+            tj["description"] = t.description;
+            tj["inputSchema"] = t.inputSchema;
+            list.push_back(tj);
+        }
+        nlohmann::json result = nlohmann::json::object();
+        result["tools"] = list;
+        result["ttlMs"] = 60000;
+        result["cacheScope"] = "public";
+        return Json(200, RpcResult(id, ModernResult(result, options)));
+    }
+    if (method == "tools/call") {
+        const bool known = std::any_of(tools.tools.begin(), tools.tools.end(), [&toolName](const AutomationMcpTool& t) { return t.name == toolName; });
+        if (!known || !tools.run) {
+            return Json(200, RpcError(id, -32602, "Unknown tool: '" + toolName + "'."));
+        }
+        AutomationMcpCallResult r = CallMcpTool(tools, toolName, params);
+        return Json(200, RpcResult(id, ModernResult(AutomationMcpToolResult(r.text, r.isError), options)));
+    }
+    // initialize, ping and the rest don't exist in this revision.
+    return Json(404, RpcError(id, -32601, "Method not found: '" + method + "'."));
+}
+
 } // namespace
 
 std::string NegotiateMcpProtocolVersion(const std::string& requested) {
@@ -125,7 +287,8 @@ AutomationMcpTools AutomationCoreMcpTools(ISeqAutomationHost& host, const Automa
 }
 
 AutomationHttpResponse HandleAutomationMcp(const std::string& httpMethod, const std::string& body,
-                                           const AutomationServiceOptions& options, const AutomationMcpTools& tools) {
+                                           const AutomationServiceOptions& options, const AutomationMcpTools& tools,
+                                           const std::function<std::string(const std::string&)>& header) {
     if (httpMethod != "POST") {
         // A stateless server with no SSE stream: the transport spec wants 405
         // for the GET a client opens after initialize.
@@ -149,6 +312,16 @@ AutomationHttpResponse HandleAutomationMcp(const std::string& httpMethod, const 
     const nlohmann::json id = req["id"];
     const std::string method = req["method"].get<std::string>();
     const nlohmann::json params = req.contains("params") && req["params"].is_object() ? req["params"] : nlohmann::json::object();
+
+    // A request is 2026-07-28 when it carries the per-request protocol version
+    // in _meta (or names that version in its header); initialize, ping and
+    // requests with no such marker keep the older stateless behavior.
+    {
+        const bool metaVersion = params.contains("_meta") && params["_meta"].is_object() && params["_meta"].contains(kMetaVersionKey);
+        if (metaVersion || (header && header("MCP-Protocol-Version") == kMcpModernVersion)) {
+            return HandleModernMcp(id, method, params, options, tools, header);
+        }
+    }
 
     if (method == "initialize") {
         nlohmann::json caps = nlohmann::json::object();
@@ -188,19 +361,7 @@ AutomationHttpResponse HandleAutomationMcp(const std::string& httpMethod, const 
         if (!known || !tools.run) {
             return Json(200, RpcError(id, -32602, "Unknown tool: '" + name + "'."));
         }
-        const nlohmann::json args = params.contains("arguments") && params["arguments"].is_object() ? params["arguments"]
-                                                                                                   : nlohmann::json::object();
-        AutomationMcpCallResult r;
-        try {
-            r = tools.run(name, args);
-        } catch (const std::exception& ex) {
-            // Bad arguments are a tool error the model can read and fix, not a
-            // protocol error (MCP 2025-11-25).
-            nlohmann::json b = nlohmann::json::object();
-            b["res"] = 400;
-            b["msg"] = std::string("Invalid arguments: ") + ex.what();
-            r = { AutomationJsonText(b), true };
-        }
+        AutomationMcpCallResult r = CallMcpTool(tools, name, params);
         return Json(200, RpcResult(id, AutomationMcpToolResult(r.text, r.isError)));
     }
     return Json(200, RpcError(id, -32601, "Method not found: '" + method + "'."));
@@ -259,7 +420,7 @@ AutomationHttpResponse HandleAutomationHttp(ISeqAutomationHost& host, const Auto
         r.status = 204;
         AddCors(r, CorsOrigin(host, caller, "OPTIONS", options));
         r.headers.emplace_back("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-        r.headers.emplace_back("Access-Control-Allow-Headers", "Content-Type");
+        r.headers.emplace_back("Access-Control-Allow-Headers", "Content-Type, MCP-Protocol-Version, Mcp-Method, Mcp-Name");
         return r;
     }
 
@@ -267,7 +428,8 @@ AutomationHttpResponse HandleAutomationHttp(ISeqAutomationHost& host, const Auto
     AutomationHttpResponse r;
     try {
         if (path == "mcp") {
-            r = HandleAutomationMcp(request.method, request.body, options, AutomationCoreMcpTools(host, options));
+            r = HandleAutomationMcp(request.method, request.body, options, AutomationCoreMcpTools(host, options),
+                                    [&request](const std::string& n) { return request.Header(n); });
             cmd = "mcp";
         } else if (path == "xlDoAutomation") {
             if (request.method != "POST") {

@@ -68,8 +68,13 @@ AutomationMcpTools AutomationCoreMcpTools(ISeqAutomationHost& host, const Automa
 // MCP over the Streamable HTTP transport, stateless: one JSON-RPC request in,
 // one reply out (JSON-RPC errors inside a 200, 202 for a notification, 405
 // for anything but POST since there is no SSE stream).
+// `header` looks a request header up by name, ignoring case ("" when absent).
+// With it, requests carrying the 2026-07-28 per-request _meta (or that
+// version in MCP-Protocol-Version) get that revision's reply shapes, header
+// checks and 400/404 statuses; without it such requests fail the header check.
 AutomationHttpResponse HandleAutomationMcp(const std::string& httpMethod, const std::string& body,
-                                           const AutomationServiceOptions& options, const AutomationMcpTools& tools);
+                                           const AutomationServiceOptions& options, const AutomationMcpTools& tools,
+                                           const std::function<std::string(const std::string&)>& header = nullptr);
 
 AutomationHttpResponse HandleAutomationHttp(ISeqAutomationHost& host, const AutomationHttpRequest& request,
                                             const std::string& peerAddress, const AutomationServiceOptions& options);

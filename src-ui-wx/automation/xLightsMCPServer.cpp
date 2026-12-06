@@ -108,7 +108,7 @@ namespace {
               })") },
             { "getControllers", "Get the list of configured controllers.", "getControllers",
               Schema(R"({"type":"object","properties":{}})") },
-            { "getEffectSettings", "Get the settings, palette, and timing of one effect on a model.", "getEffectSettings",
+            { "getEffectSettings", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use getEffect / findEffects instead. Get the settings, palette, and timing of one effect on a model.", "getEffectSettings",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -118,7 +118,7 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
-            { "setEffectSettings", "Set the settings, palette, and/or timing of one effect on a model.", "setEffectSettings",
+            { "setEffectSettings", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use editEffects instead. Set the settings, palette, and/or timing of one effect on a model.", "setEffectSettings",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -133,7 +133,7 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
-            { "addEffect", "Add a new effect to a model.", "addEffect",
+            { "addEffect", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use editEffects instead (several effects in one undo step). Add a new effect to a model.", "addEffect",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -147,7 +147,7 @@ namespace {
                 },
                 "required": ["target", "effect", "startTime", "endTime"]
               })") },
-            { "deleteEffect", "Delete one effect from a model.", "deleteEffect",
+            { "deleteEffect", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use editEffects instead. Delete one effect from a model.", "deleteEffect",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -228,7 +228,8 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
 
     AutomationServiceOptions options;
     options.appVersion = GetDisplayVersionString();
-    AutomationHttpResponse r = HandleAutomationMcp(request.Method().ToStdString(), request.Data().ToStdString(), options, tools);
+    AutomationHttpResponse r = HandleAutomationMcp(request.Method().ToStdString(), request.Data().ToStdString(), options, tools,
+                                                    [&request](const std::string& n) { return AutomationRequestHeader(request, n); });
 
     HttpResponse resp(connection, request, static_cast<HttpStatus::HttpStatusCode>(r.status));
     const std::string cors = AutomationCorsOrigin(callerParams, "mcp");
