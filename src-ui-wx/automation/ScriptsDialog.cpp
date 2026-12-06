@@ -397,6 +397,8 @@ void ScriptsDialog::OnListBoxScriptsSelect(wxCommandEvent& event)
 
     if (filePath.EndsWith(".lua")) {
        TextCtrlAbout->SetValue( ReadLuaHeader(filePath));
+    } else if (filePath.EndsWith(".py")) {
+        TextCtrlAbout->SetValue(ReadPythonHeader(filePath));
     }
 }
 
@@ -436,6 +438,49 @@ wxString ScriptsDialog::ReadLuaHeader(wxString const& filepath)
                     break;
                 }
             }
+        }
+    }
+    return help_text;
+}
+
+// The module docstring, or else the leading # comment lines.
+wxString ScriptsDialog::ReadPythonHeader(wxString const& filepath)
+{
+    wxString help_text;
+    if (!FileExists(filepath)) {
+        return help_text;
+    }
+    wxFileInputStream input(filepath);
+    if (!input.IsOk()) {
+        return help_text;
+    }
+    wxTextInputStream text(input);
+    wxString quote;
+    while (!input.Eof()) {
+        wxString line = text.ReadLine();
+        line.Trim().Trim(false);
+        if (!quote.empty()) {
+            if (line.Contains(quote)) {
+                help_text += line.Left(line.Find(quote)) + "\n";
+                break;
+            }
+            help_text += line + "\n";
+        } else if (line.StartsWith("#")) {
+            if (!line.StartsWith("#!") && !line.Contains("coding:") && !line.Contains("coding=")) {
+                help_text += line.Mid(1).Trim(false) + "\n";
+            }
+        } else if (line.StartsWith("\"\"\"") || line.StartsWith("'''")) {
+            quote = line.Left(3);
+            wxString const rest = line.Mid(3);
+            if (rest.Contains(quote)) {
+                help_text += rest.Left(rest.Find(quote)) + "\n";
+                break;
+            }
+            if (!rest.empty()) {
+                help_text += rest + "\n";
+            }
+        } else if (!line.empty() || !help_text.empty()) {
+            break;
         }
     }
     return help_text;
