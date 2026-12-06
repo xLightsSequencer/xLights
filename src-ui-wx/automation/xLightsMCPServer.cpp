@@ -33,7 +33,6 @@
 #include <vector>
 
 namespace {
-    const wxString MIME_JSON = "application/json";
 
     struct MCPToolDef {
         std::string name;
@@ -166,211 +165,85 @@ namespace {
         return tools;
     }
 
-    // The core sequence-editing commands (SeqAutomation.h) are tools too; each
-    // routes to the automation command of the same name.
-    const std::vector<MCPToolDef>& GetSeqAutomationTools() {
-        static const std::vector<MCPToolDef> tools = [] {
-            std::vector<MCPToolDef> t;
-            for (const auto& c : SeqAutomationCommands()) {
-                t.push_back({ c.name, c.description, c.name, c.inputSchema });
-            }
-            return t;
-        }();
-        return tools;
-    }
-
-    const MCPToolDef* FindMCPTool(const std::string& name) {
-        for (auto& t : GetMCPTools()) {
-            if (t.name == name) return &t;
-        }
-        for (auto& t : GetSeqAutomationTools()) {
+    const MCPToolDef* FindMCPToolDef(const std::string& name) {
+        for (const auto& t : GetMCPTools()) {
             if (t.name == name) return &t;
         }
         return nullptr;
     }
-
-    // Built with explicit object()/array() + assignment throughout, rather than brace-init
-    // json literals: nlohmann decides object-vs-array per nesting level by inspecting the
-    // already-constructed element values (a list is an object only if every element resolved
-    // to a 2-item array with a string first item), so a brace literal can silently resolve to
-    // the wrong shape with no compile error. Explicit construction has no such ambiguity.
-    nlohmann::json MakeToolListJson() {
-        nlohmann::json arr = nlohmann::json::array();
-        auto add = [&arr](const MCPToolDef& t) {
-            nlohmann::json tj = nlohmann::json::object();
-            tj["name"] = t.name;
-            tj["description"] = t.description;
-            tj["inputSchema"] = t.inputSchema;
-            arr.push_back(tj);
-        };
-        for (auto& t : GetMCPTools()) {
-            add(t);
-        }
-        for (auto& t : GetSeqAutomationTools()) {
-            add(t);
-        }
-        nlohmann::json result = nlohmann::json::object();
-        result["tools"] = arr;
-        return result;
-    }
-
-    nlohmann::json MakeToolResultJson(const std::string& text, bool isError) {
-        return AutomationMcpToolResult(text, isError);
-    }
-
-    nlohmann::json MakeRpcResult(const nlohmann::json& id, const nlohmann::json& result) {
-        nlohmann::json resp = nlohmann::json::object();
-        resp["jsonrpc"] = "2.0";
-        resp["id"] = id;
-        resp["result"] = result;
-        return resp;
-    }
-
-    nlohmann::json MakeRpcError(const nlohmann::json& id, int code, const std::string& message) {
-        nlohmann::json err = nlohmann::json::object();
-        err["code"] = code;
-        err["message"] = message;
-        nlohmann::json resp = nlohmann::json::object();
-        resp["jsonrpc"] = "2.0";
-        resp["id"] = id;
-        resp["error"] = err;
-        return resp;
-    }
 }
 
-bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& request)
-{
+bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& request) {
     std::map<std::string, std::string> callerParams;
     MarkAutomationCaller(callerParams, AutomationCallerOf(connection, request));
-    auto send = [&](HttpStatus::HttpStatusCode code, const wxString& mime, const std::string& body) {
-        HttpResponse resp(connection, request, code);
-        const std::string cors = AutomationCorsOrigin(callerParams, "mcp");
-        if (!cors.empty()) {
-            resp.AddHeader("access-control-allow-origin", cors);
-            resp.AddHeader("vary", "Origin");
+
+    // The desktop tools first, then the core sequence-editing commands; every
+    // call runs through the same dispatcher as the REST API, which applies
+    // approval, busy checks and the old-style commands.
+    AutomationMcpTools tools;
+    for (const auto& t : GetMCPTools()) {
+        tools.tools.push_back({ t.name, t.description, t.inputSchema });
+    }
+    for (const auto& c : SeqAutomationCommands()) {
+        if (FindMCPToolDef(c.name) == nullptr) {
+            tools.tools.push_back({ c.name, c.description, c.inputSchema });
         }
-        resp.MakeFromText(body, mime);
-        if (_automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
-            connection.SendResponse(resp);
+    }
+    tools.run = [this, &callerParams](const std::string& toolName, const nlohmann::json& args) {
+        std::vector<std::string> autoPaths;
+        std::map<std::string, std::string> autoParams;
+        if (toolName == "xlights_command") {
+            if (!args.contains("cmd") || !args["cmd"].is_string()) {
+                return AutomationMcpCallResult{ "{\"res\":400,\"msg\":\"Missing required 'cmd' argument.\"}", true };
+            }
+            autoPaths.push_back(args["cmd"].get<std::string>());
+            if (args.contains("params") && args["params"].is_object()) {
+                FlattenAutomationParams(args["params"], autoParams);
+                autoParams["_JSON"] = args["params"].dump();
+            }
+        } else {
+            const MCPToolDef* tool = FindMCPToolDef(toolName);
+            autoPaths.push_back(tool != nullptr ? tool->automationCmd : toolName);
+            FlattenAutomationParams(args, autoParams);
+            autoParams["_JSON"] = args.dump();
+        }
+        autoParams["_METHOD"] = "POST";
+        for (const auto& [k, v] : callerParams) {
+            autoParams[k] = v;
+        }
+        std::string msgOut, jsonKeyOut;
+        int codeOut = 200;
+        bool isJsonOut = false;
+        bool processed = ProcessAutomation(autoPaths, autoParams, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
+            msgOut = msg;
+            jsonKeyOut = jsonKey;
+            codeOut = responseCode;
+            isJsonOut = isJson;
             return true;
-        }
-        spdlog::warn("MCP did not send result because connection lost.");
-        return false;
+        });
+        std::string text = processed ? BuildAutomationResponseJson(codeOut, jsonKeyOut, msgOut, isJsonOut)
+                                     : ("{\"res\":504,\"msg\":\"Unknown command: '" + autoPaths[0] + "'.\"}");
+        return AutomationMcpCallResult{ text, !processed || codeOut >= 400 };
     };
 
-    if (request.Method() != "POST") {
-        // A stateless server with no SSE stream: the transport spec wants 405
-        // for the GET a client opens after initialize.
-        return send(HttpStatus::MethodNotAllowed, "text/plain",
-                     "xLights MCP server. POST JSON-RPC 2.0 requests here (Streamable HTTP transport, stateless).");
+    AutomationServiceOptions options;
+    options.appVersion = GetDisplayVersionString();
+    AutomationHttpResponse r = HandleAutomationMcp(request.Method().ToStdString(), request.Data().ToStdString(), options, tools);
+
+    HttpResponse resp(connection, request, static_cast<HttpStatus::HttpStatusCode>(r.status));
+    const std::string cors = AutomationCorsOrigin(callerParams, "mcp");
+    if (!cors.empty()) {
+        resp.AddHeader("access-control-allow-origin", cors);
+        resp.AddHeader("vary", "Origin");
     }
-
-    nlohmann::json req;
-    try {
-        req = nlohmann::json::parse(request.Data().ToStdString());
-    } catch (const std::exception&) {
-        // Use HttpStatus::OK, not BadRequest: a 400 here makes the underlying
-        // HTTP server auto-inject its own configured 400 error page (see
-        // ctx.ErrorPage400 below) on top of the JSON-RPC error body we just
-        // sent, corrupting the response. JSON-RPC-over-HTTP convention is to
-        // report the error inside the envelope with a 200 anyway, matching
-        // every other error path in this file.
-        return send(HttpStatus::OK, MIME_JSON, MakeRpcError(nullptr, -32700, "Parse error.").dump());
+    for (const auto& [k, v] : r.headers) {
+        resp.AddHeader(k, v);
     }
-    if (!req.is_object() || !req.contains("method") || !req["method"].is_string()) {
-        return send(HttpStatus::OK, MIME_JSON, MakeRpcError(nullptr, -32600, "Invalid request.").dump());
+    resp.MakeFromText(wxString::FromUTF8(r.body), r.contentType);
+    if (_automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
+        connection.SendResponse(resp);
+        return true;
     }
-
-    bool isNotification = !req.contains("id");
-    nlohmann::json id = isNotification ? nlohmann::json(nullptr) : req["id"];
-    // Everything below reads typed values out of caller-supplied JSON, and
-    // nlohmann throws on a type mismatch (a non-string tool name, a number in
-    // a string array). This runs on the main thread from a socket event, so an
-    // escape here is an unhandled-exception crash, not a failed request.
-    const std::string method = req["method"].get<std::string>();
-    try {
-        nlohmann::json params = (req.contains("params") && req["params"].is_object()) ? req["params"] : nlohmann::json::object();
-
-        if (isNotification) {
-            // Nothing to do for notifications/initialized, notifications/cancelled, etc. --
-            // this server keeps no per-session state to update.
-            return send(HttpStatus::Accepted, "text/plain", "");
-        }
-
-        nlohmann::json response;
-        if (method == "initialize") {
-            nlohmann::json capabilities = nlohmann::json::object();
-            capabilities["tools"] = nlohmann::json::object();
-            nlohmann::json serverInfo = nlohmann::json::object();
-            serverInfo["name"] = "xlights-automation";
-            serverInfo["version"] = GetDisplayVersionString();
-            nlohmann::json initResult = nlohmann::json::object();
-            initResult["protocolVersion"] = NegotiateMcpProtocolVersion(params.value("protocolVersion", std::string()));
-            initResult["capabilities"] = capabilities;
-            initResult["serverInfo"] = serverInfo;
-            response = MakeRpcResult(id, initResult);
-        } else if (method == "ping") {
-            response = MakeRpcResult(id, nlohmann::json::object());
-        } else if (method == "tools/list") {
-            response = MakeRpcResult(id, MakeToolListJson());
-        } else if (method == "tools/call") {
-            std::string toolName = params.value("name", "");
-            nlohmann::json args = (params.contains("arguments") && params["arguments"].is_object()) ? params["arguments"] : nlohmann::json::object();
-
-            std::vector<std::string> autoPaths;
-            std::map<std::string, std::string> autoParams;
-
-            if (toolName == "xlights_command") {
-                if (!args.contains("cmd") || !args["cmd"].is_string()) {
-                    // Bad arguments are a tool error the model can see and fix,
-                    // not a protocol error (MCP 2025-11-25).
-                    response = MakeRpcResult(id, MakeToolResultJson("{\"res\":400,\"msg\":\"Missing required 'cmd' argument.\"}", true));
-                    return send(HttpStatus::OK, MIME_JSON, response.dump());
-                }
-                autoPaths.push_back(args["cmd"].get<std::string>());
-                if (args.contains("params") && args["params"].is_object()) {
-                    FlattenAutomationParams(args["params"], autoParams);
-                    autoParams["_JSON"] = args["params"].dump();
-                }
-            } else {
-                const MCPToolDef* tool = FindMCPTool(toolName);
-                if (tool == nullptr) {
-                    response = MakeRpcError(id, -32602, "Unknown tool: '" + toolName + "'.");
-                    return send(HttpStatus::OK, MIME_JSON, response.dump());
-                }
-                autoPaths.push_back(tool->automationCmd);
-                FlattenAutomationParams(args, autoParams);
-                autoParams["_JSON"] = args.dump();
-            }
-            autoParams["_METHOD"] = "POST";
-            for (const auto& [k, v] : callerParams) {
-                autoParams[k] = v;
-            }
-
-            std::string msgOut, jsonKeyOut;
-            int codeOut = 200;
-            bool isJsonOut = false;
-            bool processed = ProcessAutomation(autoPaths, autoParams, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
-                msgOut = msg;
-                jsonKeyOut = jsonKey;
-                codeOut = responseCode;
-                isJsonOut = isJson;
-                return true;
-            });
-
-            std::string bodyText = processed ? BuildAutomationResponseJson(codeOut, jsonKeyOut, msgOut, isJsonOut)
-                                              : ("{\"res\":504,\"msg\":\"Unknown command: '" + autoPaths[0] + "'.\"}");
-            response = MakeRpcResult(id, MakeToolResultJson(bodyText, !processed || codeOut >= 400));
-        } else {
-            response = MakeRpcError(id, -32601, "Method not found: '" + method + "'.");
-        }
-
-        return send(HttpStatus::OK, MIME_JSON, AutomationJsonText(response));
-    } catch (const std::exception& ex) {
-        spdlog::warn("MCP request rejected: {}", ex.what());
-        if (method == "tools/call") {
-            return send(HttpStatus::OK, MIME_JSON, MakeRpcResult(id, MakeToolResultJson(nlohmann::json({ { "res", 400 }, { "msg", std::string("Invalid arguments: ") + ex.what() } }).dump(), true)).dump());
-        }
-        return send(HttpStatus::OK, MIME_JSON, MakeRpcError(id, -32602, std::string("Invalid params: ") + ex.what()).dump());
-    }
+    spdlog::warn("MCP did not send result because connection lost.");
+    return false;
 }

@@ -376,3 +376,43 @@ TEST_CASE("Automation service: MCP version negotiation and the GET stream", "[au
         REQUIRE(HeaderOf(resp, "Allow") == "POST, OPTIONS");
     }
 }
+
+TEST_CASE("Automation MCP: a host's own tool set", "[automation][service]") {
+    AutomationServiceOptions options;
+    options.appVersion = "1.0";
+    std::vector<std::string> ran;
+    AutomationMcpTools tools;
+    tools.tools.push_back({ "hostTool", "A host-only tool.", json{ { "type", "object" } } });
+    tools.tools.push_back({ "throws", "Reads a badly typed argument.", json{ { "type", "object" } } });
+    tools.run = [&ran](const std::string& name, const json& args) {
+        ran.push_back(name);
+        if (name == "throws") (void)args.at("n").get<int>();
+        return AutomationMcpCallResult{ R"({"res":200,"msg":"ok"})", false };
+    };
+    auto rpc = [&](const json& req) { return json::parse(HandleAutomationMcp("POST", req.dump(), options, tools).body); };
+
+    auto list = rpc({ { "jsonrpc", "2.0" }, { "id", 1 }, { "method", "tools/list" } });
+    REQUIRE(list["result"]["tools"].size() == 2);
+    REQUIRE(list["result"]["tools"][0]["name"] == "hostTool");
+
+    auto ok = rpc({ { "jsonrpc", "2.0" }, { "id", 2 }, { "method", "tools/call" }, { "params", { { "name", "hostTool" } } } });
+    REQUIRE(ok["result"]["isError"] == false);
+    REQUIRE(ran == std::vector<std::string>{ "hostTool" });
+
+    // A tool the host didn't list is never run.
+    auto unknown = rpc({ { "jsonrpc", "2.0" }, { "id", 3 }, { "method", "tools/call" }, { "params", { { "name", "getRows" } } } });
+    REQUIRE(unknown["error"]["code"] == -32602);
+    REQUIRE(ran.size() == 1);
+
+    // A throw while reading arguments is a tool error, not a protocol error or a crash.
+    auto bad = rpc({ { "jsonrpc", "2.0" }, { "id", 4 }, { "method", "tools/call" }, { "params", { { "name", "throws" }, { "arguments", { { "n", "x" } } } } } });
+    REQUIRE_FALSE(bad.contains("error"));
+    REQUIRE(bad["result"]["isError"] == true);
+
+    // A non-string protocolVersion is ignored rather than thrown on.
+    auto init = rpc({ { "jsonrpc", "2.0" }, { "id", 5 }, { "method", "initialize" }, { "params", { { "protocolVersion", 7 } } } });
+    REQUIRE(init["result"]["protocolVersion"] == "2025-11-25");
+    REQUIRE(init["result"]["serverInfo"]["version"] == "1.0");
+
+    REQUIRE(HandleAutomationMcp("GET", "", options, tools).status == 405);
+}

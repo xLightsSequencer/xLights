@@ -19,7 +19,9 @@
 //
 // Call on the thread that owns the sequence (the main thread).
 
+#include <functional>
 #include <string>
+#include <vector>
 
 #include "AutomationCaller.h"
 #include "AutomationHttp.h"
@@ -42,6 +44,32 @@ nlohmann::json AutomationMcpToolResult(const std::string& replyText, bool isErro
 // The MCP protocol version to answer initialize with: the client's own when
 // this server speaks it, else the newest one it does.
 std::string NegotiateMcpProtocolVersion(const std::string& requested);
+
+// The tools an MCP server offers and how it runs them. The iPad offers the
+// core commands (AutomationCoreMcpTools); the desktop adds its own tools in
+// front of them and runs every call through its automation dispatcher.
+struct AutomationMcpTool {
+    std::string name;
+    std::string description;
+    nlohmann::json inputSchema;
+};
+struct AutomationMcpCallResult {
+    std::string text;    // the command's JSON reply
+    bool isError = false;
+};
+struct AutomationMcpTools {
+    std::vector<AutomationMcpTool> tools;
+    // Runs one of `tools`. May throw on badly typed arguments: that becomes a
+    // tool error, not a protocol error.
+    std::function<AutomationMcpCallResult(const std::string& name, const nlohmann::json& arguments)> run;
+};
+AutomationMcpTools AutomationCoreMcpTools(ISeqAutomationHost& host, const AutomationServiceOptions& options);
+
+// MCP over the Streamable HTTP transport, stateless: one JSON-RPC request in,
+// one reply out (JSON-RPC errors inside a 200, 202 for a notification, 405
+// for anything but POST since there is no SSE stream).
+AutomationHttpResponse HandleAutomationMcp(const std::string& httpMethod, const std::string& body,
+                                           const AutomationServiceOptions& options, const AutomationMcpTools& tools);
 
 AutomationHttpResponse HandleAutomationHttp(ISeqAutomationHost& host, const AutomationHttpRequest& request,
                                             const std::string& peerAddress, const AutomationServiceOptions& options);

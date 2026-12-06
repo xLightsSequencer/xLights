@@ -13,6 +13,8 @@
 #include "SeqAutomation.h"
 #include "SeqAutomationConsent.h"
 
+#include <algorithm>
+
 #include "nlohmann/json.hpp"
 
 namespace {
@@ -80,20 +82,6 @@ SeqAutomationResult RunCommand(ISeqAutomationHost& host, const std::string& cmd,
     return { 404, b };
 }
 
-nlohmann::json ToolList() {
-    nlohmann::json tools = nlohmann::json::array();
-    for (const auto& c : SeqAutomationCommands()) {
-        nlohmann::json t = nlohmann::json::object();
-        t["name"] = c.name;
-        t["description"] = c.description;
-        t["inputSchema"] = c.inputSchema;
-        tools.push_back(t);
-    }
-    nlohmann::json result = nlohmann::json::object();
-    result["tools"] = tools;
-    return result;
-}
-
 nlohmann::json RpcError(const nlohmann::json& id, int code, const std::string& message) {
     nlohmann::json err = nlohmann::json::object();
     err["code"] = code;
@@ -113,10 +101,38 @@ nlohmann::json RpcResult(const nlohmann::json& id, const nlohmann::json& result)
     return r;
 }
 
-// JSON-RPC errors are reported inside a 200 reply, as MCP clients expect.
-AutomationHttpResponse HandleMcp(ISeqAutomationHost& host, const AutomationHttpRequest& request,
-                                 const AutomationServiceOptions& options) {
-    nlohmann::json req = nlohmann::json::parse(request.body, nullptr, false);
+} // namespace
+
+std::string NegotiateMcpProtocolVersion(const std::string& requested) {
+    static const char* const kSupported[] = { kMcpProtocolVersion, "2025-06-18", "2025-03-26" };
+    for (const char* v : kSupported) {
+        if (requested == v) return requested;
+    }
+    return kMcpProtocolVersion;
+}
+
+AutomationMcpTools AutomationCoreMcpTools(ISeqAutomationHost& host, const AutomationServiceOptions& options) {
+    AutomationMcpTools t;
+    for (const auto& c : SeqAutomationCommands()) {
+        t.tools.push_back({ c.name, c.description, c.inputSchema });
+    }
+    t.run = [&host, &options](const std::string& name, const nlohmann::json& args) {
+        SeqAutomationResult r = RunCommand(host, name, args, options);
+        return AutomationMcpCallResult{ AutomationJsonText(r.body), r.code >= 400 };
+    };
+    return t;
+}
+
+AutomationHttpResponse HandleAutomationMcp(const std::string& httpMethod, const std::string& body,
+                                           const AutomationServiceOptions& options, const AutomationMcpTools& tools) {
+    if (httpMethod != "POST") {
+        // A stateless server with no SSE stream: the transport spec wants 405
+        // for the GET a client opens after initialize.
+        AutomationHttpResponse r = Message(405, "xLights MCP server. POST JSON-RPC 2.0 requests here (Streamable HTTP transport, stateless).");
+        r.headers.emplace_back("Allow", "POST, OPTIONS");
+        return r;
+    }
+    nlohmann::json req = nlohmann::json::parse(body, nullptr, false);
     if (req.is_discarded()) {
         return Json(200, RpcError(nullptr, -32700, "Parse error."));
     }
@@ -140,7 +156,8 @@ AutomationHttpResponse HandleMcp(ISeqAutomationHost& host, const AutomationHttpR
         info["name"] = options.serverName;
         info["version"] = options.appVersion;
         nlohmann::json result = nlohmann::json::object();
-        result["protocolVersion"] = NegotiateMcpProtocolVersion(params.value("protocolVersion", std::string()));
+        const nlohmann::json requested = params.contains("protocolVersion") ? params["protocolVersion"] : nlohmann::json();
+        result["protocolVersion"] = NegotiateMcpProtocolVersion(requested.is_string() ? requested.get<std::string>() : std::string());
         result["capabilities"] = caps;
         result["serverInfo"] = info;
         return Json(200, RpcResult(id, result));
@@ -149,32 +166,43 @@ AutomationHttpResponse HandleMcp(ISeqAutomationHost& host, const AutomationHttpR
         return Json(200, RpcResult(id, nlohmann::json::object()));
     }
     if (method == "tools/list") {
-        return Json(200, RpcResult(id, ToolList()));
+        nlohmann::json list = nlohmann::json::array();
+        for (const auto& t : tools.tools) {
+            nlohmann::json tj = nlohmann::json::object();
+            tj["name"] = t.name;
+            tj["description"] = t.description;
+            tj["inputSchema"] = t.inputSchema;
+            list.push_back(tj);
+        }
+        nlohmann::json result = nlohmann::json::object();
+        result["tools"] = list;
+        return Json(200, RpcResult(id, result));
     }
     if (method == "tools/call") {
         if (!params.contains("name") || !params["name"].is_string()) {
             return Json(200, RpcError(id, -32602, "Missing tool name."));
         }
         const std::string name = params["name"].get<std::string>();
-        if (FindSeqAutomationCommand(name) == nullptr) {
+        const bool known = std::any_of(tools.tools.begin(), tools.tools.end(), [&name](const AutomationMcpTool& t) { return t.name == name; });
+        if (!known || !tools.run) {
             return Json(200, RpcError(id, -32602, "Unknown tool: '" + name + "'."));
         }
         const nlohmann::json args = params.contains("arguments") && params["arguments"].is_object() ? params["arguments"]
                                                                                                    : nlohmann::json::object();
-        SeqAutomationResult r = RunCommand(host, name, args, options);
-        return Json(200, RpcResult(id, AutomationMcpToolResult(AutomationJsonText(r.body), r.code >= 400)));
+        AutomationMcpCallResult r;
+        try {
+            r = tools.run(name, args);
+        } catch (const std::exception& ex) {
+            // Bad arguments are a tool error the model can read and fix, not a
+            // protocol error (MCP 2025-11-25).
+            nlohmann::json b = nlohmann::json::object();
+            b["res"] = 400;
+            b["msg"] = std::string("Invalid arguments: ") + ex.what();
+            r = { AutomationJsonText(b), true };
+        }
+        return Json(200, RpcResult(id, AutomationMcpToolResult(r.text, r.isError)));
     }
     return Json(200, RpcError(id, -32601, "Method not found: '" + method + "'."));
-}
-
-} // namespace
-
-std::string NegotiateMcpProtocolVersion(const std::string& requested) {
-    static const char* const kSupported[] = { kMcpProtocolVersion, "2025-06-18", "2025-03-26" };
-    for (const char* v : kSupported) {
-        if (requested == v) return requested;
-    }
-    return kMcpProtocolVersion;
 }
 
 nlohmann::json AutomationMcpToolResult(const std::string& replyText, bool isError) {
@@ -238,14 +266,7 @@ AutomationHttpResponse HandleAutomationHttp(ISeqAutomationHost& host, const Auto
     AutomationHttpResponse r;
     try {
         if (path == "mcp") {
-            if (request.method != "POST") {
-                // A stateless server with no SSE stream: the transport spec
-                // wants 405 for the GET a client opens after initialize.
-                r = Message(405, "xLights MCP server. POST JSON-RPC 2.0 requests here (Streamable HTTP transport, stateless).");
-                r.headers.emplace_back("Allow", "POST, OPTIONS");
-            } else {
-                r = HandleMcp(host, request, options);
-            }
+            r = HandleAutomationMcp(request.method, request.body, options, AutomationCoreMcpTools(host, options));
             cmd = "mcp";
         } else if (path == "xlDoAutomation") {
             if (request.method != "POST") {
