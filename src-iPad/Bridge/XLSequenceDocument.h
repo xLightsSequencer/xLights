@@ -14,6 +14,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Posted (main queue) when the layout lock turns on or off or changes its reason.
 extern NSString* const XLLayoutLockChangedNotification;
+// Posted (main queue) when a command changed the sequence duration or the
+// alternate audio tracks (an edit, its undo/redo, or a collaborator's).
+extern NSString* const XLSequenceSettingsChangedNotification;
 
 // FPP Connect upload progress callback. Single protocol used by both
 // the per-FPP config / finalize phases (where there's only one

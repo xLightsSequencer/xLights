@@ -204,6 +204,15 @@ public:
     void OnLayoutLockChanged() override {
         if (_layoutLockChanged) _layoutLockChanged();
     }
+    // Set by XLSequenceDocument to tell the SwiftUI layer a command changed
+    // the duration or the alternate audio tracks (apply, undo, redo, a
+    // collaborator); runs on the thread that applied it.
+    std::function<void()> _sequenceSettingsChanged;
+    void OnSequenceSettingsChanged(bool duration, bool altTracks) override {
+        xLightsShowContext::OnSequenceSettingsChanged(duration, altTracks);
+        if (altTracks && GetWaveformTrackIndex() >= GetAltTrackCount()) SetWaveformTrackIndex(-1);
+        if (_sequenceSettingsChanged) _sequenceSettingsChanged();
+    }
     // Opt-in app preference (default OFF = full-definition render). See the
     // .cpp — reads the `render.lowDefinition` UserDefaults key the SwiftUI
     // toggle writes. Defaulting off matches desktop and keeps final FSEQ output

@@ -47,7 +47,8 @@ UNDO_ACTIONS KindFor(CommandType appliedType) {
     case CommandType::SetElementRenderDisabled:
     case CommandType::RenameModelElement:
     case CommandType::SetEffectSymbol:
-    case CommandType::SetEffectSymbolLink: return UNDO_BATCH;
+    case CommandType::SetEffectSymbolLink:
+    case CommandType::SetSequenceSettings: return UNDO_BATCH;
     }
     return UNDO_EFFECT_MODIFIED;
 }
@@ -245,6 +246,7 @@ bool UndoManager::CommandNeedsRenderStopped(const SequenceCommand& cmd) {
     case CommandType::RenameModelElement:
     case CommandType::SetSequenceFace:
     case CommandType::RenameMedia:
+    case CommandType::SetSequenceSettings: // resizes the render buffer, swaps audio
         return true;
     case CommandType::Batch:
         for (const auto& member : static_cast<const BatchCommand&>(cmd).GetCommands()) {

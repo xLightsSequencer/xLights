@@ -1886,6 +1886,8 @@ public:
     void ReplaceModelWithModelFixGroups(const std::string& oldModel, const std::string& newModel);
     bool EnsureSequenceElementsAreOrderedCorrectly(const std::string ModelName, std::vector<std::string>& submodelOrder);
     void UpdateSequenceLength();
+    SequenceFile* GetOpenSequenceFile() override { return CurrentSeqXmlFile; }
+    void OnSequenceSettingsChanged(bool duration, bool altTracks) override;
 
     void SetSequenceEnd(int ms);
     void SetFrequency(int frequency);

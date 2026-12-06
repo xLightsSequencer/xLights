@@ -796,6 +796,38 @@ in a session limited to some rows)
     changed (false when nothing differs) and the resulting structure. An edit session limited to some
     rows refuses it (409), because the song structure belongs to the whole sequence.
 
+    Sequence length. setSequenceDuration {ms, clip, keepEffects, includeLocked, allowLong} changes the
+    length (snapped to the frame time; more than an hour needs allowLong). Shortening past effects or
+    timing marks is refused (409, with pastEnd / overEnd counts) unless clip is true, which deletes what
+    starts past the new end and trims what runs over it, or keepEffects is true, which leaves them past
+    the end where they don't play (what Sequence Settings does). A sequence that plays an audio file is
+    refused: its length follows the audio. spliceSequence cuts time out or inserts space, on every row,
+    submodel, strand, node and timing track at once: cuts:[{start, end}] removes each range (effects and
+    marks inside are deleted, ones across an edge trimmed, one across a whole cut shortened by it, and
+    everything after moves left); insert:{at, ms} moves everything from "at" right by "ms", splitting an
+    effect or mark across "at" (spanning "split", the default; the tail moves) or stretching it
+    (spanning "stretch"). The length, the timeline tags and the song-structure regions follow (a
+    region across or ending at the insert point stretches). Locked effects that would change refuse
+    the splice (409, listing their uids) unless includeLocked is true; they stay locked. Fixed-interval
+    timing tracks are left alone (listed in fixedTimingTracks); their marks follow the new length when
+    the sequence is next opened. xLights does not edit audio: a splice of a sequence that plays an
+    audio file is refused unless audioEdited is true, meaning the audio file was already cut the same
+    way (reopen the sequence to reload it). Both commands are one undo step that also restores the
+    length, reach a collaboration session like other edits, are refused on a collaboration client and
+    while the sequence settings are locked (a live-layout session), and an edit session limited to some
+    rows refuses them.
+
+    Alternate audio tracks. getAudioTracks lists the main media file and each alternate track (name,
+    file, whether it loaded, and usedBy: the effects whose settings or value curves use it, with the
+    setting keys). addAudioTrack {file, name} adds one (a caller on another computer must give a file in
+    the show or media folders, 403 otherwise). renameAudioTrack {name, newName} renames one and updates
+    the effects and value curves that use it; newName "" goes back to the automatic TrackN name, and a
+    name already in use or "Main" is refused. removeAudioTrack {name, force} is refused (409, listing
+    the users) while effects use the track unless force is true, which points them at the main audio;
+    automatic TrackN names after it renumber and their users follow. Each is one undo step. They are
+    refused during a collaboration session (the other participants don't get the audio files) and while
+    the sequence settings are locked.
+
     Display elements (sequence rows). addRows adds model or group rows from the layout to the master
     view ("models" or "model", placed with "before", "after" or "index"; default the end). Rows already
     present are listed in alreadyPresent, and timing tracks use addTimingTrack. removeRows deletes model

@@ -328,6 +328,7 @@ typedef void (^XLFPPAuthPromptHandler)(NSString* host,
                                         XLFPPAuthPromptCompletion completion);
 
 NSString* const XLLayoutLockChangedNotification = @"XLLayoutLockChangedNotification";
+NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChangedNotification";
 
 @synthesize lastClassificationTimeStep = _lastClassificationTimeStep;
 
@@ -338,6 +339,11 @@ NSString* const XLLayoutLockChangedNotification = @"XLLayoutLockChangedNotificat
         _context->_layoutLockChanged = []() {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [[NSNotificationCenter defaultCenter] postNotificationName:XLLayoutLockChangedNotification object:nil];
+            });
+        };
+        _context->_sequenceSettingsChanged = []() {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter] postNotificationName:XLSequenceSettingsChangedNotification object:nil];
             });
         };
     }

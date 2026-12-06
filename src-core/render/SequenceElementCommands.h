@@ -269,6 +269,39 @@ private:
     std::optional<int> _activeView;
 };
 
+// One alternate audio track of a SetSequenceSettingsCommand: the file and
+// the user's short name ("" = the automatic "TrackN").
+struct AltTrackSetting {
+    std::string path;
+    std::string shortname;
+    bool operator==(const AltTrackSetting&) const = default;
+};
+
+// Changes the open sequence's settings that live in its sequence file rather
+// than in the elements: the duration and/or the whole list of alternate
+// audio tracks (an absent part is left alone). It reaches the file through
+// RenderContext::GetOpenSequenceFile and tells the host through
+// OnSequenceSettingsChanged, so the timeline and render buffer follow on
+// apply, undo, redo and a collaborator's commit. It names no row.
+class SetSequenceSettingsCommand : public SequenceCommand {
+public:
+    SetSequenceSettingsCommand(std::optional<int> durationMS, std::optional<std::vector<AltTrackSetting>> altTracks);
+    CommandType Type() const override { return CommandType::SetSequenceSettings; }
+    CommandResult Validate(const SequenceElements& seq, ApplyMode mode = ApplyMode::Strict) const override;
+    void Serialize(nlohmann::json& out) const override;
+    std::unique_ptr<SequenceCommand> Clone() const override;
+
+    const std::optional<int>& GetDurationMS() const { return _durationMS; }
+    const std::optional<std::vector<AltTrackSetting>>& GetAltTracks() const { return _altTracks; }
+
+protected:
+    std::unique_ptr<SequenceCommand> ApplyImpl(SequenceElements& seq, ApplyMode mode, CommandResult* result) override;
+
+private:
+    std::optional<int> _durationMS;
+    std::optional<std::vector<AltTrackSetting>> _altTracks;
+};
+
 // Sets whether a model, submodel, strand or timing row is left out of
 // rendering. The flag is saved in the .xsq.
 class SetElementRenderDisabledCommand : public SequenceCommand {

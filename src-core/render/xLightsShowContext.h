@@ -255,6 +255,10 @@ public:
     AudioManager* GetCurrentMediaManager() const override {
         return _sequenceFile ? _sequenceFile->GetMedia() : nullptr;
     }
+    SequenceFile* GetOpenSequenceFile() override { return _sequenceFile.get(); }
+    // Mirrors the duration into the sequence elements and resizes _seqData.
+    // The desktop frame keeps its own sequence file and overrides both.
+    void OnSequenceSettingsChanged(bool duration, bool altTracks) override;
 
     // Signal every in-flight render job to bail and block until they finish (or
     // maxTimeMs elapses). Once this returns, mutating _sequenceElements / _seqData

@@ -59,8 +59,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  another machine, set Preferences > Output > API Access From to "Other computers too"
                                  (iPad: Settings > Automation > Access from)
     -enh (dkulp)                 Automation can also edit song structure, sequence rows, embedded media, effect
-                                 symbols, sequence faces and tags, copy or move effects between rows, and import
-                                 another sequence with a mapping (no dialog)
+                                 symbols, sequence faces and tags, copy or move effects between rows, import
+                                 another sequence with a mapping (no dialog), change the sequence length, cut time out
+                                 or insert space across every row, and add, rename or remove alternate audio tracks
     -enh (dkulp)                 Automation can show what it did: pictures of a frame or of the layout from the front,
                                  a 3D camera or any angle (also as images over MCP), contact sheets and MP4 clips of a
                                  time range, each light's colour, render status, and model positions and details

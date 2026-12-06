@@ -171,6 +171,7 @@ void RegisterLayoutObjectsCommands(std::vector<SeqAutomationCommand>& out); // S
 void RegisterLayoutWiringCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutWiring.cpp
 void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutSubModels.cpp
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationEffectMeta.cpp
+void RegisterSpliceCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationSplice.cpp
 
 // ---- layout edits (SeqAutomationLayout.cpp) ----
 // A record of xlights_rgbeffects.xml an automation command can address.

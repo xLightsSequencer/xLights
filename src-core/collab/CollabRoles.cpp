@@ -87,6 +87,7 @@ void Rows(const SequenceCommand& cmd, std::vector<SeqObjectId>& out) {
     case CommandType::SetEffectSymbol:
     case CommandType::SetTag:
     case CommandType::SetSongStructure:
+    case CommandType::SetSequenceSettings:
         break;
     }
 }

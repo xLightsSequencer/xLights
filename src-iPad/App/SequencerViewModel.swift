@@ -408,6 +408,7 @@ class SequencerViewModel {
     /// layout session), empty when it can.
     var layoutSaveRefusal = ""
     @ObservationIgnored private var layoutLockObserver: NSObjectProtocol?
+    @ObservationIgnored private var sequenceSettingsObserver: NSObjectProtocol?
 
     // Rendering (background)
     var isRendering = false
@@ -2834,6 +2835,17 @@ class SequencerViewModel {
     /// Keeps `isLayoutLocked` in step with the document. Call once at app startup.
     func startLayoutLockMonitoring() {
         refreshLayoutLock()
+        if sequenceSettingsObserver == nil {
+            sequenceSettingsObserver = NotificationCenter.default.addObserver(
+                forName: .XLSequenceSettingsChanged,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.sequenceSettingsChangedByCommand()
+                }
+            }
+        }
         guard layoutLockObserver == nil else { return }
         layoutLockObserver = NotificationCenter.default.addObserver(
             forName: .XLLayoutLockChanged,
@@ -2844,6 +2856,20 @@ class SequencerViewModel {
                 self?.refreshLayoutLock()
             }
         }
+    }
+
+    /// A command (automation, undo/redo, a collaborator) changed the
+    /// duration or the alternate audio tracks; a splice also moves tags and
+    /// song-structure regions.
+    func sequenceSettingsChangedByCommand() {
+        guard isSequenceLoaded else { return }
+        sequenceDurationMS = Int(document.sequenceDurationMS())
+        refreshTimelineExtent()
+        hasAudio = document.hasAudio()
+        reloadAltTracks()
+        reloadTagPositions()
+        reloadSongStructure()
+        loadWaveform(startMS: 0, endMS: sequenceDurationMS)
     }
 
     func refreshLayoutLock() {

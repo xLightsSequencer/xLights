@@ -382,6 +382,13 @@ void xLightsShowContext::EnsureSequenceDataSized() {
     ReinitSeqData(numChannels, numFrames, frameTime);
 }
 
+void xLightsShowContext::OnSequenceSettingsChanged(bool duration, bool /*altTracks*/) {
+    if (duration && _sequenceFile) {
+        _sequenceElements.SetSequenceEnd(_sequenceFile->GetSequenceDurationMS());
+        EnsureSequenceDataSized();
+    }
+}
+
 bool xLightsShowContext::ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime) {
     if (!AbortRender()) {
         spdlog::error("xLightsShowContext: could not abort in-flight render; skipping the seqData reallocation");

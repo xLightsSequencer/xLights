@@ -1612,6 +1612,7 @@
 		<Unit filename="../src-core/render/LayoutRaster.h" />
 		<Unit filename="../src-core/render/SeqAutomationRender.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationSongStructure.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationSplice.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationMedia.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationRows.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationCopy.cpp" />

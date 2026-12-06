@@ -26,6 +26,7 @@
 #include "EffectSymbolManager.h"
 #include "SequenceElements.h"
 #include "SequenceFaces.h"
+#include "SequenceFile.h"
 #include "SongStructureManager.h"
 #include "UndoManager.h"
 #include "../effects/EffectManager.h"
@@ -980,6 +981,86 @@ std::unique_ptr<SequenceCommand> SetSongStructureCommand::Clone() const {
 }
 
 // ---------------------------------------------------------------------------
+// SetSequenceSettings
+// ---------------------------------------------------------------------------
+
+SetSequenceSettingsCommand::SetSequenceSettingsCommand(std::optional<int> durationMS, std::optional<std::vector<AltTrackSetting>> altTracks) :
+    _durationMS(durationMS), _altTracks(std::move(altTracks)) {
+}
+
+CommandResult SetSequenceSettingsCommand::Validate(const SequenceElements& seq, ApplyMode) const {
+    if (_durationMS && *_durationMS <= 0) {
+        return CommandResult::Fail(CommandStatus::Invalid, "the duration must be positive");
+    }
+    RenderContext* rc = seq.GetRenderContext();
+    if (rc == nullptr || rc->GetOpenSequenceFile() == nullptr) {
+        return CommandResult::Fail(CommandStatus::TargetMissing, "no sequence file is open");
+    }
+    return CommandResult::Success();
+}
+
+std::unique_ptr<SequenceCommand> SetSequenceSettingsCommand::ApplyImpl(SequenceElements& seq, ApplyMode mode, CommandResult* result) {
+    CommandResult r = Validate(seq, mode);
+    if (!r.Ok()) {
+        return Failed(result, r);
+    }
+    RenderContext* rc = seq.GetRenderContext();
+    SequenceFile* sf = rc->GetOpenSequenceFile();
+    std::optional<int> priorDuration;
+    std::optional<std::vector<AltTrackSetting>> priorTracks;
+    bool durationChanged = false;
+    bool tracksChanged = false;
+    if (_durationMS) {
+        priorDuration = sf->GetSequenceDurationMS();
+        if (*priorDuration != *_durationMS) {
+            sf->SetSequenceDurationMS(*_durationMS);
+            durationChanged = true;
+        }
+    }
+    if (_altTracks) {
+        std::vector<AltTrackSetting> now;
+        std::vector<AlternateAudioTrack> want;
+        for (int i = 0; i < sf->GetAltTrackCount(); ++i) {
+            now.push_back({ sf->GetAltTrack(i).path, sf->GetAltTrack(i).shortname });
+        }
+        for (const auto& t : *_altTracks) {
+            AlternateAudioTrack a;
+            a.path = t.path;
+            a.shortname = t.shortname;
+            want.push_back(std::move(a));
+        }
+        priorTracks = now;
+        if (now != *_altTracks) {
+            sf->SetAltTracks(rc->GetShowDirectory(), want);
+            tracksChanged = true;
+        }
+    }
+    if (durationChanged || tracksChanged) {
+        seq.IncrementChangeCount(nullptr);
+        rc->OnSequenceSettingsChanged(durationChanged, tracksChanged);
+    }
+    return Succeeded(result, std::make_unique<SetSequenceSettingsCommand>(priorDuration, std::move(priorTracks)));
+}
+
+void SetSequenceSettingsCommand::Serialize(json& out) const {
+    out = json{ { "type", CommandTypeName(Type()) } };
+    if (_durationMS) {
+        out["duration"] = *_durationMS;
+    }
+    if (_altTracks) {
+        json a = json::array();
+        for (const auto& t : *_altTracks) {
+            a.push_back(json{ { "path", t.path }, { "name", t.shortname } });
+        }
+        out["altTracks"] = std::move(a);
+    }
+}
+
+std::unique_ptr<SequenceCommand> SetSequenceSettingsCommand::Clone() const {
+    return std::make_unique<SetSequenceSettingsCommand>(*this);
+}
+
+// ---------------------------------------------------------------------------
 // SetElementRenderDisabled
 // ---------------------------------------------------------------------------
 
@@ -1208,6 +1289,7 @@ const char* ElementCommandTypeName(CommandType t) {
     case CommandType::RenameModelElement: return "RenameModelElement";
     case CommandType::SetEffectSymbol: return "SetEffectSymbol";
     case CommandType::SetEffectSymbolLink: return "SetEffectSymbolLink";
+    case CommandType::SetSequenceSettings: return "SetSequenceSettings";
     default: return "";
     }
 }
@@ -1226,6 +1308,7 @@ const char* ElementCommandUndoLabel(CommandType t) {
     case CommandType::RenameModelElement: return "Model Renamed";
     case CommandType::SetEffectSymbol: return "Symbol Changed";
     case CommandType::SetEffectSymbolLink: return "Symbol Link Changed";
+    case CommandType::SetSequenceSettings: return "Sequence Settings Changed";
     default: return "";
     }
 }
@@ -1350,6 +1433,33 @@ std::unique_ptr<SequenceCommand> DeserializeElementCommand(const json& in) {
             return nullptr;
         }
         return std::make_unique<SetEffectSymbolLinkCommand>(t, std::move(symbol));
+    }
+    if (type == "SetSequenceSettings") {
+        std::optional<int> duration;
+        std::optional<std::vector<AltTrackSetting>> tracks;
+        if (in.contains("duration")) {
+            int d = 0;
+            if (!ReadInt(in, "duration", d)) {
+                return nullptr;
+            }
+            duration = d;
+        }
+        if (in.contains("altTracks")) {
+            const json* a = ReadArray(in, "altTracks");
+            if (a == nullptr) {
+                return nullptr;
+            }
+            std::vector<AltTrackSetting> list;
+            for (const auto& t : *a) {
+                AltTrackSetting s;
+                if (!t.is_object() || !ReadString(t, "path", s.path) || !ReadString(t, "name", s.shortname)) {
+                    return nullptr;
+                }
+                list.push_back(std::move(s));
+            }
+            tracks = std::move(list);
+        }
+        return std::make_unique<SetSequenceSettingsCommand>(duration, std::move(tracks));
     }
     if (type == "SetSongStructure") {
         std::vector<SongStructureView> views;

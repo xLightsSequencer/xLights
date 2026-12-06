@@ -173,7 +173,8 @@ const char* CommandTypeName(CommandType t) {
     case CommandType::SetElementRenderDisabled:
     case CommandType::RenameModelElement:
     case CommandType::SetEffectSymbol:
-    case CommandType::SetEffectSymbolLink: return ElementCommandTypeName(t);
+    case CommandType::SetEffectSymbolLink:
+    case CommandType::SetSequenceSettings: return ElementCommandTypeName(t);
     }
     return "";
 }

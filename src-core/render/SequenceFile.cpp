@@ -302,6 +302,37 @@ void SequenceFile::SetAltTrackShortname(int idx, const std::string& name)
     }
 }
 
+void SequenceFile::SetAltTracks(const std::string& ShowDir, const std::vector<AlternateAudioTrack>& tracks)
+{
+    std::vector<AlternateAudioTrack> old = std::move(alt_tracks);
+    alt_tracks.clear();
+    for (const auto& want : tracks) {
+        AlternateAudioTrack t;
+        t.shortname = want.shortname;
+        t.path = FileUtils::FixFile(ShowDir, want.path);
+        for (auto& o : old) {
+            if (o.audio != nullptr && o.path == t.path) {
+                t.audio = o.audio;
+                o.audio = nullptr;
+                break;
+            }
+        }
+        if (t.audio == nullptr && ::FileExists(t.path)) {
+            ObtainAccessToURL(t.path);
+            t.audio = new AudioManager(t.path, GetFrameMS());
+        }
+        alt_tracks.push_back(std::move(t));
+    }
+    // Drop the stale names before releasing, so nothing looks a freed track up.
+    ValueCurve::ClearAltAudio();
+    for (auto& o : old) {
+        DisposeAudio(o.audio);
+    }
+    for (int i = 0; i < (int)alt_tracks.size(); i++) {
+        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio);
+    }
+}
+
 std::string SequenceFile::GetAltTrackDisplayName(int idx) const
 {
     if (idx < 0 || idx >= (int)alt_tracks.size()) return "";

@@ -192,6 +192,12 @@ private:
             _c.everything = true;
             _whole = true;
             break;
+        case CommandType::SetSequenceSettings:
+            // The length or audio changed: the render buffer was resized.
+            _c.everything = true;
+            _c.mediaChanged = true;
+            _whole = true;
+            break;
         case CommandType::SetTag:
         case CommandType::SetSongStructure:
         case CommandType::Batch:

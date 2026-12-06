@@ -4472,6 +4472,31 @@ void xLightsFrame::UpdateSequenceLength()
     }
 }
 
+// A command (automation, undo/redo, a collaborator) changed the duration or
+// the alternate audio tracks.
+void xLightsFrame::OnSequenceSettingsChanged(bool duration, bool altTracks)
+{
+    if (CurrentSeqXmlFile == nullptr || mainSequencer == nullptr) {
+        return;
+    }
+    if (duration) {
+        UpdateSequenceLength();
+        SetSequenceEnd(CurrentSeqXmlFile->GetSequenceDurationMS());
+    }
+    if (altTracks) {
+        Waveform* waveform = mainSequencer->PanelWaveForm;
+        if (waveform->GetActiveAudioTrackIndex() > CurrentSeqXmlFile->GetAltTrackCount()) {
+            waveform->SetActiveAudioTrackIndex(0);
+        }
+        if (waveform->GetMedia() == nullptr) {
+            if (AudioManager* playback = GetPlaybackAudio(); playback != nullptr) {
+                wxString error;
+                waveform->OpenfileMedia(playback, error);
+            }
+        }
+    }
+}
+
 void xLightsFrame::OnActionTestMenuItemSelected(wxCommandEvent& event)
 {
 
