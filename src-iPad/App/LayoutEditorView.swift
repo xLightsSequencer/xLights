@@ -131,6 +131,9 @@ struct LayoutEditorView: View {
     @State private var activeLayoutGroup: String = "Default"
     @State private var modelNames: [String] = []
     @State private var displayState: [String: Any] = [:]
+    /// The show's 2D/3D setting last adopted into `settings.is3D`, so a
+    /// layout change that leaves it alone doesn't undo the user's toggle.
+    @State private var adoptedMode3D: Bool? = nil
     @State private var settings = PreviewSettings(is3DDefault: true,
                                                   showViewObjectsDefault: true)
     @State private var controlsVisible: Bool = false
@@ -3810,6 +3813,7 @@ struct LayoutEditorView: View {
         activeLayoutGroup = viewModel.document.activeLayoutGroup()
         if viewModel.isShowFolderLoaded {
             settings.is3D = viewModel.document.layoutMode3D()
+            adoptedMode3D = settings.is3D
         }
         displayState = viewModel.document.layoutDisplayState()
         availableModelTypes = viewModel.document.availableModelTypesForCreation()
@@ -4408,7 +4412,11 @@ struct LayoutEditorView: View {
     }
 
     private func performUndo() {
-        guard viewModel.document.undoLastLayoutChange() else { return }
+        guard viewModel.document.undoLastLayoutChange() else {
+            canUndo = viewModel.document.canUndoLayoutChange()
+            if let why = viewModel.document.layoutUndoMessage() { layoutHousekeepingMessage = why }
+            return
+        }
         summaryToken &+= 1
         hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
         canUndo = viewModel.document.canUndoLayoutChange()
@@ -4977,6 +4985,18 @@ struct LayoutEditorView: View {
         canUndo = viewModel.document.canUndoLayoutChange()
         summaryToken &+= 1
         refreshModelList()
+        // The change may have brought backgrounds, layout groups or a new
+        // 2D/3D setting (a collaboration session, automation).
+        layoutGroups = viewModel.document.layoutGroups()
+        activeLayoutGroup = viewModel.document.activeLayoutGroup()
+        displayState = viewModel.document.layoutDisplayState()
+        if viewModel.isShowFolderLoaded {
+            let mode3D = viewModel.document.layoutMode3D()
+            if mode3D != adoptedMode3D {
+                adoptedMode3D = mode3D
+                settings.is3D = mode3D
+            }
+        }
     }
 
     private func overwriteLayoutAfterConflict() {

@@ -1,5 +1,6 @@
 {
     "effectName": "Wave",
+    "summary": "A sine, triangle, square or other wave that scrolls across the model, optionally mirrored and filled below in rainbow or palette colours.",
     "properties": [
         {
             "id": "Wave_Type",

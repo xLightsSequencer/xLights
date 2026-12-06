@@ -40,6 +40,70 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  too long, flames burning too often, and smoke machines run too long without a break
     -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model offers, not a
                                  fixed three
+    -enh (dkulp)                 Automation (xlDo, MCP, Lua) can edit the open sequence live, each command one undo
+                                 step: read and write timing tracks and lyrics, add / change / move / delete many
+                                 effects at once, insert and delete layers, clear a time range, find effects by row,
+                                 type or time, look up each effect's setting keys, ranges and choices, and undo /
+                                 redo. Effects are identified by a stable id. Edits sent over the network need the
+                                 user's approval first (an edit session, optionally limited to some rows; Tools >
+                                 End Automation Edit Sessions stops it)
+    -change (dkulp)              Automation: web pages and other computers must be allowed by the user before they can
+                                 change anything, including with the older commands (Preferences > Output > API Edit
+                                 Approval: Auto, Always or Never). Programs on the same computer skip the prompt for
+                                 the older commands but need an edit session for the new live-editing ones; Never turns
+                                 the prompts off and trusts every caller, including web pages open in your browser and,
+                                 with API Access From set to "Other computers too", other computers; Auto is
+                                 recommended. A web page reaching xLights under a name that isn't this computer's own
+                                 is not answered, even for reads, until the user allows it. Browser preflight (OPTIONS) requests are no longer run as commands.
+                                 The API now accepts connections from this computer only: if you drive xLights from
+                                 another machine, set Preferences > Output > API Access From to "Other computers too"
+                                 (iPad: Settings > Automation > Access from)
+    -enh (dkulp)                 Automation can also edit song structure, sequence rows, embedded media, effect
+                                 symbols, sequence faces and tags, copy or move effects between rows, import
+                                 another sequence with a mapping (no dialog), change the sequence length, cut time out
+                                 or insert space across every row, and add, rename or remove alternate audio tracks
+    -enh (dkulp)                 Automation can show what it did: pictures of a frame or of the layout from the front,
+                                 a 3D camera or any angle (also as images over MCP), contact sheets and MP4 clips of a
+                                 time range, each light's colour, render status, and model positions and details
+    -enh (dkulp)                 Automation can set up the layout live, after you allow it: place, size and rotate
+                                 models and view objects in 3D, add, rename and delete models, groups and view objects
+                                 (such as a house mesh), set any model property, wire models to controller ports or
+                                 start channels, edit model sets, set preview backgrounds, canvas size and 2D/3D, author
+                                 submodels, faces and states, and save the layout; each change is one layout undo step
+    -enh (dkulp)                 Automation can describe each model type's settings and DMX channels, report the
+                                 layout's real-world scale from its ruler (and take feet or metres), and analyse the
+                                 music (loudness, beats, onsets, highlights) or save that as a timing track
+    -enh (dkulp)                 iPad - Optional automation API (Settings > Automation, off by default): assistants
+                                 such as Claude Desktop or Claude Code can edit the open sequence live over MCP or
+                                 xlDo, after you allow them, while xLights is on screen; it answers only on the iPad
+                                 unless Access from is set to Other computers too, and Settings shows the address
+                                 to connect to
+    -enh (dkulp)                 iPad - The automation API can also save the sequence, render it, turn output to the
+                                 lights on and off, and report the show folder, open sequence and controllers
+    -bug (dkulp)                 Moving Head pan, tilt, offsets, cycles, path scale and time offset set on the iPad
+                                 were saved under different names than the desktop uses, so each app showed the other's
+                                 values as defaults; the iPad now uses the desktop's names and older files convert on load
+    -bug (dkulp)                 The MCP server sends a valid Content-Type header and answers GET with 405, so strict
+                                 MCP clients (such as the OpenAI MCP tunnel) can connect
+    -enh (dkulp)                 The MCP server supports protocol version 2026-07-28 (server/discover)
+    -enh (dkulp)                 Automation: effects on strand node rows (Model/Strand 1/Node 3) can be read and
+                                 edited, exportClip can make an animated GIF, and describeEffect explains every
+                                 value curve type
+    -enh (dkulp)                 The MCP server supports protocol version 2025-11-25 and answers with the client's
+                                 own version when it supports it; bad tool arguments come back as a tool error
+    -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open (reload=true
+                                 does), no longer discards unsaved changes to the open sequence unless force=true,
+                                 and honours "force" / "promptIssues" in a JSON body. getOpenSequence only reports
+                                 the open sequence; it no longer opens one
+    -bug (dkulp)                 iPad - A Glediator file or VU Meter SVG chosen on the iPad was saved under a name the
+                                 render didn't read, so it was ignored. Affected sequences are repaired when opened
+    -bug (dkulp)                 iPad - A background image, brightness, transparency or fill set for the Default
+                                 preview was saved where nothing read it, so after reopening the show (on the iPad or
+                                 the desktop) the old background came back. Shows saved that way are repaired on open
+    -bug (dkulp)                 Renaming a submodel lost the effects on its row in the open sequence; the row is now
+                                 renamed with it
+    -bug (dkulp)                 iPad - Renaming a submodel left its effects on a row under the old name and didn't
+                                 update groups that list it
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
     -bug (kylegrymonprez)        Tools > Search for Show Folders found no folders: it never found the log files
                                  Also searches the logs older releases left in their previous locations
@@ -58,6 +122,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (derwin12)              Files saved to a show folder on a NAS / network share are no longer marked hidden
     -bug (derwin12)              Batch Render's Last Render Date shows the right date for sequences in show
                                  subfolders when a separate FSEQ folder is set
+    -bug (derwin12)              macOS: FPP Connect opens much faster with a large number of sequences
     -enh (dkulp)                 Live collaboration (beta, off by default): host or join a session on the local
                                  network and edit one sequence together (File > Collaborate)
     -enh (dkulp)                 iPad - Live collaboration (beta, off by default): host a sequence or join one from
@@ -105,6 +170,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  faster, and falls back to the CPU if the GPU fails
     -enh (derwin12)              Controller spreadsheet exports can include start / end NULL pixels as their own
                                  cells before / after each model (new "Model NULL Pixels" field; always on for iPad)
+    -bug (dkulp)                 House Preview and its video export drew Solid / Blended Circle pixels at the size
+                                 the preview had when it first drew them, so they could be tiny (or too big) after
+                                 the preview was resized or exported at another size. Circle pixels now scale with
+                                 the preview like Square / Smooth pixels and are the same size as them
+    -bug (dkulp)                 Windows/Linux: fix a possible crash when a Shader effect is edited while it is
+                                 rendering
 
 2026.21  November 24, 2026
 

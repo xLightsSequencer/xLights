@@ -452,6 +452,14 @@ bool ModelManager::RenameSubModel(const std::string& oldName, const std::string&
         }
     }
 
+    // The submodel's sequence row follows, or its effects stay on a row no
+    // submodel has (and the editors drop rows they don't recognise).
+    const size_t so = on.find('/');
+    const size_t sn = nn.find('/');
+    if (_renderContext != nullptr && so != std::string::npos && sn != std::string::npos && on.substr(0, so) == nn.substr(0, sn)) {
+        ElementEdits::RenameSubModelRows(_renderContext->GetSequenceElements(), on.substr(0, so), { { on.substr(so + 1), nn.substr(sn + 1) } });
+    }
+
     return changed;
 }
 

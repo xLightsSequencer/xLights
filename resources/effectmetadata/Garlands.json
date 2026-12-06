@@ -1,5 +1,6 @@
 {
     "effectName": "Garlands",
+    "summary": "Rows of drooping garland shapes that stack up, down, left or right across the model in the palette colours.",
     "properties": [
         {
             "id": "Garlands_Type",

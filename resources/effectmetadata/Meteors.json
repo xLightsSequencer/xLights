@@ -1,5 +1,6 @@
 {
     "effectName": "Meteors",
+    "summary": "A shower of meteors with fading tails moving down, up, left, right, or into or out of the centre, in rainbow or palette colours.",
     "properties": [
         {
             "id": "Meteors_Type",

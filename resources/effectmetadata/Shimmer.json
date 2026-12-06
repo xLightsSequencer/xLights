@@ -1,5 +1,6 @@
 {
     "effectName": "Shimmer",
+    "summary": "Flashes the whole model on and off in the palette colour, optionally a different random palette colour for each pixel.",
     "properties": [
         {
             "id": "Shimmer_Duty_Factor",

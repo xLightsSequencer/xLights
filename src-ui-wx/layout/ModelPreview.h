@@ -137,6 +137,7 @@ public:
     const xlColor& GetLabelColor() const { return _labelColor; }
 
     double calcPixelSize(double i) override;
+    double calcWorldPixelSize(double i) override;
     double getViewScale() const override;
     double getBackingScaleFactor() const override;
 

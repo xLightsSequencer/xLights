@@ -1,5 +1,6 @@
 {
     "effectName": "Morph",
+    "summary": "A coloured line that moves from a start position to an end position across the model (each set by two points), with a head and fading tail; can repeat.",
     "properties": [
         {
             "id": "Morph_LineEditor",
@@ -230,7 +231,8 @@
             "type": "string",
             "controlType": "custom",
             "default": "",
-            "description": "Preset start/end point configurations (Full or Single Sweep in each direction) that write predefined values into all eight X/Y coordinate fields at once. Selection resets to blank after the preset is applied."
+            "description": "Preset start/end point configurations (Full or Single Sweep in each direction) that write predefined values into all eight X/Y coordinate fields at once. Selection resets to blank after the preset is applied.",
+            "serializedSettings": []
         },
         {
             "id": "Morph_Swap",
@@ -238,7 +240,8 @@
             "type": "string",
             "controlType": "custom",
             "default": "",
-            "description": "Swap the start and end X/Y coordinate values (and any active value curves) so the morph plays in reverse."
+            "description": "Swap the start and end X/Y coordinate values (and any active value curves) so the morph plays in reverse.",
+            "serializedSettings": []
         }
     ],
     "groups": [

@@ -1,5 +1,6 @@
 {
     "effectName": "Text",
+    "summary": "Shows text (typed, from a file or from a lyric track) that scrolls or moves across the model in a chosen font.",
     "properties": [
         {
             "id": "Text",
@@ -15,7 +16,17 @@
             "description": "Path to a text file whose contents are displayed instead of the text field. Each line in the file is treated as a separate text line. Disabled when the Text field above is non-empty.",
             "type": "string",
             "controlType": "custom",
-            "default": ""
+            "default": "",
+            "serializedSettings": [
+                {
+                    "key": "E_FILEPICKERCTRL_Text_File",
+                    "label": "From File",
+                    "type": "file",
+                    "control": "filepicker",
+                    "default": "",
+                    "description": "A text file whose lines are shown instead of E_TEXTCTRL_Text; used only when E_TEXTCTRL_Text is empty."
+                }
+            ]
         },
         {
             "id": "Text_LyricTrack",
@@ -62,6 +73,16 @@
                 "10-12x12 Thin Vertical",
                 "12-15x15 Bold",
                 "12-15x15 Bold Vertical"
+            ],
+            "serializedSettings": [
+                {
+                    "key": "E_CHOICE_Text_Font",
+                    "label": "XL Font",
+                    "type": "enum",
+                    "control": "choice",
+                    "default": "Use OS Fonts",
+                    "description": "An xLights bitmap font, or 'Use OS Fonts' to use E_FONTPICKER_Text_Font."
+                }
             ]
         },
         {

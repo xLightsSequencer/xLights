@@ -125,6 +125,7 @@ class aiBase;
 class BaseSerializingVisitor;
 class ShowFileWatcher;
 class DesktopCollab;
+class DesktopAutomationConsent;
 namespace ShowFileLiveMerge { class Incoming; struct LocalFile; struct Applied; }
 namespace Collab { struct LayoutFiles; struct LayoutApplied; }
 class CopyFormat1;
@@ -484,6 +485,10 @@ public:
     ShowFileConflict AskShowFileConflict(const std::vector<std::string>& paths, bool canMerge, wxWindow* parent);
     void ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSaveMerge::SaveReport& report);
     void ReloadMergedLayoutSections(pugi::xml_node root, const std::set<std::string>& sections);
+    // Brings the previews up to the layout settings just reloaded into
+    // _xmlSettings (canvas size, the Default background, and the 2D/3D mode
+    // when it changed). Marks nothing unsaved.
+    void ApplyLayoutSettingsToPreviews(bool modeChanged);
     // Writes the controllers file through SaveShowFiles.
     bool WriteNetworksFile(wxWindow* parent = nullptr);
     bool IsNonInteractiveSave() const;
@@ -648,6 +653,7 @@ public:
 
     // Live collaboration (app-shell/Collaboration.cpp).
     DesktopCollab* GetCollab() { return _collab.get(); }
+    DesktopAutomationConsent* GetAutomationConsent() { return _automationConsent.get(); }
     // Why the open sequence's settings can't be changed now; empty when they can.
     std::string SequenceSettingsFreezeReason() const;
     // Why `action` ("upload to controllers") is refused here: only the
@@ -666,6 +672,13 @@ public:
     // Brings memory from `current` to `target` (collaboration session
     // layout commit). False when it can't be done now (try again later).
     bool ApplySessionLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, Collab::LayoutApplied& out);
+    // Automation layout edits (SeqAutomationLayout): the same apply as a
+    // collaboration commit, but as this user's own edit (marked unsaved, so a
+    // live-layout session proposes it), and why the layout can't be changed now.
+    bool ApplyAutomationLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why);
+    std::string AutomationLayoutBusyReason();
+    bool SaveLayoutForAutomation(std::string& why);
+    void PushAutomationLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after);
 
 
     bool ImportLMS(pugi::xml_document &doc, const wxFileName &filename);
@@ -1313,7 +1326,11 @@ public:
     std::unique_ptr< wxTaskBarIcon > _taskBarIcon;
 
     HttpServer* _automationServer = nullptr;
+    std::atomic<int> _automationRequestsInFlight{ 0 };      // requests being served; the listener isn't replaced meanwhile
+    bool _automationRestartPending = false;   // a listener change arrived during one
     int _xFadePort = 0;
+    int _automationApproval = 0; // AutomationApproval
+    bool _automationAllowNetwork = false; // listen on every interface, not just this computer
 
     [[nodiscard]] bool IsRenderBell() const { return _renderBellEnabled; }
     void SetRenderBell(bool b) { _renderBellEnabled = b; }
@@ -1321,8 +1338,12 @@ public:
     void SetPasteAsLayers(bool b) { _pasteAsLayers = b; }
 	[[nodiscard]] bool IsIgnoreVendorModelRecommendations() const { return _ignoreVendorModelRecommendations; }
     void StartAutomationListener();
+    void BeginAutomationRequest();
+    void EndAutomationRequest();
     [[nodiscard]] bool ProcessHttpRequest(HttpConnection& connection, HttpRequest& request);
     [[nodiscard]] bool ProcessMCPRequest(HttpConnection& connection, HttpRequest& request);
+    bool AutomationSaveSequence(const std::string& path, std::string& why);
+    bool AutomationRenderAll(bool highDefinition, std::string& why);
     [[nodiscard]] bool ProcessAutomation(std::vector<std::string>& paths,
                            std::map<std::string, std::string> &params,
                            const std::function<bool(const std::string &msg,
@@ -1330,6 +1351,9 @@ public:
                                                     int responseCode,
                                                     bool msgIsJSON)> &sendResponse);
     [[nodiscard]] std::string ProcessxlDoAutomation(const std::string& msg);
+    // The access-control-allow-origin value for a reply to the caller marked in
+    // `params` (see MarkAutomationCaller), or "" for none.
+    [[nodiscard]] std::string AutomationCorsOrigin(const std::map<std::string, std::string>& params, const std::string& cmd);
     [[nodiscard]] std::string FindSequence(const std::string& seq);
 
     void CollectUserEmail();
@@ -1418,6 +1442,10 @@ public:
 
     int XFadePort() const { return _xFadePort; }
     void SetXFadePort(int i);
+    int AutomationApprovalMode() const { return _automationApproval; }
+    void SetAutomationApprovalMode(int mode);
+    bool AutomationAllowNetwork() const { return _automationAllowNetwork; }
+    void SetAutomationAllowNetwork(bool allow);
 
     bool E131Sync() const {return me131Sync;}
     void SetE131Sync(bool b);
@@ -1691,6 +1719,7 @@ public:
     std::unique_ptr<ShowFileWatcher> _showFileWatcher;
     // Live collaboration (app-shell/Collaboration.cpp).
     std::unique_ptr<DesktopCollab> _collab;
+    std::unique_ptr<DesktopAutomationConsent> _automationConsent;
     // Menu help texts as built, put back once a session no longer refuses
     // the item (UpdateLayoutLockState shows the refusal in their place).
     std::map<wxMenuItem*, wxString> _unlockedMenuHelp;
@@ -1859,6 +1888,8 @@ public:
     void ReplaceModelWithModelFixGroups(const std::string& oldModel, const std::string& newModel);
     bool EnsureSequenceElementsAreOrderedCorrectly(const std::string ModelName, std::vector<std::string>& submodelOrder);
     void UpdateSequenceLength();
+    SequenceFile* GetOpenSequenceFile() override { return CurrentSeqXmlFile; }
+    void OnSequenceSettingsChanged(bool duration, bool altTracks) override;
 
     void SetSequenceEnd(int ms);
     void SetFrequency(int frequency);
@@ -2114,6 +2145,9 @@ public:
     // Drops the selected effect and the effect panel's hold on it without
     // touching playback; for changes (undo/redo, merges) that can delete it.
     void ClearEffectSelectionForDocumentChange();
+    // After an edit that may have removed effects (collaboration, automation): drops the settings panel's effect if it is gone.
+    void ClearEffectSelectionIfRemoved();
+    void ReloadSelectedEffectPanels();
     // The next settings-panel change to the selected effect starts a new undo step.
     void EndPanelEditBurst() { _panelEditCoalescer.EndBurst(); }
     // The next effect panel change joins the undo step just recorded (a

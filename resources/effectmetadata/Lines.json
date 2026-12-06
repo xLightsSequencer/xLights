@@ -1,5 +1,6 @@
 {
     "effectName": "Lines",
+    "summary": "Lines between bouncing points that move around the model, each in the next palette colour, with optional fading trails.",
     "properties": [
         {
             "id": "Lines_Objects",

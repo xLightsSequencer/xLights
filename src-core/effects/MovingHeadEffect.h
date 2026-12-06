@@ -64,6 +64,7 @@ public:
     // single DmxMovingHead/DmxMovingHeadAdv model (ModelGroup placements keep
     // all 8 slots, one per fixture, and are left untouched).
     static void RemapSingleFixtureSettings(SettingsMap& settings, const Model* model);
+    static void MigrateSliderKeys(SettingsMap& settings);
 
     // Panel-time snapshot helper (NOT used by Render/RenderMovingHead): computes where a
     // single head (loc, 1-based fixture slot matching "Heads:" command indices) would sit

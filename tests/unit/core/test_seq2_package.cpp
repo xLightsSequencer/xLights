@@ -433,6 +433,15 @@ TEST_CASE("FixAndImportMedia of a model Faces effect imports into the target lay
     CHECK(f.pkg->ModelsChanged());
 }
 
+TEST_CASE("With layout face imports off, a model Faces effect leaves the layout alone", "[seq2][package]") {
+    ImportFixture f(true, true);
+    f.pkg->SetImportFacesToLayout(false);
+    auto* e = f.SrcEffect("Faces", "E_CHOICE_Faces_FaceDefinition=Happy");
+    f.Import(e);
+    CHECK(f.tgtModel->GetFaceInfo().count("Happy") == 0);
+    CHECK_FALSE(f.pkg->ModelsChanged());
+}
+
 TEST_CASE("ConvertIncompatibleVideos reports failed transcodes and converts gifs", "[seq2][package]") {
     TempDir d;
     HeadlessRenderContext ctx;

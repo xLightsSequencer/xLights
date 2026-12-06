@@ -328,6 +328,7 @@ typedef void (^XLFPPAuthPromptHandler)(NSString* host,
                                         XLFPPAuthPromptCompletion completion);
 
 NSString* const XLLayoutLockChangedNotification = @"XLLayoutLockChangedNotification";
+NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChangedNotification";
 
 @synthesize lastClassificationTimeStep = _lastClassificationTimeStep;
 
@@ -338,6 +339,11 @@ NSString* const XLLayoutLockChangedNotification = @"XLLayoutLockChangedNotificat
         _context->_layoutLockChanged = []() {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [[NSNotificationCenter defaultCenter] postNotificationName:XLLayoutLockChangedNotification object:nil];
+            });
+        };
+        _context->_sequenceSettingsChanged = []() {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter] postNotificationName:XLSequenceSettingsChangedNotification object:nil];
             });
         };
     }
@@ -6784,13 +6790,14 @@ static void repointSequenceFaceReferences(iPadRenderContext* ctx,
     std::string oldStd = oldName.UTF8String;
     std::string newStd = Model::SafeModelName(newName.UTF8String);
     if (newStd.empty() || oldStd == newStd) return NO;
-    Model* sm = parent->GetSubModel(oldStd);
-    if (!sm) return NO;
+    if (!parent->GetSubModel(oldStd)) return NO;
     if (parent->GetSubModel(newStd)) return NO; // collision
     _context->AbortRender(5000);
-    sm->name = newStd;
-    parent->IncrementChangeCount();
-    _context->MarkLayoutModelDirty(std::string(parentName.UTF8String));
+    const std::string parentStd = parentName.UTF8String;
+    if (!parent->RenameSubModel(oldStd, newStd)) return NO;
+    // Groups listing "Model/Old" and the submodel's sequence row follow.
+    _context->GetModelManager().RenameSubModel(parentStd + "/" + oldStd, parentStd + "/" + newStd);
+    _context->MarkLayoutModelDirty(parentStd);
     return YES;
 }
 
@@ -11854,6 +11861,11 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     return _context->UndoLastLayoutChange() ? YES : NO;
 }
 
+- (NSString*)layoutUndoMessage {
+    if (!_context || _context->LayoutUndoMessage().empty()) return nil;
+    return [NSString stringWithUTF8String:_context->LayoutUndoMessage().c_str()];
+}
+
 - (BOOL)canUndoLayoutChange {
     if (!_context) return NO;
     return _context->CanUndoLayoutChange() ? YES : NO;
@@ -12767,6 +12779,26 @@ std::string buildXccDocument(const std::string& serialised) {
         [out addObject:[NSString stringWithUTF8String:s.c_str()]];
     }
     return out;
+}
+
+- (uint64_t)effectUidForRow:(int)rowIndex atIndex:(int)effectIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return 0;
+    Effect* e = layer->GetEffect(effectIndex);
+    return e ? (uint64_t)e->GetUid() : 0;
+}
+
+- (nullable NSArray<NSNumber*>*)locationOfEffectUid:(uint64_t)uid {
+    if (uid == 0 || !_context->IsSequenceLoaded()) return nil;
+    const int rows = _context->GetSequenceElements().GetRowInformationSize();
+    for (int r = 0; r < rows; ++r) {
+        auto* layer = [self effectLayerForRow:r];
+        if (!layer) continue;
+        for (int i = 0; i < layer->GetEffectCount(); ++i) {
+            if ((uint64_t)layer->GetEffect(i)->GetUid() == uid) return @[ @(r), @(i) ];
+        }
+    }
+    return nil;
 }
 
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex {

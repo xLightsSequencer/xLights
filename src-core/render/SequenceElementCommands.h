@@ -248,10 +248,12 @@ private:
 };
 
 // Replaces the song structure (every view and its regions). Which view is
-// active is per-user and is kept, clamped to the new view count.
+// active is per-user and is kept, clamped to the new view count, unless the
+// command names one. That choice is local: Serialize leaves it out, so
+// other collaborators keep their own.
 class SetSongStructureCommand : public SequenceCommand {
 public:
-    explicit SetSongStructureCommand(std::vector<SongStructureView> views);
+    explicit SetSongStructureCommand(std::vector<SongStructureView> views, std::optional<int> activeView = std::nullopt);
     CommandType Type() const override { return CommandType::SetSongStructure; }
     CommandResult Validate(const SequenceElements& seq, ApplyMode mode = ApplyMode::Strict) const override;
     void Serialize(nlohmann::json& out) const override;
@@ -264,6 +266,40 @@ protected:
 
 private:
     std::vector<SongStructureView> _views;
+    std::optional<int> _activeView;
+};
+
+// One alternate audio track of a SetSequenceSettingsCommand: the file and
+// the user's short name ("" = the automatic "TrackN").
+struct AltTrackSetting {
+    std::string path;
+    std::string shortname;
+    bool operator==(const AltTrackSetting&) const = default;
+};
+
+// Changes the open sequence's settings that live in its sequence file rather
+// than in the elements: the duration and/or the whole list of alternate
+// audio tracks (an absent part is left alone). It reaches the file through
+// RenderContext::GetOpenSequenceFile and tells the host through
+// OnSequenceSettingsChanged, so the timeline and render buffer follow on
+// apply, undo, redo and a collaborator's commit. It names no row.
+class SetSequenceSettingsCommand : public SequenceCommand {
+public:
+    SetSequenceSettingsCommand(std::optional<int> durationMS, std::optional<std::vector<AltTrackSetting>> altTracks);
+    CommandType Type() const override { return CommandType::SetSequenceSettings; }
+    CommandResult Validate(const SequenceElements& seq, ApplyMode mode = ApplyMode::Strict) const override;
+    void Serialize(nlohmann::json& out) const override;
+    std::unique_ptr<SequenceCommand> Clone() const override;
+
+    const std::optional<int>& GetDurationMS() const { return _durationMS; }
+    const std::optional<std::vector<AltTrackSetting>>& GetAltTracks() const { return _altTracks; }
+
+protected:
+    std::unique_ptr<SequenceCommand> ApplyImpl(SequenceElements& seq, ApplyMode mode, CommandResult* result) override;
+
+private:
+    std::optional<int> _durationMS;
+    std::optional<std::vector<AltTrackSetting>> _altTracks;
 };
 
 // Sets whether a model, submodel, strand or timing row is left out of
@@ -428,13 +464,23 @@ bool SetTagPosition(SequenceElements& seq, int tag, int positionMS, bool recordU
 // anything changed.
 bool EditSequenceFaces(SequenceElements& seq, const std::function<void(SequenceFaces&)>& edit, bool recordUndo = true);
 // Runs `edit` on the song structure, then records the change as a
-// SetSongStructureCommand. Returns true if anything changed.
-bool EditSongStructure(SequenceElements& seq, const std::function<void(SongStructureManager&)>& edit, bool recordUndo = true);
+// SetSongStructureCommand. Returns true if anything changed. The active view
+// is per-user state, so a change to it alone is not an edit unless
+// `includeActiveView`, which also makes undo and redo restore it.
+bool EditSongStructure(SequenceElements& seq, const std::function<void(SongStructureManager&)>& edit, bool recordUndo = true,
+                       bool includeActiveView = false);
 bool SetRenderDisabled(SequenceElements& seq, Element* element, bool disabled, bool recordUndo = true);
 // Follows a model renamed in the layout: renames its element, if the
 // sequence has one. The layout rename itself is not undoable from the
 // sequence, so callers pass recordUndo=false.
 bool RenameModel(SequenceElements& seq, const std::string& oldName, const std::string& newName, bool recordUndo = true);
+// Follows submodels of `model` renamed in the layout (old name -> new name):
+// renames their rows so the effects stay with them. A row already holding a
+// new name (left by a submodel removed earlier) is dropped when empty; when it
+// has effects that rename is skipped. Like the layout rename it is not a
+// sequence undo step. Returns the renames done.
+std::vector<std::pair<std::string, std::string>> RenameSubModelRows(SequenceElements& seq, const std::string& model,
+                                                                    const std::vector<std::pair<std::string, std::string>>& renames);
 
 } // namespace ElementEdits
 

@@ -59,6 +59,8 @@ public:
 
 	// listening port
 	int           Port;
+	// listen on the loopback interface only (127.0.0.1), not on every interface
+	bool          LocalOnly = false;
 	// default server directory
 	wxString      DefaultDirectory;
 	// list of predefined documents
@@ -179,6 +181,16 @@ public:
 
 	inline wxString operator[](int index) const
 	{ return Item(index); }
+
+	// Drops every header with this name.
+	void Remove(const wxString &key)
+	{
+		for (size_t i = Count(); i-- > 0;)
+		{
+			if (Item(i)._key == key)
+				RemoveAt(i);
+		}
+	}
 
 	wxString operator[](const wxString &key) const
 	{

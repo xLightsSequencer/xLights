@@ -35,7 +35,11 @@ pugi::xml_node FindByName(pugi::xml_node parent, std::string_view tag, std::stri
 // "Name") as `a`; true when `a` has neither.
 bool SameName(pugi::xml_node a, pugi::xml_node b);
 
-void SetAttribute(pugi::xml_node node, const char* name, const std::string& value);
+// An XML name pugixml can write unescaped: [A-Za-z_][A-Za-z0-9_.-]*. Attribute
+// names are not escaped on output, so anything else could inject markup.
+bool IsValidAttributeName(std::string_view name);
+// False, and nothing written, when `name` is not a valid attribute name.
+bool SetAttribute(pugi::xml_node node, const char* name, const std::string& value);
 
 // --- values -----------------------------------------------------------------
 

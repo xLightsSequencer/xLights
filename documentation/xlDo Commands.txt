@@ -16,11 +16,15 @@ GET /openSequence - returns the currently open sequence
 
 GET /openSequence/My%20Sequence.xsq - opens the "My Sequence.xsq" sequence
     Can have optional query params of:
-    force=true to force opening even if a current sequence is open
+    force=true to open it even if the open sequence has unsaved changes (they are discarded);
+        without it, that case is refused with 409
+    reload=true to reload the sequence from disk when it is already the open one
     promptIssues=true to prompt for any issues during opening
 
 POST /openSequence - opens a sequence, the payload needs to be application/json:
-    {"seq":"My Sequence.xsq", "promptIssues":true|false, "force":true|false}
+    {"seq":"My Sequence.xsq", "promptIssues":true|false, "force":true|false, "reload":true|false}
+
+getOpenSequence only reports the open sequence; it never opens one.
 
 GET /renderAll - renders the open sequence
     {"highdef":"false|true"}
@@ -82,7 +86,8 @@ GET /cleanupFileLocations
     cleans up file locations in layout and any open sequence. You must save both the sequence and the layout to ensure it isnt lost.
 
 GET /saveLayout
-    saves the layout and controller settings
+    saves the layout and controller settings. Programs on this computer need no edit session;
+    web pages and other computers need an approved session with "layout": true.
 
 GET /uploadController
 GET /uploadFPPConfig
@@ -108,12 +113,28 @@ POST /xlDoAutomation - runs one of the command JSON's below.
 POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aware
     AI clients/agents. This is the stateless flavor of MCP's "Streamable HTTP"
     transport: send one JSON-RPC 2.0 request, get one JSON-RPC 2.0 response, no
-    session id and no server-initiated SSE stream. Supported methods: initialize,
-    ping, tools/list, tools/call. tools/list returns a generic "xlights_command"
+    session id and no server-initiated SSE stream. Protocol versions 2026-07-28,
+    2025-11-25, 2025-06-18 and 2025-03-26. Older clients use initialize, ping,
+    tools/list and tools/call. 2026-07-28 clients use server/discover, tools/list and
+    tools/call, carrying the version and client capabilities in params._meta and the
+    MCP-Protocol-Version / Mcp-Method / Mcp-Name headers: a missing or mismatched
+    header gets 400 (-32020), an unsupported version 400 (-32022), an unknown method
+    404 (-32601). The four effect tools get/set/add/deleteEffect are deprecated in
+    favour of getEffect, findEffects and editEffects. tools/list returns a generic "xlights_command"
     tool (cmd + params, covering every command in this file) plus convenience
     tools for the most common commands (getVersion, openSequence, saveSequence,
     closeSequence, renderAll, getModels, getControllers, get/set/add/deleteEffect,
-    lightsOn/lightsOff). See src-ui-wx/automation/xLightsMCPServer.cpp.
+    lightsOn/lightsOff), and every live sequence-editing command below. The
+    protocol handling is shared with the iPad (src-core/render/AutomationService.cpp);
+    the desktop's tool list is in src-ui-wx/automation/xLightsMCPServer.cpp.
+
+    getVersion, getShowFolder, getOpenSequence, getControllers, saveSequence,
+    renderAll and lightsOn/lightsOff are shared commands, so the iPad answers them
+    too. saveSequence, renderAll and lightsOn/lightsOff need an edit session from
+    web pages and other computers (scripts and programs on this computer need
+    none), and they may only save under a name inside the show folder. On the iPad
+    renderAll starts the render and replies "finished": false; poll
+    getRenderStatus until it is done.
 
 
 WARNING:  This is extremely experimental and will likely be replaced with a proper REST
@@ -413,6 +434,12 @@ Command
 Response
     {"res":200, "controllers":[ "192.168.1.205","192.168.1.100"]}
 
+Deprecated: getEffectIDs, getEffectSettings, setEffectSettings, addEffect and deleteEffect keep
+working for existing scripts, but address an effect by its position in a layer, which changes as
+effects are added. New code should use the live sequence-editing commands (getEffect, findEffects,
+editEffects; see "Live sequence editing" below), which use stable effect ids and make each batch
+one undo step.
+
 Get List of all the Effect IDs by Layer for a model.
 Command
     {"cmd":"getEffectIDs", "model":"model name"}
@@ -592,3 +619,467 @@ Command
 	{"cmd":"getFseqDirectory"}
 Response
     {"res":200, "folder":"C:\ShowFolder"}
+
+Live sequence editing
+=====================
+These commands read and edit the open sequence. Each edit command is one undo step (it shows in
+Edit > Undo, with the "label" you pass or a default), redraws the grid and renders what changed, and is
+all-or-nothing: if any part fails nothing changes. They are also MCP tools (POST /mcp, tools/list gives
+each one's JSON schema). Arguments may be nested JSON (arrays, objects).
+
+Network access
+    By default the automation port listens on 127.0.0.1 only, so only programs on this computer can
+    reach it. Preferences > Output > API Access From > "Other computers too" listens on every
+    interface (other computers then need approval to make changes; see below).
+
+Approval
+    Preferences > Output > API Edit Approval decides who needs the user's approval to make changes:
+      Auto (default)  web pages and other computers for everything that changes anything; programs
+                      on this computer only for the live-editing commands below (they need an
+                      edit session) and not for the older commands
+      Always          every caller outside xLights, for everything
+      Never           turns the prompts off: no caller is asked
+    Never trusts every caller, including any web page open in your browser and, with API Access From
+    set to "Other computers too", other computers: they can run the older commands (addEffect, runScript,
+    uploads, openSequence with a path...) and read the replies. Auto is recommended. Never does not
+    widen file access for the live-editing commands (their file paths stay limited to programs on this
+    computer).
+    Scripts run inside xLights (Lua, Python) never need it.
+
+    A web page is recognised by the Origin / Sec-Fetch-* headers browsers add (a page can't remove
+    them) or a Host header that isn't localhost / 127.0.0.1 / [::1]; another computer by its address.
+    A request that reaches this computer under another Host name (a page that pointed its own domain
+    at 127.0.0.1) is not answered at all, reads included, until the user allows that caller (except
+    getVersion, requestEditSession and getEditSession): it would otherwise be able to read the replies.
+
+    Older commands (addEffect, saveSequence, render, upload, runScript...): when the caller needs
+    approval, every command that does more than report state (getVersion, getModels, getModel,
+    getViews, getControllers..., getEffectIDs, getEffectSettings, getOpenSequence, getShowFolder,
+    getMedia...) answers 403 and xLights asks the user to allow that caller. Retry after they allow
+    it. Allowing lasts until Tools > End Automation Edit Sessions or 30 idle minutes; after the user
+    declines, xLights doesn't ask about that caller again for 10 minutes. A page xLights can't tell
+    apart from others (a sandboxed frame or local file, Origin "null", or a browser request with no
+    Origin) is never asked about: serve it from its own address.
+
+    Callers that need approval can't name files outside the show folder: media names, face images
+    and effect or symbol file settings must be relative, without "..", and a file xLights will read
+    must be embedded media or exist under the show folder or a media folder. Programs on this
+    computer can name any file. A browser request from another computer with no Origin (a link or
+    picture on some page there) is treated like the pages above: it never shares that computer's
+    approval. After the user declines an edit-session request from a web page or another computer,
+    a new request from it is refused (403) for 10 minutes, and at most 2 requests per caller (8 in
+    all) wait at once.
+
+    While the user is in the middle of an edit (dragging an effect) or undo is replaying, commands
+    that change the sequence answer 503; retry shortly. If an edit fails and undoing its partial
+    change also fails, the reply is a 500 saying the sequence may be partly changed.
+
+    CORS: replies are readable by a web page only once it is allowed (getVersion, requestEditSession
+    and getEditSession always are, so a page can ask). With approval set to Never every reply carries
+    access-control-allow-origin: *. OPTIONS preflights are answered and never run as a command.
+
+Edit sessions
+    Unless approval is set to Never, every command below that changes the sequence or layout needs an
+    edit session when it comes over the network (REST, xlDoAutomation, MCP), even from a program on this
+    computer, so an assistant asks before editing. (Scripts run inside xLights need none.) A caller the user allowed as a whole needs no session.
+    {"cmd":"requestEditSession","client":"Claude","purpose":"Align the arches","rows":["Arch 1","Arch 2"]}
+        -> {"request":"<id>","status":"pending"}; xLights asks the user. "rows" (optional) limits the session.
+    {"cmd":"getEditSession","request":"<id>"}
+        -> status pending | approved | denied | expired; when approved, "session":"<token>".
+    Then pass "session":"<token>" with each edit. Without it the edit answers 401.
+    {"cmd":"endEditSession","session":"<token>"}
+    A session ends when the user picks Tools > End Automation Edit Sessions, the sequence closes, the
+    client ends it, or after 30 idle minutes. A row-limited session can't change other rows (409) and
+    can't use undo / redo.
+
+Conventions
+    Times are milliseconds and snap to the sequence's frames unless "snap":false.
+    Rows are full names: "Arch 1", "Arch 1/Left" (submodel), "Arch 1/Strand 2", or a timing track name.
+    A strand's per-node layers are rows too: "Arch 1/Strand 1/Node 3" (N counts from 1, as the
+    sequencer's row heading shows; a node the model named is also found as "Arch 1/Strand 1/<name>").
+    A node row has exactly one layer (0). Use it as "row" in editEffects (add, move) and clearTimeRange,
+    and in "rows" of findEffects (or search the selected strands' nodes with "includeNodes":true);
+    effect uids on node rows work in getEffect and editEffects. getRows lists node rows only with
+    "includeNodes":true (nodes with effects, or every node with allSubRows). Layer commands refuse
+    them, and an edit session can't be limited to a node row (name the strand instead).
+    Layers are 0-based, 0 = top.
+    Effects (and timing marks) are identified by "uid", a decimal string that stays the same for the
+    effect's life (sorting, moves, undo). The older "id" of getEffectIDs is a position and changes
+    whenever the layer changes; getEffectIDs now also returns "uids", and getEffectSettings,
+    setEffectSettings and deleteEffect accept "uid".
+    settings / palette: {"E_SLIDER_Bars_BarCount":"4"} or the native "k=v,k2=v2" string.
+    Errors: 400 bad arguments, 404 not found, 409 refused (locked, overlap, collaboration rules),
+    503 no sequence open. "msg" says what to change.
+
+Query
+    {"cmd":"getSequenceSummary"}            rows (with type, layers, effect count), effect types, timing tracks
+    {"cmd":"getRows","allSubRows":true}
+    {"cmd":"findEffects","rows":["Arch 1"],"types":["Bars"],"start":0,"end":30000,
+     "include":["settings","palette","colors"],"limit":2000,"offset":0}
+        also: rowPrefix, includeSubRows, layers, settingsMatch, includeTiming. Returns effects, total, truncated.
+    {"cmd":"getEffect","uid":"123"}
+
+Timing tracks
+    {"cmd":"getTimingTracks"}
+    {"cmd":"getTimingMarks","track":"Lyrics","layer":1,"start":0,"end":10000}
+    {"cmd":"addTimingTrack","name":"Bars","marks":[{"start":0,"end":2000,"label":"1"}]}
+        "lyrics":true makes a phrase/word/phoneme track; "layerMarks":[[...],[...]] fills several
+        layers; "ifExists":"error"|"replace"|"unique".
+    {"cmd":"setTimingMarks","track":"Lyrics","layer":0,"start":10000,"end":12000,"marks":[...]}
+        replaces the marks of one layer (in the window, if given).
+    {"cmd":"breakdownLyrics","track":"Lyrics","start":0,"end":30000}
+        rebuilds words from phrases and phonemes from words.
+    {"cmd":"renameTimingTrack","track":"Bars","name":"Bars 4/4"}
+        also updates effects that name the track; in a session limited to some rows, refused when
+        effects outside those rows use it.
+    {"cmd":"deleteTimingTrack","track":"Bars"}
+
+Batch effect edits
+    {"cmd":"editEffects","label":"Chorus","onOverlap":"error","atomic":true,"ops":[
+        {"op":"add","ref":"a","row":"Matrix","layer":"auto","name":"Pictures","start":1000,"end":2000,
+         "settings":{...},"palette":{...}},
+        {"op":"update","uid":"123","palette":{"C_BUTTON_Palette1":"#0000FF"}},
+        {"op":"update","ref":"a","start":900},
+        {"op":"move","uid":"124","row":"Arch 2","layer":1,"start":3000,"end":4000},
+        {"op":"delete","uid":"125"},
+        {"op":"setRenderDisabled","uid":"126","value":true},
+        {"op":"setLocked","uid":"127","value":false}]}
+        update merges settings/palette keys (null removes one; "replace":true replaces the whole map).
+        layer "auto" = the top layer where the effect fits. onOverlap: "error", "skip" or "trim" (clears
+        the window first). A move to another row/layer gives the effect a new uid ("uid", "oldUid").
+        Returns one result per op.
+    {"cmd":"undo","steps":1}   {"cmd":"redo"}   {"cmd":"getUndoState"}
+
+Effect settings (these need no edit session or open sequence)
+    {"cmd":"listEffectTypes"}
+        -> "effects": every effect type with a short "summary" of what it looks like; "panels": Buffer, Color and
+        Blending, the settings every effect also has (Buffer / Blending keys go in "settings", Color's
+        C_ keys in "palette").
+    {"cmd":"describeEffect","name":"Bars"}
+        The settings of one effect type or panel (name case and spaces don't matter: "colorwash"),
+        each with the exact key to use in editEffects, label, type, default, min / max, choice
+        "options", "valueCurve" (its key and range) and a description; plus "rules" (when a key
+        matters, by the value of another key), "notes" and "formats" (value, colour, value-curve and
+        colour-curve strings, with examples). A slider with "decimal":true takes the number as shown
+        ("E_TEXTCTRL_Bars_Cycles":"1.5"); one with only "divisor" takes an integer, the shown number
+        times the divisor ("B_SLIDER_Zoom":"15" = 1.5x). "row":"Arch 1" also lists that model's own
+        choices (states, faces, render styles, node names); timing-track choices list the open
+        sequence's tracks.
+        e.g. {"key":"E_SLIDER_Bars_BarCount","label":"Palette Rep","type":"int","min":1,"max":5,
+              "default":1,"valueCurve":{"key":"E_VALUECURVE_Bars_BarCount","min":1,"max":5}, ...}
+
+Layers
+    {"cmd":"getLayers","row":"Matrix"}
+    {"cmd":"insertLayer","row":"Matrix","index":0,"count":1}
+    {"cmd":"deleteLayer","row":"Matrix","index":2,"ifNotEmpty":"error"}
+    {"cmd":"setLayerName","row":"Matrix","index":0,"name":"Story"}
+    {"cmd":"clearTimeRange","rows":["Matrix"],"layers":"all","start":10000,"end":20000,"mode":"trim"}
+        mode "trim" deletes effects inside, trims those crossing an edge and splits one spanning the
+        window; "overlapping" deletes anything touching it; "inside" only what is entirely inside.
+        Locked effects are skipped unless "includeLocked":true.
+
+Seeing the show (these need no edit session)
+    {"cmd":"getRenderStatus"}
+        -> {"idle":true|false,"pendingRows":[...]}. Poll after editing until idle, then look.
+    {"cmd":"exportFrame","time":12000,"width":800,"preview":"Default"}
+        A PNG of the show at one moment: every light a dot at its place in the layout (front view),
+        coloured from the rendered sequence; unlit lights dim ("showOff":false hides them).
+        -> {"image":"<base64 png>","mimeType":"image/png","width","height","frame","time",
+            "rendered":<was everything rendered>,"models":[{"name","x","y","w","h","nodes","lit"}]}
+        Boxes are in image pixels. Over MCP the picture comes back as an image block.
+        Options: "models":[...] or "model" (groups expand to members), "preview" (layout group;
+        "All Models" for every model; "All Previews" models are always included), "height",
+        "pointSize" (1-64), "view":"buffer" (one model's lights on its render grid), "file" (write the PNG
+        there instead; only programs on this computer).
+    Views (exportFrame, exportLayoutImage, exportClip): the front view by default;
+        "camera":"3D" (the preview's saved 3D view) or a named 3D camera, keeping its framing;
+        or "yaw" / "pitch" (degrees) to orbit around the layout's centre, fitted to the picture.
+    {"cmd":"exportLayoutImage","width":800,"preview":"Default"}
+        The same picture of the layout with each model in its own colour; returns each model's box
+        and colour, the layout's world bounds, and the 3D camera names ("cameras").
+    {"cmd":"exportClip","start":0,"end":8000,"frames":12}
+        Several moments of a range. format "sheet" (default): the frames tiled into one PNG
+        ("columns", default about square), with each tile's time, position and lit count, to judge
+        motion by eye. format "mp4": an H.264 video ("fps", default 20; up to 3600 frames and about 30 s of
+        1280x720 worth of pixels), returned
+        as base64 "video" (MCP: an embedded resource) or written to "file" (programs on this
+        computer only). format "gif": an animated GIF that loops forever, with the same limits as
+        mp4 (defaults width 320 and 10 fps); returned as base64 "image" (MCP: an image block) or
+        written to "file". Same model and view options as exportFrame.
+    {"cmd":"getModelPixels","model":"Arch 1","time":12000}
+        -> {"pixels":["#ff0000",...],"nodes","lit","truncated","rendered"} in node order
+        ("maxNodes", default 5000).
+    {"cmd":"getModelInfo","model":"Arch 1"}  (or "models":[...])
+        type, light count, centre, rotation, extent in the layout (world units, y up), strings,
+        channels per node, first channel, controller, render buffer size, submodels, groups
+        containing it, faces and states; groups give their members. With neither argument: every
+        model briefly (type, layout group, light count, centre, extent), "preview" to filter.
+        Also bufferStyles (name, width, height for this model); for DMX models channels (index,
+        absolute channel, name such as "Head 1 Height", head, role); for emitters (cold spark,
+        fountain, CO2, flame, smoke) emitter.headPositions with each head's world nozzle, reach, aim
+        and channels, and worldUnitsPerMetre.
+    {"cmd":"getAudioFeatures","start":120000,"end":180000}
+        analyses the open sequence's audio and changes nothing ("track" = an alternate track from
+        getAudioTracks). "include" picks any of loudness (RMS and peak per "resolutionMS" step, 0..1
+        against the loudest moment of the whole track, so windows compare), bands (low / mid / high
+        loudness on the same scale), onsets (ms, strength), beats (bpm, confidence, times) and
+        highlights (default: all but bands). Highlights are the strongest moments, best first:
+        loudness peaks, strong onsets (weighted by how loud the music is there, so ordinary beats in a
+        quiet passage don't outrank the big moments), sudden rises and drops, each with ms, lengthMS,
+        score, kind and why ("maxHighlights", "minSpacingMS"). Long windows are coarsened (see notes). The first call
+        on a song analyses the whole track; later calls are cached. 503 while the audio is missing or
+        still loading.
+    addAnalysisTimingTrack {name, what: "beats" | "onsets" | "highlights", start, end, track, ifExists}
+        saves the same analysis as a timing track in one undo step (an edit, so it needs an edit
+        session). An existing track is refused unless ifExists is "replace" or "unique"; nothing found
+        in the window is refused (409).
+
+More sequence edits (each is one undo step and needs an edit session; whole-sequence edits are refused
+in a session limited to some rows)
+    getSongStructure / setSongStructure: read or replace the song structure, the named views of labelled
+    time regions (intro, verse, chorus...) shown above the timeline. getSongStructure returns
+    {views:[{name, regions:[{name, start, end, color}]}], activeView}, times in ms and color as
+    "#AARRGGBB". setSongStructure takes the same "views" shape and replaces everything in one undo step;
+    an empty array clears it. Within a view, regions must be sorted, must not overlap and must lie
+    inside the sequence (start < end), and view names must be unique. color is optional ("#RRGGBB" or
+    "#AARRGGBB"; a palette colour by default), and activeView picks the view to show. The reply carries
+    changed (false when nothing differs) and the resulting structure. An edit session limited to some
+    rows refuses it (409), because the song structure belongs to the whole sequence.
+
+    Sequence length. setSequenceDuration {ms, clip, keepEffects, includeLocked, allowLong} changes the
+    length (snapped to the frame time; more than an hour needs allowLong). Shortening past effects or
+    timing marks is refused (409, with pastEnd / overEnd counts) unless clip is true, which deletes what
+    starts past the new end and trims what runs over it, or keepEffects is true, which leaves them past
+    the end where they don't play (what Sequence Settings does). A sequence that plays an audio file is
+    refused: its length follows the audio. spliceSequence cuts time out or inserts space, on every row,
+    submodel, strand, node and timing track at once: cuts:[{start, end}] removes each range (effects and
+    marks inside are deleted, ones across an edge trimmed, one across a whole cut shortened by it, and
+    everything after moves left); insert:{at, ms} moves everything from "at" right by "ms", splitting an
+    effect or mark across "at" (spanning "split", the default; the tail moves) or stretching it
+    (spanning "stretch"). The length, the timeline tags and the song-structure regions follow (a
+    region across or ending at the insert point stretches). Locked effects that would change refuse
+    the splice (409, listing their uids) unless includeLocked is true; they stay locked. Fixed-interval
+    timing tracks are left alone (listed in fixedTimingTracks); their marks follow the new length when
+    the sequence is next opened. xLights does not edit audio: a splice of a sequence that plays an
+    audio file is refused unless audioEdited is true, meaning the audio file was already cut the same
+    way (reopen the sequence to reload it). Both commands are one undo step that also restores the
+    length, reach a collaboration session like other edits, are refused on a collaboration client and
+    while the sequence settings are locked (a live-layout session), and an edit session limited to some
+    rows refuses them.
+
+    Alternate audio tracks. getAudioTracks lists the main media file and each alternate track (name,
+    file, whether it loaded, and usedBy: the effects whose settings or value curves use it, with the
+    setting keys). addAudioTrack {file, name} adds one (a caller on another computer must give a file in
+    the show or media folders, 403 otherwise). renameAudioTrack {name, newName} renames one and updates
+    the effects and value curves that use it; newName "" goes back to the automatic TrackN name, and a
+    name already in use or "Main" is refused. removeAudioTrack {name, force} is refused (409, listing
+    the users) while effects use the track unless force is true, which points them at the main audio;
+    automatic TrackN names after it renumber and their users follow. Each is one undo step. They are
+    refused during a collaboration session (the other participants don't get the audio files) and while
+    the sequence settings are locked.
+
+    Display elements (sequence rows). addRows adds model or group rows from the layout to the master
+    view ("models" or "model", placed with "before", "after" or "index"; default the end). Rows already
+    present are listed in alreadyPresent, and timing tracks use addTimingTrack. removeRows deletes model
+    or group rows with all their layers and effects; it refuses timing tracks (use deleteTimingTrack),
+    sub rows and rows holding locked effects, and one undo restores the rows and their effects. Named
+    views keep the removed rows' names, so they show there again if the rows come back. moveRow
+    reorders one model row ("before", "after" or "index" among model rows; timing tracks always stay on
+    top). Submodel and strand rows ("Model/Sub") follow their model and cannot be added, removed or
+    moved alone. setRowVisible shows or hides rows in the master view (the Display Elements checkboxes).
+    It is a display setting, so it is not undoable and is not sent to collaborators, but like the other
+    row commands it needs an edit session. Adds, removes and moves are structural edits, each one undo
+    step, and are refused on a collaboration client.
+
+    Copying effects. copyEffects {from, to, layers, toLayer, start, end, offset, mode, move}. Copies the
+    effects in a time window of one row to one or more other rows, or to the same row shifted by offset
+    to repeat a phrase, as one undo step. "to" is a row name or a list of names. Settings, palette,
+    times and the locked flag are kept; effects crossing the window edges are clipped. Source layer i
+    lands on target layer i (or toLayer + position), creating layers as needed. mode "replace" (default)
+    clears the target window first, leaving locked effects in place; "merge" keeps existing effects and
+    skips any copy that would overlap. move:true removes the copied part from the source (a remap);
+    locked source effects are left alone. A copy is clipped to the sequence and the reply's "clipped"
+    lists the source uids that were; a move that would clip any effect is refused (409, nothing
+    changed). Replies with the new effect uids per target and copied/skipped counts.
+
+    Embedded media. listSequenceMedia lists every media entry of the open sequence (name as effect
+    settings store it, type, embedded or a file on disk, embedded size and image dimensions, and the
+    uids of the effects using it); type filters by image, svg, shader, text, binary, video or audio.
+    putSequenceMedia embeds a file from base64 bytes (up to 32 MB; an image must decode, an svg must be
+    an svg document) under the given name and type (image by default, or svg, shader, text); effect
+    settings, e.g. a Pictures effect's filename, then refer to it by that name. It refuses an existing
+    name unless replace is true. renameSequenceMedia renames an embedded entry and rewrites every effect
+    setting that used the old name. removeSequenceMedia removes an entry and is refused with 409
+    (listing the effect uids) while effects still use it, unless force is true. Each is one undo step.
+    An edit session limited to some rows cannot change media, because media belongs to the whole
+    sequence.
+
+    Effect symbols are shared effect definitions (effect type, settings, palette) that effects can be
+    linked to; changing a symbol changes every linked effect. A symbol is named by name or id.
+    listSymbols returns each symbol's id, name, effect, settings, palette and the uids of its linked
+    effects. createSymbol {name, effect | effectType+settings+palette, link} makes one (from an effect's
+    uid, linking it unless link is false, or from an effect type with optional settings and palette).
+    updateSymbol {symbol, effect} redefines it from an effect, and linked effects follow. linkSymbol
+    {symbol, effects:[uids]} links effects, which take the symbol's type, settings and palette.
+    unlinkSymbol {effects:[uids]} unlinks them, keeping current settings. renameSymbol {symbol, name}
+    and deleteSymbol {symbol} rename and remove one; deleting leaves linked effects with their current
+    settings. getSequenceFaces lists the image-based Faces shared by the whole sequence, and
+    setSequenceFace {name, definition} creates, replaces or (definition null) deletes one. getTags lists
+    the ten timeline tags (bookmarks 0-9) with their position in ms, and setTag {index, ms} moves one or
+    (ms null) clears it. setRowRenderDisabled {rows, disabled} leaves model, submodel, strand or timing
+    rows out of rendering (or puts them back). setTimingFixed {track, ms, discardMarks} sets a timing track's fixed
+    interval (0 makes it variable; otherwise at least one frame). A fixed track is saved as its interval
+    alone, so making a track with marks fixed is refused (409) unless discardMarks is true. linkSymbol and
+    updateSymbol refuse (409) to change locked effects, and importSequence with eraseExisting refuses when a
+    mapped target has locked effects. Each edit is one undo step. Symbols,
+    faces and tags belong to the whole sequence, so an edit session limited to some rows refuses them
+    (409) and changes nothing; setRowRenderDisabled and setTimingFixed are row edits and work inside
+    such a session.
+
+    Importing from another sequence. previewImport {file} looks inside an .xsq (or a packaged .xsqz /
+    .zip) on this computer and changes nothing: it lists the source rows that have effects (models,
+    submodels, strands, nodes, with effect counts and durations), its timing tracks, this sequence's
+    rows an import could fill, and the matches Auto Map would make (suggestions: target row -> source
+    row). importSequence {file, mapping} copies effects across as one undo step: mapping is {"Target
+    row": "Source row"}, with "Model/Submodel" and "Model/Strand 1" names allowed and a list of sources
+    stacking them on new layers. auto maps the targets you left out by name, eraseExisting clears each
+    mapped target first, lock locks the imported effects, convertRender adapts render styles to the
+    target model, importFaces keeps source face definitions, and timingTracks copies the named timing
+    tracks. Media in a package is copied into the show's media folders (an existing file is never
+    overwritten); undo removes the effects, not those copies. The layout itself is never changed: without
+    importFaces, a Faces effect keeps only its face name. Both commands read a file path, so only
+    programs on this computer may use them; callers on other computers get 403.
+
+    Layout. These commands read and change the layout (models, groups and view objects) live, so an
+    assistant can help place props in 3D. Each change is one step on the layout Undo (the Layout tab's
+    Undo on the desktop, the layout editor's Undo on the iPad), not Edit > Undo, and is all-or-nothing.
+    Changes stay in memory until saved: saveLayout saves them the way the app's Save Layout does (it needs no session from
+    programs on this computer, only from web pages and other computers). A
+    command that changes the layout needs an edit session asked for with "layout": true
+    (requestEditSession {client, purpose, layout:true}); that also works with no sequence open, and a
+    session without it is refused (401). Layout changes are refused (409) while the layout is locked
+    (a collaboration session without live layout, or a collaboration client that may not change it) or
+    the user is in the middle of a layout edit (a drag, an open editor, typing in the properties). In a
+    live-layout collaboration session they reach the others like the user's own edits.
+
+    Coordinates are world units: x to the right, y up, z toward the viewer; rotations are degrees.
+    getLayout {names, layoutGroup, bounds} lists the preview canvas size, the layout groups, and every
+    model, group and view object with its layout group, locked flag and location: locationType
+    ("boxed", "twoPoint", "threePoint", "polyPoint", "terrain"), center, and by type rotation, scale
+    and size (boxed, terrain), start, end and length (two- and three-point; center is their midpoint),
+    height, rotation.x, angle and shear (three-point, e.g. arches and candy canes), points (poly lines),
+    and the bounds of the lights. Groups list their members. setModelLocation {changes:[{name, center,
+    rotation, scale, size, start, end, points, height, angle, shear}]} moves models and view objects;
+    omitted fields and axes keep their value, so a getLayout location can be sent back as is (read-only
+    fields are ignored). A field that doesn't apply to the location type, two ways of saying the same
+    thing with different values (center and start/end, scale and size), or a non-finite number is
+    refused (400); a locked model is refused (409; unlock it with setLayoutAttributes Locked:null).
+    getLayout also reports scale: with a ruler view object, its name, units and real length and the
+    world units per foot, inch, metre and centimetre; without one it says so (add one with
+    addViewObject type Ruler). setModelLocation changes, addModel and addViewObject then take "units":
+    "ft" | "in" | "m" | "cm", giving center, size, start, end and points in real units from the world
+    origin (409 when the layout has no ruler).
+
+    getLayoutRecord {name, kind, children} returns a record as stored: every attribute, and child
+    elements (submodels, faces, states) as XML. setLayoutAttributes {changes:[{name, kind, attributes:
+    {key: value or null}}]} sets or removes attributes of models, groups and view objects (null
+    removes); the name, the model type (DisplayAs) and the layout id can't be set, and a change that
+    makes a record fail to build is refused. After a model changes, start channels that controller
+    ports decide are worked out again as the app does (a chained model moves along the port when the
+    one before it grows; setModelWiring is the checked way to change wiring).
+
+    listModelTypes lists the model types addModel takes, with each one's default attributes.
+    describeModelType {type} explains one: every attribute you can set (exact stored key, label, what
+    it means for this type, value type, default, range, choices with their stored values, units), what
+    the model's location means relative to its lights, its buffer styles, and notes such as a DMX
+    emitter's channel layout, calibration, arm (safety) window and warm-up; with no type it lists the
+    types and the attributes every type has. addModel
+    {type, name, layoutGroup, attributes, center} (or {models:[...]} for several in one step) adds a
+    model with the editor's defaults, start channel 1 and no controller; without a name it gets a
+    unique one. renameModel {from, to} renames a model or group and updates every reference: group
+    members (including Model/Submodel), model sets, chained start channels, and the sequence row, which
+    keeps its effects. deleteModels {names, deleteEffects} deletes models and groups and takes them out
+    of groups and model sets; when the open sequence has effects on their rows it is refused (409,
+    listing them) unless deleteEffects is true, which first removes the rows as one sequence undo step
+    (Edit > Undo) and then the layout change (layout Undo). setGroup {name, create, members,
+    addMembers, removeMembers, layoutGroup, attributes} creates or edits a group; members must exist
+    and a group can't contain itself.
+
+    listViewObjectTypes lists the view object types (Mesh, Image, Gridlines, Ruler, Terrain).
+    addViewObject {type, name, layoutGroup, file, center, attributes} (or {objects:[...]}) adds one,
+    e.g. the house as a 3D mesh to place props around; file names the mesh or image (callers on other
+    computers may only name files in the show or media folders). deleteViewObjects {names} removes
+    view objects.
+
+    Submodels, faces and states. Each get returns the list in the shape its set takes, so a read can
+    be edited and written back. Node numbers start at 1; a list like "1-10,15,20-18" may run either way
+    and every node must be in the model (nodeCount comes with each get), else the call is refused (400).
+    Names can't start or end with a space or hold , ~ ! ; < > " ' & : | / \ (the editors' rule; @ is
+    fine). Each set, rename and delete is one layout undo step.
+    getSubModels {model} lists [{name, type, layout, bufferStyle, strands | subBuffer, aliases}].
+    setSubModel {model, name, type, layout, bufferStyle, strands, subBuffer} creates or replaces one:
+    type "ranges" (default) lists node lists row by row in strands (empty entries leave gaps), layout
+    "horizontal" (default) or "vertical", bufferStyle "Default", "Keep XY" or "Stacked Strands"; type
+    "subbuffer" takes subBuffer "x1xy1xx2xy2", a rectangle in percent of the model's buffer. Replacing
+    keeps the submodel's aliases and place. renameSubModel {model, from, to} renames one; groups that
+    list "Model/Old" follow, and so does its row in the open sequence with its effects (the layout Undo
+    renames the row back). deleteSubModel {model, name, deleteEffects} removes one and takes it out of
+    groups; with effects on its row it is refused (409) unless deleteEffects is true, which first removes
+    those effects as one sequence undo step (the empty row stays until the sequence is closed, so undoing
+    both steps brings everything back). With a row-limited edit session, renaming a submodel whose row
+    has effects, or deleting those effects, needs that row in the session (409 otherwise, before
+    anything changes).
+    getFaces {model} lists [{name, type, nodes, colors, customColors, images, imagePlacement, extra}].
+    setFace {model, name, type, nodes, colors, customColors, images, imagePlacement, extra} creates or
+    replaces a face for the Faces effect. type "NodeRange" maps parts to node lists, "SingleNode" maps
+    parts to node names ("Node 3", or a name given to the node), "Matrix" shows a picture per phoneme.
+    Parts: FaceOutline, Mouth-AI, Mouth-E, Mouth-etc, Mouth-FV, Mouth-L, Mouth-MBP, Mouth-O, Mouth-rest,
+    Mouth-U, Mouth-WQ, Eyes-Open, Eyes-Closed; NodeRange faces also FaceOutline2, Mouth-<phoneme>2,
+    Eyes-Open2, Eyes-Open3, Eyes-Closed2 and Eyes-Closed3. colors {part: "#RRGGBB"} turns customColors
+    on. Matrix images are keyed Mouth-<phoneme>-EyesOpen / Mouth-<phoneme>-EyesClosed; programs on this
+    computer may name any file, callers on other computers only files in the show or media folders
+    (403). imagePlacement is "Centered" (default), "Scaled", "Scale Keep Aspect Ratio" or "Scale Keep
+    Aspect Ratio Crop". extra keeps other stored attributes as getFaces reports them.
+    getStates {model} lists [{name, type, customColors, states:[{index, name, nodes, color}], extra}].
+    setState {model, name, type, customColors, states, extra} creates or replaces a state for the State
+    effect: type "NodeRange" (node lists) or "SingleNode" (node names); each state has a name (stored in
+    lower case, as the editor does), nodes and an optional color; index (1-999) keeps a state's slot,
+    the rest fill free slots in order.
+    renameFace / renameState {model, from, to} rename one and point the Faces / State effects on the
+    model's rows (and its submodel, strand and node rows) that use it at the new name, as one sequence
+    undo step next to the layout step. deleteFace / deleteState {model, name, force} are refused (409)
+    while effects in the open sequence use it, unless force is true (those effects then show nothing
+    until changed).
+
+    Wiring. getModelWiring {models, controllers} lists each model's controller ("" = use start channel,
+    "No Controller", or a controller name), protocol, port, smartRemote (1 = A), smartRemoteType,
+    chainAfter (the model before it on the port, "" = first on the port), dmxChannel (serial
+    protocols), startChannel as stored, the absolute firstChannel / lastChannel it works out to, valid,
+    portSettings and the models it overlaps; with controllers (default true) it also lists each
+    controller's auto layout flag, channels, protocols, port counts and smart remotes.
+    setModelWiring {changes:[{model, controller, protocol, port, smartRemote, smartRemoteType,
+    chainAfter, dmxChannel, startChannel, portSettings}]} changes them as one layout undo step: the
+    controller must exist and be set to auto layout, the protocol must be one it takes (matched without
+    case), the port within its range for that protocol (0 = none), smart remotes only on pixel
+    protocols. startChannel (a number, "!controller:n", ">model:n" after a model, "@model:n" from a
+    model's start, "#universe:n" or "#ip:universe:n") is only for controller "": a model on a
+    controller port gets its start from the port and its chain, as the app works it out after a wiring
+    edit (an auto-sized controller grows or shrinks with it, and that is part of the same undo step).
+    portSettings {brightness, gamma, colorOrder, startNulls, endNulls, groupCount, reverse, zigZag}
+    sets per-port values (null removes one). The reply lists each changed model's resulting channels
+    and warns about overlapping channels (the Check Sequence rule) and start channels that can't be
+    worked out. A model chained with ">model:n" follows that model when it moves.
+
+    getModelSets lists the model sets (models that move together when one is dragged).
+    setModelSet {name, members, addMembers, removeMembers, rename, delete} creates (when there is no
+    set of that name), changes, renames or deletes one; a set needs two models, and a model joining
+    it leaves its other set, which is removed when it is left with fewer than two ("dissolved").
+
+    getLayoutSettings {preview} returns the canvas width and height, mode ("2D" or "3D"), and for
+    each preview ("Default" and the layout groups) backgroundImage, backgroundBrightness (0-100),
+    backgroundAlpha (0-100, 100 = opaque) and scaleBackground (stretch to fill). setLayoutSettings
+    {preview, backgroundImage, backgroundBrightness, backgroundAlpha, scaleBackground, width, height,
+    mode} changes them as one layout undo step and the previews show it at once; width, height and
+    mode belong to the whole layout (refused with a layout group's preview). backgroundImage "" removes
+    the image; programs on this computer may name any existing file, callers on other computers only
+    files in the show or media folders (403).

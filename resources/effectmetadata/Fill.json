@@ -1,5 +1,6 @@
 {
     "effectName": "Fill",
+    "summary": "Fills the model from one side to the other in palette colour bands, usually driven by a value curve on Position for a filling or emptying look.",
     "properties": [
         {
             "id": "Fill_Position",

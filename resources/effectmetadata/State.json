@@ -1,5 +1,6 @@
 {
     "effectName": "State",
+    "summary": "Lights the model's state definitions (named node groups such as digits or segments), one chosen state or states named by marks on a timing track.",
     "properties": [
         {
             "id": "State_StateDefinition",
@@ -18,7 +19,27 @@
             "description": "Choose between selecting a named state directly or driving states from a timing track. Each timing mark's label is matched to a state name.",
             "type": "enum",
             "controlType": "custom",
-            "default": ""
+            "default": "",
+            "serializedSettings": [
+                {
+                    "key": "E_CHOICE_State_State",
+                    "label": "State",
+                    "type": "enum",
+                    "control": "choice",
+                    "default": "",
+                    "optionsSource": "stateNames",
+                    "description": "The state of E_CHOICE_State_StateDefinition to show for the whole effect, or <ALL>. Used when E_CHOICE_State_TimingTrack is empty."
+                },
+                {
+                    "key": "E_CHOICE_State_TimingTrack",
+                    "label": "Timing Track",
+                    "type": "enum",
+                    "control": "choice",
+                    "default": "",
+                    "optionsSource": "timingTracks",
+                    "description": "A timing track whose mark labels name the states to show. When set, it is used instead of E_CHOICE_State_State."
+                }
+            ]
         },
         {
             "id": "State_Mode",

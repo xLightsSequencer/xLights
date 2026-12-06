@@ -1,5 +1,6 @@
 {
     "effectName": "Galaxy",
+    "summary": "A single spiral arm that sweeps out from a centre point between an inner and outer radius, in the palette colours.",
     "properties": [
         {
             "id": "Galaxy_CenterX",

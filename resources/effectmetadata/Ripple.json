@@ -1,5 +1,6 @@
 {
     "effectName": "Ripple",
+    "summary": "Shapes (circle, square, star, heart, snowflake, an SVG and more) that ripple outward or inward from a centre point as outlines or solid fills.",
     "properties": [
         {
             "id": "Ripple_Draw_Style",
@@ -62,7 +63,17 @@
             "default": "",
             "fileFilter": "*.svg",
             "fileMessage": "Choose a SIMPLE svg file",
-            "description": "Path to a simple SVG file whose outline is used as the ripple shape when Object is set to SVG."
+            "description": "Path to a simple SVG file whose outline is used as the ripple shape when Object is set to SVG.",
+            "serializedSettings": [
+                {
+                    "key": "E_FILEPICKERCTRL_Ripple_SVG",
+                    "label": "SVG",
+                    "type": "file",
+                    "control": "filepicker",
+                    "default": "",
+                    "description": "A simple .svg whose outline is the ripple shape when E_CHOICE_Ripple_Object_To_Draw is SVG."
+                }
+            ]
         },
         {
             "id": "Ripple_Movement",

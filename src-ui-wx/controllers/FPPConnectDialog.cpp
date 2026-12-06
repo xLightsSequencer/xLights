@@ -12,6 +12,7 @@
 #include <wx/msgdlg.h>
 #include <wx/dcclient.h>
 #include <wx/settings.h>
+#include <wx/wupdlock.h>
 
 #include "FPPConnectDialog.h"
 #include "xLightsMain.h"
@@ -914,6 +915,7 @@ void FPPConnectDialog::OnPopup(wxCommandEvent &event)
         SequenceSelector("FPPConnectFailedList");
         return;
     }
+    wxWindowUpdateLocker freezeList(CheckListBox_Sequences);
     wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
     while (item.IsOk()) {
         bool isChecked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
@@ -961,6 +963,7 @@ void FPPConnectDialog::SequenceSelector(const std::string regexKey) {
         // Not wxSplit: a sequence name may contain a comma.
         auto const list = SplitSavedNameList(itcsv, [&rows, &toFseqPath](const wxString& n) { return rows.count(toFseqPath(n)) != 0; });
 
+        wxWindowUpdateLocker freezeList(CheckListBox_Sequences);
         auto uitem = CheckListBox_Sequences->GetFirstItem();
         while (uitem.IsOk()) {
             auto const& isChecked = CheckListBox_Sequences->GetCheckedState(uitem) == wxCHK_CHECKED;
@@ -1189,6 +1192,9 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
 
 void FPPConnectDialog::LoadSequences()
 {
+    // On macOS every append/text/check change reloads the table and re-measures
+    // all autosized columns; frozen, the column sizing is done once on Thaw().
+    wxWindowUpdateLocker freezeList(CheckListBox_Sequences);
     CheckListBox_Sequences->DeleteAllItems();
     xLightsFrame* frame = _frame;
     wxString fseqDir = frame->GetFseqDirectory();

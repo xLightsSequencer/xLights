@@ -111,6 +111,9 @@ public:
         size_t size() const {
             return effects.size();
         }
+        // resources/effectmetadata (also holds shared/ for the Buffer, Color
+        // and Blending panels); empty when there is none.
+        const std::string& GetMetadataDir() const { return mMetadataDir; }
     protected:
         RenderableEffect *createEffect(RGB_EFFECTS_e eff);
         void add(RenderableEffect *eff);

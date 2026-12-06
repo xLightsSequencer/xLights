@@ -86,6 +86,8 @@ CommandResult CommandExecutor::Execute(std::unique_ptr<SequenceCommand> cmd) {
 }
 
 void CommandExecutor::BeginBatch(const std::string& label) {
+    _abortedBatch.reset();
+    _abortedInverse.reset();
     if (_batchDepth++ == 0) {
         _batch = std::make_unique<BatchCommand>(label);
         _batchInverse = std::make_unique<BatchCommand>(label);
@@ -93,6 +95,14 @@ void CommandExecutor::BeginBatch(const std::string& label) {
 }
 
 bool CommandExecutor::EndBatch() {
+    return FinishBatch(true);
+}
+
+bool CommandExecutor::AbortBatch() {
+    return FinishBatch(false);
+}
+
+bool CommandExecutor::FinishBatch(bool notify) {
     if (_batchDepth == 0) {
         return false;
     }
@@ -119,9 +129,23 @@ bool CommandExecutor::EndBatch() {
     for (auto it = inverses->GetCommands().rbegin(); it != inverses->GetCommands().rend(); ++it) {
         reversed.push_back((*it)->Clone());
     }
-    BatchCommand inverse(batch->GetLabel(), std::move(reversed));
-    Notify(*batch, inverse);
+    auto inverse = std::make_unique<BatchCommand>(batch->GetLabel(), std::move(reversed));
+    if (notify) {
+        Notify(*batch, *inverse);
+    } else if (!undo.empty()) {
+        _abortedBatch = std::move(batch);
+        _abortedInverse = std::move(inverse);
+    }
     return !undo.empty();
+}
+
+void CommandExecutor::CommitAbortedBatch() {
+    if (_abortedBatch == nullptr) {
+        return;
+    }
+    std::unique_ptr<BatchCommand> batch = std::move(_abortedBatch);
+    std::unique_ptr<BatchCommand> inverse = std::move(_abortedInverse);
+    Notify(*batch, *inverse);
 }
 
 void CommandExecutor::AddObserver(ICommandObserver* observer) {

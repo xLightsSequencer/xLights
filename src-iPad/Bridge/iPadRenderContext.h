@@ -24,6 +24,7 @@
 #include "render/RenderCache.h"
 #include "render/IRenderProgressSink.h"
 #include "render/ViewpointMgr.h"
+#include "collab/CollabLayout.h"
 #include "utils/LayoutDirt.h"
 #include "utils/LayoutObjectId.h"
 #include "utils/ShowAutosave.h"
@@ -202,6 +203,15 @@ public:
     std::function<void()> _layoutLockChanged;
     void OnLayoutLockChanged() override {
         if (_layoutLockChanged) _layoutLockChanged();
+    }
+    // Set by XLSequenceDocument to tell the SwiftUI layer a command changed
+    // the duration or the alternate audio tracks (apply, undo, redo, a
+    // collaborator); runs on the thread that applied it.
+    std::function<void()> _sequenceSettingsChanged;
+    void OnSequenceSettingsChanged(bool duration, bool altTracks) override {
+        xLightsShowContext::OnSequenceSettingsChanged(duration, altTracks);
+        if (altTracks && GetWaveformTrackIndex() >= GetAltTrackCount()) SetWaveformTrackIndex(-1);
+        if (_sequenceSettingsChanged) _sequenceSettingsChanged();
     }
     // Opt-in app preference (default OFF = full-definition render). See the
     // .cpp — reads the `render.lowDefinition` UserDefaults key the SwiftUI
@@ -705,6 +715,7 @@ public:
     void NoteLayoutEdit();
     // A touch gesture that moves or resizes layout objects is under way.
     void SetLayoutGestureActive(bool active) { _layoutGestureActive = active; }
+    bool IsLayoutGestureActive() const { return _layoutGestureActive; }
     // Layout objects (by name) someone else in the session has open in a
     // modal editor: read-only here until they close it.
     void SetCollabReadOnlyObjects(std::set<std::string> names) { _collabReadOnly = std::move(names); }
@@ -821,6 +832,9 @@ public:
         ModelPosition,
         ViewObject,
         ViewObjectHeightmap,
+        // The whole layout files (an automation layout edit), restored
+        // through ApplyLiveLayout.
+        LayoutFiles,
     };
     struct LayoutUndoEntry {
         UndoTarget target = UndoTarget::Model;
@@ -835,6 +849,13 @@ public:
         std::string controllerName;     // Model only.
         // Heightmap snapshot — comma-delimited point data string.
         std::string pointData;
+        // LayoutFiles: the layout before and after the step.
+        std::string rgbEffects;
+        std::string networks;
+        std::string afterRgbEffects;
+        std::string afterNetworks;
+        // The networks file is the same before and after; kept once in `networks`.
+        bool sharedNetworks = false;
     };
     using LayoutUndoStep = std::vector<LayoutUndoEntry>;
     void PushLayoutUndoSnapshotForModel(const std::string& modelName);
@@ -850,7 +871,11 @@ public:
     // J-17 — capture a terrain VO's heightmap data. Called once
     // per edit-tap so undo rolls back individual brushes.
     void PushTerrainHeightmapUndoSnapshot(const std::string& terrainName);
+    // One step that takes back an automation layout change, keeping later edits.
+    void PushLayoutFilesUndo(const Collab::LayoutFiles& before, const Collab::LayoutFiles& after);
     bool UndoLastLayoutChange();
+    // Why the last UndoLastLayoutChange did not apply ("" when it did or had no reason to give).
+    const std::string& LayoutUndoMessage() const { return _layoutUndoMessage; }
     bool CanUndoLayoutChange() const { return !_layoutUndoStack.empty(); }
     size_t LayoutUndoDepth() const { return _layoutUndoStack.size(); }
 
@@ -958,7 +983,10 @@ private:
 
     // J-2 — undo stack for layout edits. Bounded to 100 steps.
     std::deque<LayoutUndoStep> _layoutUndoStack;
+    std::string _layoutUndoMessage;
+    bool _layoutUndoNeverApplies = false;
     static constexpr size_t kLayoutUndoMaxDepth = 100;
+    static constexpr size_t kLayoutUndoMaxFileBytes = 64u * 1024 * 1024;
     bool CaptureModelUndoEntry(const std::string& modelName, LayoutUndoEntry& e) const;
     bool ApplyLayoutUndoEntry(const LayoutUndoEntry& e);
     void PushLayoutUndoStep(LayoutUndoStep&& step);

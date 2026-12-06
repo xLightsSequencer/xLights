@@ -1,0 +1,852 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "SeqAutomationModelMeta.h"
+
+#include <map>
+
+namespace SeqAuto {
+
+namespace {
+
+using Choices = std::vector<std::pair<std::string, std::string>>;
+
+// A fluent builder for one attribute.
+struct A {
+    ModelAttrMeta m;
+    A(const char* key, const char* label, const char* type, const char* desc) {
+        m.key = key;
+        m.label = label;
+        m.type = type;
+        m.description = desc;
+    }
+    A Range(double lo, double hi) const {
+        A c = *this;
+        c.m.hasRange = true;
+        c.m.min = lo;
+        c.m.max = hi;
+        return c;
+    }
+    A Unit(const char* u) const {
+        A c = *this;
+        c.m.units = u;
+        return c;
+    }
+    A Opt() const {
+        A c = *this;
+        c.m.optional = true;
+        return c;
+    }
+    A Sec(const char* s) const {
+        A c = *this;
+        c.m.section = s;
+        return c;
+    }
+    A Of(Choices ch) const {
+        A c = *this;
+        c.m.choices = std::move(ch);
+        return c;
+    }
+    operator ModelAttrMeta() const { return m; }
+};
+
+A Int(const char* k, const char* l, const char* d) { return A(k, l, "int", d); }
+A Flt(const char* k, const char* l, const char* d) { return A(k, l, "float", d); }
+A Bool(const char* k, const char* l, const char* d) { return A(k, l, "bool", d); }
+A Str(const char* k, const char* l, const char* d) { return A(k, l, "string", d); }
+A Col(const char* k, const char* l, const char* d) { return A(k, l, "color", d); }
+A File(const char* k, const char* l, const char* d) { return A(k, l, "file", d); }
+A Enum(const char* k, const char* l, const char* d, Choices ch) { return A(k, l, "enum", d).Of(std::move(ch)); }
+
+using List = std::vector<ModelAttrMeta>;
+
+void Add(List& to, std::initializer_list<ModelAttrMeta> more) { to.insert(to.end(), more.begin(), more.end()); }
+
+// ---- locations ----------------------------------------------------------------
+
+void LocBoxed(List& l) {
+    Add(l, { Flt("WorldPosX", "Position X", "Layout position of the model's centre, x (world units). WorldPos is the middle of the model's box, the point it rotates about.").Sec("location"),
+             Flt("WorldPosY", "Position Y", "Layout position of the centre, y (up).").Sec("location"),
+             Flt("WorldPosZ", "Position Z", "Layout position of the centre, z (depth, toward the viewer).").Sec("location"),
+             Flt("ScaleX", "Scale X", "World units per light-grid step across; size.width = scale x grid width.").Sec("location"),
+             Flt("ScaleY", "Scale Y", "World units per light-grid step up; size.height = scale x grid height.").Sec("location"),
+             Flt("ScaleZ", "Scale Z", "World units per step in depth (models without depth ignore it).").Sec("location"),
+             Flt("RotateX", "Rotate X", "Rotation about x in degrees (-180..180).").Sec("location").Unit("degrees"),
+             Flt("RotateY", "Rotate Y", "Rotation about y in degrees.").Sec("location").Unit("degrees"),
+             Flt("RotateZ", "Rotate Z", "Rotation about z in degrees.").Sec("location").Unit("degrees") });
+}
+
+void LocTwoPoint(List& l) {
+    Add(l, { Flt("WorldPosX", "Start X", "World position of the model's first end (start), x.").Sec("location"),
+             Flt("WorldPosY", "Start Y", "World position of the start, y (up).").Sec("location"),
+             Flt("WorldPosZ", "Start Z", "World position of the start, z (depth).").Sec("location"),
+             Flt("X2", "End dX", "The far end, as an offset from the start, x.").Sec("location"),
+             Flt("Y2", "End dY", "The far end, as an offset from the start, y.").Sec("location"),
+             Flt("Z2", "End dZ", "The far end, as an offset from the start, z.").Sec("location") });
+}
+
+void LocThreePoint(List& l, bool angle) {
+    LocTwoPoint(l);
+    Add(l, { Flt("RotateX", "Roll", "Roll about the line between the two ends, degrees.").Sec("location").Unit("degrees"),
+             Flt("Height", "Height", "How far the model rises (or, negative, hangs) from the line between its ends, as a fraction of the span.").Sec("location"),
+             Flt("Shear", "Shear", "Shear of the shape.").Sec("location") });
+    if (angle) Add(l, { Int("Angle", "Tilt angle", "Tilt of the shape in degrees (-180..180).").Sec("location").Range(-180, 180).Unit("degrees") });
+}
+
+void LocPoly(List& l) {
+    Add(l, { Flt("WorldPosX", "Position X", "World position of the first point, x; the other points are relative to it.").Sec("location"),
+             Flt("WorldPosY", "Position Y", "World position of the first point, y.").Sec("location"),
+             Flt("WorldPosZ", "Position Z", "World position of the first point, z.").Sec("location"),
+             Flt("ScaleX", "Scale X", "Multiplies the point offsets in x (1 when absent).").Sec("location").Opt(),
+             Flt("ScaleY", "Scale Y", "Multiplies the point offsets in y (1 when absent).").Sec("location").Opt(),
+             Flt("ScaleZ", "Scale Z", "Multiplies the point offsets in z (1 when absent).").Sec("location").Opt(),
+             Int("NumPoints", "Points", "How many points the line has.").Sec("location").Range(2, 100),
+             Str("PointData", "Point data", "x,y,z offsets of every point, in order, divided by the scale.").Sec("location") });
+}
+
+// Dir and StartSide: what they mean differs by type, so each type words them.
+A Dir(const char* desc) {
+    return Enum("Dir", "Direction", desc, { { "L", "L" }, { "R", "R" } }).Sec("start");
+}
+A Side(const char* desc) {
+    return Enum("StartSide", "Start side", desc, { { "B", "B (bottom)" }, { "T", "T (top)" } }).Sec("start");
+}
+
+const Choices kLR = { { "L", "L" }, { "R", "R" } };
+
+// ---- common -------------------------------------------------------------------
+
+List BuildCommon() {
+    List c;
+    Add(c, {
+        Enum("StringType", "String Type",
+             "What the lights are: the colour order of 3-channel pixels (\"RGB Nodes\" is the usual), 4-channel RGBW or WRGB nodes, "
+             "or single-channel lights (\"Single Color White\", \"Single Color Red\", \"Single Color Custom\", \"Single Color Intensity\"...). "
+             "It decides the channels per node: 3 for the RGB-order types, 4 for the W types and \"4 Channel ...\", 1 for the single-colour types. "
+             "Changing it changes the model's channel count.",
+             { { "RGB Nodes", "RGB Nodes" }, { "RBG Nodes", "RBG Nodes" }, { "GBR Nodes", "GBR Nodes" }, { "GRB Nodes", "GRB Nodes" }, { "BRG Nodes", "BRG Nodes" }, { "BGR Nodes", "BGR Nodes" },
+               { "Node Single Color", "Node Single Color (individually controlled single-colour lights, uncommon)" }, { "3 Channel RGB", "3 Channel RGB (three channels per string)" },
+               { "4 Channel RGBW", "4 Channel RGBW" }, { "4 Channel WRGB", "4 Channel WRGB" }, { "Strobes", "Strobes" }, { "Single Color Red", "Single Color Red" }, { "Single Color Green", "Single Color Green" }, { "Single Color Blue", "Single Color Blue" },
+               { "Single Color White", "Single Color White" }, { "Single Color Custom", "Single Color Custom (colour from CustomColor)" },
+               { "Single Color Intensity", "Single Color Intensity" }, { "Superstring", "Superstring" }, { "WRGB Nodes", "WRGB Nodes" }, { "WRBG Nodes", "WRBG Nodes" },
+               { "WGBR Nodes", "WGBR Nodes" }, { "WGRB Nodes", "WGRB Nodes" }, { "WBRG Nodes", "WBRG Nodes" }, { "WBGR Nodes", "WBGR Nodes" }, { "RGBW Nodes", "RGBW Nodes" },
+               { "RBGW Nodes", "RBGW Nodes" }, { "GBRW Nodes", "GBRW Nodes" }, { "GRBW Nodes", "GRBW Nodes" }, { "BRGW Nodes", "BRGW Nodes" }, { "BGRW Nodes", "BGRW Nodes" },
+               { "RGBWW Nodes", "RGBWW Nodes" } })
+            .Sec("common"),
+        Col("CustomColor", "Custom colour", "The colour of the lights for the single-colour string types that use a custom colour (#rrggbb).").Opt().Sec("common"),
+        Enum("RGBWHandling", "RGBW Color Handling", "How colour is turned into the white channel of 4-channel nodes. Only written for models with more than 3 channels per node.",
+             { { "R=G=B -> W", "R=G=B -> W" }, { "RGB Only", "RGB Only" }, { "White Only", "White Only" }, { "Advanced", "Advanced" }, { "White On All", "White On All" } })
+            .Opt().Sec("common"),
+        Enum("Antialias", "Pixel Style", "How a light is drawn in the layout and previews. The attribute is called Antialias but holds the pixel style's number.",
+             { { "0", "Square" }, { "1", "Smooth" }, { "2", "Solid Circle" }, { "3", "Blended Circle" } })
+            .Sec("common"),
+        Int("PixelSize", "Pixel Size", "Drawn size of a light in the layout previews. Display only.").Range(1, 300).Sec("common"),
+        Int("Transparency", "Transparency", "How opaque the model is drawn in the layout, 0 (opaque) to 100. Display only.").Range(0, 100).Unit("percent").Sec("common"),
+        Int("BlackTransparency", "Black Transparency", "How transparent the unlit (black) lights are drawn, 0..100. Display only.").Range(0, 100).Unit("percent").Opt().Sec("common"),
+        Str("StartChannel", "Start Channel",
+            "Where the model's channels start. A number (\"1\", counted across all outputs), \"#universe:channel\" or \"#ip:universe:channel\", "
+            "\"!controller:channel\", \">model:channel\" (after another model; \">Model:1\" follows its end) or \"@model:channel\" (relative to another model's start). "
+            "The wiring commands (setModelWiring) are the safer way to place a model on a controller port.")
+            .Sec("common"),
+        Str("Controller", "Controller",
+            "The controller that supplies the start channel: its name, \"Use Start Channel\" (the start channel decides) or \"No Controller\". "
+            "Prefer setModelWiring, which keeps port, protocol and start channel consistent.")
+            .Sec("common"),
+        Str("LayoutGroup", "Preview", "The layout preview (layout group) the model is drawn in; \"Default\" is the house preview, \"All Previews\" shows it in all of them.").Sec("common"),
+        Str("Description", "Description", "Free text kept with the model.").Opt().Sec("common"),
+        Col("TagColour", "Tag Colour", "A colour for the model in the model list (#rrggbb).").Opt().Sec("common"),
+        Str("ModelChain", "Model Chain", "\">OtherModel\": this model's lights are wired on from the end of that model (for controllers that chain).").Opt().Sec("common"),
+        Str("ShadowModelFor", "Shadow Model For", "The name of a model this one stands in for (it shows the other's effects without owning channels).").Opt().Sec("common"),
+        Str("MotionParent", "Motion Parent", "A DMX model whose motion this model follows.").Opt().Sec("common"),
+        Str("MotionParentPart", "Motion Part", "Which part of the motion parent to follow.").Opt().Sec("common"),
+        Str("NodeNames", "Node names", "Comma-separated names for the nodes, in node order (DMX models: one per channel).").Opt().Sec("common"),
+        Str("StrandNames", "Strand names", "Comma-separated names for the strands.").Opt().Sec("common"),
+        Str("PixelType", "Pixel type", "A note on the kind of pixel (for the model's record, e.g. a part number).").Opt().Sec("common"),
+        Str("PixelSpacing", "Pixel spacing", "A note on the pixel spacing (for the model's record).").Opt().Sec("common"),
+        Str("PixelCount", "Pixel count note", "A note on the pixel count (for the model's record).").Opt().Sec("common"),
+        Bool("Advanced", "Individual start channels", "1 when each string has its own start channel (attributes String1, String2...).").Opt().Sec("common"),
+        Bool("Locked", "Locked", "A locked model can't be moved or resized by setModelLocation. Remove it to unlock.").Opt().Sec("common"),
+        Bool("Active", "Active", "0 hides the model in the layout (it keeps its channels).").Opt().Sec("common"),
+    });
+    return c;
+}
+
+// ---- type notes ---------------------------------------------------------------
+
+const char* const kBoxNote =
+    "A boxed location: center is the middle of the model's box, the point it rotates about; size is the box in world units "
+    "(scale is world units per light-grid step). getModelInfo bounds gives the extent the lights actually cover.";
+
+List StringsAttrs(const char* strings, const char* nodes, const char* stringsDesc, const char* nodesDesc) {
+    List l;
+    Add(l, { Int(strings, "# Strings", stringsDesc).Range(1, 100),
+             Int(nodes, "Nodes/String", nodesDesc).Range(1, 10000) });
+    return l;
+}
+
+ModelTypeMeta MakeArches() {
+    ModelTypeMeta t{ "Arches", "threePoint",
+                     "A three-point location: start and end are the two feet of the arches on the ground line; the arches rise above the line between them "
+                     "(by about span x Height / 2). All arches of the model share those feet; with several arches they sit one behind the other. "
+                     "getModelInfo bounds gives the actual extent.",
+                     { "NumArches arches, each NodesPerArch nodes. Layered arches (LayerSizes set) are concentric: the comma list gives the nodes in each layer and NumArches/NodesPerArch are ignored." },
+                     {} };
+    Add(t.attributes, { Int("NumArches", "# Arches", "How many arches (not used when LayerSizes is set).").Range(1, 100),
+                        Int("NodesPerArch", "Nodes Per Arch", "Nodes in each arch.").Range(1, 10000),
+                        Int("LightsPerNode", "Lights Per Node", "Physical lights per pixel node (a node of several lights counts as one).").Range(1, 250),
+                        Int("Arc", "Arc Degrees", "How much of a circle each arch covers, 1..180 (180 is a half circle).").Range(1, 180).Unit("degrees"),
+                        Int("Hollow", "Hollow %", "Layered arches: the inner hollow as a percentage, 0..95.").Range(0, 95).Unit("percent"),
+                        Bool("ZigZag", "Zig-Zag Layers", "Layered arches: alternate layers run in alternate directions."),
+                        Str("LayerSizes", "Layer sizes", "Comma-separated node counts, one per layer, for layered arches. Empty for ordinary arches."),
+                        Int("Gap", "Gap Between Arches", "Gap between arches in layout units (0..500).").Range(0, 500).Opt(),
+                        Dir("L: numbering starts at the green-square end of the arches (the model's start); R: at the blue-square end. Layered arches also use StartSide: L+T Green Inside, L+B Green Outside, R+T Blue Inside, R+B Blue Outside."),
+                        Side("Layered arches only: T numbers from the inside layer first, B from the outside.") });
+    LocThreePoint(t.attributes, true);
+    return t;
+}
+
+ModelTypeMeta MakeCandyCanes() {
+    ModelTypeMeta t{ "Candy Canes", "threePoint",
+                     "A three-point location: start and end are the two ends along the ground line; the canes stand on that line. Canes are laid out side by side along it. getModelInfo bounds gives the actual extent.",
+                     { "NumCanes canes, each NodesPerCane nodes. With Sticks the canes are straight sticks instead." }, {} };
+    Add(t.attributes, { Int("NumCanes", "# Canes", "How many canes.").Range(1, 20),
+                        Int("NodesPerCane", "Nodes Per Cane", "Nodes in each cane.").Range(1, 250),
+                        Int("LightsPerNode", "Lights Per Node", "Physical lights per pixel node.").Range(1, 250),
+                        Flt("CandyCaneHeight", "Height", "Vertical stretch of the canes: each light sits this times the layout height factor above the one before (2 decimals; default 1)."),
+                        Bool("CandyCaneReverse", "Reverse", "The hook curves to the other side (not for sticks)."),
+                        Bool("CandyCaneSticks", "Sticks", "Straight sticks instead of curved canes."),
+                        Bool("AlternateNodes", "Alternate Nodes", "Each cane is wired up one side and back down the other: the first half of its nodes take every other row going up, the second half the rows in between."),
+                        Dir("L: the first string's channels go to the first cane at the left of the buffer; R: the order of the canes is reversed (the first string's channels go to the last cane). It does not change the direction within a cane."),
+                        Side("Not used by candy canes.") });
+    LocThreePoint(t.attributes, true);
+    return t;
+}
+
+ModelTypeMeta MakeChannelBlock() {
+    ModelTypeMeta t{ "Channel Block", "twoPoint",
+                     "A two-point location: start and end are the two ends of the row of channels (the first channel at the start). Useful for dimmer or relay channels with no pixels.",
+                     { "Each channel is one node of one channel; channel colours are only for drawing in the layout. The buffer is one row (no Single Line style)." }, {} };
+    Add(t.attributes, { Int("NumChannels", "# Channels", "How many channels the block has (1..128).").Range(1, 128),
+                        Col("ChannelProperties.ChannelColor1", "Channel 1 colour", "Colour channel 1 is drawn in; ChannelProperties.ChannelColorN for channel N. A name (white, red...) or #rrggbb.").Opt(),
+                        Dir("L: channel 1 at the start end; R: at the other end."),
+                        Side("Unused by channel blocks.") });
+    LocTwoPoint(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeCircle() {
+    ModelTypeMeta t{ "Circle", "boxed", kBoxNote,
+                     { "NumStrings strings of NodesPerString nodes. With LayerSizes the circle is made of concentric rings, one per entry." }, {} };
+    Add(t.attributes, { Int("NumStrings", "# Strings", "Typically the number of controller connections for the prop.").Range(1, 100),
+                        Int("NodesPerString", "Nodes/String", "Nodes in each string; the total lights of the circle.").Range(1, 2000),
+                        Int("centerPercent", "Center %", "Size of the empty middle as a percentage of the radius (concentric rings).").Range(0, 100).Unit("percent"),
+                        Str("LayerSizes", "Layer sizes", "Comma-separated node counts, one per concentric ring."),
+                        Bool("InsideOut", "Inside out", "Numbers rings from the inside out (the editor's Inner starts)."),
+                        Dir("Start direction: L is clockwise (CW), R is counter-clockwise (CCW)."),
+                        Side("T: numbering starts at the top; B: at the bottom.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeCube() {
+    ModelTypeMeta t{ "Cube", "boxed", kBoxNote,
+                     { "A 3D grid of lights, CubeWidth x CubeHeight x CubeDepth. CubeShape 1 makes a cylinder (CubeWidth becomes the circumference, CubeDepth the layers). "
+                       "Its buffer styles flatten the 3D grid in different ways." },
+                     {} };
+    Add(t.attributes, { Enum("CubeShape", "Shape", "Cube or cylinder.", { { "0", "Cube" }, { "1", "Cylinder" } }),
+                        Int("CubeWidth", "Width", "Lights across (cylinder: circumference).").Range(1, 100),
+                        Int("CubeHeight", "Height", "Lights up.").Range(1, 100),
+                        Int("CubeDepth", "Depth", "Lights deep (cylinder: layers).").Range(1, 100),
+                        Int("CubeHollow", "Hollow %", "Cylinder: inner hollow radius as a percentage of the outer, 0 (solid) to 99.").Range(0, 99).Unit("percent"),
+                        Enum("CubeRowOffset", "Row Offset", "Cylinder: how rows are offset around the circumference.", { { "0", "None" }, { "1", "Positive" }, { "2", "Negative" } }),
+                        Enum("Start", "Starting Location", "The corner the first light is at.",
+                             { { "Front Bottom Left", "Front Bottom Left" }, { "Front Bottom Right", "Front Bottom Right" }, { "Front Top Left", "Front Top Left" }, { "Front Top Right", "Front Top Right" },
+                               { "Back Bottom Left", "Back Bottom Left" }, { "Back Bottom Right", "Back Bottom Right" }, { "Back Top Left", "Back Top Left" }, { "Back Top Right", "Back Top Right" } }),
+                        Enum("Style", "Direction", "The axis strings run along.",
+                             { { "Vertical Front/Back", "Vertical Front/Back" }, { "Vertical Left/Right", "Vertical Left/Right" }, { "Horizontal Front/Back", "Horizontal Front/Back" },
+                               { "Horizontal Left/Right", "Horizontal Left/Right" }, { "Stacked Front/Back", "Stacked Front/Back" }, { "Stacked Left/Right", "Stacked Left/Right" } }),
+                        Enum("StrandPerLine", "Strand Style", "How each line of the cube is wired.", { { "Zig Zag", "Zig Zag" }, { "No Zig Zag", "No Zig Zag" }, { "Aternate Pixel", "Alternate Pixel (spelled so in the file)" } }),
+                        Bool("StrandPerLayer", "Layers All Start in Same Place", "Every layer starts at the same corner instead of alternating."),
+                        Int("Strings", "# Strings", "Typically the number of controller connections.").Range(1, 1000),
+                        Dir("Left/right start; the editor's Starting Location sets it."),
+                        Side("Bottom/top start; the editor's Starting Location sets it.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeCustom() {
+    ModelTypeMeta t{ "Custom", "boxed", kBoxNote,
+                     { "Any shape drawn on a grid: CustomModel holds the grid (rows separated by ';', cells by ',', each cell the node number or empty; layers separated by '|'). "
+                       "A new model's grid is a single placeholder; edit the grid in the desktop editor, or write the whole CustomModel string with setLayoutAttributes.",
+                       "The grid is CustomWidth x CustomHeight x Depth cells." },
+                     {} };
+    Add(t.attributes, { Str("CustomModel", "Model Data", "The grid of node numbers (see the type notes). Large models are stored compressed as CustomModelCompressed, which this describes too.")
+                            .Opt(),
+                        Int("CustomWidth", "Width", "Grid columns.").Range(1, 1000),
+                        Int("CustomHeight", "Height", "Grid rows.").Range(1, 1000),
+                        Int("Depth", "Depth", "Grid layers (1 for a flat model).").Range(1, 1000),
+                        Int("CustomStrings", "# Strings", "Typically the number of controller connections. Present only when the model has individual start nodes (String attributes then give each string's first node).").Range(1, 100).Opt(),
+                        File("CustomBkgImage", "Background image", "A picture shown behind the grid in the editor.").Opt(),
+                        Int("CustomBkgScale", "Background scale %", "Scale of the background picture as a percentage of the model size.").Range(10, 500).Unit("percent").Opt(),
+                        Int("CustomBkgBrightness", "Background brightness %", "0 black to 100 full.").Range(0, 100).Unit("percent").Opt(),
+                        Int("CustomBkgTransparency", "Background transparency %", "0 opaque to 100 invisible.").Range(0, 100).Unit("percent").Opt(),
+                        Dir("Unused by custom models."),
+                        Side("Unused by custom models.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeIcicles() {
+    ModelTypeMeta t{ "Icicles", "threePoint",
+                     "A three-point location: start and end are the two ends of the line the icicles hang from; the drops hang below it (Height is negative).",
+                     { "Each string is a line of drops; DropPattern lists drop lengths in nodes and repeats. Nodes run down each drop from the top." }, {} };
+    Add(t.attributes, { Int("NumStrings", "# Strings", "Typically the number of controller connections.").Range(1, 100),
+                        Int("NodesPerString", "Nodes/String", "Nodes in each string.").Range(1, 2000),
+                        Str("DropPattern", "Drop Pattern", "Comma-separated drop lengths in nodes (digits, commas and '-'), repeated along the line, for example 3,4,5,4."),
+                        Bool("AlternateNodes", "Alternate Nodes", "Each drop is wired down one side and back up: the first half of its nodes take every other row going down, the second half the rows in between."),
+                        Dir("L: drops are numbered left to right across the buffer; R: right to left."),
+                        Side("Not used by icicles.") });
+    LocThreePoint(t.attributes, true);
+    return t;
+}
+
+ModelTypeMeta MakeImage() {
+    ModelTypeMeta t{ "Image", "boxed", kBoxNote,
+                     { "A picture drawn in the layout. It has no lights and no channels (a separate model per picture); effects can't target it usefully." }, {} };
+    Add(t.attributes, { File("Image", "Image", "The picture file (a show or media folder path; embedded media is not supported here)."),
+                        Int("OffBrightness", "Off Brightness", "How bright the picture is when unlit, 0..200 percent.").Range(0, 200).Unit("percent"),
+                        Bool("WhiteAsAlpha", "Read White As Alpha", "Treat white in the picture as transparent."),
+                        Dir("Unused."), Side("Unused.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeLabel() {
+    ModelTypeMeta t{ "Label", "boxed", kBoxNote, { "A text label drawn in the layout. No lights and no channels." }, {} };
+    Add(t.attributes, { Str("LabelText", "Label Text", "The text."),
+                        Int("LabelFontSize", "Font Size", "Text size in points.").Range(8, 40),
+                        Col("LabelTextColor", "Text Color", "The text colour (#rrggbb)."),
+                        Dir("Unused."), Side("Unused.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeMatrix() {
+    ModelTypeMeta t{ "Matrix", "boxed", kBoxNote,
+                     { "NumStrings strings of NodesPerString nodes folded into StrandsPerString strands each. Vertical false: strings run across (the matrix is NodesPerString wide, NumStrings high); "
+                       "Vertical true: strings run up (NumStrings wide, NodesPerString high). Default buffer is that grid." },
+                     {} };
+    Add(t.attributes, { Int("NumStrings", "# Strings", "Typically the number of controller connections. This is also the height of a horizontal matrix.").Range(1, 10000),
+                        Int("NodesPerString", "Nodes/String", "Typically the pixels per string. This is also the width of a horizontal matrix.").Range(1, 10000),
+                        Int("StrandsPerString", "Strands/String", "How many times each string folds (zig-zags). Must divide NodesPerString evenly.").Range(1, 2500),
+                        Bool("Vertical", "Vertical", "false: horizontal strings; true: vertical strings (the editor's Direction)."),
+                        Bool("NoZig", "Don't Zig Zag", "Every strand runs the same way instead of alternating."),
+                        Bool("AlternateNodes", "Alternate Nodes", "Alternate nodes (every other node on the other strand)."),
+                        Int("LowDefinition", "Low Definition Factor", "Draw only 1 in this many... a percentage: 100 is full detail, lower thins the lights drawn in the layout.").Range(1, 100).Unit("percent").Opt(),
+                        Dir("Vertical false (strands are rows): L makes the first strand run left to right, R right to left. Vertical true (strands are columns): L puts the first strand at the left, R at the right. Unless NoZig, alternate strands run the opposite way."),
+                        Side("Vertical false: B puts the first strand in the bottom row, T in the top row. Vertical true: B makes each strand start at the bottom, T at the top. Dir + StartSide are the editor's Starting Location: Top Left = L+T, Top Right = R+T, Bottom Left = L+B, Bottom Right = R+B.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeMultiPoint() {
+    ModelTypeMeta t{ "MultiPoint", "polyPoint",
+                     "A poly-point location: points are world positions in order, lights are spread along the path through them; center is the middle of the box the points span.",
+                     { "Lights are spread over MultiStrings strings; each point is a light's place when NumPoints equals the light count (the editor's # Lights)." }, {} };
+    Add(t.attributes, { Int("MultiStrings", "Strings", "Typically the number of controller connections (1..48).").Range(1, 48),
+                        Flt("ModelHeight", "Height", "Vertical extent factor for the model's box (2 decimals)."),
+                        Dir("L: numbering follows the points in order; R: reverse."),
+                        Side("Unused.") });
+    LocPoly(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakePolyLine() {
+    ModelTypeMeta t{ "Poly Line", "polyPoint",
+                     "A poly-point location: points are world positions in order and the lights run along the path through them; center is the middle of the box the points span.",
+                     { "NodesPerString is the total light count of the line. The line is broken into segments between its points; its corners can lead or trail. The extra buffer style 'Line Segments' gives one row per segment." }, {} };
+    Add(t.attributes, { Int("PolyStrings", "Strings", "Typically the number of controller connections (1..48).").Range(1, 48),
+                        Int("NodesPerString", "# Nodes", "Total nodes on the line.").Range(1, 10000),
+                        Int("LightsPerNode", "Lights/Node", "Physical lights per node.").Range(1, 300),
+                        Str("DropPattern", "Drop Pattern", "Comma-separated drop lengths in nodes, repeated along the line: positive lengths hang down like icicles, negative ones stand up like sticks (a length of 1 is no drop); \"1\" for none."),
+                        Bool("AlternateNodes", "Alternate Drop Nodes", "Alternate nodes."),
+                        Flt("ModelHeight", "Height", "Vertical extent factor for the model's box (2 decimals)."),
+                        Str("Corner1", "Corner 1", "How the corner after the first segment is formed: Leading Segment, Trailing Segment or Neither. Corner2, Corner3 ... for the next corners.").Opt(),
+                        Str("SegsExpanded", "Segments expanded", "Editor state; leave as is."),
+                        Dir("L: numbering follows the points in order; R: reverse."),
+                        Side("Unused.") });
+    LocPoly(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeSingleLine() {
+    ModelTypeMeta t{ "Single Line", "twoPoint",
+                     "A two-point location: start is where the first light is (with Dir L) and end where the line finishes; the lights lie along the segment between them. center is its midpoint.",
+                     { "NumStrings strings of NodesPerString nodes laid out along the line (several strings sit side by side). The buffer is a single row, so there is no Single Line style." }, {} };
+    Add(t.attributes, { Int("NumStrings", "# Strings", "Typically the number of controller connections.").Range(1, 100),
+                        Int("NodesPerString", "Nodes/String", "Nodes in each string.").Range(1, 10000),
+                        Int("LightsPerNode", "Lights/Node", "Physical lights per node.").Range(1, 300),
+                        Dir("L: numbering starts at the start (green) end; R: at the end (blue) end."),
+                        Side("Unused by single lines.") });
+    LocTwoPoint(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeSphere() {
+    ModelTypeMeta t{ "Sphere", "boxed", kBoxNote,
+                     { "NumStrings strings (meridians) of NodesPerString nodes each; Degrees is how much of the sphere is covered (360 is all the way round)." }, {} };
+    Add(t.attributes, { Int("NumStrings", "# Strings", "Typically the number of controller connections.").Range(1, 640),
+                        Int("NodesPerString", "Nodes/String", "Nodes in each string.").Range(1, 10000),
+                        Int("StrandsPerString", "Strands/String", "How many times each string folds.").Range(1, 2500),
+                        Int("Degrees", "Degrees", "Extent round the sphere, 45..360.").Range(45, 360).Unit("degrees"),
+                        Int("StartLatitude", "Southern Latitude", "Southern limit, -89 to -1 degrees.").Range(-89, -1).Unit("degrees"),
+                        Int("EndLatitude", "Northern Latitude", "Northern limit, 1 to 89 degrees.").Range(1, 89).Unit("degrees"),
+                        Bool("NoZig", "Don't Zig Zag", "Every string runs the same way."),
+                        Bool("AlternateNodes", "Alternate Nodes", "Alternate nodes."),
+                        Int("LowDefinition", "Low Definition Factor", "100 is full detail; lower thins the lights drawn in the layout.").Range(1, 100).Unit("percent").Opt(),
+                        Dir("L: starts at the left; R: at the right."),
+                        Side("T: starts at the top; B: at the bottom.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeSpinner() {
+    ModelTypeMeta t{ "Spinner", "boxed", kBoxNote,
+                     { "NumStrings strings, each ArmsPerString arms of NodesPerArm nodes, radiating from the centre. The editor's Starting Location is Dir + StartSide + Alternate "
+                       "(Center CCW: L,T; Center CW: R,T; End CCW: L,B; End CW: R,B; Center Alternate CCW/CW: Alternate with L/R)." },
+                     {} };
+    Add(t.attributes, { Int("NumStrings", "# Strings", "Typically the number of controller connections.").Range(1, 640),
+                        Int("ArmsPerString", "Arms/String", "Arms in each string.").Range(1, 250),
+                        Int("NodesPerArm", "Lights/Arm", "Nodes on each arm.").Range(0, 200),
+                        Int("Hollow", "Hollow %", "Empty middle as a percentage of the radius, 0..80.").Range(0, 80).Unit("percent"),
+                        Int("StartAngle", "Start Angle", "Angle of the first arm, -360..360 degrees.").Range(-360, 360).Unit("degrees"),
+                        Int("Arc", "Arc", "How much of a circle the arms cover, 1..360 degrees.").Range(1, 360).Unit("degrees"),
+                        Bool("Alternate", "Alternate", "Alternate arms are numbered from the other end (Center Alternate start)."),
+                        Bool("ZigZag", "Zig-Zag Start", "Arms zig-zag."),
+                        Dir("L: counter-clockwise; R: clockwise."),
+                        Side("T: numbering starts at the centre; B: at the arm ends.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeStar() {
+    ModelTypeMeta t{ "Star", "boxed", kBoxNote,
+                     { "NumStrings strings of NodesPerString nodes form a star of StarPoints points; LayerSizes makes concentric layers. The extra buffer style 'Layer Star' gives one row per layer." }, {} };
+    Add(t.attributes, { Int("NumStrings", "# Strings", "Typically the number of controller connections.").Range(1, 640),
+                        Int("NodesPerString", "Nodes/String", "Nodes in each string.").Range(1, 10000),
+                        Int("StarPoints", "# Points", "Points of the star.").Range(1, 250),
+                        Str("LayerSizes", "Layer sizes", "Comma-separated node counts, one per concentric layer."),
+                        Flt("starRatio", "Outer to Inner Ratio", "Ratio of the outer radius to the inner radius (default 2.618 for a pentagram)."),
+                        Int("starCenterPercent", "Inner Layer %", "Inner layer size as a percentage (0..100); -1 when unset.").Range(-1, 100).Unit("percent"),
+                        Enum("StarStartLocation", "Starting Location", "Where numbering starts.",
+                             { { "Top Ctr-CCW", "Top Ctr-CCW" }, { "Top Ctr-CW", "Top Ctr-CW" }, { "Top Ctr-CCW Inside", "Top Ctr-CCW Inside" }, { "Top Ctr-CW Inside", "Top Ctr-CW Inside" },
+                               { "Bottom Ctr-CW", "Bottom Ctr-CW" }, { "Bottom Ctr-CCW", "Bottom Ctr-CCW" }, { "Bottom Ctr-CW Inside", "Bottom Ctr-CW Inside" }, { "Bottom Ctr-CCW Inside", "Bottom Ctr-CCW Inside" },
+                               { "Left Bottom-CW", "Left Bottom-CW" }, { "Left Bottom-CCW", "Left Bottom-CCW" }, { "Right Bottom-CW", "Right Bottom-CW" }, { "Right Bottom-CCW", "Right Bottom-CCW" } }),
+                        Dir("Stored with the model; StarStartLocation decides the start."),
+                        Side("Stored with the model; StarStartLocation decides the start.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeTree() {
+    ModelTypeMeta t{ "Tree", "boxed",
+                     "A boxed location: center is the middle of the model's box. The tree stands in the box with its base at the bottom edge and its top at the top edge "
+                     "(round trees are a cone that narrows by TreeBottomTopRatio, 0 for a cylinder), so the box height is the tree's height and the width is its base width. "
+                     "size is the box in world units; getModelInfo bounds gives the extent the lights cover.",
+                     { "NumStrings strings of NodesPerString nodes. Round: strings run from base to top round the cone, spread over TreeDegrees (360 is all the way round). Flat: a flat triangle. Ribbon: a flat ribbon.",
+                       "StrandDir says whether each string runs up the tree (Vertical) or round it (Horizontal). TreeType 0 round, 1 flat, 2 ribbon." },
+                     {} };
+    Add(t.attributes, { Int("NumStrings", "# Strings", "Strings (typically one per controller connection); each is a strand of the tree.").Range(1, 640),
+                        Int("NodesPerString", "Nodes/String", "Nodes in each string.").Range(1, 10000),
+                        Int("StrandsPerString", "Strands/String", "How many times each string folds.").Range(1, 2500),
+                        Enum("TreeType", "Type", "Round (cone), flat or ribbon.", { { "0", "Round" }, { "1", "Flat" }, { "2", "Ribbon" } }),
+                        Flt("TreeDegrees", "Degrees", "Round trees: how much of a circle the strings cover, 1..360.").Range(1, 360).Unit("degrees"),
+                        Flt("TreeRotation", "Rotation", "Round trees: rotation of the first string, -360..360 degrees.").Range(-360, 360).Unit("degrees"),
+                        Flt("TreeSpiralRotations", "Spiral Wraps", "Round trees: how many times the strings spiral round, -200..200 (0 is straight up).").Range(-200, 200),
+                        Flt("TreeBottomTopRatio", "Bottom/Top Ratio", "Base radius divided by top radius, -50..50 (6: the top is a sixth of the base; 0: no taper, a cylinder; negative: inverted, the top wider than the base).").Range(-50, 50),
+                        Flt("TreePerspective", "Perspective", "Stored as a fraction: the editor shows it x10 (0..10). 0.2 is the default.").Range(0, 1),
+                        Enum("StrandDir", "Strand Direction", "Whether strings run up the tree or round it.", { { "Horizontal", "Horizontal" }, { "Vertical", "Vertical" } }),
+                        Bool("NoZig", "Don't Zig Zag", "Every strand runs the same way."),
+                        Bool("AlternateNodes", "Alternate Nodes", "Alternate nodes."),
+                        Int("exportFirstStrand", "Export first strand", "Editor setting for exports; leave as is.").Opt(),
+                        Dir("StrandDir Vertical: strands are columns of the buffer; L puts the first strand at the left and later ones to the right, R the reverse. StrandDir Horizontal: strands are rows; L makes the first strand run left to right, R right to left. Unless NoZig, alternate strands run the opposite way."),
+                        Side("StrandDir Vertical: B makes each strand's first node the bottom of the buffer (the base of the tree), T the top. StrandDir Horizontal: B puts the first strand in the bottom row, T in the top row.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeWindowFrame() {
+    ModelTypeMeta t{ "Window Frame", "boxed", kBoxNote,
+                     { "A rectangle of lights: TopNodes across the top, BottomNodes across the bottom and SideNodes up each side." }, {} };
+    Add(t.attributes, { Int("TopNodes", "# Lights Top", "Lights along the top.").Range(0, 1000),
+                        Int("SideNodes", "# Lights Left/Right", "Lights up each side.").Range(0, 1000),
+                        Int("BottomNodes", "# Lights Bottom", "Lights along the bottom.").Range(0, 1000),
+                        Enum("Rotation", "Direction", "Which way numbering runs round the frame.", { { "Clockwise", "Clockwise" }, { "Counter Clockwise", "Counter Clockwise" } }),
+                        Dir("L: starts on the left; R: on the right."),
+                        Side("T: starts at the top; B: at the bottom. With Dir these are the Starting Location: Top Left = L+T, Top Right = R+T, Bottom Left = L+B, Bottom Right = R+B.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeWreath() {
+    ModelTypeMeta t{ "Wreath", "boxed", kBoxNote, { "NumStrings strings of NodesPerString nodes round a ring." }, {} };
+    Add(t.attributes, { Int("NumStrings", "# Strings", "Typically the number of controller connections.").Range(1, 640),
+                        Int("NodesPerString", "Nodes/String", "Nodes in each string.").Range(1, 640),
+                        Dir("L: starts counter-clockwise (Top/Bottom Ctr-CCW); R: clockwise."),
+                        Side("T: starts at the top; B: at the bottom.") });
+    LocBoxed(t.attributes);
+    return t;
+}
+
+// ---- DMX ----------------------------------------------------------------------
+
+const char* const kDmxBoxNote =
+    "A boxed location: center is the middle of the model's box; size is the box in world units. ";
+
+void DmxCommon(List& l) {
+    Add(l, { Dir("Unused by DMX models."), Side("Unused by DMX models.") });
+}
+
+void DmxColor(List& l, bool wheelOrCmy) {
+    (void)wheelOrCmy;
+    Add(l, { Enum("DmxColorType", "Color Type", "How colour is driven: RGBW channels, a colour wheel, CMYW channels or none.",
+                  { { "0", "RGBW" }, { "1", "Color Wheel" }, { "2", "CMYW" }, { "3", "Unused" } }),
+             Int("DmxRedChannel", "Red Channel", "DMX channel (1-based within the model) that carries red; 0 for none.").Range(0, 512),
+             Int("DmxGreenChannel", "Green Channel", "Channel for green; 0 for none.").Range(0, 512),
+             Int("DmxBlueChannel", "Blue Channel", "Channel for blue; 0 for none.").Range(0, 512),
+             Int("DmxWhiteChannel", "White Channel", "Channel for white; 0 for none.").Range(0, 512) });
+}
+
+void DmxShutter(List& l) {
+    Add(l, { Int("DmxShutterChannel", "Shutter Channel", "DMX channel (1-based) of the shutter; 0 for none.").Range(0, 512),
+             Int("DmxShutterOpen", "Shutter Open Threshold", "Shutter channel values at or above this show the beam open.").Range(-255, 255),
+             Int("DmxShutterOnValue", "Shutter On Value", "Value written to the shutter channel to open it (0 for 'none').").Range(0, 255) });
+}
+
+void DmxBeam(List& l, bool orient) {
+    Add(l, { Flt("DmxBeamLength", "Beam Display Length", "Length the beam is drawn at in the layout. Display only.").Range(0, 100),
+             Flt("DmxBeamWidth", "Beam Display Width", "Width the beam is drawn at in the layout. Display only.").Range(0.01, 150) });
+    if (orient) Add(l, { Int("DmxBeamOrient", "Beam Orientation", "Orientation of the drawn beam, 0..360 degrees.").Range(0, 360).Unit("degrees"),
+                         Flt("DmxBeamYOffset", "Beam Y Offset", "Offset of the beam in y when drawn.").Range(0, 500) });
+}
+
+void EmitterAttrs(List& l, const char* head, bool hasHeight) {
+    Add(l, { Int("EmitterHeads", (std::string("# ") + head + "s").c_str(), "How many identical heads (1..128). Each repeats the same block of channels.").Range(1, 128),
+             Enum("EmitterArrangement", "Arrangement", "Heads in a line across the box, or round a ring.", { { "0", "Line" }, { "1", "Ring" } }),
+             Enum("EmitterChannelLayout", "Channel Layout", "Per head: each head's channels together (Head 1 Height, Head 1 Arm, Head 2 Height...). Grouped: every head's first function, then every head's second, and so on.",
+                  { { "0", "Per head" }, { "1", "Grouped by Function" } }),
+             Bool("EmitterPanChannel", "Pan Channel", "Adds a channel per head that turns it about the vertical; 128 is the fixed aim. Adds channels after the head's other ones."),
+             Bool("EmitterTiltChannel", "Tilt Channel", "Adds a channel per head that leans it away from its fixed tilt; 128 is the fixed aim."),
+             Flt("EmitterMaxHeight", "Max Height", "How far the output reaches at full strength, in real metres. The model's box height in the layout stands for this distance, so it also gives the box's real scale.").Range(0.1, 200).Unit("m"),
+             Flt("EmitterSprayAngle", "Spray Angle", "Full width of the spray cone in degrees.").Range(0, 90).Unit("degrees"),
+             Flt("EmitterFixedTilt", "Fixed Tilt", "Degrees each head leans from vertical (positive leans toward Fixed Pan's direction). Leaning output flies lower and further.").Range(-85, 85).Unit("degrees"),
+             Flt("EmitterFixedPan", "Fixed Pan", "Direction of the lean in degrees: 0 is to the right, 90 toward the front.").Range(-360, 360).Unit("degrees"),
+             Enum("EmitterAimPattern", "Aim Pattern", "How each head's fixed pan is chosen: Same for all, Outward/Inward (away from or toward the middle of the line or ring), Alternate (every other one turned around).",
+                  { { "0", "Same" }, { "1", "Outward" }, { "2", "Inward" }, { "3", "Alternate" } }),
+             Flt("EmitterPanRange", "Pan Range", "Degrees the pan channel covers from 0 to 255, centred on the fixed aim (only with a pan channel).").Range(0, 720).Unit("degrees"),
+             Flt("EmitterTiltRange", "Tilt Range", "Degrees the tilt channel covers from 0 to 255, centred on the fixed tilt (only with a tilt channel).").Range(0, 170).Unit("degrees"),
+             Int("EmitterMotionResponse", "Motion Response", "Time for a head to move across its whole pan or tilt range.").Range(0, 30000).Unit("ms"),
+             Int("EmitterResponse", "Response", "Time from off to full output; drives the preview's look and Check Sequence.").Range(0, 30000).Unit("ms"),
+             Int("DmxChannelCount", "# Channels", "Total channels: heads x channels per head. Worked out from the settings; don't set it.").Range(1, 512) });
+    if (hasHeight) {
+        Add(l, { Bool("EmitterHeight16Bit", "16 Bit Height", "The height channel is a coarse + fine pair (two channels). Applies to the model's height/output channel only."),
+                 Flt("EmitterHeightGamma", "Height Curve", "Height = (value / max) ^ curve; 1 is linear, a pump on a drive is nearer 2.").Range(0.1, 5),
+                 Int("EmitterHeightStart", "Start Value", "The DMX value (0..254, as 8 bit) where output first appears; below it the unit only ticks over. Pixel effects write from here up.").Range(0, 254),
+                 Int("EmitterHeightMax", "Max Value", "The DMX value (1..255, as 8 bit) that gives Max Height. 16 bit channels scale both.").Range(1, 255) });
+    } else {
+        Add(l, { Bool("EmitterHeight16Bit", "16 Bit Height", "Not used by this model (it has no height channel).").Opt(),
+                 Flt("EmitterHeightGamma", "Height Curve", "Not used by this model.").Opt(),
+                 Int("EmitterHeightStart", "Start Value", "Not used by this model.").Opt(),
+                 Int("EmitterHeightMax", "Max Value", "Not used by this model.").Opt() });
+    }
+}
+
+const char* const kEmitterLocation =
+    "A boxed location: center is the middle of the model's box. The box is a drawing aid: its bottom edge is the base the heads stand on and its height stands for EmitterMaxHeight real metres "
+    "(world units per metre = size.height / EmitterMaxHeight). The heads sit in a line across the box's width (a ring when EmitterArrangement is 1, about 0.9 of the box across), "
+    "each nozzle 3% of the box height above the bottom edge, so the nozzle height is center.y - size.height/2 + 0.03 x size.height (before rotation). The output rises from the nozzle. "
+    "getModelInfo gives every head's world position and aim for emitters.";
+
+const char* const kEmitterBuffer =
+    "The Per Head buffer style is one pixel per head: its brightness is the height (through the Start/Max calibration), its colour the lights, and any lit pixel opens the valve or arms the machine. "
+    "The other styles are the raw channels (the DMX effect writes raw values).";
+
+ModelTypeMeta MakeColdSpark() {
+    ModelTypeMeta t{ "DmxColdSpark", "boxed", kEmitterLocation,
+                     { "A row or ring of cold spark machines. Each head has a Height (output) channel (8 bit, or Height + Height Fine when 16 bit), and, with ColdSparkArm, an Arm channel (heat/safety) that must hold a value inside the arm window before the machine fires. Pan and Tilt channels are optional extras after those.",
+                       "Channel names are \"Head N Height\", \"Head N Height Fine\", \"Head N Arm\" (just \"Height\" and \"Arm\" with one head); getModelInfo lists them with their absolute channel numbers.",
+                       "Arm window: ColdSparkArmMin..ColdSparkArmMax is the range of arm values that enables the machine (makers differ: 240-255, 50-200, 50-100...; some treat a value above the window, often 255, as an emergency stop). A lit head writes ColdSparkArmOn, kept inside the window.",
+                       "Warm-up: most machines need minutes after the arm channel comes on before they fire. ColdSparkWarmUp (seconds, default 300) is how long; Check Sequence warns when the output fires sooner than that after the arm came on (arm the machine earlier, or from the start of the sequence), and when the output is on while the arm channel is outside its window. 0 turns the warm-up check off. A machine armed from the first frame is assumed to be warmed up already.",
+                       "Height calibration: EmitterHeightStart is the DMX value where sparks first appear and EmitterHeightMax the value that gives EmitterMaxHeight; pixel effects (Per Head style) scale between them.",
+                       kEmitterBuffer },
+                     {} };
+    EmitterAttrs(t.attributes, "Head", true);
+    Add(t.attributes, { Bool("ColdSparkArm", "Arm Channel", "A channel per head that must hold a value inside the arm window before the machine fires. Adds a channel after Height."),
+                        Int("ColdSparkArmMin", "Arm Window Min", "Lowest arm value that heats/enables the machine.").Range(0, 255),
+                        Int("ColdSparkArmMax", "Arm Window Max", "Highest arm value that enables the machine.").Range(0, 255),
+                        Int("ColdSparkArmOn", "Arm On Value", "The value a lit head writes to the arm channel; kept inside the window.").Range(0, 255),
+                        Int("ColdSparkBurnTime", "Spark Burn Time", "How long the longest-lived sparks glow before burning out (preview look).").Range(100, 10000).Unit("ms"),
+                        Int("ColdSparkWarmUp", "Warm-Up Time", "How long the machine needs after its arm channel comes on before it fires. Check Sequence warns about firing sooner; 0 turns the check off.").Range(0, 1800).Unit("s") });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeCO2() {
+    ModelTypeMeta t{ "DmxCO2", "boxed", kEmitterLocation,
+                     { "A row or ring of CO2 jets. Each head has one Valve channel: 128 and above opens it, below closes it (an on/off channel, no height or 16 bit option). Optional Pan/Tilt channels follow.",
+                       "Channel names \"Head N Valve\" (just \"Valve\" with one head).",
+                       "Check Sequence warns when a valve opens again sooner than CO2MinValveCycle after it last opened and about a single blast longer than CO2MaxBlast; 0 turns either check off.",
+                       "EmitterMaxHeight is how far the blast reaches in metres.", kEmitterBuffer },
+                     {} };
+    EmitterAttrs(t.attributes, "Jet", false);
+    Add(t.attributes, { Int("CO2MinValveCycle", "Min Valve Cycle", "Check Sequence warns when a valve opens again sooner than this after it last opened. 0 turns the check off.").Range(0, 10000).Unit("ms"),
+                        Flt("CO2MaxBlast", "Max Blast", "Check Sequence warns about a single blast longer than this. 0 turns the check off.").Range(0, 600).Unit("s") });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeFlame() {
+    ModelTypeMeta t{ "DmxFlame", "boxed", kEmitterLocation,
+                     { "A row or ring of flame units (projectors or poofers). Each head has a Fire channel and, with FlameSafety, a Safety channel that must hold a value inside the safety window before the unit fires. Optional Pan/Tilt channels follow.",
+                       "FlameFireMode 0 (On/Off): Fire is an on/off channel, 128 and above fires a full-height flame (no height or 16 bit option). 1 (Variable Height): the value sets the flame height (8 or 16 bit, with the Start/Max calibration).",
+                       "Safety window: FlameSafetyMin..FlameSafetyMax arms the unit (makers differ: 102-153, 153-204, 50-200, 128-255...; a value above the window, often 255, is usually an emergency stop). A lit head writes FlameSafetyOn, kept inside the window. This is fire equipment: set the window from the unit's manual.",
+                       "Check Sequence warns about a burn longer than FlameMaxBurn, a head burning more than FlameMaxDuty percent of any minute, and (FlameRequireSafety) a flame model with no safety channel that fires. 0 turns each limit off (duty 0 or 100).",
+                       "Channel names \"Head N Fire\" (\"Head N Fire Fine\"), \"Head N Safety\".", kEmitterBuffer },
+                     {} };
+    EmitterAttrs(t.attributes, "Head", true);
+    Add(t.attributes, { Enum("FlameFireMode", "Fire Mode", "On/Off: 128 and above fires a full-height flame. Variable Height: the value sets the flame height.", { { "0", "On/Off" }, { "1", "Variable Height" } }),
+                        Enum("FlameStyle", "Flame Style", "Projector: a column of flame that dies away when the fire stops. Poofer: each burst rolls off as a fireball that floats up and burns out.", { { "0", "Projector" }, { "1", "Poofer" } }),
+                        Bool("FlameSafety", "Safety Channel", "A channel per head that must hold a value inside the safety window before the unit fires."),
+                        Int("FlameSafetyMin", "Safety Window Min", "Lowest safety value that arms the unit.").Range(0, 255),
+                        Int("FlameSafetyMax", "Safety Window Max", "Highest safety value that arms the unit.").Range(0, 255),
+                        Int("FlameSafetyOn", "Safety On Value", "The value a lit head writes to the safety channel; kept inside the window.").Range(0, 255),
+                        Flt("FlameBurnOff", "Burn-Off Time", "Poofer: how long a released fireball burns as it rises.").Range(0.2, 5).Unit("s"),
+                        Flt("FlameRise", "Rise Speed", "Poofer: how fast a fireball starts floating up; it slows as it cools.").Range(0, 10).Unit("m/s"),
+                        Flt("FlameMaxBurn", "Max Burn", "Check Sequence warns about a single burn longer than this. 0 turns the check off.").Range(0, 600).Unit("s"),
+                        Int("FlameMaxDuty", "Max Duty", "Check Sequence warns when a head burns more than this share of any minute. 0 or 100 turns the check off.").Range(0, 100).Unit("percent"),
+                        Bool("FlameRequireSafety", "Require Safety", "Check Sequence warns when a flame model with no safety channel fires. Turn off for a unit that has none.") });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeFountain() {
+    ModelTypeMeta t{ "DmxFountain", "boxed", kEmitterLocation,
+                     { "A row or ring of water nozzles. Each nozzle has a Height channel (pump/output; 8 bit, or Height + Height Fine), an optional Valve channel (on/off: 128 and above opens), optional Pan/Tilt, and optional lights (RGB or RGBW channels) after those.",
+                       "Channel names \"Nozzle N Height\", \"Nozzle N Valve\", \"Nozzle N Red\"... (\"Height\"... with one nozzle).",
+                       "Check Sequence warns when a pump is started again sooner than FountainMinPumpRestart seconds after it stopped (pump makers ask for about 10 s off between starts) and when a valve opens again sooner than FountainMinValveCycle ms after it last opened (fast fountain valves manage about 100 ms, irrigation valves need 1000-2000 ms). 0 turns each check off.",
+                       "EmitterResponse is the pump response (time from off to full height); EmitterMaxHeight the height at full output; EmitterHeightStart/Max calibrate pumps that differ.", kEmitterBuffer },
+                     {} };
+    EmitterAttrs(t.attributes, "Nozzle", true);
+    Add(t.attributes, { Bool("FountainValve", "Valve Channel", "An on/off channel per nozzle. 128 and above opens the valve."),
+                        Enum("FountainColor", "Lights", "Colour channels per nozzle.", { { "0", "None" }, { "1", "RGB" }, { "2", "RGBW" } }),
+                        Enum("FountainStream", "Stream", "Spray: a jet of separate drops. Laminar: one smooth unbroken rod of water, like leaping-jet nozzles.", { { "0", "Spray" }, { "1", "Laminar" } }),
+                        Bool("FountainSplash", "Splash", "Water landing back at the nozzles' height splashes up and spreads in rings of foam. Turn off when the water lands somewhere else."),
+                        Int("FountainMinPumpRestart", "Min Pump Restart", "Check Sequence warns when a pump restarts sooner than this after it stopped. 0 turns the check off.").Range(0, 600).Unit("s"),
+                        Int("FountainMinValveCycle", "Min Valve Cycle", "Check Sequence warns when a valve opens again sooner than this after it last opened. 0 turns the check off.").Range(0, 10000).Unit("ms") });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeSmoke() {
+    ModelTypeMeta t{ "DmxSmoke", "boxed", kEmitterLocation,
+                     { "A smoke or fog machine (EmitterHeads machines). Each head has one Output channel (8 bit, or Output + Output Fine). The smoke is blown from the nozzle along its aim; the default aim is fixed 80 degrees tilt (nearly horizontal). EmitterMaxHeight is the throw in metres.",
+                       "Check Sequence warns when a machine runs longer than SmokeMaxRun seconds without a break; 0 turns it off.",
+                       "Channel names \"Head N Output\".", kEmitterBuffer },
+                     {} };
+    EmitterAttrs(t.attributes, "Head", true);
+    Add(t.attributes, { Enum("SmokeStyle", "Smoke Style", "Fog: drifts and slowly rises. Low Fog: chilled smoke that sinks and spreads along the ground.", { { "0", "Fog" }, { "1", "Low Fog" } }),
+                        Flt("SmokeMaxRun", "Max Run", "Check Sequence warns when a machine runs longer than this without a break. 0 turns the check off.").Range(0, 3600).Unit("s") });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeFloodlight(const char* type, const char* desc) {
+    ModelTypeMeta t{ type, "boxed", std::string(kDmxBoxNote) + "The light is drawn in the box; the beam shows toward the viewer.",
+                     { desc,
+                       "Channels are numbered from 1 within the model; the colour channel attributes name which channel carries each colour (0 for none). The DMX effect writes raw channel values; pixel-style effects drive the colour channels." },
+                     {} };
+    Add(t.attributes, { Int("DmxChannelCount", "# Channels", "How many DMX channels the fixture uses (1..512).").Range(1, 512) });
+    DmxColor(t.attributes, false);
+    DmxShutter(t.attributes);
+    DmxBeam(t.attributes, false);
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeGeneral() {
+    ModelTypeMeta t{ "DmxGeneral", "boxed", std::string(kDmxBoxNote) + "A general fixture is drawn as a box.",
+                     { "A plain run of DMX channels with optional RGBW colour mapping. Use it for dimmers, relays and fixtures xLights has no specific model for. The DMX effect writes raw values to its channels; node names label them.",
+                       "Channels are numbered from 1 within the model; the colour channel attributes name which channel carries each colour (0 for none)." },
+                     {} };
+    Add(t.attributes, { Int("DmxChannelCount", "# Channels", "How many DMX channels (1..512).").Range(1, 512) });
+    Add(t.attributes, { Enum("DmxColorType", "Color Type", "How colour is driven: RGBW channels, a colour wheel, CMYW channels or none.",
+                             { { "0", "RGBW" }, { "1", "Color Wheel" }, { "2", "CMYW" }, { "3", "Unused" } }),
+                        Int("DmxRedChannel", "Red Channel", "Channel (1-based) that carries red; 0 for none.").Range(0, 512),
+                        Int("DmxGreenChannel", "Green Channel", "Channel for green; 0 for none.").Range(0, 512),
+                        Int("DmxBlueChannel", "Blue Channel", "Channel for blue; 0 for none.").Range(0, 512),
+                        Int("DmxWhiteChannel", "White Channel", "Channel for white; 0 for none.").Range(0, 512) });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeMovingHead(bool adv) {
+    ModelTypeMeta t{ adv ? "DmxMovingHeadAdv" : "DmxMovingHead", "boxed",
+                     std::string(kDmxBoxNote) + "The head is drawn at the middle of the box; rotation turns the whole fixture.",
+                     { adv ? "A moving head with position zones and a fixture preset. Pan and tilt, dimmer, colour, shutter and the zones are set in the desktop editor; only the attributes below are editable here."
+                           : "A moving head. Pan and tilt motors are child elements of the model's record (see getLayoutRecord children) and are not editable as attributes.",
+                       "DmxFixture MH1..MH8 chooses which moving head of the show this is for the Moving Head effect (MH1 is the first).",
+                       "Channels are numbered from 1 within the model; the dimmer, colour and shutter attributes name which channel does what (0 for none). Check the fixture's manual for its channel order." },
+                     {} };
+    Add(t.attributes, { Int("DmxChannelCount", "# Channels", "How many DMX channels the fixture uses (1..512).").Range(1, 512),
+                        Enum("DmxFixture", "Fixture", "Which moving head slot (MH1..MH8) this is for the Moving Head effect.",
+                             { { "MH1", "MH1" }, { "MH2", "MH2" }, { "MH3", "MH3" }, { "MH4", "MH4" }, { "MH5", "MH5" }, { "MH6", "MH6" }, { "MH7", "MH7" }, { "MH8", "MH8" } }),
+                        Int("MhDimmerChannel", "Dimmer Channel", "Channel of the dimmer (master intensity); 0 for none.").Range(0, 512) });
+    if (!adv) {
+        Add(t.attributes, { Enum("DmxStyle", "DMX Style", "How the head is drawn in the layout.",
+                                 { { "Moving Head Top", "Moving Head Top" }, { "Moving Head Side", "Moving Head Side" }, { "Moving Head Bars", "Moving Head Bars" },
+                                   { "Moving Head TopBars", "Moving Head Top Bars" }, { "Moving Head SideBars", "Moving Head Side Bars" }, { "Moving Head 3D", "Moving Head 3D" } }),
+                            Bool("HideBody", "Hide Body", "Draw only the beam, not the fixture body.") });
+    }
+    DmxColor(t.attributes, true);
+    DmxShutter(t.attributes);
+    DmxBeam(t.attributes, adv);
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeServo() {
+    ModelTypeMeta t{ "DmxServo", "boxed", std::string(kDmxBoxNote) + "The servo images are drawn in the box.",
+                     { "One or more servos, each drawn as a picture that moves. NumServos servos use 1 channel each, or 2 when Bits16 (so DmxChannelCount is NumServos x 1 or 2). "
+                       "Each servo's channel, range, pulse limits and pictures are child elements of the record, edited in the desktop's servo dialog; they are not attributes." },
+                     {} };
+    Add(t.attributes, { Int("NumServos", "Num Servos", "How many servos.").Range(1, 16),
+                        Bool("Bits16", "16 Bit", "Each servo uses a coarse + fine channel pair."),
+                        Flt("Brightness", "Brightness", "Brightness of the servo pictures, 0..100.").Range(0, 100).Unit("percent"),
+                        Int("DmxChannelCount", "# Channels", "Total channels; follows NumServos and Bits16.").Range(1, 512) });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeServo3d(bool threeAxis) {
+    ModelTypeMeta t{ threeAxis ? "DmxServo3Axis" : "DmxServo3d", "boxed", std::string(kDmxBoxNote) + "The servo meshes are drawn in the box.",
+                     { "Servos that move 3D meshes (each rotating or translating a mesh). Per-servo channels, ranges and mesh files are child elements edited in the desktop dialogs. "
+                       "ServoNLinkage / MeshNLinkage attributes say which mesh a servo or mesh follows (\"Mesh 0\" is the first).",
+                       "ServoNLinkage and MeshNLinkage exist for each servo and mesh (Servo1Linkage... Mesh3Linkage)." },
+                     {} };
+    Add(t.attributes, { Int("NumServos", "Servos", "How many servos.").Range(1, 16),
+                        Int("NumMotion", "Motion meshes", "How many meshes move with a servo.").Range(1, 16),
+                        Int("NumStatic", "Static meshes", "How many meshes stay still.").Range(1, 16),
+                        Bool("Bits16", "16 Bit", "Servos use a coarse + fine channel pair."),
+                        Flt("Brightness", "Brightness", "Brightness of the meshes, 0..100.").Range(0, 100).Unit("percent"),
+                        Int("DmxChannelCount", "# Channels", "Total channels; follows NumServos and Bits16.").Range(1, 512),
+                        Str("Servo1Linkage", "Servo 1 linkage", "The mesh servo 1 moves (\"Mesh 0\" = the first). Servo2Linkage... for the others.").Opt(),
+                        Str("Mesh1Linkage", "Mesh 1 linkage", "The servo / parent mesh mesh 1 follows. Mesh2Linkage... for the others.").Opt() });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeSkull() {
+    ModelTypeMeta t{ "DmxSkull", "boxed", std::string(kDmxBoxNote) + "The skull mesh is drawn in the box.",
+                     { "A servo-driven animatronic skull with jaw, pan, tilt, nod, eye up/down and eye left/right, plus optional eye colour. Each part is enabled by a Has* flag; "
+                       "each part's channel, range and pulse limits are child elements edited in the desktop's skull dialog. DmxChannelCount follows the enabled parts.",
+                       "The *Orient attributes rotate each part's mesh in the preview (degrees)." },
+                     {} };
+    Add(t.attributes, { Int("DmxChannelCount", "# Channels", "Total channels (1..512); follows the enabled parts.").Range(1, 512),
+                        Bool("Bits16", "16 Bit", "Servos use a coarse + fine channel pair."),
+                        Bool("MeshOnly", "Mesh Only", "Draw only the skull mesh, not the servo overlay."),
+                        Bool("HasJaw", "Has Jaw", "The skull has a jaw servo."), Bool("HasPan", "Has Pan", "Has a pan servo."), Bool("HasTilt", "Has Tilt", "Has a tilt servo."),
+                        Bool("HasNod", "Has Nod", "Has a nod servo."), Bool("HasEyeUD", "Has Eye Up/Down", "Has eye up/down servo."), Bool("HasEyeLR", "Has Eye Left/Right", "Has eye left/right servo."),
+                        Bool("HasColor", "Has Color", "Has colour (eye) channels."),
+                        Int("DmxJawOrient", "Jaw Orientation", "Preview rotation of the jaw mesh.").Range(-360, 360).Unit("degrees"),
+                        Int("DmxPanOrient", "Pan Orientation", "Preview rotation of the pan axis.").Range(-360, 360).Unit("degrees"),
+                        Int("DmxTiltOrient", "Tilt Orientation", "Preview rotation of the tilt axis.").Range(-360, 360).Unit("degrees"),
+                        Int("DmxNodOrient", "Nod Orientation", "Preview rotation of the nod axis.").Range(-360, 360).Unit("degrees"),
+                        Int("DmxEyeUDOrient", "Eye Up/Down Orientation", "Preview rotation of the eyes up/down.").Range(-360, 360).Unit("degrees"),
+                        Int("DmxEyeLROrient", "Eye Left/Right Orientation", "Preview rotation of the eyes left/right.").Range(-360, 360).Unit("degrees"),
+                        Int("DmxEyeBrtChannel", "Eye Brightness Channel", "Channel (1-based) of the eye brightness; 0 for none.").Range(0, 512) });
+    DmxColor(t.attributes, false);
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+std::map<std::string, ModelTypeMeta> BuildTypes() {
+    std::map<std::string, ModelTypeMeta> m;
+    for (ModelTypeMeta t : { MakeArches(), MakeCandyCanes(), MakeChannelBlock(), MakeCircle(), MakeCube(), MakeCustom(), MakeIcicles(), MakeImage(), MakeLabel(), MakeMatrix(),
+                             MakeMultiPoint(), MakePolyLine(), MakeSingleLine(), MakeSphere(), MakeSpinner(), MakeStar(), MakeTree(), MakeWindowFrame(), MakeWreath(),
+                             MakeColdSpark(), MakeCO2(), MakeFlame(), MakeFountain(), MakeSmoke(),
+                             MakeFloodlight("DmxFloodlight", "A DMX flood light: a colour (RGBW) fixture with optional shutter. Drawn as a lamp with a beam."),
+                             MakeFloodlight("DmxFloodArea", "A DMX flood area light: like a floodlight, drawn as an area."),
+                             MakeGeneral(), MakeMovingHead(false), MakeMovingHead(true), MakeServo(), MakeServo3d(false), MakeServo3d(true), MakeSkull() }) {
+        const std::string key = t.type;
+        m.emplace(key, std::move(t));
+    }
+    return m;
+}
+
+} // namespace
+
+const std::vector<ModelAttrMeta>& CommonModelAttributes() {
+    static const List common = BuildCommon();
+    return common;
+}
+
+const ModelTypeMeta* FindModelTypeMeta(const std::string& type) {
+    static const std::map<std::string, ModelTypeMeta> types = BuildTypes();
+    auto it = types.find(type);
+    return it == types.end() ? nullptr : &it->second;
+}
+
+std::string BufferStyleDescription(const std::string& s) {
+    static const std::map<std::string, std::string> d = {
+        { "Default", "The model's own grid: the layout the editor shows (for a matrix, columns x rows; for a tree, strands x nodes per strand). Effects fill that grid." },
+        { "Per Preview", "The lights where they appear in the layout's front view, flattened to a grid and scaled to fit; effects like pictures and text then span the model as seen." },
+        { "Per Preview No Offset", "Like Per Preview but not shifted to the model's own corner: positions are measured from the layout origin (used in groups)." },
+        { "Single Line", "One row with one pixel per node, in node order." },
+        { "As Pixel", "1 x 1: the whole model is one pixel and every node shows it." },
+        { "Vertical Per Strand", "One row per strand, each as long as the longest strand." },
+        { "Horizontal Per Strand", "One column per strand, each as tall as the longest strand." },
+        { "Per Head", "DMX emitters: one pixel per head (brightness is the height, colour the lights, any lit pixel arms or opens the head)." },
+        { "Layer Star", "Stars: one row per layer, each as long as the longest layer." },
+        { "Line Segments", "Poly lines: one row per segment of the line." },
+                { "Stacked X Horizontally", "Cubes and custom models (W x H x D light grid): one slice per position along X, each D wide and H tall, laid side by side in one row. Buffer W*D wide, H tall." },
+        { "Stacked Y Horizontally", "One slice per position along Y, each W wide and D tall, laid side by side in one row. Buffer W*H wide, D tall." },
+        { "Stacked Z Horizontally", "One slice per position along Z (each layer, W wide and H tall) laid side by side in one row. Buffer W*D wide, H tall. Same as the Default style of these models." },
+        { "Stacked X Vertically", "One slice per position along X, each D wide and H tall, stacked one above the other. Buffer D wide, H*W tall." },
+        { "Stacked Y Vertically", "One slice per position along Y, each W wide and D tall, stacked one above the other. Buffer W wide, H*D tall." },
+        { "Stacked Z Vertically", "One slice per position along Z (each layer, W wide and H tall) stacked one above the other. Buffer W wide, D*H tall." },
+        { "Overlaid X", "All the slices along X drawn onto one grid, so nodes that line up along X share a pixel. Buffer D wide, H tall." },
+        { "Overlaid Y", "All the slices along Y drawn onto one grid. Buffer W wide, D tall." },
+        { "Overlaid Z", "All the layers drawn onto one grid. Buffer W wide, H tall." },
+        { "Unique X and Y X", "Like Stacked along X but each slice is offset both across and down, so every node gets its own pixel. Buffer D*W wide, H*W tall." },
+        { "Unique X and Y Y", "Each slice along Y offset both across and down so every node has its own pixel. Buffer W*H wide, D*H tall." },
+        { "Unique X and Y Z", "Each layer along Z offset both across and down so every node has its own pixel. Buffer W*D wide, H*D tall." },
+        { "Left Side", "Cubes: the left face's grid. Buffer D wide, H tall." },
+        { "Right Side", "Cubes: the right face's grid. Buffer D wide, H tall." },
+        { "Front Side", "Cubes: the front face's grid. Buffer W wide, H tall." },
+        { "Top Side", "Cubes: the top face's grid. Buffer W wide, D tall." },
+        { "Back Side", "Cubes: the back face's grid. Buffer W wide, H tall." },
+        { "Bottom Side", "Cubes: the bottom face's grid. Buffer W wide, D tall." },
+    };
+    auto it = d.find(s);
+    return it == d.end() ? std::string() : it->second;
+}
+
+} // namespace SeqAuto
