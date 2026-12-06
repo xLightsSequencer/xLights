@@ -77,6 +77,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and honours "force" / "promptIssues" in a JSON body. getOpenSequence only reports
                                  the open sequence; it no longer opens one
     -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
+    -bug (dkulp)                 iPad - A Glediator file or VU Meter SVG chosen on the iPad was saved under a name the
+                                 render didn't read, so it was ignored. Affected sequences are repaired when opened
     -bug (kylegrymonprez)        Tools > Search for Show Folders found no folders: it never found the log files
                                  Also searches the logs older releases left in their previous locations
     -enh (dkulp)                 Export a model or model group as an fseq that holds only its channels (row

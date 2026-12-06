@@ -597,3 +597,32 @@ TEST_CASE("Migration of an empty settings map succeeds for every effect", "[effe
         SUCCEED();
     }
 }
+
+TEST_CASE("Loading moves a file the iPad saved under E_FILEPICKER_ to the key the render reads", "[effects][adjust]") {
+    AdjustFixture f;
+    struct Case {
+        const char* effect;
+        const char* misnamed;
+        const char* key;
+    };
+    for (const Case& c : { Case{ "Glediator", "E_FILEPICKER_Glediator_Filename", "E_FILEPICKERCTRL_Glediator_Filename" },
+                           Case{ "VU Meter", "E_FILEPICKER_SVGFile", "E_FILEPICKERCTRL_SVGFile" } }) {
+        INFO(c.effect);
+        RenderableEffect* fx = f.Fx(c.effect);
+        REQUIRE(fx != nullptr);
+        REQUIRE(fx->needsLoadFiles());
+
+        Effect* moved = f.Make(c.effect, std::string(c.misnamed) + "=missing/clip.file");
+        REQUIRE(moved != nullptr);
+        fx->loadFiles(moved);
+        CHECK_FALSE(moved->GetSettings().Contains(c.misnamed));
+        CHECK(moved->GetSettings().Get(c.key, "").find("clip.file") != std::string::npos);
+
+        // A correctly named file wins over a stray misnamed one.
+        Effect* both = f.Make(c.effect, std::string(c.misnamed) + "=missing/old.file," + c.key + "=missing/new.file");
+        REQUIRE(both != nullptr);
+        fx->loadFiles(both);
+        CHECK_FALSE(both->GetSettings().Contains(c.misnamed));
+        CHECK(both->GetSettings().Get(c.key, "").find("new.file") != std::string::npos);
+    }
+}
