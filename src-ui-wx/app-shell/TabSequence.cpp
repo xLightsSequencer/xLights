@@ -1278,11 +1278,13 @@ void xLightsFrame::ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSav
 void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::set<std::string>& sections)
 {
     if (sections.count("settings")) {
+        const std::string mode = GetXmlSetting("LayoutMode3D", "");
         LayoutRecordPatch::RepairSettingsBackground(root.child("settings"));
         _xmlSettings.clear();
         for (pugi::xml_node s = root.child("settings").first_child(); s; s = s.next_sibling()) {
             _xmlSettings[s.name()] = s.attribute("value").as_string();
         }
+        ApplyLayoutSettingsToPreviews(mode != GetXmlSetting("LayoutMode3D", ""));
     }
     if (sections.count("colors") && root.child("colors")) {
         color_mgr.Load(root.child("colors"));
@@ -1316,6 +1318,7 @@ void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::se
             auto it = LayoutGroups.find(name);
             if (it != LayoutGroups.end()) {
                 it->second->SetFromXml(e);
+                it->second->RefreshPreviewBackground();
                 continue;
             }
             auto grp = std::make_unique<LayoutGroup>(name, this);
@@ -1334,8 +1337,45 @@ void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::se
             it = LayoutGroups.erase(it);
             layoutPanel->RemovePreviewChoice(name);
         }
+        layoutPanel->ReloadPreviewBackground();
         _outputModelManager.AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "SaveShowFiles-merge");
     }
+}
+
+void xLightsFrame::ApplyLayoutSettingsToPreviews(bool modeChanged)
+{
+    int w = (int)std::strtol(GetXmlSetting("previewWidth", "1280").c_str(), nullptr, 10);
+    int h = (int)std::strtol(GetXmlSetting("previewHeight", "720").c_str(), nullptr, 10);
+    if (w <= 0 || h <= 0) {
+        w = 1280;
+        h = 720;
+    }
+    modelPreview->SetCanvasSize(w, h);
+    _housePreviewPanel->GetModelPreview()->SetVirtualCanvasSize(w, h);
+
+    std::string image = GetXmlSetting("backgroundImage", "");
+    if (!image.empty()) {
+        image = FileUtils::FixFile(GetShowDirectory(), image);
+        ObtainAccessToURL(image);
+    }
+    mBackgroundImage = image;
+    mBackgroundBrightness = (int)std::strtol(GetXmlSetting("backgroundBrightness", "100").c_str(), nullptr, 10);
+    mBackgroundAlpha = (int)std::strtol(GetXmlSetting("backgroundAlpha", "100").c_str(), nullptr, 10);
+    mScaleBackgroundImage = std::strtol(GetXmlSetting("scaleImage", "0").c_str(), nullptr, 10) > 0;
+    ModelPreview* house = _housePreviewPanel->GetModelPreview();
+    house->SetbackgroundImage(mBackgroundImage);
+    house->SetBackgroundBrightness(mBackgroundBrightness, mBackgroundAlpha);
+    house->SetScaleBackgroundImage(mScaleBackgroundImage);
+
+    if (modeChanged) {
+        const bool is3d = GetXmlSetting("LayoutMode3D", "0") == "1";
+        modelPreview->Set3D(is3d);
+        _housePreviewPanel->Set3d(is3d);
+        layoutPanel->Set3d(is3d);
+    }
+    layoutPanel->ReloadPreviewBackground();
+    modelPreview->Refresh();
+    _housePreviewPanel->Refresh();
 }
 
 bool xLightsFrame::OfferAutosaveRecovery(const std::string& realPath, const std::string& backupPath,

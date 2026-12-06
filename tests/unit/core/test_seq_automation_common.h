@@ -28,6 +28,9 @@
 #include "collab/CollabLayout.h"
 #include "XmlSerializer/StringSerializingVisitor.h"
 #include "XmlSerializer/XmlSerializer.h"
+
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 #include "utils/FileUtils.h"
 
 #include <nlohmann/json.hpp>
@@ -193,6 +196,9 @@ struct AutoFixture {
     TestHost host;
 
     AutoFixture() : se(ctx.GetSequenceElements()), host(ctx) {
+        // Layout edits settle start channels through ModelManager, which logs
+        // to the "work" logger the apps register at startup.
+        if (!spdlog::get("work")) spdlog::register_logger(std::make_shared<spdlog::logger>("work", std::make_shared<spdlog::sinks::null_sink_mt>()));
         REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
         se.SetViewsManager(&ctx._sequenceViewManager);
         se.SetFrequency(40);

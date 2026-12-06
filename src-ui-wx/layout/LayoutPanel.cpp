@@ -12787,6 +12787,14 @@ int LayoutPanel::GetBackgroundAlphaForSelectedPreview()
     return previewBackgroundAlpha;
 }
 
+void LayoutPanel::ReloadPreviewBackground() {
+    modelPreview->SetbackgroundImage(GetBackgroundImageForSelectedPreview());
+    modelPreview->SetScaleBackgroundImage(GetBackgroundScaledForSelectedPreview());
+    modelPreview->SetBackgroundBrightness(GetBackgroundBrightnessForSelectedPreview(), GetBackgroundAlphaForSelectedPreview());
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW | OutputModelManager::WORK_RELOAD_PROPERTYGRID,
+                                                  "LayoutPanel::ReloadPreviewBackground");
+}
+
 void LayoutPanel::SwitchChoiceToCurrentLayoutGroup() {
     ChoiceLayoutGroups->SetSelection(0);
     for (int i = 0; i < (int)ChoiceLayoutGroups->GetCount(); ++i) {

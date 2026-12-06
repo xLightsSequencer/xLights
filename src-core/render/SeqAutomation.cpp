@@ -673,6 +673,7 @@ const std::vector<SeqAutomationCommand>& SeqAutomationCommands() {
         SeqAuto::RegisterLayoutLocationCommands(t);
         SeqAuto::RegisterLayoutModelsCommands(t);
         SeqAuto::RegisterLayoutObjectsCommands(t);
+        SeqAuto::RegisterLayoutWiringCommands(t);
         SeqAuto::RegisterLayoutSubModelsCommands(t);
         SeqAuto::RegisterEffectMetaCommands(t);
         for (auto& c : t) {

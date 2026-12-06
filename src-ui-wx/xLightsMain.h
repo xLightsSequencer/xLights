@@ -485,6 +485,10 @@ public:
     ShowFileConflict AskShowFileConflict(const std::vector<std::string>& paths, bool canMerge, wxWindow* parent);
     void ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSaveMerge::SaveReport& report);
     void ReloadMergedLayoutSections(pugi::xml_node root, const std::set<std::string>& sections);
+    // Brings the previews up to the layout settings just reloaded into
+    // _xmlSettings (canvas size, the Default background, and the 2D/3D mode
+    // when it changed). Marks nothing unsaved.
+    void ApplyLayoutSettingsToPreviews(bool modeChanged);
     // Writes the controllers file through SaveShowFiles.
     bool WriteNetworksFile(wxWindow* parent = nullptr);
     bool IsNonInteractiveSave() const;

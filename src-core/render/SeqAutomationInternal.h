@@ -168,6 +168,7 @@ void RegisterLayoutCommands(std::vector<SeqAutomationCommand>& out); // SeqAutom
 void RegisterLayoutLocationCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutLocation.cpp
 void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutModels.cpp
 void RegisterLayoutObjectsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutObjects.cpp
+void RegisterLayoutWiringCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutWiring.cpp
 void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutSubModels.cpp
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationEffectMeta.cpp
 
@@ -204,8 +205,20 @@ SeqAutomationResult CheckLayoutRecordSize(pugi::xml_node rec);
 // any record, applies the result (ISeqAutomationHost::ApplyLayout) and pushes
 // one layout undo step labelled `label`. A failing body changes nothing. The
 // reply gets "undo" and "changed" (the records touched).
+//
+// `settle`, when given, runs after the edit reached memory: it may bring
+// values that follow from the edit up to date in memory (start channels the
+// controller ports decide) and sets `settled` to the layout files as they now
+// are, returning true. When those differ from what was applied they are
+// applied too, and the undo step goes to them.
+using LayoutSettle = std::function<bool(const Collab::LayoutFiles& applied, Collab::LayoutFiles& settled)>;
+// A LayoutSettle for edits that touch models: works out the start channels
+// controller ports decide (ModelManager::ReworkStartChannel, as the app does
+// after a wiring or size change in its editors) and writes them, the chains
+// and the resized controllers back. SeqAutomationLayoutWiring.cpp.
+bool SettleControllerStarts(ISeqAutomationHost& host, const Collab::LayoutFiles& applied, Collab::LayoutFiles& settled);
 SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& label,
-                                  const std::function<SeqAutomationResult(pugi::xml_node root)>& body);
+                                  const std::function<SeqAutomationResult(pugi::xml_node root)>& body, const LayoutSettle& settle = {});
 // Applies one setModelLocation change ({center, rotation, ...}, the same
 // fields and meaning) to a model or view object record. "" on success, else
 // why not (the record may be partly written then; callers fail the edit).

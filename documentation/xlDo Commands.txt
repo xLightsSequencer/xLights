@@ -897,7 +897,9 @@ in a session limited to some rows)
     elements (submodels, faces, states) as XML. setLayoutAttributes {changes:[{name, kind, attributes:
     {key: value or null}}]} sets or removes attributes of models, groups and view objects (null
     removes); the name, the model type (DisplayAs) and the layout id can't be set, and a change that
-    makes a record fail to build is refused.
+    makes a record fail to build is refused. After a model changes, start channels that controller
+    ports decide are worked out again as the app does (a chained model moves along the port when the
+    one before it grows; setModelWiring is the checked way to change wiring).
 
     listModelTypes lists the model types addModel takes, with each one's default attributes. addModel
     {type, name, layoutGroup, attributes, center} (or {models:[...]} for several in one step) adds a
@@ -956,3 +958,36 @@ in a session limited to some rows)
     undo step next to the layout step. deleteFace / deleteState {model, name, force} are refused (409)
     while effects in the open sequence use it, unless force is true (those effects then show nothing
     until changed).
+
+    Wiring. getModelWiring {models, controllers} lists each model's controller ("" = use start channel,
+    "No Controller", or a controller name), protocol, port, smartRemote (1 = A), smartRemoteType,
+    chainAfter (the model before it on the port, "" = first on the port), dmxChannel (serial
+    protocols), startChannel as stored, the absolute firstChannel / lastChannel it works out to, valid,
+    portSettings and the models it overlaps; with controllers (default true) it also lists each
+    controller's auto layout flag, channels, protocols, port counts and smart remotes.
+    setModelWiring {changes:[{model, controller, protocol, port, smartRemote, smartRemoteType,
+    chainAfter, dmxChannel, startChannel, portSettings}]} changes them as one layout undo step: the
+    controller must exist and be set to auto layout, the protocol must be one it takes (matched without
+    case), the port within its range for that protocol (0 = none), smart remotes only on pixel
+    protocols. startChannel (a number, "!controller:n", ">model:n" after a model, "@model:n" from a
+    model's start, "#universe:n" or "#ip:universe:n") is only for controller "": a model on a
+    controller port gets its start from the port and its chain, as the app works it out after a wiring
+    edit (an auto-sized controller grows or shrinks with it, and that is part of the same undo step).
+    portSettings {brightness, gamma, colorOrder, startNulls, endNulls, groupCount, reverse, zigZag}
+    sets per-port values (null removes one). The reply lists each changed model's resulting channels
+    and warns about overlapping channels (the Check Sequence rule) and start channels that can't be
+    worked out. A model chained with ">model:n" follows that model when it moves.
+
+    getModelSets lists the model sets (models that move together when one is dragged).
+    setModelSet {name, members, addMembers, removeMembers, rename, delete} creates (when there is no
+    set of that name), changes, renames or deletes one; a set needs two models, and a model joining
+    it leaves its other set, which is removed when it is left with fewer than two ("dissolved").
+
+    getLayoutSettings {preview} returns the canvas width and height, mode ("2D" or "3D"), and for
+    each preview ("Default" and the layout groups) backgroundImage, backgroundBrightness (0-100),
+    backgroundAlpha (0-100, 100 = opaque) and scaleBackground (stretch to fill). setLayoutSettings
+    {preview, backgroundImage, backgroundBrightness, backgroundAlpha, scaleBackground, width, height,
+    mode} changes them as one layout undo step and the previews show it at once; width, height and
+    mode belong to the whole layout (refused with a layout group's preview). backgroundImage "" removes
+    the image; programs on this computer may name any existing file, callers on other computers only
+    files in the show or media folders (403).

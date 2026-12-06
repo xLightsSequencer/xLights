@@ -253,7 +253,7 @@ std::string FindGroupCycle(const std::string& rgbEffects) {
 } // namespace
 
 SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& label,
-                                  const std::function<SeqAutomationResult(pugi::xml_node root)>& body) {
+                                  const std::function<SeqAutomationResult(pugi::xml_node root)>& body, const LayoutSettle& settle) {
     Collab::LayoutFiles before;
     if (!host.SerializeLayout(before)) {
         return Error(503, "This app can't change its layout from automation right now.");
@@ -294,9 +294,21 @@ SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& l
     if (!host.ApplyLayout(before, after, why)) {
         return Error(503, (why.empty() ? std::string("The layout could not be changed right now.") : why) + " Nothing was changed; try again.");
     }
+    if (settle) {
+        Collab::LayoutFiles settled = after;
+        std::string settleWhy;
+        if (settle(after, settled) && !Collab::LayoutDelta::Diff(after, settled).is_null()) {
+            if (host.ApplyLayout(after, settled, settleWhy)) {
+                after = std::move(settled);
+            } else {
+                r.body["warnings"].push_back("The values that follow from the change (such as start channels) could not be brought up to date: " +
+                                             (settleWhy.empty() ? std::string("the layout is busy") : settleWhy));
+            }
+        }
+    }
     host.PushLayoutUndo(label, before, after);
     r.body["undo"] = label;
-    r.body["changed"] = Collab::LayoutDelta::Describe(delta);
+    r.body["changed"] = Collab::LayoutDelta::Describe(Collab::LayoutDelta::Diff(before, after));
     return r;
 }
 
@@ -370,6 +382,12 @@ SeqAutomationResult CmdSetLayoutAttributes(ISeqAutomationHost& host, const nlohm
         return BadArgs("'changes' is required: [{\"name\":..., \"attributes\":{key: value or null}}, ...].");
     }
     const nlohmann::json changes = args["changes"];
+    bool modelChanged = false;
+    // A changed model can move the start channels its controller port decides
+    // (its controller, chain or channel count): settle them as the app does.
+    LayoutSettle settle = [&](const Collab::LayoutFiles& applied, Collab::LayoutFiles& settled) {
+        return modelChanged && SettleControllerStarts(host, applied, settled);
+    };
     return RunLayoutEdit(host, LabelOr(args, "Set layout properties"), [&](pugi::xml_node root) -> SeqAutomationResult {
         nlohmann::json results = nlohmann::json::array();
         for (size_t i = 0; i < changes.size(); ++i) {
@@ -421,12 +439,13 @@ SeqAutomationResult CmdSetLayoutAttributes(ISeqAutomationHost& host, const nlohm
                 if (m == nullptr) return BadArgs(at + ": with those values '" + name + "' isn't a valid " + LayoutKindName(found) + ". Nothing was changed.");
                 delete m;
             }
+            modelChanged |= found == LayoutKind::Model;
             results.push_back({ { "name", name }, { "kind", LayoutKindName(found) } });
         }
         nlohmann::json body;
         body["records"] = results;
         return Ok(body);
-    });
+    }, settle);
 }
 
 SeqAutomationResult CmdSaveLayout(ISeqAutomationHost& host, const nlohmann::json& args) {
