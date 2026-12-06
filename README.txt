@@ -79,6 +79,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the open sequence; it no longer opens one
     -bug (dkulp)                 iPad - A Glediator file or VU Meter SVG chosen on the iPad was saved under a name the
                                  render didn't read, so it was ignored. Affected sequences are repaired when opened
+    -bug (dkulp)                 iPad - A background image, brightness, transparency or fill set for the Default
+                                 preview was saved where nothing read it, so after reopening the show (on the iPad or
+                                 the desktop) the old background came back. Shows saved that way are repaired on open
     -bug (dkulp)                 Renaming a submodel lost the effects on its row in the open sequence; the row is now
                                  renamed with it
     -bug (dkulp)                 iPad - Renaming a submodel left its effects on a row under the old name and didn't

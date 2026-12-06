@@ -33,4 +33,25 @@ void MarkDeleted(const std::string& name, std::set<std::string>& deleted,
 // `names`. Returns the number removed.
 int RemoveNamed(pugi::xml_node parent, const char* element, const std::set<std::string>& names);
 
+// A preview's background as the layout file holds it.
+struct PreviewBackground {
+    std::string image; // as it should be written (relative to the show where it can be)
+    int brightness = 100;
+    int alpha = 100;
+    bool scale = false;
+};
+
+// Writes `bg` where every reader looks for it: for "Default" the
+// <settings><backgroundImage value="..."/> (backgroundBrightness,
+// backgroundAlpha, scaleImage) children of `root`, for a layout group the
+// attributes of its <layoutGroup> (created when missing). An empty image
+// removes it.
+void WriteBackground(pugi::xml_node root, const std::string& preview, const PreviewBackground& bg);
+
+// iPad builds up to 2026.21 wrote the Default background as attributes on
+// <settings>, which nothing reads, leaving the older children in force. Moves
+// such attributes into the children (they are the later edit) and removes
+// them. Returns true when it changed anything.
+bool RepairSettingsBackground(pugi::xml_node settings);
+
 } // namespace LayoutRecordPatch

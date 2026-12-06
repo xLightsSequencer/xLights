@@ -76,6 +76,7 @@
 #include "sequencer/MainSequencer.h"
 #include "layout/HousePreviewPanel.h"
 #include "utils/ExternalHooks.h"
+#include "XmlSerializer/LayoutRecordPatch.h"
 #include "XmlSerializer/XmlNodeKeys.h"
 #include "XmlSerializer/XmlSerializer.h"
 #include "XmlSerializer/StringSerializingVisitor.h"
@@ -276,6 +277,8 @@ void xLightsFrame::LoadEffectsFile()
     pugi::xml_node perspectivesNode = root.child("perspectives");
     pugi::xml_node settingsNode = root.child("settings");
     if (settingsNode) {
+        // An iPad save from an earlier build put the background on <settings> itself.
+        LayoutRecordPatch::RepairSettingsBackground(settingsNode);
         for (pugi::xml_node s = settingsNode.first_child(); s; s = s.next_sibling()) {
             _xmlSettings[s.name()] = s.attribute("value").as_string();
         }
@@ -1275,6 +1278,7 @@ void xLightsFrame::ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSav
 void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::set<std::string>& sections)
 {
     if (sections.count("settings")) {
+        LayoutRecordPatch::RepairSettingsBackground(root.child("settings"));
         _xmlSettings.clear();
         for (pugi::xml_node s = root.child("settings").first_child(); s; s = s.next_sibling()) {
             _xmlSettings[s.name()] = s.attribute("value").as_string();
