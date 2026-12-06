@@ -1373,7 +1373,7 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
                 bg.Set((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2, (fg.Blue() + bg.Blue()) / 2, (fg.alpha + bg.alpha) / 2);
             } else {
                 const float w = 0.5f * (float)layer->fadeFactor;
-                auto mix = [w](int f, int b) { return (uint8_t)(b + (f - b) * w); };
+                auto mix = [w](int f, int b) { return (uint8_t)(b + (f - b) * w + 0.5f); };
                 bg.Set(mix(unfaded.red, bg.red), mix(unfaded.green, bg.green), mix(unfaded.blue, bg.blue), mix(unfaded.alpha, bg.alpha));
             }
         }

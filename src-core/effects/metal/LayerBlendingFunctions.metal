@@ -636,7 +636,7 @@ kernel void AveragedFunction(constant LayerBlendingData &data,
             } else {
                 float w = 0.5f * data.fadeFactor;
                 float4 m = float4(bg) + (float4(fg) - float4(bg)) * w;
-                result[index] = uchar4(m);
+                result[index] = uchar4(m + 0.5f);
             }
         }
     }

@@ -32,7 +32,7 @@ void main() {
             } else {
                 float w = 0.5 * data.fadeFactor;
                 vec4 m = vec4(bg) + (vec4(fg) - vec4(bg)) * w;
-                result[index] = packPx(uvec4(m));
+                result[index] = packPx(uvec4(m + 0.5));
             }
         }
     }

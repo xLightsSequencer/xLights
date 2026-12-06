@@ -140,6 +140,20 @@ TEST_CASE("GPU Average blend fade-out matches the CPU and has no last-frame flas
     }
 }
 
+// Weights 0.375, 0.25, 0.125 are exact, so the GPU must round to the same bytes
+// as the CPU: red 255 + (65 - 255) * w = 183.75, 207.5, 231.25.
+TEST_CASE("GPU Average blend fade rounds the mix to the nearest level", "[gpu][stages]") {
+    XL_REQUIRE_GPU();
+    ShowSpec s = MatrixShow({ Eff("M", 0, "On", 0, 500, Pal("#414141"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"),
+                              Eff("M", 1, "On", 0, 500, Pal("#FF0000")) });
+    auto& st = GPURenderUtils::stats;
+    Pair p = RenderBoth(s, [&st] { return st.blend.load(); });
+    REQUIRE(p.gpu.rendered);
+    CHECK(p.gpu.rgb(6, 0) == Rendered::Rgb{ 184, 24, 24 });
+    CHECK(p.gpu.rgb(7, 0) == Rendered::Rgb{ 208, 16, 16 });
+    CHECK(p.gpu.rgb(8, 0) == Rendered::Rgb{ 231, 8, 8 });
+}
+
 // Each style and colour mode of the two effects with more than one GPU kernel.
 TEST_CASE("GPU Butterfly and Plasma variants match their CPU render", "[gpu][effects]") {
     XL_REQUIRE_GPU();

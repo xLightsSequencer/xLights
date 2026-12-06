@@ -919,10 +919,10 @@ export void AveragedFunction(uniform const LayerBlendingData &data,
                     result[index] = fromComponents(r_avg, g_avg, b_avg, a_avg);
                 } else {
                     uniform float w = 0.5f * data.fadeFactor;
-                    uint8 r = (uint8)((int)red(bg) + ((int)red(fg) - (int)red(bg)) * w);
-                    uint8 g = (uint8)((int)green(bg) + ((int)green(fg) - (int)green(bg)) * w);
-                    uint8 b = (uint8)((int)blue(bg) + ((int)blue(fg) - (int)blue(bg)) * w);
-                    uint8 a = (uint8)((int)alpha(bg) + ((int)alpha(fg) - (int)alpha(bg)) * w);
+                    uint8 r = (uint8)((int)red(bg) + ((int)red(fg) - (int)red(bg)) * w + 0.5f);
+                    uint8 g = (uint8)((int)green(bg) + ((int)green(fg) - (int)green(bg)) * w + 0.5f);
+                    uint8 b = (uint8)((int)blue(bg) + ((int)blue(fg) - (int)blue(bg)) * w + 0.5f);
+                    uint8 a = (uint8)((int)alpha(bg) + ((int)alpha(fg) - (int)alpha(bg)) * w + 0.5f);
                     result[index] = fromComponents(r, g, b, a);
                 }
             }

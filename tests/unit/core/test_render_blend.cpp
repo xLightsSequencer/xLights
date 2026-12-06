@@ -220,6 +220,35 @@ TEST_CASE("Average layer fading over black shows the faded layer", "[render][ble
     CHECK(r.rgb(19, 0) == Rgb{ 0, 0, 0 });
 }
 
+TEST_CASE("Average fade rounds the mix to the nearest level", "[render][blend][fade]") {
+    // weights 0.375, 0.25, 0.125 are exact in binary, so the expected bytes are too:
+    // red 255 + (65 - 255) * w = 183.75, 207.5, 231.25
+    ShowSpec s;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#414141"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"));
+    s.effects.push_back(Eff("M", 1, "On", 0, 1000, Pal("#FF0000")));
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    CHECK(r.rgb(16, 0) == Rgb{ 184, 24, 24 });
+    CHECK(r.rgb(17, 0) == Rgb{ 208, 16, 16 });
+    CHECK(r.rgb(18, 0) == Rgb{ 231, 8, 8 });
+    CHECK(r.rgb(19, 0) == Rgb{ 255, 0, 0 });
+}
+
+TEST_CASE("Average fade on canvas gap pixels rounds the mix to the nearest level", "[render][blend][fade][canvas]") {
+    // as above, but the eight empty pixels of the 3x3 buffer go through the per pixel
+    // CPU blend and the blur pulls them onto the centre node
+    ShowSpec s;
+    s.models = "<model name=\"M\" DisplayAs=\"Custom\" StartChannel=\"1\" CustomWidth=\"3\" CustomHeight=\"3\" CustomModel=\",,;,1,;,,\"/>";
+    s.effects.push_back(Eff("M", 0, "Off", 0, 1000, Pal("#000000"), "E_CHOICE_Off_Style=Transparent,T_CHECKBOX_Canvas=1,B_SLIDER_Blur=3"));
+    s.effects.push_back(Eff("M", 1, "On", 0, 1000, Pal("#414141"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"));
+    s.effects.push_back(Eff("M", 2, "On", 0, 1000, Pal("#FF0000")));
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    CHECK(r.rgb(16, 0) == Rgb{ 184, 24, 24 });
+    CHECK(r.rgb(17, 0) == Rgb{ 208, 16, 16 });
+    CHECK(r.rgb(18, 0) == Rgb{ 231, 8, 8 });
+}
+
 TEST_CASE("Average fade on canvas gap pixels has no last-frame flash", "[render][blend][fade][canvas]") {
     // Only the centre of a 3x3 buffer has a node. The canvas layer on top
     // inherits the blend of the two layers below; its eight empty pixels are
