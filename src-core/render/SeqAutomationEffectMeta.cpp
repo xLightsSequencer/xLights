@@ -132,9 +132,6 @@ struct DescribeContext {
     ISeqAutomationHost& host;
     Model* model = nullptr; // from the "row" argument
     RenderableEffect* effect = nullptr;
-    // The metadata's "rawDivisorSliders": its panel saves every divisor
-    // slider as the raw slider integer (Moving Head's hand-written panel).
-    bool slidersSaveRaw = false;
 };
 
 std::vector<std::string> TimingTrackNames(ISeqAutomationHost& host, bool lyricOnly) {
@@ -232,9 +229,6 @@ void AddOptions(DescribeContext& ctx, json& s, const json& prop, const std::stri
 void AddProperty(DescribeContext& ctx, json& out, const std::string& filePrefix, const json& metaProp, const std::string& group) {
     json prop = metaProp;
     const std::string control = prop.value("controlType", std::string("slider"));
-    if (ctx.slidersSaveRaw && control == "slider" && EffectMetadataKeys::Divisor(prop) > 1 && !prop.contains("settingPrefix")) {
-        prop["settingPrefix"] = "SLIDER";
-    }
     const std::string id = prop.value("id", std::string());
     const std::string type = prop.value("type", std::string());
     const int divisor = EffectMetadataKeys::Divisor(prop);
@@ -582,7 +576,6 @@ SeqAutomationResult CmdDescribeEffect(ISeqAutomationHost& host, const json& args
     RenderableEffect* eff = FindEffectType(host, *name);
     if (eff == nullptr) return NotFound("No effect type or panel named '" + *name + "'; listEffectTypes lists them.");
     ctx.effect = eff;
-    ctx.slidersSaveRaw = eff->GetMetadata().value("rawDivisorSliders", false);
     if (!eff->HasMetadata()) {
         json body;
         body["name"] = eff->Name();

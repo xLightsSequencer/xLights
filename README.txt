@@ -80,6 +80,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  to connect to
     -enh (dkulp)                 iPad - The automation API can also save the sequence, render it, turn output to the
                                  lights on and off, and report the show folder, open sequence and controllers
+    -bug (dkulp)                 Moving Head pan, tilt, offsets, cycles, path scale and time offset set on the iPad
+                                 were saved under different names than the desktop uses, so each app showed the other's
+                                 values as defaults; the iPad now uses the desktop's names and older files convert on load
     -bug (dkulp)                 The MCP server sends a valid Content-Type header and answers GET with 405, so strict
                                  MCP clients (such as the OpenAI MCP tunnel) can connect
     -enh (dkulp)                 The MCP server supports protocol version 2026-07-28 (server/discover)

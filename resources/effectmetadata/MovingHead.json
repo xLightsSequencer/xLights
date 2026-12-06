@@ -4,10 +4,10 @@
     "clientNotes": [
         "The effect renders only from E_TEXTCTRL_MH1_Settings .. MH8_Settings: one command string per fixture slot, e.g. \"Pan: 90.0;Tilt: 10.0;PanOffset: 0.0;TiltOffset: 0.0;Groupings: 1.0;Cycles: 1.0;Heads: 1;Shutter: On\" (a slot that is not used is empty). The position, pattern and colour settings are what the panel builds those strings from; the effect does not read them. Easiest: copy the settings of an existing Moving Head effect (getEffect) and change the numbers."
     ],
-    "rawDivisorSliders": true,
     "properties": [
         {
             "id": "MHPan",
+            "settingPrefix": "SLIDER",
             "label": "Pan (deg)",
             "description": "The horizontal pan angle in degrees for the moving head fixture. Controls left/right beam positioning.",
             "type": "float",
@@ -20,6 +20,7 @@
         },
         {
             "id": "MHTilt",
+            "settingPrefix": "SLIDER",
             "label": "Tilt (deg)",
             "description": "The vertical tilt angle in degrees for the moving head fixture. Controls up/down beam positioning.",
             "type": "float",
@@ -32,6 +33,7 @@
         },
         {
             "id": "MHPanOffset",
+            "settingPrefix": "SLIDER",
             "label": "Fan Pan",
             "description": "Pan offset in degrees applied incrementally across grouped fixtures, fanning them apart horizontally. Creates a spread effect when multiple heads are grouped.",
             "type": "float",
@@ -44,6 +46,7 @@
         },
         {
             "id": "MHTiltOffset",
+            "settingPrefix": "SLIDER",
             "label": "Fan Tilt",
             "description": "Tilt offset in degrees applied incrementally across grouped fixtures, fanning them apart vertically. Creates a spread effect when multiple heads are grouped.",
             "type": "float",
@@ -67,6 +70,7 @@
         },
         {
             "id": "MHCycles",
+            "settingPrefix": "SLIDER",
             "label": "Cycles",
             "description": "Number of full movement cycles to complete over the effect duration. Controls how many times a pathing animation repeats.",
             "type": "float",
@@ -141,6 +145,7 @@
         },
         {
             "id": "MHPathScale",
+            "settingPrefix": "SLIDER",
             "label": "Scale",
             "description": "Scales the size of the movement path. Positive values enlarge the path, negative values shrink it, and zero uses the default size.",
             "type": "float",
@@ -153,6 +158,7 @@
         },
         {
             "id": "MHTimeOffset",
+            "settingPrefix": "SLIDER",
             "label": "Time Offset",
             "description": "Shifts the starting point in time along the movement path. Use to stagger multiple fixtures following the same path at different phases.",
             "type": "float",

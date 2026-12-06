@@ -568,3 +568,62 @@ TEST_CASE("Effect metadata: every effect and panel has a summary", "[automation]
         CHECK(Describe(f, p)["summary"].get<std::string>().size() > 20);
     }
 }
+
+TEST_CASE("describeEffect Moving Head: slider keys and units match what the desktop panel saves", "[automation][effectmeta][movinghead]") {
+    AutoFixture f;
+    json b = Describe(f, "Moving Head");
+
+    // MovingHeadPanel saves its divisor-10 sliders (BulkEditSliderF1) as E_SLIDER_ raw integers; the text box
+    // (IDD_TEXTCTRL_) is never saved. The JSON says so with settingPrefix SLIDER.
+    struct Row { const char* id; int min; int max; int def; int divisor; };
+    for (const Row& r : { Row{ "MHPan", -1800, 1800, 0, 10 }, Row{ "MHTilt", -1800, 1800, 0, 10 }, Row{ "MHPanOffset", -1800, 1800, 0, 10 },
+                          Row{ "MHTiltOffset", -1800, 1800, 0, 10 }, Row{ "MHCycles", 0, 100, 1, 10 }, Row{ "MHPathScale", -100, 100, 0, 10 },
+                          Row{ "MHTimeOffset", -1000, 1000, 0, 10 }, Row{ "MHGroupings", 1, 6, 1, 1 } }) {
+        INFO(r.id);
+        const json* s = FindSetting(b, std::string("E_SLIDER_") + r.id);
+        REQUIRE(s != nullptr);
+        CHECK((*s)["min"] == r.min);
+        CHECK((*s)["max"] == r.max);
+        CHECK((*s)["default"] == r.def);
+        CHECK_FALSE((*s).contains("decimal"));
+        if (r.divisor > 1) {
+            CHECK((*s)["divisor"] == r.divisor);
+        } else {
+            CHECK_FALSE((*s).contains("divisor"));
+        }
+        CHECK(FindSetting(b, std::string("E_TEXTCTRL_") + r.id) == nullptr);
+    }
+    const json* pan = FindSetting(b, "E_SLIDER_MHPan");
+    CHECK((*pan)["valueCurve"]["key"] == "E_VALUECURVE_MHPan");
+    CHECK((*pan)["valueCurve"]["min"] == -1800);
+    CHECK((*pan)["valueCurve"]["max"] == 1800);
+    CHECK((*pan)["valueCurve"]["divisor"] == 10);
+
+    // the integer pattern sliders were never affected
+    const json* w = FindSetting(b, "E_SLIDER_MHPatternWidth");
+    REQUIRE(w != nullptr);
+    CHECK((*w)["max"] == 180);
+    CHECK_FALSE((*w).contains("divisor"));
+    CHECK(Keys(b).count("E_TEXTCTRL_MH1_Settings") == 1);
+}
+
+TEST_CASE("Moving Head metadata: the shared key rule gives E_SLIDER_ for the divisor sliders (as the iPad builds them)", "[automation][effectmeta][movinghead]") {
+    AutoFixture f;
+    json b = Describe(f, "Moving Head");
+    CHECK_FALSE(b.contains("rawDivisorSliders"));
+    RenderableEffect* eff = f.ctx.GetEffectManager().GetEffect("Moving Head");
+    REQUIRE(eff != nullptr);
+    const json& meta = eff->GetMetadata();
+    CHECK_FALSE(meta.contains("rawDivisorSliders"));
+    int seen = 0;
+    for (const auto& p : meta["properties"]) {
+        const std::string id = p.value("id", std::string());
+        for (const char* want : { "MHPan", "MHTilt", "MHPanOffset", "MHTiltOffset", "MHCycles", "MHPathScale", "MHTimeOffset" }) {
+            if (id == want) {
+                CHECK(EffectMetadataKeys::SettingKey(std::string("E_"), p) == std::string("E_SLIDER_") + want);
+                seen++;
+            }
+        }
+    }
+    CHECK(seen == 7);
+}

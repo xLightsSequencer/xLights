@@ -36,11 +36,6 @@
             "type": "array",
             "items": { "type": "string" },
             "description": "Notes for automation clients writing this effect's settings (served by describeEffect). Not used by the panels; 'notes' stays for panel developers."
-        },
-        "rawDivisorSliders": {
-            "type": "boolean",
-            "default": false,
-            "description": "The effect's panel saves every slider with a divisor as the raw slider integer (as settingPrefix 'SLIDER' would), e.g. Moving Head's hand-written desktop panel. Read only by describeEffect; the panels ignore it."
         }
     },
     "definitions": {
