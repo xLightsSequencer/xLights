@@ -173,6 +173,7 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out); //
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationEffectMeta.cpp
 void RegisterSpliceCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationSplice.cpp
 void RegisterAudioCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationAudio.cpp
+void RegisterAppCommands(std::vector<SeqAutomationCommand>& out);   // SeqAutomationApp.cpp
 // Audio analysis cache (SeqAutomationAudio.cpp): how many whole-track analysis
 // passes have run, and emptying the cache. For tests.
 int AudioAnalysisRuns();

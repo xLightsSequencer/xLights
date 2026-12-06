@@ -1342,6 +1342,8 @@ public:
     void EndAutomationRequest();
     [[nodiscard]] bool ProcessHttpRequest(HttpConnection& connection, HttpRequest& request);
     [[nodiscard]] bool ProcessMCPRequest(HttpConnection& connection, HttpRequest& request);
+    bool AutomationSaveSequence(const std::string& path, std::string& why);
+    bool AutomationRenderAll(bool highDefinition, std::string& why);
     [[nodiscard]] bool ProcessAutomation(std::vector<std::string>& paths,
                            std::map<std::string, std::string> &params,
                            const std::function<bool(const std::string &msg,

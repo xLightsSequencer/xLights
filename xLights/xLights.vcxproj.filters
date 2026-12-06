@@ -935,6 +935,9 @@
     <ClCompile Include="..\src-core\render\SeqAutomationSplice.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationApp.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationAudio.cpp">
       <Filter>render</Filter>
     </ClCompile>

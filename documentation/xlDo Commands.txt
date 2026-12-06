@@ -118,7 +118,17 @@ POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aw
     tool (cmd + params, covering every command in this file) plus convenience
     tools for the most common commands (getVersion, openSequence, saveSequence,
     closeSequence, renderAll, getModels, getControllers, get/set/add/deleteEffect,
-    lightsOn/lightsOff). See src-ui-wx/automation/xLightsMCPServer.cpp.
+    lightsOn/lightsOff), and every live sequence-editing command below. The
+    protocol handling is shared with the iPad (src-core/render/AutomationService.cpp);
+    the desktop's tool list is in src-ui-wx/automation/xLightsMCPServer.cpp.
+
+    getVersion, getShowFolder, getOpenSequence, getControllers, saveSequence,
+    renderAll and lightsOn/lightsOff are shared commands, so the iPad answers them
+    too. saveSequence, renderAll and lightsOn/lightsOff need an edit session from
+    web pages and other computers (scripts and programs on this computer need
+    none), and they may only save under a name inside the show folder. On the iPad
+    renderAll starts the render and replies "finished": false; poll
+    getRenderStatus until it is done.
 
 
 WARNING:  This is extremely experimental and will likely be replaced with a proper REST

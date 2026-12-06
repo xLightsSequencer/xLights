@@ -163,6 +163,31 @@ struct TestHost : ISeqAutomationHost {
         ++layoutSaves;
         return true;
     }
+    // saveSequence / renderAll / lightsOn / lightsOff.
+    std::vector<std::string> sequenceSaves;
+    std::string saveRefusal;
+    int renders = 0;
+    bool renderHighDef = false;
+    bool renderFinishes = true;
+    std::vector<bool> lights;
+    bool SaveSequence(const std::string& path, std::string& why) override {
+        if (!saveRefusal.empty()) {
+            why = saveRefusal;
+            return false;
+        }
+        sequenceSaves.push_back(path);
+        return true;
+    }
+    bool RenderAll(bool highDefinition, bool& finished, std::string&) override {
+        ++renders;
+        renderHighDef = highDefinition;
+        finished = renderFinishes;
+        return true;
+    }
+    bool SetOutputToLights(bool on, std::string&) override {
+        lights.push_back(on);
+        return true;
+    }
     // The app's layout Undo: the last step taken back, later changes kept.
     bool UndoLayout() {
         if (layoutUndo.empty()) return false;

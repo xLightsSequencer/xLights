@@ -1613,6 +1613,7 @@
 		<Unit filename="../src-core/render/SeqAutomationRender.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationSongStructure.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationSplice.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationApp.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationAudio.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationMedia.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationRows.cpp" />

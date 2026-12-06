@@ -127,6 +127,26 @@ public:
         why = "This app can't save its layout from automation.";
         return false;
     }
+    // saveSequence, renderAll and lightsOn/lightsOff, done the way the app's
+    // own UI does them. False with `why` when the app didn't (or can't).
+    // `path` empty saves under the current name.
+    virtual bool SaveSequence(const std::string& path, std::string& why) {
+        (void)path;
+        why = "This app can't save the sequence from automation.";
+        return false;
+    }
+    // `finished` false: the render goes on in the background.
+    virtual bool RenderAll(bool highDefinition, bool& finished, std::string& why) {
+        (void)highDefinition;
+        finished = false;
+        why = "This app can't render from automation.";
+        return false;
+    }
+    virtual bool SetOutputToLights(bool on, std::string& why) {
+        (void)on;
+        why = "This app can't control output to the lights from automation.";
+        return false;
+    }
 
 protected:
     AutomationCaller _caller;

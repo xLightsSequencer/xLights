@@ -68,12 +68,12 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 | 55 | CORS header on every automation response | `xLightsAutomations.cpp:1316,1361` | ✅ | Same rules as desktop row 103i: the origin is echoed only to an allowed caller (`AutomationService.cpp` `CorsOrigin`), `*` only when approval is Never; preflights answered, never run |
 | **G. Automation verbs** (all dispatch from `xLightsFrame::ProcessAutomation`, `src-ui-wx/automation/xLightsAutomations.cpp:135`; all are 🚫 on iPad for the row-50 reason, so the gap column records whether the *action* is reachable interactively) |
 | 56 | `getVersion` | `xLightsAutomations.cpp:147-148` | ✅ | `AutomationService.cpp` (`getVersion`, path and xlDoAutomation; MCP serverInfo) |
-| 57 | `openSequence` / `getOpenSequence` / `loadSequence` | `:149-216` | 🚫 | Interactive open only (`SequencerViewModel.openSequence`, `XLightsApp.swift:527-529`) |
+| 57 | `openSequence` / `getOpenSequence` / `loadSequence` | `:149-216` | 🟡 | `getOpenSequence` is core (`src-core/render/SeqAutomationApp.cpp`), so the iPad automation listener answers it; opening or loading a sequence stays interactive (`SequencerViewModel.openSequence`, `XLightsApp.swift:527-529`) |
 | 58 | `closeSequence` | `:217-235` | 🚫 | Interactive only |
 | 59 | `saveLayout` | `:236-246` | 🚫 | Interactive only (`LayoutEditorView.swift`) |
 | 60 | `newSequence` | `:247-265` | 🚫 | Interactive only (`NewSequenceWizardView.swift`) |
-| 61 | `saveSequence` (503 with the reason when the save is refused - outside the show folder, read-only mode, no sequence data - checked by `SequenceSaveRefusal()` before anything is renamed; 503 when the xsq was not written) | `:266-280` | 🚫 | Interactive only |
-| 62 | `renderAll` | `:281-302` | 🚫 | Interactive only |
+| 61 | `saveSequence` (503 with the reason when the save is refused - outside the show folder, read-only mode, no sequence data - checked by `SequenceSaveRefusal()` before anything is renamed; 503 when the xsq was not written) | `:266-280` | ✅ | Core command (`src-core/render/SeqAutomationApp.cpp`) through the host's `SaveSequence` hook: desktop `xLightsFrame::AutomationSaveSequence` (same refusal checks), iPad `automationSave` in `src-iPad/App/Automation.swift` (the Save button's read-only, collaboration and changed-on-disk checks, reason returned); web pages and other computers need an edit session and may only name a file inside the show folder |
+| 62 | `renderAll` | `:281-302` | ✅ | Core command through the host's `RenderAll` hook: desktop renders and waits; iPad starts `startBackgroundRender` and replies finished: false (poll `getRenderStatus`) |
 | 63 | `batchRender` (multi-sequence, `highdef` + `promptIssues` params) | `:303-343` | 🚫 | Interactive equivalent exists: `src-iPad/App/BatchRenderSheet.swift` + `BatchRenderRunner.swift:16`, presented from `XLightsApp.swift:1247,1299-1300` |
 | 64 | `uploadController` | `:344-368` | 🚫 | Interactive only |
 | 65 | `uploadFPPConfig` | `:369-426` | 🚫 | Interactive only (`FPPConnectSheet.swift`) |
@@ -85,7 +85,7 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 | 71 | `exportModel` | `:623-674` | 🚫 | Not found on iPad |
 | 72 | `exportModelWithRender` | `:675-746` | 🚫 | Not found on iPad |
 | 73 | `closexLights` | `:747-777` | 🚫 | iOS apps cannot self-terminate as a supported flow |
-| 74 | `lightsOn` / `lightsOff` | `:778-783` | 🚫 | Interactive only |
+| 74 | `lightsOn` / `lightsOff` | `:778-783` | ✅ | Core commands through the host's `SetOutputToLights` hook: iPad `toggleOutput` (`src-iPad/App/Automation.swift`) |
 | 75 | `playJukebox` | `:784-791` | 🚫 | **No interactive equivalent either** — the iPad has no jukebox at all: `grep -rni "jukebox" src-iPad/` returns zero hits across `App/`, `Bridge/`, `Metal/`, `Metadata/`. Desktop panel is `src-ui-wx/media/JukeboxPanel.cpp:86-103`. See theme 10 rows 32-40 |
 | 76 | `jukeboxButtonTooltips` / `getJukeboxButtonTooltips` | `:792-797` | 🚫 | Row 75 — no jukebox on iPad (desktop tooltips `src-ui-wx/media/JukeboxPanel.cpp:204-214`) |
 | 77 | `jukeboxButtonEffectPresent` / `getJukeboxButtonEffectPresent` | `:798-803` | 🚫 | Row 75 — no jukebox on iPad |
@@ -102,7 +102,7 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 | 88 | `getViews` | `:962-976` | 🚫 | Interactive: `DisplayElementsSheet.swift` |
 | 89 | `makeMaster` | `:977-991` | 🚫 | Not found on iPad |
 | 90 | `getModel` | `:992-1000` | 🚫 | Interactive only |
-| 91 | `getControllers` | `:1001-1011` | 🚫 | Interactive only |
+| 91 | `getControllers` | `:1001-1011` | ✅ | Core command (`SeqAutomationApp.cpp`), read from the shared OutputManager |
 | 92 | `getControllerIPs` | `:1012-1023` | 🚫 | Interactive only |
 | 93 | `getControllerPortMap` | `:1024-1039` | 🚫 | Interactive equivalent: `ControllerVisualizeView.swift` |
 | 94 | `getEffectIDs` | `:1040-1065` | 🚫 | Not found on iPad |
@@ -114,7 +114,7 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 | 98b | `importSuperStar` (`.sup` onto a model/submodel, all dialog options, `replace` clears the target + unreferenced media first) | `xLightsAutomations.cpp` `importSuperStar` → `ImportSuperStar(fn, model, opt, nullptr, err)` | 🚫 | No automation server on iPad; interactive equivalent `SuperStarImportView.swift` (same core importer) |
 | 98c | `clearModelEffects` (optionally submodels/strands/nodes, prunes unreferenced media) | `xLightsAutomations.cpp` `clearModelEffects` → `ClearElementEffects` | 🚫 | No automation server on iPad |
 | 98d | `removeUnusedMedia` | `xLightsAutomations.cpp` `removeUnusedMedia` → core `SequenceElements::RemoveUnreferencedMedia` | 🚫 | No automation server on iPad; interactive "Remove Unused Media…" uses the same core call |
-| 99 | `getShowFolder` | `:1190-1191` | 🚫 | Interactive only |
+| 99 | `getShowFolder` | `:1190-1191` | ✅ | Core command (`SeqAutomationApp.cpp`) |
 | 100 | `listSequences` | `:1192-1225` | 🚫 | Interactive: `RecentSequences.swift` / show-folder browse |
 | 101 | `getSequenceInfo` | `:1226-1252` | 🚫 | Interactive: `SequenceSettingsSheet.swift` |
 | 102 | `setModelProperty` | `:1253-1276` | 🚫 | Interactive only (`LayoutEditorView.swift`) |

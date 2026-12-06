@@ -96,6 +96,26 @@ extension SequencerViewModel {
                 self?.noteAutomationSelection()
             }
         }
+        s.saveHandler = { [weak self] path in
+            MainActor.assumeIsolated {
+                guard let self else { return "The sequence is not available." }
+                return self.automationSave(path: path)
+            }
+        }
+        s.renderHandler = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isSequenceLoaded else { return "No sequence is open." }
+                self.startBackgroundRender()
+                return nil
+            }
+        }
+        s.lightsHandler = { [weak self] on in
+            MainActor.assumeIsolated {
+                guard let self else { return "Output is not available." }
+                if self.isOutputting == on { return nil }
+                return self.toggleOutput()
+            }
+        }
         s.busyHandler = { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return nil }
@@ -109,6 +129,21 @@ extension SequencerViewModel {
         }
         automation.server = s
         return s
+    }
+
+    /// saveSequence from automation: the checks the Save button makes, with
+    /// the reason when it can't save rather than a sheet nobody is watching.
+    private func automationSave(path: String?) -> String? {
+        guard isSequenceLoaded else { return "No sequence is open." }
+        if let path {
+            return saveSequenceAs(path: path) ? nil : "The sequence was not saved (see the log)."
+        }
+        if isReadOnly { return "This sequence is read-only; save it under a new name (seq)." }
+        if collab.blocksPlainSave { return "The collaboration session host saves this sequence; save a copy under a new name (seq)." }
+        if document.changedSequenceFileName() != nil {
+            return "The sequence file was changed by another app; save from the iPad to choose what to keep."
+        }
+        return saveSequence() ? nil : "The sequence was not saved (see the log)."
     }
 
     /// The settings changed, or the app came to the foreground.

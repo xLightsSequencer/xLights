@@ -121,6 +121,22 @@ public:
     std::string SequenceMedia() const override {
         return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetMediaFile() : std::string();
     }
+    bool SaveSequence(const std::string& path, std::string& why) override {
+        return _f.AutomationSaveSequence(path, why);
+    }
+    bool RenderAll(bool highDefinition, bool& finished, std::string& why) override {
+        finished = true;
+        return _f.AutomationRenderAll(highDefinition, why);
+    }
+    bool SetOutputToLights(bool on, std::string& why) override {
+        (void)why;
+        if (on) {
+            _f.EnableOutputs(true);
+        } else {
+            _f.DisableOutputs();
+        }
+        return true;
+    }
     void AfterEdit(bool rowsChanged) override {
         _f.ClearEffectSelectionIfRemoved();
         _f.ReloadSelectedEffectPanels();
@@ -296,6 +312,70 @@ static std::shared_ptr<MediaCacheEntry> LookupMediaEntry(SequenceMedia& media, c
 }
 
 
+// The desktop side of the core saveSequence command (SeqAutomationApp.cpp).
+// `path` is empty (save under the current name) or absolute.
+bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& why) {
+    if (CurrentSeqXmlFile == nullptr) {
+        why = "No sequence open.";
+        return false;
+    }
+    if (!path.empty()) {
+        // Ask first: SaveAsSequence() would answer a refusal with a modal
+        // dialog that blocks this request.
+        if (std::string refusal = SequenceSaveRefusal(wxString(path)); !refusal.empty()) {
+            std::replace(refusal.begin(), refusal.end(), '\n', ' ');
+            spdlog::warn("Automation saveSequence '{}' refused: {}", path, refusal);
+            why = refusal;
+            return false;
+        }
+        if (!SaveAsSequence(path)) {
+            why = "Sequence not saved, see the log.";
+            return false;
+        }
+        return true;
+    }
+    if (xlightsFilename.IsEmpty()) {
+        why = "Saving unnamed sequence needs a name to be sent.";
+        return false;
+    }
+    if (std::string refusal = SequenceSaveRefusal(CurrentSeqXmlFile->GetFullPath()); !refusal.empty()) {
+        std::replace(refusal.begin(), refusal.end(), '\n', ' ');
+        spdlog::warn("Automation saveSequence refused: {}", refusal);
+        why = refusal;
+        return false;
+    }
+    if (!SaveSequence()) {
+        why = "Sequence not saved, see the log.";
+        return false;
+    }
+    return true;
+}
+
+// The desktop side of the core renderAll command: renders and waits.
+bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
+    if (CurrentSeqXmlFile == nullptr) {
+        why = "No sequence open.";
+        return false;
+    }
+    auto ld = _lowDefinitionRender;
+    if (highDefinition && _lowDefinitionRender) {
+        // override definition
+        _lowDefinitionRender = false;
+        _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
+        _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
+    }
+    RenderAll();
+    while (mRendering) {
+        wxYield();
+    }
+    if (ld != _lowDefinitionRender) {
+        _lowDefinitionRender = ld;
+        _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
+        _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
+    }
+    return true;
+}
+
 bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                                      std::map<std::string, std::string> &params,
                                      const std::function<bool(const std::string &msg,
@@ -371,7 +451,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     }
     if (cmd == "getVersion") {
         return sendResponse(GetDisplayVersionString(), "version", 200, false);
-    } else if (cmd == "openSequence" || cmd == "getOpenSequence" || cmd == "loadSequence") {
+    } else if (cmd == "openSequence" || cmd == "loadSequence") {
         wxString fname = "";
         if (paths.size() > 1) {
             fname = wxURI::Unescape(paths[1]);
@@ -407,11 +487,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             }
             prompt = ReadBool(params["promptIssues"]);
             force = ReadBool(params["force"]);
-        }
-        // getOpenSequence only reports: it skips the approval check for callers
-        // that aren't trusted, so it must never open or reload anything.
-        if (cmd == "getOpenSequence") {
-            fname = "";
         }
         if (fname.empty()) {
             if (CurrentSeqXmlFile != nullptr) {
@@ -501,67 +576,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         NewSequence(media, duration, frameMS, view);
         EnableSequenceControls(true);
         return sendResponse("Sequence created.", "msg", 200, false);
-    } else if (cmd == "saveSequence") {
-        if (CurrentSeqXmlFile == nullptr) {
-            return sendResponse("No sequence open.", "msg", 503, false);
-        }
-        auto seq = params["seq"];
-
-        if (seq != "" && seq != "null") {
-            // A bare filename (no directory) is meant to land in the show
-            // folder, matching how FindSequence() resolves one for opening -
-            // but SaveAsSequence() builds a wxFileName straight from what
-            // it's given, which resolves relative to the process's working
-            // directory instead, silently saving outside the show folder.
-            if (!std::filesystem::path(seq).is_absolute()) {
-                seq = (std::filesystem::path(CurrentDir.ToStdString()) / seq).string();
-            }
-            // Ask first: SaveAsSequence() would answer a refusal with a modal
-            // dialog that blocks this request.
-            if (std::string refusal = SequenceSaveRefusal(wxString(seq)); !refusal.empty()) {
-                std::replace(refusal.begin(), refusal.end(), '\n', ' ');
-                spdlog::warn("Automation saveSequence '{}' refused: {}", seq, refusal);
-                return sendResponse(JSONSafe(refusal), "msg", 503, false);
-            }
-            if (!SaveAsSequence(seq)) {
-                return sendResponse("Sequence not saved, see the log.", "msg", 503, false);
-            }
-        } else {
-            if (xlightsFilename.IsEmpty()) {
-                return sendResponse("Saving unnamed sequence needs a name to be sent.", "msg", 503, false);
-            }
-            if (std::string refusal = SequenceSaveRefusal(CurrentSeqXmlFile->GetFullPath()); !refusal.empty()) {
-                std::replace(refusal.begin(), refusal.end(), '\n', ' ');
-                spdlog::warn("Automation saveSequence refused: {}", refusal);
-                return sendResponse(JSONSafe(refusal), "msg", 503, false);
-            }
-            if (!SaveSequence()) {
-                return sendResponse("Sequence not saved, see the log.", "msg", 503, false);
-            }
-        }
-        return sendResponse("Sequence Saved.", "msg", 200, false);
-    } else if (cmd == "renderAll") {
-        if (CurrentSeqXmlFile == nullptr) {
-            return sendResponse("No sequence open.", "msg", 503, false);
-        }
-        auto ld = _lowDefinitionRender;
-        auto highdef = params["highdef"];
-        if (highdef == "true" && _lowDefinitionRender) {
-            // override definition
-            _lowDefinitionRender = false;
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
-        }
-        RenderAll();
-        while (mRendering) {
-            wxYield();
-        }
-        if (ld != _lowDefinitionRender) {
-            _lowDefinitionRender = ld;
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
-        }
-        return sendResponse("Rendered.", "msg", 200, false);
     } else if (cmd == "batchRender") {
         if (_batchRenderStarted) {
             return sendResponse("A batch render is already running.", "msg", 503, false);
@@ -1075,12 +1089,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         wxPostEvent(this, evt);
 
         return sendResponse("xLights closed.", "msg", 200, false);
-    } else if (cmd == "lightsOn") {
-        EnableOutputs(true);
-        return sendResponse("Lights on.", "msg", 200, false);
-    } else if (cmd == "lightsOff") {
-        DisableOutputs();
-        return sendResponse("Lights off.", "msg", 200, false);
     } else if (cmd == "playJukebox") {
         int button = wxAtoi(params["button"]);
         if (CurrentSeqXmlFile != nullptr) {
@@ -1343,17 +1351,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         auto json = m->GetAttributesAsJSON();
         return sendResponse(json, "model", 200, true);
         
-    } else if (cmd == "getControllers") {
-        std::string controllers;
-        for (const auto& it : _outputManager.GetControllers()) {
-            std::string json = it->GetJSONData() + ",";
-            controllers += json;
-        }
-        if (!controllers.empty()) {
-            controllers.pop_back();//remove last comma
-        }
-        controllers = "[" + controllers + "]";
-        return sendResponse(controllers, "controllers", 200, true);
     } else if (cmd == "getControllerIPs") {
         std::string ipAddresses;
         for (const auto& it : _outputManager.GetControllers()) {
@@ -1807,8 +1804,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
         std::string response = "{\"msg\":\"Removed Unused Media.\",\"worked\":\"true\",\"removed\":" + std::to_string(removed) + "}";
         return sendResponse(response, "", 200, true);
-    } else if (cmd == "getShowFolder") {
-        return sendResponse(JSONSafe(showDirectory), "folder", 200, false);
     } else if (cmd == "listSequences") {
         auto folder = params["folder"];
         if (folder.empty() || !wxDir::Exists(folder)) {

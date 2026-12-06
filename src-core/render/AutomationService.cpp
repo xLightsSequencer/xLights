@@ -113,6 +113,7 @@ std::string NegotiateMcpProtocolVersion(const std::string& requested) {
 
 AutomationMcpTools AutomationCoreMcpTools(ISeqAutomationHost& host, const AutomationServiceOptions& options) {
     AutomationMcpTools t;
+    t.tools.push_back({ "getVersion", "Get the running xLights version.", nlohmann::json::parse(R"({"type":"object","properties":{}})") });
     for (const auto& c : SeqAutomationCommands()) {
         t.tools.push_back({ c.name, c.description, c.inputSchema });
     }

@@ -69,6 +69,12 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
 // Called on the main thread just before each request runs (the selection's
 // indices are still valid then).
 @property (nonatomic, copy, nullable) void (^willHandleHandler)(void);
+// saveSequence (path nil: under the current name), renderAll (started in the
+// background) and lightsOn / lightsOff, done the way the app's own controls
+// do them. Each returns nil when it worked, else why it didn't.
+@property (nonatomic, copy, nullable) NSString* _Nullable (^saveHandler)(NSString* _Nullable path);
+@property (nonatomic, copy, nullable) NSString* _Nullable (^renderHandler)(void);
+@property (nonatomic, copy, nullable) NSString* _Nullable (^lightsHandler)(BOOL on);
 
 // AutomationApproval: 0 Auto, 1 Always, 2 Never.
 @property (nonatomic) NSInteger approvalMode;

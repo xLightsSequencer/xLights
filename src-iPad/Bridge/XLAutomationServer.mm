@@ -248,6 +248,28 @@ public:
         }
         return {};
     }
+    bool SaveSequence(const std::string& path, std::string& why) override {
+        NSString* _Nullable (^handler)(NSString* _Nullable) = _server.saveHandler;
+        if (handler == nil) return ISeqAutomationHost::SaveSequence(path, why);
+        NSString* err = handler(path.empty() ? nil : [NSString stringWithUTF8String:path.c_str()]);
+        if (err != nil) why = err.UTF8String;
+        return err == nil;
+    }
+    bool RenderAll(bool highDefinition, bool& finished, std::string& why) override {
+        NSString* _Nullable (^handler)(void) = _server.renderHandler;
+        if (handler == nil) return ISeqAutomationHost::RenderAll(highDefinition, finished, why);
+        finished = false; // the iPad renders in the background
+        NSString* err = handler();
+        if (err != nil) why = err.UTF8String;
+        return err == nil;
+    }
+    bool SetOutputToLights(bool on, std::string& why) override {
+        NSString* _Nullable (^handler)(BOOL) = _server.lightsHandler;
+        if (handler == nil) return ISeqAutomationHost::SetOutputToLights(on, why);
+        NSString* err = handler(on);
+        if (err != nil) why = err.UTF8String;
+        return err == nil;
+    }
     bool SaveLayout(std::string& why) override {
         iPadRenderContext* ctx = Context();
         if (ctx == nullptr) {
