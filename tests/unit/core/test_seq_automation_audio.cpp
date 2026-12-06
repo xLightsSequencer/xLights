@@ -31,7 +31,7 @@ std::string WavFile(const std::vector<int16_t>& s, int rate = kRate) {
 }
 
 // seconds of audio; loud tone from loudFrom to loudTo (seconds), clicks every 0.5 s.
-std::vector<int16_t> Song(double seconds, double loudFrom = 10.0, double loudTo = 12.0, bool clicks = true) {
+std::vector<int16_t> Song(double seconds, double loudFrom = 10.0, double loudTo = 12.0, bool clicks = true, double clickLevel = 0.5) {
     const size_t n = (size_t)(seconds * kRate);
     std::vector<double> x(n, 0.0);
     for (size_t i = 0; i < n; ++i) {
@@ -46,7 +46,7 @@ std::vector<int16_t> Song(double seconds, double loudFrom = 10.0, double loudTo 
             for (size_t i = 0; i < (size_t)(0.03 * kRate) && start + i < n; ++i) {
                 seed = seed * 1664525u + 1013904223u;
                 const double noise = (double((seed >> 8) & 0xffff) / 32768.0) - 1.0;
-                x[start + i] += 0.5 * noise * std::exp(-double(i) / (0.004 * kRate));
+                x[start + i] += clickLevel * noise * std::exp(-double(i) / (0.004 * kRate));
             }
         }
     }
@@ -56,13 +56,13 @@ std::vector<int16_t> Song(double seconds, double loudFrom = 10.0, double loudTo 
 }
 
 struct AudioFixture : AutoFixture {
-    explicit AudioFixture(bool withAudio = true, double seconds = 20.0) {
+    explicit AudioFixture(bool withAudio = true, double seconds = 20.0, double clickLevel = 0.5) {
         ClearAudioAnalysisCacheForTest();
         ctx._sequenceFile = std::make_unique<SequenceFile>(show.dir.File("Test.xsq"), 25);
         ctx._sequenceFile->SetSequenceDurationMS((int)(seconds * 1000));
         host.durationMS = (int)(seconds * 1000);
         if (withAudio) {
-            const std::string wav = show.dir.Write("song.wav", WavFile(Song(seconds)));
+            const std::string wav = show.dir.Write("song.wav", WavFile(Song(seconds, 10.0, 12.0, true, clickLevel)));
             ctx._sequenceFile->SetMediaFile(show.dir.path.string(), wav, false);
             REQUIRE(ctx._sequenceFile->GetMedia() != nullptr);
             REQUIRE(ctx._sequenceFile->GetMedia()->IsOk());
@@ -408,4 +408,18 @@ TEST_CASE("addAnalysisTimingTrack with no audio changes nothing", "[automation][
     auto r = f.Run("addAnalysisTimingTrack", { { "name", "X" }, { "what", "beats" } });
     CHECK(r.code == 503);
     CHECK(f.Describe() == before);
+}
+
+TEST_CASE("getAudioFeatures highlights: strong beats in a quiet passage don't outrank the loud section", "[automation][audio]") {
+    // Clicks as strong as the loud section's edges (onset strength is only
+    // relative to the track's strongest onset, and decoders differ).
+    AudioFixture f(true, 20.0, 1.0);
+    auto r = f.Run("getAudioFeatures", { { "include", { "highlights" } }, { "maxHighlights", 4 } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    for (const auto& x : r.body["highlights"]) {
+        const long long ms = x["ms"].get<long long>();
+        CHECK(ms >= 9800);
+        CHECK(ms <= 12300);
+    }
 }

@@ -803,8 +803,9 @@ Seeing the show (these need no edit session)
         against the loudest moment of the whole track, so windows compare), bands (low / mid / high
         loudness on the same scale), onsets (ms, strength), beats (bpm, confidence, times) and
         highlights (default: all but bands). Highlights are the strongest moments, best first:
-        loudness peaks, strong onsets, sudden rises and drops, each with ms, lengthMS, score, kind and
-        why ("maxHighlights", "minSpacingMS"). Long windows are coarsened (see notes). The first call
+        loudness peaks, strong onsets (weighted by how loud the music is there, so ordinary beats in a
+        quiet passage don't outrank the big moments), sudden rises and drops, each with ms, lengthMS,
+        score, kind and why ("maxHighlights", "minSpacingMS"). Long windows are coarsened (see notes). The first call
         on a song analyses the whole track; later calls are cached. 503 while the audio is missing or
         still loading.
     addAnalysisTimingTrack {name, what: "beats" | "onsets" | "highlights", start, end, track, ifExists}

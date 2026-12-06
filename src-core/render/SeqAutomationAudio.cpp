@@ -331,7 +331,13 @@ std::vector<Highlight> FindHighlights(const Analysis& a, long long startMS, long
     }
     for (const Onset& o : a.onsets) {
         if (o.ms >= startMS && o.ms < endMS && o.strength >= kOnsetHighlightStrength) {
-            cand.push_back({ o.ms, 0, o.strength, "onset", "strong onset (strength " + fmt(o.strength) + ")" });
+            // Weighted by how loud the music is there: onset strength is only
+            // relative to the track's strongest onset, so a song's ordinary
+            // beats would otherwise outrank its big moments.
+            const int at = (int)std::min<long long>(N - 1, o.ms / kBaseStepMS);
+            const double loud = std::max({ sAt(at), sAt(at + 1), sAt(at + 2) });
+            cand.push_back({ o.ms, 0, o.strength * (0.25 + 0.75 * loud), "onset",
+                             "strong onset (strength " + fmt(o.strength) + ", loudness " + fmt(loud) + ")" });
         }
     }
     for (Highlight& c : cand) {
