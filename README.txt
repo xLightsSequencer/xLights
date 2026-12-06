@@ -11,11 +11,6 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.22  November ??, 2026
-    -enh (scott)                 Python scripts: new "import xlights" module with the same prompts as Lua, RunCommand
-                                 returns a dict, print() and tracebacks go to the log, scripts can import modules
-                                 from the scripts folders. Old function names still work
-    -bug (scott)                 Python scripts: functions defined in a script could not call runcommand and the other
-                                 built-in functions, and True/lists were sent to commands as Python text
     -enh (dkulp)                 Experimental, subject to change - New DMX Fountain model: a line or ring of
                                  variable-height water jets with optional valve and RGB/RGBW light channels,
                                  previewed as a water spray that splashes up and foams where it lands
