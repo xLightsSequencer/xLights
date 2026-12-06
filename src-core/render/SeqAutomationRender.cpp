@@ -23,6 +23,7 @@
 
 #include "../media/VideoWriter.h"
 
+#include "ModelGifExporter.h"
 #include "../models/DMX/DmxEmitter.h"
 #include "../models/DMX/DmxModel.h"
 #include "../models/Model.h"
@@ -273,7 +274,7 @@ SeqAutomationResult CmdExportLayoutImage(ISeqAutomationHost& host, const nlohman
 }
 
 // Several moments of a range: tiled into one PNG ("sheet", what a model can
-// look at), or an MP4 video.
+// look at), an MP4 video, or an animated GIF.
 SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json& args) {
     std::string err;
     auto start = GetInt(args, "start", err);
@@ -281,16 +282,17 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     const std::string format = StringOr(args, "format", "sheet", err);
     const int frames = (int)IntOr(args, "frames", 12, err);
     const int columnsArg = (int)IntOr(args, "columns", 0, err);
-    const int fps = (int)IntOr(args, "fps", 20, err);
+    const bool isGif = format == "gif";
+    const int fps = (int)IntOr(args, "fps", isGif ? 10 : 20, err);
     if (!err.empty()) return BadArgs(err);
     if (!start || !end) return BadArgs("'start' and 'end' (ms) are required.");
     if (*start < 0 || *end <= *start || *end > host.SequenceDurationMS()) return BadArgs("'start' / 'end' must be a range inside the sequence.");
-    if (format != "sheet" && format != "mp4") return BadArgs("'format' must be \"sheet\" or \"mp4\".");
+    if (format != "sheet" && format != "mp4" && format != "gif") return BadArgs("'format' must be \"sheet\", \"mp4\" or \"gif\".");
     const SequenceData& data = host.Show().GetSeqData();
     if (!data.IsValidData()) return Error(503, "The sequence has no rendered data yet.");
 
     LayoutRasterOptions o;
-    if (auto bad = ReadRasterArgs(host, args, o, format == "sheet" ? 320 : 640)) return *bad;
+    if (auto bad = ReadRasterArgs(host, args, o, format == "sheet" || isGif ? 320 : 640)) return *bad;
     const int frameMS = std::max(1, FrameMS(host));
     nlohmann::json body = nlohmann::json::object();
     body["rendered"] = RenderIdle(host);
@@ -339,7 +341,7 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         return Ok(body);
     }
 
-    // MP4.
+    // MP4 or GIF.
     if (fps < 1 || fps > 60) return BadArgs("'fps' must be 1 to 60.");
     const long long count = (*end - *start) * fps / 1000;
     if (count < 1) return BadArgs("The range is shorter than one video frame.");
@@ -351,7 +353,7 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     }
     LayoutRasterizer raster(host.Show().AllModels, o);
     if (!raster.Error().empty()) return NotFound(raster.Error());
-    const int vw = raster.Width() & ~1, vh = raster.Height() & ~1; // H.264 wants even sizes
+    const int vw = isGif ? raster.Width() : raster.Width() & ~1, vh = isGif ? raster.Height() : raster.Height() & ~1; // H.264 wants even sizes
     // Encoding runs on the app's main thread, so bound the work: about 30
     // seconds of 1280x720 at 20 fps.
     constexpr long long kMaxClipPixels = 1280LL * 720 * 600;
@@ -363,8 +365,17 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     std::error_code ec;
     const std::filesystem::path tempDir = MakePrivateTempDir();
     if (tempDir.empty()) return Error(500, "Could not make a temporary folder for the video.");
-    const std::string temp = (tempDir / "clip.mp4").string();
+    const std::string temp = (tempDir / (isGif ? "clip.gif" : "clip.mp4")).string();
     try {
+      if (isGif) {
+        xlImage last;
+        const bool wrote = ModelGifExporter::WriteRgbaGif(temp, vw, vh, (int)count, (int)std::lround(100.0 / fps), [&](int index) -> const uint8_t* {
+            const long long t = std::min<long long>(*start + (long long)index * 1000 / fps, *end - 1);
+            last = raster.Draw(&data, TimeToFrame(host, t));
+            return last.GetData();
+        });
+        if (!wrote) throw std::runtime_error("the GIF encoder failed");
+      } else {
         VideoWriterParams params;
         params.width = vw;
         params.height = vh;
@@ -391,21 +402,22 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         writer.initialize();
         writer.exportFrames((int)count);
         writer.completeExport();
+      }
     } catch (const std::exception& ex) {
         std::filesystem::remove_all(tempDir, ec);
-        return Error(500, std::string("Could not write the video: ") + ex.what());
+        return Error(500, std::string("Could not write the clip: ") + ex.what());
     }
     const uintmax_t size = std::filesystem::file_size(temp, ec);
     if (!ec && file.empty() && size > 32u * 1024 * 1024) {
         std::filesystem::remove_all(tempDir, ec);
-        return Error(413, "The video is over 32 MB; pass 'file', or a smaller width / shorter range.");
+        return Error(413, "The clip is over 32 MB; pass 'file', or a smaller width / shorter range.");
     }
     std::ifstream in(temp, std::ios::binary);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     in.close();
     std::filesystem::remove_all(tempDir, ec);
-    if (bytes.empty()) return Error(500, "The video came out empty.");
-    body["format"] = "mp4";
+    if (bytes.empty()) return Error(500, "The clip came out empty.");
+    body["format"] = isGif ? "gif" : "mp4";
     body["width"] = vw;
     body["height"] = vh;
     body["fps"] = fps;
@@ -417,9 +429,14 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         if (!out) return Error(500, "Could not write '" + file + "'.");
         body["file"] = file;
     } else {
-        if (bytes.size() > 32u * 1024 * 1024) return Error(413, "The video is over 32 MB; pass 'file', or a smaller width / shorter range.");
-        body["video"] = Base64::Encode(bytes.data(), bytes.size());
-        body["mimeType"] = "video/mp4";
+        if (bytes.size() > 32u * 1024 * 1024) return Error(413, "The clip is over 32 MB; pass 'file', or a smaller width / shorter range.");
+        if (isGif) {
+            body["image"] = Base64::Encode(bytes.data(), bytes.size());
+            body["mimeType"] = "image/gif";
+        } else {
+            body["video"] = Base64::Encode(bytes.data(), bytes.size());
+            body["mimeType"] = "video/mp4";
+        }
     }
     return Ok(body);
 }
@@ -687,14 +704,14 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "exportClip",
                     "Several moments of a time range. format \"sheet\" (default): frames tiled into one PNG you can look at, "
                     "with each tile's time and position, to judge motion. format \"mp4\": a video (MCP: an embedded "
-                    "resource), for people. Same view options as exportFrame.",
+                    "resource), for people. format \"gif\": an animated GIF that loops (MCP: an image), for people and chat; keep it small. Same view options as exportFrame.",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{
                         "start":{"type":"integer","description":"Milliseconds."},
                         "end":{"type":"integer","description":"Milliseconds."},
-                        "format":{"type":"string","enum":["sheet","mp4"]},
+                        "format":{"type":"string","enum":["sheet","mp4","gif"]},
                         "frames":{"type":"integer","description":"sheet: how many moments, evenly spaced (1-64, default 12)."},
                         "columns":{"type":"integer","description":"sheet: tiles per row (default about square)."},
-                        "fps":{"type":"integer","description":"mp4: frames per second (1-60, default 20). A clip is limited to about 30 s of 1280x720 at 20 fps."},)") +
+                        "fps":{"type":"integer","description":"mp4 / gif: frames per second (1-60, default 20 for mp4, 10 for gif; a GIF's delay is in hundredths of a second). A clip is limited to about 30 s of 1280x720 at 20 fps."},)") +
                                           kRasterProps + R"(},"required":["start","end"]})"),
                     &CmdExportClip, false, false, true });
     out.push_back({ "getModelPixels",

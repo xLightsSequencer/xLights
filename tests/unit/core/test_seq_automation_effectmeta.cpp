@@ -10,6 +10,8 @@
 #include "render/ValueCurve.h"
 #include "utils/FileUtils.h"
 
+#include <catch2/catch_approx.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -566,6 +568,127 @@ TEST_CASE("Effect metadata: every effect and panel has a summary", "[automation]
     for (const char* p : { "Buffer", "Color", "Blending" }) {
         INFO(p);
         CHECK(Describe(f, p)["summary"].get<std::string>().size() > 20);
+    }
+}
+
+TEST_CASE("describeEffect: every value-curve type has parameters and an example that parses", "[automation][effectmeta][valuecurve]") {
+    AutoFixture f;
+    json b = Describe(f, "Bars");
+    REQUIRE(b["formats"].contains("valueCurveTypes"));
+    const json& types = b["formats"]["valueCurveTypes"];
+
+    const std::set<std::string> expected = { "Flat", "Ramp", "Ramp Up/Down", "Ramp Up/Down Hold", "Saw Tooth", "Square", "Sine", "Decaying Sine",
+                                             "Abs Sine", "Parabolic Up", "Parabolic Down", "Exponential Up", "Exponential Down", "Logarithmic Up",
+                                             "Logarithmic Down", "Random", "Custom", "Music", "Inverted Music", "Music Trigger Fade",
+                                             "Timing Track Toggle", "Timing Track Fade Fixed", "Timing Track Fade Proportional" };
+    std::set<std::string> have;
+    for (auto it = types.begin(); it != types.end(); ++it) have.insert(it.key());
+    CHECK(have == expected);
+
+    auto sample = [](ValueCurve& vc, float at) { return vc.GetValueAt(at, 0, 1000); };
+    for (auto it = types.begin(); it != types.end(); ++it) {
+        INFO(it.key());
+        const std::string text = it.value().get<std::string>();
+        std::smatch m;
+        REQUIRE(std::regex_search(text, m, std::regex("e\\.g\\. \"(Active=TRUE[^\"]*)\"")));
+        ValueCurve vc(m[1].str());
+        CHECK(vc.IsActive());
+        CHECK(vc.GetType() == it.key());
+        CHECK(text.find("P1") != std::string::npos);
+    }
+
+    auto make = [&](const std::string& type) {
+        const std::string text = types[type].get<std::string>();
+        std::smatch m;
+        REQUIRE(std::regex_search(text, m, std::regex("e\\.g\\. \"(Active=TRUE[^\"]*)\"")));
+        return ValueCurve(m[1].str());
+    };
+    {
+        ValueCurve vc = make("Flat");
+        CHECK(sample(vc, 0.3f) == Catch::Approx(0.4f));
+    }
+    {
+        ValueCurve vc = make("Ramp");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.1f));
+        CHECK(sample(vc, 1.0f) == Catch::Approx(0.9f));
+    }
+    {
+        ValueCurve vc = make("Ramp Up/Down");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.5f) == Catch::Approx(1.0f));
+        CHECK(sample(vc, 1.0f) == Catch::Approx(0.0f));
+    }
+    {
+        ValueCurve vc = make("Ramp Up/Down Hold");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.5f) == Catch::Approx(1.0f));
+    }
+    {
+        ValueCurve vc = make("Saw Tooth");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.125f) == Catch::Approx(1.0f).margin(0.01));
+        CHECK(sample(vc, 0.25f) == Catch::Approx(0.0f).margin(0.01));
+    }
+    {
+        ValueCurve vc = make("Square");
+        CHECK(sample(vc, 0.05f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.18f) == Catch::Approx(1.0f));
+    }
+    {
+        // amplitude P2=100 centred by P4=50 spans the whole range
+        ValueCurve vc = make("Sine");
+        float lo = 1.0f, hi = 0.0f;
+        for (int i = 0; i <= 100; i++) {
+            lo = std::min(lo, sample(vc, i / 100.0f));
+            hi = std::max(hi, sample(vc, i / 100.0f));
+        }
+        CHECK(lo == Catch::Approx(0.0f).margin(0.02));
+        CHECK(hi == Catch::Approx(1.0f).margin(0.02));
+        // P3=10 is one cycle: back to the start at the end
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.5f).margin(0.01));
+        CHECK(sample(vc, 0.25f) == Catch::Approx(1.0f).margin(0.03));
+    }
+    {
+        ValueCurve vc = make("Abs Sine");
+        for (int i = 0; i <= 100; i++) CHECK(sample(vc, i / 100.0f) >= -0.001f);
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f).margin(0.01));
+    }
+    {
+        ValueCurve vc = make("Parabolic Down"); // dips to P2 (0) in the middle
+        CHECK(sample(vc, 0.5f) == Catch::Approx(0.0f).margin(0.01));
+        CHECK(sample(vc, 0.0f) > 0.3f);
+    }
+    {
+        ValueCurve vc = make("Parabolic Up"); // humps to P2 (100) in the middle
+        CHECK(sample(vc, 0.5f) == Catch::Approx(1.0f).margin(0.01));
+        CHECK(sample(vc, 0.0f) < 0.7f);
+    }
+    {
+        ValueCurve up = make("Exponential Up");
+        ValueCurve down = make("Exponential Down");
+        CHECK(sample(up, 0.0f) == Catch::Approx(0.0f).margin(0.01));
+        CHECK(sample(up, 1.0f) > sample(up, 0.0f));
+        CHECK(sample(down, 0.0f) > sample(down, 1.0f));
+    }
+    {
+        ValueCurve up = make("Logarithmic Up");
+        ValueCurve down = make("Logarithmic Down");
+        CHECK(sample(up, 1.0f) > sample(up, 0.0f));
+        CHECK(sample(down, 0.0f) > sample(down, 1.0f));
+    }
+    {
+        ValueCurve vc = make("Random");
+        for (int i = 0; i <= 100; i++) {
+            float v = sample(vc, i / 100.0f);
+            CHECK(v >= 0.2f - 0.001f);
+            CHECK(v <= 0.8f + 0.001f);
+        }
+    }
+    {
+        ValueCurve vc = make("Custom");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.5f) == Catch::Approx(1.0f));
+        CHECK(sample(vc, 1.0f) == Catch::Approx(0.0f));
     }
 }
 

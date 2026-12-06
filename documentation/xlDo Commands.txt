@@ -695,6 +695,13 @@ Edit sessions
 Conventions
     Times are milliseconds and snap to the sequence's frames unless "snap":false.
     Rows are full names: "Arch 1", "Arch 1/Left" (submodel), "Arch 1/Strand 2", or a timing track name.
+    A strand's per-node layers are rows too: "Arch 1/Strand 1/Node 3" (N counts from 1, as the
+    sequencer's row heading shows; a node the model named is also found as "Arch 1/Strand 1/<name>").
+    A node row has exactly one layer (0). Use it as "row" in editEffects (add, move) and clearTimeRange,
+    and in "rows" of findEffects (or search the selected strands' nodes with "includeNodes":true);
+    effect uids on node rows work in getEffect and editEffects. getRows lists node rows only with
+    "includeNodes":true (nodes with effects, or every node with allSubRows). Layer commands refuse
+    them, and an edit session can't be limited to a node row (name the strand instead).
     Layers are 0-based, 0 = top.
     Effects (and timing marks) are identified by "uid", a decimal string that stays the same for the
     effect's life (sorting, moves, undo). The older "id" of getEffectIDs is a position and changes
@@ -796,7 +803,9 @@ Seeing the show (these need no edit session)
         motion by eye. format "mp4": an H.264 video ("fps", default 20; up to 3600 frames and about 30 s of
         1280x720 worth of pixels), returned
         as base64 "video" (MCP: an embedded resource) or written to "file" (programs on this
-        computer only). Same model and view options as exportFrame.
+        computer only). format "gif": an animated GIF that loops forever, with the same limits as
+        mp4 (defaults width 320 and 10 fps); returned as base64 "image" (MCP: an image block) or
+        written to "file". Same model and view options as exportFrame.
     {"cmd":"getModelPixels","model":"Arch 1","time":12000}
         -> {"pixels":["#ff0000",...],"nodes","lit","truncated","rendered"} in node order
         ("maxNodes", default 5000).

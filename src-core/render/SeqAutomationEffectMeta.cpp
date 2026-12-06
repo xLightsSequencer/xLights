@@ -400,6 +400,40 @@ json RuleWithKeys(const json& v, const std::map<std::string, std::string>& keyOf
     return v;
 }
 
+// The value-curve types and what their parameters mean (ValueCurve::RenderType / GetValueAt). The examples use Min=0|Max=100.
+json ValueCurveTypes() {
+    static const char* const kRows[][3] = {
+        { "Flat", "P1 (u) the value.", "Active=TRUE|Id=ID_VALUECURVE_X|Min=0|Max=100|P1=40|RV=TRUE|" },
+        { "Ramp", "P1 (u) start, P2 (u) end.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Ramp|Min=0|Max=100|P1=10|P2=90|RV=TRUE|" },
+        { "Ramp Up/Down", "P1 (u) start, P2 (u) value at the middle, P3 (u) end.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Ramp Up/Down|Min=0|Max=100|P1=0|P2=100|P3=0|RV=TRUE|" },
+        { "Ramp Up/Down Hold", "P1 (u) start and end, P2 (u) held level, P3 hold width 0-100 (percent of the effect, centred).", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Ramp Up/Down Hold|Min=0|Max=100|P1=0|P2=100|P3=50|RV=TRUE|" },
+        { "Saw Tooth", "P1 (u) low, P2 (u) high, P3 number of teeth (1-100); each tooth rises to P2 mid-tooth then drops to P1.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Saw Tooth|Min=0|Max=100|P1=0|P2=100|P3=4|RV=TRUE|" },
+        { "Square", "P1 (u) first (low) level, P2 (u) second level, P3 cycles (1-100); alternates P1,P2.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Square|Min=0|Max=100|P1=0|P2=100|P3=4|RV=TRUE|" },
+        { "Sine", "P1 phase 0-100 (percent of a cycle), P2 amplitude 0-100 (percent of the range, min 1), P3 cycles x10 (10 = one cycle, 0-100), P4 (u) vertical centre: the middle of Min..Max centres it.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Sine|Min=0|Max=100|P1=0|P2=100|P3=10|P4=50|RV=TRUE|" },
+        { "Decaying Sine", "As Sine (cosine from P1 phase) but the swing decays exponentially.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Decaying Sine|Min=0|Max=100|P1=0|P2=100|P3=30|P4=50|RV=TRUE|" },
+        { "Abs Sine", "As Sine but |sin|: with P4 at the middle of Min..Max it rises from Min by up to P2 percent of the range; P4 (u) shifts it up or down.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Abs Sine|Min=0|Max=100|P1=0|P2=100|P3=20|P4=50|RV=TRUE|" },
+        { "Parabolic Up", "y = -P1*(x-0.5)^2 + level, as a fraction of the range: P1 steepness 0-100 (0 acts as 1), P2 (u) level at the middle (a hump).", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Parabolic Up|Min=0|Max=100|P1=2|P2=100|RV=TRUE|" },
+        { "Parabolic Down", "y = P1*(x-0.5)^2 + level: P1 steepness 0-100 (0 acts as 1), P2 (u) level at the middle (a dip).", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Parabolic Down|Min=0|Max=100|P1=2|P2=0|RV=TRUE|" },
+        { "Exponential Up", "P1 rate 0-100 (0 acts as 1; bigger = more bent), P2 (u) vertical shift (the middle of Min..Max = no shift).", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Exponential Up|Min=0|Max=100|P1=30|P2=50|RV=TRUE|" },
+        { "Exponential Down", "As Exponential Up but falling.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Exponential Down|Min=0|Max=100|P1=30|P2=50|RV=TRUE|" },
+        { "Logarithmic Up", "P1 rate 0-100 (about 5-20 stays in range; larger saturates), P2 (u) vertical shift (the middle of Min..Max = no shift).", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Logarithmic Up|Min=0|Max=100|P1=10|P2=50|RV=TRUE|" },
+        { "Logarithmic Down", "As Logarithmic Up but falling.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Logarithmic Down|Min=0|Max=100|P1=50|P2=50|RV=TRUE|" },
+        { "Random", "P1 (u) minimum, P2 (u) maximum, P3 number of points (1-200). Fixed per curve Id and parameters, not re-rolled per render.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Random|Min=0|Max=100|P1=20|P2=80|P3=10|RV=TRUE|" },
+        { "Custom", "Values=x:y;x:y;... points, x 0-1 across the effect (first 0, last 1), y 0-1 as a fraction of Min..Max; P1 repeats the shape 1-10 times.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Custom|Min=0|Max=100|P1=1|RV=TRUE|Values=0:0;0.5:1;1:0|" },
+        { "Music", "Follows the song's loudness: P1 (u) value at silence, P2 (u) value at full volume, P3 gain -100..100 percent. AT=name picks an alternate audio track.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Music|Min=0|Max=100|P1=0|P2=100|P3=0|RV=TRUE|" },
+        { "Inverted Music", "As Music with loudness inverted (P1 at full volume, P2 at silence).", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Inverted Music|Min=0|Max=100|P1=0|P2=100|P3=0|RV=TRUE|" },
+        { "Music Trigger Fade", "P1 (u) resting value, P2 (u) value when triggered, P3 trigger level 0-100 (percent of full volume), P4 fade-back time in frames (0-100).", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Music Trigger Fade|Min=0|Max=100|P1=0|P2=100|P3=50|P4=10|RV=TRUE|" },
+        { "Timing Track Toggle", "TT=timing track name (FT=label filter, FLR=Y if it is a regex): flips between P1 (u, start) and P2 (u) at each mark.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Timing Track Toggle|Min=0|Max=100|TT=Beats|P1=0|P2=100|RV=TRUE|" },
+        { "Timing Track Fade Fixed", "TT as Toggle: jumps to P2 (u) at each mark, fades to P1 (u) over P3 frames (1-1000).", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Timing Track Fade Fixed|Min=0|Max=100|TT=Beats|P1=0|P2=100|P3=10|RV=TRUE|" },
+        { "Timing Track Fade Proportional", "TT as Toggle: jumps to P2 (u) at each mark, fades to P1 (u) over P3 percent (1-100) of the gap to the next mark.", "Active=TRUE|Id=ID_VALUECURVE_X|Type=Timing Track Fade Proportional|Min=0|Max=100|TT=Beats|P1=0|P2=100|P3=50|RV=TRUE|" },
+    };
+    json out = json::object();
+    for (const auto& r : kRows) {
+        out[r[0]] = std::string(r[1]) + " e.g. \"" + r[2] + "\"";
+    }
+    return out;
+}
+
 // The format notes the listed settings need.
 json Formats(const json& settings, bool palette) {
     bool vc = false, color = false, decimal = false, raw = false;
@@ -419,10 +453,12 @@ json Formats(const json& settings, bool palette) {
             "A value curve animates a setting over the effect: set its valueCurve.key to a curve string; the plain key is then ignored. "
             "Example ramp from 1 to 5 for a setting whose valueCurve is {min:1,max:5}: "
             "\"Active=TRUE|Id=ID_VALUECURVE_Bars_BarCount|Type=Ramp|Min=1|Max=5|P1=1|P2=5|RV=TRUE|\". "
-            "Min / Max must be the valueCurve's min / max; with RV=TRUE the P values are in those same units (with a divisor, raw integers: "
-            "divisor 10 and P1=10 means 1.0). Simple types: Flat (P1), Ramp (P1 start, P2 end), Ramp Up/Down (P1 start, P2 middle, P3 end), "
-            "Saw Tooth (P1 low, P2 high, P3 teeth). Others (Sine, Square, Parabolic, Exponential, Logarithmic, Random, Custom, Music, "
-            "Timing Track ...) are easiest copied from an existing effect (getEffect). Remove a curve by setting its key to null.";
+            "Min / Max must be the valueCurve's min / max; always send RV=TRUE, then the unit-less P values below marked (u) are in the "
+            "setting's own units (with a divisor, raw integers: divisor 10 and P1=10 means 1.0) and the others are plain numbers. "
+            "Per-type parameters and an example are in valueCurveTypes. Optional on any type: WRAP=TRUE (out-of-range values wrap "
+            "instead of clamping, for curved types), TO=n (shift the curve n percent of the effect). "
+            "Remove a curve by setting its key to null.";
+        f["valueCurveTypes"] = ValueCurveTypes();
     }
     if (palette) {
         f["colorCurve"] =

@@ -303,6 +303,7 @@ const char* RowKindName(RowKind k) {
     case RowKind::SubModel: return "submodel";
     case RowKind::Strand: return "strand";
     case RowKind::Timing: return "timing";
+    case RowKind::Node: return "node";
     }
     return "model";
 }
@@ -345,6 +346,56 @@ std::vector<Element*> AllRows(ISeqAutomationHost& host, bool includeSubRows, boo
     return out;
 }
 
+std::string NodeRowName(const StrandElement* strand, int node) {
+    return strand->GetFullName() + "/Node " + std::to_string(node + 1);
+}
+
+bool LooksLikeNodeRow(const std::string& fullName) {
+    const size_t slash = fullName.rfind('/');
+    return slash != std::string::npos && fullName.compare(slash + 1, 5, "Node ") == 0;
+}
+
+NodeRow FindNodeRow(ISeqAutomationHost& host, const std::string& fullName) {
+    NodeRow out;
+    const size_t slash = fullName.rfind('/');
+    if (slash == std::string::npos || slash == 0) return out;
+    StrandElement* strand = dynamic_cast<StrandElement*>(Seq(host).GetElement(fullName.substr(0, slash)));
+    if (strand == nullptr) return out;
+    const std::string tail = fullName.substr(slash + 1);
+    const int count = strand->GetNodeLayerCount();
+    if (tail.compare(0, 5, "Node ") == 0 && tail.size() > 5 && tail.find_first_not_of("0123456789", 5) == std::string::npos) {
+        const long n = std::strtol(tail.c_str() + 5, nullptr, 10);
+        if (n >= 1 && n <= count) {
+            out.strand = strand;
+            out.node = (int)n - 1;
+            out.layer = strand->GetNodeLayer(out.node);
+        }
+        return out;
+    }
+    int hit = -1;
+    for (int i = 0; i < count; ++i) {
+        const NodeLayer* nl = strand->GetNodeLayer(i);
+        if (nl != nullptr && !tail.empty() && nl->GetNodeName() == tail) {
+            if (hit >= 0) return out; // not unique
+            hit = i;
+        }
+    }
+    if (hit >= 0) {
+        out.strand = strand;
+        out.node = hit;
+        out.layer = strand->GetNodeLayer(hit);
+    }
+    return out;
+}
+
+std::string RowNameOf(const EffectRef& ref) {
+    if (ref.row == nullptr) return {};
+    if (ref.node >= 0) {
+        if (const auto* strand = dynamic_cast<const StrandElement*>(ref.row)) return NodeRowName(strand, ref.node);
+    }
+    return ref.row->GetFullName();
+}
+
 EffectRef RefOf(Effect* effect) {
     EffectRef r;
     if (effect == nullptr) return r;
@@ -352,6 +403,13 @@ EffectRef RefOf(Effect* effect) {
     r.layer = effect->GetParentEffectLayer();
     if (r.layer != nullptr) {
         r.row = r.layer->GetParentElement();
+        if (auto* nl = dynamic_cast<NodeLayer*>(r.layer)) {
+            if (auto* strand = dynamic_cast<StrandElement*>(r.row)) {
+                r.node = strand->GetNodeNumber(nl);
+                r.layerIndex = 0;
+                return r;
+            }
+        }
         r.layerIndex = r.layer->GetLayerNumber() - 1; // GetLayerNumber is 1-based
     }
     return r;
@@ -370,6 +428,22 @@ EffectRef FindEffect(ISeqAutomationHost& host, SeqObjectId uid) {
                 r.layerIndex = (int)l;
                 r.effect = e;
                 return r;
+            }
+        }
+        // Node rows: only layers that hold effects, so a big model isn't a layer-by-layer search.
+        if (auto* strand = dynamic_cast<StrandElement*>(row)) {
+            for (int n = 0; n < strand->GetNodeLayerCount(); ++n) {
+                NodeLayer* nl = strand->GetNodeLayer(n);
+                if (nl == nullptr || nl->GetEffectCount() == 0) continue;
+                if (Effect* e = nl->GetEffectFromUid(uid)) {
+                    EffectRef r;
+                    r.row = row;
+                    r.layer = nl;
+                    r.layerIndex = 0;
+                    r.node = n;
+                    r.effect = e;
+                    return r;
+                }
             }
         }
     }
@@ -407,7 +481,7 @@ nlohmann::json EffectToJson(const EffectRef& ref, const EffectJsonOptions& opts)
     const Effect* e = ref.effect;
     if (e == nullptr) return j;
     j["uid"] = UidString(e->GetUid());
-    j["row"] = ref.row != nullptr ? ref.row->GetFullName() : std::string();
+    j["row"] = RowNameOf(ref);
     j["layer"] = ref.layerIndex;
     j["name"] = e->GetEffectName();
     j["start"] = e->GetStartTimeMS();

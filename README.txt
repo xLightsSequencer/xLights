@@ -86,6 +86,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 The MCP server sends a valid Content-Type header and answers GET with 405, so strict
                                  MCP clients (such as the OpenAI MCP tunnel) can connect
     -enh (dkulp)                 The MCP server supports protocol version 2026-07-28 (server/discover)
+    -enh (dkulp)                 Automation: effects on strand node rows (Model/Strand 1/Node 3) can be read and
+                                 edited, exportClip can make an animated GIF, and describeEffect explains every
+                                 value curve type
     -enh (dkulp)                 The MCP server supports protocol version 2025-11-25 and answers with the client's
                                  own version when it supports it; bad tool arguments come back as a tool error
     -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is already open (reload=true

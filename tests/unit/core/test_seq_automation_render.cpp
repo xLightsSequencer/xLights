@@ -354,7 +354,7 @@ TEST_CASE("Render: a clip as a contact sheet and as a video", "[automation][rend
 
     REQUIRE(f.Run("exportClip", { { "start", 100 }, { "end", 50 } }).code == 400);
     REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "frames", 0 } }).code == 400);
-    REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "gif" } }).code == 400);
+    REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "webm" } }).code == 400);
     REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "mp4" }, { "file", true } }).code == 400);
 
     auto video = f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "mp4" }, { "fps", 10 },
@@ -372,6 +372,42 @@ TEST_CASE("Render: a clip as a contact sheet and as a video", "[automation][rend
     std::vector<uint8_t> mp4 = Base64::Decode(video.body["video"].get<std::string>());
     REQUIRE(mp4.size() > 100);
     REQUIRE(std::string(mp4.begin() + 4, mp4.begin() + 8) == "ftyp");
+}
+
+TEST_CASE("Render: exportClip makes an animated GIF", "[automation][render]") {
+    RenderFixture f;
+    f.InitData();
+    const int lit = 30;
+    f.LightLine(lit);
+    const int fps = 1000 / f.frameMS;
+    auto gif = f.Run("exportClip", { { "start", 0 }, { "end", (lit + 1) * f.frameMS }, { "format", "gif" }, { "fps", fps },
+                                     { "preview", "All Models" }, { "width", 128 } });
+    INFO(gif.body.dump().substr(0, 300));
+    REQUIRE(gif.code == 200);
+    REQUIRE(gif.body["format"] == "gif");
+    REQUIRE(gif.body["mimeType"] == "image/gif");
+    const int frames = gif.body["frames"];
+    REQUIRE(frames > 1);
+    std::vector<uint8_t> bytes = Base64::Decode(gif.body["image"].get<std::string>());
+    REQUIRE(bytes.size() > 20);
+    REQUIRE(std::string(bytes.begin(), bytes.begin() + 6) == "GIF89a");
+    AnimatedImageData a = LoadAnimatedGIFFromMemory(bytes.data(), bytes.size());
+    REQUIRE((int)a.frames.size() == frames);
+    REQUIRE(a.width == gif.body["width"].get<int>());
+    REQUIRE(a.height == gif.body["height"].get<int>());
+    REQUIRE(a.frameTimes[0] == Catch::Approx(100.0 / fps * 10).margin(10));
+    auto red = [](int r, int g, int b) { return r > 200 && g < 40 && b < 40; };
+    auto count = [&](const xlImage& img) {
+        int n = 0;
+        const uint8_t* p = img.GetData();
+        for (int i = 0; i < img.GetWidth() * img.GetHeight(); ++i) n += red(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]);
+        return n;
+    };
+    CHECK(count(a.frames.front()) == 0);
+    CHECK(count(a.frames.back()) > 0);
+
+    auto noFile = f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "gif" }, { "file", true } });
+    CHECK(noFile.code == 400);
 }
 
 TEST_CASE("Render: sizes, dot size, times and clip length are bounded", "[automation][render]") {

@@ -27,6 +27,8 @@
 class Effect;
 class EffectLayer;
 class Element;
+class StrandElement;
+class NodeLayer;
 class SequenceElements;
 class CommandExecutor;
 class Model;
@@ -84,9 +86,25 @@ int SnapMS(ISeqAutomationHost& host, long long ms);
 // its full name.
 Element* FindRow(ISeqAutomationHost& host, const std::string& fullName);
 
-enum class RowKind { Model, Group, SubModel, Strand, Timing };
+enum class RowKind { Model, Group, SubModel, Strand, Timing, Node };
 const char* RowKindName(RowKind k);
 RowKind KindOf(ISeqAutomationHost& host, const Element* row);
+
+// Node rows: the per-node layers a strand row expands into. The address is the
+// strand's full name plus "/Node N" (N counts from 1, as the sequencer's row
+// heading shows for an unnamed node), e.g. "Model/Strand 1/Node 3". A node the
+// model gave a name is also found by that name when it is unique in the strand.
+struct NodeRow {
+    StrandElement* strand = nullptr;
+    int node = -1; // 0-based
+    NodeLayer* layer = nullptr;
+    explicit operator bool() const { return layer != nullptr; }
+};
+std::string NodeRowName(const StrandElement* strand, int node);
+// Resolves a node row address; empty when `fullName` isn't one.
+NodeRow FindNodeRow(ISeqAutomationHost& host, const std::string& fullName);
+// True when `fullName` has the shape of a node row address ("<row>/Node N"), found or not.
+bool LooksLikeNodeRow(const std::string& fullName);
 
 // Every addressable row in display (master view) order: each model followed by
 // its submodel / strand rows when includeSubRows, timing tracks where they sit.
@@ -97,8 +115,14 @@ struct EffectRef {
     EffectLayer* layer = nullptr;
     int layerIndex = -1;
     Effect* effect = nullptr;
+    // On a node row `row` is the strand, `layer` its node layer, `node` the
+    // 0-based node and `layerIndex` 0; -1 everywhere else.
+    int node = -1;
     explicit operator bool() const { return effect != nullptr; }
 };
+// The row an effect lives on as the row commands name it (a node row's address
+// for node layers, otherwise the element's full name).
+std::string RowNameOf(const EffectRef& ref);
 // Finds an effect (or timing mark) anywhere in the sequence by its uid.
 EffectRef FindEffect(ISeqAutomationHost& host, SeqObjectId uid);
 // The row / layer an effect lives in.
