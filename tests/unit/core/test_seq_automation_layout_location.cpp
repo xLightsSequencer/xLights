@@ -2,8 +2,10 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include "models/Model.h"
+#include "support/NonFinite.h"
 
 // getLayout and setModelLocation: where models and view objects sit, read and
 // changed in world units. The show has one of each location type: boxed (with
@@ -358,8 +360,10 @@ TEST_CASE("setModelLocation refuses locked models, groups and fields that do not
 
 TEST_CASE("setModelLocation refuses non-numbers and non-finite numbers", "[automation][layout][location]") {
     LocFixture f;
-    for (const json& v : { json(std::numeric_limits<double>::quiet_NaN()), json(std::numeric_limits<double>::infinity()), json("12"), json(1e12), json(nullptr) }) {
-        INFO(v.dump());
+    // Labelled rather than dumped: under -ffast-math json can't print a NaN / Inf.
+    const std::pair<const char*, json> cases[] = { { "NaN", json(testsupport::NanD()) }, { "Inf", json(testsupport::InfD()) }, { "\"12\"", json("12") }, { "1e12", json(1e12) }, { "null", json(nullptr) } };
+    for (const auto& [label, v] : cases) {
+        INFO(label);
         auto r = f.SetLoc("Wall", { { "center", { { "x", v } } } });
         CHECK(r.code == 400);
         CHECK(r.body["msg"].get<std::string>().find("center.x") != std::string::npos);

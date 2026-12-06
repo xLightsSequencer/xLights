@@ -9,6 +9,7 @@
 
 #include "models/Node.h"
 #include "models/PolyPointScreenLocation.h"
+#include "support/NonFinite.h"
 #include "test_screenloc_common.h"
 
 using namespace sl;
@@ -230,8 +231,8 @@ TEST_CASE("Poly point size setters change the scale", "[screenloc]") {
 
 TEST_CASE("Poly point Init repairs bad position and scale", "[screenloc]") {
     PolyPointScreenLocation p;
-    p.SetWorldPosition(glm::vec3(std::numeric_limits<float>::quiet_NaN(), 1.0f, std::numeric_limits<float>::quiet_NaN()));
-    p.SetScaleMatrix(glm::vec3(-1.0f, std::numeric_limits<float>::infinity(), 0.0f));
+    p.SetWorldPosition(glm::vec3(testsupport::NanF(), 1.0f, testsupport::NanF()));
+    p.SetScaleMatrix(glm::vec3(-1.0f, testsupport::InfF(), 0.0f));
     p.Init();
     CheckVec(p.GetWorldPosition(), 0, 1, 0);
     CheckVec(p.GetScaleMatrix(), 1, 1, 1);
