@@ -912,13 +912,18 @@ protected:
         bool isTransparent = false;
         float boundingBox[6] = { 0 };
         float backingScaleFactor = 1.0f;
+        // calcWorldPixelSize(pixelSize) the circle geometry was built with
+        float circlePixelSize = 0.0f;
+        uint64_t lastUsed = 0;
         // Local-space sort axis (unnormalized 3rd row of ViewMatrix*ModelMatrix)
         // used when building the 3D depth-sorted node order. An all-zero vector
         // means this cache was not built with depth sorting.
         glm::vec3 viewSortAxis{ 0.0f, 0.0f, 0.0f };
     };
     std::map<std::string, PreviewGraphicsCacheInfo*> uiCaches;
+    uint64_t uiCacheUseCounter = 0;
     virtual void deleteUIObjects();
+    void TrimPreviewCaches(const std::string& prefix);
 
 };
 

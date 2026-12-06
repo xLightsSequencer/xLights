@@ -106,6 +106,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  faster, and falls back to the CPU if the GPU fails
     -enh (derwin12)              Controller spreadsheet exports can include start / end NULL pixels as their own
                                  cells before / after each model (new "Model NULL Pixels" field; always on for iPad)
+    -bug (dkulp)                 House Preview and its video export drew Solid / Blended Circle pixels at the size
+                                 the preview had when it first drew them, so they could be tiny (or too big) after
+                                 the preview was resized or exported at another size. Circle pixels now scale with
+                                 the preview like Square / Smooth pixels and are the same size as them
 
 2026.21  November 24, 2026
 

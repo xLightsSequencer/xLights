@@ -3165,20 +3165,30 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
     screenLocation.PrepareToDraw(is_3d, allowSelected);
     PreparePreviewMotion(is_3d, allowSelected);
 
-    const std::string& cacheKey = allowSelected
-                                      ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
-                                      : (is_3d ? MODEL_PREVIEW_CACHE_3D : MODEL_PREVIEW_CACHE_2D);
+    const std::string& cacheFamily = allowSelected
+                                         ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
+                                         : (is_3d ? MODEL_PREVIEW_CACHE_3D : MODEL_PREVIEW_CACHE_2D);
+    // One cache per preview: circle geometry is built at the size its preview draws
+    // it, so previews of different sizes sharing one entry would rebuild it every frame.
+    // A freed preview's address being reused is harmless; the size check below still applies.
+    const std::string cacheKey = cacheFamily + "@" + std::to_string(reinterpret_cast<uintptr_t>(preview));
     if (uiObjectsInvalid) {
         deleteUIObjects();
     }
     bool created = false;
-    auto cache = uiCaches[cacheKey];
-    // Circle styles bake getBackingScaleFactor() into the geometry; rebuild if it changed.
-    if (cache != nullptr &&
-        (_pixelStyle == PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE || _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE) &&
-        cache->backingScaleFactor != (float)preview->getBackingScaleFactor()) {
+    PreviewGraphicsCacheInfo* cache = nullptr;
+    if (auto it = uiCaches.find(cacheKey); it != uiCaches.end()) {
+        cache = it->second;
+    }
+    // Circle styles bake their size into the geometry. It is in world units, so the view
+    // transform scales it with the window, but it follows the preview's size while the
+    // 1-pixel minimum applies (and its backing scale); rebuild when it changes.
+    const bool circleStyle = _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE || _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE;
+    const float circlePixelSize = circleStyle ? (float)preview->calcWorldPixelSize(pixelSize) : 0.0f;
+    if (cache != nullptr && circleStyle &&
+        (cache->backingScaleFactor != (float)preview->getBackingScaleFactor() || cache->circlePixelSize != circlePixelSize)) {
         delete cache;
-        uiCaches[cacheKey] = nullptr;
+        uiCaches.erase(cacheKey);
         cache = nullptr;
     }
 
@@ -3201,14 +3211,18 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
                            glm::normalize(currentSortAxis));
         if (d < 0.97f) {
             delete cache;
-            uiCaches[cacheKey] = nullptr;
+            uiCaches.erase(cacheKey);
             cache = nullptr;
         }
     }
-    if (cache == nullptr) {
+    if (cache != nullptr) {
+        cache->lastUsed = ++uiCacheUseCounter;
+    } else {
         screenLocation.UpdateBoundingBox(Nodes);
         cache = new PreviewGraphicsCacheInfo();
+        cache->lastUsed = ++uiCacheUseCounter;
         uiCaches[cacheKey] = cache;
+        TrimPreviewCaches(cacheFamily + "@");
         created = true;
 
         size_t vcount = 0;
@@ -3237,6 +3251,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
         }
         cache->isTransparent = needTransparent;
         cache->backingScaleFactor = (float)preview->getBackingScaleFactor();
+        cache->circlePixelSize = circlePixelSize;
         cache->program = ctx->createGraphicsProgram();
         cache->vica = ctx->createVertexIndexedColorAccumulator();
         cache->vica->SetName(GetName() + (is_3d ? " - 3DPreview" : " - 2DPreview"));
@@ -3246,7 +3261,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
         float modelPixelSize = pixelSize;
         // pixelSize is in world coordinate sizes, not model size.  Thus, we need to reverse the matrices to
         // get the size to use for the pixelStyle 3/4 that use triangles.       
-        if (_pixelStyle == PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE || _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE) {
+        if (circleStyle) {
             float x1 = -1, y1 = -1, z1 = -1;
             float x2 = 1, y2 = 1, z2 = 1;
             GetModelScreenLocation().TranslatePoint(x1, y1, z1);
@@ -3254,7 +3269,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
 
             glm::vec3 a = glm::vec3(x2, y2, z2) - glm::vec3(x1, y1, z1);
             float length = std::max(std::max(std::abs(a.x), std::abs(a.y)), std::abs(a.z));
-            modelPixelSize = 2.0f * (float)preview->calcPixelSize(pixelSize) / std::abs(length);
+            modelPixelSize = 2.0f * circlePixelSize / std::abs(length);
         }
 
         int nodeRenderOrder = NodeRenderOrder();
@@ -4992,6 +5007,28 @@ void Model::deleteUIObjects()
     }
     uiCaches.clear();
     uiObjectsInvalid = false;
+}
+
+void Model::TrimPreviewCaches(const std::string& prefix)
+{
+    // Nothing tells a model when a preview (a dialog's, a closed preview window's) goes
+    // away, so cap the per-preview caches and drop the least recently drawn.
+    static constexpr size_t MAX_PREVIEW_CACHES = 4;
+    while (true) {
+        size_t count = 0;
+        auto oldest = uiCaches.end();
+        for (auto it = uiCaches.lower_bound(prefix); it != uiCaches.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
+            ++count;
+            if (oldest == uiCaches.end() || it->second->lastUsed < oldest->second->lastUsed) {
+                oldest = it;
+            }
+        }
+        if (count <= MAX_PREVIEW_CACHES) {
+            return;
+        }
+        delete oldest->second;
+        uiCaches.erase(oldest);
+    }
 }
 
 // wxDropPatternProperty::ValidateValue moved to ui/modelproperties/PropertyGridHelpers.cpp

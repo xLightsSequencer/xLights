@@ -4,6 +4,7 @@
 // drawing code in models/ can be driven from unit tests and its geometry
 // checked.
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -189,6 +190,8 @@ struct FakePreview : IModelPreview {
     glm::mat4 view{ 1.0f };
     bool noCurrentModel = false;
     double backingScale = 1.0;
+    // window size / virtual canvas size, as ModelPreview::calcPixelSize applies it
+    double pixelScale = 1.0;
     std::string highlightedController;
 
     FakePreview(int w_ = 1000, int h_ = 1000, bool is3d_ = false) : w(w_), h(h_), is3d(is3d_) {
@@ -230,7 +233,9 @@ struct FakePreview : IModelPreview {
     xlGraphicsProgram* getCurrentTransparentProgram() override { return transparent.get(); }
     bool StartDrawing(double, bool) override { return true; }
     void EndDrawing(bool) override {}
-    double calcPixelSize(double i) override { return i; }
+    // as ModelPreview: never under one pixel; the world size leaves out the window scale
+    double calcPixelSize(double i) override { return std::max(1.0, i * pixelScale); }
+    double calcWorldPixelSize(double i) override { return calcPixelSize(i) / pixelScale; }
     uint32_t getCurrentFrameTime() const override { return 0; }
     bool Is3D() const override { return is3d; }
     bool IsNoCurrentModel() override { return noCurrentModel; }
