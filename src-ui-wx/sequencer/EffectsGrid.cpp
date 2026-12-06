@@ -9422,7 +9422,9 @@ void EffectsGrid::PasteModelEffectsWithSubModelLayers(ModelElement* me, Element*
 
     me->SetCollapsed(false);
     Model* destModel = xlights->AllModels[me->GetModelName()];
-    if (destModel == nullptr || destModel->GetDisplayAs() != DisplayAsType::ModelGroup) {
+    // A plain copy (singleUntaggedEntry) targets the model's own row (or whichever row was
+    // clicked), never a submodel/strand, so there's nothing underneath that needs revealing.
+    if (!singleUntaggedEntry && (destModel == nullptr || destModel->GetDisplayAs() != DisplayAsType::ModelGroup)) {
         me->ShowSubModels(true);
         me->ShowStrands(true);
     }
