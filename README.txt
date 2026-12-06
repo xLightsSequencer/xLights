@@ -73,6 +73,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Automation can describe each model type's settings and DMX channels, report the
                                  layout's real-world scale from its ruler (and take feet or metres), and analyse the
                                  music (loudness, beats, onsets, highlights) or save that as a timing track
+    -enh (dkulp)                 Automation clients show up like collaborators: a bar in the sequencer names each one
+                                 and what it is working on, its rows are highlighted in its colour, and Stop, Undo last
+                                 and Undo all take back only its changes (refused where you changed the same thing
+                                 since); Undo in the Edit menu still undoes everything in order
     -enh (dkulp)                 iPad - Optional automation API (Settings > Automation, off by default): assistants
                                  such as Claude Desktop or Claude Code can edit the open sequence live over MCP or
                                  xlDo, after you allow them, while xLights is on screen; it answers only on the iPad

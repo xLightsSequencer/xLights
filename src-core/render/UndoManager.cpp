@@ -340,12 +340,44 @@ bool UndoManager::Replay(std::vector<Entry>& fromList, std::vector<Entry>& toLis
         return false;
     }
     ++mHistorySerial;
-    toList.push_back(Entry{});
-    ProcessUndoStep(fromList, toList);
+    uint64_t tag = 0;
+    for (auto it = fromList.rbegin(); it != fromList.rend(); ++it) {
+        if (it->kind == UNDO_MARKER) {
+            tag = it->tag;
+            break;
+        }
+    }
+    Entry marker;
+    marker.tag = tag;
+    toList.push_back(std::move(marker));
+    ProcessUndoStep(fromList, toList, tag);
+    if (mReplayListener != nullptr) {
+        mReplayListener->OnStepReplayed(tag, &fromList == &mRedoSteps);
+    }
     return true;
 }
 
-void UndoManager::ProcessUndoStep(std::vector<Entry> &fromList, std::vector<Entry> &toList)
+void UndoManager::TagCurrentStep(uint64_t tag)
+{
+    for (auto it = mUndoSteps.rbegin(); it != mUndoSteps.rend(); ++it) {
+        if (it->kind == UNDO_MARKER) {
+            it->tag = tag;
+            return;
+        }
+    }
+}
+
+uint64_t UndoManager::TopStepTag() const
+{
+    for (auto it = mUndoSteps.rbegin(); it != mUndoSteps.rend(); ++it) {
+        if (it->kind == UNDO_MARKER) {
+            return it->tag;
+        }
+    }
+    return 0;
+}
+
+void UndoManager::ProcessUndoStep(std::vector<Entry> &fromList, std::vector<Entry> &toList, uint64_t tag)
 {
     while (!fromList.empty()) {
         Entry entry = std::move(fromList.back());
@@ -367,6 +399,9 @@ void UndoManager::ProcessUndoStep(std::vector<Entry> &fromList, std::vector<Entr
         back.kind = Opposite(entry.kind);
         back.label = entry.label;
         back.inverse = std::move(redo);
+        if (mReplayListener != nullptr) {
+            mReplayListener->OnReplayApplied(*entry.inverse, *back.inverse, tag);
+        }
         toList.push_back(std::move(back));
     }
 }

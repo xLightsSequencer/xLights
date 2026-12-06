@@ -283,6 +283,7 @@ struct ContentView: View {
                                        onJoin: { viewModel.showJoinForGroupOffer() },
                                        onDismiss: { viewModel.collab.dismissedOfferId = offer.id })
             }
+            AutomationAgentBar(viewModel: viewModel)
             if viewModel.collab.isVisible, let toast = viewModel.collab.rejectToast {
                 CollabRejectBanner(toast: toast,
                                    onNewLayer: { viewModel.putRejectedOnNewLayer(toast) },

@@ -473,6 +473,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\model\AlignmentDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\AutoLabelDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\automation\automation.cpp" />
+    <ClCompile Include="..\src-ui-wx\automation\AutomationAgentBar.cpp" />
     <ClCompile Include="..\src-ui-wx\automation\AutomationConsent.cpp" />
     <ClCompile Include="..\src-ui-wx\automation\LuaRunner.cpp" />
     <ClCompile Include="..\src-ui-wx\automation\PythonRunner.cpp" />
@@ -1091,6 +1092,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\SeqAutomationRender.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationSongStructure.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationSplice.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationAgentCommands.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationAgents.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationApp.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationAudio.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationMedia.cpp" />
@@ -1282,6 +1285,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\sequencer\AutoLabelDialog.h" />
     <ClInclude Include="..\src-ui-wx\automation\automation.h" />
     <ClInclude Include="..\src-ui-wx\automation\AutomationJson.h" />
+    <ClInclude Include="..\src-ui-wx\automation\AutomationAgentBar.h" />
     <ClInclude Include="..\src-ui-wx\automation\AutomationConsent.h" />
     <ClInclude Include="..\src-ui-wx\automation\AutomationRequestCaller.h" />
     <ClInclude Include="..\src-ui-wx\automation\LuaRunner.h" />
@@ -1849,6 +1853,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\AutomationHttp.h" />
     <ClInclude Include="..\src-core\render\AutomationService.h" />
     <ClInclude Include="..\src-core\render\LayoutRaster.h" />
+    <ClInclude Include="..\src-core\render\SeqAutomationAgents.h" />
     <ClInclude Include="..\src-core\render\SeqAutomationConsent.h" />
     <ClInclude Include="..\src-core\render\SongStructureManager.h" />
     <ClInclude Include="..\src-core\render\SeqMediaMigration.h" />

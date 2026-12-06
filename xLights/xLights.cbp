@@ -831,6 +831,8 @@
 		<Unit filename="../src-ui-wx/ai/WxServiceSettingsStore.h" />
 		<Unit filename="../src-ui-wx/automation/PythonRunner.cpp" />
 		<Unit filename="../src-ui-wx/automation/PythonRunner.h" />
+		<Unit filename="../src-ui-wx/automation/AutomationAgentBar.cpp" />
+		<Unit filename="../src-ui-wx/automation/AutomationAgentBar.h" />
 		<Unit filename="../src-ui-wx/automation/AutomationConsent.cpp" />
 		<Unit filename="../src-ui-wx/automation/AutomationConsent.h" />
 		<Unit filename="../src-ui-wx/automation/AutomationRequestCaller.h" />
@@ -1613,6 +1615,9 @@
 		<Unit filename="../src-core/render/SeqAutomationRender.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationSongStructure.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationSplice.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationAgentCommands.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationAgents.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationAgents.h" />
 		<Unit filename="../src-core/render/SeqAutomationApp.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationAudio.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationMedia.cpp" />

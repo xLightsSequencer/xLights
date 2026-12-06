@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "SeqAutomationConsent.h"
+#include "SeqAutomationAgents.h"
 #include "AutomationCaller.h"
 
 #include <random>
@@ -45,6 +46,12 @@ const char* SessionStateName(SeqAutomationSessions::State s) {
 std::string SeqAutomationSessions::PeerKey(const std::string& peer) {
     return "peer-address:" + peer;
 }
+
+SeqAutomationSessions::SeqAutomationSessions(int64_t idleMS) :
+    _idleMS(idleMS), _agents(std::make_unique<SeqAutomationAgents>()) {
+}
+
+SeqAutomationSessions::~SeqAutomationSessions() = default;
 
 void SeqAutomationSessions::Expire(int64_t nowMS) {
     bool changed = false;
@@ -337,6 +344,7 @@ void SeqAutomationSessions::EndAll() {
 }
 
 void SeqAutomationSessions::EndSequenceSessions() {
+    _agents->Reset();
     bool changed = !_sessions.empty();
     _sessions.clear();
     for (auto& [id, r] : _requests) {

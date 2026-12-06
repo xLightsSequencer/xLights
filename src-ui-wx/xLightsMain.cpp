@@ -120,6 +120,7 @@
 #include "utils/ShowFileWatcher.h"
 #include "app-shell/Collaboration.h"
 #include "automation/AutomationConsent.h"
+#include "automation/AutomationAgentBar.h"
 #include "render/ShowFileLiveMerge.h"
 #include "utils/ShowFileGuard.h"
 #include "utils/ShowGuid.h"
@@ -1620,6 +1621,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     _collab->CreateUI(MenuFile, MenuItem_File_Close_Sequence);
     _automationConsent = std::make_unique<DesktopAutomationConsent>(this);
     _automationConsent->CreateUI(Menu1);
+    if (_agentBar != nullptr) {
+        _agentBar->Hook();
+    }
     StatusBarSizer->AddGrowableCol(1, 2);
     StatusBarSizer->AddGrowableCol(3, 1);
     ProgressBar->Connect(wxEVT_LEFT_DOWN, (wxObjectEventFunction)&xLightsFrame::OnProgressBarDoubleClick, nullptr, this);

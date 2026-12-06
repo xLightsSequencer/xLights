@@ -89,6 +89,8 @@
 #include "ai/aiBase.h"
 #include "ai/ServiceManager.h"
 
+#include "../automation/AutomationAgentBar.h"
+
 #include <log.h>
 
 void xLightsFrame::CreateSequencer()
@@ -102,6 +104,15 @@ void xLightsFrame::CreateSequencer()
 
     spdlog::debug("        Sequencer grid.");
     mainSequencer = new MainSequencer(PanelSequencer, _smallWaveform);
+
+    if (wxSizer* seqSizer = mainSequencer->GetSizer()) {
+        mainSequencer->SetSizer(nullptr, false);
+        auto* withBar = new wxBoxSizer(wxVERTICAL);
+        _agentBar = new AutomationAgentBar(mainSequencer, this);
+        withBar->Add(_agentBar, 0, wxEXPAND);
+        withBar->Add(seqSizer, 1, wxEXPAND);
+        mainSequencer->SetSizer(withBar);
+    }
 
     spdlog::debug("                Set render data sources.");
     mainSequencer->PanelEffectGrid->SetRenderDataSources(this, &_seqData);

@@ -2473,3 +2473,18 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
     }
 }
 */
+
+std::string xLightsFrame::AutomationUndoAgentSteps(const std::string& token, int count) {
+    FrameSeqAutomationHost host(*this);
+    SeqAutomationResult r = UndoAgentSteps(host, token, count);
+    if (r.code == 200) {
+        if (r.body.contains("stoppedAt") && r.body["stoppedAt"].is_string()) {
+            return r.body["stoppedAt"].get<std::string>();
+        }
+        return std::string();
+    }
+    if (r.body.contains("msg") && r.body["msg"].is_string()) {
+        return r.body["msg"].get<std::string>();
+    }
+    return "Those steps can't be undone.";
+}

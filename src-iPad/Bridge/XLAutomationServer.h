@@ -54,6 +54,27 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
 @property (nonatomic, readonly) NSArray<NSArray<NSString*>*>* renamed; // pairs of old, new
 @end
 
+// One step an automation client made to the open sequence.
+@interface XLAutomationAgentStep : NSObject
+@property (nonatomic, readonly) NSString* label;
+@property (nonatomic, readonly) BOOL undone;
+@end
+
+// An automation client with an edit session ("Claude is editing"): who, its
+// colour, what it says it is working on and what it has done.
+@interface XLAutomationAgent : NSObject
+@property (nonatomic, readonly) NSString* token;
+@property (nonatomic, readonly) NSString* client;
+@property (nonatomic, readonly) NSString* purpose;
+@property (nonatomic, readonly) uint32_t colorRGB; // 0xRRGGBB
+@property (nonatomic, readonly) BOOL live;          // its edit session is still active
+@property (nonatomic, readonly) NSString* message;  // what it says it is doing; may be empty
+@property (nonatomic, readonly) NSArray<NSString*>* focusRows;
+@property (nonatomic, readonly) NSInteger focusStartMS; // -1: unknown
+@property (nonatomic, readonly) NSInteger focusEndMS;
+@property (nonatomic, readonly) NSArray<XLAutomationAgentStep*>* steps; // oldest first
+@end
+
 @interface XLAutomationServer : NSObject
 
 - (instancetype)initWithDocument:(XLSequenceDocument*)document;
@@ -97,6 +118,16 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
 - (void)sequenceClosed;
 // Who may edit now (session clients and allowed callers).
 - (NSArray<NSString*>*)activeClients;
+// The agents with a session or steps on the open sequence.
+- (NSArray<XLAutomationAgent*>*)agents;
+// Main thread; called whenever an agent, its steps or its focus changes.
+@property (nonatomic, copy, nullable) void (^agentsChangedHandler)(void);
+// Takes back the agent's newest `count` steps (0: all of them). YES when at
+// least one was undone; `message` says what happened or why it stopped.
+- (BOOL)undoAgentSteps:(NSString*)token count:(NSInteger)count message:(NSString* _Nullable* _Nullable)message
+    NS_SWIFT_NAME(undoAgentSteps(token:count:message:));
+// Ends the agent's edit session; its record stays.
+- (void)stopAgent:(NSString*)token;
 // This device's network addresses (IPv4, without loopback or link-local),
 // for telling a client where to connect.
 + (NSArray<NSString*>*)localAddresses;

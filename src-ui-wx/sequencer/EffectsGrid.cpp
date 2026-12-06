@@ -8281,6 +8281,7 @@ void EffectsGrid::Draw() {
         DrawEffects(ctx);
         DrawSongStructureOverlays(ctx);
         DrawCollabOverlay(ctx);
+        DrawAgentPresence(ctx);
         DrawEffectMoveDragOverlay(ctx);
         DrawPlayMarker(ctx);
 
@@ -9835,6 +9836,46 @@ void EffectsGrid::DrawCollabOverlay(xlGraphicsContext* ctx) {
     delete outlineLines;
     delete ghostLines;
     delete labels;
+}
+
+void EffectsGrid::DrawAgentPresence(xlGraphicsContext* ctx) {
+    AgentPresence* ap = AgentPresence::Current();
+    if (ap == nullptr || ap->agents.empty() || mSequenceElements == nullptr || mTimeline == nullptr) return;
+    int width = getWidth();
+    xlVertexColorAccumulator* fills = ctx->createVertexColorAccumulator();
+    bool any = false;
+    for (int row = 0; row < (int)mSequenceElements->GetVisibleRowInformationSize(); row++) {
+        Row_Information_Struct* ri = mSequenceElements->GetVisibleRowInformation(row);
+        if (ri == nullptr || ri->element == nullptr) continue;
+        float y1 = row * DEFAULT_ROW_HEADING_HEIGHT + 1;
+        float y2 = (row + 1) * DEFAULT_ROW_HEADING_HEIGHT - 1;
+        for (const auto& a : ap->agents) {
+            bool focused = false;
+            for (const auto& r : a.rows) {
+                if (r == ri->element->GetName()) {
+                    focused = true;
+                    break;
+                }
+            }
+            if (!focused) continue;
+            float x1 = 0;
+            float x2 = width;
+            if (a.startMS >= 0 && a.endMS > a.startMS) {
+                x1 = std::max(0.0f, (float)mTimeline->GetPositionFromTimeMS(a.startMS));
+                x2 = std::min((float)width, (float)mTimeline->GetPositionFromTimeMS(a.endMS));
+            }
+            if (x2 <= x1) continue;
+            fills->AddRectAsTriangles(x1, y1, x2, y2, xlColor(a.colour.red, a.colour.green, a.colour.blue, 28));
+            fills->AddRectAsTriangles(x1, y2 - 2, x2, y2, xlColor(a.colour.red, a.colour.green, a.colour.blue, 150));
+            any = true;
+        }
+    }
+    if (any) {
+        ctx->enableBlending();
+        ctx->drawTriangles(fills->Flush());
+        ctx->disableBlending();
+    }
+    delete fills;
 }
 
 void EffectsGrid::FillRegionFromTimingMarks() {
