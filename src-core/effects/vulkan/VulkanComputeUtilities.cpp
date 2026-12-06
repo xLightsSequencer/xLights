@@ -1378,13 +1378,18 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
                 return false;
             }
         } else {
-            if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0) {
+            // Average applies the fade itself, as the layer's weight in the mix
+            if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0 && layer->mixType != MixTypes::Mix_Average) {
                 // need to fade the first here as we're not mixing anything
                 VulkanComputeUtilities::computeBarrier(cb);
                 if (!slRMRB->encodeDispatch(cb, u.nonAlphaFadeFunction, "ApplyNonAlphaFade", &data, sizeof(data),
                                             { lb.blend }, data.nodeCount, 0)) {
                     return false;
                 }
+            }
+            if (layer->mixType == MixTypes::Mix_Average && layer->buffer.allowAlpha) {
+                // Average does not fade a layer drawn with its own alpha channel
+                data.fadeFactor = 1.0;
             }
             auto& f = u.blendFunctions[layer->mixType];
             data.mixTypeData = f->mixTypeData;

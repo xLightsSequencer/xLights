@@ -334,7 +334,8 @@ void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
                 first = false;
                 ispc::FirstLayerFade(data, tmpBufferBlend, src);
             } else {
-                if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0) {
+                // Average applies the fade itself, as the layer's weight in the mix
+                if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0 && layer->mixType != MixTypes::Mix_Average) {
                     // need to fade the first here as we're not mixing anything
                     ispc::NonAlphaFade(data, src);
                 }
@@ -347,6 +348,10 @@ void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
                         spdlog::warn("ISPCComputeUtilities::blendLayers: no blend function for MixType {} -- falling back to Mix_Normal", (int)layer->mixType);
                     }
                     f = this->data->forMixType(MixTypes::Mix_Normal);
+                }
+                if (layer->mixType == MixTypes::Mix_Average && layer->buffer.allowAlpha) {
+                    // Average does not fade a layer drawn with its own alpha channel
+                    data.fadeFactor = 1.0;
                 }
                 data.mixTypeData = f->mixTypeData;
                 f->function(data, tmpBufferBlend, src, &layer->buffer.indexVector[0]);

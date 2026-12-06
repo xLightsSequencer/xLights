@@ -176,6 +176,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the preview like Square / Smooth pixels and are the same size as them
     -bug (dkulp)                 Windows/Linux: fix a possible crash when a Shader effect is edited while it is
                                  rendering
+    -bug (ryanbuzzanca)          An Average blend layer with a fade no longer flashes the layers below to full
+                                 brightness on its last fade-out frame (or dips on its first fade-in frame)
 
 2026.21  November 24, 2026
 
