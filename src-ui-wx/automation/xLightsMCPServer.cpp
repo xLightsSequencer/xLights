@@ -228,7 +228,7 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
 
     AutomationServiceOptions options;
     options.appVersion = GetDisplayVersionString();
-    AutomationHttpResponse r = HandleAutomationMcp(request.Method().ToStdString(), request.Data().ToStdString(), options, tools,
+    AutomationHttpResponse r = HandleAutomationMcp(request.Method().ToStdString(), std::string(request.Data().utf8_str()), options, tools,
                                                     [&request](const std::string& n) { return AutomationRequestHeader(request, n); });
 
     HttpResponse resp(connection, request, static_cast<HttpStatus::HttpStatusCode>(r.status));

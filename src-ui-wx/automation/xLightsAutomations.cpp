@@ -2182,7 +2182,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
         accept = MIME_JSON;
 
         try {
-            nlohmann::json val = nlohmann::json::parse(request.Data().ToStdString());
+            nlohmann::json val = nlohmann::json::parse(std::string(request.Data().utf8_str()));
             if (!val.contains("cmd")) {
                 HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)503);
                 AddAutomationCors(resp, AutomationCorsOrigin(paramMap, ""));

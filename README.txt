@@ -89,6 +89,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  values as defaults; the iPad now uses the desktop's names and older files convert on load
     -bug (dkulp)                 The MCP server sends a valid Content-Type header and answers GET with 405, so strict
                                  MCP clients (such as the OpenAI MCP tunnel) can connect
+    -bug (dkulp)                 Automation requests whose body arrived after the headers (a separate packet, after
+                                 Expect: 100-continue, or chunked) were read as empty and refused; non-ASCII text in a
+                                 request body was garbled on Windows
     -enh (dkulp)                 The MCP server supports protocol version 2026-07-28 (server/discover)
     -enh (dkulp)                 Automation: effects on strand node rows (Model/Strand 1/Node 3) can be read and
                                  edited, exportClip can make an animated GIF, and describeEffect explains every

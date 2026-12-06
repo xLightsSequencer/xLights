@@ -240,6 +240,12 @@ protected:
 	// Added for xLights: HttpServer defers deleting a connection whose request is still running
 	bool              _inRequest = false;
 	bool              _lost = false;
+	// Added for xLights: the bytes of a request still arriving, so a body that
+	// comes in later packets (or after Expect: 100-continue, or chunked) isn't lost
+	std::string       _pending;
+	bool              _sentContinue = false;
+	enum class Gather { NeedMore, Done, Error };
+	Gather GatherRequest(std::string& head, std::string& body, std::string& charset, int& errorStatus);
 
 	friend class HttpServer;
 };
