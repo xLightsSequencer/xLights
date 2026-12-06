@@ -1,5 +1,6 @@
 {
     "effectName": "Plasma",
+    "summary": "Flowing plasma wave patterns that fill the model, in the palette colours or built-in colour schemes.",
     "properties": [
         {
             "id": "Plasma_Color",

@@ -1,5 +1,6 @@
 {
     "effectName": "Glediator",
+    "summary": "Plays back a pre-rendered pixel animation from a Glediator (.gled), Jinx (.out) or CSV file on the model.",
     "properties": [
         {
             "id": "Glediator_Filename",

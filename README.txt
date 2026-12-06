@@ -43,9 +43,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Automation (xlDo, MCP, Lua) can edit the open sequence live, each command one undo
                                  step: read and write timing tracks and lyrics, add / change / move / delete many
                                  effects at once, insert and delete layers, clear a time range, find effects by row,
-                                 type or time, and undo / redo. Effects are identified by a stable id. Edits sent
-                                 over the network need the user's approval first (an edit session, optionally
-                                 limited to some rows; Tools > End Automation Edit Sessions stops it)
+                                 type or time, look up each effect's setting keys, ranges and choices, and undo /
+                                 redo. Effects are identified by a stable id. Edits sent over the network need the
+                                 user's approval first (an edit session, optionally limited to some rows; Tools >
+                                 End Automation Edit Sessions stops it)
     -change (dkulp)              Automation: web pages and other computers must be allowed by the user before they can
                                  change anything, including with the older commands (Preferences > Output > API Edit
                                  Approval: Auto, Always or Never). Programs on the same computer skip the prompt for
@@ -76,9 +77,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  does), no longer discards unsaved changes to the open sequence unless force=true,
                                  and honours "force" / "promptIssues" in a JSON body. getOpenSequence only reports
                                  the open sequence; it no longer opens one
-    -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
     -bug (dkulp)                 iPad - A Glediator file or VU Meter SVG chosen on the iPad was saved under a name the
                                  render didn't read, so it was ignored. Affected sequences are repaired when opened
+    -bug (dkulp)                 Due to --ffast-math, Morph may omit some pixels near certain boundaries
     -bug (kylegrymonprez)        Tools > Search for Show Folders found no folders: it never found the log files
                                  Also searches the logs older releases left in their previous locations
     -enh (dkulp)                 Export a model or model group as an fseq that holds only its channels (row

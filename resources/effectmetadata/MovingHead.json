@@ -1,5 +1,10 @@
 {
     "effectName": "Moving Head",
+    "summary": "Positions and colours DMX moving-head fixtures: pan and tilt, fanned across fixtures, movement patterns and paths, colour, dimmer and shutter.",
+    "clientNotes": [
+        "The effect renders only from E_TEXTCTRL_MH1_Settings .. MH8_Settings: one command string per fixture slot, e.g. \"Pan: 90.0;Tilt: 10.0;PanOffset: 0.0;TiltOffset: 0.0;Groupings: 1.0;Cycles: 1.0;Heads: 1;Shutter: On\" (a slot that is not used is empty). The position, pattern and colour settings are what the panel builds those strings from; the effect does not read them. Easiest: copy the settings of an existing Moving Head effect (getEffect) and change the numbers."
+    ],
+    "rawDivisorSliders": true,
     "properties": [
         {
             "id": "MHPan",

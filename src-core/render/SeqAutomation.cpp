@@ -673,6 +673,7 @@ const std::vector<SeqAutomationCommand>& SeqAutomationCommands() {
         SeqAuto::RegisterLayoutLocationCommands(t);
         SeqAuto::RegisterLayoutModelsCommands(t);
         SeqAuto::RegisterLayoutObjectsCommands(t);
+        SeqAuto::RegisterEffectMetaCommands(t);
         for (auto& c : t) {
             if (!c.edits) continue;
             if (!c.inputSchema.is_object()) c.inputSchema = nlohmann::json::object();

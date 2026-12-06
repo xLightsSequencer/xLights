@@ -1,5 +1,6 @@
 {
     "effectName": "Twinkle",
+    "summary": "Random pixels that fade on and off (or strobe) in the palette colours, like twinkling lights.",
     "properties": [
         {
             "id": "Twinkle_Count",

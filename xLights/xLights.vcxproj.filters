@@ -947,6 +947,9 @@
     <ClCompile Include="..\src-core\render\SeqAutomationImport.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationEffectMeta.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationLayout.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -3481,6 +3484,9 @@
       <Filter>effectpanels</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\effects\EffectManager.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\effects\EffectMetadataKeys.h">
       <Filter>Effects</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\utils\VectorMath.h">

@@ -1,5 +1,6 @@
 {
     "effectName": "Piano",
+    "summary": "Shows a piano keyboard, or bars, whose keys light up as notes play, driven by a timing track of MIDI notes.",
     "properties": [
         {
             "id": "Piano_Type",

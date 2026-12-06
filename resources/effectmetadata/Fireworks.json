@@ -1,5 +1,6 @@
 {
     "effectName": "Fireworks",
+    "summary": "Bursts of particles exploding at random or fixed places and falling away; can fire with the music or on timing marks.",
     "properties": [
         {
             "id": "Fireworks_Explosions",

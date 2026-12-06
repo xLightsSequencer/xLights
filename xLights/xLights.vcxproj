@@ -1095,6 +1095,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\SeqAutomationCopy.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationMisc.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationImport.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationEffectMeta.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationLayout.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutLocation.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutModels.cpp" />
@@ -1589,6 +1590,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\effects\DMXEffect.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\DMXPanel.h" />
     <ClInclude Include="..\src-core\effects\EffectManager.h" />
+    <ClInclude Include="..\src-core\effects\EffectMetadataKeys.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\EffectPanelManager.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\JsonEffectPanel.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\EffectIconCache.h" />

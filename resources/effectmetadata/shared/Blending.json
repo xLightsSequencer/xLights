@@ -1,5 +1,9 @@
 {
     "effectName": "Blending",
+    "summary": "How an effect mixes with the layers below it (layer method and mix, morph, canvas), its in and out transitions, and frames to suppress or freeze.",
+    "clientNotes": [
+        "The in transition's Adjustment / Reverse / Blur settings take effect only when T_TEXTCTRL_Fadein > 0 (likewise Out with T_TEXTCTRL_Fadeout). Adjustment is ignored by Fade, Square Explode, Circle Explode, Fold, Dissolve, Circular Swirl, Zoom, Doorway, Swap and Shatter; Reverse by Fade, Slide Bars, Blend, Dissolve, Circular Swirl, Zoom, Doorway, Blobs, Pinwheel, Swap, Shatter and Circles; Blur applies only to Wipe, Blobs, Clock, Blinds, From Middle, Square Explode, Circle Explode, Blend, Slide Checks and Slide Bars."
+    ],
     "prefix": "T_",
     "scrollable": true,
     "properties": [
@@ -10,7 +14,8 @@
             "controlType": "custom",
             "fullWidth": true,
             "default": "",
-            "description": "UI-only 'Reset panel when changing effects' checkbox, NOT serialized. Persisted to wxConfig under xLightsResetBlendingPanel by the subclass. Controls whether SetDefaultControls clears user values when the selected effect changes."
+            "description": "UI-only 'Reset panel when changing effects' checkbox, NOT serialized. Persisted to wxConfig under xLightsResetBlendingPanel by the subclass. Controls whether SetDefaultControls clears user values when the selected effect changes.",
+            "serializedSettings": []
         },
         {
             "id": "SuppressEffectUntil",
@@ -41,7 +46,27 @@
             "controlType": "custom",
             "fullWidth": true,
             "default": "",
-            "description": "Custom compound row: Morph checkbox + Effect Layer Mix slider + lock button, matching the legacy layout. The Morph checkbox is backed by E_CHECKBOX_LayerMorph and the slider by E_SLIDER_EffectLayerMix (both legacy names preserved)."
+            "description": "Custom compound row: Morph checkbox + Effect Layer Mix slider + lock button, matching the legacy layout. The Morph checkbox is backed by E_CHECKBOX_LayerMorph and the slider by E_SLIDER_EffectLayerMix (both legacy names preserved).",
+            "serializedSettings": [
+                {
+                    "key": "T_CHECKBOX_LayerMorph",
+                    "label": "Morph",
+                    "type": "bool",
+                    "control": "checkbox",
+                    "default": 0,
+                    "description": "1 = cross-fade gradually from this layer to the layer below over the effect's duration (instead of a fixed mix)."
+                },
+                {
+                    "key": "T_SLIDER_EffectLayerMix",
+                    "label": "Effect Layer Mix",
+                    "type": "int",
+                    "control": "slider",
+                    "min": 0,
+                    "max": 100,
+                    "default": 0,
+                    "description": "How much of the other layer is blended in, in percent; its meaning depends on T_CHOICE_LayerMethod (Effect 1 / Effect 2 etc.)."
+                }
+            ]
         },
         {
             "id": "LayerMethodRow",
@@ -50,7 +75,43 @@
             "controlType": "custom",
             "fullWidth": true,
             "default": "",
-            "description": "Custom row: Layer Method choice + '?' help button. Serialized as T_CHOICE_LayerMethod."
+            "description": "Custom row: Layer Method choice + '?' help button. Serialized as T_CHOICE_LayerMethod.",
+            "serializedSettings": [
+                {
+                    "key": "T_CHOICE_LayerMethod",
+                    "label": "Layer Method",
+                    "type": "enum",
+                    "control": "choice",
+                    "default": "Normal",
+                    "options": [
+                        "Normal",
+                        "Effect 1",
+                        "Effect 2",
+                        "1 is Mask",
+                        "2 is Mask",
+                        "1 is Unmask",
+                        "2 is Unmask",
+                        "1 is True Unmask",
+                        "2 is True Unmask",
+                        "1 reveals 2",
+                        "2 reveals 1",
+                        "Shadow 1 on 2",
+                        "Shadow 2 on 1",
+                        "Layered",
+                        "Average",
+                        "Bottom-Top",
+                        "Left-Right",
+                        "Highlight",
+                        "Highlight Vibrant",
+                        "Additive",
+                        "Subtractive",
+                        "Brightness",
+                        "Max",
+                        "Min"
+                    ],
+                    "description": "How this effect (Effect 1) mixes with what is below it (Effect 2). Normal: this effect over the layers below, black is see-through. Effect 1 / Effect 2: only that one (T_SLIDER_EffectLayerMix blends in the other). 1 is Mask: effect 1's lit pixels black out effect 2. 1 is True Unmask: effect 2 shows only where effect 1 is lit. 1 reveals 2: effect 1 shows effect 2 through it. Shadow 1 on 2: brightness and saturation from 1, hue from 2. Layered: 1 shows only in 2's black areas. Average / Additive / Subtractive / Max / Min: per channel. Brightness: channels multiplied. Bottom-Top / Left-Right: split screen. Highlight: 1's colour where it has one, else 2's."
+                }
+            ]
         },
         {
             "id": "CanvasRow",
@@ -59,7 +120,25 @@
             "controlType": "custom",
             "fullWidth": true,
             "default": "",
-            "description": "Custom row: Canvas checkbox + 'Layers ...' button. When Canvas is enabled and a layer range is available the button becomes usable and opens the LayerSelectDialog; the selected layer list is persisted as T_LayersSelected by the subclass."
+            "description": "Custom row: Canvas checkbox + 'Layers ...' button. When Canvas is enabled and a layer range is available the button becomes usable and opens the LayerSelectDialog; the selected layer list is persisted as T_LayersSelected by the subclass.",
+            "serializedSettings": [
+                {
+                    "key": "T_CHECKBOX_Canvas",
+                    "label": "Canvas",
+                    "type": "bool",
+                    "control": "checkbox",
+                    "default": 0,
+                    "description": "1 = the effect starts from what the layers below have drawn (needed by Adjust, Kaleidoscope, Warp) instead of a black buffer."
+                },
+                {
+                    "key": "T_LayersSelected",
+                    "label": "Canvas layers",
+                    "type": "string",
+                    "control": "text",
+                    "default": "",
+                    "description": "With T_CHECKBOX_Canvas=1: which layers below are loaded, as '|'-separated offsets counted from the layer just below this one (\"0\" = the next layer down, \"1\" = the one after), optionally ending in \"Blend\" to include the model-blending layer, e.g. \"0|1\". Empty = every layer below."
+                }
+            ]
         },
         {
             "id": "In_Transition_Header",
@@ -68,7 +147,50 @@
             "controlType": "custom",
             "fullWidth": true,
             "default": "",
-            "description": "Compound header row built by the subclass: [In_Transition_Type choice] + 'Time (s)' label + [Fadein BulkEditComboBox]. Matches the legacy single-line layout and keeps In_Transition_Type / Fadein addressable via the window walk under their legacy ID_CHOICE_In_Transition_Type / ID_TEXTCTRL_Fadein names. Suppress-if-default for these two controls is handled explicitly in BlendingPanel::GetBlendingString."
+            "description": "Compound header row built by the subclass: [In_Transition_Type choice] + 'Time (s)' label + [Fadein BulkEditComboBox]. Matches the legacy single-line layout and keeps In_Transition_Type / Fadein addressable via the window walk under their legacy ID_CHOICE_In_Transition_Type / ID_TEXTCTRL_Fadein names. Suppress-if-default for these two controls is handled explicitly in BlendingPanel::GetBlendingString.",
+            "serializedSettings": [
+                {
+                    "key": "T_CHOICE_In_Transition_Type",
+                    "label": "In transition",
+                    "type": "enum",
+                    "control": "choice",
+                    "default": "Fade",
+                    "options": [
+                        "Blend",
+                        "Blinds",
+                        "Blobs",
+                        "Bow Tie",
+                        "Circle Explode",
+                        "Circles",
+                        "Circular Swirl",
+                        "Clock",
+                        "Dissolve",
+                        "Doorway",
+                        "Fade",
+                        "Fold",
+                        "From Middle",
+                        "Pinwheel",
+                        "Shatter",
+                        "Slide Bars",
+                        "Slide Checks",
+                        "Square Explode",
+                        "Star",
+                        "Swap",
+                        "Wipe",
+                        "Zoom"
+                    ],
+                    "description": "How the effect appears at its start. Takes effect only when T_TEXTCTRL_Fadein is above 0."
+                },
+                {
+                    "key": "T_TEXTCTRL_Fadein",
+                    "label": "In transition time (s)",
+                    "type": "float",
+                    "control": "text",
+                    "default": "0.00",
+                    "min": 0,
+                    "description": "Length of the in transition in seconds, as a decimal string, e.g. \"0.50\". 0 = none."
+                }
+            ]
         },
         {
             "id": "In_Transition_Adjust",
@@ -109,7 +231,50 @@
             "controlType": "custom",
             "fullWidth": true,
             "default": "",
-            "description": "Compound header row built by the subclass: [Out_Transition_Type choice] + 'Time (s)' label + [Fadeout BulkEditComboBox]. Same single-line pattern as In_Transition_Header."
+            "description": "Compound header row built by the subclass: [Out_Transition_Type choice] + 'Time (s)' label + [Fadeout BulkEditComboBox]. Same single-line pattern as In_Transition_Header.",
+            "serializedSettings": [
+                {
+                    "key": "T_CHOICE_Out_Transition_Type",
+                    "label": "Out transition",
+                    "type": "enum",
+                    "control": "choice",
+                    "default": "Fade",
+                    "options": [
+                        "Blend",
+                        "Blinds",
+                        "Blobs",
+                        "Bow Tie",
+                        "Circle Explode",
+                        "Circles",
+                        "Circular Swirl",
+                        "Clock",
+                        "Dissolve",
+                        "Doorway",
+                        "Fade",
+                        "Fold",
+                        "From Middle",
+                        "Pinwheel",
+                        "Shatter",
+                        "Slide Bars",
+                        "Slide Checks",
+                        "Square Explode",
+                        "Star",
+                        "Swap",
+                        "Wipe",
+                        "Zoom"
+                    ],
+                    "description": "How the effect disappears at its end. Takes effect only when T_TEXTCTRL_Fadeout is above 0."
+                },
+                {
+                    "key": "T_TEXTCTRL_Fadeout",
+                    "label": "Out transition time (s)",
+                    "type": "float",
+                    "control": "text",
+                    "default": "0.00",
+                    "min": 0,
+                    "description": "Length of the out transition in seconds, as a decimal string, e.g. \"1.00\". 0 = none."
+                }
+            ]
         },
         {
             "id": "Out_Transition_Adjust",

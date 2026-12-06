@@ -1,5 +1,6 @@
 {
     "effectName": "Sketch",
+    "summary": "Draws a hand-made sketch (lines and curves drawn in xLights' Sketch assist) onto the model progressively over the effect, optionally with motion.",
     "properties": [
         {
             "id": "Sketch_Info",
@@ -7,7 +8,8 @@
             "type": "string",
             "controlType": "custom",
             "default": "",
-            "description": "Explanatory text describing the Sketch effect plus links to demo videos. Display only — not part of the saved effect."
+            "description": "Explanatory text describing the Sketch effect plus links to demo videos. Display only — not part of the saved effect.",
+            "serializedSettings": []
         },
         {
             "id": "Sketch_DefRow",
@@ -15,7 +17,17 @@
             "type": "string",
             "controlType": "custom",
             "default": "",
-            "description": "Read-only display of the active sketch definition string. The actual sketch is drawn / edited via the Effect Assist panel; this control just shows the resulting definition."
+            "description": "Read-only display of the active sketch definition string. The actual sketch is drawn / edited via the Effect Assist panel; this control just shows the resulting definition.",
+            "serializedSettings": [
+                {
+                    "key": "E_TEXTCTRL_SketchDef",
+                    "label": "Sketch",
+                    "type": "string",
+                    "control": "text",
+                    "default": "",
+                    "description": "The sketch's path definition, drawn in xLights' Sketch assist panel; copy it from an existing Sketch effect rather than writing it."
+                }
+            ]
         },
         {
             "id": "Sketch_PathEditor",
@@ -32,7 +44,17 @@
             "type": "string",
             "controlType": "custom",
             "default": "",
-            "description": "Background image used as a tracing reference inside the Effect Assist panel. The image itself is not rendered into the effect output."
+            "description": "Background image used as a tracing reference inside the Effect Assist panel. The image itself is not rendered into the effect output.",
+            "serializedSettings": [
+                {
+                    "key": "E_FILEPICKER_SketchBackground",
+                    "label": "Background image",
+                    "type": "file",
+                    "control": "filepicker",
+                    "default": "",
+                    "description": "Tracing image shown in the Sketch assist panel; not drawn by the effect."
+                }
+            ]
         },
         {
             "id": "SketchBackgroundOpacity",

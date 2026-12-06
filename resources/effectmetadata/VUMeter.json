@@ -1,5 +1,6 @@
 {
     "effectName": "VU Meter",
+    "summary": "Music visualisations driven by the audio or by timing marks: spectrum bars, volume bars, waveform, pulsing shapes and many other styles.",
     "properties": [
         {
             "id": "VUMeter_Bars",

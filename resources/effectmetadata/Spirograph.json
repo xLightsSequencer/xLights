@@ -1,5 +1,6 @@
 {
     "effectName": "Spirograph",
+    "summary": "Draws a spirograph (hypotrochoid) curve on the model that rotates and can morph over time.",
     "description": "Note: r should be <= R",
     "properties": [
         {

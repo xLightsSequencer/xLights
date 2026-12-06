@@ -924,6 +924,7 @@
 		<Unit filename="../src-core/effects/DuplicateEffect.h" />
 		<Unit filename="../src-core/effects/EffectManager.cpp" />
 		<Unit filename="../src-core/effects/EffectManager.h" />
+		<Unit filename="../src-core/effects/EffectMetadataKeys.h" />
 		<Unit filename="../src-ui-wx/effectpanels/EffectIconCache.cpp" />
 		<Unit filename="../src-ui-wx/effectpanels/EffectIconCache.h" />
 		<Unit filename="../src-ui-wx/effectpanels/EffectPanelUtils.cpp" />
@@ -1616,6 +1617,7 @@
 		<Unit filename="../src-core/render/SeqAutomationCopy.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationMisc.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationImport.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationEffectMeta.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayout.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayoutLocation.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayoutModels.cpp" />

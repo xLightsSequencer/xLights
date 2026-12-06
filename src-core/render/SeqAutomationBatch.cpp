@@ -707,7 +707,9 @@ const char* kEditEffectsDescription =
     "Apply many effect edits to the open sequence in one call and one undo step. ops run in order; each is one of: "
     "add, update, move, delete, setRenderDisabled, setLocked. Effects are addressed by uid (a decimal string from "
     "getEffect / findEffects / an earlier result) or by a 'ref' name given to an earlier add in the same batch. "
-    "Times are milliseconds and snap to the frame grid. With atomic:true (default) any failure changes nothing.";
+    "Times are milliseconds and snap to the frame grid. With atomic:true (default) any failure changes nothing. "
+    "Setting keys, ranges and choices: listEffectTypes, then describeEffect {name} for the effect and for the Buffer, Color "
+    "(palette keys) and Blending panels.";
 
 const char* kEditEffectsSchema = R"({
   "type": "object",

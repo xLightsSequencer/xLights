@@ -721,6 +721,24 @@ Batch effect edits
         Returns one result per op.
     {"cmd":"undo","steps":1}   {"cmd":"redo"}   {"cmd":"getUndoState"}
 
+Effect settings (these need no edit session or open sequence)
+    {"cmd":"listEffectTypes"}
+        -> "effects": every effect type with a short "summary" of what it looks like; "panels": Buffer, Color and
+        Blending, the settings every effect also has (Buffer / Blending keys go in "settings", Color's
+        C_ keys in "palette").
+    {"cmd":"describeEffect","name":"Bars"}
+        The settings of one effect type or panel (name case and spaces don't matter: "colorwash"),
+        each with the exact key to use in editEffects, label, type, default, min / max, choice
+        "options", "valueCurve" (its key and range) and a description; plus "rules" (when a key
+        matters, by the value of another key), "notes" and "formats" (value, colour, value-curve and
+        colour-curve strings, with examples). A slider with "decimal":true takes the number as shown
+        ("E_TEXTCTRL_Bars_Cycles":"1.5"); one with only "divisor" takes an integer, the shown number
+        times the divisor ("B_SLIDER_Zoom":"15" = 1.5x). "row":"Arch 1" also lists that model's own
+        choices (states, faces, render styles, node names); timing-track choices list the open
+        sequence's tracks.
+        e.g. {"key":"E_SLIDER_Bars_BarCount","label":"Palette Rep","type":"int","min":1,"max":5,
+              "default":1,"valueCurve":{"key":"E_VALUECURVE_Bars_BarCount","min":1,"max":5}, ...}
+
 Layers
     {"cmd":"getLayers","row":"Matrix"}
     {"cmd":"insertLayer","row":"Matrix","index":0,"count":1}

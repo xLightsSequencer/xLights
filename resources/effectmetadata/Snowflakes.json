@@ -1,5 +1,6 @@
 {
     "effectName": "Snowflakes",
+    "summary": "Snowflakes in several shapes that fall down the model or drift diagonally across it.",
     "properties": [
         {
             "id": "Snowflakes_Count",
