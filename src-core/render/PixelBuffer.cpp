@@ -39,6 +39,17 @@
 #endif
 
 namespace {
+    // A one-frame effect starts and ends on the same period; its progress is 0, not 0/0.
+    float EffectProgress(const RenderBuffer& buffer, int EffectPeriod, int& effStartPer) {
+        int effEndPer;
+        buffer.GetEffectPeriods(effStartPer, effEndPer);
+        float offset = 0.0f;
+        if (effEndPer != effStartPer) {
+            offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
+        }
+        return std::min(offset, 1.0f);
+    }
+
     template<class T>
     T CLAMP(const T& lo, const T& val, const T& hi) {
         return std::min(hi, std::max(lo, val));
@@ -3195,13 +3206,8 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
 
     LayerInfo* inf = layers[layer];
 
-    int effStartPer, effEndPer;
-    inf->buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = 0.0;
-    if (effEndPer != effStartPer) {
-        offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
-    }
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(inf->buffer, EffectPeriod, effStartPer);
 
     if (!inf->subBufferSpec.IsParsed()) {
         inf->subBufferSpec.Parse(inf->subBuffer);
@@ -3257,13 +3263,8 @@ void PixelBufferClass::HandleLayerBlurZoom(int EffectPeriod, int layer) {
     if (IsRenderingDisabled(layer)) {
         return;
     }
-    int effStartPer, effEndPer;
-    layers[layer]->buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = 0.0f;
-    if (effEndPer != effStartPer) {
-        offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
-    }
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(layers[layer]->buffer, EffectPeriod, effStartPer);
 
     if (layers[layer]->freezeAfterFrame > EffectPeriod - effStartPer) {
         // do gausian blur
@@ -4158,10 +4159,8 @@ void PixelBufferClass::LayerInfo::calculateMask(const std::string& type, bool mo
 }
 
 void PixelBufferClass::LayerInfo::calculateColorAdjust(int EffectPeriod, ColorAdjust& adjust) {
-    int effStartPer, effEndPer;
-    buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = ((float)(EffectPeriod - effStartPer)) / ((float)(effEndPer - effStartPer));
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(buffer, EffectPeriod, effStartPer);
 
     if (HueAdjustValueCurve.IsActive()) {
         adjust.hueAdjust = HueAdjustValueCurve.GetOutputValueAt(offset, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()) / 100.0;
@@ -4190,10 +4189,8 @@ void PixelBufferClass::LayerInfo::calculateColorAdjust(int EffectPeriod, ColorAd
 }
 
 void PixelBufferClass::LayerInfo::calculateNodeOutputParams(int EffectPeriod) {
-    int effStartPer, effEndPer;
-    buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = ((float)(EffectPeriod - effStartPer)) / ((float)(effEndPer - effStartPer));
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(buffer, EffectPeriod, effStartPer);
 
     ColorAdjust adjust;
     calculateColorAdjust(EffectPeriod, adjust);

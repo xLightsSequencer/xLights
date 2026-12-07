@@ -40,6 +40,20 @@ product() {  # scheme -> path of the built product
         awk -F' = ' '/^ *TARGET_BUILD_DIR = /{d=$2} /^ *FULL_PRODUCT_NAME = /{n=$2} END{if(d&&n) print d"/"n}'
 }
 
+# ------------------------------------------------------------------ test data
+# The render regression needs the xLights-test-data repository at the revision its
+# manifest was recorded from, and a few unit tests read the same show (XL_TEST_DATA).
+DATA_REV="$(tr -d '[:space:]' <"$REPO/tests/render/data.version")"
+DATA_OK=""
+if [ -z "${XL_SKIP_UNIT:-}" ] || [ -z "${XL_SKIP_RENDER:-}" ]; then
+    if limit 300 git clone --quiet https://github.com/xLightsSequencer/xLights-test-data.git "$OUT/test-data" &&
+        git -C "$OUT/test-data" checkout --quiet "$DATA_REV"; then
+        DATA_OK=1
+    else
+        log "could not fetch the test data at $DATA_REV"
+    fi
+fi
+
 # ---------------------------------------------------------------- unit tests
 if [ -z "${XL_SKIP_UNIT:-}" ]; then
     git -C "$REPO" submodule update --init dependencies/Catch2 >"$OUT/submodule.log" 2>&1
@@ -49,6 +63,7 @@ if [ -z "${XL_SKIP_UNIT:-}" ]; then
     UBIN="$(product xLights-unit-tests)"
     if [ -x "$UBIN" ]; then
         log "running $UBIN"
+        [ -n "$DATA_OK" ] && export XL_TEST_DATA="$OUT/test-data"
         (cd "$REPO" && limit 900 "$UBIN" -r junit -o "$RES/results-unit-$PLAT/unit-$PLAT.xml") >"$OUT/unit.log" 2>&1
         tail -3 "$OUT/unit.log"
     else
@@ -82,15 +97,13 @@ elif [ -z "${XL_SKIP_RENDER:-}" ]; then
 PLIST
         codesign --force --deep --sign - --entitlements "$OUT/entitlements.plist" "$OUT/xLights.app" >"$OUT/codesign.log" 2>&1 ||
             { log "re-signing failed:"; cat "$OUT/codesign.log"; }
-        DATA_REV="$(tr -d '[:space:]' <"$REPO/tests/render/data.version")"
-        if limit 300 git clone --quiet https://github.com/xLightsSequencer/xLights-test-data.git "$OUT/test-data" &&
-            git -C "$OUT/test-data" checkout --quiet "$DATA_REV"; then
+        if [ -n "$DATA_OK" ]; then
             XL_TEST_WORK="$OUT/render-work" limit 900 bash "$REPO/tests/render/run.sh" \
                 --bin "$OUT/xLights.app/Contents/MacOS/xLights" --data "$OUT/test-data" \
                 --junit "$RES/results-render-$PLAT/render-$PLAT.xml" >"$OUT/render.log" 2>&1
             tail -6 "$OUT/render.log"
         else
-            log "could not fetch the test data at $DATA_REV"
+            log "no test data, so no render regression"
         fi
     else
         log "no xLights.app to test (set XL_APP_PATH, or run after the archive action)"

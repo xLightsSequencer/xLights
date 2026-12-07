@@ -27,6 +27,20 @@ jobs:
       with:
         submodules: true
 
+    # A few tests read the show in the xLights-test-data repository
+    # (XL_TEST_DATA); they skip without it. Same revision as the render manifest.
+    - name: Read pinned test-data revision
+      id: data
+      shell: bash
+      run: echo "rev=$(tr -d '[:space:]' < tests/render/data.version)" >> "$GITHUB_OUTPUT"
+
+    - name: Check out test data
+      uses: actions/checkout@v4
+      with:
+        repository: xLightsSequencer/xLights-test-data
+        ref: ${{ steps.data.outputs.rev }}
+        path: xLights-test-data
+
     - name: Setup MSVC (x64)
       uses: ilammy/msvc-dev-cmd@v1
       with:
@@ -91,6 +105,8 @@ jobs:
 
     - name: Test
       shell: bash
+      env:
+        XL_TEST_DATA: ${{ github.workspace }}\xLights-test-data
       run: |
         mkdir -p results
         ctest --test-dir "$BUILD_DIR/tests/unit" --output-on-failure -j 4 --timeout 300 \
