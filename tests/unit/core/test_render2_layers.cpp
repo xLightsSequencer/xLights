@@ -186,6 +186,21 @@ TEST_CASE("Brightness value curve ramps the layer brightness", "[render2][layers
     CHECK(r.isNear(10, 0, 134, 0, 0, 3));
 }
 
+TEST_CASE("Colour adjust value curves on a one frame effect use the curve start", "[render2][layers][adjust]") {
+    // 500-550 ms at 50 ms frames starts and ends on frame 10, so the effect's progress is 0/0
+    ShowSpec s;
+    s.models = kLine8;
+    s.effects.push_back(Eff("M", 0, "On", 500, 550, Pal("#FF0000", "", "C_VALUECURVE_Brightness=" + Ramp("Brightness", 0, 400, 100, 0))));
+    Rendered bright = Render(s);
+    REQUIRE(bright.rendered);
+    CHECK(bright.rgb(10, 0) == kRed);
+
+    s.effects[0].palette = Pal("#FF0000", "", "C_VALUECURVE_Color_HueAdjust=" + Ramp("Color_HueAdjust", -100, 100, 33, 0));
+    Rendered hue = Render(s);
+    REQUIRE(hue.rendered);
+    CHECK(hue.isNear(10, 0, 0, 255, 0, 8));
+}
+
 TEST_CASE("Colour adjust value curves change the colour over time", "[render2][layers][adjust]") {
     Rendered hue = OneLayer(kLine8, "On", Pal("#FF0000", "", "C_VALUECURVE_Color_HueAdjust=" + Ramp("Color_HueAdjust", -100, 100, 0, 33)), "");
     CHECK(hue.rgb(0, 0) == kRed);
