@@ -32,6 +32,7 @@
 
 #include "utils/CurlManager.h"
 
+#include "outputs/OutputManager.h"
 #include "utils/ip_utils.h"
 
 #if __has_include(<dns_sd.h>)
@@ -720,6 +721,62 @@ DiscoveredData *Discovery::FindByUUID(const std::string &uuid, const std::string
     return nullptr;
 }
 
+
+std::string Discovery::UsableUUID(const std::string &uuid) {
+    std::string u = Trim(uuid);
+    if (Lower(u) == "unknown") {
+        return "";
+    }
+    return u;
+}
+
+ControllerEthernet *Discovery::MatchConfiguredController(DiscoveredData *discovered, bool *configuredChanged) {
+    if (discovered == nullptr || discovered->controller == nullptr || _outputManager == nullptr) {
+        return nullptr;
+    }
+    const std::string uuid = UsableUUID(discovered->uuid);
+    if (uuid.empty()) {
+        return nullptr;
+    }
+    ControllerEthernet *found = discovered->controller;
+    found->SetUUID(uuid);
+
+    // A device answering on several addresses (wifi and wired) cannot say which
+    // one the configured controller should use.
+    for (auto r : results) {
+        if (r != discovered && r->controller != nullptr && r->ip != discovered->ip && UsableUUID(r->uuid) == uuid) {
+            return nullptr;
+        }
+    }
+
+    auto atIp = _outputManager->GetControllers(found->GetIP());
+    atIp.remove(found);
+    if (!atIp.empty()) {
+        if (atIp.size() == 1 && atIp.front()->GetUUID().empty()) {
+            atIp.front()->SetUUID(uuid);
+            if (configuredChanged != nullptr) {
+                *configuredChanged = true;
+            }
+        }
+        return nullptr;
+    }
+
+    for (auto c : _outputManager->GetControllers()) {
+        auto eth = dynamic_cast<ControllerEthernet*>(c);
+        if (eth == nullptr || eth == found || eth->GetUUID() != uuid) {
+            continue;
+        }
+        if (!ip_utils::IsValidHostname(eth->GetIP()) && eth->GetIP() != found->GetIP()) {
+            spdlog::info("Discovery: {} ({}) moved from {} to {}", eth->GetName(), uuid, eth->GetIP(), found->GetIP());
+            eth->SetIP(found->GetIP());
+            if (configuredChanged != nullptr) {
+                *configuredChanged = true;
+            }
+        }
+        return eth;
+    }
+    return nullptr;
+}
 
 DiscoveredData* Discovery::DetectControllerType(const std::string &ip, const std::string &proxy, const std::string &htmlBuffer) {
 #ifndef EXCLUDENETWORKUI
