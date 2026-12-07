@@ -187,6 +187,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  brightness on its last fade-out frame (or dips on its first fade-in frame)
     -bug (ryanbuzzanca)          Check Sequence's Liquid particle-count warning now uses the true peak of a Life
                                  Time or Flow value curve (Ramp Up/Down, Sine, Custom...) instead of its larger end
+    -bug (ryanbuzzanca)          One-frame effects with a Brightness, Hue/Saturation/Value adjust or Sparkles value
+                                 curve could come out black or with the wrong colour (worse on Windows); they now use
+                                 the curve's start value
 
 2026.21  November 24, 2026
 
