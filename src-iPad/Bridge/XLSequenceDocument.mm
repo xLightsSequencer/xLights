@@ -17582,6 +17582,11 @@ static NSArray<NSString*>* StdListToNSArray(const std::list<std::string>& list) 
         [out addObject:CtrlStringProp(@"IP", @"IP Address",
                                         [NSString stringWithUTF8String:ip.c_str()],
                                         ip != "MULTICAST")];
+        if (!eth->GetUUID().empty()) {
+            [out addObject:CtrlStringProp(@"UUID", @"Device ID",
+                                            [NSString stringWithUTF8String:eth->GetUUID().c_str()],
+                                            NO)];
+        }
         [out addObject:CtrlStringProp(@"FPPProxy", @"FPP Proxy IP/Hostname",
                                         [NSString stringWithUTF8String:eth->GetControllerFPPProxy().c_str()],
                                         YES)];
@@ -19053,6 +19058,19 @@ public:
     for (DiscoveredData* d : discovery.GetResults()) {
         if (!d || !d->controller) continue;
         ControllerEthernet* eth = d->controller;
+
+        // A configured device found again by its uuid, possibly on a new IP.
+        if (![self refusesLayoutEdit]) {
+            bool configuredChanged = false;
+            ControllerEthernet* known = discovery.MatchConfiguredController(d, &configuredChanged);
+            if (configuredChanged) {
+                _context->MarkControllersDirty();
+            }
+            if (known != nullptr) {
+                ++already;
+                continue;
+            }
+        }
 
         // Existing controller(s) with this IP?
         auto byIP = om.GetControllers(eth->GetIP());

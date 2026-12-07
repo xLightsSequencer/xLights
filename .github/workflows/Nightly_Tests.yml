@@ -77,6 +77,20 @@ jobs:
       with:
         submodules: 'true'
 
+    # A few tests read the show in the xLights-test-data repository
+    # (XL_TEST_DATA); they skip without it. Same revision as the render manifest.
+    - name: Read pinned test-data revision
+      id: data
+      shell: bash
+      run: echo "rev=$(tr -d '[:space:]' < tests/render/data.version)" >> "$GITHUB_OUTPUT"
+
+    - name: Check out test data
+      uses: actions/checkout@v4
+      with:
+        repository: xLightsSequencer/xLights-test-data
+        ref: ${{ steps.data.outputs.rev }}
+        path: xLights-test-data
+
     - name: Restore ccache
       uses: actions/cache@v4
       with:
@@ -122,6 +136,7 @@ jobs:
       continue-on-error: true
       working-directory: build-cov
       run: |
+        export XL_TEST_DATA="$GITHUB_WORKSPACE/xLights-test-data"
         ./xlights_unit_tests "~[gpu]" --reporter console::out=-::colour-mode=none
         XL_VULKAN_ALLOW_CPU=1 ./xlights_unit_tests "[gpu]" --reporter console::out=-::colour-mode=none
 

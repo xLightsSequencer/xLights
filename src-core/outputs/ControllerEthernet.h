@@ -38,6 +38,7 @@ protected:
     int _version = 1;
     bool _managed = true;
     std::string _fppProxy;
+    std::string _uuid;
     bool _expanded = false;
     bool _universePerString = false;
     std::future<Output::PINGSTATE> _asyncPing;
@@ -73,6 +74,12 @@ public:
     void SetFPPProxy(const std::string& proxy);
     virtual std::string GetControllerFPPProxy() const override { return _fppProxy; }
     virtual std::string GetFPPProxy() const override;
+
+    // The unique id the device reported when it was discovered (an FPP uuid, or the
+    // MAC address for devices that have none), used to find it again after its IP
+    // changes. Empty when unknown.
+    const std::string& GetUUID() const { return _uuid; }
+    void SetUUID(const std::string& uuid) { if (_uuid != uuid) { _uuid = uuid; _dirty = true; } }
 
     bool IsFPPProxyable() const
     {
