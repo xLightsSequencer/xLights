@@ -42,6 +42,10 @@ final class AutomationState {
     var listening = false
     var statusText = "Off"
     var activeClients: [String] = []
+    /// Clients with a session or steps on the open sequence ("Claude is editing").
+    var agents: [XLAutomationAgent] = []
+    /// Why the last Undo from the agent bar did not (fully) happen.
+    var agentNotice: String?
     /// The request on screen, waiting for the user.
     var prompt: XLAutomationRequest?
     /// Shown non-modally until dismissed (a request expired, sessions ended).
@@ -67,6 +71,11 @@ extension SequencerViewModel {
         s.eventHandler = { [weak self] event, payload in
             MainActor.assumeIsolated {
                 self?.handleAutomationEvent(event, payload: payload)
+            }
+        }
+        s.agentsChangedHandler = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.refreshAutomationAgents()
             }
         }
         s.undoRedoHandler = { [weak self] redo in
@@ -174,6 +183,53 @@ extension SequencerViewModel {
 
     func automationSequenceClosed() {
         automation.server?.sequenceClosed()
+        refreshAutomationAgents()
+    }
+
+    func refreshAutomationAgents() {
+        let list = isSequenceLoaded ? (automation.server?.agents() ?? []) : []
+        automation.agents = list
+        if list.isEmpty { automation.agentNotice = nil }
+    }
+
+    func undoAgentSteps(_ agent: XLAutomationAgent, count: Int) {
+        guard let s = automation.server else { return }
+        var message: NSString?
+        let ok = s.undoAgentSteps(token: agent.token, count: count, message: &message)
+        if let m = message as String?, !m.isEmpty {
+            automation.agentNotice = m
+        } else {
+            automation.agentNotice = ok ? nil : "Nothing was undone."
+        }
+        refreshAutomationAgents()
+    }
+
+    func stopAgent(_ agent: XLAutomationAgent) {
+        automation.server?.stopAgent(agent.token)
+        refreshAutomationAgents()
+    }
+
+    /// The collaboration overlay plus each automation agent's focus rows
+    /// (tinted, with its name) and time span (a band), so it reads like a
+    /// collaborator without a session.
+    var displayOverlay: CollabOverlay {
+        let agents = automation.agents
+        if agents.isEmpty { return collab.overlay }
+        var o = collab.overlay
+        for ag in agents {
+            if ag.focusRows.isEmpty && ag.focusStartMS < 0 { continue }
+            let names = Set(ag.focusRows)
+            for row in rows where row.timing == nil && row.layerIndex == 0 && names.contains(row.displayName) {
+                if o.assigned[row.id] != nil { continue }
+                o.assigned[row.id] = CollabOverlay.Assigned(color: ag.colorRGB, name: ag.client, mine: false,
+                                                            text: "\(ag.client) is working here", canRelease: false)
+            }
+            if ag.focusStartMS >= 0, ag.focusEndMS >= ag.focusStartMS {
+                o.bands.append(CollabOverlay.Band(startMS: ag.focusStartMS, endMS: ag.focusEndMS,
+                                                  color: ag.colorRGB, name: ag.client))
+            }
+        }
+        return o
     }
 
     func answerAutomationPrompt(allow: Bool) {
@@ -390,5 +446,78 @@ struct AutomationPromptModifier: ViewModifier {
             + (req.layout ? " (layout changes with the layout editor's Undo)" : "")
             + ". You can stop it in Settings > Automation."
         return msg
+    }
+}
+
+
+/// "Claude is editing": one row per automation client with a session or steps
+/// on the open sequence.
+struct AutomationAgentBar: View {
+    @Bindable var viewModel: SequencerViewModel
+
+    var body: some View {
+        let agents = viewModel.automation.agents
+        if viewModel.isSequenceLoaded && !agents.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(agents, id: \.token) { agent in
+                    row(agent)
+                }
+                if let notice = viewModel.automation.agentNotice {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle")
+                        Text(notice).font(.caption).lineLimit(3)
+                        Spacer()
+                        Button {
+                            viewModel.automation.agentNotice = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.18))
+                }
+            }
+            .background(.regularMaterial)
+        }
+    }
+
+    private func row(_ agent: XLAutomationAgent) -> some View {
+        let live = agent.live
+        let undoable = agent.steps.filter { !$0.undone }.count
+        let text = agent.message.isEmpty ? agent.purpose : agent.message
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(CollabOverlay.color(agent.colorRGB))
+                .frame(width: 10, height: 10)
+                .opacity(live ? 1 : 0.4)
+            Text(live ? "\(agent.client) is editing" : "\(agent.client) finished")
+                .font(.caption.weight(.semibold))
+            if !text.isEmpty {
+                Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            if !agent.steps.isEmpty {
+                Menu {
+                    ForEach(Array(agent.steps.enumerated().reversed()), id: \.offset) { _, step in
+                        Text(step.undone ? "\(step.label) (undone)" : step.label)
+                    }
+                } label: {
+                    Text("\(undoable) step\(undoable == 1 ? "" : "s")").font(.caption)
+                }
+            }
+            Button("Stop") { viewModel.stopAgent(agent) }
+                .disabled(!live)
+            Button("Undo Last") { viewModel.undoAgentSteps(agent, count: 1) }
+                .disabled(undoable == 0)
+            Button("Undo All") { viewModel.undoAgentSteps(agent, count: 0) }
+                .disabled(undoable == 0)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
     }
 }

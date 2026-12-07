@@ -17,6 +17,7 @@
 #include "render/AutomationHttp.h"
 #include "render/AutomationService.h"
 #include "render/SeqAutomation.h"
+#include "render/SeqAutomationAgents.h"
 #include "render/SeqAutomationConsent.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
@@ -56,6 +57,28 @@
 @implementation XLAutomationEdit
 @end
 
+@interface XLAutomationAgentStep ()
+@property (nonatomic, readwrite) NSString* label;
+@property (nonatomic, readwrite) BOOL undone;
+@end
+@implementation XLAutomationAgentStep
+@end
+
+@interface XLAutomationAgent ()
+@property (nonatomic, readwrite) NSString* token;
+@property (nonatomic, readwrite) NSString* client;
+@property (nonatomic, readwrite) NSString* purpose;
+@property (nonatomic, readwrite) uint32_t colorRGB;
+@property (nonatomic, readwrite) BOOL live;
+@property (nonatomic, readwrite) NSString* message;
+@property (nonatomic, readwrite) NSArray<NSString*>* focusRows;
+@property (nonatomic, readwrite) NSInteger focusStartMS;
+@property (nonatomic, readwrite) NSInteger focusEndMS;
+@property (nonatomic, readwrite) NSArray<XLAutomationAgentStep*>* steps;
+@end
+@implementation XLAutomationAgent
+@end
+
 @interface XLAutomationLayoutChange ()
 @property (nonatomic, readwrite) NSArray<NSString*>* removed;
 @property (nonatomic, readwrite) NSArray<NSArray<NSString*>*>* renamed;
@@ -72,6 +95,7 @@
 
 @interface XLAutomationServer ()
 - (void)fireEvent:(XLAutomationEvent)event payload:(id _Nullable)payload;
+- (void)fireAgentsChanged;
 - (void)setListening:(BOOL)listening status:(NSString*)status;
 @end
 
@@ -355,9 +379,24 @@ constexpr int64_t kRequestTimeoutSec = 15;
             if (s == nil) return;
             if ([NSThread isMainThread]) {
                 [s fireEvent:XLAutomationEventSessionsChanged payload:nil];
+                [s fireAgentsChanged];
             } else {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                  [weakSelf fireEvent:XLAutomationEventSessionsChanged payload:nil];
+                  XLAutomationServer* m = weakSelf;
+                  [m fireEvent:XLAutomationEventSessionsChanged payload:nil];
+                  [m fireAgentsChanged];
+                });
+            }
+        };
+        __weak XLAutomationServer* weakForAgents = self;
+        _host->sessions.Agents().onChanged = [weakForAgents]() {
+            if ([NSThread isMainThread]) {
+                XLAutomationServer* m = weakForAgents;
+                [m fireAgentsChanged];
+            } else {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                  XLAutomationServer* m = weakForAgents;
+                  [m fireAgentsChanged];
                 });
             }
         };
@@ -367,9 +406,62 @@ constexpr int64_t kRequestTimeoutSec = 15;
 
 - (void)dealloc {
     _host->sessions.onChanged = nullptr;
+    _host->sessions.Agents().onChanged = nullptr;
     if (_listener != nil) {
         nw_listener_cancel(_listener);
     }
+}
+
+- (void)fireAgentsChanged {
+    void (^handler)(void) = self.agentsChangedHandler;
+    if (handler != nil) handler();
+}
+
+- (NSArray<XLAutomationAgent*>*)agents {
+    NSMutableArray<XLAutomationAgent*>* out = [NSMutableArray array];
+    for (const auto& a : _host->sessions.Agents().All()) {
+        XLAutomationAgent* o = [XLAutomationAgent new];
+        o.token = NS(a.token);
+        o.client = NS(a.client);
+        o.purpose = NS(a.purpose);
+        o.colorRGB = ((uint32_t)a.colour.Red() << 16) | ((uint32_t)a.colour.Green() << 8) | (uint32_t)a.colour.Blue();
+        o.live = _host->sessions.Find(a.token) != nullptr;
+        o.message = NS(a.message);
+        NSMutableArray<NSString*>* rows = [NSMutableArray array];
+        for (const auto& r : a.focusRows) [rows addObject:NS(r)];
+        o.focusRows = rows;
+        o.focusStartMS = a.focusStartMS;
+        o.focusEndMS = a.focusEndMS;
+        NSMutableArray<XLAutomationAgentStep*>* steps = [NSMutableArray array];
+        for (const auto& st : a.steps) {
+            XLAutomationAgentStep* so = [XLAutomationAgentStep new];
+            so.label = NS(st.label);
+            so.undone = st.undone;
+            [steps addObject:so];
+        }
+        o.steps = steps;
+        [out addObject:o];
+    }
+    return out;
+}
+
+- (BOOL)undoAgentSteps:(NSString*)token count:(NSInteger)count message:(NSString**)message {
+    _host->BeginRequest();
+    SeqAutomationResult r = UndoAgentSteps(*_host, token.UTF8String, (int)count);
+    _host->EndRequest();
+    if (message != nullptr) {
+        std::string text;
+        for (const char* key : { "stoppedAt", "msg" }) {
+            if (text.empty() && r.body.is_object() && r.body.contains(key) && r.body[key].is_string()) text = r.body[key].get<std::string>();
+        }
+        if (text.empty() && r.code >= 400) text = "Nothing was undone.";
+        *message = text.empty() ? nil : NS(text);
+    }
+    return r.code < 400 && r.body.is_object() && r.body.contains("undone") && r.body["undone"].is_array() && !r.body["undone"].empty();
+}
+
+- (void)stopAgent:(NSString*)token {
+    _host->sessions.End(token.UTF8String);
 }
 
 - (void)fireEvent:(XLAutomationEvent)event payload:(id)payload {

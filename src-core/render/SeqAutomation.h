@@ -180,6 +180,16 @@ const SeqAutomationCommand* FindSeqAutomationCommand(const std::string& name);
 // `args` must be a JSON object (anything else is a 400).
 std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, const std::string& name, const nlohmann::json& args);
 
+// Takes back the newest `count` steps (0 or less: all of them) of the agent
+// whose session token is `token`, newest first, wherever they are in the
+// history: the step on top of the history is undone (so Redo brings it
+// back), an older one is reverted as a new step. Stops, with 409 and
+// "changedSince", at a step someone else has changed the same thing after.
+// For the apps' "Claude is editing" panel, and undoAgentSteps.
+SeqAutomationResult UndoAgentSteps(ISeqAutomationHost& host, const std::string& token, int count);
+// The agents and their steps, as getAgentActivity answers.
+nlohmann::json AgentActivityJson(ISeqAutomationHost& host);
+
 // What undoing an automation layout step should bring the layout to: `current`
 // with the step (`before` -> `after`) taken back, keeping whatever changed
 // since. False, with `why`, when it can't be taken back (a record the step

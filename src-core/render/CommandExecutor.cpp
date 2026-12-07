@@ -168,6 +168,23 @@ void CommandExecutor::RemoveRecordListener(ICommandObserver* listener) {
     _recordListeners.erase(std::remove(_recordListeners.begin(), _recordListeners.end(), listener), _recordListeners.end());
 }
 
+void CommandExecutor::AddExternalListener(ICommandObserver* listener) {
+    if (listener != nullptr && std::find(_externalListeners.begin(), _externalListeners.end(), listener) == _externalListeners.end()) {
+        _externalListeners.push_back(listener);
+    }
+}
+
+void CommandExecutor::RemoveExternalListener(ICommandObserver* listener) {
+    _externalListeners.erase(std::remove(_externalListeners.begin(), _externalListeners.end(), listener), _externalListeners.end());
+}
+
+void CommandExecutor::NotifyExternal(const SequenceCommand& applied, const SequenceCommand& inverse) {
+    std::vector<ICommandObserver*> listeners = _externalListeners;
+    for (ICommandObserver* l : listeners) {
+        l->OnCommandApplied(applied, inverse);
+    }
+}
+
 void CommandExecutor::NotifyRecorded(const SequenceCommand& applied, const SequenceCommand& inverse) {
     std::vector<ICommandObserver*> listeners = _recordListeners;
     for (ICommandObserver* l : listeners) {

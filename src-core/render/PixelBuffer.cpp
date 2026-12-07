@@ -1210,6 +1210,7 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
     static const int n = 0; // increase to change the curve of the crossfade
 
     LayerInfo* layer = layers[layerNum];
+    const xlColor unfaded = fg; // Average fades the layer's weight, not its colour
     if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0) {
         // need to fade the first here as we're not mixing anything
         HSVValue hsv0 = fg.asHSV();
@@ -1366,8 +1367,15 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
         // only average when both colors are non-black
         if (bg == xlBLACK || bg.alpha == 0) {
             bg = fg;
-        } else if (fg != xlBLACK && fg.alpha != 0) {
-            bg.Set((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2, (fg.Blue() + bg.Blue()) / 2, (fg.alpha + bg.alpha) / 2);
+        } else if (unfaded != xlBLACK && unfaded.alpha != 0) {
+            // a layer drawn with its own alpha channel is not faded
+            if (layer->buffer.allowAlpha || layer->fadeFactor == 1.0) {
+                bg.Set((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2, (fg.Blue() + bg.Blue()) / 2, (fg.alpha + bg.alpha) / 2);
+            } else {
+                const float w = 0.5f * (float)layer->fadeFactor;
+                auto mix = [w](int f, int b) { return (uint8_t)(b + (f - b) * w + 0.5f); };
+                bg.Set(mix(unfaded.red, bg.red), mix(unfaded.green, bg.green), mix(unfaded.blue, bg.blue), mix(unfaded.alpha, bg.alpha));
+            }
         }
         break;
     case MixTypes::Mix_BottomTop:

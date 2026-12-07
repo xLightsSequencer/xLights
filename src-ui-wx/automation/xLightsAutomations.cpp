@@ -2182,7 +2182,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
         accept = MIME_JSON;
 
         try {
-            nlohmann::json val = nlohmann::json::parse(request.Data().ToStdString());
+            nlohmann::json val = nlohmann::json::parse(std::string(request.Data().utf8_str()));
             if (!val.contains("cmd")) {
                 HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)503);
                 AddAutomationCors(resp, AutomationCorsOrigin(paramMap, ""));
@@ -2473,3 +2473,18 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
     }
 }
 */
+
+std::string xLightsFrame::AutomationUndoAgentSteps(const std::string& token, int count) {
+    FrameSeqAutomationHost host(*this);
+    SeqAutomationResult r = UndoAgentSteps(host, token, count);
+    if (r.code == 200) {
+        if (r.body.contains("stoppedAt") && r.body["stoppedAt"].is_string()) {
+            return r.body["stoppedAt"].get<std::string>();
+        }
+        return std::string();
+    }
+    if (r.body.contains("msg") && r.body["msg"].is_string()) {
+        return r.body["msg"].get<std::string>();
+    }
+    return "Those steps can't be undone.";
+}

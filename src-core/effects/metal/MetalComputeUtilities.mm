@@ -366,7 +366,8 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
                               threadsPerThreadgroup:threadsPerThreadgroup];
                     [computeEncoder endEncoding];
                 } else {
-                    if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0) {
+                    // Average applies the fade itself, as the layer's weight in the mix
+                    if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0 && layer->mixType != MixTypes::Mix_Average) {
                         // need to fade the first here as we're not mixing anything
                         id<MTLComputeCommandEncoder> computeEncoder = [commandBuffer computeCommandEncoder];
                         [computeEncoder setComputePipelineState:MetalComputeUtilities::INSTANCE.nonAlphaFadeFunction];
@@ -384,6 +385,10 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
                     }
                     
                     id<MTLComputeCommandEncoder> computeEncoder = [commandBuffer computeCommandEncoder];
+                    if (layer->mixType == MixTypes::Mix_Average && layer->buffer.allowAlpha) {
+                        // Average does not fade a layer drawn with its own alpha channel
+                        data.fadeFactor = 1.0;
+                    }
                     auto &f = MetalComputeUtilities::INSTANCE.blendFunctions[layer->mixType];
                     data.mixTypeData = f->mixTypeData;
     

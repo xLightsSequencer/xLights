@@ -935,6 +935,12 @@
     <ClCompile Include="..\src-core\render\SeqAutomationSplice.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAgentCommands.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAgents.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationApp.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -1078,6 +1084,9 @@
       <Filter>automation</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\automation\xLightsMCPServer.cpp">
+      <Filter>automation</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\automation\AutomationAgentBar.cpp">
       <Filter>automation</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\automation\AutomationConsent.cpp">
@@ -2770,6 +2779,9 @@
     <ClInclude Include="..\src-core\render\LayoutRaster.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationAgents.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\SeqAutomationConsent.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -2861,6 +2873,9 @@
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\AutomationJson.h">
+      <Filter>automation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\AutomationAgentBar.h">
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\AutomationConsent.h">

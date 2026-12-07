@@ -79,6 +79,7 @@ struct TestHost : ISeqAutomationHost {
     bool requireConsent = false;
     bool canPrompt = true;
     SeqAutomationSessions* sessions = nullptr;
+    bool refuseUndoRedo = false; // as the iPad does when its own undo stack is ahead
     std::vector<std::string> prompted; // request ids shown to the "user"
     int64_t now = 1000000;
     std::string sequenceFile = "/show/Test.xsq";
@@ -94,6 +95,7 @@ struct TestHost : ISeqAutomationHost {
     }
     bool UndoRedo(bool redo) override {
         ++undoRedoCalls;
+        if (refuseUndoRedo) return false;
         return ISeqAutomationHost::UndoRedo(redo);
     }
     PhonemeDictionary* Phonemes() override { return phonemes; }

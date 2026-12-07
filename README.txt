@@ -73,6 +73,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Automation can describe each model type's settings and DMX channels, report the
                                  layout's real-world scale from its ruler (and take feet or metres), and analyse the
                                  music (loudness, beats, onsets, highlights) or save that as a timing track
+    -enh (dkulp)                 Automation clients show up like collaborators: a bar in the sequencer names each one
+                                 and what it is working on, its rows are highlighted in its colour, and Stop, Undo last
+                                 and Undo all take back only its changes (refused where you changed the same thing
+                                 since); Undo in the Edit menu still undoes everything in order
     -enh (dkulp)                 iPad - Optional automation API (Settings > Automation, off by default): assistants
                                  such as Claude Desktop or Claude Code can edit the open sequence live over MCP or
                                  xlDo, after you allow them, while xLights is on screen; it answers only on the iPad
@@ -85,6 +89,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  values as defaults; the iPad now uses the desktop's names and older files convert on load
     -bug (dkulp)                 The MCP server sends a valid Content-Type header and answers GET with 405, so strict
                                  MCP clients (such as the OpenAI MCP tunnel) can connect
+    -bug (dkulp)                 Automation requests whose body arrived after the headers (a separate packet, after
+                                 Expect: 100-continue, or chunked) were read as empty and refused; non-ASCII text in a
+                                 request body was garbled on Windows
     -enh (dkulp)                 The MCP server supports protocol version 2026-07-28 (server/discover)
     -enh (dkulp)                 Automation: effects on strand node rows (Model/Strand 1/Node 3) can be read and
                                  edited, exportClip can make an animated GIF, and describeEffect explains every
@@ -176,6 +183,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the preview like Square / Smooth pixels and are the same size as them
     -bug (dkulp)                 Windows/Linux: fix a possible crash when a Shader effect is edited while it is
                                  rendering
+    -bug (ryanbuzzanca)          An Average blend layer with a fade no longer flashes the layers below to full
+                                 brightness on its last fade-out frame (or dips on its first fade-in frame)
     -bug (bcole808)              FPP Connect and Batch Render windows now remember if sequences with a comma in
                                  their name are checked
 

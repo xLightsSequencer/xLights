@@ -19,6 +19,7 @@
 #include <system_error>
 
 #include "CollabCommandInfo.h"
+#include "render/CommandExecutor.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
@@ -1571,6 +1572,11 @@ void CollabController::OnCommitApplied(const CommitInfo& info, const SequenceCom
     SequenceChange c = Summarize(seq, applied, inverse);
     c.author = info.author;
     bool own = info.author == LocalParticipant();
+    if (!own || info.kind != EditKind::Edit) {
+        // Applied by the session, not the executor (this participant's own
+        // edits reached the executor's observers when they were made).
+        seq.GetCommandExecutor().NotifyExternal(applied, inverse);
+    }
     if (!own) {
         c.cause = SequenceChange::Cause::RemoteEdit;
     } else if (info.kind == EditKind::Edit) {

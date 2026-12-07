@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -65,6 +66,8 @@ struct CallerGrant {
     int64_t lastUsedMS = 0;
 };
 
+class SeqAutomationAgents;
+
 class SeqAutomationSessions {
 public:
     enum class State { Pending, Approved, Denied, Expired, Unknown };
@@ -95,7 +98,14 @@ public:
         Shared    // the caller can't be told apart from other pages (IsSharedAutomationCallerId)
     };
 
-    explicit SeqAutomationSessions(int64_t idleMS = kDefaultIdleMS) : _idleMS(idleMS) {}
+    explicit SeqAutomationSessions(int64_t idleMS = kDefaultIdleMS);
+    ~SeqAutomationSessions();
+    SeqAutomationSessions(const SeqAutomationSessions&) = delete;
+    SeqAutomationSessions& operator=(const SeqAutomationSessions&) = delete;
+
+    // What the sessions' clients have done to the open sequence (presence,
+    // their steps, undoing only theirs). Forgotten when the sequence closes.
+    SeqAutomationAgents& Agents() { return *_agents; }
 
     enum class RequestRefusal { None, TooMany, Declined };
     // A new request; its id, or "" when too many are already waiting (in all,
@@ -166,6 +176,7 @@ private:
     std::map<std::string, EditSession> _sessions;
     std::map<std::string, CallerGrant> _grants;            // by caller id
     std::map<std::string, int64_t> _declinedUntil;         // by caller id
+    std::unique_ptr<SeqAutomationAgents> _agents;
 };
 
 std::string NewSessionSecret(); // 128 random bits as 32 hex digits

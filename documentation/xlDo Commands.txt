@@ -749,6 +749,23 @@ Batch effect edits
         the window first). A move to another row/layer gives the effect a new uid ("uid", "oldUid").
         Returns one result per op.
     {"cmd":"undo","steps":1}   {"cmd":"redo"}   {"cmd":"getUndoState"}
+        undo / redo take the newest step in the one history shared with the user, whoever made it.
+
+Agents as participants (clients with an edit session; the app shows them like a collaborator)
+    {"cmd":"getAgentActivity"}
+        -> "agents": each client with a session on the open sequence: client, purpose, colour, active (session
+        still live), message, focus {rows, start, end} and steps [{label, undone, rows, start, end}]; yours
+        has "you": true. Tokens are never included.
+    {"cmd":"setAgentFocus","session":"<token>","rows":["Arch 1"],"start":0,"end":30000,"message":"Lining up the arches"}
+        What you are working on: the app highlights the rows and span in your colour and shows the message.
+        Focus also follows your edits on its own (the rows and span of your latest step).
+    {"cmd":"undoAgentSteps","session":"<token>","steps":1}   {"cmd":"undoAgentSteps","session":"<token>","all":true}
+        Undo only your own steps, newest first, even with the user's changes made since (plain undo would
+        take theirs first). Your newest step, if still on top of the history, is undone (Redo brings it
+        back); an older one is reverted as a new step "Undo <client>: <label>". Stops with 409 and
+        "changedSince" ("user" or another client's name) at a step whose effects someone else changed
+        afterwards, so their work is never lost; with steps already undone, the reply is 200 with
+        "undone", "stoppedAt" and "changedSince". The app's Undo last / Undo all buttons do the same.
 
 Effect settings (these need no edit session or open sequence)
     {"cmd":"listEffectTypes"}

@@ -126,6 +126,7 @@ class BaseSerializingVisitor;
 class ShowFileWatcher;
 class DesktopCollab;
 class DesktopAutomationConsent;
+class AutomationAgentBar;
 namespace ShowFileLiveMerge { class Incoming; struct LocalFile; struct Applied; }
 namespace Collab { struct LayoutFiles; struct LayoutApplied; }
 class CopyFormat1;
@@ -677,6 +678,8 @@ public:
     // live-layout session proposes it), and why the layout can't be changed now.
     bool ApplyAutomationLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why);
     std::string AutomationLayoutBusyReason();
+    // Takes back an automation client's newest steps (0: all); "" on success, else why not.
+    std::string AutomationUndoAgentSteps(const std::string& token, int count);
     bool SaveLayoutForAutomation(std::string& why);
     void PushAutomationLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after);
 
@@ -1720,6 +1723,7 @@ public:
     // Live collaboration (app-shell/Collaboration.cpp).
     std::unique_ptr<DesktopCollab> _collab;
     std::unique_ptr<DesktopAutomationConsent> _automationConsent;
+    AutomationAgentBar* _agentBar = nullptr; // owned by the sequencer window
     // Menu help texts as built, put back once a session no longer refuses
     // the item (UpdateLayoutLockState shows the refusal in their place).
     std::map<wxMenuItem*, wxString> _unlockedMenuHelp;
