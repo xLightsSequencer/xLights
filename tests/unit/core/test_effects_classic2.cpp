@@ -1782,6 +1782,13 @@ TEST_CASE("GetValueCurveIntMax returns the curve maximum or the slider", "[effec
     }
 }
 
+TEST_CASE("GetValueCurveIntMax reports a mid-curve peak", "[effects][classic2][vc]") {
+    VCProbe p;
+    SettingsMap s;
+    s["E_VALUECURVE_U"] = "Active=TRUE|Id=ID_VALUECURVE_U|Type=Ramp Up/Down|Min=0.00|Max=100.00|P1=10.00|P2=75.00|P3=20.00|RV=TRUE|";
+    CHECK(p.GetValueCurveIntMax("U", 0, s, 0, 100) == 75);
+}
+
 TEST_CASE("UpgradeValueCurve rescales curves to the current limits", "[effects][classic2][vc]") {
     HeadlessRenderContext ctx;
     EffectManager& em = ctx.effectManager;
