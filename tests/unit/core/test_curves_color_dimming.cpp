@@ -3,6 +3,7 @@
 
 #include "render/ColorCurve.h"
 #include "render/DimmingCurve.h"
+#include "support/NonFinite.h"
 #include "support/TempDir.h"
 
 #include <memory>
@@ -264,6 +265,17 @@ TEST_CASE("ColorCurve GetColorCurveFolder creates the folder", "[curves][colorcu
 
 TEST_CASE("DimmingCurve brightness gamma identity leaves colours unchanged", "[curves][dimming]") {
     std::unique_ptr<DimmingCurve> dc(DimmingCurve::createBrightnessGamma(0, 1.0f));
+    for (int v : { 0, 1, 64, 128, 200, 255 }) {
+        xlColor c(v, v, v);
+        dc->apply(c);
+        CHECK((int)c.Red() == v);
+        CHECK((int)c.Green() == v);
+        CHECK((int)c.Blue() == v);
+    }
+}
+
+TEST_CASE("DimmingCurve treats a NaN gamma as identity", "[curves][dimming]") {
+    std::unique_ptr<DimmingCurve> dc(DimmingCurve::createBrightnessGamma(0, testsupport::NanF()));
     for (int v : { 0, 1, 64, 128, 200, 255 }) {
         xlColor c(v, v, v);
         dc->apply(c);

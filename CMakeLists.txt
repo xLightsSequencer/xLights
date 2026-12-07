@@ -37,6 +37,8 @@ if(MSVC)
     # configure time, so use a generator expression to pick MD vs MDd per config.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL"
         CACHE STRING "MSVC runtime library" FORCE)
+    # Fast math in Release, matching -ffast-math on macOS/iPad/Linux (see AGENTS.md).
+    add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<CONFIG:Release,RelWithDebInfo,MinSizeRel>>:/fp:fast>")
 endif()
 
 add_compile_definitions(NOMINMAX)

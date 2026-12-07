@@ -714,6 +714,12 @@ void ValueCurve::ConvertDivider(int oldDivider, int newDivider)
     // values are 0-1 normalised so dont need to be converted
 }
 
+// MSVC /fp:fast turns `p / 100.0` into a float multiply by 0.01f, which lands a whole-number
+// curve level just below the integer (60 -> 59.99999) and int consumers then truncate it.
+// Keep the stored points correctly rounded, as clang and gcc produce them.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 float ValueCurve::Normalise(int parm, float value)
 {
     float low;
@@ -743,6 +749,9 @@ float ValueCurve::Normalise(int parm, float value)
 
     return res;
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 
 // unfixes the changed scale from whatever it is now to 0-100
 void ValueCurve::UnFixChangedScale(float newmin, float newmax)
@@ -895,6 +904,9 @@ void ValueCurve::ConvertChangedScale(float newmin, float newmax)
     }
 }
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 void ValueCurve::RenderType()
 {
     // dont render if we dont know our limits
@@ -1404,6 +1416,9 @@ void ValueCurve::RenderType()
     }
     _values.sort();
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 
 ValueCurve::ValueCurve(const std::string& id, float min, float max, const std::string type, float parameter1, float parameter2, float parameter3, float parameter4, bool wrap, float divisor, const std::string& timingTrack, const std::string& filterLabelText, bool isFilterLabelRegex)
 {

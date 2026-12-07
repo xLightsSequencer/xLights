@@ -185,6 +185,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  rendering
     -bug (ryanbuzzanca)          An Average blend layer with a fade no longer flashes the layers below to full
                                  brightness on its last fade-out frame (or dips on its first fade-in frame)
+    -change (ryanbuzzanca)       Windows - Release builds now use fast floating-point math, like macOS and Linux
 
 2026.21  November 24, 2026
 

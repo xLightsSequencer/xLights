@@ -116,6 +116,11 @@ std::list<std::string> FireworksEffect::CheckEffectSettings(const SettingsMap& s
     return res;
 }
 
+// MSVC /fp:fast rewrites the fade alpha so a whole-number value (51 at age 20) lands just below the
+// integer and truncates; keep it correctly rounded as clang and gcc do.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 class FireworkParticle
 {
     const int _maxFade = 100;
@@ -216,6 +221,9 @@ public:
         }
     }
 };
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 
 class Firework
 {

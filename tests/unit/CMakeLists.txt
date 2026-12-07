@@ -87,9 +87,12 @@ if(XL_TEST_FULL_CORE AND WIN32)
             -P "${XL_REPO_ROOT}/cmake/safe_copy_dlls.cmake")
 endif()
 
-# Release builds use -ffast-math; the NaN/inf guards only mean something when
-# the test is compiled the same way.
-if(NOT MSVC)
+# Release builds use -ffast-math (/fp:fast on MSVC); the NaN/inf guards only
+# mean something when the test is compiled the same way.
+if(MSVC)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/test_float_checks.cpp
+        PROPERTIES COMPILE_OPTIONS "/fp:fast")
+else()
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/test_float_checks.cpp
         PROPERTIES COMPILE_OPTIONS "-ffast-math;-O2;-Wno-unknown-warning-option;-Wno-nan-infinity-disabled")
 endif()

@@ -16,8 +16,9 @@
 // with — actually preserves the check. Verified against the Release codegen,
 // not assumed.
 //
-// MSVC compiles with `/fp:precise` and has no GNU-style inline asm, so it
-// falls back to `std::*`.
+// MSVC Release builds use `/fp:fast`, but MSVC has no GNU-style inline asm, so
+// it falls back to `std::*`. test_float_checks.cpp is built with `/fp:fast` on
+// Windows so the unit tests catch it if MSVC ever folds those.
 
 #include <cmath>
 #include <cstdint>

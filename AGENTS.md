@@ -677,6 +677,7 @@ performance. This is policy, not an oversight to be corrected:
 | Path | Fast-math setting |
 |---|---|
 | CPU C++ (desktop + iPad Release, Linux Release) | `-ffast-math` (details below) |
+| CPU C++ (Windows Release, MSVC) | `/fp:fast` (`<FloatingPointModel>Fast</FloatingPointModel>` in `xLights.vcxproj`; the `if(MSVC)` block in `CMakeLists.txt`) |
 | ISPC kernels (`*.ispc`) | `--math-lib=fast` in every build (Xcode rule, `ispc.mak`, `CMakeLists.txt`, vcxproj) |
 | Metal effect kernels (`*.metal` → `EffectComputeFunctions.metallib`) | `MTL_FAST_MATH = YES` |
 | Metal Shader effect (ISF GLSL → MSL, compiled at runtime by `newLibraryWithSource`) | Metal's default fast math (`options:nil`) |
@@ -702,8 +703,17 @@ Release builds on macOS desktop **and iPad** use `-ffast-math` (`GCC_FAST_MATH =
 YES` plus an explicit `-ffast-math` in `OTHER_CFLAGS` on the Release/Archive
 configs), at `-O3` with `LLVM_LTO=YES_THIN`. `xLights-iPadLib` inherits these via
 `$(inherited)`. This affects every `.cpp`/`.mm` in `src-core/`, `src-ui-wx/`,
-`src-iPad/`. The Linux release build (`xLights.cbp` `Linux_Release`) sets it too;
-Windows may not — write code that doesn't depend on its absence.
+`src-iPad/`. The Linux release build (`xLights.cbp` `Linux_Release`) sets it too.
+Windows Release uses MSVC's `/fp:fast`, which matches the policy but not the
+bytes: it doesn't reassociate or round exactly like clang/gcc `-ffast-math`.
+MSVC compares with a NaN operand skip the unordered check (`x == nan` is true),
+and it may narrow `float * double` to float (`p / 100.0` becomes `p * 0.01f`).
+When a unit test or the render harness shows MSVC `/fp:fast` changing a result
+clang/gcc produce, wrap only that function in
+`#if defined(_MSC_VER) && !defined(__clang__)` / `#pragma float_control(precise, on, push)`
+… `#pragma float_control(pop)` (see `ValueCurve.cpp`, the Circles and Wipe
+transitions in `PixelBuffer.cpp`, `FireworksEffect.cpp`). Keep it off per-pixel
+loops where the cost matters, and never use it to change clang/gcc output.
 
 `-ffast-math` implies `-ffinite-math-only` (optimizer assumes no `inf`/`NaN`).
 Under `-O3` + LTO this silently breaks two source-correct patterns:

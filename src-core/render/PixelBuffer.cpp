@@ -872,6 +872,11 @@ namespace {
             25);
     }
 
+    // MSVC /fp:fast folds alphaPerCircle into the inlined SmoothStep polynomial, leaving ~3e-8 per
+    // saturated circle instead of 0, so lerp truncates an untouched 255 to 254.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
     // code for circles transition
     xlColor circlesTransition(const ColorBuffer& cb, const RenderBuffer* rb1, float s, float t, float progress, float n) {
         const int NumCircles = 3;
@@ -907,6 +912,9 @@ namespace {
             },
             25);
     }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 }
 
 PixelBufferClass::PixelBufferClass(RenderContext* ctx) :
@@ -3273,6 +3281,11 @@ void PixelBufferClass::HandleLayerBlurZoom(int EffectPeriod, int layer) {
         RotoZoom(layers[layer], offset);
     }
 }
+// MSVC /fp:fast narrows the double fade factors to float (9 * 0.1f = 0.90000004), which moves the
+// wipe edge by a pixel; keep them as clang and gcc compute them.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
     if (layers[ii]->use_music_sparkle_count &&
         layers[ii]->buffer.GetMedia() != nullptr) {
@@ -3342,6 +3355,9 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
         GPURenderUtils::commitRenderBuffer(&layers[ii]->buffer);
     }
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 
 void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels ) {
 
@@ -3552,6 +3568,10 @@ static bool isLeft(const xlPoint& a, const xlPoint& b, const xlPoint& test) {
     return ((b.x - a.x) * (test.y - a.y) - (b.y - a.y) * (test.x - a.x)) > 0;
 }
 
+// MSVC /fp:fast computes factor * (BufferWi - 1.0) in float, turning 10.4999998 into 10.5 before std::round.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 void PixelBufferClass::LayerInfo::createWipeMask(bool out) {
     int adjust = inTransitionAdjust;
     float factor = inMaskFactor;
@@ -3616,6 +3636,9 @@ void PixelBufferClass::LayerInfo::createWipeMask(bool out) {
         }
     }
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 
 void PixelBufferClass::LayerInfo::createClockMask(bool out) {
     bool reverse = inTransitionReverse;
