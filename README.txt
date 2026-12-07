@@ -185,6 +185,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  rendering
     -bug (ryanbuzzanca)          An Average blend layer with a fade no longer flashes the layers below to full
                                  brightness on its last fade-out frame (or dips on its first fade-in frame)
+    -enh (frenchmakers)          Controller discovery remembers each device's id (FPP uuid, ESPixelStick and WLED MAC)
+                                 and updates the controller's IP address when the device comes back on a new one
     -bug (ryanbuzzanca)          Check Sequence's Liquid particle-count warning now uses the true peak of a Life
                                  Time or Flow value curve (Ramp Up/Down, Sine, Custom...) instead of its larger end
     -bug (ryanbuzzanca)          One-frame effects with a Brightness, Hue/Saturation/Value adjust or Sparkles value
