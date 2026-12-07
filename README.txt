@@ -185,6 +185,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  rendering
     -bug (ryanbuzzanca)          An Average blend layer with a fade no longer flashes the layers below to full
                                  brightness on its last fade-out frame (or dips on its first fade-in frame)
+    -bug (ryanbuzzanca)          One-frame effects with a Brightness, Hue/Saturation/Value adjust or Sparkles value
+                                 curve could come out black or with the wrong colour (worse on Windows); they now use
+                                 the curve's start value
 
 2026.21  November 24, 2026
 
