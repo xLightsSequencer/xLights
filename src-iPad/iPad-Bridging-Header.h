@@ -7,6 +7,7 @@
 #import "Bridge/XLLightTest.h"
 #import "Bridge/XLSequenceDocument.h"
 #import "Bridge/XLCollabSession.h"
+#import "Bridge/XLAutomationServer.h"
 #import "Bridge/XLSequenceDocument+RemoteRender.h"
 #import "Bridge/XLValueCurve.h"
 #import "Bridge/XLColorCurve.h"

@@ -1,5 +1,6 @@
 {
     "effectName": "Duplicate",
+    "summary": "Copies the effects of a layer of another model (optionally its submodels) onto this model, optionally keeping this effect's own palette, colour, blending or buffer settings.",
     "properties": [
         {
             "id": "Duplicate_Model",

@@ -1,0 +1,390 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "LayoutRaster.h"
+
+#include "../models/Model.h"
+#include "../models/ModelGroup.h"
+#include "../models/ModelManager.h"
+#include "../models/ModelScreenLocation.h"
+#include "SequenceData.h"
+#include "ViewpointMgr.h"
+
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+
+namespace {
+
+constexpr int kMaxSide = 4096;
+constexpr float kBig = 1e30f;
+
+// One light: its place in the picture (after projection and fitting).
+struct Spot {
+    float x, y;
+    uint32_t node;
+};
+
+struct ModelSpots {
+    Model* model = nullptr;
+    std::vector<Spot> spots;
+    xlColor colour;
+    int diameter = 1;
+};
+
+// Distinct, bright colours for a plain layout picture (golden-ratio hues).
+xlColor ModelColour(size_t index) {
+    float h = std::fmod(0.13f + 0.61803398875f * (float)index, 1.0f);
+    HSVValue hsv(h, 0.75, 1.0);
+    return xlColor(hsv);
+}
+
+std::vector<Model*> ChosenModels(ModelManager& mm, const LayoutRasterOptions& o) {
+    std::vector<Model*> out;
+    std::set<Model*> seen;
+    auto add = [&](Model* m) {
+        if (m != nullptr && m->GetDisplayAs() != DisplayAsType::ModelGroup && seen.insert(m).second) out.push_back(m);
+    };
+    if (!o.models.empty()) {
+        for (const auto& name : o.models) {
+            Model* m = mm[name];
+            if (m == nullptr) continue;
+            if (ModelGroup* g = dynamic_cast<ModelGroup*>(m)) {
+                for (Model* member : g->ActiveModels()) {
+                    if (ModelGroup* inner = dynamic_cast<ModelGroup*>(member)) {
+                        for (Model* x : inner->ActiveModels()) add(x);
+                    } else {
+                        add(member);
+                    }
+                }
+            } else {
+                add(m);
+            }
+        }
+        return out;
+    }
+    for (auto it = mm.begin(); it != mm.end(); ++it) {
+        Model* m = it->second;
+        if (m == nullptr || m->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
+        // "All Previews" models show in every preview.
+        if (o.layoutGroup == "All Models" || m->GetLayoutGroup() == o.layoutGroup || m->GetLayoutGroup() == "All Previews") add(m);
+    }
+    return out;
+}
+
+const xlColor kOffColour(48, 48, 48);
+
+// Lit lights mix by taking the brighter channel; a lit light covers the dim
+// grey of an unlit one rather than mixing with it.
+void Blend(xlImage& img, int x, int y, const xlColor& c) {
+    if (x < 0 || y < 0 || x >= img.GetWidth() || y >= img.GetHeight()) return;
+    uint8_t* p = img.GetData() + ((size_t)y * img.GetWidth() + x) * 4;
+    if (p[0] == kOffColour.red && p[1] == kOffColour.green && p[2] == kOffColour.blue) {
+        p[0] = p[1] = p[2] = 0;
+    }
+    p[0] = std::max(p[0], c.red);
+    p[1] = std::max(p[1], c.green);
+    p[2] = std::max(p[2], c.blue);
+    p[3] = 255;
+}
+
+void DrawDot(xlImage& img, float cx, float cy, int diameter, const xlColor& c) {
+    if (diameter <= 1) {
+        Blend(img, (int)std::lround(cx), (int)std::lround(cy), c);
+        return;
+    }
+    const float r = diameter / 2.0f;
+    // Clip to the image before converting, so a huge dot can't overflow the
+    // loop bounds or walk far outside the picture.
+    const float w = (float)img.GetWidth(), h = (float)img.GetHeight();
+    const int x0 = (int)std::max(0.0f, std::floor(cx - r)), x1 = (int)std::min(w - 1.0f, std::ceil(cx + r));
+    const int y0 = (int)std::max(0.0f, std::floor(cy - r)), y1 = (int)std::min(h - 1.0f, std::ceil(cy + r));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            const float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+            if (dx * dx + dy * dy <= r * r) Blend(img, x, y, c);
+        }
+    }
+}
+
+// A light's place before fitting: world (front view), buffer, or projected.
+struct RawSpot {
+    float x, y; // y up
+    uint32_t node;
+    bool visible;
+};
+
+} // namespace
+
+struct LayoutRasterizer::Impl {
+    std::vector<ModelSpots> models;
+    bool showOff = true;
+};
+
+std::vector<xlColor> ModelFrameColours(Model& model, const SequenceData& data, int frame) {
+    std::vector<xlColor> out;
+    const uint32_t count = model.GetNodeCount();
+    out.reserve(count);
+    if (!data.IsValidData() || frame < 0 || (unsigned int)frame >= data.NumFrames()) {
+        out.assign(count, xlBLACK);
+        return out;
+    }
+    const auto& fd = data[frame];
+    const int chans = model.GetChanCountPerNode();
+    for (uint32_t n = 0; n < count; ++n) {
+        const int32_t start = model.NodeStartChannel(n);
+        if (start >= 0 && (unsigned int)start + chans <= data.NumChannels()) {
+            model.SetNodeChannelValues(n, fd[start]);
+            out.push_back(model.GetNodeColor(n));
+        } else {
+            out.push_back(xlBLACK);
+        }
+    }
+    return out;
+}
+
+LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& o) :
+    _impl(std::make_unique<Impl>()) {
+    std::vector<Model*> chosen = ChosenModels(mm, o);
+    if (chosen.empty()) {
+        _error = o.models.empty() ? "No models in the layout group '" + o.layoutGroup + "'." : "None of those models exist.";
+        return;
+    }
+    if (o.bufferView && chosen.size() != 1) {
+        _error = "The buffer view shows one model.";
+        return;
+    }
+    const bool is3d = o.camera != nullptr || o.orbit;
+
+    // World positions (and the front-view bounds) first.
+    struct WorldModel {
+        Model* model;
+        std::vector<std::tuple<float, float, float, uint32_t>> pts; // x, y, z, node
+    };
+    std::vector<WorldModel> world;
+    float minX = kBig, minY = kBig, minZ = kBig, maxX = -kBig, maxY = -kBig, maxZ = -kBig;
+    for (Model* m : chosen) {
+        WorldModel wm{ m, {} };
+        const uint32_t count = m->GetNodeCount();
+        if (o.bufferView) {
+            for (uint32_t n = 0; n < count; ++n) {
+                std::vector<xlPoint> pts;
+                m->GetNodeCoords((int)n, pts);
+                for (const auto& p : pts) wm.pts.emplace_back((float)p.x, (float)p.y, 0.0f, n);
+            }
+        } else {
+            // Two- and three-point locations (lines, arches...) build the
+            // transform TranslatePoint uses here, as the preview does.
+            m->GetModelScreenLocation().PrepareToDraw(is3d, false);
+            for (uint32_t n = 0; n < count; ++n) {
+                std::vector<std::tuple<float, float, float>> pts;
+                m->GetNode3DScreenCoords((int)n, pts);
+                for (auto [sx, sy, sz] : pts) {
+                    m->GetModelScreenLocation().TranslatePoint(sx, sy, sz);
+                    wm.pts.emplace_back(sx, sy, sz, n);
+                }
+            }
+        }
+        for (const auto& [x, y, z, n] : wm.pts) {
+            minX = std::min(minX, x), maxX = std::max(maxX, x);
+            minY = std::min(minY, y), maxY = std::max(maxY, y);
+            minZ = std::min(minZ, z), maxZ = std::max(maxZ, z);
+        }
+        world.push_back(std::move(wm));
+    }
+    if (minX > maxX) {
+        _error = "The models have no lights to draw.";
+        return;
+    }
+    _minX = minX, _minY = minY, _maxX = maxX, _maxY = maxY;
+
+    // Project.
+    glm::mat4 viewProj(1.0f);
+    bool keepFraming = false;
+    if (o.camera != nullptr) {
+        const float aspect = (float)std::max(1, o.cameraAspectW) / (float)std::max(1, o.cameraAspectH);
+        viewProj = glm::perspective(glm::radians(45.0f), aspect, 1.0f, 200000.0f) * o.camera->GetViewMatrix();
+        keepFraming = true;
+    } else if (o.orbit) {
+        const glm::vec3 centre((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+        const float radius = std::max(1.0f, glm::length(glm::vec3(maxX - minX, maxY - minY, maxZ - minZ)) / 2);
+        const float yaw = glm::radians(o.yaw), pitch = glm::radians(std::clamp(o.pitch, -89.0f, 89.0f));
+        const glm::vec3 dir(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
+        const glm::vec3 eye = centre + dir * (radius * 3.0f);
+        viewProj = glm::perspective(glm::radians(45.0f), 1.0f, radius * 0.1f, radius * 10.0f) *
+                   glm::lookAt(eye, centre, glm::vec3(0, 1, 0));
+    }
+    std::vector<std::vector<RawSpot>> raw(world.size());
+    float rx0 = kBig, ry0 = kBig, rx1 = -kBig, ry1 = -kBig;
+    for (size_t i = 0; i < world.size(); ++i) {
+        for (const auto& [x, y, z, n] : world[i].pts) {
+            RawSpot s{ x, y, n, true };
+            if (is3d) {
+                const glm::vec4 clip = viewProj * glm::vec4(x, y, z, 1.0f);
+                if (clip.w <= 0.0f) {
+                    s.visible = false; // behind the camera
+                } else {
+                    s.x = clip.x / clip.w;
+                    s.y = clip.y / clip.w;
+                    if (keepFraming && (std::abs(s.x) > 1.0f || std::abs(s.y) > 1.0f)) s.visible = false;
+                }
+            }
+            if (s.visible) {
+                rx0 = std::min(rx0, s.x), rx1 = std::max(rx1, s.x);
+                ry0 = std::min(ry0, s.y), ry1 = std::max(ry1, s.y);
+            }
+            raw[i].push_back(s);
+        }
+    }
+    if (keepFraming) {
+        rx0 = -1, rx1 = 1, ry0 = -1, ry1 = 1;
+    } else if (rx0 > rx1) {
+        _error = "No lights are in view.";
+        return;
+    }
+    const float spanX = std::max(rx1 - rx0, keepFraming ? 2.0f : (is3d ? 1e-4f : 1.0f));
+    const float spanY = std::max(ry1 - ry0, keepFraming ? 2.0f : (is3d ? 1e-4f : 1.0f));
+
+    _width = std::clamp(o.width > 0 ? o.width : 800, 16, kMaxSide);
+    if (o.height > 0) {
+        _height = o.height;
+    } else if (keepFraming) {
+        _height = (int)std::lround(_width * (float)std::max(1, o.cameraAspectH) / (float)std::max(1, o.cameraAspectW));
+    } else {
+        _height = (int)std::lround(_width * (spanY / spanX));
+    }
+    _height = std::clamp(_height, 16, kMaxSide);
+
+    const int margin = keepFraming ? 0 : std::max(8, o.pointSize / 2 + 2); // room for the largest dot
+    float scaleX, scaleY;
+    if (keepFraming) {
+        scaleX = _width / spanX;  // the camera's framing fills the picture
+        scaleY = _height / spanY;
+    } else {
+        scaleX = scaleY = std::min((_width - 2.0f * margin) / spanX, (_height - 2.0f * margin) / spanY);
+    }
+    const float offX = (_width - spanX * scaleX) / 2.0f;
+    const float offY = (_height - spanY * scaleY) / 2.0f;
+
+    for (size_t i = 0; i < world.size(); ++i) {
+        ModelSpots ms;
+        ms.model = world[i].model;
+        ms.colour = ModelColour(i);
+        float x0 = kBig, y0 = kBig, x1 = -kBig, y1 = -kBig;
+        for (const RawSpot& s : raw[i]) {
+            if (!s.visible) continue;
+            const float px = offX + (s.x - rx0) * scaleX;
+            const float py = offY + (ry1 - s.y) * scaleY; // y up
+            ms.spots.push_back({ px, py, s.node });
+            x0 = std::min(x0, px), x1 = std::max(x1, px);
+            y0 = std::min(y0, py), y1 = std::max(y1, py);
+        }
+        // Dot size from the spacing of its own lights in the picture (a dense
+        // prop gets small dots, a sparse one bigger), unless pointSize.
+        if (o.pointSize > 0) {
+            ms.diameter = o.pointSize;
+        } else if (!ms.spots.empty()) {
+            const double w = x1 - x0, h = y1 - y0;
+            const double n = (double)ms.spots.size();
+            const double spacing = std::max(std::sqrt(w * h / n), std::max(w, h) / n);
+            ms.diameter = std::clamp((int)std::lround(spacing * 0.7), 1, 12);
+        }
+        _impl->models.push_back(std::move(ms));
+    }
+    _impl->showOff = o.showOff;
+}
+
+LayoutRasterizer::~LayoutRasterizer() = default;
+
+double LayoutRasterizer::FrameCost() const {
+    if (!_error.empty() || !_impl) return 0;
+    const double area = (double)_width * _height;
+    double cost = area;
+    for (const ModelSpots& ms : _impl->models) {
+        const double box = std::min(((double)ms.diameter + 1) * ((double)ms.diameter + 1), area);
+        cost += (double)ms.spots.size() * (box + 4) + (double)ms.model->GetNodeCount();
+    }
+    return cost;
+}
+
+xlImage LayoutRasterizer::Draw(const SequenceData* data, int frame, std::vector<LayoutRasterModel>* infos) {
+    xlImage img(_width, _height);
+    if (!_error.empty() || _width <= 0) return img;
+    uint8_t* p = img.GetData();
+    for (size_t i = 0; i < (size_t)_width * _height; ++i) {
+        p[i * 4 + 3] = 255; // opaque black
+    }
+    const bool frameColours = data != nullptr && frame >= 0;
+    std::vector<std::vector<xlColor>> colours(_impl->models.size());
+    std::vector<int> lit(_impl->models.size(), 0);
+    for (size_t i = 0; i < _impl->models.size(); ++i) {
+        if (frameColours) {
+            colours[i] = ModelFrameColours(*_impl->models[i].model, *data, frame);
+            for (const xlColor& c : colours[i]) {
+                if (c.red || c.green || c.blue) ++lit[i];
+            }
+        }
+    }
+    // Unlit first, so lit lights always land on top.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (size_t i = 0; i < _impl->models.size(); ++i) {
+            const ModelSpots& ms = _impl->models[i];
+            const int offDiameter = std::max(1, ms.diameter / 2);
+            for (const Spot& s : ms.spots) {
+                const xlColor c = frameColours ? (s.node < colours[i].size() ? colours[i][s.node] : xlBLACK) : ms.colour;
+                const bool on = c.red || c.green || c.blue;
+                if (pass == 0 && !on && _impl->showOff) DrawDot(img, s.x, s.y, offDiameter, kOffColour);
+                if (pass == 1 && on) DrawDot(img, s.x, s.y, ms.diameter, c);
+            }
+        }
+    }
+    if (infos != nullptr) {
+        infos->clear();
+        for (size_t i = 0; i < _impl->models.size(); ++i) {
+            const ModelSpots& ms = _impl->models[i];
+            LayoutRasterModel info;
+            info.name = ms.model->GetName();
+            info.colour = ms.colour;
+            info.nodes = (int)ms.model->GetNodeCount();
+            info.lit = lit[i];
+            if (!ms.spots.empty()) {
+                float x0 = kBig, y0 = kBig, x1 = -kBig, y1 = -kBig;
+                for (const Spot& s : ms.spots) {
+                    x0 = std::min(x0, s.x), x1 = std::max(x1, s.x);
+                    y0 = std::min(y0, s.y), y1 = std::max(y1, s.y);
+                }
+                info.x = (int)std::floor(x0);
+                info.y = (int)std::floor(y0);
+                info.w = (int)std::ceil(x1) - info.x + 1;
+                info.h = (int)std::ceil(y1) - info.y + 1;
+            }
+            infos->push_back(info);
+        }
+    }
+    return img;
+}
+
+LayoutRasterResult RasterizeLayout(ModelManager& mm, const LayoutRasterOptions& o, const SequenceData* data, int frame) {
+    LayoutRasterResult res;
+    LayoutRasterizer r(mm, o);
+    if (!r.Error().empty()) {
+        res.error = r.Error();
+        return res;
+    }
+    res.image = r.Draw(data, frame, &res.models);
+    res.minX = r.MinX();
+    res.minY = r.MinY();
+    res.maxX = r.MaxX();
+    res.maxY = r.MaxY();
+    return res;
+}

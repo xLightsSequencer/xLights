@@ -35,6 +35,7 @@
     <ClCompile Include="..\src-core\media\FFmpegAudioDecoder.cpp" />
     <ClCompile Include="..\src-core\media\SDLAudioOutput.cpp" />
     <ClCompile Include="..\src-core\import_export\AutoMapper.cpp" />
+    <ClCompile Include="..\src-core\import_export\XsqImport.cpp" />
     <ClCompile Include="..\src-core\import_export\EffectMapper.cpp" />
     <ClCompile Include="..\src-core\import_export\MapHintsIO.cpp" />
     <ClCompile Include="..\src-core\import_export\SuperStarImporter.cpp" />
@@ -898,6 +899,99 @@
     <ClCompile Include="..\src-core\render\SequenceBulkEdits.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomation.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationTiming.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationBatch.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayers.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationQuery.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationCaller.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationHttp.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationService.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\LayoutRaster.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationRender.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationSongStructure.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationSplice.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAgentCommands.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAgents.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationApp.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAudio.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationMedia.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationRows.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationCopy.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationMisc.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationImport.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationEffectMeta.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationModelMeta.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayout.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutLocation.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutModels.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutWiring.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutSubModels.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationConsentCommands.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SongStructureManager.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -990,6 +1084,12 @@
       <Filter>automation</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\automation\xLightsMCPServer.cpp">
+      <Filter>automation</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\automation\AutomationAgentBar.cpp">
+      <Filter>automation</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\automation\AutomationConsent.cpp">
       <Filter>automation</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\automation\LuaRunner.cpp">
@@ -1784,6 +1884,7 @@
     <ClInclude Include="..\src-core\media\xLightsVamp.h" />
     <ClInclude Include="..\src-core\effects\BufferStyles.h" />
     <ClInclude Include="..\src-core\import_export\AutoMapper.h" />
+    <ClInclude Include="..\src-core\import_export\XsqImport.h" />
     <ClInclude Include="..\src-core\import_export\BasicImportMappingNode.h" />
     <ClInclude Include="..\src-core\import_export\EffectMapper.h" />
     <ClInclude Include="..\src-core\import_export\ImportMappingNode.h" />
@@ -2657,6 +2758,33 @@
     <ClInclude Include="..\src-core\render\SequenceBulkEdits.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomation.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationInternal.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationModelMeta.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationCaller.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationHttp.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationService.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\LayoutRaster.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationAgents.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationConsent.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\SongStructureManager.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -2745,6 +2873,15 @@
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\AutomationJson.h">
+      <Filter>automation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\AutomationAgentBar.h">
+      <Filter>automation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\AutomationConsent.h">
+      <Filter>automation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\AutomationRequestCaller.h">
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\LuaRunner.h">
@@ -3383,6 +3520,9 @@
       <Filter>effectpanels</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\effects\EffectManager.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\effects\EffectMetadataKeys.h">
       <Filter>Effects</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\utils\VectorMath.h">

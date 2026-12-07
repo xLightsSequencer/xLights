@@ -669,7 +669,34 @@ shared between our ARC headers and wx MRC code mangles differently (ARC adds
 by value (preferred) or pin the qualifier with `__unsafe_unretained` (a no-op
 under MRC).
 
-### `-ffast-math` release builds
+### Fast math everywhere — on purpose
+
+xLights compiles **every** compute path with fast math, deliberately, for
+performance. This is policy, not an oversight to be corrected:
+
+| Path | Fast-math setting |
+|---|---|
+| CPU C++ (desktop + iPad Release, Linux Release) | `-ffast-math` (details below) |
+| ISPC kernels (`*.ispc`) | `--math-lib=fast` in every build (Xcode rule, `ispc.mak`, `CMakeLists.txt`, vcxproj) |
+| Metal effect kernels (`*.metal` → `EffectComputeFunctions.metallib`) | `MTL_FAST_MATH = YES` |
+| Metal Shader effect (ISF GLSL → MSL, compiled at runtime by `newLibraryWithSource`) | Metal's default fast math (`options:nil`) |
+| Vulkan (`.comp` kernels via `glslc -O`; Shader effect via glslang) | Vulkan's default float semantics — no inf/NaN/signed-zero preservation is requested (`SignedZeroInfNanPreserve` / float-controls stay off) |
+
+**Do not turn fast math off** — not globally, not per target, and not for one
+backend to make it match another (e.g. `MTLMathModeSafe`, `fastMathEnabled = NO`,
+`mathFloatingPointFunctions = Precise`, dropping `--math-lib=fast`, adding
+`SignedZeroInfNanPreserve`). Safe math cost ~4.6× GPU time on a math-heavy ISF
+shader. If an effect, kernel or ISF shader produces inf/NaN (or a different
+result) only under fast math, **fix that code or shader** so it stays finite:
+clamp or bias the argument (`log(max(x, 1e-6))`, not `log(1e-6 + x)`, which
+fast math may regroup), avoid dividing by values that can reach 0, don't depend
+on `fract`/`mod` of a large `sin()` landing off an exact integer, and use a
+precise function locally (`precise::divide`, `precise::sqrt` in Metal) only where
+a measured parity bug needs it. For user-supplied ISF shaders, the fix belongs
+in the shader (or a translation-time rewrite of the offending pattern), not in
+the compile options.
+
+### `-ffast-math` release builds (CPU)
 
 Release builds on macOS desktop **and iPad** use `-ffast-math` (`GCC_FAST_MATH =
 YES` plus an explicit `-ffast-math` in `OTHER_CFLAGS` on the Release/Archive
@@ -688,8 +715,8 @@ Under `-O3` + LTO this silently breaks two source-correct patterns:
 | Hoisting a loop-invariant factor out of a float expression to save work (`v*k` per step instead of recomputing `k`) | Algebraically exact, but fast-math reassociates/fuses the shortened chain differently, so results drift by an ulp — enough to shift a `lround(x*255.0f)` channel by ±1 | Fine for integers. For floats, don't assume byte-identity from an algebraically-equal rewrite: prove it with a sweep compiled **with** `-ffast-math` (compiling without it hides the whole failure mode), or verify end-to-end with `--fseqcmp`. See the note in `MeteorsEffect.cpp` for a worked example. |
 
 Don't write code depending on NaN propagation, `-0.0` sign preservation, or inf
-arithmetic surviving — fast-math may reorder, fuse, or eliminate those. ISPC
-files (`*.ispc`) have their own compile flags and are exempt. Vendored
+arithmetic surviving — fast-math may reorder, fuse, or eliminate those. The
+same holds in ISPC, Metal and Vulkan code (see the table above). Vendored
 third-party headers we've patched carry a `// xLights local patch:` marker —
 preserve them across upstream merges.
 
@@ -819,6 +846,7 @@ the `xLights-unit-tests` scheme (see §4, *Unit tests*).
 - **ARC manual retain/release** → compile error in `.mm` files
 - **`infinity()` sentinel under `-ffast-math`** → silently 0, use `::max()`
 - **`std::isnan` under `-ffast-math`** → folded to false, use `xl::isnan`
+- **inf/NaN only under fast math (any backend)** → fix the code/shader; never disable fast math
 - **wxSmith guard edit** → also update the `.wxs` file
 - **iPad parity gap** → must be reflected or captured before the PR is complete
 - **macOS sandbox** → call `ObtainAccessToURL` for user-supplied paths

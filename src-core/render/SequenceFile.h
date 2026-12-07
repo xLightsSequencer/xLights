@@ -137,6 +137,11 @@ public:
     void SetAltTrackPath(const std::string& ShowDir, int idx, const std::string& path);
     void SetAltTrackShortname(int idx, const std::string& name);
     std::string GetAltTrackDisplayName(int idx) const;
+    // Replaces every alternate track with `tracks` (path, shortname; audio
+    // ignored), in order. A track whose resolved path is already loaded keeps
+    // its AudioManager; the rest are released or loaded. Shortnames are taken
+    // as given (no collision suffixes).
+    void SetAltTracks(const std::string& ShowDir, const std::vector<AlternateAudioTrack>& tracks);
     AudioManager* GetAltTrackMedia(int idx) const
     {
         if (idx < 0 || static_cast<std::size_t>(idx) >= alt_tracks.size()) {

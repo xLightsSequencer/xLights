@@ -403,7 +403,8 @@ TEST_CASE("FPP overlay models for the models on its channels", "[fpp3][config][m
     // before FPP 8 controller models outside the range are dropped
     auto seven = MakeFpp(srv, 7);
     bool found = false;
-    for (auto& m : seven->CreateModelMemoryMap(&s.mm, 1, 1000)["models"]) {
+    auto j7 = seven->CreateModelMemoryMap(&s.mm, 1, 1000);
+    for (auto& m : j7["models"]) {
         found |= m["Name"] == "Elsewhere";
     }
     CHECK_FALSE(found);

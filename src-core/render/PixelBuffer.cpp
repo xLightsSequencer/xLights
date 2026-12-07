@@ -39,6 +39,17 @@
 #endif
 
 namespace {
+    // A one-frame effect starts and ends on the same period; its progress is 0, not 0/0.
+    float EffectProgress(const RenderBuffer& buffer, int EffectPeriod, int& effStartPer) {
+        int effEndPer;
+        buffer.GetEffectPeriods(effStartPer, effEndPer);
+        float offset = 0.0f;
+        if (effEndPer != effStartPer) {
+            offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
+        }
+        return std::min(offset, 1.0f);
+    }
+
     template<class T>
     T CLAMP(const T& lo, const T& val, const T& hi) {
         return std::min(hi, std::max(lo, val));
@@ -1210,6 +1221,7 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
     static const int n = 0; // increase to change the curve of the crossfade
 
     LayerInfo* layer = layers[layerNum];
+    const xlColor unfaded = fg; // Average fades the layer's weight, not its colour
     if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0) {
         // need to fade the first here as we're not mixing anything
         HSVValue hsv0 = fg.asHSV();
@@ -1366,8 +1378,15 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
         // only average when both colors are non-black
         if (bg == xlBLACK || bg.alpha == 0) {
             bg = fg;
-        } else if (fg != xlBLACK && fg.alpha != 0) {
-            bg.Set((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2, (fg.Blue() + bg.Blue()) / 2, (fg.alpha + bg.alpha) / 2);
+        } else if (unfaded != xlBLACK && unfaded.alpha != 0) {
+            // a layer drawn with its own alpha channel is not faded
+            if (layer->buffer.allowAlpha || layer->fadeFactor == 1.0) {
+                bg.Set((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2, (fg.Blue() + bg.Blue()) / 2, (fg.alpha + bg.alpha) / 2);
+            } else {
+                const float w = 0.5f * (float)layer->fadeFactor;
+                auto mix = [w](int f, int b) { return (uint8_t)(b + (f - b) * w + 0.5f); };
+                bg.Set(mix(unfaded.red, bg.red), mix(unfaded.green, bg.green), mix(unfaded.blue, bg.blue), mix(unfaded.alpha, bg.alpha));
+            }
         }
         break;
     case MixTypes::Mix_BottomTop:
@@ -3187,13 +3206,8 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
 
     LayerInfo* inf = layers[layer];
 
-    int effStartPer, effEndPer;
-    inf->buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = 0.0;
-    if (effEndPer != effStartPer) {
-        offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
-    }
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(inf->buffer, EffectPeriod, effStartPer);
 
     if (!inf->subBufferSpec.IsParsed()) {
         inf->subBufferSpec.Parse(inf->subBuffer);
@@ -3249,13 +3263,8 @@ void PixelBufferClass::HandleLayerBlurZoom(int EffectPeriod, int layer) {
     if (IsRenderingDisabled(layer)) {
         return;
     }
-    int effStartPer, effEndPer;
-    layers[layer]->buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = 0.0f;
-    if (effEndPer != effStartPer) {
-        offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
-    }
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(layers[layer]->buffer, EffectPeriod, effStartPer);
 
     if (layers[layer]->freezeAfterFrame > EffectPeriod - effStartPer) {
         // do gausian blur
@@ -4150,10 +4159,8 @@ void PixelBufferClass::LayerInfo::calculateMask(const std::string& type, bool mo
 }
 
 void PixelBufferClass::LayerInfo::calculateColorAdjust(int EffectPeriod, ColorAdjust& adjust) {
-    int effStartPer, effEndPer;
-    buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = ((float)(EffectPeriod - effStartPer)) / ((float)(effEndPer - effStartPer));
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(buffer, EffectPeriod, effStartPer);
 
     if (HueAdjustValueCurve.IsActive()) {
         adjust.hueAdjust = HueAdjustValueCurve.GetOutputValueAt(offset, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()) / 100.0;
@@ -4182,10 +4189,8 @@ void PixelBufferClass::LayerInfo::calculateColorAdjust(int EffectPeriod, ColorAd
 }
 
 void PixelBufferClass::LayerInfo::calculateNodeOutputParams(int EffectPeriod) {
-    int effStartPer, effEndPer;
-    buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = ((float)(EffectPeriod - effStartPer)) / ((float)(effEndPer - effStartPer));
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(buffer, EffectPeriod, effStartPer);
 
     ColorAdjust adjust;
     calculateColorAdjust(EffectPeriod, adjust);

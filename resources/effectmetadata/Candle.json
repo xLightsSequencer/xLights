@@ -1,5 +1,6 @@
 {
     "effectName": "Candle",
+    "summary": "A flickering candle flame simulated with wind gusts, for the whole model or for each pixel on its own, in warm flame colours or the first two palette colours.",
     "properties": [
         {
             "id": "Candle_FlameAgility",

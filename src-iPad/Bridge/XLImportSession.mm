@@ -9,6 +9,7 @@
 #include "import_export/AutoMapper.h"
 #include "import_export/BasicImportMappingNode.h"
 #include "import_export/EffectMapper.h"
+#include "import_export/XsqImport.h"
 #include "import_export/HLSFile.h"
 #include "import_export/LOREdit.h"
 #include "import_export/LORMusic.h"
@@ -264,52 +265,33 @@ static iPadRenderContext* RawRenderContext(XLSequenceDocument* doc) {
         return NO;
     }
 
-    std::string pathStr = path.UTF8String;
-    std::string showDir = rc->GetShowDirectory();
-
-    // Build a SequencePackage for both `.xsq` (loose) and `.xsqz` /
-    // `.zip` / `.piz` (packaged) sources — the same shape the
-    // desktop's xLightsFrame::ImportXLights uses. For packaged
-    // sources Extract() unpacks to a temp dir and GetXsqFile()
-    // returns the inner `.xsq`.
-    auto pkg = std::make_unique<SequencePackage>(
-        std::filesystem::path(pathStr), showDir, pathStr,
-        &rc->GetModelManager());
-    if (pkg->IsPkg()) {
-        pkg->Extract();
-        if (!pkg->IsValid()) {
-            if (outError) {
-                *outError = [NSError errorWithDomain:@"XLImportSession" code:4
-                              userInfo:@{ NSLocalizedDescriptionKey:
-                                          @"Source package could not be extracted — file may be corrupt or not an xLights sequence package." }];
-            }
-            return NO;
-        }
-    } else {
-        pkg->FindRGBEffectsFile();
-    }
-
-    std::string xsqPath = pkg->GetXsqFile().string();
-    auto file = std::make_unique<SequenceFile>(xsqPath);
-    auto doc = file->Open(showDir, /*ignore_audio=*/true, xsqPath);
-    if (!doc.has_value()) {
+    XsqImportSource source;
+    const std::string why = source.Load(path.UTF8String, *rc);
+    if (!why.empty()) {
         if (outError) {
             *outError = [NSError errorWithDomain:@"XLImportSession" code:3
                           userInfo:@{ NSLocalizedDescriptionKey:
-                                      @"Could not parse source sequence file." }];
+                                      [NSString stringWithUTF8String:why.c_str()] }];
         }
         return NO;
     }
 
-    auto elements = std::make_unique<SequenceElements>(rc);
-    elements->SetFrequency(rc->GetSequenceElements().GetFrequency());
-    elements->LoadSequencerFile(*file, *doc, showDir, /*importMode=*/true);
-    file->AdjustEffectSettingsForVersion(*elements, rc);
-    pkg->SetSequenceElements(elements.get());
-
-    _sourcePackage = std::move(pkg);
-    _sourceFile = std::move(file);
-    _sourceElements = std::move(elements);
+    _sourcePackage = std::move(source.pkg);
+    _sourceFile = std::move(source.file);
+    _sourceElements = std::move(source.elements);
+    _availableSources = std::move(source.available);
+    _sourceElementMap = std::move(source.elementMap);
+    _sourceLayerMap = std::move(source.layerMap);
+    _timingTracks.clear();
+    for (const auto& t : source.timing) {
+        TimingTrackEntry entry;
+        entry.name = t.name;
+        entry.sourceElement = t.element;
+        entry.alreadyExists = t.alreadyExists;
+        // Mirrors desktop: preselect when not already in target.
+        entry.selected = !t.alreadyExists;
+        _timingTracks.push_back(entry);
+    }
 
     // This is an `.xsq` source — clear any prior `.loredit` / `.tim` mode so a
     // source switch within one session doesn't apply through the wrong branch.
@@ -323,43 +305,7 @@ static iPadRenderContext* RawRenderContext(XLSequenceDocument* doc) {
     _lmsTimings.clear();
     _lmsCCRNames.clear();
 
-    [self rebuildAvailableSources];
-    [self rebuildTimingTracks];
     return YES;
-}
-
-- (void)rebuildTimingTracks {
-    _timingTracks.clear();
-    if (_sourceElements == nullptr) return;
-    iPadRenderContext* rc = RawRenderContext(_document);
-    if (rc == nullptr) return;
-
-    SequenceElements& targetSE = rc->GetSequenceElements();
-    for (size_t e = 0; e < _sourceElements->GetElementCount(); ++e) {
-        Element* el = _sourceElements->GetElement(e);
-        if (el == nullptr) continue;
-        if (el->GetType() != ElementType::ELEMENT_TYPE_TIMING) continue;
-        TimingElement* tel = dynamic_cast<TimingElement*>(el);
-        if (tel == nullptr) continue;
-
-        bool hasEffects = false;
-        for (int n = 0; n < (int)tel->GetEffectLayerCount(); ++n) {
-            if (tel->GetEffectLayer(n) && tel->GetEffectLayer(n)->GetEffectCount() > 0) {
-                hasEffects = true;
-                break;
-            }
-        }
-        if (!hasEffects) continue;
-
-        TimingTrackEntry entry;
-        entry.name = tel->GetName();
-        entry.sourceElement = tel;
-        TimingElement* existing = targetSE.GetTimingElement(entry.name);
-        entry.alreadyExists = (existing != nullptr) && existing->HasEffects();
-        // Mirrors desktop: preselect when not already in target.
-        entry.selected = !entry.alreadyExists;
-        _timingTracks.push_back(entry);
-    }
 }
 
 #pragma mark - LOR S5 (.loredit) source loading
@@ -950,187 +896,9 @@ static iPadRenderContext* RawRenderContext(XLSequenceDocument* doc) {
 
 - (void)buildDestinationTree {
     _destinationRoots.clear();
-
     iPadRenderContext* rc = RawRenderContext(_document);
     if (rc == nullptr) return;
-
-    SequenceElements& se = rc->GetSequenceElements();
-    for (size_t i = 0; i < se.GetElementCount(); ++i) {
-        Element* el = se.GetElement(i);
-        if (el == nullptr) continue;
-        if (el->GetType() != ElementType::ELEMENT_TYPE_MODEL) continue;
-
-        Model* m = rc->GetModel(el->GetName());
-        std::list<std::string> aliases;
-        std::string modelType;
-        bool isGroup = false;
-        if (m != nullptr) {
-            const auto& a = m->GetAliases();
-            aliases.assign(a.begin(), a.end());
-            modelType = m->GetDisplayAsString();
-            isGroup = (modelType == "ModelGroup");
-        }
-        auto node = std::make_unique<BasicImportMappingNode>(
-            el->GetName(), "", "", isGroup, aliases,
-            modelType, false);
-        // Per-layer effect totals — same convention as desktop AddModel
-        // (sums across layers).
-        int totalEffects = 0;
-        for (size_t l = 0; l < el->GetEffectLayerCount(); ++l) {
-            EffectLayer* layer = el->GetEffectLayer(l);
-            if (layer) totalEffects += layer->GetEffectCount();
-        }
-        node->_effectCount = totalEffects;
-        if (m != nullptr) node->_strandCount = m->GetNumStrands();
-
-        // Submodels — child nodes flagged isSubmodel=true. Source aliases
-        // come from each submodel itself so AutoMapper can match a
-        // submodel-level vendor name against the user's submodel
-        // aliases.
-        if (m != nullptr) {
-            ModelElement* modelEl = dynamic_cast<ModelElement*>(el);
-            for (int s = 0; s < m->GetNumSubModels(); ++s) {
-                Model* sm = m->GetSubModel(s);
-                if (sm == nullptr) continue;
-                std::list<std::string> smAliases;
-                const auto& sa = sm->GetAliases();
-                smAliases.assign(sa.begin(), sa.end());
-                int smEffects = 0;
-                if (modelEl) {
-                    SubModelElement* sme = modelEl->GetSubModel(s);
-                    if (sme) {
-                        for (auto* layer : sme->GetEffectLayers()) {
-                            if (layer) smEffects += layer->GetEffectCount();
-                        }
-                    }
-                }
-                auto child = std::make_unique<BasicImportMappingNode>(
-                    el->GetName(), sm->GetName(), "", false,
-                    std::move(smAliases),
-                    sm->GetDisplayAsString(),
-                    /*isSubmodel=*/true);
-                child->_effectCount = smEffects;
-                node->AddChild(std::move(child));
-            }
-
-            // Strands (and per-strand nodes). Strand entries get the
-            // parent model's aliases — desktop convention so a strand
-            // alias like "Roof Outline/Strand 1" routes via the model
-            // alias.
-            for (int s = 0; s < m->GetNumStrands(); ++s) {
-                std::string strandName = m->GetStrandName(s, /*def=*/true);
-                auto strandChild = std::make_unique<BasicImportMappingNode>(
-                    el->GetName(), strandName, "", false,
-                    aliases,
-                    modelType,
-                    /*isSubmodel=*/false);
-                strandChild->_strandCount = 0;
-
-                // Per-strand nodes
-                int strandLen = m->GetStrandLength(s);
-                for (int n = 0; n < strandLen; ++n) {
-                    std::string nodeName = m->GetNodeName(n, /*def=*/true);
-                    auto nodeChild = std::make_unique<BasicImportMappingNode>(
-                        el->GetName(), strandName, nodeName, false,
-                        aliases,
-                        modelType,
-                        /*isSubmodel=*/false);
-                    strandChild->AddChild(std::move(nodeChild));
-                }
-                node->AddChild(std::move(strandChild));
-            }
-        }
-        _destinationRoots.push_back(std::move(node));
-    }
-}
-
-- (void)rebuildAvailableSources {
-    _availableSources.clear();
-    _sourceElementMap.clear();
-    _sourceLayerMap.clear();
-    if (_sourceElements == nullptr) return;
-
-    // Flat list of source entries (model + submodel/strand + node) using
-    // slash-delimited names — same shape the desktop's
-    // ImportXLights/AddChannel pass produces. AutoMapper splits on '/'
-    // to descend into the destination tree.
-    auto addSource = [&](const std::string& name, const std::string& type, int effectCount, int durationMs) {
-        AvailableSource src;
-        src.displayName = name;
-        src.canonicalName = Lower(Trim(name));
-        src.modelType = type;
-        src.effectCount = effectCount;
-        src.durationMs = durationMs;
-        _availableSources.push_back(src);
-    };
-
-    // Per-source timeline summary (count + last end time) across every effect
-    // layer of an element — the data behind the import-mapping timeline column.
-    auto summarizeLayer = [](EffectLayer* layer, int& count, int& durationMs) {
-        if (layer == nullptr) return;
-        int n = layer->GetEffectCount();
-        count += n;
-        if (n > 0) {
-            Effect* last = layer->GetEffect(n - 1);
-            if (last != nullptr) durationMs = std::max(durationMs, last->GetEndTimeMS());
-        }
-    };
-
-    for (size_t e = 0; e < _sourceElements->GetElementCount(); ++e) {
-        Element* el = _sourceElements->GetElement(e);
-        if (el == nullptr) continue;
-        if (el->GetType() != ElementType::ELEMENT_TYPE_MODEL) continue;
-
-        ModelElement* modelEl = dynamic_cast<ModelElement*>(el);
-        int elCount = 0;
-        int elDuration = 0;
-        for (size_t l = 0; l < el->GetEffectLayerCount(); ++l) {
-            summarizeLayer(el->GetEffectLayer(l), elCount, elDuration);
-        }
-        if (elCount > 0) {
-            addSource(el->GetName(), "Model", elCount, elDuration);
-            _sourceElementMap[el->GetName()] = el;
-        }
-
-        if (modelEl == nullptr) continue;
-
-        int strandCounter = 0;
-        for (int sm = 0; sm < modelEl->GetSubModelAndStrandCount(); ++sm) {
-            SubModelElement* sme = modelEl->GetSubModel(sm);
-            if (sme == nullptr) continue;
-            StrandElement* ste = dynamic_cast<StrandElement*>(sme);
-            std::string smName = sme->GetName();
-            if (ste != nullptr) {
-                ++strandCounter;
-                if (smName.empty()) smName = "Strand " + std::to_string(strandCounter);
-            }
-            std::string flatName = el->GetName() + "/" + smName;
-            if (sme->HasEffects()) {
-                int smCount = 0;
-                int smDuration = 0;
-                for (int l = 0; l < sme->GetEffectLayerCount(); ++l) {
-                    summarizeLayer(sme->GetEffectLayer(l), smCount, smDuration);
-                }
-                addSource(flatName, ste != nullptr ? "Strand" : "SubModel", smCount, smDuration);
-                _sourceElementMap[flatName] = sme;
-            }
-            if (ste != nullptr) {
-                for (int n = 0; n < ste->GetNodeLayerCount(); ++n) {
-                    NodeLayer* nl = ste->GetNodeLayer(n, true);
-                    if (nl == nullptr) continue;
-                    if (nl->GetEffectCount() == 0) continue;
-                    std::string nodeName = nl->GetNodeName();
-                    if (nodeName.empty()) nodeName = "Node " + std::to_string(n + 1);
-                    std::string nodeFlat = flatName + "/" + nodeName;
-                    int nCount = 0;
-                    int nDuration = 0;
-                    summarizeLayer(nl, nCount, nDuration);
-                    addSource(nodeFlat, "Node", nCount, nDuration);
-                    _sourceLayerMap[nodeFlat] = nl;
-                }
-            }
-        }
-    }
+    _destinationRoots = BuildXsqImportTargets(*rc);
 }
 
 #pragma mark - Snapshots for SwiftUI
@@ -1334,30 +1102,7 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
 - (void)runAutoMap {
     iPadRenderContext* rc = RawRenderContext(_document);
     if (rc == nullptr) return;
-
-    std::vector<ImportMappingNode*> roots;
-    roots.reserve(_destinationRoots.size());
-    for (const auto& r : _destinationRoots) roots.push_back(r.get());
-
-    std::unordered_set<const ImportMappingNode*> noSelection;
-
-    AutoMapper::Run(roots, _availableSources, *rc,
-                    AutoMapper::MatchNorm, AutoMapper::MatchNorm, AutoMapper::MatchNorm,
-                    "", "", "B", /*selectOnly=*/false, noSelection);
-    AutoMapper::Run(roots, _availableSources, *rc,
-                    AutoMapper::MatchAggressive, AutoMapper::MatchAggressive, AutoMapper::MatchAggressive,
-                    "", "", "B", /*selectOnly=*/false, noSelection);
-    AutoMapper::RunSubModelFallback(roots, _availableSources, *rc, /*selectOnly=*/false, noSelection);
-
-    // .xmaphint regex pass — pulls every hint file under
-    // <showdir>/maphints/*.xmaphint and runs MatchRegex for each.
-    auto hints = LoadMapHintsFromShowDir(rc->GetShowDirectory());
-    for (const auto& h : hints) {
-        AutoMapper::Run(roots, _availableSources, *rc,
-                        AutoMapper::MatchRegex, AutoMapper::MatchRegex, AutoMapper::MatchNorm,
-                        h.toRegex, h.fromModel, h.applyTo,
-                        /*selectOnly=*/false, noSelection);
-    }
+    RunXsqImportAutoMap(_destinationRoots, _availableSources, *rc);
 }
 
 - (void)runAIMapWithCompletion:(void (^)(NSInteger, NSString* _Nullable))completion {
@@ -2054,20 +1799,15 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
         return NO;
     }
 
-    // Build the source-name → target-name map for Duplicate-effect
-    // remapping. Same shape the desktop builds in ImportXLights.
-    std::map<std::string, std::string> mapping;
-    std::map<std::string, std::string> mappingModelType;
+    bool anyMapped = false;
     for (const auto& root : _destinationRoots) {
-        if (root->_mapping.empty()) continue;
-        mapping[root->_mapping] = root->_model;
-        mappingModelType[root->_mapping] = root->_mappingModelType;
+        if (!root->_mapping.empty()) { anyMapped = true; break; }
     }
     bool anyTimingSelected = false;
     for (const auto& t : _timingTracks) {
         if (t.selected) { anyTimingSelected = true; break; }
     }
-    if (mapping.empty() && !anyTimingSelected) {
+    if (!anyMapped && !anyTimingSelected) {
         if (outError) {
             *outError = [NSError errorWithDomain:@"XLImportSession" code:11
                           userInfo:@{ NSLocalizedDescriptionKey:
@@ -2089,161 +1829,20 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
         return NO;
     }
     SequencePackage& xsqPkg = *_sourcePackage;
-    xsqPkg.SetImportFacesToSequence(importFacesToSequence ? true : false);
-
-    SequenceElements& targetSE = rc->GetSequenceElements();
-    // Reuse the elementMap / layerMap built during rebuildAvailableSources
-    // so EffectMapper can resolve "Model/Strand[/Node]" source names
-    // back to their Element* / NodeLayer*.
-    std::map<std::string, Element*> elementMap = _sourceElementMap;
-    std::map<std::string, EffectLayer*> layerMap = _sourceLayerMap;
-
-    std::vector<EffectLayer*> mapped;
-    bool erase = eraseExisting ? true : false;
-    bool lockFlag = lock ? true : false;
-    bool convertRender = convertRenderStyle ? true : false;
-
-    // Timing-track copy. Mirrors desktop: if a target timing element with
-    // the same name exists with no effects, reuse it; otherwise add a new
-    // one (suffixing -1, -2, … on collision until AddElement returns
-    // non-null). Layers copy through MapXLightsEffects so the embedded-
-    // image / settings-fixup paths run consistently.
+    XsqImportOptions options;
+    options.eraseExisting = eraseExisting ? true : false;
+    options.lock = lock ? true : false;
+    options.convertRender = convertRenderStyle ? true : false;
+    options.importFaces = importFacesToSequence ? true : false;
     for (const auto& track : _timingTracks) {
-        if (!track.selected) continue;
-        TimingElement* tel = track.sourceElement;
-        if (tel == nullptr) continue;
-
-        TimingElement* target = nullptr;
-        TimingElement* existing = targetSE.GetTimingElement(tel->GetName());
-        if (existing != nullptr &&
-            existing->GetEffectLayerCount() > 0 &&
-            existing->GetEffectLayer(0)->GetEffectCount() == 0) {
-            target = existing;
-        }
-        if (target == nullptr) {
-            target = static_cast<TimingElement*>(
-                targetSE.AddElement(tel->GetName(), "timing", true,
-                                    tel->GetCollapsed(), tel->GetActive(),
-                                    false, false));
-            char cnt = '1';
-            while (target == nullptr && cnt <= '9') {
-                target = static_cast<TimingElement*>(
-                    targetSE.AddElement(tel->GetName() + "-" + cnt, "timing", true,
-                                        tel->GetCollapsed(), tel->GetActive(),
-                                        false, false));
-                ++cnt;
-            }
-        }
-        if (target == nullptr) {
-            spdlog::warn("XLImportSession::apply: could not add timing element '{}' to target",
-                         tel->GetName());
-            continue;
-        }
-        for (int l = 0; l < (int)tel->GetEffectLayerCount(); ++l) {
-            EffectLayer* src = tel->GetEffectLayer(l);
-            while (l >= (int)target->GetEffectLayerCount()) {
-                target->AddEffectLayer();
-            }
-            EffectLayer* dst = target->GetEffectLayer(l);
-            std::vector<EffectLayer*> mapped2;
-            MapXLightsEffects(dst, src, mapped2, erase, xsqPkg, lockFlag,
-                              mapping, /*convertRender=*/convertRender, mappingModelType);
-        }
+        if (track.selected && track.sourceElement != nullptr) options.timingTracks.push_back(track.sourceElement);
     }
-
-    // Append a stacked (merged) source onto `target` as a separator layer
-    // followed by the source's layers — the iPad analogue of the desktop's
-    // `_isStackDuplicate` path (ImportEffects.cpp). Stacked merges never erase
-    // the target (the primary mapping already did any erase).
-    auto appendStacked = [&](Element* target, const std::string& srcName) {
-        EffectLayer* srcSingle = layerMap.count(srcName) ? layerMap[srcName] : nullptr;
-        Element* srcEl = elementMap.count(srcName) ? elementMap[srcName] : nullptr;
-        if (srcEl == nullptr) srcEl = _sourceElements->GetElement(srcName);
-        if (srcSingle != nullptr) {
-            target->AddEffectLayer(); // empty separator before stacked mapping
-            EffectLayer* newLayer = target->AddEffectLayer();
-            std::vector<EffectLayer*> m2;
-            MapXLightsEffects(newLayer, srcSingle, m2, false, xsqPkg, lockFlag,
-                              mapping, convertRender, mappingModelType);
-        } else if (srcEl != nullptr) {
-            target->AddEffectLayer(); // empty separator before stacked mapping
-            for (size_t x = 0; x < srcEl->GetEffectLayerCount(); ++x) {
-                EffectLayer* newLayer = target->AddEffectLayer();
-                newLayer->SetLayerName(srcEl->GetEffectLayer(x)->GetLayerName());
-                std::vector<EffectLayer*> m2;
-                MapXLightsEffects(newLayer, srcEl->GetEffectLayer(x), m2, false,
-                                  xsqPkg, lockFlag, mapping, convertRender, mappingModelType);
-            }
-        }
-    };
-
-    for (const auto& root : _destinationRoots) {
-        if (!root->HasMapping()) continue;
-        Element* targetEl = targetSE.GetElement(root->_model);
-        if (targetEl == nullptr) {
-            spdlog::warn("XLImportSession::apply: target element '{}' missing from active sequence",
-                         root->_model);
-            continue;
-        }
-        ModelElement* targetModel = dynamic_cast<ModelElement*>(targetEl);
-
-        // Top-level model mapping
-        if (!root->_mapping.empty()) {
-            MapXLightsEffects(targetEl, root->_mapping, *_sourceElements,
-                              elementMap, layerMap, mapped, erase,
-                              xsqPkg, lockFlag, mapping,
-                              /*convertRender=*/convertRender, mappingModelType);
-            for (const auto& s : root->_stackedMappings) {
-                appendStacked(targetEl, s);
-            }
-        }
-
-        // Child rows — submodels then strands. Index in the bridge
-        // tree matches the desktop's [submodels..., strands...] order
-        // and ModelElement::GetSubModel(int) returns them by the same
-        // index, so a per-child counter routes correctly.
-        if (targetModel == nullptr) continue;
-        for (unsigned int j = 0; j < root->GetChildCount(); ++j) {
-            BasicImportMappingNode* child = root->GetNthChild(j);
-            if (child == nullptr) continue;
-
-            SubModelElement* ste = targetModel->GetSubModel((int)j);
-            if (!child->_mapping.empty() && ste != nullptr) {
-                MapXLightsEffects(ste, child->_mapping, *_sourceElements,
-                                  elementMap, layerMap, mapped, erase,
-                                  xsqPkg, lockFlag, mapping,
-                                  /*convertRender=*/convertRender, mappingModelType);
-                for (const auto& s : child->_stackedMappings) {
-                    appendStacked(ste, s);
-                }
-            }
-
-            // Per-node grandchildren — only meaningful when the child
-            // is a Strand (not a SubModel). dynamic_cast filters out
-            // submodel children whose tree we never populate with
-            // node grandchildren anyway.
-            StrandElement* stre = dynamic_cast<StrandElement*>(ste);
-            for (unsigned int n = 0; n < child->GetChildCount(); ++n) {
-                BasicImportMappingNode* nodeNode = child->GetNthChild(n);
-                if (nodeNode == nullptr) continue;
-                if (nodeNode->_mapping.empty()) continue;
-                if (stre == nullptr) continue;
-                NodeLayer* nl = stre->GetNodeLayer((int)n, true);
-                if (nl == nullptr) continue;
-                MapXLightsStrandEffects(nl, nodeNode->_mapping, layerMap,
-                                        *_sourceElements, mapped, erase,
-                                        xsqPkg, lockFlag, mapping,
-                                        mappingModelType);
-            }
-        }
-    }
+    ApplyXsqImport(xsqPkg, *_sourceElements, _sourceElementMap, _sourceLayerMap, _destinationRoots, options, *rc);
 
     // Same GIF->Pictures rewrite a load does, so imported GIF Video effects
     // play now instead of after the next open.
     std::vector<std::string> importedVideos(xsqPkg.GetImportedVideos().begin(), xsqPkg.GetImportedVideos().end());
     rc->ConvertUnplayableGifVideoEffects(importedVideos);
-
-    rc->MarkRgbEffectsChanged();
     return YES;
 }
 

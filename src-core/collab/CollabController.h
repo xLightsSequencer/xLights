@@ -259,6 +259,11 @@ struct SequenceChange {
     std::vector<SeqObjectId> effects;
 };
 
+// The SequenceChange for one applied command (`inverse` undoes it).
+SequenceChange SummarizeChange(const SequenceElements& seq, const SequenceCommand& applied, const SequenceCommand& inverse);
+// Adds `c` to `into`: rows, effects and flags combine, the time range widens.
+void MergeChange(SequenceChange& into, const SequenceChange& c);
+
 // What an app re-renders for a SequenceChange.
 //   Nothing   the change touches no row and no media: tags, the song
 //             structure, a controllers-only layout change (its channel

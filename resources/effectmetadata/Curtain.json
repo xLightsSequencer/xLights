@@ -1,5 +1,6 @@
 {
     "effectName": "Curtain",
+    "summary": "A curtain that opens or closes from an edge or the centre to reveal or cover the model in the palette colours, with a draped swag edge; can repeat.",
     "properties": [
         {
             "id": "Curtain_Edge",

@@ -120,9 +120,9 @@ struct PropertyMetadata: Codable {
         case "choice", "combobox":          return "CHOICE"
         case "spin":                        return "SPINCTRL"
         case "text":                        return "TEXTCTRL"
-        case "filepicker":                  return "FILEPICKER"
+        case "filepicker":                  return "FILEPICKERCTRL"
         case "fontpicker":                  return "FONTPICKER"
-        case "colourpicker":                return "COLOURPICKER"
+        case "colourpicker":                return "COLOURPICKERCTRL"
         default:                            return "TEXTCTRL"
         }
     }

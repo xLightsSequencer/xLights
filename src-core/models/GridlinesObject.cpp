@@ -98,7 +98,7 @@ bool GridlinesObject::Draw(IModelPreview* preview, xlGraphicsContext *ctx, xlGra
 
         float half_width = width / 2.0f;
         float half_height = height / 2.0f;
-        for (float i = 0; i <= half_height; i += line_spacing) {
+        for (long long i = 0; i <= (long long)half_height; i += line_spacing) {
             if (hasAxis && i == 0) {
                 sx = -half_width; sy = 0; sz = 0;
                 GetObjectScreenLocation().TranslatePoint(sx, sy, sz);
@@ -125,7 +125,7 @@ bool GridlinesObject::Draw(IModelPreview* preview, xlGraphicsContext *ctx, xlGra
                 grid->AddVertex(sx, sy, sz, gridColor);
             }
         }
-        for (float i = 0; i <= half_width; i += line_spacing) {
+        for (long long i = 0; i <= (long long)half_width; i += line_spacing) {
             if (hasAxis && i == 0) {
                 sx = 0; sy = -half_height; sz = 0;
                 GetObjectScreenLocation().TranslatePoint(sx, sy, sz);

@@ -104,6 +104,7 @@ private:
     void Run_Lua_Script(wxString const& filepath) const;
 	void Run_Python_Script(wxString const& filepath) const;
 	wxString ReadLuaHeader(wxString const& filepath);
+	wxString ReadPythonHeader(wxString const& filepath);
 
 	DECLARE_EVENT_TABLE()
 };

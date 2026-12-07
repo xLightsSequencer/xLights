@@ -89,6 +89,8 @@
 #include "ai/aiBase.h"
 #include "ai/ServiceManager.h"
 
+#include "../automation/AutomationAgentBar.h"
+
 #include <log.h>
 
 void xLightsFrame::CreateSequencer()
@@ -102,6 +104,15 @@ void xLightsFrame::CreateSequencer()
 
     spdlog::debug("        Sequencer grid.");
     mainSequencer = new MainSequencer(PanelSequencer, _smallWaveform);
+
+    if (wxSizer* seqSizer = mainSequencer->GetSizer()) {
+        mainSequencer->SetSizer(nullptr, false);
+        auto* withBar = new wxBoxSizer(wxVERTICAL);
+        _agentBar = new AutomationAgentBar(mainSequencer, this);
+        withBar->Add(_agentBar, 0, wxEXPAND);
+        withBar->Add(seqSizer, 1, wxEXPAND);
+        mainSequencer->SetSizer(withBar);
+    }
 
     spdlog::debug("                Set render data sources.");
     mainSequencer->PanelEffectGrid->SetRenderDataSources(this, &_seqData);
@@ -1284,6 +1295,38 @@ void xLightsFrame::ClearEffectSelectionForDocumentChange() {
     // UnselectEffect above and stop playback.
     if (mainSequencer != nullptr) {
         mainSequencer->PanelEffectGrid->ClearSelection();
+    }
+}
+
+void xLightsFrame::ClearEffectSelectionIfRemoved() {
+    if (selectedEffect == nullptr || _sequenceElements.IsValidEffect(selectedEffect)) {
+        return;
+    }
+    // IsValidEffect leaves timing tracks out.
+    for (size_t i = 0; i < _sequenceElements.GetElementCount(); ++i) {
+        Element* e = _sequenceElements.GetElement(i);
+        if (e->GetType() == ElementType::ELEMENT_TYPE_TIMING && e->IsEffectValid(selectedEffect)) {
+            return;
+        }
+    }
+    ClearEffectSelectionForDocumentChange();
+}
+
+void xLightsFrame::ReloadSelectedEffectPanels() {
+    if (selectedEffect == nullptr || !_sequenceElements.IsValidEffect(selectedEffect)) {
+        return;
+    }
+    // The panels still show the effect as it was; their next edit would write
+    // all of it back over whatever changed it.
+    _panelEditCoalescer.EndBurst();
+    Effect* effect = selectedEffect;
+    SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
+                      effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
+                      effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
+    selectedEffectName = effect->GetEffectName();
+    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+    if (m_mgr->GetPane("EffectAssist").IsShown()) {
+        sEffectAssist->ForceRefresh();
     }
 }
 

@@ -14,6 +14,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Posted (main queue) when the layout lock turns on or off or changes its reason.
 extern NSString* const XLLayoutLockChangedNotification;
+// Posted (main queue) when a command changed the sequence duration or the
+// alternate audio tracks (an edit, its undo/redo, or a collaborator's).
+extern NSString* const XLSequenceSettingsChangedNotification;
 
 // FPP Connect upload progress callback. Single protocol used by both
 // the per-FPP config / finalize phases (where there's only one
@@ -2402,6 +2405,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // the stack was empty or the model has since been removed.
 - (BOOL)undoLastLayoutChange;
 
+// Why the last undoLastLayoutChange did not apply, or nil.
+- (nullable NSString*)layoutUndoMessage;
+
 // YES iff there's at least one layout-undo snapshot pending.
 - (BOOL)canUndoLayoutChange;
 
@@ -2429,6 +2435,11 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
               toStartMS:(int)newStartMS
                 toEndMS:(int)newEndMS;
 - (NSArray<NSString*>*)availableEffectNames;
+
+// An effect's id, which survives edits that move it to another index (0: none).
+- (uint64_t)effectUidForRow:(int)rowIndex atIndex:(int)effectIndex NS_SWIFT_NAME(effectUid(forRow:at:));
+// Where the effect with that id is now, as @[row, index], or nil when it is gone.
+- (nullable NSArray<NSNumber*>*)locationOfEffectUid:(uint64_t)uid NS_SWIFT_NAME(location(ofEffectUid:));
 
 // Effect settings for selected effect
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex;

@@ -123,6 +123,11 @@ static void ProcessWLEDInfo(Discovery& discovery, const std::string& ip, const s
     }
 
     cd->hostname = name;
+    // WLED has no uuid; its MAC address identifies the device as well.
+    const std::string mac = getStr("mac");
+    if (!mac.empty()) {
+        cd->uuid = mac;
+    }
     cd->SetDescription(name);
     cd->SetVendor("WLED");
     cd->SetModel("WLED");

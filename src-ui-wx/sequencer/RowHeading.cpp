@@ -2749,6 +2749,18 @@ void RowHeading::render( wxPaintEvent& event )
                 }
             }
         }
+        if (AgentPresence* ap = AgentPresence::Current()) {
+            std::vector<xlColor> cols;
+            if (ap->FocusesRow(rowInfo->element->GetName(), cols)) {
+                const int sw = FromDIP(4);
+                for (size_t k = 0; k < cols.size(); ++k) {
+                    wxColour c = xlColorToWxColour(cols[k]);
+                    dc.SetBrush(wxBrush(c));
+                    dc.SetPen(wxPen(c));
+                    dc.DrawRectangle(1 + (int)k * sw, startY + 1, sw, DEFAULT_ROW_HEADING_HEIGHT - 2);
+                }
+            }
+        }
 
         dc.SetBrush(brush2);
         dc.SetPen(penOutline);

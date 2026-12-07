@@ -11,6 +11,8 @@
 #include "xlImage.h"
 
 #include <atomic>
+#include <algorithm>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -157,6 +159,8 @@ AnimatedImageData LoadAnimatedGIFFromMemory(const uint8_t* data, size_t len) {
     if (hasGCT) readPal(gct, gctSize);
 
     if (cW <= 0 || cH <= 0) return result;
+    const size_t canvasPixels = (size_t)cW * (size_t)cH;
+    if (canvasPixels > (size_t)kMaxAnimatedImagePixels) return result;
     result.width  = cW;
     result.height = cH;
 
@@ -168,7 +172,7 @@ AnimatedImageData LoadAnimatedGIFFromMemory(const uint8_t* data, size_t len) {
     // behaviour). Transparent GIF pixels are left as alpha=0 so previews show the
     // panel colour behind the image. BuildNoBGFrames() in AnimatedImage handles the
     // suppress-background rendering case on top of this.
-    const size_t canvasBytes = (size_t)cW * cH * 4;
+    const size_t canvasBytes = canvasPixels * 4;
 
     std::vector<uint8_t> canvas(canvasBytes, 0);
 
@@ -238,12 +242,16 @@ AnimatedImageData LoadAnimatedGIFFromMemory(const uint8_t* data, size_t len) {
         std::vector<uint8_t> lzwData;
         readBlocks(lzwData);
 
-        int clampW = (fx < cW && fw > 0) ? std::min(fw, cW - fx) : 0;
-        int clampH = (fy < cH && fh > 0) ? std::min(fh, cH - fy) : 0;
+        if ((canvasPixels * (result.frames.size() + 1)) > (size_t)kMaxAnimatedImagePixels) break;
+
+        // A frame larger than the canvas is not decoded; bounds the index buffer by the canvas.
+        const bool frameFits = fw <= cW && fh <= cH;
+        int clampW = (frameFits && fx < cW && fw > 0) ? std::min(fw, cW - fx) : 0;
+        int clampH = (frameFits && fy < cH && fh > 0) ? std::min(fh, cH - fy) : 0;
 
         std::vector<uint8_t> indices;
         if (clampW > 0 && clampH > 0)
-            gifLZWDecode(minCodeSz, lzwData, indices, fw * fh);
+            gifLZWDecode(minCodeSz, lzwData, indices, (int)((size_t)fw * (size_t)fh));
 
         // ---- Apply PREVIOUS frame's disposal before drawing this frame ----
         if (hadPrevFrame) {
@@ -252,8 +260,8 @@ AnimatedImageData LoadAnimatedGIFFromMemory(const uint8_t* data, size_t len) {
                 // GIF spec says "restore to background colour", but we keep the canvas
                 // transparent (alpha=0) so that previews show the panel colour behind
                 // the image, matching the old wxGIFDecoder behaviour.
-                int clampPW = std::min(prevFw, cW - prevFx);
-                int clampPH = std::min(prevFh, cH - prevFy);
+                int clampPW = std::max(0, std::min(prevFw, cW - prevFx));
+                int clampPH = std::max(0, std::min(prevFh, cH - prevFy));
                 for (int r = 0; r < clampPH; r++) {
                     size_t rowOff = ((size_t)(prevFy + r) * cW + prevFx) * 4;
                     std::memset(canvas.data() + rowOff, 0, (size_t)clampPW * 4);
@@ -332,6 +340,45 @@ AnimatedImageData LoadAnimatedGIFFromMemory(const uint8_t* data, size_t len) {
         std::fill(result.frameTimes.begin(), result.frameTimes.end(), 100L);
 
     return result;
+}
+
+bool xlImage::ProbeMemory(const uint8_t* data, size_t len, int& width, int& height, int& frames) {
+    int channels = 0;
+    if (len > (size_t)INT_MAX || !stbi_info_from_memory(data, (int)len, &width, &height, &channels) || width <= 0 || height <= 0) {
+        return false;
+    }
+    frames = 1;
+    if (len >= 13 && data[0] == 'G' && data[1] == 'I' && data[2] == 'F') {
+        size_t pos = 10;
+        const uint8_t flags = data[pos];
+        pos += 3;
+        if (flags & 0x80) pos += (size_t)3 << ((flags & 7) + 1);
+        auto skipBlocks = [&]() {
+            while (pos < len) {
+                const uint8_t n = data[pos++];
+                if (!n) break;
+                pos += n;
+            }
+        };
+        int count = 0;
+        while (pos < len && data[pos] != 0x3B) {
+            const uint8_t kind = data[pos++];
+            if (kind == 0x21) {
+                ++pos; // extension label
+                skipBlocks();
+            } else if (kind == 0x2C) {
+                if (pos + 9 > len) break;
+                const uint8_t f = data[pos + 8];
+                pos += 9;
+                if (f & 0x80) pos += (size_t)3 << ((f & 7) + 1);
+                ++pos; // LZW minimum code size
+                skipBlocks();
+                ++count;
+            }
+        }
+        frames = std::max(1, count);
+    }
+    return true;
 }
 
 bool xlImage::LoadFromMemory(const uint8_t* data, size_t len) {

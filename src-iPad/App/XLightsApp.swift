@@ -84,6 +84,7 @@ struct XLightsApp: App {
         WindowGroup("xLights", id: "sequencer") {
             ContentView()
                 .environment(viewModel)
+                .modifier(AutomationPromptModifier(viewModel: viewModel))
                 // F-5: declare a content-size minimum so iPadOS is
                 // forced to resize main up to at least this on
                 // launch. Without it, iPadOS inherits the
@@ -117,8 +118,10 @@ struct XLightsApp: App {
                 // otherwise they crash mid-frame on freed
                 // SequenceElements / SequenceData.
                 XLDiagnosticUploader.shared.endCurrentSession()
+                viewModel.automationSuspend()
                 viewModel.shutdownForBackground()
             case .active:
+                viewModel.automationPreferencesChanged()
                 XLDiagnosticUploader.shared.beginCurrentSession()
                 XLDiagnosticUploader.shared.kickoffOnForegroundReturn()
             @unknown default:
@@ -187,6 +190,7 @@ struct XLightsApp: App {
         WindowGroup("Edit Layout", id: "layout-editor") {
             LayoutEditorWindowRoot()
                 .environment(viewModel)
+                .modifier(AutomationPromptModifier(viewModel: viewModel))
         }
         .defaultSize(width: 1100, height: 720)
         .windowResizability(.contentSize)
@@ -279,6 +283,7 @@ struct ContentView: View {
                                        onJoin: { viewModel.showJoinForGroupOffer() },
                                        onDismiss: { viewModel.collab.dismissedOfferId = offer.id })
             }
+            AutomationAgentBar(viewModel: viewModel)
             if viewModel.collab.isVisible, let toast = viewModel.collab.rejectToast {
                 CollabRejectBanner(toast: toast,
                                    onNewLayer: { viewModel.putRejectedOnNewLayer(toast) },
@@ -324,6 +329,7 @@ struct ContentView: View {
         .sheet(isPresented: $showFolderConfig) {
             FolderConfigView()
                 .environment(viewModel)
+                .modifier(AutomationPromptModifier(viewModel: viewModel))
         }
         .sheet(isPresented: Binding(
             get: { viewModel.showingAbout },

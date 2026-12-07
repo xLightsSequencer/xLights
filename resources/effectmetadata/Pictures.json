@@ -1,5 +1,6 @@
 {
     "effectName": "Pictures",
+    "summary": "Shows an image or animated GIF on the model, still or moving (scroll, peekaboo, wiggle, zoom, flag wave and more), scaled to fit or at its own size.",
     "properties": [
         {
             "id": "Pictures_FilenameBlock",
@@ -7,7 +8,17 @@
             "type": "string",
             "controlType": "custom",
             "default": "",
-            "description": "Image file selection: Select / AI Generate / Clear buttons, animated preview thumbnail, filename label, and a hidden text control that holds the actual path so the saved E_TEXTCTRL_Pictures_Filename round-trips."
+            "description": "Image file selection: Select / AI Generate / Clear buttons, animated preview thumbnail, filename label, and a hidden text control that holds the actual path so the saved E_TEXTCTRL_Pictures_Filename round-trips.",
+            "serializedSettings": [
+                {
+                    "key": "E_TEXTCTRL_Pictures_Filename",
+                    "label": "Image file",
+                    "type": "file",
+                    "control": "filepicker",
+                    "default": "",
+                    "description": "The image (or animated GIF) to show, as a path in the show or a media folder."
+                }
+            ]
         },
         {
             "id": "Pictures_Direction",
@@ -119,7 +130,27 @@
             "type": "string",
             "controlType": "custom",
             "default": "",
-            "description": "Transparent Black checkbox with an inline brightness threshold slider (0-300). When enabled, image pixels at or below the threshold are keyed out as transparent."
+            "description": "Transparent Black checkbox with an inline brightness threshold slider (0-300). When enabled, image pixels at or below the threshold are keyed out as transparent.",
+            "serializedSettings": [
+                {
+                    "key": "E_CHECKBOX_Pictures_TransparentBlack",
+                    "label": "Transparent Black",
+                    "type": "bool",
+                    "control": "checkbox",
+                    "default": 0,
+                    "description": "1 = image pixels at or below E_TEXTCTRL_Pictures_TransparentBlack brightness are transparent."
+                },
+                {
+                    "key": "E_TEXTCTRL_Pictures_TransparentBlack",
+                    "label": "Transparent Black level",
+                    "type": "int",
+                    "control": "slider",
+                    "min": 0,
+                    "max": 300,
+                    "default": 0,
+                    "description": "Brightness threshold (0-300) for Transparent Black."
+                }
+            ]
         },
         {
             "id": "PicturesXC",

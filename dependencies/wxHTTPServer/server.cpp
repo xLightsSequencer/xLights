@@ -49,7 +49,10 @@ bool HttpServer::Start(const HttpContext &context)
 
 	_context = context;
 
-	// Create the address - defaults to localhost:0 initially
+	if (_context.LocalOnly)
+		_address.LocalHost();
+	else
+		_address.AnyAddress();
 	_address.Service(_context.Port);
 
 	wxLogMessage(_("starting server on %s:%u..."), _address.IPAddress(), _address.Service());
