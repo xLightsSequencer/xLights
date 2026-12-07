@@ -18,6 +18,11 @@
 
 static const int MAX_RGB_BALLS = 20;
 
+// MSVC /fp:fast fuses sin/cos of one angle into a less precise sincos, which moves edge pixels;
+// keep this precise so Windows matches clang and gcc.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 class RgbBalls
 {
 public:
@@ -82,6 +87,9 @@ public:
         }
     }
 };
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 
 class MetaBall : public RgbBalls
 {

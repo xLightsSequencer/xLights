@@ -126,6 +126,11 @@ void PinwheelEffect::Render(Effect* effect, const SettingsMap& SettingsMap, Rend
         RenderOldMethod(effect, SettingsMap, buffer);
     }
 }
+// MSVC /fp:fast fuses sin/cos of one angle into a less precise sincos, which moves edge pixels;
+// keep this precise so Windows matches clang and gcc.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 void PinwheelEffect::RenderNewMethod(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer) {
     float oset = buffer.GetEffectTimeIntervalPosition();
 
@@ -372,3 +377,6 @@ void PinwheelEffect::Draw_arm(RenderBuffer& buffer,
         }
     }
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif

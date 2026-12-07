@@ -1447,6 +1447,11 @@ void RippleEffect::Drawsquare(RenderBuffer& buffer, int Movement, int x1, int x2
 // The per-degree angle grid is fixed (0..359 step 1), so the sin/cos pairs are
 // too - built once with the same expressions the loop used so the rounded pixel
 // positions stay bit-identical.
+// MSVC /fp:fast fuses sin/cos of one angle into a less precise sincos, which moves edge pixels;
+// keep this precise so Windows matches clang and gcc.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 static const std::array<std::pair<double, double>, 360> kCircleSinCos = []() {
     std::array<std::pair<double, double>, 360> t;
     for (int d = 0; d < 360; ++d) {
@@ -1455,6 +1460,9 @@ static const std::array<std::pair<double, double>, 360> kCircleSinCos = []() {
     }
     return t;
 }();
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 
 void RippleEffect::Drawcircle(RenderBuffer& buffer, int Movement, int xc, int yc, double radius, HSVValue& hsv, int Ripple_Thickness, int CheckBox_Ripple3D)
 {

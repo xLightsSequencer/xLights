@@ -80,6 +80,11 @@ void SpirographEffect::OnMetadataLoaded()
     sWidthMax = (int)GetMaxFromMetadata("Spirograph_Width", sWidthMax);
 }
 
+// MSVC /fp:fast fuses the sin/cos calls and folds (x' + xc) - xc to x', which moves pixels and
+// colour-band edges; keep this precise so Windows matches clang and gcc.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 void SpirographEffect::Render(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer) {
 
     float oset = buffer.GetEffectTimeIntervalPosition();
@@ -161,3 +166,6 @@ void SpirographEffect::Render(Effect* effect, const SettingsMap& SettingsMap, Re
         }
     }
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif

@@ -131,6 +131,9 @@ RenderableEffect::FrameParallelism CirclesEffect::GetFrameParallelism(const Sett
     return FrameParallelism::Snapshottable;
 }
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 CirclesRenderCache* CirclesEffect::UpdateCacheState(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer)
 {
     float oset = buffer.GetEffectTimeIntervalPosition();
@@ -209,6 +212,9 @@ CirclesRenderCache* CirclesEffect::UpdateCacheState(Effect* effect, const Settin
 
     return cache;
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 
 std::unique_ptr<EffectFrameState> CirclesEffect::AdvanceState(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer)
 {
@@ -438,6 +444,9 @@ void CirclesEffect::RenderFromState(const SettingsMap& SettingsMap, RenderBuffer
     RenderPixels(SettingsMap, buffer, fs, plasma, fade, bubbles, bounce);
 }
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#endif
 void CirclesEffect::RenderCirclesUpdate(RenderBuffer& buffer, int ballCnt, RgbBalls* effObjs, int circleSpeed)
 {
     for (int ii = 0; ii < ballCnt; ii++)
@@ -445,6 +454,9 @@ void CirclesEffect::RenderCirclesUpdate(RenderBuffer& buffer, int ballCnt, RgbBa
         effObjs[ii].updatePosition((float)circleSpeed * (float)buffer.frameTimeInMs / 200.0, buffer.BufferWi, buffer.BufferHt);
     }
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
 
 void CirclesEffect::RenderRadial(RenderBuffer& buffer, int x, int y, int thickness, int colorCnt, int number, bool radial_3D, const int effectState)
 {

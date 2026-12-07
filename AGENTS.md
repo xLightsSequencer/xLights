@@ -708,11 +708,15 @@ Windows Release uses MSVC's `/fp:fast`, which matches the policy but not the
 bytes: it doesn't reassociate or round exactly like clang/gcc `-ffast-math`.
 MSVC compares with a NaN operand skip the unordered check (`x == nan` is true),
 and it may narrow `float * double` to float (`p / 100.0` becomes `p * 0.01f`).
+`/fp:fast` also turns on fast transcendentals, which can't be switched off on
+their own (MSVC ignores `/Qfast_transcendentals-`): `sin` and `cos` of one angle
+are fused into a less precise `sincos`, enough to move an edge pixel.
 When a unit test or the render harness shows MSVC `/fp:fast` changing a result
 clang/gcc produce, wrap only that function in
 `#if defined(_MSC_VER) && !defined(__clang__)` / `#pragma float_control(precise, on, push)`
 … `#pragma float_control(pop)` (see `ValueCurve.cpp`, the Circles and Wipe
-transitions in `PixelBuffer.cpp`, `FireworksEffect.cpp`). Keep it off per-pixel
+transitions in `PixelBuffer.cpp`, and the Fireworks, Circles, Pinwheel, Ripple and
+Spirograph effects). Keep it off per-pixel
 loops where the cost matters, and never use it to change clang/gcc output.
 
 `-ffast-math` implies `-ffinite-math-only` (optimizer assumes no `inf`/`NaN`).
