@@ -4960,6 +4960,15 @@ std::string xLightsFrame::PackageDebugFiles(bool showDialog)
             type = "Float";
             value = wxString::Format("%f", config->ReadDouble(key, 0.0)).ToStdString();
             break;
+        case XLightsConfigAdapter::EntryType::StringList:
+            type = "StringList";
+            value.clear();
+            for (const auto& item : config->ReadStringList(key)) {
+                value += value.empty() ? "[" : ", ";
+                value += item;
+            }
+            value += value.empty() ? "[]" : "]";
+            break;
         case XLightsConfigAdapter::EntryType::Unknown:
             type = "Unknown";
             break;
