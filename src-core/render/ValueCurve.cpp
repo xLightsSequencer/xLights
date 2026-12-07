@@ -1914,10 +1914,12 @@ float ValueCurve::GetOutputValueAtDivided(float offset, long startMS, long endMS
 
 float ValueCurve::GetMaxValueDivided()
 {
-    float max = GetMin() / _divisor;
-    for (int i = 0; i < 100; ++i)
-    {
-        max = std::max(max, GetOutputValueAtDivided(i * 50, 0, 100 * 50));
+    // Sample on the VC_X_POINTS grid that curve points are normalised to, so a
+    // point-based curve's peak is hit exactly rather than interpolated past.
+    const int samples = (int)VC_X_POINTS;
+    float max = GetOutputValueAtDivided(0.0f, 0, 5000);
+    for (int i = 1; i <= samples; ++i) {
+        max = std::max(max, GetOutputValueAtDivided((float)i / samples, 0, 5000));
     }
     return max;
 }

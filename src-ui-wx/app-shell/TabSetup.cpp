@@ -1567,6 +1567,14 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
         }
 
         ControllerEthernet *it = discovered->controller;
+        bool configuredChanged = false;
+        if (discovery.MatchConfiguredController(discovered, &configuredChanged) != nullptr) {
+            found = true;
+            continue;
+        }
+        if (configuredChanged) {
+            found = true;
+        }
         auto c = _outputManager.GetControllers(it->GetIP());
         if (c.size() == 0) {
             bool updated = false;

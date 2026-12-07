@@ -71,6 +71,7 @@ ControllerEthernet::ControllerEthernet(OutputManager* om, pugi::xml_node node, c
     _expanded = std::string_view(node.attribute("Expanded").as_string("FALSE")) == "TRUE";
     _universePerString = std::string_view(node.attribute("UPS").as_string("FALSE")) == "TRUE";
     _forceLocalIP = node.attribute("ForceLocalIP").as_string("");
+    _uuid = node.attribute("UUID").as_string("");
     _dirty = false;
 }
 
@@ -96,6 +97,7 @@ ControllerEthernet::ControllerEthernet(OutputManager* om, const ControllerEthern
     _expanded = from._expanded;
     _universePerString = from._universePerString;
     _forceLocalIP = from._forceLocalIP;
+    _uuid = from._uuid;
 }
 
 ControllerEthernet::~ControllerEthernet() {
@@ -118,6 +120,9 @@ pugi::xml_node ControllerEthernet::Save(pugi::xml_node parent) {
     um.append_attribute("Expanded") = _expanded ? "TRUE" : "FALSE";
     um.append_attribute("UPS") = _universePerString ? "TRUE" : "FALSE";
     um.append_attribute("ForceLocalIP") = _forceLocalIP;
+    if (!_uuid.empty()) {
+        um.append_attribute("UUID") = _uuid;
+    }
 
     return um;
 }
@@ -162,6 +167,10 @@ bool ControllerEthernet::UpdateFrom(Controller* from)
     if (_forceLocalIP != fromEth->_forceLocalIP) {
         changed = true;
         _forceLocalIP = fromEth->_forceLocalIP;
+    }
+    if (_uuid != fromEth->_uuid) {
+        changed = true;
+        _uuid = fromEth->_uuid;
     }
 
     if (changed) {

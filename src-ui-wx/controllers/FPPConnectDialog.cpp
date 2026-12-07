@@ -939,18 +939,13 @@ void FPPConnectDialog::SequenceSelector(const std::string regexKey) {
     if (nullptr == config) {
         return;
     }
-    wxString itcsv;
-    config->Read(regexKey, &itcsv, "");
+    auto const list = config->ReadStringList(regexKey);
 
-    if (!itcsv.IsEmpty()) {
-        auto const& list = wxSplit(itcsv, ',');
+    if (!list.empty()) {
         xLightsFrame* frame = _frame;
         wxString const& showDirectory = frame->GetShowDirectory();
         wxString const& fseqDirectory = frame->GetFseqDirectory();
 
-        if (list.empty()) {
-            return;
-        }
         wxWindowUpdateLocker freezeList(CheckListBox_Sequences);
         auto uitem = CheckListBox_Sequences->GetFirstItem();
         while (uitem.IsOk()) {
@@ -961,7 +956,7 @@ void FPPConnectDialog::SequenceSelector(const std::string regexKey) {
             uitem = CheckListBox_Sequences->GetNextItem(uitem);
         }
         for (auto const& seq : list) {
-            auto const& xsqName = showDirectory + wxFileName::GetPathSeparator() + seq;
+            auto const& xsqName = showDirectory + wxFileName::GetPathSeparator() + wxString::FromUTF8(seq);
             wxFileName fseqFile(xsqName);
             fseqFile.SetExt("fseq");
             
@@ -1222,14 +1217,14 @@ void FPPConnectDialog::LoadSequences()
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        const wxString itcsv = wxString(config->Read("FPPConnectSelectedSequences"));
+        auto const saved = config->ReadStringList("FPPConnectSelectedSequences");
 
-        if (!itcsv.IsEmpty()) {
-            wxArrayString savedUploadItems = wxSplit(itcsv, ',');
+        if (!saved.empty()) {
+            std::set<std::string> const savedUploadItems(saved.begin(), saved.end());
 
             wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
             while (item.IsOk()) {
-                if (savedUploadItems.Index(GetSequencePath(CheckListBox_Sequences, item)) != wxNOT_FOUND) {
+                if (savedUploadItems.count(GetSequencePath(CheckListBox_Sequences, item).utf8_string()) != 0) {
                     CheckListBox_Sequences->CheckItem(item);
                 }
                 item = CheckListBox_Sequences->GetNextItem(item);
@@ -1249,7 +1244,7 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        config->Write("FPPConnectFailedList", "");
+        config->WriteStringList("FPPConnectFailedList", {});
     }
     config->Flush();
     for (const auto& inst : instances) {
@@ -1923,7 +1918,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
 
     std::string messages;
     std::vector<FPPUploadProgressDialog::ControllerResult> messageResults;
-    wxString failedUploadsList;
+    std::vector<std::string> failedUploadsList;
     for (const auto& inst : instances) {
         std::string rowStr = std::to_string(row);
         if (inst->fppType == FPP_TYPE::FPP) {
@@ -1953,21 +1948,14 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
             messageResults.push_back(r);
         }
         if (!inst->faileduploads.empty()) {
-            for (auto& m : inst->faileduploads) {
-                if (failedUploadsList.empty()) {
-                    failedUploadsList = m;
-                } else {
-                    failedUploadsList += ",";
-                    failedUploadsList += m;
-                }
-			}
+            failedUploadsList.insert(failedUploadsList.end(), inst->faileduploads.begin(), inst->faileduploads.end());
 		}
         row++;
     }
     if (!failedUploadsList.empty()) {
         auto* config = GetXLightsConfig();
         if (config != nullptr) {
-            config->Write("FPPConnectFailedList", failedUploadsList);
+            config->WriteStringList("FPPConnectFailedList", failedUploadsList);
         }
         config->Flush();
     };
@@ -2057,20 +2045,17 @@ void FPPConnectDialog::SaveSettings(bool onlyInsts)
 {
     auto* config = GetXLightsConfig();
     if (!onlyInsts) {
-        wxString selected = "";
+        std::vector<std::string> selected;
         wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
         while (item.IsOk()) {
             bool isChecked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
             if (isChecked) {
-                if (selected != "") {
-                    selected += ",";
-                }
-                selected += GetSequencePath(CheckListBox_Sequences, item);
+                selected.push_back(GetSequencePath(CheckListBox_Sequences, item).utf8_string());
             }
             item = CheckListBox_Sequences->GetNextItem(item);
         }
 
-        config->Write("FPPConnectSelectedSequences", selected);
+        config->WriteStringList("FPPConnectSelectedSequences", selected);
         config->Write("FPPConnectFilterSelection", ChoiceFilter->GetSelection());
         config->Write("FPPConnectFolderSelection", ChoiceFolder->GetString(ChoiceFolder->GetSelection()));
         config->Write("FPPConnectLocationSort", locationSortCol);

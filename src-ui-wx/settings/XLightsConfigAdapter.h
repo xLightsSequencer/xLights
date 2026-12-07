@@ -48,6 +48,9 @@ public:
     long     ReadLong  (const std::string& key, long   def) const;
     double   ReadDouble(const std::string& key, double def) const;
 
+    // A list of strings, stored as a JSON array (see XLightsSettings::ReadStringList).
+    std::vector<std::string> ReadStringList(const std::string& key) const;
+
     // --- Write helpers --------------------------------------------------
     void Write(const std::string& key, const std::string& val);
     void Write(const std::string& key, const char* val) { Write(key, std::string(val ? val : "")); }
@@ -60,6 +63,7 @@ public:
     void Write(const std::string& key, long         val);
     void Write(const std::string& key, size_t       val);
     void Write(const std::string& key, double       val);
+    void WriteStringList(const std::string& key, const std::vector<std::string>& val);
 
     // --- Lifecycle ------------------------------------------------------
     void DeleteEntry(const std::string& key);
@@ -68,7 +72,7 @@ public:
     void SetPath(const std::string& path); // no-op: JSON store is flat
 
     // --- Iteration (used for config dump in debug reports) --------------
-    enum class EntryType { Unknown, String, Boolean, Integer, Float };
+    enum class EntryType { Unknown, String, Boolean, Integer, Float, StringList };
     bool GetFirstEntry(std::string& key, long& index) const;
     bool GetNextEntry(std::string& key, long& index) const;
     EntryType GetEntryType(const std::string& key) const;
