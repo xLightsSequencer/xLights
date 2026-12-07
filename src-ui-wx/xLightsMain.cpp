@@ -4962,12 +4962,7 @@ std::string xLightsFrame::PackageDebugFiles(bool showDialog)
             break;
         case XLightsConfigAdapter::EntryType::StringList:
             type = "StringList";
-            value.clear();
-            for (const auto& item : config->ReadStringList(key)) {
-                value += value.empty() ? "[" : ", ";
-                value += item;
-            }
-            value += value.empty() ? "[]" : "]";
+            value = nlohmann::json(config->ReadStringList(key)).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             break;
         case XLightsConfigAdapter::EntryType::Unknown:
             type = "Unknown";

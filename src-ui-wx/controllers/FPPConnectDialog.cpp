@@ -1245,8 +1245,8 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
         config->WriteStringList("FPPConnectFailedList", {});
+        config->Flush();
     }
-    config->Flush();
     for (const auto& inst : instances) {
 		inst->faileduploads.clear();
 		inst->ClearUploadedSequences();
@@ -1956,8 +1956,8 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
         auto* config = GetXLightsConfig();
         if (config != nullptr) {
             config->WriteStringList("FPPConnectFailedList", failedUploadsList);
+            config->Flush();
         }
-        config->Flush();
     };
     xLightsFrame* xlframe = _frame;
     // The results list is only worth keeping on screen when FPP Connect itself stays open.
