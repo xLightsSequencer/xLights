@@ -69,3 +69,13 @@ TranslatedProgram TranslateProgram(const std::string& vertexGLSL, const std::str
 bool ValidateRenderPipeline(const std::string& vertexGLSL, const std::string& fragmentGLSL, std::string& error);
 
 } // namespace ShaderTranslate
+
+#ifdef __OBJC__
+@class MTLCompileOptions;
+namespace ShaderTranslate {
+// Options for compiling translated shaders: safe math instead of Metal's
+// default fast math, so a shader that is finite on GL/Vulkan can't go to inf on
+// Metal (see the definition in MetalShaderTranslator.mm).
+MTLCompileOptions* ShaderCompileOptions();
+} // namespace ShaderTranslate
+#endif

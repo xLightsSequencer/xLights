@@ -90,8 +90,11 @@ static CachedShaderProgram buildShaderProgram(const std::string& fragmentSource,
     // not rendering. A user-supplied shader must never be able to do that.
     @try {
         NSError* e = nil;
-        id<MTLLibrary> vlib = [device newLibraryWithSource:[NSString stringWithUTF8String:prog.vertexMSL.c_str()] options:nil error:&e];
-        id<MTLLibrary> flib = [device newLibraryWithSource:[NSString stringWithUTF8String:prog.fragmentMSL.c_str()] options:nil error:&e];
+        // Safe math, so a shader that is finite on GL/Vulkan can't go to inf
+        // here (see ShaderTranslate::ShaderCompileOptions).
+        MTLCompileOptions* opts = ShaderTranslate::ShaderCompileOptions();
+        id<MTLLibrary> vlib = [device newLibraryWithSource:[NSString stringWithUTF8String:prog.vertexMSL.c_str()] options:opts error:&e];
+        id<MTLLibrary> flib = [device newLibraryWithSource:[NSString stringWithUTF8String:prog.fragmentMSL.c_str()] options:opts error:&e];
         id<MTLFunction> vfn = [vlib newFunctionWithName:@"main0"];
         id<MTLFunction> ffn = [flib newFunctionWithName:@"main0"];
         if (vfn == nil || ffn == nil) {

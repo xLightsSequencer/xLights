@@ -109,6 +109,26 @@ bool spirvToMsl(const std::vector<uint32_t>& spirv, bool forIOS, std::string& ms
 
 namespace ShaderTranslate {
 
+// ISF shaders are written for desktop GL. Under Metal's default fast math the
+// compiler may regroup arithmetic and assume no inf/NaN, so a shader that is
+// finite on GL/Vulkan can produce inf on one frame and saturate the whole
+// buffer: Black Cherry Cosmos's `log(1e-6 + fract(sin(TIME) * 4373.11))` does
+// this at TIME = 4.025. Safe math stops that. On macOS 15 / iOS 18 the library
+// functions (sin, log, ...) stay at fast precision, the cheapest setting that
+// fixes it; before that fastMathEnabled = NO also makes them precise.
+MTLCompileOptions* ShaderCompileOptions() {
+    MTLCompileOptions* opts = [[MTLCompileOptions alloc] init];
+    if (@available(macOS 15.0, iOS 18.0, *)) {
+        opts.mathMode = MTLMathModeSafe;
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        opts.fastMathEnabled = NO;
+#pragma clang diagnostic pop
+    }
+    return opts;
+}
+
 std::string ToMSL(const std::string& glsl, Stage stage, bool forIOS, std::string& error) {
     std::lock_guard<std::mutex> lock(sTranslateMutex);
     ensureGlslangInit();
@@ -255,9 +275,10 @@ bool ValidateRenderPipeline(const std::string& vertexGLSL, const std::string& fr
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         if (device == nil) { error = "no Metal device"; return false; }
         NSError* e = nil;
-        id<MTLLibrary> vlib = [device newLibraryWithSource:[NSString stringWithUTF8String:p.vertexMSL.c_str()] options:nil error:&e];
+        MTLCompileOptions* opts = ShaderCompileOptions();
+        id<MTLLibrary> vlib = [device newLibraryWithSource:[NSString stringWithUTF8String:p.vertexMSL.c_str()] options:opts error:&e];
         if (vlib == nil) { error = std::string("vertex lib: ") + (e ? e.localizedDescription.UTF8String : "?"); return false; }
-        id<MTLLibrary> flib = [device newLibraryWithSource:[NSString stringWithUTF8String:p.fragmentMSL.c_str()] options:nil error:&e];
+        id<MTLLibrary> flib = [device newLibraryWithSource:[NSString stringWithUTF8String:p.fragmentMSL.c_str()] options:opts error:&e];
         if (flib == nil) { error = std::string("fragment lib: ") + (e ? e.localizedDescription.UTF8String : "?"); return false; }
         id<MTLFunction> vfn = [vlib newFunctionWithName:@"main0"];
         id<MTLFunction> ffn = [flib newFunctionWithName:@"main0"];
@@ -312,7 +333,7 @@ bool TranslateAndCompile(const std::string& glslFragment, std::string& error) {
         }
         NSError* nsErr = nil;
         id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:msl.c_str()]
-                                                  options:nil
+                                                  options:ShaderCompileOptions()
                                                     error:&nsErr];
         if (lib == nil) {
             error = nsErr ? nsErr.localizedDescription.UTF8String : "MSL compile failed";

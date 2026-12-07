@@ -185,6 +185,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  rendering
     -bug (ryanbuzzanca)          An Average blend layer with a fade no longer flashes the layers below to full
                                  brightness on its last fade-out frame (or dips on its first fade-in frame)
+    -bug (ryanbuzzanca)          macOS/iPad: Shader effects are compiled with safe math instead of fast math, which
+                                 could turn some shaders (e.g. Black Cherry Cosmos) solid for one frame
 
 2026.21  November 24, 2026
 
