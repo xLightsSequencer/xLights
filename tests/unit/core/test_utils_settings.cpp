@@ -276,6 +276,9 @@ TEST_CASE("XLightsSettings string list with missing or other values", "[utils]")
     CHECK(cfg.ReadStringList("n", s.name).empty());
     cfg.WriteBool("b", true, s.name);
     CHECK(cfg.ReadStringList("b", s.name).empty());
+    // Only an array of strings counts as a string list.
+    cfg.WriteStringList("empty", {}, s.name);
+    CHECK(cfg.GetValueType("empty", s.name) == XLightsSettings::ValueType::StringList);
     // What an older version sees when it reads a list as a string: the default.
     cfg.WriteStringList("seqs", { "Intro.xsq" }, s.name);
     CHECK(cfg.ReadString("seqs", "dflt", s.name) == "dflt");
@@ -290,6 +293,7 @@ TEST_CASE("XLightsSettings string list persists as a JSON array", "[utils]") {
     cfg.Load();
     using V = std::vector<std::string>;
     CHECK(cfg.ReadStringList("mixed", "ut_list_file") == V { "a.xsq", "b, c.xsq" });
+    CHECK(cfg.GetValueType("mixed", "ut_list_file") == XLightsSettings::ValueType::Unknown);
     CHECK(cfg.ReadStringList("legacy", "ut_list_file") == V { "x.xsq", "y.xsq" });
 
     cfg.WriteStringList("legacy", cfg.ReadStringList("legacy", "ut_list_file"), "ut_list_file");

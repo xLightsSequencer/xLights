@@ -11,6 +11,7 @@
 #include "XLightsSettings.h"
 #include "../utils/string_utils.h"
 
+#include <algorithm>
 #include <fstream>
 #include <log.h>
 
@@ -279,7 +280,8 @@ XLightsSettings::ValueType XLightsSettings::GetValueType(const std::string& key,
     if (v.is_number_integer()) return ValueType::Integer;
     if (v.is_number_float()) return ValueType::Float;
     if (v.is_string()) return ValueType::String;
-    if (v.is_array()) return ValueType::StringList;
+    if (v.is_array() && std::all_of(v.begin(), v.end(), [](const nlohmann::json& item) { return item.is_string(); }))
+        return ValueType::StringList;
     return ValueType::Unknown;
 }
 
