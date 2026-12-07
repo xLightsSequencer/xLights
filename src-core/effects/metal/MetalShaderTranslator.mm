@@ -109,13 +109,10 @@ bool spirvToMsl(const std::vector<uint32_t>& spirv, bool forIOS, std::string& ms
 
 namespace ShaderTranslate {
 
-// ISF shaders are written for desktop GL. Under Metal's default fast math the
-// compiler may regroup arithmetic and assume no inf/NaN, so a shader that is
-// finite on GL/Vulkan can produce inf on one frame and saturate the whole
-// buffer: Black Cherry Cosmos's `log(1e-6 + fract(sin(TIME) * 4373.11))` does
-// this at TIME = 4.025. Safe math stops that. On macOS 15 / iOS 18 the library
-// functions (sin, log, ...) stay at fast precision, the cheapest setting that
-// fixes it; before that fastMathEnabled = NO also makes them precise.
+// ISF shaders are written for GL's IEEE float math. Fast math lets the compiler
+// regroup arithmetic and assume no inf/NaN, which can turn a finite result into
+// inf. MTLMathModeSafe keeps the library functions at fast precision;
+// fastMathEnabled = NO (before macOS 15 / iOS 18) also makes them precise.
 MTLCompileOptions* ShaderCompileOptions() {
     MTLCompileOptions* opts = [[MTLCompileOptions alloc] init];
     if (@available(macOS 15.0, iOS 18.0, *)) {
