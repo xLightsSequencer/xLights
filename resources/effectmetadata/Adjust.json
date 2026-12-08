@@ -1,5 +1,6 @@
 {
     "effectName": "Adjust",
+    "summary": "Changes the channel values the layers below have already rendered: add or scale them, clamp to a minimum, maximum or range, shift with wrap, or reverse, on every Nth channel of a range. Needs Canvas.",
     "canvasMode": true,
     "properties": [
         {

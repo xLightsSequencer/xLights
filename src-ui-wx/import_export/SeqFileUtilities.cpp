@@ -45,6 +45,7 @@
 #include "import_export/xLightsImportChannelMapDialog.h"
 #include "render/SequenceMedia.h"
 #include "render/SequenceElementCommands.h"
+#include "automation/AutomationConsent.h"
 #include "render/SeqMediaMigration.h"
 #include "media/MediaCompatibility.h"
 #include "media/VideoTranscoder.h"
@@ -1061,6 +1062,9 @@ bool xLightsFrame::CloseSequence()
 
     if (_collab) {
         _collab->EndForClose();
+    }
+    if (_automationConsent) {
+        _automationConsent->SequenceClosed();
     }
 
     // just in case there is still rendering going on

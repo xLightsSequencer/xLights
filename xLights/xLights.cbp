@@ -18,7 +18,7 @@
 					<Add option="-Wall" />
 					<Add option="-g" />
 					<Add option="-std=gnu++20" />
-					<Add option="`wx-config --version=3.3 --cflags`" />
+					<Add option="`wx-config --version=3.4 --cflags`" />
 					<Add option="`pkg-config --cflags gtk+-3.0`" />
 					<Add option="`pkg-config --cflags libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0`" />
@@ -60,7 +60,7 @@
 					<Add option="-lGL -lGLU -lglut -ldl -lX11 -lXrandr -lEGL -lcurl" />
 					<Add option="`pkg-config --libs libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`sdl2-config --libs`" />
-					<Add option="`wx-config --version=3.3 --libs std,media,gl,aui,propgrid`" />
+					<Add option="`wx-config --version=3.4 --libs std,media,gl,aui,propgrid`" />
 					<Add option="`pkg-config --libs gtk+-3.0`" />
 					<Add option="`pkg-config --libs gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --libs lua53`" />
@@ -98,7 +98,7 @@
 					<Add option="-ffast-math" />
 					<Add option="-Wall" />
 					<Add option="-std=gnu++20" />
-					<Add option="`wx-config --version=3.3 --cflags`" />
+					<Add option="`wx-config --version=3.4 --cflags`" />
 					<Add option="`pkg-config --cflags gtk+-3.0`" />
 					<Add option="`pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --cflags libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
@@ -140,7 +140,7 @@
 					<Add option="-lGL -lGLU -lglut -ldl -lX11 -lXrandr -lEGL -lcurl" />
 					<Add option="`pkg-config --libs libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`sdl2-config --libs`" />
-					<Add option="`wx-config --version=3.3 --libs std,media,gl,aui,propgrid`" />
+					<Add option="`wx-config --version=3.4 --libs std,media,gl,aui,propgrid`" />
 					<Add option="`pkg-config --libs gtk+-3.0`" />
 					<Add option="`pkg-config --libs gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --libs lua53`" />
@@ -244,6 +244,8 @@
 		<Unit filename="../src-core/effects/BufferStyles.h" />
 		<Unit filename="../src-core/import_export/AutoMapper.cpp" />
 		<Unit filename="../src-core/import_export/AutoMapper.h" />
+		<Unit filename="../src-core/import_export/XsqImport.cpp" />
+		<Unit filename="../src-core/import_export/XsqImport.h" />
 		<Unit filename="../src-core/import_export/BasicImportMappingNode.h" />
 		<Unit filename="../src-core/import_export/EffectMapper.cpp" />
 		<Unit filename="../src-core/import_export/EffectMapper.h" />
@@ -829,6 +831,11 @@
 		<Unit filename="../src-ui-wx/ai/WxServiceSettingsStore.h" />
 		<Unit filename="../src-ui-wx/automation/PythonRunner.cpp" />
 		<Unit filename="../src-ui-wx/automation/PythonRunner.h" />
+		<Unit filename="../src-ui-wx/automation/AutomationAgentBar.cpp" />
+		<Unit filename="../src-ui-wx/automation/AutomationAgentBar.h" />
+		<Unit filename="../src-ui-wx/automation/AutomationConsent.cpp" />
+		<Unit filename="../src-ui-wx/automation/AutomationConsent.h" />
+		<Unit filename="../src-ui-wx/automation/AutomationRequestCaller.h" />
 		<Unit filename="../src-ui-wx/automation/LuaRunner.cpp" />
 		<Unit filename="../src-ui-wx/automation/LuaRunner.h" />
 		<Unit filename="../src-ui-wx/automation/automation.cpp" />
@@ -919,6 +926,7 @@
 		<Unit filename="../src-core/effects/DuplicateEffect.h" />
 		<Unit filename="../src-core/effects/EffectManager.cpp" />
 		<Unit filename="../src-core/effects/EffectManager.h" />
+		<Unit filename="../src-core/effects/EffectMetadataKeys.h" />
 		<Unit filename="../src-ui-wx/effectpanels/EffectIconCache.cpp" />
 		<Unit filename="../src-ui-wx/effectpanels/EffectIconCache.h" />
 		<Unit filename="../src-ui-wx/effectpanels/EffectPanelUtils.cpp" />
@@ -1305,6 +1313,20 @@
 		<Unit filename="../src-core/models/DMX/DmxFloodlight.h" />
 		<Unit filename="../src-core/models/DMX/DmxGeneral.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxGeneral.h" />
+		<Unit filename="../src-core/models/DMX/DmxColdSpark.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxColdSpark.h" />
+		<Unit filename="../src-core/models/DMX/DmxEmitter.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxEmitter.h" />
+		<Unit filename="../src-core/models/DMX/DmxFlame.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxFlame.h" />
+		<Unit filename="../src-core/models/DMX/DmxCO2.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxCO2.h" />
+		<Unit filename="../src-core/models/DMX/DmxSmoke.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxSmoke.h" />
+		<Unit filename="../src-core/models/DMX/DmxFountain.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxFountain.h" />
+		<Unit filename="../src-core/models/DMX/EmitterPhysics.cpp" />
+		<Unit filename="../src-core/models/DMX/EmitterPhysics.h" />
 		<Unit filename="../src-core/models/DMX/DmxImage.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxImage.h" />
 		<Unit filename="../src-core/models/DMX/DmxModel.cpp" />
@@ -1577,6 +1599,46 @@
 		<Unit filename="../src-core/render/SequenceEditCapture.h" />
 		<Unit filename="../src-core/render/SequenceBulkEdits.cpp" />
 		<Unit filename="../src-core/render/SequenceBulkEdits.h" />
+		<Unit filename="../src-core/render/SeqAutomation.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationTiming.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationBatch.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayers.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationQuery.cpp" />
+		<Unit filename="../src-core/render/AutomationCaller.cpp" />
+		<Unit filename="../src-core/render/AutomationCaller.h" />
+		<Unit filename="../src-core/render/AutomationHttp.cpp" />
+		<Unit filename="../src-core/render/AutomationHttp.h" />
+		<Unit filename="../src-core/render/AutomationService.cpp" />
+		<Unit filename="../src-core/render/AutomationService.h" />
+		<Unit filename="../src-core/render/LayoutRaster.cpp" />
+		<Unit filename="../src-core/render/LayoutRaster.h" />
+		<Unit filename="../src-core/render/SeqAutomationRender.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationSongStructure.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationSplice.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationAgentCommands.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationAgents.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationAgents.h" />
+		<Unit filename="../src-core/render/SeqAutomationApp.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationAudio.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationMedia.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationRows.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationCopy.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationMisc.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationImport.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationEffectMeta.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationModelMeta.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayout.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayoutLocation.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayoutModels.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayoutObjects.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayoutWiring.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayoutSubModels.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationConsent.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationConsentCommands.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationConsent.h" />
+		<Unit filename="../src-core/render/SeqAutomation.h" />
+		<Unit filename="../src-core/render/SeqAutomationInternal.h" />
+		<Unit filename="../src-core/render/SeqAutomationModelMeta.h" />
 		<Unit filename="../src-ui-wx/sequencer/Waveform.cpp" />
 		<Unit filename="../src-ui-wx/sequencer/Waveform.h" />
 		<Unit filename="../src-ui-wx/sequencer/tabSequencer.cpp" />
@@ -1658,6 +1720,18 @@
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxGeneralPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxGeneralPropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxColdSparkPropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxColdSparkPropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxEmitterPropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxEmitterPropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFlamePropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFlamePropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxSmokePropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxSmokePropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxCO2PropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxCO2PropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFountainPropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFountainPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFloodlightPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxFloodlightPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxMovingHeadPropertyAdapter.cpp" />

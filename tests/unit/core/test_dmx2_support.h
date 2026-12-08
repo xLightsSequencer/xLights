@@ -63,10 +63,24 @@ struct RecIndexedAcc : xlVertexIndexedColorAccumulator {
     void SetVertex(uint32_t, uint32_t) override {}
 };
 
+struct RecTexVertex {
+    float x, y, z, u, v;
+};
+
 struct RecTexAcc : xlVertexTextureAccumulator {
     uint32_t n = 0;
-    void AddVertex(float, float, float, float, float) override { ++n; }
+    std::vector<RecTexVertex> v;
+    void AddVertex(float x, float y, float z, float u, float w) override {
+        ++n;
+        v.push_back({ x, y, z, u, w });
+    }
     uint32_t getCount() override { return n; }
+};
+
+struct ProcDraw {
+    xlProceduralKind kind;
+    xlProceduralParams params;
+    std::vector<RecTexVertex> verts;
 };
 
 struct NullTexture : xlTexture {
@@ -102,6 +116,10 @@ struct FakeContext : xlGraphicsContext {
     std::vector<RangeDraw> triangles;
     std::vector<RangeDraw> lines;
     std::vector<std::string> loadedMeshes;
+    // Procedural programs: off unless a test turns them on.
+    bool procedural = false;
+    std::vector<ProcDraw> procs;
+    int pointDraws = 0;
     glm::mat4 lastApplied{ 1.0f };
     int pushes = 0;
     int pops = 0;
@@ -157,7 +175,20 @@ struct FakeContext : xlGraphicsContext {
     xlGraphicsContext* drawLineStrip(xlVertexColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawTriangles(xlVertexColorAccumulator* a, int s, int c) override { triangles.push_back({ a, s, c }); return this; }
     xlGraphicsContext* drawTriangleStrip(xlVertexColorAccumulator*, int, int) override { return this; }
-    xlGraphicsContext* drawPoints(xlVertexColorAccumulator*, float, bool, int, int) override { return this; }
+    xlGraphicsContext* drawPoints(xlVertexColorAccumulator*, float, bool, int, int) override {
+        ++pointDraws;
+        return this;
+    }
+    bool supportsProcedural(xlProceduralKind) const override { return procedural; }
+    xlGraphicsContext* drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator* vac, const xlProceduralParams& params, int start, int count) override {
+        auto* acc = static_cast<RecTexAcc*>(vac);
+        ProcDraw d{ kind, params, {} };
+        for (int i = start; i < start + count && i < (int)acc->v.size(); ++i) {
+            d.verts.push_back(acc->v[i]);
+        }
+        procs.push_back(d);
+        return this;
+    }
     xlGraphicsContext* drawLines(xlVertexIndexedColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawLineStrip(xlVertexIndexedColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawTriangles(xlVertexIndexedColorAccumulator*, int, int) override { return this; }

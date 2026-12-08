@@ -266,12 +266,10 @@ void CustomModel::DisplayEffectOnWindow(IModelPreview* preview, double pointSize
 bool CustomModel::CleanupFileLocations(RenderContext* ctx)
 {
     bool rc = false;
-    if (FileExists(_custom_background)) {
-        if (!ctx->IsInShowFolder(_custom_background)) {
-            _custom_background = ctx->MoveToShowFolder(_custom_background, std::string(1, std::filesystem::path::preferred_separator) + "Images");
-            Setup();
-            rc = true;
-        }
+    if (!ctx->IsInShowFolder(_custom_background) && FileExists(_custom_background)) {
+        _custom_background = ctx->MoveToShowFolder(_custom_background, std::string(1, std::filesystem::path::preferred_separator) + "Images");
+        Setup();
+        rc = true;
     }
 
     return Model::CleanupFileLocations(ctx) || rc;

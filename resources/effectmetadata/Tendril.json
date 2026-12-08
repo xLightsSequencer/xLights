@@ -1,5 +1,6 @@
 {
     "effectName": "Tendril",
+    "summary": "A springy tendril whose head follows a path (circle, square, zig-zag, music and more) with a trailing body, drawn as a line in the palette colours.",
     "properties": [
         {
             "id": "Tendril_Movement",

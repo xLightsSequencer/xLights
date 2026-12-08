@@ -490,6 +490,9 @@ LOR_CASE("ripple", "ripple", "circle,21,47,46,50,0,0,37,False,50",
          CHECK(c.name == "Ripple"); HAS(c, "E_CHOICE_Ripple_Object_To_Draw=Circle"); HAS(c, "E_CHOICE_Ripple_Movement=Explode"); HAS(c, "E_SLIDER_Ripple_Thickness=47");
          HAS(c, "E_TEXTCTRL_Ripple_Cycles=");)
 LOR_CASE("ripple implode", "ripple", "square,1,5,1,1,-50,50,0,True,0", HAS(c, "Ripple_Object_To_Draw=Square"); HAS(c, "Ripple_Movement=Implode"); HAS(c, "Ripple_Cycles=1");)
+// LOR's repeat count 1-20 becomes 1-30 real cycles (E_TEXTCTRL_Ripple_Cycles is not the slider's x10 raw value)
+LOR_CASE("ripple repeat count maps to real cycles", "ripple", "circle,20,13,20,0,0,0,60,False,50",
+         HAS(c, "E_TEXTCTRL_Ripple_Cycles=30.0,"); HASNOT(c, "Ripple_Cycles=300");)
 LOR_CASE("ripple short params", "ripple", "circle", HAS(c, "Ripple_Thickness=0"); HAS(c, "Ripple_Movement=Explode");)
 LOR_CASE("ripple two word object", "ripple", "star shape,1,1,1,1,0,0,0,False,0", HAS(c, "Ripple_Object_To_Draw=Star Shape");)
 

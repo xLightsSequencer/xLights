@@ -1,5 +1,6 @@
 {
     "effectName": "Video",
+    "summary": "Plays a video file on the model from a start time, at its own speed or stretched or looped to fit the effect, scaled to the model (optionally keeping its aspect ratio).",
     "properties": [
         {
             "id": "SynchroniseWithAudio",
@@ -16,7 +17,17 @@
             "description": "Video file selection: Select / Clear buttons, animated preview thumbnail, filename label, computed video duration, and a 'Match Effect To Video Duration' button.",
             "type": "string",
             "controlType": "custom",
-            "default": ""
+            "default": "",
+            "serializedSettings": [
+                {
+                    "key": "E_FILEPICKERCTRL_Video_Filename",
+                    "label": "Video file",
+                    "type": "file",
+                    "control": "filepicker",
+                    "default": "",
+                    "description": "The video to play, as a path in the show or a media folder."
+                }
+            ]
         },
         {
             "id": "Video_Starttime",
@@ -35,7 +46,8 @@
             "description": "Read-only display of the picked video's total duration plus a 'Match Effect To Video Duration' button that resizes the effect on the timeline to match.",
             "type": "string",
             "controlType": "custom",
-            "default": ""
+            "default": "",
+            "serializedSettings": []
         },
         {
             "id": "Video_DurationTreatment",
@@ -127,7 +139,27 @@
             "description": "Transparent Black checkbox with an inline brightness threshold slider (0-300). When enabled, video pixels below the threshold are keyed out as transparent.",
             "type": "string",
             "controlType": "custom",
-            "default": ""
+            "default": "",
+            "serializedSettings": [
+                {
+                    "key": "E_CHECKBOX_Video_TransparentBlack",
+                    "label": "Transparent Black",
+                    "type": "bool",
+                    "control": "checkbox",
+                    "default": 0,
+                    "description": "1 = video pixels at or below E_TEXTCTRL_Video_TransparentBlack brightness are transparent."
+                },
+                {
+                    "key": "E_TEXTCTRL_Video_TransparentBlack",
+                    "label": "Transparent Black level",
+                    "type": "int",
+                    "control": "slider",
+                    "min": 0,
+                    "max": 300,
+                    "default": 0,
+                    "description": "Brightness threshold (0-300) for Transparent Black."
+                }
+            ]
         },
         {
             "id": "SampleSpacing",

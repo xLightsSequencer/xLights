@@ -130,6 +130,24 @@ TEST_CASE("FixFile uses additional media directories", "[utils]") {
     CHECK(SamePath(r, media.path / "song.png"));
 }
 
+TEST_CASE("FixFile caches results per search directory", "[utils]") {
+    TempDir show;
+    const fs::path a = show.path / "seqs" / "a" / "x";
+    const fs::path b = show.path / "seqs" / "b" / "x";
+    MakeFile(a / "layer.iseq");
+    MakeFile(b / "layer.iseq");
+    MakeFile(show.path / "root.iseq");
+    FixFileScope scope(show.path.string());
+
+    // A hit for one directory must not answer a lookup from another.
+    CHECK(SamePath(FileUtils::FixFile(a.string(), "layer.iseq"), a / "layer.iseq"));
+    CHECK(SamePath(FileUtils::FixFile(b.string(), "layer.iseq"), b / "layer.iseq"));
+
+    // Nor may a miss: not under a, but in the show dir.
+    CHECK(FileUtils::FixFile(a.string(), "root.iseq") == "root.iseq");
+    CHECK(SamePath(FileUtils::FixFile(show.path.string(), "root.iseq"), show.path / "root.iseq"));
+}
+
 TEST_CASE("FixFile returns the input when nothing matches", "[utils]") {
     TempDir d;
     FixFileScope scope(d.path.string());

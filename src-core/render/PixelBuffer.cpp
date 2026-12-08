@@ -39,6 +39,17 @@
 #endif
 
 namespace {
+    // A one-frame effect starts and ends on the same period; its progress is 0, not 0/0.
+    float EffectProgress(const RenderBuffer& buffer, int EffectPeriod, int& effStartPer) {
+        int effEndPer;
+        buffer.GetEffectPeriods(effStartPer, effEndPer);
+        float offset = 0.0f;
+        if (effEndPer != effStartPer) {
+            offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
+        }
+        return std::min(offset, 1.0f);
+    }
+
     template<class T>
     T CLAMP(const T& lo, const T& val, const T& hi) {
         return std::min(hi, std::max(lo, val));
@@ -1051,7 +1062,10 @@ void PixelBufferClass::InitPerModelBuffers(const ModelGroup& model, int layer, i
         RenderBuffer* buf = new RenderBuffer(renderContext, this, m);
         buf->SetLayerIndex(layer);
         buf->SetFrameTimeInMs(timing);
-        m->InitRenderBufferNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        m->InitGroupMemberNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        if (m->GetGroupHeadCount() > 0) {
+            buf->dmx_buffer = false;
+        }
         buf->InitBuffer(buf->BufferHt, buf->BufferWi, "None");
         GPURenderUtils::setupRenderBuffer(this, buf, layer);
         buf->perModelIndex = layers[layer]->shallowModelBuffers.size();
@@ -1070,7 +1084,10 @@ void PixelBufferClass::InitPerModelBuffersDeep(const ModelGroup& model, int laye
         RenderBuffer* buf = new RenderBuffer(renderContext, this, m);
         buf->SetLayerIndex(layer);
         buf->SetFrameTimeInMs(timing);
-        m->InitRenderBufferNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        m->InitGroupMemberNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        if (m->GetGroupHeadCount() > 0) {
+            buf->dmx_buffer = false;
+        }
         buf->InitBuffer(buf->BufferHt, buf->BufferWi, "None");
         GPURenderUtils::setupRenderBuffer(this, buf, layer);
         buf->perModelIndex = layers[layer]->deepModelBuffers.size();
@@ -1204,6 +1221,7 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
     static const int n = 0; // increase to change the curve of the crossfade
 
     LayerInfo* layer = layers[layerNum];
+    const xlColor unfaded = fg; // Average fades the layer's weight, not its colour
     if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0) {
         // need to fade the first here as we're not mixing anything
         HSVValue hsv0 = fg.asHSV();
@@ -1360,8 +1378,15 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
         // only average when both colors are non-black
         if (bg == xlBLACK || bg.alpha == 0) {
             bg = fg;
-        } else if (fg != xlBLACK && fg.alpha != 0) {
-            bg.Set((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2, (fg.Blue() + bg.Blue()) / 2, (fg.alpha + bg.alpha) / 2);
+        } else if (unfaded != xlBLACK && unfaded.alpha != 0) {
+            // a layer drawn with its own alpha channel is not faded
+            if (layer->buffer.allowAlpha || layer->fadeFactor == 1.0) {
+                bg.Set((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2, (fg.Blue() + bg.Blue()) / 2, (fg.alpha + bg.alpha) / 2);
+            } else {
+                const float w = 0.5f * (float)layer->fadeFactor;
+                auto mix = [w](int f, int b) { return (uint8_t)(b + (f - b) * w + 0.5f); };
+                bg.Set(mix(unfaded.red, bg.red), mix(unfaded.green, bg.green), mix(unfaded.blue, bg.blue), mix(unfaded.alpha, bg.alpha));
+            }
         }
         break;
     case MixTypes::Mix_BottomTop:
@@ -2309,6 +2334,7 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
             inf->buffer.Nodes.clear();
             model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
         }
+        inf->buffer.dmx_buffer = model->IsDmxBufferStyle(tt);
 
         ComputeSubBuffer(subBuffer, inf->buffer.Nodes,
                          inf->BufferWi, inf->BufferHt,
@@ -2366,7 +2392,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
                         std::string ntype = "Default"; // type.substr(10, type.length() - 10);
                         int bw, bh;
                         it->Nodes.clear();
-                        (*it_m)->InitRenderBufferNodes(ntype, camera, transform, it->Nodes, bw, bh, 0);
+                        (*it_m)->InitGroupMemberNodes(ntype, camera, transform, it->Nodes, bw, bh, 0);
+                        if ((*it_m)->GetGroupHeadCount() > 0) {
+                            it->dmx_buffer = false;
+                        }
                         if (bw == 0)
                             bw = 1; // zero sized buffers are a problem
                         if (bh == 0)
@@ -2388,7 +2417,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
                         if ((size_t)cnt < gp->ActiveModels().size()) {
                             Model *m = gp->ActiveModels()[cnt];
                             if (m) {
-                                m->InitRenderBufferNodes(type, camera, transform, it->Nodes, bw, bh, 0);
+                                m->InitGroupMemberNodes(type, camera, transform, it->Nodes, bw, bh, 0);
+                                if (m->GetGroupHeadCount() > 0) {
+                                    it->dmx_buffer = false;
+                                }
                             }
                         }
                         if (bw == 0)
@@ -3174,13 +3206,8 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
 
     LayerInfo* inf = layers[layer];
 
-    int effStartPer, effEndPer;
-    inf->buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = 0.0;
-    if (effEndPer != effStartPer) {
-        offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
-    }
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(inf->buffer, EffectPeriod, effStartPer);
 
     if (!inf->subBufferSpec.IsParsed()) {
         inf->subBufferSpec.Parse(inf->subBuffer);
@@ -3236,13 +3263,8 @@ void PixelBufferClass::HandleLayerBlurZoom(int EffectPeriod, int layer) {
     if (IsRenderingDisabled(layer)) {
         return;
     }
-    int effStartPer, effEndPer;
-    layers[layer]->buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = 0.0f;
-    if (effEndPer != effStartPer) {
-        offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
-    }
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(layers[layer]->buffer, EffectPeriod, effStartPer);
 
     if (layers[layer]->freezeAfterFrame > EffectPeriod - effStartPer) {
         // do gausian blur
@@ -4137,10 +4159,8 @@ void PixelBufferClass::LayerInfo::calculateMask(const std::string& type, bool mo
 }
 
 void PixelBufferClass::LayerInfo::calculateColorAdjust(int EffectPeriod, ColorAdjust& adjust) {
-    int effStartPer, effEndPer;
-    buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = ((float)(EffectPeriod - effStartPer)) / ((float)(effEndPer - effStartPer));
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(buffer, EffectPeriod, effStartPer);
 
     if (HueAdjustValueCurve.IsActive()) {
         adjust.hueAdjust = HueAdjustValueCurve.GetOutputValueAt(offset, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()) / 100.0;
@@ -4169,10 +4189,8 @@ void PixelBufferClass::LayerInfo::calculateColorAdjust(int EffectPeriod, ColorAd
 }
 
 void PixelBufferClass::LayerInfo::calculateNodeOutputParams(int EffectPeriod) {
-    int effStartPer, effEndPer;
-    buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = ((float)(EffectPeriod - effStartPer)) / ((float)(effEndPer - effStartPer));
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(buffer, EffectPeriod, effStartPer);
 
     ColorAdjust adjust;
     calculateColorAdjust(EffectPeriod, adjust);

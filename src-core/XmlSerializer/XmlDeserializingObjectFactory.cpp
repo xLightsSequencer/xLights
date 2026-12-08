@@ -85,17 +85,16 @@ void XmlDeserializingObjectFactory::DeserializeTerrainScreenLocationAttributes(V
     // into TerrainScreenLocation::UpdateSize -> Init, which crashes when it
     // tries to size mPos from it.
     if (spacing < 1) spacing = 1;
-    if (width < 0) width = 0;
-    if (depth < 0) depth = 0;
+    width = std::clamp(width, 0, 100000);
+    depth = std::clamp(depth, 0, 100000);
     int num_points_wide = std::max(1, width / spacing + 1);
     int num_points_deep = std::max(1, depth / spacing + 1);
-    int num_points = num_points_wide * num_points_deep;
-    static constexpr int MAX_TERRAIN_POINTS = 1000000;
-    if (num_points > MAX_TERRAIN_POINTS || num_points < 1) {
+    static constexpr long long MAX_TERRAIN_POINTS = 1000000;
+    if ((long long)num_points_wide * num_points_deep > MAX_TERRAIN_POINTS) {
         num_points_wide = 41;
         num_points_deep = 21;
-        num_points = num_points_wide * num_points_deep;
     }
+    const int num_points = num_points_wide * num_points_deep;
     TerrainScreenLocation& screenLoc = dynamic_cast<TerrainScreenLocation&>(object->GetBaseObjectScreenLocation());
     screenLoc.UpdateSize(num_points_wide, num_points_deep, num_points);
     screenLoc.SetDataFromString(node.attribute(XmlNodeKeys::PointDataAttribute).as_string());

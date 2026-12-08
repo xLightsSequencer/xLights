@@ -20,6 +20,10 @@
 //    GL-compatible overloads (negative base + integral exponent uses
 //    pow(|x|, y) with the sign of an odd power).
 //
+//  - log(eps + x) with a small literal eps relies on the add surviving; fast
+//    math (Metal) can regroup it away and give log(0) = -inf. Rewrites it to
+//    log(max(eps + x, eps)), which is unchanged wherever the add survives.
+//
 //  - GL drivers zero-initialize shader locals and shaders read
 //    declared-but-unassigned variables (e.g. `float i,g,d=1.;`). Strict
 //    backends get garbage/NaN -> black. Adds explicit zero initializers to

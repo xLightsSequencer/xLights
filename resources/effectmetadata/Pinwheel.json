@@ -1,5 +1,6 @@
 {
     "effectName": "Pinwheel",
+    "summary": "Spinning pinwheel arms radiating from a centre point, each in the next palette colour, with adjustable twist, thickness and speed.",
     "properties": [
         {
             "id": "Pinwheel_Arms",

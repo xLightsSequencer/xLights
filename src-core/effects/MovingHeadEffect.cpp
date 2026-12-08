@@ -127,6 +127,7 @@ void MovingHeadEffect::RemapSingleFixtureSettings(SettingsMap& settings, const M
 bool MovingHeadEffect::needToAdjustSettings(const std::string& version)
 {
     if (IsVersionOlder("2026.18", version)) return true;
+    if (IsVersionOlder("2026.23", version)) return true;
     return RenderableEffect::needToAdjustSettings(version);
 }
 
@@ -135,6 +136,7 @@ void MovingHeadEffect::adjustSettings(const std::string& version, Effect* effect
     RenderableEffect::adjustSettings(version, effect, removeDefaults);
 
     if (effect == nullptr) return;
+    MigrateSliderKeys(effect->GetSettings());
     auto* layer = effect->GetParentEffectLayer();
     if (layer == nullptr) return;
     auto* element = layer->GetParentElement();
@@ -144,6 +146,22 @@ void MovingHeadEffect::adjustSettings(const std::string& version, Effect* effect
     if (ctx == nullptr) return;
     const Model* model = ctx->GetModel(element->GetModelName());
     RemapSingleFixtureSettings(effect->GetSettings(), model);
+}
+
+// The iPad used to save the divisor-10 position sliders as E_TEXTCTRL_MH<id> (raw integers, the same units
+// as the desktop panel's E_SLIDER_MH<id>).
+void MovingHeadEffect::MigrateSliderKeys(SettingsMap& settings)
+{
+    for (const char* id : { "Pan", "Tilt", "PanOffset", "TiltOffset", "Cycles", "PathScale", "TimeOffset" }) {
+        const std::string oldKey = std::string("E_TEXTCTRL_MH") + id;
+        if (!settings.Contains(oldKey)) continue;
+        const std::string newKey = std::string("E_SLIDER_MH") + id;
+        if (!settings.Contains(newKey)) {
+            const std::string v = settings.Get(oldKey, "");
+            settings[newKey] = v;
+        }
+        settings.erase(oldKey);
+    }
 }
 
 void MovingHeadEffect::RenameTimingTrack(std::string oldname, std::string newname, Effect* effect)

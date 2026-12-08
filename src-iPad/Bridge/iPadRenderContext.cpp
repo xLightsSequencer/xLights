@@ -60,6 +60,8 @@
 #include "utils/CachedFileDownloader.h"
 #include <globals.h>
 #include <log.h>
+#include "collab/CollabLayout.h"
+#include "render/SeqAutomation.h"
 
 #include <algorithm>
 #include <atomic>
@@ -206,6 +208,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
     fseqDirectory = showDir; // iPad writes the fseq into the show folder
     // Memory is rebuilt from the files below.
     _layoutDirt.ClearAll();
+    _layoutUndoStack.clear();
     mediaDirectories.clear();
 
     if (!ObtainAccessToURL(showDir, false)) {
@@ -454,6 +457,7 @@ void iPadRenderContext::LoadLayoutSettings(pugi::xml_node settingsNode) {
     _backgroundAlpha = 100;
     _scaleBackgroundImage = false;
     if (!settingsNode) return;
+    LayoutRecordPatch::RepairSettingsBackground(settingsNode);
     for (auto s = settingsNode.first_child(); s; s = s.next_sibling()) {
         std::string name = s.name();
         const char* v = s.attribute("value").as_string();
@@ -1402,6 +1406,8 @@ bool iPadRenderContext::PatchLayoutDocument(pugi::xml_document& doc) {
         }
     }
 
+    // A file an earlier build saved with the background on <settings> itself.
+    LayoutRecordPatch::RepairSettingsBackground(root.child("settings"));
     for (const auto& grpName : _layoutDirt.Backgrounds()) {
         std::string bgPath;
         int bri, alpha;
@@ -1427,39 +1433,7 @@ bool iPadRenderContext::PatchLayoutDocument(pugi::xml_document& doc) {
             scale  = src->scaleBackgroundImage;
         }
 
-        pugi::xml_node target;
-        if (grpName == "Default") {
-            target = root.child("settings");
-            if (!target) target = root.append_child("settings");
-        } else {
-            auto layoutGroupsNode = root.child("layoutGroups");
-            if (!layoutGroupsNode) {
-                layoutGroupsNode = root.append_child("layoutGroups");
-            }
-            for (auto n = layoutGroupsNode.first_child(); n; n = n.next_sibling()) {
-                if (std::string_view(n.name()) != "layoutGroup") continue;
-                if (grpName == n.attribute("name").as_string()) {
-                    target = n;
-                    break;
-                }
-            }
-            if (!target) {
-                target = layoutGroupsNode.append_child("layoutGroup");
-                target.append_attribute("name") = grpName.c_str();
-            }
-        }
-        auto patch = [&](const char* k, const std::string& v) {
-            if (target.attribute(k)) target.remove_attribute(k);
-            if (!v.empty()) target.append_attribute(k) = v.c_str();
-        };
-        auto patchInt = [&](const char* k, int v) {
-            if (target.attribute(k)) target.remove_attribute(k);
-            target.append_attribute(k) = v;
-        };
-        patch("backgroundImage", FileUtils::MakeRelativeFileOrOriginal(bgPath));
-        patchInt("backgroundBrightness", bri);
-        patchInt("backgroundAlpha", alpha);
-        patchInt("scaleImage", scale ? 1 : 0);
+        LayoutRecordPatch::WriteBackground(root, grpName, { FileUtils::MakeRelativeFileOrOriginal(bgPath), bri, alpha, scale });
     }
 
     if (_layoutDirt.Views()) {
@@ -1908,6 +1882,26 @@ void iPadRenderContext::PushLayoutUndoStep(LayoutUndoStep&& step) {
     while (_layoutUndoStack.size() > kLayoutUndoMaxDepth) {
         _layoutUndoStack.pop_front();
     }
+    // A LayoutFiles step holds four copies of the layout; keep the newest
+    // step regardless, and drop the oldest of the rest past the byte cap.
+    auto layoutFileBytes = [](const LayoutUndoStep& st) {
+        size_t n = 0;
+        for (const auto& e : st) {
+            if (e.target == UndoTarget::LayoutFiles) n += e.rgbEffects.size() + e.networks.size() + e.afterRgbEffects.size() + e.afterNetworks.size();
+        }
+        return n;
+    };
+    size_t total = 0;
+    for (const auto& st : _layoutUndoStack) total += layoutFileBytes(st);
+    for (auto it = _layoutUndoStack.begin(); total > kLayoutUndoMaxFileBytes && it + 1 != _layoutUndoStack.end();) {
+        const size_t b = layoutFileBytes(*it);
+        if (b == 0) {
+            ++it;
+            continue;
+        }
+        total -= b;
+        it = _layoutUndoStack.erase(it);
+    }
 }
 
 void iPadRenderContext::PushLayoutUndoSnapshotForModel(const std::string& modelName) {
@@ -1996,10 +1990,33 @@ void iPadRenderContext::PushTerrainHeightmapUndoSnapshot(const std::string& terr
     PushLayoutUndoStep({ std::move(e) });
 }
 
+void iPadRenderContext::PushLayoutFilesUndo(const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) {
+    LayoutUndoEntry e;
+    e.target = UndoTarget::LayoutFiles;
+    e.rgbEffects = before.rgbEffects;
+    e.networks = before.networks;
+    e.afterRgbEffects = after.rgbEffects;
+    e.sharedNetworks = before.networks == after.networks;
+    if (!e.sharedNetworks) e.afterNetworks = after.networks;
+    PushLayoutUndoStep({ std::move(e) });
+}
+
 bool iPadRenderContext::UndoLastLayoutChange() {
+    _layoutUndoMessage.clear();
+    _layoutUndoNeverApplies = false;
     if (_layoutUndoStack.empty()) return false;
     LayoutUndoStep step = std::move(_layoutUndoStack.back());
     _layoutUndoStack.pop_back();
+    if (step.size() == 1 && step.front().target == UndoTarget::LayoutFiles) {
+        // The apply can wait for a render or a gesture; keep the step so
+        // the user can try again. A step that can never apply is dropped, or
+        // it would block every older step.
+        if (!ApplyLayoutUndoEntry(step.front())) {
+            if (!_layoutUndoNeverApplies) _layoutUndoStack.push_back(std::move(step));
+            return false;
+        }
+        return true;
+    }
     bool applied = false;
     for (const auto& e : step) {
         applied = ApplyLayoutUndoEntry(e) || applied;
@@ -2070,6 +2087,32 @@ bool iPadRenderContext::ApplyLayoutUndoEntry(const LayoutUndoEntry& e) {
         terrain->IncrementChangeCount();
         terrain->ReloadModel();
         MarkLayoutViewObjectDirty(e.modelName);
+        return true;
+    }
+    case UndoTarget::LayoutFiles: {
+        Collab::LayoutFiles now, target;
+        if (!SerializeLayoutFiles(now.rgbEffects, now.networks)) {
+            _layoutUndoMessage = "The layout can't be changed right now. Try again.";
+            return false;
+        }
+        std::string why;
+        if (!LayoutUndoTarget({ e.rgbEffects, e.networks }, { e.afterRgbEffects, e.sharedNetworks ? e.networks : e.afterNetworks }, now, target, why)) {
+            spdlog::warn("Layout undo: {}", why);
+            _layoutUndoMessage = "That change can't be undone, and was dropped from the undo list: " + why;
+            _layoutUndoNeverApplies = true;
+            return false;
+        }
+        if (const auto lost = LayoutUndoModelsWithEffects(now, target, GetSequenceElements()); !lost.empty()) {
+            spdlog::warn("Layout undo refused: it would remove {} model(s) that have effects in the open sequence (first: '{}')", lost.size(), lost.front());
+            _layoutUndoMessage = "Undoing that would remove '" + lost.front() + "' and its effects from the open sequence. Delete the effects first.";
+            return false;
+        }
+        ShowMergeApply::LayoutChanges changes;
+        if (!ApplyLiveLayout(now.rgbEffects, target.rgbEffects, now.rgbEffects != target.rgbEffects, target.networks,
+                             now.networks != target.networks, changes)) {
+            _layoutUndoMessage = "The layout can't be changed right now. Try again.";
+            return false;
+        }
         return true;
     }
     }

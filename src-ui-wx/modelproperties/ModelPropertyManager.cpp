@@ -30,6 +30,11 @@
 #include "adapters/PolyLinePropertyAdapter.h"
 #include "adapters/MultiPointPropertyAdapter.h"
 #include "adapters/DmxPropertyAdapter.h"
+#include "adapters/DmxFountainPropertyAdapter.h"
+#include "adapters/DmxColdSparkPropertyAdapter.h"
+#include "adapters/DmxFlamePropertyAdapter.h"
+#include "adapters/DmxSmokePropertyAdapter.h"
+#include "adapters/DmxCO2PropertyAdapter.h"
 #include "adapters/DmxGeneralPropertyAdapter.h"
 #include "adapters/DmxFloodlightPropertyAdapter.h"
 #include "adapters/DmxMovingHeadPropertyAdapter.h"
@@ -85,6 +90,16 @@ std::unique_ptr<ModelPropertyAdapter> ModelPropertyManager::CreateAdapter(Model&
         case DisplayAsType::DmxFloodArea:
         case DisplayAsType::DmxFloodlight:
             return std::make_unique<DmxFloodlightPropertyAdapter>(model);
+        case DisplayAsType::DmxFountain:
+            return std::make_unique<DmxFountainPropertyAdapter>(model);
+        case DisplayAsType::DmxColdSpark:
+            return std::make_unique<DmxColdSparkPropertyAdapter>(model);
+        case DisplayAsType::DmxFlame:
+            return std::make_unique<DmxFlamePropertyAdapter>(model);
+        case DisplayAsType::DmxCO2:
+            return std::make_unique<DmxCO2PropertyAdapter>(model);
+        case DisplayAsType::DmxSmoke:
+            return std::make_unique<DmxSmokePropertyAdapter>(model);
         case DisplayAsType::DmxGeneral:
             return std::make_unique<DmxGeneralPropertyAdapter>(model);
         case DisplayAsType::DmxMovingHead:

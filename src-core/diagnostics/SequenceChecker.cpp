@@ -23,6 +23,7 @@
 #include "effects/FacesEffect.h"
 #include "effects/RenderableEffect.h"
 #include "effects/StateEffect.h"
+#include "models/DMX/DmxEmitter.h"
 #include "models/DMX/DmxMovingHeadComm.h"
 #include "models/DisplayAsType.h"
 #include "models/Model.h"
@@ -40,6 +41,7 @@
 #include "render/EffectLayer.h"
 #include "render/Element.h"
 #include "render/RenderUtils.h"
+#include "render/SequenceData.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
 #include "utils/ExternalHooks.h"
@@ -1574,8 +1576,49 @@ void SequenceChecker::CheckElement(Element* e, CheckSequenceReport& report,
     }
 }
 
+void SequenceChecker::RunEmitterTimingChecks(CheckSequenceReport& report) {
+    std::vector<const DmxEmitter*> emitters;
+    for (const auto& it : _models) {
+        if (const auto* e = dynamic_cast<const DmxEmitter*>(it.second)) {
+            emitters.push_back(e);
+        }
+    }
+    if (emitters.empty()) {
+        return;
+    }
+    if (_seqData == nullptr || !_seqData->IsValidData() || _seqData->NumFrames() == 0 || _seqData->FrameTime() == 0) {
+        RecordIssue(report, "sequence",
+                    CheckSequenceReport::ReportIssue(
+                        CheckSequenceReport::ReportIssue::INFO,
+                        "    INFO: DMX fountain, cold spark and flame timing was not checked because the sequence has no rendered output.",
+                        "sfx"));
+        return;
+    }
+    const int frameMs = (int)_seqData->FrameTime();
+    int numFrames = (int)_seqData->NumFrames();
+    if (_sequenceFile != nullptr && _sequenceFile->GetSequenceDurationMS() > 0) {
+        numFrames = std::min(numFrames, GetSequenceEndMS(_sequenceFile->GetSequenceDurationMS(), _sequenceFile->GetFrequency()) / frameMs);
+    }
+    const SequenceData& data = *_seqData;
+    const unsigned int numChannels = data.NumChannels();
+    for (const DmxEmitter* e : emitters) {
+        const uint32_t first = e->GetFirstChannel();
+        auto issues = e->CheckOutputTiming(numFrames, frameMs, [&data, first, numChannels](int frame, int ch) {
+            const uint64_t abs = (uint64_t)first + (uint64_t)ch;
+            return abs < numChannels ? (int)data[(unsigned int)frame][(unsigned int)abs][0] : 0;
+        });
+        for (const auto& issue : issues) {
+            auto r = CheckSequenceReport::ReportIssue::ForModel(CheckSequenceReport::ReportIssue::WARNING,
+                                                                issue.message, "sfx", e->GetName());
+            r.startTimeMS = issue.timeMs;
+            RecordIssue(report, "sequence", r);
+        }
+    }
+}
+
 int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
     int startErrors = _errors;
+    RunEmitterTimingChecks(report);
 
     if (_sequenceFile != nullptr) {
         if (_sequenceFile->GetRenderMode() == SequenceFile::CANVAS_MODE) {

@@ -1,5 +1,6 @@
 {
     "effectName": "Tree",
+    "summary": "Sweeping garland lights across horizontal branch rows, made for tree models; optional twinkling tree lights.",
     "properties": [
         {
             "id": "Tree_Branches",

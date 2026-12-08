@@ -36,6 +36,12 @@ class DmxDimmerAbility;
 class DmxImage;
 class DmxFloodArea;
 class DmxFloodlight;
+class DmxFountain;
+class DmxColdSpark;
+class DmxFlame;
+class DmxCO2;
+class DmxSmoke;
+class DmxEmitter;
 class DmxGeneral;
 class DmxMotor;
 class DmxPresetAbility;
@@ -109,6 +115,11 @@ public:
     void Visit(const WreathModel& model) override;
     void Visit(const DmxFloodArea& model) override;
     void Visit(const DmxFloodlight& model) override;
+    void Visit(const DmxFountain& model) override;
+    void Visit(const DmxColdSpark& model) override;
+    void Visit(const DmxFlame& model) override;
+    void Visit(const DmxCO2& model) override;
+    void Visit(const DmxSmoke& model) override;
     void Visit(const DmxGeneral& model) override;
     void Visit(const DmxMovingHeadAdv& model) override;
     void Visit(const DmxMovingHead& model) override;
@@ -184,6 +195,7 @@ protected:
     void AddShutterAbilityAttributes(const DmxShutterAbility* shutter, AttrCollector& attrs);
     void AddDimmerAbilityAttributes(const DmxDimmerAbility* dimmer, AttrCollector& attrs);
     void AddDmxModelAttributes(const DmxModel& dmx_model, AttrCollector& attrs);
+    void AddDmxEmitterAttributes(const DmxEmitter& model, AttrCollector& attrs);
     // Note: AddDmxMovingHeadCommAttributes collects ONLY parent-level attributes.
     // Motor child elements must be written separately in the Visit method.
     void AddDmxMovingHeadCommAttributes(const DmxMovingHeadComm& model, AttrCollector& attrs);

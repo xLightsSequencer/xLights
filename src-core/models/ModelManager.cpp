@@ -63,6 +63,11 @@
 #include "../outputs/OutputManager.h"
 #include "DMX/DmxFloodArea.h"
 #include "DMX/DmxFloodlight.h"
+#include "DMX/DmxFountain.h"
+#include "DMX/DmxColdSpark.h"
+#include "DMX/DmxFlame.h"
+#include "DMX/DmxCO2.h"
+#include "DMX/DmxSmoke.h"
 #include "DMX/DmxGeneral.h"
 #include "DMX/DmxMovingHead.h"
 #include "DMX/DmxMovingHeadAdv.h"
@@ -445,6 +450,14 @@ bool ModelManager::RenameSubModel(const std::string& oldName, const std::string&
             ModelGroup* mg = dynamic_cast<ModelGroup*>(m.second);
             changed |= mg->SubModelRenamed(on, nn);
         }
+    }
+
+    // The submodel's sequence row follows, or its effects stay on a row no
+    // submodel has (and the editors drop rows they don't recognise).
+    const size_t so = on.find('/');
+    const size_t sn = nn.find('/');
+    if (_renderContext != nullptr && so != std::string::npos && sn != std::string::npos && on.substr(0, so) == nn.substr(0, sn)) {
+        ElementEdits::RenameSubModelRows(_renderContext->GetSequenceElements(), on.substr(0, so), { { on.substr(so + 1), nn.substr(sn + 1) } });
     }
 
     return changed;
@@ -1710,6 +1723,35 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
         protocol = xlEMPTY_STRING;
         m->SetDmxChannelCount(8);
         m->SetDmxStyle("Moving Head Top");
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxFountain") {
+        auto* m = new DmxFountain(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(5);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxColdSpark") {
+        auto* m = new DmxColdSpark(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(2);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxFlame") {
+        auto* m = new DmxFlame(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(2);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxCO2") {
+        auto* m = new DmxCO2(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(2);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxSmoke") {
+        auto* m = new DmxSmoke(*this);
+        protocol = xlEMPTY_STRING;
         m->SetStringType("Single Color White");
         model = m;
     } else if (type == "DmxGeneral") {

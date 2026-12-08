@@ -91,6 +91,14 @@ jobs:
         # hiccup, etc.), fall back to local-disk caching instead of failing
         # the entire build. Local cache won't persist between runs but at
         # least compiles succeed.
+        # MSVC builds wx's auto-link library names (wxbase34u...) from version
+        # macros inside #pragma comment, which the preprocessed source sccache
+        # hashes does not show. A wx bump would otherwise hit objects that still
+        # ask the linker for the previous version's libraries, so key the cache
+        # on the dependency bundle. Set before --zero-stats starts the server.
+        SCCACHE_GHA_VERSION="deps-$(tr -d '[:space:]' < ci_scripts/deps_version.txt)"
+        export SCCACHE_GHA_VERSION
+        echo "SCCACHE_GHA_VERSION=$SCCACHE_GHA_VERSION" >> "$GITHUB_ENV"
         if ! sccache --zero-stats; then
           echo "::warning::sccache GHA backend unavailable; falling back to local disk"
           echo "SCCACHE_GHA_ENABLED=" >> "$GITHUB_ENV"

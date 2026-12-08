@@ -1,5 +1,6 @@
 {
     "effectName": "Shader",
+    "summary": "Runs a GLSL shader file (ISF format) that draws a generated animation on the model; each shader adds its own settings.",
     "properties": [
         {
             "id": "Shader_FilenameBlock",
@@ -8,7 +9,17 @@
             "controlType": "custom",
             "default": "",
             "fullWidth": true,
-            "description": "Custom block with Select/Clear/Download buttons, animated shader preview, and filename label. The shader file path is serialized as E_0FILEPICKERCTRL_IFS via a hidden file picker; the leading 0 forces it to be processed first at load time so the shader config is known before dynamic uniform settings are applied."
+            "description": "Custom block with Select/Clear/Download buttons, animated shader preview, and filename label. The shader file path is serialized as E_0FILEPICKERCTRL_IFS via a hidden file picker; the leading 0 forces it to be processed first at load time so the shader config is known before dynamic uniform settings are applied.",
+            "serializedSettings": [
+                {
+                    "key": "E_0FILEPICKERCTRL_IFS",
+                    "label": "Shader file",
+                    "type": "file",
+                    "control": "filepicker",
+                    "default": "",
+                    "description": "The ISF shader (.fs) to run. Its inputs are saved as E_SLIDER_SHADERXYZZY_<input name>, E_CHECKBOX_SHADERXYZZY_<input name> and E_CHOICE_SHADERXYZZY_<input name>, which depend on the file and are not listed here."
+                }
+            ]
         },
         {
             "id": "Shader_LeadIn",
@@ -28,7 +39,26 @@
             "controlType": "custom",
             "default": "",
             "fullWidth": true,
-            "description": "Custom Time Speed slider row. Built as a BulkEditSliderF2 with the slider as the serialized control (E_SLIDER_Shader_Speed, divisor 100) and a buddy text control, matching the legacy naming so old sequences continue to deserialize."
+            "description": "Custom Time Speed slider row. Built as a BulkEditSliderF2 with the slider as the serialized control (E_SLIDER_Shader_Speed, divisor 100) and a buddy text control, matching the legacy naming so old sequences continue to deserialize.",
+            "serializedSettings": [
+                {
+                    "key": "E_SLIDER_Shader_Speed",
+                    "label": "Time Speed",
+                    "type": "float",
+                    "control": "slider",
+                    "min": -1000,
+                    "max": 1000,
+                    "default": 100,
+                    "divisor": 100,
+                    "valueCurve": {
+                        "key": "E_VALUECURVE_Shader_Speed",
+                        "min": -1000,
+                        "max": 1000,
+                        "divisor": 100
+                    },
+                    "description": "How fast the shader's time runs: an integer that is the speed x 100 (100 = normal speed, 50 = half, -100 = backwards)."
+                }
+            ]
         },
         {
             "id": "Shader_Offset_X",
@@ -73,7 +103,8 @@
             "controlType": "custom",
             "default": "",
             "fullWidth": true,
-            "description": "Container for per-shader dynamic uniform controls. ShaderPanel reserves the sizer here; ShaderConfig::GetDynamicPropertiesJson emits a schema-shaped JSON array for every visible uniform, and the JsonEffectPanel builder renders the rows so iPad and desktop share the same layout logic. The sizer is wiped (and its PropertyInfo entries purged via RemovePropertiesWithPrefix) whenever the shader file changes."
+            "description": "Container for per-shader dynamic uniform controls. ShaderPanel reserves the sizer here; ShaderConfig::GetDynamicPropertiesJson emits a schema-shaped JSON array for every visible uniform, and the JsonEffectPanel builder renders the rows so iPad and desktop share the same layout logic. The sizer is wiped (and its PropertyInfo entries purged via RemovePropertiesWithPrefix) whenever the shader file changes.",
+            "serializedSettings": []
         }
     ]
 }

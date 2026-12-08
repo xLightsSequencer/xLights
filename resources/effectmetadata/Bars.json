@@ -1,5 +1,6 @@
 {
     "effectName": "Bars",
+    "summary": "Bands of the palette colours that scroll across the model up, down, left, right, outward or inward from a centre, or at any angle; optional highlight edge, 3D shading or smooth gradient between bars.",
     "properties": [
         {
             "id": "Bars_BarCount",

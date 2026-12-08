@@ -27,9 +27,49 @@
             "type": "array",
             "items": { "$ref": "#/definitions/visibilityRule" },
             "description": "Conditional enable/disable/show/hide rules"
+        },
+        "summary": {
+            "type": "string",
+            "description": "One or two plain sentences on what the effect looks like or is for, so an automation client can pick an effect (served by listEffectTypes / describeEffect). Not shown by the panels; 'description' is the text the desktop panel shows at its top."
+        },
+        "clientNotes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Notes for automation clients writing this effect's settings (served by describeEffect). Not used by the panels; 'notes' stays for panel developers."
         }
     },
     "definitions": {
+        "serializedSetting": {
+            "type": "object",
+            "description": "One setting a 'custom' row saves, in the shape describeEffect returns. Either key or keyPattern+n.",
+            "properties": {
+                "key": { "type": "string", "description": "The exact settings key, e.g. 'C_BUTTON_Palette1', 'T_CHOICE_LayerMethod'." },
+                "keyPattern": { "type": "string", "description": "A numbered family of keys with {N} for the number, e.g. 'E_SLIDER_DMX{N}'." },
+                "n": { "type": "array", "items": { "type": "integer" }, "description": "First and last N for keyPattern." },
+                "label": { "type": "string" },
+                "type": { "type": "string", "enum": ["int", "float", "bool", "enum", "string", "color", "file", "font"] },
+                "control": { "type": "string", "description": "What edits it: slider, checkbox, choice, spin, text, filepicker, fontpicker, colourpicker, palette, subbuffer." },
+                "default": { "description": "Default as stored (checkboxes 0/1)." },
+                "min": { "type": "number" },
+                "max": { "type": "number" },
+                "divisor": { "type": "integer", "description": "With decimal: the shown value is saved and the slider steps by 1/divisor. Without: the saved integer is the shown value x divisor." },
+                "decimal": { "type": "boolean", "description": "The value is a decimal number as shown." },
+                "options": { "type": "array", "items": { "type": "string" }, "description": "Choices. An enum entry without options or optionsSource takes the row's options." },
+                "optionsSource": { "type": "string", "description": "Where the choices come from at run time (a dynamicOptions source, or 'stateNames')." },
+                "valueCurve": {
+                    "type": "object",
+                    "description": "The value curve that animates it: key (or keyPattern), min, max, divisor.",
+                    "properties": {
+                        "key": { "type": "string" },
+                        "keyPattern": { "type": "string" },
+                        "min": { "type": "number" },
+                        "max": { "type": "number" },
+                        "divisor": { "type": "integer" }
+                    }
+                },
+                "description": { "type": "string" }
+            }
+        },
         "property": {
             "type": "object",
             "required": ["id", "label", "type", "controlType"],
@@ -55,6 +95,11 @@
                     "type": "string",
                     "enum": ["slider", "checkbox", "choice", "combobox", "spin", "text", "filepicker", "fontpicker", "colourpicker", "togglebutton", "point2d", "custom"],
                     "description": "UI control type hint. 'point2d' expands into two slider rows suffixed X/Y; use minX/maxX/defaultX and minY/maxY/defaultY for per-axis bounds (falls back to min/max/default if absent)."
+                },
+                "serializedSettings": {
+                    "type": "array",
+                    "items": { "$ref": "#/definitions/serializedSetting" },
+                    "description": "For controlType 'custom': the settings the row's hand-built controls save (empty = saves nothing, e.g. buttons, previews, UI preferences). Read by describeEffect for automation clients; the panels ignore it."
                 },
                 "platform": {
                     "type": "string",

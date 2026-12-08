@@ -128,6 +128,8 @@
 #include <wx/aui/dockart.h>
 #include "utils/CursorType.h"
 #include "layout/CollabLayoutOverlay.h"
+#include "collab/CollabLayout.h"
+#include "render/SeqAutomation.h"
 #include "app-shell/Collaboration.h"
 
 inline wxCursor CursorTypeToWx(CursorType ct) {
@@ -524,6 +526,11 @@ const long LayoutPanel::ID_ADD_OBJECT_MESH = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_MOVING_HEAD = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_MOVING_HEAD_ADV = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_GENERAL = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_FOUNTAIN = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_COLD_SPARK = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_FLAME = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_CO2 = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_SMOKE = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SKULL = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO_3D = wxNewId();
@@ -2152,6 +2159,61 @@ int LayoutPanel::AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& col
         toExpand.push_back(item);
     }
     return 0;
+}
+
+// A group edit (reorder/add/remove member) only ever changes that group's
+// own children in the Groups tree - nothing else in either tree depends on
+// a ModelGroup's member list or order, so there's no need for
+// UpdateModelList(true, ...)'s full teardown/rebuild of every model and
+// group in the show. Returns false (caller should fall back to the full
+// rebuild) if the group's own node can't be found, e.g. it's filtered out
+// of the current view, or is genuinely new.
+bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
+    if (grp == nullptr) return false;
+
+    wxTreeListItem groupItem;
+    for (wxTreeListItem item = TreeListViewGroups->GetFirstItem();
+         item.IsOk();
+         item = TreeListViewGroups->GetNextSibling(item))
+    {
+        auto* data = dynamic_cast<ModelTreeData*>(TreeListViewGroups->GetItemData(item));
+        if (data != nullptr && data->GetModel() == grp) {
+            groupItem = item;
+            break;
+        }
+    }
+    if (!groupItem.IsOk()) return false;
+
+    TreeSortState sortState;
+    FreezeTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, sortState);
+
+    bool wasExpanded = TreeListViewGroups->IsExpanded(groupItem);
+
+    wxTreeListItem child = TreeListViewGroups->GetFirstChild(groupItem);
+    while (child.IsOk()) {
+        TreeListViewGroups->DeleteItem(child);
+        child = TreeListViewGroups->GetFirstChild(groupItem);
+    }
+
+    std::list<wxTreeListItem> dummyExpand;
+    int i = 0;
+    for (const auto& it : grp->ModelNames()) {
+        Model* m = xlights->AllModels[it];
+        if (m == nullptr) {
+            spdlog::error("Model group {} thought it contained model '{}' but it didn't. This would have crashed.", grp->GetName(), it);
+        } else if (m == grp) {
+            spdlog::error("Model group contains itself. '{}'", grp->GetName());
+        } else {
+            AddModelToTree(TreeListViewGroups, groupsTreeCols, m, &groupItem, false, dummyExpand, i, true);
+            i++;
+        }
+    }
+
+    std::list<wxTreeListItem> toExpand;
+    if (wasExpanded) toExpand.push_back(groupItem);
+    ThawTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, toExpand, sortState);
+
+    return true;
 }
 
 void LayoutPanel::ReloadModelList() {
@@ -10183,6 +10245,11 @@ void LayoutPanel::DisplayAddDmxPopup() {
     AddObjectButton(mnuObjects, ID_ADD_DMX_GENERAL, "General", add_dmx_general_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODLIGHT, "Floodlight", add_dmx_floodlight_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODAREA, "Area Flood", add_dmx_floodlight_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_FOUNTAIN, "Fountain", add_dmx_fountain_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_COLD_SPARK, "Cold Spark", add_dmx_cold_spark_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_FLAME, "Flame", add_dmx_flame_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_CO2, "CO2 Jet", add_dmx_co2_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_SMOKE, "Smoke Machine", add_dmx_smoke_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD_ADV, "Moving Head Adv", dmx_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD, "Moving Head", add_dmx_moving_head_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_SERVO, "Servo", add_dmx_servo_xpm);
@@ -10211,6 +10278,31 @@ void LayoutPanel::OnAddDmxPopup(wxCommandEvent& event)
     else if (id == ID_ADD_DMX_GENERAL) {
         spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_GENERAL");
         selectedDmxModelType = "DmxGeneral";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_FOUNTAIN) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_FOUNTAIN");
+        selectedDmxModelType = "DmxFountain";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_COLD_SPARK) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_COLD_SPARK");
+        selectedDmxModelType = "DmxColdSpark";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_FLAME) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_FLAME");
+        selectedDmxModelType = "DmxFlame";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_CO2) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_CO2");
+        selectedDmxModelType = "DmxCO2";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_SMOKE) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_SMOKE");
+        selectedDmxModelType = "DmxSmoke";
         object_created = true;
     }
     else if (id == ID_ADD_DMX_FLOODAREA) {
@@ -11525,6 +11617,33 @@ void LayoutPanel::DoUndo(wxCommandEvent& event) {
                                                           OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
                                                           OutputModelManager::WORK_RELOAD_ALLMODELS, "LayoutPanel::DoUndo", nullptr, nullptr, origName);
         }
+        else if (undoBuffer[sz].type == "LayoutFiles") {
+            spdlog::debug("LayoutPanel::DoUndo LayoutFiles '{}'", undoBuffer[sz].model);
+            Collab::LayoutFiles now;
+            xlights->SerializeLayoutFiles(&now.rgbEffects, &now.networks);
+            // data/key hold the layout before the step, models/objects after it.
+            Collab::LayoutFiles before{ undoBuffer[sz].data, undoBuffer[sz].key };
+            Collab::LayoutFiles after{ undoBuffer[sz].models, undoBuffer[sz].sharedNetworks ? undoBuffer[sz].key : undoBuffer[sz].objects };
+            Collab::LayoutFiles target;
+            std::string why;
+            if (!LayoutUndoTarget(before, after, now, target, why)) {
+                wxMessageBox(wxString::FromUTF8("This step can't be undone: " + why), "Undo", wxOK | wxICON_INFORMATION, this);
+                undoBuffer.resize(sz);
+                return;
+            }
+            if (const auto lost = LayoutUndoModelsWithEffects(now, target, xlights->GetSequenceElements()); !lost.empty()) {
+                std::string names;
+                for (const auto& n : lost) names += (names.empty() ? "" : ", ") + n;
+                // Kept on the stack: the user can delete the rows first, or leave the model.
+                wxMessageBox(wxString::FromUTF8("This step can't be undone: it would remove models that have effects in the open sequence (" + names + "). Delete those rows' effects first, or keep the models."), "Undo", wxOK | wxICON_INFORMATION, this);
+                return;
+            }
+            if (!xlights->ApplyAutomationLayout(now, target, why)) {
+                // Kept on the stack: the user can try again.
+                wxMessageBox(wxString::FromUTF8("The layout can't be undone right now: " + why), "Undo", wxOK | wxICON_INFORMATION, this);
+                return;
+            }
+        }
         else
         {
             wxASSERT(false);
@@ -11563,6 +11682,39 @@ bool LayoutPanel::IsSelectedBaseObjectValid() const {
         }
     }
     return false;
+}
+
+void LayoutPanel::PushLayoutFilesUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) {
+    if (undoBuffer.size() >= 100) {
+        undoBuffer.erase(undoBuffer.begin());
+    }
+    UndoStep step;
+    step.type = "LayoutFiles";
+    step.model = label;
+    step.data = before.rgbEffects;
+    step.key = before.networks;
+    step.models = after.rgbEffects;
+    step.sharedNetworks = before.networks == after.networks;
+    if (!step.sharedNetworks) step.objects = after.networks;
+    undoBuffer.push_back(std::move(step));
+
+    // A LayoutFiles step holds up to three copies of the layout; keep the
+    // newest regardless, and drop the oldest of them past the byte cap.
+    constexpr size_t kLayoutUndoMaxFileBytes = 64u * 1024u * 1024u;
+    auto fileBytes = [](const UndoStep& st) {
+        return st.type == "LayoutFiles" ? st.data.size() + st.key.size() + st.models.size() + st.objects.size() : (size_t)0;
+    };
+    size_t total = 0;
+    for (const auto& st : undoBuffer) total += fileBytes(st);
+    for (auto it = undoBuffer.begin(); total > kLayoutUndoMaxFileBytes && it + 1 != undoBuffer.end();) {
+        const size_t b = fileBytes(*it);
+        if (b == 0) {
+            ++it;
+            continue;
+        }
+        total -= b;
+        it = undoBuffer.erase(it);
+    }
 }
 
 void LayoutPanel::CreateUndoPoint(const std::string &tp, const std::string &model, const std::string &key, const std::string &data) {
@@ -12635,6 +12787,14 @@ int LayoutPanel::GetBackgroundAlphaForSelectedPreview()
     return previewBackgroundAlpha;
 }
 
+void LayoutPanel::ReloadPreviewBackground() {
+    modelPreview->SetbackgroundImage(GetBackgroundImageForSelectedPreview());
+    modelPreview->SetScaleBackgroundImage(GetBackgroundScaledForSelectedPreview());
+    modelPreview->SetBackgroundBrightness(GetBackgroundBrightnessForSelectedPreview(), GetBackgroundAlphaForSelectedPreview());
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW | OutputModelManager::WORK_RELOAD_PROPERTYGRID,
+                                                  "LayoutPanel::ReloadPreviewBackground");
+}
+
 void LayoutPanel::SwitchChoiceToCurrentLayoutGroup() {
     ChoiceLayoutGroups->SetSelection(0);
     for (int i = 0; i < (int)ChoiceLayoutGroups->GetCount(); ++i) {
@@ -13163,7 +13323,27 @@ void LayoutPanel::ShowPropGrid(bool show) {
     if (CurrentObjectsPage() == ObjectsPage::Controllers) {
         return;
     }
+
+    // HandleSelectionChanged calls this on every reselect, including
+    // re-selecting a group right after editing it (see
+    // LayoutPanel::ModelGroupUpdated), even though the right pane is
+    // already showing. The sizer Hide()/Show() + Layout() below causes a
+    // brief visible flash as it reflows, so skip it entirely when the
+    // requested state already matches what's on screen.
     wxAuiPaneInfo& ms = layout_mgr->GetPane("ModelSettings");
+    if (SettingsPaneContainer != nullptr) {
+        // propertyEditor is shared with showBackgroundProperties() (captioned
+        // "Background Properties"), so visibility alone can't tell "already
+        // showing model properties" apart from "already showing background
+        // properties" - compare the caption too, or a reselect right after
+        // deselecting leaves the pane captioned for the background.
+        bool alreadyInState = show
+            ? (propertyEditor->IsShown() && !ModelGroupWindow->IsShown() && !controllerProps->IsShown() && ms.caption == "Model Properties")
+            : (ModelGroupWindow->IsShown() && !propertyEditor->IsShown() && !controllerProps->IsShown());
+        if (alreadyInState) {
+            return;
+        }
+    }
     if (show) {
         if (SettingsPaneContainer != nullptr) {
             wxSizer* s = SettingsPaneContainer->GetSizer();
@@ -13185,7 +13365,7 @@ void LayoutPanel::ShowPropGrid(bool show) {
             SettingsPaneContainer->Layout();
         }
         if (ms.IsOk()) {
-            ms.Caption("Group Settings").Show();
+            ms.Caption("Model Group Properties").Show();
         }
         mPropGridActive = false;
     }
@@ -13698,8 +13878,26 @@ void LayoutPanel::ModelGroupUpdated(ModelGroup *grp) {
                                                   OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                                                   OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "LayoutPanel::ModelGroupUpdated", nullptr, nullptr, grp->GetName());
 
-    std::vector<Model *> models;
-    UpdateModelList(true, models);
+    // RefreshGroupTreeNode only touches grp's own children, so (unlike the
+    // UpdateModelList(true, ...) fallback) it never deselects the tree -
+    // github issue #7049's full-rebuild hazard (a stale selection surviving
+    // onto the wrong row) doesn't apply when nothing but this one node's
+    // children were torn down and rebuilt.
+    if (!RefreshGroupTreeNode(grp)) {
+        std::vector<Model *> models;
+        UpdateModelList(true, models);
+    }
+
+    // Reselecting the group re-enters HandleSelectionChanged ->
+    // ModelGroupPanel::UpdatePanel(), which is what makes OnButtonUpClick/
+    // Down/AddToModelGroup/RemoveFromModelGroup's
+    // _lastFirstSelectedModel(InGroup)Index actually get used to restore the
+    // moved/added/removed model's own selection. Needed whether or not the
+    // tree was fully rebuilt above (UpdateModelList(true,...) explicitly
+    // deselects both trees, so the full-rebuild path needs it to restore the
+    // group's own selection too; RefreshGroupTreeNode doesn't touch selection,
+    // but the ModelGroupPanel reselect is still required either way).
+    SelectModelInTree(grp);
 }
 
 CopyPasteBaseObject::CopyPasteBaseObject() {

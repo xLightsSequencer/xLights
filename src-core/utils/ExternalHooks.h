@@ -48,6 +48,7 @@ inline bool FileExists(const std::string &s, bool waitForDownload = true) {
         return false;
     }
 }
+inline bool FileIsLocal(const std::string &s) { return true; }
 inline void MarkNewFileRevision(const std::string &path, int retainMax = 15) {}
 inline std::list<std::string> GetFileRevisions(const std::string &path) { return std::list<std::string>(); }
 inline std::string GetURLForRevision(const std::string &path, const std::string &rev) { return path; }

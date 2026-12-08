@@ -71,6 +71,19 @@ void LayoutGroup::SetBackgroundScaled(bool scaled)
     }
 }
 
+void LayoutGroup::RefreshPreviewBackground()
+{
+    if (mModelPreview == nullptr) {
+        return;
+    }
+    mModelPreview->SetbackgroundImage(mBackgroundImage);
+    mModelPreview->SetBackgroundBrightness(mBackgroundBrightness, mBackgroundAlpha);
+    mModelPreview->SetScaleBackgroundImage(mScaleBackgroundImage);
+    if (!mPreviewHidden) {
+        mModelPreview->Refresh();
+    }
+}
+
 void LayoutGroup::SetPreviewPosition(wxPoint point)
 {
     if (!ignore_size_and_pos) {

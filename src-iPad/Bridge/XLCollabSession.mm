@@ -1212,4 +1212,8 @@ static XLCollabAdvert* WrapAdvert(const Collab::SessionAdvert& s) {
     g_layoutFieldsFocused = std::max(0, g_layoutFieldsFocused + (focused ? 1 : -1));
 }
 
++ (BOOL)layoutFieldFocused {
+    return g_layoutFieldsFocused > 0;
+}
+
 @end

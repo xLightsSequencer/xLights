@@ -236,9 +236,30 @@ public:
         return DEFAULT_BUFFER_STYLES;
     };
     virtual const std::string AdjustBufferStyle(const std::string &style) const;
+    // Whether a render buffer of this style routes pixels through the DMX
+    // colour handling (only the first pixel counts) rather than storing them.
+    [[nodiscard]] virtual bool IsDmxBufferStyle(const std::string& style) const;
     virtual void GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform, int& BufferWi, int& BufferHi, int stagger) const;
     virtual void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
         std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger, bool deep = false) const;
+    // The nodes this model adds to a model group's render buffer. A group's
+    // buffer always holds pixels, so a model whose own buffer styles write raw
+    // DMX channels can lay out its nodes differently here.
+    virtual void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+        std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger) const {
+        InitRenderBufferNodes(type, camera, transform, Nodes, BufferWi, BufferHi, stagger);
+    }
+    // Nonzero when InitGroupMemberNodes gives one buffer slot per head, this
+    // many, several nodes (channels) sharing each: its nodes' bufX is the
+    // slot, and the group styles that give every node its own slot, or size
+    // themselves by nodes or strands, count heads instead. Such a member's own
+    // Per Model buffer is a pixel buffer, not a DMX one.
+    [[nodiscard]] virtual int GetGroupHeadCount() const { return 0; }
+    // Places the nodes from firstNode on in a render buffer of the given
+    // style; InitRenderBufferNodes is a copy of the model's nodes followed by
+    // this.
+    void LayoutRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+        std::vector<NodeBaseClassPtr>& newNodes, int firstNode, int& bufferWi, int& bufferHt, int stagger) const;
     [[nodiscard]] const ModelManager& GetModelManager() const {
         return modelManager;
     }
@@ -447,6 +468,8 @@ public:
         return subModels;
     }
     [[nodiscard]] Model* GetSubModel(const std::string& name) const;
+    // Renames one submodel (false when there is none named `from` or `to` is taken).
+    bool RenameSubModel(const std::string& from, const std::string& to);
     [[nodiscard]] std::string GenerateUniqueSubmodelName(const std::string suggested) const;
     [[nodiscard]] int GetNumSubModels() const {
         return subModels.size();
@@ -891,13 +914,18 @@ protected:
         bool isTransparent = false;
         float boundingBox[6] = { 0 };
         float backingScaleFactor = 1.0f;
+        // calcWorldPixelSize(pixelSize) the circle geometry was built with
+        float circlePixelSize = 0.0f;
+        uint64_t lastUsed = 0;
         // Local-space sort axis (unnormalized 3rd row of ViewMatrix*ModelMatrix)
         // used when building the 3D depth-sorted node order. An all-zero vector
         // means this cache was not built with depth sorting.
         glm::vec3 viewSortAxis{ 0.0f, 0.0f, 0.0f };
     };
     std::map<std::string, PreviewGraphicsCacheInfo*> uiCaches;
+    uint64_t uiCacheUseCounter = 0;
     virtual void deleteUIObjects();
+    void TrimPreviewCaches(const std::string& prefix);
 
 };
 

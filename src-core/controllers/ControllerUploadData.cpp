@@ -1210,14 +1210,19 @@ std::vector<std::string> UDControllerPort::ExportAsCSV(ExportSettings::SETTINGS 
     }
     columns.push_back(port);
 
+    bool const showNulls = (settings & ExportSettings::SETTINGS_MODEL_NULLS) && _type != "Serial";
     for (const auto& it : GetModels()) {
-        std::string model;
+        // NULL cells carry the remote prefix too so the spreadsheet shades them with their model
+        std::string remotePrefix;
         if (it->GetSmartRemote() > 0) {
-            char remote = it->GetSmartRemoteLetter();
-            model += "Remote ";
-            model += remote;
-            model += ":";
+            remotePrefix = fmt::format("Remote {}:", it->GetSmartRemoteLetter());
         }
+        int const startNulls = showNulls ? it->GetStartNullPixels(0) : 0;
+        int const endNulls = showNulls ? it->GetEndNullPixels(0) : 0;
+        if (startNulls > 0) {
+            columns.push_back(fmt::format("{}NULL Pixels:{}", remotePrefix, startNulls));
+        }
+        std::string model = remotePrefix;
         model += it->GetName();
         if ((settings & ExportSettings::SETTINGS_MODEL_DESCRIPTIONS) && it->GetModel()->description != "") {
             model += "(DESC:" + it->GetModel()->description + ")";
@@ -1238,6 +1243,9 @@ std::vector<std::string> UDControllerPort::ExportAsCSV(ExportSettings::SETTINGS 
             model += fmt::format("(CUR:{:.2f}A)", it->GetAmps(brightness));
         }
         columns.push_back(model);
+        if (endNulls > 0) {
+            columns.push_back(fmt::format("{}NULL Pixels:{}", remotePrefix, endNulls));
+        }
     }
 
     return columns;
@@ -2203,35 +2211,33 @@ std::vector<std::vector<std::string>> UDController::ExportAsCSV(ExportSettings::
     columnSize = 0;
 
     for (int i = 1; i <= GetMaxPixelPort(); i++) {
-        if ((size_t)columnSize < GetControllerPixelPort(i)->GetModels().size())
-            columnSize = GetControllerPixelPort(i)->GetModels().size();
         lines.push_back(GetControllerPixelPort(i)->ExportAsCSV(settings, brightness));
 	}
 	for (int i = 1; i <= GetMaxSerialPort(); i++) {
         if (!IsListedSerialPort(i)) {
             continue;
         }
-        if ((size_t)columnSize < GetControllerSerialPort(i)->GetModels().size())
-            columnSize = GetControllerSerialPort(i)->GetModels().size();
-
         lines.push_back(GetControllerSerialPort(i)->ExportAsCSV(settings, brightness));
     }
 
     for (auto &vm : _virtualMatrixPorts) {
-        if ((size_t)columnSize < vm.second->GetModels().size())
-            columnSize = vm.second->GetModels().size();
         lines.push_back(vm.second->ExportAsCSV(settings, brightness));
     }
 
     for (auto &vm : _ledPanelMatrixPorts) {
-        if ((size_t)columnSize < vm.second->GetModels().size())
-            columnSize = vm.second->GetModels().size();
         lines.push_back(vm.second->ExportAsCSV(settings, brightness));
     }
 
+    // the first cell of each line is the port, the rest are models (and NULL cells)
+    for (const auto& line : lines) {
+        columnSize = std::max(columnSize, (int)line.size() - 1);
+    }
+
+    // with NULL cells in the rows, column N is no longer the Nth model
+    const char* const label = (settings & ExportSettings::SETTINGS_MODEL_NULLS) ? "Connection" : "Model";
     std::vector<std::string> header({ "Output" });
     for (int i = 1; i <= columnSize; i++) {
-        header.push_back( fmt::format("Model {}", i));
+        header.push_back(fmt::format("{} {}", label, i));
     }
 
     lines.insert(lines.begin(), header);

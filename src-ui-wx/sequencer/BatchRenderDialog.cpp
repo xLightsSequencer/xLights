@@ -28,6 +28,7 @@
 #include <wx/time.h>
 
 #include <memory>
+#include <set>
 
 #include "settings/XLightsConfigAdapter.h"
 #include "utils/ExternalHooks.h"
@@ -371,15 +372,14 @@ bool BatchRenderDialog::Prepare(const wxString &showDir)
         GetSizer()->Fit(this);
         GetSizer()->SetSizeHints(this);
 
-        wxString itcsv = "";
-        config->Read("BatchRendererItemList", &itcsv, "");
+        auto const saved = config->ReadStringList("BatchRendererItemList");
 
-        if (!itcsv.IsEmpty()) {
-            wxArrayString const savedUploadItems = wxSplit(itcsv, ',');
+        if (!saved.empty()) {
+            std::set<std::string> const savedUploadItems(saved.begin(), saved.end());
 
             wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
             while (item.IsOk()) {
-                if (savedUploadItems.Index(CheckListBox_Sequences->GetItemText(item)) != wxNOT_FOUND) {
+                if (savedUploadItems.count(CheckListBox_Sequences->GetItemText(item).utf8_string()) != 0) {
                     CheckListBox_Sequences->CheckItem(item);
                 }
                 item = CheckListBox_Sequences->GetNextItem(item);
@@ -535,15 +535,12 @@ uint32_t BatchRenderDialog::UpdateCount()
 
 void BatchRenderDialog::SaveSettings()
 {
-    wxString selected;
+    std::vector<std::string> selected;
     wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
     while (item.IsOk()) {
         bool const isChecked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
         if (isChecked) {
-            if (not selected.empty()) {
-                selected += ",";
-            }
-            selected += CheckListBox_Sequences->GetItemText(item);
+            selected.push_back(CheckListBox_Sequences->GetItemText(item).utf8_string());
         }
         item = CheckListBox_Sequences->GetNextItem(item);
     }
@@ -555,7 +552,7 @@ void BatchRenderDialog::SaveSettings()
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        config->Write("BatchRendererItemList", selected);
+        config->WriteStringList("BatchRendererItemList", selected);
         config->Write("BatchRendererFilterSelection", FilterChoice->GetSelection());
         config->Write("BatchRendererFolderSelection", FolderChoice->GetString(FolderChoice->GetSelection()));
         config->Write("BatchRendererSortCol", sortCol);
@@ -577,7 +574,8 @@ void BatchRenderDialog::DisplayDateRendered(std::string const& fileName, wxTreeL
 
     wxString fseqName = showDirectory + wxFileName::GetPathSeparator() + fileName.substr(0, fileName.length() - 4) + ".fseq";
     if (frame->GetFseqDirectory() != showDirectory || !FileExists(fseqName)) {
-        fseqName = wxString(frame->GetFseqDirectory()) + wxFileName::GetPathSeparator() + fileName.substr(0, fileName.length() - 4) + ".fseq";
+        // The FSEQ folder is flat: a sequence in a show subfolder renders to <fseqDir>/<name>.fseq.
+        fseqName = wxString(frame->GetFseqDirectory()) + wxFileName::GetPathSeparator() + wxFileName(fileName).GetName() + ".fseq";
     }
 
     if (FileExists(fseqName)) {

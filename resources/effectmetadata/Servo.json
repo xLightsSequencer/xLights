@@ -1,5 +1,6 @@
 {
     "effectName": "Servo",
+    "summary": "Moves a servo motor channel of a DMX model from a start to an end position over the effect, or follows phonemes on a timing track for mouth movement.",
     "properties": [
         {
             "id": "Channel",
@@ -45,7 +46,39 @@
             "type": "string",
             "controlType": "custom",
             "default": "",
-            "description": "Start/End servo position sliders (0-100% as a float with 0.1 precision) with optional value-curve and per-effect link toggles."
+            "description": "Start/End servo position sliders (0-100% as a float with 0.1 precision) with optional value-curve and per-effect link toggles.",
+            "serializedSettings": [
+                {
+                    "key": "E_TEXTCTRL_Servo",
+                    "label": "Start",
+                    "type": "float",
+                    "control": "slider",
+                    "min": 0,
+                    "max": 100,
+                    "default": 0,
+                    "divisor": 10,
+                    "decimal": true,
+                    "valueCurve": {
+                        "key": "E_VALUECURVE_Servo",
+                        "min": 0,
+                        "max": 1000,
+                        "divisor": 10
+                    },
+                    "description": "Servo position at the start of the effect, 0-100 (percent, one decimal place)."
+                },
+                {
+                    "key": "E_TEXTCTRL_EndValue",
+                    "label": "End",
+                    "type": "float",
+                    "control": "slider",
+                    "min": 0,
+                    "max": 100,
+                    "default": 0,
+                    "divisor": 10,
+                    "decimal": true,
+                    "description": "Servo position at the end of the effect, 0-100; the position moves linearly from Start to End."
+                }
+            ]
         },
         {
             "id": "Servo_ButtonRow",
@@ -53,7 +86,8 @@
             "type": "string",
             "controlType": "custom",
             "default": "",
-            "description": "Sync (mirrors Start and End values), Equal (copies Start to End), and Swap (exchanges Start and End) action buttons."
+            "description": "Sync (mirrors Start and End values), Equal (copies Start to End), and Swap (exchanges Start and End) action buttons.",
+            "serializedSettings": []
         }
     ],
     "groups": [

@@ -24,7 +24,7 @@ SUDO		= `which sudo`
 
 SUBDIRS         = xLights
 
-WXWIDGETS_TAG=xlights_2026.21
+WXWIDGETS_TAG=xlights_2026.22
 ISPC_VERSION=1.32.0
 ISPC_ARCH=$(shell uname -m)
 

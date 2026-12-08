@@ -321,15 +321,19 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
         _fixFileShowDir = showDir;
     }
 
-    // Check cache
-    auto it = _fixFileMap.find(file);
+    std::string sd = showDir.empty() ? _fixFileShowDir : showDir;
+
+    // Callers may resolve against a directory other than the show dir (e.g. a
+    // data layer beside a nested xsq), so a result is only valid for the
+    // directory it was searched from.
+    const std::string cacheKey = sd + '\n' + file;
+    auto it = _fixFileMap.find(cacheKey);
     if (it != _fixFileMap.end()) return it->second;
 
-    if (std::find(_fixFileNonExistent.begin(), _fixFileNonExistent.end(), file) != _fixFileNonExistent.end()) {
+    if (std::find(_fixFileNonExistent.begin(), _fixFileNonExistent.end(), cacheKey) != _fixFileNonExistent.end()) {
         return file;
     }
 
-    std::string sd = showDir.empty() ? _fixFileShowDir : showDir;
     const std::list<std::string> searchDirs = _fixFileSearchDirs;
     lock.unlock();
 
@@ -349,7 +353,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
         }
         if (doesFileExistInDirs(searchDirs, sd, append, filename, resultPath)) {
             lock.lock();
-            _fixFileMap[file] = resultPath;
+            _fixFileMap[cacheKey] = resultPath;
             return resultPath;
         }
     }
@@ -361,7 +365,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
     // Search show dir and search dirs for the file directly
     if (doesFileExistInDirs(searchDirs, sd, "", filename, resultPath)) {
         lock.lock();
-        _fixFileMap[file] = resultPath;
+        _fixFileMap[cacheKey] = resultPath;
         return resultPath;
     }
 
@@ -377,7 +381,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
                     if (folderLower != "backup") {
                         if (doesFileExist(entry.path().string(), filename, resultPath)) {
                             lock.lock();
-                            _fixFileMap[file] = resultPath;
+                            _fixFileMap[cacheKey] = resultPath;
                             return resultPath;
                         }
                     }
@@ -408,7 +412,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
     if (!appendPath.empty()) {
         if (doesFileExistInDirs(searchDirs, sd, appendPath, filename, resultPath)) {
             lock.lock();
-            _fixFileMap[file] = resultPath;
+            _fixFileMap[cacheKey] = resultPath;
             return resultPath;
         }
     }
@@ -422,7 +426,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
         std::string relative = file.substr(offset);
         if (FileExists(relative, false)) {
             lock.lock();
-            _fixFileMap[file] = relative;
+            _fixFileMap[cacheKey] = relative;
             return relative;
         }
     }
@@ -436,7 +440,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
         }
         if (doesFileExistInDirs(searchDirs, sd, revPath, filename, resultPath)) {
             lock.lock();
-            _fixFileMap[file] = resultPath;
+            _fixFileMap[cacheKey] = resultPath;
             return resultPath;
         }
     }
@@ -454,7 +458,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
             std::string resolved = FindBundledMeshObjectFile(filename);
             if (!resolved.empty()) {
                 lock.lock();
-                _fixFileMap[file] = resolved;
+                _fixFileMap[cacheKey] = resolved;
                 return resolved;
             }
         }
@@ -463,7 +467,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
     spdlog::debug("   could not find a fixed file location for : {}", file);
     spdlog::debug("   We will not look for this file again until a new sequence is loaded.");
     lock.lock();
-    _fixFileNonExistent.push_back(file);
+    _fixFileNonExistent.push_back(cacheKey);
     return file;
 }
 

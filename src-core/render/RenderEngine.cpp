@@ -1700,6 +1700,18 @@ public:
                     }
                 }
             }
+        } else if (effectsToUpdate) {
+            FinishSkippedOutput(buffer);
+        }
+    }
+
+    // A skipped output must leave the row's layer buffers as CalcOutput would
+    // have: GPU work still pending past this frame lands later, on the next
+    // frame's pixels or (Vulkan Shader readback) into pixels InitBuffer has
+    // since freed.
+    void FinishSkippedOutput(PixelBufferClass *buffer) {
+        for (int l = 0; l < buffer->GetLayerCount(); ++l) {
+            GPURenderUtils::waitForRenderCompletion(&buffer->BufferForLayer(l, -1));
         }
     }
 
@@ -3005,7 +3017,11 @@ public:
         if (it == nodeShouldOutput.end() || !it->second) {
             return;
         }
-        if (buffer == nullptr || !CanOutputFrame(frame)) {
+        if (buffer == nullptr) {
+            return;
+        }
+        if (!CanOutputFrame(frame)) {
+            FinishSkippedOutput(buffer);
             return;
         }
         //copy to output

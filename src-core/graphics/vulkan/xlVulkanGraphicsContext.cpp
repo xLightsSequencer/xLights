@@ -1220,6 +1220,43 @@ xlGraphicsContext* xlVulkanGraphicsContext::drawTexture(xlVertexTextureAccumulat
     return this;
 }
 
+bool xlVulkanGraphicsContext::supportsProcedural(xlProceduralKind kind) const {
+    return kind == xlProceduralKind::Flame || kind == xlProceduralKind::Fireball || kind == xlProceduralKind::Vapor;
+}
+
+xlGraphicsContext* xlVulkanGraphicsContext::drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator* vac, const xlProceduralParams& params, int start, int count) {
+    if (vac == nullptr || vac->getCount() == 0 || !supportsProcedural(kind)) {
+        return this;
+    }
+    int c = count < 0 ? (int)vac->getCount() - start : count;
+    if (c <= 0) {
+        return this;
+    }
+    const auto set = kind == xlProceduralKind::Fireball ? VulkanPipelineCache::ShaderSet::Fireball
+                     : kind == xlProceduralKind::Vapor  ? VulkanPipelineCache::ShaderSet::Vapor
+                                                         : VulkanPipelineCache::ShaderSet::Flame;
+    if (!setPipeline(set, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)) {
+        return this;
+    }
+    if (!((xlVulkanVertexTextureAccumulator*)vac)->bind(this, cmd)) {
+        return this;
+    }
+    // flame.frag reads its parameters from the shared push-constant block's
+    // per-draw fields; put the point settings back afterwards.
+    const VulkanFrameData saved = frameData;
+    frameData.fragmentColor = { params.tint.red / 255.0f, params.tint.green / 255.0f, params.tint.blue / 255.0f, params.tint.alpha / 255.0f };
+    frameData.brightness = params.intensity;
+    frameData.pointSize = params.time;
+    frameData.pointSmoothMin = params.seed;
+    frameData.pointSmoothMax = params.aspect;
+    frameDataChanged = true;
+    pushFrameData();
+    vkCmdDraw(cmd, c, 1, start, 0);
+    frameData = saved;
+    frameDataChanged = true;
+    return this;
+}
+
 // ─── mesh ───────────────────────────────────────────────────────────────────
 // Mirrors xlMetalMesh: interleaved pos/normal/texcoord vertices in a single
 // VkBuffer, uint32 indices (triangles, then appended lines and wireframe) in

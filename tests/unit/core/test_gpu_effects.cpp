@@ -120,6 +120,40 @@ TEST_CASE("GPU pipeline stages match their CPU render", "[gpu][stages]") {
     }
 }
 
+// An Average layer fading out over a lit layer: the GPU blend must ease into the
+// layer below like the CPU one, with no full-brightness flash on the last frame
+// (fade factor 0).
+TEST_CASE("GPU Average blend fade-out matches the CPU and has no last-frame flash", "[gpu][stages]") {
+    XL_REQUIRE_GPU();
+    ShowSpec s = MatrixShow({ Eff("M", 0, "On", 0, 500, Pal("#404040"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"),
+                              Eff("M", 1, "On", 0, 500, Pal("#FF0000")) });
+    auto& st = GPURenderUtils::stats;
+    Pair p = RenderBoth(s, [&st] { return st.blend.load(); });
+    CheckWithin(p, {});
+    // 0.2 s at 50 ms frames: frames 6-9, the factor is 0 on frame 9
+    std::vector<int> path;
+    for (unsigned f = 5; f <= 9; ++f) path.push_back(p.gpu.rgb(f, 0).r);
+    for (size_t i = 1; i < path.size(); ++i) {
+        INFO("frame " << (5 + i) << ": red " << path[i - 1] << " -> " << path[i]);
+        CHECK(path[i] >= path[i - 1]);
+        CHECK(path[i] - path[i - 1] <= 40);
+    }
+}
+
+// Weights 0.375, 0.25, 0.125 are exact, so the GPU must round to the same bytes
+// as the CPU: red 255 + (65 - 255) * w = 183.75, 207.5, 231.25.
+TEST_CASE("GPU Average blend fade rounds the mix to the nearest level", "[gpu][stages]") {
+    XL_REQUIRE_GPU();
+    ShowSpec s = MatrixShow({ Eff("M", 0, "On", 0, 500, Pal("#414141"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"),
+                              Eff("M", 1, "On", 0, 500, Pal("#FF0000")) });
+    auto& st = GPURenderUtils::stats;
+    Pair p = RenderBoth(s, [&st] { return st.blend.load(); });
+    REQUIRE(p.gpu.rendered);
+    CHECK(p.gpu.rgb(6, 0) == Rendered::Rgb{ 184, 24, 24 });
+    CHECK(p.gpu.rgb(7, 0) == Rendered::Rgb{ 208, 16, 16 });
+    CHECK(p.gpu.rgb(8, 0) == Rendered::Rgb{ 231, 8, 8 });
+}
+
 // Each style and colour mode of the two effects with more than one GPU kernel.
 TEST_CASE("GPU Butterfly and Plasma variants match their CPU render", "[gpu][effects]") {
     XL_REQUIRE_GPU();

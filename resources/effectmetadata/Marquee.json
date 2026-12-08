@@ -1,5 +1,6 @@
 {
     "effectName": "Marquee",
+    "summary": "Chasing bands of palette colours that run around the edge of the model like theatre marquee lights, in one or more concentric rings.",
     "properties": [
         {
             "id": "Marquee_Band_Size",

@@ -1,5 +1,6 @@
 {
     "effectName": "Guitar",
+    "summary": "Shows the strings of a guitar, bass guitar, banjo or violin that light or wave as notes play, driven by a timing track of MIDI notes.",
     "properties": [
         {
             "id": "Guitar_Type",

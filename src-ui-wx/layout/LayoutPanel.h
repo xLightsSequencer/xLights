@@ -35,6 +35,8 @@ class wxStaticText;
 #include <glm/glm.hpp>
 #include <pugixml.hpp>
 
+namespace Collab { struct LayoutFiles; }
+
 #include "models/handles/Handles.h"
 #include "utils/LayoutObjectId.h"
 #include "models/handles/DragSession.h"
@@ -326,6 +328,11 @@ class LayoutPanel: public wxPanel
         static const long ID_ADD_OBJECT_MESH;
         static const long ID_ADD_DMX_MOVING_HEAD;
         static const long ID_ADD_DMX_GENERAL;
+        static const long ID_ADD_DMX_FOUNTAIN;
+        static const long ID_ADD_DMX_COLD_SPARK;
+        static const long ID_ADD_DMX_FLAME;
+        static const long ID_ADD_DMX_CO2;
+        static const long ID_ADD_DMX_SMOKE;
         static const long ID_ADD_DMX_MOVING_HEAD_ADV;
         static const long ID_ADD_DMX_SERVO;
         static const long ID_ADD_DMX_SERVO_3D;
@@ -422,6 +429,9 @@ class LayoutPanel: public wxPanel
         bool IsNewModel(Model* m) const;
         void ClearUndo() { undoBuffer.clear(); }
         bool SaveEffects();
+        // One undo step that brings the layout back to these files (an
+        // automation layout edit).
+        void PushLayoutFilesUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after);
         // Enables/disables the editors for the collaboration-session layout lock.
         void UpdateLayoutLockState();
         // Live collaboration: a drag, handle move or model creation is under way.
@@ -720,6 +730,8 @@ class LayoutPanel: public wxPanel
             std::string data;
             std::string models;
             std::string objects;
+            // LayoutFiles: the networks file is the same before and after the step, kept once in `key`.
+            bool sharedNetworks = false;
         };
         std::vector<UndoStep> undoBuffer;
         void CreateUndoPoint(const std::string &type, const std::string &model, const std::string &key = "", const std::string &data = "");
@@ -745,6 +757,8 @@ class LayoutPanel: public wxPanel
         std::string GetSelectedModelName() const;
         bool Is3d() const;
         void Set3d(bool is3d);
+        // Shows the selected preview's background as memory now holds it.
+        void ReloadPreviewBackground();
         xlPropertyGrid* GetPropertyEditor() const { return propertyEditor; }
 
     private:
@@ -811,6 +825,7 @@ class LayoutPanel: public wxPanel
         void ProcessLeftMouseClick3D(wxMouseEvent& event);
         wxTreeListCtrl* CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols);
         int AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& cols, Model *model, wxTreeListItem* parent, bool expanded, std::list<wxTreeListItem> &toExpand, int nativeOrder, bool fullName = false);
+        bool RefreshGroupTreeNode(ModelGroup* grp);
         void refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const TreeChanColumns& cols);
         wxTreeListCtrl* ActiveModelTree() const;
         void RenameModelInTree(Model* model, const std::string& new_name);

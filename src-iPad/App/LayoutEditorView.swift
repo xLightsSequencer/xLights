@@ -131,6 +131,9 @@ struct LayoutEditorView: View {
     @State private var activeLayoutGroup: String = "Default"
     @State private var modelNames: [String] = []
     @State private var displayState: [String: Any] = [:]
+    /// The show's 2D/3D setting last adopted into `settings.is3D`, so a
+    /// layout change that leaves it alone doesn't undo the user's toggle.
+    @State private var adoptedMode3D: Bool? = nil
     @State private var settings = PreviewSettings(is3DDefault: true,
                                                   showViewObjectsDefault: true)
     @State private var controlsVisible: Bool = false
@@ -2376,6 +2379,11 @@ struct LayoutEditorView: View {
         if displayAs == "Channel Block"     { return "rectangle.split.3x1" }
         if displayAs == "Cube"              { return "cube" }
         if displayAs == "Custom"            { return "square.grid.3x3" }
+        if displayAs == "DmxFountain"       { return "drop.fill" }
+        if displayAs == "DmxColdSpark"      { return "sparkles" }
+        if displayAs == "DmxFlame"          { return "flame.fill" }
+        if displayAs == "DmxCO2"            { return "carbon.dioxide.cloud.fill" }
+        if displayAs == "DmxSmoke"          { return "smoke.fill" }
         if displayAs.contains("Dmx") || displayAs.contains("DMX") {
             return "lightbulb.led"
         }
@@ -3805,6 +3813,7 @@ struct LayoutEditorView: View {
         activeLayoutGroup = viewModel.document.activeLayoutGroup()
         if viewModel.isShowFolderLoaded {
             settings.is3D = viewModel.document.layoutMode3D()
+            adoptedMode3D = settings.is3D
         }
         displayState = viewModel.document.layoutDisplayState()
         availableModelTypes = viewModel.document.availableModelTypesForCreation()
@@ -3835,6 +3844,11 @@ struct LayoutEditorView: View {
         // LAY-1 — DMX / moving-head family.
         case "DmxFloodArea":    return "DMX Flood Area"
         case "DmxFloodlight":   return "DMX Floodlight"
+        case "DmxFountain":     return "DMX Fountain"
+        case "DmxColdSpark":    return "DMX Cold Spark"
+        case "DmxFlame":        return "DMX Flame"
+        case "DmxCO2":          return "DMX CO2 Jet"
+        case "DmxSmoke":        return "DMX Smoke Machine"
         case "DmxGeneral":      return "DMX General"
         case "DmxMovingHead":   return "DMX Moving Head"
         case "DmxMovingHeadAdv":return "DMX Moving Head Adv"
@@ -4398,7 +4412,11 @@ struct LayoutEditorView: View {
     }
 
     private func performUndo() {
-        guard viewModel.document.undoLastLayoutChange() else { return }
+        guard viewModel.document.undoLastLayoutChange() else {
+            canUndo = viewModel.document.canUndoLayoutChange()
+            if let why = viewModel.document.layoutUndoMessage() { layoutHousekeepingMessage = why }
+            return
+        }
         summaryToken &+= 1
         hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
         canUndo = viewModel.document.canUndoLayoutChange()
@@ -4967,6 +4985,18 @@ struct LayoutEditorView: View {
         canUndo = viewModel.document.canUndoLayoutChange()
         summaryToken &+= 1
         refreshModelList()
+        // The change may have brought backgrounds, layout groups or a new
+        // 2D/3D setting (a collaboration session, automation).
+        layoutGroups = viewModel.document.layoutGroups()
+        activeLayoutGroup = viewModel.document.activeLayoutGroup()
+        displayState = viewModel.document.layoutDisplayState()
+        if viewModel.isShowFolderLoaded {
+            let mode3D = viewModel.document.layoutMode3D()
+            if mode3D != adoptedMode3D {
+                adoptedMode3D = mode3D
+                settings.is3D = mode3D
+            }
+        }
     }
 
     private func overwriteLayoutAfterConflict() {

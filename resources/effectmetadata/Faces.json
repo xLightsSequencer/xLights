@@ -1,5 +1,6 @@
 {
     "effectName": "Faces",
+    "summary": "Lip-syncs a singing face: draws the mouth shape for each phoneme (fixed, or from a lyric timing track) plus eyes and outline, using the model's face definition (node ranges or images).",
     "properties": [
         {
             "id": "Faces_MouthMovements",
@@ -7,7 +8,39 @@
             "description": "Drives the mouth phonemes. Pick a Phoneme for a single fixed mouth shape, or pick a Timing Track with phoneme labels for automatic lip-sync.",
             "type": "enum",
             "controlType": "custom",
-            "default": ""
+            "default": "",
+            "serializedSettings": [
+                {
+                    "key": "E_CHOICE_Faces_Phoneme",
+                    "label": "Phoneme",
+                    "type": "enum",
+                    "control": "choice",
+                    "default": "AI",
+                    "options": [
+                        "AI",
+                        "E",
+                        "FV",
+                        "L",
+                        "MBP",
+                        "O",
+                        "U",
+                        "WQ",
+                        "etc",
+                        "rest",
+                        "(off)"
+                    ],
+                    "description": "A fixed mouth shape for the whole effect. Used when E_CHOICE_Faces_TimingTrack is empty."
+                },
+                {
+                    "key": "E_CHOICE_Faces_TimingTrack",
+                    "label": "Timing Track",
+                    "type": "enum",
+                    "control": "choice",
+                    "default": "",
+                    "optionsSource": "lyricTimingTracks",
+                    "description": "A lyric timing track (phrases / words / phonemes) that drives lip sync. When set, it is used instead of E_CHOICE_Faces_Phoneme."
+                }
+            ]
         },
         {
             "id": "Faces_FaceDefinition",
@@ -124,7 +157,27 @@
             "description": "Transparent Black enable checkbox with an inline brightness threshold slider (0-300). When enabled, face image pixels below the threshold are keyed out as transparent.",
             "type": "int",
             "controlType": "custom",
-            "default": 0
+            "default": 0,
+            "serializedSettings": [
+                {
+                    "key": "E_CHECKBOX_Faces_TransparentBlack",
+                    "label": "Transparent Black",
+                    "type": "bool",
+                    "control": "checkbox",
+                    "default": 0,
+                    "description": "1 = image pixels at or below E_TEXTCTRL_Faces_TransparentBlack brightness are transparent."
+                },
+                {
+                    "key": "E_TEXTCTRL_Faces_TransparentBlack",
+                    "label": "Transparent Black level",
+                    "type": "int",
+                    "control": "slider",
+                    "min": 0,
+                    "max": 300,
+                    "default": 0,
+                    "description": "Brightness threshold (0-300) for Transparent Black."
+                }
+            ]
         },
         {
             "id": "Faces_Direction",

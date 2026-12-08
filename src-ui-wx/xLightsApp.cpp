@@ -93,6 +93,9 @@ void SetHeadlessNoDock(); // ExternalHooksMacOSUI.mm — demote to background (n
 #endif
 
 #if defined(_MSC_VER) && !defined(XLIGHTS_CMAKE_BUILD)
+// Taken from wx/version.h, as wx's own MSVC auto-link does, so the library
+// names follow whichever wxWidgets the dependency bundle ships.
+#define WXWIDGETS_VERSION wxSTRINGIZE(wxMAJOR_VERSION) wxSTRINGIZE(wxMINOR_VERSION)
 #ifdef _DEBUG
     #pragma comment(lib, "wxbase" WXWIDGETS_VERSION "ud.lib")
     #pragma comment(lib, "wxbase" WXWIDGETS_VERSION "ud_net.lib")

@@ -586,6 +586,27 @@ TEST_CASE("ValueCurve divisor is applied to divided outputs", "[curves][valuecur
     CHECK_THAT(vc.GetMaxValueDivided(), WithinAbs(5.0, 1e-3));
 }
 
+TEST_CASE("ValueCurve GetMaxValueDivided finds a peak between the endpoints", "[curves][valuecurve]") {
+    ValueCurve updown("ID_X", 0, 100, "Ramp Up/Down", 10, 90, 20);
+    updown.SetActive(true);
+    CHECK_THAT(updown.GetMaxValueDivided(), WithinAbs(90.0, 1e-3));
+
+    ValueCurve divided("ID_X", 0, 100, "Ramp Up/Down", 10, 90, 20, 0, false, 10.0f);
+    divided.SetActive(true);
+    CHECK_THAT(divided.GetMaxValueDivided(), WithinAbs(9.0, 1e-3));
+
+    ValueCurve custom("ID_X", 0, 100, "Custom");
+    custom.SetActive(true);
+    custom.SetValueAt(0.0f, 0.1f);
+    custom.SetValueAt(0.335f, 0.8f);
+    custom.SetValueAt(1.0f, 0.2f);
+    CHECK_THAT(custom.GetMaxValueDivided(), WithinAbs(80.0, 1e-3));
+
+    ValueCurve ramp("ID_X", 0, 100, "Ramp", 70, 20);
+    ramp.SetActive(true);
+    CHECK_THAT(ramp.GetMaxValueDivided(), WithinAbs(70.0, 1e-3));
+}
+
 TEST_CASE("ValueCurve ScaleAndOffsetValues scales flat and clamps", "[curves][valuecurve]") {
     auto vc = MakeActive("Flat", 0, 100, 40);
     vc.ScaleAndOffsetValues(2.0f, 0);

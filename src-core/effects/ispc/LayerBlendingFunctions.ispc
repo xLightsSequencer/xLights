@@ -898,17 +898,33 @@ export void AveragedFunction(uniform const LayerBlendingData &data,
                             const uniform uint32 src[],
                             const uniform uint32 indexes[]) {
     foreach (index = data.startNode...data.endNode) {
+        // fg arrives unfaded (the host skips NonAlphaFade for Average): the fade weights the mix instead
         uint32 fg = src[index];
-        if (!data.isChromaKey || !applyChroma(data, fg)) {
+        uint32 faded = fg;
+        if (data.fadeFactor != 1.0) {
+            HSVColor hsv = toHSV(fg);
+            hsv.z *= data.fadeFactor;
+            faded = fromHSV(hsv);
+        }
+        if (!data.isChromaKey || !applyChroma(data, faded)) {
             uint32 bg = result[index];
             if (isBlack(bg)) {
-                result[index] = fg;
+                result[index] = faded;
             } else if (!isBlack(fg)) {
-                uint8 r_avg = ((int)red(fg) + (int)red(bg)) / 2;
-                uint8 g_avg = ((int)green(fg) + (int)green(bg)) / 2;
-                uint8 b_avg = ((int)blue(fg) + (int)blue(bg)) / 2;
-                uint8 a_avg = ((int)alpha(fg) + (int)alpha(bg)) / 2;
-                result[index] = fromComponents(r_avg, g_avg, b_avg, a_avg);
+                if (data.fadeFactor == 1.0) {
+                    uint8 r_avg = ((int)red(fg) + (int)red(bg)) / 2;
+                    uint8 g_avg = ((int)green(fg) + (int)green(bg)) / 2;
+                    uint8 b_avg = ((int)blue(fg) + (int)blue(bg)) / 2;
+                    uint8 a_avg = ((int)alpha(fg) + (int)alpha(bg)) / 2;
+                    result[index] = fromComponents(r_avg, g_avg, b_avg, a_avg);
+                } else {
+                    uniform float w = 0.5f * data.fadeFactor;
+                    uint8 r = (uint8)((int)red(bg) + ((int)red(fg) - (int)red(bg)) * w + 0.5f);
+                    uint8 g = (uint8)((int)green(bg) + ((int)green(fg) - (int)green(bg)) * w + 0.5f);
+                    uint8 b = (uint8)((int)blue(bg) + ((int)blue(fg) - (int)blue(bg)) * w + 0.5f);
+                    uint8 a = (uint8)((int)alpha(bg) + ((int)alpha(fg) - (int)alpha(bg)) * w + 0.5f);
+                    result[index] = fromComponents(r, g, b, a);
+                }
             }
         }
     }

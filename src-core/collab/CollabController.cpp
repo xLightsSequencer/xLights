@@ -19,6 +19,7 @@
 #include <system_error>
 
 #include "CollabCommandInfo.h"
+#include "render/CommandExecutor.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
@@ -192,6 +193,12 @@ private:
             _c.everything = true;
             _whole = true;
             break;
+        case CommandType::SetSequenceSettings:
+            // The length or audio changed: the render buffer was resized.
+            _c.everything = true;
+            _c.mediaChanged = true;
+            _whole = true;
+            break;
         case CommandType::SetTag:
         case CommandType::SetSongStructure:
         case CommandType::Batch:
@@ -282,6 +289,44 @@ std::string RandomCode() {
 }
 
 } // namespace
+
+SequenceChange SummarizeChange(const SequenceElements& seq, const SequenceCommand& applied, const SequenceCommand& inverse) {
+    return Summarize(seq, applied, inverse);
+}
+
+void MergeChange(SequenceChange& into, const SequenceChange& c) {
+    auto addAll = [](std::vector<SeqObjectId>& to, const std::vector<SeqObjectId>& from) {
+        for (SeqObjectId id : from) {
+            if (std::find(to.begin(), to.end(), id) == to.end()) to.push_back(id);
+        }
+    };
+    const bool firstChange = into.rows.empty() && into.effects.empty() && into.label.empty() && into.startMS == -1 &&
+                             into.endMS == -1 && !into.everything;
+    for (size_t i = 0; i < c.rows.size(); ++i) {
+        if (std::find(into.rows.begin(), into.rows.end(), c.rows[i]) == into.rows.end()) {
+            into.rows.push_back(c.rows[i]);
+            into.rowNames.push_back(i < c.rowNames.size() ? c.rowNames[i] : std::string());
+        }
+    }
+    addAll(into.effects, c.effects);
+    if (firstChange) {
+        into.startMS = c.startMS;
+        into.endMS = c.endMS;
+    } else if (into.startMS < 0 || c.startMS < 0) {
+        into.startMS = -1;
+        into.endMS = -1;
+    } else {
+        into.startMS = std::min(into.startMS, c.startMS);
+        into.endMS = std::max(into.endMS, c.endMS);
+    }
+    if (!c.label.empty()) into.label = c.label;
+    into.rowsAdded |= c.rowsAdded;
+    into.rowsRemoved |= c.rowsRemoved;
+    into.rowsReordered |= c.rowsReordered;
+    into.rowsRenamed |= c.rowsRenamed;
+    into.mediaChanged |= c.mediaChanged;
+    into.everything |= c.everything;
+}
 
 xlColor ParticipantColour(ParticipantId id) {
     static const std::array<xlColor, 12> kPalette{ {
@@ -1527,6 +1572,11 @@ void CollabController::OnCommitApplied(const CommitInfo& info, const SequenceCom
     SequenceChange c = Summarize(seq, applied, inverse);
     c.author = info.author;
     bool own = info.author == LocalParticipant();
+    if (!own || info.kind != EditKind::Edit) {
+        // Applied by the session, not the executor (this participant's own
+        // edits reached the executor's observers when they were made).
+        seq.GetCommandExecutor().NotifyExternal(applied, inverse);
+    }
     if (!own) {
         c.cause = SequenceChange::Cause::RemoteEdit;
     } else if (info.kind == EditKind::Edit) {

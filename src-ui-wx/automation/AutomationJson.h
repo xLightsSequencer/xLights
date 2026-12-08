@@ -40,7 +40,8 @@ inline std::string BuildAutomationResponseJson(int responseCode, const std::stri
 inline void FlattenAutomationParams(const nlohmann::json& obj, std::map<std::string, std::string>& paramMap) {
     if (!obj.is_object()) return;
     for (auto& [mn, v] : obj.items()) {
-        if (mn == "cmd") continue;
+        // "_..." keys are set by xLights itself (_METHOD, _DATA, _JSON, _INPROCESS); a caller must not supply them.
+        if (mn == "cmd" || (!mn.empty() && mn[0] == '_')) continue;
         if (v.is_string()) {
             paramMap[mn] = v.get<std::string>();
         } else if (v.is_number_integer()) {
@@ -51,7 +52,9 @@ inline void FlattenAutomationParams(const nlohmann::json& obj, std::map<std::str
             paramMap[mn] = v.get<bool>() ? "true" : "false";
         } else if (v.is_array()) {
             for (size_t x = 0; x < v.size(); x++) {
-                paramMap[mn + "_" + std::to_string(x)] = v[x].get<std::string>();
+                // Non-string elements (the new sequence commands take arrays of
+                // numbers or objects; they read "_JSON") keep their JSON text.
+                paramMap[mn + "_" + std::to_string(x)] = v[x].is_string() ? v[x].get<std::string>() : v[x].dump();
             }
         } else if (v.is_object()) {
             paramMap[mn] = v.dump();
