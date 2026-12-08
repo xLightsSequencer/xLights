@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.22  November ??, 2026
+    -bug (derwin12)              FPP Connect and HinksPix Export no longer hang downloading every OneDrive
+                                 cloud-only sequence just to list them; files are downloaded only when used
     -bug (derwin12)              FPP Connect: with UDP Out set to Proxied, an xLights Only controller behind the
                                  FPP no longer adds its channels to that FPP's sparse fseq
     -bug (derwin12)              FPP Connect: with UDP Out set to All, the sparse fseq ranges no longer leave out
