@@ -7,8 +7,10 @@
 
 #include "ShaderSourceTransforms.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <regex>
 #include <string>
@@ -253,12 +255,132 @@ std::string initFragOutput(const std::string& src) {
     return src.substr(0, at) + "\n    fragmentColor = vec4(0.0, 0.0, 0.0, 0.0);" + src.substr(at);
 }
 
+std::vector<bool> commentMask(const std::string& s) {
+    std::vector<bool> mask(s.size(), false);
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            size_t e = s.find('\n', i);
+            if (e == std::string::npos) e = s.size();
+            std::fill(mask.begin() + i, mask.begin() + e, true);
+            i = e;
+        } else if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            size_t e = s.find("*/", i + 2);
+            e = (e == std::string::npos) ? s.size() : e + 2;
+            std::fill(mask.begin() + i, mask.begin() + e, true);
+            i = e - 1;
+        }
+    }
+    return mask;
+}
+
+bool isExponentSign(const std::string& s, size_t i) {
+    if (i < 2 || (s[i - 1] != 'e' && s[i - 1] != 'E')) {
+        return false;
+    }
+    size_t b = i - 1;
+    while (b > 0 && (std::isdigit((unsigned char)s[b - 1]) || s[b - 1] == '.')) {
+        b--;
+    }
+    if (b == i - 1 || (b > 0 && isIdentChar(s[b - 1]))) {
+        return false;
+    }
+    return true;
+}
+
+bool isSmallPositiveLiteral(const std::string& t) {
+    static const std::regex lit("(\\d+\\.?\\d*|\\.\\d+)([eE][-+]?\\d+)?[fF]?");
+    if (!std::regex_match(t, lit)) {
+        return false;
+    }
+    const double v = std::strtod(t.c_str(), nullptr);
+    // Larger constants are log1p-style (log(1.0 + x)), where x may legitimately
+    // be negative and a floor would change the result.
+    return v > 0.0 && v <= 1e-3;
+}
+
+// log(c + e) -> log(max(c + e, c)) for a small literal c. Fast math (Metal's
+// default for runtime-compiled source) can regroup c + fract(x), i.e.
+// c + (x - floor(x)), as (c + x) - floor(x); once c is below one ulp of x the
+// sum is exactly 0 and log returns -inf. Fast math cannot remove the max, and
+// where the add survives the result is unchanged.
+std::string clampLogBias(const std::string& s) {
+    static const std::regex logCall("\\blog2?\\s*\\(");
+    const std::vector<bool> inComment = commentMask(s);
+    std::string out;
+    out.reserve(s.size() + 64);
+    size_t copied = 0;
+    for (auto it = std::sregex_iterator(s.begin(), s.end(), logCall); it != std::sregex_iterator(); ++it) {
+        const size_t start = it->position(0);
+        const size_t argBegin = start + it->length(0);
+        if (start < copied || inComment[start]) {
+            continue;
+        }
+        int depth = 1;
+        size_t argEnd = argBegin;
+        bool crossesComment = false;
+        for (; argEnd < s.size(); argEnd++) {
+            if (inComment[argEnd]) {
+                crossesComment = true;
+                break;
+            }
+            const char c = s[argEnd];
+            if (c == '(' || c == '[') {
+                depth++;
+            } else if (c == ')' || c == ']') {
+                if (--depth == 0) break;
+            }
+        }
+        if (crossesComment || argEnd >= s.size()) {
+            continue;
+        }
+        const std::string arg = s.substr(argBegin, argEnd - argBegin);
+        std::vector<size_t> plus;
+        bool unsafe = false;
+        depth = 0;
+        for (size_t i = 0; i < arg.size(); i++) {
+            const char c = arg[i];
+            if (c == '(' || c == '[') {
+                depth++;
+            } else if (c == ')' || c == ']') {
+                depth--;
+            } else if (depth == 0) {
+                if ((c == '+' || c == '-') && isExponentSign(arg, i)) {
+                    continue;
+                }
+                if (c == '+') {
+                    plus.push_back(i);
+                } else if (std::strchr("-<>=!&|^?:,", c)) {
+                    unsafe = true;
+                }
+            }
+        }
+        if (unsafe || plus.size() != 1) {
+            continue;
+        }
+        const std::string lhs = trim(arg.substr(0, plus[0]));
+        const std::string rhs = trim(arg.substr(plus[0] + 1));
+        if (lhs.empty() || rhs.empty()) {
+            continue;
+        }
+        const bool l = isSmallPositiveLiteral(lhs);
+        const bool r = isSmallPositiveLiteral(rhs);
+        if (l == r) {
+            continue;
+        }
+        out.append(s, copied, argBegin - copied);
+        out += "max(" + arg + ", " + (l ? lhs : rhs) + ")";
+        copied = argEnd;
+    }
+    out.append(s, copied, std::string::npos);
+    return out;
+}
+
 } // namespace
 
 namespace ShaderSourceTransforms {
 
 std::string Apply(const std::string& assembledFragment) {
-    return initFragOutput(zeroInitLocals(injectSafePow(assembledFragment)));
+    return initFragOutput(zeroInitLocals(clampLogBias(injectSafePow(assembledFragment))));
 }
 
 } // namespace ShaderSourceTransforms
