@@ -10,6 +10,9 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
+2026.23  December ??, 2026
+
+
 2026.22  December 8, 2026
 
     -change (dkulp)              Automation: web pages and other computers must now be allowed by
