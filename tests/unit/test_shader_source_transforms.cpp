@@ -9,6 +9,7 @@ namespace {
 std::string apply(const std::string& expr) {
     return ShaderSourceTransforms::Apply("float s = " + expr + ";\n");
 }
+
 std::string decl(const std::string& expr) {
     return "float s = " + expr + ";\n";
 }
