@@ -30,6 +30,12 @@ public:
 
     virtual void Play() = 0;
     virtual void Stop() = 0;
+    // Stop one track. All tracks share the output device: this default stops the
+    // device too, which silences every other track, so override it where possible.
+    virtual void StopTrack(int id) {
+        Pause(id, true);
+        Stop();
+    }
     virtual void Pause(int id, bool pause) = 0;
     virtual void Pause() = 0;
     virtual void Unpause() = 0;

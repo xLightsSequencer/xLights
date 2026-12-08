@@ -127,6 +127,7 @@ public:
     bool HasAudio(int id) const override;
     void Play() override;
     void Stop() override;
+    void StopTrack(int id) override;
     void Pause(int id, bool pause) override;
     void Pause() override;
     void Unpause() override;

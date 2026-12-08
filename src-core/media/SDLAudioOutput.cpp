@@ -887,7 +887,7 @@ int OutputSDL::AddAudio(long len, uint8_t* buffer, int volume, int rate, long tr
     ad->_original_pos = buffer;
     ad->_lengthMS = lengthMS;
     ad->_trackSize = tracksize;
-    ad->_paused = false;
+    ad->_paused = true; // nothing plays until AudioManager::Play() unpauses it
 
     // Pre-stretch audio if speed is not 1.0 so Seek() will use the stretched buffer
 #ifndef __APPLE__
@@ -1036,6 +1036,26 @@ void OutputSDL::Stop() {
         }
         SDL_ClearQueuedAudio(_dev);
         assert(strlen(SDL_GetError()) == 0);
+    }
+}
+
+// Every AudioManager mixes into this one device, so pausing the device to stop one
+// track would also stop any other track that is playing.
+void OutputSDL::StopTrack(int id) {
+    bool othersPlaying = false;
+    {
+        std::unique_lock<std::mutex> locker(_audio_Lock);
+        for (const auto& it : _audioData) {
+            if (it->_id == id) {
+                it->Pause(true);
+            } else if (!it->_paused && it->_audio_len > 0) {
+                othersPlaying = true;
+            }
+        }
+    }
+    spdlog::debug("SDL Audio StopTrack: id: {}, device {}, others playing {}.", id, _dev, othersPlaying);
+    if (!othersPlaying) {
+        Stop();
     }
 }
 

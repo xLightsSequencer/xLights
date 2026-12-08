@@ -161,8 +161,7 @@ void AudioManager::Play() {
 void AudioManager::Stop() {
     auto* out = __audioManager.GetOutput(_device);
     if (out != nullptr) {
-        out->Pause(_sdlid, true);  // individually pause this stream so it won't mix when device restarts
-        out->Stop();
+        out->StopTrack(_sdlid);
         _media_state = MEDIAPLAYINGSTATE::STOPPED;
     }
 }
@@ -171,7 +170,7 @@ void AudioManager::AbsoluteStop() {
     auto* out = __audioManager.GetOutput(_device);
 
     if (out != nullptr) {
-        out->Stop();
+        out->StopTrack(_sdlid);
         out->RemoveAudio(_sdlid);
         _media_state = MEDIAPLAYINGSTATE::STOPPED;
     }
@@ -791,7 +790,7 @@ AudioManager::~AudioManager() {
     if (_pcmdata != nullptr) {
         auto* out = __audioManager.GetOutput(_device);
         if (out != nullptr) {
-            out->Stop();
+            out->StopTrack(_sdlid);
             out->RemoveAudio(_sdlid);
         }
         free(_pcmdata);
@@ -846,7 +845,7 @@ int AudioManager::OpenMediaFile() {
     if (_pcmdata != nullptr) {
         auto* out = __audioManager.GetOutput(_device);
         if (out != nullptr) {
-            out->Stop();
+            out->StopTrack(_sdlid);
             out->RemoveAudio(_sdlid);
         }
         _sdlid = -1;
