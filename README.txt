@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.22  November ??, 2026
+    -bug (derwin12)              FPP Connect: with UDP Out set to Proxied, an xLights Only controller behind the
+                                 FPP no longer adds its channels to that FPP's sparse fseq
     -enh (MrPaulAR)              Check Sequence reports video and audio files in formats that will not work on
                                  upcoming versions or on iPad, with an option to turn the check off
     -bug (Upercat)               Sequencer: keep previously selected effect edges when adding to the selection with Ctrl+drag
