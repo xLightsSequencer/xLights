@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -43,18 +44,15 @@ public:
     // iPad ignores. Percent in [0,100].
     virtual void OnProgress(int /*percent*/, const std::string& /*step*/) {}
 
-    // Per-platform video codec compatibility probe. Returns "" if
-    // the file decodes cleanly on this platform, or a human-readable
-    // reason. Apple platforms wire this to
-    // `MediaCompatibility::CheckVideoFile`; desktop FFmpeg builds
-    // can skip the probe entirely (return "").
+    // Video compatibility probe. Returns "" if the file will decode on
+    // every platform, or a human-readable reason. Desktop and iPad wire
+    // this to `MediaCompatibility::CheckVideoFile`.
     virtual std::string CheckVideoCompatibility(const std::string& /*path*/) {
         return "";
     }
 
-    // Per-platform audio codec compatibility probe, same contract as
-    // CheckVideoCompatibility. Apple platforms wire this to
-    // `MediaCompatibility::CheckAudioFile` (AudioToolbox).
+    // Audio counterpart of CheckVideoCompatibility, wired to
+    // `MediaCompatibility::CheckAudioFile`.
     virtual std::string CheckAudioCompatibility(const std::string& /*path*/) {
         return "";
     }
@@ -109,6 +107,12 @@ public:
     static int GetSequenceEndMS(int sequenceDurationMS, int frequency);
 
 private:
+    // Probes the sequence's audio and the files Video effects decode with
+    // the platform media framework (`SequenceCheckerCallbacks`). Called from
+    // `RunFileReferenceChecks`.
+    void RunMediaCompatibilityChecks(CheckSequenceReport& report,
+                                     const std::set<std::string>& videoFiles);
+
     // Per-effect / per-element body. Mirrors the desktop
     // `CheckEffect` / `CheckElement` shape; faces / states / view
     // points / file lists are accumulated across the whole sequence

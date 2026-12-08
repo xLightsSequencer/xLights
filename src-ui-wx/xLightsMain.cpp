@@ -5566,13 +5566,9 @@ void LogAndTrackInfo(CheckSequenceReport& report,
 //  - Reads per-check disable toggles from xLightsFrame's static accessor.
 //  - Returns the desktop's render-cache preference string.
 //  - Drives the wxProgressDialog the wx wrapper opened.
-//  - On Apple builds runs the real AVFoundation/AudioToolbox media
-//    compatibility probe — the same probe behind the "Media compatibility
-//    warning" shown at sequence-open time. macOS uses AVFoundation as its
-//    primary decoder, so MKV/VP9/rawvideo-AVI etc. that the old always-OK
-//    stub ignored are now surfaced in the Check Sequence report. Windows
-//    and Linux render media through FFmpeg with no AVFoundation
-//    constraint, so those builds keep reporting OK.
+//  - Probes media with MediaCompatibility, the same check behind the
+//    "Media compatibility warning" shown when a sequence is opened, so the
+//    report and that dialog agree on every platform.
 class DesktopCheckCallbacks : public SequenceCheckerCallbacks {
 public:
     DesktopCheckCallbacks(xLightsFrame* frame, wxProgressDialog* prog) : _frame(frame), _prog(prog) {}
@@ -5586,21 +5582,11 @@ public:
     }
 
     std::string CheckVideoCompatibility(const std::string& path) override {
-#ifdef __APPLE__
         return MediaCompatibility::CheckVideoFile(path);
-#else
-        (void)path;
-        return "";
-#endif
     }
 
     std::string CheckAudioCompatibility(const std::string& path) override {
-#ifdef __APPLE__
         return MediaCompatibility::CheckAudioFile(path);
-#else
-        (void)path;
-        return "";
-#endif
     }
 
     void OnProgress(int percent, const std::string& step) override {

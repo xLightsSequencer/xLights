@@ -101,7 +101,7 @@
 			<object class="sizeritem">
 				<object class="wxCheckBox" name="ID_CHECKBOX8" variable="CheckBox_MediaCompat" member="yes">
 					<label>Disable media compatibility checking.</label>
-					<help>Checks that video and audio files can be decoded by AVFoundation (macOS/iPad). If you only ever run on Windows or Linux this check can be safely disabled.</help>
+					<help>Checks that video and audio files are in formats that will keep working on upcoming versions of xLights and on iPad.</help>
 					<handler function="OnCheckBox_MediaCompatClick" entry="EVT_CHECKBOX" />
 				</object>
 				<col>0</col>

@@ -78,7 +78,7 @@ CheckSequenceSettingsPanel::CheckSequenceSettingsPanel(wxWindow* parent, xLights
 	GridBagSizer1->Add(CheckBox_DisableSketch, wxGBPosition(7, 0), wxDefaultSpan, wxALL|wxEXPAND, 5);
 	CheckBox_MediaCompat = new wxCheckBox(this, ID_CHECKBOX8, _("Disable media compatibility checking."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX8"));
 	CheckBox_MediaCompat->SetValue(false);
-	CheckBox_MediaCompat->SetHelpText(_("Checks that video and audio files can be decoded by AVFoundation (macOS/iPad). If you only ever run on Windows or Linux this check can be safely disabled."));
+	CheckBox_MediaCompat->SetHelpText(_("Checks that video and audio files are in formats that will keep working on upcoming versions of xLights and on iPad."));
 	GridBagSizer1->Add(CheckBox_MediaCompat, wxGBPosition(8, 0), wxDefaultSpan, wxALL|wxEXPAND, 5);
 	SetSizer(GridBagSizer1);
 	GridBagSizer1->Fit(this);
