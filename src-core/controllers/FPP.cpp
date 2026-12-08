@@ -2472,6 +2472,15 @@ inline std::string stripInvalidChars(std::string s) {
     return s;
 }
 
+// Two sources can claim the same start channel (FPP's saved ranges, the UDP
+// outputs, the ports); keep the longest so neither cuts the other short.
+static void AddRange(std::map<int, int>& rngs, int start, int len) {
+    auto [it, inserted] = rngs.try_emplace(start, len);
+    if (!inserted) {
+        it->second = std::max(it->second, len);
+    }
+}
+
 void FPP::FillRanges(std::map<int, int> &rngs) {
     if (ranges != "") {
         auto const r1 = Split(ranges, ',');
@@ -2488,7 +2497,7 @@ void FPP::FillRanges(std::map<int, int> &rngs) {
             if (r.size() == 2) {
                 len = std::max(1, (int)std::strtol(r[1].c_str(), nullptr, 10) - start + 1);
             }
-            rngs[start] = len;
+            AddRange(rngs, start, len);
         }
     }
 }
@@ -2672,15 +2681,20 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
 
         // Get universes based on IP
         std::list<Output*> outputs = eth->GetOutputs();
-        // Ranges come from every output, not the universe entries: same-sized
-        // universes collapse into one entry carrying only the first one's size.
-        if (rngs && !input && controllerEnabled == Controller::ACTIVESTATE::ACTIVE) {
-            for (const auto& it : outputs) {
-                if (it->GetChannels() > 0) {
-                    (*rngs)[it->GetStartChannel() - 1] = it->GetChannels();
-                }
+        // Ranges follow the universe entries, so an output type FPP isn't sent
+        // never lands in its sparse fseq. A collapsed same-size entry stands
+        // for every output, so it adds all of their ranges.
+        bool const addRanges = rngs && !input && controllerEnabled == Controller::ACTIVESTATE::ACTIVE;
+        auto addOutputRange = [&](Output* o) {
+            if (addRanges && o->GetChannels() > 0) {
+                AddRange(*rngs, o->GetStartChannel() - 1, o->GetChannels());
             }
-        }
+        };
+        auto addAllRanges = [&]() {
+            for (const auto& o : outputs) {
+                addOutputRange(o);
+            }
+        };
         for (const auto& it : outputs) {
             int c = it->GetStartChannel();
 
@@ -2715,11 +2729,13 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
                 if (allSameSize) {
                     universe["universeCount"] = it2->GetOutputCount();
                     universes.push_back(universe);
+                    addAllRanges();
                     break;
                 }
                 universe["universeCount"] = 1;
 
                 universes.push_back(universe);
+                addOutputRange(it);
             } else if (it->GetType() == OUTPUT_DDP || it->GetType() == OUTPUT_ZCPP) {
                 if (!input) {
                     universe["address"] = it->GetIP();
@@ -2730,6 +2746,7 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
                         universe["type"] = 5;
                     }
                     universes.push_back(universe);
+                    addOutputRange(it);
                 } else {
                     //create empty array DDP input
                     universes = nlohmann::json::array();
@@ -2757,19 +2774,23 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
                 if (allSameSize) {
                     universe["universeCount"] = it2->GetOutputCount();
                     universes.push_back(universe);
+                    addAllRanges();
                     break;
                 }
                 universe["universeCount"] = 1;
                 universes.push_back(universe);
+                addOutputRange(it);
             } else if (it->GetType() == OUTPUT_KINET) {
                 KinetOutput* kiNet = dynamic_cast<KinetOutput*>(it);
                 universe["address"] = kiNet->GetIP();
                 universe["type"] = kiNet->GetVersion() + 5;
                 universes.push_back(universe);
+                addOutputRange(it);
             } else if (it->GetType() == OUTPUT_TWINKLY) {
                 universe["address"] = it->GetIP();
                 universe["type"] = 8;
                 universes.push_back(universe);
+                addOutputRange(it);
             }
         }
 
@@ -3304,7 +3325,7 @@ bool FPP::UploadPanelOutputs(ModelManager* allmodels,
             // or a second upload of an unchanged config drops the panel's channels
             int channelCount = GetJSONIntValue(co, "channelCount");
             if (channelCount > 0) {
-                rngs[startChannel - 1] = channelCount;
+                AddRange(rngs, startChannel - 1, channelCount);
             }
         } else if (fullcontrol || pp != nullptr) {
             changed |= UpdateJSONValue(co, "enabled", 0);
@@ -3392,7 +3413,7 @@ bool FPP::UploadVirtualMatrixOutputs(ModelManager* allmodels,
                         } else {
                             changed |= UpdateJSONValue(origJson["channelOutputs"][x], "scaling", "Hardware");
                         }
-                        rngs[m->GetStartChannel()] = m->GetEndChannel() - m->GetStartChannel() + 1;
+                        AddRange(rngs, m->GetStartChannel(), m->GetEndChannel() - m->GetStartChannel() + 1);
                     }
                 }
                 if (!found) {
@@ -3421,7 +3442,7 @@ bool FPP::UploadVirtualMatrixOutputs(ModelManager* allmodels,
                         v["scaling"] = std::string("Hardware");
                     }
                     origJson["channelOutputs"].push_back(v);
-                    rngs[m->GetStartChannel()] = m->GetEndChannel() - m->GetStartChannel() + 1;
+                    AddRange(rngs, m->GetStartChannel(), m->GetEndChannel() - m->GetStartChannel() + 1);
                     changed = true;
                 }
                 if (changed) {
@@ -3541,7 +3562,7 @@ bool FPP::UploadSerialOutputs(ModelManager* allmodels,
             port["channelCount"] = mx;
             otherData["channelOutputs"].push_back(port);
 
-            rngs[sc - 1] = mx;
+            AddRange(rngs, sc - 1, mx);
 
             nlohmann::json otherOrigRoot = otherData;
             bool changed = true;
@@ -3902,7 +3923,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                     vs["startChannel"] = pvs->_startChannel - 1; // we need 0 based
                     vs["pixelCount"] = pvs->Channels() / pvs->_channelsPerPixel;
 
-                    rngs[pvs->_startChannel - 1] = pvs->Channels();
+                    AddRange(rngs, pvs->_startChannel - 1, pvs->Channels());
                 }
 
                 if (!pvs->_isDummy && (origStrings.find(vs["description"].get<std::string>()) != origStrings.end())) {
@@ -4170,7 +4191,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                 port["outputNumber"] = (sp - 1);
                 port["outputType"] = isDMX ? ("DMX") : ("Pixelnet");
                 bbbDmxData["outputs"].push_back(port);
-                rngs[sc] = isDMX ? (maxChan < 16 ? 16 : maxChan) : 4096;
+                AddRange(rngs, sc, isDMX ? (maxChan < 16 ? 16 : maxChan) : 4096);
                 hasBBBDmx = true;
                 hasSerial = true;
             } else {
@@ -4213,7 +4234,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                 port["description"] = ("");
                 otherDmxData["channelOutputs"].push_back(port);
                 // so a sparse sequence carries the port's channels
-                rngs[sc - 1] = mx;
+                AddRange(rngs, sc - 1, mx);
             }
 
         } else if (portType == "BBBSerial") {

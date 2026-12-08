@@ -13,6 +13,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.22  November ??, 2026
     -bug (derwin12)              FPP Connect: with UDP Out set to Proxied, an xLights Only controller behind the
                                  FPP no longer adds its channels to that FPP's sparse fseq
+    -bug (derwin12)              FPP Connect: with UDP Out set to All, the sparse fseq ranges no longer leave out
+                                 the first channel of each controller
+    -bug (dkulp)                 FPP Connect: two ranges that start on the same channel no longer cut each other
+                                 short in the sparse fseq
     -enh (MrPaulAR)              Check Sequence reports video and audio files in formats that will not work on
                                  upcoming versions or on iPad, with an option to turn the check off
     -bug (Upercat)               Sequencer: keep previously selected effect edges when adding to the selection with Ctrl+drag

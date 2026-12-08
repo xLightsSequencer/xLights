@@ -258,6 +258,46 @@ TEST_CASE("FPP UploadUDPOutputsForProxy leaves xLights Only controllers out of t
     CHECK(f->ranges == "0-509");
 }
 
+TEST_CASE("FPP UploadUDPOutputsForProxy leaves output types FPP isn't sent out of the ranges", "[fpp3][config][universes]") {
+    InitLoggers();
+    FppServer srv;
+    OutputManager om;
+    AddController(om, R"(<Controller Id="1" Name="Behind" Type="Ethernet" Protocol="E131" IP="198.51.100.2" FPPProxy=")" + srv.Address() +
+                          R"(" ActiveState="Active"><network NetworkType="E131" ComPort="198.51.100.2" BaudRate="1" MaxChannels="510"/></Controller>)");
+    AddController(om, R"(<Controller Id="2" Name="Opc" Type="Ethernet" Protocol="OPC" IP="198.51.100.5" FPPProxy=")" + srv.Address() +
+                          R"(" ActiveState="Active"><network NetworkType="OPC" ComPort="198.51.100.5" BaudRate="1" MaxChannels="3000"/></Controller>)");
+    auto f = MakeFpp(srv, 9);
+    f->ranges = "";
+    CHECK_FALSE(f->UploadUDPOutputsForProxy(&om));
+    auto u = srv.LastJson("POST", "/api/channel/output/universeOutputs")["channelOutputs"][0]["universes"];
+    REQUIRE(u.size() == 1);
+    CHECK(u[0]["description"] == "Behind");
+    CHECK(f->ranges == "0-509");
+}
+
+TEST_CASE("FPP ranges that start on the same channel keep the longer one", "[fpp3][config][universes]") {
+    InitLoggers();
+    FppServer srv;
+    OutputManager om;
+    auto* c = AddController(om, R"(<Controller Id="1" Name="Behind" Type="Ethernet" Protocol="E131" IP="198.51.100.2" FPPProxy=")" + srv.Address() +
+                                    R"(" ActiveState="Active"><network NetworkType="E131" ComPort="198.51.100.2" BaudRate="1" MaxChannels="510"/></Controller>)");
+    auto f = MakeFpp(srv, 9);
+
+    SECTION("Proxied: FPP's saved range is read first") {
+        f->ranges = "0-2999";
+        CHECK_FALSE(f->UploadUDPOutputsForProxy(&om));
+        CHECK(f->ranges == "0-2999");
+    }
+    SECTION("All: the UDP ranges are collected first") {
+        std::map<int, int> rngs;
+        f->CreateUniverseFile(std::list<Controller*>{ c }, false, &rngs);
+        f->ranges = "0-99";
+        f->FillRanges(rngs);
+        f->SetNewRanges(rngs);
+        CHECK(f->ranges == "0-509");
+    }
+}
+
 TEST_CASE("FPP SetInputUniversesBridge", "[fpp3][config][universes]") {
     FppShow s("TestCape", OUTPUT_E131);
     s.ctl->GetFirstOutput()->SetUniverse(3);
