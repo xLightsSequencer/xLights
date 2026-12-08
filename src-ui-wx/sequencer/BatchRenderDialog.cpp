@@ -32,6 +32,7 @@
 
 #include "settings/XLightsConfigAdapter.h"
 #include "utils/ExternalHooks.h"
+#include "utils/FileUtils.h"
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
 #include "globals.h"
@@ -563,8 +564,9 @@ void BatchRenderDialog::SaveSettings()
 
 void BatchRenderDialog::DisplayDateModified(std::string const& fileName, wxTreeListItem& item) const
 {
-    if (FileExists(showDirectory + wxFileName::GetPathSeparator() + fileName)) {
-        wxDateTime last_modified_time(wxFileModificationTime(showDirectory + wxFileName::GetPathSeparator() + fileName));
+    const wxString xsqName = showDirectory + wxFileName::GetPathSeparator() + fileName;
+    if (FileUtils::FileExistsNoDownload(ToUTF8(xsqName))) {
+        wxDateTime last_modified_time(wxFileModificationTime(xsqName));
         CheckListBox_Sequences->SetItemText(item, 1, last_modified_time.Format(wxT(" %Y-%m-%d %H:%M:%S ")));
     }
 }
@@ -573,12 +575,12 @@ void BatchRenderDialog::DisplayDateRendered(std::string const& fileName, wxTreeL
     xLightsFrame* frame = static_cast<xLightsFrame*>(GetParent());
 
     wxString fseqName = showDirectory + wxFileName::GetPathSeparator() + fileName.substr(0, fileName.length() - 4) + ".fseq";
-    if (frame->GetFseqDirectory() != showDirectory || !FileExists(fseqName)) {
+    if (frame->GetFseqDirectory() != showDirectory || !FileUtils::FileExistsNoDownload(ToUTF8(fseqName))) {
         // The FSEQ folder is flat: a sequence in a show subfolder renders to <fseqDir>/<name>.fseq.
         fseqName = wxString(frame->GetFseqDirectory()) + wxFileName::GetPathSeparator() + wxFileName(fileName).GetName() + ".fseq";
     }
 
-    if (FileExists(fseqName)) {
+    if (FileUtils::FileExistsNoDownload(ToUTF8(fseqName))) {
         wxDateTime last_modified_time(wxFileModificationTime(fseqName));
         CheckListBox_Sequences->SetItemText(item, 2, last_modified_time.Format(wxT(" %Y-%m-%d %H:%M:%S ")));
     }

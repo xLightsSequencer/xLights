@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.22  November ??, 2026
+    -bug (dkulp)                 Batch Render no longer waits for every cloud-only (iCloud, Dropbox, ...) sequence
+                                 and fseq to download before the dialog opens
     -bug (derwin12)              FPP Connect and HinksPix Export no longer hang downloading every cloud-only
                                  (OneDrive, iCloud, ...) sequence just to list them; files are downloaded only when used
     -bug (derwin12)              FPP Connect: with UDP Out set to Proxied, an xLights Only controller behind the
