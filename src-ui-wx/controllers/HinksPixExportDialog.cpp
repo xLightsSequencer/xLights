@@ -35,6 +35,8 @@
 #include <memory>
 #include <wx/zipstrm.h>
 #include <chrono>
+#include <future>
+#include <thread>
 #include <fstream>
 #include <iostream>
 
@@ -332,7 +334,6 @@ HinksPixExportDialog::HinksPixExportDialog(wxWindow* parent, OutputManager* outp
     AddInstanceHeader("Audio");
 
     CheckListBox_Sequences->EnableCheckBoxes();
-    CheckListBox_Sequences->Bind(wxEVT_LIST_ITEM_CHECKED, &HinksPixExportDialog::OnSequenceItemChecked, this);
 
     wxGridCellAttr* attr = new wxGridCellAttr();
     attr->SetEditor(new wxGridCellBoolEditor());
@@ -897,13 +898,16 @@ void HinksPixExportDialog::LoadSequencesFromFolder(wxString dir) const {
     for ( auto& filename : files) {
         wxFileName fn(filename);
         wxString file = fn.GetFullName();
-        if (file != XLIGHTS_RGBEFFECTS_FILE && file != OutputManager::GetNetworksFileName() && file != XLIGHTS_KEYBINDING_FILE && (file.Lower().EndsWith("xml") || file.Lower().EndsWith("xsq"))
-            && FileExists(filename)) {
+        if (file != XLIGHTS_RGBEFFECTS_FILE && file != OutputManager::GetNetworksFileName() && file != XLIGHTS_KEYBINDING_FILE && (file.Lower().EndsWith("xml") || file.Lower().EndsWith("xsq"))) {
 
             // Reading even the first few KB of a cloud-only xsq downloads all of it.
             // Skip the scan, let a matching fseq decide that it is a sequence and
-            // read the media name only if the sequence is picked.
+            // read the media name only when the playlist is stored; a cloud-only
+            // .xml is too likely not to be a sequence to assume it is one.
             const bool xsqInCloud = FileUtils::IsCloudPlaceholder(filename.ToStdString());
+            if (xsqInCloud ? !file.Lower().EndsWith("xsq") : !FileExists(filename)) {
+                continue;
+            }
             bool isSequence = true;
             std::string mediaName;
             if (!xsqInCloud) {
@@ -918,35 +922,18 @@ void HinksPixExportDialog::LoadSequencesFromFolder(wxString dir) const {
 
             std::string fseqName = frame->GetFseqDirectory() + GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
             if (isSequence) {
-                //need to check for existence of fseq
-                if (!FileExists(fseqName)) {
+                //need to check for existence of fseq (FileExists on Apple waits for a cloud-only one to download)
+                if (!FileUtils::IsCloudPlaceholder(fseqName) && !FileExists(fseqName)) {
                     fseqName = dir + wxFileName::GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
                 }
                 if (!wxFile::Exists(fseqName)) {
                     isSequence = false;
+                } else if (CheckListBox_Sequences->FindItem(-1, fseqName) != wxNOT_FOUND) {
+                    // An xsq of the same name in another folder already listed this fseq
+                    isSequence = false;
                 }
             }
-            if (!mediaName.empty()) {
-                if (!FileExists(mediaName)) {
-                    wxFileName fn(mediaName);
-                    for (auto const& md : frame->GetMediaFolders()) {
-                        std::string tmn = md + GetPathSeparator() + fn.GetFullName();
-                        if (FileExists(tmn)) {
-                            mediaName = tmn;
-                            break;
-                        }
-                    }
-                    if (!FileExists(mediaName)) {
-                        const std::string fixedMN = FileUtils::FixFile(frame->CurrentDir.ToStdString(), mediaName);
-                        if (!FileExists(fixedMN)) {
-                            spdlog::info("Could not find media: {}", mediaName);
-                            mediaName = "";
-                        } else {
-                            mediaName = fixedMN;
-                        }
-                    }
-                }
-            }
+            mediaName = ResolveMediaName(mediaName);
             spdlog::debug("XML:  {}   IsSeq:  {}    FSEQ:  {}   Media:  {}", file.ToStdString(), isSequence, fseqName, mediaName);
             if (isSequence) {
                 long index = CheckListBox_Sequences->GetItemCount();
@@ -972,60 +959,61 @@ void HinksPixExportDialog::LoadSequencesFromFolder(wxString dir) const {
     }
 }
 
-void HinksPixExportDialog::ResolveCloudSequence(long index) {
-    if (CheckListBox_Sequences->GetItemText(index, 1) != _("(cloud only)")) {
-        return;
+std::string HinksPixExportDialog::ResolveMediaName(std::string const& mediaName) const {
+    if (mediaName.empty() || FileExists(mediaName)) {
+        return mediaName;
     }
-    // Kept for the life of the list so a row can always be resolved, even if
-    // its "(cloud only)" text was carried somewhere by a row move
-    auto it = m_cloudXsq.find(CheckListBox_Sequences->GetItemText(index));
-    if (it == m_cloudXsq.end()) {
-        return;
-    }
-    const std::string xsq = it->second.ToStdString();
-
-    spdlog::info("Downloading cloud only sequence to read its media: {}", xsq);
-    std::string mediaName;
-    {
-        wxBusyCursor busy;
-        mediaName = ScanXsqFile(xsq).mediaFile;
-    }
-    if (!mediaName.empty() && !FileExists(mediaName)) {
-        xLightsFrame* frame = static_cast<xLightsFrame*>(GetParent());
-        wxFileName fn(mediaName);
-        std::string found;
-        for (auto const& md : frame->GetMediaFolders()) {
-            std::string tmn = md + GetPathSeparator() + fn.GetFullName();
-            if (FileExists(tmn)) {
-                found = tmn;
-                break;
-            }
+    xLightsFrame* frame = static_cast<xLightsFrame*>(GetParent());
+    wxFileName fn(mediaName);
+    for (auto const& md : frame->GetMediaFolders()) {
+        std::string tmn = md + GetPathSeparator() + fn.GetFullName();
+        if (FileExists(tmn)) {
+            return tmn;
         }
-        if (found.empty()) {
-            found = FileUtils::FixFile(frame->CurrentDir.ToStdString(), mediaName);
-            if (!FileExists(found)) {
-                spdlog::info("Could not find media: {}", mediaName);
-                found.clear();
-            }
-        }
-        mediaName = found;
     }
-    CheckListBox_Sequences->SetItem(index, 1, mediaName);
+    const std::string fixedMN = FileUtils::FixFile(frame->CurrentDir.ToStdString(), mediaName);
+    if (!FileExists(fixedMN)) {
+        spdlog::info("Could not find media: {}", mediaName);
+        return std::string();
+    }
+    return fixedMN;
 }
 
-void HinksPixExportDialog::OnSequenceItemChecked(wxListEvent& event) {
-    // moveSequenceItem checks rows mid-swap, before their text has moved, so
-    // resolve once the swap is done and find the row again by its fseq
-    const wxString fseq = CheckListBox_Sequences->GetItemText(event.GetIndex());
-    if (m_cloudXsq.count(fseq) != 0) {
-        CallAfter([this, fseq]() {
-            const long index = CheckListBox_Sequences->FindItem(-1, fseq);
-            if (index != wxNOT_FOUND) {
-                ResolveCloudSequence(index);
+bool HinksPixExportDialog::ResolveCloudSequences() {
+    std::vector<std::pair<long, wxString>> rows;
+    for (long i = 0; i < CheckListBox_Sequences->GetItemCount(); i++) {
+        if (CheckListBox_Sequences->IsItemChecked(i) && CheckListBox_Sequences->GetItemText(i, 1) == _("(cloud only)")) {
+            // Kept for the life of the list, so a row moved since it was listed still finds its xsq
+            auto it = m_cloudXsq.find(CheckListBox_Sequences->GetItemText(i));
+            if (it != m_cloudXsq.end()) {
+                rows.emplace_back(i, it->second);
             }
-        });
+        }
     }
-    event.Skip();
+    if (rows.empty()) {
+        return true;
+    }
+
+    wxProgressDialog prgs(_("Cloud only sequences"), _("Downloading sequences from the cloud"), 100, this,
+                          wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT);
+    for (auto const& [index, xsqPath] : rows) {
+        const std::string xsq = xsqPath.ToStdString();
+        spdlog::info("Downloading cloud only sequence to read its media: {}", xsq);
+        // Reading a placeholder blocks until the whole file is downloaded; do it off
+        // the UI thread, detached so a cancel can stop waiting while it finishes.
+        std::packaged_task<std::string()> task([xsq]() { return ScanXsqFile(xsq).mediaFile; });
+        std::future<std::string> pending = task.get_future();
+        std::thread(std::move(task)).detach();
+        const wxString msg = wxString::Format(_("Downloading %s from the cloud"), wxFileName(xsqPath).GetFullName());
+        while (pending.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) {
+            if (!prgs.Pulse(msg)) {
+                spdlog::info("Cancelled while downloading cloud only sequence: {}", xsq);
+                return false;
+            }
+        }
+        CheckListBox_Sequences->SetItem(index, 1, ResolveMediaName(pending.get()));
+    }
+    return true;
 }
 
 void HinksPixExportDialog::LoadSequences() {
@@ -1308,8 +1296,8 @@ void HinksPixExportDialog::OnAddRefreshButtonClick(wxCommandEvent& /*event*/) {
 }
 
 void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
-    if (!m_selectedPlayList.empty()) {
-        StoreToObjectPlayList(m_selectedPlayList);
+    if (!m_selectedPlayList.empty() && !StoreToObjectPlayList(m_selectedPlayList)) {
+        return;
     }
     StoreToObjectSchedule();
 
@@ -1484,8 +1472,8 @@ void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
 
 void HinksPixExportDialog::OnButtonUploadClick(wxCommandEvent& /*event*/) {
 
-    if (!m_selectedPlayList.empty()) {
-        StoreToObjectPlayList(m_selectedPlayList);
+    if (!m_selectedPlayList.empty() && !StoreToObjectPlayList(m_selectedPlayList)) {
+        return;
     }
     StoreToObjectSchedule();
 
@@ -2257,19 +2245,25 @@ void HinksPixExportDialog::SetDropDownItems(wxString const& col, wxArrayString c
     }
 }
 
-void HinksPixExportDialog::StoreToObjectPlayList(std::string const& playlist) {
+bool HinksPixExportDialog::StoreToObjectPlayList(std::string const& playlist) {
+    bool resolved = true;
     if (auto playlistRef = GetPlayList(playlist); playlistRef) {
+        resolved = ResolveCloudSequences();
         auto& playlist = playlistRef->get();
         playlist.Items.clear();
         for (int fs = 0; fs < CheckListBox_Sequences->GetItemCount(); fs++) {
             if (CheckListBox_Sequences->IsItemChecked(fs)) {
-                ResolveCloudSequence(fs);
                 wxString const fseq = CheckListBox_Sequences->GetItemText(fs);
-                wxString const media = CheckListBox_Sequences->GetItemText(fs, 1);
+                wxString media = CheckListBox_Sequences->GetItemText(fs, 1);
+                if (media == _("(cloud only)")) {
+                    // Download cancelled; the row is tried again the next time it is stored
+                    media.clear();
+                }
                 playlist.Items.emplace_back(fseq, media);
             }
         }
     }
+    return resolved;
 }
 
 void HinksPixExportDialog::RedrawPlayList(std::string const& new_playlist, bool save_old) {

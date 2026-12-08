@@ -37,12 +37,13 @@ namespace FileUtils
 	// to rewrite a path, they do not read the file.
 	bool CachedFileExists(const std::string& file);
 
-	// True when the file is a cloud-sync placeholder (OneDrive Files On-Demand
-	// and other Windows cloud-filter providers) whose data is not on disk.
-	// Reading any byte of such a file blocks while the provider downloads the
-	// whole file, so callers that only want to list or describe files should
-	// check this first and avoid opening them. Never triggers a download.
-	// Always false off Windows.
+	// True when the file is a cloud-sync placeholder whose data is not on disk:
+	// OneDrive Files On-Demand and other Windows cloud-filter providers, or an
+	// online-only iCloud/Dropbox/... file on Apple. Reading any byte of such a
+	// file blocks while the provider downloads the whole file, so callers that
+	// only want to list or describe files should check this first and avoid
+	// opening them (and, on Apple, avoid FileExists, which waits for the
+	// download). Never triggers a download. Always false on Linux.
 	bool IsCloudPlaceholder(const std::string& path);
 
 	// Filename component of a path, splitting on both '/' and '\'

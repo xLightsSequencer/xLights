@@ -53,6 +53,9 @@ bool IsCloudPlaceholder(const std::string& path)
     } catch (const std::exception&) {
         return false;
     }
+#elif defined(__APPLE__)
+    // Unlike FileExists, this never starts a download
+    return !path.empty() && !FileIsLocal(path);
 #else
     (void)path;
     return false;
