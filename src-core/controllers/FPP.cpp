@@ -3413,7 +3413,7 @@ bool FPP::UploadVirtualMatrixOutputs(ModelManager* allmodels,
                         } else {
                             changed |= UpdateJSONValue(origJson["channelOutputs"][x], "scaling", "Hardware");
                         }
-                        AddRange(rngs, m->GetStartChannel(), m->GetEndChannel() - m->GetStartChannel() + 1);
+                        AddRange(rngs, startChannel - 1, m->GetEndChannel() - startChannel + 1);
                     }
                 }
                 if (!found) {
@@ -3442,7 +3442,7 @@ bool FPP::UploadVirtualMatrixOutputs(ModelManager* allmodels,
                         v["scaling"] = std::string("Hardware");
                     }
                     origJson["channelOutputs"].push_back(v);
-                    AddRange(rngs, m->GetStartChannel(), m->GetEndChannel() - m->GetStartChannel() + 1);
+                    AddRange(rngs, startChannel - 1, m->GetEndChannel() - startChannel + 1);
                     changed = true;
                 }
                 if (changed) {
@@ -4191,7 +4191,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                 port["outputNumber"] = (sp - 1);
                 port["outputType"] = isDMX ? ("DMX") : ("Pixelnet");
                 bbbDmxData["outputs"].push_back(port);
-                AddRange(rngs, sc, isDMX ? (maxChan < 16 ? 16 : maxChan) : 4096);
+                AddRange(rngs, sc - 1, isDMX ? (maxChan < 16 ? 16 : maxChan) : 4096);
                 hasBBBDmx = true;
                 hasSerial = true;
             } else {

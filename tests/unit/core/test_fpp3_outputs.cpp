@@ -422,7 +422,8 @@ TEST_CASE("FPP pixel upload writes the cape's serial ports as BBBSerial", "[fpp3
     CHECK(ser["outputs"][1]["outputNumber"] == 1);
     CHECK(ser["outputs"][1]["startChannel"] == 101);
     CHECK(ser["outputs"][1]["outputType"] == "DMX");
-    CHECK(f->ranges == "0-5,101-116");
+    // startChannel is 1-based, the sparse ranges 0-based
+    CHECK(f->ranges == "0-5,100-115");
 }
 
 TEST_CASE("FPP pixel upload pixelnet on the cape's serial port", "[fpp3][outputs][serial]") {
@@ -762,6 +763,8 @@ TEST_CASE("FPP virtual matrix upload adds an HDMI output per model", "[fpp3][out
     CHECK(v1["yoff"] == 0);
     CHECK(j[2]["yoff"] == 8);
     CHECK(j[2]["channelCount"] == 18);
+    // startChannel is 1-based, the sparse ranges 0-based
+    CHECK(f->ranges == "0-95,199-216");
     CHECK(srv.Count("PUT", "/api/settings/restartFlag") == 1);
 }
 
@@ -792,6 +795,7 @@ TEST_CASE("FPP virtual matrix upload updates a matching output in place", "[fpp3
     // another matrix on the same framebuffer would fight it, so it is turned off
     CHECK(j[1]["enabled"] == 0);
     CHECK(j[0]["startChannel"] == 11);
+    CHECK(f->ranges == "10-105");
     CHECK(j[0]["width"] == 4);
     CHECK(j[0]["yoff"] == 0);
     CHECK(j[0]["scaling"] == "Hardware");

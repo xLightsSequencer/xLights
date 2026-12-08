@@ -17,6 +17,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the first channel of each controller
     -bug (dkulp)                 FPP Connect: two ranges that start on the same channel no longer cut each other
                                  short in the sparse fseq
+    -bug (dkulp)                 FPP Connect: the sparse fseq ranges for a virtual matrix or a BBB serial port no
+                                 longer leave out the first channel
     -enh (MrPaulAR)              Check Sequence reports video and audio files in formats that will not work on
                                  upcoming versions or on iPad, with an option to turn the check off
     -bug (Upercat)               Sequencer: keep previously selected effect edges when adding to the selection with Ctrl+drag
