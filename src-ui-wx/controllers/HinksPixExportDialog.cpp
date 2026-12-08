@@ -922,8 +922,8 @@ void HinksPixExportDialog::LoadSequencesFromFolder(wxString dir) const {
 
             std::string fseqName = frame->GetFseqDirectory() + GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
             if (isSequence) {
-                //need to check for existence of fseq (FileExists on Apple waits for a cloud-only one to download)
-                if (!FileUtils::IsCloudPlaceholder(fseqName) && !FileExists(fseqName)) {
+                //need to check for existence of fseq
+                if (!FileUtils::FileExistsNoDownload(fseqName)) {
                     fseqName = dir + wxFileName::GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
                 }
                 if (!wxFile::Exists(fseqName)) {
@@ -960,19 +960,19 @@ void HinksPixExportDialog::LoadSequencesFromFolder(wxString dir) const {
 }
 
 std::string HinksPixExportDialog::ResolveMediaName(std::string const& mediaName) const {
-    if (mediaName.empty() || FileExists(mediaName)) {
+    if (mediaName.empty() || FileUtils::FileExistsNoDownload(mediaName)) {
         return mediaName;
     }
     xLightsFrame* frame = static_cast<xLightsFrame*>(GetParent());
     wxFileName fn(mediaName);
     for (auto const& md : frame->GetMediaFolders()) {
         std::string tmn = md + GetPathSeparator() + fn.GetFullName();
-        if (FileExists(tmn)) {
+        if (FileUtils::FileExistsNoDownload(tmn)) {
             return tmn;
         }
     }
     const std::string fixedMN = FileUtils::FixFile(frame->CurrentDir.ToStdString(), mediaName);
-    if (!FileExists(fixedMN)) {
+    if (!FileUtils::FileExistsNoDownload(fixedMN)) {
         spdlog::info("Could not find media: {}", mediaName);
         return std::string();
     }

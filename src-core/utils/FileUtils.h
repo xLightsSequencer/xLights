@@ -46,6 +46,11 @@ namespace FileUtils
 	// download). Never triggers a download. Always false on Linux.
 	bool IsCloudPlaceholder(const std::string& path);
 
+	// FileExists for code that only lists or describes files: a cloud-only
+	// file counts as existing, and nothing is downloaded or waited for (on
+	// Apple, FileExists waits for a cloud-only file to download).
+	bool FileExistsNoDownload(const std::string& path);
+
 	// Filename component of a path, splitting on both '/' and '\'
 	std::string GetFilenameFromPath(const std::string& path);
 

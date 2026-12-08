@@ -1049,19 +1049,19 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir) const
 std::string FPPConnectDialog::ResolveSequenceMedia(const std::string& media) const
 {
     std::string mediaName = media;
-    if (mediaName.empty() || FileExists(mediaName)) {
+    if (mediaName.empty() || FileUtils::FileExistsNoDownload(mediaName)) {
         return mediaName;
     }
     xLightsFrame* frame = _frame;
     wxFileName fn(mediaName);
     for (auto& md : frame->GetMediaFolders()) {
         wxString tmn = md + GetPathSeparator() + fn.GetFullName();
-        if (FileExists(tmn)) {
+        if (FileUtils::FileExistsNoDownload(tmn)) {
             return ToUTF8(tmn);
         }
     }
     std::string fixedMN = FileUtils::FixFile(ToUTF8(frame->CurrentDir), mediaName);
-    if (!FileExists(fixedMN)) {
+    if (!FileUtils::FileExistsNoDownload(fixedMN)) {
         spdlog::info("Could not find media: {} ", mediaName.c_str());
         return "";
     }
@@ -1129,7 +1129,7 @@ bool FPPConnectDialog::ResolveCloudSequence(FPPUploadProgressDialog* prgs, const
     std::string mediaName = ResolveSequenceMedia(info.xsqMedia);
     if (mediaName.empty() && pathData->media.empty() && !info.fseqMedia.empty() && pathData->fseq.Lower().EndsWith(".fseq")) {
         std::string m = FileUtils::FixFile(std::string(""), info.fseqMedia);
-        if (FileExists(m)) {
+        if (FileUtils::FileExistsNoDownload(m)) {
             mediaName = m;
         }
     }
@@ -1167,7 +1167,7 @@ void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::
                     std::string m = sf->getMediaFilename();
                     if (!m.empty()) {
                         m = FileUtils::FixFile(std::string(""), m);
-                        if (FileExists(m)) {
+                        if (FileUtils::FileExistsNoDownload(m)) {
                             mediaName = m;
                         }
                     }
@@ -1239,8 +1239,7 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
                 // if fpp dir and show dir match then start with the fseq in the current dir ... only if that does not exist take the one from the show dir
                 // this is consistent with the code in SaveSequence
                 wxString fseqName = dir + wxFileName::GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
-                // FileExists on Apple waits for a cloud-only file to download
-                auto fseqExists = [](const wxString& f) { return FileUtils::IsCloudPlaceholder(ToUTF8(f)) || FileExists(f); };
+                auto fseqExists = [](const wxString& f) { return FileUtils::FileExistsNoDownload(ToUTF8(f)); };
                 if (frame->GetFseqDirectory() != frame->GetShowDirectory() || !fseqExists(fseqName)) {
                     fseqName = frame->GetFseqDirectory() + GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
                 }
@@ -2518,7 +2517,7 @@ wxString FPPConnectDialog::SequenceDisplayName(const wxString& filePath) const
 
 void FPPConnectDialog::DisplayDateModified(const wxString& filePath, wxTreeListItem &item) const
 {
-    if (!FileExists(filePath)) {
+    if (!FileUtils::FileExistsNoDownload(ToUTF8(filePath))) {
         return;
     }
     try {

@@ -62,6 +62,11 @@ bool IsCloudPlaceholder(const std::string& path)
 #endif
 }
 
+bool FileExistsNoDownload(const std::string& path)
+{
+    return IsCloudPlaceholder(path) || ::FileExists(path, false);
+}
+
 std::optional<long long> GetFileModTimeTicks(const std::string& path)
 {
     std::error_code ec;

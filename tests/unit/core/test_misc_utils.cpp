@@ -412,6 +412,13 @@ TEST_CASE("IsCloudPlaceholder is false for local files, folders and missing path
     CHECK_FALSE(FileUtils::IsCloudPlaceholder(""));
 }
 
+TEST_CASE("FileExistsNoDownload finds local files and rejects missing ones", "[misc][utils][cloud]") {
+    TempDir dir;
+    CHECK(FileUtils::FileExistsNoDownload(dir.Write("local.mp3", "ID3")));
+    CHECK_FALSE(FileUtils::FileExistsNoDownload(dir.File("missing.mp3")));
+    CHECK_FALSE(FileUtils::FileExistsNoDownload(""));
+}
+
 #ifdef _WIN32
 TEST_CASE("IsCloudPlaceholder detects a file whose data is offline", "[misc][utils][cloud]") {
     // The recall attributes OneDrive sets cannot be set by an app, but OFFLINE can
@@ -420,6 +427,7 @@ TEST_CASE("IsCloudPlaceholder detects a file whose data is offline", "[misc][uti
     const std::wstring wf = std::filesystem::path(f).wstring();
     REQUIRE(::SetFileAttributesW(wf.c_str(), FILE_ATTRIBUTE_OFFLINE));
     CHECK(FileUtils::IsCloudPlaceholder(f));
+    CHECK(FileUtils::FileExistsNoDownload(f));
     ::SetFileAttributesW(wf.c_str(), FILE_ATTRIBUTE_NORMAL);
     CHECK_FALSE(FileUtils::IsCloudPlaceholder(f));
 }
