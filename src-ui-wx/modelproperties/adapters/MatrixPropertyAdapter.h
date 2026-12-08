@@ -24,4 +24,7 @@ public:
 protected:
     virtual void AddStyleProperties(wxPropertyGridInterface* grid);
     MatrixModel& _matrix;
+
+private:
+    void AddSizeProperties(wxPropertyGridInterface* grid);
 };

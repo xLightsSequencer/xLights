@@ -999,6 +999,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClCompile Include="..\src-core\media\kiss_fft\tools\kiss_fftr.c" />
     <ClCompile Include="..\src-ui-wx\layout\LayoutGroup.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\LayoutPanel.cpp" />
+    <ClCompile Include="..\src-ui-wx\layout\NewMatrixDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\LMSImportChannelMapDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\LorConvertDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\LRCLIBSearchDialog.cpp" />
@@ -1800,6 +1801,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-ui-wx\app-shell\KeyBindings.h" />
     <ClInclude Include="..\src-ui-wx\layout\LayoutGroup.h" />
     <ClInclude Include="..\src-ui-wx\layout\LayoutPanel.h" />
+    <ClInclude Include="..\src-ui-wx\layout\NewMatrixDialog.h" />
     <ClInclude Include="..\src-ui-wx\layout\ReplaceModelDialog.h" />
     <ClInclude Include="..\src-ui-wx\import_export\LMSImportChannelMapDialog.h" />
     <ClInclude Include="..\src-ui-wx\import_export\LorConvertDialog.h" />

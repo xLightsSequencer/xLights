@@ -44,7 +44,52 @@ void MatrixPropertyAdapter::AddStyleProperties(wxPropertyGridInterface* grid) {
     p->Enable(_matrix.HasAlternateNodes() == false);
 }
 
+void MatrixPropertyAdapter::AddSizeProperties(wxPropertyGridInterface* grid) {
+    AddStyleProperties(grid);
+
+    wxPGProperty* p = grid->Append(new wxUIntProperty("Width", "MatrixWidth", _matrix.GetMatrixWidth()));
+    p->SetAttribute("Min", 1);
+    p->SetAttribute("Max", 10000);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Number of pixels across the matrix.");
+
+    p = grid->Append(new wxUIntProperty("Height", "MatrixHeight", _matrix.GetMatrixHeight()));
+    p->SetAttribute("Min", 1);
+    p->SetAttribute("Max", 10000);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Number of pixels from top to bottom of the matrix.");
+
+    const int ports = _matrix.GetNumMatrixStrings();
+    p = grid->Append(new wxUIntProperty("# Strings", "MatrixStringCount", ports));
+    p->SetAttribute("Min", 1);
+    p->SetAttribute("Max", 10000);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Number of controller ports feeding the matrix. Set where each one starts under Start Nodes.");
+
+    if (ports > 1) {
+        const int total = _matrix.GetMatrixWidth() * _matrix.GetMatrixHeight();
+        wxPGProperty* parent = grid->Append(new wxStringProperty("Start Nodes", "MatrixStartNodes", ""));
+        for (int x = 0; x < ports; ++x) {
+            const std::string nm = _matrix.StartNodeAttrName(x);
+            wxPGProperty* sn = grid->AppendIn(parent, new wxUIntProperty(nm, nm, _matrix.GetMatrixStartNode(x)));
+            sn->SetAttribute("Min", 1);
+            sn->SetAttribute("Max", total);
+            sn->SetEditor("SpinCtrl");
+            if (x == 0) {
+                sn->Enable(false);
+            }
+        }
+    }
+
+    grid->Append(new wxEnumProperty("Starting Location", "MatrixStart", TOP_BOT_LEFT_RIGHT,
+        _matrix.GetIsLtoR() ? (_matrix.GetIsBtoT() ? 2 : 0) : (_matrix.GetIsBtoT() ? 3 : 1)));
+}
+
 void MatrixPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, OutputManager* outputManager) {
+    if (_matrix.SupportsStartNodes()) {
+        AddSizeProperties(grid);
+        return;
+    }
     AddStyleProperties(grid);
 
     wxPGProperty* p = grid->Append(new wxUIntProperty("# Strings", "MatrixStringCount", _matrix.GetNumPhysicalStrings()));
@@ -83,10 +128,42 @@ void MatrixPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, Out
 }
 
 int MatrixPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
+    static constexpr uint32_t SIZE_WORK = OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
+                                          OutputModelManager::WORK_RELOAD_MODELLIST |
+                                          OutputModelManager::WORK_CALCULATE_START_CHANNELS |
+                                          OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS |
+                                          OutputModelManager::WORK_RELOAD_PROPERTYGRID;
     if ("MatrixStyle" == event.GetPropertyName()) {
         _matrix.SetVertical(event.GetPropertyValue().GetLong());
         _matrix.IncrementChangeCount();
-        _matrix.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "MatrixPropertyAdapter::OnPropertyGridChange::MatrixStyle");
+        _matrix.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
+                    (_matrix.SupportsStartNodes() ? OutputModelManager::WORK_RELOAD_PROPERTYGRID : 0), "MatrixPropertyAdapter::OnPropertyGridChange::MatrixStyle");
+        return 0;
+    } else if ("MatrixWidth" == event.GetPropertyName() || "MatrixHeight" == event.GetPropertyName()) {
+        const int v = static_cast<int>(event.GetPropertyValue().GetLong());
+        if ("MatrixWidth" == event.GetPropertyName()) {
+            _matrix.SetMatrixSize(v, _matrix.GetMatrixHeight());
+        } else {
+            _matrix.SetMatrixSize(_matrix.GetMatrixWidth(), v);
+        }
+        _matrix.IncrementChangeCount();
+        _matrix.AddASAPWork(SIZE_WORK, "MatrixPropertyAdapter::OnPropertyGridChange::MatrixSize");
+        return 0;
+    } else if (event.GetPropertyName().StartsWith("MatrixStartNodes.")) {
+        const wxString nm = event.GetPropertyName().AfterFirst('.');
+        for (int x = 1; x < _matrix.GetNumMatrixStrings(); ++x) {
+            if (nm == _matrix.StartNodeAttrName(x)) {
+                _matrix.SetMatrixStartNode(x, static_cast<int>(event.GetPropertyValue().GetLong()));
+                break;
+            }
+        }
+        _matrix.IncrementChangeCount();
+        _matrix.AddASAPWork(SIZE_WORK, "MatrixPropertyAdapter::OnPropertyGridChange::MatrixStartNodes");
+        return 0;
+    } else if ("MatrixStringCount" == event.GetPropertyName() && _matrix.SupportsStartNodes()) {
+        _matrix.SetMatrixPorts(static_cast<int>(event.GetPropertyValue().GetLong()));
+        _matrix.IncrementChangeCount();
+        _matrix.AddASAPWork(SIZE_WORK, "MatrixPropertyAdapter::OnPropertyGridChange::MatrixStringCount");
         return 0;
     } else if ("MatrixStringCount" == event.GetPropertyName()) {
         _matrix.SetNumMatrixStrings(static_cast<int>(event.GetPropertyValue().GetLong()));

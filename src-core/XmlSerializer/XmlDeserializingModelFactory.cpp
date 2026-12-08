@@ -982,6 +982,17 @@ Model* XmlDeserializingModelFactory::DeserializeMatrix(pugi::xml_node node, Mode
     } else if (std::string_view(node.attribute(XmlNodeKeys::VertMatrixAttribute).as_string("false")) == "true") {
         model->SetVertical(true);
     }
+    const int num_strings = model->GetNumMatrixStrings();
+    const int strands = node.attribute(XmlNodeKeys::MatrixStrandsAttribute).as_int(0);
+    const int strandPixels = node.attribute(XmlNodeKeys::MatrixStrandPixelsAttribute).as_int(0);
+    if (num_strings > 1 && strands > 0 && strandPixels > 0 && !node.attribute(model->StartNodeAttrName(0)).empty()) {
+        model->SetStartNodeGeometry(strands, strandPixels);
+        model->SetHasIndivStartNodes(true);
+        model->SetIndivStartNodesCount(num_strings);
+        for (int i = 0; i < num_strings; i++) {
+            model->SetNodeSize(i, node.attribute(model->StartNodeAttrName(i)).as_int(0));
+        }
+    }
     model->Setup();
     return model;
 }

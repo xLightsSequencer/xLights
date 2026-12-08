@@ -18,6 +18,8 @@
 #include "ModelManager.h"
 #include "../XmlSerializer/XmlNodeKeys.h"
 
+#include <algorithm>
+
 #include <log.h>
 
 MatrixModel::MatrixModel(const ModelManager &manager) : ModelWithScreenLocation(manager)
@@ -33,7 +35,7 @@ std::list<std::string> MatrixModel::CheckModelSettings()
 {
    std::list<std::string> res;
 
-   if (!StartsWith(StringType, "Single Color") && _nodesPerString % _strandsPerString != 0)
+   if (!UsesStartNodes() && !StartsWith(StringType, "Single Color") && _nodesPerString % _strandsPerString != 0)
    {
        res.push_back(fmt::format("    ERR: Model {} strands are not equally sized {} does not divide into string length {} evenly. As a result only {} of {} nodes are initialised.", GetName(), _strandsPerString, _nodesPerString, (int)GetNodeCount(), _numStrings * _nodesPerString));
    }
@@ -46,6 +48,9 @@ int MatrixModel::GetNumStrands() const {
     if (SingleChannel || SingleNode) {
         return _numStrings;
     }
+    if (UsesStartNodes()) {
+        return _strandCount;
+    }
     return _numStrings*_strandsPerString;
 }
 
@@ -53,6 +58,11 @@ int MatrixModel::NodesPerString() const
 {
     if (SingleNode) {
         return 1;
+    }
+    if (UsesStartNodes()) {
+        int nodes = _indivStartNodes[1] - _indivStartNodes[0];
+        int ts = GetSmartTs();
+        return ts <= 1 ? nodes : nodes * ts;
     }
     int ts = GetSmartTs();
     if (ts <= 1) {
@@ -64,6 +74,14 @@ int MatrixModel::NodesPerString() const
 bool MatrixModel::ChangeStringCount(long count, std::string & message)
 {
     if (count == _numStrings) {
+        return true;
+    }
+    if (UsesStartNodes()) {
+        SetMatrixPorts((int)count);
+        AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
+                    OutputModelManager::WORK_RELOAD_MODELLIST |
+                    OutputModelManager::WORK_CALCULATE_START_CHANNELS |
+                    OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "MatrixModel::ChangeStringCount::MatrixStringCount");
         return true;
     }
     auto oldTotalPix = _numStrings * _nodesPerString;
@@ -129,8 +147,193 @@ void MatrixModel::InitSingleChannelModel()
     }
 }
 
-void MatrixModel::InitModel() {
+bool MatrixModel::SupportsStartNodes() const
+{
+    return GetDisplayAs() == DisplayAsType::Matrix && !SingleNode;
+}
+
+bool MatrixModel::UsesStartNodes() const
+{
+    return SupportsStartNodes() && _hasIndivNodes && _numStrings > 1 && _strandCount > 0 && _strandPixels > 0 &&
+           (int)_indivStartNodes.size() == _numStrings;
+}
+
+int MatrixModel::GetMatrixStrands() const
+{
+    if (UsesStartNodes()) {
+        return _strandCount;
+    }
+    return _numStrings * std::max(1, std::min(_strandsPerString, _nodesPerString));
+}
+
+int MatrixModel::GetMatrixStrandPixels() const
+{
+    if (UsesStartNodes()) {
+        return _strandPixels;
+    }
+    return _nodesPerString / std::max(1, std::min(_strandsPerString, _nodesPerString));
+}
+
+int MatrixModel::GetMatrixStartNode(int port) const
+{
+    if (port <= 0) {
+        return 1;
+    }
+    if (UsesStartNodes()) {
+        return port < (int)_indivStartNodes.size() ? _indivStartNodes[port] : 1;
+    }
+    return port * GetMatrixStrandPixels() * (GetMatrixStrands() / std::max(1, _numStrings)) + 1;
+}
+
+void MatrixModel::SetMatrixSize(int width, int height)
+{
+    width = std::max(1, width);
+    height = std::max(1, height);
+    ApplyGeometry(_vMatrix ? width : height, _vMatrix ? height : width);
+}
+
+void MatrixModel::SetMatrixPorts(int ports)
+{
+    ports = std::max(1, ports);
+    const int strands = GetMatrixStrands();
+    const int strandPixels = GetMatrixStrandPixels();
+    _numStrings = ports;
+    _hasIndivNodes = false;
+    _indivStartNodes.clear();
+    ApplyGeometry(strands, strandPixels);
+}
+
+void MatrixModel::SetMatrixStartNode(int port, int node)
+{
+    if (!SupportsStartNodes() || port <= 0 || port >= _numStrings) {
+        return;
+    }
+    if (!UsesStartNodes()) {
+        _strandCount = GetMatrixStrands();
+        _strandPixels = GetMatrixStrandPixels();
+        _indivStartNodes.resize(_numStrings);
+        for (int i = 0; i < _numStrings; ++i) {
+            _indivStartNodes[i] = GetMatrixStartNode(i);
+        }
+        _hasIndivNodes = true;
+    }
+    _indivStartNodes[port] = node;
+    ClampStartNodes();
+    SyncLegacyCounts();
+    DropStartNodesIfEven();
+}
+
+void MatrixModel::ApplyGeometry(int strands, int strandPixels)
+{
+    strands = std::max(1, strands);
+    strandPixels = std::max(1, strandPixels);
+    if (UsesStartNodes()) {
+        _strandCount = strands;
+        _strandPixels = strandPixels;
+        ClampStartNodes();
+        SyncLegacyCounts();
+        DropStartNodesIfEven();
+        return;
+    }
+    if (strands % _numStrings == 0 || !SupportsStartNodes()) {
+        _strandsPerString = std::max(1, strands / _numStrings);
+        _nodesPerString = strandPixels * _strandsPerString;
+        return;
+    }
+    _strandCount = strands;
+    _strandPixels = strandPixels;
+    _hasIndivNodes = true;
+    ResetStartNodesEvenly();
+    SyncLegacyCounts();
+}
+
+void MatrixModel::ResetStartNodesEvenly()
+{
+    _indivStartNodes.resize(_numStrings);
+    for (int i = 0; i < _numStrings; ++i) {
+        _indivStartNodes[i] = (int)((long long)i * _strandCount / _numStrings) * _strandPixels + 1;
+    }
+}
+
+void MatrixModel::ClampStartNodes()
+{
+    const int total = _strandCount * _strandPixels;
+    _indivStartNodes.resize(_numStrings);
+    _indivStartNodes[0] = 1;
+    for (int i = 1; i < _numStrings; ++i) {
+        const int lo = _indivStartNodes[i - 1] + 1;
+        const int hi = std::max(lo, total - (_numStrings - 1 - i));
+        _indivStartNodes[i] = std::clamp(_indivStartNodes[i], lo, hi);
+    }
+}
+
+// Older versions only read these, so keep them close to the real size.
+void MatrixModel::SyncLegacyCounts()
+{
+    _strandsPerString = std::max(1, _strandCount / _numStrings);
+    _nodesPerString = _strandPixels * _strandsPerString;
+}
+
+// An even split on whole strands is exactly what the classic layout produces.
+void MatrixModel::DropStartNodesIfEven()
+{
+    if (_strandCount % _numStrings != 0) {
+        return;
+    }
+    const int perPort = (_strandCount / _numStrings) * _strandPixels;
+    for (int i = 0; i < _numStrings; ++i) {
+        if (_indivStartNodes[i] != i * perPort + 1) {
+            return;
+        }
+    }
+    _hasIndivNodes = false;
+    _indivStartNodes.clear();
+}
+
+// Lay the whole matrix out as one zig-zag, then hand each node to the port
+// whose start node it follows.
+void MatrixModel::InitStartNodeMatrix()
+{
+    const int numStrings = _numStrings;
+    const int strandsPerString = _strandsPerString;
+    const int nodesPerString = _nodesPerString;
+    _numStrings = 1;
+    _strandsPerString = _strandCount;
+    _nodesPerString = _strandCount * _strandPixels;
     if (_vMatrix) {
+        InitVMatrix();
+    } else {
+        InitHMatrix();
+    }
+    _numStrings = numStrings;
+    _strandsPerString = strandsPerString;
+    _nodesPerString = nodesPerString;
+
+    const int chanPerNode = GetNodeChannelCount(StringType);
+    int port = 0;
+    for (size_t n = 0; n < Nodes.size(); ++n) {
+        while (port + 1 < _numStrings && (int)n + 1 >= _indivStartNodes[port + 1]) {
+            ++port;
+        }
+        Nodes[n]->StringNum = port;
+        Nodes[n]->ActChan = stringStartChan[port] + ((int)n + 1 - _indivStartNodes[port]) * chanPerNode;
+    }
+}
+
+// Hand-edited layouts can carry out-of-order start nodes; fix them before the
+// per-port start channels are derived from them.
+void MatrixModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString)
+{
+    if (UsesStartNodes()) {
+        ClampStartNodes();
+    }
+    Model::SetStringStartChannels(NumberOfStrings, StartChannel, ChannelsPerString);
+}
+
+void MatrixModel::InitModel() {
+    if (UsesStartNodes()) {
+        InitStartNodeMatrix();
+    } else if (_vMatrix) {
         InitVMatrix();
     } else {
         InitHMatrix();

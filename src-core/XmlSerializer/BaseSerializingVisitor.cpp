@@ -1034,6 +1034,13 @@ void BaseSerializingVisitor::Visit(const MatrixModel& model) {
     attrs.Add(XmlNodeKeys::LowDefinitionAttribute, std::to_string(model.GetLowDefFactor()));
     attrs.Add(XmlNodeKeys::AlternateNodesAttribute,model.HasAlternateNodes() ? "true" : "false");
     attrs.Add(XmlNodeKeys::NoZigZagAttribute,      model.IsNoZigZag() ? "true" : "false");
+    if (model.UsesStartNodes()) {
+        attrs.Add(XmlNodeKeys::MatrixStrandsAttribute, std::to_string(model.GetMatrixStrands()));
+        attrs.Add(XmlNodeKeys::MatrixStrandPixelsAttribute, std::to_string(model.GetMatrixStrandPixels()));
+        for (int x = 0; x < model.GetIndivStartNodesCount(); ++x) {
+            attrs.Add(model.StartNodeAttrName(x), std::to_string(model.GetIndivStartNode(x)));
+        }
+    }
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

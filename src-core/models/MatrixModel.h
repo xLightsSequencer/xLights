@@ -48,12 +48,29 @@ class MatrixModel : public ModelWithScreenLocation<BoxedScreenLocation>
         void SetNoZigZag(bool val) { _noZigZag = val; }
         void SetVertical(bool val) { _vMatrix = val; }
 
+        // Width/Height/ports editing for plain matrices. Uneven port splits are
+        // stored as per-port start nodes over one continuous zig-zag.
+        [[nodiscard]] bool SupportsStartNodes() const;
+        [[nodiscard]] bool UsesStartNodes() const;
+        [[nodiscard]] int GetMatrixStrands() const;
+        [[nodiscard]] int GetMatrixStrandPixels() const;
+        [[nodiscard]] int GetMatrixWidth() const { return _vMatrix ? GetMatrixStrands() : GetMatrixStrandPixels(); }
+        [[nodiscard]] int GetMatrixHeight() const { return _vMatrix ? GetMatrixStrandPixels() : GetMatrixStrands(); }
+        [[nodiscard]] int GetMatrixStartNode(int port) const;
+        void SetMatrixSize(int width, int height);
+        void SetMatrixPorts(int ports);
+        void SetMatrixStartNode(int port, int node);
+        void SetStartNodeGeometry(int strands, int strandPixels) { _strandCount = strands; _strandPixels = strandPixels; }
+        [[nodiscard]] const std::string StartNodeAttrName(int idx) const override { return "NodeStart" + std::to_string(idx + 1); }
+
     protected:
         virtual void InitModel() override;
+        virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
         void InitSingleChannelModel();
 
         void InitVMatrix(int firstExportStrand = 0);
         void InitHMatrix();
+        void InitStartNodeMatrix();
     
         int _numStrings = 1;
         int _nodesPerString = 1;
@@ -62,4 +79,12 @@ class MatrixModel : public ModelWithScreenLocation<BoxedScreenLocation>
         bool _alternateNodes = false;
         bool _noZigZag = false;
     private:
+        void ApplyGeometry(int strands, int strandPixels);
+        void ResetStartNodesEvenly();
+        void ClampStartNodes();
+        void SyncLegacyCounts();
+        void DropStartNodesIfEven();
+
+        int _strandCount = 0;
+        int _strandPixels = 0;
 };

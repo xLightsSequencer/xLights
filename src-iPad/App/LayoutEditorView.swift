@@ -3385,6 +3385,7 @@ struct LayoutEditorView: View {
                             settings: settings,
                             status: PreviewStatus())
                 .background(Color.black)
+                .background(NewMatrixHost(onApply: applyNewMatrixSize))
 
             // J-4 — top-left overlay: document-state actions.
             // NavigationSplitView's primary-action toolbar items
@@ -4096,6 +4097,30 @@ struct LayoutEditorView: View {
     /// re-read from the bridge. Mirrors `commitProperty` for common
     /// props; structural changes (string count etc.) refresh the
     /// model list too because channel ranges can shift.
+    /// Applies the New Matrix prompt as one undo step.
+    private func applyNewMatrixSize(modelName: String, size: NewMatrixSize) {
+        let doc = viewModel.document
+        doc.pushLayoutUndoSnapshot(forModels: [modelName], includingSetPeers: false)
+        let values: [(String, Any)] = [
+            ("MatrixStyle", size.vertical ? 1 : 0),
+            ("MatrixStringCount", size.strings),
+            ("MatrixWidth", size.width),
+            ("MatrixHeight", size.height),
+        ]
+        var anyChanged = false
+        for (key, value) in values where doc.setPerTypeProperty(key, onModel: modelName, value: value) {
+            anyChanged = true
+        }
+        guard anyChanged else { return }
+        summaryToken &+= 1
+        hasUnsavedChanges = doc.hasUnsavedLayoutChanges()
+        canUndo = doc.canUndoLayoutChange()
+        refreshModelList()
+        NotificationCenter.default.post(name: .layoutEditorModelMoved,
+                                        object: "LayoutEditor",
+                                        userInfo: ["model": modelName])
+    }
+
     private func commitPerTypeProperty(modelName: String, key: String, value: Any) {
         // J-4 bulk edit: per-type setters silently no-op on type-
         // mismatched models (e.g. setting `TreeBranches` on a Star
