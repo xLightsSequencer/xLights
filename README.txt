@@ -12,6 +12,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.22  November ??, 2026
     -bug (Upercat)               Sequencer: keep previously selected effect edges when adding to the selection with Ctrl+drag
+    -bug (dkulp)                 Sequencer: fix a possible crash when undoing during a Ctrl+drag selection
     -enh (dkulp)                 Experimental, subject to change - New DMX Fountain model: a line or ring of
                                  variable-height water jets with optional valve and RGB/RGBW light channels,
                                  previewed as a water spray that splashes up and foams where it lands

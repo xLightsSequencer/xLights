@@ -270,7 +270,7 @@ private:
     void UpdateZoomPosition(int time) const;
     void EstablishSelectionRectangle();
     void UpdateSelectionRectangle();
-    int RestoreAdditiveDragBaseSelection();
+    void RestoreAdditiveDragBaseSelection();
     void UpdateSelectedEffects();
     void SetFirstEffectSelected();
     void CheckForPartialCell(int x_pos);
@@ -383,6 +383,7 @@ private:
     bool mMouseOperationsCancelled;
     bool mDragAddToSelection = false;
     std::vector<std::pair<Effect*, int>> mAdditiveDragBaseSelection;
+    unsigned int mAdditiveDragBaseChangeCount = 0;
     int mDragStartRow;
     int mDragStartX;
     int mDragStartTimeMS = 0; // lasso anchor in time so it survives horizontal scroll/zoom
