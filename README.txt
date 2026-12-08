@@ -197,6 +197,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          One-frame effects with a Brightness, Hue/Saturation/Value adjust or Sparkles value
                                  curve could come out black or with the wrong colour (worse on Windows); they now use
                                  the curve's start value
+    -bug (ryanbuzzanca)          macOS/iPad: Shader effects from the Black Cherry Cosmos family (Space Is The Place,
+                                 Simply Nebulous, Cosmic Journey...) no longer flash solid for one frame (#7486)
 
 2026.21  November 24, 2026
 
