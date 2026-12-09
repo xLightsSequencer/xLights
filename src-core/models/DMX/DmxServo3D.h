@@ -10,15 +10,16 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-#include "DmxModel.h"
+#include "ServoMotion.h"
 
 class Mesh;
 class Servo;
 
-class DmxServo3d : public DmxModel
+class DmxServo3d : public DmxServoBase
 {
 public:
     DmxServo3d(const ModelManager& manager);
+    [[nodiscard]] std::vector<const Servo*> GetServoList() const override;
     virtual ~DmxServo3d();
 
     virtual void DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext *ctx,

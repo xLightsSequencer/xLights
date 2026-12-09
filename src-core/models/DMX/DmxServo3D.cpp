@@ -54,7 +54,7 @@ enum MOTION_LINK {
 };
 
 DmxServo3d::DmxServo3d(const ModelManager &manager)
-    : DmxModel(manager)
+    : DmxServoBase(manager)
 {
     DisplayAs = DisplayAsType::DmxServo3d;
     for (int i = 0; i < SUPPORTED_SERVOS; ++i) {
@@ -348,6 +348,13 @@ std::list<std::string> DmxServo3d::CheckModelSettings()
         if (it->GetChannel() > nodeCount) {
             res.push_back(fmt::format("    ERR: Model {} servo {} is assigned to channel {} but the model only has {} channels.", GetName(), i, it->GetChannel(), nodeCount));
         }
+        if (it->GetDrive() == Servo::Drive::PneumaticDouble) {
+            if (it->GetRetractChannel() <= 0) {
+                res.push_back(fmt::format("    ERR: Model {} servo {} is a double-acting cylinder but has no retract channel.", GetName(), i));
+            } else if (it->GetRetractChannel() > nodeCount) {
+                res.push_back(fmt::format("    ERR: Model {} servo {} retract valve is assigned to channel {} but the model only has {} channels.", GetName(), i, it->GetRetractChannel(), nodeCount));
+            }
+        }
         i++;
     }
 
@@ -456,7 +463,7 @@ bool DmxServo3d::GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) co
     float servo_pos[SUPPORTED_SERVOS] = { 0.0f };
     for (int i = 0; i < (int)servos.size(); ++i) {
         if (servos[i]->GetChannel() > 0) {
-            servo_pos[i] = servos[i]->GetPositionConst(GetChannelValue(servos[i]->GetChannel() - 1, servos[i]->Is16Bit()));
+            servo_pos[i] = LastPosition(i, *servos[i]);
             if (servos[i]->IsTranslate()) {
                 glm::vec3 scale = GetBaseObjectScreenLocation().GetScaleMatrix();
                 servo_pos[i] /= scale.x;
@@ -491,7 +498,7 @@ void DmxServo3d::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xlGra
     // Get servo positions and fill motion matrices
     for (int i = 0; i < (int)servos.size(); ++i) {
         if (servos[i]->GetChannel() > 0 && active) {
-            servo_pos[i] = servos[i]->GetPosition(GetChannelValue(servos[i]->GetChannel() - 1, servos[i]->Is16Bit()));
+            servo_pos[i] = PreviewPosition(preview, i, *servos[i]);
             if (servos[i]->IsTranslate()) {
                 glm::vec3 scale = GetBaseObjectScreenLocation().GetScaleMatrix();
                 servo_pos[i] /= scale.x;
@@ -512,4 +519,12 @@ void DmxServo3d::GetPWMOutputs(std::map<uint32_t, PWMOutput> &channels) const {
     for (auto &s : servos) {
         s->GetPWMOutputs(channels);
     }
+}
+
+std::vector<const Servo*> DmxServo3d::GetServoList() const {
+    std::vector<const Servo*> list;
+    for (int i = 0; i < num_servos && i < (int)servos.size(); ++i) {
+        list.push_back(servos[i].get());
+    }
+    return list;
 }

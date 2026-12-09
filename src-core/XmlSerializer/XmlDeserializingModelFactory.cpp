@@ -1346,6 +1346,13 @@ void XmlDeserializingModelFactory::DeserializeServo(Servo* servo, pugi::xml_node
     servo->SetControllerReverse(node.attribute("ControllerReverse").as_int(0) != 0);
     servo->SetControllerZero(node.attribute("ControllerZeroBehavior").as_string("Hold"));
     servo->SetControllerDataType(node.attribute("ControllerDataType").as_string("Scaled"));
+    servo->SetDrive(Servo::DriveFromString(node.attribute("Drive").as_string("Proportional")));
+    servo->SetExtendMs(node.attribute("ExtendTime").as_int(servo->GetExtendMs()));
+    servo->SetRetractMs(node.attribute("RetractTime").as_int(servo->GetRetractMs()));
+    servo->SetRetractChannel(node.attribute("RetractChannel").as_int(0));
+    servo->SetTravelMs(node.attribute("TravelTime").as_int(0));
+    servo->SetAirSupply(node.attribute("AirSupply").as_string(""));
+    servo->SetAirMax(node.attribute("AirMax").as_int(0));
 }
 
 void XmlDeserializingModelFactory::DeserializeDmxMovingHeadComm(DmxMovingHeadComm* model, pugi::xml_node node) {

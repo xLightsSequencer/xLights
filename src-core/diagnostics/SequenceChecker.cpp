@@ -25,6 +25,8 @@
 #include "effects/StateEffect.h"
 #include "media/MediaCompatibility.h"
 #include "models/DMX/DmxEmitter.h"
+#include "models/DMX/Servo.h"
+#include "models/DMX/ServoMotion.h"
 #include "models/DMX/DmxMovingHeadComm.h"
 #include "models/DisplayAsType.h"
 #include "models/Model.h"
@@ -1617,9 +1619,53 @@ void SequenceChecker::RunEmitterTimingChecks(CheckSequenceReport& report) {
     }
 }
 
+void SequenceChecker::RunServoTimingChecks(CheckSequenceReport& report) {
+    std::vector<const DmxServoBase*> models;
+    for (const auto& it : _models) {
+        if (const auto* m = dynamic_cast<const DmxServoBase*>(it.second)) {
+            models.push_back(m);
+        }
+    }
+    if (models.empty() || _seqData == nullptr || !_seqData->IsValidData() || _seqData->NumFrames() == 0 || _seqData->FrameTime() == 0) {
+        return;
+    }
+    const int frameMs = (int)_seqData->FrameTime();
+    int numFrames = (int)_seqData->NumFrames();
+    if (_sequenceFile != nullptr && _sequenceFile->GetSequenceDurationMS() > 0) {
+        numFrames = std::min(numFrames, GetSequenceEndMS(_sequenceFile->GetSequenceDurationMS(), _sequenceFile->GetFrequency()) / frameMs);
+    }
+    const SequenceData& data = *_seqData;
+    const unsigned int numChannels = data.NumChannels();
+    std::vector<AirCylinder> cylinders;
+    for (const DmxServoBase* m : models) {
+        const uint32_t first = m->GetFirstChannel();
+        auto channel = [&data, first, numChannels](int frame, int ch) {
+            const uint64_t abs = (uint64_t)first + (uint64_t)ch;
+            return abs < numChannels ? (int)data[(unsigned int)frame][(unsigned int)abs][0] : 0;
+        };
+        for (const auto& issue : m->CheckOutputTiming(numFrames, frameMs, channel)) {
+            auto r = CheckSequenceReport::ReportIssue::ForModel(CheckSequenceReport::ReportIssue::WARNING, issue.message, "sfx", m->GetName());
+            r.startTimeMS = issue.timeMs;
+            RecordIssue(report, "sequence", r);
+        }
+        for (const Servo* s : m->GetServoList()) {
+            if (s != nullptr && s->IsPneumatic() && !s->GetAirSupply().empty()) {
+                cylinders.push_back({ m->GetName(), s,
+                                      SimulateServo(*s, numFrames, frameMs, [&channel](int frame, int ch) { return ch <= 0 ? 0 : channel(frame, ch - 1); }) });
+            }
+        }
+    }
+    for (const auto& issue : CheckAirSupplies(cylinders, frameMs)) {
+        CheckSequenceReport::ReportIssue r(CheckSequenceReport::ReportIssue::WARNING, issue.message, "sfx");
+        r.startTimeMS = issue.timeMs;
+        RecordIssue(report, "sequence", r);
+    }
+}
+
 int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
     int startErrors = _errors;
     RunEmitterTimingChecks(report);
+    RunServoTimingChecks(report);
 
     if (_sequenceFile != nullptr) {
         if (_sequenceFile->GetRenderMode() == SequenceFile::CANVAS_MODE) {

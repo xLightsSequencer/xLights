@@ -34,7 +34,7 @@
 static const int SUPPORTED_SERVOS = 24;
 
 DmxServo::DmxServo(const ModelManager &manager)
-    : DmxModel(manager)
+    : DmxServoBase(manager)
 {
     DisplayAs = DisplayAsType::DmxServo;
 }
@@ -261,6 +261,13 @@ std::list<std::string> DmxServo::CheckModelSettings()
         if (it->GetChannel() > nodeCount) {
             res.push_back(fmt::format("    ERR: Model {} servo {} is assigned to channel {} but the model only has {} channels.", GetName(), i, it->GetChannel(), nodeCount));
         }
+        if (it->GetDrive() == Servo::Drive::PneumaticDouble) {
+            if (it->GetRetractChannel() <= 0) {
+                res.push_back(fmt::format("    ERR: Model {} servo {} is a double-acting cylinder but has no retract channel.", GetName(), i));
+            } else if (it->GetRetractChannel() > nodeCount) {
+                res.push_back(fmt::format("    ERR: Model {} servo {} retract valve is assigned to channel {} but the model only has {} channels.", GetName(), i, it->GetRetractChannel(), nodeCount));
+            }
+        }
         i++;
     }
 
@@ -302,7 +309,7 @@ bool DmxServo::GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) cons
     const Servo* servo = servos[index].get();
     float servo_pos = 0.0f;
     if (servo->GetChannel() > 0) {
-        servo_pos = servo->GetPositionConst(GetChannelValue(servo->GetChannel() - 1, servo->Is16Bit()));
+        servo_pos = LastPosition(index, *servo);
     }
     glm::mat4 servoMatrix(1.0f);
     servo->FillMotionMatrix(servo_pos, servoMatrix);
@@ -339,7 +346,7 @@ void DmxServo::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xlGraph
         motionMatrix = glm::translate(motionMatrix, glm::vec3(0, 0, 0.2 * float(i)));
         static_images[i]->Draw(this, preview, program, motionMatrix, transparency, brightness, !motion_images[i]->GetExists(), 0, 0, false, false);
         if (servos[i]->GetChannel() > 0 && active) {
-            servo_pos[i] = servos[i]->GetPosition(GetChannelValue(servos[i]->GetChannel() - 1, servos[i]->Is16Bit()));
+            servo_pos[i] = PreviewPosition(preview, i, *servos[i]);
         }
         servos[i]->FillMotionMatrix(servo_pos[i], motionMatrix);
         motionMatrix = glm::translate(motionMatrix, glm::vec3(0, 0, 0.2 * float(i) + 0.1));
@@ -355,4 +362,12 @@ void DmxServo::GetPWMOutputs(std::map<uint32_t, PWMOutput> &channels) const {
     for (auto &s : servos) {
         s->GetPWMOutputs(channels);
     }
+}
+
+std::vector<const Servo*> DmxServo::GetServoList() const {
+    std::vector<const Servo*> list;
+    for (int i = 0; i < num_servos && i < (int)servos.size(); ++i) {
+        list.push_back(servos[i].get());
+    }
+    return list;
 }

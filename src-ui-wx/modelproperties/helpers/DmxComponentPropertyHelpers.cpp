@@ -32,8 +32,9 @@ namespace DmxComponentPropertyHelpers {
 static wxPGChoices SERVO_STYLES;
 static wxPGChoices ZERO_BEHAVIORS;
 static wxPGChoices DATA_TYPES;
+static wxPGChoices DRIVES;
 
-void AddServoProperties(wxPropertyGridInterface* grid, const Servo& servo, bool pwm) {
+void AddServoProperties(wxPropertyGridInterface* grid, const Servo& servo, bool pwm, bool motion) {
     std::string base_name = servo.GetName();
     grid->Append(new wxPropertyCategory(base_name, base_name + "Properties"));
 
@@ -103,6 +104,46 @@ void AddServoProperties(wxPropertyGridInterface* grid, const Servo& servo, bool 
             p->SetEditor("SpinCtrl");
         }
     }
+    if (motion) {
+        if (DRIVES.GetCount() == 0) {
+            DRIVES.Add("Proportional");
+            DRIVES.Add("Pneumatic");
+            DRIVES.Add("Pneumatic Double");
+        }
+        p = grid->Append(new wxEnumProperty("Drive", base_name + "Drive", DRIVES, (int)servo.GetDrive()));
+        p->SetHelpString("Proportional: a servo, positioned by its channel between the limits. Pneumatic: a cylinder on one valve, out while the "
+                         "channel is at or above half, spring return below it. Pneumatic Double: separate extend and retract valves.");
+        if (!servo.IsPneumatic()) {
+            p = grid->Append(new wxUIntProperty("Travel Time (ms)", base_name + "TravelTime", servo.GetTravelMs()));
+            p->SetAttribute("Min", 0);
+            p->SetAttribute("Max", 60000);
+            p->SetEditor("SpinCtrl");
+            p->SetHelpString("How long the servo takes to move from one limit to the other. The preview never moves it faster, and Check "
+                             "Sequence warns when the sequence asks for more. 0 = instant.");
+        } else {
+            p = grid->Append(new wxUIntProperty("Extend Time (ms)", base_name + "ExtendTime", servo.GetExtendMs()));
+            p->SetAttribute("Min", 0);
+            p->SetAttribute("Max", 60000);
+            p->SetEditor("SpinCtrl");
+            p = grid->Append(new wxUIntProperty("Retract Time (ms)", base_name + "RetractTime", servo.GetRetractMs()));
+            p->SetAttribute("Min", 0);
+            p->SetAttribute("Max", 60000);
+            p->SetEditor("SpinCtrl");
+            if (servo.GetDrive() == Servo::Drive::PneumaticDouble) {
+                p = grid->Append(new wxUIntProperty("Retract Channel", base_name + "RetractChannel", servo.GetRetractChannel()));
+                p->SetAttribute("Min", 0);
+                p->SetAttribute("Max", 512);
+                p->SetEditor("SpinCtrl");
+            }
+            p = grid->Append(new wxStringProperty("Air Supply", base_name + "AirSupply", servo.GetAirSupply()));
+            p->SetHelpString("Cylinders on the same compressor share a name here, so Check Sequence can count how many move at once.");
+            p = grid->Append(new wxUIntProperty("Air Max", base_name + "AirMax", servo.GetAirMax()));
+            p->SetAttribute("Min", 0);
+            p->SetAttribute("Max", 512);
+            p->SetEditor("SpinCtrl");
+            p->SetHelpString("The most cylinders on this air supply that can move at once. 0 = not checked.");
+        }
+    }
     if (pwm) {
         p = grid->Append(new wxUIntProperty("Contoller Min Limit", "Controller" + base_name + "MinLimit", servo.GetControllerMin()));
         p->SetAttribute("Min", 0);
@@ -167,6 +208,39 @@ int OnServoPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent
                           OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW |
                           OutputModelManager::WORK_CALCULATE_START_CHANNELS |
                           OutputModelManager::WORK_RELOAD_PROPERTYGRID, "Servo::OnPropertyGridChange::ServoStyle");
+        return 0;
+    } else if (base_name + "Drive" == name) {
+        servo.SetDrive((Servo::Drive)event.GetPropertyValue().GetLong());
+        base->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
+                          OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
+                          OutputModelManager::WORK_RELOAD_MODEL_FROM_XML |
+                          OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW |
+                          OutputModelManager::WORK_RELOAD_PROPERTYGRID, "Servo::OnPropertyGridChange::Drive");
+        return 0;
+    } else if (base_name + "TravelTime" == name || base_name + "ExtendTime" == name || base_name + "RetractTime" == name) {
+        const int ms = (int)event.GetPropertyValue().GetLong();
+        if (name.ends_with("TravelTime")) {
+            servo.SetTravelMs(ms);
+        } else if (name.ends_with("ExtendTime")) {
+            servo.SetExtendMs(ms);
+        } else {
+            servo.SetRetractMs(ms);
+        }
+        base->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE | OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "Servo::OnPropertyGridChange::" + name);
+        return 0;
+    } else if (base_name + "RetractChannel" == name) {
+        servo.SetRetractChannel((int)event.GetPropertyValue().GetLong());
+        base->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
+                          OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
+                          OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Servo::OnPropertyGridChange::RetractChannel");
+        return 0;
+    } else if (base_name + "AirSupply" == name) {
+        servo.SetAirSupply(event.GetValue().GetString().ToStdString());
+        base->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Servo::OnPropertyGridChange::AirSupply");
+        return 0;
+    } else if (base_name + "AirMax" == name) {
+        servo.SetAirMax((int)event.GetPropertyValue().GetLong());
+        base->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Servo::OnPropertyGridChange::AirMax");
         return 0;
     } else if (name.starts_with(cname)) {
         if (name.ends_with("MinLimit")) {

@@ -479,6 +479,23 @@ void BaseSerializingVisitor::WriteServoElement(const Servo* servo) {
     attrs.Add("ControllerReverse",   servo->GetControllerReverse() ? "1" : "0");
     attrs.Add("ControllerZeroBehavior", servo->GetControllerZero());
     attrs.Add("ControllerDataType",  servo->GetControllerDataType());
+    if (servo->GetDrive() != Servo::Drive::Proportional) {
+        attrs.Add("Drive",               Servo::DriveToString(servo->GetDrive()));
+        attrs.Add("ExtendTime",          std::to_string(servo->GetExtendMs()));
+        attrs.Add("RetractTime",         std::to_string(servo->GetRetractMs()));
+    }
+    if (servo->GetRetractChannel() > 0) {
+        attrs.Add("RetractChannel",      std::to_string(servo->GetRetractChannel()));
+    }
+    if (servo->GetTravelMs() > 0) {
+        attrs.Add("TravelTime",          std::to_string(servo->GetTravelMs()));
+    }
+    if (!servo->GetAirSupply().empty()) {
+        attrs.Add("AirSupply",           servo->GetAirSupply());
+    }
+    if (servo->GetAirMax() > 0) {
+        attrs.Add("AirMax",              std::to_string(servo->GetAirMax()));
+    }
     WriteOpenTag(servo->GetName(), attrs, true);
 }
 

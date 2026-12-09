@@ -774,6 +774,9 @@
     <ClCompile Include="..\src-core\models\DMX\EmitterPhysics.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\ServoMotion.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxEmitter.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
@@ -2620,6 +2623,9 @@
       <Filter>Models\DMX</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\EmitterPhysics.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\ServoMotion.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxEmitter.h">

@@ -9832,6 +9832,36 @@ static void AppendDmxServoKnobProps(NSString* keyPrefix,
     [out addObject:MakeBoolProp([keyPrefix stringByAppendingString:@"ControllerReverse"],
                                   @"Reverse",
                                   s->GetControllerReverse() ? YES : NO)];
+    // Drive and travel: Proportional servos get a travel time, pneumatic
+    // cylinders extend / retract times, a retract valve (double-acting)
+    // and the air supply Check Sequence counts.
+    [out addObject:MakeEnumProp([keyPrefix stringByAppendingString:@"Drive"],
+                                  @"Drive",
+                                  (int)s->GetDrive(),
+                                  @[@"Proportional", @"Pneumatic", @"Pneumatic Double"])];
+    if (!s->IsPneumatic()) {
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"TravelTime"],
+                                     @"Travel Time (ms)",
+                                     s->GetTravelMs(), 0, 60000)];
+    } else {
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"ExtendTime"],
+                                     @"Extend Time (ms)",
+                                     s->GetExtendMs(), 0, 60000)];
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"RetractTime"],
+                                     @"Retract Time (ms)",
+                                     s->GetRetractMs(), 0, 60000)];
+        if (s->GetDrive() == Servo::Drive::PneumaticDouble) {
+            [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"RetractChannel"],
+                                         @"Retract Channel",
+                                         s->GetRetractChannel(), 0, 512)];
+        }
+        [out addObject:MakeStringProp([keyPrefix stringByAppendingString:@"AirSupply"],
+                                        @"Air Supply",
+                                        [NSString stringWithUTF8String:s->GetAirSupply().c_str()])];
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"AirMax"],
+                                     @"Air Max",
+                                     s->GetAirMax(), 0, 512)];
+    }
 }
 
 // J-3 (DMX) — DmxServo basic surface. N servos (1–25) with the
@@ -11736,6 +11766,29 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
             if (servo->GetControllerReverse() != (bool)v) {
                 servo->SetControllerReverse(v); changed = YES;
             }
+        } else if (suffix == "Drive") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (v >= 0 && v <= 2 && (int)servo->GetDrive() != v) {
+                servo->SetDrive((Servo::Drive)v); changed = YES;
+            }
+        } else if (suffix == "TravelTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetTravelMs() != v) { servo->SetTravelMs(v); changed = YES; }
+        } else if (suffix == "ExtendTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetExtendMs() != v) { servo->SetExtendMs(v); changed = YES; }
+        } else if (suffix == "RetractTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetRetractMs() != v) { servo->SetRetractMs(v); changed = YES; }
+        } else if (suffix == "RetractChannel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetRetractChannel() != v) { servo->SetRetractChannel(v); changed = YES; }
+        } else if (suffix == "AirSupply") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (servo->GetAirSupply() != v) { servo->SetAirSupply(v); changed = YES; }
+        } else if (suffix == "AirMax") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetAirMax() != v) { servo->SetAirMax(v); changed = YES; }
         } else {
             return NO;
         }

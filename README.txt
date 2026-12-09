@@ -27,6 +27,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  is kept instead of rewritten as a full path, a show without presets
                                  no longer "migrates" them, and a base show folder merge that changes
                                  nothing no longer counts as a change (#7505)
+    -enh (dkulp)                 DMX Servo / Servo 3D: a Per Servo buffer style, and one slot per servo
+                                 in model groups, so pixel effects (Bars, Wave, chases) move servo props;
+                                 servos can be pneumatic cylinders (single or double acting) with extend
+                                 and retract times, and servos can have a travel time, both shown in the
+                                 preview; Check Sequence warns about cylinders sent back mid-stroke,
+                                 servos asked to move too fast, too many cylinders moving on one air
+                                 supply and cylinders left extended at the end
 
 2026.22  December 8, 2026
 
