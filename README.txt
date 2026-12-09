@@ -12,6 +12,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
 
+    -bug (derwin12)              Preferences: a media/resource directory added while Save FSEQ File
+                                 On Save was off was not saved; the FSEQ warning now only shows when
+                                 that option is turned off
 
 2026.22  December 8, 2026
 

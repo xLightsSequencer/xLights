@@ -4296,9 +4296,12 @@ void xLightsFrame::SetRenderOnSave(bool b)
 
 void xLightsFrame::SetSaveFseqOnSave(bool b)
 {
+    bool const turnedOff = mSaveFseqOnSave && !b;
     mSaveFseqOnSave = b;
     if (!mSaveFseqOnSave) {
         mRenderOnSave = false;
+    }
+    if (turnedOff) {
         DisplayWarning("Turning off save of the FSEQ is really not recommended. This will often require you to re-render a sequence every time you load it ... all to save yourself a couple of seconds save time.", this);
     }
 }
