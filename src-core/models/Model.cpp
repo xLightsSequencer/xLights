@@ -596,6 +596,20 @@ void Model::UpdateFaceInfoNodes()
     }
 }
 
+void Model::SetStateInfo(FaceStateData const& info)
+{
+    stateInfo = info;
+    // The State effect lowercases its tokens before matching, so stored state names must be lowercase too
+    for (auto& [setName, entries] : stateInfo) {
+        for (auto& [key, value] : entries) {
+            if (EndsWith(key, "-Name")) {
+                value = Lower(value);
+            }
+        }
+    }
+    UpdateStateInfoNodes();
+}
+
 void Model::UpdateStateInfoNodes()
 {
     stateInfoNodes = ComputeStateInfoNodes(stateInfo);

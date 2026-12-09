@@ -423,8 +423,8 @@ TEST_CASE("GDTF conversion turns channel sets into states", "[models2][gdtf]") {
     const auto& states = m->GetStateInfo();
     auto it = states.find("Color1");
     REQUIRE(it != states.end());
-    CHECK(it->second.at("s1-Name") == "Open");
-    CHECK(it->second.at("s2-Name") == "Red");
+    CHECK(it->second.at("s1-Name") == "open");
+    CHECK(it->second.at("s2-Name") == "red");
     CHECK(it->second.at("s1") == "3");
     CHECK(it->second.at("s2-Color") == "#282828");
     delete m;

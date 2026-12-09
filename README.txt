@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
 
+    -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
+                                 never lit in the State effect; they are now lowercased on load (#7498)
     -bug (derwin12)              Preferences: a media/resource directory added while Save FSEQ File
                                  On Save was off was not saved; the FSEQ warning now only shows when
                                  that option is turned off

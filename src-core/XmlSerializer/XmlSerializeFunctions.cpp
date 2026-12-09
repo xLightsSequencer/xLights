@@ -262,6 +262,9 @@ void DeserializeStateInfo(pugi::xml_node f, FaceStateData & stateInfo) {
                         storedKey = fmt::format("s{:03d}{}", num, (dashPos != std::string::npos ? key.substr(dashPos) : ""));
                     }
                 }
+                if (EndsWith(storedKey, "-Name")) {
+                    value = Lower(value);
+                }
                 stateInfo[name][storedKey] = value;
             }
         }
