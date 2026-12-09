@@ -1282,6 +1282,10 @@
 				<object class="wxMenu" name="ID_IMPORT_FROM_ORIGINAL" variable="ImportFromOriginalMenu" member="yes">
 					<label>Open Original File</label>
 				</object>
+				<object class="wxMenuItem" name="ID_IMPORT_CONVERT_DMX_MH" variable="MenuItem_ImportConvertDmxMH" member="yes">
+					<label>Import/Convert DMX Moving Head Effects...</label>
+					<handler function="OnMenuItemImportConvertDmxMHSelected" entry="EVT_MENU" />
+				</object>
 			</object>
 			<object class="wxMenu" variable="MenuHelp" member="no">
 				<label>&amp;Help</label>

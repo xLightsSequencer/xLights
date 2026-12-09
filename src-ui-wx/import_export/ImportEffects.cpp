@@ -36,6 +36,7 @@
 #include "sequencer/BufferPanel.h"
 #include "FileConverter.h"
 #include "../import_export/xLightsImportChannelMapDialog.h"
+#include "../import_export/ImportConvertDmxMovingHeadDialog.h"
 #include "../xLightsMain.h"
 #include "../xLightsApp.h"
 #include "xLightsVersion.h"
@@ -136,6 +137,12 @@ void xLightsFrame::OnMenuItemImportEffects(wxCommandEvent& event)
 
         ImportEffectsFromFile(file.GetPath());
     }
+}
+
+void xLightsFrame::OnMenuItemImportConvertDmxMHSelected(wxCommandEvent& event)
+{
+    ImportConvertDmxMovingHeadDialog dlg(this, this);
+    dlg.ShowModal();
 }
 
 void xLightsFrame::ImportEffectsFromFile(const wxFileName& fn)

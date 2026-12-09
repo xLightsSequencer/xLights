@@ -78,16 +78,21 @@ void DMXEffect::RemapSelectedDMXEffectValues(Effect* effect, const std::vector<s
     }
 }
 
+int DMXEffect::GetChannelValueAt(const SettingsMap &settings, int channel, float offset, long startMS, long endMS)
+{
+    std::string const name = fmt::format("DMX{}", channel);
+    int value = GetValueCurveInt(name, 0, settings, offset, DMX_MIN, DMX_MAX, startMS, endMS);
+
+    if (settings.GetBool("CHECKBOX_INV" + name, false)) {
+        value = 255 - value;
+    }
+    return value;
+}
+
 bool DMXEffect::SetDMXSinglColorPixel(int chan, int num_channels, const SettingsMap &SettingsMap, double eff_pos, xlColor& color, RenderBuffer &buffer)
 {
     if( num_channels >= chan ) {
-        std::string const name = fmt::format("DMX{}", chan);
-        int value = GetValueCurveInt(name, 0, SettingsMap, eff_pos, DMX_MIN, DMX_MAX, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
-
-        if (SettingsMap.GetBool("CHECKBOX_INV" + name, false))
-        {
-            value = 255 - value;
-        }
+        int value = GetChannelValueAt(SettingsMap, chan, (float)eff_pos, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
 
         color.red = value;
         color.green = value;
@@ -116,30 +121,15 @@ bool DMXEffect::SetDMXRGBNode(int node, int num_channels, const SettingsMap &Set
     color = xlBLACK;
     int const base_chan = ((node - 1) * 3 + 1);
     if( num_channels >= base_chan || buffer.BufferWi < node) {
-        std::string name = fmt::format("DMX{}", base_chan);
-        int value = GetValueCurveInt(name, 0, SettingsMap, eff_pos, DMX_MIN, DMX_MAX, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
-
-        if (SettingsMap.GetBool("CHECKBOX_INV" + name, false)) {
-            value = 255 - value;
-        }
+        int value = GetChannelValueAt(SettingsMap, base_chan, (float)eff_pos, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
 
         SetColorBasedOnStringType(value, 1, color, string_type);
         if( num_channels >= base_chan + 1 ) {
-            name = fmt::format("DMX{}", base_chan+1);
-            value = GetValueCurveInt(name, 0, SettingsMap, eff_pos, DMX_MIN, DMX_MAX, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
-
-            if (SettingsMap.GetBool("CHECKBOX_INV" + name, false)) {
-                value = 255 - value;
-            }
+            value = GetChannelValueAt(SettingsMap, base_chan + 1, (float)eff_pos, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
 
             SetColorBasedOnStringType(value, 2, color, string_type);
             if( num_channels >= base_chan + 2 ) {
-                name = fmt::format("DMX{}", base_chan + 2);
-                value = GetValueCurveInt(name, 0, SettingsMap, eff_pos, DMX_MIN, DMX_MAX, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
-
-                if (SettingsMap.GetBool("CHECKBOX_INV" + name, false)) {
-                    value = 255 - value;
-                }
+                value = GetChannelValueAt(SettingsMap, base_chan + 2, (float)eff_pos, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
 
                 SetColorBasedOnStringType(value, 3, color, string_type);
             } else {

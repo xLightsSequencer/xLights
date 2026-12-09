@@ -388,6 +388,7 @@ const wxWindowID xLightsFrame::ID_MNU_SUPERQUIET = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_SILENT = wxNewId();
 const wxWindowID xLightsFrame::ID_IMPORT_EFFECTS = wxNewId();
 const wxWindowID xLightsFrame::ID_IMPORT_FROM_ORIGINAL = wxNewId();
+const wxWindowID xLightsFrame::ID_IMPORT_CONVERT_DMX_MH = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_TOD = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_MANUAL = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_ZOOM = wxNewId();
@@ -1229,6 +1230,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Menu2->Append(MenuItem_ImportEffects);
     ImportFromOriginalMenu = new wxMenu();
     Menu2->Append(ID_IMPORT_FROM_ORIGINAL, _("Open Original File"), ImportFromOriginalMenu, wxEmptyString);
+    MenuItem_ImportConvertDmxMH = new wxMenuItem(Menu2, ID_IMPORT_CONVERT_DMX_MH, _("Import/Convert DMX Moving Head Effects..."), wxEmptyString, wxITEM_NORMAL);
+    Menu2->Append(MenuItem_ImportConvertDmxMH);
     MenuBar->Append(Menu2, _("&Import"));
     MenuHelp = new wxMenu();
     MenuItem_TOD = new wxMenuItem(MenuHelp, ID_MNU_TOD, _("Tip of the Day"), wxEmptyString, wxITEM_NORMAL);
@@ -1419,6 +1422,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Connect(ID_MNU_SUPERQUIET, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_VQuietVolSelected);
     Connect(ID_MNU_SILENT, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_SilentVolSelected);
     Connect(ID_IMPORT_EFFECTS, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItemImportEffects);
+    Connect(ID_IMPORT_CONVERT_DMX_MH, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItemImportConvertDmxMHSelected);
     Connect(ID_MNU_TOD, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_TODSelected);
     Connect(ID_MNU_MANUAL, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_UserManualSelected);
     Connect(ID_MNU_ZOOM, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_ZoomSelected);

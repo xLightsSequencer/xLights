@@ -247,6 +247,8 @@
 		<Unit filename="../src-core/import_export/XsqImport.cpp" />
 		<Unit filename="../src-core/import_export/XsqImport.h" />
 		<Unit filename="../src-core/import_export/BasicImportMappingNode.h" />
+		<Unit filename="../src-core/import_export/DmxMovingHeadConverter.cpp" />
+		<Unit filename="../src-core/import_export/DmxMovingHeadConverter.h" />
 		<Unit filename="../src-core/import_export/EffectMapper.cpp" />
 		<Unit filename="../src-core/import_export/EffectMapper.h" />
 		<Unit filename="../src-core/import_export/ImportMappingNode.h" />
@@ -1967,6 +1969,8 @@
 		<Unit filename="../src-ui-wx/xLightsApp.h" />
 		<Unit filename="../src-ui-wx/import_export/xLightsImportChannelMapDialog.cpp" />
 		<Unit filename="../src-ui-wx/import_export/xLightsImportChannelMapDialog.h" />
+		<Unit filename="../src-ui-wx/import_export/ImportConvertDmxMovingHeadDialog.cpp" />
+		<Unit filename="../src-ui-wx/import_export/ImportConvertDmxMovingHeadDialog.h" />
 		<Unit filename="../src-ui-wx/xLightsMain.cpp" />
 		<Unit filename="../src-ui-wx/xLightsMain.h" />
 		<Unit filename="../src-ui-wx/shared/utils/ExternalHooksUI.h" />

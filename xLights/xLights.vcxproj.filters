@@ -36,6 +36,7 @@
     <ClCompile Include="..\src-core\media\SDLAudioOutput.cpp" />
     <ClCompile Include="..\src-core\import_export\AutoMapper.cpp" />
     <ClCompile Include="..\src-core\import_export\XsqImport.cpp" />
+    <ClCompile Include="..\src-core\import_export\DmxMovingHeadConverter.cpp" />
     <ClCompile Include="..\src-core\import_export\EffectMapper.cpp" />
     <ClCompile Include="..\src-core\import_export\MapHintsIO.cpp" />
     <ClCompile Include="..\src-core\import_export\SuperStarImporter.cpp" />
@@ -180,6 +181,7 @@
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\xLightsApp.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\xLightsImportChannelMapDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\import_export\ImportConvertDmxMovingHeadDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\xLightsMain.cpp" />
     <ClCompile Include="..\src-ui-wx\CommandPaletteDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\LRCLIBSearchDialog.cpp" />
@@ -1888,6 +1890,7 @@
     <ClInclude Include="..\src-core\effects\BufferStyles.h" />
     <ClInclude Include="..\src-core\import_export\AutoMapper.h" />
     <ClInclude Include="..\src-core\import_export\XsqImport.h" />
+    <ClInclude Include="..\src-core\import_export\DmxMovingHeadConverter.h" />
     <ClInclude Include="..\src-core\import_export\BasicImportMappingNode.h" />
     <ClInclude Include="..\src-core\import_export\EffectMapper.h" />
     <ClInclude Include="..\src-core\import_export\ImportMappingNode.h" />
@@ -2023,6 +2026,7 @@
     <ClInclude Include="..\src-ui-wx\shared\utils\xlGridCanvas.h" />
     <ClInclude Include="..\src-ui-wx\xLightsApp.h" />
     <ClInclude Include="..\src-ui-wx\import_export\xLightsImportChannelMapDialog.h" />
+    <ClInclude Include="..\src-ui-wx\import_export\ImportConvertDmxMovingHeadDialog.h" />
     <ClInclude Include="..\src-ui-wx\xLightsMain.h" />
     <ClInclude Include="..\src-ui-wx\CommandPaletteDialog.h" />
     <ClInclude Include="..\src-ui-wx\CommandPaletteHelper.h" />

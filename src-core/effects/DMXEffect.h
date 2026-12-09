@@ -35,6 +35,13 @@ public:
     }
     void RemapSelectedDMXEffectValues(Effect* effect, const std::vector<std::tuple<int, int, float, int, std::string>>& dmxmappings) const;
 
+    // Decode one raw DMX channel (1-based, matches "DMX<n>" settings keys) to its
+    // effective 0-255 value at a point in the effect's timeline, directly from the
+    // settings map - no RenderBuffer/engine required. Used by Render() (via the
+    // private helpers below) and by the DMX->Moving Head converter to sample a donor
+    // DMXEffect without rendering it.
+    int GetChannelValueAt(const SettingsMap& settings, int channel, float offset, long startMS, long endMS);
+
     virtual double GetSettingVCMin(const std::string& name) const override
     {
         if (StartsWith(name, "E_VALUECURVE_DMX"))

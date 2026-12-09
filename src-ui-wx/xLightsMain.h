@@ -739,6 +739,7 @@ public:
     void ShowHideEffectDropper(wxCommandEvent& event);
     void ResetToolbarLocations(wxCommandEvent& event);
     void OnMenuItemImportEffects(wxCommandEvent& event);
+    void OnMenuItemImportConvertDmxMHSelected(wxCommandEvent& event);
     // Dispatches an import by file extension. Shared by the Import Effects file
     // picker and the "Open Original File" entry, which re-imports the donor
     // recorded in the current sequence.
@@ -1055,6 +1056,7 @@ public:
     static const wxWindowID ID_MNU_SILENT;
     static const wxWindowID ID_IMPORT_EFFECTS;
     static const wxWindowID ID_IMPORT_FROM_ORIGINAL;
+    static const wxWindowID ID_IMPORT_CONVERT_DMX_MH;
     static const wxWindowID ID_MNU_TOD;
     static const wxWindowID ID_MNU_MANUAL;
     static const wxWindowID ID_MNU_ZOOM;
@@ -1178,6 +1180,7 @@ public:
     wxMenuItem* MenuItem_Help_Isue_Tracker;
     wxMenuItem* MenuItem_Help_ReleaseNotes;
     wxMenuItem* MenuItem_ImportEffects;
+    wxMenuItem* MenuItem_ImportConvertDmxMH;
     wxMenu* ImportFromOriginalMenu = nullptr;
     // Menu id -> the donor sequence that entry re-opens.
     std::map<int, std::string> _importFromOriginalDonors;

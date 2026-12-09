@@ -52,6 +52,10 @@ class DmxColorAbilityWheel : public DmxColorAbility
         [[nodiscard]] std::vector<WheelColor> const& GetWheelColorSettings() const { return colors; };
         [[nodiscard]] size_t GetColorWheelColorSize() const { return colors.size(); };
         [[nodiscard]] int GetDMXWheelIndex(xlColor const& color) const;
+        // Nearest configured wheel color for a raw DMX wheel-position byte - the
+        // decode direction, used by the DMX->Moving Head converter to interpret a
+        // donor fixture's raw wheel channel without duplicating this search.
+        [[nodiscard]] std::optional<xlColor> GetWheelColorFromDMXValue(xlColor const& dmx) const;
         void SetWheelChannel(uint32_t chan) { wheel_channel = chan; }
         void SetDimmerChannel(uint32_t chan) { dimmer_channel = chan; }
         void SetWheelDelay(uint32_t delay) { wheel_delay = delay; }
@@ -72,5 +76,4 @@ class DmxColorAbilityWheel : public DmxColorAbility
         std::vector<WheelColor> colors;
 
         std::optional<xlColor> GetDMXWheelValue(xlColor const & color) const;
-        std::optional<xlColor> GetWheelColorFromDMXValue(xlColor const& dmx) const;
 };
