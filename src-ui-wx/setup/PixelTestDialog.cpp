@@ -2071,7 +2071,16 @@ void PixelTestDialog::OnPreviewMouseMove(wxMouseEvent& event)
 
 void PixelTestDialog::RenderPreview(ModelPreview* preview)
 {
-    if (preview == nullptr || !preview->StartDrawing(mPointSize))
+    if (preview == nullptr)
+        return;
+    // Canvas shown/hidden with the tabs can miss its size event, so the model gets fitted to a stale size.
+    const wxSize sz = preview->GetSize();
+    if (sz.x > 0 && sz.y > 0 && (sz.x != preview->getWidth() || sz.y != preview->getHeight())) {
+        wxSizeEvent evt(sz, preview->GetId());
+        evt.SetEventObject(preview);
+        preview->GetEventHandler()->ProcessEvent(evt);
+    }
+    if (!preview->StartDrawing(mPointSize))
         return;
 
     Model* model = PreviewModel(preview);
