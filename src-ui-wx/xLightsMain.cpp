@@ -3759,7 +3759,7 @@ bool xLightsFrame::NeedsBaseRgbEffectsUpdate() const
     return FileUtils::NeedsBaseFileUpdate(baseFile, GetXmlSetting("BaseRgbEffectsSyncedTime", ""), "model/view-object merge");
 }
 
-void xLightsFrame::MarkBaseRgbEffectsSynced()
+void xLightsFrame::MarkBaseRgbEffectsSynced(bool markDirty)
 {
     std::string baseDir = _outputManager.GetBaseShowDir();
     if (baseDir.empty()) return;
@@ -3767,7 +3767,12 @@ void xLightsFrame::MarkBaseRgbEffectsSynced()
     std::string baseFile = baseDir + GetPathSeparator() + XLIGHTS_RGBEFFECTS_FILE;
     auto baseTicks = FileUtils::GetFileModTimeTicks(baseFile);
     if (baseTicks) {
-        SetXmlSetting("BaseRgbEffectsSyncedTime", std::to_string(*baseTicks));
+        if (markDirty) {
+            SetXmlSetting("BaseRgbEffectsSyncedTime", std::to_string(*baseTicks));
+        } else {
+            // Nothing was merged: the checkpoint rides along with the next real save.
+            _xmlSettings["BaseRgbEffectsSyncedTime"] = std::to_string(*baseTicks);
+        }
     }
 }
 

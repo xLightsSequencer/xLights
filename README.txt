@@ -22,6 +22,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Clicking OK in Preferences (or changing any setting on the Output or
                                  Sequences page on macOS) no longer asks to save Network Setup or
                                  layout changes on close when nothing was changed (#7503)
+    -bug (ryanbuzzanca)          Opening a show no longer asks to save layout or effect preset changes
+                                 on close when nothing was changed: a relative background image path
+                                 is kept instead of rewritten as a full path, a show without presets
+                                 no longer "migrates" them, and a base show folder merge that changes
+                                 nothing no longer counts as a change (#7505)
 
 2026.22  December 8, 2026
 
