@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cctype>
 #include <set>
 
 #include <catch2/catch_approx.hpp>
@@ -340,15 +342,18 @@ TEST_CASE("Roundtrip state with several named states and colours", "[roundtrip][
     pugi::xml_document d;
     auto si = FirstChild(d, Ser(m), "stateInfo");
     REQUIRE(si);
-    CHECK(std::string(si.attribute("s001-Name").value()) == "One");
-    CHECK(std::string(si.attribute("s002-Name").value()) == "Two");
-    CHECK(std::string(si.attribute("s003-Name").value()) == "Three");
+    // State names are lowercased on load so the State effect's lowercased tokens match them
+    CHECK(std::string(si.attribute("s001-Name").value()) == "one");
+    CHECK(std::string(si.attribute("s002-Name").value()) == "two");
+    CHECK(std::string(si.attribute("s003-Name").value()) == "three");
     CHECK(std::string(si.attribute("s002").value()) == "4-6");
     CheckStableCycle(Line({}, st));
 }
 TEST_CASE("Roundtrip state names with specials", "[roundtrip][faces]") {
     for (const char* n : { "A&B", "<st>", "quo\"te", "caf\xC3\xA9", "sp ace", "dash-name", "dot.name" }) {
         INFO(n);
+        std::string lower(n);
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return (char)std::tolower(c); });
         std::string st = "<stateInfo Name=\"" + Esc(n) + "\" Type=\"NodeRange\" CustomColors=\"0\" s1=\"1-3\" s1-Name=\"" + Esc(n) + "\"/>";
         ShowFixture a;
         Model* m = a.Add(Line({}, st));
@@ -358,7 +363,7 @@ TEST_CASE("Roundtrip state names with specials", "[roundtrip][faces]") {
         auto si = FirstChild(d, s1, "stateInfo");
         REQUIRE(si);
         CHECK(std::string(si.attribute("Name").value()) == n);
-        CHECK(std::string(si.attribute("s001-Name").value()) == n);
+        CHECK(std::string(si.attribute("s001-Name").value()) == lower);
         CheckStableCycle(Line({}, st));
     }
 }
