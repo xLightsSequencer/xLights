@@ -356,9 +356,11 @@ void xLightsFrame::LoadEffectsFile()
         } else {
             // Migrate from XML effects node
             _effectPresetManager.Load(effectsNode);
-            spdlog::info("Migrated effect presets from xlights_rgbeffects.xml to JSON");
-            UnsavedRgbEffectsChanges = { true, "effect presets migrated to new file format" }; // trigger save to create the new JSON file
-            UnsavedPresetChanges = true;
+            if (!_effectPresetManager.GetRoot().GetChildren().empty()) {
+                spdlog::info("Migrated effect presets from xlights_rgbeffects.xml to JSON");
+                UnsavedRgbEffectsChanges = { true, "effect presets migrated to new file format" }; // trigger save to create the new JSON file
+                UnsavedPresetChanges = { true, "effect presets migrated to new file format" };
+            }
         }
     }
     if (_effectPresetManager.GetVersion().empty()) {
@@ -562,7 +564,8 @@ void xLightsFrame::LoadEffectsFile()
     }
     SetPreviewSize(previewWidth, previewHeight);
 
-    mBackgroundImage = FileUtils::FixFile(GetShowDirectory(), GetXmlSetting("backgroundImage", ""));
+    const std::string storedBackgroundImage = GetXmlSetting("backgroundImage", "");
+    mBackgroundImage = FileUtils::FixFile(GetShowDirectory(), storedBackgroundImage);
     ObtainAccessToURL(mBackgroundImage);
     if (!mBackgroundImage.empty() && (!FileExists(mBackgroundImage) || !wxIsReadable(mBackgroundImage))) {
         //image doesn't exist there, lets look for it in media directories
@@ -585,8 +588,17 @@ void xLightsFrame::LoadEffectsFile()
         }
     }
     SetPreviewBackgroundImage(mBackgroundImage);
-    if (mBackgroundImage != GetXmlSetting("backgroundImage", "")) {
-        SetXmlSetting("backgroundImage", mBackgroundImage);
+    // A stored path that already names the file, as given or relative to the
+    // show or a media folder, is kept as is. Only a path that had to be found
+    // somewhere else is a repair worth saving, and it is saved relative so the
+    // show stays portable.
+    if (!mBackgroundImage.empty() && mBackgroundImage != storedBackgroundImage && FileExists(mBackgroundImage, false)) {
+        const std::string repaired = FileUtils::MakeRelativeFileOrOriginal(mBackgroundImage);
+        std::string stored = storedBackgroundImage;
+        std::replace(stored.begin(), stored.end(), '\\', '/');
+        if (repaired != stored) {
+            SetXmlSetting("backgroundImage", repaired);
+        }
     }
 
     SetDisplay2DBoundingBox(GetXmlSetting("Display2DBoundingBox", "0") == "1");
@@ -711,7 +723,7 @@ void xLightsFrame::LoadEffectsFile()
             // Only record the checkpoint if the base file actually loaded; a failed
             // load leaves it unset so the merge is retried on the next open.
             if (loadedOk) {
-                MarkBaseRgbEffectsSynced();
+                MarkBaseRgbEffectsSynced(changed);
             }
         }
     }

@@ -2001,6 +2001,29 @@ TEST_CASE("EffectPresetManager loads presets and groups from XML", "[effects][cl
     CHECK(m.GetVersion() == "0000");
 }
 
+// The desktop marks the layout and presets unsaved after migrating presets
+// out of xlights_rgbeffects.xml only when this leaves something in the tree.
+TEST_CASE("EffectPresetManager finds nothing to migrate in a layout without presets", "[effects][classic2][presets]") {
+    EffectPresetManager m;
+    m.Load(pugi::xml_node());
+    CHECK(m.GetRoot().GetChildren().empty());
+
+    pugi::xml_document empty;
+    REQUIRE(empty.load_string(R"(<effects version="0007"/>)"));
+    m.Load(empty.child("effects"));
+    CHECK(m.GetRoot().GetChildren().empty());
+
+    pugi::xml_document invalid;
+    REQUIRE(invalid.load_string(R"(<effects version="0007"><effect name="NoTabs" settings="plain"/></effects>)"));
+    m.Load(invalid.child("effects"));
+    CHECK(m.GetRoot().GetChildren().empty());
+
+    pugi::xml_document presets;
+    REQUIRE(presets.load_string(kPresetXml));
+    m.Load(presets.child("effects"));
+    CHECK(m.GetRoot().GetChildren().size() == 2);
+}
+
 TEST_CASE("EffectPreset counts layers and duration for each copy format", "[effects][classic2][presets]") {
     // CopyFormat1 rows: column 5 is the row; start/end are columns 3/4
     EffectPreset cf1("a", "CopyFormat1\tx\nOn\tp\ts\t100\t400\t2\nOn\tp\ts\t50\t200\t4\nNone\tp\ts\t0\t9999\t9", "", "");

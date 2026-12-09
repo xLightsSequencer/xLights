@@ -22,6 +22,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Clicking OK in Preferences (or changing any setting on the Output or
                                  Sequences page on macOS) no longer asks to save Network Setup or
                                  layout changes on close when nothing was changed (#7503)
+    -bug (ryanbuzzanca)          Opening a show no longer asks to save layout or effect preset changes
+                                 on close when nothing was changed: a relative background image path
+                                 is kept instead of rewritten as a full path, a show without presets
+                                 no longer "migrates" them, and a base show folder merge that changes
+                                 nothing no longer counts as a change (#7505)
     -enh (dkulp)                 DMX Servo / Servo 3D: a Per Servo buffer style, and one slot per servo
                                  in model groups, so pixel effects (Bars, Wave, chases) move servo props;
                                  servos can be pneumatic cylinders (single or double acting) with extend
