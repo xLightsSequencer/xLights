@@ -366,6 +366,16 @@ TEST_CASE("State labels can name several states, or all of them", "[effects][tim
     CHECK(s.r.rgb(15, 6) == kRed);
 }
 
+TEST_CASE("State matches a definition loaded with mixed-case state names", "[effects][timingdriven]") {
+    std::string def = "<stateInfo Name=\"S\" Type=\"NodeRange\" CustomColors=\"0\" s1=\"1-3\" s1-Name=\"One\" s2=\"4-6\" s2-Name=\"TWO\"/>";
+    Track t{ "T", { { { 0, 500, "One" }, { 500, 1000, "two" } } } };
+    EngineShow s(Line("M", 10, def), "", 1000,
+                 { { "M", { { "State", 0, 1000, StateSettings("E_CHOICE_State_TimingTrack=T,E_CHOICE_State_Mode=Default,E_CHOICE_State_Color=Allocate"), Pal({ "#FF0000", "#00FF00" }) } } } }, { t });
+    REQUIRE(s.r.rendered);
+    CHECK(LitNodes(s.r, 3) == NodeRange(0, 2));
+    CHECK(LitNodes(s.r, 15) == NodeRange(3, 5));
+}
+
 TEST_CASE("State custom colours come from the definition, white when unset", "[effects][timingdriven]") {
     std::string def = "<stateInfo Name=\"S\" Type=\"NodeRange\" CustomColors=\"1\" s1=\"1-2\" s1-Name=\"a\" s1-Color=\"#FFFF00\" s2=\"3\" s2-Name=\"b\"/>";
     EngineShow s(Line("M", 4, def), "", 300,
