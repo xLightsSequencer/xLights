@@ -17,6 +17,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (derwin12)              Preferences: a media/resource directory added while Save FSEQ File
                                  On Save was off was not saved; the FSEQ warning now only shows when
                                  that option is turned off
+    -bug (ryanbuzzanca)          Clicking OK in Preferences (or changing any setting on the Output or
+                                 Sequences page on macOS) no longer asks to save Network Setup or
+                                 layout changes on close when nothing was changed (#7503)
 
 2026.22  December 8, 2026
 

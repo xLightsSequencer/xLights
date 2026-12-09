@@ -3485,7 +3485,8 @@ void xLightsFrame::ViewSizePreferencesChanged()
     mGridSpacingPreference = mGridSpacing;
     mIconSizePreference = mIconSize;
 
-    if (mCurrentPerpective != nullptr) {
+    if (mCurrentPerpective != nullptr &&
+        (mCurrentPerpective->gridSpacing != mGridSpacing || mCurrentPerpective->iconSize != mIconSize)) {
         CapturePerspectiveViewSettings(*mCurrentPerpective);
         MarkRgbEffectsChanged();
     }
