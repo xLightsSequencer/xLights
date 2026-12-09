@@ -26,6 +26,7 @@
 #include <wx/display.h>
 #include <wx/regex.h>
 #include <wx/stdpaths.h>
+#include <wx/filename.h>
 
 #include "xLightsImportChannelMapDialog.h"
 #include "import_export/AutoMapper.h"
@@ -2979,8 +2980,14 @@ bool xLightsImportChannelMapDialog::ShouldRecordDonor() const
 
 void xLightsImportChannelMapDialog::SaveMapping(wxCommandEvent& event)
 {
-    wxFileDialog dlg(this, "Save mapping", wxEmptyString, _mappingFile, "Text Maping (*.xmap)|*.xmap|JSON Mapping Files (*.xjmap)|*.xjmap|xMapHint (*.xmaphint)|*.xmaphint", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    // _mappingFile holds a full path once a mapping has been loaded or saved; the macOS
+    // save panel shows a path passed as the default file name verbatim in its name field.
+    wxFileName fn(_mappingFile);
+    wxString ext = fn.GetExt().Lower();
+    wxFileDialog dlg(this, "Save mapping", fn.GetPath(), fn.GetFullName(), "Text Maping (*.xmap)|*.xmap|JSON Mapping Files (*.xjmap)|*.xjmap|xMapHint (*.xmaphint)|*.xmaphint", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    dlg.SetFilterIndex(ext == "xjmap" ? 1 : (ext == "xmaphint" ? 2 : 0));
     if (dlg.ShowModal() == wxID_OK) {
+        _mappingFile = dlg.GetPath();
         if (dlg.GetPath().Lower().EndsWith(".xmaphint")) {
             generateMapHintsFile(dlg.GetPath());
             return;
