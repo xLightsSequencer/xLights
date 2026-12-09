@@ -24,6 +24,10 @@
  #include <wx/treelist.h>
  #include <wx/progdlg.h>
 
+ #include <map>
+ #include <string>
+ #include <vector>
+
 class wxMouseEvent;
 class wxCommandEvent;
 class OutputManager;
@@ -66,6 +70,20 @@ protected:
 
 		OutputManager* m_outputManager;
 
+        // Relative filename (as stored in allFiles / shown in column 0) -> one
+        // description per problem found with that sequence: a non-embedded file
+        // an effect references that isn't on disk, a model element with no
+        // matching model in the current layout, or a missing/unreadable main
+        // audio file. Populated once per Prepare() (ScanForIssues), not re-scanned
+        // on every filter/folder change.
+        std::map<std::string, std::vector<std::string>> _sequenceIssues;
+        void ScanForIssues(SeqScanProgress* prgs);
+
+        // Set by SequenceListPopup just before showing the context menu, read by
+        // OnPopupCommand's ID_MNU_SHOWISSUES handler - avoids re-deriving the
+        // right-clicked row's filename/issue list from the popup menu event alone.
+        std::string _popupIssuesFile;
+
 		//(*Identifiers(BatchRenderDialog)
 		static const wxWindowID ID_CHOICE_FILTER;
 		static const wxWindowID ID_CHOICE_FOLDER;
@@ -82,6 +100,7 @@ protected:
         static const long ID_MNU_SELECTHIGH;
         static const long ID_MNU_DESELECTHIGH;
         static const long ID_MNU_SELECTFPP;
+        static const long ID_MNU_SHOWISSUES;
 
 	public:
 
@@ -95,6 +114,7 @@ protected:
 
         void DisplayDateModified(std::string const& fileName, wxTreeListItem& index) const;
         void DisplayDateRendered(std::string const& fileName, wxTreeListItem& item) const;
+        void DisplayIssues(std::string const& fileName, wxTreeListItem& item) const;
 
         void ValidateWindow();
 

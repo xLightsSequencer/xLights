@@ -25,6 +25,7 @@
 
 #include <wx/dir.h>
 #include <wx/menu.h>
+#include <wx/msgdlg.h>
 #include <wx/time.h>
 
 #include <memory>
@@ -44,6 +45,10 @@
 #include "setup/DiscoveryAuthDialog.h"
 #include "controllers/FPP.h"
 #include "outputs/OutputManager.h"
+#include "render/Element.h"
+#include "render/SequenceElements.h"
+#include "render/SequenceFile.h"
+#include "render/SequenceMedia.h"
 
 //(*IdInit(BatchRenderDialog)
 const wxWindowID BatchRenderDialog::ID_CHOICE_FILTER = wxNewId();
@@ -61,9 +66,11 @@ const long BatchRenderDialog::ID_MNU_SELECTNONE = wxNewId();
 const long BatchRenderDialog::ID_MNU_SELECTHIGH = wxNewId();
 const long BatchRenderDialog::ID_MNU_DESELECTHIGH = wxNewId();
 const long BatchRenderDialog::ID_MNU_SELECTFPP = wxNewId();
+const long BatchRenderDialog::ID_MNU_SHOWISSUES = wxNewId();
 
 #define SORT_SEQ_NAME_COL 0
 #define SORT_SEQ_TIME_COL 1
+#define COL_ISSUES 3
 
 BEGIN_EVENT_TABLE(BatchRenderDialog,wxDialog)
 	//(*EventTable(BatchRenderDialog)
@@ -139,6 +146,9 @@ BatchRenderDialog::BatchRenderDialog(wxWindow* parent, OutputManager* outputMana
     CheckListBox_Sequences->AppendColumn("Last Render Date", wxCOL_WIDTH_AUTOSIZE,
                                          wxALIGN_LEFT,
                                          wxCOL_RESIZABLE | wxCOL_SORTABLE);
+    CheckListBox_Sequences->AppendColumn("Issues", wxCOL_WIDTH_AUTOSIZE,
+                                         wxALIGN_CENTER,
+                                         wxCOL_RESIZABLE | wxCOL_SORTABLE);
 
     auto* config = GetXLightsConfig();
     auto seqSortCol = config->ReadLong("BatchRendererSortCol", SORT_SEQ_NAME_COL);
@@ -166,6 +176,18 @@ void BatchRenderDialog::SequenceListPopup(wxTreeListEvent& event)
     mnu.Append(ID_MNU_DESELECTHIGH, "Deselect Highlighted");
     mnu.Append(ID_MNU_SELECTFPP, "Select From FPP Playlist");
 
+    _popupIssuesFile.clear();
+    wxTreeListItem const clicked = event.GetItem();
+    if (clicked.IsOk()) {
+        std::string const name = CheckListBox_Sequences->GetItemText(clicked).ToStdString();
+        auto it = _sequenceIssues.find(name);
+        if (it != _sequenceIssues.end() && !it->second.empty()) {
+            _popupIssuesFile = name;
+            mnu.AppendSeparator();
+            mnu.Append(ID_MNU_SHOWISSUES, wxString::Format("Show Issues (%d)...", (int)it->second.size()));
+        }
+    }
+
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&BatchRenderDialog::OnPopupCommand, nullptr, this);
     PopupMenu(&mnu);
 }
@@ -174,6 +196,18 @@ void BatchRenderDialog::OnPopupCommand(wxCommandEvent& event) {
     int id = event.GetId();
     if (id == ID_MNU_SELECTFPP) {
         SelectFromFPPPlayList();
+        return;
+    }
+    if (id == ID_MNU_SHOWISSUES) {
+        auto it = _sequenceIssues.find(_popupIssuesFile);
+        if (it != _sequenceIssues.end()) {
+            wxString msg;
+            for (auto const& f : it->second) {
+                msg += f + "\n";
+            }
+            wxMessageBox(msg, wxString::Format("Issues - %s", wxString(_popupIssuesFile)),
+                         wxOK | wxICON_WARNING, this);
+        }
         return;
     }
 
@@ -351,6 +385,8 @@ bool BatchRenderDialog::Prepare(const wxString &showDir)
     GetFolderList(showDir);
     prgs.Pulse("Searching for Sequences");
     GetSeqList(showDir, &prgs);
+    prgs.Pulse("Checking for issues");
+    ScanForIssues(&prgs);
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
@@ -433,6 +469,7 @@ void BatchRenderDialog::OnFilterChoiceSelect(wxCommandEvent& event)
                 wxTreeListItem item = CheckListBox_Sequences->AppendItem(CheckListBox_Sequences->GetRootItem(), name);
                 DisplayDateModified(a, item);
                 DisplayDateRendered(a, item);
+                DisplayIssues(a, item);
             }
             break;
         case 1:
@@ -441,6 +478,7 @@ void BatchRenderDialog::OnFilterChoiceSelect(wxCommandEvent& event)
                 wxTreeListItem item = CheckListBox_Sequences->AppendItem(CheckListBox_Sequences->GetRootItem(), name);
                 DisplayDateModified(a, item);
                 DisplayDateRendered(a, item);
+                DisplayIssues(a, item);
             }
             break;
         }
@@ -456,6 +494,7 @@ void BatchRenderDialog::OnFilterChoiceSelect(wxCommandEvent& event)
     }
     CheckListBox_Sequences->SetColumnWidth(1, wxCOL_WIDTH_AUTOSIZE);
     CheckListBox_Sequences->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
+    CheckListBox_Sequences->SetColumnWidth(COL_ISSUES, wxCOL_WIDTH_AUTOSIZE);
 
     CheckListBox_Sequences->Thaw();
     ValidateWindow();
@@ -583,6 +622,97 @@ void BatchRenderDialog::DisplayDateRendered(std::string const& fileName, wxTreeL
     if (FileUtils::FileExistsNoDownload(ToUTF8(fseqName))) {
         wxDateTime last_modified_time(wxFileModificationTime(fseqName));
         CheckListBox_Sequences->SetItemText(item, 2, last_modified_time.Format(wxT(" %Y-%m-%d %H:%M:%S ")));
+    }
+}
+
+void BatchRenderDialog::DisplayIssues(std::string const& fileName, wxTreeListItem& item) const
+{
+    auto it = _sequenceIssues.find(fileName);
+    if (it == _sequenceIssues.end() || it->second.empty()) return;
+    CheckListBox_Sequences->SetItemText(item, COL_ISSUES, wxString::Format("%d issue(s)", (int)it->second.size()));
+}
+
+void BatchRenderDialog::ScanForIssues(SeqScanProgress* prgs)
+{
+    _sequenceIssues.clear();
+
+    xLightsFrame* frame = static_cast<xLightsFrame*>(GetParent());
+    std::string const showDir = showDirectory.ToStdString();
+
+    for (auto const& a : allFiles) {
+        std::string const name = a.ToStdString();
+        std::string const fullPath = (showDirectory + wxFileName::GetPathSeparator() + a).ToStdString();
+        if (!FileExists(fullPath)) continue;
+
+        if (prgs != nullptr && prgs->Due()) {
+            prgs->Pulse(wxString::Format("Checking for issues in %s...", wxFileName(a).GetFullName()));
+        }
+
+        // A throwaway SequenceElements, not the live one: parsed purely to read
+        // which files its effects reference, same pattern used to load a donor
+        // sequence elsewhere (e.g. ImportConvertDmxMovingHeadDialog::LoadDonor).
+        // Models (and so face definitions etc.) come from the live, shared layout
+        // via `frame`, since every sequence in this show directory uses it.
+        SequenceFile xlf(fullPath);
+        auto doc = xlf.Open(showDir, true, fullPath);
+        if (!doc) continue;
+
+        // ignore_audio=true above still parses the whole XML, just skips decoding
+        // the audio, so <head><mediaFile> is read straight off `doc` here instead
+        // of SequenceFile::GetMediaFile() (left empty by that flag) - and read
+        // before LoadSequencerFile/AdjustEffectSettingsForVersion touch `doc`
+        // below, rather than assume they leave the rest of the document alone.
+        pugi::xml_node const head = doc->child("xsequence").child("head");
+        std::string const seqType = head.child_value("sequenceType");
+        std::string const mediaFile = head.child_value("mediaFile");
+
+        SequenceElements scratch(frame);
+        scratch.SetFrequency(frame->GetSequenceElements().GetFrequency());
+        scratch.SetViewsManager(frame->GetViewsManager());
+        scratch.LoadSequencerFile(xlf, *doc, showDir, true);
+        xlf.AdjustEffectSettingsForVersion(scratch, frame);
+
+        std::vector<std::string> issues;
+
+        for (auto const& ref : scratch.GetAllReferencedFiles()) {
+            // Embedded media has no file on disk to check - it IS the data,
+            // exactly like xLightsFrame::ValidateEffectAssets treats it for the
+            // live sequence.
+            if (scratch.GetSequenceMedia().GetMediaEmbedState(ref).first) continue;
+            ObtainAccessToURL(ref);
+            if (!FileExists(ref, false)) {
+                issues.push_back("Missing file: " + ref);
+            }
+        }
+
+        // Model elements the layout no longer has under that name (renamed or
+        // deleted since this sequence was last opened/saved). Deliberately
+        // simpler than xLightsShowContext::ScanForMissingModels (which skips a
+        // row that some OTHER model's alias list would auto-remap on open) - a
+        // flag here is still a useful heads-up even when it would in fact get
+        // auto-remapped, since this dialog never opens the sequence to do that.
+        for (size_t i = 0; i < scratch.GetElementCount(); i++) {
+            Element* el = scratch.GetElement(i);
+            if (el == nullptr || el->GetType() != ElementType::ELEMENT_TYPE_MODEL) continue;
+            if (el->GetEffectCount() == 0) continue;
+            std::string const modelName = el->GetModelName();
+            if (frame->AllModels[modelName] == nullptr) {
+                issues.push_back("Missing model: " + modelName + " (" + std::to_string(el->GetEffectCount()) + " effects)");
+            }
+        }
+
+        // Main audio file. Animation sequences are allowed to have no audio at all.
+        if (!mediaFile.empty() && seqType != "Animation") {
+            std::string const resolved = FileUtils::FixFile(showDir, mediaFile);
+            ObtainAccessToURL(resolved);
+            if (!FileExists(resolved, false)) {
+                issues.push_back("Missing audio: " + mediaFile);
+            }
+        }
+
+        if (!issues.empty()) {
+            _sequenceIssues[name] = std::move(issues);
+        }
     }
 }
 
