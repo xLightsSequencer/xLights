@@ -20,7 +20,9 @@ class DmxImage;
 
 namespace DmxComponentPropertyHelpers {
 
-void AddServoProperties(wxPropertyGridInterface* grid, const Servo& servo, bool pwm);
+// `motion` adds the drive (servo or pneumatic), travel times and air supply,
+// which the servo models' previews and Check Sequence use.
+void AddServoProperties(wxPropertyGridInterface* grid, const Servo& servo, bool pwm, bool motion = false);
 int OnServoPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, Servo& servo, BaseObject* base, bool locked);
 
 void AddMotorProperties(wxPropertyGridInterface* grid, const DmxMotor& motor);

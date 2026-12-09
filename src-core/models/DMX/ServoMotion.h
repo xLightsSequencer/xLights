@@ -1,0 +1,124 @@
+#pragma once
+
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "../Node.h"
+#include "DmxModel.h"
+
+class IModelPreview;
+class Servo;
+
+// One step of a servo or cylinder moving toward `target` (a fraction of its
+// range) for `dtMs`, at `riseRate` / `fallRate` full ranges per ms toward the
+// max / min end (0 = instant).
+float ServoStep(float position, float target, float riseRate, float fallRate, double dtMs);
+
+// Where one servo or cylinder is in a preview. It can't jump to the commanded
+// position, so it follows it at the servo's travel rates frame by frame.
+class ServoTravel {
+public:
+    // A frame-time jump larger than this (or any jump backwards) is a seek,
+    // and a seek puts the servo straight at its target.
+    static constexpr int64_t kSeekThresholdMs = 500;
+
+    float Advance(int64_t ms, float target, float riseRate, float fallRate);
+    [[nodiscard]] float Position() const { return _position; }
+
+private:
+    bool _started = false;
+    int64_t _ms = 0;
+    float _position = 0.0f;
+};
+
+// The "Per Servo" buffer style and the group slots of servo models: one
+// buffer pixel per servo, whose brightness is the servo's position between
+// its limits (or, for a cylinder, extended at half brightness and above).
+namespace ServoSlots {
+extern const std::string PER_SERVO_BUFFER_STYLE;
+const std::vector<std::string>& BufferStyles();
+// Appends render nodes for every servo's channels, servo i in buffer column
+// i. `modelNodes` are the model's own (one per channel).
+void AppendNodes(const std::vector<const Servo*>& servos, const std::vector<NodeBaseClassPtr>& modelNodes,
+                 std::vector<NodeBaseClassPtr>& out);
+// Unit-box x of servo `index` of `count` in the preview, so a group's Per
+// Preview buffer spreads one model's servos across it.
+float SlotX(int index, int count);
+} // namespace ServoSlots
+
+// A servo's commanded and actual positions over a rendered sequence.
+struct ServoTrack {
+    std::vector<float> target;
+    std::vector<float> position;
+};
+// `channel(frame, ch)` reads 1-based model channel `ch` at `frame` (0..255).
+ServoTrack SimulateServo(const Servo& servo, int numFrames, int frameMs, const std::function<int(int frame, int ch)>& channel);
+
+struct ServoTimingIssue {
+    std::string message;
+    int timeMs = 0; // first time it happens
+};
+// Check Sequence rules for one model's servos: a cylinder sent back before
+// its stroke finished, a servo asked to move faster than its travel time
+// allows, and a cylinder left extended when the sequence ends.
+std::vector<ServoTimingIssue> CheckServoTiming(const std::string& typeLabel, const std::string& modelName,
+                                               const std::vector<const Servo*>& servos, int numFrames, int frameMs,
+                                               const std::function<int(int frame, int ch)>& channel);
+
+// Cylinders across the layout that share an air supply.
+struct AirCylinder {
+    std::string model;
+    const Servo* servo = nullptr;
+    ServoTrack track;
+};
+// Warns, per supply, when more cylinders are moving at once than the
+// smallest Air Max set on that supply's cylinders.
+std::vector<ServoTimingIssue> CheckAirSupplies(const std::vector<AirCylinder>& cylinders, int frameMs);
+
+// What DmxServo and DmxServo3d share: the "Per Servo" buffer style, one
+// group slot per servo, travel time in the preview and the timing checks.
+class DmxServoBase : public DmxModel {
+public:
+    using DmxModel::DmxModel;
+
+    [[nodiscard]] virtual std::vector<const Servo*> GetServoList() const = 0;
+
+    [[nodiscard]] const std::vector<std::string>& GetBufferStyles() const override;
+    [[nodiscard]] bool IsDmxBufferStyle(const std::string& style) const override;
+    void GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform,
+                       int& BufferWi, int& BufferHi, int stagger) const override;
+    void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                               std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger, bool deep = false) const override;
+    void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                              std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
+    [[nodiscard]] int GetGroupHeadCount() const override { return (int)GetServoList().size(); }
+
+    // Check Sequence: `channel(frame, ch)` reads 0-based channel `ch` of
+    // this model at `frame`.
+    [[nodiscard]] std::vector<ServoTimingIssue> CheckOutputTiming(int numFrames, int frameMs,
+                                                                  const std::function<int(int frame, int ch)>& channel) const;
+
+protected:
+    // Servo `index`'s position in `preview` for the current frame, after its
+    // travel time; GetPartLocalMotion reads the last one drawn.
+    float PreviewPosition(IModelPreview* preview, int index, const Servo& servo);
+    [[nodiscard]] float LastPosition(int index, const Servo& servo) const;
+
+private:
+    std::map<std::string, std::vector<ServoTravel>> _travel;
+    std::map<std::string, std::vector<float>> _targets;
+    std::vector<float> _lastFraction;
+};

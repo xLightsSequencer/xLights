@@ -737,6 +737,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\models\DMX\DmxGeneral.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxFountain.cpp" />
     <ClCompile Include="..\src-core\models\DMX\EmitterPhysics.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\ServoMotion.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxEmitter.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxColdSpark.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxFlame.cpp" />
@@ -1496,6 +1497,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\models\DMX\DmxGeneral.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxFountain.h" />
     <ClInclude Include="..\src-core\models\DMX\EmitterPhysics.h" />
+    <ClInclude Include="..\src-core\models\DMX\ServoMotion.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxEmitter.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxColdSpark.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxFlame.h" />

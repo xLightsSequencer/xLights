@@ -143,6 +143,7 @@ private:
 
     // Timing rules for DMX emitter models over the rendered output.
     void RunEmitterTimingChecks(CheckSequenceReport& report);
+    void RunServoTimingChecks(CheckSequenceReport& report);
 
     // Recursive start-channel chain check for "model after model"
     // references. Returns true if the chain terminates normally;

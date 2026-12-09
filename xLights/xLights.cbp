@@ -1327,6 +1327,8 @@
 		<Unit filename="../src-core/models/DMX/DmxFountain.h" />
 		<Unit filename="../src-core/models/DMX/EmitterPhysics.cpp" />
 		<Unit filename="../src-core/models/DMX/EmitterPhysics.h" />
+		<Unit filename="../src-core/models/DMX/ServoMotion.cpp" />
+		<Unit filename="../src-core/models/DMX/ServoMotion.h" />
 		<Unit filename="../src-core/models/DMX/DmxImage.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxImage.h" />
 		<Unit filename="../src-core/models/DMX/DmxModel.cpp" />
