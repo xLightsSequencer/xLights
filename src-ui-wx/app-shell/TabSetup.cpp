@@ -1449,8 +1449,9 @@ void xLightsFrame::DoLayoutWork() {
 #pragma endregion
 
 void xLightsFrame::SetE131Sync(bool b) {
-
-    NetworkChange();
+    if (b == me131Sync) {
+        return;
+    }
     me131Sync = b;
     _outputManager.SetSyncEnabled(me131Sync);
     if (me131Sync) {

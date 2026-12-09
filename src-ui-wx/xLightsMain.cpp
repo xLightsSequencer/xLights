@@ -7626,6 +7626,9 @@ int xLightsFrame::SuppressDuplicateFrames() const
 
 void xLightsFrame::SetSuppressDuplicateFrames(int i)
 {
+    if (i == _outputManager.GetSuppressFrames()) {
+        return;
+    }
     _outputManager.SetSuppressFrames(i);
     NetworkChange();
 }
@@ -9262,9 +9265,11 @@ void xLightsFrame::SetDefaultSeqView(const wxString& view)
     //     return;
     // }
 
+    if (view.ToStdString() == _defaultSeqView) {
+        return;
+    }
     _defaultSeqView = view;
     SetXmlSetting("defaultSeqView", view);
-    UnsavedRgbEffectsChanges = true;
     UpdateLayoutSave();
 }
 
