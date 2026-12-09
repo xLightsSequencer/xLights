@@ -204,7 +204,6 @@ bool SequenceFileSettingsPanel::TransferDataFromWindow() {
     frame->SetSaveFSEQVersion(FSEQVersionChoice->GetSelection() + 1);
     frame->SetEnableRenderCache(RenderCacheChoice->GetStringSelection());
     frame->SetRenderOnSave(RenderOnSaveCheckBox->IsChecked());
-    frame->SetSaveFseqOnSave(FSEQSaveCheckBox->IsChecked());
     frame->SetModelBlendDefaultOff(ModelBlendDefaultChoice->GetSelection());
     frame->SetLowDefinitionRender(CheckBox_LowDefinitionRender->IsChecked());
 
@@ -244,6 +243,9 @@ bool SequenceFileSettingsPanel::TransferDataFromWindow() {
 
     frame->SetDefaultSeqView(ViewDefaultChoice->GetStringSelection());
     frame->SetRenderCacheMaximumSizeMB(DecodeMaxRenderCache(Choice_MaximumRenderCache->GetStringSelection()));
+
+    // Last: turning it off shows a modal warning, which must not interrupt saving the other settings
+    frame->SetSaveFseqOnSave(FSEQSaveCheckBox->IsChecked());
 
     return true;
 }
