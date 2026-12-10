@@ -8,6 +8,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
 #include <typeinfo>
 
 #include "media/AudioManager.h"
@@ -1132,12 +1133,15 @@ void PixelBufferClass::Clear(int which) {
 }
 
 void PixelBufferClass::GetNodeChannelValues(size_t nodenum, unsigned char* buf) {
+    FlushDeferredNodeColors();
     layers[0]->buffer.Nodes[nodenum]->GetForChannels(buf);
 }
 void PixelBufferClass::SetNodeChannelValues(size_t nodenum, const unsigned char* buf) {
+    FlushDeferredNodeColors();
     layers[0]->buffer.Nodes[nodenum]->SetFromChannels(buf);
 }
 xlColor PixelBufferClass::GetNodeColor(size_t nodenum) const {
+    FlushDeferredNodeColors();
     xlColor color;
     layers[0]->buffer.Nodes[nodenum]->GetColor(color);
     return color;
@@ -2804,6 +2808,127 @@ static void ReadClampedNode(NodeBaseClass& n, const unsigned char* fdata, size_t
     n.SetFromChannels(tmp);
 }
 
+// Output map (see DeferNodeColors in PixelBuffer.h).  Eligible: every layer-0
+// node is a plain 3-channel NodeBaseClass of the same model, with the same
+// channel order, and no two nodes share a channel.  Built once per node vector.
+bool PixelBufferClass::BuildOutputMap() {
+    const auto& nodes = layers[0]->buffer.Nodes;
+    if (outMapKey == nodes.data() && outMapCount == nodes.size()) {
+        return outMapOk;
+    }
+    outMapKey = nodes.data();
+    outMapCount = nodes.size();
+    outMapOk = false;
+    outMapChan.clear();
+    outMapModel = nullptr;
+    if (nodes.empty() || nodes[0] == nullptr || nodes[0]->model == nullptr) {
+        return false;
+    }
+    const std::type_info& baseTI = typeid(NodeBaseClass);
+    const uint8_t* off0 = nodes[0]->GetChannelOffsets();
+    bool perm[3] = { false, false, false };
+    for (int x = 0; x < 3; ++x) {
+        if (off0[x] > 2 || perm[off0[x]]) {
+            return false;
+        }
+        perm[off0[x]] = true;
+    }
+    std::vector<uint32_t> chans;
+    chans.reserve(nodes.size());
+    for (const auto& n : nodes) {
+        if (n == nullptr || typeid(*n) != baseTI || n->GetChanCount() != 3 || n->model != nodes[0]->model) {
+            return false;
+        }
+        const uint8_t* off = n->GetChannelOffsets();
+        if (off[0] != off0[0] || off[1] != off0[1] || off[2] != off0[2]) {
+            return false;
+        }
+        chans.push_back(n->ActChan);
+    }
+    std::vector<uint32_t> sorted(chans);
+    std::sort(sorted.begin(), sorted.end());
+    for (size_t i = 1; i < sorted.size(); ++i) {
+        if ((uint64_t)sorted[i - 1] + 3 > sorted[i]) {
+            return false; // two nodes would write the same channel: keep the ordered node path
+        }
+    }
+    outMapChan = std::move(chans);
+    outMapModel = nodes[0]->model;
+    outMapOff[0] = off0[0];
+    outMapOff[1] = off0[1];
+    outMapOff[2] = off0[2];
+    outMapOk = true;
+    return true;
+}
+
+bool PixelBufferClass::DeferNodeColors(const xlColor* colors, size_t count) {
+    if (layers.empty() || layers[0] == nullptr || colors == nullptr ||
+        count != layers[0]->buffer.Nodes.size() || !BuildOutputMap()) {
+        deferredState = 0;
+        deferredColors = nullptr;
+        return false;
+    }
+    deferredColors = colors;
+    deferredState = 1;
+    return true;
+}
+
+// Bring the layer-0 nodes to the state the old copy-through path left them in.
+void PixelBufferClass::FlushDeferredNodeColors() const {
+    if (deferredState == 0) {
+        return;
+    }
+    const auto& nodes = layers[0]->buffer.Nodes;
+    const DimmingCurve* curve = (deferredState == 2 && outMapModel != nullptr) ? outMapModel->GetDimmingCurve() : nullptr;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        xlColor c = deferredColors[i];
+        if (curve != nullptr) {
+            curve->apply(c);
+        }
+        nodes[i]->SetColor(c);
+    }
+    deferredState = 0;
+    deferredColors = nullptr;
+}
+
+void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
+    const auto& nodes = layers[0]->buffer.Nodes;
+    const DimmingCurve* curve = outMapModel->GetDimmingCurve();
+    const uint8_t o0 = outMapOff[0], o1 = outMapOff[1], o2 = outMapOff[2];
+    const uint32_t* chan = outMapChan.data();
+    const xlColor* colors = deferredColors;
+    const size_t n = outMapChan.size();
+    const bool unrestricted = restrictRange.empty();
+    // A per-channel curve becomes three lookups instead of virtual calls per node.
+    uint8_t lutR[256], lutG[256], lutB[256];
+    const bool useLut = curve != nullptr && curve->GetChannelTables(lutR, lutG, lutB);
+    for (size_t i = 0; i < n; ++i) {
+        const uint32_t start = chan[i];
+        if (start >= numChannels || !(unrestricted || IsInRange(restrictRange, start))) {
+            continue;
+        }
+        xlColor c = colors[i];
+        if (useLut) {
+            c.red = lutR[c.red];
+            c.green = lutG[c.green];
+            c.blue = lutB[c.blue];
+        } else if (curve != nullptr) {
+            curve->apply(c);
+        }
+        if (start + 3 > numChannels) {
+            // Same clamp as the node path (WriteClampedNode): never spill into the next frame.
+            nodes[i]->SetColor(c);
+            WriteClampedNode(*nodes[i], fdata, start, numChannels);
+            continue;
+        }
+        unsigned char* d = fdata + start;
+        d[o0] = c.red;
+        d[o1] = c.green;
+        d[o2] = c.blue;
+    }
+    deferredState = 2;
+}
+
 // Deliberately serial, like the post-blend node write-back in
 // MetalComputeUtilities.  Fanning the per-node copy out to the parallel pool
 // looks like it should pay on a big model, but it does not: the copy is a
@@ -2819,6 +2944,11 @@ static void ReadClampedNode(NodeBaseClass& n, const unsigned char* fdata, size_t
 // whichever thread got there last.
 void PixelBufferClass::GetColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
     if (layers[0] != nullptr) { // I dont like this ... it should never be null
+        if (deferredState == 1) {
+            WriteDeferredColors(fdata, restrictRange, numChannels);
+            return;
+        }
+        FlushDeferredNodeColors();
         if (!anyDimmingCurve) {
             // Fast path: no model on this buffer has a dimming curve, so
             // skip the per-node GetDimmingCurve()/apply() block entirely.
@@ -3345,6 +3475,16 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
 }
 
 void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels ) {
+    if (saveLayer == 0 && !saveToPixels) {
+        // This blend rewrites every layer-0 node (or defers again), so the
+        // previous frame's deferred colours are superseded, not needed.
+        deferredState = 0;
+        deferredColors = nullptr;
+    } else {
+        // Deferred layer-0 colours point into the backend's blend scratch,
+        // which this blend overwrites: settle them into the nodes first.
+        FlushDeferredNodeColors();
+    }
 
     // layer calculation and map to output
     int countValid = 0;

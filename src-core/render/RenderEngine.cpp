@@ -1654,6 +1654,7 @@ public:
             { StageTimer st(profRender ? &profile.blendNs : nullptr);
               buffer->CalcOutput(frame, info.validLayers); }
             if (xldbgEffSumMatch(el->GetFullName())) {
+                buffer->FlushDeferredNodeColors(); // debug readers below look at the nodes
                 uint64_t h = 1469598103934665603ULL;
                 for (const auto& n : buffer->BufferForLayer(0, -1).GetNodes()) {
                     xlColor c;
