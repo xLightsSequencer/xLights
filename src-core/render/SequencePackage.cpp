@@ -284,6 +284,7 @@ void SequencePackage::Extract()
         }
 
         std::filesystem::path fnEntry = _tempDir / entryNameStr;
+        fnEntry.make_preferred();
 
         if (fnEntry.string().find("__MACOSX") != std::string::npos) {
             spdlog::debug("   skipping MACOS Folder {}.", fnEntry.string());
