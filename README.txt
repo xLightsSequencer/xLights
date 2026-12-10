@@ -52,6 +52,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  partial result or an error
     -bug (ryanbuzzanca)          A Sphere model with one node per strand (Nodes/String 1, or Strands/String
                                  equal to Nodes/String) drew nothing in the layout and house previews
+    -bug (ryanbuzzanca)          Typing "nan" as a dimming curve gamma (or loading a layout that has
+                                 it) no longer crashes xLights; it is treated as a gamma of 1.0
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
