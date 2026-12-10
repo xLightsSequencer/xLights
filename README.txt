@@ -52,6 +52,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  partial result or an error
     -bug (ryanbuzzanca)          A Sphere model with one node per strand (Nodes/String 1, or Strands/String
                                  equal to Nodes/String) drew nothing in the layout and house previews
+    -bug (dkulp)                 Exporting such a Sphere as a custom 3D model could crash
     -bug (ryanbuzzanca)          Typing "nan" as a dimming curve gamma (or loading a layout that has
                                  it) no longer crashes xLights; it is treated as a gamma of 1.0
     -bug (ryanbuzzanca)          Model groups using Horizontal or Vertical Stack - Scaled with an inactive

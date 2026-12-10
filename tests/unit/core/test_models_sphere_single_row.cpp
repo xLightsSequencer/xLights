@@ -1,9 +1,12 @@
+#include <set>
 #include <string>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <pugixml.hpp>
 
+#include "XmlSerializer/XmlSerializeFunctions.h"
+#include "XmlSerializer/XmlSerializingVisitor.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
@@ -52,4 +55,32 @@ TEST_CASE("Sphere with as many strands as nodes per string has finite node posit
     CHECK(m->GetDefaultBufferWi() == 4);
     CHECK(m->GetDefaultBufferHt() == 1);
     CheckAllCoordsFinite(m);
+}
+
+TEST_CASE("Sphere with one node per string exports as a 3D custom model", "[models]") {
+    ShowFixture f;
+    Model* m = f.Make("NumStrings=\"12\" NodesPerString=\"1\"");
+    REQUIRE(m->GetDefaultBufferHt() == 1);
+
+    pugi::xml_document out;
+    XmlSerializingVisitor v(&out);
+    m->ExportAsCustomXModel3D(v);
+    pugi::xml_node cm = out.child("custommodel");
+    REQUIRE(cm);
+
+    // Every node lands in its own cell, all in the row the lowest lights of any sphere
+    // export to: y == miny maps to row scale * BufferHt, the second-to-last row of the grid.
+    std::set<int> found;
+    for (const auto& layer : XmlSerialize::ParseCustomModel(cm.attribute("CustomModel").as_string())) {
+        REQUIRE(layer.size() >= 2);
+        for (size_t r = 0; r < layer.size(); ++r) {
+            for (int n : layer[r]) {
+                if (n != -1) {
+                    CHECK(found.insert(n).second);
+                    CHECK(r == layer.size() - 2);
+                }
+            }
+        }
+    }
+    CHECK(found.size() == m->GetNodeCount());
 }
