@@ -122,6 +122,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  settings moved under a collapsible "More Settings" section
                                  (remembered between sessions); the "Show ..." filter checkboxes for
                                  the models list stay always visible
+    -bug (dkulp)                 Windows installer: the setup program it unpacks while running, and the
+                                 uninstaller, are now signed so Smart App Control no longer blocks them
 
 2026.22  December 8, 2026
 
