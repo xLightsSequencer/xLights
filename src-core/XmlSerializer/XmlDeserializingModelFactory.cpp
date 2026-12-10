@@ -46,6 +46,7 @@
 #include "../models/DMX/DmxColorAbilityWheel.h"
 #include "../models/DMX/DmxPresetAbility.h"
 #include "../models/DMX/DmxDimmerAbility.h"
+#include "../models/DMX/DmxOpticsAbility.h"
 #include "../models/DMX/DmxShutterAbility.h"
 #include "../models/DMX/DmxFloodArea.h"
 #include "../models/DMX/DmxFloodlight.h"
@@ -1191,6 +1192,9 @@ void XmlDeserializingModelFactory::DeserializeDmxModel(DmxModel* dmx_model, pugi
     if (dmx_model->HasDimmerAbility()) {
         DeserializeDimmerAbility(dmx_model, node);
     }
+    if (dmx_model->HasOpticsAbility()) {
+        DeserializeOpticsAbility(dmx_model, node);
+    }
 }
 
 void XmlDeserializingModelFactory::DeserializeBeamAbility(DmxModel* model, pugi::xml_node node) {
@@ -1280,6 +1284,45 @@ void XmlDeserializingModelFactory::DeserializeShutterAbility(DmxModel* model, pu
     shutter_ability->SetShutterChannel(node.attribute("DmxShutterChannel").as_int(0));
     shutter_ability->SetShutterThreshold(node.attribute("DmxShutterOpen").as_int(1));
     shutter_ability->SetShutterOnValue(node.attribute("DmxShutterOnValue").as_int(0));
+    std::vector<DmxChannelRange> ranges;
+    for (int i = 0; i < DmxShutterAbility::MAX_RANGES; ++i) {
+        std::string idx = std::to_string(i);
+        pugi::xml_attribute type = node.attribute((XmlNodeKeys::DmxShutterRangeTypeAttribute + idx).c_str());
+        if (type.empty()) {
+            break;
+        }
+        int t = DmxShutterAbility::RangeTypeFromName(type.as_string());
+        if (t < 0) {
+            continue;
+        }
+        DmxChannelRange r;
+        r.type = t;
+        r.dmx_min = std::clamp(node.attribute((XmlNodeKeys::DmxShutterRangeMinAttribute + idx).c_str()).as_int(0), 0, 255);
+        r.dmx_max = std::clamp(node.attribute((XmlNodeKeys::DmxShutterRangeMaxAttribute + idx).c_str()).as_int(255), 0, 255);
+        r.phys_from = node.attribute((XmlNodeKeys::DmxShutterRangeFromAttribute + idx).c_str()).as_float(0.0f);
+        r.phys_to = node.attribute((XmlNodeKeys::DmxShutterRangeToAttribute + idx).c_str()).as_float(0.0f);
+        ranges.push_back(r);
+    }
+    shutter_ability->SetRanges(ranges);
+}
+
+void XmlDeserializingModelFactory::DeserializeOpticsAbility(DmxModel* model, pugi::xml_node node) {
+    DmxOpticsAbility* optics = model->GetOpticsAbility();
+    for (int f = 0; f < DmxOpticsAbility::FEATURE_COUNT; ++f) {
+        const auto feature = (DmxOpticsAbility::Feature)f;
+        const std::string base = std::string("Dmx") + DmxOpticsAbility::FeatureName(feature);
+        DmxLinearChannel& c = optics->Get(feature);
+        float from = 0.0f;
+        float to = 0.0f;
+        DmxOpticsAbility::DefaultSpan(feature, from, to);
+        c.coarse = ReadChannelAttr(node, (base + XmlNodeKeys::DmxOpticsChannelSuffix).c_str(), 0);
+        c.fine = ReadChannelAttr(node, (base + XmlNodeKeys::DmxOpticsFineChannelSuffix).c_str(), 0);
+        c.dmx_min = std::clamp(node.attribute((base + XmlNodeKeys::DmxOpticsDmxMinSuffix).c_str()).as_int(0), 0, 255);
+        c.dmx_max = std::clamp(node.attribute((base + XmlNodeKeys::DmxOpticsDmxMaxSuffix).c_str()).as_int(255), 0, 255);
+        c.phys_from = node.attribute((base + XmlNodeKeys::DmxOpticsFromSuffix).c_str()).as_float(from);
+        c.phys_to = node.attribute((base + XmlNodeKeys::DmxOpticsToSuffix).c_str()).as_float(to);
+    }
+    optics->SetFocusSharp(std::clamp(node.attribute(XmlNodeKeys::DmxFocusSharpAttribute).as_float(50.0f), 0.0f, 100.0f));
 }
 
 void XmlDeserializingModelFactory::DeserializeDimmerAbility(DmxModel* model, pugi::xml_node node) {

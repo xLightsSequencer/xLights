@@ -3354,6 +3354,14 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
                              atIndex:(int)effectIndex
     NS_SWIFT_NAME(syncMovingHeadShutter(forRow:atIndex:));
 
+/// Re-fan the Beam tab (`E_CHECKBOX_MH<feature>Enable`, `E_SLIDER_MH<feature>`,
+/// `E_VALUECURVE_MH<feature>` for Zoom / Iris / Focus / Frost / Strobe) into
+/// every active fixture's command string, matching desktop's Beam tab.
+/// Returns YES on change.
+- (BOOL)syncMovingHeadBeamForRow:(int)rowIndex
+                          atIndex:(int)effectIndex
+    NS_SWIFT_NAME(syncMovingHeadBeam(forRow:atIndex:));
+
 /// Snap every active head's end position to where the next Moving Head
 /// effect on this layer starts, forcing the Dimmer to 0 so the head
 /// travels dark — desktop's Link tab (`MovingHeadPanel::SyncLinkToNext`).

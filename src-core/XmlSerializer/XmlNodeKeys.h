@@ -281,6 +281,21 @@ namespace XmlNodeKeys {
     constexpr auto DmxShutterChannelAttribute = "DmxShutterChannel";
     constexpr auto DmxShutterOpenAttribute    = "DmxShutterOpen";
     constexpr auto DmxShutterOnValueAttribute = "DmxShutterOnValue";
+    // indexed 0..: DmxShutterRangeType0, DmxShutterRangeMin0, ...
+    constexpr auto DmxShutterRangeTypeAttribute = "DmxShutterRangeType";
+    constexpr auto DmxShutterRangeMinAttribute  = "DmxShutterRangeMin";
+    constexpr auto DmxShutterRangeMaxAttribute  = "DmxShutterRangeMax";
+    constexpr auto DmxShutterRangeFromAttribute = "DmxShutterRangeFrom";
+    constexpr auto DmxShutterRangeToAttribute   = "DmxShutterRangeTo";
+
+    // DmxOpticsAbility Attributes: "Dmx" + Zoom/Iris/Focus/Frost + one of these
+    constexpr auto DmxOpticsChannelSuffix     = "Channel";
+    constexpr auto DmxOpticsFineChannelSuffix = "FineChannel";
+    constexpr auto DmxOpticsDmxMinSuffix      = "DmxMin";
+    constexpr auto DmxOpticsDmxMaxSuffix      = "DmxMax";
+    constexpr auto DmxOpticsFromSuffix        = "From";
+    constexpr auto DmxOpticsToSuffix          = "To";
+    constexpr auto DmxFocusSharpAttribute     = "DmxFocusSharp";
 
     // DmxDimmerAbility Attributes
     constexpr auto MhDimmerChannelAttribute = "MhDimmerChannel";

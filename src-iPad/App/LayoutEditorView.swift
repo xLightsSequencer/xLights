@@ -5144,6 +5144,7 @@ private struct LayoutEditorPropertiesView: View {
     // as the layer-sizes editor.
     @State private var dmxPresetEditorPayload: DmxPresetListPayload? = nil
     @State private var dmxWheelColorEditorPayload: DmxWheelColorListPayload? = nil
+    @State private var dmxShutterRangeEditorPayload: DmxShutterRangeListPayload? = nil
     @State private var dmxPositionZoneEditorPayload: DmxPositionZoneListPayload? = nil
     // J-20 — Start Channel structured editor. Initial value /
     // commit key are captured at open time so the sheet doesn't
@@ -5474,6 +5475,14 @@ private struct LayoutEditorPropertiesView: View {
                                           typeCommit("DmxPresetList",
                                                       newEntries as NSArray)
                                       })
+        }
+        .sheet(item: $dmxShutterRangeEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
+            DmxShutterRangeListEditorSheet(initial: payload.entries,
+                                            typeNames: payload.typeNames,
+                                            commit: { newEntries in
+                                                typeCommit("DmxShutterRangeList",
+                                                            newEntries as NSArray)
+                                            })
         }
         .sheet(item: $dmxWheelColorEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             DmxWheelColorListEditorSheet(initial: payload.entries,
@@ -6837,6 +6846,27 @@ private struct LayoutEditorPropertiesView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Edit presets")
+            }
+        case "shutterRangeList":
+            // Closed / open / strobe slices of the shutter channel.
+            let entries = (d["value"] as? NSArray) ?? []
+            let typeNames = (d["options"] as? [String]) ?? []
+            HStack(spacing: 6) {
+                Text(entries.count == 0 ? "Threshold only" : "\(entries.count) range\(entries.count == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                Button {
+                    openLocked("DMX shutter ranges") {
+                        dmxShutterRangeEditorPayload = DmxShutterRangeListPayload(entries: entries,
+                                                                                  typeNames: typeNames)
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Edit shutter ranges")
             }
         case "wheelColorList":
             // J-30 — DmxColorAbilityWheel custom-colour list.
@@ -10760,6 +10790,129 @@ private struct DmxWheelColorListEditorSheet: View {
                         let out: [[String: Any]] = rows.map {
                             ["color":    $0.colorHex,
                              "dmxValue": NSNumber(value: $0.dmxValue)]
+                        }
+                        commit(out)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// DMX shutter range editor: what each slice of the shutter channel does.
+private struct DmxShutterRangeListPayload: Identifiable {
+    let id = UUID()
+    let entries: NSArray
+    let typeNames: [String]
+}
+
+private struct DmxShutterRangeListEntry: Identifiable {
+    let id = UUID()
+    var type: Int
+    var dmxMin: Int
+    var dmxMax: Int
+    var rateFrom: Double
+    var rateTo: Double
+
+    // Closed (0) and Open (1) have no rate; the strobe and pulse types do.
+    var hasRate: Bool { type >= 2 }
+}
+
+private struct DmxShutterRangeListEditorSheet: View {
+    let initial: NSArray
+    let typeNames: [String]
+    let commit: (_ entries: [[String: Any]]) -> Void
+
+    @State private var rows: [DmxShutterRangeListEntry]
+    @Environment(\.dismiss) private var dismiss
+
+    init(initial: NSArray, typeNames: [String], commit: @escaping (_ entries: [[String: Any]]) -> Void) {
+        self.initial = initial
+        self.typeNames = typeNames
+        self.commit = commit
+        var seeded: [DmxShutterRangeListEntry] = []
+        for obj in initial {
+            guard let d = obj as? NSDictionary else { continue }
+            seeded.append(DmxShutterRangeListEntry(
+                type: (d["type"] as? NSNumber)?.intValue ?? 1,
+                dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255,
+                rateFrom: (d["from"] as? NSNumber)?.doubleValue ?? 1,
+                rateTo: (d["to"] as? NSNumber)?.doubleValue ?? 20))
+        }
+        self._rows = State(initialValue: seeded)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(footer: Text("Describe the shutter channel slice by slice so the preview can strobe and the Moving Head effect can set a strobe rate. Rates are in Hz, from the slice's DMX Min to its DMX Max. With no ranges the Open Threshold decides open or closed. Max 16 ranges.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)) {
+                    ForEach($rows) { $row in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Type", selection: $row.type) {
+                                ForEach(Array(typeNames.enumerated()), id: \.offset) { idx, name in
+                                    Text(name).tag(idx)
+                                }
+                            }
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("DMX Min").font(.caption2).foregroundStyle(.secondary)
+                                    LayoutEditorIntSpin(id: "shutter.min.\(row.id)", initial: row.dmxMin,
+                                                        range: 0...255, commit: { row.dmxMin = $0 })
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("DMX Max").font(.caption2).foregroundStyle(.secondary)
+                                    LayoutEditorIntSpin(id: "shutter.max.\(row.id)", initial: row.dmxMax,
+                                                        range: 0...255, commit: { row.dmxMax = $0 })
+                                }
+                            }
+                            if row.hasRate {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("Hz at Min").font(.caption2).foregroundStyle(.secondary)
+                                        LayoutEditorDoubleSpin(id: "shutter.from.\(row.id)", initial: row.rateFrom,
+                                                               range: 0...100, step: 0.5, precision: 2,
+                                                               commit: { row.rateFrom = $0 })
+                                    }
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("Hz at Max").font(.caption2).foregroundStyle(.secondary)
+                                        LayoutEditorDoubleSpin(id: "shutter.to.\(row.id)", initial: row.rateTo,
+                                                               range: 0...100, step: 0.5, precision: 2,
+                                                               commit: { row.rateTo = $0 })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .onDelete { idx in rows.remove(atOffsets: idx) }
+                }
+                if rows.count < 16 {
+                    Button {
+                        let start = min(255, (rows.last?.dmxMax ?? -1) + 1)
+                        rows.append(DmxShutterRangeListEntry(type: 1, dmxMin: start, dmxMax: 255,
+                                                             rateFrom: 1, rateTo: 20))
+                    } label: {
+                        Label("Add Range", systemImage: "plus.circle")
+                    }
+                }
+            }
+            .navigationTitle("Shutter Ranges")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let out: [[String: Any]] = rows.map {
+                            ["type": NSNumber(value: $0.type),
+                             "min":  NSNumber(value: $0.dmxMin),
+                             "max":  NSNumber(value: $0.dmxMax),
+                             "from": NSNumber(value: $0.rateFrom),
+                             "to":   NSNumber(value: $0.rateTo)]
                         }
                         commit(out)
                         dismiss()

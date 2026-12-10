@@ -14,6 +14,7 @@
 #include <map>
 #include <string>
 #include <list>
+#include <vector>
 
 class Model;
 class ModelManager;
@@ -30,12 +31,26 @@ namespace XmlSerialize {
         DMXChannelValue() : low(0), high(0) {}
     };
 
+    // One ChannelFunction of a channel: what a slice of the channel does and
+    // the physical values (Hz, degrees...) at each end. DMX values are on the
+    // 8 bit scale of the coarse channel.
+    struct DMXChannelFunction {
+        std::string attribute;
+        std::string name;
+        int dmxFrom = 0;
+        int dmxTo = 255;
+        float physicalFrom = 0.0f;
+        float physicalTo = 1.0f;
+        std::list<DMXChannelValue> sets; // 8 bit scale
+    };
+
     // Structure to hold parsed DMX channel information
     struct DMXChannelInfo {
         std::string attribute;
         int channelStart;
         int channels;
         std::list<DMXChannelValue> values;
+        std::vector<DMXChannelFunction> functions;
 
         DMXChannelInfo() : channelStart(0), channels(0) {}
 

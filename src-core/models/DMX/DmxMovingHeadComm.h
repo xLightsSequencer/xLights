@@ -32,6 +32,14 @@ public:
     uint32_t ms = 0;
     float pan_angle = 0.0f;
     float tilt_angle = 0.0f;
+    // the preview's frame interval, learned from successive draws; strobes use it
+    uint32_t frame_ms = 50;
+
+    void NoteFrame(uint32_t time_delta) {
+        if (time_delta > 0 && time_delta <= 200) {
+            frame_ms = time_delta;
+        }
+    }
 };
 
 class DmxMovingHeadComm : public DmxModel {

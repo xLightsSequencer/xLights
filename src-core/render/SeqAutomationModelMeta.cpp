@@ -537,6 +537,32 @@ void DmxBeam(List& l, bool orient) {
                          Flt("DmxBeamYOffset", "Beam Y Offset", "Offset of the beam in y when drawn.").Range(0, 500) });
 }
 
+void DmxOptics(List& l) {
+    struct Feature {
+        const char* name;
+        const char* fromHelp;
+        const char* toHelp;
+    };
+    const Feature features[] = {
+        { "Zoom", "Beam angle in degrees at DMX Min.", "Beam angle in degrees at DMX Max." },
+        { "Iris", "How far open the iris is, in percent, at DMX Min.", "How far open the iris is, in percent, at DMX Max." },
+        { "Focus", nullptr, nullptr },
+        { "Frost", "Amount of frost, in percent, at DMX Min.", "Amount of frost, in percent, at DMX Max." },
+    };
+    for (const auto& f : features) {
+        std::string n = f.name;
+        Add(l, { Int(("Dmx" + n + "Channel").c_str(), (n + " Channel").c_str(), ("Channel (1-based) of the " + n + "; 0 for none.").c_str()).Range(0, 512).Opt(),
+                 Int(("Dmx" + n + "FineChannel").c_str(), (n + " Fine Channel").c_str(), ("Fine channel of a 16 bit " + n + "; 0 for none.").c_str()).Range(0, 512).Opt(),
+                 Int(("Dmx" + n + "DmxMin").c_str(), (n + " DMX Min").c_str(), ("Bottom of the " + n + " channel's useful travel.").c_str()).Range(0, 255).Opt(),
+                 Int(("Dmx" + n + "DmxMax").c_str(), (n + " DMX Max").c_str(), ("Top of the " + n + " channel's useful travel.").c_str()).Range(0, 255).Opt() });
+        if (f.fromHelp != nullptr) {
+            Add(l, { Flt(("Dmx" + n + "From").c_str(), (n + " at DMX Min").c_str(), f.fromHelp).Range(0, 170).Opt(),
+                     Flt(("Dmx" + n + "To").c_str(), (n + " at DMX Max").c_str(), f.toHelp).Range(0, 170).Opt() });
+        }
+    }
+    Add(l, { Flt("DmxFocusSharp", "Focus Sharp Point", "Percent of the focus travel where the beam is sharp; the preview softens it either side.").Range(0, 100).Opt() });
+}
+
 void EmitterAttrs(List& l, const char* head, bool hasHeight) {
     Add(l, { Int("EmitterHeads", (std::string("# ") + head + "s").c_str(), "How many identical heads (1..128). Each repeats the same block of channels.").Range(1, 128),
              Enum("EmitterArrangement", "Arrangement", "Heads in a line across the box, or round a ring.", { { "0", "Line" }, { "1", "Ring" } }),
@@ -709,7 +735,8 @@ ModelTypeMeta MakeMovingHead(bool adv) {
                      { adv ? "A moving head with position zones and a fixture preset. Pan and tilt, dimmer, colour, shutter and the zones are set in the desktop editor; only the attributes below are editable here."
                            : "A moving head. Pan and tilt motors are child elements of the model's record (see getLayoutRecord children) and are not editable as attributes.",
                        "DmxFixture MH1..MH8 chooses which moving head of the show this is for the Moving Head effect (MH1 is the first).",
-                       "Channels are numbered from 1 within the model; the dimmer, colour and shutter attributes name which channel does what (0 for none). Check the fixture's manual for its channel order." },
+                       "Channels are numbered from 1 within the model; the dimmer, colour and shutter attributes name which channel does what (0 for none). Check the fixture's manual for its channel order.",
+                       "Zoom, Iris, Focus and Frost each take a channel, an optional fine channel and the DMX travel that is linear; Zoom/Iris/Frost also map that travel to an angle or percent. Shutter ranges (closed/open/strobe slices of the shutter channel) are indexed attributes DmxShutterRangeType0, DmxShutterRangeMin0, DmxShutterRangeMax0, DmxShutterRangeFrom0, DmxShutterRangeTo0 (rates in Hz), set in the model editor." },
                      {} };
     Add(t.attributes, { Int("DmxChannelCount", "# Channels", "How many DMX channels the fixture uses (1..512).").Range(1, 512),
                         Enum("DmxFixture", "Fixture", "Which moving head slot (MH1..MH8) this is for the Moving Head effect.",
@@ -724,6 +751,7 @@ ModelTypeMeta MakeMovingHead(bool adv) {
     DmxColor(t.attributes, true);
     DmxShutter(t.attributes);
     DmxBeam(t.attributes, adv);
+    DmxOptics(t.attributes);
     DmxCommon(t.attributes);
     LocBoxed(t.attributes);
     return t;

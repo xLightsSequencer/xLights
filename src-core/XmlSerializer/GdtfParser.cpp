@@ -17,9 +17,12 @@
 #include "../models/DMX/DmxColorAbilityRGB.h"
 #include "../models/DMX/DmxColorAbilityWheel.h"
 #include "../models/DMX/DmxShutterAbility.h"
+#include "../models/DMX/DmxDimmerAbility.h"
+#include "../models/DMX/DmxOpticsAbility.h"
 #include "../models/ModelManager.h"
 #include "../render/UICallbacks.h"
 #include "../utils/TraceLog.h"
+#include "../utils/string_utils.h"
 #include "UtilFunctions.h"
 #include <algorithm>
 #include <string_view>
@@ -55,11 +58,19 @@ namespace XmlSerialize {
             info.channelStart = (int)std::strtol(os[0].c_str(), nullptr, 10);
             info.channels = os.size();
         }
+        // ParseDmxValue gives values in the channel's own resolution
+        const int shift = info.channels > 1 ? 8 * (std::min(info.channels, 2) - 1) : 0;
         for (pugi::xml_node nn = channelNode.first_child(); nn; nn = nn.next_sibling()) {
             if (std::string_view(nn.name()) == "LogicalChannel") {
                 info.attribute = nn.attribute("Attribute").as_string();
                 for (pugi::xml_node nnn = nn.first_child(); nnn; nnn = nnn.next_sibling()) {
                     if (std::string_view(nnn.name()) == "ChannelFunction") {
+                        DMXChannelFunction fn;
+                        fn.attribute = nnn.attribute("Attribute").as_string();
+                        fn.name = nnn.attribute("Name").as_string();
+                        fn.dmxFrom = std::clamp(ParseDmxValue(nnn.attribute("DMXFrom").as_string(), info.channels) >> shift, 0, 255);
+                        fn.physicalFrom = nnn.attribute("PhysicalFrom").as_float(0.0f);
+                        fn.physicalTo = nnn.attribute("PhysicalTo").as_float(1.0f);
                         for (pugi::xml_node nnnn = nnn.first_child(); nnnn; nnnn = nnnn.next_sibling()) {
                             std::string_view nName = nnnn.attribute("Name").as_string();
                             if (std::string_view(nnnn.name()) == "ChannelSet" && !nName.empty()) {
@@ -73,10 +84,25 @@ namespace XmlSerialize {
                                     value.high = ParseDmxValue(nextNode.attribute("DMXFrom").as_string(), info.channels) - 1;
                                 }
                                 info.values.push_back(value);
+                                DMXChannelValue set8;
+                                set8.description = value.description;
+                                set8.low = std::clamp(value.low >> shift, 0, 255);
+                                set8.high = std::clamp(value.high >> shift, 0, 255);
+                                fn.sets.push_back(set8);
                             }
                         }
+                        info.functions.push_back(fn);
                     }
                 }
+            }
+        }
+        // a function runs up to where the next one starts
+        for (size_t i = 0; i < info.functions.size(); ++i) {
+            auto& fn = info.functions[i];
+            fn.dmxTo = (i + 1 < info.functions.size()) ? std::max(fn.dmxFrom, info.functions[i + 1].dmxFrom - 1) : 255;
+            // the last channel set of a function runs to the function's end
+            if (!fn.sets.empty() && fn.sets.back().high == fn.sets.back().low) {
+                fn.sets.back().high = fn.dmxTo;
             }
         }
         return info;
@@ -145,6 +171,95 @@ namespace XmlSerialize {
         }
         return true;
     }
+    static bool StartsWith(const std::string& s, const char* prefix) {
+        return s.rfind(prefix, 0) == 0;
+    }
+
+    static bool ContainsNoCase(const std::string& s, const char* what) {
+        return Lower(s).find(what) != std::string::npos;
+    }
+
+    // The ChannelFunction doing the channel's main job: the first whose
+    // attribute is the logical channel's own, else the first.
+    static const DMXChannelFunction* MainFunction(const DMXChannelInfo& channel) {
+        for (const auto& fn : channel.functions) {
+            if (fn.attribute == channel.attribute) {
+                return &fn;
+            }
+        }
+        return channel.functions.empty() ? nullptr : &channel.functions.front();
+    }
+
+    static void MapOpticsChannel(DmxOpticsAbility* optics, DmxOpticsAbility::Feature feature, const DMXChannelInfo& channel) {
+        DmxLinearChannel& c = optics->Get(feature);
+        c.coarse = channel.channelStart;
+        c.fine = channel.channels >= 2 ? channel.channelStart + 1 : 0;
+        if (const DMXChannelFunction* fn = MainFunction(channel)) {
+            c.dmx_min = fn->dmxFrom;
+            c.dmx_max = fn->dmxTo;
+            // only zoom has a physical unit (degrees) we can use as is
+            if (feature == DmxOpticsAbility::Feature::Zoom && fn->physicalFrom != fn->physicalTo && fn->physicalTo > 1.0f) {
+                c.phys_from = fn->physicalFrom;
+                c.phys_to = fn->physicalTo;
+            }
+        }
+    }
+
+    // GDTF Shutter1 functions: plain Shutter1 (with Open/Closed sets), and the
+    // Shutter1Strobe* family whose physical values are rates in Hz.
+    static void MapShutterChannel(DmxShutterAbility* shutter, const DMXChannelInfo& channel) {
+        using RT = DmxShutterAbility::RangeType;
+        shutter->SetShutterChannel(channel.channelStart);
+        std::vector<DmxChannelRange> ranges;
+        for (const auto& fn : channel.functions) {
+            if (ranges.size() >= DmxShutterAbility::MAX_RANGES) {
+                break;
+            }
+            DmxChannelRange r;
+            r.dmx_min = fn.dmxFrom;
+            r.dmx_max = fn.dmxTo;
+            const std::string& a = fn.attribute;
+            if (a.find("Strobe") != std::string::npos) {
+                if (a.find("Random") != std::string::npos) {
+                    r.type = (int)RT::Random;
+                } else if (a.find("PulseOpen") != std::string::npos) {
+                    r.type = (int)RT::RampUp;
+                } else if (a.find("PulseClose") != std::string::npos) {
+                    r.type = (int)RT::RampDown;
+                } else if (a.find("Pulse") != std::string::npos) {
+                    r.type = (int)RT::Pulse;
+                } else {
+                    r.type = (int)RT::Strobe;
+                }
+                bool hasRate = fn.physicalFrom != fn.physicalTo && std::max(fn.physicalFrom, fn.physicalTo) > 1.0f;
+                r.phys_from = hasRate ? fn.physicalFrom : 1.0f;
+                r.phys_to = hasRate ? fn.physicalTo : 20.0f;
+                ranges.push_back(r);
+            } else if (StartsWith(a, "Shutter")) {
+                if (!fn.sets.empty()) {
+                    for (const auto& set : fn.sets) {
+                        if (ranges.size() >= DmxShutterAbility::MAX_RANGES) {
+                            break;
+                        }
+                        DmxChannelRange sr;
+                        sr.dmx_min = set.low;
+                        sr.dmx_max = std::max(set.low, set.high);
+                        sr.type = ContainsNoCase(set.description, "clos") ? (int)RT::Closed : (int)RT::Open;
+                        ranges.push_back(sr);
+                    }
+                } else {
+                    r.type = ContainsNoCase(fn.name, "clos") ? (int)RT::Closed : (int)RT::Open;
+                    ranges.push_back(r);
+                }
+            }
+        }
+        shutter->SetRanges(ranges);
+        if (const DmxChannelRange* open = DmxChannelRange::FindType(ranges, (int)RT::Open)) {
+            shutter->SetShutterOnValue(open->dmx_min);
+            shutter->SetShutterThreshold(std::max(1, open->dmx_min));
+        }
+    }
+
     Model* CreateDmxModelFromGdtfData(
         Model* existingModel,
         const GdtfModelData& gdtfData,
@@ -251,8 +366,25 @@ namespace XmlSerialize {
                 }
             } else if (channel.attribute == "Shutter" || channel.attribute == "Shutter1") {
                 if (mh->HasShutterAbility()) {
-                    auto shutter_ability = mh->GetShutterAbility();
-                    shutter_ability->SetShutterChannel(channel.channelStart);
+                    MapShutterChannel(mh->GetShutterAbility(), channel);
+                }
+            } else if (channel.attribute == "Dimmer") {
+                if (mh->HasDimmerAbility()) {
+                    mh->GetDimmerAbility()->SetDimmerChannel(channel.channelStart);
+                }
+            } else if (mh->HasOpticsAbility() && (channel.attribute == "Zoom" || channel.attribute == "Iris" ||
+                                                 StartsWith(channel.attribute, "Focus") || StartsWith(channel.attribute, "Frost"))) {
+                DmxOpticsAbility::Feature feature = DmxOpticsAbility::Feature::Zoom;
+                if (channel.attribute == "Iris") {
+                    feature = DmxOpticsAbility::Feature::Iris;
+                } else if (StartsWith(channel.attribute, "Focus")) {
+                    feature = DmxOpticsAbility::Feature::Focus;
+                } else if (StartsWith(channel.attribute, "Frost")) {
+                    feature = DmxOpticsAbility::Feature::Frost;
+                }
+                // first of a kind wins (Focus1 over Focus2, ...)
+                if (!mh->GetOpticsAbility()->Get(feature).IsSet()) {
+                    MapOpticsChannel(mh->GetOpticsAbility(), feature, channel);
                 }
             }
             // Setup node names for this channel

@@ -1346,6 +1346,12 @@
 		<Unit filename="../src-core/models/DMX/DmxServo.h" />
 		<Unit filename="../src-core/models/DMX/DmxServo3D.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxServo3D.h" />
+		<Unit filename="../src-core/models/DMX/DmxBeamRenderer.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxBeamRenderer.h" />
+		<Unit filename="../src-core/models/DMX/DmxChannelRange.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxChannelRange.h" />
+		<Unit filename="../src-core/models/DMX/DmxOpticsAbility.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxOpticsAbility.h" />
 		<Unit filename="../src-core/models/DMX/DmxShutterAbility.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxShutterAbility.h" />
 		<Unit filename="../src-core/models/DMX/DmxSkull.cpp" />

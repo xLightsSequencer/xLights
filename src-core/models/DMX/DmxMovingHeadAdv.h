@@ -72,7 +72,7 @@ class DmxMovingHeadAdv : public DmxMovingHeadComm
 
         void DrawModel(IModelPreview* preview, xlGraphicsContext *ctx, xlGraphicsProgram *sprogram, xlGraphicsProgram *tprogram, bool active, const xlColor *c);
 
-        void Draw3DBeam(xlVertexColorAccumulator *vac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, bool shutter_open, float beam_offset);
+        void Draw3DBeam(xlVertexColorAccumulator *vac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, float beam_angle, float softness, float beam_offset);
 
         virtual float GetDefaultBeamWidth() const { return 1.5f; }
 

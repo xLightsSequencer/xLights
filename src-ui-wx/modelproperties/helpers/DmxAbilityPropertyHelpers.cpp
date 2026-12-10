@@ -15,6 +15,7 @@
 #include "models/DMX/DmxColorAbility.h"
 #include "models/DMX/DmxShutterAbility.h"
 #include "models/DMX/DmxDimmerAbility.h"
+#include "models/DMX/DmxOpticsAbility.h"
 #include "models/DMX/DmxBeamAbility.h"
 #include "models/DMX/DmxPresetAbility.h"
 #include "models/DMX/DmxColorAbilityRGB.h"
@@ -78,6 +79,60 @@ void AddShutterProperties(wxPropertyGridInterface* grid, const DmxShutterAbility
     p->SetAttribute("Min", 0);
     p->SetAttribute("Max", 255);
     p->SetEditor("SpinCtrl");
+
+    // What each slice of the shutter channel does. With none, the threshold above decides.
+    const auto& ranges = shutter.GetRanges();
+    auto rp = grid->Append(new wxUIntProperty("Shutter Ranges", "DmxShutterRangeCount", (int)ranges.size()));
+    rp->SetAttribute("Min", 0);
+    rp->SetAttribute("Max", DmxShutterAbility::MAX_RANGES);
+    rp->SetEditor("SpinCtrl");
+    rp->SetHelpString("Describe the shutter channel slice by slice (closed, open, strobe from slow to fast Hz...) so the preview can strobe and the Moving Head effect can set a strobe rate. With no ranges, the Open Threshold decides open or closed.");
+    wxPGChoices types;
+    for (int t = 0; t < DmxShutterAbility::RANGE_TYPE_COUNT; ++t) {
+        types.Add(DmxShutterAbility::RangeTypeName((DmxShutterAbility::RangeType)t), t);
+    }
+    int index = 0;
+    for (const auto& r : ranges) {
+        wxString n = wxString::Format("%d", index);
+        wxString label = wxString::Format("Range %d ", index + 1);
+        grid->AppendIn(rp, new wxEnumProperty(label + "Type", "DmxShutterRangeType" + n, types, r.type));
+        auto sp = grid->AppendIn(rp, new wxUIntProperty(label + "DMX Min", "DmxShutterRangeMin" + n, r.dmx_min));
+        sp->SetAttribute("Min", 0);
+        sp->SetAttribute("Max", 255);
+        sp->SetEditor("SpinCtrl");
+        sp = grid->AppendIn(rp, new wxUIntProperty(label + "DMX Max", "DmxShutterRangeMax" + n, r.dmx_max));
+        sp->SetAttribute("Min", 0);
+        sp->SetAttribute("Max", 255);
+        sp->SetEditor("SpinCtrl");
+        if (DmxShutterAbility::RangeTypeHasRate((DmxShutterAbility::RangeType)r.type)) {
+            sp = grid->AppendIn(rp, new wxFloatProperty(label + "Rate at Min (Hz)", "DmxShutterRangeFrom" + n, r.phys_from));
+            sp->SetAttribute("Min", 0);
+            sp->SetAttribute("Max", 100);
+            sp->SetAttribute("Precision", 2);
+            sp->SetAttribute("Step", 0.5);
+            sp->SetEditor("SpinCtrl");
+            sp = grid->AppendIn(rp, new wxFloatProperty(label + "Rate at Max (Hz)", "DmxShutterRangeTo" + n, r.phys_to));
+            sp->SetAttribute("Min", 0);
+            sp->SetAttribute("Max", 100);
+            sp->SetAttribute("Precision", 2);
+            sp->SetAttribute("Step", 0.5);
+            sp->SetEditor("SpinCtrl");
+        }
+        ++index;
+    }
+}
+
+// Index of a "DmxShutterRangeCount.<prefix><n>" child property, or -1.
+static int ShutterRangeIndex(const wxString& name, const char* prefix) {
+    wxString full = wxString("DmxShutterRangeCount.") + prefix;
+    if (!name.StartsWith(full)) {
+        return -1;
+    }
+    long idx = -1;
+    if (!name.Mid(full.length()).ToLong(&idx)) {
+        return -1;
+    }
+    return (int)idx;
 }
 
 int OnShutterPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxShutterAbility& shutter, BaseObject* base) {
@@ -92,6 +147,169 @@ int OnShutterPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEve
     } else if ("DmxShutterOnValue" == event.GetPropertyName()) {
         shutter.SetShutterOnValue((int)event.GetPropertyValue().GetLong());
         base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxShutterAbility::OnPropertyGridChange::DmxShutterOnValue");
+        return 0;
+    } else if ("DmxShutterRangeCount" == event.GetPropertyName()) {
+        int count = std::clamp((int)event.GetPropertyValue().GetLong(), 0, DmxShutterAbility::MAX_RANGES);
+        auto& ranges = shutter.GetRanges();
+        while ((int)ranges.size() > count) {
+            ranges.pop_back();
+        }
+        while ((int)ranges.size() < count) {
+            // continue from where the last range ends
+            DmxChannelRange r;
+            r.type = (int)DmxShutterAbility::RangeType::Open;
+            r.dmx_min = ranges.empty() ? 0 : std::min(255, ranges.back().dmx_max + 1);
+            r.dmx_max = 255;
+            r.phys_from = 1.0f;
+            r.phys_to = 20.0f;
+            ranges.push_back(r);
+        }
+        base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_PROPERTYGRID, "DmxShutterAbility::OnPropertyGridChange::DmxShutterRangeCount");
+        return 0;
+    }
+    auto& ranges = shutter.GetRanges();
+    const wxString name = event.GetPropertyName();
+    int idx = -1;
+    if ((idx = ShutterRangeIndex(name, "DmxShutterRangeType")) >= 0 && idx < (int)ranges.size()) {
+        ranges[idx].type = std::clamp((int)event.GetPropertyValue().GetLong(), 0, DmxShutterAbility::RANGE_TYPE_COUNT - 1);
+        base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_PROPERTYGRID, "DmxShutterAbility::OnPropertyGridChange::DmxShutterRangeType");
+        return 0;
+    } else if ((idx = ShutterRangeIndex(name, "DmxShutterRangeMin")) >= 0 && idx < (int)ranges.size()) {
+        ranges[idx].dmx_min = std::clamp((int)event.GetPropertyValue().GetLong(), 0, 255);
+        base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxShutterAbility::OnPropertyGridChange::DmxShutterRangeMin");
+        return 0;
+    } else if ((idx = ShutterRangeIndex(name, "DmxShutterRangeMax")) >= 0 && idx < (int)ranges.size()) {
+        ranges[idx].dmx_max = std::clamp((int)event.GetPropertyValue().GetLong(), 0, 255);
+        base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxShutterAbility::OnPropertyGridChange::DmxShutterRangeMax");
+        return 0;
+    } else if ((idx = ShutterRangeIndex(name, "DmxShutterRangeFrom")) >= 0 && idx < (int)ranges.size()) {
+        ranges[idx].phys_from = (float)event.GetPropertyValue().GetDouble();
+        base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxShutterAbility::OnPropertyGridChange::DmxShutterRangeFrom");
+        return 0;
+    } else if ((idx = ShutterRangeIndex(name, "DmxShutterRangeTo")) >= 0 && idx < (int)ranges.size()) {
+        ranges[idx].phys_to = (float)event.GetPropertyValue().GetDouble();
+        base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxShutterAbility::OnPropertyGridChange::DmxShutterRangeTo");
+        return 0;
+    }
+    return -1;
+}
+
+// ---- Optics (zoom, iris, focus, frost) ----
+
+namespace {
+struct OpticsLabels {
+    const char* from;
+    const char* to;
+};
+OpticsLabels LabelsFor(DmxOpticsAbility::Feature f) {
+    switch (f) {
+    case DmxOpticsAbility::Feature::Zoom:
+        return { "Beam Angle at DMX Min (deg)", "Beam Angle at DMX Max (deg)" };
+    case DmxOpticsAbility::Feature::Iris:
+        return { "Open % at DMX Min", "Open % at DMX Max" };
+    case DmxOpticsAbility::Feature::Frost:
+        return { "Frost % at DMX Min", "Frost % at DMX Max" };
+    case DmxOpticsAbility::Feature::Focus:
+        break;
+    }
+    return { "", "" };
+}
+}
+
+void AddOpticsProperties(wxPropertyGridInterface* grid, const DmxOpticsAbility& optics) {
+    grid->Append(new wxPropertyCategory("Zoom, Iris, Focus & Frost", "DmxOpticsProperties"));
+    for (int i = 0; i < DmxOpticsAbility::FEATURE_COUNT; ++i) {
+        const auto f = (DmxOpticsAbility::Feature)i;
+        const DmxLinearChannel& c = optics.Get(f);
+        const wxString name = DmxOpticsAbility::FeatureName(f);
+        const wxString key = "Dmx" + name;
+        auto p = grid->Append(new wxUIntProperty(name + " Channel", key + "Channel", c.coarse));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 512);
+        p->SetEditor("SpinCtrl");
+        if (!c.IsSet()) {
+            continue;
+        }
+        auto sp = grid->AppendIn(p, new wxUIntProperty(name + " Fine Channel", key + "FineChannel", c.fine));
+        sp->SetAttribute("Min", 0);
+        sp->SetAttribute("Max", 512);
+        sp->SetEditor("SpinCtrl");
+        sp = grid->AppendIn(p, new wxUIntProperty("DMX Min", key + "DmxMin", c.dmx_min));
+        sp->SetAttribute("Min", 0);
+        sp->SetAttribute("Max", 255);
+        sp->SetEditor("SpinCtrl");
+        sp = grid->AppendIn(p, new wxUIntProperty("DMX Max", key + "DmxMax", c.dmx_max));
+        sp->SetAttribute("Min", 0);
+        sp->SetAttribute("Max", 255);
+        sp->SetEditor("SpinCtrl");
+        if (f == DmxOpticsAbility::Feature::Focus) {
+            sp = grid->AppendIn(p, new wxFloatProperty("Sharp at % of Travel", "DmxFocusSharp", optics.GetFocusSharp()));
+            sp->SetAttribute("Min", 0);
+            sp->SetAttribute("Max", 100);
+            sp->SetAttribute("Precision", 1);
+            sp->SetAttribute("Step", 1);
+            sp->SetEditor("SpinCtrl");
+            sp->SetHelpString("Where in the focus travel the beam is sharp at your throw distance. The preview softens the beam either side of it.");
+            continue;
+        }
+        OpticsLabels labels = LabelsFor(f);
+        const double maxPhys = f == DmxOpticsAbility::Feature::Zoom ? 170.0 : 100.0;
+        sp = grid->AppendIn(p, new wxFloatProperty(labels.from, key + "From", c.phys_from));
+        sp->SetAttribute("Min", 0);
+        sp->SetAttribute("Max", maxPhys);
+        sp->SetAttribute("Precision", 1);
+        sp->SetAttribute("Step", 1);
+        sp->SetEditor("SpinCtrl");
+        sp = grid->AppendIn(p, new wxFloatProperty(labels.to, key + "To", c.phys_to));
+        sp->SetAttribute("Min", 0);
+        sp->SetAttribute("Max", maxPhys);
+        sp->SetAttribute("Precision", 1);
+        sp->SetAttribute("Step", 1);
+        sp->SetEditor("SpinCtrl");
+    }
+}
+
+int OnOpticsPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxOpticsAbility& optics, BaseObject* base) {
+    const wxString name = event.GetPropertyName();
+    for (int i = 0; i < DmxOpticsAbility::FEATURE_COUNT; ++i) {
+        const auto f = (DmxOpticsAbility::Feature)i;
+        DmxLinearChannel& c = optics.Get(f);
+        const wxString key = wxString("Dmx") + DmxOpticsAbility::FeatureName(f);
+        const wxString child = key + "Channel." + key;
+        if (name == key + "Channel") {
+            bool was = c.IsSet();
+            c.coarse = (int)event.GetPropertyValue().GetLong();
+            int work = OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_MODELLIST;
+            if (was != c.IsSet()) {
+                work |= OutputModelManager::WORK_RELOAD_PROPERTYGRID;
+            }
+            base->AddASAPWork(work, "DmxOpticsAbility::OnPropertyGridChange::Channel");
+            return 0;
+        } else if (name == child + "FineChannel") {
+            c.fine = (int)event.GetPropertyValue().GetLong();
+            base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_MODELLIST, "DmxOpticsAbility::OnPropertyGridChange::FineChannel");
+            return 0;
+        } else if (name == child + "DmxMin") {
+            c.dmx_min = std::clamp((int)event.GetPropertyValue().GetLong(), 0, 255);
+            base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxOpticsAbility::OnPropertyGridChange::DmxMin");
+            return 0;
+        } else if (name == child + "DmxMax") {
+            c.dmx_max = std::clamp((int)event.GetPropertyValue().GetLong(), 0, 255);
+            base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxOpticsAbility::OnPropertyGridChange::DmxMax");
+            return 0;
+        } else if (name == child + "From") {
+            c.phys_from = (float)event.GetPropertyValue().GetDouble();
+            base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxOpticsAbility::OnPropertyGridChange::From");
+            return 0;
+        } else if (name == child + "To") {
+            c.phys_to = (float)event.GetPropertyValue().GetDouble();
+            base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxOpticsAbility::OnPropertyGridChange::To");
+            return 0;
+        }
+    }
+    if (name == "DmxFocusChannel.DmxFocusSharp") {
+        optics.SetFocusSharp(std::clamp((float)event.GetPropertyValue().GetDouble(), 0.0f, 100.0f));
+        base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxOpticsAbility::OnPropertyGridChange::FocusSharp");
         return 0;
     }
     return -1;

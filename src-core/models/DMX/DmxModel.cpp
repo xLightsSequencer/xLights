@@ -26,6 +26,7 @@
 #include "DmxPresetAbility.h"
 #include "DmxShutterAbility.h"
 #include "DmxDimmerAbility.h"
+#include "DmxOpticsAbility.h"
 #include "../ModelScreenLocation.h"
 #include "../../graphics/IModelPreview.h"
 #include "../ModelManager.h"
@@ -211,7 +212,21 @@ std::list<std::string> DmxModel::CheckModelSettings()
         res.splice(res.end(), preset_ability->CheckModelSettings(this));
     }
 
-    if (nullptr != shutter_ability && shutter_ability->GetShutterChannel() != 0 && shutter_ability->GetShutterOnValue() == 0) {
+    if (nullptr != optics_ability) {
+        res.splice(res.end(), optics_ability->CheckModelSettings(this, (int)Nodes.size()));
+    }
+
+    if (nullptr != shutter_ability && shutter_ability->GetShutterChannel() > 0) {
+        for (const auto& r : shutter_ability->GetRanges()) {
+            if (r.dmx_max < r.dmx_min) {
+                res.push_back(fmt::format("    WARN: Model '{}' has a {} shutter range {}-{} that ends before it starts, so it never applies.", GetName(),
+                                          DmxShutterAbility::RangeTypeName((DmxShutterAbility::RangeType)r.type), r.dmx_min, r.dmx_max));
+            }
+        }
+    }
+
+    if (nullptr != shutter_ability && shutter_ability->GetShutterChannel() != 0 && shutter_ability->GetShutterOnValue() == 0 &&
+        DmxChannelRange::FindType(shutter_ability->GetRanges(), (int)DmxShutterAbility::RangeType::Open) == nullptr) {
         res.push_back(fmt::format("    WARN: Model '{}' has a shutter channel ({}) but its Shutter On Value is 0, so the shutter is never held open. The beam may stay dark and Auto Shutter will not work. Set the Shutter On Value to the fixture's 'shutter open' DMX value.", GetName(), shutter_ability->GetShutterChannel()));
     }
 
@@ -266,6 +281,9 @@ std::vector<std::string> DmxModel::GenerateNodeNames() const
     }
     if (nullptr != color_ability) {
         color_ability->SetNodeNames(names);
+    }
+    if (nullptr != optics_ability) {
+        optics_ability->SetNodeNames(names);
     }
     if (nullptr != preset_ability) {
         preset_ability->SetNodeNames(names);

@@ -41,6 +41,7 @@
 #include "../models/DMX/DmxMovingHead.h"
 #include "../models/DMX/DmxMovingHeadComm.h"
 #include "../models/DMX/DmxMotor.h"
+#include "../models/DMX/DmxOpticsAbility.h"
 #include "../models/DMX/DmxShutterAbility.h"
 #include "../models/ModelGroup.h"
 #include "../models/DMX/DmxColorAbilityWheel.h"
@@ -53,10 +54,59 @@ MovingHeadEffect::~MovingHeadEffect()
 {
 }
 
+int MovingHeadEffect::OpticsFeatureForCommand(const std::string& cmd)
+{
+    for (int f = 0; f < DmxOpticsAbility::FEATURE_COUNT; ++f) {
+        std::string name = DmxOpticsAbility::FeatureName((DmxOpticsAbility::Feature)f);
+        if (cmd == name || cmd == name + " VC") {
+            return f;
+        }
+    }
+    return -1;
+}
+
 std::list<std::string> MovingHeadEffect::CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache)
 {
     std::list<std::string> res;
+    if (model == nullptr || eff == nullptr) {
+        return res;
+    }
 
+    // Beam commands a head can't act on render as nothing, which is easy to miss.
+    auto models = GetModels(model);
+    for (int i = 1; i <= 8; ++i) {
+        std::string mh_settings = settings.Get("E_TEXTCTRL_MH" + std::to_string(i) + "_Settings", "");
+        if (mh_settings.empty()) {
+            continue;
+        }
+        bool wants_strobe = false;
+        bool wants_optics[DmxOpticsAbility::FEATURE_COUNT] = {};
+        for (const auto& cmd : Split(mh_settings, ';')) {
+            std::string type = cmd.substr(0, cmd.find(':'));
+            if (type == "Strobe" || type == "Strobe VC") {
+                wants_strobe = true;
+            } else if (int f = OpticsFeatureForCommand(type); f >= 0) {
+                wants_optics[f] = true;
+            }
+        }
+        for (const auto* m : models) {
+            auto mhead = dynamic_cast<const DmxMovingHeadComm*>(m);
+            if (mhead == nullptr || mhead->GetFixtureVal() != i) {
+                continue;
+            }
+            if (wants_strobe && (!mhead->HasShutterAbility() || mhead->GetShutterAbility()->GetShutterChannel() <= 0 || !mhead->GetShutterAbility()->HasStrobe())) {
+                res.push_back(fmt::format("    WARN: Moving Head effect sets a strobe rate but model '{}' has no Strobe shutter range, so it will not strobe. Model '{}', Start {}",
+                                          m->GetFullName(), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+            }
+            for (int f = 0; f < DmxOpticsAbility::FEATURE_COUNT; ++f) {
+                if (wants_optics[f] && (!mhead->HasOpticsAbility() || !mhead->GetOpticsAbility()->Get((DmxOpticsAbility::Feature)f).IsSet())) {
+                    res.push_back(fmt::format("    WARN: Moving Head effect sets {} but model '{}' has no {} channel. Model '{}', Start {}",
+                                              DmxOpticsAbility::FeatureName((DmxOpticsAbility::Feature)f), m->GetFullName(),
+                                              DmxOpticsAbility::FeatureName((DmxOpticsAbility::Feature)f), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+                }
+            }
+        }
+    }
     return res;
 }
 
@@ -250,6 +300,11 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
     bool has_dimmers = false;
     bool auto_shutter = false;
     bool shutter_open = false;
+    // Zoom/Iris/Focus/Frost in percent; NaN-free "unset" is has_optics[i] == false
+    float optics[DmxOpticsAbility::FEATURE_COUNT] = {};
+    bool has_optics[DmxOpticsAbility::FEATURE_COUNT] = {};
+    float strobe_hz = 0.0f;
+    bool has_strobe = false;
     std::string path_setting = "";
     std::vector<std::string> heads;
     std::vector<std::string> colors;
@@ -373,6 +428,27 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
             auto_shutter = true;
         } else if (cmd_type == "Shutter") {
             shutter_open = true;
+        } else if (cmd_type == "Strobe") {
+            strobe_hz = (float)std::strtod(settings.c_str(), nullptr);
+            has_strobe = true;
+        } else if (cmd_type == "Strobe VC") {
+            ValueCurve vc(settings);
+            vc.SetLimits(MOVING_HEAD_STROBE_MIN, MOVING_HEAD_STROBE_MAX);
+            vc.SetDivisor(MOVING_HEAD_STROBE_DIVISOR);
+            strobe_hz = vc.GetOutputValueAtDivided(eff_pos, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
+            has_strobe = true;
+        } else {
+            int f = OpticsFeatureForCommand(cmd_type);
+            if (f >= 0) {
+                if (cmd_type.ends_with(" VC")) {
+                    ValueCurve vc(settings);
+                    vc.SetLimits(MOVING_HEAD_OPTICS_MIN, MOVING_HEAD_OPTICS_MAX);
+                    optics[f] = vc.GetOutputValueAtDivided(eff_pos, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
+                } else {
+                    optics[f] = (float)std::strtod(settings.c_str(), nullptr);
+                }
+                has_optics[f] = true;
+            }
         }
     }
 
@@ -399,7 +475,10 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
             continue;
         }
         if( mhead->GetFixtureVal() == loc ) {
-            
+            // The model's fixed channel values go in first so anything the
+            // effect sets below (shutter, strobe, zoom...) takes precedence.
+            buffer.EnableFixedDMXChannels(mhead);
+
             if (has_position) {
                 int pan_cmd = mhead->GetPanMotor()->ConvertPostoCmd(-pan_pos);
                 int tilt_cmd = mhead->GetTiltMotor()->ConvertPostoCmd(-tilt_pos);
@@ -415,10 +494,39 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
             // Hold the shutter open at the model's "on" value. Written first so that when
             // Auto Shutter is active (color wheel) its pulsing curve overwrites this below,
             // preserving the old behavior; otherwise the shutter stays open.
+            int shutter_on_value = mhead->HasShutterAbility() ? mhead->GetShutterAbility()->GetOpenValue() : 0;
             if (shutter_open && mhead->HasShutterAbility()) {
                 auto sa = mhead->GetShutterAbility();
                 if (sa->GetShutterChannel() > 0) {
-                    WriteDMXValue(sa->GetShutterChannel(), sa->GetShutterOnValue(), buffer);
+                    WriteDMXValue(sa->GetShutterChannel(), shutter_on_value, buffer);
+                }
+            }
+
+            // A strobe rate replaces the open value; 0 Hz holds the shutter open.
+            if (has_strobe && mhead->HasShutterAbility() && mhead->GetShutterAbility()->GetShutterChannel() > 0) {
+                auto sa = mhead->GetShutterAbility();
+                int v = strobe_hz > 0.0f ? sa->GetStrobeValue(strobe_hz) : sa->GetOpenValue();
+                if (v >= 0) {
+                    WriteDMXValue(sa->GetShutterChannel(), v, buffer);
+                    shutter_on_value = v;
+                }
+            }
+
+            if (mhead->HasOpticsAbility()) {
+                const DmxOpticsAbility* oa = mhead->GetOpticsAbility();
+                for (int f = 0; f < DmxOpticsAbility::FEATURE_COUNT; ++f) {
+                    const auto feature = (DmxOpticsAbility::Feature)f;
+                    const DmxLinearChannel& ch = oa->Get(feature);
+                    if (!has_optics[f] || !ch.IsSet()) {
+                        continue;
+                    }
+                    int v = oa->ValueForPercent(feature, optics[f]);
+                    if (ch.Is16Bit()) {
+                        WriteDMXValue(ch.coarse, v >> 8, buffer);
+                        WriteDMXValue(ch.fine, v & 0xFF, buffer);
+                    } else {
+                        WriteDMXValue(ch.coarse, v, buffer);
+                    }
                 }
             }
 
@@ -431,8 +539,7 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
                             buffer.SetPixel(0, 0, c);
                             auto shutter_chan = mhead->HasShutterAbility() ? mhead->GetShutterAbility()->GetShutterChannel() : 0;
                             if (0 != shutter_chan && auto_shutter) {
-                                auto shutter_on = mhead->GetShutterAbility()->GetShutterOnValue();
-                                CalculateColorWheelShutter(mh_color, eff_pos, colors, shutter_chan, shutter_on, buffer);
+                                CalculateColorWheelShutter(mh_color, eff_pos, colors, shutter_chan, shutter_on_value, buffer);
                             }
                         } else if (has_color) {
                             xlColor c {GetMultiColorBlend(eff_pos, colors, buffer)};
@@ -441,8 +548,6 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
                     }
                 }
             }
-
-            buffer.EnableFixedDMXChannels(mhead);
         }
     }
 }

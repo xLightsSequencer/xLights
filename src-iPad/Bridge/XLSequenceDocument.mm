@@ -155,6 +155,7 @@
 #include "models/DMX/DmxPresetAbility.h"
 #include "models/DMX/DmxBeamAbility.h"
 #include "models/DMX/DmxShutterAbility.h"
+#include "models/DMX/DmxOpticsAbility.h"
 #include "models/DMX/DmxDimmerAbility.h"
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
@@ -9424,6 +9425,24 @@ static void AppendDmxPresetProps(const DmxPresetAbility& preset, NSMutableArray*
     }];
 }
 
+// Which optics feature a "Dmx<Feature><Suffix>" property key edits, or -1.
+static int OpticsKeyFeature(const std::string& k) {
+    static const char* suffixes[] = { "Channel", "FineChannel", "DmxMin", "DmxMax", "From", "To" };
+    for (int i = 0; i < DmxOpticsAbility::FEATURE_COUNT; ++i) {
+        std::string base = std::string("Dmx") + DmxOpticsAbility::FeatureName((DmxOpticsAbility::Feature)i);
+        if (k.rfind(base, 0) != 0) continue;
+        std::string rest = k.substr(base.size());
+        for (const char* sfx : suffixes) {
+            if (rest == sfx) {
+                // focus has no physical span
+                if (i == (int)DmxOpticsAbility::Feature::Focus && (rest == "From" || rest == "To")) return -1;
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
 static void AppendDmxShutterProps(const DmxShutterAbility& shutter, NSMutableArray* out) {
     [out addObject:MakeHeaderDescriptor(@"DmxShutterHeader", @"Shutter")];
     [out addObject:MakeIntProp(@"DmxShutterChannel", @"Shutter Channel",
@@ -9432,6 +9451,66 @@ static void AppendDmxShutterProps(const DmxShutterAbility& shutter, NSMutableArr
                                  shutter.GetShutterThreshold(), -255, 255)];
     [out addObject:MakeIntProp(@"DmxShutterOnValue", @"On Value",
                                  shutter.GetShutterOnValue(), 0, 255)];
+    // Slices of the shutter channel (closed / open / strobe from n to m Hz).
+    // The SwiftUI `shutterRangeList` kind opens an editor sheet that commits
+    // the whole list back through the `DmxShutterRangeList` setter.
+    NSMutableArray* entries = [NSMutableArray array];
+    for (const auto& r : shutter.GetRanges()) {
+        [entries addObject:@{
+            @"type":   @(r.type),
+            @"min":    @(r.dmx_min),
+            @"max":    @(r.dmx_max),
+            @"from":   @(r.phys_from),
+            @"to":     @(r.phys_to),
+        }];
+    }
+    NSMutableArray<NSString*>* typeNames = [NSMutableArray array];
+    for (int t = 0; t < DmxShutterAbility::RANGE_TYPE_COUNT; ++t) {
+        [typeNames addObject:[NSString stringWithUTF8String:
+                              DmxShutterAbility::RangeTypeName((DmxShutterAbility::RangeType)t)]];
+    }
+    [out addObject:@{
+        @"key":     @"DmxShutterRangeList",
+        @"label":   @"Shutter Ranges",
+        @"kind":    @"shutterRangeList",
+        @"value":   entries,
+        @"options": typeNames,
+    }];
+}
+
+// Zoom / iris / focus / frost. The detail rows only show once the
+// feature has a channel, like desktop's AddOpticsProperties.
+static void AppendDmxOpticsProps(const DmxOpticsAbility& optics, NSMutableArray* out) {
+    [out addObject:MakeHeaderDescriptor(@"DmxOpticsHeader", @"Zoom, Iris, Focus & Frost")];
+    for (int i = 0; i < DmxOpticsAbility::FEATURE_COUNT; ++i) {
+        auto f = (DmxOpticsAbility::Feature)i;
+        const DmxLinearChannel& c = optics.Get(f);
+        NSString* name = [NSString stringWithUTF8String:DmxOpticsAbility::FeatureName(f)];
+        NSString* key = [@"Dmx" stringByAppendingString:name];
+        [out addObject:MakeIntProp([key stringByAppendingString:@"Channel"],
+                                    [name stringByAppendingString:@" Channel"], c.coarse, 0, 512)];
+        if (!c.IsSet()) continue;
+        [out addObject:MakeIntProp([key stringByAppendingString:@"FineChannel"],
+                                    [name stringByAppendingString:@" Fine Channel"], c.fine, 0, 512)];
+        [out addObject:MakeIntProp([key stringByAppendingString:@"DmxMin"],
+                                    [name stringByAppendingString:@" DMX Min"], c.dmx_min, 0, 255)];
+        [out addObject:MakeIntProp([key stringByAppendingString:@"DmxMax"],
+                                    [name stringByAppendingString:@" DMX Max"], c.dmx_max, 0, 255)];
+        if (f == DmxOpticsAbility::Feature::Focus) {
+            [out addObject:MakeDoubleProp(@"DmxFocusSharp", @"Focus Sharp at %",
+                                           optics.GetFocusSharp(), 0.0, 100.0, 1.0, 1)];
+            continue;
+        }
+        NSString* fromLabel = f == DmxOpticsAbility::Feature::Zoom ? @"Zoom Angle at Min (deg)"
+                            : f == DmxOpticsAbility::Feature::Iris ? @"Iris Open % at Min" : @"Frost % at Min";
+        NSString* toLabel = f == DmxOpticsAbility::Feature::Zoom ? @"Zoom Angle at Max (deg)"
+                          : f == DmxOpticsAbility::Feature::Iris ? @"Iris Open % at Max" : @"Frost % at Max";
+        double maxPhys = f == DmxOpticsAbility::Feature::Zoom ? 170.0 : 100.0;
+        [out addObject:MakeDoubleProp([key stringByAppendingString:@"From"], fromLabel,
+                                       c.phys_from, 0.0, maxPhys, 1.0, 1)];
+        [out addObject:MakeDoubleProp([key stringByAppendingString:@"To"], toLabel,
+                                       c.phys_to, 0.0, maxPhys, 1.0, 1)];
+    }
 }
 
 static void AppendDmxBeamProps(const DmxBeamAbility& beam, NSMutableArray* out) {
@@ -9603,6 +9682,9 @@ static void BuildDmxMovingHeadAdvProps(DmxMovingHeadAdv* mh, NSMutableArray* out
     }
     if (mh->HasBeamAbility()) {
         AppendDmxBeamProps(*mh->GetBeamAbility(), out);
+    }
+    if (mh->HasOpticsAbility()) {
+        AppendDmxOpticsProps(*mh->GetOpticsAbility(), out);
     }
     // 3D meshes — file picker per slot. Position-zone grid stays
     // desktop-only (the collision-avoidance 2D-grid editor needs
@@ -10261,6 +10343,9 @@ static void BuildDmxMovingHeadProps(DmxMovingHead* mh, NSMutableArray* out) {
     }
     if (mh->HasBeamAbility()) {
         AppendDmxBeamProps(*mh->GetBeamAbility(), out);
+    }
+    if (mh->HasOpticsAbility()) {
+        AppendDmxOpticsProps(*mh->GetOpticsAbility(), out);
     }
 }
 
@@ -11392,6 +11477,52 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                        && std::fabs((double)b->GetBeamYOffset() - v) > 1e-4) {
                 b->SetBeamYOffset((float)v); changed = YES;
             }
+        }
+    } else if (k == "DmxShutterRangeList") {
+        NSArray* arr = ([value isKindOfClass:[NSArray class]] ? (NSArray*)value : nil);
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (!arr || !dmx || !dmx->HasShutterAbility()) return NO;
+        std::vector<DmxChannelRange> ranges;
+        for (id obj in arr) {
+            if (![obj isKindOfClass:[NSDictionary class]]) continue;
+            if ((int)ranges.size() >= DmxShutterAbility::MAX_RANGES) break;
+            NSDictionary* d = obj;
+            DmxChannelRange r;
+            r.type = std::clamp([(NSNumber*)d[@"type"] intValue], 0, DmxShutterAbility::RANGE_TYPE_COUNT - 1);
+            r.dmx_min = std::clamp([(NSNumber*)d[@"min"] intValue], 0, 255);
+            r.dmx_max = std::clamp([(NSNumber*)d[@"max"] intValue], 0, 255);
+            r.phys_from = [(NSNumber*)d[@"from"] floatValue];
+            r.phys_to = [(NSNumber*)d[@"to"] floatValue];
+            ranges.push_back(r);
+        }
+        dmx->GetShutterAbility()->SetRanges(ranges);
+        changed = YES;
+    } else if (k == "DmxFocusSharp") {
+        double v = asDouble(&ok); if (!ok) return NO;
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (dmx && dmx->HasOpticsAbility()
+            && std::fabs((double)dmx->GetOpticsAbility()->GetFocusSharp() - v) > 1e-4) {
+            dmx->GetOpticsAbility()->SetFocusSharp((float)std::clamp(v, 0.0, 100.0));
+            changed = YES;
+        }
+    } else if (auto* dmxOptics = dynamic_cast<DmxModel*>(m);
+               dmxOptics && dmxOptics->HasOpticsAbility() && k.rfind("Dmx", 0) == 0
+               && OpticsKeyFeature(k) >= 0) {
+        auto f = (DmxOpticsAbility::Feature)OpticsKeyFeature(k);
+        DmxLinearChannel& c = dmxOptics->GetOpticsAbility()->Get(f);
+        std::string suffix = k.substr(3 + strlen(DmxOpticsAbility::FeatureName(f)));
+        if (suffix == "From" || suffix == "To") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            float& target = suffix == "From" ? c.phys_from : c.phys_to;
+            if (std::fabs((double)target - v) > 1e-4) { target = (float)v; changed = YES; }
+        } else {
+            int v = asInt(&ok); if (!ok) return NO;
+            int* target = suffix == "Channel" ? &c.coarse
+                        : suffix == "FineChannel" ? &c.fine
+                        : suffix == "DmxMin" ? &c.dmx_min : &c.dmx_max;
+            if (suffix == "DmxMin" || suffix == "DmxMax") v = std::clamp(v, 0, 255);
+            else v = std::max(0, v);
+            if (*target != v) { *target = v; changed = YES; }
         }
     } else if (k == "DmxBeamOrient") {
         int v = asInt(&ok); if (!ok) return NO;
@@ -16645,6 +16776,70 @@ static bool syncMHShutterCommands(Effect& eff) {
     return any;
 }
 
+/// Beam tab commands: zoom / iris / focus / frost in percent, strobe in Hz.
+/// The sliders store raw slider units (`E_SLIDER_MH<name>`, Strobe in
+/// tenths) like desktop's MovingHeadPanel::UpdateBeamSettings reads them.
+struct MHBeamCommand {
+    const char* name;
+    int defaultRaw;
+    bool tenths;
+};
+static constexpr std::array<MHBeamCommand, 5> kMovingHeadBeamCmds = { {
+    { "Zoom", 50, false }, { "Iris", 100, false }, { "Focus", 50, false },
+    { "Frost", 0, false }, { "Strobe", 50, true },
+} };
+
+static bool isMHBeamCommand(const std::string& cmd) {
+    for (const auto& b : kMovingHeadBeamCmds) {
+        if (cmd == b.name || cmd == std::string(b.name) + " VC") return true;
+    }
+    return false;
+}
+
+/// Re-fan the Beam tab into every active fixture: strip the beam block and
+/// re-append each feature whose enable checkbox is on.
+static bool syncMHBeamCommands(Effect& eff) {
+    auto& settings = eff.GetSettings();
+    bool any = false;
+    for (int i = 1; i <= 8; ++i) {
+        std::string key = std::string("E_TEXTCTRL_MH") + std::to_string(i) + "_Settings";
+        if (!settings.Contains(key)) continue;
+        std::string existing = settings.Get(key, "");
+        if (existing.empty()) continue;
+
+        MHCommandList rebuilt;
+        for (auto& [c, v] : parseMovingHeadSettings(existing)) {
+            if (!isMHBeamCommand(c)) {
+                rebuilt.emplace_back(c, v);
+            }
+        }
+        for (const auto& b : kMovingHeadBeamCmds) {
+            std::string name(b.name);
+            if (!settings.GetBool("E_CHECKBOX_MH" + name + "Enable", false)) continue;
+            std::string vc = readMHValueCurve(eff, name);
+            if (!vc.empty()) {
+                rebuilt.emplace_back(name + " VC", escapeForCommand(vc));
+                continue;
+            }
+            int raw = (int)std::strtol(settings.Get("E_SLIDER_MH" + name, std::to_string(b.defaultRaw)).c_str(), nullptr, 10);
+            char buf[32];
+            if (b.tenths) {
+                snprintf(buf, sizeof(buf), "%.1f", raw / 10.0);
+            } else {
+                snprintf(buf, sizeof(buf), "%d", raw);
+            }
+            rebuilt.emplace_back(name, buf);
+        }
+
+        std::string serialised = serialiseMovingHeadSettings(rebuilt);
+        if (serialised != existing) {
+            settings[key] = SettingValue(serialised);
+            any = true;
+        }
+    }
+    return any;
+}
+
 /// Commands that define a head's Pan/Tilt at all — raw value, VC,
 /// offsets, path- or pattern-driven. Link strips every one of them
 /// before splicing in its static Pan/Tilt so the head ends the effect at
@@ -16768,6 +16963,7 @@ static void applyMHLinkedHeadPosition(Effect& eff, int headNum,
     // shutter commands the other fixtures already carry.
     syncMHPatternCommands(*look.effect);
     syncMHShutterCommands(*look.effect);
+    syncMHBeamCommands(*look.effect);
 
     look.effect->IncrementChangeCount();
     return YES;
@@ -16872,6 +17068,17 @@ static void applyMHLinkedHeadPosition(Effect& eff, int headNum,
     if (!look.ok()) return NO;
     if (look.effect->GetEffectName() != kMovingHeadEffectName) return NO;
     if (!syncMHPatternCommands(*look.effect)) return NO;
+    look.effect->IncrementChangeCount();
+    return YES;
+}
+
+- (BOOL)syncMovingHeadBeamForRow:(int)rowIndex
+                          atIndex:(int)effectIndex {
+    if (!_context) return NO;
+    auto look = lookupEffect(*_context, rowIndex, effectIndex);
+    if (!look.ok()) return NO;
+    if (look.effect->GetEffectName() != kMovingHeadEffectName) return NO;
+    if (!syncMHBeamCommands(*look.effect)) return NO;
     look.effect->IncrementChangeCount();
     return YES;
 }

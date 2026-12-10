@@ -96,9 +96,11 @@ void DmxMovingHeadPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* gr
     DmxAbilityPropertyHelpers::AddDimmerProperties(grid, *_mh.GetDimmerAbility());
     DmxAbilityPropertyHelpers::AddShutterProperties(grid, *_mh.GetShutterAbility());
     DmxAbilityPropertyHelpers::AddBeamProperties(grid, *_mh.GetBeamAbility());
+    DmxAbilityPropertyHelpers::AddOpticsProperties(grid, *_mh.GetOpticsAbility());
     grid->Collapse("DmxDimmerProperties");
     grid->Collapse("DmxShutterProperties");
     grid->Collapse("DmxBeamProperties");
+    grid->Collapse("DmxOpticsProperties");
 
     grid->Append(new wxPropertyCategory("Common Properties", "CommonProperties"));
 }
@@ -125,6 +127,10 @@ int DmxMovingHeadPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* 
     }
 
     if (_mh.HasBeamAbility() && DmxAbilityPropertyHelpers::OnBeamPropertyGridChange(grid, event, *_mh.GetBeamAbility(), &_mh) == 0) {
+        return 0;
+    }
+
+    if (_mh.HasOpticsAbility() && DmxAbilityPropertyHelpers::OnOpticsPropertyGridChange(grid, event, *_mh.GetOpticsAbility(), &_mh) == 0) {
         return 0;
     }
 

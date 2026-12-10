@@ -13,6 +13,8 @@
 #include "models/DMX/DmxMovingHead.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
 #include "models/DMX/DmxShutterAbility.h"
+#include "models/DMX/DmxDimmerAbility.h"
+#include "models/DMX/DmxOpticsAbility.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
@@ -487,4 +489,144 @@ TEST_CASE("GDTF model creation rejects an absurd channel count", "[models2][gdtf
     REQUIRE(existing != nullptr);
     Model* m = XmlSerialize::CreateDmxModelFromGdtfData(existing, g.data, g.mm);
     CHECK(m == nullptr);
+}
+
+// --- channel functions: shutter, dimmer and optics ---------------------------
+
+namespace {
+
+std::string Func(const std::string& attribute, const std::string& name, const std::string& from,
+                 const std::string& physFrom = "", const std::string& physTo = "", const std::string& sets = "") {
+    std::string x = "<ChannelFunction Attribute=\"" + attribute + "\" Name=\"" + name + "\" DMXFrom=\"" + from + "\"";
+    if (!physFrom.empty()) x += " PhysicalFrom=\"" + physFrom + "\"";
+    if (!physTo.empty()) x += " PhysicalTo=\"" + physTo + "\"";
+    return x + ">" + sets + "</ChannelFunction>";
+}
+
+Model* Convert(Gdtf& g) {
+    Model* existing = g.mm.CreateDefaultModel("Custom", "1");
+    REQUIRE(existing != nullptr);
+    Model* m = XmlSerialize::CreateDmxModelFromGdtfData(existing, g.data, g.mm);
+    REQUIRE(m != nullptr);
+    return m;
+}
+
+} // namespace
+
+TEST_CASE("GDTF channel functions record their DMX span and physical values", "[models2][gdtf]") {
+    Gdtf g;
+    std::string fns = Func("Shutter1", "Closed", "0/1") + Func("Shutter1Strobe", "Strobe", "32/1", "0.5", "25") + Func("Shutter1", "Open", "200/1");
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Shutter1", fns)))));
+    const auto& fn = g.data.channels.front().functions;
+    REQUIRE(fn.size() == 3);
+    CHECK(fn[0].attribute == "Shutter1");
+    CHECK(fn[0].dmxFrom == 0);
+    CHECK(fn[0].dmxTo == 31);
+    CHECK(fn[1].attribute == "Shutter1Strobe");
+    CHECK(fn[1].dmxFrom == 32);
+    CHECK(fn[1].dmxTo == 199);
+    CHECK(fn[1].physicalFrom == 0.5f);
+    CHECK(fn[1].physicalTo == 25.0f);
+    CHECK(fn[2].dmxTo == 255);
+    // GDTF's default physical span is 0..1
+    CHECK(fn[0].physicalFrom == 0.0f);
+    CHECK(fn[0].physicalTo == 1.0f);
+}
+
+TEST_CASE("GDTF two byte channel functions are kept on the coarse byte scale", "[models2][gdtf]") {
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1,2", "Zoom", Func("Zoom", "Zoom", "0/2", "5", "45") + Func("ZoomModeSpot", "Spot", "32768/2"))))));
+    const auto& fn = g.data.channels.front().functions;
+    REQUIRE(fn.size() == 2);
+    CHECK(fn[0].dmxFrom == 0);
+    CHECK(fn[0].dmxTo == 127);
+    CHECK(fn[1].dmxFrom == 128);
+}
+
+TEST_CASE("GDTF shutter functions become shutter ranges", "[models2][gdtf]") {
+    using RT = DmxShutterAbility::RangeType;
+    Gdtf g;
+    std::string fns = Func("Shutter1", "Closed", "0/1") +
+                      Func("Shutter1", "Open", "10/1") +
+                      Func("Shutter1Strobe", "Strobe", "20/1", "1", "25") +
+                      Func("Shutter1StrobePulseOpen", "Ramp", "120/1", "0.5", "10") +
+                      Func("Shutter1StrobeRandom", "Random", "200/1");
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + Chan("3", "Shutter1", fns)))));
+    Model* m = Convert(g);
+    auto* sh = dynamic_cast<DmxModel*>(m)->GetShutterAbility();
+    CHECK(sh->GetShutterChannel() == 3);
+    const auto& r = sh->GetRanges();
+    REQUIRE(r.size() == 5);
+    CHECK(r[0].type == (int)RT::Closed);
+    CHECK(r[0].dmx_max == 9);
+    CHECK(r[1].type == (int)RT::Open);
+    CHECK(r[2].type == (int)RT::Strobe);
+    CHECK(r[2].dmx_min == 20);
+    CHECK(r[2].dmx_max == 119);
+    CHECK(r[2].phys_from == 1.0f);
+    CHECK(r[2].phys_to == 25.0f);
+    CHECK(r[3].type == (int)RT::RampUp);
+    CHECK(r[4].type == (int)RT::Random);
+    // no rate given: a sensible one rather than GDTF's 0..1 Hz default
+    CHECK(r[4].phys_from == 1.0f);
+    CHECK(r[4].phys_to == 20.0f);
+    // the open range holds the shutter open
+    CHECK(sh->GetShutterOnValue() == 10);
+    CHECK(sh->GetOpenValue() == 10);
+    CHECK(sh->GetStrobeValue(25.0f) == 119);
+    delete m;
+}
+
+TEST_CASE("GDTF shutter Open and Closed channel sets become ranges", "[models2][gdtf]") {
+    using RT = DmxShutterAbility::RangeType;
+    Gdtf g;
+    std::string sets = Set("Closed", "0/1") + Set("Open", "128/1");
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Shutter1", Func("Shutter1", "Shutter", "0/1", "", "", sets))))));
+    Model* m = Convert(g);
+    const auto& r = dynamic_cast<DmxModel*>(m)->GetShutterAbility()->GetRanges();
+    REQUIRE(r.size() == 2);
+    CHECK(r[0].type == (int)RT::Closed);
+    CHECK(r[0].dmx_max == 127);
+    CHECK(r[1].type == (int)RT::Open);
+    CHECK(r[1].dmx_min == 128);
+    CHECK(r[1].dmx_max == 255);
+    delete m;
+}
+
+TEST_CASE("GDTF shutter channel without functions keeps the plain threshold", "[models2][gdtf]") {
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Shutter1")))));
+    Model* m = Convert(g);
+    auto* sh = dynamic_cast<DmxModel*>(m)->GetShutterAbility();
+    CHECK(sh->GetShutterChannel() == 2);
+    CHECK(sh->GetRanges().empty());
+    delete m;
+}
+
+TEST_CASE("GDTF dimmer, zoom, iris, focus and frost are mapped", "[models2][gdtf]") {
+    using F = DmxOpticsAbility::Feature;
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + Chan("3", "Dimmer") +
+                                         Chan("4,5", "Zoom", Func("Zoom", "Zoom", "0/2", "5", "45")) +
+                                         Chan("6", "Iris", Func("Iris", "Iris", "0/1") + Func("IrisPulseClose", "Pulse", "200/1")) +
+                                         Chan("7", "Focus1") + Chan("8", "Frost1") + Chan("9", "Focus2")))));
+    Model* m = Convert(g);
+    auto* dmx = dynamic_cast<DmxModel*>(m);
+    REQUIRE(dmx->HasDimmerAbility());
+    CHECK(dmx->GetDimmerAbility()->GetDimmerChannel() == 3);
+    REQUIRE(dmx->HasOpticsAbility());
+    auto* o = dmx->GetOpticsAbility();
+    CHECK(o->Get(F::Zoom).coarse == 4);
+    CHECK(o->Get(F::Zoom).fine == 5);
+    CHECK(o->Get(F::Zoom).phys_from == 5.0f);
+    CHECK(o->Get(F::Zoom).phys_to == 45.0f);
+    // the iris travel stops where its pulse function starts
+    CHECK(o->Get(F::Iris).coarse == 6);
+    CHECK(o->Get(F::Iris).dmx_max == 199);
+    CHECK(o->Get(F::Iris).phys_from == 100.0f);
+    // the first focus wins
+    CHECK(o->Get(F::Focus).coarse == 7);
+    CHECK(o->Get(F::Frost).coarse == 8);
+    CHECK(m->GetNodeNames() == "Pan,Tilt,Dimmer,Zoom-1,Zoom-2,Iris,Focus1,Frost1,Focus2");
+    delete m;
 }

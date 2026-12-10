@@ -2,7 +2,8 @@
     "effectName": "Moving Head",
     "summary": "Positions and colours DMX moving-head fixtures: pan and tilt, fanned across fixtures, movement patterns and paths, colour, dimmer and shutter.",
     "clientNotes": [
-        "The effect renders only from E_TEXTCTRL_MH1_Settings .. MH8_Settings: one command string per fixture slot, e.g. \"Pan: 90.0;Tilt: 10.0;PanOffset: 0.0;TiltOffset: 0.0;Groupings: 1.0;Cycles: 1.0;Heads: 1;Shutter: On\" (a slot that is not used is empty). The position, pattern and colour settings are what the panel builds those strings from; the effect does not read them. Easiest: copy the settings of an existing Moving Head effect (getEffect) and change the numbers."
+        "The effect renders only from E_TEXTCTRL_MH1_Settings .. MH8_Settings: one command string per fixture slot, e.g. \"Pan: 90.0;Tilt: 10.0;PanOffset: 0.0;TiltOffset: 0.0;Groupings: 1.0;Cycles: 1.0;Heads: 1;Shutter: On\" (a slot that is not used is empty). The position, pattern and colour settings are what the panel builds those strings from; the effect does not read them. Easiest: copy the settings of an existing Moving Head effect (getEffect) and change the numbers.",
+        "Beam commands in the same string: \"Zoom: 50\", \"Iris: 100\", \"Focus: 40\" and \"Frost: 0\" are percentages (Zoom 0 is the fixture's narrowest beam, Iris 100 fully open), \"Strobe: 8.0\" is a rate in Hz (0 holds the shutter open). Each also takes a value curve as \"Zoom VC: <curve>\" with ';' written as '@'. A head only acts on one its model has a channel (or a Strobe shutter range) for."
     ],
     "properties": [
         {
@@ -200,6 +201,111 @@
             "type": "bool",
             "controlType": "checkbox",
             "default": false
+        },
+        {
+            "id": "MHZoomEnable",
+            "label": "Set Zoom",
+            "description": "Drives the fixture's zoom channel. Needs a Zoom channel on the model.",
+            "type": "bool",
+            "controlType": "checkbox",
+            "default": false
+        },
+        {
+            "id": "MHZoom",
+            "label": "Zoom (%)",
+            "description": "Beam size in percent of the fixture's zoom range: 0 is its narrowest beam, 100 its widest.",
+            "type": "int",
+            "controlType": "slider",
+            "default": 50,
+            "min": 0,
+            "max": 100,
+            "valueCurve": true,
+            "vcMin": 0,
+            "vcMax": 100
+        },
+        {
+            "id": "MHIrisEnable",
+            "label": "Set Iris",
+            "description": "Drives the fixture's iris channel. Needs an Iris channel on the model.",
+            "type": "bool",
+            "controlType": "checkbox",
+            "default": false
+        },
+        {
+            "id": "MHIris",
+            "label": "Iris (% open)",
+            "description": "How far open the iris is: 100 is fully open.",
+            "type": "int",
+            "controlType": "slider",
+            "default": 100,
+            "min": 0,
+            "max": 100,
+            "valueCurve": true,
+            "vcMin": 0,
+            "vcMax": 100
+        },
+        {
+            "id": "MHFocusEnable",
+            "label": "Set Focus",
+            "description": "Drives the fixture's focus channel. Needs a Focus channel on the model.",
+            "type": "bool",
+            "controlType": "checkbox",
+            "default": false
+        },
+        {
+            "id": "MHFocus",
+            "label": "Focus (%)",
+            "description": "Position along the focus travel. The preview is sharpest at the model's Focus Sharp point.",
+            "type": "int",
+            "controlType": "slider",
+            "default": 50,
+            "min": 0,
+            "max": 100,
+            "valueCurve": true,
+            "vcMin": 0,
+            "vcMax": 100
+        },
+        {
+            "id": "MHFrostEnable",
+            "label": "Set Frost",
+            "description": "Drives the fixture's frost channel. Needs a Frost channel on the model.",
+            "type": "bool",
+            "controlType": "checkbox",
+            "default": false
+        },
+        {
+            "id": "MHFrost",
+            "label": "Frost (%)",
+            "description": "Amount of frost: softens and widens the beam.",
+            "type": "int",
+            "controlType": "slider",
+            "default": 0,
+            "min": 0,
+            "max": 100,
+            "valueCurve": true,
+            "vcMin": 0,
+            "vcMax": 100
+        },
+        {
+            "id": "MHStrobeEnable",
+            "label": "Set Strobe",
+            "description": "Writes a strobe rate to the shutter. Needs a Strobe range in the model's Shutter Ranges.",
+            "type": "bool",
+            "controlType": "checkbox",
+            "default": false
+        },
+        {
+            "id": "MHStrobe",
+            "settingPrefix": "SLIDER",
+            "label": "Strobe (Hz)",
+            "description": "Strobe rate in flashes per second, clamped to the fixture's strobe range. 0 holds the shutter open.",
+            "type": "float",
+            "controlType": "slider",
+            "default": 5.0,
+            "min": 0,
+            "max": 500,
+            "divisor": 10,
+            "valueCurve": true
         },
         {
             "id": "MHPatternEnable",
@@ -507,6 +613,21 @@
                     "properties": [
                         "AUTO_SHUTTER",
                         "MHShutterEnable"
+                    ]
+                },
+                {
+                    "label": "Beam",
+                    "properties": [
+                        "MHZoomEnable",
+                        "MHZoom",
+                        "MHIrisEnable",
+                        "MHIris",
+                        "MHFocusEnable",
+                        "MHFocus",
+                        "MHFrostEnable",
+                        "MHFrost",
+                        "MHStrobeEnable",
+                        "MHStrobe"
                     ]
                 },
                 {

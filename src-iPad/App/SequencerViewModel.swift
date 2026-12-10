@@ -4482,6 +4482,21 @@ class SequencerViewModel {
             _ = document.syncMovingHeadShutter(forRow: Int32(rowIndex),
                                                 atIndex: Int32(effectIndex))
         }
+        if Self.isMovingHeadBeamKey(key) {
+            _ = document.syncMovingHeadBeam(forRow: Int32(rowIndex),
+                                             atIndex: Int32(effectIndex))
+        }
+    }
+
+    /// Beam-tab keys: each feature's enable checkbox, slider and value curve.
+    private static func isMovingHeadBeamKey(_ key: String) -> Bool {
+        for name in ["Zoom", "Iris", "Focus", "Frost", "Strobe"] {
+            if key == "E_CHECKBOX_MH\(name)Enable" || key == "E_SLIDER_MH\(name)"
+                || key == "E_VALUECURVE_MH\(name)" {
+                return true
+            }
+        }
+        return false
     }
 
     /// Snapshot the eight `MH<n>_Settings` strings and register an undo

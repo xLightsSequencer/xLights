@@ -60,6 +60,7 @@
 #include "../models/DMX/DmxColorAbilityWheel.h"
 #include "../models/DMX/DmxPresetAbility.h"
 #include "../models/DMX/DmxDimmerAbility.h"
+#include "../models/DMX/DmxOpticsAbility.h"
 #include "../models/DMX/DmxFloodArea.h"
 #include "../models/DMX/DmxFloodlight.h"
 #include "../models/DMX/DmxFountain.h"
@@ -388,6 +389,41 @@ void BaseSerializingVisitor::AddShutterAbilityAttributes(const DmxShutterAbility
     attrs.Add(XmlNodeKeys::DmxShutterChannelAttribute, std::to_string(shutter->GetShutterChannel()));
     attrs.Add(XmlNodeKeys::DmxShutterOpenAttribute,    std::to_string(shutter->GetShutterThreshold()));
     attrs.Add(XmlNodeKeys::DmxShutterOnValueAttribute, std::to_string(shutter->GetShutterOnValue()));
+    int index = 0;
+    for (const auto& r : shutter->GetRanges()) {
+        std::string i = std::to_string(index++);
+        attrs.Add(XmlNodeKeys::DmxShutterRangeTypeAttribute + i, DmxShutterAbility::RangeTypeName((DmxShutterAbility::RangeType)r.type));
+        attrs.Add(XmlNodeKeys::DmxShutterRangeMinAttribute + i, std::to_string(r.dmx_min));
+        attrs.Add(XmlNodeKeys::DmxShutterRangeMaxAttribute + i, std::to_string(r.dmx_max));
+        if (DmxShutterAbility::RangeTypeHasRate((DmxShutterAbility::RangeType)r.type)) {
+            attrs.Add(XmlNodeKeys::DmxShutterRangeFromAttribute + i, FloatToString(r.phys_from));
+            attrs.Add(XmlNodeKeys::DmxShutterRangeToAttribute + i, FloatToString(r.phys_to));
+        }
+    }
+}
+
+void BaseSerializingVisitor::AddOpticsAbilityAttributes(const DmxOpticsAbility* optics, AttrCollector& attrs) {
+    for (int f = 0; f < DmxOpticsAbility::FEATURE_COUNT; ++f) {
+        const auto feature = (DmxOpticsAbility::Feature)f;
+        const DmxLinearChannel& c = optics->Get(feature);
+        if (!c.IsSet()) {
+            continue;
+        }
+        const std::string base = std::string("Dmx") + DmxOpticsAbility::FeatureName(feature);
+        attrs.Add(base + XmlNodeKeys::DmxOpticsChannelSuffix, std::to_string(c.coarse));
+        if (c.fine > 0) {
+            attrs.Add(base + XmlNodeKeys::DmxOpticsFineChannelSuffix, std::to_string(c.fine));
+        }
+        attrs.Add(base + XmlNodeKeys::DmxOpticsDmxMinSuffix, std::to_string(c.dmx_min));
+        attrs.Add(base + XmlNodeKeys::DmxOpticsDmxMaxSuffix, std::to_string(c.dmx_max));
+        if (feature != DmxOpticsAbility::Feature::Focus) {
+            attrs.Add(base + XmlNodeKeys::DmxOpticsFromSuffix, FloatToString(c.phys_from));
+            attrs.Add(base + XmlNodeKeys::DmxOpticsToSuffix, FloatToString(c.phys_to));
+        }
+    }
+    if (optics->Get(DmxOpticsAbility::Feature::Focus).IsSet()) {
+        attrs.Add(XmlNodeKeys::DmxFocusSharpAttribute, FloatToString(optics->GetFocusSharp()));
+    }
 }
 
 void BaseSerializingVisitor::AddDimmerAbilityAttributes(const DmxDimmerAbility* dimmer, AttrCollector& attrs) {
@@ -410,6 +446,9 @@ void BaseSerializingVisitor::AddDmxModelAttributes(const DmxModel& dmx_model, At
     }
     if (dmx_model.HasDimmerAbility()) {
         AddDimmerAbilityAttributes(dmx_model.GetDimmerAbility(), attrs);
+    }
+    if (dmx_model.HasOpticsAbility()) {
+        AddOpticsAbilityAttributes(dmx_model.GetOpticsAbility(), attrs);
     }
     AddBoxedScreenLocationAttributes(dmx_model, attrs);
 }

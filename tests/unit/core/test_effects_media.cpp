@@ -31,6 +31,7 @@
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
+#include "models/DMX/DmxShutterAbility.h"
 #include "models/DMX/DmxServo.h"
 #include "models/DMX/DmxServo3D.h"
 #include "models/DMX/DmxSkull.h"
@@ -1453,6 +1454,140 @@ TEST_CASE("Moving head colour wheel picks wheel slots and pulses the shutter", "
     CHECK(fp.ch(0, 9) == 5);
     CHECK(fp.ch(1, 9) == 5);
     CHECK(fp.ch(0, 11) == 0);
+}
+
+namespace {
+// Pan/tilt on 1-4, RGB 5-7, dimmer 8, shutter 9 (closed 0-9, open 10-19, 1-20 Hz strobe 20-199),
+// zoom 10 + fine 11, iris 12, focus 13, frost 14.
+std::string BeamHead(const std::string& extra = "") {
+    return Dmx("MH", "DmxMovingHead",
+               "DmxChannelCount=\"16\" DmxFixture=\"MH1\" DmxColorType=\"0\" DmxRedChannel=\"5\" DmxGreenChannel=\"6\" DmxBlueChannel=\"7\" MhDimmerChannel=\"8\" "
+               "DmxShutterChannel=\"9\" "
+               "DmxShutterRangeType0=\"Closed\" DmxShutterRangeMin0=\"0\" DmxShutterRangeMax0=\"9\" "
+               "DmxShutterRangeType1=\"Open\" DmxShutterRangeMin1=\"10\" DmxShutterRangeMax1=\"19\" "
+               "DmxShutterRangeType2=\"Strobe\" DmxShutterRangeMin2=\"20\" DmxShutterRangeMax2=\"199\" DmxShutterRangeFrom2=\"1\" DmxShutterRangeTo2=\"20\" "
+               "DmxZoomChannel=\"10\" DmxZoomFineChannel=\"11\" DmxIrisChannel=\"12\" DmxFocusChannel=\"13\" DmxFrostChannel=\"14\" " + extra,
+               kMhChildren);
+}
+} // namespace
+
+TEST_CASE("Moving head zoom, iris, focus and frost write their channels", "[effects][media]") {
+    Fx f(BeamHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Zoom: 100;Iris: 50;Focus: 25;Frost: 0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(fr.ch(i, 10) == 255); // widest zoom, 16 bit
+        CHECK(fr.ch(i, 11) == 255);
+        CHECK(fr.ch(i, 12) == 142); // 50% open on a 100 -> 10 iris
+        CHECK(fr.ch(i, 13) == 64);
+        CHECK(fr.ch(i, 14) == 0);
+    }
+    // a feature the effect doesn't set is left alone
+    Effect* only = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Zoom: 0;Heads: 1" } });
+    Frames fo = f.RunDmx(only, { 0 });
+    CHECK(fo.ch(0, 10) == 0);
+    CHECK(fo.ch(0, 11) == 0);
+    CHECK(fo.ch(0, 12) == 0);
+    CHECK(fo.lit(0) == 0);
+}
+
+TEST_CASE("Moving head zoom value curve sweeps the beam", "[effects][media]") {
+    Fx f(BeamHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings",
+        "Zoom VC: Active=TRUE|Id=ID_VALUECURVE_MHZoom|Type=Ramp|Min=0.00|Max=100.00|P1=0.00|P2=100.00|;Heads: 1" } });
+    Frames fr = f.RunDmx(e, Range(0, 19));
+    CHECK(fr.ch(0, 10) <= 10);
+    CHECK(fr.ch(19, 10) >= 240);
+    for (size_t i = 1; i < fr.f.size(); ++i) {
+        CHECK(fr.ch(i, 10) * 256 + fr.ch(i, 11) >= fr.ch(i - 1, 10) * 256 + fr.ch(i - 1, 11));
+    }
+}
+
+TEST_CASE("Moving head strobe rate picks a value in the strobe range", "[effects][media]") {
+    Fx f(BeamHead());
+    auto* mh = dynamic_cast<DmxMovingHead*>(f.model);
+    REQUIRE(mh != nullptr);
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Strobe: 10.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    CHECK(fr.ch(0, 9) == mh->GetShutterAbility()->GetStrobeValue(10.0f));
+    CHECK(fr.ch(0, 9) == 105);
+    CHECK(fr.ch(1, 9) == 105);
+    // 0 Hz holds the shutter open
+    Effect* open = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Strobe: 0.0;Heads: 1" } });
+    CHECK(f.RunDmx(open, { 0 }).ch(0, 9) == 10);
+    // a strobe value curve can ramp from open into a strobe
+    Effect* vc = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings",
+        "Strobe VC: Active=TRUE|Id=ID_VALUECURVE_MHStrobe|Type=Ramp|Min=0.00|Max=500.00|P1=0.00|P2=500.00|;Heads: 1" } });
+    Frames fv = f.RunDmx(vc, { 0, 4, 19 }); // 0 Hz, about 10 Hz, past the fixture's 20 Hz
+    CHECK(fv.ch(0, 9) == 10);
+    CHECK(fv.ch(1, 9) >= 20);
+    CHECK(fv.ch(1, 9) < 199);
+    CHECK(fv.ch(2, 9) == 199); // faster than the fixture goes: its fastest
+    // Strobe wins over Shutter: On
+    Effect* both = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Shutter: On;Strobe: 20.0;Heads: 1" } });
+    CHECK(f.RunDmx(both, { 0 }).ch(0, 9) == 199);
+}
+
+TEST_CASE("Moving head Shutter On uses the first Open range without an On Value", "[effects][media]") {
+    Fx f(BeamHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Shutter: On;Heads: 1" } });
+    CHECK(f.RunDmx(e, { 0 }).ch(0, 9) == 10);
+}
+
+TEST_CASE("Moving head strobe on a model without strobe ranges does nothing", "[effects][media]") {
+    Fx f(MovingHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Shutter: On;Strobe: 10.0;Heads: 1" } });
+    // Shutter: On is still honoured
+    CHECK(f.RunDmx(e, { 0 }).ch(0, 9) == 200);
+    auto warnings = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    bool found = false;
+    for (const auto& w : warnings) {
+        if (w.find("no Strobe shutter range") != std::string::npos) found = true;
+    }
+    CHECK(found);
+}
+
+TEST_CASE("Moving head check flags beam features the model lacks", "[effects][media]") {
+    Fx f(MovingHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Zoom: 50;Frost VC: Active=TRUE|Id=ID_VALUECURVE_MHFrost|Type=Flat|Min=0.00|Max=100.00|P1=20.00|;Heads: 1" } });
+    auto warnings = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    int zoom = 0, frost = 0, iris = 0;
+    for (const auto& w : warnings) {
+        if (w.find("sets Zoom") != std::string::npos) ++zoom;
+        if (w.find("sets Frost") != std::string::npos) ++frost;
+        if (w.find("sets Iris") != std::string::npos) ++iris;
+    }
+    CHECK(zoom == 1);
+    CHECK(frost == 1);
+    CHECK(iris == 0);
+
+    // a model that has them gets no warning
+    Fx g(BeamHead());
+    Effect* ok = g.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Zoom: 50;Strobe: 5;Heads: 1" } });
+    CHECK(g.Get("Moving Head")->CheckEffectSettings(ok->GetSettings(), nullptr, g.model, ok, false).empty());
+}
+
+TEST_CASE("Moving head effect settings override the model's fixed channel values", "[effects][media]") {
+    Fx f(BeamHead("DmxPresetChannel0=\"12\" DmxPresetValue0=\"33\""));
+    Effect* none = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Pan: 0.0;Heads: 1" } });
+    CHECK(f.RunDmx(none, { 0 }).ch(0, 12) == 33);
+    Effect* iris = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Iris: 100;Heads: 1" } });
+    CHECK(f.RunDmx(iris, { 0 }).ch(0, 12) == 0);
+}
+
+// The basic moving head's fixed Shutter On Value used to be applied after the
+// effect, so it overwrote Auto Shutter's pulse (and would overwrite a strobe).
+TEST_CASE("Basic moving head auto shutter is not overwritten by the On Value", "[effects][media]") {
+    Fx f(Dmx("MH", "DmxMovingHead",
+             "DmxChannelCount=\"20\" DmxFixture=\"MH1\" DmxColorType=\"1\" DmxColorWheelChannel=\"9\" DmxDimmerChannel=\"10\" DmxColorWheelDelay=\"100\" "
+             "DmxColorWheelDMX0=\"5\" DmxColorWheelColor0=\"#FF0000\" DmxColorWheelDMX1=\"15\" DmxColorWheelColor1=\"#00FF00\" DmxColorWheelDMX2=\"25\" DmxColorWheelColor2=\"#0000FF\" "
+             "DmxShutterChannel=\"11\" DmxShutterOnValue=\"255\"",
+             kMhChildren));
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Wheel: 0.3333333,1.0,1.0,0.6666667,1.0,1.0;AutoShutter: On;Heads: 1" } });
+    Frames fr = f.RunDmx(e, Range(0, 19));
+    CHECK(fr.ch(0, 11) == 0);
+    CHECK(fr.ch(10, 11) < 128);
+    CHECK(fr.ch(19, 11) == 255);
 }
 
 TEST_CASE("Moving head pattern moves the head and repeats per cycle", "[effects][media]") {

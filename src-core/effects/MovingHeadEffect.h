@@ -26,6 +26,12 @@
 #define MOVING_HEAD_SCALE_MAX 100
 #define MOVING_HEAD_PATTERN_ROTATION_MIN 0
 #define MOVING_HEAD_PATTERN_ROTATION_MAX 360
+// Zoom/Iris/Focus/Frost are percentages, Strobe is Hz with one decimal
+#define MOVING_HEAD_OPTICS_MIN 0
+#define MOVING_HEAD_OPTICS_MAX 100
+#define MOVING_HEAD_STROBE_MIN 0
+#define MOVING_HEAD_STROBE_MAX 500
+#define MOVING_HEAD_STROBE_DIVISOR 10
 
 class DmxMotor;
 class DmxColorAbility;
@@ -93,6 +99,10 @@ public:
             return MOVING_HEAD_TIME_MIN;
         if (name == "E_VALUECURVE_MHPathScale")
             return MOVING_HEAD_SCALE_MIN;
+        if (IsOpticsVC(name))
+            return MOVING_HEAD_OPTICS_MIN;
+        if (name == "E_VALUECURVE_MHStrobe")
+            return MOVING_HEAD_STROBE_MIN;
         return RenderableEffect::GetSettingVCMin(name);
     }
     virtual double GetSettingVCMax(const std::string& name) const override
@@ -115,6 +125,10 @@ public:
             return MOVING_HEAD_TIME_MAX;
         if (name == "E_VALUECURVE_MHPathScale")
             return MOVING_HEAD_SCALE_MAX;
+        if (IsOpticsVC(name))
+            return MOVING_HEAD_OPTICS_MAX;
+        if (name == "E_VALUECURVE_MHStrobe")
+            return MOVING_HEAD_STROBE_MAX;
         return RenderableEffect::GetSettingVCMax(name);
     }
     virtual int GetSettingVCDivisor(const std::string& name) const override
@@ -135,7 +149,16 @@ public:
             return MOVING_HEAD_DIVISOR;
         if (name == "E_VALUECURVE_MHPathScale")
             return MOVING_HEAD_DIVISOR;
+        if (name == "E_VALUECURVE_MHStrobe")
+            return MOVING_HEAD_STROBE_DIVISOR;
         return RenderableEffect::GetSettingVCDivisor(name);
+    }
+
+    // Index of the DmxOpticsAbility feature a command ("Zoom", "Iris VC"...) sets, or -1.
+    static int OpticsFeatureForCommand(const std::string& cmd);
+    static bool IsOpticsVC(const std::string& name)
+    {
+        return name == "E_VALUECURVE_MHZoom" || name == "E_VALUECURVE_MHIris" || name == "E_VALUECURVE_MHFocus" || name == "E_VALUECURVE_MHFrost";
     }
 
 public:

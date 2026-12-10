@@ -749,6 +749,9 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\models\DMX\DmxPresetAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxServo.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxServo3D.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxBeamRenderer.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxChannelRange.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxOpticsAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxShutterAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxSkull.cpp" />
     <ClCompile Include="..\src-core\models\DMX\Mesh.cpp" />
@@ -1509,6 +1512,9 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\models\DMX\DmxPresetAbility.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxServo.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxServo3D.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxBeamRenderer.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelRange.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxOpticsAbility.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxShutterAbility.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxSkull.h" />
     <ClInclude Include="..\src-core\models\DMX\Mesh.h" />
