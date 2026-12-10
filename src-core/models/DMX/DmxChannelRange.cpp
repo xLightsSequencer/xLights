@@ -53,16 +53,29 @@ const DmxChannelRange* DmxChannelRange::FindType(const std::vector<DmxChannelRan
     return nullptr;
 }
 
-DmxRotationState DmxRotationStateFor(const std::vector<DmxChannelRange>& rotations, int value)
+namespace {
+// A range's 16 bit span: from dmx_min.0 to dmx_max.255.
+int Span16(const DmxChannelRange& r)
+{
+    return std::max(1, (r.dmx_max + 1 - r.dmx_min) * 256 - 1);
+}
+}
+
+DmxRotationState DmxRotationStateFor(const std::vector<DmxChannelRange>& rotations, int value, int fine)
 {
     DmxRotationState st;
     if (const DmxChannelRange* r = DmxChannelRange::Find(rotations, value); r != nullptr) {
+        float phys = r->PhysicalAt(value);
+        if (fine >= 0) {
+            float f = std::clamp((float)(value * 256 + fine - r->dmx_min * 256) / (float)Span16(*r), 0.0f, 1.0f);
+            phys = r->phys_from + f * (r->phys_to - r->phys_from);
+        }
         switch ((DmxRotationType)r->type) {
         case DmxRotationType::Index:
-            st.index_deg = r->PhysicalAt(value);
+            st.index_deg = phys;
             break;
         case DmxRotationType::Spin:
-            st.spin_rpm = r->PhysicalAt(value);
+            st.spin_rpm = phys;
             st.spinning = st.spin_rpm != 0.0f;
             break;
         case DmxRotationType::Stop:
@@ -84,14 +97,18 @@ void DmxAdvanceRotation(float& angle, const DmxRotationState& state, uint32_t de
     }
 }
 
-int DmxRotationValue(const std::vector<DmxChannelRange>& rotations, float rpm)
+namespace {
+// The range DmxRotationValue uses for `rpm`, and the physical value to aim for in it.
+const DmxChannelRange* RotationRangeFor(const std::vector<DmxChannelRange>& rotations, float rpm, float& phys)
 {
+    phys = rpm;
     if (rpm == 0.0f) {
         if (const auto* r = DmxChannelRange::FindType(rotations, (int)DmxRotationType::Index); r != nullptr) {
-            return r->DmxFor(0.0f);
+            phys = 0.0f;
+            return r;
         }
         if (const auto* r = DmxChannelRange::FindType(rotations, (int)DmxRotationType::Stop); r != nullptr) {
-            return r->dmx_min;
+            return r;
         }
     }
     const DmxChannelRange* best = nullptr;
@@ -103,7 +120,7 @@ int DmxRotationValue(const std::vector<DmxChannelRange>& rotations, float rpm)
         float lo = std::min(r.phys_from, r.phys_to);
         float hi = std::max(r.phys_from, r.phys_to);
         if (rpm >= lo && rpm <= hi) {
-            return r.DmxFor(rpm);
+            return &r;
         }
         bool same_way = (rpm > 0.0f && hi > 0.0f) || (rpm < 0.0f && lo < 0.0f) || rpm == 0.0f;
         if (!same_way) {
@@ -115,7 +132,32 @@ int DmxRotationValue(const std::vector<DmxChannelRange>& rotations, float rpm)
             best_miss = miss;
         }
     }
-    return best != nullptr ? best->DmxFor(rpm) : -1;
+    return best;
+}
+}
+
+int DmxRotationValue(const std::vector<DmxChannelRange>& rotations, float rpm)
+{
+    float phys = 0.0f;
+    const DmxChannelRange* r = RotationRangeFor(rotations, rpm, phys);
+    if (r == nullptr) {
+        return -1;
+    }
+    return r->type == (int)DmxRotationType::Stop ? r->dmx_min : r->DmxFor(phys);
+}
+
+int DmxRotationValue16(const std::vector<DmxChannelRange>& rotations, float rpm)
+{
+    float phys = 0.0f;
+    const DmxChannelRange* r = RotationRangeFor(rotations, rpm, phys);
+    if (r == nullptr) {
+        return -1;
+    }
+    if (r->type == (int)DmxRotationType::Stop || r->phys_to == r->phys_from) {
+        return r->dmx_min * 256;
+    }
+    float f = std::clamp((phys - r->phys_from) / (r->phys_to - r->phys_from), 0.0f, 1.0f);
+    return r->dmx_min * 256 + (int)std::lround(f * (float)Span16(*r));
 }
 
 const char* DmxRotationTypeName(DmxRotationType t)

@@ -16,14 +16,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that zooms, softens and strobes, the Moving Head effect has a Beam tab to
                                  drive them, and GDTF import maps them (plus the dimmer)
     -enh (dkulp)                 DMX moving heads: up to two gobo wheels with named slots, builtin gobo images
-                                 or image files, shake and index/spin rotation ranges. The preview projects
-                                 the gobo into the beam, the Moving Head effect picks, rotates and shakes it,
-                                 and GDTF import maps the wheels with their gobo images
+                                 or image files (including SVG), shake and index/spin rotation ranges (16 bit
+                                 with a fine channel). The preview projects the gobo into the beam, the Moving
+                                 Head effect picks, rotates and shakes it, and GDTF import maps the wheels with
+                                 their gobo images
     -enh (dkulp)                 DMX moving heads: prisms (slots with a facet count, ring or linear, and
                                  index/spin rotation) and colour wheel split colours and scroll ranges. The
-                                 preview fans the beam into facets and splits or scrolls the wheel colours,
-                                 the Moving Head effect picks and rotates the prism and scrolls the wheel,
-                                 and GDTF import maps prism and colour wheels
+                                 preview (3D and the flat top/side views) fans the beam into facets and splits
+                                 or scrolls the wheel colours, the Moving Head effect picks and rotates the
+                                 prism and scrolls the wheel, and GDTF import maps prism and colour wheels
     -bug (dkulp)                 DMX moving heads: overlapping preview beams hid each other; beams now add
                                  together like light
     -bug (dkulp)                 DMX moving heads and floods: a negative Shutter Open Threshold (open below

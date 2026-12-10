@@ -197,6 +197,33 @@ TEST_CASE("A gobo image file's brightness is how much light passes", "[dmx][gobo
     CHECK(DmxGoboImages::Get(dir.File("missing.png")) == nullptr);
 }
 
+TEST_CASE("An SVG gobo is drawn into a square mask", "[dmx][gobo]") {
+    TempDir dir;
+    // a wide drawing: a white circle and a black square, centred in the mask
+    std::string path = dir.Write("logo.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"50\">"
+        "<circle cx=\"30\" cy=\"25\" r=\"15\" fill=\"#FFFFFF\"/>"
+        "<rect x=\"60\" y=\"15\" width=\"20\" height=\"20\" fill=\"#000000\"/></svg>");
+    DmxGoboImages::ClearCache();
+    auto img = DmxGoboImages::Get(path);
+    REQUIRE(img != nullptr);
+    CHECK(img->GetWidth() == img->GetHeight());
+    // the circle (u 0.15-0.45) lets light through; the black square doesn't
+    CHECK(DmxGoboImages::SampleAlpha(*img, 0.3f, 0.5f) == Approx(1.0f));
+    CHECK(DmxGoboImages::SampleAlpha(*img, 0.7f, 0.5f) == Approx(0.0f));
+    // outside the drawing (it fills only the middle half top to bottom) is dark
+    CHECK(DmxGoboImages::SampleAlpha(*img, 0.3f, 0.1f) == Approx(0.0f));
+    CHECK(DmxGoboImages::SampleAlpha(*img, 0.3f, 0.9f) == Approx(0.0f));
+    // the extension is matched without regard to case
+    std::string upper = dir.Write("LOGO2.SVG", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">"
+                                               "<rect width=\"10\" height=\"10\" fill=\"#FFFFFF\"/></svg>");
+    auto all = DmxGoboImages::Get(upper);
+    REQUIRE(all != nullptr);
+    CHECK(DmxGoboImages::SampleAlpha(*all, 0.5f, 0.5f) == Approx(1.0f));
+    // not an SVG at all
+    CHECK(DmxGoboImages::Get(dir.Write("bad.svg", "not svg")) == nullptr);
+}
+
 // --- wheel state -------------------------------------------------------------
 
 TEST_CASE("Gobo wheel channel values select slots and shakes", "[dmx][gobo]") {

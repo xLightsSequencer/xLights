@@ -213,6 +213,8 @@ public:
 protected:
     void WriteCmdToPixel(DmxMotor* motor, int value, RenderBuffer& buffer);
     void WriteDMXValue(int channel, int value, RenderBuffer& buffer);
+    // A rotation channel: 16 bits over coarse and fine when there is a fine channel.
+    void WriteRotation(int coarse, int fine, int value8, int value16, RenderBuffer& buffer);
     static std::list<const Model*> GetModels(const Model* model);
     void UpdateFixturePositions(const Model* cls){};//missing function body
     void RenderMovingHeads(const Model* model_info, const SettingsMap& SettingsMap, RenderBuffer& buffer);

@@ -70,6 +70,8 @@ public:
     [[nodiscard]] int SlotValue(int slot) const;
     // Rotation channel value for `rpm`, -1 if the prism can't do it.
     [[nodiscard]] int RotationValue(float rpm) const;
+    // The same as 16 bits (coarse << 8 | fine), for a prism with a fine rotation channel.
+    [[nodiscard]] int RotationValue16(float rpm) const;
 
     void SetNodeNames(std::vector<std::string>& names) const;
     [[nodiscard]] std::list<std::string> CheckModelSettings(const Model* m, int node_count) const;

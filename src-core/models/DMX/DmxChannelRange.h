@@ -56,14 +56,17 @@ struct DmxRotationState {
     float index_deg = 0.0f;
 };
 
-// What a rotation channel holding `value` is doing.
-[[nodiscard]] DmxRotationState DmxRotationStateFor(const std::vector<DmxChannelRange>& rotations, int value);
+// What a rotation channel holding `value` is doing. With a fine channel
+// (`fine` >= 0) the position within the range is read to 16 bits.
+[[nodiscard]] DmxRotationState DmxRotationStateFor(const std::vector<DmxChannelRange>& rotations, int value, int fine = -1);
 // Advances `angle` (degrees, kept between frames) by `delta_ms` of spin, or sets
 // it to the index angle. Long gaps (a seek, the first draw) don't jump it.
 void DmxAdvanceRotation(float& angle, const DmxRotationState& state, uint32_t delta_ms);
 // Channel value for `rpm` (0 = stopped / indexed to 0 degrees): the spin range
 // holding it, else the closest one turning the same way; -1 if none can.
 [[nodiscard]] int DmxRotationValue(const std::vector<DmxChannelRange>& rotations, float rpm);
+// The same as a 16 bit coarse << 8 | fine value, -1 if none can.
+[[nodiscard]] int DmxRotationValue16(const std::vector<DmxChannelRange>& rotations, float rpm);
 [[nodiscard]] const char* DmxRotationTypeName(DmxRotationType t);
 [[nodiscard]] int DmxRotationTypeFromName(const std::string& name);
 

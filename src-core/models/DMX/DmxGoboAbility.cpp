@@ -30,7 +30,7 @@ bool DmxGoboAbility::HasAny() const
     return false;
 }
 
-DmxGoboWheelState DmxGoboAbility::StateForValues(const DmxGoboWheel& wheel, int slot_value, int rotation_value)
+DmxGoboWheelState DmxGoboAbility::StateForValues(const DmxGoboWheel& wheel, int slot_value, int rotation_value, int rotation_fine)
 {
     DmxGoboWheelState st;
     for (size_t i = 0; i < wheel.slots.size(); ++i) {
@@ -46,7 +46,7 @@ DmxGoboWheelState DmxGoboAbility::StateForValues(const DmxGoboWheel& wheel, int 
         }
     }
     if (wheel.rotation_channel > 0) {
-        DmxRotationState rot = DmxRotationStateFor(wheel.rotations, rotation_value);
+        DmxRotationState rot = DmxRotationStateFor(wheel.rotations, rotation_value, rotation_fine);
         st.spinning = rot.spinning;
         st.spin_rpm = rot.spin_rpm;
         st.index_deg = rot.index_deg;
@@ -60,7 +60,8 @@ DmxGoboWheelState DmxGoboAbility::GetWheelState(const std::vector<NodeBaseClassP
     if (!wheel.IsSet()) {
         return {};
     }
-    return StateForValues(wheel, DmxChannelByte(nodes, wheel.channel), DmxChannelByte(nodes, wheel.rotation_channel));
+    return StateForValues(wheel, DmxChannelByte(nodes, wheel.channel), DmxChannelByte(nodes, wheel.rotation_channel),
+                          wheel.rotation_fine > 0 ? DmxChannelByte(nodes, wheel.rotation_fine) : -1);
 }
 
 float DmxGoboAbility::AdvanceAngle(float& angle, const DmxGoboWheelState& state, uint32_t delta_ms, uint32_t ms)
@@ -160,6 +161,15 @@ int DmxGoboAbility::RotationValue(int w, float rpm) const
         return -1;
     }
     return DmxRotationValue(wheel.rotations, rpm);
+}
+
+int DmxGoboAbility::RotationValue16(int w, float rpm) const
+{
+    const auto& wheel = wheels[w];
+    if (wheel.rotation_channel <= 0) {
+        return -1;
+    }
+    return DmxRotationValue16(wheel.rotations, rpm);
 }
 
 void DmxGoboAbility::SetNodeNames(std::vector<std::string>& names) const

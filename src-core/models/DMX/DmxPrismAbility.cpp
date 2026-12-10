@@ -40,7 +40,8 @@ DmxPrismState DmxPrismAbility::GetState(const std::vector<NodeBaseClassPtr>& nod
         st.linear = prism.slots[slot].linear;
     }
     if (prism.rotation_channel > 0) {
-        DmxAdvanceRotation(angle, DmxRotationStateFor(prism.rotations, DmxChannelByte(nodes, prism.rotation_channel)), delta_ms);
+        int fine = prism.rotation_fine > 0 ? DmxChannelByte(nodes, prism.rotation_fine) : -1;
+        DmxAdvanceRotation(angle, DmxRotationStateFor(prism.rotations, DmxChannelByte(nodes, prism.rotation_channel), fine), delta_ms);
     } else {
         angle = 0.0f;
     }
@@ -90,6 +91,14 @@ int DmxPrismAbility::RotationValue(float rpm) const
         return -1;
     }
     return DmxRotationValue(prism.rotations, rpm);
+}
+
+int DmxPrismAbility::RotationValue16(float rpm) const
+{
+    if (prism.rotation_channel <= 0) {
+        return -1;
+    }
+    return DmxRotationValue16(prism.rotations, rpm);
 }
 
 void DmxPrismAbility::SetNodeNames(std::vector<std::string>& names) const

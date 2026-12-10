@@ -2252,7 +2252,33 @@ std::string ScrollWheelHead(const std::string& extra = "DmxColorWheelScroll0Min=
                "DmxColorWheelDMX0=\"5\" DmxColorWheelColor0=\"#FF0000\" DmxColorWheelDMX1=\"15\" DmxColorWheelColor1=\"#00FF00\" DmxColorWheelDMX2=\"25\" DmxColorWheelColor2=\"#0000FF\" " + extra,
                kMhChildren);
 }
+// Prism (15) and gobo (18) rotation with fine channels: prism rotation 16+17,
+// gobo rotation 19+20, both 1-60 rpm at 130-191.
+std::string FineRotationHead() {
+    return Dmx("MH", "DmxMovingHeadAdv",
+               "DmxChannelCount=\"20\" DmxFixture=\"MH1\" DmxColorType=\"0\" DmxRedChannel=\"5\" DmxGreenChannel=\"6\" DmxBlueChannel=\"7\" "
+               "DmxPrismChannel=\"15\" DmxPrismSlot0Name=\"3 Facet\" DmxPrismSlot0Facets=\"3\" DmxPrismSlot0Min=\"0\" DmxPrismSlot0Max=\"255\" "
+               "DmxPrismRotationChannel=\"16\" DmxPrismRotationFineChannel=\"17\" "
+               "DmxPrismRotation0Type=\"Spin\" DmxPrismRotation0Min=\"130\" DmxPrismRotation0Max=\"191\" DmxPrismRotation0From=\"1\" DmxPrismRotation0To=\"60\" "
+               "DmxGobo1Channel=\"18\" DmxGobo1Slot0Name=\"Dots\" DmxGobo1Slot0Image=\"builtin:Dots\" DmxGobo1Slot0Min=\"0\" DmxGobo1Slot0Max=\"255\" "
+               "DmxGobo1RotationChannel=\"19\" DmxGobo1RotationFineChannel=\"20\" "
+               "DmxGobo1Rotation0Type=\"Spin\" DmxGobo1Rotation0Min=\"130\" DmxGobo1Rotation0Max=\"191\" DmxGobo1Rotation0From=\"1\" DmxGobo1Rotation0To=\"60\" ",
+               kMhChildren);
+}
 } // namespace
+
+TEST_CASE("Moving head rotation commands use fine rotation channels", "[effects][media]") {
+    Fx f(FineRotationHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: 3 Facet;PrismRotate: 30.0;Gobo1: Dots;Gobo1Rotate: 30.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0 });
+    // 30 rpm is 29/59 of the way through 130.0-191.255
+    const int want = 130 * 256 + (int)std::lround(29.0 / 59.0 * (62 * 256 - 1));
+    CHECK(fr.ch(0, 16) == want >> 8);
+    CHECK(fr.ch(0, 17) == (want & 0xFF));
+    CHECK(fr.ch(0, 17) != 0);
+    CHECK(fr.ch(0, 19) == want >> 8);
+    CHECK(fr.ch(0, 20) == (want & 0xFF));
+}
 
 TEST_CASE("Moving head prism commands select and rotate the prism", "[effects][media]") {
     Fx f(PrismHeadXml());

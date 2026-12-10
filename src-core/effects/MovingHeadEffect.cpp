@@ -736,11 +736,8 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
                         }
                     }
                     if (has_gobo_rotate[w]) {
-                        int v = ga->RotationValue(w, gobo_rotate[w]);
-                        if (v >= 0) {
-                            WriteDMXValue(wheel.rotation_channel, v, buffer);
-                            WriteDMXValue(wheel.rotation_fine, 0, buffer);
-                        }
+                        WriteRotation(wheel.rotation_channel, wheel.rotation_fine,
+                                      ga->RotationValue(w, gobo_rotate[w]), ga->RotationValue16(w, gobo_rotate[w]), buffer);
                     }
                 }
             }
@@ -754,11 +751,8 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
                     }
                 }
                 if (has_prism_rotate) {
-                    int v = pa->RotationValue(prism_rotate);
-                    if (v >= 0) {
-                        WriteDMXValue(pa->Get().rotation_channel, v, buffer);
-                        WriteDMXValue(pa->Get().rotation_fine, 0, buffer);
-                    }
+                    WriteRotation(pa->Get().rotation_channel, pa->Get().rotation_fine,
+                                  pa->RotationValue(prism_rotate), pa->RotationValue16(prism_rotate), buffer);
                 }
             }
 
@@ -791,6 +785,16 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
                 }
             }
         }
+    }
+}
+
+void MovingHeadEffect::WriteRotation(int coarse, int fine, int value8, int value16, RenderBuffer& buffer)
+{
+    if (fine > 0 && value16 >= 0) {
+        WriteDMXValue(coarse, value16 >> 8, buffer);
+        WriteDMXValue(fine, value16 & 0xFF, buffer);
+    } else if (value8 >= 0) {
+        WriteDMXValue(coarse, value8, buffer);
     }
 }
 

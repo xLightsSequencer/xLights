@@ -79,7 +79,7 @@ void AddCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, 
 
 void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, float angle, float softness,
                  const GoboMask& mask, const std::function<glm::vec3(const glm::vec3&)>& xform,
-                 int disc_rings, int disc_sectors)
+                 int disc_rings, int disc_sectors, bool project)
 {
     const int rings = std::max(2, disc_rings);
     const int sectors = std::max(3, disc_sectors);
@@ -140,6 +140,9 @@ void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float leng
         }
     }
 
+    if (!project) {
+        return;
+    }
     // the pattern where the beam lands
     auto disc_color = [&](int r, int s) {
         xlColor c(color);
@@ -215,10 +218,11 @@ void AddBeam(xlVertexColorAccumulator* vac, const xlColor& color, float length, 
             // soft so it doesn't alias
             const float boundary = 1.0f - 2.0f * look.split;
             auto first = [&](float x) { return std::clamp((boundary - x) / 0.1f + 0.5f, 0.0f, 1.0f); };
+            const bool project = (bool)look.gobo;
             AddGoboCone(vac, base, length, angle, softness,
-                        [&](float x, float y) { return first(x) * (look.gobo ? look.gobo(x, y) : 1.0f); }, fx, rings, sectors);
+                        [&](float x, float y) { return first(x) * (look.gobo ? look.gobo(x, y) : 1.0f); }, fx, rings, sectors, project);
             AddGoboCone(vac, second, length, angle, softness,
-                        [&](float x, float y) { return (1.0f - first(x)) * (look.gobo ? look.gobo(x, y) : 1.0f); }, fx, rings, sectors);
+                        [&](float x, float y) { return (1.0f - first(x)) * (look.gobo ? look.gobo(x, y) : 1.0f); }, fx, rings, sectors, project);
         } else if (look.gobo) {
             AddGoboCone(vac, base, length, angle, softness, look.gobo, fx, rings, sectors);
         } else {
@@ -259,6 +263,88 @@ void AddFan(xlVertexColorAccumulator* vac, const xlColor& color, float length, f
         vac->AddVertex(0, 0, 0, apex_color);
         vac->AddVertex(std::cos(a1) * length, std::sin(a1) * length, 0, end_color);
         vac->AddVertex(std::cos(a2) * length, std::sin(a2) * length, 0, end_color);
+    }
+}
+
+void AddFlatBeam(xlVertexColorAccumulator* vac, const xlColor& color, float length, float direction, float angle,
+                 float softness, const BeamLook& look)
+{
+    const bool prism = look.facets >= 2;
+    const bool split = look.split > 0.0f && look.split < 1.0f;
+    if (!prism && !split && !look.gobo) {
+        AddFan(vac, look.split >= 1.0f ? look.split_color : color, length, direction, angle, softness);
+        return;
+    }
+    xlColor base(color);
+    xlColor second(look.split_color);
+    second.alpha = color.alpha;
+    if (prism) {
+        float share = std::min(1.0f, 2.0f / (float)look.facets);
+        base.alpha = (uint8_t)std::lround(color.alpha * share);
+        second.alpha = base.alpha;
+    }
+    if (look.split >= 1.0f) {
+        base = second;
+    }
+
+    // how much of each colour gets out along each slice across the beam
+    float through[FLAT_SLICES];
+    float first_w[FLAT_SLICES];
+    const float boundary = 1.0f - 2.0f * look.split;
+    for (int s = 0; s < FLAT_SLICES; ++s) {
+        const float x = -1.0f + 2.0f * ((float)s + 0.5f) / (float)FLAT_SLICES;
+        first_w[s] = split ? std::clamp((boundary - x) / 0.1f + 0.5f, 0.0f, 1.0f) : 1.0f;
+        through[s] = 1.0f;
+        if (look.gobo) {
+            // seen from the side, the light along a line through the beam adds up
+            constexpr int DEPTH = 8;
+            const float h = std::sqrt(std::max(0.0f, 1.0f - x * x));
+            float sum = 0.0f;
+            for (int d = 0; d < DEPTH; ++d) {
+                sum += look.gobo(x, -h + 2.0f * h * ((float)d + 0.5f) / (float)DEPTH);
+            }
+            through[s] = sum / (float)DEPTH;
+        }
+    }
+
+    float angles[SOFT_LAYERS];
+    const int layers = LayerAngles(angle, softness, angles);
+    const float spread = PrismSpread(angle);
+    const int beams = prism ? look.facets : 1;
+    for (int k = 0; k < beams; ++k) {
+        // a ring of facets seen side on lands spread across the plane; a row
+        // turns out of the plane as the prism rotates
+        float lean = 0.0f;
+        if (prism) {
+            if (look.linear) {
+                lean = spread * (2.0f * (float)k / (float)(look.facets - 1) - 1.0f) * std::cos(Radians(look.prism_deg));
+            } else {
+                lean = spread * std::cos(Radians(look.prism_deg + 360.0f * (float)k / (float)look.facets));
+            }
+        }
+        const float dir = direction + lean;
+        for (int part = 0; part < (split ? 2 : 1); ++part) {
+            const xlColor apex = LayerColor(part == 0 ? base : second, layers);
+            for (int l = 0; l < layers; ++l) {
+                for (int s = 0; s < FLAT_SLICES; ++s) {
+                    float w = through[s] * (part == 0 ? first_w[s] : 1.0f - first_w[s]);
+                    if (w <= 0.002f) {
+                        continue;
+                    }
+                    xlColor c(apex);
+                    c.alpha = (uint8_t)std::lround(apex.alpha * w);
+                    xlColor end(c);
+                    end.alpha = 0;
+                    const float t0 = -1.0f + 2.0f * (float)s / (float)FLAT_SLICES;
+                    const float t1 = t0 + 2.0f / (float)FLAT_SLICES;
+                    const float a1 = Radians(dir + t0 * angles[l] / 2.0f);
+                    const float a2 = Radians(dir + t1 * angles[l] / 2.0f);
+                    vac->AddVertex(0, 0, 0, c);
+                    vac->AddVertex(std::cos(a1) * length, std::sin(a1) * length, 0, end);
+                    vac->AddVertex(std::cos(a2) * length, std::sin(a2) * length, 0, end);
+                }
+            }
+        }
     }
 }
 

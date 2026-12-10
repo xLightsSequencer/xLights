@@ -82,7 +82,8 @@ public:
     [[nodiscard]] bool HasAny() const;
 
     [[nodiscard]] DmxGoboWheelState GetWheelState(const std::vector<NodeBaseClassPtr>& nodes, int w) const;
-    [[nodiscard]] static DmxGoboWheelState StateForValues(const DmxGoboWheel& wheel, int slot_value, int rotation_value);
+    // `rotation_fine` < 0 when the wheel has no fine rotation channel.
+    [[nodiscard]] static DmxGoboWheelState StateForValues(const DmxGoboWheel& wheel, int slot_value, int rotation_value, int rotation_fine = -1);
 
     // The wheel's gobo angle after `delta_ms`: spinning wheels advance from
     // `angle`, indexed wheels jump to their index, and a shake swings around
@@ -100,6 +101,8 @@ public:
     // Rotation channel value for `rpm` (0 = stopped / indexed to 0 deg), -1 if
     // the wheel has no range that can do it.
     [[nodiscard]] int RotationValue(int w, float rpm) const;
+    // The same as 16 bits (coarse << 8 | fine), for a wheel with a fine rotation channel.
+    [[nodiscard]] int RotationValue16(int w, float rpm) const;
 
     void SetNodeNames(std::vector<std::string>& names) const;
     [[nodiscard]] std::list<std::string> CheckModelSettings(const Model* m, int node_count) const;

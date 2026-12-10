@@ -183,9 +183,15 @@ namespace XmlSerialize {
                         s.name = slot.attribute("Name").as_string();
                         s.mediaFileName = slot.attribute("MediaFileName").as_string();
                         s.color = slot.attribute("Color").as_string();
+                        std::vector<std::pair<float, float>> offsets;
                         for (pugi::xml_node f = slot.child("Facet"); f; f = f.next_sibling("Facet")) {
                             ++s.facets;
+                            float x = 0.0f, y = 0.0f;
+                            if (FacetOffset(f.attribute("Rotation").as_string(), x, y)) {
+                                offsets.emplace_back(x, y);
+                            }
                         }
+                        s.facetsInLine = (int)offsets.size() == s.facets && FacetOffsetsInLine(offsets);
                         slots.push_back(s);
                     }
                 }
@@ -300,6 +306,67 @@ namespace XmlSerialize {
         }
     }
 
+    bool FacetOffset(const std::string& rotation, float& x, float& y) {
+        float m[9];
+        int n = 0;
+        const char* c = rotation.c_str();
+        while (*c != 0 && n < 9) {
+            if (*c == '-' || *c == '+' || *c == '.' || std::isdigit((unsigned char)*c)) {
+                char* end = nullptr;
+                m[n++] = std::strtof(c, &end);
+                if (end == c) {
+                    return false;
+                }
+                c = end;
+            } else {
+                ++c;
+            }
+        }
+        if (n != 9) {
+            return false;
+        }
+        if (m[2] != 0.0f || m[5] != 0.0f) {
+            x = m[2];
+            y = m[5];
+        } else {
+            x = m[6];
+            y = m[7];
+        }
+        return true;
+    }
+
+    bool FacetOffsetsInLine(const std::vector<std::pair<float, float>>& offsets) {
+        if (offsets.size() < 3) {
+            return false;
+        }
+        size_t a = 0, b = 0;
+        float span2 = 0.0f;
+        for (size_t i = 0; i < offsets.size(); ++i) {
+            for (size_t j = i + 1; j < offsets.size(); ++j) {
+                float dx = offsets[j].first - offsets[i].first;
+                float dy = offsets[j].second - offsets[i].second;
+                if (dx * dx + dy * dy > span2) {
+                    span2 = dx * dx + dy * dy;
+                    a = i;
+                    b = j;
+                }
+            }
+        }
+        if (span2 < 1e-6f) {
+            return false;
+        }
+        const float span = std::sqrt(span2);
+        const float ux = (offsets[b].first - offsets[a].first) / span;
+        const float uy = (offsets[b].second - offsets[a].second) / span;
+        for (const auto& p : offsets) {
+            float off = std::fabs((p.first - offsets[a].first) * uy - (p.second - offsets[a].second) * ux);
+            if (off > span * 0.05f) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     int ExtractGdtfWheelMedia(GdtfModelData& data,
                               const std::map<std::string, std::vector<uint8_t>>& wheelFiles,
                               const std::string& showDir) {
@@ -323,7 +390,7 @@ namespace XmlSerialize {
                 for (const auto& [file, bytes] : wheelFiles) {
                     std::filesystem::path fp(file);
                     std::string ext = Lower(fp.extension().string());
-                    if (fp.stem().string() != slot.mediaFileName || ext == ".svg" || bytes.empty()) {
+                    if (fp.stem().string() != slot.mediaFileName || bytes.empty()) {
                         continue;
                     }
                     std::error_code ec;
@@ -503,7 +570,7 @@ namespace XmlSerialize {
                         }
                     }
                 }
-                s.linear = ContainsNoCase(s.name, "linear");
+                s.linear = (ws != nullptr && ws->facetsInLine) || ContainsNoCase(s.name, "linear");
                 prism.slots.push_back(s);
             }
         }

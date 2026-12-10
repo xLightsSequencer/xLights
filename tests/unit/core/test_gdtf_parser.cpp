@@ -753,10 +753,10 @@ TEST_CASE("GDTF wheel media are saved to the show folder", "[models2][gdtf][gobo
     TempDir show;
     std::map<std::string, std::vector<uint8_t>> files;
     files["dots.png"] = { 1, 2, 3 };
-    files["logo.svg"] = { 4, 5 };        // can't be read: skipped
+    files["logo.svg"] = { 4, 5 };        // SVG gobos are drawn too
     files["unused.png"] = { 6 };
     int saved = XmlSerialize::ExtractGdtfWheelMedia(g.data, files, show.path.string());
-    CHECK(saved == 1);
+    CHECK(saved == 2);
     const std::string& path = g.data.wheels["Gobo1"][1].imagePath;
     REQUIRE_FALSE(path.empty());
     // in a folder named for the fixture, with unsafe characters replaced
@@ -765,7 +765,7 @@ TEST_CASE("GDTF wheel media are saved to the show folder", "[models2][gdtf][gobo
     std::ifstream in(path, std::ios::binary);
     std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK(body == std::string("\x01\x02\x03", 3));
-    CHECK(g.data.wheels["Gobo2"][0].imagePath.empty());
+    CHECK(std::filesystem::path(g.data.wheels["Gobo2"][0].imagePath).filename().string() == "logo.svg");
     CHECK(g.data.wheels["Gobo1"][0].imagePath.empty());
     // nowhere to put them: nothing saved
     Gdtf g2;
@@ -881,4 +881,42 @@ TEST_CASE("GDTF colour wheel fixtures get a colour wheel", "[models2][gdtf][colo
     Model* r = Convert(rgb);
     CHECK(dynamic_cast<DmxColorAbilityWheel*>(dynamic_cast<DmxModel*>(r)->GetColorAbility()) == nullptr);
     delete r;
+}
+
+TEST_CASE("GDTF facet offsets in a row make a linear prism", "[models2][gdtf][prism]") {
+    float x = 0.0f, y = 0.0f;
+    REQUIRE(XmlSerialize::FacetOffset("{1,0,-0.5}{0,1,0.25}{0,0,1}", x, y));
+    CHECK(x == Catch::Approx(-0.5f));
+    CHECK(y == Catch::Approx(0.25f));
+    // the translation in the last row instead
+    REQUIRE(XmlSerialize::FacetOffset("{1,0,0}{0,1,0}{0.2,-0.3,1}", x, y));
+    CHECK(x == Catch::Approx(0.2f));
+    CHECK(y == Catch::Approx(-0.3f));
+    CHECK_FALSE(XmlSerialize::FacetOffset("", x, y));
+    CHECK_FALSE(XmlSerialize::FacetOffset("{1,0}{0,1}", x, y));
+
+    CHECK(XmlSerialize::FacetOffsetsInLine({ { -0.3f, 0.0f }, { -0.1f, 0.0f }, { 0.1f, 0.01f }, { 0.3f, 0.0f } }));
+    CHECK(XmlSerialize::FacetOffsetsInLine({ { -0.2f, -0.2f }, { 0.0f, 0.0f }, { 0.2f, 0.2f } }));
+    CHECK_FALSE(XmlSerialize::FacetOffsetsInLine({ { 0.2f, 0.0f }, { -0.1f, 0.17f }, { -0.1f, -0.17f } }));
+    CHECK_FALSE(XmlSerialize::FacetOffsetsInLine({ { -0.2f, 0.0f }, { 0.2f, 0.0f } })); // two are always in a line
+    CHECK_FALSE(XmlSerialize::FacetOffsetsInLine({ { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f } }));
+
+    // a wheel whose slot names say nothing: the geometry decides
+    const std::string wheel =
+        "<Wheel Name=\"Prism1\"><Slot Name=\"Open\"/>"
+        "<Slot Name=\"A\"><Facet Rotation=\"{1,0,0.2}{0,1,0}{0,0,1}\"/><Facet Rotation=\"{1,0,-0.1}{0,1,0.17}{0,0,1}\"/><Facet Rotation=\"{1,0,-0.1}{0,1,-0.17}{0,0,1}\"/></Slot>"
+        "<Slot Name=\"B\"><Facet Rotation=\"{1,0,-0.3}{0,1,0}{0,0,1}\"/><Facet Rotation=\"{1,0,-0.1}{0,1,0}{0,0,1}\"/>"
+        "<Facet Rotation=\"{1,0,0.1}{0,1,0}{0,0,1}\"/><Facet Rotation=\"{1,0,0.3}{0,1,0}{0,0,1}\"/></Slot></Wheel>";
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + PrismChannels()), wheel)));
+    CHECK_FALSE(g.data.wheels["Prism1"][1].facetsInLine);
+    CHECK(g.data.wheels["Prism1"][2].facetsInLine);
+    Model* m = Convert(g);
+    const auto& p = dynamic_cast<DmxModel*>(m)->GetPrismAbility()->Get();
+    REQUIRE(p.slots.size() == 3);
+    CHECK(p.slots[1].facets == 3);
+    CHECK_FALSE(p.slots[1].linear);
+    CHECK(p.slots[2].facets == 4);
+    CHECK(p.slots[2].linear);
+    delete m;
 }

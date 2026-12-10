@@ -490,7 +490,8 @@ TEST_CASE("Moving head preview splits the beam between two wheel colours", "[dmx
     FakePreview ps;
     ps.frameTime = 1050;
     DrawEffect(mh, ps);
-    CHECK(ps.TransAcc().v.size() == 2u * (size_t)DmxBeamRenderer::GoboVertices(DmxBeamRenderer::PART_DISC_RINGS, DmxBeamRenderer::PART_DISC_SECTORS));
+    // two halves, drawn as rays only: a split with no gobo projects no hard-edged disc
+    CHECK(ps.TransAcc().v.size() == 2u * (size_t)DmxBeamRenderer::RAY_VERTICES);
     CHECK(LitColours(ps.TransAcc()) == std::set<uint32_t>{ 0xFF0000u, 0x00FF00u });
 
     // without split colours the same value is simply the closest colour
@@ -521,3 +522,156 @@ TEST_CASE("Moving head preview scrolls the colour wheel", "[dmx][colorwheel]") {
     CHECK(seen.count(0x00FF00u) == 1);
     CHECK(seen.count(0x0000FFu) == 1);
 }
+
+// --- 16 bit rotation ---------------------------------------------------------
+
+TEST_CASE("Rotation ranges read and write 16 bits with a fine channel", "[dmx][prism]") {
+    std::vector<DmxChannelRange> r = { Rot(DmxRotationType::Index, 0, 127, 0.0f, 360.0f), Rot(DmxRotationType::Stop, 128, 129),
+                                       Rot(DmxRotationType::Spin, 130, 191, 1.0f, 60.0f) };
+    // the fine channel moves within one coarse step
+    CHECK(DmxRotationStateFor(r, 64, 255).index_deg > DmxRotationStateFor(r, 64, 0).index_deg);
+    CHECK(DmxRotationStateFor(r, 64, 255).index_deg - DmxRotationStateFor(r, 64, 0).index_deg ==
+          Approx(255.0f / (128.0f * 256.0f - 1.0f) * 360.0f).margin(0.01));
+    // the range runs from its min.0 to its max.255
+    CHECK(DmxRotationStateFor(r, 127, 255).index_deg == Approx(360.0f));
+    CHECK(DmxRotationStateFor(r, 130, 0).spin_rpm == Approx(1.0f));
+    CHECK(DmxRotationStateFor(r, 191, 255).spin_rpm == Approx(60.0f));
+    // without one, the same as before
+    CHECK(DmxRotationStateFor(r, 64).index_deg == Approx(64.0f / 127.0f * 360.0f));
+
+    for (float rpm : { 1.0f, 7.5f, 30.0f, 59.9f }) {
+        int v = DmxRotationValue16(r, rpm);
+        REQUIRE(v >= 0);
+        CHECK(DmxRotationStateFor(r, v >> 8, v & 0xFF).spin_rpm == Approx(rpm).margin(0.005));
+        // the coarse byte is within a step of the 8 bit value
+        CHECK(std::abs((v >> 8) - DmxRotationValue(r, rpm)) <= 1);
+    }
+    CHECK(DmxRotationValue16(r, 0.0f) == 0);                     // stopped at index 0
+    CHECK(DmxRotationValue16({ Rot(DmxRotationType::Stop, 128, 129), Rot(DmxRotationType::Spin, 130, 191, 1.0f, 60.0f) }, 0.0f) == 128 * 256);
+    CHECK(DmxRotationValue16({ Rot(DmxRotationType::Spin, 0, 255, 1.0f, 60.0f) }, -5.0f) == -1);
+}
+
+TEST_CASE("Prism rotation reads its fine channel", "[dmx][prism]") {
+    Show s;
+    auto* mh = PrismHead(s, "DmxPrismRotationFineChannel=\"10\" ");
+    const auto* pa = mh->GetPrismAbility();
+    CHECK(pa->RotationValue16(30.0f) >> 8 == 160);
+    NodeSet n;
+    n.Set(11, 15);
+    n.Set(12, 64);
+    float angle = 0.0f;
+    float a0 = pa->GetState(n.Nodes(), angle, 0).angle;
+    n.Set(10, 255);
+    float a1 = pa->GetState(n.Nodes(), angle, 0).angle;
+    CHECK(a1 - a0 == Approx(255.0f / (128.0f * 256.0f - 1.0f) * 360.0f).margin(0.01));
+}
+
+// --- flat (2D) views ---------------------------------------------------------
+
+namespace {
+
+DmxMovingHead* FlatHead(Show& s, const std::string& extra) {
+    return As<DmxMovingHead>(s.Add(Dmx("DmxMovingHead",
+        "DmxChannelCount=\"12\" DmxStyle=\"Moving Head Top\" DmxBeamWidth=\"30\" DmxBeamLength=\"4\" " + extra,
+        kMotors)));
+}
+
+const std::string kRgb = "DmxRedChannel=\"4\" DmxGreenChannel=\"5\" DmxBlueChannel=\"6\" ";
+
+// Direction (degrees) of each slice of a flat beam, from its apex to the middle of its far edge.
+std::vector<float> SliceDirections(const RecColorAcc& t) {
+    std::vector<float> out;
+    for (size_t i = 0; i + 2 < t.v.size(); i += 3) {
+        out.push_back(AngleOf((t.v[i + 1].x + t.v[i + 2].x) / 2.0f, (t.v[i + 1].y + t.v[i + 2].y) / 2.0f));
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("Flat moving head views fan a prism's facets across the plane", "[dmx][prism]") {
+    Show s;
+    auto* mh = FlatHead(s, kRgb + kPrismAttrs);
+    Chan(mh, 4, 255);
+    Chan(mh, 11, 5);
+    FakePreview p0;
+    p0.frameTime = 1000;
+    DrawEffect(mh, p0);
+    REQUIRE(p0.TransAcc().v.size() == 3); // a plain fan
+    const float dir = SliceDirections(p0.TransAcc())[0];
+
+    Chan(mh, 11, 15); // 3 facets, index 0
+    FakePreview p;
+    p.frameTime = 1050;
+    DrawEffect(mh, p);
+    REQUIRE(p.TransAcc().v.size() == 3u * DmxBeamRenderer::FLAT_SLICES * 3u);
+    auto d = SliceDirections(p.TransAcc());
+    const float spread = DmxBeamRenderer::PrismSpread(30.0f);
+    // each facet's middle slice: the first leans the full spread, the other two
+    // (120 degrees round the ring) half of it the other way
+    auto mid = [&](int k) { return (d[(size_t)k * DmxBeamRenderer::FLAT_SLICES + DmxBeamRenderer::FLAT_SLICES / 2] +
+                                    d[(size_t)k * DmxBeamRenderer::FLAT_SLICES + DmxBeamRenderer::FLAT_SLICES / 2 - 1]) / 2.0f; };
+    auto off = [&](float a) { float x = std::fmod(a - dir + 540.0f, 360.0f) - 180.0f; return x; };
+    CHECK(off(mid(0)) == Approx(spread).margin(0.2));
+    CHECK(off(mid(1)) == Approx(-spread / 2.0f).margin(0.2));
+    CHECK(off(mid(2)) == Approx(-spread / 2.0f).margin(0.2));
+    // sharing the light
+    CHECK(p.TransAcc().v[0].c.alpha < p0.TransAcc().v[0].c.alpha);
+}
+
+TEST_CASE("Flat moving head views show a gobo and a split", "[dmx][gobo][colorwheel]") {
+    Show s;
+    auto* mh = FlatHead(s, kRgb + "DmxGobo1Channel=\"7\" DmxGobo1Slot0Name=\"Open\" DmxGobo1Slot0Image=\"builtin:Open\" DmxGobo1Slot0Min=\"0\" DmxGobo1Slot0Max=\"9\" "
+                                  "DmxGobo1Slot1Name=\"Dots\" DmxGobo1Slot1Image=\"builtin:Dots\" DmxGobo1Slot1Min=\"10\" DmxGobo1Slot1Max=\"19\" ");
+    Chan(mh, 4, 255);
+    Chan(mh, 5, 255);
+    Chan(mh, 6, 255);
+    Chan(mh, 7, 15);
+    FakePreview p;
+    p.frameTime = 1000;
+    DrawEffect(mh, p);
+    const auto& v = p.TransAcc().v;
+    REQUIRE_FALSE(v.empty());
+    REQUIRE(v.size() <= 3u * DmxBeamRenderer::FLAT_SLICES);
+    // the dots let different amounts through along different lines
+    std::set<int> alphas;
+    for (size_t i = 0; i < v.size(); i += 3) {
+        alphas.insert(v[i].c.alpha);
+    }
+    CHECK(alphas.size() > 2);
+    Chan(mh, 7, 5); // open: a plain fan again
+    FakePreview po;
+    po.frameTime = 1050;
+    DrawEffect(mh, po);
+    CHECK(po.TransAcc().v.size() == 3);
+
+    // a split shows both colours, side by side
+    Show s2;
+    auto* wh = FlatHead(s2, kWheelAttrs + "DmxColorWheelSplit=\"1\" ");
+    Chan(wh, 4, 40); // half red, half green
+    FakePreview ps;
+    ps.frameTime = 1000;
+    DrawEffect(wh, ps);
+    CHECK(LitColours(ps.TransAcc()) == std::set<uint32_t>{ 0xFF0000u, 0x00FF00u });
+    // each colour keeps to its own side of the beam
+    auto d = SliceDirections(ps.TransAcc());
+    int full = 0;
+    for (size_t i = 0; i < d.size(); ++i) {
+        full = std::max(full, (int)ps.TransAcc().v[i * 3].c.alpha);
+    }
+    float red_max = -1000.0f, green_min = 1000.0f;
+    for (size_t i = 0; i < d.size(); ++i) {
+        const auto& c = ps.TransAcc().v[i * 3].c;
+        if (c.alpha * 2 <= full) {
+            continue; // the soft edge between them
+        }
+        float a = std::fmod(d[i] - d[0] + 540.0f, 360.0f) - 180.0f;
+        if (c.red == 255) {
+            red_max = std::max(red_max, a);
+        } else {
+            green_min = std::min(green_min, a);
+        }
+    }
+    CHECK(red_max < green_min);
+}
+

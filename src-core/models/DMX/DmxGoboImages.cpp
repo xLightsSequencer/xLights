@@ -11,6 +11,8 @@
 #include "DmxGoboImages.h"
 
 #include <algorithm>
+#include <cctype>
+#include <vector>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -18,6 +20,7 @@
 
 #include "../../utils/ExternalHooks.h"
 #include "../../utils/FileUtils.h"
+#include "../../utils/nanosvg_xl.h"
 #include "../../utils/xlImage.h"
 
 namespace DmxGoboImages {
@@ -180,15 +183,51 @@ std::shared_ptr<xlImage> MakeBuiltin(const std::string& name)
     return img;
 }
 
+// An SVG drawn into a square, keeping its aspect and centred; outside the
+// drawing is transparent (no light).
+static std::shared_ptr<xlImage> RasterizeSvgFile(const std::string& path)
+{
+    NSVGimage* svg = nsvgParseFromFile(path.c_str(), "px", 96);
+    if (svg == nullptr) {
+        return nullptr;
+    }
+    if (svg->width <= 0 || svg->height <= 0) {
+        nsvgDelete(svg);
+        return nullptr;
+    }
+    constexpr int SIZE = 256;
+    const float scale = (float)SIZE / std::max(svg->width, svg->height);
+    const float tx = ((float)SIZE - svg->width * scale) / 2.0f;
+    const float ty = ((float)SIZE - svg->height * scale) / 2.0f;
+    auto img = std::make_shared<xlImage>(SIZE, SIZE);
+    std::vector<uint8_t> buf((size_t)SIZE * SIZE * 4, 0);
+    NSVGrasterizer* rast = nsvgCreateRasterizer();
+    nsvgRasterize(rast, svg, tx, ty, scale, buf.data(), SIZE, SIZE, SIZE * 4);
+    nsvgDeleteRasterizer(rast);
+    nsvgDelete(svg);
+    std::copy(buf.begin(), buf.end(), img->GetData());
+    return img;
+}
+
 static std::shared_ptr<xlImage> LoadFileMask(const std::string& path)
 {
     std::string resolved = FileUtils::FixFile("", path);
     if (resolved.empty() || !FileExists(resolved)) {
         return nullptr;
     }
-    auto img = std::make_shared<xlImage>();
-    if (!img->LoadFromFile(resolved) || !img->IsOk()) {
-        return nullptr;
+    std::string ext = resolved.size() > 4 ? resolved.substr(resolved.size() - 4) : "";
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    std::shared_ptr<xlImage> img;
+    if (ext == ".svg") {
+        img = RasterizeSvgFile(resolved);
+        if (img == nullptr) {
+            return nullptr;
+        }
+    } else {
+        img = std::make_shared<xlImage>();
+        if (!img->LoadFromFile(resolved) || !img->IsOk()) {
+            return nullptr;
+        }
     }
     // brightness times alpha is how much light gets through
     uint8_t* d = img->GetData();

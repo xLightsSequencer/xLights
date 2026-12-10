@@ -75,7 +75,16 @@ namespace XmlSerialize {
         std::string color;
         // number of Facet elements (prism wheels)
         int facets = 0;
+        // three or more facets whose offsets lie on one line (a linear prism)
+        bool facetsInLine = false;
     };
+
+    // Whether facet offsets (x, y pairs) lie on one line: three or more
+    // points, spread out, none far off the line through the two farthest apart.
+    bool FacetOffsetsInLine(const std::vector<std::pair<float, float>>& offsets);
+    // A Facet's offset from its Rotation matrix "{a,b,c}{d,e,f}{g,h,i}": the
+    // translation column (c, f), else the translation row (g, h).
+    bool FacetOffset(const std::string& rotation, float& x, float& y);
 
     // Structure to hold parsed GDTF data
     struct GdtfModelData {

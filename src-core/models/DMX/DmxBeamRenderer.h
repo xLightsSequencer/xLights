@@ -57,11 +57,16 @@ namespace DmxBeamRenderer {
     // the projected pattern's brightness relative to the beam at the apex
     constexpr float PROJECTION_ALPHA = 0.5f;
 
+    // the rays alone, without the projected disc
+    constexpr int RAY_VERTICES = RAY_RINGS * RAY_SECTORS * 3;
+
     // A cone shaped by a gobo. Softness (focus, frost) blurs the pattern
-    // towards its average. Adds GoboVertices(disc_rings, disc_sectors) vertices.
+    // towards its average. Adds GoboVertices(disc_rings, disc_sectors) vertices,
+    // or RAY_VERTICES when `project` is false (no pattern where the beam lands:
+    // a mask that is only a colour split has nothing to project).
     void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, float angle, float softness,
                      const GoboMask& mask, const std::function<glm::vec3(const glm::vec3&)>& xform,
-                     int disc_rings = DISC_RINGS, int disc_sectors = DISC_SECTORS);
+                     int disc_rings = DISC_RINGS, int disc_sectors = DISC_SECTORS, bool project = true);
 
     // Everything about a 3D beam beyond its colour, angle and softness.
     struct BeamLook {
@@ -86,6 +91,14 @@ namespace DmxBeamRenderer {
 
     // Flat fan in the XY plane centred on `direction` degrees.
     void AddFan(xlVertexColorAccumulator* vac, const xlColor& color, float length, float direction, float angle, float softness);
+
+    // slices across a flat beam that has a gobo, split or prism
+    constexpr int FLAT_SLICES = 32;
+    // The flat (2D) beam seen side on: a prism's facets fan out in the plane, a
+    // gobo dims each slice by how much light gets through along that line, and
+    // a split shows its two colours side by side. Plain beams are AddFan.
+    void AddFlatBeam(xlVertexColorAccumulator* vac, const xlColor& color, float length, float direction, float angle,
+                     float softness, const BeamLook& look);
 
     // Scale a beam colour by the shutter's openness (0..1).
     xlColor ApplyOpenness(const xlColor& color, float openness);

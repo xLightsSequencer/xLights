@@ -369,8 +369,7 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
     int trans = color == xlBLACK ? blackTransparency : transparency;
 
     xlColor beam_color = color_ability == nullptr ? xlWHITE : color_ability->GetBeamColor(Nodes);
-    // a colour wheel between slots splits the 3D beam; the flat views show the
-    // colour the wheel is mostly on
+    // a colour wheel between slots splits the beam
     DmxBeamRenderer::BeamLook look;
     const auto* wheel = dynamic_cast<const DmxColorAbilityWheel*>(color_ability.get());
     if (wheel != nullptr && active) {
@@ -405,11 +404,8 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
     } else {
         marker_color = look.split > 0.5f ? look.split_color : beam_color;
     }
-    // what the flat (2D) views show
-    xlColor flat_color = look.split > 0.5f ? look.split_color : beam_color;
     ApplyTransparency(beam_color, trans, trans);
     ApplyTransparency(look.split_color, trans, trans);
-    ApplyTransparency(flat_color, trans, trans);
     ApplyTransparency(ccolor, trans, trans);
     ApplyTransparency(base_color, trans, trans);
     ApplyTransparency(base_color2, trans, trans);
@@ -528,7 +524,6 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
     bool shutter_open = shutter_openness > 0.0f;
     beam_color = DmxBeamRenderer::ApplyOpenness(beam_color, shutter_openness);
     look.split_color = DmxBeamRenderer::ApplyOpenness(look.split_color, shutter_openness);
-    flat_color = DmxBeamRenderer::ApplyOpenness(flat_color, shutter_openness);
     DmxOpticsAbility::BeamShape beam_shape;
     beam_shape.angle = beam_ability->GetBeamWidth();
     if (active) {
@@ -570,7 +565,7 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
 
     // Draw the light beam
     if (dmx_style_val != DMX_STYLE_MOVING_HEAD_BARS && dmx_style_val != DMX_STYLE_MOVING_HEAD_3D && shutter_open) {
-        DmxBeamRenderer::AddFan(tvac, flat_color, beam_length_displayed, angle, beam_shape.angle, beam_shape.softness);
+        DmxBeamRenderer::AddFlatBeam(tvac, beam_color, beam_length_displayed, angle, beam_shape.angle, beam_shape.softness, look);
     }
 
     if (!hide_body) {

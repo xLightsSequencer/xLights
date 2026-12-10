@@ -412,7 +412,7 @@ void AddGoboProperties(wxPropertyGridInterface* grid, const DmxGoboAbility& gobo
             grid->AppendIn(sp, new wxStringProperty(l + "Name", n + "Name", s.name));
             grid->AppendIn(sp, new wxEnumProperty(l + "Image", n + "Image", images, ImageChoice(s.image)));
             auto fp = grid->AppendIn(sp, new wxImageFileProperty(l + "File", n + "File", DmxGoboImages::BuiltinName(s.image).empty() ? s.image : ""));
-            fp->SetAttribute(wxPG_FILE_WILDCARD, "Image files|*.png;*.bmp;*.jpg;*.gif;*.jpeg;*.webp|All files (*.*)|*.*");
+            fp->SetAttribute(wxPG_FILE_WILDCARD, "Image files|*.png;*.bmp;*.jpg;*.gif;*.jpeg;*.webp;*.svg|All files (*.*)|*.*");
             fp->SetHelpString("An image of the gobo: bright parts let light through. Choosing a file sets the slot's image to it.");
             AddDmxSpin(grid, sp, l + "DMX Min", n + "Min", s.dmx_min, 255);
             AddDmxSpin(grid, sp, l + "DMX Max", n + "Max", s.dmx_max, 255);
