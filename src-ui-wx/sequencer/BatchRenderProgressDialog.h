@@ -43,6 +43,8 @@ public:
     // for rendering, so the Issues column fills in live rather than from a
     // separate pre-render scan.
     void SetIssues(const wxString& file, const std::vector<std::string>& issues);
+    // Same, for the sequence currently rendering (the one last passed to SetRendering).
+    void SetIssues(const std::vector<std::string>& issues);
     // The batch is over: anything not yet started is marked as such.
     void Finished(bool stopped);
 
@@ -53,6 +55,7 @@ private:
     void OnCloseButton(wxCommandEvent& event);
     void OnCloseWindow(wxCloseEvent& event);
     void SetRowResult(long row, Result result, const wxString& detail);
+    void SetRowIssues(long row, const std::vector<std::string>& issues);
     void UpdateOverall();
     long RowFor(const wxString& file) const;
     wxString DisplayName(const wxString& file) const;

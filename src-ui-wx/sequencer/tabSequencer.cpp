@@ -1064,7 +1064,9 @@ void xLightsFrame::LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc
     // Runs every time, including during a batch render where the popups it may
     // show are suppressed (_promptBatchRenderIssues false) - it still needs to
     // report into the progress dialog's Issues column (see ValidateEffectAssets).
-    if (!_checkSequenceMode) {
+    // The Batch Render dialog can turn it off for a batch (it stats every
+    // referenced file, which is slow on network/cloud show folders).
+    if (!_checkSequenceMode && (!_renderMode || _batchRenderValidateAssets)) {
         ValidateEffectAssets();
     }
 

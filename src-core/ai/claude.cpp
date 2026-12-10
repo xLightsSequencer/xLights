@@ -228,14 +228,18 @@ aiBase::AIColorPalette claude::GenerateColorPalette(const std::string& prompt) c
         nlohmann::json color_root = nlohmann::json::parse(text);
         if (color_root.contains("colors") && color_root["colors"].is_array()) {
             ret.description = prompt;
-            if (color_root.contains("description")) {
-                ret.description = color_root["description"].get<std::string>();
+            if (std::string d = ReplyString(color_root, "description"); !d.empty()) {
+                ret.description = d;
             }
             for (const auto& color : color_root["colors"]) {
+                std::string hex = ReplyString(color, "hex_code");
+                if (hex.empty()) {
+                    continue;
+                }
                 ret.colors.push_back(aiBase::AIColor());
-                ret.colors.back().hexValue = color["hex_code"].get<std::string>();
-                ret.colors.back().description = color["usage_notes"].get<std::string>();
-                ret.colors.back().name = color["name"].get<std::string>();
+                ret.colors.back().hexValue = hex;
+                ret.colors.back().description = ReplyString(color, "usage_notes");
+                ret.colors.back().name = ReplyString(color, "name");
             }
             return ret;
         }
@@ -383,8 +387,8 @@ aiBase::AIModelMappingResult claude::GenerateModelMapping(
         }
 
         for (const auto& mapping : mappingsArr) {
-            std::string targetModel = mapping["targetModel"].get<std::string>();
-            std::string sourceModel = mapping["sourceModel"].get<std::string>();
+            std::string targetModel = ReplyString(mapping, "targetModel");
+            std::string sourceModel = ReplyString(mapping, "sourceModel");
 
             // Validate both sides exist
             if (validSources.count(sourceModel) > 0 && validTargets.count(targetModel) > 0) {

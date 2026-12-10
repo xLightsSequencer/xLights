@@ -122,20 +122,25 @@ std::pair<std::string, bool> OpenAIAPI::CallLLM(const std::string& prompt) const
         return { GetLLMName() +  ": Invalid JSON response", false };
     }
 
-    auto choices = root["choices"];
-    if (choices.is_null() || choices.size() == 0) {
-        spdlog::error("{}: No choices in response", GetLLMName());
-        return { GetLLMName() + ": No choices in response", false };
-    }
+    try {
+        auto choices = root["choices"];
+        if (choices.is_null() || choices.size() == 0) {
+            spdlog::error("{}: No choices in response", GetLLMName());
+            return { GetLLMName() + ": No choices in response", false };
+        }
 
-    auto choice = choices[0];
-    auto text = choice["message"]["content"];
-    if (text.is_null()) {
-        spdlog::error("{}: No text in response", GetLLMName());
-        return { GetLLMName() + ": No text in response", false };
-    }
+        auto choice = choices[0];
+        auto text = choice["message"]["content"];
+        if (text.is_null()) {
+            spdlog::error("{}: No text in response", GetLLMName());
+            return { GetLLMName() + ": No text in response", false };
+        }
 
-    response = text.get<std::string>();
+        response = text.get<std::string>();
+    } catch (const std::exception& ex) {
+        spdlog::error("{}: Unexpected response format: {}", GetLLMName(), ex.what());
+        return { GetLLMName() + ": Unexpected response format", false };
+    }
     spdlog::debug("{}: {}", GetLLMName(), response);
 
     return { response, true };
@@ -218,15 +223,19 @@ aiBase::AIColorPalette OpenAIAPI::GenerateColorPalette(const std::string& prompt
                 if (color_root.contains("colors") && color_root["colors"].is_array()) {
                     aiBase::AIColorPalette out;
                     out.description = prompt;
-                    if (color_root.contains("description")) {
-                        out.description = color_root["description"].get<std::string>();
+                    if (std::string d = ReplyString(color_root, "description"); !d.empty()) {
+                        out.description = d;
                     }
                     for (size_t x = 0; x < color_root["colors"].size(); x++) {
                         auto& color = color_root["colors"][x];
+                        std::string hex = ReplyString(color, "hex_code");
+                        if (hex.empty()) {
+                            continue;
+                        }
                         out.colors.push_back(aiBase::AIColor());
-                        out.colors.back().hexValue = color["hex_code"].get<std::string>();
-                        out.colors.back().description = color["usage_notes"].get<std::string>();
-                        out.colors.back().name = color["name"].get<std::string>();
+                        out.colors.back().hexValue = hex;
+                        out.colors.back().description = ReplyString(color, "usage_notes");
+                        out.colors.back().name = ReplyString(color, "name");
                     }
                     return out;
                 }

@@ -3789,7 +3789,7 @@ public:
             if (startCh < 0 || endCh < 0) continue;
             AddRange((unsigned int)startCh, (unsigned int)endCh);
         }
-        sortRanges(ranges);
+        SortAndMergeNodeRanges(ranges);
     }
 
     void AddRange(unsigned int start, unsigned int end) {
@@ -3811,32 +3811,6 @@ public:
             }
         }
         return false;
-    }
-
-    static void sortRanges(std::list<NodeRange> &ranges) {
-        ranges.sort();
-        auto it = ranges.begin();
-        auto it2 = ranges.begin();
-        if (it2 != ranges.end()) {
-            ++it2;
-        }
-        while (it2 != ranges.end()) {
-            if ((it->end + 1) == it2->start) {
-                //it2 is immediately at the end of it
-                it->end = it2->end;
-                it2 = ranges.erase(it2);
-            } else if (it->end >= (it2->start - 1) && (it->end <= it2->end)) {
-                // it2 overlaps the end of it
-                it->end = it2->end;
-                it2 = ranges.erase(it2);
-            } else if (it2->start <= it->end && it->end >= it2->end) {
-                //it2 fully contained in it
-                it2 = ranges.erase(it2);
-            } else {
-                ++it;
-                ++it2;
-            }
-        }
     }
 
     void Add(Model *el) {
@@ -4055,7 +4029,7 @@ void RenderEngine::Render(SequenceElements& seqElements,
             RenderTreeData data(it);
             req->ranges.insert(req->ranges.end(), data.ranges.begin(), data.ranges.end());
         }
-        RenderTreeData::sortRanges(req->ranges);
+        SortAndMergeNodeRanges(req->ranges);
     }
     req->startFrame = startFrame;
     req->endFrame = endFrame;

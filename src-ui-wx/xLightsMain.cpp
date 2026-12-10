@@ -60,6 +60,7 @@
 #ifndef __APPLE__
 #include "effectpanels/ShaderPanel.h"
 #include "graphics/opengl/xlGLCanvas.h"
+#include "graphics/opengl/xlGLOffscreenSurface.h"
 #endif
 #include "color/ColourReplaceDialog.h"
 #include "color/ColoursPanel.h"
@@ -778,6 +779,16 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         // No callbacks needed.
 #endif
         GLContextManager::Instance().Initialize(glParams);
+#ifndef __APPLE__
+        // Automation pictures borrow a preview's GL context (see xlGLOffscreenSurface.h).
+        RegisterGLOffscreenSurface([this]() {
+            std::vector<xlGLCanvas*> canvases;
+            if (_housePreviewPanel != nullptr) canvases.push_back(_housePreviewPanel->GetModelPreview());
+            canvases.push_back(modelPreview);
+            canvases.push_back(_modelPreviewPanel);
+            return canvases;
+        });
+#endif
     }
 
     _renderEngine = std::make_unique<RenderEngine>(*this, jobPool, _renderCache);
@@ -6032,6 +6043,8 @@ void ShowScrollableMessage(wxWindow* parent, const std::string& message, const s
 
 void xLightsFrame::ValidateEffectAssets()
 {
+    // One entry per problem, for the batch render progress window's Issues column.
+    std::vector<std::string> issues;
     std::string missing;
     // GetAllReferencedFiles hands back embedded media exactly as stored, so the
     // embed test lands before anything touches the filesystem. Probing an
@@ -6044,6 +6057,7 @@ void xLightsFrame::ValidateEffectAssets()
         ObtainAccessToURL(it);
         if (!FileExists(it, false)) {
             missing += it + "\n";
+            issues.push_back("Missing: " + it);
         }
     }
 
@@ -6054,12 +6068,19 @@ void xLightsFrame::ValidateEffectAssets()
         int shown = 0;
         for (const auto& [orig, resolved] : relocations) {
             if (shown >= MAX_RELOC_DISPLAY) {
-                relocated += "... and " + std::to_string((int)relocations.size() - MAX_RELOC_DISPLAY) + " more (not shown)\n";
+                const std::string more = std::to_string((int)relocations.size() - MAX_RELOC_DISPLAY) + " more";
+                relocated += "... and " + more + " (not shown)\n";
+                issues.push_back("Relocated: ... and " + more);
                 break;
             }
             relocated += orig + " -> " + resolved + "\n";
+            issues.push_back("Relocated: " + orig + " -> " + resolved);
             ++shown;
         }
+    }
+
+    if (_renderMode && _batchRenderDialog != nullptr) {
+        _batchRenderDialog->SetIssues(issues);
     }
 
     if ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) {
@@ -7890,10 +7911,12 @@ void xLightsFrame::OnMenuItemBatchRenderSelected(wxCommandEvent& event)
                 _lowDefinitionRender = false;
             }
             _batchRenderShowProgress = true;
+            _batchRenderValidateAssets = dlg.CheckBox_ValidateAssets->IsChecked();
             OpenRenderAndSaveSequences(filesToRender, false);
             if (filesToRender.size() == 0) {
                 _lowDefinitionRender = _saveLowDefinitionRender;
                 _renderMode = false;
+                _batchRenderValidateAssets = true;
             }
         } else {
             spdlog::info("BatchRender: No Sequences Selected.");

@@ -1302,6 +1302,10 @@ public:
     bool _batchRenderStopRequested = false;
     // Set by the Batch Render menu; scripted and command-line batches get no progress window.
     bool _batchRenderShowProgress = false;
+    // Batch Render dialog's "Check for Missing/Relocated Files" option. Only
+    // cleared for the duration of a menu-started batch; scripted and
+    // command-line renders keep the default and always validate.
+    bool _batchRenderValidateAssets = true;
     bool _snapToTimingMarks = true;
     bool _autoSavePerspecive = true;
     bool _renderBellEnabled = false;
