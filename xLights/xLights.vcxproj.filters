@@ -117,6 +117,9 @@
     <ClCompile Include="..\src-core\render\RenderBuffer.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\OffscreenPreview.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\sequencer\RenderCommandEvent.cpp" />
     <ClCompile Include="..\src-ui-wx\diagnostics\RenderProgressDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\media\ResizeImageDialog.cpp" />
@@ -658,6 +661,24 @@
     <ClCompile Include="..\src-core\models\DMX\DmxColorAbility.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxBeamRenderer.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxChannelRange.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxPrismAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboImages.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxOpticsAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxShutterAbility.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
@@ -1075,6 +1096,9 @@
       <Filter>graphics</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\graphics\GLContextManager.cpp">
+      <Filter>graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\graphics\xlOffscreenSurface.cpp">
       <Filter>graphics</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\graphics\xlMesh.cpp">
@@ -1755,10 +1779,14 @@
     <ClCompile Include="..\src-core\utils\NodeUtils.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLCanvas.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.cpp" />
+    <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.cpp" />
     <ClCompile Include="..\src-core\graphics\vulkan\VulkanPipelineCache.cpp">
       <Filter>graphics\vulkan</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanGraphicsContext.cpp">
+      <Filter>graphics\vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanOffscreenSurface.cpp">
       <Filter>graphics\vulkan</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\graphics\vulkan\xlVulkanCanvas.cpp">
@@ -1967,6 +1995,9 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\RenderBuffer.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\OffscreenPreview.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\RenderCommandEvent.h" />
@@ -2515,6 +2546,24 @@
     <ClInclude Include="..\src-core\models\DMX\DmxColorAbility.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxBeamRenderer.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelRange.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxPrismAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboImages.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxOpticsAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxShutterAbility.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
@@ -2861,6 +2910,9 @@
       <Filter>graphics</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\graphics\xlGraphicsCapability.h">
+      <Filter>graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\graphics\xlOffscreenSurface.h">
       <Filter>graphics</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\graphics\xlFontInfo.h">
@@ -3633,6 +3685,8 @@
     <ClInclude Include="..\src-core\utils\NodeUtils.h" />
     <ClInclude Include="..\src-core\effects\ispc\CirclesFunctions.ispc.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\IGLCanvas.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.h" />
     <ClInclude Include="..\src-core\graphics\vulkan\IVulkanCanvas.h">
       <Filter>graphics\vulkan</Filter>
     </ClInclude>

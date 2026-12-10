@@ -5144,6 +5144,10 @@ private struct LayoutEditorPropertiesView: View {
     // as the layer-sizes editor.
     @State private var dmxPresetEditorPayload: DmxPresetListPayload? = nil
     @State private var dmxWheelColorEditorPayload: DmxWheelColorListPayload? = nil
+    @State private var dmxShutterRangeEditorPayload: DmxShutterRangeListPayload? = nil
+    @State private var dmxGoboWheelEditorPayload: DmxGoboWheelPayload? = nil
+    @State private var dmxPrismEditorPayload: DmxPrismPayload? = nil
+    @State private var dmxColorScrollEditorPayload: DmxColorScrollPayload? = nil
     @State private var dmxPositionZoneEditorPayload: DmxPositionZoneListPayload? = nil
     // J-20 — Start Channel structured editor. Initial value /
     // commit key are captured at open time so the sheet doesn't
@@ -5473,6 +5477,32 @@ private struct LayoutEditorPropertiesView: View {
                                       commit: { newEntries in
                                           typeCommit("DmxPresetList",
                                                       newEntries as NSArray)
+                                      })
+        }
+        .sheet(item: $dmxShutterRangeEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
+            DmxShutterRangeListEditorSheet(initial: payload.entries,
+                                            typeNames: payload.typeNames,
+                                            commit: { newEntries in
+                                                typeCommit("DmxShutterRangeList",
+                                                            newEntries as NSArray)
+                                            })
+        }
+        .sheet(item: $dmxGoboWheelEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
+            DmxGoboWheelEditorSheet(payload: payload,
+                                    commit: { wheel in
+                                        typeCommit(payload.key, wheel as NSDictionary)
+                                    })
+        }
+        .sheet(item: $dmxPrismEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
+            DmxPrismEditorSheet(payload: payload,
+                                commit: { prism in
+                                    typeCommit("DmxPrismWheel", prism as NSDictionary)
+                                })
+        }
+        .sheet(item: $dmxColorScrollEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
+            DmxColorScrollEditorSheet(payload: payload,
+                                      commit: { ranges in
+                                          typeCommit("DmxColorWheelScrollList", ranges as NSArray)
                                       })
         }
         .sheet(item: $dmxWheelColorEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
@@ -6837,6 +6867,90 @@ private struct LayoutEditorPropertiesView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Edit presets")
+            }
+        case "shutterRangeList":
+            // Closed / open / strobe slices of the shutter channel.
+            let entries = (d["value"] as? NSArray) ?? []
+            let typeNames = (d["options"] as? [String]) ?? []
+            HStack(spacing: 6) {
+                Text(entries.count == 0 ? "Threshold only" : "\(entries.count) range\(entries.count == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                Button {
+                    openLocked("DMX shutter ranges") {
+                        dmxShutterRangeEditorPayload = DmxShutterRangeListPayload(entries: entries,
+                                                                                  typeNames: typeNames)
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Edit shutter ranges")
+            }
+        case "goboWheel":
+            // Gobo wheel slots, shake and rotation ranges, edited in one sheet.
+            let wheel = (d["value"] as? NSDictionary) ?? [:]
+            let slots = (wheel["slots"] as? NSArray) ?? []
+            HStack(spacing: 6) {
+                Text("\(slots.count) slot\(slots.count == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                Button {
+                    openLocked("DMX gobo wheel") {
+                        dmxGoboWheelEditorPayload = DmxGoboWheelPayload(
+                            key: key, wheel: wheel,
+                            builtins: (d["options"] as? [String]) ?? [],
+                            rotationTypes: (d["rotationTypes"] as? [String]) ?? [])
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Edit gobo wheel")
+            }
+        case "prismWheel":
+            // Prism slots (facet counts) and rotation ranges, edited in one sheet.
+            let prism = (d["value"] as? NSDictionary) ?? [:]
+            let slots = (prism["slots"] as? NSArray) ?? []
+            HStack(spacing: 6) {
+                Text("\(slots.count) slot\(slots.count == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                Button {
+                    openLocked("DMX prism") {
+                        dmxPrismEditorPayload = DmxPrismPayload(
+                            prism: prism, rotationTypes: (d["rotationTypes"] as? [String]) ?? [])
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Edit prism")
+            }
+        case "colorScrollList":
+            // Colour wheel scroll ranges (wheel turns a minute).
+            let entries = (d["value"] as? NSArray) ?? []
+            HStack(spacing: 6) {
+                Text(entries.count == 0 ? "None" : "\(entries.count) range\(entries.count == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                Button {
+                    openLocked("DMX colour wheel scroll") {
+                        dmxColorScrollEditorPayload = DmxColorScrollPayload(entries: entries)
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Edit colour wheel scroll ranges")
             }
         case "wheelColorList":
             // J-30 — DmxColorAbilityWheel custom-colour list.
@@ -10762,6 +10876,566 @@ private struct DmxWheelColorListEditorSheet: View {
                              "dmxValue": NSNumber(value: $0.dmxValue)]
                         }
                         commit(out)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// DMX shutter range editor: what each slice of the shutter channel does.
+private struct DmxShutterRangeListPayload: Identifiable {
+    let id = UUID()
+    let entries: NSArray
+    let typeNames: [String]
+}
+
+private struct DmxShutterRangeListEntry: Identifiable {
+    let id = UUID()
+    var type: Int
+    var dmxMin: Int
+    var dmxMax: Int
+    var rateFrom: Double
+    var rateTo: Double
+
+    // Closed (0) and Open (1) have no rate; the strobe and pulse types do.
+    var hasRate: Bool { type >= 2 }
+}
+
+private struct DmxShutterRangeListEditorSheet: View {
+    let initial: NSArray
+    let typeNames: [String]
+    let commit: (_ entries: [[String: Any]]) -> Void
+
+    @State private var rows: [DmxShutterRangeListEntry]
+    @Environment(\.dismiss) private var dismiss
+
+    init(initial: NSArray, typeNames: [String], commit: @escaping (_ entries: [[String: Any]]) -> Void) {
+        self.initial = initial
+        self.typeNames = typeNames
+        self.commit = commit
+        var seeded: [DmxShutterRangeListEntry] = []
+        for obj in initial {
+            guard let d = obj as? NSDictionary else { continue }
+            seeded.append(DmxShutterRangeListEntry(
+                type: (d["type"] as? NSNumber)?.intValue ?? 1,
+                dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255,
+                rateFrom: (d["from"] as? NSNumber)?.doubleValue ?? 1,
+                rateTo: (d["to"] as? NSNumber)?.doubleValue ?? 20))
+        }
+        self._rows = State(initialValue: seeded)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(footer: Text("Describe the shutter channel slice by slice so the preview can strobe and the Moving Head effect can set a strobe rate. Rates are in Hz, from the slice's DMX Min to its DMX Max. With no ranges the Open Threshold decides open or closed. Max 16 ranges.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)) {
+                    ForEach($rows) { $row in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Type", selection: $row.type) {
+                                ForEach(Array(typeNames.enumerated()), id: \.offset) { idx, name in
+                                    Text(name).tag(idx)
+                                }
+                            }
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("DMX Min").font(.caption2).foregroundStyle(.secondary)
+                                    LayoutEditorIntSpin(id: "shutter.min.\(row.id)", initial: row.dmxMin,
+                                                        range: 0...255, commit: { row.dmxMin = $0 })
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("DMX Max").font(.caption2).foregroundStyle(.secondary)
+                                    LayoutEditorIntSpin(id: "shutter.max.\(row.id)", initial: row.dmxMax,
+                                                        range: 0...255, commit: { row.dmxMax = $0 })
+                                }
+                            }
+                            if row.hasRate {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("Hz at Min").font(.caption2).foregroundStyle(.secondary)
+                                        LayoutEditorDoubleSpin(id: "shutter.from.\(row.id)", initial: row.rateFrom,
+                                                               range: 0...100, step: 0.5, precision: 2,
+                                                               commit: { row.rateFrom = $0 })
+                                    }
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("Hz at Max").font(.caption2).foregroundStyle(.secondary)
+                                        LayoutEditorDoubleSpin(id: "shutter.to.\(row.id)", initial: row.rateTo,
+                                                               range: 0...100, step: 0.5, precision: 2,
+                                                               commit: { row.rateTo = $0 })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .onDelete { idx in rows.remove(atOffsets: idx) }
+                }
+                if rows.count < 16 {
+                    Button {
+                        let start = min(255, (rows.last?.dmxMax ?? -1) + 1)
+                        rows.append(DmxShutterRangeListEntry(type: 1, dmxMin: start, dmxMax: 255,
+                                                             rateFrom: 1, rateTo: 20))
+                    } label: {
+                        Label("Add Range", systemImage: "plus.circle")
+                    }
+                }
+            }
+            .navigationTitle("Shutter Ranges")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let out: [[String: Any]] = rows.map {
+                            ["type": NSNumber(value: $0.type),
+                             "min":  NSNumber(value: $0.dmxMin),
+                             "max":  NSNumber(value: $0.dmxMax),
+                             "from": NSNumber(value: $0.rateFrom),
+                             "to":   NSNumber(value: $0.rateTo)]
+                        }
+                        commit(out)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// A gobo wheel: its slots (name, image, DMX range), the slices that shake
+/// a slot, and the rotation channel's slices. Committed as one dictionary.
+private struct DmxGoboWheelPayload: Identifiable {
+    let id = UUID()
+    let key: String
+    let wheel: NSDictionary
+    let builtins: [String]
+    let rotationTypes: [String]
+}
+
+private struct DmxGoboSlotEntry: Identifiable {
+    let id = UUID()
+    var name: String
+    var image: String   // "builtin:<Name>" or an image file path
+    var dmxMin: Int
+    var dmxMax: Int
+}
+
+private struct DmxGoboRangeEntry: Identifiable {
+    let id = UUID()
+    var kind: Int       // shake: the slot; rotation: Index / Spin / Stop
+    var dmxMin: Int
+    var dmxMax: Int
+    var from: Double
+    var to: Double
+}
+
+private struct DmxGoboWheelEditorSheet: View {
+    let payload: DmxGoboWheelPayload
+    let commit: (_ wheel: [String: Any]) -> Void
+
+    @State private var slots: [DmxGoboSlotEntry]
+    @State private var shakes: [DmxGoboRangeEntry]
+    @State private var rotations: [DmxGoboRangeEntry]
+    @Environment(\.dismiss) private var dismiss
+
+    private static let builtinPrefix = "builtin:"
+    // a slot whose image is a file shows as this choice
+    private static let fileChoice = "Image File"
+
+    init(payload: DmxGoboWheelPayload, commit: @escaping (_ wheel: [String: Any]) -> Void) {
+        self.payload = payload
+        self.commit = commit
+        func ranges(_ key: String, _ kindKey: String) -> [DmxGoboRangeEntry] {
+            ((payload.wheel[key] as? NSArray) ?? []).compactMap { obj in
+                guard let d = obj as? NSDictionary else { return nil }
+                return DmxGoboRangeEntry(kind: (d[kindKey] as? NSNumber)?.intValue ?? 0,
+                                         dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                         dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255,
+                                         from: (d["from"] as? NSNumber)?.doubleValue ?? 0,
+                                         to: (d["to"] as? NSNumber)?.doubleValue ?? 0)
+            }
+        }
+        let seeded: [DmxGoboSlotEntry] = ((payload.wheel["slots"] as? NSArray) ?? []).compactMap { obj in
+            guard let d = obj as? NSDictionary else { return nil }
+            return DmxGoboSlotEntry(name: d["name"] as? String ?? "",
+                                    image: d["image"] as? String ?? "",
+                                    dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                    dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255)
+        }
+        self._slots = State(initialValue: seeded)
+        self._shakes = State(initialValue: ranges("shakes", "slot"))
+        self._rotations = State(initialValue: ranges("rotations", "type"))
+    }
+
+    private func imageChoice(_ image: String) -> String {
+        if image.isEmpty { return payload.builtins.first ?? "Open" }
+        if image.hasPrefix(Self.builtinPrefix) { return String(image.dropFirst(Self.builtinPrefix.count)) }
+        return Self.fileChoice
+    }
+
+    private func dmxPair(_ id: String, _ lo: Binding<Int>, _ hi: Binding<Int>) -> some View {
+        DmxMinMaxRow(id: id, lo: lo, hi: hi)
+    }
+
+    private func physPair(_ id: String, _ loLabel: String, _ hiLabel: String, _ lo: Binding<Double>, _ hi: Binding<Double>,
+                          _ range: ClosedRange<Double>) -> some View {
+        DmxFromToRow(id: id, loLabel: loLabel, hiLabel: hiLabel, lo: lo, hi: hi, range: range)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(header: Text("Slots"),
+                        footer: Text("Each slot is the DMX values that select it and the gobo it holds. Pick a builtin gobo here, or an image file from the slot's Image File row in the model's properties (bright parts let light through). The Moving Head effect picks slots by name.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($slots) { $slot in
+                        VStack(alignment: .leading, spacing: 6) {
+                            TextField("Name", text: $slot.name)
+                            Picker("Gobo", selection: Binding(
+                                get: { imageChoice(slot.image) },
+                                set: { choice in
+                                    if choice != Self.fileChoice { slot.image = Self.builtinPrefix + choice }
+                                })) {
+                                ForEach(payload.builtins, id: \.self) { Text($0).tag($0) }
+                                if imageChoice(slot.image) == Self.fileChoice {
+                                    Text((slot.image as NSString).lastPathComponent).tag(Self.fileChoice)
+                                }
+                            }
+                            dmxPair("gobo.slot.\(slot.id)", $slot.dmxMin, $slot.dmxMax)
+                        }
+                    }
+                    .onDelete { slots.remove(atOffsets: $0) }
+                    if slots.count < 32 {
+                        Button {
+                            let start = min(255, (slots.last?.dmxMax ?? -1) + 1)
+                            let n = slots.count
+                            let builtin = payload.builtins.isEmpty ? "Open" : payload.builtins[n % payload.builtins.count]
+                            slots.append(DmxGoboSlotEntry(name: n == 0 ? "Open" : "Gobo \(n)",
+                                                          image: Self.builtinPrefix + builtin,
+                                                          dmxMin: start, dmxMax: min(255, start + 9)))
+                        } label: { Label("Add Slot", systemImage: "plus.circle") }
+                    }
+                }
+                Section(header: Text("Shake Ranges"),
+                        footer: Text("Slices of the gobo channel that shake a slot, in Hz from the slice's DMX Min to its DMX Max.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($shakes) { $r in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Slot", selection: $r.kind) {
+                                ForEach(Array(slots.enumerated()), id: \.offset) { idx, s in
+                                    Text(s.name.isEmpty ? "Slot \(idx + 1)" : s.name).tag(idx)
+                                }
+                            }
+                            dmxPair("gobo.shake.\(r.id)", $r.dmxMin, $r.dmxMax)
+                            physPair("gobo.shake.\(r.id)", "Hz at Min", "Hz at Max", $r.from, $r.to, 0...50)
+                        }
+                    }
+                    .onDelete { shakes.remove(atOffsets: $0) }
+                    if shakes.count < 16 && !slots.isEmpty {
+                        Button {
+                            let start = min(255, (shakes.last?.dmxMax ?? -1) + 1)
+                            shakes.append(DmxGoboRangeEntry(kind: min(shakes.count, slots.count - 1), dmxMin: start, dmxMax: 255, from: 1, to: 10))
+                        } label: { Label("Add Shake Range", systemImage: "plus.circle") }
+                    }
+                }
+                Section(header: Text("Rotation Ranges"),
+                        footer: Text("Slices of the rotation channel: Index turns the gobo to an angle (degrees), Spin turns it continuously (rpm; negative is counter-clockwise), Stop holds it.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($rotations) { $r in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Type", selection: $r.kind) {
+                                ForEach(Array(payload.rotationTypes.enumerated()), id: \.offset) { idx, name in
+                                    Text(name).tag(idx)
+                                }
+                            }
+                            dmxPair("gobo.rot.\(r.id)", $r.dmxMin, $r.dmxMax)
+                            if r.kind == 0 {
+                                physPair("gobo.rot.\(r.id)", "Degrees at Min", "Degrees at Max", $r.from, $r.to, -720...720)
+                            } else if r.kind == 1 {
+                                physPair("gobo.rot.\(r.id)", "RPM at Min", "RPM at Max", $r.from, $r.to, -300...300)
+                            }
+                        }
+                    }
+                    .onDelete { rotations.remove(atOffsets: $0) }
+                    if rotations.count < 16 {
+                        Button {
+                            let start = min(255, (rotations.last?.dmxMax ?? -1) + 1)
+                            let first = rotations.isEmpty
+                            rotations.append(DmxGoboRangeEntry(kind: first ? 0 : 1, dmxMin: start, dmxMax: 255,
+                                                               from: first ? 0 : 1, to: first ? 360 : 60))
+                        } label: { Label("Add Rotation Range", systemImage: "plus.circle") }
+                    }
+                }
+            }
+            .navigationTitle("Gobo Wheel")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        func rangeDicts(_ rows: [DmxGoboRangeEntry], _ kindKey: String) -> [[String: Any]] {
+                            rows.map { [kindKey: NSNumber(value: $0.kind), "min": NSNumber(value: $0.dmxMin),
+                                        "max": NSNumber(value: $0.dmxMax), "from": NSNumber(value: $0.from),
+                                        "to": NSNumber(value: $0.to)] }
+                        }
+                        let out: [String: Any] = [
+                            "slots": slots.map { ["name": $0.name, "image": $0.image,
+                                                  "min": NSNumber(value: $0.dmxMin), "max": NSNumber(value: $0.dmxMax)] },
+                            "shakes": rangeDicts(shakes, "slot"),
+                            "rotations": rangeDicts(rotations, "type"),
+                        ]
+                        commit(out)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// DMX Min / DMX Max spinners for one slice of a channel.
+private struct DmxMinMaxRow: View {
+    let id: String
+    @Binding var lo: Int
+    @Binding var hi: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("DMX Min").font(.caption2).foregroundStyle(.secondary)
+                LayoutEditorIntSpin(id: "\(id).min", initial: lo, range: 0...255, commit: { lo = $0 })
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text("DMX Max").font(.caption2).foregroundStyle(.secondary)
+                LayoutEditorIntSpin(id: "\(id).max", initial: hi, range: 0...255, commit: { hi = $0 })
+            }
+        }
+    }
+}
+
+/// The physical value at either end of a slice (Hz, degrees, rpm).
+private struct DmxFromToRow: View {
+    let id: String
+    let loLabel: String
+    let hiLabel: String
+    @Binding var lo: Double
+    @Binding var hi: Double
+    let range: ClosedRange<Double>
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(loLabel).font(.caption2).foregroundStyle(.secondary)
+                LayoutEditorDoubleSpin(id: "\(id).from", initial: lo, range: range, step: 1, precision: 1,
+                                       commit: { lo = $0 })
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(hiLabel).font(.caption2).foregroundStyle(.secondary)
+                LayoutEditorDoubleSpin(id: "\(id).to", initial: hi, range: range, step: 1, precision: 1,
+                                       commit: { hi = $0 })
+            }
+        }
+    }
+}
+
+private struct DmxPrismPayload: Identifiable {
+    let id = UUID()
+    let prism: NSDictionary
+    let rotationTypes: [String]
+}
+
+private struct DmxPrismSlotEntry: Identifiable {
+    let id = UUID()
+    var name: String
+    var facets: Int     // 0 = no prism
+    var linear: Bool
+    var dmxMin: Int
+    var dmxMax: Int
+}
+
+/// Prism slots (how many beams each makes, in a ring or a row) and the
+/// rotation channel's ranges.
+private struct DmxPrismEditorSheet: View {
+    let payload: DmxPrismPayload
+    let commit: (_ prism: [String: Any]) -> Void
+
+    @State private var slots: [DmxPrismSlotEntry]
+    @State private var rotations: [DmxGoboRangeEntry]
+    @Environment(\.dismiss) private var dismiss
+
+    init(payload: DmxPrismPayload, commit: @escaping (_ prism: [String: Any]) -> Void) {
+        self.payload = payload
+        self.commit = commit
+        let seededSlots: [DmxPrismSlotEntry] = ((payload.prism["slots"] as? NSArray) ?? []).compactMap { obj in
+            guard let d = obj as? NSDictionary else { return nil }
+            return DmxPrismSlotEntry(name: d["name"] as? String ?? "",
+                                     facets: (d["facets"] as? NSNumber)?.intValue ?? 0,
+                                     linear: (d["linear"] as? NSNumber)?.boolValue ?? false,
+                                     dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                     dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255)
+        }
+        let seededRotations: [DmxGoboRangeEntry] = ((payload.prism["rotations"] as? NSArray) ?? []).compactMap { obj in
+            guard let d = obj as? NSDictionary else { return nil }
+            return DmxGoboRangeEntry(kind: (d["type"] as? NSNumber)?.intValue ?? 0,
+                                     dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                     dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255,
+                                     from: (d["from"] as? NSNumber)?.doubleValue ?? 0,
+                                     to: (d["to"] as? NSNumber)?.doubleValue ?? 0)
+        }
+        self._slots = State(initialValue: seededSlots)
+        self._rotations = State(initialValue: seededRotations)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(header: Text("Slots"),
+                        footer: Text("Each slot is the DMX values that select it and how many beams the prism splits the light into (0 for no prism), in a ring or, for a linear prism, a row. The Moving Head effect picks slots by name; \"Off\" finds the slot with no prism.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($slots) { $slot in
+                        VStack(alignment: .leading, spacing: 6) {
+                            TextField("Name", text: $slot.name)
+                            HStack {
+                                Text("Facets").font(.caption2).foregroundStyle(.secondary)
+                                LayoutEditorIntSpin(id: "prism.slot.\(slot.id).facets", initial: slot.facets, range: 0...16,
+                                                    commit: { slot.facets = $0 })
+                                Toggle("Linear", isOn: $slot.linear)
+                            }
+                            DmxMinMaxRow(id: "prism.slot.\(slot.id)", lo: $slot.dmxMin, hi: $slot.dmxMax)
+                        }
+                    }
+                    .onDelete { slots.remove(atOffsets: $0) }
+                    if slots.count < 16 {
+                        Button {
+                            let start = min(255, (slots.last?.dmxMax ?? -1) + 1)
+                            let n = slots.count
+                            let facets = n == 0 ? 0 : 2 + n
+                            slots.append(DmxPrismSlotEntry(name: n == 0 ? "Off" : "\(facets) Facet", facets: facets, linear: false,
+                                                           dmxMin: start, dmxMax: min(255, start + 9)))
+                        } label: { Label("Add Slot", systemImage: "plus.circle") }
+                    }
+                }
+                Section(header: Text("Rotation Ranges"),
+                        footer: Text("Slices of the prism rotation channel: Index turns the prism to an angle (degrees), Spin turns it continuously (rpm; negative is counter-clockwise), Stop holds it.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($rotations) { $r in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Type", selection: $r.kind) {
+                                ForEach(Array(payload.rotationTypes.enumerated()), id: \.offset) { idx, name in
+                                    Text(name).tag(idx)
+                                }
+                            }
+                            DmxMinMaxRow(id: "prism.rot.\(r.id)", lo: $r.dmxMin, hi: $r.dmxMax)
+                            if r.kind == 0 {
+                                DmxFromToRow(id: "prism.rot.\(r.id)", loLabel: "Degrees at Min", hiLabel: "Degrees at Max",
+                                             lo: $r.from, hi: $r.to, range: -720...720)
+                            } else if r.kind == 1 {
+                                DmxFromToRow(id: "prism.rot.\(r.id)", loLabel: "RPM at Min", hiLabel: "RPM at Max",
+                                             lo: $r.from, hi: $r.to, range: -300...300)
+                            }
+                        }
+                    }
+                    .onDelete { rotations.remove(atOffsets: $0) }
+                    if rotations.count < 16 {
+                        Button {
+                            let start = min(255, (rotations.last?.dmxMax ?? -1) + 1)
+                            let first = rotations.isEmpty
+                            rotations.append(DmxGoboRangeEntry(kind: first ? 0 : 1, dmxMin: start, dmxMax: 255,
+                                                               from: first ? 0 : 1, to: first ? 360 : 60))
+                        } label: { Label("Add Rotation Range", systemImage: "plus.circle") }
+                    }
+                }
+            }
+            .navigationTitle("Prism")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let out: [String: Any] = [
+                            "slots": slots.map { ["name": $0.name, "facets": NSNumber(value: $0.facets),
+                                                  "linear": NSNumber(value: $0.linear),
+                                                  "min": NSNumber(value: $0.dmxMin), "max": NSNumber(value: $0.dmxMax)] },
+                            "rotations": rotations.map { ["type": NSNumber(value: $0.kind), "min": NSNumber(value: $0.dmxMin),
+                                                          "max": NSNumber(value: $0.dmxMax), "from": NSNumber(value: $0.from),
+                                                          "to": NSNumber(value: $0.to)] },
+                        ]
+                        commit(out)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct DmxColorScrollPayload: Identifiable {
+    let id = UUID()
+    let entries: NSArray
+}
+
+/// Colour wheel scroll ranges: slices of the wheel channel that spin the wheel.
+private struct DmxColorScrollEditorSheet: View {
+    let payload: DmxColorScrollPayload
+    let commit: (_ ranges: [[String: Any]]) -> Void
+
+    @State private var ranges: [DmxGoboRangeEntry]
+    @Environment(\.dismiss) private var dismiss
+
+    init(payload: DmxColorScrollPayload, commit: @escaping (_ ranges: [[String: Any]]) -> Void) {
+        self.payload = payload
+        self.commit = commit
+        let seeded: [DmxGoboRangeEntry] = payload.entries.compactMap { obj in
+            guard let d = obj as? NSDictionary else { return nil }
+            return DmxGoboRangeEntry(kind: 0,
+                                     dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                     dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255,
+                                     from: (d["from"] as? NSNumber)?.doubleValue ?? 0,
+                                     to: (d["to"] as? NSNumber)?.doubleValue ?? 0)
+        }
+        self._ranges = State(initialValue: seeded)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(footer: Text("Slices of the colour wheel channel that spin the wheel continuously, in wheel turns a minute from the slice's DMX Min to its DMX Max (negative turns it backwards). The Moving Head effect's Color Scroll uses them.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($ranges) { $r in
+                        VStack(alignment: .leading, spacing: 6) {
+                            DmxMinMaxRow(id: "scroll.\(r.id)", lo: $r.dmxMin, hi: $r.dmxMax)
+                            DmxFromToRow(id: "scroll.\(r.id)", loLabel: "RPM at Min", hiLabel: "RPM at Max",
+                                         lo: $r.from, hi: $r.to, range: -300...300)
+                        }
+                    }
+                    .onDelete { ranges.remove(atOffsets: $0) }
+                    if ranges.count < 8 {
+                        Button {
+                            let start = ranges.isEmpty ? 128 : min(255, (ranges.last?.dmxMax ?? 127) + 1)
+                            ranges.append(DmxGoboRangeEntry(kind: 0, dmxMin: start, dmxMax: 255, from: 1, to: 30))
+                        } label: { Label("Add Scroll Range", systemImage: "plus.circle") }
+                    }
+                }
+            }
+            .navigationTitle("Color Wheel Scroll")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        commit(ranges.map { ["min": NSNumber(value: $0.dmxMin), "max": NSNumber(value: $0.dmxMax),
+                                             "from": NSNumber(value: $0.from), "to": NSNumber(value: $0.to)] })
                         dismiss()
                     }
                 }

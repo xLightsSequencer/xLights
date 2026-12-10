@@ -612,8 +612,10 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\GPURenderUtils.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLCanvas.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.cpp" />
+    <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.cpp" />
     <ClCompile Include="..\src-core\graphics\vulkan\VulkanPipelineCache.cpp" />
     <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanGraphicsContext.cpp" />
+    <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanOffscreenSurface.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\vulkan\xlVulkanCanvas.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\vulkan\xlVulkanX11Surface.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\vulkan\xlVulkanWaylandSurface.cpp" />
@@ -623,6 +625,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\graphics\xlGraphicsCapability.cpp" />
     <ClCompile Include="..\src-core\graphics\GLBackend.cpp" />
     <ClCompile Include="..\src-core\graphics\GLContextManager.cpp" />
+    <ClCompile Include="..\src-core\graphics\xlOffscreenSurface.cpp" />
     <ClCompile Include="..\src-core\graphics\xlMesh.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\HousePreviewExportOptionsDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\HousePreviewPanel.cpp" />
@@ -749,6 +752,12 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\models\DMX\DmxPresetAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxServo.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxServo3D.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxBeamRenderer.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxChannelRange.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboAbility.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxPrismAbility.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboImages.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxOpticsAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxShutterAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxSkull.cpp" />
     <ClCompile Include="..\src-core\models\DMX\Mesh.cpp" />
@@ -1026,6 +1035,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\ModelGifExporter.cpp" />
     <ClCompile Include="..\src-core\render\ModelVideoExporter.cpp" />
     <ClCompile Include="..\src-core\render\RenderBuffer.cpp" />
+    <ClCompile Include="..\src-core\render\OffscreenPreview.cpp" />
     <ClCompile Include="..\src-core\render\RenderCache.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\RenderCommandEvent.cpp" />
     <ClCompile Include="..\src-ui-wx\diagnostics\RenderProgressDialog.cpp" />
@@ -1430,6 +1440,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\sequencer\MovingHeadSongDialog.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\xlGLCanvas.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\IGLCanvas.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.h" />
     <ClInclude Include="..\src-core\graphics\xlGraphicsCapability.h" />
     <ClInclude Include="..\src-core\graphics\vulkan\IVulkanCanvas.h" />
     <ClInclude Include="..\src-core\graphics\vulkan\VulkanFrameData.h" />
@@ -1509,6 +1521,12 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\models\DMX\DmxPresetAbility.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxServo.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxServo3D.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxBeamRenderer.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelRange.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboAbility.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxPrismAbility.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboImages.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxOpticsAbility.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxShutterAbility.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxSkull.h" />
     <ClInclude Include="..\src-core\models\DMX\Mesh.h" />
@@ -1788,6 +1806,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\ModelGifExporter.h" />
     <ClInclude Include="..\src-core\render\ModelVideoExporter.h" />
     <ClInclude Include="..\src-core\render\RenderBuffer.h" />
+    <ClInclude Include="..\src-core\render\OffscreenPreview.h" />
     <ClInclude Include="..\src-core\render\RenderCache.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\RenderCommandEvent.h" />
     <ClInclude Include="..\src-ui-wx\diagnostics\RenderProgressDialog.h" />
@@ -2067,6 +2086,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\graphics\xlGraphicsBase.h" />
     <ClInclude Include="..\src-core\graphics\GLBackend.h" />
     <ClInclude Include="..\src-core\graphics\GLContextManager.h" />
+    <ClInclude Include="..\src-core\graphics\xlOffscreenSurface.h" />
     <ClInclude Include="..\src-core\outputs\SocketAbstraction.h" />
     <ClInclude Include="..\src-core\utils\xlSize.h" />
     <ClInclude Include="..\src-core\utils\xlRect.h" />

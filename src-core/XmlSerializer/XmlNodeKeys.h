@@ -281,6 +281,49 @@ namespace XmlNodeKeys {
     constexpr auto DmxShutterChannelAttribute = "DmxShutterChannel";
     constexpr auto DmxShutterOpenAttribute    = "DmxShutterOpen";
     constexpr auto DmxShutterOnValueAttribute = "DmxShutterOnValue";
+    // indexed 0..: DmxShutterRangeType0, DmxShutterRangeMin0, ...
+    constexpr auto DmxShutterRangeTypeAttribute = "DmxShutterRangeType";
+    constexpr auto DmxShutterRangeMinAttribute  = "DmxShutterRangeMin";
+    constexpr auto DmxShutterRangeMaxAttribute  = "DmxShutterRangeMax";
+    constexpr auto DmxShutterRangeFromAttribute = "DmxShutterRangeFrom";
+    constexpr auto DmxShutterRangeToAttribute   = "DmxShutterRangeTo";
+
+    // DmxOpticsAbility Attributes: "Dmx" + Zoom/Iris/Focus/Frost + one of these
+    constexpr auto DmxOpticsChannelSuffix     = "Channel";
+    constexpr auto DmxOpticsFineChannelSuffix = "FineChannel";
+    constexpr auto DmxOpticsDmxMinSuffix      = "DmxMin";
+    constexpr auto DmxOpticsDmxMaxSuffix      = "DmxMax";
+    constexpr auto DmxOpticsFromSuffix        = "From";
+    constexpr auto DmxOpticsToSuffix          = "To";
+    constexpr auto DmxFocusSharpAttribute     = "DmxFocusSharp";
+
+    // DmxGoboAbility Attributes: "DmxGobo1"/"DmxGobo2" + one of these. Slot,
+    // shake and rotation entries are indexed 0..: DmxGobo1Slot0Name, ...
+    constexpr auto DmxGoboChannelSuffix         = "Channel";
+    constexpr auto DmxGoboRotationChannelSuffix = "RotationChannel";
+    constexpr auto DmxGoboRotationFineSuffix    = "RotationFineChannel";
+    constexpr auto DmxGoboSlotPart              = "Slot";
+    constexpr auto DmxGoboShakePart             = "Shake";
+    constexpr auto DmxGoboRotationPart          = "Rotation";
+    constexpr auto DmxGoboNameSuffix            = "Name";
+    constexpr auto DmxGoboImageSuffix           = "Image";
+    constexpr auto DmxGoboMinSuffix             = "Min";
+    constexpr auto DmxGoboMaxSuffix             = "Max";
+    constexpr auto DmxGoboFromSuffix            = "From";
+    constexpr auto DmxGoboToSuffix              = "To";
+    constexpr auto DmxGoboTypeSuffix            = "Type";
+    constexpr auto DmxGoboShakeSlotSuffix       = "Slot"; // 1-based slot number
+
+    // DmxPrismAbility Attributes: "DmxPrism" + the gobo suffixes above (Channel,
+    // RotationChannel, Slot<i>Name/Min/Max, Rotation<i>Type/...) plus these.
+    constexpr auto DmxPrismPrefix               = "DmxPrism";
+    constexpr auto DmxPrismFacetsSuffix         = "Facets";
+    constexpr auto DmxPrismLinearSuffix         = "Linear";
+
+    // DmxColorAbilityWheel split colours and scroll ranges
+    // (DmxColorWheelScroll<i>Min/Max/From/To, From/To in wheel turns per minute)
+    constexpr auto DmxColorWheelSplitAttribute  = "DmxColorWheelSplit";
+    constexpr auto DmxColorWheelScrollPart      = "DmxColorWheelScroll";
 
     // DmxDimmerAbility Attributes
     constexpr auto MhDimmerChannelAttribute = "MhDimmerChannel";

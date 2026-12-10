@@ -497,15 +497,20 @@ wxImage* xlGLCanvas::GrabImage(wxSize size /*=wxSize(0,0)*/)
 
 void xlGLCanvas::SetCurrentGLContext()
 {
+    MakeGLContextCurrent();
+}
+
+bool xlGLCanvas::MakeGLContextCurrent()
+{
 #ifdef __WXGTK__
     // On Linux/GLX we only need a realized X window (valid XID), not a visible one.
     // A hidden-but-realized canvas still has a valid drawable for glXMakeCurrent.
     if (GetXWindow() == 0) {
-        return;
+        return false;
     }
 #else
     if (!IsShownOnScreen()) {
-        return;
+        return false;
     }
 #endif
     static bool errorDisplayed = false;
@@ -518,10 +523,12 @@ void xlGLCanvas::SetCurrentGLContext()
                 m_logger->error("Could not create GL context ... aborting.");
                 wxMessageBox("Critical error preparing context to draw on. Likely you need to update your video drivers.");
             }
-            return;
+            return false;
         }
     }
-    LOG_GL_ERRORV(m_context->SetCurrent(*this));
+    bool current = false;
+    LOG_GL_ERRORV(current = m_context->SetCurrent(*this));
+    return current;
 }
 
 void xlGLCanvas::CreateGLContext() {
@@ -761,7 +768,7 @@ bool xlGLCanvas::getFrameForExport(VideoWriterFrame& frame) {
     return true;
 }
 
-bool xlGLCanvas::bindVertexArrayID(GLuint pid) {
+bool xlGLCanvas::bindVertexArrayID(uint32_t pid) {
     if (!IsCoreProfile()) {
         return false;
     }
