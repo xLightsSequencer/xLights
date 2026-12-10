@@ -65,6 +65,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  for display until xLights was restarted, so some DDP controllers stopped updating
     -bug (dkulp)                 With Frame Sync on, DDP controllers on another subnet or network interface never got
                                  the sync broadcast, so they were not told to display frames; they are now sent it directly
+    -bug (ryanbuzzanca)          Twinkly output read past the end of the frame for strings over 300 RGB pixels
+                                 and sent stray bytes after the real data in the last packet
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
