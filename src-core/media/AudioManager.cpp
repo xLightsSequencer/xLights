@@ -67,6 +67,9 @@ static FFmpegAudioDecoder __audioDecoder;
 
 #define PCMFUDGE 32768
 
+// The decoders always produce interleaved stereo PCM, whatever the source channel count (_channels).
+static constexpr long PCM_CHANNELS = 2;
+
 #if !TARGET_OS_IPHONE
 static void ProgressFunction(int p) {
     // placeholder for polyphonic transcription progress
@@ -1139,7 +1142,7 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
         // fall back to the raw signal so the user sees a usable
         // waveform instead of a flat line.
         const bool stereoDistinct = (srcR != nullptr && srcR != srcL);
-        const long ch = (long)_channels;
+        const long ch = PCM_CHANNELS;
         if (stereoDistinct) {
             for (long i = 0; i < _trackSize; ++i) {
                 float v = srcL[i] - srcR[i];
@@ -1149,7 +1152,7 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
                 if (v2 > 32767) v2 = 32767;
                 if (v2 < -32768) v2 = -32768;
                 fad->pcmdata[i * ch] = (int16_t)v2;
-                if (ch > 1) fad->pcmdata[i * ch + 1] = (int16_t)v2;
+                fad->pcmdata[i * ch + 1] = (int16_t)v2;
             }
         } else {
             spdlog::info("NONVOCALS: mono / aliased channel; falling back to raw waveform");
@@ -1161,7 +1164,7 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
                 if (v2 > 32767) v2 = 32767;
                 if (v2 < -32768) v2 = -32768;
                 fad->pcmdata[i * ch] = (int16_t)v2;
-                if (ch > 1) fad->pcmdata[i * ch + 1] = (int16_t)v2;
+                fad->pcmdata[i * ch + 1] = (int16_t)v2;
             }
         }
         fad->lowNote = 0;
@@ -1217,20 +1220,13 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
                 }
             }
             fad->data0[i] = lvalue;
-
-            lvalue = lvalue * 32768;
-            int v2 = (int)lvalue;
-            fad->pcmdata[i * _channels] = v2;
-            if (_channels > 1) {
-                if (srcR) {
-                    fad->data1[i] = rvalue;
-                    rvalue = rvalue * 32768;
-                    v2 = (int)rvalue;
-                    fad->pcmdata[i * _channels + 1] = v2;
-                } else {
-                    fad->pcmdata[i * _channels + 1] = v2;
-                }
+            if (fad->data1) {
+                fad->data1[i] = srcR ? rvalue : lvalue;
             }
+
+            int v2 = (int)(lvalue * 32768);
+            fad->pcmdata[i * PCM_CHANNELS] = v2;
+            fad->pcmdata[i * PCM_CHANNELS + 1] = srcR ? (int)(rvalue * 32768) : v2;
         });
 
         fad->lowNote = lowNote;
@@ -1259,7 +1255,7 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
         const bool stereoDistinct = (srcR != nullptr && srcR != srcL);
         const float alpha = 1.5f;
         if (stereoDistinct) {
-            const long ch = (long)_channels;
+            const long ch = PCM_CHANNELS;
             for (long i = 0; i < _trackSize; ++i) {
                 float L = srcL[i];
                 float R = srcR[i];
@@ -1276,11 +1272,11 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
                 if (v2 > 32767) v2 = 32767;
                 if (v2 < -32768) v2 = -32768;
                 fad->pcmdata[i * ch] = int16_t(v2);
-                if (ch > 1) fad->pcmdata[i * ch + 1] = int16_t(v2);
+                fad->pcmdata[i * ch + 1] = int16_t(v2);
             }
         } else {
             spdlog::info("VOCALS: mono / aliased channel; falling back to raw waveform");
-            const long ch = (long)_channels;
+            const long ch = PCM_CHANNELS;
             for (long i = 0; i < _trackSize; ++i) {
                 float v = srcL[i];
                 fad->data0[i] = v;
@@ -1289,7 +1285,7 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
                 if (v2 > 32767) v2 = 32767;
                 if (v2 < -32768) v2 = -32768;
                 fad->pcmdata[i * ch] = (int16_t)v2;
-                if (ch > 1) fad->pcmdata[i * ch + 1] = (int16_t)v2;
+                fad->pcmdata[i * ch + 1] = (int16_t)v2;
             }
         }
         fad->lowNote = 0;
@@ -1466,16 +1462,16 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
             int v2 = (int)(L * 32768);
             if (v2 > 32767) v2 = 32767;
             if (v2 < -32768) v2 = -32768;
-            fad->pcmdata[i * _channels] = int16_t(v2);
+            fad->pcmdata[i * PCM_CHANNELS] = int16_t(v2);
             if (fad->data1) {
                 float R = srcR[i] * gate;
                 fad->data1[i] = R;
                 int v2r = (int)(R * 32768);
                 if (v2r > 32767) v2r = 32767;
                 if (v2r < -32768) v2r = -32768;
-                if (_channels > 1) fad->pcmdata[i * _channels + 1] = int16_t(v2r);
-            } else if (_channels > 1) {
-                fad->pcmdata[i * _channels + 1] = int16_t(v2);
+                fad->pcmdata[i * PCM_CHANNELS + 1] = int16_t(v2r);
+            } else {
+                fad->pcmdata[i * PCM_CHANNELS + 1] = int16_t(v2);
             }
         }
         fad->lowNote = 0;
@@ -1524,13 +1520,11 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
             int vl = (int)(l * 32768);
             if (vl > 32767) vl = 32767;
             if (vl < -32768) vl = -32768;
-            fad->pcmdata[i * _channels] = int16_t(vl);
-            if (_channels > 1) {
-                int vr = (int)(r * 32768);
-                if (vr > 32767) vr = 32767;
-                if (vr < -32768) vr = -32768;
-                fad->pcmdata[i * _channels + 1] = int16_t(vr);
-            }
+            fad->pcmdata[i * PCM_CHANNELS] = int16_t(vl);
+            int vr = (int)(r * 32768);
+            if (vr > 32767) vr = 32767;
+            if (vr < -32768) vr = -32768;
+            fad->pcmdata[i * PCM_CHANNELS + 1] = int16_t(vr);
         }
         fad->lowNote = 0;
         fad->highNote = 0;
