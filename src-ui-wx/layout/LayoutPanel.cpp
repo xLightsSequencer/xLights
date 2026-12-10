@@ -6327,27 +6327,41 @@ static Model* GetXlightsModel(Model* model, std::string& last_model, xLightsFram
     if (last_model_lc.ends_with(".gdtf")) {
         wxFileInputStream fin(last_model);
         wxZipInputStream zin(fin);
-        wxZipEntry* ent = zin.GetNextEntry();
-
-        while (ent != nullptr) {
-            if (ent->GetName() == "description.xml") {
-                pugi::xml_document gdtf_doc;
+        std::vector<char> description;
+        bool haveDescription = false;
+        // gobo and other wheel images, by file name inside wheels/
+        std::map<std::string, std::vector<uint8_t>> wheelFiles;
+        for (wxZipEntry* ent = zin.GetNextEntry(); ent != nullptr; ent = zin.GetNextEntry()) {
+            wxString name = ent->GetName(wxPATH_UNIX);
+            bool isDescription = name == "description.xml";
+            bool isWheel = name.StartsWith("wheels/") && !ent->IsDir();
+            if (isDescription || isWheel) {
                 wxMemoryOutputStream memStream;
                 zin.Read(memStream);
                 size_t sz = memStream.GetLength();
-                std::vector<char> buf(sz);
-                memStream.CopyTo(buf.data(), sz);
-                gdtf_doc.load_buffer(buf.data(), sz);
-
-                XmlSerialize::GdtfModelData gdtfData;
-                if (XmlSerialize::ParseGdtfDescriptionXml(gdtf_doc, xlights->AllModels, xlights->GetUICallbacks(), cancelled, gdtfData)) {
-                    model = XmlSerialize::CreateDmxModelFromGdtfData(model, gdtfData, xlights->AllModels);
+                if (isDescription) {
+                    description.resize(sz);
+                    memStream.CopyTo(description.data(), sz);
+                    haveDescription = true;
                 } else {
-                    cancelled = true;
+                    std::vector<uint8_t> bytes(sz);
+                    memStream.CopyTo(bytes.data(), sz);
+                    wheelFiles[name.Mid(7).ToStdString()] = std::move(bytes);
                 }
-                break;
             }
-            ent = zin.GetNextEntry();
+            delete ent;
+        }
+        if (haveDescription) {
+            pugi::xml_document gdtf_doc;
+            gdtf_doc.load_buffer(description.data(), description.size());
+
+            XmlSerialize::GdtfModelData gdtfData;
+            if (XmlSerialize::ParseGdtfDescriptionXml(gdtf_doc, xlights->AllModels, xlights->GetUICallbacks(), cancelled, gdtfData)) {
+                XmlSerialize::ExtractGdtfWheelMedia(gdtfData, wheelFiles, xlights->GetShowDirectory());
+                model = XmlSerialize::CreateDmxModelFromGdtfData(model, gdtfData, xlights->AllModels);
+            } else {
+                cancelled = true;
+            }
         }
         return model;
     } else if (!last_model_lc.ends_with(".xmodel")) {

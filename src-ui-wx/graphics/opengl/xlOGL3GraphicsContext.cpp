@@ -10,6 +10,7 @@
 
 
 #include "xlOGL3GraphicsContext.h"
+#include "xlGLCanvas.h"
 
 #include <log.h>
 
@@ -472,6 +473,8 @@ static const char* FLAME_GLSL =
     "    return vec4(tint.rgb * shade * a, a);\n"
     "}\n";
 
+std::atomic<bool> xlOGL3GraphicsContext::s_sharedContextReady{ false };
+
 bool xlOGL3GraphicsContext::InitializeSharedContext() {
 
     bool valid = true;
@@ -870,6 +873,7 @@ bool xlOGL3GraphicsContext::InitializeSharedContext() {
         }
     }
 
+    s_sharedContextReady = valid;
     return valid;
 }
 
@@ -989,7 +993,7 @@ public:
     bool coreProfile = true;
 };
 
-xlOGL3GraphicsContext::xlOGL3GraphicsContext(xlGLCanvas *c) : canvas(c) {
+xlOGL3GraphicsContext::xlOGL3GraphicsContext(IGLCanvas *c) : canvas(c) {
 }
 xlOGL3GraphicsContext::~xlOGL3GraphicsContext() {}
 
@@ -1487,6 +1491,21 @@ xlGraphicsContext* xlOGL3GraphicsContext::drawLineStrip(xlVertexColorAccumulator
 }
 xlGraphicsContext* xlOGL3GraphicsContext::drawTriangles(xlVertexColorAccumulator *vac, int start, int count) {
     return drawPrimitive(GL_TRIANGLES, vac, start, count);
+}
+xlGraphicsContext* xlOGL3GraphicsContext::drawAdditiveTriangles(xlVertexColorAccumulator *vac, int start, int count) {
+    // Depth-test against solid geometry without writing depth, and add to what is behind.
+    if (!isBlending) {
+        LOG_GL_ERRORV(glEnable(GL_BLEND));
+    }
+    LOG_GL_ERRORV(glDepthMask(GL_FALSE));
+    LOG_GL_ERRORV(glBlendFunc(GL_SRC_ALPHA, GL_ONE));
+    drawPrimitive(GL_TRIANGLES, vac, start, count);
+    LOG_GL_ERRORV(glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+    LOG_GL_ERRORV(glDepthMask(GL_TRUE));
+    if (!isBlending) {
+        LOG_GL_ERRORV(glDisable(GL_BLEND));
+    }
+    return this;
 }
 xlGraphicsContext* xlOGL3GraphicsContext::drawTriangleStrip(xlVertexColorAccumulator *vac, int start, int count) {
     return drawPrimitive(GL_TRIANGLE_STRIP, vac, start, count);
@@ -2353,7 +2372,7 @@ xlGraphicsContext* xlOGL3GraphicsContext::SetViewport(int topleft_x, int topleft
 
         int depth = canvas->GetZDepth();
         
-        double sf = canvas->GetContentScaleFactor();
+        double sf = canvas->GetGLContentScaleFactor();
         x = sf * x;
         y = sf * y;
         x2 = sf * x2;
@@ -2379,7 +2398,7 @@ xlGraphicsContext* xlOGL3GraphicsContext::SetViewport(int topleft_x, int topleft
         x2 = bottomright_x;
         y2 = std::max(bottomright_y,topleft_y);
 
-        double sf = canvas->GetContentScaleFactor();
+        double sf = canvas->GetGLContentScaleFactor();
         x = sf * x;
         y = sf * y;
         x2 = sf * x2;

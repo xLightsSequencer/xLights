@@ -128,6 +128,8 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         static std::vector<std::string> GROUP_BUFFER_STYLES;
 
     private:
+        int CountActiveMembers() const;
+
         int m_gridSize = 400;
         float m_xCentreOffset = 0;
         float m_yCentreOffset = 0;

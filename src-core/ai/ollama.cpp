@@ -270,10 +270,14 @@ aiBase::AIColorPalette ollama::GenerateColorPalette(const std::string& prompt) c
                     }
                     for (size_t x = 0; x < color_root["colors"].size(); x++) {
                         auto& color = color_root["colors"][x];
+                        std::string hex = color.value("hex_code", std::string());
+                        if (hex.empty()) {
+                            continue;
+                        }
                         ret.colors.push_back(aiBase::AIColor());
-                        ret.colors.back().hexValue = color["hex_code"].get<std::string>();
-                        ret.colors.back().description = color["usage_notes"].get<std::string>();
-                        ret.colors.back().name = color["name"].get<std::string>();
+                        ret.colors.back().hexValue = hex;
+                        ret.colors.back().description = color.value("usage_notes", std::string());
+                        ret.colors.back().name = color.value("name", std::string());
                     }
                     return ret;
                 }

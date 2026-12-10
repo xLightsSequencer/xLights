@@ -16,6 +16,7 @@
 #include <string>
 
 #include "utils/ExternalHooks.h"
+#include "utils/FloatChecks.h"
 
 class BaseDimmingCurve : public DimmingCurve {
 public:
@@ -120,6 +121,7 @@ public:
     BasicDimmingCurve(int ch) : BaseDimmingCurve(ch) {
     }
     BasicDimmingCurve(int brightness, float gamma, int ch) : BaseDimmingCurve(ch) {
+        if (xl::isnan(gamma)) gamma = 1.0f;
         if (gamma > 50.0) gamma = 50.0;
         init(brightness, gamma);
     }
@@ -142,10 +144,6 @@ public:
                 i = 255;
             }
             if (i < 0) {
-                i = 0;
-            }
-            float fnan = std::nanf("0");
-            if (i == fnan) {
                 i = 0;
             }
             data[x] = i;

@@ -13,8 +13,10 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <set>
+#include <tuple>
 
 // Seeing the show: render status, a frame or layout picture, one model's
 // colours, and model info (SeqAutomationRender.cpp, LayoutRaster.cpp).
@@ -146,7 +148,9 @@ TEST_CASE("Render: a frame shows what is lit, and one model's colours", "[automa
     f.InitData();
     f.LightLine(frame);
 
-    auto lit = f.Run("exportFrame", { { "time", frame * f.frameMS }, { "preview", "All Models" }, { "showOff", false } });
+    // The CPU dots: every light its own dot (the GPU draws this layout's
+    // line, whose lights share one spot, as the preview does: last on top).
+    auto lit = f.Run("exportFrame", { { "time", frame * f.frameMS }, { "preview", "All Models" }, { "showOff", false }, { "renderer", "cpu" } });
     INFO(lit.body.dump().substr(0, 400));
     REQUIRE(lit.code == 200);
     REQUIRE(lit.body["frame"] == frame);
@@ -157,9 +161,10 @@ TEST_CASE("Render: a frame shows what is lit, and one model's colours", "[automa
     REQUIRE(Count(img, red) > 0);
     REQUIRE(Count(img, [&](int r, int g, int b) { return (r || g || b) && !red(r, g, b); }) == 0); // unlit not drawn
 
-    auto dark = f.Run("exportFrame", { { "time", (frame + 1) * f.frameMS }, { "preview", "All Models" }, { "showOff", false } });
+    REQUIRE(lit.body["renderer"] == "CPU");
+    auto dark = f.Run("exportFrame", { { "time", (frame + 1) * f.frameMS }, { "preview", "All Models" }, { "showOff", false }, { "renderer", "cpu" } });
     REQUIRE(Count(Decode(dark.body), [](int r, int g, int b) { return r || g || b; }) == 0);
-    auto dim = f.Run("exportFrame", { { "time", (frame + 1) * f.frameMS }, { "preview", "All Models" } });
+    auto dim = f.Run("exportFrame", { { "time", (frame + 1) * f.frameMS }, { "preview", "All Models" }, { "renderer", "cpu" } });
     REQUIRE(Count(Decode(dim.body), [](int r, int g, int b) { return r > 0 && r == g && g == b; }) > 0); // unlit shown dimly
 
     auto buffer = f.Run("exportFrame", { { "time", frame * f.frameMS }, { "model", "Line" }, { "view", "buffer" } });
@@ -330,7 +335,7 @@ TEST_CASE("Render: a clip as a contact sheet and as a video", "[automation][rend
     f.LightLine(lit);
     // Four moments from frame 0 to frame 30: only the last has the light on.
     auto sheet = f.Run("exportClip", { { "start", 0 }, { "end", (lit + 1) * f.frameMS }, { "frames", 4 }, { "columns", 2 },
-                                       { "preview", "All Models" }, { "width", 200 } });
+                                       { "preview", "All Models" }, { "width", 200 }, { "renderer", "cpu" } });
     INFO(sheet.body.dump().substr(0, 500));
     REQUIRE(sheet.code == 200);
     REQUIRE(sheet.body["tiles"].size() == 4);
@@ -384,7 +389,7 @@ TEST_CASE("Render: exportClip makes an animated GIF", "[automation][render]") {
     f.LightLine(lit);
     const int fps = 1000 / f.frameMS;
     auto gif = f.Run("exportClip", { { "start", 0 }, { "end", (lit + 1) * f.frameMS }, { "format", "gif" }, { "fps", fps },
-                                     { "preview", "All Models" }, { "width", 128 } });
+                                     { "preview", "All Models" }, { "width", 128 }, { "renderer", "cpu" } });
     INFO(gif.body.dump().substr(0, 300));
     REQUIRE(gif.code == 200);
     REQUIRE(gif.body["format"] == "gif");
@@ -432,6 +437,116 @@ TEST_CASE("Render: sizes, dot size, times and clip length are bounded", "[automa
     // A dot may be at most half the width: 64 pixel dots on a 16 pixel picture are all overdraw.
     CHECK(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "width", 16 }, { "pointSize", 64 } }).code == 400);
     CHECK(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "width", 128 }, { "pointSize", 64 } }).code == 200);
+}
+
+namespace {
+// The centre of the pixels matching pred, and how many there are.
+template <typename F>
+std::tuple<double, double, int> Centroid(const xlImage& img, F pred) {
+    double sx = 0, sy = 0;
+    int n = 0;
+    const uint8_t* p = img.GetData();
+    for (int y = 0; y < img.GetHeight(); ++y) {
+        for (int x = 0; x < img.GetWidth(); ++x) {
+            const uint8_t* q = p + ((size_t)y * img.GetWidth() + x) * 4;
+            if (!pred(q[0], q[1], q[2])) continue;
+            sx += x;
+            sy += y;
+            ++n;
+        }
+    }
+    return { n ? sx / n : -1.0, n ? sy / n : -1.0, n };
+}
+} // namespace
+
+TEST_CASE("Render: the GPU draws each light where the dots go", "[automation][render][gpu]") {
+    RenderFixture f;
+    f.InitData();
+    const int frame = 10;
+    f.ctx.GetSeqData()[frame][15] = 255; // Grid's sixth light red (the grid's lights are spread out)
+    const json at = { { "time", frame * f.frameMS }, { "model", "Grid" } };
+    json probe = at;
+    probe["renderer"] = "gpu";
+    auto first = f.Run("exportFrame", probe);
+    if (first.code == 503) {
+        SKIP("No GPU drawing here: " << first.body["msg"].get<std::string>());
+    }
+    REQUIRE(first.code == 200);
+    REQUIRE(first.body["renderer"] != "CPU");
+    // At 800 pixels of a 1280 wide layout a size-2 light is about 1 pixel:
+    // the reply says how to see each light.
+    REQUIRE(first.body.contains("hint"));
+    json sized = probe, dots = probe;
+    sized["pointSize"] = 4;
+    dots["renderer"] = "cpu";
+    CHECK_FALSE(f.Run("exportFrame", sized).body.contains("hint"));
+    CHECK_FALSE(f.Run("exportFrame", dots).body.contains("hint"));
+    json wide = probe;
+    wide["width"] = 4096; // 2 x 3.2 pixels
+    CHECK_FALSE(f.Run("exportFrame", wide).body.contains("hint"));
+
+    auto red = [](int r, int g, int b) { return r > 100 && g < 40 && b < 40; };
+    Model* grid = f.ctx.AllModels["Grid"];
+    REQUIRE(grid != nullptr);
+    // pointSize sizes the circle pixel styles (drawn in world units) in
+    // pixels too, in 3D as in 2D: about as many pixels as a square light.
+    for (const json& view : { json::object(), json{ { "yaw", 35 }, { "pitch", 20 } } }) {
+        std::map<int, int> litPixels;
+        for (Model::PIXEL_STYLE style : { Model::PIXEL_STYLE::PIXEL_STYLE_SQUARE, Model::PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE }) {
+            grid->SetPixelStyle(style);
+            json args = at;
+            args["showOff"] = false;
+            args["pointSize"] = 6;
+            args["width"] = 300;
+            args["renderer"] = "gpu";
+            args.update(view);
+            auto res = f.Run("exportFrame", args);
+            REQUIRE(res.code == 200);
+            litPixels[(int)style] = std::get<2>(Centroid(Decode(res.body), red));
+        }
+        INFO(view.dump());
+        const int square = litPixels[(int)Model::PIXEL_STYLE::PIXEL_STYLE_SQUARE];
+        const int circle = litPixels[(int)Model::PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE];
+        REQUIRE(square > 0);
+        CHECK(circle > square / 3);
+        CHECK(circle < square * 3);
+    }
+    grid->SetPixelStyle(Model::PIXEL_STYLE::PIXEL_STYLE_SQUARE);
+
+    for (const json& view : { json::object(), json{ { "yaw", 35 }, { "pitch", 20 } } }) {
+        json args = at;
+        args["showOff"] = false;
+        args["pointSize"] = 6;
+        args["width"] = 300;
+        args.update(view);
+        json g = args, c = args;
+        g["renderer"] = "gpu";
+        c["renderer"] = "cpu";
+        auto gpu = f.Run("exportFrame", g);
+        auto cpu = f.Run("exportFrame", c);
+        INFO(view.dump() << " " << gpu.body.dump().substr(0, 300));
+        REQUIRE(gpu.code == 200);
+        REQUIRE(cpu.code == 200);
+        // The framing and the boxes come from the lights' positions either way.
+        REQUIRE(gpu.body["width"] == cpu.body["width"]);
+        REQUIRE(gpu.body["height"] == cpu.body["height"]);
+        REQUIRE(gpu.body["models"] == cpu.body["models"]);
+        const auto [gx, gy, gn] = Centroid(Decode(gpu.body), red);
+        const auto [cx, cy, cn] = Centroid(Decode(cpu.body), red);
+        REQUIRE(gn > 0);
+        REQUIRE(cn > 0);
+        CHECK(std::abs(gx - cx) <= 1.5);
+        CHECK(std::abs(gy - cy) <= 1.5);
+    }
+
+    // A layout picture: the model in its own colour.
+    auto layout = f.Run("exportLayoutImage", { { "model", "Grid" }, { "renderer", "gpu" }, { "pointSize", 4 } });
+    REQUIRE(layout.code == 200);
+    const json box = Box(layout.body, "Grid");
+    const std::string hex = box["colour"];
+    const int cr = std::strtol(hex.substr(1, 2).c_str(), nullptr, 16), cg = std::strtol(hex.substr(3, 2).c_str(), nullptr, 16),
+              cb = std::strtol(hex.substr(5, 2).c_str(), nullptr, 16);
+    CHECK(Count(Decode(layout.body), [&](int r, int g, int b) { return std::abs(r - cr) < 8 && std::abs(g - cg) < 8 && std::abs(b - cb) < 8; }) > 0);
 }
 
 TEST_CASE("Render: default dot size follows the lights' spacing, not their bounding box", "[automation][render]") {

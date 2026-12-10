@@ -1226,11 +1226,11 @@ void ModelGroup::GetBufferSize(const std::string &tp, const std::string &camera,
     } else if (type == HORIZ_SCALED) {
         BufferHt = maxHi;
         BufferWi = maxWid * models;
-        LimitScaledStackSize(BufferWi, BufferHt, (int)modelNames.size(), true);
+        LimitScaledStackSize(BufferWi, BufferHt, models, true);
     } else if (type == VERT_SCALED) {
         BufferHt = maxHi * models;
         BufferWi = maxWid;
-        LimitScaledStackSize(BufferWi, BufferHt, (int)modelNames.size(), false);
+        LimitScaledStackSize(BufferWi, BufferHt, models, false);
     } else if (type == SINGLELINE_AS_PIXEL) {
         BufferHt = 1;
         BufferWi = models;
@@ -1255,6 +1255,17 @@ void ModelGroup::GetBufferSize(const std::string &tp, const std::string &camera,
 
     if (BufferWi == 0) BufferWi = 1;
     if (BufferHt == 0) BufferHt = 1;
+}
+
+int ModelGroup::CountActiveMembers() const {
+    int count = 0;
+    for (const auto& it : modelNames) {
+        Model* m = modelManager[it];
+        if (m != nullptr && m->IsActive()) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 static inline void SetCoords(NodeBaseClass::CoordStruct &it2, int x, int y, int maxX, int maxY, int scale) {
@@ -1446,7 +1457,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
         ApplyTransform(transform, Nodes, BufferWi, BufferHt);
     } else if (type == HORIZ_SCALED) {
         int modelX = 0;
-        int numOfModels = modelNames.size();
+        int numOfModels = CountActiveMembers();
         if (numOfModels == 0) {
             BufferWi = 1;
             BufferHt = 1;
@@ -1473,7 +1484,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
         ApplyTransform(transform, Nodes, BufferWi, BufferHt);
     } else if (type == VERT_SCALED) {
         int modelY = 0;
-        int numOfModels = modelNames.size();
+        int numOfModels = CountActiveMembers();
 
         if (numOfModels == 0) {
             BufferWi = 1;
