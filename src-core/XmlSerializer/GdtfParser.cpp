@@ -19,12 +19,16 @@
 #include "../models/DMX/DmxShutterAbility.h"
 #include "../models/DMX/DmxDimmerAbility.h"
 #include "../models/DMX/DmxOpticsAbility.h"
+#include "../models/DMX/DmxGoboAbility.h"
+#include "../models/DMX/DmxGoboImages.h"
 #include "../models/ModelManager.h"
 #include "../render/UICallbacks.h"
 #include "../utils/TraceLog.h"
 #include "../utils/string_utils.h"
 #include "UtilFunctions.h"
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <string_view>
 #include <spdlog/fmt/fmt.h>
 
@@ -68,14 +72,22 @@ namespace XmlSerialize {
                         DMXChannelFunction fn;
                         fn.attribute = nnn.attribute("Attribute").as_string();
                         fn.name = nnn.attribute("Name").as_string();
+                        fn.wheel = nnn.attribute("Wheel").as_string();
                         fn.dmxFrom = std::clamp(ParseDmxValue(nnn.attribute("DMXFrom").as_string(), info.channels) >> shift, 0, 255);
                         fn.physicalFrom = nnn.attribute("PhysicalFrom").as_float(0.0f);
                         fn.physicalTo = nnn.attribute("PhysicalTo").as_float(1.0f);
                         for (pugi::xml_node nnnn = nnn.first_child(); nnnn; nnnn = nnnn.next_sibling()) {
                             std::string_view nName = nnnn.attribute("Name").as_string();
-                            if (std::string_view(nnnn.name()) == "ChannelSet" && !nName.empty()) {
+                            const int wheelSlot = nnnn.attribute("WheelSlotIndex").as_int(0);
+                            if (std::string_view(nnnn.name()) == "ChannelSet" && (!nName.empty() || wheelSlot > 0)) {
                                 DMXChannelValue value;
                                 value.description = std::string(nName);
+                                value.wheelSlot = wheelSlot;
+                                if (nnnn.attribute("PhysicalFrom") || nnnn.attribute("PhysicalTo")) {
+                                    value.hasPhysical = true;
+                                    value.physicalFrom = nnnn.attribute("PhysicalFrom").as_float(fn.physicalFrom);
+                                    value.physicalTo = nnnn.attribute("PhysicalTo").as_float(fn.physicalTo);
+                                }
                                 value.low = ParseDmxValue(nnnn.attribute("DMXFrom").as_string(), info.channels);
                                 pugi::xml_node nextNode = nnnn.next_sibling();
                                 if (!nextNode) {
@@ -83,9 +95,11 @@ namespace XmlSerialize {
                                 } else {
                                     value.high = ParseDmxValue(nextNode.attribute("DMXFrom").as_string(), info.channels) - 1;
                                 }
-                                info.values.push_back(value);
-                                DMXChannelValue set8;
-                                set8.description = value.description;
+                                // unnamed slot sets aren't useful as states
+                                if (!nName.empty()) {
+                                    info.values.push_back(value);
+                                }
+                                DMXChannelValue set8 = value;
                                 set8.low = std::clamp(value.low >> shift, 0, 255);
                                 set8.high = std::clamp(value.high >> shift, 0, 255);
                                 fn.sets.push_back(set8);
@@ -151,6 +165,24 @@ namespace XmlSerialize {
             selectedMode = selected.front();
         }
         outData.selectedMode = selectedMode;
+        // wheels (gobo, colour, prism...) and the fixture's name for media folders
+        for (pugi::xml_node n = root.first_child(); n; n = n.next_sibling()) {
+            if (std::string_view(n.name()) != "FixtureType") {
+                continue;
+            }
+            outData.fixtureName = n.attribute("Name").as_string();
+            for (pugi::xml_node wheels = n.child("Wheels"); wheels; wheels = wheels.next_sibling("Wheels")) {
+                for (pugi::xml_node wheel = wheels.child("Wheel"); wheel; wheel = wheel.next_sibling("Wheel")) {
+                    auto& slots = outData.wheels[wheel.attribute("Name").as_string()];
+                    for (pugi::xml_node slot = wheel.child("Slot"); slot; slot = slot.next_sibling("Slot")) {
+                        GdtfWheelSlot s;
+                        s.name = slot.attribute("Name").as_string();
+                        s.mediaFileName = slot.attribute("MediaFileName").as_string();
+                        slots.push_back(s);
+                    }
+                }
+            }
+        }
         // Parse channels for the selected mode
         outData.totalChannels = 0;
         outData.isMovingHead = false;
@@ -257,6 +289,165 @@ namespace XmlSerialize {
         if (const DmxChannelRange* open = DmxChannelRange::FindType(ranges, (int)RT::Open)) {
             shutter->SetShutterOnValue(open->dmx_min);
             shutter->SetShutterThreshold(std::max(1, open->dmx_min));
+        }
+    }
+
+    int ExtractGdtfWheelMedia(GdtfModelData& data,
+                              const std::map<std::string, std::vector<uint8_t>>& wheelFiles,
+                              const std::string& showDir) {
+        if (showDir.empty()) {
+            return 0;
+        }
+        std::string folder = data.fixtureName.empty() ? std::string("fixture") : data.fixtureName;
+        for (auto& ch : folder) {
+            if (!std::isalnum((unsigned char)ch) && ch != ' ' && ch != '-' && ch != '_' && ch != '.') {
+                ch = '_';
+            }
+        }
+        const std::filesystem::path dir = std::filesystem::path(showDir) / "gobos" / folder;
+        int saved = 0;
+        for (auto& [wheelName, slots] : data.wheels) {
+            for (auto& slot : slots) {
+                if (slot.mediaFileName.empty()) {
+                    continue;
+                }
+                // MediaFileName has no extension; the archive holds e.g. gobo1.png
+                for (const auto& [file, bytes] : wheelFiles) {
+                    std::filesystem::path fp(file);
+                    std::string ext = Lower(fp.extension().string());
+                    if (fp.stem().string() != slot.mediaFileName || ext == ".svg" || bytes.empty()) {
+                        continue;
+                    }
+                    std::error_code ec;
+                    std::filesystem::create_directories(dir, ec);
+                    const std::filesystem::path out = dir / fp.filename();
+                    std::ofstream os(out, std::ios::binary | std::ios::trunc);
+                    if (!os) {
+                        break;
+                    }
+                    os.write((const char*)bytes.data(), (std::streamsize)bytes.size());
+                    if (os) {
+                        slot.imagePath = out.string();
+                        ++saved;
+                    }
+                    break;
+                }
+            }
+        }
+        return saved;
+    }
+
+    // "Gobo1" -> wheel 0, slot channel; "Gobo2Pos" -> wheel 1, rotation. -1 otherwise.
+    static int GoboWheelFor(const std::string& attribute, bool& rotation) {
+        if (attribute.size() < 5 || !StartsWith(attribute, "Gobo") || (attribute[4] != '1' && attribute[4] != '2')) {
+            return -1;
+        }
+        std::string rest = attribute.substr(5);
+        if (rest.empty()) {
+            rotation = false;
+            return attribute[4] - '1';
+        }
+        if (rest == "Pos") {
+            rotation = true;
+            return attribute[4] - '1';
+        }
+        return -1;
+    }
+
+    // Slots come from the wheel's own function (its channel sets carry
+    // WheelSlotIndex); shake ranges from the Gobo<n>SelectShake/WheelShake
+    // functions. A slot without media gets a builtin stand-in so the preview
+    // still tells gobos apart; "Open" slots stay open.
+    static void MapGoboChannel(DmxGoboWheel& wheel, const DMXChannelInfo& channel, const GdtfModelData& data) {
+        wheel.channel = channel.channelStart;
+        std::map<int, int> slotForIndex; // GDTF WheelSlotIndex -> our slot
+        const auto& builtins = DmxGoboImages::BuiltinNames();
+        int standIn = 0;
+        for (const auto& fn : channel.functions) {
+            if (fn.attribute != channel.attribute) {
+                continue;
+            }
+            auto wit = data.wheels.find(fn.wheel.empty() ? channel.attribute : fn.wheel);
+            int setNumber = 0;
+            for (const auto& set : fn.sets) {
+                ++setNumber;
+                int key = set.wheelSlot > 0 ? set.wheelSlot : setNumber;
+                if (slotForIndex.count(key) || (int)wheel.slots.size() >= DmxGoboAbility::MAX_SLOTS) {
+                    continue;
+                }
+                DmxGoboSlot s;
+                s.dmx_min = set.low;
+                s.dmx_max = std::max(set.low, set.high);
+                const GdtfWheelSlot* ws = nullptr;
+                if (wit != data.wheels.end() && key >= 1 && key <= (int)wit->second.size()) {
+                    ws = &wit->second[key - 1];
+                }
+                s.name = ws != nullptr && !ws->name.empty() ? ws->name : (!set.description.empty() ? set.description : "Slot " + std::to_string(key));
+                if (ws != nullptr && !ws->imagePath.empty()) {
+                    s.image = ws->imagePath;
+                } else if (ContainsNoCase(s.name, "open")) {
+                    s.image = DmxGoboImages::BuiltinKey("Open");
+                } else {
+                    s.image = DmxGoboImages::BuiltinKey(builtins[1 + (standIn++ % (builtins.size() - 1))]);
+                }
+                slotForIndex[key] = (int)wheel.slots.size();
+                wheel.slots.push_back(s);
+            }
+        }
+        for (const auto& fn : channel.functions) {
+            if (fn.attribute.find("Shake") == std::string::npos) {
+                continue;
+            }
+            for (const auto& set : fn.sets) {
+                auto it = slotForIndex.find(set.wheelSlot);
+                if (it == slotForIndex.end() || (int)wheel.shakes.size() >= DmxGoboAbility::MAX_RANGES) {
+                    continue;
+                }
+                DmxChannelRange r;
+                r.index = it->second;
+                r.dmx_min = set.low;
+                r.dmx_max = std::max(set.low, set.high);
+                float from = set.hasPhysical ? set.physicalFrom : fn.physicalFrom;
+                float to = set.hasPhysical ? set.physicalTo : fn.physicalTo;
+                bool hasRate = from != to && std::max(from, to) > 1.0f;
+                r.phys_from = hasRate ? from : 1.0f;
+                r.phys_to = hasRate ? to : 10.0f;
+                wheel.shakes.push_back(r);
+            }
+        }
+    }
+
+    // Gobo<n>Pos indexes the gobo (degrees); Gobo<n>PosRotate spins it, its
+    // physical values an angular speed in degrees per second.
+    static void MapGoboRotation(DmxGoboWheel& wheel, const DMXChannelInfo& channel) {
+        wheel.rotation_channel = channel.channelStart;
+        wheel.rotation_fine = channel.channels >= 2 ? channel.channelStart + 1 : 0;
+        for (const auto& fn : channel.functions) {
+            if ((int)wheel.rotations.size() >= DmxGoboAbility::MAX_RANGES) {
+                break;
+            }
+            DmxChannelRange r;
+            r.dmx_min = fn.dmxFrom;
+            r.dmx_max = fn.dmxTo;
+            const bool hasPhys = fn.physicalFrom != fn.physicalTo && std::max(std::abs(fn.physicalFrom), std::abs(fn.physicalTo)) > 1.0f;
+            if (fn.attribute.ends_with("PosRotate")) {
+                r.type = (int)DmxGoboWheel::RotationType::Spin;
+                if (hasPhys) {
+                    r.phys_from = fn.physicalFrom / 6.0f;
+                    r.phys_to = fn.physicalTo / 6.0f;
+                } else {
+                    bool ccw = ContainsNoCase(fn.name, "ccw") || ContainsNoCase(fn.name, "counter");
+                    r.phys_from = ccw ? -1.0f : 1.0f;
+                    r.phys_to = ccw ? -60.0f : 60.0f;
+                }
+            } else if (fn.attribute.ends_with("Pos")) {
+                r.type = (int)DmxGoboWheel::RotationType::Index;
+                r.phys_from = hasPhys ? fn.physicalFrom : 0.0f;
+                r.phys_to = hasPhys ? fn.physicalTo : 360.0f;
+            } else {
+                continue;
+            }
+            wheel.rotations.push_back(r);
         }
     }
 
@@ -385,6 +576,13 @@ namespace XmlSerialize {
                 // first of a kind wins (Focus1 over Focus2, ...)
                 if (!mh->GetOpticsAbility()->Get(feature).IsSet()) {
                     MapOpticsChannel(mh->GetOpticsAbility(), feature, channel);
+                }
+            } else if (bool rotation = false; mh->HasGoboAbility() && GoboWheelFor(channel.attribute, rotation) >= 0) {
+                DmxGoboWheel& wheel = mh->GetGoboAbility()->GetWheel(GoboWheelFor(channel.attribute, rotation));
+                if (rotation) {
+                    MapGoboRotation(wheel, channel);
+                } else {
+                    MapGoboChannel(wheel, channel, gdtfData);
                 }
             }
             // Setup node names for this channel

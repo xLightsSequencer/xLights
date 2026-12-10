@@ -35,6 +35,26 @@ namespace DmxBeamRenderer {
     void AddCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, float angle, float softness,
                  const std::function<glm::vec3(const glm::vec3&)>& xform);
 
+    // How much light a gobo passes at a point of the beam's cross-section,
+    // x and y in -1..1 (the unit disc is the beam edge). 0..1.
+    using GoboMask = std::function<float(float x, float y)>;
+
+    // Polar grid the gobo is sampled on: the cone is drawn as RAY_RINGS nested
+    // cones with per-sector light, so the gobo's shape shows as rays, and the
+    // pattern is projected on a disc at the far end.
+    constexpr int RAY_RINGS = 6;
+    constexpr int RAY_SECTORS = 32;
+    constexpr int DISC_RINGS = 24;
+    constexpr int DISC_SECTORS = 96;
+    constexpr int GOBO_VERTICES = RAY_RINGS * RAY_SECTORS * 3 + DISC_SECTORS * 3 + (DISC_RINGS - 1) * DISC_SECTORS * 6;
+    // the projected pattern's brightness relative to the beam at the apex
+    constexpr float PROJECTION_ALPHA = 0.5f;
+
+    // A cone shaped by a gobo. Softness (focus, frost) blurs the pattern
+    // towards its average. Always adds GOBO_VERTICES vertices.
+    void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, float angle, float softness,
+                     const GoboMask& mask, const std::function<glm::vec3(const glm::vec3&)>& xform);
+
     // Flat fan in the XY plane centred on `direction` degrees.
     void AddFan(xlVertexColorAccumulator* vac, const xlColor& color, float length, float direction, float angle, float softness);
 

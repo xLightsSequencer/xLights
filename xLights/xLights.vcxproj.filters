@@ -664,6 +664,12 @@
     <ClCompile Include="..\src-core\models\DMX\DmxChannelRange.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboImages.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxOpticsAbility.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
@@ -2528,6 +2534,12 @@
       <Filter>Models\DMX</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxChannelRange.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboImages.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxOpticsAbility.h">

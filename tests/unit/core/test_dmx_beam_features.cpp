@@ -659,3 +659,54 @@ TEST_CASE("Floodlight strobe range blinks the preview", "[dmx][beam]") {
     }
     CHECK(shown == 4);
 }
+
+TEST_CASE("Moving head beams draw as additive light and bodies do not", "[dmx][beam]") {
+    // Each additive draw must cover exactly the beam's vertices in the transparent
+    // accumulator, so overlapping beams add up instead of hiding each other.
+    auto checkBeamOnly = [](FakePreview& p) {
+        REQUIRE(!p.TransAcc().v.empty());
+        size_t covered = 0;
+        for (const auto& d : p.ctx.additive) {
+            CHECK(d.acc == &p.TransAcc());
+            covered += (size_t)d.count;
+        }
+        CHECK(covered == p.TransAcc().v.size());
+        for (const auto& d : p.ctx.additive) {
+            CHECK(d.acc != &p.SolidAcc());
+        }
+    };
+    SECTION("3D basic head") {
+        Show s;
+        auto* mh = Head3D(s, "DmxFrostChannel=\"9\"");
+        Chan(mh, 4, 255);
+        Chan(mh, 9, 128);
+        FakePreview p;
+        p.frameTime = 1000;
+        DrawEffect(mh, p);
+        checkBeamOnly(p);
+        CHECK(!p.SolidAcc().v.empty());
+    }
+    SECTION("top view fan") {
+        Show s;
+        auto* mh = HeadTop(s, "DmxFrostChannel=\"9\"");
+        Chan(mh, 4, 255);
+        Chan(mh, 9, 255);
+        FakePreview p;
+        p.frameTime = 1000;
+        DrawEffect(mh, p);
+        checkBeamOnly(p);
+    }
+    SECTION("advanced head") {
+        CubeFiles cube;
+        Show s;
+        auto* mh = As<DmxMovingHeadAdv>(s.Add(Dmx("DmxMovingHeadAdv",
+            "DmxChannelCount=\"8\" DmxRedChannel=\"5\" DmxGreenChannel=\"6\" DmxBlueChannel=\"7\" DmxBeamWidth=\"4\" DmxBeamLength=\"4\" DmxBeamYOffset=\"0\"",
+            "<PanMotor ChannelCoarse=\"1\" ChannelFine=\"2\"/><TiltMotor ChannelCoarse=\"3\"/>" +
+                cube.Mesh("BaseMesh") + cube.Mesh("YokeMesh") + cube.Mesh("HeadMesh"))));
+        Chan(mh, 5, 255);
+        FakePreview p;
+        p.frameTime = 1000;
+        DrawEffect(mh, p);
+        checkBeamOnly(p);
+    }
+}

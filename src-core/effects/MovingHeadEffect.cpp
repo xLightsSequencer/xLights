@@ -42,6 +42,7 @@
 #include "../models/DMX/DmxMovingHeadComm.h"
 #include "../models/DMX/DmxMotor.h"
 #include "../models/DMX/DmxOpticsAbility.h"
+#include "../models/DMX/DmxGoboAbility.h"
 #include "../models/DMX/DmxShutterAbility.h"
 #include "../models/ModelGroup.h"
 #include "../models/DMX/DmxColorAbilityWheel.h"
@@ -65,6 +66,49 @@ int MovingHeadEffect::OpticsFeatureForCommand(const std::string& cmd)
     return -1;
 }
 
+MovingHeadEffect::GoboCommandKind MovingHeadEffect::ParseGoboCommand(const std::string& cmd, int& wheel, bool& is_vc)
+{
+    if (cmd.size() < 5 || cmd.compare(0, 4, "Gobo") != 0 || (cmd[4] != '1' && cmd[4] != '2')) {
+        return GOBO_NONE;
+    }
+    wheel = cmd[4] - '1';
+    std::string rest = cmd.substr(5);
+    is_vc = rest.ends_with(" VC");
+    if (is_vc) {
+        rest = rest.substr(0, rest.size() - 3);
+    }
+    if (rest.empty() && !is_vc) {
+        return GOBO_SLOT;
+    }
+    if (rest == "Rotate") {
+        return GOBO_ROTATE;
+    }
+    if (rest == "Shake") {
+        return GOBO_SHAKE;
+    }
+    return GOBO_NONE;
+}
+
+std::vector<std::string> MovingHeadEffect::GoboSlotNames(const Model* model, int wheel)
+{
+    std::vector<std::string> names;
+    if (wheel < 0 || wheel >= DmxGoboAbility::WHEEL_COUNT) {
+        return names;
+    }
+    for (const auto* m : GetModels(model)) {
+        auto mhead = dynamic_cast<const DmxMovingHeadComm*>(m);
+        if (mhead == nullptr || !mhead->HasGoboAbility()) {
+            continue;
+        }
+        for (const auto& s : mhead->GetGoboAbility()->GetWheel(wheel).slots) {
+            if (!s.name.empty() && std::find(names.begin(), names.end(), s.name) == names.end()) {
+                names.push_back(s.name);
+            }
+        }
+    }
+    return names;
+}
+
 std::list<std::string> MovingHeadEffect::CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache)
 {
     std::list<std::string> res;
@@ -81,9 +125,22 @@ std::list<std::string> MovingHeadEffect::CheckEffectSettings(const SettingsMap& 
         }
         bool wants_strobe = false;
         bool wants_optics[DmxOpticsAbility::FEATURE_COUNT] = {};
+        std::string gobo_slot[DmxGoboAbility::WHEEL_COUNT];
+        bool wants_rotate[DmxGoboAbility::WHEEL_COUNT] = {};
+        bool wants_shake[DmxGoboAbility::WHEEL_COUNT] = {};
         for (const auto& cmd : Split(mh_settings, ';')) {
-            std::string type = cmd.substr(0, cmd.find(':'));
-            if (type == "Strobe" || type == "Strobe VC") {
+            size_t colon = cmd.find(':');
+            std::string type = cmd.substr(0, colon);
+            int wheel = 0;
+            bool is_vc = false;
+            GoboCommandKind gk = ParseGoboCommand(type, wheel, is_vc);
+            if (gk == GOBO_SLOT) {
+                gobo_slot[wheel] = colon == std::string::npos || colon + 2 > cmd.size() ? "" : cmd.substr(colon + 2);
+            } else if (gk == GOBO_ROTATE) {
+                wants_rotate[wheel] = true;
+            } else if (gk == GOBO_SHAKE) {
+                wants_shake[wheel] = true;
+            } else if (type == "Strobe" || type == "Strobe VC") {
                 wants_strobe = true;
             } else if (int f = OpticsFeatureForCommand(type); f >= 0) {
                 wants_optics[f] = true;
@@ -103,6 +160,35 @@ std::list<std::string> MovingHeadEffect::CheckEffectSettings(const SettingsMap& 
                     res.push_back(fmt::format("    WARN: Moving Head effect sets {} but model '{}' has no {} channel. Model '{}', Start {}",
                                               DmxOpticsAbility::FeatureName((DmxOpticsAbility::Feature)f), m->GetFullName(),
                                               DmxOpticsAbility::FeatureName((DmxOpticsAbility::Feature)f), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+                }
+            }
+            for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+                const DmxGoboAbility* ga = mhead->HasGoboAbility() ? mhead->GetGoboAbility() : nullptr;
+                const bool has_wheel = ga != nullptr && ga->GetWheel(w).IsSet();
+                if (!has_wheel) {
+                    if (!gobo_slot[w].empty() || wants_shake[w] || wants_rotate[w]) {
+                        res.push_back(fmt::format("    WARN: Moving Head effect sets gobo wheel {} but model '{}' has no gobo wheel {}. Model '{}', Start {}",
+                                                  w + 1, m->GetFullName(), w + 1, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+                    }
+                    continue;
+                }
+                if (!gobo_slot[w].empty() || wants_shake[w]) {
+                    int slot = ga->FindSlot(w, gobo_slot[w]);
+                    if (!gobo_slot[w].empty() && slot < 0) {
+                        res.push_back(fmt::format("    WARN: Moving Head effect selects gobo '{}' but model '{}' wheel {} has no slot by that name. Model '{}', Start {}",
+                                                  gobo_slot[w], m->GetFullName(), w + 1, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+                    } else if (wants_shake[w] && slot >= 0) {
+                        const auto& shakes = ga->GetWheel(w).shakes;
+                        bool found = std::any_of(shakes.begin(), shakes.end(), [slot](const DmxChannelRange& r) { return r.index == slot; });
+                        if (!found) {
+                            res.push_back(fmt::format("    WARN: Moving Head effect shakes gobo '{}' but model '{}' wheel {} has no shake range for it. Model '{}', Start {}",
+                                                      gobo_slot[w], m->GetFullName(), w + 1, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+                        }
+                    }
+                }
+                if (wants_rotate[w] && ga->GetWheel(w).rotation_channel <= 0) {
+                    res.push_back(fmt::format("    WARN: Moving Head effect rotates gobo wheel {} but model '{}' has no rotation channel for it. Model '{}', Start {}",
+                                              w + 1, m->GetFullName(), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
                 }
             }
         }
@@ -305,6 +391,10 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
     bool has_optics[DmxOpticsAbility::FEATURE_COUNT] = {};
     float strobe_hz = 0.0f;
     bool has_strobe = false;
+    std::string gobo_slot[DmxGoboAbility::WHEEL_COUNT];
+    float gobo_rotate[DmxGoboAbility::WHEEL_COUNT] = {};
+    bool has_gobo_rotate[DmxGoboAbility::WHEEL_COUNT] = {};
+    float gobo_shake[DmxGoboAbility::WHEEL_COUNT] = {};
     std::string path_setting = "";
     std::vector<std::string> heads;
     std::vector<std::string> colors;
@@ -437,6 +527,33 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
             vc.SetDivisor(MOVING_HEAD_STROBE_DIVISOR);
             strobe_hz = vc.GetOutputValueAtDivided(eff_pos, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
             has_strobe = true;
+        } else if (cmd_type.starts_with("Gobo")) {
+            int wheel = 0;
+            bool is_vc = false;
+            GoboCommandKind gk = ParseGoboCommand(cmd_type, wheel, is_vc);
+            if (gk == GOBO_SLOT) {
+                gobo_slot[wheel] = settings;
+            } else if (gk != GOBO_NONE) {
+                float v = 0.0f;
+                if (is_vc) {
+                    ValueCurve vc(settings);
+                    if (gk == GOBO_ROTATE) {
+                        vc.SetLimits(MOVING_HEAD_GOBO_ROTATE_MIN, MOVING_HEAD_GOBO_ROTATE_MAX);
+                    } else {
+                        vc.SetLimits(MOVING_HEAD_GOBO_SHAKE_MIN, MOVING_HEAD_GOBO_SHAKE_MAX);
+                    }
+                    vc.SetDivisor(MOVING_HEAD_GOBO_DIVISOR);
+                    v = vc.GetOutputValueAtDivided(eff_pos, buffer.GetStartTimeMS(), buffer.GetEndTimeMS());
+                } else {
+                    v = (float)std::strtod(settings.c_str(), nullptr);
+                }
+                if (gk == GOBO_ROTATE) {
+                    gobo_rotate[wheel] = v;
+                    has_gobo_rotate[wheel] = true;
+                } else {
+                    gobo_shake[wheel] = v;
+                }
+            }
         } else {
             int f = OpticsFeatureForCommand(cmd_type);
             if (f >= 0) {
@@ -526,6 +643,29 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
                         WriteDMXValue(ch.fine, v & 0xFF, buffer);
                     } else {
                         WriteDMXValue(ch.coarse, v, buffer);
+                    }
+                }
+            }
+
+            if (mhead->HasGoboAbility()) {
+                const DmxGoboAbility* ga = mhead->GetGoboAbility();
+                for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+                    const DmxGoboWheel& wheel = ga->GetWheel(w);
+                    if (!wheel.IsSet()) {
+                        continue;
+                    }
+                    if (!gobo_slot[w].empty()) {
+                        int v = ga->SlotValue(w, ga->FindSlot(w, gobo_slot[w]), gobo_shake[w]);
+                        if (v >= 0) {
+                            WriteDMXValue(wheel.channel, v, buffer);
+                        }
+                    }
+                    if (has_gobo_rotate[w]) {
+                        int v = ga->RotationValue(w, gobo_rotate[w]);
+                        if (v >= 0) {
+                            WriteDMXValue(wheel.rotation_channel, v, buffer);
+                            WriteDMXValue(wheel.rotation_fine, 0, buffer);
+                        }
                     }
                 }
             }

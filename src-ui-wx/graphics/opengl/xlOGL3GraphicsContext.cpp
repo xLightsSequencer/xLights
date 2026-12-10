@@ -1488,6 +1488,21 @@ xlGraphicsContext* xlOGL3GraphicsContext::drawLineStrip(xlVertexColorAccumulator
 xlGraphicsContext* xlOGL3GraphicsContext::drawTriangles(xlVertexColorAccumulator *vac, int start, int count) {
     return drawPrimitive(GL_TRIANGLES, vac, start, count);
 }
+xlGraphicsContext* xlOGL3GraphicsContext::drawAdditiveTriangles(xlVertexColorAccumulator *vac, int start, int count) {
+    // Depth-test against solid geometry without writing depth, and add to what is behind.
+    if (!isBlending) {
+        LOG_GL_ERRORV(glEnable(GL_BLEND));
+    }
+    LOG_GL_ERRORV(glDepthMask(GL_FALSE));
+    LOG_GL_ERRORV(glBlendFunc(GL_SRC_ALPHA, GL_ONE));
+    drawPrimitive(GL_TRIANGLES, vac, start, count);
+    LOG_GL_ERRORV(glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+    LOG_GL_ERRORV(glDepthMask(GL_TRUE));
+    if (!isBlending) {
+        LOG_GL_ERRORV(glDisable(GL_BLEND));
+    }
+    return this;
+}
 xlGraphicsContext* xlOGL3GraphicsContext::drawTriangleStrip(xlVertexColorAccumulator *vac, int start, int count) {
     return drawPrimitive(GL_TRIANGLE_STRIP, vac, start, count);
 }

@@ -27,6 +27,7 @@
 #include "DmxShutterAbility.h"
 #include "DmxDimmerAbility.h"
 #include "DmxOpticsAbility.h"
+#include "DmxGoboAbility.h"
 #include "../ModelScreenLocation.h"
 #include "../../graphics/IModelPreview.h"
 #include "../ModelManager.h"
@@ -215,6 +216,9 @@ std::list<std::string> DmxModel::CheckModelSettings()
     if (nullptr != optics_ability) {
         res.splice(res.end(), optics_ability->CheckModelSettings(this, (int)Nodes.size()));
     }
+    if (nullptr != gobo_ability) {
+        res.splice(res.end(), gobo_ability->CheckModelSettings(this, (int)Nodes.size()));
+    }
 
     if (nullptr != shutter_ability && shutter_ability->GetShutterChannel() > 0) {
         for (const auto& r : shutter_ability->GetRanges()) {
@@ -284,6 +288,9 @@ std::vector<std::string> DmxModel::GenerateNodeNames() const
     }
     if (nullptr != optics_ability) {
         optics_ability->SetNodeNames(names);
+    }
+    if (nullptr != gobo_ability) {
+        gobo_ability->SetNodeNames(names);
     }
     if (nullptr != preset_ability) {
         preset_ability->SetNodeNames(names);

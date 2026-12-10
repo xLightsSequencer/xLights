@@ -34,6 +34,8 @@ public:
     float tilt_angle = 0.0f;
     // the preview's frame interval, learned from successive draws; strobes use it
     uint32_t frame_ms = 50;
+    // each gobo wheel's spin, carried between frames
+    float gobo_angle[2] = { 0.0f, 0.0f };
 
     void NoteFrame(uint32_t time_delta) {
         if (time_delta > 0 && time_delta <= 200) {

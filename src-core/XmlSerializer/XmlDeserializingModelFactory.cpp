@@ -47,6 +47,8 @@
 #include "../models/DMX/DmxPresetAbility.h"
 #include "../models/DMX/DmxDimmerAbility.h"
 #include "../models/DMX/DmxOpticsAbility.h"
+#include "../models/DMX/DmxGoboAbility.h"
+#include "../models/DMX/DmxGoboImages.h"
 #include "../models/DMX/DmxShutterAbility.h"
 #include "../models/DMX/DmxFloodArea.h"
 #include "../models/DMX/DmxFloodlight.h"
@@ -1195,6 +1197,9 @@ void XmlDeserializingModelFactory::DeserializeDmxModel(DmxModel* dmx_model, pugi
     if (dmx_model->HasOpticsAbility()) {
         DeserializeOpticsAbility(dmx_model, node);
     }
+    if (dmx_model->HasGoboAbility()) {
+        DeserializeGoboAbility(dmx_model, node);
+    }
 }
 
 void XmlDeserializingModelFactory::DeserializeBeamAbility(DmxModel* model, pugi::xml_node node) {
@@ -1323,6 +1328,67 @@ void XmlDeserializingModelFactory::DeserializeOpticsAbility(DmxModel* model, pug
         c.phys_to = node.attribute((base + XmlNodeKeys::DmxOpticsToSuffix).c_str()).as_float(to);
     }
     optics->SetFocusSharp(std::clamp(node.attribute(XmlNodeKeys::DmxFocusSharpAttribute).as_float(50.0f), 0.0f, 100.0f));
+}
+
+void XmlDeserializingModelFactory::DeserializeGoboAbility(DmxModel* model, pugi::xml_node node) {
+    namespace K = XmlNodeKeys;
+    DmxGoboAbility* gobo = model->GetGoboAbility();
+    auto attr = [&](const std::string& name) { return node.attribute(name.c_str()); };
+    auto dmx = [&](const std::string& name, int def) { return std::clamp(attr(name).as_int(def), 0, 255); };
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        DmxGoboWheel& wheel = gobo->GetWheel(w);
+        wheel = DmxGoboWheel();
+        const std::string p = DmxGoboAbility::AttrPrefix(w);
+        wheel.channel = ReadChannelAttr(node, (p + K::DmxGoboChannelSuffix).c_str(), 0);
+        wheel.rotation_channel = ReadChannelAttr(node, (p + K::DmxGoboRotationChannelSuffix).c_str(), 0);
+        wheel.rotation_fine = ReadChannelAttr(node, (p + K::DmxGoboRotationFineSuffix).c_str(), 0);
+        for (int i = 0; i < DmxGoboAbility::MAX_SLOTS; ++i) {
+            const std::string b = p + K::DmxGoboSlotPart + std::to_string(i);
+            pugi::xml_attribute name = attr(b + K::DmxGoboNameSuffix);
+            if (name.empty()) {
+                break;
+            }
+            DmxGoboSlot s;
+            s.name = name.as_string();
+            std::string image = attr(b + K::DmxGoboImageSuffix).as_string("");
+            s.image = (image.empty() || !DmxGoboImages::BuiltinName(image).empty()) ? image : FileUtils::FixFile(std::string(""), image);
+            s.dmx_min = dmx(b + K::DmxGoboMinSuffix, 0);
+            s.dmx_max = dmx(b + K::DmxGoboMaxSuffix, 255);
+            wheel.slots.push_back(s);
+        }
+        for (int i = 0; i < DmxGoboAbility::MAX_RANGES; ++i) {
+            const std::string b = p + K::DmxGoboShakePart + std::to_string(i);
+            pugi::xml_attribute slot = attr(b + K::DmxGoboShakeSlotSuffix);
+            if (slot.empty()) {
+                break;
+            }
+            DmxChannelRange r;
+            r.index = slot.as_int(1) - 1;
+            r.dmx_min = dmx(b + K::DmxGoboMinSuffix, 0);
+            r.dmx_max = dmx(b + K::DmxGoboMaxSuffix, 255);
+            r.phys_from = attr(b + K::DmxGoboFromSuffix).as_float(0.0f);
+            r.phys_to = attr(b + K::DmxGoboToSuffix).as_float(0.0f);
+            wheel.shakes.push_back(r);
+        }
+        for (int i = 0; i < DmxGoboAbility::MAX_RANGES; ++i) {
+            const std::string b = p + K::DmxGoboRotationPart + std::to_string(i);
+            pugi::xml_attribute type = attr(b + K::DmxGoboTypeSuffix);
+            if (type.empty()) {
+                break;
+            }
+            int t = DmxGoboAbility::RotationTypeFromName(type.as_string());
+            if (t < 0) {
+                continue;
+            }
+            DmxChannelRange r;
+            r.type = t;
+            r.dmx_min = dmx(b + K::DmxGoboMinSuffix, 0);
+            r.dmx_max = dmx(b + K::DmxGoboMaxSuffix, 255);
+            r.phys_from = attr(b + K::DmxGoboFromSuffix).as_float(0.0f);
+            r.phys_to = attr(b + K::DmxGoboToSuffix).as_float(0.0f);
+            wheel.rotations.push_back(r);
+        }
+    }
 }
 
 void XmlDeserializingModelFactory::DeserializeDimmerAbility(DmxModel* model, pugi::xml_node node) {

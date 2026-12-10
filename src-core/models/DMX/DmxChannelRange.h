@@ -24,6 +24,9 @@ struct DmxChannelRange {
     int dmx_max = 255;
     float phys_from = 0.0f;
     float phys_to = 0.0f;
+    // what the slice applies to, when the list's owner needs it (e.g. the
+    // gobo slot a shake range shakes)
+    int index = 0;
 
     [[nodiscard]] bool Contains(int dmx) const { return dmx >= dmx_min && dmx <= dmx_max; }
     // Linear between phys_from at dmx_min and phys_to at dmx_max.
@@ -36,6 +39,9 @@ struct DmxChannelRange {
     // First range of the given type, or nullptr.
     [[nodiscard]] static const DmxChannelRange* FindType(const std::vector<DmxChannelRange>& ranges, int type);
 };
+
+// The 8 bit value of a 1-based channel of a DMX model's nodes (0 when out of range).
+[[nodiscard]] int DmxChannelByte(const std::vector<NodeBaseClassPtr>& nodes, int channel);
 
 // A continuous fixture function (zoom, iris, focus, frost) on a coarse and an
 // optional fine channel. Its useful travel is DMX dmx_min..dmx_max (8 bit

@@ -11,6 +11,7 @@
  **************************************************************/
 
 #include <pugixml.hpp>
+#include <cstdint>
 #include <map>
 #include <string>
 #include <list>
@@ -27,6 +28,10 @@ namespace XmlSerialize {
         std::string description;
         int low;
         int high;
+        int wheelSlot = 0; // GDTF WheelSlotIndex, 1-based; 0 = none
+        bool hasPhysical = false;
+        float physicalFrom = 0.0f;
+        float physicalTo = 0.0f;
 
         DMXChannelValue() : low(0), high(0) {}
     };
@@ -37,6 +42,7 @@ namespace XmlSerialize {
     struct DMXChannelFunction {
         std::string attribute;
         std::string name;
+        std::string wheel; // the Wheel a slot-selecting function picks from
         int dmxFrom = 0;
         int dmxTo = 255;
         float physicalFrom = 0.0f;
@@ -59,12 +65,22 @@ namespace XmlSerialize {
         }
     };
 
+    // A slot of a GDTF wheel. mediaFileName names its image in the archive's
+    // wheels/ folder; imagePath is set once ExtractGdtfWheelMedia saved it.
+    struct GdtfWheelSlot {
+        std::string name;
+        std::string mediaFileName;
+        std::string imagePath;
+    };
+
     // Structure to hold parsed GDTF data
     struct GdtfModelData {
         std::list<DMXChannelInfo> channels;
         int totalChannels;
         bool isMovingHead;
         std::string selectedMode;
+        std::string fixtureName;
+        std::map<std::string, std::vector<GdtfWheelSlot>> wheels;
 
         GdtfModelData() : totalChannels(0), isMovingHead(false) {}
     };
@@ -78,6 +94,15 @@ namespace XmlSerialize {
         bool& cancelled,
         GdtfModelData& outData
     );
+
+    // Saves the gobo images the wheels refer to under
+    // <showDir>/gobos/<fixture name>/ and records each slot's imagePath.
+    // `wheelFiles` maps a file name inside the archive's wheels/ folder
+    // ("gobo1.png") to its bytes; the caller reads the archive. Formats
+    // xlImage can't read (SVG) are skipped. Returns the number saved.
+    int ExtractGdtfWheelMedia(GdtfModelData& data,
+                              const std::map<std::string, std::vector<uint8_t>>& wheelFiles,
+                              const std::string& showDir);
 
     // Convert parsed GDTF data to DMX model
     Model* CreateDmxModelFromGdtfData(

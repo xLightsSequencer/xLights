@@ -297,6 +297,23 @@ namespace XmlNodeKeys {
     constexpr auto DmxOpticsToSuffix          = "To";
     constexpr auto DmxFocusSharpAttribute     = "DmxFocusSharp";
 
+    // DmxGoboAbility Attributes: "DmxGobo1"/"DmxGobo2" + one of these. Slot,
+    // shake and rotation entries are indexed 0..: DmxGobo1Slot0Name, ...
+    constexpr auto DmxGoboChannelSuffix         = "Channel";
+    constexpr auto DmxGoboRotationChannelSuffix = "RotationChannel";
+    constexpr auto DmxGoboRotationFineSuffix    = "RotationFineChannel";
+    constexpr auto DmxGoboSlotPart              = "Slot";
+    constexpr auto DmxGoboShakePart             = "Shake";
+    constexpr auto DmxGoboRotationPart          = "Rotation";
+    constexpr auto DmxGoboNameSuffix            = "Name";
+    constexpr auto DmxGoboImageSuffix           = "Image";
+    constexpr auto DmxGoboMinSuffix             = "Min";
+    constexpr auto DmxGoboMaxSuffix             = "Max";
+    constexpr auto DmxGoboFromSuffix            = "From";
+    constexpr auto DmxGoboToSuffix              = "To";
+    constexpr auto DmxGoboTypeSuffix            = "Type";
+    constexpr auto DmxGoboShakeSlotSuffix       = "Slot"; // 1-based slot number
+
     // DmxDimmerAbility Attributes
     constexpr auto MhDimmerChannelAttribute = "MhDimmerChannel";
 

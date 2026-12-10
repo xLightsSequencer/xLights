@@ -25,6 +25,8 @@
 #include "DmxDimmerAbility.h"
 #include "DmxMotor.h"
 #include "DmxOpticsAbility.h"
+#include "DmxGoboAbility.h"
+#include "DmxGoboImages.h"
 #include "DmxPresetAbility.h"
 #include "DmxShutterAbility.h"
 #include "Mesh.h"
@@ -79,6 +81,7 @@ DmxMovingHeadAdv::DmxMovingHeadAdv(const ModelManager &manager) :
     dimmer_ability = std::make_unique<DmxDimmerAbility>();
     shutter_ability = std::make_unique<DmxShutterAbility>();
     optics_ability = std::make_unique<DmxOpticsAbility>();
+    gobo_ability = std::make_unique<DmxGoboAbility>();
     beam_ability = std::make_unique<DmxBeamAbility>();
     beam_ability->SetSupportsOrient(true);
     beam_ability->SetSupportsYOffset(true);
@@ -466,7 +469,8 @@ void DmxMovingHeadAdv::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx,
         !preset_ability->IsValidModelSettings(this) ||
         shutter_ability->GetShutterChannel() > (int)NodeCount ||
         dimmer_ability->GetDimmerChannel() > (int)NodeCount ||
-        !optics_ability->IsValidModelSettings((int)NodeCount))
+        !optics_ability->IsValidModelSettings((int)NodeCount) ||
+        !gobo_ability->IsValidModelSettings((int)NodeCount))
     {
         DmxModel::DrawInvalid(sprogram, &(GetModelScreenLocation()), false, false);
         return;
@@ -626,6 +630,10 @@ void DmxMovingHeadAdv::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx,
     if (active) {
         beam_shape = optics_ability->GetBeamShape(Nodes, beam_ability->GetBeamWidth());
     }
+    DmxGoboProjection gobo;
+    if (active) {
+        gobo = gobo_ability->GetProjection(Nodes, st.gobo_angle, time_delta, ms);
+    }
 
     xlColor color;
     if (c != nullptr) {
@@ -719,22 +727,28 @@ void DmxMovingHeadAdv::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx,
 
     auto vac = tprogram->getAccumulator();
     int start = vac->getCount();
-    Draw3DBeam(vac, beam_color, beam_length_displayed, pan_angle_raw, tilt_angle, beam_shape.angle, beam_shape.softness, beam_ability->GetBeamYOffset());
+    Draw3DBeam(vac, beam_color, beam_length_displayed, pan_angle_raw, tilt_angle, beam_shape.angle, beam_shape.softness, beam_ability->GetBeamYOffset(), &gobo);
     int end = vac->getCount();
     tprogram->addStep([=](xlGraphicsContext *ctx) {
-        ctx->drawTriangles(vac, start, end - start);
+        ctx->drawAdditiveTriangles(vac, start, end - start);
     });
 }
 
-void DmxMovingHeadAdv::Draw3DBeam(xlVertexColorAccumulator* tvac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, float beam_angle, float softness, float beam_offset)
+void DmxMovingHeadAdv::Draw3DBeam(xlVertexColorAccumulator* tvac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, float beam_angle, float softness, float beam_offset, const DmxGoboProjection* gobo)
 {
     if (beam_color.red == 0 && beam_color.green == 0 && beam_color.blue == 0) {
         return;
     }
-    DmxBeamRenderer::AddCone(tvac, beam_color, beam_length_displayed, beam_angle, softness, [&](const glm::vec3& p) {
+    auto xform = [&](const glm::vec3& p) {
         dmxPoint3 r(p.x, p.y, p.z, pan_angle_raw, tilt_angle);
         return glm::vec3(r.x, r.y + beam_offset, r.z);
-    });
+    };
+    if (gobo != nullptr && gobo->Any()) {
+        DmxBeamRenderer::AddGoboCone(tvac, beam_color, beam_length_displayed, beam_angle, softness,
+                                     [gobo](float x, float y) { return gobo->Sample(x, y); }, xform);
+    } else {
+        DmxBeamRenderer::AddCone(tvac, beam_color, beam_length_displayed, beam_angle, softness, xform);
+    }
 }
 
 std::vector<std::string> DmxMovingHeadAdv::GenerateNodeNames() const {

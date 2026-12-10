@@ -15,6 +15,12 @@
 #include "models/DMX/DmxShutterAbility.h"
 #include "models/DMX/DmxDimmerAbility.h"
 #include "models/DMX/DmxOpticsAbility.h"
+#include "models/DMX/DmxGoboAbility.h"
+#include "models/DMX/DmxGoboImages.h"
+#include "support/TempDir.h"
+#include <catch2/catch_approx.hpp>
+#include <filesystem>
+#include <fstream>
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
@@ -629,4 +635,138 @@ TEST_CASE("GDTF dimmer, zoom, iris, focus and frost are mapped", "[models2][gdtf
     CHECK(o->Get(F::Frost).coarse == 8);
     CHECK(m->GetNodeNames() == "Pan,Tilt,Dimmer,Zoom-1,Zoom-2,Iris,Focus1,Frost1,Focus2");
     delete m;
+}
+
+// --- gobo wheels ---------------------------------------------------------------
+
+namespace {
+
+std::string WrapWheels(const std::string& modes, const std::string& wheels) {
+    return "<GDTF DataVersion=\"1.1\"><FixtureType Name=\"Spot 1/2\"><Wheels>" + wheels + "</Wheels><DMXModes>" + modes + "</DMXModes></FixtureType></GDTF>";
+}
+
+std::string SlotSet(int index, const std::string& from, const std::string& extra = "") {
+    return "<ChannelSet DMXFrom=\"" + from + "\" WheelSlotIndex=\"" + std::to_string(index) + "\" " + extra + "/>";
+}
+
+// Gobo1: Open, Dots (media dots), Star (no media); shaking Dots and Star at 1-10 Hz.
+const std::string kGoboWheel =
+    "<Wheel Name=\"Gobo1\"><Slot Name=\"Open\"/><Slot Name=\"Dots\" MediaFileName=\"dots\"/><Slot Name=\"Star\"/></Wheel>";
+
+std::string GoboChannel() {
+    return Chan("5", "Gobo1",
+                "<ChannelFunction Attribute=\"Gobo1\" Name=\"Select\" Wheel=\"Gobo1\" DMXFrom=\"0/1\">" +
+                    SlotSet(1, "0/1") + SlotSet(2, "10/1") + SlotSet(3, "20/1") +
+                "</ChannelFunction>"
+                "<ChannelFunction Attribute=\"Gobo1SelectShake\" Name=\"Shake\" Wheel=\"Gobo1\" DMXFrom=\"30/1\" PhysicalFrom=\"1\" PhysicalTo=\"10\">" +
+                    SlotSet(2, "30/1", "PhysicalFrom=\"1\" PhysicalTo=\"10\"") + SlotSet(3, "80/1", "PhysicalFrom=\"1\" PhysicalTo=\"10\"") +
+                "</ChannelFunction>"
+                "<ChannelFunction Attribute=\"Gobo1WheelSpin\" Name=\"Spin\" Wheel=\"Gobo1\" DMXFrom=\"130/1\"/>");
+}
+
+std::string GoboPosChannel() {
+    return Chan("6,7", "Gobo1Pos",
+                Func("Gobo1Pos", "Index", "0/2", "0", "360") +
+                Func("Gobo1PosRotate", "CW", "32768/2", "6", "360") +
+                Func("Gobo1PosRotate", "CCW", "49152/2", "-6", "-360"));
+}
+
+} // namespace
+
+TEST_CASE("GDTF wheels and slot channel sets are parsed", "[models2][gdtf][gobo]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + GoboChannel()), kGoboWheel)));
+    CHECK(g.data.fixtureName == "Spot 1/2");
+    REQUIRE(g.data.wheels.count("Gobo1") == 1);
+    const auto& slots = g.data.wheels["Gobo1"];
+    REQUIRE(slots.size() == 3);
+    CHECK(slots[1].name == "Dots");
+    CHECK(slots[1].mediaFileName == "dots");
+    const auto& fns = g.data.channels.back().functions;
+    REQUIRE(fns.size() == 3);
+    CHECK(fns[0].wheel == "Gobo1");
+    // unnamed sets that pick a wheel slot are kept for the function...
+    REQUIRE(fns[0].sets.size() == 3);
+    CHECK(fns[0].sets.front().wheelSlot == 1);
+    CHECK(fns[0].sets.back().low == 20);
+    CHECK(fns[0].sets.back().high == 29);
+    REQUIRE(fns[1].sets.size() == 2);
+    CHECK(fns[1].sets.front().hasPhysical);
+    CHECK(fns[1].sets.front().physicalTo == 10.0f);
+    // ...but not offered as states, which need names
+    CHECK(g.data.channels.back().values.empty());
+}
+
+TEST_CASE("GDTF gobo channels become a gobo wheel", "[models2][gdtf][gobo]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + GoboChannel() + GoboPosChannel()), kGoboWheel)));
+    // pretend the media was saved
+    g.data.wheels["Gobo1"][1].imagePath = "/show/gobos/dots.png";
+    Model* m = Convert(g);
+    auto* mh = dynamic_cast<DmxModel*>(m);
+    REQUIRE(mh->HasGoboAbility());
+    const auto& w = mh->GetGoboAbility()->GetWheel(0);
+    CHECK(w.channel == 5);
+    REQUIRE(w.slots.size() == 3);
+    CHECK(w.slots[0].name == "Open");
+    CHECK(w.slots[0].image == "builtin:Open");
+    CHECK(w.slots[1].image == "/show/gobos/dots.png");
+    CHECK(w.slots[1].dmx_min == 10);
+    CHECK(w.slots[1].dmx_max == 19);
+    // a slot without media gets a builtin stand-in
+    CHECK_FALSE(DmxGoboImages::BuiltinName(w.slots[2].image).empty());
+    CHECK_FALSE(DmxGoboImages::IsOpen(w.slots[2].image));
+    REQUIRE(w.shakes.size() == 2);
+    CHECK(w.shakes[0].index == 1);
+    CHECK(w.shakes[0].dmx_min == 30);
+    CHECK(w.shakes[0].dmx_max == 79);
+    CHECK(w.shakes[1].index == 2);
+    CHECK(w.shakes[1].phys_to == 10.0f);
+
+    CHECK(w.rotation_channel == 6);
+    CHECK(w.rotation_fine == 7);
+    REQUIRE(w.rotations.size() == 3);
+    CHECK(w.rotations[0].type == (int)DmxGoboWheel::RotationType::Index);
+    CHECK(w.rotations[0].dmx_max == 127);
+    CHECK(w.rotations[0].phys_to == 360.0f);
+    CHECK(w.rotations[1].type == (int)DmxGoboWheel::RotationType::Spin);
+    // degrees per second become rpm
+    CHECK(w.rotations[1].phys_from == Catch::Approx(1.0f));
+    CHECK(w.rotations[1].phys_to == Catch::Approx(60.0f));
+    CHECK(w.rotations[2].phys_to == Catch::Approx(-60.0f));
+    CHECK(w.rotations[2].dmx_min == 192);
+
+    // the effect can drive the imported wheel
+    const auto* ga = mh->GetGoboAbility();
+    CHECK(ga->SlotValue(0, ga->FindSlot(0, "Star"), 0.0f) == 24);
+    CHECK(ga->RotationValue(0, -60.0f) == 255);
+    CHECK(mh->GetNodeNames().find("Gobo1") != std::string::npos);
+    delete m;
+}
+
+TEST_CASE("GDTF wheel media are saved to the show folder", "[models2][gdtf][gobo]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", GoboChannel()),
+                               kGoboWheel + std::string("<Wheel Name=\"Gobo2\"><Slot Name=\"Logo\" MediaFileName=\"logo\"/></Wheel>"))));
+    TempDir show;
+    std::map<std::string, std::vector<uint8_t>> files;
+    files["dots.png"] = { 1, 2, 3 };
+    files["logo.svg"] = { 4, 5 };        // can't be read: skipped
+    files["unused.png"] = { 6 };
+    int saved = XmlSerialize::ExtractGdtfWheelMedia(g.data, files, show.path.string());
+    CHECK(saved == 1);
+    const std::string& path = g.data.wheels["Gobo1"][1].imagePath;
+    REQUIRE_FALSE(path.empty());
+    // in a folder named for the fixture, with unsafe characters replaced
+    CHECK(std::filesystem::path(path).parent_path().filename().string() == "Spot 1_2");
+    CHECK(std::filesystem::path(path).filename().string() == "dots.png");
+    std::ifstream in(path, std::ios::binary);
+    std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(body == std::string("\x01\x02\x03", 3));
+    CHECK(g.data.wheels["Gobo2"][0].imagePath.empty());
+    CHECK(g.data.wheels["Gobo1"][0].imagePath.empty());
+    // nowhere to put them: nothing saved
+    Gdtf g2;
+    REQUIRE(g2.Parse(WrapWheels(Mode("Std", GoboChannel()), kGoboWheel)));
+    CHECK(XmlSerialize::ExtractGdtfWheelMedia(g2.data, files, "") == 0);
 }

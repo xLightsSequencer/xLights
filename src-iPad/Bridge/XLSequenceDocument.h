@@ -1403,6 +1403,12 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // unresolvable model.
 - (NSArray<NSString*>*)statesForRow:(int)rowIndex atIndex:(int)effectIndex;
 
+// Gobo slot names of wheel `wheel` (0 or 1) across the moving heads in the
+// row's model or group (MovingHeadEffect::GoboSlotNames), for the Moving
+// Head Beam tab's gobo choice.
+- (NSArray<NSString*>*)goboSlotNamesForRow:(int)rowIndex wheel:(int)wheel
+    NS_SWIFT_NAME(goboSlotNames(forRow:wheel:));
+
 // Render styles the row's own model (or submodel / group) offers, from
 // Model::GetBufferStyles — the same list desktop's BufferPanel shows
 // (BufferPanel::UpdateBufferStyles). Empty on unresolvable model.

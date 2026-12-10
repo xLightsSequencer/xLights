@@ -15,6 +15,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  (closed, open, strobe, pulse, random). The preview draws a round beam
                                  that zooms, softens and strobes, the Moving Head effect has a Beam tab to
                                  drive them, and GDTF import maps them (plus the dimmer)
+    -enh (dkulp)                 DMX moving heads: up to two gobo wheels with named slots, builtin gobo images
+                                 or image files, shake and index/spin rotation ranges. The preview projects
+                                 the gobo into the beam, the Moving Head effect picks, rotates and shakes it,
+                                 and GDTF import maps the wheels with their gobo images
+    -bug (dkulp)                 DMX moving heads: overlapping preview beams hid each other; beams now add
+                                 together like light
     -bug (dkulp)                 DMX moving heads and floods: a negative Shutter Open Threshold (open below
                                  a value) always showed the shutter open
     -bug (dkulp)                 DMX moving heads (basic): the Shutter On Value overwrote Auto Shutter in the

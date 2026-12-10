@@ -156,6 +156,8 @@
 #include "models/DMX/DmxBeamAbility.h"
 #include "models/DMX/DmxShutterAbility.h"
 #include "models/DMX/DmxOpticsAbility.h"
+#include "models/DMX/DmxGoboAbility.h"
+#include "models/DMX/DmxGoboImages.h"
 #include "models/DMX/DmxDimmerAbility.h"
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
@@ -9513,6 +9515,83 @@ static void AppendDmxOpticsProps(const DmxOpticsAbility& optics, NSMutableArray*
     }
 }
 
+// "DmxGobo<w>..." keys: the wheel (0-based) and what follows the prefix, or -1.
+static int GoboKeyWheel(const std::string& k, std::string& rest) {
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        std::string p = DmxGoboAbility::AttrPrefix(w);
+        if (k.rfind(p, 0) == 0) {
+            rest = k.substr(p.size());
+            return w;
+        }
+    }
+    return -1;
+}
+
+// Gobo wheels. Each set wheel gets its rotation channels, a `goboWheel`
+// row whose sheet edits the slots, shakes and rotation ranges (committed
+// whole through `DmxGobo<w>Wheel`), and an image-file row per slot so a
+// slot can use a picked image (`DmxGobo<w>Slot<i>File`).
+static void AppendDmxGoboProps(const DmxGoboAbility& gobo, NSMutableArray* out) {
+    [out addObject:MakeHeaderDescriptor(@"DmxGoboHeader", @"Gobo Wheels")];
+    NSMutableArray<NSString*>* builtins = [NSMutableArray array];
+    for (const auto& n : DmxGoboImages::BuiltinNames()) {
+        [builtins addObject:[NSString stringWithUTF8String:n.c_str()]];
+    }
+    NSMutableArray<NSString*>* rotTypes = [NSMutableArray array];
+    for (int t = 0; t < DmxGoboWheel::ROTATION_TYPE_COUNT; ++t) {
+        [rotTypes addObject:[NSString stringWithUTF8String:DmxGoboAbility::RotationTypeName((DmxGoboWheel::RotationType)t)]];
+    }
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        const DmxGoboWheel& wheel = gobo.GetWheel(w);
+        NSString* p = [NSString stringWithUTF8String:DmxGoboAbility::AttrPrefix(w).c_str()];
+        NSString* label = [NSString stringWithFormat:@"Gobo Wheel %d", w + 1];
+        [out addObject:MakeIntProp([p stringByAppendingString:@"Channel"],
+                                    [label stringByAppendingString:@" Channel"], wheel.channel, 0, 512)];
+        if (!wheel.IsSet()) continue;
+        [out addObject:MakeIntProp([p stringByAppendingString:@"RotationChannel"],
+                                    [label stringByAppendingString:@" Rotation Channel"], wheel.rotation_channel, 0, 512)];
+        [out addObject:MakeIntProp([p stringByAppendingString:@"RotationFineChannel"],
+                                    [label stringByAppendingString:@" Rotation Fine"], wheel.rotation_fine, 0, 512)];
+        NSMutableArray* slots = [NSMutableArray array];
+        for (const auto& s : wheel.slots) {
+            [slots addObject:@{
+                @"name":  [NSString stringWithUTF8String:s.name.c_str()],
+                @"image": [NSString stringWithUTF8String:s.image.c_str()],
+                @"min":   @(s.dmx_min),
+                @"max":   @(s.dmx_max),
+            }];
+        }
+        NSMutableArray* shakes = [NSMutableArray array];
+        for (const auto& r : wheel.shakes) {
+            [shakes addObject:@{ @"slot": @(r.index), @"min": @(r.dmx_min), @"max": @(r.dmx_max),
+                                 @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+        }
+        NSMutableArray* rotations = [NSMutableArray array];
+        for (const auto& r : wheel.rotations) {
+            [rotations addObject:@{ @"type": @(r.type), @"min": @(r.dmx_min), @"max": @(r.dmx_max),
+                                    @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+        }
+        [out addObject:@{
+            @"key":           [p stringByAppendingString:@"Wheel"],
+            @"label":         [label stringByAppendingString:@" Slots"],
+            @"kind":          @"goboWheel",
+            @"value":         @{ @"slots": slots, @"shakes": shakes, @"rotations": rotations },
+            @"options":       builtins,
+            @"rotationTypes": rotTypes,
+        }];
+        for (size_t i = 0; i < wheel.slots.size(); ++i) {
+            const auto& s = wheel.slots[i];
+            std::string file = DmxGoboImages::BuiltinName(s.image).empty() ? s.image : "";
+            [out addObject:@{
+                @"key":   [NSString stringWithFormat:@"%@Slot%dFile", p, (int)i],
+                @"label": [NSString stringWithFormat:@"Slot %d (%s) Image File", (int)i + 1, s.name.c_str()],
+                @"kind":  @"imageFile",
+                @"value": [NSString stringWithUTF8String:file.c_str()],
+            }];
+        }
+    }
+}
+
 static void AppendDmxBeamProps(const DmxBeamAbility& beam, NSMutableArray* out) {
     [out addObject:MakeHeaderDescriptor(@"DmxBeamHeader", @"Beam")];
     [out addObject:MakeDoubleProp(@"DmxBeamLength", @"Display Length",
@@ -9685,6 +9764,9 @@ static void BuildDmxMovingHeadAdvProps(DmxMovingHeadAdv* mh, NSMutableArray* out
     }
     if (mh->HasOpticsAbility()) {
         AppendDmxOpticsProps(*mh->GetOpticsAbility(), out);
+    }
+    if (mh->HasGoboAbility()) {
+        AppendDmxGoboProps(*mh->GetGoboAbility(), out);
     }
     // 3D meshes — file picker per slot. Position-zone grid stays
     // desktop-only (the collision-avoidance 2D-grid editor needs
@@ -10346,6 +10428,9 @@ static void BuildDmxMovingHeadProps(DmxMovingHead* mh, NSMutableArray* out) {
     }
     if (mh->HasOpticsAbility()) {
         AppendDmxOpticsProps(*mh->GetOpticsAbility(), out);
+    }
+    if (mh->HasGoboAbility()) {
+        AppendDmxGoboProps(*mh->GetGoboAbility(), out);
     }
 }
 
@@ -11497,6 +11582,68 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         }
         dmx->GetShutterAbility()->SetRanges(ranges);
         changed = YES;
+    } else if (std::string goboRest; k.rfind("DmxGobo", 0) == 0 && GoboKeyWheel(k, goboRest) >= 0) {
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (!dmx || !dmx->HasGoboAbility()) return NO;
+        DmxGoboWheel& wheel = dmx->GetGoboAbility()->GetWheel(GoboKeyWheel(k, goboRest));
+        auto num = [](NSDictionary* d, NSString* key, double def) {
+            id v = d[key];
+            return [v isKindOfClass:[NSNumber class]] ? [(NSNumber*)v doubleValue] : def;
+        };
+        if (goboRest == "Channel" || goboRest == "RotationChannel" || goboRest == "RotationFineChannel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            v = std::max(0, v);
+            int& target = goboRest == "Channel" ? wheel.channel
+                        : goboRest == "RotationChannel" ? wheel.rotation_channel : wheel.rotation_fine;
+            if (target != v) { target = v; changed = YES; }
+        } else if (goboRest == "Wheel") {
+            NSDictionary* d = [value isKindOfClass:[NSDictionary class]] ? (NSDictionary*)value : nil;
+            if (!d) return NO;
+            std::vector<DmxGoboSlot> slots;
+            for (id obj in ([d[@"slots"] isKindOfClass:[NSArray class]] ? (NSArray*)d[@"slots"] : @[])) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)slots.size() >= DmxGoboAbility::MAX_SLOTS) continue;
+                NSDictionary* e = obj;
+                DmxGoboSlot s;
+                s.name = [e[@"name"] isKindOfClass:[NSString class]] ? std::string([(NSString*)e[@"name"] UTF8String]) : "";
+                s.image = [e[@"image"] isKindOfClass:[NSString class]] ? std::string([(NSString*)e[@"image"] UTF8String]) : "";
+                s.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                s.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                slots.push_back(s);
+            }
+            auto ranges = [&](NSString* key, bool shake) {
+                std::vector<DmxChannelRange> out;
+                for (id obj in ([d[key] isKindOfClass:[NSArray class]] ? (NSArray*)d[key] : @[])) {
+                    if (![obj isKindOfClass:[NSDictionary class]] || (int)out.size() >= DmxGoboAbility::MAX_RANGES) continue;
+                    NSDictionary* e = obj;
+                    DmxChannelRange r;
+                    if (shake) {
+                        r.index = std::max(0, (int)num(e, @"slot", 0));
+                    } else {
+                        r.type = std::clamp((int)num(e, @"type", 0), 0, DmxGoboWheel::ROTATION_TYPE_COUNT - 1);
+                    }
+                    r.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                    r.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                    r.phys_from = (float)num(e, @"from", 0);
+                    r.phys_to = (float)num(e, @"to", 0);
+                    out.push_back(r);
+                }
+                return out;
+            };
+            wheel.slots = slots;
+            wheel.shakes = ranges(@"shakes", true);
+            wheel.rotations = ranges(@"rotations", false);
+            changed = YES;
+        } else if (goboRest.rfind("Slot", 0) == 0 && goboRest.size() > 8 && goboRest.compare(goboRest.size() - 4, 4, "File") == 0) {
+            int idx = (int)std::strtol(goboRest.c_str() + 4, nullptr, 10);
+            if (idx < 0 || idx >= (int)wheel.slots.size()) return NO;
+            NSString* path = [value isKindOfClass:[NSString class]] ? (NSString*)value : @"";
+            std::string file = path.UTF8String ? std::string(path.UTF8String) : "";
+            // clearing the file leaves the slot open
+            std::string image = file.empty() ? DmxGoboImages::BuiltinKey("Open") : file;
+            if (wheel.slots[idx].image != image) { wheel.slots[idx].image = image; changed = YES; }
+        } else {
+            return NO;
+        }
     } else if (k == "DmxFocusSharp") {
         double v = asDouble(&ok); if (!ok) return NO;
         auto* dmx = dynamic_cast<DmxModel*>(m);
@@ -12930,6 +13077,19 @@ std::string buildXccDocument(const std::string& serialised) {
         if (mg) m = mg->GetFirstModel();
     }
     return m;
+}
+
+- (NSArray<NSString*>*)goboSlotNamesForRow:(int)rowIndex wheel:(int)wheel {
+    if (!_context) return @[];
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return @[];
+    // the group itself, not its first model: a group's heads can differ
+    Model* m = _context->GetModelManager()[row->element->GetModelName()];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& n : MovingHeadEffect::GoboSlotNames(m, wheel)) {
+        [out addObject:[NSString stringWithUTF8String:n.c_str()]];
+    }
+    return out;
 }
 
 - (NSArray<NSString*>*)_keysOfFaceStateData:(const FaceStateData&)map {
@@ -16784,14 +16944,22 @@ struct MHBeamCommand {
     int defaultRaw;
     bool tenths;
 };
-static constexpr std::array<MHBeamCommand, 5> kMovingHeadBeamCmds = { {
+static constexpr std::array<MHBeamCommand, 9> kMovingHeadBeamCmds = { {
     { "Zoom", 50, false }, { "Iris", 100, false }, { "Focus", 50, false },
     { "Frost", 0, false }, { "Strobe", 50, true },
+    { "Gobo1Rotate", 0, true }, { "Gobo1Shake", 50, true },
+    { "Gobo2Rotate", 0, true }, { "Gobo2Shake", 50, true },
 } };
+
+// The gobo slot commands ("Gobo1: <slot name>"), from a checkbox + text pair.
+static constexpr std::array<const char*, 2> kMovingHeadGoboSlotCmds = { "Gobo1", "Gobo2" };
 
 static bool isMHBeamCommand(const std::string& cmd) {
     for (const auto& b : kMovingHeadBeamCmds) {
         if (cmd == b.name || cmd == std::string(b.name) + " VC") return true;
+    }
+    for (const char* g : kMovingHeadGoboSlotCmds) {
+        if (cmd == g) return true;
     }
     return false;
 }
@@ -16829,6 +16997,14 @@ static bool syncMHBeamCommands(Effect& eff) {
                 snprintf(buf, sizeof(buf), "%d", raw);
             }
             rebuilt.emplace_back(name, buf);
+        }
+        for (const char* g : kMovingHeadGoboSlotCmds) {
+            std::string name(g);
+            if (!settings.GetBool("E_CHECKBOX_MH" + name + "Enable", false)) continue;
+            // ';' separates commands, so a slot name can't carry one
+            std::string slot = settings.Get("E_TEXTCTRL_MH" + name, "");
+            std::replace(slot.begin(), slot.end(), ';', ' ');
+            if (!slot.empty()) rebuilt.emplace_back(name, slot);
         }
 
         std::string serialised = serialiseMovingHeadSettings(rebuilt);

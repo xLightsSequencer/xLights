@@ -2131,3 +2131,119 @@ TEST_CASE("Song generator settings strings drive the moving head effect", "[effe
     CHECK(std::abs(Cmd16(fr, 2, 3) - mh->GetTiltMotor()->ConvertPostoCmd(-30.0f)) <= 2);
     CHECK(Cmd16(fr, 0, 1) == mh->GetPanMotor()->ConvertPostoCmd(-90.0f));
 }
+
+namespace {
+// BeamHead plus a gobo wheel: slots on 15 (Open 0-9, Dots 10-19, Star 20-29;
+// Star shakes 1-10 Hz at 100-139), rotation on 16 (index 0-127 over 0-360
+// degrees, 1-60 rpm clockwise at 130-191, counter-clockwise at 192-255).
+std::string GoboHead() {
+    return BeamHead(
+        "DmxGobo1Channel=\"15\" "
+        "DmxGobo1Slot0Name=\"Open\" DmxGobo1Slot0Image=\"builtin:Open\" DmxGobo1Slot0Min=\"0\" DmxGobo1Slot0Max=\"9\" "
+        "DmxGobo1Slot1Name=\"Dots\" DmxGobo1Slot1Image=\"builtin:Dots\" DmxGobo1Slot1Min=\"10\" DmxGobo1Slot1Max=\"19\" "
+        "DmxGobo1Slot2Name=\"Star\" DmxGobo1Slot2Image=\"builtin:Star\" DmxGobo1Slot2Min=\"20\" DmxGobo1Slot2Max=\"29\" "
+        "DmxGobo1Shake0Slot=\"3\" DmxGobo1Shake0Min=\"100\" DmxGobo1Shake0Max=\"139\" DmxGobo1Shake0From=\"1\" DmxGobo1Shake0To=\"10\" "
+        "DmxGobo1RotationChannel=\"16\" "
+        "DmxGobo1Rotation0Type=\"Index\" DmxGobo1Rotation0Min=\"0\" DmxGobo1Rotation0Max=\"127\" DmxGobo1Rotation0From=\"0\" DmxGobo1Rotation0To=\"360\" "
+        "DmxGobo1Rotation1Type=\"Spin\" DmxGobo1Rotation1Min=\"130\" DmxGobo1Rotation1Max=\"191\" DmxGobo1Rotation1From=\"1\" DmxGobo1Rotation1To=\"60\" "
+        "DmxGobo1Rotation2Type=\"Spin\" DmxGobo1Rotation2Min=\"192\" DmxGobo1Rotation2Max=\"255\" DmxGobo1Rotation2From=\"-1\" DmxGobo1Rotation2To=\"-60\" ");
+}
+
+int CountWarnings(const std::list<std::string>& l, const std::string& what) {
+    return (int)std::count_if(l.begin(), l.end(), [&](const std::string& s) { return s.find(what) != std::string::npos; });
+}
+} // namespace
+
+TEST_CASE("Moving head gobo commands select, shake and rotate the gobo", "[effects][media]") {
+    Fx f(GoboHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Dots;Gobo1Rotate: 30.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(fr.ch(i, 15) == 14);
+        CHECK(fr.ch(i, 16) == 160); // 30 rpm in the 1-60 rpm slice
+    }
+    // by number, shaking, turning the other way
+    Effect* s = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: 3;Gobo1Shake: 10.0;Gobo1Rotate: -60.0;Heads: 1" } });
+    Frames fs = f.RunDmx(s, { 0 });
+    CHECK(fs.ch(0, 15) == 139);
+    CHECK(fs.ch(0, 16) == 255);
+    // 0 rpm indexes to 0 degrees
+    Effect* z = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Star;Gobo1Rotate: 0.0;Heads: 1" } });
+    Frames fz = f.RunDmx(z, { 0 });
+    CHECK(fz.ch(0, 15) == 24);
+    CHECK(fz.ch(0, 16) == 0);
+    // a slot the model doesn't have, or no gobo command, leaves the wheel alone
+    Effect* none = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Moon;Gobo2: Dots;Zoom: 0;Heads: 1" } });
+    Frames fn = f.RunDmx(none, { 0 });
+    CHECK(fn.ch(0, 15) == 0);
+    CHECK(fn.ch(0, 16) == 0);
+}
+
+TEST_CASE("Moving head gobo rotation value curve ramps the spin", "[effects][media]") {
+    Fx f(GoboHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings",
+        "Gobo1: Dots;Gobo1Rotate VC: Active=TRUE|Id=ID_VALUECURVE_MHGobo1Rotate|Type=Ramp|Min=-1200.00|Max=1200.00|P1=10.00|P2=600.00|;Heads: 1" } });
+    Frames fr = f.RunDmx(e, Range(0, 19));
+    // 10 rpm up to 600 tenths = 60 rpm, always in the clockwise slice and rising
+    CHECK(fr.ch(0, 16) >= 130);
+    CHECK(fr.ch(0, 16) <= 140);
+    CHECK(fr.ch(19, 16) >= 185);
+    for (size_t i = 1; i < fr.f.size(); ++i) {
+        CHECK(fr.ch(i, 16) >= fr.ch(i - 1, 16));
+        CHECK(fr.ch(i, 16) <= 191);
+    }
+}
+
+TEST_CASE("Moving head check flags gobo commands the model can't follow", "[effects][media]") {
+    Fx f(GoboHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Moon;Gobo2: Dots;Gobo2Rotate: 10.0;Heads: 1" } });
+    auto w = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    CHECK(CountWarnings(w, "selects gobo 'Moon'") == 1);
+    // one warning covers everything asked of a wheel the model doesn't have
+    CHECK(CountWarnings(w, "has no gobo wheel 2") == 1);
+    CHECK(CountWarnings(w, "rotates gobo wheel 2") == 0);
+    // Dots has no shake range
+    Effect* shake = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Dots;Gobo1Shake: 4.0;Heads: 1" } });
+    w = f.Get("Moving Head")->CheckEffectSettings(shake->GetSettings(), nullptr, f.model, shake, false);
+    CHECK(CountWarnings(w, "no shake range") == 1);
+    // what it can do gets no warning
+    Effect* ok = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: star;Gobo1Shake: 4.0;Gobo1Rotate: 10.0;Heads: 1" } });
+    w = f.Get("Moving Head")->CheckEffectSettings(ok->GetSettings(), nullptr, f.model, ok, false);
+    CHECK(CountWarnings(w, "gobo") == 0);
+
+    // a wheel that can't turn
+    Fx g(BeamHead("DmxGobo1Channel=\"15\" DmxGobo1Slot0Name=\"Dots\" DmxGobo1Slot0Image=\"builtin:Dots\" DmxGobo1Slot0Min=\"0\" DmxGobo1Slot0Max=\"255\" "));
+    Effect* rot = g.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Dots;Gobo1Rotate: 10.0;Heads: 1" } });
+    w = g.Get("Moving Head")->CheckEffectSettings(rot->GetSettings(), nullptr, g.model, rot, false);
+    CHECK(CountWarnings(w, "rotates gobo wheel 1") == 1);
+    CHECK(CountWarnings(w, "selects gobo") == 0);
+    // and the rotation is simply not written
+    CHECK(g.RunDmx(rot, { 0 }).ch(0, 15) == 127);
+}
+
+TEST_CASE("Moving head gobo slot names come from the heads", "[effects][media]") {
+    Fx f(GoboHead());
+    auto names = MovingHeadEffect::GoboSlotNames(f.model, 0);
+    REQUIRE(names.size() == 3);
+    CHECK(names[0] == "Open");
+    CHECK(names[2] == "Star");
+    CHECK(MovingHeadEffect::GoboSlotNames(f.model, 1).empty());
+    CHECK(MovingHeadEffect::GoboSlotNames(f.model, 2).empty());
+    CHECK(MovingHeadEffect::GoboSlotNames(nullptr, 0).empty());
+}
+
+TEST_CASE("Moving head gobo command names parse", "[effects][media]") {
+    int w = -1;
+    bool vc = false;
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1", w, vc) == MovingHeadEffect::GOBO_SLOT);
+    CHECK(w == 0);
+    CHECK_FALSE(vc);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo2Rotate VC", w, vc) == MovingHeadEffect::GOBO_ROTATE);
+    CHECK(w == 1);
+    CHECK(vc);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1Shake", w, vc) == MovingHeadEffect::GOBO_SHAKE);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo3", w, vc) == MovingHeadEffect::GOBO_NONE);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1 VC", w, vc) == MovingHeadEffect::GOBO_NONE);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1Wobble", w, vc) == MovingHeadEffect::GOBO_NONE);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Zoom", w, vc) == MovingHeadEffect::GOBO_NONE);
+}

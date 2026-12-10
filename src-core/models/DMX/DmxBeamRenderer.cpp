@@ -74,6 +74,108 @@ void AddCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, 
     }
 }
 
+void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, float angle, float softness,
+                 const GoboMask& mask, const std::function<glm::vec3(const glm::vec3&)>& xform)
+{
+    softness = std::clamp(softness, 0.0f, 1.0f);
+    // a soft beam spreads wider, as the plain cone's outer layer does
+    float spread = angle * (1.0f + 0.3f * softness);
+    float half = Radians(std::min(spread, 179.0f) / 2.0f);
+    const float far_x = std::cos(half) * length;
+    const float radius = std::sin(half) * length;
+    constexpr float TWO_PI = 2.0f * 3.14159265358979f;
+
+    auto point = [&](float f, float a) {
+        return xform(glm::vec3(far_x, radius * f * std::cos(a), radius * f * std::sin(a)));
+    };
+
+    // sample the disc grid once; ring 0 is the centre
+    float samples[DISC_RINGS + 1][DISC_SECTORS];
+    float total = 0.0f;
+    int count = 0;
+    for (int r = 0; r <= DISC_RINGS; ++r) {
+        float f = (float)r / (float)DISC_RINGS;
+        for (int s = 0; s < DISC_SECTORS; ++s) {
+            float a = TWO_PI * (float)s / (float)DISC_SECTORS;
+            // the edge itself sits just inside the gobo's aperture
+            float sf = std::min(f, 0.995f);
+            float m = std::clamp(mask(sf * std::cos(a), sf * std::sin(a)), 0.0f, 1.0f);
+            samples[r][s] = m;
+            total += m;
+            ++count;
+        }
+    }
+    const float average = total / (float)count;
+    auto soft = [&](float m) {
+        return m + (average - m) * softness * 0.8f;
+    };
+
+    // rays: nested cones whose sectors carry the light the gobo lets through there
+    const float ray_alpha = (float)color.alpha * 2.0f / (float)RAY_RINGS;
+    xlColor end_color(color);
+    end_color.alpha = 0;
+    const glm::vec3 apex = xform(glm::vec3(0.0f, 0.0f, 0.0f));
+    for (int r = 1; r <= RAY_RINGS; ++r) {
+        float f = (float)r / (float)RAY_RINGS;
+        float fm = ((float)r - 0.5f) / (float)RAY_RINGS;
+        for (int s = 0; s < RAY_SECTORS; ++s) {
+            float a1 = TWO_PI * (float)s / (float)RAY_SECTORS;
+            float a2 = TWO_PI * (float)(s + 1) / (float)RAY_SECTORS;
+            float am = (a1 + a2) * 0.5f;
+            float m = soft(std::clamp(mask(fm * std::cos(am), fm * std::sin(am)), 0.0f, 1.0f));
+            xlColor c(color);
+            c.alpha = (uint8_t)std::clamp((int)std::lround(ray_alpha * m), 0, 255);
+            glm::vec3 e1 = point(f, a1);
+            glm::vec3 e2 = point(f, a2);
+            vac->AddVertex(e1.x, e1.y, e1.z, end_color);
+            vac->AddVertex(e2.x, e2.y, e2.z, end_color);
+            vac->AddVertex(apex.x, apex.y, apex.z, c);
+        }
+    }
+
+    // the pattern where the beam lands
+    auto disc_color = [&](int r, int s) {
+        xlColor c(color);
+        c.alpha = (uint8_t)std::clamp((int)std::lround((float)color.alpha * PROJECTION_ALPHA * soft(samples[r][s % DISC_SECTORS])), 0, 255);
+        return c;
+    };
+    float centre = 0.0f;
+    for (int s = 0; s < DISC_SECTORS; ++s) {
+        centre += samples[0][s];
+    }
+    xlColor centre_color(color);
+    centre_color.alpha = (uint8_t)std::clamp((int)std::lround((float)color.alpha * PROJECTION_ALPHA * soft(centre / (float)DISC_SECTORS)), 0, 255);
+    const glm::vec3 c0 = point(0.0f, 0.0f);
+    for (int s = 0; s < DISC_SECTORS; ++s) {
+        float a1 = TWO_PI * (float)s / (float)DISC_SECTORS;
+        float a2 = TWO_PI * (float)(s + 1) / (float)DISC_SECTORS;
+        float f = 1.0f / (float)DISC_RINGS;
+        glm::vec3 p1 = point(f, a1);
+        glm::vec3 p2 = point(f, a2);
+        vac->AddVertex(c0.x, c0.y, c0.z, centre_color);
+        vac->AddVertex(p1.x, p1.y, p1.z, disc_color(1, s));
+        vac->AddVertex(p2.x, p2.y, p2.z, disc_color(1, s + 1));
+    }
+    for (int r = 1; r < DISC_RINGS; ++r) {
+        float f1 = (float)r / (float)DISC_RINGS;
+        float f2 = (float)(r + 1) / (float)DISC_RINGS;
+        for (int s = 0; s < DISC_SECTORS; ++s) {
+            float a1 = TWO_PI * (float)s / (float)DISC_SECTORS;
+            float a2 = TWO_PI * (float)(s + 1) / (float)DISC_SECTORS;
+            glm::vec3 p11 = point(f1, a1), p12 = point(f1, a2);
+            glm::vec3 p21 = point(f2, a1), p22 = point(f2, a2);
+            xlColor c11 = disc_color(r, s), c12 = disc_color(r, s + 1);
+            xlColor c21 = disc_color(r + 1, s), c22 = disc_color(r + 1, s + 1);
+            vac->AddVertex(p11.x, p11.y, p11.z, c11);
+            vac->AddVertex(p21.x, p21.y, p21.z, c21);
+            vac->AddVertex(p22.x, p22.y, p22.z, c22);
+            vac->AddVertex(p11.x, p11.y, p11.z, c11);
+            vac->AddVertex(p22.x, p22.y, p22.z, c22);
+            vac->AddVertex(p12.x, p12.y, p12.z, c12);
+        }
+    }
+}
+
 void AddFan(xlVertexColorAccumulator* vac, const xlColor& color, float length, float direction, float angle, float softness)
 {
     float angles[SOFT_LAYERS];

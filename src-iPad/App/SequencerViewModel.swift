@@ -4355,6 +4355,9 @@ class SequencerViewModel {
             return document.faces(forRow: row, at: idx)
         case "modelNodeNames":
             return document.modelNodeNames(forRow: row, at: idx)
+        case "goboSlots1", "goboSlots2":
+            // the Moving Head Beam tab's gobo choice: slot names of that wheel
+            return document.goboSlotNames(forRow: row, wheel: source == "goboSlots1" ? 0 : 1)
         case "effect":
             return document.effectSettingOptions(forRow: row,
                                                   at: idx,
@@ -4490,7 +4493,12 @@ class SequencerViewModel {
 
     /// Beam-tab keys: each feature's enable checkbox, slider and value curve.
     private static func isMovingHeadBeamKey(_ key: String) -> Bool {
-        for name in ["Zoom", "Iris", "Focus", "Frost", "Strobe"] {
+        if key == "E_CHECKBOX_MHGobo1Enable" || key == "E_TEXTCTRL_MHGobo1"
+            || key == "E_CHECKBOX_MHGobo2Enable" || key == "E_TEXTCTRL_MHGobo2" {
+            return true
+        }
+        for name in ["Zoom", "Iris", "Focus", "Frost", "Strobe",
+                     "Gobo1Rotate", "Gobo1Shake", "Gobo2Rotate", "Gobo2Shake"] {
             if key == "E_CHECKBOX_MH\(name)Enable" || key == "E_SLIDER_MH\(name)"
                 || key == "E_VALUECURVE_MH\(name)" {
                 return true

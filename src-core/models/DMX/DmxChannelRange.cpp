@@ -53,7 +53,7 @@ const DmxChannelRange* DmxChannelRange::FindType(const std::vector<DmxChannelRan
     return nullptr;
 }
 
-static int ChannelByte(const std::vector<NodeBaseClassPtr>& nodes, int channel)
+int DmxChannelByte(const std::vector<NodeBaseClassPtr>& nodes, int channel)
 {
     if (channel <= 0 || channel > (int)nodes.size()) {
         return 0;
@@ -74,11 +74,11 @@ float DmxLinearChannel::FractionAt(const std::vector<NodeBaseClassPtr>& nodes) c
     if (Is16Bit()) {
         lo = (float)(dmx_min << 8);
         hi = (float)((dmx_max << 8) | 0xFF);
-        v = (float)((ChannelByte(nodes, coarse) << 8) | ChannelByte(nodes, fine));
+        v = (float)((DmxChannelByte(nodes, coarse) << 8) | DmxChannelByte(nodes, fine));
     } else {
         lo = (float)dmx_min;
         hi = (float)dmx_max;
-        v = (float)ChannelByte(nodes, coarse);
+        v = (float)DmxChannelByte(nodes, coarse);
     }
     if (hi <= lo) {
         return 0.0f;

@@ -16,6 +16,9 @@
 #include "models/DMX/DmxShutterAbility.h"
 #include "models/DMX/DmxDimmerAbility.h"
 #include "models/DMX/DmxOpticsAbility.h"
+#include "models/DMX/DmxGoboAbility.h"
+#include "models/DMX/DmxGoboImages.h"
+#include "utils/ExternalHooks.h"
 #include "models/DMX/DmxBeamAbility.h"
 #include "models/DMX/DmxPresetAbility.h"
 #include "models/DMX/DmxColorAbilityRGB.h"
@@ -311,6 +314,274 @@ int OnOpticsPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEven
         optics.SetFocusSharp(std::clamp((float)event.GetPropertyValue().GetDouble(), 0.0f, 100.0f));
         base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxOpticsAbility::OnPropertyGridChange::FocusSharp");
         return 0;
+    }
+    return -1;
+}
+
+// ---- Gobo wheels ----
+
+namespace {
+wxPGProperty* AddDmxSpin(wxPropertyGridInterface* grid, wxPGProperty* parent, const wxString& label, const wxString& name, int value, int max) {
+    auto p = grid->AppendIn(parent, new wxUIntProperty(label, name, value));
+    p->SetAttribute("Min", 0);
+    p->SetAttribute("Max", max);
+    p->SetEditor("SpinCtrl");
+    return p;
+}
+
+wxPGProperty* AddPhysSpin(wxPropertyGridInterface* grid, wxPGProperty* parent, const wxString& label, const wxString& name, float value, double min, double max) {
+    auto p = grid->AppendIn(parent, new wxFloatProperty(label, name, value));
+    p->SetAttribute("Min", min);
+    p->SetAttribute("Max", max);
+    p->SetAttribute("Precision", 1);
+    p->SetAttribute("Step", 1);
+    p->SetEditor("SpinCtrl");
+    return p;
+}
+
+// The last part of a nested property name ("A.B.DmxGobo1Slot0Name" -> "DmxGobo1Slot0Name").
+wxString LastPart(const wxString& name) {
+    int dot = name.Find('.', true);
+    return dot == wxNOT_FOUND ? name : name.Mid(dot + 1);
+}
+
+// "<part><n><field>" -> n and field; false if `rest` doesn't have that shape.
+bool IndexedField(const wxString& rest, const wxString& part, int& idx, wxString& field) {
+    if (!rest.StartsWith(part)) {
+        return false;
+    }
+    size_t i = part.length();
+    size_t start = i;
+    while (i < rest.length() && wxIsdigit(rest[i])) {
+        ++i;
+    }
+    if (i == start) {
+        return false;
+    }
+    long n = 0;
+    rest.Mid(start, i - start).ToLong(&n);
+    idx = (int)n;
+    field = rest.Mid(i);
+    return true;
+}
+
+// Builtin gobos, then "Image File" for a slot whose image is a file.
+int ImageChoice(const std::string& image) {
+    const auto& names = DmxGoboImages::BuiltinNames();
+    if (image.empty()) {
+        return 0;
+    }
+    std::string b = DmxGoboImages::BuiltinName(image);
+    if (b.empty()) {
+        return (int)names.size();
+    }
+    auto it = std::find(names.begin(), names.end(), b);
+    return it == names.end() ? 0 : (int)(it - names.begin());
+}
+}
+
+void AddGoboProperties(wxPropertyGridInterface* grid, const DmxGoboAbility& gobo) {
+    grid->Append(new wxPropertyCategory("Gobo Wheels", "DmxGoboProperties"));
+    wxPGChoices images;
+    for (const auto& n : DmxGoboImages::BuiltinNames()) {
+        images.Add(n);
+    }
+    images.Add("Image File");
+    wxPGChoices rotTypes;
+    for (int t = 0; t < DmxGoboWheel::ROTATION_TYPE_COUNT; ++t) {
+        rotTypes.Add(DmxGoboAbility::RotationTypeName((DmxGoboWheel::RotationType)t), t);
+    }
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        const DmxGoboWheel& wheel = gobo.GetWheel(w);
+        const wxString p = DmxGoboAbility::AttrPrefix(w);
+        const wxString label = wxString::Format("Gobo Wheel %d", w + 1);
+        auto cp = grid->Append(new wxUIntProperty(label + " Channel", p + "Channel", wheel.channel));
+        cp->SetAttribute("Min", 0);
+        cp->SetAttribute("Max", 512);
+        cp->SetEditor("SpinCtrl");
+        cp->SetHelpString("The channel that picks the gobo. Describe each slot (the DMX values that select it and its image) so the preview can draw it and the Moving Head effect can choose it by name.");
+        if (!wheel.IsSet()) {
+            continue;
+        }
+        auto sp = AddDmxSpin(grid, cp, "Slots", p + "SlotCount", (int)wheel.slots.size(), DmxGoboAbility::MAX_SLOTS);
+        for (size_t i = 0; i < wheel.slots.size(); ++i) {
+            const auto& s = wheel.slots[i];
+            const wxString n = p + wxString::Format("Slot%d", (int)i);
+            const wxString l = wxString::Format("Slot %d ", (int)i + 1);
+            grid->AppendIn(sp, new wxStringProperty(l + "Name", n + "Name", s.name));
+            grid->AppendIn(sp, new wxEnumProperty(l + "Image", n + "Image", images, ImageChoice(s.image)));
+            auto fp = grid->AppendIn(sp, new wxImageFileProperty(l + "File", n + "File", DmxGoboImages::BuiltinName(s.image).empty() ? s.image : ""));
+            fp->SetAttribute(wxPG_FILE_WILDCARD, "Image files|*.png;*.bmp;*.jpg;*.gif;*.jpeg;*.webp|All files (*.*)|*.*");
+            fp->SetHelpString("An image of the gobo: bright parts let light through. Choosing a file sets the slot's image to it.");
+            AddDmxSpin(grid, sp, l + "DMX Min", n + "Min", s.dmx_min, 255);
+            AddDmxSpin(grid, sp, l + "DMX Max", n + "Max", s.dmx_max, 255);
+        }
+        auto shp = AddDmxSpin(grid, cp, "Shake Ranges", p + "ShakeCount", (int)wheel.shakes.size(), DmxGoboAbility::MAX_RANGES);
+        shp->SetHelpString("Slices of the gobo channel that shake a slot, from slow to fast.");
+        wxPGChoices slotNames;
+        for (size_t i = 0; i < wheel.slots.size(); ++i) {
+            slotNames.Add(wheel.slots[i].name.empty() ? wxString::Format("Slot %d", (int)i + 1) : wxString(wheel.slots[i].name), (int)i);
+        }
+        for (size_t i = 0; i < wheel.shakes.size(); ++i) {
+            const auto& r = wheel.shakes[i];
+            const wxString n = p + wxString::Format("Shake%d", (int)i);
+            const wxString l = wxString::Format("Shake %d ", (int)i + 1);
+            if (slotNames.GetCount() > 0) {
+                grid->AppendIn(shp, new wxEnumProperty(l + "Slot", n + "Slot", slotNames, std::clamp(r.index, 0, (int)wheel.slots.size() - 1)));
+            }
+            AddDmxSpin(grid, shp, l + "DMX Min", n + "Min", r.dmx_min, 255);
+            AddDmxSpin(grid, shp, l + "DMX Max", n + "Max", r.dmx_max, 255);
+            AddPhysSpin(grid, shp, l + "Rate at Min (Hz)", n + "From", r.phys_from, 0, 50);
+            AddPhysSpin(grid, shp, l + "Rate at Max (Hz)", n + "To", r.phys_to, 0, 50);
+        }
+        AddDmxSpin(grid, cp, "Rotation Channel", p + "RotationChannel", wheel.rotation_channel, 512)
+            ->SetHelpString("The channel that turns the gobo: to an angle (Index), continuously (Spin, rpm; negative turns counter-clockwise) or not at all (Stop).");
+        AddDmxSpin(grid, cp, "Rotation Fine Channel", p + "RotationFineChannel", wheel.rotation_fine, 512);
+        auto rp = AddDmxSpin(grid, cp, "Rotation Ranges", p + "RotationCount", (int)wheel.rotations.size(), DmxGoboAbility::MAX_RANGES);
+        for (size_t i = 0; i < wheel.rotations.size(); ++i) {
+            const auto& r = wheel.rotations[i];
+            const wxString n = p + wxString::Format("Rotation%d", (int)i);
+            const wxString l = wxString::Format("Range %d ", (int)i + 1);
+            grid->AppendIn(rp, new wxEnumProperty(l + "Type", n + "Type", rotTypes, r.type));
+            AddDmxSpin(grid, rp, l + "DMX Min", n + "Min", r.dmx_min, 255);
+            AddDmxSpin(grid, rp, l + "DMX Max", n + "Max", r.dmx_max, 255);
+            if (r.type == (int)DmxGoboWheel::RotationType::Index) {
+                AddPhysSpin(grid, rp, l + "Angle at Min (deg)", n + "From", r.phys_from, -720, 720);
+                AddPhysSpin(grid, rp, l + "Angle at Max (deg)", n + "To", r.phys_to, -720, 720);
+            } else if (r.type == (int)DmxGoboWheel::RotationType::Spin) {
+                AddPhysSpin(grid, rp, l + "Speed at Min (rpm)", n + "From", r.phys_from, -300, 300);
+                AddPhysSpin(grid, rp, l + "Speed at Max (rpm)", n + "To", r.phys_to, -300, 300);
+            }
+        }
+    }
+}
+
+int OnGoboPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxGoboAbility& gobo, BaseObject* base) {
+    const wxString name = LastPart(event.GetPropertyName());
+    const int change = OutputModelManager::WORK_RELOAD_MODEL_CHANGE;
+    const int rebuild = OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_PROPERTYGRID;
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        const wxString p = DmxGoboAbility::AttrPrefix(w);
+        if (!name.StartsWith(p)) {
+            continue;
+        }
+        DmxGoboWheel& wheel = gobo.GetWheel(w);
+        const wxString rest = name.Mid(p.length());
+        // spin and enum properties hold a long; names, files and rates don't
+        const wxVariant& value = event.GetPropertyValue();
+        const long lv = value.IsType("long") ? value.GetLong() : 0;
+        auto dmx = [&]() { return std::clamp((int)lv, 0, 255); };
+        if (rest == "Channel") {
+            bool was = wheel.IsSet();
+            wheel.channel = (int)lv;
+            base->AddASAPWork((was != wheel.IsSet() ? rebuild : change) | OutputModelManager::WORK_RELOAD_MODELLIST, "DmxGoboAbility::OnPropertyGridChange::Channel");
+            return 0;
+        }
+        if (rest == "RotationChannel" || rest == "RotationFineChannel") {
+            (rest == "RotationChannel" ? wheel.rotation_channel : wheel.rotation_fine) = (int)lv;
+            base->AddASAPWork(change | OutputModelManager::WORK_RELOAD_MODELLIST, "DmxGoboAbility::OnPropertyGridChange::RotationChannel");
+            return 0;
+        }
+        if (rest == "SlotCount") {
+            int count = std::clamp((int)lv, 0, DmxGoboAbility::MAX_SLOTS);
+            const auto& builtins = DmxGoboImages::BuiltinNames();
+            wheel.slots.resize(std::min((int)wheel.slots.size(), count));
+            while ((int)wheel.slots.size() < count) {
+                // each new slot follows the last and gets the next builtin gobo
+                DmxGoboSlot s;
+                int i = (int)wheel.slots.size();
+                s.name = i == 0 ? "Open" : wxString::Format("Gobo %d", i).ToStdString();
+                s.image = DmxGoboImages::BuiltinKey(builtins[i % builtins.size()]);
+                s.dmx_min = wheel.slots.empty() ? 0 : std::min(255, wheel.slots.back().dmx_max + 1);
+                s.dmx_max = std::min(255, s.dmx_min + 9);
+                wheel.slots.push_back(s);
+            }
+            base->AddASAPWork(rebuild, "DmxGoboAbility::OnPropertyGridChange::SlotCount");
+            return 0;
+        }
+        if (rest == "ShakeCount" || rest == "RotationCount") {
+            const bool shake = rest == "ShakeCount";
+            auto& ranges = shake ? wheel.shakes : wheel.rotations;
+            int count = std::clamp((int)lv, 0, DmxGoboAbility::MAX_RANGES);
+            ranges.resize(std::min((int)ranges.size(), count));
+            while ((int)ranges.size() < count) {
+                DmxChannelRange r;
+                r.dmx_min = ranges.empty() ? 0 : std::min(255, ranges.back().dmx_max + 1);
+                r.dmx_max = 255;
+                if (shake) {
+                    r.index = std::min((int)ranges.size(), std::max(0, (int)wheel.slots.size() - 1));
+                    r.phys_from = 1.0f;
+                    r.phys_to = 10.0f;
+                } else {
+                    r.type = ranges.empty() ? (int)DmxGoboWheel::RotationType::Index : (int)DmxGoboWheel::RotationType::Spin;
+                    r.phys_from = ranges.empty() ? 0.0f : 1.0f;
+                    r.phys_to = ranges.empty() ? 360.0f : 60.0f;
+                }
+                ranges.push_back(r);
+            }
+            base->AddASAPWork(rebuild, "DmxGoboAbility::OnPropertyGridChange::RangeCount");
+            return 0;
+        }
+        int idx = -1;
+        wxString field;
+        if (IndexedField(rest, "Slot", idx, field) && idx < (int)wheel.slots.size()) {
+            DmxGoboSlot& s = wheel.slots[idx];
+            if (field == "Name") {
+                s.name = event.GetValue().GetString().ToStdString();
+                base->AddASAPWork(rebuild, "DmxGoboAbility::OnPropertyGridChange::SlotName");
+            } else if (field == "Image") {
+                const auto& builtins = DmxGoboImages::BuiltinNames();
+                if (lv >= 0 && lv < (long)builtins.size()) {
+                    s.image = DmxGoboImages::BuiltinKey(builtins[lv]);
+                }
+                base->AddASAPWork(rebuild, "DmxGoboAbility::OnPropertyGridChange::SlotImage");
+            } else if (field == "File") {
+                std::string file = event.GetValue().GetString().ToStdString();
+                if (!file.empty()) {
+                    ObtainAccessToURL(file);
+                    s.image = file;
+                } else if (DmxGoboImages::BuiltinName(s.image).empty()) {
+                    s.image = DmxGoboImages::BuiltinKey("Open");
+                }
+                base->AddASAPWork(rebuild, "DmxGoboAbility::OnPropertyGridChange::SlotFile");
+            } else if (field == "Min") {
+                s.dmx_min = dmx();
+                base->AddASAPWork(change, "DmxGoboAbility::OnPropertyGridChange::SlotMin");
+            } else if (field == "Max") {
+                s.dmx_max = dmx();
+                base->AddASAPWork(change, "DmxGoboAbility::OnPropertyGridChange::SlotMax");
+            } else {
+                return -1;
+            }
+            return 0;
+        }
+        const bool shake = IndexedField(rest, "Shake", idx, field);
+        if ((shake || IndexedField(rest, "Rotation", idx, field)) && idx >= 0) {
+            auto& ranges = shake ? wheel.shakes : wheel.rotations;
+            if (idx >= (int)ranges.size()) {
+                return -1;
+            }
+            DmxChannelRange& r = ranges[idx];
+            if (field == "Slot") {
+                r.index = (int)lv;
+            } else if (field == "Type") {
+                r.type = std::clamp((int)lv, 0, DmxGoboWheel::ROTATION_TYPE_COUNT - 1);
+                base->AddASAPWork(rebuild, "DmxGoboAbility::OnPropertyGridChange::RotationType");
+                return 0;
+            } else if (field == "Min") {
+                r.dmx_min = dmx();
+            } else if (field == "Max") {
+                r.dmx_max = dmx();
+            } else if (field == "From") {
+                r.phys_from = (float)event.GetPropertyValue().GetDouble();
+            } else if (field == "To") {
+                r.phys_to = (float)event.GetPropertyValue().GetDouble();
+            } else {
+                return -1;
+            }
+            base->AddASAPWork(change, "DmxGoboAbility::OnPropertyGridChange::Range");
+            return 0;
+        }
     }
     return -1;
 }

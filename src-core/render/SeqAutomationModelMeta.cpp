@@ -563,6 +563,16 @@ void DmxOptics(List& l) {
     Add(l, { Flt("DmxFocusSharp", "Focus Sharp Point", "Percent of the focus travel where the beam is sharp; the preview softens it either side.").Range(0, 100).Opt() });
 }
 
+void DmxGobo(List& l) {
+    for (int w = 1; w <= 2; ++w) {
+        std::string p = "DmxGobo" + std::to_string(w);
+        std::string n = "Gobo Wheel " + std::to_string(w);
+        Add(l, { Int((p + "Channel").c_str(), (n + " Channel").c_str(), ("Channel (1-based) that selects the gobo on wheel " + std::to_string(w) + "; 0 for none.").c_str()).Range(0, 512).Opt(),
+                 Int((p + "RotationChannel").c_str(), (n + " Rotation Channel").c_str(), "Channel that indexes or spins the gobo; 0 for none.").Range(0, 512).Opt(),
+                 Int((p + "RotationFineChannel").c_str(), (n + " Rotation Fine Channel").c_str(), "Fine channel of a 16 bit rotation; 0 for none.").Range(0, 512).Opt() });
+    }
+}
+
 void EmitterAttrs(List& l, const char* head, bool hasHeight) {
     Add(l, { Int("EmitterHeads", (std::string("# ") + head + "s").c_str(), "How many identical heads (1..128). Each repeats the same block of channels.").Range(1, 128),
              Enum("EmitterArrangement", "Arrangement", "Heads in a line across the box, or round a ring.", { { "0", "Line" }, { "1", "Ring" } }),
@@ -736,7 +746,8 @@ ModelTypeMeta MakeMovingHead(bool adv) {
                            : "A moving head. Pan and tilt motors are child elements of the model's record (see getLayoutRecord children) and are not editable as attributes.",
                        "DmxFixture MH1..MH8 chooses which moving head of the show this is for the Moving Head effect (MH1 is the first).",
                        "Channels are numbered from 1 within the model; the dimmer, colour and shutter attributes name which channel does what (0 for none). Check the fixture's manual for its channel order.",
-                       "Zoom, Iris, Focus and Frost each take a channel, an optional fine channel and the DMX travel that is linear; Zoom/Iris/Frost also map that travel to an angle or percent. Shutter ranges (closed/open/strobe slices of the shutter channel) are indexed attributes DmxShutterRangeType0, DmxShutterRangeMin0, DmxShutterRangeMax0, DmxShutterRangeFrom0, DmxShutterRangeTo0 (rates in Hz), set in the model editor." },
+                       "Zoom, Iris, Focus and Frost each take a channel, an optional fine channel and the DMX travel that is linear; Zoom/Iris/Frost also map that travel to an angle or percent. Shutter ranges (closed/open/strobe slices of the shutter channel) are indexed attributes DmxShutterRangeType0, DmxShutterRangeMin0, DmxShutterRangeMax0, DmxShutterRangeFrom0, DmxShutterRangeTo0 (rates in Hz), set in the model editor.",
+                       "Gobo wheels 1 and 2 (DmxGobo1..., DmxGobo2...): a channel picks the slot; slots are indexed DmxGobo1Slot0Name/Image/Min/Max (Image is builtin:<Name> or an image file), shake ranges DmxGobo1Shake0Slot/Min/Max/From/To (Hz, Slot 1-based) and rotation ranges DmxGobo1Rotation0Type (Index, Spin, Stop)/Min/Max/From/To (degrees for Index, rpm for Spin, negative = counter-clockwise), set in the model editor." },
                      {} };
     Add(t.attributes, { Int("DmxChannelCount", "# Channels", "How many DMX channels the fixture uses (1..512).").Range(1, 512),
                         Enum("DmxFixture", "Fixture", "Which moving head slot (MH1..MH8) this is for the Moving Head effect.",
@@ -752,6 +763,7 @@ ModelTypeMeta MakeMovingHead(bool adv) {
     DmxShutter(t.attributes);
     DmxBeam(t.attributes, adv);
     DmxOptics(t.attributes);
+    DmxGobo(t.attributes);
     DmxCommon(t.attributes);
     LocBoxed(t.attributes);
     return t;

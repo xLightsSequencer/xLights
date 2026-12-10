@@ -482,6 +482,9 @@ private:
     void UpdateBeamSettings();
     void ResetBeamControls();
     void OnCheckBox_MHBeamClick(wxCommandEvent& event);
+    void OnComboBox_MHGobo(wxCommandEvent& event);
+    // fills the gobo slot choices from the moving heads in `model`
+    void UpdateGoboChoices(const Model* model);
     static bool IsBeamControlName(const wxString& name);
     wxScrolledWindow* PanelBeam = nullptr;
 

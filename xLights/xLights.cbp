@@ -1350,6 +1350,10 @@
 		<Unit filename="../src-core/models/DMX/DmxBeamRenderer.h" />
 		<Unit filename="../src-core/models/DMX/DmxChannelRange.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxChannelRange.h" />
+		<Unit filename="../src-core/models/DMX/DmxGoboAbility.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxGoboAbility.h" />
+		<Unit filename="../src-core/models/DMX/DmxGoboImages.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxGoboImages.h" />
 		<Unit filename="../src-core/models/DMX/DmxOpticsAbility.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxOpticsAbility.h" />
 		<Unit filename="../src-core/models/DMX/DmxShutterAbility.cpp" />

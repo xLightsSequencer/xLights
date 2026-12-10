@@ -61,6 +61,8 @@
 #include "../models/DMX/DmxPresetAbility.h"
 #include "../models/DMX/DmxDimmerAbility.h"
 #include "../models/DMX/DmxOpticsAbility.h"
+#include "../models/DMX/DmxGoboAbility.h"
+#include "../models/DMX/DmxGoboImages.h"
 #include "../models/DMX/DmxFloodArea.h"
 #include "../models/DMX/DmxFloodlight.h"
 #include "../models/DMX/DmxFountain.h"
@@ -426,6 +428,52 @@ void BaseSerializingVisitor::AddOpticsAbilityAttributes(const DmxOpticsAbility* 
     }
 }
 
+void BaseSerializingVisitor::AddGoboAbilityAttributes(const DmxGoboAbility* gobo, AttrCollector& attrs) {
+    namespace K = XmlNodeKeys;
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        const DmxGoboWheel& wheel = gobo->GetWheel(w);
+        if (!wheel.IsSet() && wheel.slots.empty()) {
+            continue;
+        }
+        const std::string p = DmxGoboAbility::AttrPrefix(w);
+        attrs.Add(p + K::DmxGoboChannelSuffix, std::to_string(wheel.channel));
+        for (size_t i = 0; i < wheel.slots.size(); ++i) {
+            const auto& s = wheel.slots[i];
+            const std::string b = p + K::DmxGoboSlotPart + std::to_string(i);
+            attrs.Add(b + K::DmxGoboNameSuffix, s.name);
+            attrs.Add(b + K::DmxGoboImageSuffix, DmxGoboImages::BuiltinName(s.image).empty() ? FilePathToWrite(s.image) : s.image);
+            attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(s.dmx_min));
+            attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(s.dmx_max));
+        }
+        for (size_t i = 0; i < wheel.shakes.size(); ++i) {
+            const auto& r = wheel.shakes[i];
+            const std::string b = p + K::DmxGoboShakePart + std::to_string(i);
+            attrs.Add(b + K::DmxGoboShakeSlotSuffix, std::to_string(r.index + 1));
+            attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(r.dmx_min));
+            attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(r.dmx_max));
+            attrs.Add(b + K::DmxGoboFromSuffix, FloatToString(r.phys_from));
+            attrs.Add(b + K::DmxGoboToSuffix, FloatToString(r.phys_to));
+        }
+        if (wheel.rotation_channel > 0) {
+            attrs.Add(p + K::DmxGoboRotationChannelSuffix, std::to_string(wheel.rotation_channel));
+        }
+        if (wheel.rotation_fine > 0) {
+            attrs.Add(p + K::DmxGoboRotationFineSuffix, std::to_string(wheel.rotation_fine));
+        }
+        for (size_t i = 0; i < wheel.rotations.size(); ++i) {
+            const auto& r = wheel.rotations[i];
+            const std::string b = p + K::DmxGoboRotationPart + std::to_string(i);
+            attrs.Add(b + K::DmxGoboTypeSuffix, DmxGoboAbility::RotationTypeName((DmxGoboWheel::RotationType)r.type));
+            attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(r.dmx_min));
+            attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(r.dmx_max));
+            if (r.type != (int)DmxGoboWheel::RotationType::Stop) {
+                attrs.Add(b + K::DmxGoboFromSuffix, FloatToString(r.phys_from));
+                attrs.Add(b + K::DmxGoboToSuffix, FloatToString(r.phys_to));
+            }
+        }
+    }
+}
+
 void BaseSerializingVisitor::AddDimmerAbilityAttributes(const DmxDimmerAbility* dimmer, AttrCollector& attrs) {
     attrs.Add(XmlNodeKeys::MhDimmerChannelAttribute, std::to_string(dimmer->GetDimmerChannel()));
 }
@@ -449,6 +497,9 @@ void BaseSerializingVisitor::AddDmxModelAttributes(const DmxModel& dmx_model, At
     }
     if (dmx_model.HasOpticsAbility()) {
         AddOpticsAbilityAttributes(dmx_model.GetOpticsAbility(), attrs);
+    }
+    if (dmx_model.HasGoboAbility()) {
+        AddGoboAbilityAttributes(dmx_model.GetGoboAbility(), attrs);
     }
     AddBoxedScreenLocationAttributes(dmx_model, attrs);
 }
