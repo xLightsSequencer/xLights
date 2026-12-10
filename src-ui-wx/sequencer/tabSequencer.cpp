@@ -595,29 +595,10 @@ void xLightsFrame::CheckForValidModels()
     bool ringBell = _promptBatchRenderIssues;
 
     if ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) {
-        for (int x = _sequenceElements.GetElementCount() - 1; x >= 0; x--) {
-            Element* element = _sequenceElements.GetElement(x);
-            if (element && ElementType::ELEMENT_TYPE_MODEL == element->GetType()) {
-                std::string name = element->GetModelName();
-                
-                if (AllModels[name] == nullptr && element->GetEffectCount()>0) {
-                    //check to see if we have an alias
-                    for (const auto& it : AllModels) {
-                        if (it.second->IsAlias(name, true)) {
-                            //this will map to an alias later, skip it
-                        } else if (it.second->IsAlias(name, false)) {
-                            int numfx = element->GetEffectCount(); // useful info for user
-                            std::string desc = name + "(" + std::to_string(numfx) + ")";
-                            missingModels.push_back(desc); // show which ones have effects (tells user how important)
-                        }
-                    }
-                    
-                }
-                //remove the current models from the list so we don't end up with the same model represented twice
-                Remove(AllNames, name);
-                Remove(ModelNames, name);
-            }
-        }
+        MissingModelScan scan = ScanForMissingModels();
+        missingModels = std::move(scan.missing);
+        AllNames = std::move(scan.availableNames);
+        ModelNames = std::move(scan.availableModels);
     }
 
     bool mapall = false;

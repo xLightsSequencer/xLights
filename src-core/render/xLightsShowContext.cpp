@@ -96,15 +96,15 @@ xLightsShowContext::MissingModelScan xLightsShowContext::ScanForMissingModels() 
         if (element && ElementType::ELEMENT_TYPE_MODEL == element->GetType()) {
             const std::string name = element->GetModelName();
             if (AllModels[name] == nullptr && element->GetEffectCount() > 0) {
-                // Not present under its own name — see whether some model claims
-                // it as an alias (an old-name alias remaps later; a current-name
-                // alias means it's genuinely missing and worth reporting).
+                bool renamed = false;
                 for (const auto& it : AllModels) {
-                    if (it.second->IsAlias(name, true)) {
-                        // will map to an alias later, skip it
-                    } else if (it.second->IsAlias(name, false)) {
-                        scan.missing.push_back(name + "(" + std::to_string(element->GetEffectCount()) + ")");
+                    if (it.second != nullptr && it.second->IsAlias(name, true)) {
+                        renamed = true; // an "oldname:" alias maps it later
+                        break;
                     }
+                }
+                if (!renamed) {
+                    scan.missing.push_back(name + "(" + std::to_string(element->GetEffectCount()) + ")");
                 }
             }
             // Drop the models the sequence uses so what remains is the pool of
