@@ -34,6 +34,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  preview; Check Sequence warns about cylinders sent back mid-stroke,
                                  servos asked to move too fast, too many cylinders moving on one air
                                  supply and cylinders left extended at the end
+    -bug (derwin12)              Windows - sequence packages whose folder names end in a space can be imported
 
 2026.22  December 8, 2026
 
