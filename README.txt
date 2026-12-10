@@ -11,8 +11,35 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -enh (dkulp)                 DMX moving heads: zoom, iris, focus and frost channels and shutter ranges
+                                 (closed, open, strobe, pulse, random). The preview draws a round beam
+                                 that zooms, softens and strobes, the Moving Head effect has a Beam tab to
+                                 drive them, and GDTF import maps them (plus the dimmer)
+    -enh (dkulp)                 DMX moving heads: up to two gobo wheels with named slots, builtin gobo images
+                                 or image files (including SVG), shake and index/spin rotation ranges (16 bit
+                                 with a fine channel). The preview projects the gobo into the beam, the Moving
+                                 Head effect picks, rotates and shakes it, and GDTF import maps the wheels with
+                                 their gobo images
+    -enh (dkulp)                 DMX moving heads: prisms (slots with a facet count, ring or linear, and
+                                 index/spin rotation) and colour wheel split colours and scroll ranges. The
+                                 preview (3D and the flat top/side views) fans the beam into facets and splits
+                                 or scrolls the wheel colours, the Moving Head effect picks and rotates the
+                                 prism and scrolls the wheel, and GDTF import maps prism and colour wheels
+    -bug (dkulp)                 DMX moving heads: overlapping preview beams hid each other; beams now add
+                                 together like light
+    -bug (dkulp)                 DMX moving heads and floods: a negative Shutter Open Threshold (open below
+                                 a value) always showed the shutter open
+    -bug (dkulp)                 DMX moving heads (basic): the Shutter On Value overwrote Auto Shutter in the
+                                 Moving Head effect; model fixed channels no longer override effect settings
+    -bug (dkulp)                 GDTF import: states on 16 bit channels got invalid colours
     -bug (ryanbuzzanca)          On macOS, saving an import mapping after loading one put the whole file path in the
                                  Save dialog's name field
+    -bug (ryanbuzzanca)          Importing several ElevenLabs .json timing files at once no longer
+                                 skips the rest of the files when one of them can't be opened
+    -bug (ryanbuzzanca)          Controller discovery could lose a DDP controller's description or channel count
+                                 when several controllers answered at once
+    -bug (ryanbuzzanca)          Turning on effect grid icon backgrounds while a Single Strand effect in
+                                 Skips mode was rendering could crash xLights
     -bug (ryanbuzzanca)          A Keep XY submodel with an open-ended range such as "5-" crashed xLights,
                                  and Keep XY submodels showed a start channel of 0
 
@@ -29,6 +56,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  is kept instead of rewritten as a full path, a show without presets
                                  no longer "migrates" them, and a base show folder merge that changes
                                  nothing no longer counts as a change (#7505)
+    -enh (dkulp)                 Automation exportFrame / exportLayoutImage / exportClip draw the picture
+                                 with the house preview's own drawing on the GPU (pixel styles and
+                                 sizes, DMX fixtures, meshes); "renderer":"cpu" keeps the dots
     -bug (dkulp)                 Automation exportFrame / exportClip: the default dot size now follows
                                  the real spacing of a model's lights, so angled models (icicles on a
                                  roof pitch, "^" rooflines) are no longer drawn as overlapping blobs (#7507)
