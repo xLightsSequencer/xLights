@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <unordered_map>
 #include <typeinfo>
 
 #include "media/AudioManager.h"
@@ -2808,9 +2809,9 @@ static void ReadClampedNode(NodeBaseClass& n, const unsigned char* fdata, size_t
     n.SetFromChannels(tmp);
 }
 
-// Output map (see DeferNodeColors in PixelBuffer.h).  Eligible: every layer-0
-// node is a plain 3-channel NodeBaseClass of the same model, with the same
-// channel order, and no two nodes share a channel.  Built once per node vector.
+// Output map (see DeferNodeColors in PixelBuffer.h), built once per node
+// vector.  Every node keeps its place in node order, so the output is written
+// in exactly the order the node-by-node path wrote it.
 bool PixelBufferClass::BuildOutputMap() {
     const auto& nodes = layers[0]->buffer.Nodes;
     if (outMapKey == nodes.data() && outMapCount == nodes.size()) {
@@ -2819,44 +2820,61 @@ bool PixelBufferClass::BuildOutputMap() {
     outMapKey = nodes.data();
     outMapCount = nodes.size();
     outMapOk = false;
+    outMapUniform = false;
+    outMapRangeKey = nullptr;
+    outMap.clear();
+    outMapCurves.clear();
     outMapChan.clear();
-    outMapModel = nullptr;
-    if (nodes.empty() || nodes[0] == nullptr || nodes[0]->model == nullptr) {
-        return false;
-    }
+    std::unordered_map<const Model*, uint16_t> curveIndex;
     const std::type_info& baseTI = typeid(NodeBaseClass);
-    const uint8_t* off0 = nodes[0]->GetChannelOffsets();
-    bool perm[3] = { false, false, false };
-    for (int x = 0; x < 3; ++x) {
-        if (off0[x] > 2 || perm[off0[x]]) {
-            return false;
+    const Model* lastModel = nullptr;
+    uint16_t lastSlot = 0;
+    outMap.resize(nodes.size());
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        OutMapEntry& e = outMap[i];
+        const auto& n = nodes[i];
+        if (n == nullptr) {
+            e.kind = 2;
+            continue;
         }
-        perm[off0[x]] = true;
-    }
-    std::vector<uint32_t> chans;
-    chans.reserve(nodes.size());
-    for (const auto& n : nodes) {
-        if (n == nullptr || typeid(*n) != baseTI || n->GetChanCount() != 3 || n->model != nodes[0]->model) {
-            return false;
+        if (n->model != lastModel || outMapCurves.empty()) {
+            auto it = curveIndex.find(n->model);
+            if (it == curveIndex.end()) {
+                if (outMapCurves.size() >= 0xFFFF) {
+                    outMap.clear();
+                    return false;
+                }
+                it = curveIndex.emplace(n->model, (uint16_t)outMapCurves.size()).first;
+                outMapCurves.emplace_back();
+                outMapCurves.back().model = n->model;
+            }
+            lastModel = n->model;
+            lastSlot = it->second;
         }
+        e.curve = lastSlot;
+        e.chan = n->ActChan;
         const uint8_t* off = n->GetChannelOffsets();
-        if (off[0] != off0[0] || off[1] != off0[1] || off[2] != off0[2]) {
-            return false;
-        }
-        chans.push_back(n->ActChan);
-    }
-    std::vector<uint32_t> sorted(chans);
-    std::sort(sorted.begin(), sorted.end());
-    for (size_t i = 1; i < sorted.size(); ++i) {
-        if ((uint64_t)sorted[i - 1] + 3 > sorted[i]) {
-            return false; // two nodes would write the same channel: keep the ordered node path
+        const std::type_info& ti = typeid(*n);
+        if ((&ti == &baseTI || ti == baseTI) && n->GetChanCount() == 3 && off[0] < 3 && off[1] < 3 && off[2] < 3) {
+            e.kind = 0;
+            e.off[0] = off[0];
+            e.off[1] = off[1];
+            e.off[2] = off[2];
+        } else {
+            e.kind = 1;
         }
     }
-    outMapChan = std::move(chans);
-    outMapModel = nodes[0]->model;
-    outMapOff[0] = off0[0];
-    outMapOff[1] = off0[1];
-    outMapOff[2] = off0[2];
+    outMapUniform = !outMap.empty() && outMapCurves.size() == 1;
+    for (size_t i = 0; outMapUniform && i < outMap.size(); ++i) {
+        const OutMapEntry& e = outMap[i];
+        outMapUniform = e.kind == 0 && e.off[0] == outMap[0].off[0] && e.off[1] == outMap[0].off[1] && e.off[2] == outMap[0].off[2];
+    }
+    if (outMapUniform) {
+        outMapChan.reserve(outMap.size());
+        for (const auto& e : outMap) {
+            outMapChan.push_back(e.chan);
+        }
+    }
     outMapOk = true;
     return true;
 }
@@ -2873,22 +2891,46 @@ bool PixelBufferClass::DeferNodeColors(const xlColor* colors, size_t count) {
     return true;
 }
 
-// Bring the layer-0 nodes to the state the old copy-through path left them in.
+// The dimming step GetColors' node-by-node path applies to a node, in place.
+void PixelBufferClass::ApplyNodeDimmingCurve(NodeBaseClass& n) const {
+    if (!anyDimmingCurve || n.model == nullptr) {
+        return;
+    }
+    DimmingCurve* curve = n.model->GetDimmingCurve();
+    if (curve == nullptr) {
+        return;
+    }
+    if (n.GetChanCount() == 1) {
+        uint8_t buf[3] = { 0, 0, 0 };
+        n.GetForChannels(buf);
+        xlColor color(buf[0], buf[0], buf[0]);
+        curve->apply(color);
+        n.SetColor(color);
+    } else {
+        xlColor color;
+        n.GetColor(color);
+        curve->apply(color);
+        n.SetColor(color);
+    }
+}
+
+// Bring the layer-0 nodes to the state the node-by-node path left them in.
 void PixelBufferClass::FlushDeferredNodeColors() const {
     if (deferredState == 0) {
         return;
     }
     const auto& nodes = layers[0]->buffer.Nodes;
-    const DimmingCurve* curve = (deferredState == 2 && outMapModel != nullptr) ? outMapModel->GetDimmingCurve() : nullptr;
     for (size_t i = 0; i < nodes.size(); ++i) {
-        xlColor c = deferredColors[i];
-        // GetColors dimmed only the nodes it wrote: inside the frame and in range.
-        const uint32_t start = outMapChan[i];
-        if (curve != nullptr && start < deferredNumChannels &&
-            (deferredRestrict == nullptr || IsInRange(*deferredRestrict, start))) {
-            curve->apply(c);
+        if (nodes[i] == nullptr) {
+            continue;
         }
-        nodes[i]->SetColor(c);
+        nodes[i]->SetColor(deferredColors[i]);
+        // GetColors dimmed only the nodes it wrote: inside the frame and in range.
+        const uint32_t start = nodes[i]->ActChan;
+        if (deferredState == 2 && start < deferredNumChannels &&
+            (deferredRestrict == nullptr || IsInRange(*deferredRestrict, start))) {
+            ApplyNodeDimmingCurve(*nodes[i]);
+        }
     }
     deferredState = 0;
     deferredColors = nullptr;
@@ -2896,27 +2938,109 @@ void PixelBufferClass::FlushDeferredNodeColors() const {
 
 void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
     const auto& nodes = layers[0]->buffer.Nodes;
-    const DimmingCurve* curve = outMapModel->GetDimmingCurve();
-    const uint8_t o0 = outMapOff[0], o1 = outMapOff[1], o2 = outMapOff[2];
-    const uint32_t* chan = outMapChan.data();
+    if (outMapRangeKey != &restrictRange || outMapRangeSize != restrictRange.size()) {
+        outMapRangeKey = &restrictRange;
+        outMapRangeSize = restrictRange.size();
+        outMapAllInRange = true;
+        for (size_t i = 0; outMapAllInRange && i < outMap.size(); ++i) {
+            if (outMap[i].kind != 2 && !IsInRange(restrictRange, outMap[i].chan)) {
+                outMapAllInRange = false;
+            }
+        }
+    }
+    const bool allInRange = outMapAllInRange;
+    // Refresh each model's curve tables (normally once per buffer: a curve
+    // only changes when the model is edited).
+    for (auto& mc : outMapCurves) {
+        const DimmingCurve* curve = (anyDimmingCurve && mc.model != nullptr) ? mc.model->GetDimmingCurve() : nullptr;
+        if (!mc.init || curve != mc.curve) {
+            mc.curve = curve;
+            mc.tables = curve != nullptr && curve->GetChannelTables(mc.r, mc.g, mc.b);
+            mc.init = true;
+        }
+    }
     const xlColor* colors = deferredColors;
-    const size_t n = outMapChan.size();
-    const bool unrestricted = restrictRange.empty();
-    // A per-channel curve becomes three lookups instead of virtual calls per node.
-    uint8_t lutR[256], lutG[256], lutB[256];
-    const bool useLut = curve != nullptr && curve->GetChannelTables(lutR, lutG, lutB);
+    // The output frame never overlaps the colour array, the map or the
+    // tables; saying so lets the compiler keep them in registers.
+    unsigned char* __restrict fd = fdata;
+    if (outMapUniform) {
+        const OutMapCurve& mc = outMapCurves[0];
+        uint8_t lr[256], lg[256], lb[256];
+        const bool tables = mc.tables;
+        if (tables) {
+            memcpy(lr, mc.r, 256);
+            memcpy(lg, mc.g, 256);
+            memcpy(lb, mc.b, 256);
+        }
+        const DimmingCurve* curve = tables ? nullptr : mc.curve;
+        const uint8_t o0 = outMap[0].off[0], o1 = outMap[0].off[1], o2 = outMap[0].off[2];
+        const uint32_t* chan = outMapChan.data();
+        const size_t n = outMapChan.size();
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t start = chan[i];
+            if (start >= numChannels || !(allInRange || IsInRange(restrictRange, start))) {
+                continue;
+            }
+            xlColor c = colors[i];
+            if (tables) {
+                c.red = lr[c.red];
+                c.green = lg[c.green];
+                c.blue = lb[c.blue];
+            } else if (curve != nullptr) {
+                curve->apply(c);
+            }
+            if (start + 3 > numChannels) {
+                // Same clamp as the node path (WriteClampedNode): never spill into the next frame.
+                nodes[i]->SetColor(c);
+                WriteClampedNode(*nodes[i], fdata, start, numChannels);
+                continue;
+            }
+            unsigned char* d = fd + start;
+            d[o0] = c.red;
+            d[o1] = c.green;
+            d[o2] = c.blue;
+        }
+        deferredNumChannels = numChannels;
+        deferredRestrict = restrictRange.empty() ? nullptr : &restrictRange;
+        deferredState = 2;
+        return;
+    }
+    const OutMapEntry* map = outMap.data();
+    const OutMapCurve* curves = outMapCurves.data();
+    const size_t n = outMap.size();
     for (size_t i = 0; i < n; ++i) {
-        const uint32_t start = chan[i];
-        if (start >= numChannels || !(unrestricted || IsInRange(restrictRange, start))) {
+        const OutMapEntry& e = map[i];
+        if (e.kind == 2) {
+            continue;
+        }
+        if (e.kind == 1) {
+            // Not a plain RGB node: its own conversions, exactly as before.
+            NodeBaseClass& node = *nodes[i];
+            node.SetColor(colors[i]);
+            const size_t start = node.ActChan;
+            if (start >= numChannels || !(allInRange || IsInRange(restrictRange, start))) {
+                continue;
+            }
+            ApplyNodeDimmingCurve(node);
+            if (start + node.GetChanCount() > numChannels) {
+                WriteClampedNode(node, fdata, start, numChannels);
+            } else {
+                node.GetForChannels(&fdata[start]);
+            }
+            continue;
+        }
+        const uint32_t start = e.chan;
+        if (start >= numChannels || !(allInRange || IsInRange(restrictRange, start))) {
             continue;
         }
         xlColor c = colors[i];
-        if (useLut) {
-            c.red = lutR[c.red];
-            c.green = lutG[c.green];
-            c.blue = lutB[c.blue];
-        } else if (curve != nullptr) {
-            curve->apply(c);
+        const OutMapCurve& mc = curves[e.curve];
+        if (mc.tables) {
+            c.red = mc.r[c.red];
+            c.green = mc.g[c.green];
+            c.blue = mc.b[c.blue];
+        } else if (mc.curve != nullptr) {
+            mc.curve->apply(c);
         }
         if (start + 3 > numChannels) {
             // Same clamp as the node path (WriteClampedNode): never spill into the next frame.
@@ -2924,13 +3048,13 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
             WriteClampedNode(*nodes[i], fdata, start, numChannels);
             continue;
         }
-        unsigned char* d = fdata + start;
-        d[o0] = c.red;
-        d[o1] = c.green;
-        d[o2] = c.blue;
+        unsigned char* d = fd + start;
+        d[e.off[0]] = c.red;
+        d[e.off[1]] = c.green;
+        d[e.off[2]] = c.blue;
     }
     deferredNumChannels = numChannels;
-    deferredRestrict = unrestricted ? nullptr : &restrictRange;
+    deferredRestrict = restrictRange.empty() ? nullptr : &restrictRange;
     deferredState = 2;
 }
 

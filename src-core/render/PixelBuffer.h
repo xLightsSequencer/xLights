@@ -367,10 +367,37 @@ private:
     const void* outMapKey = nullptr;
     size_t outMapCount = 0;
     bool outMapOk = false;
-    const Model* outMapModel = nullptr;
-    uint8_t outMapOff[3] = { 0, 1, 2 };
+    // One entry per layer-0 node.  kind 0: plain RGB NodeBaseClass, written
+    // from the colour array; 1: any other node type, which goes through its
+    // own SetColor/GetForChannels as before; 2: no node.
+    struct OutMapEntry {
+        uint32_t chan = 0;
+        uint16_t curve = 0;
+        uint8_t off[3] = { 0, 1, 2 };
+        uint8_t kind = 0;
+    };
+    // One per model in the buffer: that model's dimming curve as per-channel
+    // tables when it has them, refreshed if the curve object changes.
+    struct OutMapCurve {
+        const Model* model = nullptr;
+        const DimmingCurve* curve = nullptr;
+        bool init = false;
+        bool tables = false;
+        uint8_t r[256], g[256], b[256];
+    };
+    std::vector<OutMapEntry> outMap;
+    std::vector<OutMapCurve> outMapCurves;
+    // Every node plain RGB from one model with one channel order (a matrix):
+    // GetColors uses a tighter loop over just the start channels.
+    bool outMapUniform = false;
     std::vector<uint32_t> outMapChan;
+    // Whether every node starts inside the job's channel restriction, cached
+    // per restriction vector (fixed for the life of a render job).
+    const std::vector<bool>* outMapRangeKey = nullptr;
+    size_t outMapRangeSize = 0;
+    bool outMapAllInRange = false;
     bool BuildOutputMap();
+    void ApplyNodeDimmingCurve(NodeBaseClass& n) const;
     void WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
 
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix
@@ -450,10 +477,10 @@ public:
 
     // Output map.  The blend backends finish with the final colour of every
     // layer-0 node in one contiguous array, which used to be copied into the
-    // node objects only for GetColors to copy it straight back out.  For a
-    // buffer of plain RGB nodes from one model with distinct channels, the
+    // node objects only for GetColors to copy it straight back out.  The
     // backend instead hands the array over (DeferNodeColors returns true) and
-    // GetColors writes seqData from it through a precomputed channel map.  The
+    // GetColors writes seqData from it through a precomputed channel map, in
+    // node order (so a channel two nodes share still gets the later one).  The
     // nodes are brought up to date on demand (FlushDeferredNodeColors) by any
     // accessor that reads them.  `colors` must stay valid until GetColors.
     bool DeferNodeColors(const xlColor* colors, size_t count);

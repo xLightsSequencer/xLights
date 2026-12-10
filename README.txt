@@ -77,6 +77,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writes to no longer reloads its blend layer every frame
     -enh (ryanbuzzanca)          Faster rendering of large single-model rows such as video matrices: blended
                                  colours are written straight to the output instead of through every node
+    -enh (ryanbuzzanca)          Faster rendering of model groups (whole-house effects): the output map now
+                                 covers rows whose pixels come from many models
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
