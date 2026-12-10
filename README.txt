@@ -13,6 +13,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.23  December ??, 2026
     -bug (ryanbuzzanca)          On macOS, saving an import mapping after loading one put the whole file path in the
                                  Save dialog's name field
+    -bug (ryanbuzzanca)          Waveform filters (Bass, Treble, Vocals, stems, ...) played mono audio
+                                 at the wrong speed and could crash on 5.1 / multichannel audio
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
