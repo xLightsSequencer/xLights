@@ -99,8 +99,9 @@ std::vector<std::vector<std::vector<int>>> ParseCustomModel(const std::string& c
 
         rows.clear();
         Split(lv, ';', rows);
-        height = rows.size();
-        locations.back().resize(height);
+        if (rows.size() > height)
+            height = rows.size();
+        locations.back().resize(rows.size());
 
         int row = 0;
         for (auto rv : rows) {
