@@ -31,6 +31,7 @@
 
 #pragma region Static Variables
 bool DDPOutput::__initialised = false;
+bool DDPOutput::__syncReady = false;
 #pragma endregion
 
 #pragma region Private Functions
@@ -138,8 +139,10 @@ void DDPOutput::SendSync(const std::string& localIP) {
             spdlog::error("Error initialising DDP sync datagram: {}", syncdatagram->LastError());
             delete syncdatagram;
             syncdatagram = nullptr;
+            __syncReady = false;
             return;
         }
+        __syncReady = true;
 
         // broadcast ... this is not really in line with the spec
         // I should use the net mask but i cant find a good way to do that
@@ -460,7 +463,7 @@ void DDPOutput::EndFrame(int suppressFrames) {
         while (tosend > 0) {
             int32_t thissend = (tosend < _channelsPerPacket) ? tosend : _channelsPerPacket;
 
-            if (__initialised) {
+            if (OutputManager::IsSyncEnabled_() && __syncReady) {
                 // sync packet will boadcast later
                 _data[0] = DDP_FLAGS1_VER1;
             }

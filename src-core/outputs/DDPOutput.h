@@ -59,6 +59,7 @@ class DDPOutput : public IPOutput
 
     // These are used for DDP sync
     static bool __initialised;
+    static bool __syncReady;
     #pragma  endregion
 
     #pragma region Private Functions
