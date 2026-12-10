@@ -8,6 +8,9 @@
 #include <string>
 #include <vector>
 
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
+
 #include "../support/ProtocolAccess.h"
 #include "../support/TempDir.h"
 #include "outputs/SocketAbstraction.h"
@@ -46,6 +49,13 @@ std::string Networks(int controllers) {
                R"(<network ChannelsPerPacket="1440" KeepChannelNumbers="1" ComPort="127.0.0.1" BaudRate="1" NetworkType="DDP" MaxChannels="30" Enabled="Yes"/></Controller>)";
     }
     return xml + "</Networks>";
+}
+
+// StartOutput pings the controllers, and the ping logs through the "curl" logger.
+void RegisterCurlLogger() {
+    if (!spdlog::get("curl")) {
+        spdlog::register_logger(std::make_shared<spdlog::logger>("curl", std::make_shared<spdlog::sinks::null_sink_mt>()));
+    }
 }
 
 // Runs one frame with sync set as given and returns every packet the controllers received.
@@ -98,6 +108,7 @@ int CountData(const std::vector<Packet>& got, uint8_t flags) {
 } // namespace
 
 TEST_CASE("DDP sync is sent directly to a controller the broadcast can't reach", "[outputs]") {
+    RegisterCurlLogger();
     SyncStateReset reset_;
     sockets::UDPSocket listener;
     if (!listener.Bind("127.0.0.1", DDP_PORT, false)) SKIP("UDP port 4048 is not available here");
