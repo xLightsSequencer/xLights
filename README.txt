@@ -85,6 +85,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Faster rendering of models with many layers and of video matrices: layers
                                  with no effect are no longer cleared every frame, and a model no other row
                                  writes to no longer reloads its blend layer every frame
+    -enh (ryanbuzzanca)          Faster rendering of large single-model rows such as video matrices: blended
+                                 colours are written straight to the output instead of through every node
 
     -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
                                  its title, artist and album tags again (#7511)
