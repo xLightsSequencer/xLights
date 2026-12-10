@@ -147,7 +147,7 @@
                 },
                 "dynamicOptions": {
                     "type": "string",
-                    "description": "Source for dynamically populated options (e.g. 'faces', 'states', 'timingTracks', 'lyricTimingTracks', 'audioTracks', 'goboSlots1'/'goboSlots2' for the moving head gobo wheels)"
+                    "description": "Source for dynamically populated options (e.g. 'faces', 'states', 'timingTracks', 'lyricTimingTracks', 'audioTracks', 'goboSlots1'/'goboSlots2' for the moving head gobo wheels, 'prismSlots' for its prism)"
                 },
                 "dynamicLabel": {
                     "type": "object",

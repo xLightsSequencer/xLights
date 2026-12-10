@@ -573,6 +573,13 @@ void DmxGobo(List& l) {
     }
 }
 
+void DmxPrism(List& l) {
+    Add(l, { Int("DmxPrismChannel", "Prism Channel", "Channel (1-based) that puts a prism in the beam; 0 for none.").Range(0, 512).Opt(),
+             Int("DmxPrismRotationChannel", "Prism Rotation Channel", "Channel that indexes or spins the prism; 0 for none.").Range(0, 512).Opt(),
+             Int("DmxPrismRotationFineChannel", "Prism Rotation Fine Channel", "Fine channel of a 16 bit prism rotation; 0 for none.").Range(0, 512).Opt(),
+             Bool("DmxColorWheelSplit", "Split Colors", "Colour wheel only: the wheel moves smoothly with its channel, so values between two colours show both in the beam.").Opt() });
+}
+
 void EmitterAttrs(List& l, const char* head, bool hasHeight) {
     Add(l, { Int("EmitterHeads", (std::string("# ") + head + "s").c_str(), "How many identical heads (1..128). Each repeats the same block of channels.").Range(1, 128),
              Enum("EmitterArrangement", "Arrangement", "Heads in a line across the box, or round a ring.", { { "0", "Line" }, { "1", "Ring" } }),
@@ -747,7 +754,8 @@ ModelTypeMeta MakeMovingHead(bool adv) {
                        "DmxFixture MH1..MH8 chooses which moving head of the show this is for the Moving Head effect (MH1 is the first).",
                        "Channels are numbered from 1 within the model; the dimmer, colour and shutter attributes name which channel does what (0 for none). Check the fixture's manual for its channel order.",
                        "Zoom, Iris, Focus and Frost each take a channel, an optional fine channel and the DMX travel that is linear; Zoom/Iris/Frost also map that travel to an angle or percent. Shutter ranges (closed/open/strobe slices of the shutter channel) are indexed attributes DmxShutterRangeType0, DmxShutterRangeMin0, DmxShutterRangeMax0, DmxShutterRangeFrom0, DmxShutterRangeTo0 (rates in Hz), set in the model editor.",
-                       "Gobo wheels 1 and 2 (DmxGobo1..., DmxGobo2...): a channel picks the slot; slots are indexed DmxGobo1Slot0Name/Image/Min/Max (Image is builtin:<Name> or an image file), shake ranges DmxGobo1Shake0Slot/Min/Max/From/To (Hz, Slot 1-based) and rotation ranges DmxGobo1Rotation0Type (Index, Spin, Stop)/Min/Max/From/To (degrees for Index, rpm for Spin, negative = counter-clockwise), set in the model editor." },
+                       "Gobo wheels 1 and 2 (DmxGobo1..., DmxGobo2...): a channel picks the slot; slots are indexed DmxGobo1Slot0Name/Image/Min/Max (Image is builtin:<Name> or an image file), shake ranges DmxGobo1Shake0Slot/Min/Max/From/To (Hz, Slot 1-based) and rotation ranges DmxGobo1Rotation0Type (Index, Spin, Stop)/Min/Max/From/To (degrees for Index, rpm for Spin, negative = counter-clockwise), set in the model editor.",
+                       "Prism (DmxPrism...): a channel picks the slot; slots are indexed DmxPrismSlot0Name/Facets/Linear/Min/Max (Facets 0 = no prism, 2..16 = beams in a ring, or a row when Linear), rotation ranges DmxPrismRotation0Type/Min/Max/From/To like the gobo's. A colour wheel can split colours between slots (DmxColorWheelSplit) and scroll (DmxColorWheelScroll0Min/Max/From/To, wheel turns per minute), set in the model editor." },
                      {} };
     Add(t.attributes, { Int("DmxChannelCount", "# Channels", "How many DMX channels the fixture uses (1..512).").Range(1, 512),
                         Enum("DmxFixture", "Fixture", "Which moving head slot (MH1..MH8) this is for the Moving Head effect.",
@@ -764,6 +772,7 @@ ModelTypeMeta MakeMovingHead(bool adv) {
     DmxBeam(t.attributes, adv);
     DmxOptics(t.attributes);
     DmxGobo(t.attributes);
+    DmxPrism(t.attributes);
     DmxCommon(t.attributes);
     LocBoxed(t.attributes);
     return t;

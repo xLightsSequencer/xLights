@@ -71,6 +71,10 @@ namespace XmlSerialize {
         std::string name;
         std::string mediaFileName;
         std::string imagePath;
+        // colour filter as CIE "x,y,Y" (colour wheels)
+        std::string color;
+        // number of Facet elements (prism wheels)
+        int facets = 0;
     };
 
     // Structure to hold parsed GDTF data

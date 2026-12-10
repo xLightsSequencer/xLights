@@ -2232,6 +2232,103 @@ TEST_CASE("Moving head gobo slot names come from the heads", "[effects][media]")
     CHECK(MovingHeadEffect::GoboSlotNames(nullptr, 0).empty());
 }
 
+namespace {
+// BeamHead plus a prism on 15 (Off 0-9, 3 Facet 10-19), rotation on 16
+// (index 0-127 over 0-360 degrees, 1-60 rpm at 130-191).
+std::string PrismHeadXml() {
+    return BeamHead(
+        "DmxPrismChannel=\"15\" "
+        "DmxPrismSlot0Name=\"Off\" DmxPrismSlot0Facets=\"0\" DmxPrismSlot0Min=\"0\" DmxPrismSlot0Max=\"9\" "
+        "DmxPrismSlot1Name=\"3 Facet\" DmxPrismSlot1Facets=\"3\" DmxPrismSlot1Min=\"10\" DmxPrismSlot1Max=\"19\" "
+        "DmxPrismRotationChannel=\"16\" "
+        "DmxPrismRotation0Type=\"Index\" DmxPrismRotation0Min=\"0\" DmxPrismRotation0Max=\"127\" DmxPrismRotation0From=\"0\" DmxPrismRotation0To=\"360\" "
+        "DmxPrismRotation1Type=\"Spin\" DmxPrismRotation1Min=\"130\" DmxPrismRotation1Max=\"191\" DmxPrismRotation1From=\"1\" DmxPrismRotation1To=\"60\" ");
+}
+
+// A colour wheel head (red 5, green 15, blue 25 on 9) that scrolls 1-60 turns a minute at 128-191.
+std::string ScrollWheelHead(const std::string& extra = "DmxColorWheelScroll0Min=\"128\" DmxColorWheelScroll0Max=\"191\" DmxColorWheelScroll0From=\"1\" DmxColorWheelScroll0To=\"60\" ") {
+    return Dmx("MH", "DmxMovingHeadAdv",
+               "DmxChannelCount=\"20\" DmxFixture=\"MH1\" DmxColorType=\"1\" DmxColorWheelChannel=\"9\" "
+               "DmxColorWheelDMX0=\"5\" DmxColorWheelColor0=\"#FF0000\" DmxColorWheelDMX1=\"15\" DmxColorWheelColor1=\"#00FF00\" DmxColorWheelDMX2=\"25\" DmxColorWheelColor2=\"#0000FF\" " + extra,
+               kMhChildren);
+}
+} // namespace
+
+TEST_CASE("Moving head prism commands select and rotate the prism", "[effects][media]") {
+    Fx f(PrismHeadXml());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: 3 Facet;PrismRotate: 30.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(fr.ch(i, 15) == 14);
+        CHECK(fr.ch(i, 16) == 160);
+    }
+    Effect* off = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: Off;PrismRotate: 0.0;Heads: 1" } });
+    Frames fo = f.RunDmx(off, { 0 });
+    CHECK(fo.ch(0, 15) == 4);
+    CHECK(fo.ch(0, 16) == 0);
+    // a value curve ramps the rotation
+    Effect* vc = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings",
+        "Prism: 2;PrismRotate VC: Active=TRUE|Id=ID_VALUECURVE_MHPrismRotate|Type=Ramp|Min=-1200.00|Max=1200.00|P1=10.00|P2=600.00|;Heads: 1" } });
+    Frames fv = f.RunDmx(vc, Range(0, 19));
+    CHECK(fv.ch(0, 15) == 14);
+    CHECK(fv.ch(0, 16) <= 140);
+    CHECK(fv.ch(19, 16) >= 185);
+    // an unknown slot leaves the prism alone
+    Effect* none = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: Moon;Heads: 1" } });
+    CHECK(f.RunDmx(none, { 0 }).ch(0, 15) == 0);
+}
+
+TEST_CASE("Moving head check flags prism commands the model can't follow", "[effects][media]") {
+    Fx f(PrismHeadXml());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: Moon;Heads: 1" } });
+    auto w = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    CHECK(CountWarnings(w, "selects prism 'Moon'") == 1);
+    Effect* ok = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: 3 facet;PrismRotate: 5.0;Heads: 1" } });
+    w = f.Get("Moving Head")->CheckEffectSettings(ok->GetSettings(), nullptr, f.model, ok, false);
+    CHECK(CountWarnings(w, "prism") == 0);
+
+    Fx g(BeamHead());
+    Effect* np = g.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: 3 Facet;PrismRotate: 5.0;Heads: 1" } });
+    w = g.Get("Moving Head")->CheckEffectSettings(np->GetSettings(), nullptr, g.model, np, false);
+    CHECK(CountWarnings(w, "has no prism channel") == 1);
+    CHECK(CountWarnings(w, "rotates the prism") == 0);
+
+    Fx h(BeamHead("DmxPrismChannel=\"15\" DmxPrismSlot0Name=\"P\" DmxPrismSlot0Facets=\"3\" DmxPrismSlot0Min=\"0\" DmxPrismSlot0Max=\"255\" "));
+    Effect* nr = h.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: P;PrismRotate: 5.0;Heads: 1" } });
+    w = h.Get("Moving Head")->CheckEffectSettings(nr->GetSettings(), nullptr, h.model, nr, false);
+    CHECK(CountWarnings(w, "no prism rotation channel") == 1);
+}
+
+TEST_CASE("Moving head prism slot names come from the heads", "[effects][media]") {
+    Fx f(PrismHeadXml());
+    auto names = MovingHeadEffect::PrismSlotNames(f.model);
+    REQUIRE(names.size() == 2);
+    CHECK(names[1] == "3 Facet");
+    Fx g(BeamHead());
+    CHECK(MovingHeadEffect::PrismSlotNames(g.model).empty());
+    CHECK(MovingHeadEffect::PrismSlotNames(nullptr).empty());
+}
+
+TEST_CASE("Moving head colour scroll overrides the wheel colour", "[effects][media]") {
+    Fx f(ScrollWheelHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Wheel: 0.3333333,1.0,1.0;ColorScroll: 60.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    CHECK(fr.ch(0, 9) == 191);
+    CHECK(fr.ch(1, 9) == 191);
+    // 0 turns a minute leaves the colour
+    Effect* still = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Wheel: 0.3333333,1.0,1.0;ColorScroll: 0.0;Heads: 1" } });
+    CHECK(f.RunDmx(still, { 0 }).ch(0, 9) == 15);
+    auto w = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    CHECK(CountWarnings(w, "scrolls the colour wheel") == 0);
+
+    // a wheel without scroll ranges can't
+    Fx g(ScrollWheelHead(""));
+    Effect* ns = g.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Wheel: 0.3333333,1.0,1.0;ColorScroll: 60.0;Heads: 1" } });
+    CHECK(g.RunDmx(ns, { 0 }).ch(0, 9) == 15);
+    w = g.Get("Moving Head")->CheckEffectSettings(ns->GetSettings(), nullptr, g.model, ns, false);
+    CHECK(CountWarnings(w, "scrolls the colour wheel") == 1);
+}
+
 TEST_CASE("Moving head gobo command names parse", "[effects][media]") {
     int w = -1;
     bool vc = false;

@@ -28,6 +28,7 @@
 #include "DmxDimmerAbility.h"
 #include "DmxOpticsAbility.h"
 #include "DmxGoboAbility.h"
+#include "DmxPrismAbility.h"
 #include "../ModelScreenLocation.h"
 #include "../../graphics/IModelPreview.h"
 #include "../ModelManager.h"
@@ -216,6 +217,9 @@ std::list<std::string> DmxModel::CheckModelSettings()
     if (nullptr != optics_ability) {
         res.splice(res.end(), optics_ability->CheckModelSettings(this, (int)Nodes.size()));
     }
+    if (nullptr != prism_ability) {
+        res.splice(res.end(), prism_ability->CheckModelSettings(this, (int)Nodes.size()));
+    }
     if (nullptr != gobo_ability) {
         res.splice(res.end(), gobo_ability->CheckModelSettings(this, (int)Nodes.size()));
     }
@@ -288,6 +292,9 @@ std::vector<std::string> DmxModel::GenerateNodeNames() const
     }
     if (nullptr != optics_ability) {
         optics_ability->SetNodeNames(names);
+    }
+    if (nullptr != prism_ability) {
+        prism_ability->SetNodeNames(names);
     }
     if (nullptr != gobo_ability) {
         gobo_ability->SetNodeNames(names);

@@ -21,13 +21,17 @@
 #include "../models/DMX/DmxOpticsAbility.h"
 #include "../models/DMX/DmxGoboAbility.h"
 #include "../models/DMX/DmxGoboImages.h"
+#include "../models/DMX/DmxPrismAbility.h"
 #include "../models/ModelManager.h"
 #include "../render/UICallbacks.h"
 #include "../utils/TraceLog.h"
 #include "../utils/string_utils.h"
 #include "UtilFunctions.h"
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <filesystem>
+#include <set>
 #include <fstream>
 #include <string_view>
 #include <spdlog/fmt/fmt.h>
@@ -178,6 +182,10 @@ namespace XmlSerialize {
                         GdtfWheelSlot s;
                         s.name = slot.attribute("Name").as_string();
                         s.mediaFileName = slot.attribute("MediaFileName").as_string();
+                        s.color = slot.attribute("Color").as_string();
+                        for (pugi::xml_node f = slot.child("Facet"); f; f = f.next_sibling("Facet")) {
+                            ++s.facets;
+                        }
                         slots.push_back(s);
                     }
                 }
@@ -347,7 +355,7 @@ namespace XmlSerialize {
             rotation = false;
             return attribute[4] - '1';
         }
-        if (rest == "Pos") {
+        if (rest == "Pos" || rest == "PosRotate") {
             rotation = true;
             return attribute[4] - '1';
         }
@@ -417,13 +425,13 @@ namespace XmlSerialize {
         }
     }
 
-    // Gobo<n>Pos indexes the gobo (degrees); Gobo<n>PosRotate spins it, its
-    // physical values an angular speed in degrees per second.
-    static void MapGoboRotation(DmxGoboWheel& wheel, const DMXChannelInfo& channel) {
-        wheel.rotation_channel = channel.channelStart;
-        wheel.rotation_fine = channel.channels >= 2 ? channel.channelStart + 1 : 0;
+    // <x>Pos indexes (degrees); <x>PosRotate spins, its physical values an
+    // angular speed in degrees per second. Used for gobos and prisms.
+    static void MapRotation(int& rotation_channel, int& rotation_fine, std::vector<DmxChannelRange>& rotations, const DMXChannelInfo& channel, int max_ranges) {
+        rotation_channel = channel.channelStart;
+        rotation_fine = channel.channels >= 2 ? channel.channelStart + 1 : 0;
         for (const auto& fn : channel.functions) {
-            if ((int)wheel.rotations.size() >= DmxGoboAbility::MAX_RANGES) {
+            if ((int)rotations.size() >= max_ranges) {
                 break;
             }
             DmxChannelRange r;
@@ -431,7 +439,7 @@ namespace XmlSerialize {
             r.dmx_max = fn.dmxTo;
             const bool hasPhys = fn.physicalFrom != fn.physicalTo && std::max(std::abs(fn.physicalFrom), std::abs(fn.physicalTo)) > 1.0f;
             if (fn.attribute.ends_with("PosRotate")) {
-                r.type = (int)DmxGoboWheel::RotationType::Spin;
+                r.type = (int)DmxRotationType::Spin;
                 if (hasPhys) {
                     r.phys_from = fn.physicalFrom / 6.0f;
                     r.phys_to = fn.physicalTo / 6.0f;
@@ -441,14 +449,158 @@ namespace XmlSerialize {
                     r.phys_to = ccw ? -60.0f : 60.0f;
                 }
             } else if (fn.attribute.ends_with("Pos")) {
-                r.type = (int)DmxGoboWheel::RotationType::Index;
+                r.type = (int)DmxRotationType::Index;
                 r.phys_from = hasPhys ? fn.physicalFrom : 0.0f;
                 r.phys_to = hasPhys ? fn.physicalTo : 360.0f;
             } else {
                 continue;
             }
-            wheel.rotations.push_back(r);
+            rotations.push_back(r);
         }
+    }
+
+    static void MapGoboRotation(DmxGoboWheel& wheel, const DMXChannelInfo& channel) {
+        MapRotation(wheel.rotation_channel, wheel.rotation_fine, wheel.rotations, channel, DmxGoboAbility::MAX_RANGES);
+    }
+
+    // Prism1 selects a prism wheel slot (its Facet count); Prism1Pos and
+    // Prism1PosRotate turn it.
+    static void MapPrismChannel(DmxPrism& prism, const DMXChannelInfo& channel, const GdtfModelData& data) {
+        prism.channel = channel.channelStart;
+        std::set<int> seen;
+        for (const auto& fn : channel.functions) {
+            if (fn.attribute != channel.attribute) {
+                continue;
+            }
+            auto wit = data.wheels.find(fn.wheel.empty() ? channel.attribute : fn.wheel);
+            int setNumber = 0;
+            for (const auto& set : fn.sets) {
+                ++setNumber;
+                int key = set.wheelSlot > 0 ? set.wheelSlot : setNumber;
+                if (seen.count(key) || (int)prism.slots.size() >= DmxPrismAbility::MAX_SLOTS) {
+                    continue;
+                }
+                seen.insert(key);
+                const GdtfWheelSlot* ws = nullptr;
+                if (wit != data.wheels.end() && key >= 1 && key <= (int)wit->second.size()) {
+                    ws = &wit->second[key - 1];
+                }
+                DmxPrismSlot s;
+                s.dmx_min = set.low;
+                s.dmx_max = std::max(set.low, set.high);
+                s.name = ws != nullptr && !ws->name.empty() ? ws->name : (!set.description.empty() ? set.description : "Slot " + std::to_string(key));
+                s.facets = ws != nullptr ? std::min(ws->facets, DmxPrismAbility::MAX_FACETS) : 0;
+                if (s.facets < 2) {
+                    // no facets listed: take the count from a name like "3-facet"
+                    s.facets = 0;
+                    for (size_t c = 0; c < s.name.size(); ++c) {
+                        if (std::isdigit((unsigned char)s.name[c])) {
+                            int n = (int)std::strtol(s.name.c_str() + c, nullptr, 10);
+                            if (n >= 2 && n <= DmxPrismAbility::MAX_FACETS) {
+                                s.facets = n;
+                            }
+                            break;
+                        }
+                    }
+                }
+                s.linear = ContainsNoCase(s.name, "linear");
+                prism.slots.push_back(s);
+            }
+        }
+        // a prism function without slot sets: one range that is the prism in
+        if (prism.slots.empty()) {
+            for (const auto& fn : channel.functions) {
+                if (fn.attribute != channel.attribute || (int)prism.slots.size() >= DmxPrismAbility::MAX_SLOTS) {
+                    continue;
+                }
+                DmxPrismSlot s;
+                s.name = fn.name.empty() ? "Prism" : fn.name;
+                s.facets = 3;
+                s.dmx_min = fn.dmxFrom;
+                s.dmx_max = fn.dmxTo;
+                prism.slots.push_back(s);
+            }
+        }
+    }
+
+    // CIE x,y,Y to an sRGB colour at full brightness (white if unreadable).
+    static xlColor CieToColor(const std::string& xyY) {
+        std::vector<std::string> parts;
+        Split(xyY, ',', parts);
+        if (parts.size() < 2) {
+            return xlWHITE;
+        }
+        float x = (float)std::strtod(parts[0].c_str(), nullptr);
+        float y = (float)std::strtod(parts[1].c_str(), nullptr);
+        if (y <= 0.0001f) {
+            return xlWHITE;
+        }
+        float X = x / y;
+        float Z = (1.0f - x - y) / y;
+        float lin[3] = { 3.2406f * X - 1.5372f - 0.4986f * Z,
+                         -0.9689f * X + 1.8758f + 0.0415f * Z,
+                         0.0557f * X - 0.2040f + 1.0570f * Z };
+        float mx = std::max({ lin[0], lin[1], lin[2], 0.0001f });
+        uint8_t out[3];
+        for (int i = 0; i < 3; ++i) {
+            float v = std::clamp(lin[i] / mx, 0.0f, 1.0f);
+            v = v <= 0.0031308f ? 12.92f * v : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+            out[i] = (uint8_t)std::lround(v * 255.0f);
+        }
+        return xlColor(out[0], out[1], out[2]);
+    }
+
+    // Color1 selects colour wheel slots (each slot's Color is the filter);
+    // Color1WheelSpin scrolls the wheel. Sets named like "Red/Blue" or "split"
+    // mean the wheel stops between slots.
+    static void MapColorWheel(DmxColorAbilityWheel& wheel, const DMXChannelInfo& channel, const GdtfModelData& data) {
+        wheel.SetWheelChannel(channel.channelStart);
+        wheel.ClearColors();
+        wheel.GetScrolls().clear();
+        bool split = false;
+        std::set<int> seen;
+        for (const auto& fn : channel.functions) {
+            const bool spin = fn.attribute.find("Spin") != std::string::npos;
+            if (spin) {
+                if ((int)wheel.GetScrolls().size() >= DmxColorAbilityWheel::MAX_SCROLLS) {
+                    continue;
+                }
+                DmxChannelRange r;
+                r.type = (int)DmxRotationType::Spin;
+                r.dmx_min = fn.dmxFrom;
+                r.dmx_max = fn.dmxTo;
+                const bool hasPhys = fn.physicalFrom != fn.physicalTo && std::max(std::abs(fn.physicalFrom), std::abs(fn.physicalTo)) > 1.0f;
+                if (hasPhys) {
+                    r.phys_from = fn.physicalFrom / 6.0f;
+                    r.phys_to = fn.physicalTo / 6.0f;
+                } else {
+                    bool ccw = ContainsNoCase(fn.name, "ccw") || ContainsNoCase(fn.name, "counter") || ContainsNoCase(fn.name, "reverse");
+                    r.phys_from = ccw ? -1.0f : 1.0f;
+                    r.phys_to = ccw ? -30.0f : 30.0f;
+                }
+                wheel.GetScrolls().push_back(r);
+                continue;
+            }
+            if (fn.attribute != channel.attribute) {
+                continue;
+            }
+            auto wit = data.wheels.find(fn.wheel.empty() ? channel.attribute : fn.wheel);
+            for (const auto& set : fn.sets) {
+                if (set.description.find('/') != std::string::npos || ContainsNoCase(set.description, "split") || ContainsNoCase(set.description, "half")) {
+                    split = true;
+                }
+                if (set.wheelSlot <= 0 || seen.count(set.wheelSlot) || (int)wheel.GetColorWheelColorSize() >= DmxColorAbilityWheel::MAX_COLORS) {
+                    continue;
+                }
+                seen.insert(set.wheelSlot);
+                xlColor c = xlWHITE;
+                if (wit != data.wheels.end() && set.wheelSlot <= (int)wit->second.size() && !wit->second[set.wheelSlot - 1].color.empty()) {
+                    c = CieToColor(wit->second[set.wheelSlot - 1].color);
+                }
+                wheel.AddWheelColor(c, (uint8_t)std::clamp((set.low + std::max(set.low, set.high)) / 2, 0, 255));
+            }
+        }
+        wheel.SetSplit(split);
     }
 
     Model* CreateDmxModelFromGdtfData(
@@ -503,6 +655,16 @@ namespace XmlSerialize {
         // Add mode description
         if (!gdtfData.selectedMode.empty()) {
             model->SetDescription("Mode: " + gdtfData.selectedMode);
+        }
+        // a colour wheel fixture (no RGB or CMY mixing) gets a colour wheel
+        bool mixes = false;
+        bool hasWheel = false;
+        for (const auto& channel : gdtfData.channels) {
+            mixes |= StartsWith(channel.attribute, "ColorAdd_") || StartsWith(channel.attribute, "ColorRGB_") || StartsWith(channel.attribute, "ColorSub_");
+            hasWheel |= channel.attribute == "Color1";
+        }
+        if (hasWheel && !mixes) {
+            mh->InitColorAbility((int)DmxColorAbility::DMX_COLOR_TYPE::DMX_COLOR_WHEEL);
         }
         // Setup node names and state info
         std::vector<std::string> nodeNames(gdtfData.totalChannels);
@@ -577,6 +739,15 @@ namespace XmlSerialize {
                 if (!mh->GetOpticsAbility()->Get(feature).IsSet()) {
                     MapOpticsChannel(mh->GetOpticsAbility(), feature, channel);
                 }
+            } else if (channel.attribute == "Color1") {
+                if (auto* wheel = dynamic_cast<DmxColorAbilityWheel*>(mh->GetColorAbility()); wheel != nullptr) {
+                    MapColorWheel(*wheel, channel, gdtfData);
+                }
+            } else if (channel.attribute == "Prism1" && mh->HasPrismAbility()) {
+                MapPrismChannel(mh->GetPrismAbility()->Get(), channel, gdtfData);
+            } else if ((channel.attribute == "Prism1Pos" || channel.attribute == "Prism1PosRotate") && mh->HasPrismAbility()) {
+                DmxPrism& prism = mh->GetPrismAbility()->Get();
+                MapRotation(prism.rotation_channel, prism.rotation_fine, prism.rotations, channel, DmxPrismAbility::MAX_RANGES);
             } else if (bool rotation = false; mh->HasGoboAbility() && GoboWheelFor(channel.attribute, rotation) >= 0) {
                 DmxGoboWheel& wheel = mh->GetGoboAbility()->GetWheel(GoboWheelFor(channel.attribute, rotation));
                 if (rotation) {

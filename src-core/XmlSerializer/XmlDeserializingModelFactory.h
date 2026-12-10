@@ -83,6 +83,7 @@ private:
     void DeserializeDimmerAbility(DmxModel* model, pugi::xml_node node);
     void DeserializeOpticsAbility(DmxModel* model, pugi::xml_node node);
     void DeserializeGoboAbility(DmxModel* model, pugi::xml_node node);
+    void DeserializePrismAbility(DmxModel* model, pugi::xml_node node);
     void DeserializeDmxImage(DmxImage* img, pugi::xml_node node);
     void DeserializeDmxMotor(DmxMotor* motor, pugi::xml_node node);
     void DeserializeMesh(Mesh* mesh, pugi::xml_node node);

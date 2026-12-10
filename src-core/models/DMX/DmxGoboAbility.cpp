@@ -46,19 +46,10 @@ DmxGoboWheelState DmxGoboAbility::StateForValues(const DmxGoboWheel& wheel, int 
         }
     }
     if (wheel.rotation_channel > 0) {
-        if (const DmxChannelRange* r = DmxChannelRange::Find(wheel.rotations, rotation_value); r != nullptr) {
-            switch ((DmxGoboWheel::RotationType)r->type) {
-            case DmxGoboWheel::RotationType::Index:
-                st.index_deg = r->PhysicalAt(rotation_value);
-                break;
-            case DmxGoboWheel::RotationType::Spin:
-                st.spin_rpm = r->PhysicalAt(rotation_value);
-                st.spinning = st.spin_rpm != 0.0f;
-                break;
-            case DmxGoboWheel::RotationType::Stop:
-                break;
-            }
-        }
+        DmxRotationState rot = DmxRotationStateFor(wheel.rotations, rotation_value);
+        st.spinning = rot.spinning;
+        st.spin_rpm = rot.spin_rpm;
+        st.index_deg = rot.index_deg;
     }
     return st;
 }
@@ -74,15 +65,7 @@ DmxGoboWheelState DmxGoboAbility::GetWheelState(const std::vector<NodeBaseClassP
 
 float DmxGoboAbility::AdvanceAngle(float& angle, const DmxGoboWheelState& state, uint32_t delta_ms, uint32_t ms)
 {
-    if (state.spinning) {
-        // a long gap (seek, first draw) doesn't jump the gobo around
-        if (delta_ms > 0 && delta_ms <= 200) {
-            angle += state.spin_rpm * 360.0f / 60000.0f * (float)delta_ms;
-            angle = std::fmod(angle, 360.0f);
-        }
-    } else {
-        angle = state.index_deg;
-    }
+    DmxAdvanceRotation(angle, { state.spinning, state.spin_rpm, state.index_deg }, delta_ms);
     float shown = angle;
     if (state.shake_hz > 0.0f) {
         float phase = std::fmod((float)ms / 1000.0f * state.shake_hz, 1.0f);
@@ -176,37 +159,7 @@ int DmxGoboAbility::RotationValue(int w, float rpm) const
     if (wheel.rotation_channel <= 0) {
         return -1;
     }
-    if (rpm == 0.0f) {
-        if (const auto* r = DmxChannelRange::FindType(wheel.rotations, (int)DmxGoboWheel::RotationType::Index); r != nullptr) {
-            return r->DmxFor(0.0f);
-        }
-        if (const auto* r = DmxChannelRange::FindType(wheel.rotations, (int)DmxGoboWheel::RotationType::Stop); r != nullptr) {
-            return r->dmx_min;
-        }
-    }
-    // the spin range that holds the rpm, else the closest one turning the same way
-    const DmxChannelRange* best = nullptr;
-    float best_miss = 0.0f;
-    for (const auto& r : wheel.rotations) {
-        if (r.type != (int)DmxGoboWheel::RotationType::Spin) {
-            continue;
-        }
-        float lo = std::min(r.phys_from, r.phys_to);
-        float hi = std::max(r.phys_from, r.phys_to);
-        if (rpm >= lo && rpm <= hi) {
-            return r.DmxFor(rpm);
-        }
-        bool same_way = (rpm > 0.0f && hi > 0.0f) || (rpm < 0.0f && lo < 0.0f) || rpm == 0.0f;
-        if (!same_way) {
-            continue;
-        }
-        float miss = rpm < lo ? lo - rpm : rpm - hi;
-        if (best == nullptr || miss < best_miss) {
-            best = &r;
-            best_miss = miss;
-        }
-    }
-    return best != nullptr ? best->DmxFor(rpm) : -1;
+    return DmxRotationValue(wheel.rotations, rpm);
 }
 
 void DmxGoboAbility::SetNodeNames(std::vector<std::string>& names) const
@@ -286,25 +239,12 @@ bool DmxGoboAbility::IsValidModelSettings(int node_count) const
 
 const char* DmxGoboAbility::RotationTypeName(DmxGoboWheel::RotationType t)
 {
-    switch (t) {
-    case DmxGoboWheel::RotationType::Index:
-        return "Index";
-    case DmxGoboWheel::RotationType::Spin:
-        return "Spin";
-    case DmxGoboWheel::RotationType::Stop:
-        return "Stop";
-    }
-    return "Stop";
+    return DmxRotationTypeName(t);
 }
 
 int DmxGoboAbility::RotationTypeFromName(const std::string& name)
 {
-    for (int t = 0; t < DmxGoboWheel::ROTATION_TYPE_COUNT; ++t) {
-        if (name == RotationTypeName((DmxGoboWheel::RotationType)t)) {
-            return t;
-        }
-    }
-    return -1;
+    return DmxRotationTypeFromName(name);
 }
 
 std::string DmxGoboAbility::AttrPrefix(int w)

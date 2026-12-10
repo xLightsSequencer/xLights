@@ -314,6 +314,17 @@ namespace XmlNodeKeys {
     constexpr auto DmxGoboTypeSuffix            = "Type";
     constexpr auto DmxGoboShakeSlotSuffix       = "Slot"; // 1-based slot number
 
+    // DmxPrismAbility Attributes: "DmxPrism" + the gobo suffixes above (Channel,
+    // RotationChannel, Slot<i>Name/Min/Max, Rotation<i>Type/...) plus these.
+    constexpr auto DmxPrismPrefix               = "DmxPrism";
+    constexpr auto DmxPrismFacetsSuffix         = "Facets";
+    constexpr auto DmxPrismLinearSuffix         = "Linear";
+
+    // DmxColorAbilityWheel split colours and scroll ranges
+    // (DmxColorWheelScroll<i>Min/Max/From/To, From/To in wheel turns per minute)
+    constexpr auto DmxColorWheelSplitAttribute  = "DmxColorWheelSplit";
+    constexpr auto DmxColorWheelScrollPart      = "DmxColorWheelScroll";
+
     // DmxDimmerAbility Attributes
     constexpr auto MhDimmerChannelAttribute = "MhDimmerChannel";
 

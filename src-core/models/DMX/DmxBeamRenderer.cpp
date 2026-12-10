@@ -12,6 +12,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "../../graphics/xlGraphicsAccumulators.h"
 
@@ -75,8 +78,11 @@ void AddCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, 
 }
 
 void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, float angle, float softness,
-                 const GoboMask& mask, const std::function<glm::vec3(const glm::vec3&)>& xform)
+                 const GoboMask& mask, const std::function<glm::vec3(const glm::vec3&)>& xform,
+                 int disc_rings, int disc_sectors)
 {
+    const int rings = std::max(2, disc_rings);
+    const int sectors = std::max(3, disc_sectors);
     softness = std::clamp(softness, 0.0f, 1.0f);
     // a soft beam spreads wider, as the plain cone's outer layer does
     float spread = angle * (1.0f + 0.3f * softness);
@@ -90,17 +96,18 @@ void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float leng
     };
 
     // sample the disc grid once; ring 0 is the centre
-    float samples[DISC_RINGS + 1][DISC_SECTORS];
+    std::vector<float> sampleGrid((size_t)(rings + 1) * (size_t)sectors);
+    auto samples = [&](int r) { return &sampleGrid[(size_t)r * (size_t)sectors]; };
     float total = 0.0f;
     int count = 0;
-    for (int r = 0; r <= DISC_RINGS; ++r) {
-        float f = (float)r / (float)DISC_RINGS;
-        for (int s = 0; s < DISC_SECTORS; ++s) {
-            float a = TWO_PI * (float)s / (float)DISC_SECTORS;
+    for (int r = 0; r <= rings; ++r) {
+        float f = (float)r / (float)rings;
+        for (int s = 0; s < sectors; ++s) {
+            float a = TWO_PI * (float)s / (float)sectors;
             // the edge itself sits just inside the gobo's aperture
             float sf = std::min(f, 0.995f);
             float m = std::clamp(mask(sf * std::cos(a), sf * std::sin(a)), 0.0f, 1.0f);
-            samples[r][s] = m;
+            samples(r)[s] = m;
             total += m;
             ++count;
         }
@@ -136,32 +143,32 @@ void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float leng
     // the pattern where the beam lands
     auto disc_color = [&](int r, int s) {
         xlColor c(color);
-        c.alpha = (uint8_t)std::clamp((int)std::lround((float)color.alpha * PROJECTION_ALPHA * soft(samples[r][s % DISC_SECTORS])), 0, 255);
+        c.alpha = (uint8_t)std::clamp((int)std::lround((float)color.alpha * PROJECTION_ALPHA * soft(samples(r)[s % sectors])), 0, 255);
         return c;
     };
     float centre = 0.0f;
-    for (int s = 0; s < DISC_SECTORS; ++s) {
-        centre += samples[0][s];
+    for (int s = 0; s < sectors; ++s) {
+        centre += samples(0)[s];
     }
     xlColor centre_color(color);
-    centre_color.alpha = (uint8_t)std::clamp((int)std::lround((float)color.alpha * PROJECTION_ALPHA * soft(centre / (float)DISC_SECTORS)), 0, 255);
+    centre_color.alpha = (uint8_t)std::clamp((int)std::lround((float)color.alpha * PROJECTION_ALPHA * soft(centre / (float)sectors)), 0, 255);
     const glm::vec3 c0 = point(0.0f, 0.0f);
-    for (int s = 0; s < DISC_SECTORS; ++s) {
-        float a1 = TWO_PI * (float)s / (float)DISC_SECTORS;
-        float a2 = TWO_PI * (float)(s + 1) / (float)DISC_SECTORS;
-        float f = 1.0f / (float)DISC_RINGS;
+    for (int s = 0; s < sectors; ++s) {
+        float a1 = TWO_PI * (float)s / (float)sectors;
+        float a2 = TWO_PI * (float)(s + 1) / (float)sectors;
+        float f = 1.0f / (float)rings;
         glm::vec3 p1 = point(f, a1);
         glm::vec3 p2 = point(f, a2);
         vac->AddVertex(c0.x, c0.y, c0.z, centre_color);
         vac->AddVertex(p1.x, p1.y, p1.z, disc_color(1, s));
         vac->AddVertex(p2.x, p2.y, p2.z, disc_color(1, s + 1));
     }
-    for (int r = 1; r < DISC_RINGS; ++r) {
-        float f1 = (float)r / (float)DISC_RINGS;
-        float f2 = (float)(r + 1) / (float)DISC_RINGS;
-        for (int s = 0; s < DISC_SECTORS; ++s) {
-            float a1 = TWO_PI * (float)s / (float)DISC_SECTORS;
-            float a2 = TWO_PI * (float)(s + 1) / (float)DISC_SECTORS;
+    for (int r = 1; r < rings; ++r) {
+        float f1 = (float)r / (float)rings;
+        float f2 = (float)(r + 1) / (float)rings;
+        for (int s = 0; s < sectors; ++s) {
+            float a1 = TWO_PI * (float)s / (float)sectors;
+            float a2 = TWO_PI * (float)(s + 1) / (float)sectors;
             glm::vec3 p11 = point(f1, a1), p12 = point(f1, a2);
             glm::vec3 p21 = point(f2, a1), p22 = point(f2, a2);
             xlColor c11 = disc_color(r, s), c12 = disc_color(r, s + 1);
@@ -173,6 +180,69 @@ void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float leng
             vac->AddVertex(p22.x, p22.y, p22.z, c22);
             vac->AddVertex(p12.x, p12.y, p12.z, c12);
         }
+    }
+}
+
+float PrismSpread(float angle)
+{
+    return std::clamp(angle * 0.7f, 4.0f, 20.0f);
+}
+
+void AddBeam(xlVertexColorAccumulator* vac, const xlColor& color, float length, float angle, float softness,
+             const BeamLook& look, const std::function<glm::vec3(const glm::vec3&)>& xform)
+{
+    const bool prism = look.facets >= 2;
+    const bool split = look.split > 0.0f && look.split < 1.0f;
+    // the facets share the light, but each is still a visible beam
+    xlColor base(color);
+    xlColor second(look.split_color);
+    if (prism) {
+        float share = std::min(1.0f, 2.0f / (float)look.facets);
+        base.alpha = (uint8_t)std::lround(color.alpha * share);
+        second.alpha = base.alpha;
+    } else {
+        second.alpha = color.alpha;
+    }
+    if (look.split >= 1.0f) {
+        base = second;
+    }
+
+    auto drawOne = [&](const std::function<glm::vec3(const glm::vec3&)>& fx) {
+        const int rings = prism || split ? PART_DISC_RINGS : DISC_RINGS;
+        const int sectors = prism || split ? PART_DISC_SECTORS : DISC_SECTORS;
+        if (split) {
+            // the wheel's edge crosses the beam as a straight line, a little
+            // soft so it doesn't alias
+            const float boundary = 1.0f - 2.0f * look.split;
+            auto first = [&](float x) { return std::clamp((boundary - x) / 0.1f + 0.5f, 0.0f, 1.0f); };
+            AddGoboCone(vac, base, length, angle, softness,
+                        [&](float x, float y) { return first(x) * (look.gobo ? look.gobo(x, y) : 1.0f); }, fx, rings, sectors);
+            AddGoboCone(vac, second, length, angle, softness,
+                        [&](float x, float y) { return (1.0f - first(x)) * (look.gobo ? look.gobo(x, y) : 1.0f); }, fx, rings, sectors);
+        } else if (look.gobo) {
+            AddGoboCone(vac, base, length, angle, softness, look.gobo, fx, rings, sectors);
+        } else {
+            AddCone(vac, base, length, angle, softness, fx);
+        }
+    };
+    if (!prism) {
+        drawOne(xform);
+        return;
+    }
+    const float spread = PrismSpread(angle);
+    for (int k = 0; k < look.facets; ++k) {
+        // which way this facet's beam leans, and how far
+        float dir_deg = look.prism_deg;
+        float lean = spread;
+        if (look.linear) {
+            lean = spread * (2.0f * (float)k / (float)(look.facets - 1) - 1.0f);
+        } else {
+            dir_deg += 360.0f * (float)k / (float)look.facets;
+        }
+        float dir = Radians(dir_deg);
+        glm::vec3 axis(0.0f, -std::sin(dir), std::cos(dir));
+        glm::mat4 lean_m = glm::rotate(glm::mat4(1.0f), Radians(lean), axis);
+        drawOne([&](const glm::vec3& p) { return xform(glm::vec3(lean_m * glm::vec4(p, 1.0f))); });
     }
 }
 

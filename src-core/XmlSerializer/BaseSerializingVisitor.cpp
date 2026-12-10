@@ -58,6 +58,7 @@
 #include "../models/DMX/DmxColorAbilityCMY.h"
 #include "../models/DMX/DmxColorAbilityRGB.h"
 #include "../models/DMX/DmxColorAbilityWheel.h"
+#include "../models/DMX/DmxPrismAbility.h"
 #include "../models/DMX/DmxPresetAbility.h"
 #include "../models/DMX/DmxDimmerAbility.h"
 #include "../models/DMX/DmxOpticsAbility.h"
@@ -341,6 +342,18 @@ void BaseSerializingVisitor::AddColorWheelAttributes(const DmxColorAbilityWheel*
         attrs.Add(XmlNodeKeys::DmxColorWheelDMXAttribute   + std::to_string(index), std::to_string(it.dmxValue));
         ++index;
     }
+    namespace K = XmlNodeKeys;
+    if (colors->IsSplit()) {
+        attrs.Add(K::DmxColorWheelSplitAttribute, "1");
+    }
+    const auto& scrolls = colors->GetScrolls();
+    for (size_t i = 0; i < scrolls.size(); ++i) {
+        const std::string b = K::DmxColorWheelScrollPart + std::to_string(i);
+        attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(scrolls[i].dmx_min));
+        attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(scrolls[i].dmx_max));
+        attrs.Add(b + K::DmxGoboFromSuffix, FloatToString(scrolls[i].phys_from));
+        attrs.Add(b + K::DmxGoboToSuffix, FloatToString(scrolls[i].phys_to));
+    }
 }
 
 void BaseSerializingVisitor::AddColorAbilityCMYAttributes(const DmxColorAbilityCMY* colors, AttrCollector& attrs) {
@@ -474,6 +487,44 @@ void BaseSerializingVisitor::AddGoboAbilityAttributes(const DmxGoboAbility* gobo
     }
 }
 
+void BaseSerializingVisitor::AddPrismAbilityAttributes(const DmxPrismAbility* prism_ability, AttrCollector& attrs) {
+    namespace K = XmlNodeKeys;
+    const DmxPrism& prism = prism_ability->Get();
+    if (!prism.IsSet() && prism.slots.empty()) {
+        return;
+    }
+    const std::string p = K::DmxPrismPrefix;
+    attrs.Add(p + K::DmxGoboChannelSuffix, std::to_string(prism.channel));
+    for (size_t i = 0; i < prism.slots.size(); ++i) {
+        const auto& s = prism.slots[i];
+        const std::string b = p + K::DmxGoboSlotPart + std::to_string(i);
+        attrs.Add(b + K::DmxGoboNameSuffix, s.name);
+        attrs.Add(b + K::DmxPrismFacetsSuffix, std::to_string(s.facets));
+        if (s.linear) {
+            attrs.Add(b + K::DmxPrismLinearSuffix, "1");
+        }
+        attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(s.dmx_min));
+        attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(s.dmx_max));
+    }
+    if (prism.rotation_channel > 0) {
+        attrs.Add(p + K::DmxGoboRotationChannelSuffix, std::to_string(prism.rotation_channel));
+    }
+    if (prism.rotation_fine > 0) {
+        attrs.Add(p + K::DmxGoboRotationFineSuffix, std::to_string(prism.rotation_fine));
+    }
+    for (size_t i = 0; i < prism.rotations.size(); ++i) {
+        const auto& r = prism.rotations[i];
+        const std::string b = p + K::DmxGoboRotationPart + std::to_string(i);
+        attrs.Add(b + K::DmxGoboTypeSuffix, DmxRotationTypeName((DmxRotationType)r.type));
+        attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(r.dmx_min));
+        attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(r.dmx_max));
+        if (r.type != (int)DmxRotationType::Stop) {
+            attrs.Add(b + K::DmxGoboFromSuffix, FloatToString(r.phys_from));
+            attrs.Add(b + K::DmxGoboToSuffix, FloatToString(r.phys_to));
+        }
+    }
+}
+
 void BaseSerializingVisitor::AddDimmerAbilityAttributes(const DmxDimmerAbility* dimmer, AttrCollector& attrs) {
     attrs.Add(XmlNodeKeys::MhDimmerChannelAttribute, std::to_string(dimmer->GetDimmerChannel()));
 }
@@ -500,6 +551,9 @@ void BaseSerializingVisitor::AddDmxModelAttributes(const DmxModel& dmx_model, At
     }
     if (dmx_model.HasGoboAbility()) {
         AddGoboAbilityAttributes(dmx_model.GetGoboAbility(), attrs);
+    }
+    if (dmx_model.HasPrismAbility()) {
+        AddPrismAbilityAttributes(dmx_model.GetPrismAbility(), attrs);
     }
     AddBoxedScreenLocationAttributes(dmx_model, attrs);
 }

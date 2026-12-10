@@ -34,8 +34,8 @@ struct DmxGoboSlot {
 // optional rotation channel indexes the gobo to an angle, spins it (rpm,
 // negative = counter-clockwise) or stops it.
 struct DmxGoboWheel {
-    enum class RotationType { Index = 0, Spin, Stop };
-    static constexpr int ROTATION_TYPE_COUNT = 3;
+    using RotationType = DmxRotationType;
+    static constexpr int ROTATION_TYPE_COUNT = DMX_ROTATION_TYPE_COUNT;
 
     int channel = 0;
     std::vector<DmxGoboSlot> slots;

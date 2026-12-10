@@ -109,7 +109,7 @@ public:
             return MOVING_HEAD_OPTICS_MIN;
         if (name == "E_VALUECURVE_MHStrobe")
             return MOVING_HEAD_STROBE_MIN;
-        if (IsGoboRotateVC(name))
+        if (IsRpmVC(name))
             return MOVING_HEAD_GOBO_ROTATE_MIN;
         if (IsGoboShakeVC(name))
             return MOVING_HEAD_GOBO_SHAKE_MIN;
@@ -139,7 +139,7 @@ public:
             return MOVING_HEAD_OPTICS_MAX;
         if (name == "E_VALUECURVE_MHStrobe")
             return MOVING_HEAD_STROBE_MAX;
-        if (IsGoboRotateVC(name))
+        if (IsRpmVC(name))
             return MOVING_HEAD_GOBO_ROTATE_MAX;
         if (IsGoboShakeVC(name))
             return MOVING_HEAD_GOBO_SHAKE_MAX;
@@ -165,7 +165,7 @@ public:
             return MOVING_HEAD_DIVISOR;
         if (name == "E_VALUECURVE_MHStrobe")
             return MOVING_HEAD_STROBE_DIVISOR;
-        if (IsGoboRotateVC(name) || IsGoboShakeVC(name))
+        if (IsRpmVC(name) || IsGoboShakeVC(name))
             return MOVING_HEAD_GOBO_DIVISOR;
         return RenderableEffect::GetSettingVCDivisor(name);
     }
@@ -181,6 +181,11 @@ public:
     {
         return name == "E_VALUECURVE_MHGobo1Rotate" || name == "E_VALUECURVE_MHGobo2Rotate";
     }
+    // Value curves in rpm (one decimal): gobo and prism rotation, colour wheel scroll.
+    static bool IsRpmVC(const std::string& name)
+    {
+        return IsGoboRotateVC(name) || name == "E_VALUECURVE_MHPrismRotate" || name == "E_VALUECURVE_MHColorScroll";
+    }
     static bool IsGoboShakeVC(const std::string& name)
     {
         return name == "E_VALUECURVE_MHGobo1Shake" || name == "E_VALUECURVE_MHGobo2Shake";
@@ -188,6 +193,8 @@ public:
     // Every gobo slot name of wheel `wheel` across the moving heads in
     // `model` (a head or a group), first-seen order, for the effect's slot choice.
     static std::vector<std::string> GoboSlotNames(const Model* model, int wheel);
+    // Every prism slot name across the moving heads in `model`, first-seen order.
+    static std::vector<std::string> PrismSlotNames(const Model* model);
     static bool IsOpticsVC(const std::string& name)
     {
         return name == "E_VALUECURVE_MHZoom" || name == "E_VALUECURVE_MHIris" || name == "E_VALUECURVE_MHFocus" || name == "E_VALUECURVE_MHFrost";

@@ -53,6 +53,94 @@ const DmxChannelRange* DmxChannelRange::FindType(const std::vector<DmxChannelRan
     return nullptr;
 }
 
+DmxRotationState DmxRotationStateFor(const std::vector<DmxChannelRange>& rotations, int value)
+{
+    DmxRotationState st;
+    if (const DmxChannelRange* r = DmxChannelRange::Find(rotations, value); r != nullptr) {
+        switch ((DmxRotationType)r->type) {
+        case DmxRotationType::Index:
+            st.index_deg = r->PhysicalAt(value);
+            break;
+        case DmxRotationType::Spin:
+            st.spin_rpm = r->PhysicalAt(value);
+            st.spinning = st.spin_rpm != 0.0f;
+            break;
+        case DmxRotationType::Stop:
+            break;
+        }
+    }
+    return st;
+}
+
+void DmxAdvanceRotation(float& angle, const DmxRotationState& state, uint32_t delta_ms)
+{
+    if (state.spinning) {
+        if (delta_ms > 0 && delta_ms <= 200) {
+            angle += state.spin_rpm * 360.0f / 60000.0f * (float)delta_ms;
+            angle = std::fmod(angle, 360.0f);
+        }
+    } else {
+        angle = state.index_deg;
+    }
+}
+
+int DmxRotationValue(const std::vector<DmxChannelRange>& rotations, float rpm)
+{
+    if (rpm == 0.0f) {
+        if (const auto* r = DmxChannelRange::FindType(rotations, (int)DmxRotationType::Index); r != nullptr) {
+            return r->DmxFor(0.0f);
+        }
+        if (const auto* r = DmxChannelRange::FindType(rotations, (int)DmxRotationType::Stop); r != nullptr) {
+            return r->dmx_min;
+        }
+    }
+    const DmxChannelRange* best = nullptr;
+    float best_miss = 0.0f;
+    for (const auto& r : rotations) {
+        if (r.type != (int)DmxRotationType::Spin) {
+            continue;
+        }
+        float lo = std::min(r.phys_from, r.phys_to);
+        float hi = std::max(r.phys_from, r.phys_to);
+        if (rpm >= lo && rpm <= hi) {
+            return r.DmxFor(rpm);
+        }
+        bool same_way = (rpm > 0.0f && hi > 0.0f) || (rpm < 0.0f && lo < 0.0f) || rpm == 0.0f;
+        if (!same_way) {
+            continue;
+        }
+        float miss = rpm < lo ? lo - rpm : rpm - hi;
+        if (best == nullptr || miss < best_miss) {
+            best = &r;
+            best_miss = miss;
+        }
+    }
+    return best != nullptr ? best->DmxFor(rpm) : -1;
+}
+
+const char* DmxRotationTypeName(DmxRotationType t)
+{
+    switch (t) {
+    case DmxRotationType::Index:
+        return "Index";
+    case DmxRotationType::Spin:
+        return "Spin";
+    case DmxRotationType::Stop:
+        return "Stop";
+    }
+    return "Stop";
+}
+
+int DmxRotationTypeFromName(const std::string& name)
+{
+    for (int t = 0; t < DMX_ROTATION_TYPE_COUNT; ++t) {
+        if (name == DmxRotationTypeName((DmxRotationType)t)) {
+            return t;
+        }
+    }
+    return -1;
+}
+
 int DmxChannelByte(const std::vector<NodeBaseClassPtr>& nodes, int channel)
 {
     if (channel <= 0 || channel > (int)nodes.size()) {

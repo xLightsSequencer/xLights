@@ -3,7 +3,7 @@
     "summary": "Positions and colours DMX moving-head fixtures: pan and tilt, fanned across fixtures, movement patterns and paths, colour, dimmer and shutter.",
     "clientNotes": [
         "The effect renders only from E_TEXTCTRL_MH1_Settings .. MH8_Settings: one command string per fixture slot, e.g. \"Pan: 90.0;Tilt: 10.0;PanOffset: 0.0;TiltOffset: 0.0;Groupings: 1.0;Cycles: 1.0;Heads: 1;Shutter: On\" (a slot that is not used is empty). The position, pattern and colour settings are what the panel builds those strings from; the effect does not read them. Easiest: copy the settings of an existing Moving Head effect (getEffect) and change the numbers.",
-        "Beam commands in the same string: \"Zoom: 50\", \"Iris: 100\", \"Focus: 40\" and \"Frost: 0\" are percentages (Zoom 0 is the fixture's narrowest beam, Iris 100 fully open), \"Strobe: 8.0\" is a rate in Hz (0 holds the shutter open). Each also takes a value curve as \"Zoom VC: <curve>\" with ';' written as '@'. A head only acts on one its model has a channel (or a Strobe shutter range) for. Gobos: \"Gobo1: Dots\" (or \"Gobo2: 3\") picks a slot of gobo wheel 1 or 2 by the name the model gives it or its 1-based number; \"Gobo1Rotate: 12.5\" turns it in rpm (negative counter-clockwise, 0 indexes to 0 degrees) and \"Gobo1Shake: 4.0\" shakes the selected slot in Hz; both take \" VC\" value curves too."
+        "Beam commands in the same string: \"Zoom: 50\", \"Iris: 100\", \"Focus: 40\" and \"Frost: 0\" are percentages (Zoom 0 is the fixture's narrowest beam, Iris 100 fully open), \"Strobe: 8.0\" is a rate in Hz (0 holds the shutter open). Each also takes a value curve as \"Zoom VC: <curve>\" with ';' written as '@'. A head only acts on one its model has a channel (or a Strobe shutter range) for. Gobos: \"Gobo1: Dots\" (or \"Gobo2: 3\") picks a slot of gobo wheel 1 or 2 by the name the model gives it or its 1-based number; \"Gobo1Rotate: 12.5\" turns it in rpm (negative counter-clockwise, 0 indexes to 0 degrees) and \"Gobo1Shake: 4.0\" shakes the selected slot in Hz; both take \" VC\" value curves too. \"Prism: 3 Facet\" picks a prism slot the same way (\"Prism: Off\" for none) and \"PrismRotate: 10.0\" turns it in rpm; \"ColorScroll: 20.0\" spins a colour wheel in turns a minute (negative backwards), overriding the colour; both take \" VC\" value curves."
     ],
     "properties": [
         {
@@ -430,6 +430,67 @@
             "valueCurve": true
         },
         {
+            "id": "MHPrismEnable",
+            "label": "Set Prism",
+            "description": "Puts a prism slot in the beam (or takes it out). Needs a prism channel on the model.",
+            "type": "bool",
+            "controlType": "checkbox",
+            "default": false
+        },
+        {
+            "id": "MHPrism",
+            "settingPrefix": "TEXTCTRL",
+            "label": "Prism",
+            "description": "The prism slot, by the name the model gives it (or its 1-based number); \"Off\" picks the slot with no prism.",
+            "type": "enum",
+            "controlType": "choice",
+            "options": [],
+            "default": "",
+            "dynamicOptions": "prismSlots"
+        },
+        {
+            "id": "MHPrismRotateEnable",
+            "label": "Rotate Prism",
+            "description": "Turns the prism. Needs a prism rotation channel.",
+            "type": "bool",
+            "controlType": "checkbox",
+            "default": false
+        },
+        {
+            "id": "MHPrismRotate",
+            "settingPrefix": "SLIDER",
+            "label": "Prism Rotate (rpm)",
+            "description": "Prism rotation in revolutions per minute; negative turns counter-clockwise, 0 indexes it to 0 degrees. Clamped to the fixture's speeds.",
+            "type": "float",
+            "controlType": "slider",
+            "default": 0.0,
+            "min": -1200,
+            "max": 1200,
+            "divisor": 10,
+            "valueCurve": true
+        },
+        {
+            "id": "MHColorScrollEnable",
+            "label": "Scroll Color Wheel",
+            "description": "Spins the colour wheel continuously, overriding the colour. Needs a scroll range on the model's colour wheel.",
+            "type": "bool",
+            "controlType": "checkbox",
+            "default": false
+        },
+        {
+            "id": "MHColorScroll",
+            "settingPrefix": "SLIDER",
+            "label": "Color Scroll (rpm)",
+            "description": "Colour wheel speed in turns per minute; negative turns it backwards. Clamped to the fixture's scroll speeds.",
+            "type": "float",
+            "controlType": "slider",
+            "default": 10.0,
+            "min": -1200,
+            "max": 1200,
+            "divisor": 10,
+            "valueCurve": true
+        },
+        {
             "id": "MHPatternEnable",
             "label": "Enable Pattern",
             "description": "Drives Pan/Tilt from a parametric shape generator instead of (or on top of) the waypoint path.",
@@ -761,7 +822,13 @@
                         "MHGobo2RotateEnable",
                         "MHGobo2Rotate",
                         "MHGobo2ShakeEnable",
-                        "MHGobo2Shake"
+                        "MHGobo2Shake",
+                        "MHPrismEnable",
+                        "MHPrism",
+                        "MHPrismRotateEnable",
+                        "MHPrismRotate",
+                        "MHColorScrollEnable",
+                        "MHColorScroll"
                     ]
                 },
                 {

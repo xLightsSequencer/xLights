@@ -158,6 +158,7 @@
 #include "models/DMX/DmxOpticsAbility.h"
 #include "models/DMX/DmxGoboAbility.h"
 #include "models/DMX/DmxGoboImages.h"
+#include "models/DMX/DmxPrismAbility.h"
 #include "models/DMX/DmxDimmerAbility.h"
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
@@ -9398,6 +9399,17 @@ static void AppendDmxColorProps(DmxColorAbility* color, NSMutableArray* out) {
             @"kind":  @"wheelColorList",
             @"value": wheelEntries,
         }];
+        [out addObject:MakeBoolProp(@"DmxColorWheelSplit", @"Split Colors", wh->IsSplit() ? YES : NO)];
+        NSMutableArray* scrolls = [NSMutableArray array];
+        for (const auto& r : wh->GetScrolls()) {
+            [scrolls addObject:@{ @"min": @(r.dmx_min), @"max": @(r.dmx_max), @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+        }
+        [out addObject:@{
+            @"key":   @"DmxColorWheelScrollList",
+            @"label": @"Scroll Ranges",
+            @"kind":  @"colorScrollList",
+            @"value": scrolls,
+        }];
         break;
     }
     case CT::DMX_COLOR_UNUSED:
@@ -9592,6 +9604,38 @@ static void AppendDmxGoboProps(const DmxGoboAbility& gobo, NSMutableArray* out) 
     }
 }
 
+// The prism: its channels and a `prismWheel` row whose sheet edits the slots
+// and rotation ranges (committed whole through `DmxPrismWheel`).
+static void AppendDmxPrismProps(const DmxPrismAbility& prism_ability, NSMutableArray* out) {
+    const DmxPrism& prism = prism_ability.Get();
+    [out addObject:MakeHeaderDescriptor(@"DmxPrismHeader", @"Prism")];
+    [out addObject:MakeIntProp(@"DmxPrismChannel", @"Prism Channel", prism.channel, 0, 512)];
+    if (!prism.IsSet()) return;
+    [out addObject:MakeIntProp(@"DmxPrismRotationChannel", @"Prism Rotation Channel", prism.rotation_channel, 0, 512)];
+    [out addObject:MakeIntProp(@"DmxPrismRotationFineChannel", @"Prism Rotation Fine", prism.rotation_fine, 0, 512)];
+    NSMutableArray<NSString*>* rotTypes = [NSMutableArray array];
+    for (int t = 0; t < DMX_ROTATION_TYPE_COUNT; ++t) {
+        [rotTypes addObject:[NSString stringWithUTF8String:DmxRotationTypeName((DmxRotationType)t)]];
+    }
+    NSMutableArray* slots = [NSMutableArray array];
+    for (const auto& s : prism.slots) {
+        [slots addObject:@{ @"name": [NSString stringWithUTF8String:s.name.c_str()], @"facets": @(s.facets),
+                            @"linear": @(s.linear), @"min": @(s.dmx_min), @"max": @(s.dmx_max) }];
+    }
+    NSMutableArray* rotations = [NSMutableArray array];
+    for (const auto& r : prism.rotations) {
+        [rotations addObject:@{ @"type": @(r.type), @"min": @(r.dmx_min), @"max": @(r.dmx_max),
+                                @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+    }
+    [out addObject:@{
+        @"key":           @"DmxPrismWheel",
+        @"label":         @"Prism Slots",
+        @"kind":          @"prismWheel",
+        @"value":         @{ @"slots": slots, @"rotations": rotations },
+        @"rotationTypes": rotTypes,
+    }];
+}
+
 static void AppendDmxBeamProps(const DmxBeamAbility& beam, NSMutableArray* out) {
     [out addObject:MakeHeaderDescriptor(@"DmxBeamHeader", @"Beam")];
     [out addObject:MakeDoubleProp(@"DmxBeamLength", @"Display Length",
@@ -9767,6 +9811,9 @@ static void BuildDmxMovingHeadAdvProps(DmxMovingHeadAdv* mh, NSMutableArray* out
     }
     if (mh->HasGoboAbility()) {
         AppendDmxGoboProps(*mh->GetGoboAbility(), out);
+    }
+    if (mh->HasPrismAbility()) {
+        AppendDmxPrismProps(*mh->GetPrismAbility(), out);
     }
     // 3D meshes — file picker per slot. Position-zone grid stays
     // desktop-only (the collision-avoidance 2D-grid editor needs
@@ -10431,6 +10478,9 @@ static void BuildDmxMovingHeadProps(DmxMovingHead* mh, NSMutableArray* out) {
     }
     if (mh->HasGoboAbility()) {
         AppendDmxGoboProps(*mh->GetGoboAbility(), out);
+    }
+    if (mh->HasPrismAbility()) {
+        AppendDmxPrismProps(*mh->GetPrismAbility(), out);
     }
 }
 
@@ -11582,6 +11632,80 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         }
         dmx->GetShutterAbility()->SetRanges(ranges);
         changed = YES;
+    } else if (k == "DmxPrismChannel" || k == "DmxPrismRotationChannel" || k == "DmxPrismRotationFineChannel" || k == "DmxPrismWheel") {
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (!dmx || !dmx->HasPrismAbility()) return NO;
+        DmxPrism& prism = dmx->GetPrismAbility()->Get();
+        auto num = [](NSDictionary* d, NSString* key, double def) {
+            id v = d[key];
+            return [v isKindOfClass:[NSNumber class]] ? [(NSNumber*)v doubleValue] : def;
+        };
+        if (k == "DmxPrismWheel") {
+            NSDictionary* d = [value isKindOfClass:[NSDictionary class]] ? (NSDictionary*)value : nil;
+            if (!d) return NO;
+            std::vector<DmxPrismSlot> slots;
+            for (id obj in ([d[@"slots"] isKindOfClass:[NSArray class]] ? (NSArray*)d[@"slots"] : @[])) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)slots.size() >= DmxPrismAbility::MAX_SLOTS) continue;
+                NSDictionary* e = obj;
+                DmxPrismSlot s;
+                s.name = [e[@"name"] isKindOfClass:[NSString class]] ? std::string([(NSString*)e[@"name"] UTF8String]) : "";
+                s.facets = std::clamp((int)num(e, @"facets", 0), 0, DmxPrismAbility::MAX_FACETS);
+                s.linear = num(e, @"linear", 0) != 0;
+                s.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                s.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                slots.push_back(s);
+            }
+            std::vector<DmxChannelRange> rotations;
+            for (id obj in ([d[@"rotations"] isKindOfClass:[NSArray class]] ? (NSArray*)d[@"rotations"] : @[])) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)rotations.size() >= DmxPrismAbility::MAX_RANGES) continue;
+                NSDictionary* e = obj;
+                DmxChannelRange r;
+                r.type = std::clamp((int)num(e, @"type", 0), 0, DMX_ROTATION_TYPE_COUNT - 1);
+                r.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                r.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                r.phys_from = (float)num(e, @"from", 0);
+                r.phys_to = (float)num(e, @"to", 0);
+                rotations.push_back(r);
+            }
+            prism.slots = slots;
+            prism.rotations = rotations;
+            changed = YES;
+        } else {
+            int v = asInt(&ok); if (!ok) return NO;
+            v = std::max(0, v);
+            int& target = k == "DmxPrismChannel" ? prism.channel
+                        : k == "DmxPrismRotationChannel" ? prism.rotation_channel : prism.rotation_fine;
+            if (target != v) { target = v; changed = YES; }
+        }
+    } else if (k == "DmxColorWheelSplit" || k == "DmxColorWheelScrollList") {
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        auto* wh = dmx ? dynamic_cast<DmxColorAbilityWheel*>(dmx->GetColorAbility()) : nullptr;
+        if (!wh) return NO;
+        if (k == "DmxColorWheelSplit") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (wh->IsSplit() != (bool)v) { wh->SetSplit(v); changed = YES; }
+        } else {
+            NSArray* arr = [value isKindOfClass:[NSArray class]] ? (NSArray*)value : nil;
+            if (!arr) return NO;
+            auto num = [](NSDictionary* d, NSString* key, double def) {
+                id v = d[key];
+                return [v isKindOfClass:[NSNumber class]] ? [(NSNumber*)v doubleValue] : def;
+            };
+            std::vector<DmxChannelRange> scrolls;
+            for (id obj in arr) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)scrolls.size() >= DmxColorAbilityWheel::MAX_SCROLLS) continue;
+                NSDictionary* e = obj;
+                DmxChannelRange r;
+                r.type = (int)DmxRotationType::Spin;
+                r.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                r.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                r.phys_from = (float)num(e, @"from", 0);
+                r.phys_to = (float)num(e, @"to", 0);
+                scrolls.push_back(r);
+            }
+            wh->GetScrolls() = scrolls;
+            changed = YES;
+        }
     } else if (std::string goboRest; k.rfind("DmxGobo", 0) == 0 && GoboKeyWheel(k, goboRest) >= 0) {
         auto* dmx = dynamic_cast<DmxModel*>(m);
         if (!dmx || !dmx->HasGoboAbility()) return NO;
@@ -13087,6 +13211,18 @@ std::string buildXccDocument(const std::string& serialised) {
     Model* m = _context->GetModelManager()[row->element->GetModelName()];
     NSMutableArray<NSString*>* out = [NSMutableArray array];
     for (const auto& n : MovingHeadEffect::GoboSlotNames(m, wheel)) {
+        [out addObject:[NSString stringWithUTF8String:n.c_str()]];
+    }
+    return out;
+}
+
+- (NSArray<NSString*>*)prismSlotNamesForRow:(int)rowIndex {
+    if (!_context) return @[];
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return @[];
+    Model* m = _context->GetModelManager()[row->element->GetModelName()];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& n : MovingHeadEffect::PrismSlotNames(m)) {
         [out addObject:[NSString stringWithUTF8String:n.c_str()]];
     }
     return out;
@@ -16944,15 +17080,16 @@ struct MHBeamCommand {
     int defaultRaw;
     bool tenths;
 };
-static constexpr std::array<MHBeamCommand, 9> kMovingHeadBeamCmds = { {
+static constexpr std::array<MHBeamCommand, 11> kMovingHeadBeamCmds = { {
     { "Zoom", 50, false }, { "Iris", 100, false }, { "Focus", 50, false },
     { "Frost", 0, false }, { "Strobe", 50, true },
     { "Gobo1Rotate", 0, true }, { "Gobo1Shake", 50, true },
     { "Gobo2Rotate", 0, true }, { "Gobo2Shake", 50, true },
+    { "PrismRotate", 0, true }, { "ColorScroll", 100, true },
 } };
 
-// The gobo slot commands ("Gobo1: <slot name>"), from a checkbox + text pair.
-static constexpr std::array<const char*, 2> kMovingHeadGoboSlotCmds = { "Gobo1", "Gobo2" };
+// The slot commands ("Gobo1: <slot name>", "Prism: <slot name>"), from a checkbox + text pair.
+static constexpr std::array<const char*, 3> kMovingHeadGoboSlotCmds = { "Gobo1", "Gobo2", "Prism" };
 
 static bool isMHBeamCommand(const std::string& cmd) {
     for (const auto& b : kMovingHeadBeamCmds) {

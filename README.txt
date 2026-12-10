@@ -19,6 +19,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  or image files, shake and index/spin rotation ranges. The preview projects
                                  the gobo into the beam, the Moving Head effect picks, rotates and shakes it,
                                  and GDTF import maps the wheels with their gobo images
+    -enh (dkulp)                 DMX moving heads: prisms (slots with a facet count, ring or linear, and
+                                 index/spin rotation) and colour wheel split colours and scroll ranges. The
+                                 preview fans the beam into facets and splits or scrolls the wheel colours,
+                                 the Moving Head effect picks and rotates the prism and scrolls the wheel,
+                                 and GDTF import maps prism and colour wheels
     -bug (dkulp)                 DMX moving heads: overlapping preview beams hid each other; beams now add
                                  together like light
     -bug (dkulp)                 DMX moving heads and floods: a negative Shutter Open Threshold (open below

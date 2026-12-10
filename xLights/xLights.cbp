@@ -1352,6 +1352,8 @@
 		<Unit filename="../src-core/models/DMX/DmxChannelRange.h" />
 		<Unit filename="../src-core/models/DMX/DmxGoboAbility.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxGoboAbility.h" />
+		<Unit filename="../src-core/models/DMX/DmxPrismAbility.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxPrismAbility.h" />
 		<Unit filename="../src-core/models/DMX/DmxGoboImages.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxGoboImages.h" />
 		<Unit filename="../src-core/models/DMX/DmxOpticsAbility.cpp" />

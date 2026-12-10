@@ -1952,7 +1952,8 @@ static std::list<std::string> dimmersettings = {"Dimmer" };
 static std::list<std::string> beamsettings = { "Zoom", "Zoom VC", "Iris", "Iris VC", "Focus", "Focus VC",
                                                "Frost", "Frost VC", "Strobe", "Strobe VC",
                                                "Gobo1", "Gobo1Rotate", "Gobo1Rotate VC", "Gobo1Shake", "Gobo1Shake VC",
-                                               "Gobo2", "Gobo2Rotate", "Gobo2Rotate VC", "Gobo2Shake", "Gobo2Shake VC" };
+                                               "Gobo2", "Gobo2Rotate", "Gobo2Rotate VC", "Gobo2Shake", "Gobo2Shake VC",
+                                               "Prism", "PrismRotate", "PrismRotate VC", "ColorScroll", "ColorScroll VC" };
 
 namespace {
 struct BeamControl {
@@ -1973,18 +1974,37 @@ const BeamControl kBeamControls[] = {
     { "Gobo1Shake", "Shake (Hz)", 50, MOVING_HEAD_GOBO_SHAKE_MIN, MOVING_HEAD_GOBO_SHAKE_MAX, true },
     { "Gobo2Rotate", "Rotate (rpm)", 0, MOVING_HEAD_GOBO_ROTATE_MIN, MOVING_HEAD_GOBO_ROTATE_MAX, true },
     { "Gobo2Shake", "Shake (Hz)", 50, MOVING_HEAD_GOBO_SHAKE_MIN, MOVING_HEAD_GOBO_SHAKE_MAX, true },
+    { "PrismRotate", "Rotate (rpm)", 0, MOVING_HEAD_GOBO_ROTATE_MIN, MOVING_HEAD_GOBO_ROTATE_MAX, true },
+    { "ColorScroll", "Color Scroll (rpm)", 100, MOVING_HEAD_GOBO_ROTATE_MIN, MOVING_HEAD_GOBO_ROTATE_MAX, true },
 };
-// the gobo slot rows come just before their wheel's Rotate row
-int GoboWheelBefore(const char* name) {
-    std::string n = name;
-    return n == "Gobo1Rotate" ? 1 : (n == "Gobo2Rotate" ? 2 : 0);
+// Rows that pick a slot by name (a combo box) rather than a number; each comes
+// just before its Rotate row.
+struct SlotRow {
+    const char* name;  // command name and control-name suffix
+    const char* label;
+    const char* before;
+};
+const SlotRow kSlotRows[] = {
+    { "Gobo1", "Gobo Wheel 1", "Gobo1Rotate" },
+    { "Gobo2", "Gobo Wheel 2", "Gobo2Rotate" },
+    { "Prism", "Prism", "PrismRotate" },
+};
+const SlotRow* SlotRowBefore(const char* name) {
+    for (const auto& r : kSlotRows) {
+        if (std::string(r.before) == name) {
+            return &r;
+        }
+    }
+    return nullptr;
 }
 }
 
 bool MovingHeadPanel::IsBeamControlName(const wxString& name)
 {
-    if (name.EndsWith("_MHGobo1") || name.EndsWith("_MHGobo2")) {
-        return true;
+    for (const auto& r : kSlotRows) {
+        if (name.EndsWith(wxString("_MH") + r.name)) {
+            return true;
+        }
     }
     for (const auto& c : kBeamControls) {
         if (name.EndsWith(wxString("_MH") + c.name)) {
@@ -2003,7 +2023,8 @@ void MovingHeadPanel::CreateBeamPanel()
     auto* help = new wxStaticText(PanelBeam, wxID_ANY,
         "Tick a feature to drive it. Zoom 0% is the narrowest beam the fixture makes, Iris 100% fully open. "
         "Strobe 0 Hz holds the shutter open. Gobos are picked by slot name (or number); a negative rotation turns counter-clockwise, "
-        "and shake needs a gobo picked. The model needs the matching channel, a Strobe shutter range or gobo wheel.");
+        "and shake needs a gobo picked. Prisms are picked by slot name too (\"Off\" for none). Color Scroll spins a colour wheel, "
+        "in wheel turns a minute. The model needs the matching channel, a Strobe shutter range, gobo wheel, prism or colour wheel scroll range.");
     help->Wrap(260);
     outer->Add(help, 0, wxALL | wxEXPAND, 5);
 
@@ -2011,13 +2032,13 @@ void MovingHeadPanel::CreateBeamPanel()
     grid->AddGrowableCol(2);
     for (const auto& c : kBeamControls) {
         const wxString name = c.name;
-        if (int w = GoboWheelBefore(c.name); w > 0) {
-            const wxString gname = wxString::Format("Gobo%d", w);
+        if (const SlotRow* row = SlotRowBefore(c.name); row != nullptr) {
+            const wxString gname = row->name;
             auto* gcb = new wxCheckBox(PanelBeam, wxNewId(), wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "ID_CHECKBOX_MH" + gname + "Enable");
             grid->Add(gcb, 0, wxALL | wxALIGN_CENTER_VERTICAL, 2);
-            grid->Add(new wxStaticText(PanelBeam, wxNewId(), wxString::Format("Gobo Wheel %d", w)), 0, wxALL | wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL, 2);
+            grid->Add(new wxStaticText(PanelBeam, wxNewId(), row->label), 0, wxALL | wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL, 2);
             auto* combo = new wxComboBox(PanelBeam, wxNewId(), wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxTE_PROCESS_ENTER, wxDefaultValidator, "ID_TEXTCTRL_MH" + gname);
-            combo->SetToolTip("The gobo slot, by the name the model gives it (or its number).");
+            combo->SetToolTip("The slot, by the name the model gives it (or its number).");
             grid->Add(combo, 1, wxALL | wxEXPAND, 2);
             grid->AddSpacer(0);
             grid->AddSpacer(0);
@@ -2056,7 +2077,8 @@ void MovingHeadPanel::CreateBeamPanel()
 
 void MovingHeadPanel::ResetBeamControls()
 {
-    for (const char* g : { "Gobo1", "Gobo2" }) {
+    for (const auto& row : kSlotRows) {
+        const char* g = row.name;
         UpdateCheckbox(std::string("MH") + g + "Enable", false);
         if (auto* combo = (wxComboBox*)FindWindowByName(wxString("ID_TEXTCTRL_MH") + g)) {
             combo->ChangeValue(wxEmptyString);
@@ -2099,7 +2121,8 @@ void MovingHeadPanel::UpdateBeamSettings()
                 AddSetting(c.name, c.name, mh_settings);
             }
         }
-        for (const char* g : { "Gobo1", "Gobo2" }) {
+        for (const auto& row : kSlotRows) {
+            const char* g = row.name;
             wxCheckBox* enable = (wxCheckBox*)(this->FindWindowByName(wxString("ID_CHECKBOX_MH") + g + "Enable"));
             wxComboBox* combo = (wxComboBox*)(this->FindWindowByName(wxString("ID_TEXTCTRL_MH") + g));
             if (enable == nullptr || !enable->IsChecked() || combo == nullptr) {
@@ -2131,7 +2154,7 @@ void MovingHeadPanel::OnComboBox_MHGobo(wxCommandEvent& event)
     if (recall) return;
     // picking a gobo turns its wheel on
     if (auto* combo = dynamic_cast<wxComboBox*>(event.GetEventObject())) {
-        std::string g = combo->GetName().Mid(wxString("ID_TEXTCTRL_MH").length()).ToStdString(); // "Gobo1"
+        std::string g = combo->GetName().Mid(wxString("ID_TEXTCTRL_MH").length()).ToStdString(); // "Gobo1", "Prism"
         if (!combo->GetValue().IsEmpty()) {
             UpdateCheckbox("MH" + g + "Enable", true);
         }
@@ -2150,6 +2173,14 @@ void MovingHeadPanel::UpdateGoboChoices(const Model* model)
         wxString current = combo->GetValue();
         combo->Clear();
         for (const auto& n : MovingHeadEffect::GoboSlotNames(model, w)) {
+            combo->Append(n);
+        }
+        combo->ChangeValue(current);
+    }
+    if (auto* combo = (wxComboBox*)FindWindowByName("ID_TEXTCTRL_MHPrism")) {
+        wxString current = combo->GetValue();
+        combo->Clear();
+        for (const auto& n : MovingHeadEffect::PrismSlotNames(model)) {
             combo->Append(n);
         }
         combo->ChangeValue(current);
@@ -3764,7 +3795,8 @@ void MovingHeadPanel::RecallSettings(const std::string mh_settings)
     for (const auto& c : kBeamControls) {
         UpdateCheckbox(std::string("MH") + c.name + "Enable", false);
     }
-    for (const char* g : { "Gobo1", "Gobo2" }) {
+    for (const auto& row : kSlotRows) {
+        const char* g = row.name;
         UpdateCheckbox(std::string("MH") + g + "Enable", false);
     }
 
@@ -3880,7 +3912,7 @@ void MovingHeadPanel::RecallSettings(const std::string mh_settings)
             UpdateTextbox("PatternXPhase", wxAtof(settings.c_str()));
         } else if( cmd_type == "PatternYPhase" ) {
             UpdateTextbox("PatternYPhase", wxAtof(settings.c_str()));
-        } else if (cmd_type == "Gobo1" || cmd_type == "Gobo2") {
+        } else if (cmd_type == "Gobo1" || cmd_type == "Gobo2" || cmd_type == "Prism") {
             UpdateCheckbox("MH" + cmd_type + "Enable", true);
             if (auto* combo = (wxComboBox*)FindWindowByName("ID_TEXTCTRL_MH" + cmd_type)) {
                 combo->ChangeValue(settings);

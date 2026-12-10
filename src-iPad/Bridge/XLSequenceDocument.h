@@ -1409,6 +1409,11 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (NSArray<NSString*>*)goboSlotNamesForRow:(int)rowIndex wheel:(int)wheel
     NS_SWIFT_NAME(goboSlotNames(forRow:wheel:));
 
+// Prism slot names across the moving heads in the row's model or group
+// (MovingHeadEffect::PrismSlotNames), for the Beam tab's prism choice.
+- (NSArray<NSString*>*)prismSlotNamesForRow:(int)rowIndex
+    NS_SWIFT_NAME(prismSlotNames(forRow:));
+
 // Render styles the row's own model (or submodel / group) offers, from
 // Model::GetBufferStyles — the same list desktop's BufferPanel shows
 // (BufferPanel::UpdateBufferStyles). Empty on unresolvable model.

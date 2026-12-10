@@ -36,6 +36,9 @@ public:
     uint32_t frame_ms = 50;
     // each gobo wheel's spin, carried between frames
     float gobo_angle[2] = { 0.0f, 0.0f };
+    float prism_angle = 0.0f;
+    // the colour wheel's position in slots, for scrolling wheels
+    float color_wheel_pos = 0.0f;
 
     void NoteFrame(uint32_t time_delta) {
         if (time_delta > 0 && time_delta <= 200) {

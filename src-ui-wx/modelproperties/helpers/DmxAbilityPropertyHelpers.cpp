@@ -18,6 +18,7 @@
 #include "models/DMX/DmxOpticsAbility.h"
 #include "models/DMX/DmxGoboAbility.h"
 #include "models/DMX/DmxGoboImages.h"
+#include "models/DMX/DmxPrismAbility.h"
 #include "utils/ExternalHooks.h"
 #include "models/DMX/DmxBeamAbility.h"
 #include "models/DMX/DmxPresetAbility.h"
@@ -586,6 +587,155 @@ int OnGoboPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent&
     return -1;
 }
 
+// ---- Prism ----
+
+void AddPrismProperties(wxPropertyGridInterface* grid, const DmxPrismAbility& prism_ability) {
+    const DmxPrism& prism = prism_ability.Get();
+    grid->Append(new wxPropertyCategory("Prism", "DmxPrismProperties"));
+    auto cp = grid->Append(new wxUIntProperty("Prism Channel", "DmxPrismChannel", prism.channel));
+    cp->SetAttribute("Min", 0);
+    cp->SetAttribute("Max", 512);
+    cp->SetEditor("SpinCtrl");
+    cp->SetHelpString("The channel that puts a prism in the beam. Describe each slot (the DMX values that select it and how many beams it makes) so the preview can draw it and the Moving Head effect can choose it by name.");
+    if (!prism.IsSet()) {
+        return;
+    }
+    auto sp = AddDmxSpin(grid, cp, "Slots", "DmxPrismSlotCount", (int)prism.slots.size(), DmxPrismAbility::MAX_SLOTS);
+    for (size_t i = 0; i < prism.slots.size(); ++i) {
+        const auto& s = prism.slots[i];
+        const wxString n = wxString::Format("DmxPrismSlot%d", (int)i);
+        const wxString l = wxString::Format("Slot %d ", (int)i + 1);
+        grid->AppendIn(sp, new wxStringProperty(l + "Name", n + "Name", s.name));
+        AddDmxSpin(grid, sp, l + "Facets", n + "Facets", s.facets, DmxPrismAbility::MAX_FACETS)
+            ->SetHelpString("How many beams the prism makes; 0 for no prism.");
+        grid->AppendIn(sp, new wxBoolProperty(l + "Linear", n + "Linear", s.linear))->SetHelpString("The beams are in a row rather than a ring.");
+        AddDmxSpin(grid, sp, l + "DMX Min", n + "Min", s.dmx_min, 255);
+        AddDmxSpin(grid, sp, l + "DMX Max", n + "Max", s.dmx_max, 255);
+    }
+    wxPGChoices rotTypes;
+    for (int t = 0; t < DMX_ROTATION_TYPE_COUNT; ++t) {
+        rotTypes.Add(DmxRotationTypeName((DmxRotationType)t), t);
+    }
+    AddDmxSpin(grid, cp, "Rotation Channel", "DmxPrismRotationChannel", prism.rotation_channel, 512)
+        ->SetHelpString("The channel that turns the prism: to an angle (Index), continuously (Spin, rpm; negative turns counter-clockwise) or not at all (Stop).");
+    AddDmxSpin(grid, cp, "Rotation Fine Channel", "DmxPrismRotationFineChannel", prism.rotation_fine, 512);
+    auto rp = AddDmxSpin(grid, cp, "Rotation Ranges", "DmxPrismRotationCount", (int)prism.rotations.size(), DmxPrismAbility::MAX_RANGES);
+    for (size_t i = 0; i < prism.rotations.size(); ++i) {
+        const auto& r = prism.rotations[i];
+        const wxString n = wxString::Format("DmxPrismRotation%d", (int)i);
+        const wxString l = wxString::Format("Range %d ", (int)i + 1);
+        grid->AppendIn(rp, new wxEnumProperty(l + "Type", n + "Type", rotTypes, r.type));
+        AddDmxSpin(grid, rp, l + "DMX Min", n + "Min", r.dmx_min, 255);
+        AddDmxSpin(grid, rp, l + "DMX Max", n + "Max", r.dmx_max, 255);
+        if (r.type == (int)DmxRotationType::Index) {
+            AddPhysSpin(grid, rp, l + "Angle at Min (deg)", n + "From", r.phys_from, -720, 720);
+            AddPhysSpin(grid, rp, l + "Angle at Max (deg)", n + "To", r.phys_to, -720, 720);
+        } else if (r.type == (int)DmxRotationType::Spin) {
+            AddPhysSpin(grid, rp, l + "Speed at Min (rpm)", n + "From", r.phys_from, -300, 300);
+            AddPhysSpin(grid, rp, l + "Speed at Max (rpm)", n + "To", r.phys_to, -300, 300);
+        }
+    }
+}
+
+int OnPrismPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxPrismAbility& prism_ability, BaseObject* base) {
+    const wxString name = LastPart(event.GetPropertyName());
+    const wxString p = "DmxPrism";
+    if (!name.StartsWith(p)) {
+        return -1;
+    }
+    DmxPrism& prism = prism_ability.Get();
+    const int change = OutputModelManager::WORK_RELOAD_MODEL_CHANGE;
+    const int rebuild = OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_PROPERTYGRID;
+    const wxString rest = name.Mid(p.length());
+    const wxVariant& value = event.GetPropertyValue();
+    const long lv = value.IsType("long") ? value.GetLong() : 0;
+    auto dmx = [&]() { return std::clamp((int)lv, 0, 255); };
+    if (rest == "Channel") {
+        bool was = prism.IsSet();
+        prism.channel = (int)lv;
+        base->AddASAPWork((was != prism.IsSet() ? rebuild : change) | OutputModelManager::WORK_RELOAD_MODELLIST, "DmxPrismAbility::OnPropertyGridChange::Channel");
+        return 0;
+    }
+    if (rest == "RotationChannel" || rest == "RotationFineChannel") {
+        (rest == "RotationChannel" ? prism.rotation_channel : prism.rotation_fine) = (int)lv;
+        base->AddASAPWork(change | OutputModelManager::WORK_RELOAD_MODELLIST, "DmxPrismAbility::OnPropertyGridChange::RotationChannel");
+        return 0;
+    }
+    if (rest == "SlotCount") {
+        int count = std::clamp((int)lv, 0, DmxPrismAbility::MAX_SLOTS);
+        prism.slots.resize(std::min((int)prism.slots.size(), count));
+        while ((int)prism.slots.size() < count) {
+            // the first new slot is "off", then prisms of 3, 4, 5... beams
+            DmxPrismSlot s;
+            int i = (int)prism.slots.size();
+            s.facets = i == 0 ? 0 : 2 + i;
+            s.name = i == 0 ? "Off" : wxString::Format("%d Facet", s.facets).ToStdString();
+            s.dmx_min = prism.slots.empty() ? 0 : std::min(255, prism.slots.back().dmx_max + 1);
+            s.dmx_max = std::min(255, s.dmx_min + 9);
+            prism.slots.push_back(s);
+        }
+        base->AddASAPWork(rebuild, "DmxPrismAbility::OnPropertyGridChange::SlotCount");
+        return 0;
+    }
+    if (rest == "RotationCount") {
+        int count = std::clamp((int)lv, 0, DmxPrismAbility::MAX_RANGES);
+        auto& ranges = prism.rotations;
+        ranges.resize(std::min((int)ranges.size(), count));
+        while ((int)ranges.size() < count) {
+            DmxChannelRange r;
+            r.dmx_min = ranges.empty() ? 0 : std::min(255, ranges.back().dmx_max + 1);
+            r.dmx_max = 255;
+            r.type = ranges.empty() ? (int)DmxRotationType::Index : (int)DmxRotationType::Spin;
+            r.phys_from = ranges.empty() ? 0.0f : 1.0f;
+            r.phys_to = ranges.empty() ? 360.0f : 60.0f;
+            ranges.push_back(r);
+        }
+        base->AddASAPWork(rebuild, "DmxPrismAbility::OnPropertyGridChange::RotationCount");
+        return 0;
+    }
+    int idx = -1;
+    wxString field;
+    if (IndexedField(rest, "Slot", idx, field) && idx < (int)prism.slots.size()) {
+        DmxPrismSlot& s = prism.slots[idx];
+        if (field == "Name") {
+            s.name = event.GetValue().GetString().ToStdString();
+        } else if (field == "Facets") {
+            s.facets = std::clamp((int)lv, 0, DmxPrismAbility::MAX_FACETS);
+        } else if (field == "Linear") {
+            s.linear = event.GetValue().GetBool();
+        } else if (field == "Min") {
+            s.dmx_min = dmx();
+        } else if (field == "Max") {
+            s.dmx_max = dmx();
+        } else {
+            return -1;
+        }
+        base->AddASAPWork(change, "DmxPrismAbility::OnPropertyGridChange::Slot");
+        return 0;
+    }
+    if (IndexedField(rest, "Rotation", idx, field) && idx >= 0 && idx < (int)prism.rotations.size()) {
+        DmxChannelRange& r = prism.rotations[idx];
+        if (field == "Type") {
+            r.type = std::clamp((int)lv, 0, DMX_ROTATION_TYPE_COUNT - 1);
+            base->AddASAPWork(rebuild, "DmxPrismAbility::OnPropertyGridChange::RotationType");
+            return 0;
+        } else if (field == "Min") {
+            r.dmx_min = dmx();
+        } else if (field == "Max") {
+            r.dmx_max = dmx();
+        } else if (field == "From") {
+            r.phys_from = (float)value.GetDouble();
+        } else if (field == "To") {
+            r.phys_to = (float)value.GetDouble();
+        } else {
+            return -1;
+        }
+        base->AddASAPWork(change, "DmxPrismAbility::OnPropertyGridChange::Rotation");
+        return 0;
+    }
+    return -1;
+}
+
 // ---- Dimmer ----
 
 void AddDimmerProperties(wxPropertyGridInterface* grid, const DmxDimmerAbility& dimmer) {
@@ -929,9 +1079,71 @@ void AddColorWheelProperties(wxPropertyGridInterface* grid, const DmxColorAbilit
         sp->SetEditor("SpinCtrl");
         ++index;
     }
+
+    grid->Append(new wxBoolProperty("Split Colors", "DmxColorWheelSplit", color.IsSplit()))
+        ->SetHelpString("The wheel moves smoothly with its channel: a value between two colours' DMX values shows both colours in the beam, as the wheel does when it stops between slots.");
+    const auto& scrolls = color.GetScrolls();
+    auto rp = grid->Append(new wxUIntProperty("Scroll Ranges", "DmxColorWheelScrollCount", (int)scrolls.size()));
+    rp->SetAttribute("Min", 0);
+    rp->SetAttribute("Max", DmxColorAbilityWheel::MAX_SCROLLS);
+    rp->SetEditor("SpinCtrl");
+    rp->SetHelpString("Slices of the colour wheel channel that spin the wheel continuously (wheel turns per minute; negative turns it backwards).");
+    for (size_t i = 0; i < scrolls.size(); ++i) {
+        const auto& r = scrolls[i];
+        const wxString n = wxString::Format("DmxColorWheelScroll%d", (int)i);
+        const wxString l = wxString::Format("Scroll %d ", (int)i + 1);
+        AddDmxSpin(grid, rp, l + "DMX Min", n + "Min", r.dmx_min, 255);
+        AddDmxSpin(grid, rp, l + "DMX Max", n + "Max", r.dmx_max, 255);
+        AddPhysSpin(grid, rp, l + "Speed at Min (rpm)", n + "From", r.phys_from, -300, 300);
+        AddPhysSpin(grid, rp, l + "Speed at Max (rpm)", n + "To", r.phys_to, -300, 300);
+    }
 }
 
 int OnColorWheelPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxColorAbilityWheel& color, BaseObject* base) {
+    {
+        const wxString name = LastPart(event.GetPropertyName());
+        const wxVariant& value = event.GetPropertyValue();
+        const long lv = value.IsType("long") ? value.GetLong() : 0;
+        if (name == "DmxColorWheelSplit") {
+            color.SetSplit(value.GetBool());
+            base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxColorAbility::OnColorPropertyGridChange::DmxColorWheelSplit");
+            return 0;
+        }
+        auto& scrolls = color.GetScrolls();
+        if (name == "DmxColorWheelScrollCount") {
+            int count = std::clamp((int)lv, 0, DmxColorAbilityWheel::MAX_SCROLLS);
+            scrolls.resize(std::min((int)scrolls.size(), count));
+            while ((int)scrolls.size() < count) {
+                DmxChannelRange r;
+                r.type = (int)DmxRotationType::Spin;
+                r.dmx_min = scrolls.empty() ? 128 : std::min(255, scrolls.back().dmx_max + 1);
+                r.dmx_max = 255;
+                r.phys_from = 1.0f;
+                r.phys_to = 30.0f;
+                scrolls.push_back(r);
+            }
+            base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_PROPERTYGRID, "DmxColorAbility::OnColorPropertyGridChange::DmxColorWheelScrollCount");
+            return 0;
+        }
+        int idx = -1;
+        wxString field;
+        if (IndexedField(name, "DmxColorWheelScroll", idx, field) && idx >= 0 && idx < (int)scrolls.size()) {
+            DmxChannelRange& r = scrolls[idx];
+            if (field == "Min") {
+                r.dmx_min = std::clamp((int)lv, 0, 255);
+            } else if (field == "Max") {
+                r.dmx_max = std::clamp((int)lv, 0, 255);
+            } else if (field == "From") {
+                r.phys_from = (float)value.GetDouble();
+            } else if (field == "To") {
+                r.phys_to = (float)value.GetDouble();
+            } else {
+                return -1;
+            }
+            base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxColorAbility::OnColorPropertyGridChange::DmxColorWheelScroll");
+            return 0;
+        }
+    }
     if ("DmxColorWheelChannel" == event.GetPropertyName()) {
         color.SetWheelChannel((int)event.GetPropertyValue().GetLong());
         base->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "DmxColorAbility::OnColorPropertyGridChange::DmxColorWheelChannel");

@@ -8,6 +8,8 @@
 
 #include "XmlSerializer/GdtfParser.h"
 #include "models/DMX/DmxColorAbilityRGB.h"
+#include "models/DMX/DmxColorAbilityWheel.h"
+#include "models/DMX/DmxPrismAbility.h"
 #include "models/DMX/DmxModel.h"
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
@@ -769,4 +771,114 @@ TEST_CASE("GDTF wheel media are saved to the show folder", "[models2][gdtf][gobo
     Gdtf g2;
     REQUIRE(g2.Parse(WrapWheels(Mode("Std", GoboChannel()), kGoboWheel)));
     CHECK(XmlSerialize::ExtractGdtfWheelMedia(g2.data, files, "") == 0);
+}
+
+// --- prism and colour wheels ---------------------------------------------------
+
+namespace {
+
+// Prism1: Open, a 3-facet prism listed facet by facet, and a linear prism
+// whose facet count is only in its name.
+const std::string kPrismWheel =
+    "<Wheel Name=\"Prism1\"><Slot Name=\"Open\"/>"
+    "<Slot Name=\"Round\"><Facet Color=\"0.3127,0.3290,100\"/><Facet/><Facet/></Slot>"
+    "<Slot Name=\"Linear 4-facet\"/></Wheel>";
+
+std::string PrismChannels() {
+    return Chan("8", "Prism1",
+                "<ChannelFunction Attribute=\"Prism1\" Name=\"Prism\" Wheel=\"Prism1\" DMXFrom=\"0/1\">" +
+                    SlotSet(1, "0/1") + SlotSet(2, "20/1") + SlotSet(3, "40/1") +
+                "</ChannelFunction>") +
+           Chan("9", "Prism1PosRotate",
+                Func("Prism1Pos", "Index", "0/1", "0", "360") +
+                Func("Prism1PosRotate", "CW", "128/1", "6", "360"));
+}
+
+// Color1: open (white), red, green, blue filters as CIE xyY.
+const std::string kColorWheel =
+    "<Wheel Name=\"Color1\"><Slot Name=\"Open\" Color=\"0.3127,0.3290,100\"/>"
+    "<Slot Name=\"Red\" Color=\"0.700,0.299,20\"/><Slot Name=\"Green\" Color=\"0.170,0.700,60\"/>"
+    "<Slot Name=\"Blue\" Color=\"0.140,0.050,10\"/></Wheel>";
+
+std::string ColorWheelChannel() {
+    return Chan("10", "Color1",
+                "<ChannelFunction Attribute=\"Color1\" Name=\"Select\" Wheel=\"Color1\" DMXFrom=\"0/1\">" +
+                    SlotSet(1, "0/1") + SlotSet(2, "10/1") + SlotSet(3, "20/1") + SlotSet(4, "30/1") + Set("Red/Green", "40/1") +
+                "</ChannelFunction>" +
+                Func("Color1WheelSpin", "Rainbow CW", "128/1", "6", "360") +
+                Func("Color1WheelSpin", "Rainbow CCW", "192/1", "-6", "-360"));
+}
+
+} // namespace
+
+TEST_CASE("GDTF prism wheels become a prism", "[models2][gdtf][prism]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + PrismChannels()), kPrismWheel)));
+    REQUIRE(g.data.wheels["Prism1"].size() == 3);
+    CHECK(g.data.wheels["Prism1"][1].facets == 3);
+    Model* m = Convert(g);
+    auto* mh = dynamic_cast<DmxModel*>(m);
+    REQUIRE(mh->HasPrismAbility());
+    const auto& p = mh->GetPrismAbility()->Get();
+    CHECK(p.channel == 8);
+    REQUIRE(p.slots.size() == 3);
+    CHECK(p.slots[0].facets == 0);
+    CHECK(p.slots[1].name == "Round");
+    CHECK(p.slots[1].facets == 3);
+    CHECK_FALSE(p.slots[1].linear);
+    CHECK(p.slots[1].dmx_min == 20);
+    CHECK(p.slots[1].dmx_max == 39);
+    CHECK(p.slots[2].facets == 4);
+    CHECK(p.slots[2].linear);
+    CHECK(p.rotation_channel == 9);
+    REQUIRE(p.rotations.size() == 2);
+    CHECK(p.rotations[0].type == (int)DmxRotationType::Index);
+    CHECK(p.rotations[1].type == (int)DmxRotationType::Spin);
+    CHECK(p.rotations[1].phys_to == Catch::Approx(60.0f));
+    // the effect can drive it
+    CHECK(mh->GetPrismAbility()->SlotValue(mh->GetPrismAbility()->FindSlot("Off")) == 9);
+    CHECK(mh->GetPrismAbility()->RotationValue(60.0f) == 255);
+    delete m;
+}
+
+TEST_CASE("GDTF colour wheel fixtures get a colour wheel", "[models2][gdtf][colorwheel]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + Chan("3", "Dimmer") + ColorWheelChannel()), kColorWheel)));
+    Model* m = Convert(g);
+    auto* mh = dynamic_cast<DmxModel*>(m);
+    auto* wheel = dynamic_cast<DmxColorAbilityWheel*>(mh->GetColorAbility());
+    REQUIRE(wheel != nullptr);
+    CHECK(wheel->GetWheelChannel() == 10);
+    const auto& colors = wheel->GetWheelColorSettings();
+    REQUIRE(colors.size() == 4);
+    // each colour sits in the middle of its slot's range
+    CHECK(colors[0].dmxValue == 4);
+    CHECK(colors[1].dmxValue == 14);
+    // the filters' chromaticity, at full brightness
+    CHECK(colors[0].color.red > 240);
+    CHECK(colors[0].color.green > 240);
+    CHECK(colors[0].color.blue > 240);
+    CHECK(colors[1].color.red == 255);
+    CHECK(colors[1].color.green < 60);
+    CHECK(colors[1].color.blue < 60);
+    CHECK(colors[2].color.green == 255);
+    CHECK(colors[2].color.red < 120);
+    CHECK(colors[3].color.blue == 255);
+    CHECK(colors[3].color.red < 120);
+    // a "Red/Green" set means the wheel stops between slots
+    CHECK(wheel->IsSplit());
+    REQUIRE(wheel->GetScrolls().size() == 2);
+    CHECK(wheel->GetScrolls()[0].dmx_min == 128);
+    CHECK(wheel->GetScrolls()[0].dmx_max == 191);
+    CHECK(wheel->GetScrolls()[0].phys_to == Catch::Approx(60.0f));
+    CHECK(wheel->GetScrolls()[1].phys_to == Catch::Approx(-60.0f));
+    CHECK(wheel->ScrollValue(-60.0f) == 255);
+    delete m;
+
+    // a fixture that mixes RGB keeps its RGB colour and ignores the wheel
+    Gdtf rgb;
+    REQUIRE(rgb.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "ColorAdd_R") + Chan("3", "ColorAdd_G") + ColorWheelChannel()), kColorWheel)));
+    Model* r = Convert(rgb);
+    CHECK(dynamic_cast<DmxColorAbilityWheel*>(dynamic_cast<DmxModel*>(r)->GetColorAbility()) == nullptr);
+    delete r;
 }

@@ -11,6 +11,7 @@
  **************************************************************/
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "../Node.h"
@@ -42,6 +43,29 @@ struct DmxChannelRange {
 
 // The 8 bit value of a 1-based channel of a DMX model's nodes (0 when out of range).
 [[nodiscard]] int DmxChannelByte(const std::vector<NodeBaseClassPtr>& nodes, int channel);
+
+// A rotation channel (gobo, prism) is a list of ranges of these types: Index
+// turns to an angle (phys = degrees), Spin turns continuously (phys = rpm,
+// negative = counter-clockwise), Stop holds still.
+enum class DmxRotationType { Index = 0, Spin, Stop };
+constexpr int DMX_ROTATION_TYPE_COUNT = 3;
+
+struct DmxRotationState {
+    bool spinning = false;
+    float spin_rpm = 0.0f;
+    float index_deg = 0.0f;
+};
+
+// What a rotation channel holding `value` is doing.
+[[nodiscard]] DmxRotationState DmxRotationStateFor(const std::vector<DmxChannelRange>& rotations, int value);
+// Advances `angle` (degrees, kept between frames) by `delta_ms` of spin, or sets
+// it to the index angle. Long gaps (a seek, the first draw) don't jump it.
+void DmxAdvanceRotation(float& angle, const DmxRotationState& state, uint32_t delta_ms);
+// Channel value for `rpm` (0 = stopped / indexed to 0 degrees): the spin range
+// holding it, else the closest one turning the same way; -1 if none can.
+[[nodiscard]] int DmxRotationValue(const std::vector<DmxChannelRange>& rotations, float rpm);
+[[nodiscard]] const char* DmxRotationTypeName(DmxRotationType t);
+[[nodiscard]] int DmxRotationTypeFromName(const std::string& name);
 
 // A continuous fixture function (zoom, iris, focus, frost) on a coarse and an
 // optional fine channel. Its useful travel is DMX dmx_min..dmx_max (8 bit

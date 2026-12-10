@@ -20,6 +20,7 @@
 #include "DmxDimmerAbility.h"
 #include "DmxOpticsAbility.h"
 #include "DmxGoboAbility.h"
+#include "DmxPrismAbility.h"
 #include "DmxGoboImages.h"
 #include "DmxColorAbilityRGB.h"
 #include "DmxColorAbilityCMY.h"
@@ -58,6 +59,7 @@ DmxMovingHead::DmxMovingHead(const ModelManager &manager) :
     shutter_ability = std::make_unique<DmxShutterAbility>();
     optics_ability = std::make_unique<DmxOpticsAbility>();
     gobo_ability = std::make_unique<DmxGoboAbility>();
+    prism_ability = std::make_unique<DmxPrismAbility>();
     beam_ability = std::make_unique<DmxBeamAbility>();
     beam_ability->SetDefaultBeamLength(4.0);
     beam_ability->SetDefaultBeamWidth(30.0);
@@ -344,7 +346,8 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
         shutter_ability->GetShutterChannel() > (int)NodeCount ||
         dimmer_ability->GetDimmerChannel() > (int)NodeCount ||
         !optics_ability->IsValidModelSettings((int)NodeCount) ||
-        !gobo_ability->IsValidModelSettings((int)NodeCount))
+        !gobo_ability->IsValidModelSettings((int)NodeCount) ||
+        !prism_ability->IsValidModelSettings((int)NodeCount))
     {
         DmxModel::DrawInvalid(sprogram, &(GetModelScreenLocation()), false, false);
         return;
@@ -366,23 +369,47 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
     int trans = color == xlBLACK ? blackTransparency : transparency;
 
     xlColor beam_color = color_ability == nullptr ? xlWHITE : color_ability->GetBeamColor(Nodes);
+    // a colour wheel between slots splits the 3D beam; the flat views show the
+    // colour the wheel is mostly on
+    DmxBeamRenderer::BeamLook look;
+    const auto* wheel = dynamic_cast<const DmxColorAbilityWheel*>(color_ability.get());
+    if (wheel != nullptr && active) {
+        // the same frame interval the pan/tilt code below works out
+        PanTiltState& wst = panTiltStates[preview->getName()];
+        uint32_t now = preview->getCurrentFrameTime();
+        uint32_t wheel_delta = now > wst.ms && now - wst.ms <= 500 ? now - wst.ms : 0;
+        auto wl = wheel->GetLook(Nodes, wst.color_wheel_pos, wheel_delta);
+        beam_color = wl.color;
+        look.split_color = wl.split_color;
+        look.split = wl.split;
+    }
 
-    // apply dimmer to beam
+    // the dimmer and transparency apply to both colours of a split beam
+    float dimmer_level = 1.0f;
     if (dimmer_ability->GetDimmerChannel() > 0 && active) {
         xlColor proxy;
         Nodes[dimmer_ability->GetDimmerChannel() - 1]->GetColor(proxy);
-        HSVValue hsv = proxy.asHSV();
-        beam_color.red = (beam_color.red * hsv.value);
-        beam_color.blue = (beam_color.blue * hsv.value);
-        beam_color.green = (beam_color.green * hsv.value);
+        dimmer_level = (float)proxy.asHSV().value;
     }
+    auto dim = [&](xlColor c) {
+        c.red = (c.red * dimmer_level);
+        c.blue = (c.blue * dimmer_level);
+        c.green = (c.green * dimmer_level);
+        return c;
+    };
+    beam_color = dim(beam_color);
+    look.split_color = dim(look.split_color);
 
     if (!active) {
         beam_color = xlWHITE;
     } else {
-        marker_color = beam_color;
+        marker_color = look.split > 0.5f ? look.split_color : beam_color;
     }
+    // what the flat (2D) views show
+    xlColor flat_color = look.split > 0.5f ? look.split_color : beam_color;
     ApplyTransparency(beam_color, trans, trans);
+    ApplyTransparency(look.split_color, trans, trans);
+    ApplyTransparency(flat_color, trans, trans);
     ApplyTransparency(ccolor, trans, trans);
     ApplyTransparency(base_color, trans, trans);
     ApplyTransparency(base_color2, trans, trans);
@@ -500,15 +527,25 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
     float shutter_openness = active ? shutter_ability->GetOpenness(Nodes, ms, st.frame_ms) : 1.0f;
     bool shutter_open = shutter_openness > 0.0f;
     beam_color = DmxBeamRenderer::ApplyOpenness(beam_color, shutter_openness);
+    look.split_color = DmxBeamRenderer::ApplyOpenness(look.split_color, shutter_openness);
+    flat_color = DmxBeamRenderer::ApplyOpenness(flat_color, shutter_openness);
     DmxOpticsAbility::BeamShape beam_shape;
     beam_shape.angle = beam_ability->GetBeamWidth();
     if (active) {
         beam_shape = optics_ability->GetBeamShape(Nodes, beam_ability->GetBeamWidth());
     }
     DmxGoboProjection gobo;
+    DmxPrismState prism;
     if (active) {
         gobo = gobo_ability->GetProjection(Nodes, st.gobo_angle, time_delta, ms);
+        prism = prism_ability->GetState(Nodes, st.prism_angle, time_delta);
     }
+    if (gobo.Any()) {
+        look.gobo = [&gobo](float x, float y) { return gobo.Sample(x, y); };
+    }
+    look.facets = prism.facets;
+    look.linear = prism.linear;
+    look.prism_deg = prism.angle;
 
     auto tvac = tprogram->getAccumulator();
     int tStart = tvac->getCount();
@@ -533,7 +570,7 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
 
     // Draw the light beam
     if (dmx_style_val != DMX_STYLE_MOVING_HEAD_BARS && dmx_style_val != DMX_STYLE_MOVING_HEAD_3D && shutter_open) {
-        DmxBeamRenderer::AddFan(tvac, beam_color, beam_length_displayed, angle, beam_shape.angle, beam_shape.softness);
+        DmxBeamRenderer::AddFan(tvac, flat_color, beam_length_displayed, angle, beam_shape.angle, beam_shape.softness);
     }
 
     if (!hide_body) {
@@ -637,7 +674,7 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
         bool facing_right = pan_angle_raw <= 90.0f || pan_angle_raw >= 270.0f;
 
         if (shutter_open) {
-            Draw3DBeam(tvac, beam_color, beam_length_displayed, pan_angle_raw, tilt_angle, beam_shape.angle, beam_shape.softness, &gobo);
+            Draw3DBeam(tvac, beam_color, beam_length_displayed, pan_angle_raw, tilt_angle, beam_shape.angle, beam_shape.softness, look);
         }
 
         if (!hide_body) {
@@ -668,21 +705,17 @@ static inline void AddVertex(xlVertexColorAccumulator& va, const dmxPoint3& poin
     va.AddVertex(point.x, point.y, point.z, c);
 }
 
-void DmxMovingHead::Draw3DBeam(xlVertexColorAccumulator* tvac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, float beam_angle, float softness, const DmxGoboProjection* gobo)
+void DmxMovingHead::Draw3DBeam(xlVertexColorAccumulator* tvac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, float beam_angle, float softness, const DmxBeamRenderer::BeamLook& look)
 {
-    if (beam_color.red == 0 && beam_color.green == 0 && beam_color.blue == 0) {
+    auto dark = [](const xlColor& c) { return c.red == 0 && c.green == 0 && c.blue == 0; };
+    if (dark(beam_color) && (look.split <= 0.0f || dark(look.split_color))) {
         return;
     }
     auto xform = [&](const glm::vec3& p) {
         dmxPoint3 r(p.x, p.y, p.z, pan_angle_raw, tilt_angle);
         return glm::vec3(r.x, r.y, r.z);
     };
-    if (gobo != nullptr && gobo->Any()) {
-        DmxBeamRenderer::AddGoboCone(tvac, beam_color, beam_length_displayed, beam_angle, softness,
-                                     [gobo](float x, float y) { return gobo->Sample(x, y); }, xform);
-    } else {
-        DmxBeamRenderer::AddCone(tvac, beam_color, beam_length_displayed, beam_angle, softness, xform);
-    }
+    DmxBeamRenderer::AddBeam(tvac, beam_color, beam_length_displayed, beam_angle, softness, look, xform);
 }
 
 void DmxMovingHead::Draw3DDMXBaseLeft(xlVertexColorAccumulator& va, const xlColor& c, float pan_angle)

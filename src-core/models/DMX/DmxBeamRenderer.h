@@ -46,14 +46,43 @@ namespace DmxBeamRenderer {
     constexpr int RAY_SECTORS = 32;
     constexpr int DISC_RINGS = 24;
     constexpr int DISC_SECTORS = 96;
-    constexpr int GOBO_VERTICES = RAY_RINGS * RAY_SECTORS * 3 + DISC_SECTORS * 3 + (DISC_RINGS - 1) * DISC_SECTORS * 6;
+    constexpr int GoboVertices(int disc_rings, int disc_sectors) {
+        return RAY_RINGS * RAY_SECTORS * 3 + disc_sectors * 3 + (disc_rings - 1) * disc_sectors * 6;
+    }
+    constexpr int GOBO_VERTICES = GoboVertices(DISC_RINGS, DISC_SECTORS);
+    // a beam split by a prism or a colour boundary is drawn as several cones,
+    // each on this coarser grid
+    constexpr int PART_DISC_RINGS = 12;
+    constexpr int PART_DISC_SECTORS = 48;
     // the projected pattern's brightness relative to the beam at the apex
     constexpr float PROJECTION_ALPHA = 0.5f;
 
     // A cone shaped by a gobo. Softness (focus, frost) blurs the pattern
-    // towards its average. Always adds GOBO_VERTICES vertices.
+    // towards its average. Adds GoboVertices(disc_rings, disc_sectors) vertices.
     void AddGoboCone(xlVertexColorAccumulator* vac, const xlColor& color, float length, float angle, float softness,
-                     const GoboMask& mask, const std::function<glm::vec3(const glm::vec3&)>& xform);
+                     const GoboMask& mask, const std::function<glm::vec3(const glm::vec3&)>& xform,
+                     int disc_rings = DISC_RINGS, int disc_sectors = DISC_SECTORS);
+
+    // Everything about a 3D beam beyond its colour, angle and softness.
+    struct BeamLook {
+        // gobo mask; empty = open
+        GoboMask gobo;
+        // a colour wheel between two slots: `split_color` fills the `split`
+        // share (0..1) of the beam, the boundary running across it
+        xlColor split_color;
+        float split = 0.0f;
+        // a prism: `facets` copies of the beam fanned out in a ring (or a row
+        // when linear), turned to `prism_deg`
+        int facets = 0;
+        bool linear = false;
+        float prism_deg = 0.0f;
+    };
+    // How far a prism facet's beam leans out from the axis, in degrees, for a
+    // beam of `angle` degrees.
+    float PrismSpread(float angle);
+    // A 3D beam with its gobo, colour split and prism. Plain beams draw as AddCone.
+    void AddBeam(xlVertexColorAccumulator* vac, const xlColor& color, float length, float angle, float softness,
+                 const BeamLook& look, const std::function<glm::vec3(const glm::vec3&)>& xform);
 
     // Flat fan in the XY plane centred on `direction` degrees.
     void AddFan(xlVertexColorAccumulator* vac, const xlColor& color, float length, float direction, float angle, float softness);
