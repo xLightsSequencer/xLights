@@ -13,6 +13,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.23  December ??, 2026
     -bug (ryanbuzzanca)          On macOS, saving an import mapping after loading one put the whole file path in the
                                  Save dialog's name field
+    -bug (ryanbuzzanca)          AI services: a color palette reply missing a color's name or notes, an
+                                 AI auto-map reply missing a model name, or an OpenAI-compatible/Gemini
+                                 reply in an unexpected format could crash xLights; these now give a
+                                 partial result or an error
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
