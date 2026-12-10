@@ -614,6 +614,8 @@
 		<Unit filename="../src-core/render/ModelVideoExporter.h" />
 		<Unit filename="../src-core/render/RenderBuffer.cpp" />
 		<Unit filename="../src-core/render/RenderBuffer.h" />
+		<Unit filename="../src-core/render/OffscreenPreview.cpp" />
+		<Unit filename="../src-core/render/OffscreenPreview.h" />
 		<Unit filename="../src-core/render/RenderCache.cpp" />
 		<Unit filename="../src-core/render/RenderCache.h" />
 		<Unit filename="../src-core/render/RenderContext.h" />
@@ -1241,6 +1243,7 @@
 		<Unit filename="../src-core/graphics/vulkan/VulkanPipelineCache.h" />
 		<Unit filename="../src-core/graphics/vulkan/xlVulkanGraphicsContext.cpp" />
 		<Unit filename="../src-core/graphics/vulkan/xlVulkanGraphicsContext.h" />
+		<Unit filename="../src-core/graphics/vulkan/xlVulkanOffscreenSurface.cpp" />
 		<Unit filename="../src-ui-wx/graphics/vulkan/xlVulkanCanvas.cpp" />
 		<Unit filename="../src-ui-wx/graphics/vulkan/xlVulkanCanvas.h" />
 		<Unit filename="../src-ui-wx/graphics/vulkan/xlVulkanX11Surface.cpp" />
@@ -1254,6 +1257,9 @@
 		<Unit filename="../src-ui-wx/graphics/opengl/xlGLCanvas.h" />
 		<Unit filename="../src-ui-wx/graphics/opengl/xlOGL3GraphicsContext.cpp" />
 		<Unit filename="../src-ui-wx/graphics/opengl/xlOGL3GraphicsContext.h" />
+		<Unit filename="../src-ui-wx/graphics/opengl/IGLCanvas.h" />
+		<Unit filename="../src-ui-wx/graphics/opengl/xlGLOffscreenSurface.cpp" />
+		<Unit filename="../src-ui-wx/graphics/opengl/xlGLOffscreenSurface.h" />
 		<Unit filename="../src-core/graphics/xlFontInfo.cpp" />
 		<Unit filename="../src-core/graphics/xlFontInfo.h" />
 		<Unit filename="../src-core/graphics/xlGraphicsAccumulators.cpp" />
@@ -1264,6 +1270,8 @@
 		<Unit filename="../src-core/graphics/GLBackend.h" />
 		<Unit filename="../src-core/graphics/GLContextManager.cpp" />
 		<Unit filename="../src-core/graphics/GLContextManager.h" />
+		<Unit filename="../src-core/graphics/xlOffscreenSurface.cpp" />
+		<Unit filename="../src-core/graphics/xlOffscreenSurface.h" />
 		<Unit filename="../src-core/graphics/xlGraphicsContext.h" />
 		<Unit filename="../src-core/graphics/tiny_obj_loader.h" />
 		<Unit filename="../src-core/graphics/xlMesh.cpp" />

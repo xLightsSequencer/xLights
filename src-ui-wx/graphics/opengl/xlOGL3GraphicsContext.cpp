@@ -10,6 +10,7 @@
 
 
 #include "xlOGL3GraphicsContext.h"
+#include "xlGLCanvas.h"
 
 #include <log.h>
 
@@ -472,6 +473,8 @@ static const char* FLAME_GLSL =
     "    return vec4(tint.rgb * shade * a, a);\n"
     "}\n";
 
+std::atomic<bool> xlOGL3GraphicsContext::s_sharedContextReady{ false };
+
 bool xlOGL3GraphicsContext::InitializeSharedContext() {
 
     bool valid = true;
@@ -870,6 +873,7 @@ bool xlOGL3GraphicsContext::InitializeSharedContext() {
         }
     }
 
+    s_sharedContextReady = valid;
     return valid;
 }
 
@@ -989,7 +993,7 @@ public:
     bool coreProfile = true;
 };
 
-xlOGL3GraphicsContext::xlOGL3GraphicsContext(xlGLCanvas *c) : canvas(c) {
+xlOGL3GraphicsContext::xlOGL3GraphicsContext(IGLCanvas *c) : canvas(c) {
 }
 xlOGL3GraphicsContext::~xlOGL3GraphicsContext() {}
 
@@ -2368,7 +2372,7 @@ xlGraphicsContext* xlOGL3GraphicsContext::SetViewport(int topleft_x, int topleft
 
         int depth = canvas->GetZDepth();
         
-        double sf = canvas->GetContentScaleFactor();
+        double sf = canvas->GetGLContentScaleFactor();
         x = sf * x;
         y = sf * y;
         x2 = sf * x2;
@@ -2394,7 +2398,7 @@ xlGraphicsContext* xlOGL3GraphicsContext::SetViewport(int topleft_x, int topleft
         x2 = bottomright_x;
         y2 = std::max(bottomright_y,topleft_y);
 
-        double sf = canvas->GetContentScaleFactor();
+        double sf = canvas->GetGLContentScaleFactor();
         x = sf * x;
         y = sf * y;
         x2 = sf * x2;

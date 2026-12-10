@@ -9,6 +9,7 @@
  **************************************************************/
 #pragma once
 
+#include <atomic>
 #include <stack>
 
 
@@ -19,7 +20,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "graphics/xlGraphicsContext.h"
-#include "xlGLCanvas.h"
+#include "IGLCanvas.h"
 
 
 class xlOGL3GraphicsContext : public xlGraphicsContext {
@@ -32,10 +33,12 @@ public:
         glm::mat4 perspectiveMatrix;
     };
     
-    xlOGL3GraphicsContext(xlGLCanvas *c);
+    xlOGL3GraphicsContext(IGLCanvas *c);
     virtual ~xlOGL3GraphicsContext();
     
+    // Compiles the shared programs in the current context's share group.
     static bool InitializeSharedContext();
+    static bool IsSharedContextReady() { return s_sharedContextReady; }
     
     
     virtual xlVertexAccumulator *createVertexAccumulator() override;
@@ -111,9 +114,12 @@ public:
 
     int enableCapabilities = 0;
     bool isBlending = false;
-    xlGLCanvas *canvas;
+    IGLCanvas *canvas;
     
     std::stack<glm::mat4> matrixStack;
     OGLFrameData frameData;
     bool frameDataChanged = true;
+
+private:
+    static std::atomic<bool> s_sharedContextReady;
 };
