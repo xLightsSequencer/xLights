@@ -1343,7 +1343,7 @@ void RenderBuffer::Forget()
     _textDrawingContext = nullptr;
 }
 
-void RenderBuffer::SetPixelDMXModel(int x, int y, const xlColor& color)
+void RenderBuffer::SetPixelDMXModel(int x, int y, const xlColor& color, bool fixedChannels)
 {
     const Model* model_info = GetModel();
     if (model_info != nullptr) {
@@ -1359,7 +1359,9 @@ void RenderBuffer::SetPixelDMXModel(int x, int y, const xlColor& color)
                 DmxColorAbility* dmx_color = dmx->GetColorAbility();
                 dmx_color->SetColorPixels(color,pixelVector);
             }
-            dmx->EnableFixedChannels(pixelVector);
+            if (fixedChannels) {
+                dmx->EnableFixedChannels(pixelVector);
+            }
         }
     }
 }

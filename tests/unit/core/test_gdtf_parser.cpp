@@ -8,11 +8,21 @@
 
 #include "XmlSerializer/GdtfParser.h"
 #include "models/DMX/DmxColorAbilityRGB.h"
+#include "models/DMX/DmxColorAbilityWheel.h"
+#include "models/DMX/DmxPrismAbility.h"
 #include "models/DMX/DmxModel.h"
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
 #include "models/DMX/DmxShutterAbility.h"
+#include "models/DMX/DmxDimmerAbility.h"
+#include "models/DMX/DmxOpticsAbility.h"
+#include "models/DMX/DmxGoboAbility.h"
+#include "models/DMX/DmxGoboImages.h"
+#include "support/TempDir.h"
+#include <catch2/catch_approx.hpp>
+#include <filesystem>
+#include <fstream>
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
@@ -430,6 +440,22 @@ TEST_CASE("GDTF conversion turns channel sets into states", "[models2][gdtf]") {
     delete m;
 }
 
+TEST_CASE("GDTF states on wide channels are coloured by the coarse byte", "[models2][gdtf]") {
+    for (const std::string offset : { "3,4", "3,4,5" }) {
+        Gdtf g;
+        std::string sets = Set("Open", "0/1") + Set("Red", "40/1");
+        REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + Chan(offset, "Color1", Fn(sets))))));
+        Model* existing = g.mm.CreateDefaultModel("Custom", "1");
+        Model* m = XmlSerialize::CreateDmxModelFromGdtfData(existing, g.data, g.mm);
+        REQUIRE(m != nullptr);
+        const auto& states = m->GetStateInfo();
+        auto it = states.find("Color1");
+        REQUIRE(it != states.end());
+        CHECK(it->second.at("s2-Color") == "#282828");
+        delete m;
+    }
+}
+
 TEST_CASE("GDTF conversion preserves layout group and position", "[models2][gdtf]") {
     Gdtf g;
     REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt")))));
@@ -487,4 +513,475 @@ TEST_CASE("GDTF model creation rejects an absurd channel count", "[models2][gdtf
     REQUIRE(existing != nullptr);
     Model* m = XmlSerialize::CreateDmxModelFromGdtfData(existing, g.data, g.mm);
     CHECK(m == nullptr);
+}
+
+// --- channel functions: shutter, dimmer and optics ---------------------------
+
+namespace {
+
+std::string Func(const std::string& attribute, const std::string& name, const std::string& from,
+                 const std::string& physFrom = "", const std::string& physTo = "", const std::string& sets = "") {
+    std::string x = "<ChannelFunction Attribute=\"" + attribute + "\" Name=\"" + name + "\" DMXFrom=\"" + from + "\"";
+    if (!physFrom.empty()) x += " PhysicalFrom=\"" + physFrom + "\"";
+    if (!physTo.empty()) x += " PhysicalTo=\"" + physTo + "\"";
+    return x + ">" + sets + "</ChannelFunction>";
+}
+
+Model* Convert(Gdtf& g) {
+    Model* existing = g.mm.CreateDefaultModel("Custom", "1");
+    REQUIRE(existing != nullptr);
+    Model* m = XmlSerialize::CreateDmxModelFromGdtfData(existing, g.data, g.mm);
+    REQUIRE(m != nullptr);
+    return m;
+}
+
+} // namespace
+
+TEST_CASE("GDTF channel functions record their DMX span and physical values", "[models2][gdtf]") {
+    Gdtf g;
+    std::string fns = Func("Shutter1", "Closed", "0/1") + Func("Shutter1Strobe", "Strobe", "32/1", "0.5", "25") + Func("Shutter1", "Open", "200/1");
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Shutter1", fns)))));
+    const auto& fn = g.data.channels.front().functions;
+    REQUIRE(fn.size() == 3);
+    CHECK(fn[0].attribute == "Shutter1");
+    CHECK(fn[0].dmxFrom == 0);
+    CHECK(fn[0].dmxTo == 31);
+    CHECK(fn[1].attribute == "Shutter1Strobe");
+    CHECK(fn[1].dmxFrom == 32);
+    CHECK(fn[1].dmxTo == 199);
+    CHECK(fn[1].physicalFrom == 0.5f);
+    CHECK(fn[1].physicalTo == 25.0f);
+    CHECK(fn[2].dmxTo == 255);
+    // GDTF's default physical span is 0..1
+    CHECK(fn[0].physicalFrom == 0.0f);
+    CHECK(fn[0].physicalTo == 1.0f);
+}
+
+TEST_CASE("GDTF two byte channel functions are kept on the coarse byte scale", "[models2][gdtf]") {
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1,2", "Zoom", Func("Zoom", "Zoom", "0/2", "5", "45") + Func("ZoomModeSpot", "Spot", "32768/2"))))));
+    const auto& fn = g.data.channels.front().functions;
+    REQUIRE(fn.size() == 2);
+    CHECK(fn[0].dmxFrom == 0);
+    CHECK(fn[0].dmxTo == 127);
+    CHECK(fn[1].dmxFrom == 128);
+}
+
+TEST_CASE("GDTF shutter functions become shutter ranges", "[models2][gdtf]") {
+    using RT = DmxShutterAbility::RangeType;
+    Gdtf g;
+    std::string fns = Func("Shutter1", "Closed", "0/1") +
+                      Func("Shutter1", "Open", "10/1") +
+                      Func("Shutter1Strobe", "Strobe", "20/1", "1", "25") +
+                      Func("Shutter1StrobePulseOpen", "Ramp", "120/1", "0.5", "10") +
+                      Func("Shutter1StrobeRandom", "Random", "200/1");
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + Chan("3", "Shutter1", fns)))));
+    Model* m = Convert(g);
+    auto* sh = dynamic_cast<DmxModel*>(m)->GetShutterAbility();
+    CHECK(sh->GetShutterChannel() == 3);
+    const auto& r = sh->GetRanges();
+    REQUIRE(r.size() == 5);
+    CHECK(r[0].type == (int)RT::Closed);
+    CHECK(r[0].dmx_max == 9);
+    CHECK(r[1].type == (int)RT::Open);
+    CHECK(r[2].type == (int)RT::Strobe);
+    CHECK(r[2].dmx_min == 20);
+    CHECK(r[2].dmx_max == 119);
+    CHECK(r[2].phys_from == 1.0f);
+    CHECK(r[2].phys_to == 25.0f);
+    CHECK(r[3].type == (int)RT::RampUp);
+    CHECK(r[4].type == (int)RT::Random);
+    // no rate given: a sensible one rather than GDTF's 0..1 Hz default
+    CHECK(r[4].phys_from == 1.0f);
+    CHECK(r[4].phys_to == 20.0f);
+    // the open range holds the shutter open
+    CHECK(sh->GetShutterOnValue() == 10);
+    CHECK(sh->GetOpenValue() == 10);
+    CHECK(sh->GetStrobeValue(25.0f) == 119);
+    delete m;
+}
+
+TEST_CASE("GDTF shutter Open and Closed channel sets become ranges", "[models2][gdtf]") {
+    using RT = DmxShutterAbility::RangeType;
+    Gdtf g;
+    std::string sets = Set("Closed", "0/1") + Set("Open", "128/1");
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Shutter1", Func("Shutter1", "Shutter", "0/1", "", "", sets))))));
+    Model* m = Convert(g);
+    const auto& r = dynamic_cast<DmxModel*>(m)->GetShutterAbility()->GetRanges();
+    REQUIRE(r.size() == 2);
+    CHECK(r[0].type == (int)RT::Closed);
+    CHECK(r[0].dmx_max == 127);
+    CHECK(r[1].type == (int)RT::Open);
+    CHECK(r[1].dmx_min == 128);
+    CHECK(r[1].dmx_max == 255);
+    delete m;
+}
+
+TEST_CASE("GDTF shutter channel without functions keeps the plain threshold", "[models2][gdtf]") {
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Shutter1")))));
+    Model* m = Convert(g);
+    auto* sh = dynamic_cast<DmxModel*>(m)->GetShutterAbility();
+    CHECK(sh->GetShutterChannel() == 2);
+    CHECK(sh->GetRanges().empty());
+    delete m;
+}
+
+TEST_CASE("GDTF dimmer, zoom, iris, focus and frost are mapped", "[models2][gdtf]") {
+    using F = DmxOpticsAbility::Feature;
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + Chan("3", "Dimmer") +
+                                         Chan("4,5", "Zoom", Func("Zoom", "Zoom", "0/2", "5", "45")) +
+                                         Chan("6", "Iris", Func("Iris", "Iris", "0/1") + Func("IrisPulseClose", "Pulse", "200/1")) +
+                                         Chan("7", "Focus1") + Chan("8", "Frost1") + Chan("9", "Focus2")))));
+    Model* m = Convert(g);
+    auto* dmx = dynamic_cast<DmxModel*>(m);
+    REQUIRE(dmx->HasDimmerAbility());
+    CHECK(dmx->GetDimmerAbility()->GetDimmerChannel() == 3);
+    REQUIRE(dmx->HasOpticsAbility());
+    auto* o = dmx->GetOpticsAbility();
+    CHECK(o->Get(F::Zoom).coarse == 4);
+    CHECK(o->Get(F::Zoom).fine == 5);
+    CHECK(o->Get(F::Zoom).phys_from == 5.0f);
+    CHECK(o->Get(F::Zoom).phys_to == 45.0f);
+    // the iris travel stops where its pulse function starts
+    CHECK(o->Get(F::Iris).coarse == 6);
+    CHECK(o->Get(F::Iris).dmx_max == 199);
+    CHECK(o->Get(F::Iris).phys_from == 100.0f);
+    // the first focus wins
+    CHECK(o->Get(F::Focus).coarse == 7);
+    CHECK(o->Get(F::Frost).coarse == 8);
+    CHECK(m->GetNodeNames() == "Pan,Tilt,Dimmer,Zoom-1,Zoom-2,Iris,Focus1,Frost1,Focus2");
+    delete m;
+}
+
+// --- gobo wheels ---------------------------------------------------------------
+
+namespace {
+
+std::string WrapWheels(const std::string& modes, const std::string& wheels) {
+    return "<GDTF DataVersion=\"1.1\"><FixtureType Name=\"Spot 1/2\"><Wheels>" + wheels + "</Wheels><DMXModes>" + modes + "</DMXModes></FixtureType></GDTF>";
+}
+
+std::string SlotSet(int index, const std::string& from, const std::string& extra = "") {
+    return "<ChannelSet DMXFrom=\"" + from + "\" WheelSlotIndex=\"" + std::to_string(index) + "\" " + extra + "/>";
+}
+
+// Gobo1: Open, Dots (media dots), Star (no media); shaking Dots and Star at 1-10 Hz.
+const std::string kGoboWheel =
+    "<Wheel Name=\"Gobo1\"><Slot Name=\"Open\"/><Slot Name=\"Dots\" MediaFileName=\"dots\"/><Slot Name=\"Star\"/></Wheel>";
+
+std::string GoboChannel() {
+    return Chan("5", "Gobo1",
+                "<ChannelFunction Attribute=\"Gobo1\" Name=\"Select\" Wheel=\"Gobo1\" DMXFrom=\"0/1\">" +
+                    SlotSet(1, "0/1") + SlotSet(2, "10/1") + SlotSet(3, "20/1") +
+                "</ChannelFunction>"
+                "<ChannelFunction Attribute=\"Gobo1SelectShake\" Name=\"Shake\" Wheel=\"Gobo1\" DMXFrom=\"30/1\" PhysicalFrom=\"1\" PhysicalTo=\"10\">" +
+                    SlotSet(2, "30/1", "PhysicalFrom=\"1\" PhysicalTo=\"10\"") + SlotSet(3, "80/1", "PhysicalFrom=\"1\" PhysicalTo=\"10\"") +
+                "</ChannelFunction>"
+                "<ChannelFunction Attribute=\"Gobo1WheelSpin\" Name=\"Spin\" Wheel=\"Gobo1\" DMXFrom=\"130/1\"/>");
+}
+
+std::string GoboPosChannel() {
+    return Chan("6,7", "Gobo1Pos",
+                Func("Gobo1Pos", "Index", "0/2", "0", "360") +
+                Func("Gobo1PosRotate", "CW", "32768/2", "6", "360") +
+                Func("Gobo1PosRotate", "CCW", "49152/2", "-6", "-360"));
+}
+
+} // namespace
+
+TEST_CASE("GDTF wheels and slot channel sets are parsed", "[models2][gdtf][gobo]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + GoboChannel()), kGoboWheel)));
+    CHECK(g.data.fixtureName == "Spot 1/2");
+    REQUIRE(g.data.wheels.count("Gobo1") == 1);
+    const auto& slots = g.data.wheels["Gobo1"];
+    REQUIRE(slots.size() == 3);
+    CHECK(slots[1].name == "Dots");
+    CHECK(slots[1].mediaFileName == "dots");
+    const auto& fns = g.data.channels.back().functions;
+    REQUIRE(fns.size() == 3);
+    CHECK(fns[0].wheel == "Gobo1");
+    // unnamed sets that pick a wheel slot are kept for the function...
+    REQUIRE(fns[0].sets.size() == 3);
+    CHECK(fns[0].sets.front().wheelSlot == 1);
+    CHECK(fns[0].sets.back().low == 20);
+    CHECK(fns[0].sets.back().high == 29);
+    REQUIRE(fns[1].sets.size() == 2);
+    CHECK(fns[1].sets.front().hasPhysical);
+    CHECK(fns[1].sets.front().physicalTo == 10.0f);
+    // ...but not offered as states, which need names
+    CHECK(g.data.channels.back().values.empty());
+}
+
+TEST_CASE("GDTF gobo channels become a gobo wheel", "[models2][gdtf][gobo]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + GoboChannel() + GoboPosChannel()), kGoboWheel)));
+    // pretend the media was saved
+    g.data.wheels["Gobo1"][1].imagePath = "/show/gobos/dots.png";
+    Model* m = Convert(g);
+    auto* mh = dynamic_cast<DmxModel*>(m);
+    REQUIRE(mh->HasGoboAbility());
+    const auto& w = mh->GetGoboAbility()->GetWheel(0);
+    CHECK(w.channel == 5);
+    REQUIRE(w.slots.size() == 3);
+    CHECK(w.slots[0].name == "Open");
+    CHECK(w.slots[0].image == "builtin:Open");
+    CHECK(w.slots[1].image == "/show/gobos/dots.png");
+    CHECK(w.slots[1].dmx_min == 10);
+    CHECK(w.slots[1].dmx_max == 19);
+    // a slot without media gets a builtin stand-in
+    CHECK_FALSE(DmxGoboImages::BuiltinName(w.slots[2].image).empty());
+    CHECK_FALSE(DmxGoboImages::IsOpen(w.slots[2].image));
+    REQUIRE(w.shakes.size() == 2);
+    CHECK(w.shakes[0].index == 1);
+    CHECK(w.shakes[0].dmx_min == 30);
+    CHECK(w.shakes[0].dmx_max == 79);
+    CHECK(w.shakes[1].index == 2);
+    CHECK(w.shakes[1].phys_to == 10.0f);
+
+    CHECK(w.rotation_channel == 6);
+    CHECK(w.rotation_fine == 7);
+    REQUIRE(w.rotations.size() == 3);
+    CHECK(w.rotations[0].type == (int)DmxGoboWheel::RotationType::Index);
+    CHECK(w.rotations[0].dmx_max == 127);
+    CHECK(w.rotations[0].phys_to == 360.0f);
+    CHECK(w.rotations[1].type == (int)DmxGoboWheel::RotationType::Spin);
+    // degrees per second become rpm
+    CHECK(w.rotations[1].phys_from == Catch::Approx(1.0f));
+    CHECK(w.rotations[1].phys_to == Catch::Approx(60.0f));
+    CHECK(w.rotations[2].phys_to == Catch::Approx(-60.0f));
+    CHECK(w.rotations[2].dmx_min == 192);
+
+    // the effect can drive the imported wheel
+    const auto* ga = mh->GetGoboAbility();
+    CHECK(ga->SlotValue(0, ga->FindSlot(0, "Star"), 0.0f) == 24);
+    CHECK(ga->RotationValue(0, -60.0f) == 255);
+    CHECK(mh->GetNodeNames().find("Gobo1") != std::string::npos);
+    delete m;
+}
+
+TEST_CASE("GDTF wheel media are saved to the show folder", "[models2][gdtf][gobo]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", GoboChannel()),
+                               kGoboWheel + std::string("<Wheel Name=\"Gobo2\"><Slot Name=\"Logo\" MediaFileName=\"logo\"/></Wheel>"))));
+    TempDir show;
+    std::map<std::string, std::vector<uint8_t>> files;
+    files["dots.png"] = { 1, 2, 3 };
+    files["logo.svg"] = { 4, 5 };        // SVG gobos are drawn too
+    files["unused.png"] = { 6 };
+    int saved = XmlSerialize::ExtractGdtfWheelMedia(g.data, files, show.path.string());
+    CHECK(saved == 2);
+    const std::string& path = g.data.wheels["Gobo1"][1].imagePath;
+    REQUIRE_FALSE(path.empty());
+    // in a folder named for the fixture, with unsafe characters replaced
+    CHECK(std::filesystem::path(path).parent_path().filename().string() == "Spot 1_2");
+    CHECK(std::filesystem::path(path).filename().string() == "dots.png");
+    std::ifstream in(path, std::ios::binary);
+    std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(body == std::string("\x01\x02\x03", 3));
+    CHECK(std::filesystem::path(g.data.wheels["Gobo2"][0].imagePath).filename().string() == "logo.svg");
+    CHECK(g.data.wheels["Gobo1"][0].imagePath.empty());
+    // nowhere to put them: nothing saved
+    Gdtf g2;
+    REQUIRE(g2.Parse(WrapWheels(Mode("Std", GoboChannel()), kGoboWheel)));
+    CHECK(XmlSerialize::ExtractGdtfWheelMedia(g2.data, files, "") == 0);
+}
+
+// --- prism and colour wheels ---------------------------------------------------
+
+namespace {
+
+// Prism1: Open, a 3-facet prism listed facet by facet, and a linear prism
+// whose facet count is only in its name.
+const std::string kPrismWheel =
+    "<Wheel Name=\"Prism1\"><Slot Name=\"Open\"/>"
+    "<Slot Name=\"Round\"><Facet Color=\"0.3127,0.3290,100\"/><Facet/><Facet/></Slot>"
+    "<Slot Name=\"Linear 4-facet\"/></Wheel>";
+
+std::string PrismChannels() {
+    return Chan("8", "Prism1",
+                "<ChannelFunction Attribute=\"Prism1\" Name=\"Prism\" Wheel=\"Prism1\" DMXFrom=\"0/1\">" +
+                    SlotSet(1, "0/1") + SlotSet(2, "20/1") + SlotSet(3, "40/1") +
+                "</ChannelFunction>") +
+           Chan("9", "Prism1PosRotate",
+                Func("Prism1Pos", "Index", "0/1", "0", "360") +
+                Func("Prism1PosRotate", "CW", "128/1", "6", "360"));
+}
+
+// Color1: open (white), red, green, blue filters as CIE xyY.
+const std::string kColorWheel =
+    "<Wheel Name=\"Color1\"><Slot Name=\"Open\" Color=\"0.3127,0.3290,100\"/>"
+    "<Slot Name=\"Red\" Color=\"0.700,0.299,20\"/><Slot Name=\"Green\" Color=\"0.170,0.700,60\"/>"
+    "<Slot Name=\"Blue\" Color=\"0.140,0.050,10\"/></Wheel>";
+
+std::string ColorWheelChannel() {
+    return Chan("10", "Color1",
+                "<ChannelFunction Attribute=\"Color1\" Name=\"Select\" Wheel=\"Color1\" DMXFrom=\"0/1\">" +
+                    SlotSet(1, "0/1") + SlotSet(2, "10/1") + SlotSet(3, "20/1") + SlotSet(4, "30/1") + Set("Red/Green", "40/1") +
+                "</ChannelFunction>" +
+                Func("Color1WheelSpin", "Rainbow CW", "128/1", "6", "360") +
+                Func("Color1WheelSpin", "Rainbow CCW", "192/1", "-6", "-360"));
+}
+
+} // namespace
+
+TEST_CASE("GDTF prism wheels become a prism", "[models2][gdtf][prism]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + PrismChannels()), kPrismWheel)));
+    REQUIRE(g.data.wheels["Prism1"].size() == 3);
+    CHECK(g.data.wheels["Prism1"][1].facets == 3);
+    Model* m = Convert(g);
+    auto* mh = dynamic_cast<DmxModel*>(m);
+    REQUIRE(mh->HasPrismAbility());
+    const auto& p = mh->GetPrismAbility()->Get();
+    CHECK(p.channel == 8);
+    REQUIRE(p.slots.size() == 3);
+    CHECK(p.slots[0].facets == 0);
+    CHECK(p.slots[1].name == "Round");
+    CHECK(p.slots[1].facets == 3);
+    CHECK_FALSE(p.slots[1].linear);
+    CHECK(p.slots[1].dmx_min == 20);
+    CHECK(p.slots[1].dmx_max == 39);
+    CHECK(p.slots[2].facets == 4);
+    CHECK(p.slots[2].linear);
+    CHECK(p.rotation_channel == 9);
+    REQUIRE(p.rotations.size() == 2);
+    CHECK(p.rotations[0].type == (int)DmxRotationType::Index);
+    CHECK(p.rotations[1].type == (int)DmxRotationType::Spin);
+    CHECK(p.rotations[1].phys_to == Catch::Approx(60.0f));
+    // the effect can drive it
+    CHECK(mh->GetPrismAbility()->SlotValue(mh->GetPrismAbility()->FindSlot("Off")) == 9);
+    CHECK(mh->GetPrismAbility()->RotationValue(60.0f) == 255);
+    delete m;
+}
+
+TEST_CASE("GDTF colour wheel fixtures get a colour wheel", "[models2][gdtf][colorwheel]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + Chan("3", "Dimmer") + ColorWheelChannel()), kColorWheel)));
+    Model* m = Convert(g);
+    auto* mh = dynamic_cast<DmxModel*>(m);
+    auto* wheel = dynamic_cast<DmxColorAbilityWheel*>(mh->GetColorAbility());
+    REQUIRE(wheel != nullptr);
+    CHECK(wheel->GetWheelChannel() == 10);
+    const auto& colors = wheel->GetWheelColorSettings();
+    REQUIRE(colors.size() == 4);
+    // each colour sits in the middle of its slot's range
+    CHECK(colors[0].dmxValue == 4);
+    CHECK(colors[1].dmxValue == 14);
+    // the filters' chromaticity, at full brightness
+    CHECK(colors[0].color.red > 240);
+    CHECK(colors[0].color.green > 240);
+    CHECK(colors[0].color.blue > 240);
+    CHECK(colors[1].color.red == 255);
+    CHECK(colors[1].color.green < 60);
+    CHECK(colors[1].color.blue < 60);
+    CHECK(colors[2].color.green == 255);
+    CHECK(colors[2].color.red < 120);
+    CHECK(colors[3].color.blue == 255);
+    CHECK(colors[3].color.red < 120);
+    // a "Red/Green" set means the wheel stops between slots
+    CHECK(wheel->IsSplit());
+    REQUIRE(wheel->GetScrolls().size() == 2);
+    CHECK(wheel->GetScrolls()[0].dmx_min == 128);
+    CHECK(wheel->GetScrolls()[0].dmx_max == 191);
+    CHECK(wheel->GetScrolls()[0].phys_to == Catch::Approx(60.0f));
+    CHECK(wheel->GetScrolls()[1].phys_to == Catch::Approx(-60.0f));
+    CHECK(wheel->ScrollValue(-60.0f) == 255);
+    delete m;
+
+    // a fixture that mixes RGB keeps its RGB colour and ignores the wheel
+    Gdtf rgb;
+    REQUIRE(rgb.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "ColorAdd_R") + Chan("3", "ColorAdd_G") + ColorWheelChannel()), kColorWheel)));
+    Model* r = Convert(rgb);
+    CHECK(dynamic_cast<DmxColorAbilityWheel*>(dynamic_cast<DmxModel*>(r)->GetColorAbility()) == nullptr);
+    delete r;
+}
+
+TEST_CASE("GDTF facet offsets in a row make a linear prism", "[models2][gdtf][prism]") {
+    float x = 0.0f, y = 0.0f;
+    REQUIRE(XmlSerialize::FacetOffset("{1,0,-0.5}{0,1,0.25}{0,0,1}", x, y));
+    CHECK(x == Catch::Approx(-0.5f));
+    CHECK(y == Catch::Approx(0.25f));
+    // the translation in the last row instead
+    REQUIRE(XmlSerialize::FacetOffset("{1,0,0}{0,1,0}{0.2,-0.3,1}", x, y));
+    CHECK(x == Catch::Approx(0.2f));
+    CHECK(y == Catch::Approx(-0.3f));
+    CHECK_FALSE(XmlSerialize::FacetOffset("", x, y));
+    CHECK_FALSE(XmlSerialize::FacetOffset("{1,0}{0,1}", x, y));
+
+    CHECK(XmlSerialize::FacetOffsetsInLine({ { -0.3f, 0.0f }, { -0.1f, 0.0f }, { 0.1f, 0.01f }, { 0.3f, 0.0f } }));
+    CHECK(XmlSerialize::FacetOffsetsInLine({ { -0.2f, -0.2f }, { 0.0f, 0.0f }, { 0.2f, 0.2f } }));
+    CHECK_FALSE(XmlSerialize::FacetOffsetsInLine({ { 0.2f, 0.0f }, { -0.1f, 0.17f }, { -0.1f, -0.17f } }));
+    CHECK_FALSE(XmlSerialize::FacetOffsetsInLine({ { -0.2f, 0.0f }, { 0.2f, 0.0f } })); // two are always in a line
+    CHECK_FALSE(XmlSerialize::FacetOffsetsInLine({ { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f } }));
+
+    // a wheel whose slot names say nothing: the geometry decides
+    const std::string wheel =
+        "<Wheel Name=\"Prism1\"><Slot Name=\"Open\"/>"
+        "<Slot Name=\"A\"><Facet Rotation=\"{1,0,0.2}{0,1,0}{0,0,1}\"/><Facet Rotation=\"{1,0,-0.1}{0,1,0.17}{0,0,1}\"/><Facet Rotation=\"{1,0,-0.1}{0,1,-0.17}{0,0,1}\"/></Slot>"
+        "<Slot Name=\"B\"><Facet Rotation=\"{1,0,-0.3}{0,1,0}{0,0,1}\"/><Facet Rotation=\"{1,0,-0.1}{0,1,0}{0,0,1}\"/>"
+        "<Facet Rotation=\"{1,0,0.1}{0,1,0}{0,0,1}\"/><Facet Rotation=\"{1,0,0.3}{0,1,0}{0,0,1}\"/></Slot></Wheel>";
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + PrismChannels()), wheel)));
+    CHECK_FALSE(g.data.wheels["Prism1"][1].facetsInLine);
+    CHECK(g.data.wheels["Prism1"][2].facetsInLine);
+    Model* m = Convert(g);
+    const auto& p = dynamic_cast<DmxModel*>(m)->GetPrismAbility()->Get();
+    REQUIRE(p.slots.size() == 3);
+    CHECK(p.slots[1].facets == 3);
+    CHECK_FALSE(p.slots[1].linear);
+    CHECK(p.slots[2].facets == 4);
+    CHECK(p.slots[2].linear);
+    delete m;
+}
+
+TEST_CASE("GDTF three byte channels scale to the coarse byte", "[models2][gdtf]") {
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1,2,3", "Zoom", Func("Zoom", "Zoom", "0/3", "5", "45") + Func("ZoomModeSpot", "Spot", "8388608/3") + Func("ZoomModeFlood", "Flood", "192/1"))))));
+    const auto& fn = g.data.channels.front().functions;
+    REQUIRE(fn.size() == 3);
+    CHECK(fn[0].dmxFrom == 0);
+    CHECK(fn[0].dmxTo == 127);
+    CHECK(fn[1].dmxFrom == 128);
+    CHECK(fn[2].dmxFrom == 192);
+    // channel sets on a three byte channel keep three byte values
+    Gdtf g2;
+    REQUIRE(g2.Parse(Wrap(Mode("M", Chan("1,2,3", "Gobo1", Fn(Set("Low", "0/1") + Set("High", "128/1")))))));
+    const auto& v = g2.data.channels.front().values;
+    REQUIRE(v.size() == 2);
+    CHECK(v.back().low == (128 << 16));
+    CHECK(v.front().high == (128 << 16) - 1);
+}
+
+TEST_CASE("GDTF wheel media stay inside the gobo folder", "[models2][gdtf][gobo]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", GoboChannel()),
+                               kGoboWheel + std::string("<Wheel Name=\"Gobo2\"><Slot Name=\"Logo\" MediaFileName=\"logo\"/></Wheel>"))));
+    for (const std::string name : { "..", " . ", "...", "" }) {
+        g.data.fixtureName = name;
+        for (auto& [wheel, slots] : g.data.wheels) {
+            for (auto& slot : slots) {
+                slot.imagePath.clear();
+            }
+        }
+        TempDir show;
+        std::map<std::string, std::vector<uint8_t>> files;
+        files["dots.xml"] = { 1, 2, 3 }; // not an image: never written
+        files["logo.png"] = { 4, 5 };
+        CHECK(XmlSerialize::ExtractGdtfWheelMedia(g.data, files, show.path.string()) == 1);
+        CHECK(g.data.wheels["Gobo1"][1].imagePath.empty());
+        const std::filesystem::path out(g.data.wheels["Gobo2"][0].imagePath);
+        CHECK(out.parent_path() == show.path / "gobos" / "fixture");
+        CHECK_FALSE(std::filesystem::exists(show.path / "dots.xml"));
+        CHECK_FALSE(std::filesystem::exists(show.path / "logo.png"));
+        CHECK_FALSE(std::filesystem::exists(show.path / "gobos" / "logo.png"));
+    }
+    // a name with dots inside keeps them, but not at the ends
+    g.data.fixtureName = "..Spot v1.2..";
+    TempDir show;
+    std::map<std::string, std::vector<uint8_t>> files{ { "logo.png", { 4 } } };
+    CHECK(XmlSerialize::ExtractGdtfWheelMedia(g.data, files, show.path.string()) == 1);
+    CHECK(std::filesystem::path(g.data.wheels["Gobo2"][0].imagePath).parent_path().filename().string() == "Spot v1.2");
 }

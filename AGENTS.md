@@ -302,6 +302,12 @@ fallback. The 2×2 matrix (`XL_SERIAL` × `XL_NO_GPU_COMPUTE`) splits a diff int
 CPU-parallel vs GPU sources; serial+noGPU byte-identical ⇒ the scheduler/blend
 chain isn't involved.
 
+Automation pictures (`exportFrame` / `exportLayoutImage` / `exportClip`) are drawn
+by `OffscreenPreview` (`src-core/render/`) — the house preview's model drawing into
+an offscreen GPU surface (`src-core/graphics/xlOffscreenSurface.h`: Metal, Vulkan,
+or the desktop's OpenGL) — unless the request says `"renderer":"cpu"`.
+`XL_NO_GPU_PREVIEW=1` turns the GPU path off, so they fall back to CPU dots.
+
 **Doing render performance work?** Read
 [`plans/render-benchmarking.md`](plans/render-benchmarking.md) first — it is the
 full guide: every benchmarking/profiling/determinism env var with its real
