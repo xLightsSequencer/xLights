@@ -429,11 +429,12 @@ void SingleStrandEffect::RenderSingleStrandSkips(RenderBuffer &buffer, Effect *e
         x -= (Skips_BandSize + Skips_SkipSize) * colorcnt;
     }
 
-    if (buffer.needToInit) {
-        buffer.needToInit = false;
-        if (eff->IsBackgroundDisplayListEnabled() && buffer.perModelIndex == 0) {
-            std::lock_guard<std::recursive_mutex> lock(eff->GetBackgroundDisplayList().lock);
-            int rects = (Skips_SkipSize + Skips_BandSize) * (buffer.curEffEndPer - buffer.curEffStartPer + 1);
+    const bool init = buffer.needToInit;
+    buffer.needToInit = false;
+    if (eff->IsBackgroundDisplayListEnabled() && buffer.perModelIndex == 0) {
+        std::lock_guard<std::recursive_mutex> lock(eff->GetBackgroundDisplayList().lock);
+        size_t rects = (size_t)(Skips_SkipSize + Skips_BandSize) * (buffer.curEffEndPer - buffer.curEffStartPer + 1);
+        if (init || eff->GetBackgroundDisplayList().size() < rects * 6) {
             eff->GetBackgroundDisplayList().resize(rects * 6);
         }
     }

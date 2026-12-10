@@ -477,6 +477,17 @@ public:
     const Element* GetDimmerTimingTrack() const override;
 
 private:
+    // Beam tab (zoom, iris, focus, frost, strobe). Built in code, outside the wxSmith block.
+    void CreateBeamPanel();
+    void UpdateBeamSettings();
+    void ResetBeamControls();
+    void OnCheckBox_MHBeamClick(wxCommandEvent& event);
+    void OnComboBox_MHGobo(wxCommandEvent& event);
+    // fills the gobo slot choices from the moving heads in `model`
+    void UpdateGoboChoices(const Model* model);
+    static bool IsBeamControlName(const wxString& name);
+    wxScrolledWindow* PanelBeam = nullptr;
+
     bool canContinuePath() const;
     void OnCharHook(wxKeyEvent& event);
     void UpdatePathBehindWarning();

@@ -1760,6 +1760,62 @@ bool xlMetalGraphicsContext::supportsProcedural(xlProceduralKind kind) const {
     return kind == xlProceduralKind::Flame || kind == xlProceduralKind::Fireball || kind == xlProceduralKind::Vapor;
 }
 
+// Translucent things that overlap themselves are depth-tested so solid things hide them,
+// but must not write depth, or a nearly transparent edge would cut a slit in whatever
+// is drawn behind it.
+static id<MTLDepthStencilState> DepthTestNoWriteState(id<MTLDevice> dev) {
+    static id<MTLDevice> noWriteDevice = nil;
+    static id<MTLDepthStencilState> noWriteState = nil;
+    if (noWriteState == nil || noWriteDevice != dev) {
+        MTLDepthStencilDescriptor* d = [MTLDepthStencilDescriptor new];
+        d.depthCompareFunction = MTLCompareFunctionLessEqual;
+        d.depthWriteEnabled = NO;
+        noWriteState = [dev newDepthStencilStateWithDescriptor:d];
+        noWriteDevice = dev;
+    }
+    return noWriteState;
+}
+
+xlGraphicsContext* xlMetalGraphicsContext::drawAdditiveTriangles(xlVertexColorAccumulator *vac, int start, int count) {
+    if (vac == nullptr || vac->getCount() == 0) {
+        return this;
+    }
+    int c = count < 0 ? (int)vac->getCount() - start : count;
+    if (c <= 0) {
+        return this;
+    }
+    if (frameData.renderType != RenderTypeNormal) {
+        frameData.renderType = RenderTypeNormal;
+        frameDataChanged = true;
+    }
+    // The pipeline name selects additive blend factors in the device manager.
+    const bool wasBlending = blending;
+    blending = true;
+    const bool ok = setPipelineState("multiColorAdditiveProgram", "multiColorVertexShader", "colorFragmentShader");
+    blending = wasBlending;
+    if (!ok) {
+        return this;
+    }
+    xlMetalVertexColorAccumulator *mva = (xlMetalVertexColorAccumulator*)vac;
+    if (vac != lastAccumulator || !mva->finalized) {
+        lastAccumulator = vac;
+        mva->SetBufferBytes(delegate->getMTLDevice(), encoder, BufferIndexMeshPositions, BufferIndexMeshColors);
+    }
+    if (frameDataChanged) {
+        [encoder setVertexBytes:&frameData  length:sizeof(frameData) atIndex:BufferIndexFrameData];
+        frameDataChanged = false;
+    }
+    const bool depth = canvas->RequiresDepthBuffer();
+    if (depth) {
+        [encoder setDepthStencilState:DepthTestNoWriteState(delegate->getMTLDevice())];
+    }
+    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:start vertexCount:c];
+    if (depth) {
+        [encoder setDepthStencilState:delegate->getDepthStencilStateLE()];
+    }
+    return this;
+}
+
 xlGraphicsContext* xlMetalGraphicsContext::drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start, int count) {
     if (vac == nullptr || vac->getCount() == 0 || !supportsProcedural(kind)) {
         return this;
@@ -1791,22 +1847,10 @@ xlGraphicsContext* xlMetalGraphicsContext::drawProcedural(xlProceduralKind kind,
     pd.intensity = params.intensity;
     pd.aspect = params.aspect;
     [encoder setFragmentBytes:&pd length:sizeof(pd) atIndex:FragmentBufferIndexProcedural];
-    // Procedural effects are translucent and overlap themselves (crossed
-    // quads): test depth so solid things hide them, but do not write it, or
-    // a nearly transparent edge would cut a slit in whatever is drawn behind.
+    // Procedural effects are crossed translucent quads that overlap themselves.
     const bool depth = canvas->RequiresDepthBuffer();
     if (depth) {
-        static id<MTLDevice> noWriteDevice = nil;
-        static id<MTLDepthStencilState> noWriteState = nil;
-        id<MTLDevice> dev = delegate->getMTLDevice();
-        if (noWriteState == nil || noWriteDevice != dev) {
-            MTLDepthStencilDescriptor* d = [MTLDepthStencilDescriptor new];
-            d.depthCompareFunction = MTLCompareFunctionLessEqual;
-            d.depthWriteEnabled = NO;
-            noWriteState = [dev newDepthStencilStateWithDescriptor:d];
-            noWriteDevice = dev;
-        }
-        [encoder setDepthStencilState:noWriteState];
+        [encoder setDepthStencilState:DepthTestNoWriteState(delegate->getMTLDevice())];
     }
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:start vertexCount:c];
     if (depth) {

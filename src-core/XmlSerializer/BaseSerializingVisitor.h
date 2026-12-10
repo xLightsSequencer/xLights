@@ -33,6 +33,9 @@ class DmxColorAbilityCMY;
 class DmxColorAbilityRGB;
 class DmxColorAbilityWheel;
 class DmxDimmerAbility;
+class DmxOpticsAbility;
+class DmxGoboAbility;
+class DmxPrismAbility;
 class DmxImage;
 class DmxFloodArea;
 class DmxFloodlight;
@@ -194,6 +197,9 @@ protected:
     void AddPresetAbilityAttributes(const DmxPresetAbility* presets, AttrCollector& attrs);
     void AddShutterAbilityAttributes(const DmxShutterAbility* shutter, AttrCollector& attrs);
     void AddDimmerAbilityAttributes(const DmxDimmerAbility* dimmer, AttrCollector& attrs);
+    void AddOpticsAbilityAttributes(const DmxOpticsAbility* optics, AttrCollector& attrs);
+    void AddGoboAbilityAttributes(const DmxGoboAbility* gobo, AttrCollector& attrs);
+    void AddPrismAbilityAttributes(const DmxPrismAbility* prism, AttrCollector& attrs);
     void AddDmxModelAttributes(const DmxModel& dmx_model, AttrCollector& attrs);
     void AddDmxEmitterAttributes(const DmxEmitter& model, AttrCollector& attrs);
     // Note: AddDmxMovingHeadCommAttributes collects ONLY parent-level attributes.
