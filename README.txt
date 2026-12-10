@@ -54,6 +54,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  equal to Nodes/String) drew nothing in the layout and house previews
     -bug (ryanbuzzanca)          Typing "nan" as a dimming curve gamma (or loading a layout that has
                                  it) no longer crashes xLights; it is treated as a gamma of 1.0
+    -bug (ryanbuzzanca)          Model groups using Horizontal or Vertical Stack - Scaled with an inactive
+                                 member squeezed the other models and left the end of the buffer unlit
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
