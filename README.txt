@@ -38,6 +38,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  skips the rest of the files when one of them can't be opened
     -bug (ryanbuzzanca)          Controller discovery could lose a DDP controller's description or channel count
                                  when several controllers answered at once
+    -bug (ryanbuzzanca)          Turning on effect grid icon backgrounds while a Single Strand effect in
+                                 Skips mode was rendering could crash xLights
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
