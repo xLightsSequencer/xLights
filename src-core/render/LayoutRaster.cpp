@@ -22,7 +22,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
+#include <utility>
 
 namespace {
 
@@ -153,6 +155,67 @@ std::vector<xlColor> ModelFrameColours(Model& model, const SequenceData& data, i
     return out;
 }
 
+namespace {
+
+using Pt = std::pair<float, float>;
+
+// An implicit 2D k-d tree: each range's middle element splits it on x (even
+// depths) or y (odd).
+void BuildKd(std::vector<Pt>& pts, size_t lo, size_t hi, int depth) {
+    if (hi - lo < 2) return;
+    const size_t mid = lo + (hi - lo) / 2;
+    std::nth_element(pts.begin() + lo, pts.begin() + mid, pts.begin() + hi, [depth](const Pt& a, const Pt& b) {
+        return (depth & 1) ? a.second < b.second : a.first < b.first;
+    });
+    BuildKd(pts, lo, mid, depth + 1);
+    BuildKd(pts, mid + 1, hi, depth + 1);
+}
+
+// Smallest squared distance from q to a point other than q itself.
+void NearestKd(const std::vector<Pt>& pts, size_t lo, size_t hi, int depth, const Pt& q, double& best) {
+    if (lo >= hi) return;
+    const size_t mid = lo + (hi - lo) / 2;
+    const Pt& p = pts[mid];
+    const double dx = p.first - q.first, dy = p.second - q.second;
+    const double d2 = dx * dx + dy * dy;
+    if (d2 > 0 && d2 < best) best = d2;
+    const double split = (depth & 1) ? q.second - p.second : q.first - p.first;
+    if (split < 0) {
+        NearestKd(pts, lo, mid, depth + 1, q, best);
+        if (split * split < best) NearestKd(pts, mid + 1, hi, depth + 1, q, best);
+    } else {
+        NearestKd(pts, mid + 1, hi, depth + 1, q, best);
+        if (split * split < best) NearestKd(pts, lo, mid, depth + 1, q, best);
+    }
+}
+
+} // namespace
+
+int LayoutDotDiameter(std::vector<std::pair<float, float>> pts) {
+    // Lights sharing one spot (several per node, or stacked nodes) aren't spacing.
+    std::sort(pts.begin(), pts.end());
+    pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
+    const size_t n = pts.size();
+    if (n < 2) return 1;
+
+    // The median distance to the nearest neighbour, over a sample of the lights.
+    constexpr size_t kSamples = 2048;
+    const size_t stride = std::max<size_t>(1, n / kSamples);
+    std::vector<Pt> queries;
+    for (size_t i = 0; i < n; i += stride) queries.push_back(pts[i]);
+    BuildKd(pts, 0, n, 0);
+    std::vector<double> nearest;
+    nearest.reserve(queries.size());
+    for (const Pt& q : queries) {
+        double best = std::numeric_limits<double>::max();
+        NearestKd(pts, 0, n, 0, q, best);
+        nearest.push_back(std::sqrt(best));
+    }
+    auto mid = nearest.begin() + nearest.size() / 2;
+    std::nth_element(nearest.begin(), mid, nearest.end());
+    return std::clamp((int)std::lround(*mid * 0.7), 1, 12);
+}
+
 LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& o) :
     _impl(std::make_unique<Impl>()) {
     std::vector<Model*> chosen = ChosenModels(mm, o);
@@ -280,24 +343,19 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         ModelSpots ms;
         ms.model = world[i].model;
         ms.colour = ModelColour(i);
-        float x0 = kBig, y0 = kBig, x1 = -kBig, y1 = -kBig;
         for (const RawSpot& s : raw[i]) {
             if (!s.visible) continue;
             const float px = offX + (s.x - rx0) * scaleX;
             const float py = offY + (ry1 - s.y) * scaleY; // y up
             ms.spots.push_back({ px, py, s.node });
-            x0 = std::min(x0, px), x1 = std::max(x1, px);
-            y0 = std::min(y0, py), y1 = std::max(y1, py);
         }
-        // Dot size from the spacing of its own lights in the picture (a dense
-        // prop gets small dots, a sparse one bigger), unless pointSize.
         if (o.pointSize > 0) {
             ms.diameter = o.pointSize;
-        } else if (!ms.spots.empty()) {
-            const double w = x1 - x0, h = y1 - y0;
-            const double n = (double)ms.spots.size();
-            const double spacing = std::max(std::sqrt(w * h / n), std::max(w, h) / n);
-            ms.diameter = std::clamp((int)std::lround(spacing * 0.7), 1, 12);
+        } else {
+            std::vector<std::pair<float, float>> pts;
+            pts.reserve(ms.spots.size());
+            for (const Spot& s : ms.spots) pts.emplace_back(s.x, s.y);
+            ms.diameter = LayoutDotDiameter(std::move(pts));
         }
         _impl->models.push_back(std::move(ms));
     }

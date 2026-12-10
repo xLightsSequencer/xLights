@@ -1,5 +1,6 @@
 #include "test_seq_automation_common.h"
 
+#include "render/LayoutRaster.h"
 #include "render/SequenceData.h"
 #include "render/ViewpointMgr.h"
 
@@ -9,6 +10,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cmath>
 #include <fstream>
 #include <memory>
 #include <set>
@@ -429,6 +432,55 @@ TEST_CASE("Render: sizes, dot size, times and clip length are bounded", "[automa
     // A dot may be at most half the width: 64 pixel dots on a 16 pixel picture are all overdraw.
     CHECK(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "width", 16 }, { "pointSize", 64 } }).code == 400);
     CHECK(f.Run("exportLayoutImage", { { "preview", "All Models" }, { "width", 128 }, { "pointSize", 64 } }).code == 200);
+}
+
+TEST_CASE("Render: default dot size follows the lights' spacing, not their bounding box", "[automation][render]") {
+    using Pts = std::vector<std::pair<float, float>>;
+    // A "^" roofline: 50 lights over two 285 pixel slopes, about 11.6 pixels
+    // apart, in a 448x176 box. The box's area would suggest ~40 pixels.
+    Pts roof;
+    for (int i = 0; i < 50; ++i) {
+        const float t = i / 49.0f;
+        roof.emplace_back(448.0f * t, t < 0.5f ? 176.0f * (1.0f - 2.0f * t) : 176.0f * (2.0f * t - 1.0f));
+    }
+    CHECK(LayoutDotDiameter(roof) == 8);
+
+    // Icicles on a roof pitch: drops 9 pixels apart stepping down a slope,
+    // each 6 lights 2 pixels apart.
+    Pts icicles;
+    for (int d = 0; d < 25; ++d) {
+        for (int k = 0; k < 6; ++k) icicles.emplace_back(9.0f * d, 7.0f * d + 2.0f * k);
+    }
+    CHECK(LayoutDotDiameter(icicles) == 1);
+
+    // An even grid is sized as before: 10 pixels apart gives 7.
+    Pts grid;
+    for (int y = 0; y < 20; ++y) {
+        for (int x = 0; x < 20; ++x) grid.emplace_back(10.0f * x, 10.0f * y);
+    }
+    CHECK(LayoutDotDiameter(grid) == 7);
+    Pts doubled = grid; // several lights on one spot aren't spacing
+    doubled.insert(doubled.end(), grid.begin(), grid.end());
+    CHECK(LayoutDotDiameter(doubled) == 7);
+
+    // Sparse props are capped; nothing to measure gives a single pixel.
+    CHECK(LayoutDotDiameter({ { 0.0f, 0.0f }, { 500.0f, 300.0f } }) == 12);
+    CHECK(LayoutDotDiameter({ { 5.0f, 5.0f } }) == 1);
+    CHECK(LayoutDotDiameter({ { 5.0f, 5.0f }, { 5.0f, 5.0f } }) == 1);
+    CHECK(LayoutDotDiameter({}) == 1);
+
+    // A big dense prop, and a cluster with one far-off light, stay quick.
+    Pts dense;
+    for (int y = 0; y < 400; ++y) {
+        for (int x = 0; x < 400; ++x) dense.emplace_back(x * 1.5f, y * 1.5f);
+    }
+    Pts cluster;
+    for (int i = 0; i < 100000; ++i) cluster.emplace_back(std::fmod(i * 0.618f, 3.0f), std::fmod(i * 0.414f, 3.0f));
+    cluster.emplace_back(4000.0f, 4000.0f);
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(LayoutDotDiameter(dense) == 1);
+    CHECK(LayoutDotDiameter(cluster) == 1);
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(2));
 }
 
 TEST_CASE("Render: drawing work is bounded, not just the output size", "[automation][render]") {

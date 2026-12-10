@@ -27,6 +27,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  is kept instead of rewritten as a full path, a show without presets
                                  no longer "migrates" them, and a base show folder merge that changes
                                  nothing no longer counts as a change (#7505)
+    -bug (dkulp)                 Automation exportFrame / exportClip: the default dot size now follows
+                                 the real spacing of a model's lights, so angled models (icicles on a
+                                 roof pitch, "^" rooflines) are no longer drawn as overlapping blobs (#7507)
     -enh (dkulp)                 DMX Servo / Servo 3D: a Per Servo buffer style, and one slot per servo
                                  in model groups, so pixel effects (Bars, Wave, chases) move servo props;
                                  servos can be pneumatic cylinders (single or double acting) with extend

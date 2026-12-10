@@ -21,6 +21,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../utils/Color.h"
@@ -102,6 +103,12 @@ struct LayoutRasterResult {
 // One picture: a frame of `data` (or the plain layout without data).
 LayoutRasterResult RasterizeLayout(ModelManager& models, const LayoutRasterOptions& options, const SequenceData* data = nullptr,
                                    int frame = -1);
+
+// A model's default dot diameter in pixels (1 to 12) from where its lights
+// fall in the picture: 0.7 of the median distance from a light to its nearest
+// neighbour, so a model drawn along a diagonal or a "^" (whose bounding box is
+// mostly empty) gets dots that keep its lights apart.
+int LayoutDotDiameter(std::vector<std::pair<float, float>> points);
 
 // The colour of every light of `model` in `frame` (sets the model's node
 // colours from the frame, as the preview does). Main thread.
