@@ -230,6 +230,9 @@ TEST_CASE("A gobo image file is looked at again after it changes", "[dmx][gobo]"
     const std::string white = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#FFFFFF\"/></svg>";
     const std::string black = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#000000\"/></svg>";
     const std::string path = (dir.path / "late.svg").string();
+    // with no show folder yet (a fresh process), as the first lookup sets one
+    const std::string before = FileUtils::GetFixFileShowDir();
+    FileUtils::SetFixFileShowDir("");
     DmxGoboImages::ClearCache();
     DmxGoboImages::SetRecheckInterval(std::chrono::hours(1));
     // a file that isn't there yet (still downloading, say) is remembered as missing...
@@ -249,6 +252,7 @@ TEST_CASE("A gobo image file is looked at again after it changes", "[dmx][gobo]"
     auto img2 = DmxGoboImages::Get(path);
     REQUIRE(img2 != nullptr);
     CHECK(DmxGoboImages::SampleAlpha(*img2, 0.5f, 0.5f) == Approx(0.0f));
+    FileUtils::SetFixFileShowDir(before);
     DmxGoboImages::SetRecheckInterval(std::chrono::milliseconds(2000));
     DmxGoboImages::ClearCache();
 }

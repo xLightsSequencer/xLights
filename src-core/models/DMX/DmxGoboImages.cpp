@@ -293,8 +293,9 @@ std::shared_ptr<const xlImage> Get(const std::string& image)
     }
     CacheEntry entry;
     entry.checked = now;
-    entry.showDir = showDir;
     entry.resolved = FileUtils::FixFile("", image);
+    // FixFile adopts a show folder when none is set yet, so read it after
+    entry.showDir = FileUtils::GetFixFileShowDir();
     if (!entry.resolved.empty()) {
         ObtainAccessToURL(entry.resolved);
         if (FileExists(entry.resolved)) {
