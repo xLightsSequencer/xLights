@@ -19503,6 +19503,13 @@ public:
                               @"output upload.";
         return result;
     }
+    // Several vendor uploaders read GetFirstOutput() unchecked; a "Player
+    // Only" controller has no outputs at all.
+    if (c->GetFirstOutput() == nullptr) {
+        result[@"message"] = @"This controller has no outputs to upload. "
+                              @"Set its protocol first.";
+        return result;
+    }
     std::string ip = c->GetResolvedIP(true);
     if (ip.empty() || ip == "MULTICAST") {
         result[@"message"] = @"This controller's IP isn't set (or is "

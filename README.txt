@@ -124,6 +124,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the models list stay always visible
     -bug (dkulp)                 Windows installer: the setup program it unpacks while running, and the
                                  uninstaller, are now signed so Smart App Control no longer blocks them
+    -bug (dkulp)                 Color curve dialog: loading a color curve file that can't be read no longer
+                                 crashes
+    -bug (dkulp)                 Uploading to a controller whose protocol is Player Only reports that it has
+                                 no outputs instead of crashing
 
 2026.22  December 8, 2026
 

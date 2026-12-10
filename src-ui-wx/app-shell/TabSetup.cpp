@@ -1910,6 +1910,14 @@ bool xLightsFrame::UploadInputToController(Controller* controller, wxString &mes
     
     if (controller == nullptr) return res;
 
+    // Several vendor uploaders read GetFirstOutput() unchecked; a "Player Only"
+    // controller has no outputs at all.
+    if (controller->GetFirstOutput() == nullptr) {
+        message = "Controller " + controller->GetName() + " has no outputs to upload. Set its protocol first.";
+        SetStatusText(message);
+        return res;
+    }
+
     auto caps = GetControllerCaps(controller->GetName());
     if (caps != nullptr) {
         SetStatusText("Uploading inputs to controller.");
@@ -1999,6 +2007,14 @@ bool xLightsFrame::UploadOutputToController(Controller* controller, wxString& me
 
     
     if (controller == nullptr) return res;
+
+    // Several vendor uploaders read GetFirstOutput() unchecked; a "Player Only"
+    // controller has no outputs at all.
+    if (controller->GetFirstOutput() == nullptr) {
+        message = "Controller " + controller->GetName() + " has no outputs to upload. Set its protocol first.";
+        SetStatusText(message);
+        return res;
+    }
 
     auto caps = GetControllerCaps(controller->GetName());
     if (caps != nullptr) {

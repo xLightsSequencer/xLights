@@ -247,11 +247,17 @@ TEST_CASE("ColorCurve LoadXCC with a missing or wrong file leaves an inactive cu
     a.LoadXCC(td.File("missing.xcc"));
     CHECK_FALSE(a.IsActive());
     CHECK(a.GetId() == "ID_KEEP");
+    // The colour curve dialog repaints the curve after a failed load, so it
+    // must still have a point to sample.
+    REQUIRE(a.GetPointCount() == 1);
+    CheckColor(a.GetValueAt(0.25f), 0, 0, 0, 0);
 
     auto f = td.Write("bad.xcc", "<other data=\"x\"/>");
     ColorCurve b("ID_KEEP", "Gradient", xlBLACK);
     b.LoadXCC(f);
     CHECK_FALSE(b.IsActive());
+    REQUIRE(b.GetPointCount() == 1);
+    CheckColor(b.GetValueAt(0.25f), 0, 0, 0, 0);
 }
 
 TEST_CASE("ColorCurve GetColorCurveFolder creates the folder", "[curves][colorcurve]") {
