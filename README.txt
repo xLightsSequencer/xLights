@@ -50,6 +50,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  AI auto-map reply missing a model name, or an OpenAI-compatible/Gemini
                                  reply in an unexpected format could crash xLights; these now give a
                                  partial result or an error
+    -bug (ryanbuzzanca)          A Sphere model with one node per strand (Nodes/String 1, or Strands/String
+                                 equal to Nodes/String) drew nothing in the layout and house previews
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)

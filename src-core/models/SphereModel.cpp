@@ -69,7 +69,12 @@ void SphereModel::SetSphereCoord() {
     //    (int)toDegrees(HStartAngle), (float)toDegrees(HAngleIncr), BufferWi);
 
     double VStartAngle = toRadians(_startLatitude-90);
-    double VAngleIncr = (toRadians(-1 * _startLatitude) + toRadians(_endLatitude)) / (BufferHt-1);
+    double VAngleIncr = 0.0;
+    if (BufferHt > 1) {
+        VAngleIncr = (toRadians(-1 * _startLatitude) + toRadians(_endLatitude)) / (BufferHt-1);
+    } else {
+        VStartAngle = toRadians((_startLatitude + _endLatitude) / 2.0 - 90);
+    }
 
     //spdlog::debug("Vertical Start {}: +{} x {}",
     //    (int)toDegrees(VStartAngle), (float)toDegrees(VAngleIncr), BufferHt);
