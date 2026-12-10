@@ -104,6 +104,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (scott)                 Batch render flags sequences with missing referenced files or
                                  relocated media as they render, shown in a new Issues column in
                                  the render progress window
+    -enh (scott)                 Batch Render dialog: "Check for Missing/Relocated Files" option (on by
+                                 default, remembered) to skip the per-sequence referenced file check,
+                                 which can be slow on network or cloud show folders
     -enh (scott)                 Model Group panel: layout/camera/grid size/preview/center offset
                                  settings moved under a collapsible "More Settings" section
                                  (remembered between sessions); the "Show ..." filter checkboxes for

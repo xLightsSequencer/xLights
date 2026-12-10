@@ -2161,6 +2161,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     if (origFilenames.IsEmpty()) {
         _lowDefinitionRender = _saveLowDefinitionRender;
         _renderMode = false;
+        _batchRenderValidateAssets = true;
         EnableSequenceControls(true);
         spdlog::debug("Batch render done.");
         _batchRenderShowProgress = false;
@@ -2198,6 +2199,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         spdlog::debug("Batch render cancelled.");
         _lowDefinitionRender = _saveLowDefinitionRender;
         _renderMode = false;
+        _batchRenderValidateAssets = true;
         EnableSequenceControls(true);
         if (_batchRenderStarted) {
             FinishBatchRenderDialog(true);
