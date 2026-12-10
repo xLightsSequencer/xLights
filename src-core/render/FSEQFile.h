@@ -95,6 +95,11 @@ public:
 
     //For writing to the fseq file
     virtual void enableMinorVersionFeatures(uint8_t ver) {}
+    // The caller promises every frame passed to addFrame stays valid and
+    // unchanged until finalize() returns, so a writer may read it later (e.g.
+    // gather and compress whole blocks on worker threads) instead of copying
+    // each frame as it arrives.
+    virtual void setFrameDataStable(bool stable) {}
     virtual void initializeFromFSEQ(const FSEQFile& fseq);
     virtual void writeHeader() = 0;
     virtual void addFrame(uint32_t frame,
@@ -209,6 +214,10 @@ public:
 
     virtual uint32_t getMaxChannel() const override;
 
+    virtual void setFrameDataStable(bool stable) override {
+        m_frameDataStable = stable;
+    }
+
     virtual void enableMinorVersionFeatures(uint8_t ver) override {
         m_seqVersionMinor = ver;
         if (ver == 0) {
@@ -235,6 +244,7 @@ public:
     std::vector<std::pair<uint32_t, uint64_t>> m_frameOffsets;
     uint32_t m_dataBlockSize;
     bool m_allowExtendedBlocks;
+    bool m_frameDataStable = false;
 private:
 
     void createHandler();
