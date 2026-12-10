@@ -358,7 +358,8 @@ void SequenceFile::ProcessElevenLabsTimingFiles(const std::vector<std::string>& 
 
             std::ifstream f(next_file);
             if (!f.is_open()) {
-                return;
+                spdlog::warn("Could not open timing file {}", nf);
+                continue;
             }
 
             std::string filename = next_file.stem().string();

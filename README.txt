@@ -34,6 +34,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 GDTF import: states on 16 bit channels got invalid colours
     -bug (ryanbuzzanca)          On macOS, saving an import mapping after loading one put the whole file path in the
                                  Save dialog's name field
+    -bug (ryanbuzzanca)          Importing several ElevenLabs .json timing files at once no longer
+                                 skips the rest of the files when one of them can't be opened
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
