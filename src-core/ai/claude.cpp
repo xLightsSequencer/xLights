@@ -232,10 +232,14 @@ aiBase::AIColorPalette claude::GenerateColorPalette(const std::string& prompt) c
                 ret.description = color_root["description"].get<std::string>();
             }
             for (const auto& color : color_root["colors"]) {
+                std::string hex = color.value("hex_code", std::string());
+                if (hex.empty()) {
+                    continue;
+                }
                 ret.colors.push_back(aiBase::AIColor());
-                ret.colors.back().hexValue = color["hex_code"].get<std::string>();
-                ret.colors.back().description = color["usage_notes"].get<std::string>();
-                ret.colors.back().name = color["name"].get<std::string>();
+                ret.colors.back().hexValue = hex;
+                ret.colors.back().description = color.value("usage_notes", std::string());
+                ret.colors.back().name = color.value("name", std::string());
             }
             return ret;
         }
@@ -383,8 +387,8 @@ aiBase::AIModelMappingResult claude::GenerateModelMapping(
         }
 
         for (const auto& mapping : mappingsArr) {
-            std::string targetModel = mapping["targetModel"].get<std::string>();
-            std::string sourceModel = mapping["sourceModel"].get<std::string>();
+            std::string targetModel = mapping.value("targetModel", std::string());
+            std::string sourceModel = mapping.value("sourceModel", std::string());
 
             // Validate both sides exist
             if (validSources.count(sourceModel) > 0 && validTargets.count(targetModel) > 0) {
