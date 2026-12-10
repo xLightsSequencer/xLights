@@ -647,10 +647,11 @@ void AudioManager::DoPrepareFrameData() {
 
     // normalise data ... basically scale the data so the highest value is the scale value.
     float const scale = 1.0; // 0-1 ... where 0.x means that the max value displayed would be x0% of model size
-    float const bigmaxscale = 1 / (_bigmax * scale);
-    float const bigminscale = 1 / (_bigmin * scale);
-    float const bigspreadscale = 1 / (_bigspread * scale);
-    float const bigspectrogramscale = 1 / (_bigspectogrammax * scale);
+    // a silent (or, for the spectrogram, very quiet) track leaves these at 0
+    float const bigmaxscale = _bigmax != 0 ? 1 / (_bigmax * scale) : 0;
+    float const bigminscale = _bigmin != 0 ? 1 / (_bigmin * scale) : 0;
+    float const bigspreadscale = _bigspread != 0 ? 1 / (_bigspread * scale) : 0;
+    float const bigspectrogramscale = _bigspectogrammax != 0 ? 1 / (_bigspectogrammax * scale) : 0;
     for (auto& fr : _frameData) {
         fr.max *= bigmaxscale;
         fr.min *= bigminscale;
