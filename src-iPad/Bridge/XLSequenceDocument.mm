@@ -336,6 +336,8 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     self = [super init];
     if (self) {
         _context = std::make_unique<iPadRenderContext>();
+        // A per-device preference, not part of the show.
+        _context->SetEnableSFXOutput([[NSUserDefaults standardUserDefaults] boolForKey:@"xLightsEnableSFXOutput"]);
         _context->_layoutLockChanged = []() {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [[NSNotificationCenter defaultCenter] postNotificationName:XLLayoutLockChangedNotification object:nil];
@@ -10013,6 +10015,27 @@ static void AppendDmxEmitterHeadProps(DmxEmitter* e, NSMutableArray* out) {
     }
 }
 
+// Machines that fire (flame, cold spark, CO2): whether pixel effects may fire
+// them, and how their arm / safety channel is driven and placed.
+static void AppendDmxEmitterFireProps(DmxEmitter* e, NSMutableArray* out) {
+    if (!e->IsFireMachine()) {
+        return;
+    }
+    [out addObject:MakeBoolProp(@"EmitterAllowPixelFire", @"Allow Pixel Effects To Fire",
+                                  e->GetAllowPixelFire() ? YES : NO)];
+    if (e->HasArmChannel()) {
+        NSString* arm = [NSString stringWithUTF8String:e->GetArmLabel().c_str()];
+        NSString* head = [NSString stringWithUTF8String:e->GetHeadLabel().c_str()];
+        [out addObject:MakeEnumProp(@"EmitterArmMode", [NSString stringWithFormat:@"%@ Mode", arm],
+                                     (int)e->GetArmMode(), @[ @"Held On All Sequence", @"Follows Fire", @"DMX Effect Only" ])];
+        [out addObject:MakeEnumProp(@"EmitterArmLayout", [NSString stringWithFormat:@"%@ Channel Position", arm],
+                                     (int)e->GetArmLayout(),
+                                     @[ [NSString stringWithFormat:@"One Per %@", head],
+                                        [NSString stringWithFormat:@"Shared, Before the %@s", head],
+                                        [NSString stringWithFormat:@"Shared, After the %@s", head] ])];
+    }
+}
+
 // Optional per-head motion channels; shown after the type's own channel options.
 static void AppendDmxEmitterMotionChannelProps(DmxEmitter* e, NSMutableArray* out) {
     [out addObject:MakeBoolProp(@"EmitterPanChannel", @"Pan Channel",
@@ -10102,6 +10125,7 @@ static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
         [out addObject:MakeIntProp(@"FlameSafetyOn", @"Safety On Value",
                                      fl->GetSafetyOn(), 0, 255)];
     }
+    AppendDmxEmitterFireProps(fl, out);
     AppendDmxEmitterMotionChannelProps(fl, out);
     AppendDmxEmitterTailProps(fl, out, @"Response (ms)");
     [out addObject:MakeEnumProp(@"FlameStyle", @"Flame Style",
@@ -10116,6 +10140,10 @@ static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
                                     fl->GetMaxBurnS(), 0.0, 600.0, 0.5, 1)];
     [out addObject:MakeIntProp(@"FlameMaxDuty", @"Max Duty (%)",
                                  fl->GetMaxDutyPct(), 0, 100)];
+    if (fl->GetNumHeads() > 1) {
+        [out addObject:MakeDoubleProp(@"FlameMaxBurnAll", @"Max Burn, All Heads (s)",
+                                        fl->GetMaxBurnAllS(), 0.0, 600.0, 0.5, 1)];
+    }
     [out addObject:MakeBoolProp(@"FlameRequireSafety", @"Require Safety", fl->GetRequireSafety() ? YES : NO)];
     if (fl->HasPresetAbility()) {
         AppendDmxPresetProps(*fl->GetPresetAbility(), out);
@@ -10124,6 +10152,7 @@ static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
 
 static void BuildDmxCO2Props(DmxCO2* c, NSMutableArray* out) {
     AppendDmxEmitterHeadProps(c, out);
+    AppendDmxEmitterFireProps(c, out);
     AppendDmxEmitterMotionChannelProps(c, out);
     AppendDmxEmitterTailProps(c, out, @"Response (ms)");
     [out addObject:MakeIntProp(@"CO2MinValveCycle", @"Min Valve Cycle (ms)",
@@ -10150,6 +10179,11 @@ static void BuildDmxSmokeProps(DmxSmoke* sm, NSMutableArray* out) {
 
 static void BuildDmxColdSparkProps(DmxColdSpark* c, NSMutableArray* out) {
     AppendDmxEmitterHeadProps(c, out);
+    [out addObject:MakeEnumProp(@"ColdSparkFireMode", @"Fire Mode",
+                                 (int)c->GetFireMode(), @[ @"Variable Height", @"On/Off" ])];
+    if (c->GetFireMode() == DmxColdSpark::FireMode::OnOff) {
+        [out addObject:MakeIntProp(@"EmitterHeightStart", @"Fire At Value", c->GetHeightStart(), 0, 254)];
+    }
     [out addObject:MakeBoolProp(@"ColdSparkArm", @"Arm Channel",
                                   c->HasArm() ? YES : NO)];
     if (c->HasArm()) {
@@ -10157,10 +10191,19 @@ static void BuildDmxColdSparkProps(DmxColdSpark* c, NSMutableArray* out) {
         [out addObject:MakeIntProp(@"ColdSparkArmMax", @"Arm Window Max", c->GetArmMax(), 0, 255)];
         [out addObject:MakeIntProp(@"ColdSparkArmOn", @"Arm On Value", c->GetArmOn(), 0, 255)];
     }
+    AppendDmxEmitterFireProps(c, out);
     AppendDmxEmitterMotionChannelProps(c, out);
     AppendDmxEmitterTailProps(c, out, @"Response (ms)");
     [out addObject:MakeIntProp(@"ColdSparkBurnTime", @"Spark Burn Time (ms)",
                                  c->GetBurnTimeMs(), 100, 10000)];
+    [out addObject:MakeIntProp(@"ColdSparkIgnition", @"Ignition Delay (ms)",
+                                 c->GetIgnitionDelayMs(), 0, 5000)];
+    [out addObject:MakeIntProp(@"ColdSparkMinTrigger", @"Min Trigger (ms)",
+                                 c->GetMinTriggerMs(), 0, 10000)];
+    [out addObject:MakeDoubleProp(@"ColdSparkMaxFire", @"Max Fire (s)",
+                                    c->GetMaxFireS(), 0.0, 600.0, 0.5, 1)];
+    [out addObject:MakeDoubleProp(@"ColdSparkMinGap", @"Min Time Between Shots (s)",
+                                    c->GetMinGapS(), 0.0, 600.0, 0.5, 1)];
     if (c->HasArm()) {
         [out addObject:MakeIntProp(@"ColdSparkWarmUp", @"Warm-Up Time (s)",
                                      c->GetWarmUpS(), 0, 1800)];
@@ -11091,7 +11134,16 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         auto* sm = dynamic_cast<DmxSmoke*>(m);
         auto* co2 = dynamic_cast<DmxCO2*>(m);
         bool channelMap = false;
-        if (k == "EmitterHeads") {
+        if (k == "EmitterAllowPixelFire") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->GetAllowPixelFire() != (bool)v) { e->SetAllowPixelFire(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterArmMode") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetArmMode() != v) { e->SetArmMode((DmxEmitter::ArmMode)v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterArmLayout") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetArmLayout() != v) { e->SetArmLayout((DmxEmitter::ArmLayout)v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterHeads") {
             int v = asInt(&ok); if (!ok) return NO;
             if (e->GetNumHeads() != v) { e->SetNumHeads(v); changed = YES; channelMap = true; }
         } else if (k == "EmitterHeight16Bit") {
@@ -11193,6 +11245,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FlameMaxBurn" && fl) {
             double v = asDouble(&ok); if (!ok) return NO;
             if (fl->GetMaxBurnS() != (float)v) { fl->SetMaxBurnS((float)v); changed = YES; }
+        } else if (k == "FlameMaxBurnAll" && fl) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (fl->GetMaxBurnAllS() != (float)v) { fl->SetMaxBurnAllS((float)v); changed = YES; }
         } else if (k == "FlameMaxDuty" && fl) {
             int v = asInt(&ok); if (!ok) return NO;
             if (fl->GetMaxDutyPct() != v) { fl->SetMaxDutyPct(v); changed = YES; }
@@ -11226,6 +11281,21 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "ColdSparkWarmUp" && c) {
             int v = asInt(&ok); if (!ok) return NO;
             if (c->GetWarmUpS() != v) { c->SetWarmUpS(v); changed = YES; }
+        } else if (k == "ColdSparkFireMode" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)c->GetFireMode() != v) { c->SetFireMode((DmxColdSpark::FireMode)v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkIgnition" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetIgnitionDelayMs() != v) { c->SetIgnitionDelayMs(v); changed = YES; }
+        } else if (k == "ColdSparkMinTrigger" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetMinTriggerMs() != v) { c->SetMinTriggerMs(v); changed = YES; }
+        } else if (k == "ColdSparkMaxFire" && c) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (c->GetMaxFireS() != (float)v) { c->SetMaxFireS((float)v); changed = YES; }
+        } else if (k == "ColdSparkMinGap" && c) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (c->GetMinGapS() != (float)v) { c->SetMinGapS((float)v); changed = YES; }
         } else if (k == "ColdSparkBurnTime" && c) {
             int v = asInt(&ok); if (!ok) return NO;
             if (c->GetBurnTimeMs() != v) { c->SetBurnTimeMs(v); changed = YES; }
@@ -13811,6 +13881,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     [out addObject:CtrlIntProp(@"MaxSuppressFrames",
                                  @"Max Duplicate Frames To Suppress",
                                  om.GetSuppressFrames(), 0, 1000)];
+    [out addObject:CtrlBoolProp(@"EnableSFXOutput", @"Enable SFX Output (flame, spark, CO2)",
+                                  _context->GetEnableSFXOutput() ? YES : NO)];
 
     auto const localIPs = ip_utils::GetLocalIPs();
     NSMutableArray<NSString*>* flipOpts = [NSMutableArray array];
@@ -13841,6 +13913,13 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     } else if (k == "E131SyncUniverse") {
         int v = [(NSNumber*)value intValue];
         if (om.GetSyncUniverse() != v) { om.SetSyncUniverse(v); changed = YES; }
+    } else if (k == "EnableSFXOutput") {
+        // Stored on this device, not in the show's network setup.
+        BOOL v = [(NSNumber*)value boolValue];
+        if (_context->GetEnableSFXOutput() == (bool)v) return NO;
+        _context->SetEnableSFXOutput(v);
+        [[NSUserDefaults standardUserDefaults] setBool:v forKey:@"xLightsEnableSFXOutput"];
+        return YES; // nothing in the show changed, so no controllers marked dirty
     } else if (k == "MaxSuppressFrames") {
         int v = [(NSNumber*)value intValue];
         if (om.GetSuppressFrames() != v) { om.SetSuppressFrames(v); changed = YES; }
@@ -13882,6 +13961,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     int frame = frameMS / sd.FrameTime();
     if (frame < 0 || (unsigned int)frame >= sd.NumFrames()) return;
 
+    _context->RefreshSFXOutputBlockIfModelsChanged();
     om.StartFrame(frameMS);
     auto& fd = sd[frame];
     om.SetManyChannels(0, (unsigned char*)&fd[0], sd.NumChannels());

@@ -1355,6 +1355,7 @@ bool OutputManager::StartOutput() {
     if (!_outputCriticalSection.try_lock()) return false;
 
     spdlog::debug("Starting light output.");
+    RefreshBlockedChannels();
 
     int started = 0;
     bool ok = true;
@@ -1534,7 +1535,34 @@ void OutputManager::SendHeartbeat() {
 
 #pragma region Data Setting
 // channel here is zero based
+void OutputManager::SetBlockedChannelsProvider(std::function<ChannelRanges()> provider) {
+    _blockedProvider = std::move(provider);
+    RefreshBlockedChannels();
+}
+
+void OutputManager::RefreshBlockedChannels() {
+    ChannelRanges ranges = _blockedProvider ? _blockedProvider() : ChannelRanges{};
+    ranges.erase(std::remove_if(ranges.begin(), ranges.end(), [](const auto& r) { return r.first < 0 || r.second <= 0; }), ranges.end());
+    std::sort(ranges.begin(), ranges.end());
+    std::lock_guard<std::mutex> lock(_blockedLock);
+    _blockedChannels = std::move(ranges);
+}
+
+OutputManager::ChannelRanges OutputManager::GetBlockedChannels() const {
+    std::lock_guard<std::mutex> lock(_blockedLock);
+    return _blockedChannels;
+}
+
 void OutputManager::SetOneChannel(int32_t channel, unsigned char data) {
+    {
+        std::lock_guard<std::mutex> lock(_blockedLock);
+        for (const auto& [start, count] : _blockedChannels) {
+            if (channel >= start && channel < start + count) {
+                data = 0;
+                break;
+            }
+        }
+    }
 
     int32_t sc = 0;
     Output* output = GetOutput(channel + 1, sc);
@@ -1549,6 +1577,30 @@ void OutputManager::SetOneChannel(int32_t channel, unsigned char data) {
 void OutputManager::SetManyChannels(int32_t channel, unsigned char* data, size_t size) {
 
     if (size == 0) return;
+
+    // Blocked channels go out as 0, from a copy: `data` is usually the
+    // sequence's own frame.
+    thread_local std::vector<unsigned char> masked;
+    {
+        std::lock_guard<std::mutex> lock(_blockedLock);
+        const int64_t end = (int64_t)channel + (int64_t)size;
+        bool copied = false;
+        for (const auto& [start, count] : _blockedChannels) {
+            const int64_t from = std::max<int64_t>(start, channel);
+            const int64_t to = std::min<int64_t>((int64_t)start + count, end);
+            if (from >= to) {
+                continue;
+            }
+            if (!copied) {
+                masked.assign(data, data + size);
+                copied = true;
+            }
+            std::fill(masked.begin() + (from - channel), masked.begin() + (to - channel), 0);
+        }
+        if (copied) {
+            data = masked.data();
+        }
+    }
 
     int32_t stch;
     Output* o = GetOutput(channel + 1, stch);

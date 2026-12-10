@@ -37,7 +37,9 @@ class EmitterChannelNode : public NodeBaseClass {
 public:
     // Height: brightness through the model's height calibration (`heights`,
     // indexed by brightness); HeightFine: the low byte of a 16 bit height.
-    enum class Kind { Level, Red, Green, Blue, White, Gate, Center, Height, HeightCoarse, HeightFine };
+    // Zero: always 0 (a fire or arm channel pixel effects may not drive);
+    // Constant: always the gate's on value (a held arm channel).
+    enum class Kind { Level, Red, Green, Blue, White, Gate, Center, Height, HeightCoarse, HeightFine, Zero, Constant };
     using HeightTable = std::array<uint16_t, 256>;
 
     EmitterChannelNode(const NodeBaseClass& src, Kind kind, uint8_t gateOn = 255,
@@ -69,6 +71,12 @@ public:
             break;
         case Kind::Center:
             v = 128;
+            break;
+        case Kind::Zero:
+            v = 0;
+            break;
+        case Kind::Constant:
+            v = _gateOn;
             break;
         case Kind::Height:
         case Kind::HeightCoarse:
@@ -214,6 +222,61 @@ void DmxEmitter::SetMotionResponseMs(int ms) {
     _motionResponseMs = std::clamp(ms, 0, 30000);
 }
 
+void DmxEmitter::SetArmMode(ArmMode m) {
+    switch (m) {
+    case ArmMode::FollowsFire:
+    case ArmMode::DmxOnly:
+        _armMode = m;
+        break;
+    default:
+        _armMode = ArmMode::Held;
+        break;
+    }
+}
+
+void DmxEmitter::SetArmLayout(ArmLayout l) {
+    const ArmLayout n = (l == ArmLayout::SharedFirst || l == ArmLayout::SharedLast) ? l : ArmLayout::PerHead;
+    if (n != _armLayout) {
+        _armLayout = n;
+        ChannelMapChanged();
+    }
+}
+
+int DmxEmitter::GetSharedArmChannel() const {
+    if (!IsArmShared()) {
+        return -1;
+    }
+    return _armLayout == ArmLayout::SharedFirst ? 0 : _numHeads * GetChannelsPerHead();
+}
+
+bool DmxEmitter::IsArmHeld() const {
+    if (!HasArmChannel()) {
+        return false;
+    }
+    return _armMode == ArmMode::Held || (_armMode == ArmMode::FollowsFire && IsArmShared());
+}
+
+void DmxEmitter::GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const {
+    if (!IsFireMachine() || !IsArmHeld()) {
+        return;
+    }
+    const uint32_t first = GetFirstChannel();
+    const uint8_t v = GetGateOnValue();
+    const int count = ComputeChannelCount();
+    auto add = [&](int ch) {
+        if (ch >= 0 && ch < count) {
+            out.emplace_back(first + (uint32_t)ch, v);
+        }
+    };
+    if (IsArmShared()) {
+        add(GetSharedArmChannel());
+        return;
+    }
+    for (int h = 0; h < _numHeads; ++h) {
+        add(GetRoleChannel(h, ChannelRole::Gate));
+    }
+}
+
 void DmxEmitter::AppendMotionGroups(std::vector<ChannelGroup>& groups) const {
     if (_hasPan) {
         groups.push_back({ { "Pan" }, { ChannelRole::Pan } });
@@ -224,6 +287,9 @@ void DmxEmitter::AppendMotionGroups(std::vector<ChannelGroup>& groups) const {
 }
 
 int DmxEmitter::GetRoleChannel(int head, ChannelRole role) const {
+    if (role == ChannelRole::Gate && IsArmShared()) {
+        return head >= 0 && head < _numHeads ? GetSharedArmChannel() : -1;
+    }
     const auto groups = GetChannelGroups();
     for (int g = 0; g < (int)groups.size(); ++g) {
         for (int s = 0; s < (int)groups[g].roles.size(); ++s) {
@@ -302,12 +368,14 @@ int DmxEmitter::GroupChannel(int head, int group, int sub) const {
         perHead += (int)groups[g].names.size();
     }
     const int width = (int)groups[group].names.size();
+    // A shared arm channel in front of the heads moves them all up one.
+    const int base = (IsArmShared() && _armLayout == ArmLayout::SharedFirst) ? 1 : 0;
     if (_channelLayout == ChannelLayout::PerHead) {
-        return head * perHead + before + sub;
+        return base + head * perHead + before + sub;
     }
     // Grouped: every head's first function, then every head's second, ...
     // Matches installs where pumps and lights are on separate DMX decoders.
-    return before * _numHeads + head * width + sub;
+    return base + before * _numHeads + head * width + sub;
 }
 
 std::vector<DmxEmitter::ChannelInfo> DmxEmitter::GetChannelInfo() const {
@@ -323,6 +391,11 @@ std::vector<DmxEmitter::ChannelInfo> DmxEmitter::GetChannelInfo() const {
                 }
             }
         }
+    }
+    const int shared = GetSharedArmChannel();
+    if (shared >= 0 && shared < (int)info.size()) {
+        info[shared].head = -1;
+        info[shared].role = ChannelRole::Gate;
     }
     return info;
 }
@@ -395,21 +468,28 @@ void DmxEmitter::AppendChannelNodes(std::vector<NodeBaseClassPtr>& newNodes, boo
             (*heights)[b] = (uint16_t)HeightValueForLevel(b, _height16Bit);
         }
     }
+    // Pixel effects drive a fire machine's output and arm only when the
+    // model allows it; the DMX effect (the raw levels) always can.
+    const bool pixelFires = !IsFireMachine() || _allowPixelFire;
+    Kind armKind = Kind::Gate;
+    if (IsFireMachine()) {
+        armKind = IsArmHeld() ? Kind::Constant : (_armMode == ArmMode::FollowsFire && _allowPixelFire) ? Kind::Gate : Kind::Zero;
+    }
     for (size_t cur = 0; cur < Nodes.size(); ++cur) {
         const ChannelInfo ci = cur < info.size() ? info[cur] : ChannelInfo();
         Kind kind = Kind::Level;
         switch (ci.role) {
         // A pixel's brightness is the height, through the calibration.
-        case ChannelRole::Height: kind = !perHead ? Kind::Level : _height16Bit ? Kind::HeightCoarse : Kind::Height; break;
-        case ChannelRole::HeightFine: kind = perHead ? Kind::HeightFine : Kind::Level; break;
+        case ChannelRole::Height: kind = !perHead ? Kind::Level : !pixelFires ? Kind::Zero : _height16Bit ? Kind::HeightCoarse : Kind::Height; break;
+        case ChannelRole::HeightFine: kind = !perHead ? Kind::Level : pixelFires ? Kind::HeightFine : Kind::Zero; break;
         case ChannelRole::Red: kind = Kind::Red; break;
         case ChannelRole::Green: kind = Kind::Green; break;
         case ChannelRole::Blue: kind = Kind::Blue; break;
         case ChannelRole::White: kind = Kind::White; break;
         // Outside "Per Head" the valve/arm keeps the raw level, so a value
         // set with the DMX effect reaches the controller unchanged.
-        case ChannelRole::Gate: kind = perHead ? Kind::Gate : Kind::Level; break;
-        case ChannelRole::Trigger: kind = perHead ? Kind::Gate : Kind::Level; break;
+        case ChannelRole::Gate: kind = perHead ? armKind : Kind::Level; break;
+        case ChannelRole::Trigger: kind = !perHead ? Kind::Level : pixelFires ? Kind::Gate : Kind::Zero; break;
         // A pixel says nothing about aim, so Per Head holds pan and tilt at
         // the middle of their range: the fixed aim.
         case ChannelRole::Pan:
@@ -460,13 +540,14 @@ std::vector<DmxEmitter::TimingIssue> DmxEmitter::CheckOutputTiming(int numFrames
         return issues;
     }
     std::vector<TimingEvent> events;
-    std::vector<HeadState> states((size_t)numFrames);
+    std::vector<std::vector<HeadState>> states((size_t)_numHeads, std::vector<HeadState>((size_t)numFrames));
     for (int h = 0; h < _numHeads; ++h) {
         for (int f = 0; f < numFrames; ++f) {
-            states[(size_t)f] = ReadHeadState(h, [&channel, f](int ch) { return ch < 0 ? 0 : channel(f, ch); });
+            states[(size_t)h][(size_t)f] = ReadHeadState(h, [&channel, f](int ch) { return ch < 0 ? 0 : channel(f, ch); });
         }
-        FindTimingEvents(h, states, frameMs, events);
+        FindTimingEvents(h, states[(size_t)h], frameMs, events);
     }
+    FindModelTimingEvents(states, frameMs, events);
     // One issue per rule: which heads, how often, and the first time.
     std::map<int, std::vector<TimingEvent>> byRule;
     for (const auto& e : events) {
@@ -478,7 +559,9 @@ std::vector<DmxEmitter::TimingIssue> DmxEmitter::CheckOutputTiming(int numFrames
         });
         std::set<int> heads;
         for (const auto& e : list) {
-            heads.insert(e.head + 1);
+            if (e.head >= 0) {
+                heads.insert(e.head + 1);
+            }
         }
         std::string headList;
         for (int h : heads) {
@@ -489,8 +572,10 @@ std::vector<DmxEmitter::TimingIssue> DmxEmitter::CheckOutputTiming(int numFrames
         issue.timeMs = first;
         std::string label = GetHeadLabel();
         std::transform(label.begin(), label.end(), label.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-        issue.message = fmt::format("    WARN: {} '{}' {}{} {}: {} ({} time{}, first at {}:{:02d}.{:03d}).",
-                                    GetTypeLabel(), GetName(), label, heads.size() == 1 ? "" : "s", headList,
+        // Model-wide rules (head -1) name no heads.
+        const std::string who = heads.empty() ? "" : fmt::format(" {}{} {}", label, heads.size() == 1 ? "" : "s", headList);
+        issue.message = fmt::format("    WARN: {} '{}'{}: {} ({} time{}, first at {}:{:02d}.{:03d}).",
+                                    GetTypeLabel(), GetName(), who,
                                     TimingRuleMessage(rule), list.size(), list.size() == 1 ? "" : "s",
                                     first / 60000, (first / 1000) % 60, first % 1000);
         issues.push_back(std::move(issue));
@@ -529,6 +614,10 @@ std::vector<std::string> DmxEmitter::GenerateNodeNames() const {
             }
         }
     }
+    const int shared = GetSharedArmChannel();
+    if (shared >= 0 && shared < (int)names.size() && names[shared].empty()) {
+        names[shared] = GetArmLabel();
+    }
     return names;
 }
 
@@ -536,6 +625,12 @@ std::list<std::string> DmxEmitter::CheckModelSettings() {
     std::list<std::string> res;
     if (ComputeChannelCount() > 512) {
         res.push_back(fmt::format("    WARN: {} '{}' uses {} channels, more than one DMX universe. Make sure the controller output it is on can carry them all.", GetTypeLabel(), GetName(), ComputeChannelCount()));
+    }
+    if (IsFireMachine() && _allowPixelFire) {
+        res.push_back(fmt::format("    WARN: {} '{}' lets pixel effects fire it. Any lit pixel from an effect on the model or a group it is in (Per Head) fires it.", GetTypeLabel(), GetName()));
+    }
+    if (IsFireMachine() && HasArmChannel() && _armMode == ArmMode::FollowsFire && !IsArmShared() && !_allowPixelFire) {
+        res.push_back(fmt::format("    WARN: {} '{}' has its arm set to follow fire, but pixel effects can't fire it, so only the DMX effect sets the arm.", GetTypeLabel(), GetName()));
     }
     res.splice(res.end(), DmxModel::CheckModelSettings());
     return res;
@@ -655,7 +750,8 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     const float response = (float)_responseMs;
     const EmitterAxes responses{ response, (float)_motionResponseMs, (float)_motionResponseMs };
     const int64_t now = preview->getCurrentFrameTime();
-    const int64_t keepMs = GetMaxParticleLifeMs() + 2 * kEmitIntervalMs;
+    const int64_t ignitionMs = std::max(0, GetIgnitionDelayMs());
+    const int64_t keepMs = GetMaxParticleLifeMs() + ignitionMs + 2 * kEmitIntervalMs;
 
     PreviewState& st = _previewStates[preview->getName()];
     if ((int)st.heads.size() != _numHeads) {
@@ -723,7 +819,8 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
             double t = (double)(k * kEmitIntervalMs);
             bool enabled;
             EmitterAxes cmd;
-            if (!hist.StateAt(t, responses, cmd, enabled, e.color) || !enabled || cmd[kAxisHeight] < 0.002f) {
+            // What leaves the head at t was commanded an ignition delay earlier.
+            if (!hist.StateAt(t - (double)ignitionMs, responses, cmd, enabled, e.color) || !enabled || cmd[kAxisHeight] < 0.002f) {
                 continue;
             }
             e.command = cmd[kAxisHeight];

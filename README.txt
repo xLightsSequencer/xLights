@@ -35,6 +35,18 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  servos asked to move too fast, too many cylinders moving on one air
                                  supply and cylinders left extended at the end
     -bug (derwin12)              Windows - sequence packages whose folder names end in a space can be imported
+    -change (dkulp)              DMX Flame, Cold Spark and CO2 Jet: pixel effects (Per Head, model
+                                 groups) no longer fire them unless the model's new Allow Pixel
+                                 Effects To Fire is on, and the safety / arm channel is held on for
+                                 the whole sequence by default (or follows the fire, or is left to the
+                                 DMX effect)
+    -enh (dkulp)                 DMX Flame and Cold Spark: one safety / arm channel shared by every
+                                 head; Cold Spark On/Off fire mode, ignition delay and Check Sequence
+                                 limits for the shortest trigger, longest firing and time between
+                                 shots; Flame limit for every head burning at once
+    -enh (dkulp)                 Enable SFX Output (Preferences > Output; the Layout editor's output
+                                 settings on iPad), off by default: while outputting to lights,
+                                 xLights sends 0 to flame, cold spark and CO2 models
 
 2026.22  December 8, 2026
 

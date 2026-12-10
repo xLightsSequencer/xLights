@@ -79,6 +79,7 @@ iPad scope: there is **no** Preferences/Settings screen or menu item. `FolderCon
 | 45 | Force Local IP | `OutputSettingsPanel.cpp:57`, `:81-104`; `:119` → `xLightsMain.cpp:2041` | 🟡 | `Bridge/XLSequenceDocument.mm:12191` (`ForceLocalIP`), commit `:12216-12227`; same Layout-editor global-output panel |
 | 46 | Duplicate Frames to Suppress (None / 10 / 20 / 40) | `OutputSettingsPanel.cpp:60-64`; `:139-152`/`:120-133` → `xLightsMain.cpp:7255-7264` | 🟡 | `Bridge/XLSequenceDocument.mm:12180` (`MaxSuppressFrames`, free 0-1000 int rather than four presets), commit `:12213-12215`; same panel. Both apps now mark Network Setup changed only when the value differs (desktop `SetE131Sync` / `SetSuppressDuplicateFrames`; iPad `setGlobalOutputSetting` `XLSequenceDocument.mm:13787`, `:13793`) |
 | 47 | API Port (Disabled / Port A 49913 / Port B 49914) | `OutputSettingsPanel.cpp:66-69`; `:137`/`:117` → `xLightsMain.cpp:7921-7929` (`StartAutomationListener`) | ❌ | grep `xFade`, `xSchedule`, `API port`, `apiPort`, `automation port`, `Automation`, `49913` over `src-iPad/` → 0 files. This port exists so the desktop-only xFade/xSchedule companions can drive xLights; neither ships on iPad |
+| 47a | Enable SFX Output (flame, spark, CO2) | `OutputSettingsPanel.cpp:127`; stored `xLightsMain.cpp:1866`/`:2384` → `xLightsShowContext::SetEnableSFXOutput` (shared core: `xLightsShowContext.cpp:529`, `OutputManager::SetManyChannels` `OutputManager.cpp:1577`) | 🟡 | Same core setting, different surface: `Bridge/XLSequenceDocument.mm:13884` (`EnableSFXOutput`), setter `:13916`, kept per device in NSUserDefaults (`:340`); shown in the Layout editor's global-output panel, not a preferences screen |
 
 ### Page: Check Sequence (`src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp`)
 
@@ -220,7 +221,7 @@ iPad model: a fixed `.keyboardShortcut` set declared inline in `src-iPad/App/XLi
 
 ## Notes
 
-**Status counts (113 rows):** ✅ 33 · 🟡 19 · ❌ 51 · 🚫 0 · 🔵 2 · ➖ 8.
+**Status counts (114 rows):** ✅ 33 · 🟡 20 · ❌ 51 · 🚫 0 · 🔵 2 · ➖ 8.
 
 **Structural observations**
 

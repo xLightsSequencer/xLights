@@ -1131,6 +1131,11 @@ void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, At
     attrs.Add(XmlNodeKeys::EmitterPanRangeAttribute, FloatToString(model.GetPanRange()));
     attrs.Add(XmlNodeKeys::EmitterTiltRangeAttribute, FloatToString(model.GetTiltRange()));
     attrs.Add(XmlNodeKeys::EmitterMotionResponseAttribute, std::to_string(model.GetMotionResponseMs()));
+    if (model.IsFireMachine()) {
+        attrs.Add(XmlNodeKeys::EmitterAllowPixelFireAttribute, model.GetAllowPixelFire() ? "1" : "0");
+        attrs.Add(XmlNodeKeys::EmitterArmModeAttribute, std::to_string(static_cast<int>(model.GetArmMode())));
+        attrs.Add(XmlNodeKeys::EmitterArmLayoutAttribute, std::to_string(static_cast<int>(model.GetArmLayout())));
+    }
 }
 
 void BaseSerializingVisitor::Visit(const DmxFountain& model) {
@@ -1161,6 +1166,11 @@ void BaseSerializingVisitor::Visit(const DmxColdSpark& model) {
     attrs.Add(XmlNodeKeys::ColdSparkArmMinAttribute, std::to_string(model.GetArmMin()));
     attrs.Add(XmlNodeKeys::ColdSparkArmMaxAttribute, std::to_string(model.GetArmMax()));
     attrs.Add(XmlNodeKeys::ColdSparkArmOnAttribute, std::to_string(model.GetArmOn()));
+    attrs.Add(XmlNodeKeys::ColdSparkFireModeAttribute, std::to_string(static_cast<int>(model.GetFireMode())));
+    attrs.Add(XmlNodeKeys::ColdSparkMinTriggerAttribute, std::to_string(model.GetMinTriggerMs()));
+    attrs.Add(XmlNodeKeys::ColdSparkMaxFireAttribute, FloatToString(model.GetMaxFireS()));
+    attrs.Add(XmlNodeKeys::ColdSparkMinGapAttribute, FloatToString(model.GetMinGapS()));
+    attrs.Add(XmlNodeKeys::ColdSparkIgnitionAttribute, std::to_string(model.GetIgnitionDelayMs()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));
@@ -1183,6 +1193,7 @@ void BaseSerializingVisitor::Visit(const DmxFlame& model) {
     attrs.Add(XmlNodeKeys::FlameMaxBurnAttribute, FloatToString(model.GetMaxBurnS()));
     attrs.Add(XmlNodeKeys::FlameMaxDutyAttribute, std::to_string(model.GetMaxDutyPct()));
     attrs.Add(XmlNodeKeys::FlameRequireSafetyAttribute, model.GetRequireSafety() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FlameMaxBurnAllAttribute, FloatToString(model.GetMaxBurnAllS()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

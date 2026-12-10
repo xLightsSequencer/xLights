@@ -23,6 +23,11 @@ public:
     // Air drag on a spark (1/s). Terminal fall speed is g / k, about 6 m/s.
     static constexpr float kSparkDrag = 1.6f;
 
+    // Variable: the output channel sets the spark height. On/Off: the
+    // machine fires at full height once the channel reaches Output Start
+    // (128 when Output Start is 0), and a pixel effect writes 255.
+    enum class FireMode { Variable = 0, OnOff = 1 };
+
     DmxColdSpark(const ModelManager& manager);
     virtual ~DmxColdSpark();
 
@@ -37,6 +42,24 @@ public:
     // sooner. 0 turns the check off.
     [[nodiscard]] int GetWarmUpS() const { return _warmUpS; }
     void SetWarmUpS(int s);
+    [[nodiscard]] FireMode GetFireMode() const { return _fireMode; }
+    void SetFireMode(FireMode m);
+    // The output value at or above which an On/Off machine fires.
+    [[nodiscard]] int GetFireThreshold() const { return _heightStart > 0 ? _heightStart : 128; }
+    // Check Sequence limits, 0 turns each off: the shortest trigger the
+    // machine responds to (ms), the longest it may fire without a break (s),
+    // and the shortest break between shots (s).
+    [[nodiscard]] int GetMinTriggerMs() const { return _minTriggerMs; }
+    [[nodiscard]] float GetMaxFireS() const { return _maxFireS; }
+    [[nodiscard]] float GetMinGapS() const { return _minGapS; }
+    void SetMinTriggerMs(int ms);
+    void SetMaxFireS(float s);
+    void SetMinGapS(float s);
+    // How long after the trigger the sparks appear (ms).
+    void SetIgnitionDelayMs(int ms);
+    [[nodiscard]] int GetIgnitionDelayMs() const override { return _ignitionDelayMs; }
+    [[nodiscard]] bool IsFireMachine() const override { return true; }
+    [[nodiscard]] bool HasArmChannel() const override { return _hasArm; }
     // The arm channel enables the machine while its value is in [min, max];
     // a lit head writes the on value, kept inside the window. Makers
     // disagree on the window, and some treat 255 as an emergency stop.
@@ -66,7 +89,7 @@ protected:
     void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const override;
     [[nodiscard]] float GetPointScale() const override { return 0.8f; }
     [[nodiscard]] xlColor GetGuideColor() const override { return xlColor(255, 170, 60, 80); }
-    enum TimingRule { kNotArmed = 0, kWarmUp = 1 };
+    enum TimingRule { kNotArmed = 0, kWarmUp = 1, kShortTrigger = 2, kLongFire = 3, kQuickRefire = 4 };
     void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
     [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
@@ -77,4 +100,9 @@ private:
     int _armMin = 240;
     int _armMax = 255;
     int _armOn = 250;
+    FireMode _fireMode = FireMode::Variable;
+    int _minTriggerMs = 0;
+    float _maxFireS = 30.0f;
+    float _minGapS = 0.0f;
+    int _ignitionDelayMs = 0;
 };

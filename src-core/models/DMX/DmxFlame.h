@@ -52,6 +52,10 @@ public:
     [[nodiscard]] int GetMaxDutyPct() const { return _maxDutyPct; }
     void SetMaxBurnS(float s);
     void SetMaxDutyPct(int pct);
+    // Longest burn (s) with every head firing at once; units with several
+    // outputs often allow much less than one head alone. 0 turns it off.
+    [[nodiscard]] float GetMaxBurnAllS() const { return _maxBurnAllS; }
+    void SetMaxBurnAllS(float s);
     // Check Sequence warns when a model with no safety channel fires.
     [[nodiscard]] bool GetRequireSafety() const { return _requireSafety; }
     void SetRequireSafety(bool b) { _requireSafety = b; }
@@ -70,6 +74,9 @@ public:
     [[nodiscard]] std::string GetHeadLabel() const override { return "Head"; }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Flame"; }
     [[nodiscard]] bool IsBallistic() const override { return false; }
+    [[nodiscard]] bool IsFireMachine() const override { return true; }
+    [[nodiscard]] bool HasArmChannel() const override { return _hasSafety; }
+    [[nodiscard]] std::string GetArmLabel() const override { return "Safety"; }
     [[nodiscard]] uint8_t GetGateOnValue() const override { return (uint8_t)std::clamp(_safetyOn, _safetyMin, _safetyMax); }
 
     // How long a puff of flame lasts (s) for a flame `heightM` tall.
@@ -120,8 +127,9 @@ protected:
     }
     void BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const override;
     [[nodiscard]] xlColor GetGuideColor() const override { return xlColor(255, 120, 40, 90); }
-    enum TimingRule { kNoSafety = 0, kLongBurn = 1, kDuty = 2, kNoSafetyChannel = 3 };
+    enum TimingRule { kNoSafety = 0, kLongBurn = 1, kDuty = 2, kNoSafetyChannel = 3, kLongBurnAll = 4 };
     void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
+    void FindModelTimingEvents(const std::vector<std::vector<HeadState>>& states, int frameMs, std::vector<TimingEvent>& out) const override;
     [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
 private:
@@ -138,6 +146,7 @@ private:
     float _riseSpeed = 3.0f;
     float _maxBurnS = 5.0f;
     int _maxDutyPct = 50;
+    float _maxBurnAllS = 0.0f;
     bool _hasSafety = true;
     bool _requireSafety = true;
     int _safetyMin = 102;

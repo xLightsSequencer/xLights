@@ -18,6 +18,9 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <cstdint>
+#include <utility>
+#include <vector>
 
 class Effect;
 class IRenderProgressSink;
@@ -90,6 +93,10 @@ public:
     // normal, aborted, early-bail). The thread that decrements the last job
     // fires the render-batch completion callback.
     void NotifyJobFinished(RenderProgressInfo* rpi);
+    // Channels the models (and the members of groups) hold at a fixed value,
+    // and writing them into frames [startFrame, endFrame] of `seqData`.
+    static std::vector<std::pair<uint32_t, uint8_t>> CollectHeldChannels(const std::list<Model*>& models);
+    static void ApplyHeldChannels(SequenceData& seqData, const std::vector<std::pair<uint32_t, uint8_t>>& held, int startFrame, int endFrame);
 
     // Push a render job (back) onto the pool — used by suspended jobs waking
     // up and by row-ownership handoff between jobs.

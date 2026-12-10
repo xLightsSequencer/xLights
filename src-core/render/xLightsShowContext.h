@@ -60,6 +60,7 @@ public:
         AllModels.SetLayoutLock(&_layoutLock);
         AllObjects.SetLayoutLock(&_layoutLock);
         ApplyLayoutLockFromEnvironment();
+        _outputManager.SetBlockedChannelsProvider([this]() { return SFXOutputBlockedChannels(); });
     }
     ~xLightsShowContext() override;
 
@@ -77,6 +78,8 @@ private:
     // Before the managers: they hold a pointer to it until they are destroyed.
     LayoutLock _layoutLock;
     LayoutLock _sequenceSettingsLock;
+    bool _enableSFXOutput = false;
+    unsigned int _sfxBlockGeneration = 0;
 
 public:
     OutputManager _outputManager;
@@ -142,6 +145,28 @@ public:
     // XL_COLLAB_LAYOUT_LOCK=1 in the environment sets it at construction.
     void SetCollaborationLock(bool locked, const std::string& reason = std::string());
     bool IsLayoutLocked() const override { return _layoutLock.IsLocked(); }
+
+    // Live output to the machines that fire (flame, cold spark, CO2). Off by
+    // default: xLights sends their channels as 0, so a sequence can be tested
+    // with them connected. Only covers what xLights itself sends - an .fseq
+    // played by FPP is not affected.
+    bool GetEnableSFXOutput() const { return _enableSFXOutput; }
+    void SetEnableSFXOutput(bool b) {
+        _enableSFXOutput = b;
+        _outputManager.RefreshBlockedChannels();
+    }
+    // The channel ranges SFX output blocks now: every fire machine's
+    // channels, or none while SFX output is on.
+    OutputManager::ChannelRanges SFXOutputBlockedChannels() const;
+    // Hosts call this before sending a frame: models added, removed or
+    // rebuilt since the blocked channels were worked out refresh them.
+    void RefreshSFXOutputBlockIfModelsChanged() {
+        const unsigned int gen = GetModelGeneration();
+        if (gen != _sfxBlockGeneration) {
+            _sfxBlockGeneration = gen;
+            _outputManager.RefreshBlockedChannels();
+        }
+    }
     // Empty when not locked.
     std::string GetLayoutLockReason() const { return _layoutLock.GetReason(); }
     // For a host's layout-file save: true (and logged) while locked. Autosave

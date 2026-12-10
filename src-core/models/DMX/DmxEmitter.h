@@ -41,6 +41,16 @@ public:
     // How each head's fixed pan is chosen: all the same way, away from or
     // toward the middle of the line/ring, or alternating (crossing jets).
     enum class AimPattern { Same = 0, Outward = 1, Inward = 2, Alternate = 3 };
+    // How a machine that fires (flame, cold spark) drives its arm / safety
+    // channel. Held: on for the whole sequence, written into every rendered
+    // frame (machines that lose pressure or heat when it drops between
+    // shots). FollowsFire: on while a pixel effect fires the head (needs
+    // Allow pixel effects to fire). DmxOnly: only the DMX effect sets it.
+    enum class ArmMode { Held = 0, FollowsFire = 1, DmxOnly = 2 };
+    // Where the arm / safety channel is: one per head, or one channel for the
+    // whole model before or after the heads' channels (units with several
+    // fire outputs and a single safety channel).
+    enum class ArmLayout { PerHead = 0, SharedFirst = 1, SharedLast = 2 };
 
     // Buffer style where each buffer pixel is one head: its brightness is the
     // height, its colour the lights, and any lit pixel opens the valve / arms
@@ -102,13 +112,40 @@ public:
     // Loading a saved model must keep its saved node names.
     void SetUpdateNodeNames(bool b) { _updateNodeNames = b; }
 
+    // Flame, cold spark and CO2 machines: pixel effects (Per Head and model
+    // groups) only fire them when Allow pixel effects to fire is on; the DMX
+    // effect always can.
+    [[nodiscard]] virtual bool IsFireMachine() const { return false; }
+    // The machine has an arm / safety channel (the Gate role).
+    [[nodiscard]] virtual bool HasArmChannel() const { return false; }
+    [[nodiscard]] bool GetAllowPixelFire() const { return _allowPixelFire; }
+    void SetAllowPixelFire(bool b) { _allowPixelFire = b; }
+    [[nodiscard]] ArmMode GetArmMode() const { return _armMode; }
+    void SetArmMode(ArmMode m);
+    [[nodiscard]] ArmLayout GetArmLayout() const { return _armLayout; }
+    void SetArmLayout(ArmLayout l);
+    // The arm channel is shared by every head.
+    [[nodiscard]] bool IsArmShared() const { return HasArmChannel() && _armLayout != ArmLayout::PerHead; }
+    // Each head has its own arm channel.
+    [[nodiscard]] bool IsArmPerHead() const { return HasArmChannel() && _armLayout == ArmLayout::PerHead; }
+    // 0-based channel of the shared arm channel; -1 when per head or none.
+    [[nodiscard]] int GetSharedArmChannel() const;
+    // The arm is held on for the whole sequence. A shared arm channel can't
+    // follow one head's fire, so Follows fire holds it too.
+    [[nodiscard]] bool IsArmHeld() const;
+    // "Safety", "Arm": names the shared channel.
+    [[nodiscard]] virtual std::string GetArmLabel() const { return "Arm"; }
+    // Channels written with a fixed value into every rendered frame (0-based
+    // absolute channel, value): the held arm channels.
+    void GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const override;
+
     // "Nozzle", "Head", ...: used in channel names.
     [[nodiscard]] virtual std::string GetHeadLabel() const = 0;
     // "Fountain", "Cold spark", ...: used in check-sequence messages.
     [[nodiscard]] virtual std::string GetTypeLabel() const = 0;
 
     [[nodiscard]] int GetChannelsPerHead() const;
-    [[nodiscard]] int ComputeChannelCount() const { return _numHeads * GetChannelsPerHead(); }
+    [[nodiscard]] int ComputeChannelCount() const { return _numHeads * GetChannelsPerHead() + (IsArmShared() ? 1 : 0); }
 
     // Head base position in the model's unit box (x, z), base at y = -0.5.
     void GetHeadPosition(int head, float& x, float& z) const;
@@ -237,6 +274,12 @@ protected:
     };
     // Rule breaks in one head's states, one per frame, `frameMs` apart.
     virtual void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {}
+    // Rule breaks that need every head at once; `states[head][frame]`.
+    // Reported against head 0.
+    virtual void FindModelTimingEvents(const std::vector<std::vector<HeadState>>& states, int frameMs, std::vector<TimingEvent>& out) const {}
+    // How long after its output channel comes on a head really starts
+    // emitting (ms); the preview draws it that late.
+    [[nodiscard]] virtual int GetIgnitionDelayMs() const { return 0; }
     // What breaking `rule` means, for the check message.
     [[nodiscard]] virtual std::string TimingRuleMessage(int rule) const { return {}; }
 
@@ -323,6 +366,9 @@ protected:
     float _panRange = 180.0f;
     float _tiltRange = 60.0f;
     int _motionResponseMs = 1000;
+    bool _allowPixelFire = false;
+    ArmMode _armMode = ArmMode::Held;
+    ArmLayout _armLayout = ArmLayout::PerHead;
     bool _updateNodeNames = false;
 
 private:

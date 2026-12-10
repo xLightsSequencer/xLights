@@ -37,6 +37,7 @@ class OutputSettingsPanel: public wxPanel
 		//*)
 
         virtual bool TransferDataFromWindow() override;
+        wxCheckBox* EnableSFXOutputCheckBox = nullptr;
         virtual bool TransferDataToWindow() override;
 
 	protected:

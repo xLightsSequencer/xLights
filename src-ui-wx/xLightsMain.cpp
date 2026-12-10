@@ -1863,6 +1863,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("xLightsPurgeDownloadCacheOnStart", &_purgeDownloadCacheOnStart, false);
     spdlog::debug("Purge download cache on start: {}.", toStr(_purgeDownloadCacheOnStart));
     config->Read("xLightsEnablePositionZones", &_enablePositionZones, true);
+    SetEnableSFXOutput(config->ReadBool("xLightsEnableSFXOutput", false));
     config->Read("xLightsShowZoneIndicator", &_showZoneIndicator, false);
 
     // Read before the initial SetDir() call below so the preference is honored on the first show folder load.
@@ -2380,6 +2381,7 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsControllerPingInterval", _controllerPingInterval);
     config->Write("xLightsPurgeDownloadCacheOnStart", _purgeDownloadCacheOnStart);
     config->Write("xLightsEnablePositionZones", _enablePositionZones);
+    config->Write("xLightsEnableSFXOutput", GetEnableSFXOutput());
     config->Write("xLightsShowZoneIndicator", _showZoneIndicator);
     config->Write("xLightsExcludeAudioPkgSeq", _excludeAudioFromPackagedSequences);
     config->Write("xLightsShowACRamps", _showACRamps);
@@ -6929,6 +6931,7 @@ void xLightsFrame::OnMenuItem_CleanupFileLocationsSelected(wxCommandEvent& event
 void xLightsFrame::TimerOutput(int period)
 {
     if (CheckBoxLightOutput->IsChecked()) {
+        RefreshSFXOutputBlockIfModelsChanged();
         _outputManager.SetManyChannels(0, &_seqData[period][0], _seqData.NumChannels());
     }
 }

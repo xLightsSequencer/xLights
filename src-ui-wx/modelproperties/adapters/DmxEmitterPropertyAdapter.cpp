@@ -44,6 +44,31 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
 
     AddChannelProperties(grid);
 
+    if (_emitter.IsFireMachine()) {
+        p = grid->Append(new wxBoolProperty("Allow Pixel Effects To Fire", "EmitterAllowPixelFire", _emitter.GetAllowPixelFire()));
+        p->SetEditor("CheckBox");
+        p->SetHelpString("Off: only the DMX effect fires this machine. On: any lit pixel from an effect on the model (Per Head) "
+                         "or on a group it is in fires it, so a whole-house effect can set it off.");
+        if (_emitter.HasArmChannel()) {
+            const wxString arm = _emitter.GetArmLabel();
+            wxPGChoices modes;
+            modes.Add("Held On All Sequence");
+            modes.Add("Follows Fire");
+            modes.Add("DMX Effect Only");
+            p = grid->Append(new wxEnumProperty(arm + " Mode", "EmitterArmMode", modes, static_cast<int>(_emitter.GetArmMode())));
+            p->SetHelpString("Held: the " + arm.Lower() + " channel is on in every frame of every sequence, so the machine keeps its pressure "
+                             "or heat between shots. Follows Fire: on only while a pixel effect fires the " + head.Lower() +
+                             ". DMX Effect Only: only the DMX effect sets it.");
+            wxPGChoices layouts;
+            layouts.Add("One Per " + head);
+            layouts.Add("Shared, Before the " + head + "s");
+            layouts.Add("Shared, After the " + head + "s");
+            p = grid->Append(new wxEnumProperty(arm + " Channel Position", "EmitterArmLayout", layouts, static_cast<int>(_emitter.GetArmLayout())));
+            p->SetHelpString("Shared: one " + arm.Lower() + " channel for every " + head.Lower() + ", for units with several outputs and a single " +
+                             arm.Lower() + " channel. A shared channel is always held.");
+        }
+    }
+
     p = grid->Append(new wxBoolProperty("Pan Channel", "EmitterPanChannel", _emitter.HasPanChannel()));
     p->SetEditor("CheckBox");
     p->SetHelpString("A channel per " + head.Lower() + " that turns it about the vertical. 128 is the fixed aim.");
@@ -176,7 +201,19 @@ void DmxEmitterPropertyAdapter::CheckLimitChanged(const char* reason) {
 
 int DmxEmitterPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
     const wxString name = event.GetPropertyName();
-    if (name == "EmitterHeads") {
+    if (name == "EmitterAllowPixelFire") {
+        _emitter.SetAllowPixelFire(event.GetPropertyValue().GetBool());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterAllowPixelFire");
+        return 0;
+    } else if (name == "EmitterArmMode") {
+        _emitter.SetArmMode(static_cast<DmxEmitter::ArmMode>(event.GetPropertyValue().GetLong()));
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterArmMode");
+        return 0;
+    } else if (name == "EmitterArmLayout") {
+        _emitter.SetArmLayout(static_cast<DmxEmitter::ArmLayout>(event.GetPropertyValue().GetLong()));
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterArmLayout");
+        return 0;
+    } else if (name == "EmitterHeads") {
         _emitter.SetNumHeads((int)event.GetPropertyValue().GetLong());
         ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterHeads");
         return 0;

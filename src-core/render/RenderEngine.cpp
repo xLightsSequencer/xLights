@@ -3991,6 +3991,8 @@ void RenderEngine::Render(SequenceElements& seqElements,
     pi->restriction = restrictToModels;
     pi->startFrame = startFrame;
     pi->endFrame = endFrame;
+    pi->seqData = &seqData;
+    pi->heldChannels = CollectHeldChannels(GetRenderTree().GetModels());
     _renderProgressInfo.push_back(pi);
     // The status timer is a wxTimer - it has to be started from here, never
     // from the pool thread the setup runs on.
@@ -5265,6 +5267,43 @@ static void DumpRenderProfile(RenderProgressInfo* rpi, long long elapsedMS) {
     fprintf(stderr, "\n");
 }
 
+std::vector<std::pair<uint32_t, uint8_t>> RenderEngine::CollectHeldChannels(const std::list<Model*>& models) {
+    std::vector<std::pair<uint32_t, uint8_t>> out;
+    std::set<const Model*> seen;
+    std::function<void(const Model*)> add = [&](const Model* m) {
+        if (m == nullptr || !seen.insert(m).second) {
+            return;
+        }
+        if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            if (const ModelGroup* mg = dynamic_cast<const ModelGroup*>(m)) {
+                for (const Model* child : mg->GetFlatModels()) {
+                    add(child);
+                }
+            }
+            return;
+        }
+        m->GetHeldChannels(out);
+    };
+    for (const Model* m : models) {
+        add(m);
+    }
+    return out;
+}
+
+void RenderEngine::ApplyHeldChannels(SequenceData& seqData, const std::vector<std::pair<uint32_t, uint8_t>>& held, int startFrame, int endFrame) {
+    if (held.empty()) {
+        return;
+    }
+    const int last = std::min(endFrame, (int)seqData.NumFrames() - 1);
+    for (int f = std::max(0, startFrame); f <= last; ++f) {
+        for (const auto& [ch, v] : held) {
+            if (ch < seqData.NumChannels()) {
+                seqData[f][ch] = v;
+            }
+        }
+    }
+}
+
 void RenderEngine::NotifyJobFinished(RenderProgressInfo* rpi) {
     if (!rpi) return;
     // The thread that decrements the counter to zero is the last one out and
@@ -5299,6 +5338,12 @@ void RenderEngine::NotifyJobFinished(RenderProgressInfo* rpi) {
                 (unsigned long long)xldbgCloneCount.load(), xldbgCloneBytes.load() / (1024.0 * 1024.0),
                 (unsigned long long)xldbgCloneDropped.load(),
                 (unsigned long long)gov.PeakMB(), (unsigned long long)gov.SoftLimitMB());
+    }
+
+    // After every job, so no effect writes over them; before `completed`
+    // flips, while the batch still keeps seqData alive.
+    if (rpi->seqData != nullptr) {
+        ApplyHeldChannels(*rpi->seqData, rpi->heldChannels, rpi->startFrame, rpi->endFrame);
     }
 
     bool expected = false;

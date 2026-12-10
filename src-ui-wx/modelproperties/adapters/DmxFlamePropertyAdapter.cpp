@@ -30,7 +30,7 @@ void DmxFlamePropertyAdapter::AddChannelProperties(wxPropertyGridInterface* grid
 
     p = grid->Append(new wxBoolProperty("Safety Channel", "FlameSafety", _flame.HasSafety()));
     p->SetEditor("CheckBox");
-    p->SetHelpString("A channel per head that must hold a value inside the safety window before the unit fires.");
+    p->SetHelpString("A channel (per head, or shared) that must hold a value inside the safety window before the unit fires.");
     if (_flame.HasSafety()) {
         p = grid->Append(new wxUIntProperty("Safety Window Min", "FlameSafetyMin", _flame.GetSafetyMin()));
         p->SetAttribute("Min", 0);
@@ -46,7 +46,7 @@ void DmxFlamePropertyAdapter::AddChannelProperties(wxPropertyGridInterface* grid
         p->SetAttribute("Min", 0);
         p->SetAttribute("Max", 255);
         p->SetEditor("SpinCtrl");
-        p->SetHelpString("The value a lit head writes to the safety channel. Kept inside the safety window.");
+        p->SetHelpString("The value written to the safety channel while it is on (held, or while a head fires). Kept inside the safety window.");
     }
 }
 
@@ -84,6 +84,15 @@ void DmxFlamePropertyAdapter::AddCheckProperties(wxPropertyGridInterface* grid) 
     p->SetAttribute("Max", 100);
     p->SetEditor("SpinCtrl");
     p->SetHelpString("Check Sequence warns when a head burns more than this share of any minute. 0 or 100 turns the check off.");
+    if (_flame.GetNumHeads() > 1) {
+        p = grid->Append(new wxFloatProperty("Max Burn, All Heads (s)", "FlameMaxBurnAll", _flame.GetMaxBurnAllS()));
+        p->SetAttribute("Min", 0.0);
+        p->SetAttribute("Max", 600.0);
+        p->SetAttribute("Precision", 1);
+        p->SetAttribute("Step", 0.5);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Check Sequence warns when every head burns at once for longer than this; units with several outputs often allow much less then. 0 turns the check off.");
+    }
     p = grid->Append(new wxBoolProperty("Require Safety", "FlameRequireSafety", _flame.GetRequireSafety()));
     p->SetEditor("CheckBox");
     p->SetHelpString("Check Sequence warns when a flame model with no safety channel fires. Turn off for a unit that has no safety channel.");
@@ -111,6 +120,10 @@ int DmxFlamePropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* grid,
     } else if (name == "FlameMaxBurn") {
         _flame.SetMaxBurnS((float)event.GetPropertyValue().GetDouble());
         CheckLimitChanged("DmxFlamePropertyAdapter::FlameMaxBurn");
+        return 0;
+    } else if (name == "FlameMaxBurnAll") {
+        _flame.SetMaxBurnAllS((float)event.GetPropertyValue().GetDouble());
+        CheckLimitChanged("DmxFlamePropertyAdapter::FlameMaxBurnAll");
         return 0;
     } else if (name == "FlameMaxDuty") {
         _flame.SetMaxDutyPct((int)event.GetPropertyValue().GetLong());

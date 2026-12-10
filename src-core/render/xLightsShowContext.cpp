@@ -19,6 +19,7 @@
 #include "render/SequenceMutationGuard.h"
 #include "render/SequenceElementCommands.h"
 #include "models/Model.h"
+#include "models/DMX/DmxEmitter.h"
 #include "models/DisplayAsType.h"
 #include "models/ViewObject.h"
 #include "utils/FileUtils.h"
@@ -523,4 +524,18 @@ bool xLightsShowContext::RemoteRendersIdle(uint64_t nowMs) {
 
 void xLightsShowContext::FlushRemoteRenders() {
     _remoteRenders.Flush();
+}
+
+OutputManager::ChannelRanges xLightsShowContext::SFXOutputBlockedChannels() const {
+    OutputManager::ChannelRanges ranges;
+    if (_enableSFXOutput) {
+        return ranges;
+    }
+    for (const auto& [name, m] : AllModels) {
+        const auto* e = dynamic_cast<const DmxEmitter*>(m);
+        if (e != nullptr && e->IsFireMachine()) {
+            ranges.emplace_back((int32_t)e->GetFirstChannel(), (int32_t)e->ComputeChannelCount());
+        }
+    }
+    return ranges;
 }

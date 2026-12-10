@@ -69,6 +69,40 @@ void DmxFlame::SetMaxDutyPct(int pct) {
     _maxDutyPct = std::clamp(pct, 0, 100);
 }
 
+void DmxFlame::SetMaxBurnAllS(float s) {
+    _maxBurnAllS = std::clamp(s, 0.0f, 600.0f);
+}
+
+void DmxFlame::FindModelTimingEvents(const std::vector<std::vector<HeadState>>& states, int frameMs, std::vector<TimingEvent>& out) const {
+    const int limitMs = (int)std::lround(_maxBurnAllS * 1000.0f);
+    if (limitMs <= 0 || _numHeads < 2 || (int)states.size() < _numHeads) {
+        return;
+    }
+    const size_t frames = states[0].size();
+    int runStart = -1;
+    bool reported = false;
+    for (size_t f = 0; f < frames; ++f) {
+        const int t = (int)f * frameMs;
+        bool all = true;
+        for (int h = 0; h < _numHeads && all; ++h) {
+            const HeadState& s = states[(size_t)h][f];
+            all = s.target >= 0.002f && s.enabled;
+        }
+        if (!all) {
+            runStart = -1;
+            reported = false;
+            continue;
+        }
+        if (runStart < 0) {
+            runStart = t;
+        }
+        if (!reported && t + frameMs - runStart > limitMs) {
+            out.push_back({ kLongBurnAll, -1, runStart });
+            reported = true;
+        }
+    }
+}
+
 void DmxFlame::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
     const int maxBurnMs = (int)std::lround(_maxBurnS * 1000.0f);
     const bool checkDuty = _maxDutyPct > 0 && _maxDutyPct < 100;
@@ -128,6 +162,8 @@ std::string DmxFlame::TimingRuleMessage(int rule) const {
         return "it fires, but the model has no safety channel. Most flame units need one to fire, and it is the interlock that stops a stray value from firing them. Turn off Require Safety if this unit has none";
     case kLongBurn:
         return fmt::format("a single burn lasts longer than {:g} s, more than most flame units allow", _maxBurnS);
+    case kLongBurnAll:
+        return fmt::format("all heads burn together for longer than {:g} s, the limit with every head firing", _maxBurnAllS);
     default:
         return fmt::format("it burns more than {}% of the time in a minute, starting from the time given", _maxDutyPct);
     }
@@ -156,7 +192,7 @@ std::vector<DmxEmitter::ChannelGroup> DmxFlame::GetChannelGroups() const {
     } else {
         g.push_back({ { "Fire" }, { R::Trigger } });
     }
-    if (_hasSafety) {
+    if (IsArmPerHead()) {
         g.push_back({ { "Safety" }, { R::Gate } });
     }
     AppendMotionGroups(g);

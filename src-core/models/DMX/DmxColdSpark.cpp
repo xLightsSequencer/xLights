@@ -66,8 +66,64 @@ void DmxColdSpark::SetArmOn(int v) {
     _armOn = std::clamp(v, 0, 255);
 }
 
+void DmxColdSpark::SetFireMode(FireMode m) {
+    const FireMode n = m == FireMode::OnOff ? FireMode::OnOff : FireMode::Variable;
+    if (n != _fireMode) {
+        _fireMode = n;
+        ChannelMapChanged();
+    }
+}
+
+void DmxColdSpark::SetMinTriggerMs(int ms) {
+    _minTriggerMs = std::clamp(ms, 0, 10000);
+}
+
+void DmxColdSpark::SetMaxFireS(float s) {
+    _maxFireS = std::clamp(s, 0.0f, 600.0f);
+}
+
+void DmxColdSpark::SetMinGapS(float s) {
+    _minGapS = std::clamp(s, 0.0f, 600.0f);
+}
+
+void DmxColdSpark::SetIgnitionDelayMs(int ms) {
+    _ignitionDelayMs = std::clamp(ms, 0, 5000);
+}
+
 void DmxColdSpark::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
-    if (!_hasArm || states.empty()) {
+    if (states.empty()) {
+        return;
+    }
+    // Each shot: its trigger time, how long it fires, and the break before it.
+    const int maxFireMs = (int)std::lround(_maxFireS * 1000.0f);
+    const int minGapMs = (int)std::lround(_minGapS * 1000.0f);
+    int shotStart = -1;
+    int lastShotEnd = -1;
+    bool reportedLong = false;
+    for (size_t f = 0; f <= states.size(); ++f) {
+        const int t = (int)f * frameMs;
+        const bool firing = f < states.size() && states[f].target >= 0.002f && states[f].enabled;
+        if (firing && shotStart < 0) {
+            shotStart = t;
+            reportedLong = false;
+            if (minGapMs > 0 && lastShotEnd >= 0 && t - lastShotEnd < minGapMs) {
+                out.push_back({ kQuickRefire, head, t });
+            }
+        }
+        if (firing && maxFireMs > 0 && !reportedLong && t + frameMs - shotStart > maxFireMs) {
+            out.push_back({ kLongFire, head, shotStart });
+            reportedLong = true;
+        }
+        if (!firing && shotStart >= 0) {
+            // A shot cut off by the end of the sequence isn't too short.
+            if (_minTriggerMs > 0 && f < states.size() && t - shotStart < _minTriggerMs) {
+                out.push_back({ kShortTrigger, head, shotStart });
+            }
+            lastShotEnd = t;
+            shotStart = -1;
+        }
+    }
+    if (!_hasArm) {
         return;
     }
     // When the arm came on during the sequence; -1 when armed from the
@@ -99,6 +155,16 @@ void DmxColdSpark::FindTimingEvents(int head, const std::vector<HeadState>& stat
 }
 
 std::string DmxColdSpark::TimingRuleMessage(int rule) const {
+    switch (rule) {
+    case kShortTrigger:
+        return fmt::format("a trigger is shorter than {} ms, too short for the machine to respond to", _minTriggerMs);
+    case kLongFire:
+        return fmt::format("it fires for longer than {:g} s without a break, more than the machine allows", _maxFireS);
+    case kQuickRefire:
+        return fmt::format("it fires again less than {:g} s after the last shot ended. Firing too often can lock the machine out", _minGapS);
+    default:
+        break;
+    }
     if (rule == kNotArmed) {
         return "the output is on while the arm channel is outside its window, so the machine won't fire";
     }
@@ -109,9 +175,13 @@ std::string DmxColdSpark::TimingRuleMessage(int rule) const {
 std::vector<DmxEmitter::ChannelGroup> DmxColdSpark::GetChannelGroups() const {
     std::vector<ChannelGroup> g;
     using R = ChannelRole;
-    g.push_back(_height16Bit ? ChannelGroup{ { "Height", "-Height Fine" }, { R::Height, R::HeightFine } }
-                             : ChannelGroup{ { "Height" }, { R::Height } });
-    if (_hasArm) {
+    if (_fireMode == FireMode::OnOff) {
+        g.push_back({ { "Fire" }, { R::Trigger } });
+    } else {
+        g.push_back(_height16Bit ? ChannelGroup{ { "Height", "-Height Fine" }, { R::Height, R::HeightFine } }
+                                 : ChannelGroup{ { "Height" }, { R::Height } });
+    }
+    if (IsArmPerHead()) {
         g.push_back({ { "Arm" }, { R::Gate } });
     }
     AppendMotionGroups(g);
@@ -120,7 +190,11 @@ std::vector<DmxEmitter::ChannelGroup> DmxColdSpark::GetChannelGroups() const {
 
 DmxEmitter::HeadState DmxColdSpark::ReadHeadState(int head, const ChannelSource& value) const {
     HeadState hs;
-    hs.target = ReadHeightCommand(GetHeightChannel(head), GetHeightFineChannel(head), value);
+    if (_fireMode == FireMode::OnOff) {
+        hs.target = value(GetHeightChannel(head)) >= GetFireThreshold() ? 1.0f : 0.0f;
+    } else {
+        hs.target = ReadHeightCommand(GetHeightChannel(head), GetHeightFineChannel(head), value);
+    }
     if (_hasArm) {
         const int v = value(GetArmChannel(head));
         hs.enabled = v >= _armMin && v <= _armMax;

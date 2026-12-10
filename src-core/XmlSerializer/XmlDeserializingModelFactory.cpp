@@ -1397,6 +1397,9 @@ static void DeserializeDmxEmitter(DmxEmitter* model, pugi::xml_node node) {
     model->SetPanRange(node.attribute(XmlNodeKeys::EmitterPanRangeAttribute).as_float(model->GetPanRange()));
     model->SetTiltRange(node.attribute(XmlNodeKeys::EmitterTiltRangeAttribute).as_float(model->GetTiltRange()));
     model->SetMotionResponseMs(node.attribute(XmlNodeKeys::EmitterMotionResponseAttribute).as_int(model->GetMotionResponseMs()));
+    model->SetAllowPixelFire(node.attribute(XmlNodeKeys::EmitterAllowPixelFireAttribute).as_bool(false));
+    model->SetArmMode(static_cast<DmxEmitter::ArmMode>(node.attribute(XmlNodeKeys::EmitterArmModeAttribute).as_int(0)));
+    model->SetArmLayout(static_cast<DmxEmitter::ArmLayout>(node.attribute(XmlNodeKeys::EmitterArmLayoutAttribute).as_int(0)));
 }
 
 Model* XmlDeserializingModelFactory::DeserializeDmxFountain(pugi::xml_node node, ModelManager& modelManager, bool importing) {
@@ -1426,6 +1429,11 @@ Model* XmlDeserializingModelFactory::DeserializeDmxColdSpark(pugi::xml_node node
     model->SetArmMax(node.attribute(XmlNodeKeys::ColdSparkArmMaxAttribute).as_int(model->GetArmMax()));
     model->SetArmMin(node.attribute(XmlNodeKeys::ColdSparkArmMinAttribute).as_int(model->GetArmMin()));
     model->SetArmOn(node.attribute(XmlNodeKeys::ColdSparkArmOnAttribute).as_int(model->GetArmOn()));
+    model->SetFireMode(static_cast<DmxColdSpark::FireMode>(node.attribute(XmlNodeKeys::ColdSparkFireModeAttribute).as_int(0)));
+    model->SetMinTriggerMs(node.attribute(XmlNodeKeys::ColdSparkMinTriggerAttribute).as_int(model->GetMinTriggerMs()));
+    model->SetMaxFireS(node.attribute(XmlNodeKeys::ColdSparkMaxFireAttribute).as_float(model->GetMaxFireS()));
+    model->SetMinGapS(node.attribute(XmlNodeKeys::ColdSparkMinGapAttribute).as_float(model->GetMinGapS()));
+    model->SetIgnitionDelayMs(node.attribute(XmlNodeKeys::ColdSparkIgnitionAttribute).as_int(model->GetIgnitionDelayMs()));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;
@@ -1446,6 +1454,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFlame(pugi::xml_node node, Mo
     model->SetMaxBurnS(node.attribute(XmlNodeKeys::FlameMaxBurnAttribute).as_float(model->GetMaxBurnS()));
     model->SetMaxDutyPct(node.attribute(XmlNodeKeys::FlameMaxDutyAttribute).as_int(model->GetMaxDutyPct()));
     model->SetRequireSafety(node.attribute(XmlNodeKeys::FlameRequireSafetyAttribute).as_bool(true));
+    model->SetMaxBurnAllS(node.attribute(XmlNodeKeys::FlameMaxBurnAllAttribute).as_float(model->GetMaxBurnAllS()));
     DeserializeDmxEmitter(model, node);
     model->SetUpdateNodeNames(false);
     model->Setup();

@@ -530,6 +530,9 @@ public:
     [[nodiscard]] bool IsValidStartChannelString() const;
     virtual uint32_t GetFirstChannel() const;
     virtual uint32_t GetLastChannel() const;
+    // Channels the render writes with a fixed value into every frame it
+    // renders, after the effects (0-based absolute channel, value).
+    virtual void GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const {}
     uint32_t GetNumChannels() const;
     [[nodiscard]] virtual uint32_t GetNodeNumber(size_t nodenum) const;
     uint32_t GetNodeNumber(int bufY, int bufX) const;
