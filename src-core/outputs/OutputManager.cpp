@@ -38,6 +38,7 @@
 #include <cstdlib>
 #include <spdlog/fmt/fmt.h>
 #include <numeric>
+#include <set>
 #include <sstream>
 #include <chrono>
 
@@ -1515,6 +1516,12 @@ void OutputManager::EndFrame() {
         if (AtLeastOneOutputUsingProtocol(OUTPUT_DDP)) {
             for (const auto& it : GetForceIPs(OUTPUT_DDP))
                 DDPOutput::SendSync(it);
+            std::set<std::string> sentTo;
+            for (const auto& it : outputs) {
+                if (auto ddp = dynamic_cast<DDPOutput*>(it)) {
+                    ddp->SendDirectSync(sentTo);
+                }
+            }
         }
 
         if (AtLeastOneOutputUsingProtocol(OUTPUT_ZCPP)) {

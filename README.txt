@@ -63,6 +63,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  audio levels from a silent (or very quiet) audio track
     -bug (ryanbuzzanca)          After Frame Sync was turned on and then off, DDP output no longer marked frames
                                  for display until xLights was restarted, so some DDP controllers stopped updating
+    -bug (dkulp)                 With Frame Sync on, DDP controllers on another subnet or network interface never got
+                                 the sync broadcast, so they were not told to display frames; they are now sent it directly
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)

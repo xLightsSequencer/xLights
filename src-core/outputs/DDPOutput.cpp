@@ -32,6 +32,9 @@
 #pragma region Static Variables
 bool DDPOutput::__initialised = false;
 bool DDPOutput::__syncReady = false;
+std::string DDPOutput::__syncSourceIP;
+std::string DDPOutput::__syncSourceMask;
+uint32_t DDPOutput::__syncGeneration = 0;
 #pragma endregion
 
 #pragma region Private Functions
@@ -109,6 +112,13 @@ pugi::xml_node DDPOutput::Save(pugi::xml_node parent) {
 #pragma endregion
 
 #pragma region Static Functions
+void DDPOutput::FillSyncPacket(uint8_t* packet) {
+    memset(packet, 0x00, DDP_SYNCPACKET_LEN);
+    packet[0] = DDP_FLAGS1_VER1 | DDP_FLAGS1_PUSH;
+    packet[2] = 0x80;
+    packet[3] = DDP_ID_DISPLAY;
+}
+
 void DDPOutput::SendSync(const std::string& localIP) {
 
     
@@ -120,10 +130,7 @@ void DDPOutput::SendSync(const std::string& localIP) {
         spdlog::debug("Initialising DDP Sync.");
 
         __initialised = true;
-        memset(syncdata, 0x00, sizeof(syncdata));
-        syncdata[0] = DDP_FLAGS1_VER1 | DDP_FLAGS1_PUSH;
-        syncdata[2] = 0x80;
-        syncdata[3] = DDP_ID_DISPLAY;
+        FillSyncPacket(syncdata);
 
         if (syncdatagram != nullptr) {
             delete syncdatagram;
@@ -148,7 +155,10 @@ void DDPOutput::SendSync(const std::string& localIP) {
         // I should use the net mask but i cant find a good way to do that
         //syncremoteAddr.BroadcastAddress();
         syncremoteIp = "255.255.255.255";
-        spdlog::debug("DDP Sync broadcasting to {}.", syncremoteIp);
+        __syncSourceIP = localIP.empty() ? ip_utils::GetBroadcastSourceIP() : localIP;
+        __syncSourceMask = ip_utils::GetLocalIPv4Netmask(__syncSourceIP);
+        ++__syncGeneration;
+        spdlog::debug("DDP Sync broadcasting to {} from {}/{}.", syncremoteIp, __syncSourceIP, __syncSourceMask);
     }
 
     if (syncdatagram != nullptr) {
@@ -410,6 +420,7 @@ bool DDPOutput::Open() {
     OpenDatagram();
 
     _remoteIp = GetResolvedIP();
+    _directSyncGeneration = 0;
 
     return _ok;
 }
@@ -498,6 +509,36 @@ void DDPOutput::EndFrame(int suppressFrames) {
         FrameOutput();
     } else {
         SkipFrame();
+    }
+}
+
+// Frame Sync is one 255.255.255.255 broadcast, which reaches only the network it leaves from.
+// A controller anywhere else (a routed subnet, or a network on another interface) would never
+// see a PUSH while sync is on, so it gets the sync packet sent to it directly.
+void DDPOutput::SendDirectSync(std::set<std::string>& sentTo) {
+
+    if (!_enabled || _suspend || _tempDisable) return;
+    if (!OutputManager::IsSyncEnabled_() || !__syncReady) return; // the data packets carry PUSH
+    if (_fppProxyOutput) {
+        if (auto proxy = dynamic_cast<DDPOutput*>(_fppProxyOutput)) {
+            proxy->SendDirectSync(sentTo);
+        }
+        return;
+    }
+    if (_datagram == nullptr || _remoteIp.empty()) return;
+
+    if (_directSyncGeneration != __syncGeneration) {
+        _directSyncGeneration = __syncGeneration;
+        _directSync = !ip_utils::IsInSameSubnet(_remoteIp, __syncSourceIP, __syncSourceMask);
+        if (_directSync) {
+            spdlog::debug("DDP Sync: {} is not on the sync broadcast's network ({}/{}), sending it the sync packet directly.",
+                          _remoteIp, __syncSourceIP, __syncSourceMask);
+        }
+    }
+    if (_directSync && sentTo.insert(_remoteIp).second) {
+        uint8_t sync[DDP_SYNCPACKET_LEN];
+        FillSyncPacket(sync);
+        _datagram->SendTo(_remoteIp, DDP_PORT, sync, DDP_SYNCPACKET_LEN);
     }
 }
 #pragma endregion
