@@ -36,6 +36,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Save dialog's name field
     -bug (ryanbuzzanca)          Importing several ElevenLabs .json timing files at once no longer
                                  skips the rest of the files when one of them can't be opened
+    -bug (ryanbuzzanca)          Controller discovery could lose a DDP controller's description or channel count
+                                 when several controllers answered at once
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
