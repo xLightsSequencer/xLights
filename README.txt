@@ -13,6 +13,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.23  December ??, 2026
     -bug (ryanbuzzanca)          On macOS, saving an import mapping after loading one put the whole file path in the
                                  Save dialog's name field
+    -bug (ryanbuzzanca)          After Frame Sync was turned on and then off, DDP output no longer marked frames
+                                 for display until xLights was restarted, so some DDP controllers stopped updating
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
