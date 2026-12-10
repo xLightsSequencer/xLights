@@ -40,6 +40,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  when several controllers answered at once
     -bug (ryanbuzzanca)          Turning on effect grid icon backgrounds while a Single Strand effect in
                                  Skips mode was rendering could crash xLights
+    -bug (ryanbuzzanca)          A Keep XY submodel with an open-ended range such as "5-" crashed xLights,
+                                 and Keep XY submodels showed a start channel of 0
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
