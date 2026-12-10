@@ -296,6 +296,10 @@ static std::string SnapshotShowDir() {
     return _fixFileShowDir;
 }
 
+std::string GetFixFileShowDir() {
+    return SnapshotShowDir();
+}
+
 // Search dir + append, then all search directories
 static bool doesFileExistInDirs(const std::list<std::string>& searchDirs,
                                 const std::string& baseDir, const std::string& append,

@@ -14,6 +14,7 @@
 #include "../models/ModelGroup.h"
 #include "../models/ModelManager.h"
 #include "../models/ModelScreenLocation.h"
+#include "OffscreenPreview.h"
 #include "SequenceData.h"
 #include "ViewpointMgr.h"
 
@@ -131,6 +132,13 @@ struct RawSpot {
 struct LayoutRasterizer::Impl {
     std::vector<ModelSpots> models;
     bool showOff = true;
+
+    // For the GPU: the view that puts each light where the dots go.
+    LayoutRasterRenderer renderer = LayoutRasterRenderer::Auto;
+    OffscreenPreviewView view;
+    std::vector<ViewObject*> objects;
+
+    OffscreenPreview* Gpu() { return OffscreenPreview::Shared(); }
 };
 
 std::vector<xlColor> ModelFrameColours(Model& model, const SequenceData& data, int frame) {
@@ -278,14 +286,19 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         const float aspect = (float)std::max(1, o.cameraAspectW) / (float)std::max(1, o.cameraAspectH);
         viewProj = glm::perspective(glm::radians(45.0f), aspect, 1.0f, 200000.0f) * o.camera->GetViewMatrix();
         keepFraming = true;
+        _impl->view.angleX = o.camera->GetAngleX();
+        _impl->view.angleY = o.camera->GetAngleY();
     } else if (o.orbit) {
         const glm::vec3 centre((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
         const float radius = std::max(1.0f, glm::length(glm::vec3(maxX - minX, maxY - minY, maxZ - minZ)) / 2);
         const float yaw = glm::radians(o.yaw), pitch = glm::radians(std::clamp(o.pitch, -89.0f, 89.0f));
         const glm::vec3 dir(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
         const glm::vec3 eye = centre + dir * (radius * 3.0f);
-        viewProj = glm::perspective(glm::radians(45.0f), 1.0f, radius * 0.1f, radius * 10.0f) *
-                   glm::lookAt(eye, centre, glm::vec3(0, 1, 0));
+        // The near and far planes the preview's contexts use, so the GPU view
+        // below stays an affine one.
+        viewProj = glm::perspective(glm::radians(45.0f), 1.0f, 1.0f, 200000.0f) * glm::lookAt(eye, centre, glm::vec3(0, 1, 0));
+        _impl->view.angleX = o.pitch;
+        _impl->view.angleY = o.yaw;
     }
     std::vector<std::vector<RawSpot>> raw(world.size());
     float rx0 = kBig, ry0 = kBig, rx1 = -kBig, ry1 = -kBig;
@@ -339,6 +352,57 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
     const float offX = (_width - spanX * scaleX) / 2.0f;
     const float offY = (_height - spanY * scaleY) / 2.0f;
 
+    // The same placing as a view for the GPU, whose context then applies its
+    // own projection: in 2D, picture pixels with y up; in 3D, the fit above
+    // done on the clip coordinates, moved back through that projection.
+    OffscreenPreviewView& gv = _impl->view;
+    gv.width = _width;
+    gv.height = _height;
+    gv.is3d = is3d && !o.bufferView;
+    gv.pointSize = o.pointSize;
+    gv.virtualWidth = std::max(1, o.virtualWidth);
+    gv.virtualHeight = std::max(1, o.virtualHeight);
+    if (!gv.is3d) {
+        gv.view = glm::translate(glm::mat4(1.0f), glm::vec3(offX - rx0 * scaleX, _height - offY - ry1 * scaleY, 0.0f)) *
+                  glm::scale(glm::mat4(1.0f), glm::vec3(scaleX, scaleY, 1.0f));
+        gv.pixelScale = std::min((double)_width / gv.virtualWidth, (double)_height / gv.virtualHeight);
+        gv.worldScale = scaleX;
+    } else {
+        glm::mat4 fit(1.0f); // column-major: fit[col][row]
+        fit[0][0] = 2.0f * scaleX / _width;
+        fit[3][0] = 2.0f * (offX - rx0 * scaleX) / _width - 1.0f;
+        fit[1][1] = 2.0f * scaleY / _height;
+        fit[3][1] = 1.0f - 2.0f * (offY + ry1 * scaleY) / _height;
+        const glm::mat4 proj = OffscreenPreview::Projection(_width, _height, true);
+        gv.view = glm::inverse(proj) * fit * viewProj;
+        gv.pixelScale = 1.0;
+        // Picture pixels per world unit at the layout's centre (it varies with
+        // depth), so pointSize sizes the circle pixel styles, which are drawn
+        // in world units: the most a unit step along any axis moves there.
+        const glm::mat4 toClip = proj * gv.view;
+        const glm::vec3 centre((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+        auto toPixels = [&](const glm::vec3& p) {
+            const glm::vec4 c = toClip * glm::vec4(p, 1.0f);
+            return glm::vec2(c.x / c.w * _width / 2.0f, c.y / c.w * _height / 2.0f);
+        };
+        double perUnit = 0.0;
+        if ((toClip * glm::vec4(centre, 1.0f)).w > 0.0f) {
+            for (int axis = 0; axis < 3; ++axis) {
+                glm::vec3 step(0.0f);
+                step[axis] = 0.5f;
+                perUnit = std::max(perUnit, (double)glm::length(toPixels(centre + step) - toPixels(centre - step)));
+            }
+        }
+        gv.worldScale = perUnit > 0.0 ? perUnit : 1.0;
+    }
+    _impl->renderer = o.bufferView ? LayoutRasterRenderer::Cpu : o.renderer;
+    _impl->objects = o.viewObjects;
+    if (_impl->renderer == LayoutRasterRenderer::Gpu && _impl->Gpu() == nullptr) {
+        _error = "There is no GPU drawing here; use renderer \"cpu\".";
+        _gpuMissing = true;
+        return;
+    }
+
     for (size_t i = 0; i < world.size(); ++i) {
         ModelSpots ms;
         ms.model = world[i].model;
@@ -364,6 +428,10 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
 
 LayoutRasterizer::~LayoutRasterizer() = default;
 
+bool LayoutRasterizer::Is3D() const {
+    return _impl && _impl->view.is3d;
+}
+
 double LayoutRasterizer::FrameCost() const {
     if (!_error.empty() || !_impl) return 0;
     const double area = (double)_width * _height;
@@ -373,6 +441,64 @@ double LayoutRasterizer::FrameCost() const {
         cost += (double)ms.spots.size() * (box + 4) + (double)ms.model->GetNodeCount();
     }
     return cost;
+}
+
+void LayoutRasterizer::DrawDots(xlImage& img, bool frameColours, const std::vector<std::vector<xlColor>>& colours) {
+    // Unlit first, so lit lights always land on top.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (size_t i = 0; i < _impl->models.size(); ++i) {
+            const ModelSpots& ms = _impl->models[i];
+            const int offDiameter = std::max(1, ms.diameter / 2);
+            for (const Spot& s : ms.spots) {
+                const xlColor c = frameColours ? (s.node < colours[i].size() ? colours[i][s.node] : xlBLACK) : ms.colour;
+                const bool on = c.red || c.green || c.blue;
+                if (pass == 0 && !on && _impl->showOff) DrawDot(img, s.x, s.y, offDiameter, kOffColour);
+                if (pass == 1 && on) DrawDot(img, s.x, s.y, ms.diameter, c);
+            }
+        }
+    }
+}
+
+bool LayoutRasterizer::DrawGpu(OffscreenPreview& gpu, const SequenceData* data, int frame, const std::vector<std::vector<xlColor>>& colours,
+                               xlImage& img) {
+    const bool frameColours = data != nullptr && frame >= 0;
+    std::vector<OffscreenPreviewItem> items;
+    items.reserve(_impl->models.size());
+    for (size_t i = 0; i < _impl->models.size(); ++i) {
+        ModelSpots& ms = _impl->models[i];
+        items.push_back({ ms.model, frameColours ? nullptr : &ms.colour });
+        // ModelFrameColours left the frame's colours on the nodes; unlit ones
+        // show dim grey so the layout's shape shows (not on DMX models, whose
+        // look follows their channels).
+        if (frameColours && _impl->showOff && !ms.model->IsDMXModel()) {
+            for (size_t n = 0; n < colours[i].size(); ++n) {
+                const xlColor& c = colours[i][n];
+                if (!c.red && !c.green && !c.blue) ms.model->SetNodeColor(n, kOffColour);
+            }
+        }
+    }
+    const uint32_t frameTime = frameColours ? (uint32_t)frame * std::max(1u, data->FrameTime()) : 0;
+    xlImage out;
+    const bool ok = gpu.Draw(_impl->view, items, _impl->objects, frameTime, out);
+    if (frameColours && _impl->showOff) {
+        for (size_t i = 0; i < _impl->models.size(); ++i) {
+            ModelSpots& ms = _impl->models[i];
+            if (ms.model->IsDMXModel()) continue;
+            for (size_t n = 0; n < colours[i].size(); ++n) ms.model->SetNodeColor(n, colours[i][n]);
+        }
+    }
+    if (!ok || out.GetWidth() != img.GetWidth() || out.GetHeight() != img.GetHeight()) return false;
+    img = std::move(out);
+    if (_impl->view.pointSize == 0) {
+        // The size OffscreenPreview::calcPixelSize gives each model's lights.
+        size_t small = 0, total = 0;
+        for (const ModelSpots& ms : _impl->models) {
+            total += ms.spots.size();
+            if (ms.model->GetPixelSize() * _impl->view.pixelScale < 1.5) small += ms.spots.size();
+        }
+        _smallLights = total > 0 && small * 2 > total;
+    }
+    return true;
 }
 
 xlImage LayoutRasterizer::Draw(const SequenceData* data, int frame, std::vector<LayoutRasterModel>* infos) {
@@ -393,18 +519,16 @@ xlImage LayoutRasterizer::Draw(const SequenceData* data, int frame, std::vector<
             }
         }
     }
-    // Unlit first, so lit lights always land on top.
-    for (int pass = 0; pass < 2; ++pass) {
-        for (size_t i = 0; i < _impl->models.size(); ++i) {
-            const ModelSpots& ms = _impl->models[i];
-            const int offDiameter = std::max(1, ms.diameter / 2);
-            for (const Spot& s : ms.spots) {
-                const xlColor c = frameColours ? (s.node < colours[i].size() ? colours[i][s.node] : xlBLACK) : ms.colour;
-                const bool on = c.red || c.green || c.blue;
-                if (pass == 0 && !on && _impl->showOff) DrawDot(img, s.x, s.y, offDiameter, kOffColour);
-                if (pass == 1 && on) DrawDot(img, s.x, s.y, ms.diameter, c);
-            }
-        }
+    _smallLights = false;
+    OffscreenPreview* gpu = _impl->renderer == LayoutRasterRenderer::Cpu ? nullptr : _impl->Gpu();
+    if (gpu != nullptr && DrawGpu(*gpu, data, frame, colours, img)) {
+        _renderer = gpu->BackendName();
+    } else {
+        // The backend can exist and still not draw (OpenGL with no preview
+        // window on screen).
+        if (_impl->renderer == LayoutRasterRenderer::Gpu) _gpuFailed = true;
+        _renderer = "CPU";
+        DrawDots(img, frameColours, colours);
     }
     if (infos != nullptr) {
         infos->clear();
@@ -440,6 +564,7 @@ LayoutRasterResult RasterizeLayout(ModelManager& mm, const LayoutRasterOptions& 
         return res;
     }
     res.image = r.Draw(data, frame, &res.models);
+    res.renderer = r.Renderer();
     res.minX = r.MinX();
     res.minY = r.MinY();
     res.maxX = r.MaxX();

@@ -14,6 +14,7 @@
 #include "Color.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 // HSL hue in [0,1], or -1 for grey.  Was xlColor::asHSL().hue, moved here as the
@@ -228,83 +229,166 @@ std::optional<xlColor> DmxColorAbilityWheel::GetDMXWheelValue(xlColor const& col
 
 std::optional<xlColor> DmxColorAbilityWheel::GetWheelColorFromDMXValue(xlColor const& dmx) const
 {
-    // if the colour has a zero colour in the list then take colour lower than the specified value
-    // If the colour has a 255 colour in the list then take the colour higher than the specified value
-    // else assume the colour is the mid point so take the closest colour
-    std::optional<xlColor> colour = std::nullopt;
+    int idx = SlotIndexForValue(dmx.Red());
+    if (idx < 0) {
+        return std::nullopt;
+    }
+    return colors[idx].color;
+}
 
-    auto zero = std::find_if(colors.begin(), colors.end(),
-                             [](auto const& col) { return col.dmxValue == 0; });
+std::vector<int> DmxColorAbilityWheel::WheelOrder() const
+{
+    std::vector<int> order(colors.size());
+    for (size_t i = 0; i < colors.size(); ++i) {
+        order[i] = (int)i;
+    }
+    std::stable_sort(order.begin(), order.end(), [this](int a, int b) { return colors[a].dmxValue < colors[b].dmxValue; });
+    return order;
+}
 
-    if (zero != colors.end()) {
-
-        int dmxValue = -1;
-
-        // because colours may not be in order
-        for (const auto& it : colors)
-        {
-            if (it.dmxValue <= dmx.Red() && it.dmxValue > dmxValue)
-            {
-                colour = it.color;
-                dmxValue = it.dmxValue;
+int DmxColorAbilityWheel::SlotIndexForValue(int value) const
+{
+    // A colour at DMX 0 means each colour runs up from its value; one at 255
+    // means each runs down to its value; otherwise the closest colour wins.
+    if (colors.empty()) {
+        return -1;
+    }
+    const bool fromZero = std::any_of(colors.begin(), colors.end(), [](const auto& c) { return c.dmxValue == 0; });
+    const bool to255 = std::any_of(colors.begin(), colors.end(), [](const auto& c) { return c.dmxValue == 255; });
+    int found = -1;
+    if (fromZero) {
+        int best = -1;
+        for (size_t i = 0; i < colors.size(); ++i) {
+            if (colors[i].dmxValue <= value && colors[i].dmxValue > best) {
+                found = (int)i;
+                best = colors[i].dmxValue;
+            }
+        }
+    } else if (to255) {
+        int best = 256;
+        for (size_t i = 0; i < colors.size(); ++i) {
+            if (colors[i].dmxValue >= value && colors[i].dmxValue < best) {
+                found = (int)i;
+                best = colors[i].dmxValue;
             }
         }
     } else {
-        auto twofivefive = std::find_if(colors.begin(), colors.end(),
-                                 [](auto const& col) { return col.dmxValue == 255; });
-
-        if (twofivefive != colors.end()) {
-
-            int dmxValue = 256;
-
-            // because colours may not be in order
-            for (const auto& it : colors) {
-                if (it.dmxValue >= dmx.Red() && it.dmxValue < dmxValue) {
-                    colour = it.color;
-                    dmxValue = it.dmxValue;
-                }
-            }   
-        }
-        else
-        {
-            // because colours may not be in order ... we need to sort them to be safe
-            auto temp = colors;
-            std::sort(temp.begin(), temp.end(), [](const auto& a, const auto& b) { return a.dmxValue < b.dmxValue; });
-
-            for (size_t i = 0; i < temp.size(); ++i)
-            {
-                // anything less than the first colour value is that colour
-                if (i == 0 && dmx.Red() <= temp[i].dmxValue)
-                {
-                    colour = temp[i].color;
-                    break;
-                }
-                // anything greater than the last colour value is that colour
-                else if (i == temp.size() - 1)
-                {
-                    colour = temp[i].color;
-                    break;
-                }
-                else
-                {
-                    if (dmx.Red() >= temp[i].dmxValue && dmx.Red() <= temp[i + 1].dmxValue)
-                    {
-                        if (dmx.Red() <= temp[i].dmxValue + (temp[i+1].dmxValue - temp[i].dmxValue) / 2)
-                        {
-                            colour = temp[i].color;
-                        }
-                        else
-                        {
-                            colour = temp[i+1].color;
-                        }
-                        break;
-                    }
-                }
+        auto order = WheelOrder();
+        for (size_t k = 0; k < order.size(); ++k) {
+            int v = colors[order[k]].dmxValue;
+            if (k == 0 && value <= v) {
+                found = order[k];
+                break;
+            }
+            if (k == order.size() - 1) {
+                found = order[k];
+                break;
+            }
+            int next = colors[order[k + 1]].dmxValue;
+            if (value >= v && value <= next) {
+                found = value <= v + (next - v) / 2 ? order[k] : order[k + 1];
+                break;
             }
         }
     }
+    return found;
+}
 
-    return colour;
+float DmxColorAbilityWheel::PositionForValue(int value) const
+{
+    auto order = WheelOrder();
+    if (order.empty()) {
+        return 0.0f;
+    }
+    if (split) {
+        // the wheel is centred on a colour at that colour's value and moves
+        // evenly between neighbouring colours
+        if (value <= colors[order.front()].dmxValue) {
+            return 0.0f;
+        }
+        for (size_t k = 0; k + 1 < order.size(); ++k) {
+            int v = colors[order[k]].dmxValue;
+            int next = colors[order[k + 1]].dmxValue;
+            if (value < next) {
+                return next > v ? (float)k + (float)(value - v) / (float)(next - v) : (float)k + 1.0f;
+            }
+        }
+        return (float)(order.size() - 1);
+    }
+    int idx = SlotIndexForValue(value);
+    auto it = std::find(order.begin(), order.end(), idx);
+    return it == order.end() ? 0.0f : (float)(it - order.begin());
+}
+
+DmxColorAbilityWheel::Look DmxColorAbilityWheel::LookAt(float position) const
+{
+    Look look;
+    auto order = WheelOrder();
+    if (order.empty()) {
+        return look;
+    }
+    const float n = (float)order.size();
+    position = std::fmod(position, n);
+    if (position < 0.0f) {
+        position += n;
+    }
+    int k = std::min((int)position, (int)order.size() - 1);
+    float f = position - (float)k;
+    look.color = colors[order[k]].color;
+    look.split_color = colors[order[(k + 1) % order.size()]].color;
+    // a sliver of a colour too thin to see is left out
+    if (f >= 0.999f) {
+        look.color = look.split_color;
+        f = 0.0f;
+    }
+    look.split = f < 0.001f ? 0.0f : f;
+    return look;
+}
+
+float DmxColorAbilityWheel::DimmerLevel(const std::vector<NodeBaseClassPtr>& Nodes) const
+{
+    if (!CheckChannel(dimmer_channel, Nodes.size())) {
+        return 1.0f;
+    }
+    xlColor proxy;
+    Nodes[dimmer_channel - 1]->GetColor(proxy);
+    return (float)proxy.asHSV().value;
+}
+
+DmxColorAbilityWheel::Look DmxColorAbilityWheel::GetLook(const std::vector<NodeBaseClassPtr>& Nodes, float& position, uint32_t delta_ms) const
+{
+    if (!CheckChannel(wheel_channel, Nodes.size()) || colors.empty()) {
+        return Look();
+    }
+    int value = DmxChannelByte(Nodes, (int)wheel_channel);
+    if (const DmxChannelRange* r = DmxChannelRange::Find(scrolls, value); r != nullptr) {
+        float rpm = r->PhysicalAt(value);
+        if (delta_ms > 0 && delta_ms <= 200) {
+            position += rpm * (float)colors.size() / 60000.0f * (float)delta_ms;
+            position = std::fmod(position, (float)colors.size());
+            if (position < 0.0f) {
+                position += (float)colors.size();
+            }
+        }
+    } else {
+        position = PositionForValue(value);
+    }
+    Look look = LookAt(position);
+    float level = DimmerLevel(Nodes);
+    for (xlColor* c : { &look.color, &look.split_color }) {
+        c->red = (uint8_t)(c->red * level);
+        c->green = (uint8_t)(c->green * level);
+        c->blue = (uint8_t)(c->blue * level);
+    }
+    return look;
+}
+
+int DmxColorAbilityWheel::ScrollValue(float rpm) const
+{
+    if (wheel_channel == 0 || rpm == 0.0f) {
+        return -1;
+    }
+    return DmxRotationValue(scrolls, rpm);
 }
 
 xlColorVector DmxColorAbilityWheel::GetColors() const
