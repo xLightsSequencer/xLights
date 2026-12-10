@@ -10,9 +10,11 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include "DmxChannelRange.h"
 #include "DmxColorAbility.h"
 #include "Color.h"
 #include <optional>
+#include <vector>
 
 
 struct WheelColor
@@ -65,11 +67,46 @@ class DmxColorAbilityWheel : public DmxColorAbility
 
         virtual void GetPWMOutputs(std::map<uint32_t, PWMOutput> &map) const override;
 
+        // Split colours: the wheel moves smoothly with the channel, so a value
+        // between two slots' values shows both colours in the beam. Scroll
+        // ranges spin the wheel continuously (type Spin; phys = wheel turns per
+        // minute, negative = backwards).
+        static constexpr int MAX_SCROLLS = 8;
+        [[nodiscard]] bool IsSplit() const { return split; }
+        void SetSplit(bool s) { split = s; }
+        [[nodiscard]] std::vector<DmxChannelRange>& GetScrolls() { return scrolls; }
+        [[nodiscard]] const std::vector<DmxChannelRange>& GetScrolls() const { return scrolls; }
+
+        // The beam's colours: `color`, and when the wheel sits between two slots
+        // `split_color` filling the `split` share (0..1) of the beam.
+        struct Look {
+            xlColor color = xlWHITE;
+            xlColor split_color = xlWHITE;
+            float split = 0.0f;
+        };
+        // Indexes of the colours in order round the wheel (by DMX value).
+        [[nodiscard]] std::vector<int> WheelOrder() const;
+        // The colour (index into the colour list) a channel value selects, -1 if none.
+        [[nodiscard]] int SlotIndexForValue(int value) const;
+        // Where the wheel sits, in slots along WheelOrder, for a value outside the
+        // scroll ranges: whole numbers unless split colours are on.
+        [[nodiscard]] float PositionForValue(int value) const;
+        [[nodiscard]] Look LookAt(float position) const;
+        // The colours the channels put in the beam (dimmer applied); scrolling
+        // advances `position`, which is kept between frames.
+        [[nodiscard]] Look GetLook(const std::vector<NodeBaseClassPtr>& Nodes, float& position, uint32_t delta_ms) const;
+        // Wheel channel value scrolling at `rpm`, -1 if no scroll range can.
+        [[nodiscard]] int ScrollValue(float rpm) const;
+
     private:
         uint32_t wheel_channel = 0;
         uint32_t dimmer_channel = 0;
         uint32_t wheel_delay = 0;
         std::vector<WheelColor> colors;
+        bool split = false;
+        std::vector<DmxChannelRange> scrolls;
+
+        float DimmerLevel(const std::vector<NodeBaseClassPtr>& Nodes) const;
 
         std::optional<xlColor> GetDMXWheelValue(xlColor const & color) const;
         std::optional<xlColor> GetWheelColorFromDMXValue(xlColor const& dmx) const;

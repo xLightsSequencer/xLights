@@ -155,6 +155,10 @@
 #include "models/DMX/DmxPresetAbility.h"
 #include "models/DMX/DmxBeamAbility.h"
 #include "models/DMX/DmxShutterAbility.h"
+#include "models/DMX/DmxOpticsAbility.h"
+#include "models/DMX/DmxGoboAbility.h"
+#include "models/DMX/DmxGoboImages.h"
+#include "models/DMX/DmxPrismAbility.h"
 #include "models/DMX/DmxDimmerAbility.h"
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
@@ -9395,6 +9399,17 @@ static void AppendDmxColorProps(DmxColorAbility* color, NSMutableArray* out) {
             @"kind":  @"wheelColorList",
             @"value": wheelEntries,
         }];
+        [out addObject:MakeBoolProp(@"DmxColorWheelSplit", @"Split Colors", wh->IsSplit() ? YES : NO)];
+        NSMutableArray* scrolls = [NSMutableArray array];
+        for (const auto& r : wh->GetScrolls()) {
+            [scrolls addObject:@{ @"min": @(r.dmx_min), @"max": @(r.dmx_max), @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+        }
+        [out addObject:@{
+            @"key":   @"DmxColorWheelScrollList",
+            @"label": @"Scroll Ranges",
+            @"kind":  @"colorScrollList",
+            @"value": scrolls,
+        }];
         break;
     }
     case CT::DMX_COLOR_UNUSED:
@@ -9424,6 +9439,24 @@ static void AppendDmxPresetProps(const DmxPresetAbility& preset, NSMutableArray*
     }];
 }
 
+// Which optics feature a "Dmx<Feature><Suffix>" property key edits, or -1.
+static int OpticsKeyFeature(const std::string& k) {
+    static const char* suffixes[] = { "Channel", "FineChannel", "DmxMin", "DmxMax", "From", "To" };
+    for (int i = 0; i < DmxOpticsAbility::FEATURE_COUNT; ++i) {
+        std::string base = std::string("Dmx") + DmxOpticsAbility::FeatureName((DmxOpticsAbility::Feature)i);
+        if (k.rfind(base, 0) != 0) continue;
+        std::string rest = k.substr(base.size());
+        for (const char* sfx : suffixes) {
+            if (rest == sfx) {
+                // focus has no physical span
+                if (i == (int)DmxOpticsAbility::Feature::Focus && (rest == "From" || rest == "To")) return -1;
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
 static void AppendDmxShutterProps(const DmxShutterAbility& shutter, NSMutableArray* out) {
     [out addObject:MakeHeaderDescriptor(@"DmxShutterHeader", @"Shutter")];
     [out addObject:MakeIntProp(@"DmxShutterChannel", @"Shutter Channel",
@@ -9432,6 +9465,175 @@ static void AppendDmxShutterProps(const DmxShutterAbility& shutter, NSMutableArr
                                  shutter.GetShutterThreshold(), -255, 255)];
     [out addObject:MakeIntProp(@"DmxShutterOnValue", @"On Value",
                                  shutter.GetShutterOnValue(), 0, 255)];
+    // Slices of the shutter channel (closed / open / strobe from n to m Hz).
+    // The SwiftUI `shutterRangeList` kind opens an editor sheet that commits
+    // the whole list back through the `DmxShutterRangeList` setter.
+    NSMutableArray* entries = [NSMutableArray array];
+    for (const auto& r : shutter.GetRanges()) {
+        [entries addObject:@{
+            @"type":   @(r.type),
+            @"min":    @(r.dmx_min),
+            @"max":    @(r.dmx_max),
+            @"from":   @(r.phys_from),
+            @"to":     @(r.phys_to),
+        }];
+    }
+    NSMutableArray<NSString*>* typeNames = [NSMutableArray array];
+    for (int t = 0; t < DmxShutterAbility::RANGE_TYPE_COUNT; ++t) {
+        [typeNames addObject:[NSString stringWithUTF8String:
+                              DmxShutterAbility::RangeTypeName((DmxShutterAbility::RangeType)t)]];
+    }
+    [out addObject:@{
+        @"key":     @"DmxShutterRangeList",
+        @"label":   @"Shutter Ranges",
+        @"kind":    @"shutterRangeList",
+        @"value":   entries,
+        @"options": typeNames,
+    }];
+}
+
+// Zoom / iris / focus / frost. The detail rows only show once the
+// feature has a channel, like desktop's AddOpticsProperties.
+static void AppendDmxOpticsProps(const DmxOpticsAbility& optics, NSMutableArray* out) {
+    [out addObject:MakeHeaderDescriptor(@"DmxOpticsHeader", @"Zoom, Iris, Focus & Frost")];
+    for (int i = 0; i < DmxOpticsAbility::FEATURE_COUNT; ++i) {
+        auto f = (DmxOpticsAbility::Feature)i;
+        const DmxLinearChannel& c = optics.Get(f);
+        NSString* name = [NSString stringWithUTF8String:DmxOpticsAbility::FeatureName(f)];
+        NSString* key = [@"Dmx" stringByAppendingString:name];
+        [out addObject:MakeIntProp([key stringByAppendingString:@"Channel"],
+                                    [name stringByAppendingString:@" Channel"], c.coarse, 0, 512)];
+        if (!c.IsSet()) continue;
+        [out addObject:MakeIntProp([key stringByAppendingString:@"FineChannel"],
+                                    [name stringByAppendingString:@" Fine Channel"], c.fine, 0, 512)];
+        [out addObject:MakeIntProp([key stringByAppendingString:@"DmxMin"],
+                                    [name stringByAppendingString:@" DMX Min"], c.dmx_min, 0, 255)];
+        [out addObject:MakeIntProp([key stringByAppendingString:@"DmxMax"],
+                                    [name stringByAppendingString:@" DMX Max"], c.dmx_max, 0, 255)];
+        if (f == DmxOpticsAbility::Feature::Focus) {
+            [out addObject:MakeDoubleProp(@"DmxFocusSharp", @"Focus Sharp at %",
+                                           optics.GetFocusSharp(), 0.0, 100.0, 1.0, 1)];
+            continue;
+        }
+        NSString* fromLabel = f == DmxOpticsAbility::Feature::Zoom ? @"Zoom Angle at Min (deg)"
+                            : f == DmxOpticsAbility::Feature::Iris ? @"Iris Open % at Min" : @"Frost % at Min";
+        NSString* toLabel = f == DmxOpticsAbility::Feature::Zoom ? @"Zoom Angle at Max (deg)"
+                          : f == DmxOpticsAbility::Feature::Iris ? @"Iris Open % at Max" : @"Frost % at Max";
+        double maxPhys = f == DmxOpticsAbility::Feature::Zoom ? 170.0 : 100.0;
+        [out addObject:MakeDoubleProp([key stringByAppendingString:@"From"], fromLabel,
+                                       c.phys_from, 0.0, maxPhys, 1.0, 1)];
+        [out addObject:MakeDoubleProp([key stringByAppendingString:@"To"], toLabel,
+                                       c.phys_to, 0.0, maxPhys, 1.0, 1)];
+    }
+}
+
+// "DmxGobo<w>..." keys: the wheel (0-based) and what follows the prefix, or -1.
+static int GoboKeyWheel(const std::string& k, std::string& rest) {
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        std::string p = DmxGoboAbility::AttrPrefix(w);
+        if (k.rfind(p, 0) == 0) {
+            rest = k.substr(p.size());
+            return w;
+        }
+    }
+    return -1;
+}
+
+// Gobo wheels. Each set wheel gets its rotation channels, a `goboWheel`
+// row whose sheet edits the slots, shakes and rotation ranges (committed
+// whole through `DmxGobo<w>Wheel`), and an image-file row per slot so a
+// slot can use a picked image (`DmxGobo<w>Slot<i>File`).
+static void AppendDmxGoboProps(const DmxGoboAbility& gobo, NSMutableArray* out) {
+    [out addObject:MakeHeaderDescriptor(@"DmxGoboHeader", @"Gobo Wheels")];
+    NSMutableArray<NSString*>* builtins = [NSMutableArray array];
+    for (const auto& n : DmxGoboImages::BuiltinNames()) {
+        [builtins addObject:[NSString stringWithUTF8String:n.c_str()]];
+    }
+    NSMutableArray<NSString*>* rotTypes = [NSMutableArray array];
+    for (int t = 0; t < DmxGoboWheel::ROTATION_TYPE_COUNT; ++t) {
+        [rotTypes addObject:[NSString stringWithUTF8String:DmxGoboAbility::RotationTypeName((DmxGoboWheel::RotationType)t)]];
+    }
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        const DmxGoboWheel& wheel = gobo.GetWheel(w);
+        NSString* p = [NSString stringWithUTF8String:DmxGoboAbility::AttrPrefix(w).c_str()];
+        NSString* label = [NSString stringWithFormat:@"Gobo Wheel %d", w + 1];
+        [out addObject:MakeIntProp([p stringByAppendingString:@"Channel"],
+                                    [label stringByAppendingString:@" Channel"], wheel.channel, 0, 512)];
+        if (!wheel.IsSet()) continue;
+        [out addObject:MakeIntProp([p stringByAppendingString:@"RotationChannel"],
+                                    [label stringByAppendingString:@" Rotation Channel"], wheel.rotation_channel, 0, 512)];
+        [out addObject:MakeIntProp([p stringByAppendingString:@"RotationFineChannel"],
+                                    [label stringByAppendingString:@" Rotation Fine"], wheel.rotation_fine, 0, 512)];
+        NSMutableArray* slots = [NSMutableArray array];
+        for (const auto& s : wheel.slots) {
+            [slots addObject:@{
+                @"name":  [NSString stringWithUTF8String:s.name.c_str()],
+                @"image": [NSString stringWithUTF8String:s.image.c_str()],
+                @"min":   @(s.dmx_min),
+                @"max":   @(s.dmx_max),
+            }];
+        }
+        NSMutableArray* shakes = [NSMutableArray array];
+        for (const auto& r : wheel.shakes) {
+            [shakes addObject:@{ @"slot": @(r.index), @"min": @(r.dmx_min), @"max": @(r.dmx_max),
+                                 @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+        }
+        NSMutableArray* rotations = [NSMutableArray array];
+        for (const auto& r : wheel.rotations) {
+            [rotations addObject:@{ @"type": @(r.type), @"min": @(r.dmx_min), @"max": @(r.dmx_max),
+                                    @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+        }
+        [out addObject:@{
+            @"key":           [p stringByAppendingString:@"Wheel"],
+            @"label":         [label stringByAppendingString:@" Slots"],
+            @"kind":          @"goboWheel",
+            @"value":         @{ @"slots": slots, @"shakes": shakes, @"rotations": rotations },
+            @"options":       builtins,
+            @"rotationTypes": rotTypes,
+        }];
+        for (size_t i = 0; i < wheel.slots.size(); ++i) {
+            const auto& s = wheel.slots[i];
+            std::string file = DmxGoboImages::BuiltinName(s.image).empty() ? s.image : "";
+            [out addObject:@{
+                @"key":   [NSString stringWithFormat:@"%@Slot%dFile", p, (int)i],
+                @"label": [NSString stringWithFormat:@"Slot %d (%s) Image File", (int)i + 1, s.name.c_str()],
+                @"kind":  @"imageFile",
+                @"value": [NSString stringWithUTF8String:file.c_str()],
+            }];
+        }
+    }
+}
+
+// The prism: its channels and a `prismWheel` row whose sheet edits the slots
+// and rotation ranges (committed whole through `DmxPrismWheel`).
+static void AppendDmxPrismProps(const DmxPrismAbility& prism_ability, NSMutableArray* out) {
+    const DmxPrism& prism = prism_ability.Get();
+    [out addObject:MakeHeaderDescriptor(@"DmxPrismHeader", @"Prism")];
+    [out addObject:MakeIntProp(@"DmxPrismChannel", @"Prism Channel", prism.channel, 0, 512)];
+    if (!prism.IsSet()) return;
+    [out addObject:MakeIntProp(@"DmxPrismRotationChannel", @"Prism Rotation Channel", prism.rotation_channel, 0, 512)];
+    [out addObject:MakeIntProp(@"DmxPrismRotationFineChannel", @"Prism Rotation Fine", prism.rotation_fine, 0, 512)];
+    NSMutableArray<NSString*>* rotTypes = [NSMutableArray array];
+    for (int t = 0; t < DMX_ROTATION_TYPE_COUNT; ++t) {
+        [rotTypes addObject:[NSString stringWithUTF8String:DmxRotationTypeName((DmxRotationType)t)]];
+    }
+    NSMutableArray* slots = [NSMutableArray array];
+    for (const auto& s : prism.slots) {
+        [slots addObject:@{ @"name": [NSString stringWithUTF8String:s.name.c_str()], @"facets": @(s.facets),
+                            @"linear": @(s.linear), @"min": @(s.dmx_min), @"max": @(s.dmx_max) }];
+    }
+    NSMutableArray* rotations = [NSMutableArray array];
+    for (const auto& r : prism.rotations) {
+        [rotations addObject:@{ @"type": @(r.type), @"min": @(r.dmx_min), @"max": @(r.dmx_max),
+                                @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+    }
+    [out addObject:@{
+        @"key":           @"DmxPrismWheel",
+        @"label":         @"Prism Slots",
+        @"kind":          @"prismWheel",
+        @"value":         @{ @"slots": slots, @"rotations": rotations },
+        @"rotationTypes": rotTypes,
+    }];
 }
 
 static void AppendDmxBeamProps(const DmxBeamAbility& beam, NSMutableArray* out) {
@@ -9603,6 +9805,15 @@ static void BuildDmxMovingHeadAdvProps(DmxMovingHeadAdv* mh, NSMutableArray* out
     }
     if (mh->HasBeamAbility()) {
         AppendDmxBeamProps(*mh->GetBeamAbility(), out);
+    }
+    if (mh->HasOpticsAbility()) {
+        AppendDmxOpticsProps(*mh->GetOpticsAbility(), out);
+    }
+    if (mh->HasGoboAbility()) {
+        AppendDmxGoboProps(*mh->GetGoboAbility(), out);
+    }
+    if (mh->HasPrismAbility()) {
+        AppendDmxPrismProps(*mh->GetPrismAbility(), out);
     }
     // 3D meshes — file picker per slot. Position-zone grid stays
     // desktop-only (the collision-avoidance 2D-grid editor needs
@@ -10261,6 +10472,15 @@ static void BuildDmxMovingHeadProps(DmxMovingHead* mh, NSMutableArray* out) {
     }
     if (mh->HasBeamAbility()) {
         AppendDmxBeamProps(*mh->GetBeamAbility(), out);
+    }
+    if (mh->HasOpticsAbility()) {
+        AppendDmxOpticsProps(*mh->GetOpticsAbility(), out);
+    }
+    if (mh->HasGoboAbility()) {
+        AppendDmxGoboProps(*mh->GetGoboAbility(), out);
+    }
+    if (mh->HasPrismAbility()) {
+        AppendDmxPrismProps(*mh->GetPrismAbility(), out);
     }
 }
 
@@ -11392,6 +11612,188 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                        && std::fabs((double)b->GetBeamYOffset() - v) > 1e-4) {
                 b->SetBeamYOffset((float)v); changed = YES;
             }
+        }
+    } else if (k == "DmxShutterRangeList") {
+        NSArray* arr = ([value isKindOfClass:[NSArray class]] ? (NSArray*)value : nil);
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (!arr || !dmx || !dmx->HasShutterAbility()) return NO;
+        std::vector<DmxChannelRange> ranges;
+        for (id obj in arr) {
+            if (![obj isKindOfClass:[NSDictionary class]]) continue;
+            if ((int)ranges.size() >= DmxShutterAbility::MAX_RANGES) break;
+            NSDictionary* d = obj;
+            DmxChannelRange r;
+            r.type = std::clamp([(NSNumber*)d[@"type"] intValue], 0, DmxShutterAbility::RANGE_TYPE_COUNT - 1);
+            r.dmx_min = std::clamp([(NSNumber*)d[@"min"] intValue], 0, 255);
+            r.dmx_max = std::clamp([(NSNumber*)d[@"max"] intValue], 0, 255);
+            r.phys_from = [(NSNumber*)d[@"from"] floatValue];
+            r.phys_to = [(NSNumber*)d[@"to"] floatValue];
+            ranges.push_back(r);
+        }
+        dmx->GetShutterAbility()->SetRanges(ranges);
+        changed = YES;
+    } else if (k == "DmxPrismChannel" || k == "DmxPrismRotationChannel" || k == "DmxPrismRotationFineChannel" || k == "DmxPrismWheel") {
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (!dmx || !dmx->HasPrismAbility()) return NO;
+        DmxPrism& prism = dmx->GetPrismAbility()->Get();
+        auto num = [](NSDictionary* d, NSString* key, double def) {
+            id v = d[key];
+            return [v isKindOfClass:[NSNumber class]] ? [(NSNumber*)v doubleValue] : def;
+        };
+        if (k == "DmxPrismWheel") {
+            NSDictionary* d = [value isKindOfClass:[NSDictionary class]] ? (NSDictionary*)value : nil;
+            if (!d) return NO;
+            std::vector<DmxPrismSlot> slots;
+            for (id obj in ([d[@"slots"] isKindOfClass:[NSArray class]] ? (NSArray*)d[@"slots"] : @[])) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)slots.size() >= DmxPrismAbility::MAX_SLOTS) continue;
+                NSDictionary* e = obj;
+                DmxPrismSlot s;
+                s.name = [e[@"name"] isKindOfClass:[NSString class]] ? std::string([(NSString*)e[@"name"] UTF8String]) : "";
+                s.facets = std::clamp((int)num(e, @"facets", 0), 0, DmxPrismAbility::MAX_FACETS);
+                s.linear = num(e, @"linear", 0) != 0;
+                s.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                s.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                slots.push_back(s);
+            }
+            std::vector<DmxChannelRange> rotations;
+            for (id obj in ([d[@"rotations"] isKindOfClass:[NSArray class]] ? (NSArray*)d[@"rotations"] : @[])) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)rotations.size() >= DmxPrismAbility::MAX_RANGES) continue;
+                NSDictionary* e = obj;
+                DmxChannelRange r;
+                r.type = std::clamp((int)num(e, @"type", 0), 0, DMX_ROTATION_TYPE_COUNT - 1);
+                r.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                r.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                r.phys_from = (float)num(e, @"from", 0);
+                r.phys_to = (float)num(e, @"to", 0);
+                rotations.push_back(r);
+            }
+            prism.slots = slots;
+            prism.rotations = rotations;
+            changed = YES;
+        } else {
+            int v = asInt(&ok); if (!ok) return NO;
+            v = std::max(0, v);
+            int& target = k == "DmxPrismChannel" ? prism.channel
+                        : k == "DmxPrismRotationChannel" ? prism.rotation_channel : prism.rotation_fine;
+            if (target != v) { target = v; changed = YES; }
+        }
+    } else if (k == "DmxColorWheelSplit" || k == "DmxColorWheelScrollList") {
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        auto* wh = dmx ? dynamic_cast<DmxColorAbilityWheel*>(dmx->GetColorAbility()) : nullptr;
+        if (!wh) return NO;
+        if (k == "DmxColorWheelSplit") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (wh->IsSplit() != (bool)v) { wh->SetSplit(v); changed = YES; }
+        } else {
+            NSArray* arr = [value isKindOfClass:[NSArray class]] ? (NSArray*)value : nil;
+            if (!arr) return NO;
+            auto num = [](NSDictionary* d, NSString* key, double def) {
+                id v = d[key];
+                return [v isKindOfClass:[NSNumber class]] ? [(NSNumber*)v doubleValue] : def;
+            };
+            std::vector<DmxChannelRange> scrolls;
+            for (id obj in arr) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)scrolls.size() >= DmxColorAbilityWheel::MAX_SCROLLS) continue;
+                NSDictionary* e = obj;
+                DmxChannelRange r;
+                r.type = (int)DmxRotationType::Spin;
+                r.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                r.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                r.phys_from = (float)num(e, @"from", 0);
+                r.phys_to = (float)num(e, @"to", 0);
+                scrolls.push_back(r);
+            }
+            wh->GetScrolls() = scrolls;
+            changed = YES;
+        }
+    } else if (std::string goboRest; k.rfind("DmxGobo", 0) == 0 && GoboKeyWheel(k, goboRest) >= 0) {
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (!dmx || !dmx->HasGoboAbility()) return NO;
+        DmxGoboWheel& wheel = dmx->GetGoboAbility()->GetWheel(GoboKeyWheel(k, goboRest));
+        auto num = [](NSDictionary* d, NSString* key, double def) {
+            id v = d[key];
+            return [v isKindOfClass:[NSNumber class]] ? [(NSNumber*)v doubleValue] : def;
+        };
+        if (goboRest == "Channel" || goboRest == "RotationChannel" || goboRest == "RotationFineChannel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            v = std::max(0, v);
+            int& target = goboRest == "Channel" ? wheel.channel
+                        : goboRest == "RotationChannel" ? wheel.rotation_channel : wheel.rotation_fine;
+            if (target != v) { target = v; changed = YES; }
+        } else if (goboRest == "Wheel") {
+            NSDictionary* d = [value isKindOfClass:[NSDictionary class]] ? (NSDictionary*)value : nil;
+            if (!d) return NO;
+            std::vector<DmxGoboSlot> slots;
+            for (id obj in ([d[@"slots"] isKindOfClass:[NSArray class]] ? (NSArray*)d[@"slots"] : @[])) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)slots.size() >= DmxGoboAbility::MAX_SLOTS) continue;
+                NSDictionary* e = obj;
+                DmxGoboSlot s;
+                s.name = [e[@"name"] isKindOfClass:[NSString class]] ? std::string([(NSString*)e[@"name"] UTF8String]) : "";
+                s.image = [e[@"image"] isKindOfClass:[NSString class]] ? std::string([(NSString*)e[@"image"] UTF8String]) : "";
+                s.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                s.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                slots.push_back(s);
+            }
+            auto ranges = [&](NSString* key, bool shake) {
+                std::vector<DmxChannelRange> out;
+                for (id obj in ([d[key] isKindOfClass:[NSArray class]] ? (NSArray*)d[key] : @[])) {
+                    if (![obj isKindOfClass:[NSDictionary class]] || (int)out.size() >= DmxGoboAbility::MAX_RANGES) continue;
+                    NSDictionary* e = obj;
+                    DmxChannelRange r;
+                    if (shake) {
+                        r.index = std::max(0, (int)num(e, @"slot", 0));
+                    } else {
+                        r.type = std::clamp((int)num(e, @"type", 0), 0, DmxGoboWheel::ROTATION_TYPE_COUNT - 1);
+                    }
+                    r.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                    r.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                    r.phys_from = (float)num(e, @"from", 0);
+                    r.phys_to = (float)num(e, @"to", 0);
+                    out.push_back(r);
+                }
+                return out;
+            };
+            wheel.slots = slots;
+            wheel.shakes = ranges(@"shakes", true);
+            wheel.rotations = ranges(@"rotations", false);
+            changed = YES;
+        } else if (goboRest.rfind("Slot", 0) == 0 && goboRest.size() > 8 && goboRest.compare(goboRest.size() - 4, 4, "File") == 0) {
+            int idx = (int)std::strtol(goboRest.c_str() + 4, nullptr, 10);
+            if (idx < 0 || idx >= (int)wheel.slots.size()) return NO;
+            NSString* path = [value isKindOfClass:[NSString class]] ? (NSString*)value : @"";
+            std::string file = path.UTF8String ? std::string(path.UTF8String) : "";
+            // clearing the file leaves the slot open
+            std::string image = file.empty() ? DmxGoboImages::BuiltinKey("Open") : file;
+            if (wheel.slots[idx].image != image) { wheel.slots[idx].image = image; changed = YES; }
+        } else {
+            return NO;
+        }
+    } else if (k == "DmxFocusSharp") {
+        double v = asDouble(&ok); if (!ok) return NO;
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (dmx && dmx->HasOpticsAbility()
+            && std::fabs((double)dmx->GetOpticsAbility()->GetFocusSharp() - v) > 1e-4) {
+            dmx->GetOpticsAbility()->SetFocusSharp((float)std::clamp(v, 0.0, 100.0));
+            changed = YES;
+        }
+    } else if (auto* dmxOptics = dynamic_cast<DmxModel*>(m);
+               dmxOptics && dmxOptics->HasOpticsAbility() && k.rfind("Dmx", 0) == 0
+               && OpticsKeyFeature(k) >= 0) {
+        auto f = (DmxOpticsAbility::Feature)OpticsKeyFeature(k);
+        DmxLinearChannel& c = dmxOptics->GetOpticsAbility()->Get(f);
+        std::string suffix = k.substr(3 + strlen(DmxOpticsAbility::FeatureName(f)));
+        if (suffix == "From" || suffix == "To") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            float& target = suffix == "From" ? c.phys_from : c.phys_to;
+            if (std::fabs((double)target - v) > 1e-4) { target = (float)v; changed = YES; }
+        } else {
+            int v = asInt(&ok); if (!ok) return NO;
+            int* target = suffix == "Channel" ? &c.coarse
+                        : suffix == "FineChannel" ? &c.fine
+                        : suffix == "DmxMin" ? &c.dmx_min : &c.dmx_max;
+            if (suffix == "DmxMin" || suffix == "DmxMax") v = std::clamp(v, 0, 255);
+            else v = std::max(0, v);
+            if (*target != v) { *target = v; changed = YES; }
         }
     } else if (k == "DmxBeamOrient") {
         int v = asInt(&ok); if (!ok) return NO;
@@ -12799,6 +13201,31 @@ std::string buildXccDocument(const std::string& serialised) {
         if (mg) m = mg->GetFirstModel();
     }
     return m;
+}
+
+- (NSArray<NSString*>*)goboSlotNamesForRow:(int)rowIndex wheel:(int)wheel {
+    if (!_context) return @[];
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return @[];
+    // the group itself, not its first model: a group's heads can differ
+    Model* m = _context->GetModelManager()[row->element->GetModelName()];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& n : MovingHeadEffect::GoboSlotNames(m, wheel)) {
+        [out addObject:[NSString stringWithUTF8String:n.c_str()]];
+    }
+    return out;
+}
+
+- (NSArray<NSString*>*)prismSlotNamesForRow:(int)rowIndex {
+    if (!_context) return @[];
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return @[];
+    Model* m = _context->GetModelManager()[row->element->GetModelName()];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& n : MovingHeadEffect::PrismSlotNames(m)) {
+        [out addObject:[NSString stringWithUTF8String:n.c_str()]];
+    }
+    return out;
 }
 
 - (NSArray<NSString*>*)_keysOfFaceStateData:(const FaceStateData&)map {
@@ -16645,6 +17072,87 @@ static bool syncMHShutterCommands(Effect& eff) {
     return any;
 }
 
+/// Beam tab commands: zoom / iris / focus / frost in percent, strobe in Hz.
+/// The sliders store raw slider units (`E_SLIDER_MH<name>`, Strobe in
+/// tenths) like desktop's MovingHeadPanel::UpdateBeamSettings reads them.
+struct MHBeamCommand {
+    const char* name;
+    int defaultRaw;
+    bool tenths;
+};
+static constexpr std::array<MHBeamCommand, 11> kMovingHeadBeamCmds = { {
+    { "Zoom", 50, false }, { "Iris", 100, false }, { "Focus", 50, false },
+    { "Frost", 0, false }, { "Strobe", 50, true },
+    { "Gobo1Rotate", 0, true }, { "Gobo1Shake", 50, true },
+    { "Gobo2Rotate", 0, true }, { "Gobo2Shake", 50, true },
+    { "PrismRotate", 0, true }, { "ColorScroll", 100, true },
+} };
+
+// The slot commands ("Gobo1: <slot name>", "Prism: <slot name>"), from a checkbox + text pair.
+static constexpr std::array<const char*, 3> kMovingHeadGoboSlotCmds = { "Gobo1", "Gobo2", "Prism" };
+
+static bool isMHBeamCommand(const std::string& cmd) {
+    for (const auto& b : kMovingHeadBeamCmds) {
+        if (cmd == b.name || cmd == std::string(b.name) + " VC") return true;
+    }
+    for (const char* g : kMovingHeadGoboSlotCmds) {
+        if (cmd == g) return true;
+    }
+    return false;
+}
+
+/// Re-fan the Beam tab into every active fixture: strip the beam block and
+/// re-append each feature whose enable checkbox is on.
+static bool syncMHBeamCommands(Effect& eff) {
+    auto& settings = eff.GetSettings();
+    bool any = false;
+    for (int i = 1; i <= 8; ++i) {
+        std::string key = std::string("E_TEXTCTRL_MH") + std::to_string(i) + "_Settings";
+        if (!settings.Contains(key)) continue;
+        std::string existing = settings.Get(key, "");
+        if (existing.empty()) continue;
+
+        MHCommandList rebuilt;
+        for (auto& [c, v] : parseMovingHeadSettings(existing)) {
+            if (!isMHBeamCommand(c)) {
+                rebuilt.emplace_back(c, v);
+            }
+        }
+        for (const auto& b : kMovingHeadBeamCmds) {
+            std::string name(b.name);
+            if (!settings.GetBool("E_CHECKBOX_MH" + name + "Enable", false)) continue;
+            std::string vc = readMHValueCurve(eff, name);
+            if (!vc.empty()) {
+                rebuilt.emplace_back(name + " VC", escapeForCommand(vc));
+                continue;
+            }
+            int raw = (int)std::strtol(settings.Get("E_SLIDER_MH" + name, std::to_string(b.defaultRaw)).c_str(), nullptr, 10);
+            char buf[32];
+            if (b.tenths) {
+                snprintf(buf, sizeof(buf), "%.1f", raw / 10.0);
+            } else {
+                snprintf(buf, sizeof(buf), "%d", raw);
+            }
+            rebuilt.emplace_back(name, buf);
+        }
+        for (const char* g : kMovingHeadGoboSlotCmds) {
+            std::string name(g);
+            if (!settings.GetBool("E_CHECKBOX_MH" + name + "Enable", false)) continue;
+            // ';' separates commands, so a slot name can't carry one
+            std::string slot = settings.Get("E_TEXTCTRL_MH" + name, "");
+            std::replace(slot.begin(), slot.end(), ';', ' ');
+            if (!slot.empty()) rebuilt.emplace_back(name, slot);
+        }
+
+        std::string serialised = serialiseMovingHeadSettings(rebuilt);
+        if (serialised != existing) {
+            settings[key] = SettingValue(serialised);
+            any = true;
+        }
+    }
+    return any;
+}
+
 /// Commands that define a head's Pan/Tilt at all — raw value, VC,
 /// offsets, path- or pattern-driven. Link strips every one of them
 /// before splicing in its static Pan/Tilt so the head ends the effect at
@@ -16768,6 +17276,7 @@ static void applyMHLinkedHeadPosition(Effect& eff, int headNum,
     // shutter commands the other fixtures already carry.
     syncMHPatternCommands(*look.effect);
     syncMHShutterCommands(*look.effect);
+    syncMHBeamCommands(*look.effect);
 
     look.effect->IncrementChangeCount();
     return YES;
@@ -16872,6 +17381,17 @@ static void applyMHLinkedHeadPosition(Effect& eff, int headNum,
     if (!look.ok()) return NO;
     if (look.effect->GetEffectName() != kMovingHeadEffectName) return NO;
     if (!syncMHPatternCommands(*look.effect)) return NO;
+    look.effect->IncrementChangeCount();
+    return YES;
+}
+
+- (BOOL)syncMovingHeadBeamForRow:(int)rowIndex
+                          atIndex:(int)effectIndex {
+    if (!_context) return NO;
+    auto look = lookupEffect(*_context, rowIndex, effectIndex);
+    if (!look.ok()) return NO;
+    if (look.effect->GetEffectName() != kMovingHeadEffectName) return NO;
+    if (!syncMHBeamCommands(*look.effect)) return NO;
     look.effect->IncrementChangeCount();
     return YES;
 }

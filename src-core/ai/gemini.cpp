@@ -118,20 +118,25 @@ std::pair<std::string, bool> gemini::CallLLM(const std::string& prompt) const {
         return { "Gemini: Invalid JSON response", false };
     }
 
-    auto choices = root["choices"];
-    if (choices.is_null() || choices.size() == 0) {
-        spdlog::error("Gemini: No choices in response");
-        return { "Gemini: No choices in response", false };
-    }
+    try {
+        auto choices = root["choices"];
+        if (choices.is_null() || choices.size() == 0) {
+            spdlog::error("Gemini: No choices in response");
+            return { "Gemini: No choices in response", false };
+        }
 
-    auto choice = choices[0];
-    auto text = choice["message"]["content"];
-    if (text.is_null()) {
-        spdlog::error("Gemini: No text in response");
-        return { "Gemini: No text in response", false };
-    }
+        auto choice = choices[0];
+        auto text = choice["message"]["content"];
+        if (text.is_null()) {
+            spdlog::error("Gemini: No text in response");
+            return { "Gemini: No text in response", false };
+        }
 
-    response = text.get<std::string>();
+        response = text.get<std::string>();
+    } catch (const std::exception& ex) {
+        spdlog::error("Gemini: Unexpected response format: {}", ex.what());
+        return { "Gemini: Unexpected response format", false };
+    }
     spdlog::debug("Gemini: {}", response);
 
     return { response, true };
