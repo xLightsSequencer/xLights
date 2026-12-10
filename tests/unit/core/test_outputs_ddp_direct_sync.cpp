@@ -41,12 +41,17 @@ struct SyncStateReset {
     }
 };
 
+// An odd channel count, so this test's data packets (57 bytes) are told apart from those of
+// other DDP tests that ctest runs at the same time against the same loopback port.
+constexpr int kChannels = 47;
+constexpr int kDataLen = DDP_PACKET_HEADERLEN + kChannels;
+
 std::string Networks(int controllers) {
     std::string xml = R"(<?xml version="1.0" encoding="UTF-8"?><Networks computer="test">)";
     for (int i = 1; i <= controllers; ++i) {
         xml += "<Controller Id=\"" + std::to_string(i) + "\" Name=\"C" + std::to_string(i) +
                R"(" Type="Ethernet" Vendor="" Model="" AutoSize="0" ActiveState="Active" AutoLayout="0" SuppressDuplicates="0" IP="127.0.0.1" Protocol="DDP" Priority="100" Version="1">)"
-               R"(<network ChannelsPerPacket="1440" KeepChannelNumbers="1" ComPort="127.0.0.1" BaudRate="1" NetworkType="DDP" MaxChannels="30" Enabled="Yes"/></Controller>)";
+               R"(<network ChannelsPerPacket="1440" KeepChannelNumbers="1" ComPort="127.0.0.1" BaudRate="1" NetworkType="DDP" MaxChannels=")" + std::to_string(kChannels) + R"(" Enabled="Yes"/></Controller>)";
     }
     return xml + "</Networks>";
 }
@@ -100,7 +105,7 @@ int CountSync(const std::vector<Packet>& got) {
 int CountData(const std::vector<Packet>& got, uint8_t flags) {
     int n = 0;
     for (const auto& p : got) {
-        if (p.len > DDP_SYNCPACKET_LEN && p.flags == flags) ++n;
+        if (p.len == kDataLen && p.flags == flags) ++n;
     }
     return n;
 }
@@ -117,13 +122,13 @@ TEST_CASE("DDP sync is sent directly to a controller the broadcast can't reach",
         auto got = OneFrame(listener, 1, true, "10.99.0.1", "255.255.0.0");
         CHECK(CountData(got, DDP_FLAGS1_VER1) == 1);
         CHECK(CountSync(got) == 1);
-        CHECK(got.size() == 2);
+        CHECK(CountData(got, DDP_FLAGS1_VER1 | DDP_FLAGS1_PUSH) == 0);
     }
     SECTION("controller on the broadcast's network relies on the broadcast") {
         auto got = OneFrame(listener, 1, true, "127.0.0.1", "255.0.0.0");
         CHECK(CountData(got, DDP_FLAGS1_VER1) == 1);
         CHECK(CountSync(got) == 0);
-        CHECK(got.size() == 1);
+        CHECK(CountData(got, DDP_FLAGS1_VER1 | DDP_FLAGS1_PUSH) == 0);
     }
     SECTION("an unknown broadcast network sends it directly") {
         auto got = OneFrame(listener, 1, true, "", "");
@@ -138,7 +143,7 @@ TEST_CASE("DDP sync is sent directly to a controller the broadcast can't reach",
         auto got = OneFrame(listener, 1, false, "10.99.0.1", "255.255.0.0");
         CHECK(CountData(got, DDP_FLAGS1_VER1 | DDP_FLAGS1_PUSH) == 1);
         CHECK(CountSync(got) == 0);
-        CHECK(got.size() == 1);
+        CHECK(CountData(got, DDP_FLAGS1_VER1) == 0);
     }
 }
 
