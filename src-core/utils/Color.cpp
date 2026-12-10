@@ -153,13 +153,20 @@ void xlColor::SetFromString(const std::string &str) {
             start++;
         }
         const char* p = str.c_str() + start;
-        char* end;
-        red = (uint8_t)std::strtol(p, &end, 10);
-        p = *end ? end + 1 : end;
-        green = (uint8_t)std::strtol(p, &end, 10);
-        p = *end ? end + 1 : end;
-        blue = (uint8_t)std::strtol(p, &end, 10);
-        p = *end ? end + 1 : end;
+        uint8_t rgb[3];
+        for (auto& v : rgb) {
+            char* end;
+            v = (uint8_t)std::strtol(p, &end, 10);
+            if (*end == '\0') {
+                // malformed (cut short): treat like an unknown colour name
+                red = green = blue = 0;
+                return;
+            }
+            p = end + 1;
+        }
+        red = rgb[0];
+        green = rgb[1];
+        blue = rgb[2];
         alpha = 255;
         if (str[3] == 'a') {
             float f = std::strtof(p, nullptr) * 255.0;
