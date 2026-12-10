@@ -847,6 +847,8 @@ namespace XmlSerialize {
             // Add state information for channels with values
             if (!channel.values.empty()) {
                 std::map<std::string, std::string> states;
+                states["Type"] = "NodeRange";
+                states["CustomColors"] = "1";
                 int stateNum = 1;
                 for (const auto& value : channel.values) {
                     states[fmt::format("s{}-Name", stateNum)] = value.description;
