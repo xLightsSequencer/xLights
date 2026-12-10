@@ -17,6 +17,9 @@
 class DmxBeamAbility;
 class DmxColorAbility;
 class DmxDimmerAbility;
+class DmxOpticsAbility;
+class DmxGoboAbility;
+class DmxPrismAbility;
 class DmxPresetAbility;
 class DmxShutterAbility;
 
@@ -45,6 +48,12 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         [[nodiscard]] DmxShutterAbility* GetShutterAbility() const { return shutter_ability.get(); }
         [[nodiscard]] bool HasDimmerAbility() const { return nullptr != dimmer_ability ; }
         [[nodiscard]] DmxDimmerAbility* GetDimmerAbility() const { return dimmer_ability.get(); }
+        [[nodiscard]] bool HasOpticsAbility() const { return nullptr != optics_ability; }
+        [[nodiscard]] DmxOpticsAbility* GetOpticsAbility() const { return optics_ability.get(); }
+        [[nodiscard]] bool HasGoboAbility() const { return nullptr != gobo_ability; }
+        [[nodiscard]] DmxGoboAbility* GetGoboAbility() const { return gobo_ability.get(); }
+        [[nodiscard]] bool HasPrismAbility() const { return nullptr != prism_ability; }
+        [[nodiscard]] DmxPrismAbility* GetPrismAbility() const { return prism_ability.get(); }
         void InitColorAbility(int type);
 
         virtual void EnableFixedChannels(xlColorVector& pixelVector) const;
@@ -83,6 +92,9 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         std::unique_ptr<DmxPresetAbility> preset_ability{ nullptr };
         std::unique_ptr<DmxShutterAbility> shutter_ability{ nullptr };
         std::unique_ptr<DmxDimmerAbility> dimmer_ability{ nullptr };
+        std::unique_ptr<DmxOpticsAbility> optics_ability{ nullptr };
+        std::unique_ptr<DmxGoboAbility> gobo_ability{ nullptr };
+        std::unique_ptr<DmxPrismAbility> prism_ability{ nullptr };
 
     private:
 };

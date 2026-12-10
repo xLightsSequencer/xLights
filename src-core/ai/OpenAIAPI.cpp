@@ -122,20 +122,25 @@ std::pair<std::string, bool> OpenAIAPI::CallLLM(const std::string& prompt) const
         return { GetLLMName() +  ": Invalid JSON response", false };
     }
 
-    auto choices = root["choices"];
-    if (choices.is_null() || choices.size() == 0) {
-        spdlog::error("{}: No choices in response", GetLLMName());
-        return { GetLLMName() + ": No choices in response", false };
-    }
+    try {
+        auto choices = root["choices"];
+        if (choices.is_null() || choices.size() == 0) {
+            spdlog::error("{}: No choices in response", GetLLMName());
+            return { GetLLMName() + ": No choices in response", false };
+        }
 
-    auto choice = choices[0];
-    auto text = choice["message"]["content"];
-    if (text.is_null()) {
-        spdlog::error("{}: No text in response", GetLLMName());
-        return { GetLLMName() + ": No text in response", false };
-    }
+        auto choice = choices[0];
+        auto text = choice["message"]["content"];
+        if (text.is_null()) {
+            spdlog::error("{}: No text in response", GetLLMName());
+            return { GetLLMName() + ": No text in response", false };
+        }
 
-    response = text.get<std::string>();
+        response = text.get<std::string>();
+    } catch (const std::exception& ex) {
+        spdlog::error("{}: Unexpected response format: {}", GetLLMName(), ex.what());
+        return { GetLLMName() + ": Unexpected response format", false };
+    }
     spdlog::debug("{}: {}", GetLLMName(), response);
 
     return { response, true };
@@ -223,10 +228,14 @@ aiBase::AIColorPalette OpenAIAPI::GenerateColorPalette(const std::string& prompt
                     }
                     for (size_t x = 0; x < color_root["colors"].size(); x++) {
                         auto& color = color_root["colors"][x];
+                        std::string hex = color.value("hex_code", std::string());
+                        if (hex.empty()) {
+                            continue;
+                        }
                         out.colors.push_back(aiBase::AIColor());
-                        out.colors.back().hexValue = color["hex_code"].get<std::string>();
-                        out.colors.back().description = color["usage_notes"].get<std::string>();
-                        out.colors.back().name = color["name"].get<std::string>();
+                        out.colors.back().hexValue = hex;
+                        out.colors.back().description = color.value("usage_notes", std::string());
+                        out.colors.back().name = color.value("name", std::string());
                     }
                     return out;
                 }
