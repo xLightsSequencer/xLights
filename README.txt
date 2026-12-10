@@ -56,6 +56,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  it) no longer crashes xLights; it is treated as a gamma of 1.0
     -bug (ryanbuzzanca)          Model groups using Horizontal or Vertical Stack - Scaled with an inactive
                                  member squeezed the other models and left the end of the buffer unlit
+    -bug (ryanbuzzanca)          Waveform filters (Bass, Treble, Vocals, stems, ...) played mono audio
+                                 at the wrong speed and could crash on 5.1 / multichannel audio
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
