@@ -18,6 +18,7 @@
 #include <pugixml.hpp>
 
 #include "models/DMX/DmxBeamAbility.h"
+#include "models/DMX/DmxBeamRenderer.h"
 #include "models/DMX/DmxGeneral.h"
 #include "models/DMX/DmxModel.h"
 #include "models/DMX/DmxMovingHead.h"
@@ -37,6 +38,9 @@ using Catch::Approx;
 using namespace dmx2;
 
 namespace {
+
+// a sharp 3D beam is one triangle per cone segment
+constexpr size_t kConeVerts = DmxBeamRenderer::CONE_SEGMENTS * 3;
 
 
 // The direction of a moving head's 2D beam: the beam fan is the first three
@@ -390,9 +394,9 @@ TEST_CASE("Moving head 3D style draws a 3D beam and body", "[dmx2]") {
         FakePreview p;
         p.frameTime = 1000;
         DrawEffect(mh, p);
-        // four beam faces
-        REQUIRE(p.TransAcc().v.size() == 12);
-        for (size_t i = 0; i < 12; i += 3) {
+        // one triangle per cone segment, ending at the apex
+        REQUIRE(p.TransAcc().v.size() == kConeVerts);
+        for (size_t i = 0; i < kConeVerts; i += 3) {
             CHECK(p.TransAcc().v[i + 2].x == Approx(0.0f).margin(1e-5));
             CHECK(p.TransAcc().v[i + 2].c.red == 255);
             CHECK(p.TransAcc().v[i].c.alpha == 0);
@@ -600,8 +604,8 @@ TEST_CASE("Advanced moving head draws its three meshes", "[dmx2]") {
     CHECK(p.ctx.solids[0].brightness == 40);
     CHECK(p.ctx.solids[1].brightness == 50);
     CHECK(p.ctx.solids[2].brightness == 80);
-    // the beam is four triangles in the beam colour
-    REQUIRE(p.TransAcc().v.size() == 12);
+    // the beam is a cone of triangles in the beam colour
+    REQUIRE(p.TransAcc().v.size() == kConeVerts);
     CHECK(p.TransAcc().v[2].c.red == 255);
     CHECK(p.TransAcc().v[2].c.green == 0);
 }
@@ -686,7 +690,7 @@ TEST_CASE("Advanced moving head shutter and dimmer shape the beam", "[dmx2]") {
         FakePreview p;
         p.frameTime = 1000;
         DrawEffect(mh, p);
-        REQUIRE(p.TransAcc().v.size() == 12);
+        REQUIRE(p.TransAcc().v.size() == kConeVerts);
         CHECK((int)p.TransAcc().v[2].c.red == Approx(100).margin(1));
     }
     {
@@ -695,7 +699,7 @@ TEST_CASE("Advanced moving head shutter and dimmer shape the beam", "[dmx2]") {
         auto* mh = AddAdv(s, cube);
         FakePreview p;
         DrawLayout(mh, p);
-        REQUIRE(p.TransAcc().v.size() == 12);
+        REQUIRE(p.TransAcc().v.size() == kConeVerts);
         CHECK(p.TransAcc().v[2].c == xlWHITE);
     }
 }
@@ -709,7 +713,7 @@ TEST_CASE("Advanced moving head beam y offset lifts the beam origin", "[dmx2]") 
     FakePreview p;
     p.frameTime = 1000;
     DrawEffect(mh, p);
-    REQUIRE(p.TransAcc().v.size() == 12);
+    REQUIRE(p.TransAcc().v.size() == kConeVerts);
     CHECK(p.TransAcc().v[2].y == Approx(2.5f));
 }
 
@@ -724,7 +728,7 @@ TEST_CASE("Advanced moving head position zone overrides the beam channels", "[dm
     p.frameTime = 1000;
     p.zoneIndicator = true;
     DrawEffect(mh, p);
-    REQUIRE(p.TransAcc().v.size() == 12);
+    REQUIRE(p.TransAcc().v.size() == kConeVerts);
     CHECK(p.TransAcc().v[2].c.red == 0);
     CHECK(p.TransAcc().v[2].c.green == 255);
     // the node itself is restored after the draw

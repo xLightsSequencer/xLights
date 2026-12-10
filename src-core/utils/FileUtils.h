@@ -19,6 +19,7 @@ namespace FileUtils
 	// File path resolution — resolves missing/moved files by searching show dir, media dirs, etc.
 	std::string FixFile(const std::string& showDir, const std::string& file);
 	void SetFixFileShowDir(const std::string& showDir);
+	std::string GetFixFileShowDir();
 	void SetFixFileDirectories(const std::list<std::string>& dirs);
 	std::string MakeRelativeFile(const std::string& file);
 
