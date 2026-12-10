@@ -60,6 +60,7 @@
 #ifndef __APPLE__
 #include "effectpanels/ShaderPanel.h"
 #include "graphics/opengl/xlGLCanvas.h"
+#include "graphics/opengl/xlGLOffscreenSurface.h"
 #endif
 #include "color/ColourReplaceDialog.h"
 #include "color/ColoursPanel.h"
@@ -778,6 +779,16 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         // No callbacks needed.
 #endif
         GLContextManager::Instance().Initialize(glParams);
+#ifndef __APPLE__
+        // Automation pictures borrow a preview's GL context (see xlGLOffscreenSurface.h).
+        RegisterGLOffscreenSurface([this]() {
+            std::vector<xlGLCanvas*> canvases;
+            if (_housePreviewPanel != nullptr) canvases.push_back(_housePreviewPanel->GetModelPreview());
+            canvases.push_back(modelPreview);
+            canvases.push_back(_modelPreviewPanel);
+            return canvases;
+        });
+#endif
     }
 
     _renderEngine = std::make_unique<RenderEngine>(*this, jobPool, _renderCache);

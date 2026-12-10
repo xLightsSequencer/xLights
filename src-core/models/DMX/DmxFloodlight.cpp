@@ -78,7 +78,7 @@ void DmxFloodlight::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsConte
     }
 
     // determine if shutter is open for floods that support it
-    bool shutter_open = allowSelected || shutter_ability->IsShutterOpen(Nodes);
+    bool shutter_open = allowSelected || shutter_ability->GetOpenness(Nodes, preview->getCurrentFrameTime(), 0) > 0.0f;
 
     if (!color_ability->IsValidModelSettings(this) || !preset_ability->IsValidModelSettings(this)) {
         DmxModel::DrawInvalid(solidProgram, &(GetModelScreenLocation()), is_3d, true);
@@ -124,7 +124,7 @@ void DmxFloodlight::DisplayEffectOnWindow(IModelPreview* preview, double pointSi
         return;
     }
 
-    bool shutter_open = shutter_ability->IsShutterOpen(Nodes);
+    bool shutter_open = shutter_ability->GetOpenness(Nodes, preview->getCurrentFrameTime(), 0) > 0.0f;
     if (!shutter_open) {
         return;
     }
@@ -180,9 +180,10 @@ void DmxFloodlight::DisplayEffectOnWindow(IModelPreview* preview, double pointSi
 
 void DmxFloodlight::EnableFixedChannels(xlColorVector& pixelVector) const
 {
-    if (shutter_ability->GetShutterChannel() != 0 && shutter_ability->GetShutterOnValue() != 0) {
+    const int open = shutter_ability->GetOpenValue();
+    if (shutter_ability->GetShutterChannel() != 0 && open != 0) {
         if ((int)Nodes.size() > shutter_ability->GetShutterChannel() - 1) {
-            xlColor c(shutter_ability->GetShutterOnValue(), shutter_ability->GetShutterOnValue(), shutter_ability->GetShutterOnValue());
+            xlColor c(open, open, open);
             pixelVector[shutter_ability->GetShutterChannel() - 1] = c;
         }
     }

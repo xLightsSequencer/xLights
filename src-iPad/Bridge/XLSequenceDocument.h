@@ -1403,6 +1403,17 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // unresolvable model.
 - (NSArray<NSString*>*)statesForRow:(int)rowIndex atIndex:(int)effectIndex;
 
+// Gobo slot names of wheel `wheel` (0 or 1) across the moving heads in the
+// row's model or group (MovingHeadEffect::GoboSlotNames), for the Moving
+// Head Beam tab's gobo choice.
+- (NSArray<NSString*>*)goboSlotNamesForRow:(int)rowIndex wheel:(int)wheel
+    NS_SWIFT_NAME(goboSlotNames(forRow:wheel:));
+
+// Prism slot names across the moving heads in the row's model or group
+// (MovingHeadEffect::PrismSlotNames), for the Beam tab's prism choice.
+- (NSArray<NSString*>*)prismSlotNamesForRow:(int)rowIndex
+    NS_SWIFT_NAME(prismSlotNames(forRow:));
+
 // Render styles the row's own model (or submodel / group) offers, from
 // Model::GetBufferStyles — the same list desktop's BufferPanel shows
 // (BufferPanel::UpdateBufferStyles). Empty on unresolvable model.
@@ -3353,6 +3364,14 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (BOOL)syncMovingHeadShutterForRow:(int)rowIndex
                              atIndex:(int)effectIndex
     NS_SWIFT_NAME(syncMovingHeadShutter(forRow:atIndex:));
+
+/// Re-fan the Beam tab (`E_CHECKBOX_MH<feature>Enable`, `E_SLIDER_MH<feature>`,
+/// `E_VALUECURVE_MH<feature>` for Zoom / Iris / Focus / Frost / Strobe) into
+/// every active fixture's command string, matching desktop's Beam tab.
+/// Returns YES on change.
+- (BOOL)syncMovingHeadBeamForRow:(int)rowIndex
+                          atIndex:(int)effectIndex
+    NS_SWIFT_NAME(syncMovingHeadBeam(forRow:atIndex:));
 
 /// Snap every active head's end position to where the next Moving Head
 /// effect on this layer starts, forcing the Dimmer to 0 so the head

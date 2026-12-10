@@ -933,19 +933,20 @@ void Discovery::Discover() {
     auto endBroadcastTime = curMs + 1000l;
     discoveryFinishTime = curMs + 5000L; // Start with 5 seconds max
     bool running = CurlManager::INSTANCE.processCurls();
-    uint8_t buffer[1500];
+    // one spare byte so every datagram is NUL terminated: the callbacks read it as a C string
+    uint8_t buffer[1501];
     finished = false;
     uint32_t instanceCount = 0;
     while ((running || (curMs < endBroadcastTime))
            && (curMs < discoveryFinishTime)){
-        memset(buffer, 0x00, sizeof(buffer));
         int readSize = 0;
         //first check to see if any of the socket have received data
         for (const auto& dg : datagrams) {
             for (auto* sock : dg->sockets) {
                 while (sock->WaitForData(0)) {
                     std::string fromIP;
-                    readSize = sock->ReceiveFrom(buffer, sizeof(buffer), &fromIP);
+                    memset(buffer, 0x00, sizeof(buffer));
+                    readSize = sock->ReceiveFrom(buffer, sizeof(buffer) - 1, &fromIP);
                     if (readSize <= 0) break;
                     for (auto &cb : dg->callbacks) {
                         cb(buffer, readSize, fromIP);

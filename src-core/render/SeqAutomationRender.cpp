@@ -140,7 +140,17 @@ std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, cons
     const std::string camera = StringOr(args, "camera", "", err);
     auto yaw = GetInt(args, "yaw", err);
     auto pitch = GetInt(args, "pitch", err);
+    const std::string renderer = StringOr(args, "renderer", "auto", err);
     if (!err.empty()) return BadArgs(err);
+    if (renderer == "auto") {
+        o.renderer = LayoutRasterRenderer::Auto;
+    } else if (renderer == "gpu") {
+        o.renderer = LayoutRasterRenderer::Gpu;
+    } else if (renderer == "cpu") {
+        o.renderer = LayoutRasterRenderer::Cpu;
+    } else {
+        return BadArgs("'renderer' must be \"auto\", \"gpu\" or \"cpu\".");
+    }
     if (models) o.models = *models;
     if (!one.empty()) o.models.push_back(one);
     if (width < 16 || width > 4096 || (height != 0 && (height < 16 || height > 4096))) {
@@ -155,6 +165,7 @@ std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, cons
     o.width = (int)width;
     o.height = (int)height;
     o.pointSize = (int)pointSize;
+    host.Show().GetRenderPreviewSize(o.virtualWidth, o.virtualHeight);
     if (yaw || pitch) {
         o.orbit = true;
         o.yaw = (float)yaw.value_or(0);
@@ -169,7 +180,37 @@ std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, cons
         }
         host.Show().GetRenderPreviewSize(o.cameraAspectW, o.cameraAspectH);
     }
+    // The house preview's view objects (meshes, terrain, images) go with a
+    // whole preview, not a chosen set of models.
+    if (o.models.empty() && (o.layoutGroup == "Default" || o.layoutGroup == "All Models")) {
+        for (const auto& it : host.Show().AllObjects) {
+            if (it.second != nullptr) o.viewObjects.push_back(it.second);
+        }
+    }
     return std::nullopt;
+}
+
+void AddRendererInfo(nlohmann::json& body, const LayoutRasterizer& raster) {
+    body["renderer"] = raster.Renderer();
+    if (raster.SmallLights()) {
+        // In 3D a light's size doesn't follow the picture's size.
+        body["hint"] = raster.Is3D()
+                           ? "Most lights are drawn about 1 pixel across (each model's own pixel size, as the house preview's 3D view "
+                             "draws it), so they look faint and dense props run together. To see each light, pass a \"pointSize\" "
+                             "or \"renderer\":\"cpu\"."
+                           : "Most lights are drawn about 1 pixel across at this size (each model's own pixel size, as the house preview "
+                             "would draw it in a window this big), so they look faint and dense props run together. To see each light, "
+                             "pass a larger width, a \"pointSize\", or \"renderer\":\"cpu\".";
+    }
+}
+
+std::optional<SeqAutomationResult> GpuDrawFailed(const LayoutRasterizer& raster) {
+    if (!raster.GpuFailed()) return std::nullopt;
+    return Error(503, "The picture couldn't be drawn on the GPU here (with OpenGL, a preview window must be on screen); use renderer \"cpu\" or \"auto\".");
+}
+
+SeqAutomationResult RasterError(const LayoutRasterizer& raster) {
+    return raster.GpuMissing() ? Error(503, raster.Error()) : NotFound(raster.Error());
 }
 
 // Drawing runs on the app's main thread and any caller may ask for it, so
@@ -238,16 +279,18 @@ SeqAutomationResult CmdExportFrame(ISeqAutomationHost& host, const nlohmann::jso
     if (o.bufferView && (o.camera != nullptr || o.orbit)) return BadArgs("view \"buffer\" has no camera.");
     const int frame = TimeToFrame(host, *time);
     LayoutRasterizer raster(host.Show().AllModels, o);
-    if (!raster.Error().empty()) return NotFound(raster.Error());
+    if (!raster.Error().empty()) return RasterError(raster);
     if (auto bad = CheckDrawWork(raster, 1)) return *bad;
     LayoutRasterResult r;
     r.image = raster.Draw(&data, frame, &r.models);
+    if (auto bad = GpuDrawFailed(raster)) return *bad;
 
     nlohmann::json body = nlohmann::json::object();
     body["time"] = frame * FrameMS(host);
     body["frame"] = frame;
     body["rendered"] = RenderIdle(host);
     body["models"] = ModelBoxes(r.models, false, true);
+    AddRendererInfo(body, raster);
     if (auto bad = DeliverImage(host, args, r.image, body)) return *bad;
     return Ok(body);
 }
@@ -256,10 +299,11 @@ SeqAutomationResult CmdExportLayoutImage(ISeqAutomationHost& host, const nlohman
     LayoutRasterOptions o;
     if (auto bad = ReadRasterArgs(host, args, o)) return *bad;
     LayoutRasterizer raster(host.Show().AllModels, o);
-    if (!raster.Error().empty()) return NotFound(raster.Error());
+    if (!raster.Error().empty()) return RasterError(raster);
     if (auto bad = CheckDrawWork(raster, 1)) return *bad;
     LayoutRasterResult r;
     r.image = raster.Draw(nullptr, -1, &r.models);
+    if (auto bad = GpuDrawFailed(raster)) return *bad;
     nlohmann::json body = nlohmann::json::object();
     body["models"] = ModelBoxes(r.models, true, false);
     nlohmann::json bounds = nlohmann::json::object();
@@ -269,6 +313,7 @@ SeqAutomationResult CmdExportLayoutImage(ISeqAutomationHost& host, const nlohman
     bounds["maxY"] = raster.MaxY();
     body["worldBounds"] = bounds;
     body["cameras"] = CameraNames(host);
+    AddRendererInfo(body, raster);
     if (auto bad = DeliverImage(host, args, r.image, body)) return *bad;
     return Ok(body);
 }
@@ -306,7 +351,7 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         o.width = std::min(o.width, (4096 - gap * (columns - 1)) / columns);
         if (o.width < 16) return BadArgs("Too many columns for the sheet width.");
         LayoutRasterizer raster(host.Show().AllModels, o);
-        if (!raster.Error().empty()) return NotFound(raster.Error());
+        if (!raster.Error().empty()) return RasterError(raster);
         if (auto bad = CheckDrawWork(raster, frames)) return *bad;
         const int tw = raster.Width(), th = raster.Height();
         if ((long long)rows * (th + gap) > 4096) return BadArgs("The sheet would be taller than 4096 pixels; use fewer frames or a smaller width.");
@@ -337,6 +382,8 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         body["tileWidth"] = tw;
         body["tileHeight"] = th;
         body["models"] = ModelBoxes(boxes, false, false); // boxes within a tile
+        if (auto bad = GpuDrawFailed(raster)) return *bad;
+        AddRendererInfo(body, raster);
         if (auto bad = DeliverImage(host, args, sheet, body)) return *bad;
         return Ok(body);
     }
@@ -352,7 +399,7 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         return Error(403, "Only programs on this computer may write files; leave out 'file' to get the video in the reply.");
     }
     LayoutRasterizer raster(host.Show().AllModels, o);
-    if (!raster.Error().empty()) return NotFound(raster.Error());
+    if (!raster.Error().empty()) return RasterError(raster);
     const int vw = isGif ? raster.Width() : raster.Width() & ~1, vh = isGif ? raster.Height() : raster.Height() & ~1; // H.264 wants even sizes
     // Encoding runs on the app's main thread, so bound the work: about 30
     // seconds of 1280x720 at 20 fps.
@@ -407,6 +454,10 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         std::filesystem::remove_all(tempDir, ec);
         return Error(500, std::string("Could not write the clip: ") + ex.what());
     }
+    if (auto bad = GpuDrawFailed(raster)) {
+        std::filesystem::remove_all(tempDir, ec);
+        return *bad;
+    }
     const uintmax_t size = std::filesystem::file_size(temp, ec);
     if (!ec && file.empty() && size > 32u * 1024 * 1024) {
         std::filesystem::remove_all(tempDir, ec);
@@ -418,6 +469,7 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     std::filesystem::remove_all(tempDir, ec);
     if (bytes.empty()) return Error(500, "The clip came out empty.");
     body["format"] = isGif ? "gif" : "mp4";
+    AddRendererInfo(body, raster);
     body["width"] = vw;
     body["height"] = vh;
     body["fps"] = fps;
@@ -672,7 +724,8 @@ constexpr const char* kRasterProps = R"(
     "preview":{"type":"string","description":"Layout group to draw (default \"Default\", the house preview; \"All Models\" for every model)."},
     "models":{"type":"array","items":{"type":"string"},"description":"Only these models (groups expand to their members)."},
     "model":{"type":"string","description":"Only this model."},
-    "pointSize":{"type":"integer","description":"Dot size in pixels, 1 to 64; default from the density."},
+    "pointSize":{"type":"integer","description":"Light size in pixels, 1 to 64; default: each model's own pixel size as the house preview draws it (cpu: from the spacing of its lights)."},
+    "renderer":{"type":"string","enum":["auto","gpu","cpu"],"description":"gpu: as the house preview draws it (pixel styles and sizes, glows, DMX fixtures, meshes); use it to judge how the show looks. cpu: one dot per light at its exact colour, sized from the spacing of each model's lights, lit lights on top of unlit, and the same on every computer; use it to see each light (small pictures, dense props, chases, every-other-node patterns), to read exact colours, where lights overlap, or to compare pictures. auto (default): gpu where there is one. The reply's renderer says which drew it, and a hint when the lights came out too small to see one by one."},
     "showOff":{"type":"boolean","description":"Draw unlit lights dimly so the layout shows (default true)."},
     "camera":{"type":"string","description":"\"2D\" (default, front view), \"3D\" (the preview's saved 3D view) or a named 3D camera (exportLayoutImage lists them); keeps that camera's framing."},
     "yaw":{"type":"integer","description":"Orbit view: degrees around the layout's centre (0 front, positive from the right). Overrides camera."},
@@ -687,8 +740,8 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
                     "and before exportFrame / getModelPixels.",
                     nlohmann::json::parse(R"({"type":"object","properties":{}})"), &CmdGetRenderStatus, false, false, true });
     out.push_back({ "exportFrame",
-                    "A picture (PNG) of the show at one moment: every light drawn as a dot at its place in the layout (front "
-                    "view), coloured from the rendered sequence. Returns the image (MCP: an image you can look at) and each "
+                    "A picture (PNG) of the show at one moment as the house preview draws it (front view unless a camera is "
+                    "given), coloured from the rendered sequence. Returns the image (MCP: an image you can look at) and each "
                     "model's box in image pixels. view \"buffer\" draws one model's lights on its render grid instead. Check "
                     "getRenderStatus first so recent edits are included (\"rendered\" says whether they were).",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{
@@ -697,8 +750,8 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
                                           kRasterProps + R"(},"required":["time"]})"),
                     &CmdExportFrame, false, false, true });
     out.push_back({ "exportLayoutImage",
-                    "A picture (PNG) of the layout: every light drawn as a dot at its place (front view), each model in its own "
-                    "colour, with each model's box in image pixels and colour, so you can see which models exist and where.",
+                    "A picture (PNG) of the layout as the house preview draws it (front view unless a camera is given), each "
+                    "model in its own colour, with each model's box in image pixels and colour, so you can see which models exist and where.",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{)") + kRasterProps + R"(}})"),
                     &CmdExportLayoutImage, false, false, false });
     out.push_back({ "exportClip",
