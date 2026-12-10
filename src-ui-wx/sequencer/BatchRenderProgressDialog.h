@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <map>
+#include <string>
 #include <vector>
 
 class wxButton;
@@ -38,6 +39,10 @@ public:
 
     void SetRendering(const wxString& file);
     void SetResult(const wxString& file, Result result, const wxString& detail = wxString());
+    // Called by xLightsFrame::ValidateEffectAssets as each sequence is opened
+    // for rendering, so the Issues column fills in live rather than from a
+    // separate pre-render scan.
+    void SetIssues(const wxString& file, const std::vector<std::string>& issues);
     // The batch is over: anything not yet started is marked as such.
     void Finished(bool stopped);
 

@@ -24,7 +24,19 @@
 #include <algorithm>
 
 namespace {
-enum Column { COL_SEQUENCE = 0, COL_STATUS, COL_TIME };
+enum Column { COL_SEQUENCE = 0, COL_STATUS, COL_TIME, COL_ISSUES };
+
+wxString JoinIssues(const std::vector<std::string>& issues)
+{
+    wxString joined;
+    for (auto const& issue : issues) {
+        if (!joined.IsEmpty()) {
+            joined += "; ";
+        }
+        joined += issue;
+    }
+    return joined;
+}
 
 bool IsDarkMode()
 {
@@ -60,6 +72,7 @@ BatchRenderProgressDialog::BatchRenderProgressDialog(wxWindow* parent, const wxA
     _list->AppendColumn(_("Sequence"), wxLIST_FORMAT_LEFT, FromDIP(360));
     _list->AppendColumn(_("Status"), wxLIST_FORMAT_LEFT, FromDIP(180));
     _list->AppendColumn(_("Time"), wxLIST_FORMAT_RIGHT, FromDIP(80));
+    _list->AppendColumn(_("Issues"), wxLIST_FORMAT_LEFT, FromDIP(240));
     for (size_t i = 0; i < files.size(); ++i) {
         long row = _list->InsertItem((long)i, DisplayName(files[i]));
         _list->SetItem(row, COL_STATUS, _("Waiting"));
@@ -142,6 +155,19 @@ void BatchRenderProgressDialog::SetRendering(const wxString& file)
 void BatchRenderProgressDialog::SetResult(const wxString& file, Result result, const wxString& detail)
 {
     SetRowResult(RowFor(file), result, detail);
+}
+
+void BatchRenderProgressDialog::SetIssues(const wxString& file, const std::vector<std::string>& issues)
+{
+    long row = RowFor(file);
+    if (row < 0 || issues.empty()) {
+        return;
+    }
+    _list->SetItem(row, COL_ISSUES, JoinIssues(issues));
+    // SetResult below overwrites this with the final result's colour (e.g. a
+    // successful render goes back to green) - the Issues column text itself
+    // is what persists.
+    _list->SetItemTextColour(row, WarnColour());
 }
 
 void BatchRenderProgressDialog::SetRowResult(long row, Result result, const wxString& detail)
@@ -246,7 +272,7 @@ void BatchRenderProgressDialog::OnCopy(wxCommandEvent&)
 {
     wxString text = _overall->GetLabel() + "\n";
     for (long row = 0; row < _list->GetItemCount(); ++row) {
-        text += _list->GetItemText(row, COL_SEQUENCE) + "\t" + _list->GetItemText(row, COL_STATUS) + "\t" + _list->GetItemText(row, COL_TIME) + "\n";
+        text += _list->GetItemText(row, COL_SEQUENCE) + "\t" + _list->GetItemText(row, COL_STATUS) + "\t" + _list->GetItemText(row, COL_TIME) + "\t" + _list->GetItemText(row, COL_ISSUES) + "\n";
     }
     if (wxTheClipboard->Open()) {
         wxTheClipboard->SetData(new wxTextDataObject(text));

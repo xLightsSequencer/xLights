@@ -18,6 +18,7 @@
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/clrpicker.h>
+#include <wx/collpane.h>
 #include <wx/listctrl.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
@@ -76,6 +77,7 @@ public:
 	wxChoice* ChoiceModelLayoutType;
 	wxChoice* ChoicePreviews;
 	wxChoice* Choice_DefaultCamera;
+	wxCollapsiblePane* CollapsiblePaneSettings;
 	wxColourPickerCtrl* ColourPickerCtrl_ModelGroupTagColour;
 	wxFlexGridSizer* Panel_Sizer;
 	wxListCtrl* ListBoxAddToModelGroup;
@@ -106,6 +108,7 @@ protected:
 	static const wxWindowID ID_STATICTEXT12;
 	static const wxWindowID ID_CHOICE2;
 	static const wxWindowID ID_STATICTEXT4;
+	static const wxWindowID ID_COLLAPSIBLEPANESETTINGS;
 	static const wxWindowID ID_SPINCTRL1;
 	static const wxWindowID ID_CHOICE_PREVIEWS;
 	static const wxWindowID ID_STATICTEXT7;
@@ -181,6 +184,7 @@ private:
 	void OnChoice_DefaultCameraSelect(wxCommandEvent& event);
 	void OnButtonAliasesClick(wxCommandEvent& event);
 	void OnTextCtrl_ModelGroupNameEnter(wxCommandEvent& event);
+	void OnCollapsiblePaneSettingsChanged(wxCollapsiblePaneEvent& event);
 	//*)
 
 	DECLARE_EVENT_TABLE()

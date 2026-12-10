@@ -1061,7 +1061,10 @@ void xLightsFrame::LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc
 
     spdlog::debug("Sequence all loaded.");
 
-    if ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) {
+    // Runs every time, including during a batch render where the popups it may
+    // show are suppressed (_promptBatchRenderIssues false) - it still needs to
+    // report into the progress dialog's Issues column (see ValidateEffectAssets).
+    if (!_checkSequenceMode) {
         ValidateEffectAssets();
     }
 
