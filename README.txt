@@ -46,6 +46,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  or MCP client) crashed xLights; it is now treated as an unknown colour
     -bug (ryanbuzzanca)          A custom model (hand-edited or from another tool) whose layers had
                                  different row counts lost the extra rows of earlier layers on load
+    -bug (ryanbuzzanca)          AI services: a color palette reply missing a color's name or notes, an
+                                 AI auto-map reply missing a model name, or an OpenAI-compatible/Gemini
+                                 reply in an unexpected format could crash xLights; these now give a
+                                 partial result or an error
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
