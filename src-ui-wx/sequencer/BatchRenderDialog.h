@@ -43,6 +43,7 @@ class BatchRenderDialog: public wxDialog
 		wxButton* Button_Cancel;
 		wxButton* Button_Ok;
 		wxCheckBox* CheckBox_ForceHighDefinition;
+		wxCheckBox* CheckBox_ValidateAssets;
 		wxChoice* FilterChoice;
 		wxChoice* FolderChoice;
 		wxPanel* CheckListBoxHolder;
@@ -73,6 +74,7 @@ protected:
 		static const wxWindowID ID_STATICTEXT1;
 		static const wxWindowID ID_TEXTCTRL1;
 		static const wxWindowID ID_CHECKBOX1;
+		static const wxWindowID ID_CHECKBOX_VALIDATE_ASSETS;
 		static const wxWindowID ID_PANEL_HOLDER;
 		static const wxWindowID ID_BUTTON1;
 		static const wxWindowID ID_BUTTON2;

@@ -159,7 +159,16 @@ void BatchRenderProgressDialog::SetResult(const wxString& file, Result result, c
 
 void BatchRenderProgressDialog::SetIssues(const wxString& file, const std::vector<std::string>& issues)
 {
-    long row = RowFor(file);
+    SetRowIssues(RowFor(file), issues);
+}
+
+void BatchRenderProgressDialog::SetIssues(const std::vector<std::string>& issues)
+{
+    SetRowIssues(_renderingRow, issues);
+}
+
+void BatchRenderProgressDialog::SetRowIssues(long row, const std::vector<std::string>& issues)
+{
     if (row < 0 || issues.empty()) {
         return;
     }
