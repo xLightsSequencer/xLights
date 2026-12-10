@@ -360,6 +360,10 @@ private:
     // nodes would hold them with the dimming curve applied).
     mutable int deferredState = 0;
     mutable const xlColor* deferredColors = nullptr;
+    // What GetColors wrote with, so a later flush dims exactly the nodes it
+    // dimmed (the restriction belongs to the render job that owns this buffer).
+    mutable unsigned int deferredNumChannels = 0;
+    mutable const std::vector<bool>* deferredRestrict = nullptr;
     const void* outMapKey = nullptr;
     size_t outMapCount = 0;
     bool outMapOk = false;

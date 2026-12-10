@@ -2882,7 +2882,10 @@ void PixelBufferClass::FlushDeferredNodeColors() const {
     const DimmingCurve* curve = (deferredState == 2 && outMapModel != nullptr) ? outMapModel->GetDimmingCurve() : nullptr;
     for (size_t i = 0; i < nodes.size(); ++i) {
         xlColor c = deferredColors[i];
-        if (curve != nullptr) {
+        // GetColors dimmed only the nodes it wrote: inside the frame and in range.
+        const uint32_t start = outMapChan[i];
+        if (curve != nullptr && start < deferredNumChannels &&
+            (deferredRestrict == nullptr || IsInRange(*deferredRestrict, start))) {
             curve->apply(c);
         }
         nodes[i]->SetColor(c);
@@ -2926,6 +2929,8 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
         d[o1] = c.green;
         d[o2] = c.blue;
     }
+    deferredNumChannels = numChannels;
+    deferredRestrict = unrestricted ? nullptr : &restrictRange;
     deferredState = 2;
 }
 
