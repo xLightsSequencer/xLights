@@ -44,6 +44,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and Keep XY submodels showed a start channel of 0
     -bug (ryanbuzzanca)          A malformed rgb()/rgba() colour (e.g. "rgb(255,0" sent by an automation
                                  or MCP client) crashed xLights; it is now treated as an unknown colour
+    -bug (ryanbuzzanca)          A custom model (hand-edited or from another tool) whose layers had
+                                 different row counts lost the extra rows of earlier layers on load
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
