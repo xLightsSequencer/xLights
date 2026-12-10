@@ -2165,6 +2165,9 @@ void MovingHeadPanel::OnComboBox_MHGobo(wxCommandEvent& event)
 
 void MovingHeadPanel::UpdateGoboChoices(const Model* model)
 {
+    // Clear() can send wxEVT_TEXT, which would drop the slot from the effect
+    const bool was_recall = recall;
+    recall = true;
     for (int w = 0; w < 2; ++w) {
         auto* combo = (wxComboBox*)FindWindowByName(wxString::Format("ID_TEXTCTRL_MHGobo%d", w + 1));
         if (combo == nullptr) {
@@ -2185,6 +2188,7 @@ void MovingHeadPanel::UpdateGoboChoices(const Model* model)
         }
         combo->ChangeValue(current);
     }
+    recall = was_recall;
 }
 static std::list<std::string> patternsettings = {"Pattern", "PatternWidth", "PatternHeight", "PatternXOffset", "PatternYOffset",
                                                  "PatternRotation", "PatternRotation VC", "PatternStartOffset", "PatternPhaseOffset",

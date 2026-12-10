@@ -524,6 +524,33 @@ TEST_CASE("A model with an Open shutter range does not warn about a zero On Valu
     CHECK_FALSE(warns(Head3D(s, "DmxShutterChannel=\"7\" DmxShutterRangeType0=\"Open\" DmxShutterRangeMin0=\"0\" DmxShutterRangeMax0=\"255\"")));
 }
 
+TEST_CASE("Strobe rates pick the Strobe range that covers them", "[dmx][beam]") {
+    DmxShutterAbility s;
+    s.SetRanges({ Range(RT::Closed, 0, 9), Range(RT::Strobe, 10, 99, 1.0f, 10.0f), Range(RT::Open, 100, 109), Range(RT::Strobe, 110, 199, 10.0f, 25.0f) });
+    CHECK(s.GetStrobeValue(1.0f) == 10);
+    CHECK(s.GetStrobeValue(5.5f) == 55);
+    CHECK(s.GetStrobeValue(20.0f) == 110 + (int)std::lround(10.0f / 15.0f * 89));
+    CHECK(s.GetStrobeValue(25.0f) == 199);
+    // past either end: the nearest range's end
+    CHECK(s.GetStrobeValue(40.0f) == 199);
+    CHECK(s.GetStrobeValue(0.2f) == 10);
+}
+
+TEST_CASE("Fixed channels hold the shutter open from an Open range", "[dmx][beam]") {
+    Show s;
+    // no On Value: the Open range's start is written
+    auto* mh = Head3D(s, "DmxShutterChannel=\"7\" DmxShutterRangeType0=\"Closed\" DmxShutterRangeMin0=\"0\" DmxShutterRangeMax0=\"19\" "
+                         "DmxShutterRangeType1=\"Open\" DmxShutterRangeMin1=\"20\" DmxShutterRangeMax1=\"29\"");
+    xlColorVector px(12, xlBLACK);
+    mh->EnableFixedChannels(px);
+    CHECK(px[6] == xlColor(20, 20, 20));
+    // the On Value still wins
+    auto* mh2 = Head3D(s, "DmxShutterChannel=\"7\" DmxShutterOnValue=\"240\" DmxShutterRangeType0=\"Open\" DmxShutterRangeMin0=\"20\" DmxShutterRangeMax0=\"29\"");
+    xlColorVector px2(12, xlBLACK);
+    mh2->EnableFixedChannels(px2);
+    CHECK(px2[6] == xlColor(240, 240, 240));
+}
+
 // --- preview ------------------------------------------------------------------------
 
 TEST_CASE("Moving head zoom channel sets the preview beam angle", "[dmx][beam]") {

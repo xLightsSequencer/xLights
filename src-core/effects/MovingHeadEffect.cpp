@@ -762,14 +762,14 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
                     if( colors.size() > 0 ) {
                         if( has_color_wheel ) {
                             xlColor c {GetWheelColor(eff_pos, colors)};
-                            buffer.SetPixel(0, 0, c);
+                            buffer.SetPixelNoFixedChannels(c);
                             auto shutter_chan = mhead->HasShutterAbility() ? mhead->GetShutterAbility()->GetShutterChannel() : 0;
                             if (0 != shutter_chan && auto_shutter) {
                                 CalculateColorWheelShutter(mh_color, eff_pos, colors, shutter_chan, shutter_on_value, buffer);
                             }
                         } else if (has_color) {
                             xlColor c {GetMultiColorBlend(eff_pos, colors, buffer)};
-                            buffer.SetPixel(0, 0, c);
+                            buffer.SetPixelNoFixedChannels(c);
                         }
                     }
                 }

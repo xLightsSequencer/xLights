@@ -164,7 +164,7 @@ float DmxShutterAbility::RangeOpenness(RangeType type, float hz, uint32_t ms, ui
 
 int DmxShutterAbility::GetStrobeValue(float hz) const
 {
-    const DmxChannelRange* r = DmxChannelRange::FindType(ranges, (int)RangeType::Strobe);
+    const DmxChannelRange* r = DmxChannelRange::FindTypeFor(ranges, (int)RangeType::Strobe, hz);
     if (r == nullptr) {
         return -1;
     }

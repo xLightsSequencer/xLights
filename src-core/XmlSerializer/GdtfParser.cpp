@@ -29,6 +29,8 @@
 #include "UtilFunctions.h"
 #include <algorithm>
 #include <cctype>
+#include <climits>
+#include <cstdint>
 #include <cmath>
 #include <filesystem>
 #include <set>
@@ -38,23 +40,27 @@
 
 namespace XmlSerialize {
     // Helper function to parse value from GDTF format
-    static int ParseDmxValue(const std::string& s, int channels) {
+    // "value/bytes" scaled to a channel of the given width (1 to 4 bytes)
+    static int64_t ParseDmxValue(const std::string& s, int channels) {
         auto slashPos = s.find('/');
         if (slashPos == std::string::npos) {
             return 0;
         }
-        std::string first = s.substr(0, slashPos);
-        std::string second = s.substr(slashPos + 1);
-        int firstVal = (int)std::strtol(first.c_str(), nullptr, 10);
-        if (second == "1") {
-            if (channels == 2) {
-                return firstVal << 8;
-            }
-            return firstVal;
-        } else if (second == "2") {
-            return firstVal;
+        const int bytes = (int)std::strtol(s.c_str() + slashPos + 1, nullptr, 10);
+        if (bytes < 1 || bytes > 4) {
+            return 0;
         }
-        return 0;
+        int64_t value = std::strtoll(s.substr(0, slashPos).c_str(), nullptr, 10);
+        const int width = std::clamp(channels, 1, 4);
+        if (width > bytes) {
+            value <<= 8 * (width - bytes);
+        } else {
+            value >>= 8 * (bytes - width);
+        }
+        return value;
+    }
+    static int Dmx8(int64_t value, int channels) {
+        return (int)std::clamp<int64_t>(value >> (8 * (std::clamp(channels, 1, 4) - 1)), 0, 255);
     }
     // Helper function to parse a DMX channel from XML
     static DMXChannelInfo ParseDmxChannel(pugi::xml_node channelNode) {
@@ -66,8 +72,6 @@ namespace XmlSerialize {
             info.channelStart = (int)std::strtol(os[0].c_str(), nullptr, 10);
             info.channels = os.size();
         }
-        // ParseDmxValue gives values in the channel's own resolution
-        const int shift = info.channels > 1 ? 8 * (std::min(info.channels, 2) - 1) : 0;
         for (pugi::xml_node nn = channelNode.first_child(); nn; nn = nn.next_sibling()) {
             if (std::string_view(nn.name()) == "LogicalChannel") {
                 info.attribute = nn.attribute("Attribute").as_string();
@@ -77,7 +81,7 @@ namespace XmlSerialize {
                         fn.attribute = nnn.attribute("Attribute").as_string();
                         fn.name = nnn.attribute("Name").as_string();
                         fn.wheel = nnn.attribute("Wheel").as_string();
-                        fn.dmxFrom = std::clamp(ParseDmxValue(nnn.attribute("DMXFrom").as_string(), info.channels) >> shift, 0, 255);
+                        fn.dmxFrom = Dmx8(ParseDmxValue(nnn.attribute("DMXFrom").as_string(), info.channels), info.channels);
                         fn.physicalFrom = nnn.attribute("PhysicalFrom").as_float(0.0f);
                         fn.physicalTo = nnn.attribute("PhysicalTo").as_float(1.0f);
                         for (pugi::xml_node nnnn = nnn.first_child(); nnnn; nnnn = nnnn.next_sibling()) {
@@ -92,20 +96,18 @@ namespace XmlSerialize {
                                     value.physicalFrom = nnnn.attribute("PhysicalFrom").as_float(fn.physicalFrom);
                                     value.physicalTo = nnnn.attribute("PhysicalTo").as_float(fn.physicalTo);
                                 }
-                                value.low = ParseDmxValue(nnnn.attribute("DMXFrom").as_string(), info.channels);
+                                const int64_t low = ParseDmxValue(nnnn.attribute("DMXFrom").as_string(), info.channels);
                                 pugi::xml_node nextNode = nnnn.next_sibling();
-                                if (!nextNode) {
-                                    value.high = value.low;
-                                } else {
-                                    value.high = ParseDmxValue(nextNode.attribute("DMXFrom").as_string(), info.channels) - 1;
-                                }
+                                const int64_t high = nextNode ? ParseDmxValue(nextNode.attribute("DMXFrom").as_string(), info.channels) - 1 : low;
+                                value.low = (int)std::min<int64_t>(low, INT_MAX);
+                                value.high = (int)std::min<int64_t>(high, INT_MAX);
                                 // unnamed slot sets aren't useful as states
                                 if (!nName.empty()) {
                                     info.values.push_back(value);
                                 }
                                 DMXChannelValue set8 = value;
-                                set8.low = std::clamp(value.low >> shift, 0, 255);
-                                set8.high = std::clamp(value.high >> shift, 0, 255);
+                                set8.low = Dmx8(low, info.channels);
+                                set8.high = Dmx8(high, info.channels);
                                 fn.sets.push_back(set8);
                             }
                         }
@@ -373,12 +375,15 @@ namespace XmlSerialize {
         if (showDir.empty()) {
             return 0;
         }
-        std::string folder = data.fixtureName.empty() ? std::string("fixture") : data.fixtureName;
+        std::string folder = data.fixtureName;
         for (auto& ch : folder) {
             if (!std::isalnum((unsigned char)ch) && ch != ' ' && ch != '-' && ch != '_' && ch != '.') {
                 ch = '_';
             }
         }
+        // "..", or trailing dots Windows drops, would name a folder outside gobos/
+        const auto first = folder.find_first_not_of(". ");
+        folder = first == std::string::npos ? std::string("fixture") : folder.substr(first, folder.find_last_not_of(". ") - first + 1);
         const std::filesystem::path dir = std::filesystem::path(showDir) / "gobos" / folder;
         int saved = 0;
         for (auto& [wheelName, slots] : data.wheels) {
@@ -390,7 +395,8 @@ namespace XmlSerialize {
                 for (const auto& [file, bytes] : wheelFiles) {
                     std::filesystem::path fp(file);
                     std::string ext = Lower(fp.extension().string());
-                    if (fp.stem().string() != slot.mediaFileName || bytes.empty()) {
+                    static const std::set<std::string> imageTypes = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".svg" };
+                    if (fp.stem().string() != slot.mediaFileName || bytes.empty() || !imageTypes.contains(ext)) {
                         continue;
                     }
                     std::error_code ec;
@@ -408,6 +414,10 @@ namespace XmlSerialize {
                     break;
                 }
             }
+        }
+        if (saved > 0) {
+            // a re-import may have rewritten files already in the cache
+            DmxGoboImages::ClearCache();
         }
         return saved;
     }
@@ -841,7 +851,8 @@ namespace XmlSerialize {
                 for (const auto& value : channel.values) {
                     states[fmt::format("s{}-Name", stateNum)] = value.description;
                     states[fmt::format("s{}", stateNum)] = std::to_string(channel.channelStart);
-                    states[fmt::format("s{}-Color", stateNum)] = fmt::format("#{:02x}{:02x}{:02x}", value.low, value.low, value.low);
+                    const int level = Dmx8(value.low, channel.channels);
+                    states[fmt::format("s{}-Color", stateNum)] = fmt::format("#{:02x}{:02x}{:02x}", level, level, level);
                     stateNum++;
                 }
                 stateInfo[channel.attribute] = states;

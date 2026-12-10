@@ -440,6 +440,22 @@ TEST_CASE("GDTF conversion turns channel sets into states", "[models2][gdtf]") {
     delete m;
 }
 
+TEST_CASE("GDTF states on wide channels are coloured by the coarse byte", "[models2][gdtf]") {
+    for (const std::string offset : { "3,4", "3,4,5" }) {
+        Gdtf g;
+        std::string sets = Set("Open", "0/1") + Set("Red", "40/1");
+        REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + Chan(offset, "Color1", Fn(sets))))));
+        Model* existing = g.mm.CreateDefaultModel("Custom", "1");
+        Model* m = XmlSerialize::CreateDmxModelFromGdtfData(existing, g.data, g.mm);
+        REQUIRE(m != nullptr);
+        const auto& states = m->GetStateInfo();
+        auto it = states.find("Color1");
+        REQUIRE(it != states.end());
+        CHECK(it->second.at("s2-Color") == "#282828");
+        delete m;
+    }
+}
+
 TEST_CASE("GDTF conversion preserves layout group and position", "[models2][gdtf]") {
     Gdtf g;
     REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt")))));
@@ -919,4 +935,53 @@ TEST_CASE("GDTF facet offsets in a row make a linear prism", "[models2][gdtf][pr
     CHECK(p.slots[2].facets == 4);
     CHECK(p.slots[2].linear);
     delete m;
+}
+
+TEST_CASE("GDTF three byte channels scale to the coarse byte", "[models2][gdtf]") {
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1,2,3", "Zoom", Func("Zoom", "Zoom", "0/3", "5", "45") + Func("ZoomModeSpot", "Spot", "8388608/3") + Func("ZoomModeFlood", "Flood", "192/1"))))));
+    const auto& fn = g.data.channels.front().functions;
+    REQUIRE(fn.size() == 3);
+    CHECK(fn[0].dmxFrom == 0);
+    CHECK(fn[0].dmxTo == 127);
+    CHECK(fn[1].dmxFrom == 128);
+    CHECK(fn[2].dmxFrom == 192);
+    // channel sets on a three byte channel keep three byte values
+    Gdtf g2;
+    REQUIRE(g2.Parse(Wrap(Mode("M", Chan("1,2,3", "Gobo1", Fn(Set("Low", "0/1") + Set("High", "128/1")))))));
+    const auto& v = g2.data.channels.front().values;
+    REQUIRE(v.size() == 2);
+    CHECK(v.back().low == (128 << 16));
+    CHECK(v.front().high == (128 << 16) - 1);
+}
+
+TEST_CASE("GDTF wheel media stay inside the gobo folder", "[models2][gdtf][gobo]") {
+    Gdtf g;
+    REQUIRE(g.Parse(WrapWheels(Mode("Std", GoboChannel()),
+                               kGoboWheel + std::string("<Wheel Name=\"Gobo2\"><Slot Name=\"Logo\" MediaFileName=\"logo\"/></Wheel>"))));
+    for (const std::string name : { "..", " . ", "...", "" }) {
+        g.data.fixtureName = name;
+        for (auto& [wheel, slots] : g.data.wheels) {
+            for (auto& slot : slots) {
+                slot.imagePath.clear();
+            }
+        }
+        TempDir show;
+        std::map<std::string, std::vector<uint8_t>> files;
+        files["dots.xml"] = { 1, 2, 3 }; // not an image: never written
+        files["logo.png"] = { 4, 5 };
+        CHECK(XmlSerialize::ExtractGdtfWheelMedia(g.data, files, show.path.string()) == 1);
+        CHECK(g.data.wheels["Gobo1"][1].imagePath.empty());
+        const std::filesystem::path out(g.data.wheels["Gobo2"][0].imagePath);
+        CHECK(out.parent_path() == show.path / "gobos" / "fixture");
+        CHECK_FALSE(std::filesystem::exists(show.path / "dots.xml"));
+        CHECK_FALSE(std::filesystem::exists(show.path / "logo.png"));
+        CHECK_FALSE(std::filesystem::exists(show.path / "gobos" / "logo.png"));
+    }
+    // a name with dots inside keeps them, but not at the ends
+    g.data.fixtureName = "..Spot v1.2..";
+    TempDir show;
+    std::map<std::string, std::vector<uint8_t>> files{ { "logo.png", { 4 } } };
+    CHECK(XmlSerialize::ExtractGdtfWheelMedia(g.data, files, show.path.string()) == 1);
+    CHECK(std::filesystem::path(g.data.wheels["Gobo2"][0].imagePath).parent_path().filename().string() == "Spot v1.2");
 }

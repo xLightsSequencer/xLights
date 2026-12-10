@@ -180,9 +180,10 @@ void DmxFloodlight::DisplayEffectOnWindow(IModelPreview* preview, double pointSi
 
 void DmxFloodlight::EnableFixedChannels(xlColorVector& pixelVector) const
 {
-    if (shutter_ability->GetShutterChannel() != 0 && shutter_ability->GetShutterOnValue() != 0) {
+    const int open = shutter_ability->GetOpenValue();
+    if (shutter_ability->GetShutterChannel() != 0 && open != 0) {
         if ((int)Nodes.size() > shutter_ability->GetShutterChannel() - 1) {
-            xlColor c(shutter_ability->GetShutterOnValue(), shutter_ability->GetShutterOnValue(), shutter_ability->GetShutterOnValue());
+            xlColor c(open, open, open);
             pixelVector[shutter_ability->GetShutterChannel() - 1] = c;
         }
     }

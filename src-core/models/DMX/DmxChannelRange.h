@@ -39,6 +39,9 @@ struct DmxChannelRange {
     [[nodiscard]] static const DmxChannelRange* Find(const std::vector<DmxChannelRange>& ranges, int dmx);
     // First range of the given type, or nullptr.
     [[nodiscard]] static const DmxChannelRange* FindType(const std::vector<DmxChannelRange>& ranges, int type);
+    // The range of the given type whose physical span holds `phys`, else the
+    // one whose span comes closest; nullptr when there is none of that type.
+    [[nodiscard]] static const DmxChannelRange* FindTypeFor(const std::vector<DmxChannelRange>& ranges, int type, float phys);
 };
 
 // The 8 bit value of a 1-based channel of a DMX model's nodes (0 when out of range).

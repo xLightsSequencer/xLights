@@ -1488,7 +1488,9 @@ TEST_CASE("Moving head zoom, iris, focus and frost write their channels", "[effe
     CHECK(fo.ch(0, 10) == 0);
     CHECK(fo.ch(0, 11) == 0);
     CHECK(fo.ch(0, 12) == 0);
-    CHECK(fo.lit(0) == 0);
+    // only the shutter, held at the start of its Open range
+    CHECK(fo.ch(0, 9) == 10);
+    CHECK(fo.lit(0) == 1);
 }
 
 TEST_CASE("Moving head zoom value curve sweeps the beam", "[effects][media]") {
@@ -1526,6 +1528,26 @@ TEST_CASE("Moving head strobe rate picks a value in the strobe range", "[effects
     // Strobe wins over Shutter: On
     Effect* both = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Shutter: On;Strobe: 20.0;Heads: 1" } });
     CHECK(f.RunDmx(both, { 0 }).ch(0, 9) == 199);
+}
+
+TEST_CASE("Moving head colour does not undo the effect's beam settings", "[effects][media]") {
+    // a fixed iris value and an On Value the shutter would otherwise be held at
+    Fx f(BeamHead("DmxShutterOnValue=\"15\" DmxPresetChannel0=\"12\" DmxPresetValue0=\"33\" DmxPresetDesc0=\"Iris\""));
+    for (const std::string color : { "Color: 0.0,1.0,1.0;", "Wheel: 0.0,1.0,1.0;", "" }) {
+        Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", color + "Strobe: 10.0;Iris: 50;Heads: 1" } });
+        Frames fr = f.RunDmx(e, { 0, 10 });
+        for (size_t i = 0; i < 2; ++i) {
+            INFO(color << " frame " << i);
+            CHECK(fr.ch(i, 9) == 105);
+            CHECK(fr.ch(i, 12) == 142);
+        }
+    }
+    // what the effect doesn't set keeps the model's fixed values
+    Effect* plain = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Color: 0.0,1.0,1.0;Heads: 1" } });
+    Frames fp = f.RunDmx(plain, { 0 });
+    CHECK(fp.ch(0, 9) == 15);
+    CHECK(fp.ch(0, 12) == 33);
+    CHECK(fp.ch(0, 5) == 255);
 }
 
 TEST_CASE("Moving head Shutter On uses the first Open range without an On Value", "[effects][media]") {

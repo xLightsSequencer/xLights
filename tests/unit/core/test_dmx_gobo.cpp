@@ -13,6 +13,7 @@
 
 #include <pugixml.hpp>
 
+#include "utils/FileUtils.h"
 #include "models/DMX/DmxBeamRenderer.h"
 #include "models/DMX/DmxGoboAbility.h"
 #include "models/DMX/DmxGoboImages.h"
@@ -222,6 +223,57 @@ TEST_CASE("An SVG gobo is drawn into a square mask", "[dmx][gobo]") {
     CHECK(DmxGoboImages::SampleAlpha(*all, 0.5f, 0.5f) == Approx(1.0f));
     // not an SVG at all
     CHECK(DmxGoboImages::Get(dir.Write("bad.svg", "not svg")) == nullptr);
+}
+
+TEST_CASE("A gobo image file is looked at again after it changes", "[dmx][gobo]") {
+    TempDir dir;
+    const std::string white = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#FFFFFF\"/></svg>";
+    const std::string black = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#000000\"/></svg>";
+    const std::string path = (dir.path / "late.svg").string();
+    DmxGoboImages::ClearCache();
+    DmxGoboImages::SetRecheckInterval(std::chrono::hours(1));
+    // a file that isn't there yet (still downloading, say) is remembered as missing...
+    CHECK(DmxGoboImages::Get(path) == nullptr);
+    dir.Write("late.svg", white);
+    CHECK(DmxGoboImages::Get(path) == nullptr);
+    // ...only until the next check
+    DmxGoboImages::SetRecheckInterval(std::chrono::milliseconds(0));
+    auto img = DmxGoboImages::Get(path);
+    REQUIRE(img != nullptr);
+    CHECK(DmxGoboImages::SampleAlpha(*img, 0.5f, 0.5f) == Approx(1.0f));
+    // unchanged: the same image comes back
+    CHECK(DmxGoboImages::Get(path) == img);
+    // rewritten (a re-import, say): the new picture is used
+    dir.Write("late.svg", black);
+    std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds(5));
+    auto img2 = DmxGoboImages::Get(path);
+    REQUIRE(img2 != nullptr);
+    CHECK(DmxGoboImages::SampleAlpha(*img2, 0.5f, 0.5f) == Approx(0.0f));
+    DmxGoboImages::SetRecheckInterval(std::chrono::milliseconds(2000));
+    DmxGoboImages::ClearCache();
+}
+
+TEST_CASE("A gobo image file is found again in a new show folder", "[dmx][gobo]") {
+    TempDir a, b;
+    std::filesystem::create_directories(a.path / "gobos");
+    std::filesystem::create_directories(b.path / "gobos");
+    a.Write("gobos/g.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#FFFFFF\"/></svg>");
+    b.Write("gobos/g.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#000000\"/></svg>");
+    const std::string before = FileUtils::GetFixFileShowDir();
+    DmxGoboImages::ClearCache();
+    DmxGoboImages::SetRecheckInterval(std::chrono::hours(1));
+    FileUtils::SetFixFileShowDir(a.path.string());
+    auto img = DmxGoboImages::Get("gobos/g.svg");
+    REQUIRE(img != nullptr);
+    CHECK(DmxGoboImages::SampleAlpha(*img, 0.5f, 0.5f) == Approx(1.0f));
+    // switching shows looks the relative path up again straight away
+    FileUtils::SetFixFileShowDir(b.path.string());
+    auto img2 = DmxGoboImages::Get("gobos/g.svg");
+    REQUIRE(img2 != nullptr);
+    CHECK(DmxGoboImages::SampleAlpha(*img2, 0.5f, 0.5f) == Approx(0.0f));
+    FileUtils::SetFixFileShowDir(before);
+    DmxGoboImages::SetRecheckInterval(std::chrono::milliseconds(2000));
+    DmxGoboImages::ClearCache();
 }
 
 // --- wheel state -------------------------------------------------------------

@@ -53,6 +53,25 @@ const DmxChannelRange* DmxChannelRange::FindType(const std::vector<DmxChannelRan
     return nullptr;
 }
 
+const DmxChannelRange* DmxChannelRange::FindTypeFor(const std::vector<DmxChannelRange>& ranges, int type, float phys)
+{
+    const DmxChannelRange* best = nullptr;
+    float best_miss = 0.0f;
+    for (const auto& r : ranges) {
+        if (r.type != type) {
+            continue;
+        }
+        const float lo = std::min(r.phys_from, r.phys_to);
+        const float hi = std::max(r.phys_from, r.phys_to);
+        const float miss = phys < lo ? lo - phys : (phys > hi ? phys - hi : 0.0f);
+        if (best == nullptr || miss < best_miss) {
+            best = &r;
+            best_miss = miss;
+        }
+    }
+    return best;
+}
+
 namespace {
 // A range's 16 bit span: from dmx_min.0 to dmx_max.255.
 int Span16(const DmxChannelRange& r)

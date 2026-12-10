@@ -31,6 +31,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a value) always showed the shutter open
     -bug (dkulp)                 DMX moving heads (basic): the Shutter On Value overwrote Auto Shutter in the
                                  Moving Head effect; model fixed channels no longer override effect settings
+    -bug (dkulp)                 GDTF import: states on 16 bit channels got invalid colours
     -bug (ryanbuzzanca)          On macOS, saving an import mapping after loading one put the whole file path in the
                                  Save dialog's name field
 

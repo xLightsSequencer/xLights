@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,7 +33,8 @@ namespace DmxGoboImages {
     [[nodiscard]] bool IsOpen(const std::string& image);
 
     // The mask for a slot image, cached; nullptr for open or an unreadable
-    // file. File paths are resolved against the show and media folders.
+    // file. File paths are resolved against the show and media folders, and
+    // looked at again once the recheck interval passes (reloaded if changed).
     [[nodiscard]] std::shared_ptr<const xlImage> Get(const std::string& image);
 
     // Builds a builtin mask (exposed for tests; Get caches these).
@@ -42,4 +44,6 @@ namespace DmxGoboImages {
     [[nodiscard]] float SampleAlpha(const xlImage& image, float u, float v);
 
     void ClearCache();
+    // How long Get trusts a cached file before checking it again (tests set 0).
+    void SetRecheckInterval(std::chrono::milliseconds interval);
 }
