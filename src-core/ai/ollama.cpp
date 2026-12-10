@@ -265,19 +265,19 @@ aiBase::AIColorPalette ollama::GenerateColorPalette(const std::string& prompt) c
                 if (color_root.contains("colors") && color_root["colors"].is_array()) {
                     aiBase::AIColorPalette ret;
                     ret.description = prompt;
-                    if (color_root.contains("description")) {
-                        ret.description = color_root["description"].get<std::string>();
+                    if (std::string d = ReplyString(color_root, "description"); !d.empty()) {
+                        ret.description = d;
                     }
                     for (size_t x = 0; x < color_root["colors"].size(); x++) {
                         auto& color = color_root["colors"][x];
-                        std::string hex = color.value("hex_code", std::string());
+                        std::string hex = ReplyString(color, "hex_code");
                         if (hex.empty()) {
                             continue;
                         }
                         ret.colors.push_back(aiBase::AIColor());
                         ret.colors.back().hexValue = hex;
-                        ret.colors.back().description = color.value("usage_notes", std::string());
-                        ret.colors.back().name = color.value("name", std::string());
+                        ret.colors.back().description = ReplyString(color, "usage_notes");
+                        ret.colors.back().name = ReplyString(color, "name");
                     }
                     return ret;
                 }

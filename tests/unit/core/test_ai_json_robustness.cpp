@@ -123,6 +123,29 @@ TEST_CASE("OpenAI compatible color palette tolerates colors with missing fields"
     CheckSparsePalette(pal);
 }
 
+TEST_CASE("OpenAI compatible color palette skips colors of the wrong shape", "[ai]") {
+    RegisterCurlLogger();
+    // a bare string entry, a numeric hex code, a numeric name and a non-string description
+    const char* palette = R"({"description":7,"colors":[)"
+                          R"("#123456",)"
+                          R"({"hex_code":255,"name":"Number"},)"
+                          R"({"hex_code":"#0000FF","name":12,"usage_notes":["a"]}]})";
+    FakeHttpServer srv(Reply(OpenAICompletion(palette)));
+    REQUIRE(srv.ok());
+    MemStore store;
+    ServiceManager sm(&store);
+    aiBase* g = GenericClientFor(sm, srv);
+    REQUIRE(g != nullptr);
+
+    aiBase::AIColorPalette pal;
+    REQUIRE_NOTHROW(pal = g->GenerateColorPalette("sunset"));
+    CHECK(pal.description == "sunset");
+    REQUIRE(pal.colors.size() == 1);
+    CHECK(pal.colors[0].hexValue == "#0000FF");
+    CHECK(pal.colors[0].name.empty());
+    CHECK(pal.colors[0].description.empty());
+}
+
 TEST_CASE("ollama color palette tolerates colors with missing fields", "[ai]") {
     RegisterCurlLogger();
     nlohmann::json body = nlohmann::json::object();

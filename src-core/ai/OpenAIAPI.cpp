@@ -223,19 +223,19 @@ aiBase::AIColorPalette OpenAIAPI::GenerateColorPalette(const std::string& prompt
                 if (color_root.contains("colors") && color_root["colors"].is_array()) {
                     aiBase::AIColorPalette out;
                     out.description = prompt;
-                    if (color_root.contains("description")) {
-                        out.description = color_root["description"].get<std::string>();
+                    if (std::string d = ReplyString(color_root, "description"); !d.empty()) {
+                        out.description = d;
                     }
                     for (size_t x = 0; x < color_root["colors"].size(); x++) {
                         auto& color = color_root["colors"][x];
-                        std::string hex = color.value("hex_code", std::string());
+                        std::string hex = ReplyString(color, "hex_code");
                         if (hex.empty()) {
                             continue;
                         }
                         out.colors.push_back(aiBase::AIColor());
                         out.colors.back().hexValue = hex;
-                        out.colors.back().description = color.value("usage_notes", std::string());
-                        out.colors.back().name = color.value("name", std::string());
+                        out.colors.back().description = ReplyString(color, "usage_notes");
+                        out.colors.back().name = ReplyString(color, "name");
                     }
                     return out;
                 }
