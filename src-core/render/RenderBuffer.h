@@ -592,6 +592,15 @@ public:
     void CopyPixelsToTempBuf();
     xlSize GetMaxBuffer(const SettingsMap& SettingsMap) const;
     void EnableFixedDMXChannels(const DmxModel* dmx);
+    // The colour of pixel 0,0 without re-applying the model's fixed channels,
+    // for an effect that applies them itself before its own channel writes.
+    void SetPixelNoFixedChannels(const xlColor& color) {
+        if (dmx_buffer) {
+            SetPixelDMXModel(0, 0, color, false);
+        } else {
+            SetPixel(0, 0, color);
+        }
+    }
 
     PaletteClass palette;
     bool _nodeBuffer = false;
@@ -668,7 +677,7 @@ private:
         }
     }
 
-    void SetPixelDMXModel(int x, int y, const xlColor& color);
+    void SetPixelDMXModel(int x, int y, const xlColor& color, bool fixedChannels = true);
     void Forget();
     
     friend class MetalPixelBufferComputeData;

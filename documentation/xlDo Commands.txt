@@ -799,15 +799,25 @@ Seeing the show (these need no edit session)
     {"cmd":"getRenderStatus"}
         -> {"idle":true|false,"pendingRows":[...]}. Poll after editing until idle, then look.
     {"cmd":"exportFrame","time":12000,"width":800,"preview":"Default"}
-        A PNG of the show at one moment: every light a dot at its place in the layout (front view),
-        coloured from the rendered sequence; unlit lights dim ("showOff":false hides them).
+        A PNG of the show at one moment as the house preview draws it (front view), coloured from
+        the rendered sequence; unlit lights dim ("showOff":false hides them).
         -> {"image":"<base64 png>","mimeType":"image/png","width","height","frame","time",
-            "rendered":<was everything rendered>,"models":[{"name","x","y","w","h","nodes","lit"}]}
+            "rendered":<was everything rendered>,"renderer","models":[{"name","x","y","w","h","nodes","lit"}]}
         Boxes are in image pixels. Over MCP the picture comes back as an image block.
         Options: "models":[...] or "model" (groups expand to members), "preview" (layout group;
         "All Models" for every model; "All Previews" models are always included), "height",
-        "pointSize" (1-64), "view":"buffer" (one model's lights on its render grid), "file" (write the PNG
-        there instead; only programs on this computer).
+        "pointSize" (1-64; default each model's own pixel size, at the size the house preview
+        would draw it in a window this big), "view":"buffer" (one model's lights on its render
+        grid), "file" (write the PNG there instead; only programs on this computer).
+        "renderer": "gpu" draws with the house preview's own code (pixel styles and sizes, glows,
+        DMX fixtures, and for a whole preview its view objects) on the GPU: how the show looks.
+        "cpu" draws one dot per light at its exact colour (dot size from the spacing of each model's
+        lights, lit lights on top of unlit), the same on every computer: for seeing each light in a
+        small picture or a dense prop, chases and node patterns, exact colours, overlapping lights,
+        or comparing pictures. "auto" (default) is gpu where there is one. The reply's "renderer"
+        says which drew it ("Metal", "Vulkan", "OpenGL" or "CPU"); "gpu" with none is an error
+        (503). When most lights of a gpu picture came out about 1 pixel across, the reply has a
+        "hint" suggesting a larger width, "pointSize" or "renderer":"cpu".
     Views (exportFrame, exportLayoutImage, exportClip): the front view by default;
         "camera":"3D" (the preview's saved 3D view) or a named 3D camera, keeping its framing;
         or "yaw" / "pitch" (degrees) to orbit around the layout's centre, fitted to the picture.
