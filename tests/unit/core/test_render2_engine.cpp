@@ -108,6 +108,54 @@ TEST_CASE("Partial render with clear only rewrites its frame range", "[render2][
     }
 }
 
+TEST_CASE("Full render with clear zeroes channels no model writes", "[render2][engine]") {
+    // A on channels 1-6, B on 10-15: 7-9 belong to no model, so only the clear
+    // can change them.
+    ShowSpec spec;
+    spec.models = SingleLine("A", 1, 2) + SingleLine("B", 10, 2);
+    spec.modelElements = { "A", "B" };
+    spec.effects.push_back(Eff("A", 0, "On", 0, 1000, Pal("#FF0000")));
+    spec.effects.push_back(Eff("B", 0, "On", 0, 1000, Pal("#00FF00")));
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    REQUIRE(sd.NumChannels() >= 15);
+    FillAll(sd, 0x11);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, (int)sd.NumFrames() - 1, nullptr, true,
+                [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    show.Capture();
+    for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+        INFO("frame " << f);
+        CHECK(show.result.rgb(f, 0) == kRed);
+        CHECK(show.result.rgb(f, 2) == kBlack);
+        CHECK(show.result.rgb(f, 3) == kGreen);
+    }
+}
+
+TEST_CASE("Full re-render with clear drops output from an effect that was shortened", "[render2][engine]") {
+    // The iPad's RenderAll re-renders the whole sequence with clear=true into
+    // the data the previous render filled.
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    for (unsigned f = 0; f < 20; ++f) REQUIRE(show.result.rgb(f, 0) == kRed);
+    FirstEffect(*show.ctx, "A")->SetEndTimeMS(500);
+    auto& sd = show.ctx->_seqData;
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, (int)sd.NumFrames() - 1, nullptr, true,
+                [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    show.Capture();
+    for (unsigned f = 0; f < 20; ++f) {
+        INFO("frame " << f);
+        CHECK(show.result.rgb(f, 0) == (f < 10 ? kRed : kBlack));
+        CHECK(show.result.rgb(f, 2) == kGreen);
+    }
+}
+
 TEST_CASE("Partial render clamps an out of range frame range", "[render2][engine]") {
     Show show(TwoModels());
     REQUIRE(show.result.rendered);
