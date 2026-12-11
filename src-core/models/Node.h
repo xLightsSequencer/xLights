@@ -275,6 +275,11 @@ public:
         color.Set(c[0], c[1], c[2]);
     }
 
+    // The channel offset of red, green and blue (255 = none); see GetForChannelsBase.
+    const uint8_t* GetChannelOffsets() const {
+        return offsets;
+    }
+
     virtual void SetFromChannels(const unsigned char* buf) {
         SetFromChannelsBase(buf);
     }

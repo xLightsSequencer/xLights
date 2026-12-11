@@ -293,6 +293,11 @@ private:
         bool isMasked(int x, int y);
 
         void clear();
+        // True only while the layer's pixels (and per-model buffers) are known
+        // to be all zero: set by the render loop after it clears a layer that
+        // then gets no effect, reset whenever the layer is (re)initialised or
+        // could be written. Lets an idle layer skip its per-frame clear.
+        bool knownClear = false;
 
         float outputHueAdjust = 0.0f;
         float outputSaturationAdjust = 0.0f;
@@ -349,6 +354,51 @@ private:
     // a model settings edit bumps the model generation and rebuilds the
     // render tree, which reallocates this buffer via a fresh reset()).
     bool anyDimmingCurve = false;
+
+    // Output-map state (see DeferNodeColors).  0 = nodes current, 1 = blended
+    // colours deferred, 2 = deferred colours already written to seqData (the
+    // nodes would hold them with the dimming curve applied).
+    mutable int deferredState = 0;
+    mutable const xlColor* deferredColors = nullptr;
+    // What GetColors wrote with, so a later flush dims exactly the nodes it
+    // dimmed (the restriction belongs to the render job that owns this buffer).
+    mutable unsigned int deferredNumChannels = 0;
+    mutable const std::vector<bool>* deferredRestrict = nullptr;
+    const void* outMapKey = nullptr;
+    size_t outMapCount = 0;
+    bool outMapOk = false;
+    // One entry per layer-0 node.  kind 0: plain RGB NodeBaseClass, written
+    // from the colour array; 1: any other node type, which goes through its
+    // own SetColor/GetForChannels as before; 2: no node.
+    struct OutMapEntry {
+        uint32_t chan = 0;
+        uint16_t curve = 0;
+        uint8_t off[3] = { 0, 1, 2 };
+        uint8_t kind = 0;
+    };
+    // One per model in the buffer: that model's dimming curve as per-channel
+    // tables when it has them, refreshed if the curve object changes.
+    struct OutMapCurve {
+        const Model* model = nullptr;
+        const DimmingCurve* curve = nullptr;
+        bool init = false;
+        bool tables = false;
+        uint8_t r[256], g[256], b[256];
+    };
+    std::vector<OutMapEntry> outMap;
+    std::vector<OutMapCurve> outMapCurves;
+    // Every node plain RGB from one model with one channel order (a matrix):
+    // GetColors uses a tighter loop over just the start channels.
+    bool outMapUniform = false;
+    std::vector<uint32_t> outMapChan;
+    // Whether every node starts inside the job's channel restriction, cached
+    // per restriction vector (fixed for the life of a render job).
+    const std::vector<bool>* outMapRangeKey = nullptr;
+    size_t outMapRangeSize = 0;
+    bool outMapAllInRange = false;
+    bool BuildOutputMap();
+    void ApplyNodeDimmingCurve(NodeBaseClass& n) const;
+    void WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
 
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix
     void mixColors(int x, int y, xlColor& fg, xlColor& bg, int layer);
@@ -424,6 +474,19 @@ public:
     void InitPerModelBuffersDeep(const ModelGroup& model, int layer, int timing);
 
     void Clear(int which);
+
+    // Output map.  The blend backends finish with the final colour of every
+    // layer-0 node in one contiguous array, which used to be copied into the
+    // node objects only for GetColors to copy it straight back out.  The
+    // backend instead hands the array over (DeferNodeColors returns true) and
+    // GetColors writes seqData from it through a precomputed channel map, in
+    // node order (so a channel two nodes share still gets the later one).  The
+    // nodes are brought up to date on demand (FlushDeferredNodeColors) by any
+    // accessor that reads them.  `colors` must stay valid until GetColors.
+    bool DeferNodeColors(const xlColor* colors, size_t count);
+    void FlushDeferredNodeColors() const;
+    bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->knownClear; }
+    void SetLayerKnownClear(int layer, bool v) { if (layer >= 0 && layer < (int)layers.size()) layers[layer]->knownClear = v; }
 
     void SetLayerSettings(int layer, const SettingsMap& settings, bool layerEnabled);
     bool IsRenderingDisabled(int layer) const;
