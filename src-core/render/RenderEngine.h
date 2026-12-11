@@ -63,6 +63,14 @@ public:
                 std::unique_ptr<IRenderProgressSink> sink, bool clear,
                 std::function<void(bool)>&& callback);
 
+    // The caller guarantees that seqData holds nothing but zeros for the next
+    // Render() (it was just allocated and nothing has written it). Rows that no
+    // earlier row writes then load their model-blending input once instead of
+    // every frame. Applies to that one Render() call only.
+    void SetNextRenderDataIsZero() {
+        _nextRenderDataIsZero = true;
+    }
+
     void RenderDirtyModels(SequenceElements& elements, SequenceData& seqData,
                            bool suspendRender, unsigned int modelsChangeCount);
 
@@ -150,6 +158,7 @@ private:
     std::mutex _setupQueueLock;
     std::deque<std::unique_ptr<RenderSetupRequest>> _setupQueue;
     bool _setupJobRunning = false;
+    bool _nextRenderDataIsZero = false;
 
     RenderContext& _ctx;
     JobPool& _jobPool;

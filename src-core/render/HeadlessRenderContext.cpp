@@ -232,6 +232,11 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
 
     auto models = _renderEngine->GetRenderTree().GetModels();
     std::list<Model*> empty;
+    // Headless renders once into data it has just allocated; a second render of
+    // the same sequence reuses (non-zero) data and takes no shortcut.
+    if (TakeSeqDataFresh()) {
+        _renderEngine->SetNextRenderDataIsZero();
+    }
     _renderEngine->Render(_sequenceElements, _seqData, models, empty,
                           0, (int)numFrames - 1, nullptr, true, [](bool) {});
 
