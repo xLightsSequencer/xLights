@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <map>
 #include <memory>
 #include <cmath>
 #include <cstdint>
@@ -527,6 +528,39 @@ TEST_CASE("IAudioDecoder EncodeToFile round trips a WAV", "[media][decoder]") {
     REQUIRE(R != nullptr);
     CHECK_THAT(double(L[10000] + R[10000]), WithinAbs(0.0, 0.01));
     CHECK(RmsOf(L + 2000, 20000) > 0.3);
+}
+
+TEST_CASE("AudioManager EncodeAudio keeps the source file's tags", "[media][decoder]") {
+#ifdef __APPLE__
+    SKIP("Apple's encoder writes tags through FFmpeg only on desktop; covered on Linux and Windows");
+#endif
+    TempDir td;
+    const size_t sr = 44100;
+    std::vector<float> l(sr * 2), r(sr * 2);
+    for (size_t i = 0; i < l.size(); i++) {
+        l[i] = r[i] = float(0.5 * std::sin(2.0 * kPi * 440.0 * double(i) / double(sr)));
+    }
+    const std::string src = td.File("src.mp3");
+    const std::map<std::string, std::string> tags = { { "title", "Song" }, { "artist", "Band" }, { "album", "Record" }, { "TLEN", "99999" } };
+    if (!AudioManager::GetDecoder().EncodeToFile(l, r, sr, src, tags, 128000)) {
+        WARN("MP3 encoder unavailable on this platform; skipping");
+        return;
+    }
+    AudioManager source(src, 50);
+    REQUIRE(source.IsOk());
+    REQUIRE(source.Title() == "Song");
+
+    // A trimmed copy, as Sequence Settings' Adjust Milliseconds writes.
+    std::vector<float> lt(l.begin(), l.begin() + sr), rt(r.begin(), r.begin() + sr);
+    const std::string out = td.File("src_0_-1000.mp3");
+    REQUIRE(AudioManager::EncodeAudio(lt, rt, sr, out, &source));
+    AudioManager copy(out, 50);
+    REQUIRE(copy.IsOk());
+    CHECK(copy.Title() == "Song");
+    CHECK(copy.Artist() == "Band");
+    CHECK(copy.Album() == "Record");
+    // The old length would be wrong for the shorter copy.
+    CHECK(copy.GetMetaData().count("TLEN") == 0);
 }
 
 TEST_CASE("VideoDecodeSizeRegistry stores and max-combines sizes", "[media][registry]") {

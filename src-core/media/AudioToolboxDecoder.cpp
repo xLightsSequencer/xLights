@@ -76,7 +76,20 @@ bool AudioToolboxDecoder::DecodeFile(const std::string& path,
 bool AudioToolboxDecoder::EncodeToFile(const std::vector<float>& left,
                                         const std::vector<float>& right,
                                         size_t sampleRate,
-                                        const std::string& filename) {
+                                        const std::string& filename,
+                                        const std::map<std::string, std::string>& metadata,
+                                        long bitRate) {
+#if !TARGET_OS_IPHONE
+    // ExtAudioFile can't write tags; FFmpeg can, so a file that should carry the
+    // source's title / artist / album goes through it on desktop.
+    if (!metadata.empty()) {
+        FFmpegAudioDecoder ffmpeg;
+        if (ffmpeg.EncodeToFile(left, right, sampleRate, filename, metadata, bitRate)) {
+            return true;
+        }
+        spdlog::warn("AudioToolboxDecoder: FFmpeg couldn't write {}, writing it without tags", filename);
+    }
+#endif
     return AppleAudioToolboxBridge::EncodeToFile(left, right, sampleRate, filename);
 }
 

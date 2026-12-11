@@ -73,6 +73,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
 
+    -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
+                                 its title, artist and album tags again (#7511)
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
     -bug (derwin12)              Preferences: a media/resource directory added while Save FSEQ File

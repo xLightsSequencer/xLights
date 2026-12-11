@@ -2116,7 +2116,10 @@ bool AudioManager::EncodeAudio(const std::vector<float>& left_channel,
                                const std::vector<float>& right_channel,
                                size_t sampleRate,
                                const std::string& filename,
-                               AudioManager* /*copyFrom*/) {
-    return GetDecoder().EncodeToFile(left_channel, right_channel, sampleRate, filename);
+                               AudioManager* copyFrom) {
+    if (copyFrom == nullptr) {
+        return GetDecoder().EncodeToFile(left_channel, right_channel, sampleRate, filename);
+    }
+    return GetDecoder().EncodeToFile(left_channel, right_channel, sampleRate, filename, copyFrom->GetMetaData(), copyFrom->GetBitRate());
 }
 
