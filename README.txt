@@ -70,10 +70,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  nothing
     -bug (ryanbuzzanca)          Twinkly output read past the end of the frame for strings over 300 RGB pixels
                                  and sent stray bytes after the real data in the last packet
-    -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
-                                 offers to import it instead of asking to map each missing model
     -bug (ryanbuzzanca)          iPad - Re-rendering a sequence no longer leaves the old output of a shortened,
                                  moved or deleted effect behind: a full render now clears the data first
+    -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
+                                 offers to import it instead of asking to map each missing model
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
