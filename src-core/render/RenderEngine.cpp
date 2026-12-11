@@ -1392,6 +1392,11 @@ public:
                 SetInializingStatus(frame, layer, info.submodel, strand, -1);
                 StageTimer st(profRender ? &profile.initNs : nullptr);
                 initialize(layer, frame, ef, info.settingsMaps[layer], buffer);
+                // The layer's previous effect is over: let its state drop what
+                // only a running effect needs (an open video decoder holds a
+                // D3D11 device, driver threads and decode surfaces until the
+                // render job ends otherwise).
+                buffer->ReleaseIdleLayerResources(layer, ef != nullptr ? ef->GetEffectIndex() : -1);
                 info.effectStates[layer] = true;
             }
 
