@@ -72,6 +72,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and sent stray bytes after the real data in the last packet
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
+    -enh (ryanbuzzanca)          Faster rendering of models with many layers and of video matrices: layers
+                                 with no effect are no longer cleared every frame, and a model no other row
+                                 writes to no longer reloads its blend layer every frame
 
     -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
                                  its title, artist and album tags again (#7511)
