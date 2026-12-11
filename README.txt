@@ -68,6 +68,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          States created when importing a GDTF fixture (colour wheel, gobo and
                                  other channel sets) now work in the State effect instead of outputting
                                  nothing
+    -enh (ryanbuzzanca)          Faster saving of large rendered sequences: the .fseq file is compressed on all
+                                 cores instead of waiting on one thread to copy every frame
     -bug (ryanbuzzanca)          Twinkly output read past the end of the frame for strings over 300 RGB pixels
                                  and sent stray bytes after the real data in the last packet
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again

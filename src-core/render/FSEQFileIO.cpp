@@ -298,6 +298,8 @@ bool Write(const std::string& path,
     }
 
     file->writeHeader();
+    // seqData outlives finalize() below, so the writer can read frames late.
+    file->setFrameDataStable(true);
     const uint32_t numFrames = endFrame - startFrame;
     for (uint32_t fr = startFrame; fr < endFrame; ++fr) {
         file->addFrame(fr - startFrame, &seqData[fr][0]);
