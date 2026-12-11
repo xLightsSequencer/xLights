@@ -4023,7 +4023,13 @@ void RenderEngine::Render(SequenceElements& seqElements,
     // pool thread does not take - so reading it from the setup job faulted on
     // a node slot the rebuild had just nulled.
     if (restrictToModels.empty()) {
-        req->ranges.push_back(NodeRange(0, seqData.NumChannels()));
+        // NodeRange ends are inclusive (NodeEndChannel, SetRangeRestriction and
+        // the clear below all treat them so). Ending this one at NumChannels
+        // made the clear ask Zero() for one byte past the frame, which it
+        // declines, so a full render with clear=true never cleared anything.
+        if (seqData.NumChannels() > 0) {
+            req->ranges.push_back(NodeRange(0, seqData.NumChannels() - 1));
+        }
     } else {
         for (const auto& it : restrictToModels) {
             RenderTreeData data(it);
@@ -4311,10 +4317,23 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
                 mapMs, rowsMs, totalMs, names.c_str());
     }
     auto clearStart = std::chrono::steady_clock::now();
-    if (clear) {
-        for (int f = startFrame; f <= endFrame; f++) {
+    // A full-range render with nothing to render leaves the data alone, as it
+    // always has.
+    const bool nothingToRender = numRows == 0 && restrictToModels.empty();
+    if (clear && endFrame >= startFrame && !nothingToRender) {
+        // A full clear touches every byte of every frame (tens of GB on a large
+        // show), so frames are cleared in parallel; each frame is independent.
+        auto zeroFrame = [&](int f) {
             for (const auto& it : ranges) {
                 seqData[f].Zero(it.start, it.end - it.start + 1);
+            }
+        };
+        const int numClearFrames = endFrame - startFrame + 1;
+        if (numClearFrames >= 64) {
+            parallel_for(startFrame, endFrame + 1, zeroFrame, 16);
+        } else {
+            for (int f = startFrame; f <= endFrame; f++) {
+                zeroFrame(f);
             }
         }
     }
