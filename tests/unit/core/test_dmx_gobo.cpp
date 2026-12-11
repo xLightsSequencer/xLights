@@ -159,6 +159,47 @@ TEST_CASE("Builtin gobo names and keys", "[dmx][gobo]") {
     }
     // Get caches: the same image comes back
     CHECK(DmxGoboImages::Get("builtin:Dots") == DmxGoboImages::Get("builtin:Dots"));
+    // every builtin is its own picture
+    for (size_t i = 1; i < names.size(); ++i) {
+        for (size_t j = i + 1; j < names.size(); ++j) {
+            auto a = DmxGoboImages::MakeBuiltin(names[i]);
+            auto b = DmxGoboImages::MakeBuiltin(names[j]);
+            int differ = 0;
+            for (int y = 0; y < a->GetHeight(); ++y) {
+                for (int x = 0; x < a->GetWidth(); ++x) {
+                    differ += (a->GetAlpha(x, y) > 128) != (b->GetAlpha(x, y) > 128);
+                }
+            }
+            INFO(names[i] << " vs " << names[j]);
+            CHECK(differ > 500);
+        }
+    }
+}
+
+TEST_CASE("Builtin gobo shapes from common fixtures", "[dmx][gobo]") {
+    auto at = [](const std::string& name, float x, float y) {
+        auto img = DmxGoboImages::MakeBuiltin(name);
+        REQUIRE(img != nullptr);
+        // x, y in -1..1 with y up
+        return DmxGoboImages::SampleAlpha(*img, (x + 1.0f) / 2.0f, (1.0f - y) / 2.0f);
+    };
+    // a reducer is a small hole
+    CHECK(at("Reducer", 0.0f, 0.0f) == Approx(1.0f));
+    CHECK(at("Reducer", 0.6f, 0.0f) == Approx(0.0f));
+    // a cross: its arms, not the corners between them
+    CHECK(at("Cross", 0.0f, 0.7f) == Approx(1.0f));
+    CHECK(at("Cross", 0.7f, 0.0f) == Approx(1.0f));
+    CHECK(at("Cross", 0.5f, 0.5f) == Approx(0.0f));
+    // a tunnel: rings in and out from the middle
+    CHECK(at("Tunnel", 0.0f, 0.05f) == Approx(1.0f));
+    CHECK(at("Tunnel", 0.0f, 0.17f) == Approx(0.0f));
+    CHECK(at("Tunnel", 0.0f, 0.25f) == Approx(1.0f));
+    // rays: the sun's disc, and dark between two rays near the rim
+    CHECK(at("Rays", 0.0f, 0.0f) == Approx(1.0f));
+    CHECK(at("Rays", 0.8f, 0.0f) == Approx(0.0f));
+    // flames rise from the bottom and never reach the top
+    CHECK(at("Flames", -0.07f, -0.8f) == Approx(1.0f));
+    CHECK(at("Flames", 0.0f, 0.95f) == Approx(0.0f));
 }
 
 TEST_CASE("Builtin Dots gobo lets light through its dots only", "[dmx][gobo]") {

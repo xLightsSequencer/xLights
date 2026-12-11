@@ -8,6 +8,7 @@
 
 #include "XmlSerializer/GdtfParser.h"
 #include "models/DMX/DmxColorAbilityRGB.h"
+#include "models/DMX/DmxColorAbilityCMY.h"
 #include "models/DMX/DmxColorAbilityWheel.h"
 #include "models/DMX/DmxPrismAbility.h"
 #include "models/DMX/DmxModel.h"
@@ -984,4 +985,168 @@ TEST_CASE("GDTF wheel media stay inside the gobo folder", "[models2][gdtf][gobo]
     std::map<std::string, std::vector<uint8_t>> files{ { "logo.png", { 4 } } };
     CHECK(XmlSerialize::ExtractGdtfWheelMedia(g.data, files, show.path.string()) == 1);
     CHECK(std::filesystem::path(g.data.wheels["Gobo2"][0].imagePath).parent_path().filename().string() == "Spot v1.2");
+}
+
+// --- colour mixing, motors, virtual channels and modes ------------------------
+
+namespace {
+std::string ModedFunc(const std::string& attribute, const std::string& name, const std::string& from, const std::string& modeFrom, const std::string& modeTo,
+                      const std::string& sets = "") {
+    return "<ChannelFunction Attribute=\"" + attribute + "\" Name=\"" + name + "\" DMXFrom=\"" + from + "\" ModeMaster=\"Base_Gobo1Mode\" ModeFrom=\"" + modeFrom +
+           "\" ModeTo=\"" + modeTo + "\">" + sets + "</ChannelFunction>";
+}
+} // namespace
+
+TEST_CASE("GDTF CMY mixing becomes a CMY colour model", "[models2][gdtf]") {
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt") + Chan("5", "ColorSub_C") + Chan("6", "ColorSub_M") + Chan("7", "ColorSub_Y") + Chan("8", "Color1")))));
+    Model* m = Convert(g);
+    REQUIRE(m != nullptr);
+    auto* cmy = dynamic_cast<DmxColorAbilityCMY*>(dynamic_cast<DmxModel*>(m)->GetColorAbility());
+    REQUIRE(cmy != nullptr);
+    CHECK(cmy->GetCyanChannel() == 5);
+    CHECK(cmy->GetMagentaChannel() == 6);
+    CHECK(cmy->GetYellowChannel() == 7);
+    delete m;
+    // GDTF 1.0 names
+    Gdtf g1;
+    REQUIRE(g1.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "ColorRGB_Cyan") + Chan("3", "ColorRGB_Magenta") + Chan("4", "ColorRGB_Yellow")))));
+    Model* m1 = Convert(g1);
+    REQUIRE(m1 != nullptr);
+    auto* cmy1 = dynamic_cast<DmxColorAbilityCMY*>(dynamic_cast<DmxModel*>(m1)->GetColorAbility());
+    REQUIRE(cmy1 != nullptr);
+    CHECK(cmy1->GetCyanChannel() == 2);
+    CHECK(cmy1->GetYellowChannel() == 4);
+    delete m1;
+    // RGB mixing wins over CMY
+    Gdtf g2;
+    REQUIRE(g2.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "ColorAdd_R") + Chan("3", "ColorAdd_G") + Chan("4", "ColorAdd_B") + Chan("5", "ColorSub_C")))));
+    Model* m2 = Convert(g2);
+    REQUIRE(m2 != nullptr);
+    CHECK(dynamic_cast<DmxColorAbilityRGB*>(dynamic_cast<DmxModel*>(m2)->GetColorAbility()) != nullptr);
+    delete m2;
+}
+
+TEST_CASE("GDTF pan and tilt get their fine channels and travel", "[models2][gdtf]") {
+    Gdtf g;
+    // pan -270..270 on 1+2; tilt 135..-135 (reversed) on 3 with its fine byte on 5
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1,2", "Pan", Func("Pan", "Pan", "0/2", "-270", "270")) + Chan("3,5", "Tilt", Func("Tilt", "Tilt", "0/2", "135", "-135")) +
+                                         Chan("4", "Dimmer")))));
+    Model* m = Convert(g);
+    REQUIRE(m != nullptr);
+    auto* mh = dynamic_cast<DmxMovingHeadComm*>(m);
+    REQUIRE(mh != nullptr);
+    DmxMotor* pan = mh->GetPanMotor();
+    CHECK(pan->GetChannelCoarse() == 1);
+    CHECK(pan->GetChannelFine() == 2);
+    CHECK(pan->GetRangeOfMotion() == Catch::Approx(540.0f));
+    CHECK(pan->GetMinLimit() == -270);
+    CHECK(pan->GetMaxLimit() == 270);
+    DmxMotor* tilt = mh->GetTiltMotor();
+    CHECK(tilt->GetChannelFine() == 5);
+    CHECK(tilt->GetReverse());
+    CHECK(tilt->GetRangeOfMotion() == Catch::Approx(270.0f));
+    // The Moving Head effect asks for -angle; 0 is the fixture's own 0 degrees
+    // (mid travel), and the preview shows the angle that was asked for.
+    for (DmxMotor* motor : { pan, tilt }) {
+        for (float angle : { 0.0f, 90.0f, -45.0f }) {
+            INFO(motor->GetRangeOfMotion() << " at " << angle);
+            const int cmd = motor->ConvertPostoCmd(-angle);
+            CHECK(motor->GetPosition(cmd) + motor->GetOrientZero() == Catch::Approx(angle).margin(0.1));
+        }
+        CHECK(std::abs(motor->ConvertPostoCmd(0.0f) - 32768) < 3);
+    }
+    // past the end of the travel stops at the end
+    CHECK(pan->ConvertPostoCmd(-400.0f) == pan->ConvertPostoCmd(-270.0f));
+    delete m;
+    // no travel given (GDTF's default 0..1): the advanced head's defaults stay
+    Gdtf g2;
+    REQUIRE(g2.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Tilt")))));
+    Model* m2 = Convert(g2);
+    REQUIRE(m2 != nullptr);
+    CHECK(dynamic_cast<DmxMovingHeadComm*>(m2)->GetPanMotor()->GetRangeOfMotion() == Catch::Approx(540.0f));
+    CHECK(dynamic_cast<DmxMovingHeadComm*>(m2)->GetPanMotor()->GetOrientHome() == 90);
+    CHECK(dynamic_cast<DmxMovingHeadComm*>(m2)->GetPanMotor()->GetChannelFine() == 0);
+    delete m2;
+}
+
+TEST_CASE("GDTF virtual channels are not mapped to channel 0", "[models2][gdtf]") {
+    Gdtf g;
+    // virtual pan/tilt (no Offset) and a virtual dimmer after the real one
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("", "Pan") + Chan("None", "Tilt") + Chan("1", "Dimmer") + Chan("", "Dimmer")))));
+    CHECK_FALSE(g.data.isMovingHead);
+    CHECK(g.data.totalChannels == 1);
+    Model* m = Convert(g);
+    REQUIRE(m != nullptr);
+    auto* mh = dynamic_cast<DmxMovingHeadComm*>(m);
+    REQUIRE(mh != nullptr);
+    CHECK(mh->GetDimmerAbility()->GetDimmerChannel() == 1);
+    CHECK(mh->GetPanMotor()->GetChannelCoarse() == 0);
+    CHECK(mh->GetTiltMotor()->GetChannelCoarse() == 0);
+    delete m;
+}
+
+TEST_CASE("GDTF import drives only the fixture's own channels", "[models2][gdtf]") {
+    // a moving head with no colour mixing at all: none of the new model's
+    // sample RGB channels are left behind
+    Gdtf g;
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("1", "Pan") + Chan("2", "Dimmer") + Chan("3", "Tilt") + Chan("5", "Zoom") + Chan("6", "Focus1") + Chan("7", "Iris")))));
+    Model* m = Convert(g);
+    REQUIRE(m != nullptr);
+    auto* mh = dynamic_cast<DmxMovingHeadComm*>(m);
+    REQUIRE(mh != nullptr);
+    CHECK(mh->GetPanMotor()->GetChannelCoarse() == 1);
+    CHECK(mh->GetTiltMotor()->GetChannelCoarse() == 3);
+    auto* rgb = dynamic_cast<DmxColorAbilityRGB*>(mh->GetColorAbility());
+    REQUIRE(rgb != nullptr);
+    CHECK(rgb->GetRedChannel() == 0);
+    CHECK(rgb->GetGreenChannel() == 0);
+    CHECK(rgb->GetBlueChannel() == 0);
+    delete m;
+    // tilt only (an LED bar that tips): no pan
+    Gdtf g2;
+    REQUIRE(g2.Parse(Wrap(Mode("Std", Chan("4", "Tilt") + Chan("5", "Dimmer")))));
+    Model* m2 = Convert(g2);
+    REQUIRE(m2 != nullptr);
+    CHECK(dynamic_cast<DmxMovingHeadComm*>(m2)->GetPanMotor()->GetChannelCoarse() == 0);
+    CHECK(dynamic_cast<DmxMovingHeadComm*>(m2)->GetTiltMotor()->GetChannelCoarse() == 4);
+    delete m2;
+}
+
+TEST_CASE("GDTF mode dependent functions keep the master's lowest mode", "[models2][gdtf]") {
+    Gdtf g;
+    // Mode 0 (master 0-127): index 0-127, spin from 128. Mode 1 (128-255): restarts at 0.
+    REQUIRE(g.Parse(Wrap(Mode("Std", Chan("4", "Gobo1Pos",
+                                          ModedFunc("Gobo1Pos", "Index", "0/1", "0/1", "127/1", Set("Mid", "64/1")) +
+                                              ModedFunc("Gobo1PosRotate", "Spin", "128/1", "0/1", "127/1") +
+                                              ModedFunc("Gobo1Pos", "Index2", "0/1", "128/1", "255/1", Set("Other", "10/1")) +
+                                              ModedFunc("Gobo1PosRotate", "Spin2", "200/1", "128/1", "255/1"))))));
+    const auto& ch = g.data.channels.front();
+    REQUIRE(ch.functions.size() == 2);
+    CHECK(ch.functions[0].name == "Index");
+    CHECK(ch.functions[0].dmxTo == 127);
+    CHECK(ch.functions[1].name == "Spin");
+    CHECK(ch.functions[1].dmxFrom == 128);
+    CHECK(ch.functions[1].dmxTo == 255);
+    // only the kept mode's channel sets become states
+    REQUIRE(ch.values.size() == 1);
+    CHECK(ch.values.front().description == "Mid");
+    // each function keyed to a different master function, all at ModeFrom 0,
+    // with NoFeature placeholders: the first master's function is kept
+    Gdtf g3;
+    auto keyed = [](const std::string& attribute, const std::string& master) {
+        return "<ChannelFunction Attribute=\"" + attribute + "\" Name=\"" + attribute + "\" DMXFrom=\"0/2\" PhysicalFrom=\"-180\" PhysicalTo=\"180\" ModeMaster=\"" + master +
+               "\" ModeFrom=\"0/1\" ModeTo=\"0/1\"/>";
+    };
+    REQUIRE(g3.Parse(Wrap(Mode("Std", Chan("24,25", "Gobo1Pos",
+                                           keyed("Gobo1Pos", "Head_Gobo1.Gobo1.Gobo1") + keyed("Gobo1PosRotate", "Head_Gobo1.Gobo1.Gobo1SelectSpin") +
+                                               Func("NoFeature", "NoFeature", "0/2") + Func("NoFeature", "NoFeature", "0/2"))))));
+    const auto& ch3 = g3.data.channels.front();
+    REQUIRE(ch3.functions.size() == 1);
+    CHECK(ch3.functions[0].attribute == "Gobo1Pos");
+    CHECK(ch3.functions[0].dmxTo == 255);
+    // functions with no mode master are always kept
+    Gdtf g2;
+    REQUIRE(g2.Parse(Wrap(Mode("Std", Chan("4", "Gobo1Pos", Func("Gobo1Pos", "Index", "0/1") + ModedFunc("Gobo1PosRotate", "Spin2", "128/1", "128/1", "255/1"))))));
+    CHECK(g2.data.channels.front().functions.size() == 2);
 }

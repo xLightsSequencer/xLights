@@ -68,10 +68,23 @@ namespace XmlSerialize {
         std::string offset = channelNode.attribute("Offset").as_string();
         std::vector<std::string> os;
         Split(offset, ',', os);
-        if (!os.empty()) {
-            info.channelStart = (int)std::strtol(os[0].c_str(), nullptr, 10);
-            info.channels = os.size();
+        for (const auto& o : os) {
+            char* end = nullptr;
+            const long v = std::strtol(o.c_str(), &end, 10);
+            if (end == o.c_str() || v <= 0) {
+                info.offsets.clear();
+                break;
+            }
+            info.offsets.push_back((int)v);
         }
+        if (!info.offsets.empty()) {
+            info.channelStart = info.offsets.front();
+            info.channels = (int)info.offsets.size();
+        } else {
+            info.isVirtual = true;
+        }
+        // the named channel sets of each function, at the channel's resolution
+        std::vector<std::list<DMXChannelValue>> named;
         for (pugi::xml_node nn = channelNode.first_child(); nn; nn = nn.next_sibling()) {
             if (std::string_view(nn.name()) == "LogicalChannel") {
                 info.attribute = nn.attribute("Attribute").as_string();
@@ -84,6 +97,11 @@ namespace XmlSerialize {
                         fn.dmxFrom = Dmx8(ParseDmxValue(nnn.attribute("DMXFrom").as_string(), info.channels), info.channels);
                         fn.physicalFrom = nnn.attribute("PhysicalFrom").as_float(0.0f);
                         fn.physicalTo = nnn.attribute("PhysicalTo").as_float(1.0f);
+                        fn.modeMaster = nnn.attribute("ModeMaster").as_string();
+                        if (!fn.modeMaster.empty()) {
+                            fn.modeFrom = ParseDmxValue(nnn.attribute("ModeFrom").as_string(), 4);
+                        }
+                        named.emplace_back();
                         for (pugi::xml_node nnnn = nnn.first_child(); nnnn; nnnn = nnnn.next_sibling()) {
                             std::string_view nName = nnnn.attribute("Name").as_string();
                             const int wheelSlot = nnnn.attribute("WheelSlotIndex").as_int(0);
@@ -103,7 +121,7 @@ namespace XmlSerialize {
                                 value.high = (int)std::min<int64_t>(high, INT_MAX);
                                 // unnamed slot sets aren't useful as states
                                 if (!nName.empty()) {
-                                    info.values.push_back(value);
+                                    named.back().push_back(value);
                                 }
                                 DMXChannelValue set8 = value;
                                 set8.low = Dmx8(low, info.channels);
@@ -116,6 +134,33 @@ namespace XmlSerialize {
                 }
             }
         }
+        // Functions that depend on a mode master come in groups, one per
+        // master range (or per master function), each restarting at DMX 0.
+        // Keep one group: the master's lowest range, its usual default, and
+        // of masters tied there the first listed. Functions that would then
+        // start where a kept one already does are dropped (placeholders such
+        // as NoFeature for the other modes).
+        const DMXChannelFunction* group = nullptr;
+        for (const auto& fn : info.functions) {
+            if (!fn.modeMaster.empty() && (group == nullptr || fn.modeFrom < group->modeFrom)) {
+                group = &fn;
+            }
+        }
+        const std::string master = group != nullptr ? group->modeMaster : std::string();
+        const int64_t mode = group != nullptr ? group->modeFrom : 0;
+        std::vector<DMXChannelFunction> kept;
+        for (size_t i = 0; i < info.functions.size(); ++i) {
+            auto& fn = info.functions[i];
+            if (!fn.modeMaster.empty() && (fn.modeMaster != master || fn.modeFrom != mode)) {
+                continue;
+            }
+            if (group != nullptr && std::any_of(kept.begin(), kept.end(), [&](const DMXChannelFunction& k) { return k.dmxFrom == fn.dmxFrom; })) {
+                continue;
+            }
+            kept.push_back(std::move(fn));
+            info.values.splice(info.values.end(), named[i]);
+        }
+        info.functions = std::move(kept);
         // a function runs up to where the next one starts
         for (size_t i = 0; i < info.functions.size(); ++i) {
             auto& fn = info.functions[i];
@@ -241,7 +286,7 @@ namespace XmlSerialize {
     static void MapOpticsChannel(DmxOpticsAbility* optics, DmxOpticsAbility::Feature feature, const DMXChannelInfo& channel) {
         DmxLinearChannel& c = optics->Get(feature);
         c.coarse = channel.channelStart;
-        c.fine = channel.channels >= 2 ? channel.channelStart + 1 : 0;
+        c.fine = channel.Fine();
         if (const DMXChannelFunction* fn = MainFunction(channel)) {
             c.dmx_min = fn->dmxFrom;
             c.dmx_max = fn->dmxTo;
@@ -506,7 +551,7 @@ namespace XmlSerialize {
     // angular speed in degrees per second. Used for gobos and prisms.
     static void MapRotation(int& rotation_channel, int& rotation_fine, std::vector<DmxChannelRange>& rotations, const DMXChannelInfo& channel, int max_ranges) {
         rotation_channel = channel.channelStart;
-        rotation_fine = channel.channels >= 2 ? channel.channelStart + 1 : 0;
+        rotation_fine = channel.Fine();
         for (const auto& fn : channel.functions) {
             if ((int)rotations.size() >= max_ranges) {
                 break;
@@ -680,6 +725,51 @@ namespace XmlSerialize {
         wheel.SetSplit(split);
     }
 
+    // Cyan, magenta, yellow mixing: 0, 1, 2; -1 otherwise. GDTF 1.0 files
+    // name them ColorRGB_Cyan... rather than ColorSub_C...
+    static int CmyIndex(const std::string& attribute) {
+        if (attribute == "ColorSub_C" || attribute == "ColorRGB_Cyan") {
+            return 0;
+        }
+        if (attribute == "ColorSub_M" || attribute == "ColorRGB_Magenta") {
+            return 1;
+        }
+        if (attribute == "ColorSub_Y" || attribute == "ColorRGB_Yellow") {
+            return 2;
+        }
+        return -1;
+    }
+
+    // Pan/tilt: both channels, and the travel from the function's physical
+    // range (e.g. -270..270 degrees). Home goes at the fixture's 0 degrees,
+    // so the Moving Head effect's 0 is the fixture's own, and the limits
+    // stop at the ends of the travel; Orient Zero makes the preview agree.
+    static void MapMotor(DmxMotor* motor, const DMXChannelInfo& channel) {
+        motor->SetChannelCoarse(channel.channelStart);
+        motor->SetChannelFine(channel.Fine());
+        for (const auto& fn : channel.functions) {
+            if (fn.attribute != channel.attribute) {
+                continue;
+            }
+            const float lo = std::min(fn.physicalFrom, fn.physicalTo);
+            const float hi = std::max(fn.physicalFrom, fn.physicalTo);
+            // 0..1 is GDTF's default: no travel given
+            if (hi - lo < 10.0f || hi - lo > 3600.0f || lo > 0.0f || hi < 0.0f) {
+                break;
+            }
+            const bool reverse = fn.physicalTo < fn.physicalFrom;
+            const int home = (int)std::lround(reverse ? hi : -lo);
+            motor->SetRangeOfMOtion(hi - lo);
+            motor->SetReverse(reverse);
+            motor->Init();
+            motor->SetOrientHome(home);
+            motor->SetOrientZero(reverse ? -home : home);
+            motor->SetMinLimit((int)std::lround(lo));
+            motor->SetMaxLimit((int)std::lround(hi));
+            break;
+        }
+    }
+
     Model* CreateDmxModelFromGdtfData(
         Model* existingModel,
         const GdtfModelData& gdtfData,
@@ -733,28 +823,61 @@ namespace XmlSerialize {
         if (!gdtfData.selectedMode.empty()) {
             model->SetDescription("Mode: " + gdtfData.selectedMode);
         }
-        // a colour wheel fixture (no RGB or CMY mixing) gets a colour wheel
-        bool mixes = false;
+        // Colour: RGB mixing if the fixture has it, else CMY mixing, else a
+        // colour wheel. The model has one colour ability, so a CMY spot's
+        // wheel isn't mapped.
+        bool rgb = false;
+        bool cmy = false;
         bool hasWheel = false;
         for (const auto& channel : gdtfData.channels) {
-            mixes |= StartsWith(channel.attribute, "ColorAdd_") || StartsWith(channel.attribute, "ColorRGB_") || StartsWith(channel.attribute, "ColorSub_");
+            if (channel.IsVirtual()) {
+                continue;
+            }
+            rgb |= channel.attribute == "ColorRGB_Red" || channel.attribute == "ColorRGB_Green" || channel.attribute == "ColorRGB_Blue" ||
+                   channel.attribute == "ColorAdd_R" || channel.attribute == "ColorAdd_G" || channel.attribute == "ColorAdd_B";
+            cmy |= CmyIndex(channel.attribute) >= 0;
             hasWheel |= channel.attribute == "Color1";
         }
-        if (hasWheel && !mixes) {
+        if (!rgb && cmy) {
+            mh->InitColorAbility((int)DmxColorAbility::DMX_COLOR_TYPE::DMX_COLOR_CMYW);
+        } else if (!rgb && hasWheel) {
             mh->InitColorAbility((int)DmxColorAbility::DMX_COLOR_TYPE::DMX_COLOR_WHEEL);
+        }
+        // A new model comes with sample channels (pan 1, tilt 3, RGB 5-7);
+        // only what the fixture has should be driven.
+        mh->GetPanMotor()->SetChannelCoarse(0);
+        mh->GetTiltMotor()->SetChannelCoarse(0);
+        if (auto* sample = dynamic_cast<DmxColorAbilityRGB*>(mh->GetColorAbility()); sample != nullptr) {
+            sample->SetRedChannel(0);
+            sample->SetGreenChannel(0);
+            sample->SetBlueChannel(0);
+            sample->SetWhiteChannel(0);
         }
         // Setup node names and state info
         std::vector<std::string> nodeNames(gdtfData.totalChannels);
         FaceStateData stateInfo;
         // Process each channel
         for (const auto& channel : gdtfData.channels) {
+            // a virtual channel has no DMX address to drive
+            if (channel.IsVirtual()) {
+                continue;
+            }
             // Map standard DMX attributes to model attributes
             if (channel.attribute == "Pan") {
-                DmxMotor* motor = mh->GetPanMotor();
-                motor->SetChannelCoarse(channel.channelStart);
+                MapMotor(mh->GetPanMotor(), channel);
             } else if (channel.attribute == "Tilt") {
-                DmxMotor* motor = mh->GetTiltMotor();
-                motor->SetChannelCoarse(channel.channelStart);
+                MapMotor(mh->GetTiltMotor(), channel);
+            } else if (CmyIndex(channel.attribute) >= 0) {
+                if (auto* ability = dynamic_cast<DmxColorAbilityCMY*>(mh->GetColorAbility()); ability != nullptr) {
+                    const int c = CmyIndex(channel.attribute);
+                    if (c == 0) {
+                        ability->SetCyanChannel(channel.channelStart);
+                    } else if (c == 1) {
+                        ability->SetMagentaChannel(channel.channelStart);
+                    } else {
+                        ability->SetYellowChannel(channel.channelStart);
+                    }
+                }
             } else if (channel.attribute == "ColorAdd_W") {
                 if (mh->HasColorAbility()) {
                     DmxColorAbility* color_ability = mh->GetColorAbility();

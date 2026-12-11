@@ -32,7 +32,9 @@ static constexpr float kPi = 3.14159265358979f;
 
 const std::vector<std::string>& BuiltinNames()
 {
-    static const std::vector<std::string> names = { "Open", "Dots", "Star", "Breakup", "Spiral", "Lines", "Triangle", "Ring", "Flower", "Bubbles" };
+    // new shapes go on the end: GDTF import hands them out in this order
+    static const std::vector<std::string> names = { "Open", "Dots", "Star", "Breakup", "Spiral", "Lines", "Triangle", "Ring", "Flower", "Bubbles",
+                                                    "Vortex", "Rays", "Tunnel", "Cross", "Trefoil", "Water", "Wave", "Flames", "Reducer" };
     return names;
 }
 
@@ -153,6 +155,76 @@ static std::function<bool(float, float)> ShapeFor(const std::string& name)
                 if (d < rr && d > rr * 0.6f) return true;
             }
             return false;
+        };
+    }
+    if (name == "Vortex") {
+        return [polar](float x, float y) {
+            // six arms curling out from an open hub
+            float r, a;
+            polar(x, y, r, a);
+            float t = (a + 2.4f * r) * 6.0f / (2.0f * kPi);
+            return r < 0.12f || t - std::floor(t) < 0.36f;
+        };
+    }
+    if (name == "Rays") {
+        return [polar](float x, float y) {
+            // a sun: a disc with twelve rays that taper outwards
+            float r, a;
+            polar(x, y, r, a);
+            float t = a * 12.0f / (2.0f * kPi);
+            return r < 0.22f || std::abs(t - std::floor(t) - 0.5f) < 0.2f * (1.25f - 0.6f * r);
+        };
+    }
+    if (name == "Tunnel") {
+        return [](float x, float y) {
+            float t = std::sqrt(x * x + y * y) * 4.5f;
+            return t - std::floor(t) < 0.45f;
+        };
+    }
+    if (name == "Cross") {
+        return [](float x, float y) {
+            return (std::abs(x) < 0.17f && std::abs(y) < 0.82f) || (std::abs(y) < 0.17f && std::abs(x) < 0.82f);
+        };
+    }
+    if (name == "Trefoil") {
+        return [](float x, float y) {
+            if (x * x + y * y < 0.15f * 0.15f) return true;
+            for (int i = 0; i < 3; ++i) {
+                float a = kPi / 2.0f + 2.0f * kPi * i / 3.0f;
+                float dx = x - 0.45f * std::cos(a), dy = y - 0.45f * std::sin(a);
+                if (dx * dx + dy * dy < 0.33f * 0.33f) return true;
+            }
+            return false;
+        };
+    }
+    if (name == "Water") {
+        return [](float x, float y) {
+            // rippled glass: overlapping bent waves
+            float v = std::sin(x * 7.0f + 1.3f * std::sin(y * 5.0f)) + std::sin(y * 8.0f + 1.2f * std::sin(x * 6.0f)) + std::sin((x + y) * 5.0f + 0.7f);
+            return v > 0.35f;
+        };
+    }
+    if (name == "Wave") {
+        return [](float x, float y) {
+            float t = (y + 0.14f * std::sin(x * 7.0f)) * 3.0f;
+            return std::abs(t - std::floor(t) - 0.5f) < 0.22f;
+        };
+    }
+    if (name == "Flames") {
+        return [](float x, float y) {
+            // tongues rising from the bottom, each its own height
+            float k = (x + 1.0f) * 3.5f;
+            int tongue = (int)std::floor(k);
+            float height = 0.9f + 0.9f * Hash01(tongue + 40);
+            float up = (y + 1.0f) / height;
+            // each tongue licks sideways as it rises
+            float across = k - tongue - 0.5f + 0.18f * up * std::sin(up * 5.0f + 6.0f * Hash01(tongue + 60));
+            return up < 1.0f && std::abs(across) < 0.48f * std::pow(1.0f - up, 0.6f);
+        };
+    }
+    if (name == "Reducer") {
+        return [](float x, float y) {
+            return x * x + y * y < 0.35f * 0.35f;
         };
     }
     return nullptr;

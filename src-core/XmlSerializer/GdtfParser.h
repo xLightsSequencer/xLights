@@ -48,6 +48,10 @@ namespace XmlSerialize {
         float physicalFrom = 0.0f;
         float physicalTo = 1.0f;
         std::list<DMXChannelValue> sets; // 8 bit scale
+        // set when the function applies only while another channel (the mode
+        // master) is in a range: ModeFrom, scaled to 4 bytes
+        std::string modeMaster;
+        int64_t modeFrom = 0;
     };
 
     // Structure to hold parsed DMX channel information
@@ -55,13 +59,24 @@ namespace XmlSerialize {
         std::string attribute;
         int channelStart;
         int channels;
+        // every byte's channel, coarse first; they need not be adjacent
+        std::vector<int> offsets;
+        // no Offset ("" or "None"): no DMX address to drive
+        bool isVirtual = false;
         std::list<DMXChannelValue> values;
         std::vector<DMXChannelFunction> functions;
 
         DMXChannelInfo() : channelStart(0), channels(0) {}
 
+        bool IsVirtual() const { return isVirtual; }
+        int Fine() const {
+            if (offsets.size() >= 2) {
+                return offsets[1];
+            }
+            return channels >= 2 ? channelStart + 1 : 0;
+        }
         bool IsMovingHead() const {
-            return attribute == "Pan" || attribute == "Tilt";
+            return !IsVirtual() && (attribute == "Pan" || attribute == "Tilt");
         }
     };
 

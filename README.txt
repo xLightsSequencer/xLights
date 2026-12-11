@@ -15,7 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  (closed, open, strobe, pulse, random). The preview draws a round beam
                                  that zooms, softens and strobes, the Moving Head effect has a Beam tab to
                                  drive them, and GDTF import maps them (plus the dimmer)
-    -enh (dkulp)                 DMX moving heads: up to two gobo wheels with named slots, builtin gobo images
+    -enh (dkulp)                 DMX moving heads: up to two gobo wheels with named slots, 18 builtin gobo
+                                 images (dots, star, breakup, vortex, rays, tunnel, water, flames, reducer...)
                                  or image files (including SVG; a picked file from outside the show and media
                                  folders is copied into the show's gobos folder), shake and index/spin rotation ranges (16 bit
                                  with a fine channel). The preview projects the gobo into the beam, the Moving
@@ -32,7 +33,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a value) always showed the shutter open
     -bug (dkulp)                 DMX moving heads (basic): the Shutter On Value overwrote Auto Shutter in the
                                  Moving Head effect; model fixed channels no longer override effect settings
+    -enh (dkulp)                 GDTF import: CMY colour mixing, pan/tilt fine channels (even when not next to
+                                 the coarse one) and their travel, and channels whose functions depend on a mode
+                                 channel use the default mode's functions
     -bug (dkulp)                 GDTF import: states on 16 bit channels got invalid colours
+    -bug (dkulp)                 GDTF import: a fixture without pan, tilt or RGB kept the new model's sample
+                                 channels for them, and virtual channels (no DMX address) were put on channel 0
     -bug (ryanbuzzanca)          On macOS, saving an import mapping after loading one put the whole file path in the
                                  Save dialog's name field
     -bug (ryanbuzzanca)          Importing several ElevenLabs .json timing files at once no longer
