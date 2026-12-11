@@ -396,6 +396,7 @@ bool xLightsShowContext::ReinitSeqData(unsigned int numChannels, unsigned int nu
         return false;
     }
     _seqData.init(numChannels, numFrames, frameTime);
+    _seqDataFresh = true;
     return true;
 }
 

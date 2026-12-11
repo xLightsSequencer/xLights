@@ -3939,6 +3939,7 @@ struct RenderEngine::RenderSetupRequest {
     int endFrame = 0;
     std::unique_ptr<IRenderProgressSink> sink;
     bool clear = false;
+    bool dataIsZero = false; // see SetNextRenderDataIsZero
     RenderProgressInfo* pi = nullptr;
 };
 
@@ -4071,6 +4072,8 @@ void RenderEngine::Render(SequenceElements& seqElements,
     req->endFrame = endFrame;
     req->sink = std::move(sink);
     req->clear = clear;
+    req->dataIsZero = _nextRenderDataIsZero;
+    _nextRenderDataIsZero = false;
     req->pi = pi;
 
     // The setup owns the batch from here; its own guard completes it on escape.
@@ -4353,8 +4356,13 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
                 seqData[f].Zero(it.start, it.end - it.start + 1);
             }
         }
-        // A row with no upstream writer now only ever reads zeros from its
-        // channels before it writes them itself.
+    }
+    // A row with no upstream writer only ever reads zeros from its channels
+    // before it writes them itself - but only when the data is known to start
+    // out zero. The clear above can't be relied on for that: for a full-range
+    // render (end == NumChannels) Zero() declines the request, so the data can
+    // still hold an earlier render's output or imported data layers.
+    if (req.dataIsZero) {
         for (int r = 0; r < numRows; ++r) {
             if (jobs[r] != nullptr && aggregators[r]->getNumAggregated() == 0) {
                 jobs[r]->SetInputKnownZero(true);
