@@ -85,6 +85,9 @@ protected:
         static const long ID_MNU_SELECTHIGH;
         static const long ID_MNU_DESELECTHIGH;
         static const long ID_MNU_SELECTFPP;
+        static const long ID_MNU_SELECTFOLDER;
+
+        wxString m_contextMenuFolder;
 
 	public:
 

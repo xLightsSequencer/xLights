@@ -24,6 +24,7 @@
 //*)
 
 #include <wx/dir.h>
+#include <wx/filename.h>
 #include <wx/menu.h>
 #include <wx/time.h>
 
@@ -62,6 +63,7 @@ const long BatchRenderDialog::ID_MNU_SELECTNONE = wxNewId();
 const long BatchRenderDialog::ID_MNU_SELECTHIGH = wxNewId();
 const long BatchRenderDialog::ID_MNU_DESELECTHIGH = wxNewId();
 const long BatchRenderDialog::ID_MNU_SELECTFPP = wxNewId();
+const long BatchRenderDialog::ID_MNU_SELECTFOLDER = wxNewId();
 
 #define SORT_SEQ_NAME_COL 0
 #define SORT_SEQ_TIME_COL 1
@@ -171,6 +173,15 @@ void BatchRenderDialog::SequenceListPopup(wxTreeListEvent& event)
     mnu.Append(ID_MNU_SELECTNONE, "Select None");
     mnu.Append(ID_MNU_SELECTHIGH, "Select Highlighted");
     mnu.Append(ID_MNU_DESELECTHIGH, "Deselect Highlighted");
+
+    wxTreeListItem item = event.GetItem();
+    if (item.IsOk()) {
+        m_contextMenuFolder = wxFileName(CheckListBox_Sequences->GetItemText(item)).GetPath();
+        mnu.Append(ID_MNU_SELECTFOLDER, m_contextMenuFolder.IsEmpty()
+            ? "Select All In Root Folder"
+            : wxString::Format("Select All In \"%s\"", m_contextMenuFolder));
+    }
+
     mnu.Append(ID_MNU_SELECTFPP, "Select From FPP Playlist");
 
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&BatchRenderDialog::OnPopupCommand, nullptr, this);
@@ -196,6 +207,9 @@ void BatchRenderDialog::OnPopupCommand(wxCommandEvent& event) {
             CheckListBox_Sequences->CheckItem(item);
         } else if (id == ID_MNU_DESELECTHIGH && isChecked && isSelected) {
             CheckListBox_Sequences->UncheckItem(item);
+        } else if (id == ID_MNU_SELECTFOLDER && !isChecked &&
+                   wxFileName(CheckListBox_Sequences->GetItemText(item)).GetPath() == m_contextMenuFolder) {
+            CheckListBox_Sequences->CheckItem(item);
         }
         item = CheckListBox_Sequences->GetNextItem(item);
     }
