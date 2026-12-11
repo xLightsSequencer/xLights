@@ -1121,6 +1121,18 @@ void PixelBufferClass::InitNodeBuffer(const Model& pbc, int strand, int node, in
     reset(2, timing, true);
 }
 
+void PixelBufferClass::ReleaseIdleLayerResources(int layer, int keepEffectId) {
+    if (layer < 0 || layer >= (int)layers.size() || layers[layer] == nullptr) {
+        return;
+    }
+    layers[layer]->buffer.ReleaseIdleCaches(keepEffectId);
+    if (layers[layer]->modelBuffers != nullptr) {
+        for (auto& mb : *layers[layer]->modelBuffers) {
+            mb->ReleaseIdleCaches(keepEffectId);
+        }
+    }
+}
+
 void PixelBufferClass::Clear(int which) {
     if (which != -1) {
         layers[which]->clear(); // just clear this one

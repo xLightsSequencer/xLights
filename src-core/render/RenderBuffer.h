@@ -339,6 +339,10 @@ class /*NCCDLLEXPORT*/ EffectRenderCache {
 public:
 	EffectRenderCache();
 	virtual ~EffectRenderCache();
+    // The layer this cache belongs to no longer runs this effect (it has no
+    // effect, or a different one). Release what only a running effect needs,
+    // such as an open video decoder; keep anything a later effect reuses.
+    virtual void ReleaseWhenIdle() {}
 };
 
 class /*NCCDLLEXPORT*/ RenderBuffer {
@@ -624,6 +628,14 @@ public:
 
     /* Places to store and data that is needed from one frame to another */
     std::map<int, EffectRenderCache*> infoCache;
+    // ReleaseWhenIdle() on every cached effect state except `keepEffectId`'s.
+    void ReleaseIdleCaches(int keepEffectId) {
+        for (auto& it : infoCache) {
+            if (it.first != keepEffectId && it.second != nullptr) {
+                it.second->ReleaseWhenIdle();
+            }
+        }
+    }
 
     // Tier-2 frame-parallel plumbing (Snapshottable effects), set transiently by
     // the render engine around a single effect render; effects never read

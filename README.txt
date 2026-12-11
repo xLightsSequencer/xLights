@@ -72,6 +72,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and sent stray bytes after the real data in the last packet
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
+    -enh (ryanbuzzanca)          Windows: rendering sequences with many video clips uses far fewer threads and
+                                 less memory: a clip's hardware decoder is closed when the clip ends
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
