@@ -1927,6 +1927,48 @@ void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
         }
         GPURenderUtils::waitForRenderCompletion(&layer->buffer);
         layer->buffer.SnapshotTransformScratch();
+        RenderBuffer& rb = layer->buffer;
+        const int W = layer->BufferWi;
+        const int H = layer->BufferHt;
+        if (!rb.dmx_buffer && W > 0 && H > 0 && rb.BufferWi == W && rb.BufferHt == H &&
+            rb.transformScratch.size() >= (size_t)W * (size_t)H && rb.pixelVector.size() >= (size_t)W * (size_t)H) {
+            // Same window, same integer sums and same writes as the loop below,
+            // walked row by row over the snapshot instead of column by column
+            // through GetTransformScratchPixel/SetPixel. Reads come only from
+            // the snapshot, so the visiting order cannot change any result. On
+            // a wide group buffer the column-major walk touched a new row (and
+            // cache line) for every tap.
+            const xlColor* src = rb.transformScratch.data();
+            xlColor* dst = rb.pixels;
+            for (int y = 0; y < H; ++y) {
+                const int j0 = std::max(0, y - d);
+                const int j1 = std::min(H - 1, y + u);
+                for (int x = 0; x < W; ++x) {
+                    const int i0 = std::max(0, x - d);
+                    const int i1 = std::min(W - 1, x + u);
+                    int r = 0;
+                    int g = 0;
+                    int b2 = 0;
+                    int a = 0;
+                    for (int j = j0; j <= j1; ++j) {
+                        const xlColor* row = src + (size_t)j * W;
+                        for (int i = i0; i <= i1; ++i) {
+                            const xlColor& c = row[i];
+                            r += c.red;
+                            g += c.green;
+                            b2 += c.blue;
+                            a += c.alpha;
+                        }
+                    }
+                    int sm = (i1 - i0 + 1) * (j1 - j0 + 1);
+                    if (sm <= 0) {
+                        sm = 1;
+                    }
+                    dst[(size_t)y * W + x] = xlColor(r / sm, g / sm, b2 / sm, a / sm);
+                }
+            }
+            return;
+        }
         for (int x = 0; x < layer->BufferWi; x++) {
             for (int y = 0; y < layer->BufferHt; y++) {
                 int r = 0;

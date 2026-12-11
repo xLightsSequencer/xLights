@@ -68,6 +68,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  at the wrong speed and could crash on 5.1 / multichannel audio
     -bug (ryanbuzzanca)          VU Meter, Music value curves and other audio-driven effects got invalid
                                  audio levels from a silent (or very quiet) audio track
+    -enh (ryanbuzzanca)          Faster rendering of a layer blur of 2 (and small blurs on small buffers) on
+                                 effects that render on the CPU, such as Fire on a whole-house group
     -bug (ryanbuzzanca)          After Frame Sync was turned on and then off, DDP output no longer marked frames
                                  for display until xLights was restarted, so some DDP controllers stopped updating
     -bug (dkulp)                 With Frame Sync on, DDP controllers on another subnet or network interface never got
