@@ -963,6 +963,33 @@ TEST_CASE("Collab LAN drops a peer that sends something malformed", "[collab][ne
     CHECK(c.Has(kLanHostPeer, PeerEvent::Lost));
 }
 
+TEST_CASE("Collab LAN a file still being copied when Close runs is removed", "[collab][net]") {
+    TempDir dir;
+    std::string path = dir.Write("blob.bin", RandomBytes(1u << 20, 4));
+    TestLoop loop;
+    Peer h(loop, 0);
+    Host(h);
+    std::atomic<bool> release{ false };
+    Files::Test::beforeCopy = [&] {
+        for (int i = 0; i < 1000 && !release.load(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    struct Unhook {
+        ~Unhook() { Files::Test::beforeCopy = nullptr; }
+    } unhook;
+    h.t->SendBlob(kLanHostPeer + 1, 1, path);
+    std::string folder = Lan::BlobFolder(*h.t);
+    REQUIRE_FALSE(folder.empty());
+    h.Close();
+    // Let the transport's own thread finish before the copy does.
+    loop.For_ms(200);
+    release = true;
+    REQUIRE(loop.Until([] { return Files::Test::CopiesInFlight() == 0; }, 10000));
+    CHECK(FilesIn(folder) == 0);
+    CHECK(h.callbacksAfterClose == 0);
+}
+
 TEST_CASE("Collab LAN Close with traffic in flight", "[collab][net]") {
     TempDir dir;
     std::string path = dir.Write("blob.bin", RandomBytes(4u << 20, 3));

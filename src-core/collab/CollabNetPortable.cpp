@@ -1035,10 +1035,13 @@ public:
         Files::FileCopier::Job job;
         job.src = src;
         job.dest = copy;
-        job.done = [w, to, id, copy](bool ok, uint64_t size) {
+        job.done = [w, alive = _alive, to, id, copy](bool ok, uint64_t size) {
             auto self = w.lock();
             std::error_code ec;
-            if (!self) {
+            // Close's sweep of the folder misses a copy still being written
+            // (Windows can't delete an open file), and once the loop thread has
+            // ended a Post is dropped, so after Close the copy is ours to remove.
+            if (!self || !alive->load()) {
                 fs::remove(copy, ec);
                 return;
             }
