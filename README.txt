@@ -68,12 +68,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          States created when importing a GDTF fixture (colour wheel, gobo and
                                  other channel sets) now work in the State effect instead of outputting
                                  nothing
+    -enh (ryanbuzzanca)          Faster saving of large rendered sequences: the .fseq file is compressed on all
+                                 cores instead of waiting on one thread to copy every frame
     -bug (ryanbuzzanca)          Twinkly output read past the end of the frame for strings over 300 RGB pixels
                                  and sent stray bytes after the real data in the last packet
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
-    -enh (ryanbuzzanca)          Faster saving of large rendered sequences: the .fseq file is compressed on all
-                                 cores instead of waiting on one thread to copy every frame
 
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
