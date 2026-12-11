@@ -349,7 +349,10 @@ TEST_CASE("With a flame program each burning head is one flame on its nozzle", "
         const auto& d = p.ctx.procs[k];
         INFO("draw " << k);
         CHECK(d.kind == xlProceduralKind::Flame);
-        CHECK(d.verts.size() == 12);
+        // One card facing the camera (crossed cards showed a bright line
+        // where one was seen edge-on): two triangles, all at the head's depth.
+        CHECK(d.verts.size() == 6);
+        for (const auto& v : d.verts) CHECK(v.z == Approx(d.verts[0].z).margin(1e-6));
         CHECK(d.params.time == Approx(2.0f));
         CHECK(d.params.intensity == Approx(1.0f));
         CHECK(d.params.aspect > 1.0f);
@@ -429,11 +432,11 @@ TEST_CASE("No flame without the safety, and an aimed flame leans", "[dmx][flame]
             tips.push_back(v);
         }
     }
-    REQUIRE(tips.size() == 4);
+    REQUIRE(tips.size() == 2);
     float tipX = 0.0f, tipY = 0.0f;
     for (const auto& t : tips) {
-        tipX += t.x / 4.0f;
-        tipY += t.y / 4.0f;
+        tipX += t.x / 2.0f;
+        tipY += t.y / 2.0f;
     }
     CHECK(tipX / (tipY + 0.47f) == Approx(std::tan(30.0f * 3.14159265f / 180.0f)).epsilon(1e-3));
 }

@@ -951,3 +951,58 @@ TEST_CASE("Height calibration maps pixels between the start and max values", "[d
     CHECK(back->GetHeightMax() == 1);
     CHECK(back->GetHeightStart() == 0);
 }
+
+TEST_CASE("Flame quads turn about their axis to face the camera", "[dmx][emitter]") {
+    using EmitterPhysics::Vec3;
+    auto sub = [](const Vec3& a, const Vec3& b) { return Vec3{ a.x - b.x, a.y - b.y, a.z - b.z }; };
+    auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    auto len = [&](const Vec3& a) { return std::sqrt(dot(a, a)); };
+    const Vec3 base{ 0.1f, 0.2f, 0.3f };
+    const float L = 3.0f, W = 0.8f;
+
+    struct Cam { Vec3 fwd, right; };
+    const Cam cams[] = {
+        { { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 0.0f } },   // front view
+        { { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, -1.0f } },  // from the side
+        { { 0.6f, 0.48f, 0.64f }, { 0.73f, 0.0f, -0.69f } },
+    };
+    const Vec3 axes[] = { { 0.0f, 1.0f, 0.0f }, EmitterPhysics::AimDirection(35.0f, 0.0f), EmitterPhysics::AimDirection(-40.0f, 60.0f) };
+    for (const auto& cam : cams) {
+        for (const auto& axis : axes) {
+            auto q = DmxFlame::FacingQuad(base, axis, L, W, cam.fwd, cam.right);
+            const Vec3 across = sub(q[1], q[0]);
+            const Vec3 along = sub(q[3], q[0]);
+            // Full width across, full length along the axis, from the base.
+            CHECK(len(across) == Approx(W).margin(1e-4));
+            CHECK(along.x == Approx(axis.x * L).margin(1e-4));
+            CHECK(along.y == Approx(axis.y * L).margin(1e-4));
+            CHECK(along.z == Approx(axis.z * L).margin(1e-4));
+            CHECK((q[0].x + q[1].x) * 0.5f == Approx(base.x).margin(1e-4));
+            CHECK((q[0].y + q[1].y) * 0.5f == Approx(base.y).margin(1e-4));
+            // Its width lies across the camera's view, never toward it, so
+            // the card is never seen edge-on.
+            CHECK(dot(across, cam.fwd) == Approx(0.0f).margin(1e-4));
+            CHECK(dot(across, axis) == Approx(0.0f).margin(1e-4));
+        }
+    }
+    // A flame aimed straight at the camera lies across the view.
+    auto q = DmxFlame::FacingQuad(base, { 0.0f, 0.0f, 1.0f }, L, W, { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 0.0f });
+    CHECK(q[1].x - q[0].x == Approx(W));
+    CHECK(q[1].y - q[0].y == Approx(0.0f).margin(1e-6));
+}
+
+TEST_CASE("Flame column width follows the spray angle", "[dmx][emitter]") {
+    // The flame fills about two thirds of the quad at its widest; that width
+    // is the spray cone's at the column's length (1.25 x the height).
+    for (float spray : { 10.0f, 20.0f, 30.0f }) {
+        INFO(spray);
+        const float h = 2.5f;
+        const float widest = 0.67f * DmxFlame::ColumnWidth(h, spray);
+        CHECK(widest == Approx(2.0f * 1.25f * h * std::tan(spray * 0.5f * 3.14159265f / 180.0f)).epsilon(1e-3));
+        // Scales with the flame: a shorter flame is narrower in proportion.
+        CHECK(DmxFlame::ColumnWidth(1.0f, spray) == Approx(DmxFlame::ColumnWidth(2.0f, spray) * 0.5f).epsilon(1e-4));
+    }
+    CHECK(DmxFlame::ColumnWidth(2.0f, 10.0f) < DmxFlame::ColumnWidth(2.0f, 20.0f));
+    // A pencil-thin cone still draws a flame a tenth as wide as it is long.
+    CHECK(0.67f * DmxFlame::ColumnWidth(2.0f, 0.5f) == Approx(0.1f * 1.25f * 2.0f).epsilon(1e-3));
+}

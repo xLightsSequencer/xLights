@@ -11,6 +11,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <array>
 
 #include "DmxEmitter.h"
 
@@ -115,6 +116,16 @@ public:
                                               float burnOffS, float riseSpeed, float ageS);
     // Colour and alpha of flame that has used `lifeFraction` (0..1) of its life.
     static xlColor FlameColor(float lifeFraction);
+    // Quad width (m) for a column of flame `heightM` tall from a nozzle with
+    // a `sprayDeg` cone: the shader's flame fills about two thirds of it at
+    // its widest.
+    static float ColumnWidth(float heightM, float sprayDeg);
+    // Corners (base left, base right, tip right, tip left; metres) of a quad
+    // from `base` along `axis` (unit), `len` long and `width` wide, turned
+    // about its axis to face a camera looking along -`viewFwd`. Looking
+    // straight down the axis, it lies across `viewRight`.
+    static std::array<EmitterPhysics::Vec3, 4> FacingQuad(const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
+                                                          const EmitterPhysics::Vec3& viewFwd, const EmitterPhysics::Vec3& viewRight);
 
 protected:
     [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
@@ -133,12 +144,9 @@ protected:
     [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
 private:
-    // Quad width (m) for a column of flame `heightM` tall.
-    [[nodiscard]] float ColumnWidth(float heightM, float spreadTan) const;
-    // Two crossed quads from `base` along `axis` (unit), `len` long and
-    // `width` wide, in metres from the head.
-    void AddCrossedQuads(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
-                         xlProceduralKind kind, const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const;
+    // A FacingQuad for `hn`'s camera, in metres from the head.
+    void AddFacingQuad(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
+                       xlProceduralKind kind, const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const;
 
     FireMode _fireMode = FireMode::OnOff;
     FlameStyle _style = FlameStyle::Projector;

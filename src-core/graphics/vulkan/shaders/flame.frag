@@ -15,12 +15,15 @@ vec4 procFlame(vec2 uv, float t, float seed, float intensity, float aspect, vec4
     float n = procFbm(q * 2.0 + vec2(seed * 7.13, -t * 2.6));
     float n2 = procFbm(q * 4.0 + vec2(-seed * 3.1, -t * 4.3));
     x += (n - 0.5) * 0.9 * y;
-    float w = 0.62 * pow(max(1.0 - y, 0.0), 0.55) * (0.6 + 0.6 * smoothstep(0.0, 0.18, y));
+    float w = 0.62 * pow(max(1.0 - y, 0.0), 0.55) * (0.15 + 1.05 * smoothstep(0.0, 0.22, y));
     float body = 1.0 - smoothstep(w * 0.45, w + 0.0001, abs(x));
     float tip = 1.0 - smoothstep(0.45, 0.95, y + (n2 - 0.5) * 0.5);
     float heat = body * tip * (0.75 + 0.5 * n2) * intensity;
     float core = (1.0 - smoothstep(0.0, w * 0.5 + 0.001, abs(x))) * (1.0 - smoothstep(0.1, 0.6, y));
     heat = clamp(heat + core * 0.35 * intensity, 0.0, 1.4);
+    // Narrow at the nozzle and fading in over its first few percent, so the
+    // quad's base edge never shows as a hard cut, whatever the aim.
+    heat *= smoothstep(0.0, 0.05, y);
     vec3 col = vec3(clamp(heat * 1.7, 0.0, 1.0), clamp(heat * heat * 1.3, 0.0, 1.0), clamp(heat * heat * heat * heat * 1.1, 0.0, 1.0));
     // Premultiplied and blended (one, one - alpha): fire adds its light to
     // what is behind and only partly covers it, so the dim rim of one flame

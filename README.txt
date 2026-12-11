@@ -121,6 +121,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Enable SFX Output (Preferences > Output; the Layout editor's output
                                  settings on iPad), off by default: while outputting to lights,
                                  xLights sends 0 to flame, cold spark and CO2 models
+    -bug (dkulp)                 DMX Flame preview: flames and fireballs no longer show a bright line
+                                 down the middle; flames narrow to the nozzle instead of ending in a
+                                 hard edge, and Spray Angle sets how wide they are
     -enh (scott)                 Batch render flags sequences with missing referenced files or
                                  relocated media as they render, shown in a new Issues column in
                                  the render progress window
