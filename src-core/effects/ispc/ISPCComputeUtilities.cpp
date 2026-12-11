@@ -246,6 +246,11 @@ bool ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
     
     xlColor *colors = (xlColor*)(&pixelBuffer->blendDataBuffer[0]);
     int nc = pixelBuffer->layers[saveLayer]->buffer.GetNodeCount();
+    // Output map: hand the final colours to GetColors instead of copying them
+    // through the node objects (see PixelBufferClass::DeferNodeColors).
+    if (saveLayer == 0 && !saveToPixels && pixelBuffer->DeferNodeColors(colors, (size_t)nc)) {
+        return true;
+    }
     for (int x = 0; x < nc; x++) {
         pixelBuffer->layers[saveLayer]->buffer.Nodes[x]->SetColor(colors[x]);
     }

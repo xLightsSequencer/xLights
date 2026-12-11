@@ -596,6 +596,9 @@ public:
     bool produceEffectsToUpdate = false;
     bool produceBlend = false;
     int produceEffectiveNumLayers = 0;
+    // Index of the blend layer while it still holds a preload of all-zero
+    // seqData (see RenderJob::inputKnownZero); -1 when it must be reloaded.
+    int zeroPreloadIndex = -1;
 };
 
 class NextRenderer {
@@ -1242,6 +1245,13 @@ public:
         supportsModelBlending = true;
     }
 
+    // Set when this row's channels were zeroed for the batch and no earlier
+    // row in the batch writes any of them: the model-blending preload of the
+    // main row then always reads zeros, so it is loaded once and kept.
+    void SetInputKnownZero(bool v) {
+        inputKnownZero = v;
+    }
+
     int GetEffectFrame(Effect* ef, int frame, int frameTime)
     {
         return frame - (ef->GetStartTimeMS() / frameTime);
@@ -1283,6 +1293,9 @@ public:
         // backstop for anything that mutates layers without the bail noticing.
         int numLayers = std::min((int)el->GetEffectLayerCount(), info.numLayers);
         const int effectiveNumLayers = !inheritedDuplicateSourceModel.empty() ? info.numLayers - 1 : numLayers;
+        if (info.zeroPreloadIndex != effectiveNumLayers) {
+            info.zeroPreloadIndex = -1; // the blend layer moved; the old slot may now be an effect layer
+        }
 
         std::vector<bool>& partOfCanvas = info.partOfCanvas;
         partOfCanvas.resize(info.validLayers.size());
@@ -1393,6 +1406,8 @@ public:
                 StageTimer st(profRender ? &profile.initNs : nullptr);
                 initialize(layer, frame, ef, info.settingsMaps[layer], buffer);
                 info.effectStates[layer] = true;
+                // initialize() may resize or rebuild the layer's buffers.
+                buffer->SetLayerKnownClear(layer, false);
             }
 
             if (buffer->IsVariableSubBuffer(layer)) {
@@ -1406,9 +1421,21 @@ public:
                 freeze = buffer->GetFreezeFrame(layer) != 999999 && buffer->GetFreezeFrame(layer) <= GetEffectFrame(ef, frame, mainBuffer->GetFrameTimeInMS());
             }
 
+            // A layer with no effect this frame stays all zero after its first
+            // clear: nothing below writes it (RenderEffectFromMap returns at once
+            // for a null effect) unless the canvas pre-load runs, which resets the
+            // flag. Skipping its clear on later frames is byte-identical and saves
+            // a full-buffer fill per idle layer per frame (big on many-layer rows).
+            const bool idleLayer = (ef == nullptr) && buffer->BufferForLayer(layer, -1).pendingSnapshot == nullptr &&
+                                   buffer->BufferForLayer(layer, -1).captureSnapshot == nullptr;
             if ((!persist && !freeze) || info.currentEffects[layer] == nullptr || info.currentEffects[layer]->GetEffectIndex() == -1) {
-                StageTimer st(profRender ? &profile.clearNs : nullptr);
-                buffer->Clear(layer);
+                if (!(idleLayer && buffer->IsLayerKnownClear(layer))) {
+                    StageTimer st(profRender ? &profile.clearNs : nullptr);
+                    buffer->Clear(layer);
+                }
+                buffer->SetLayerKnownClear(layer, idleLayer);
+            } else {
+                buffer->SetLayerKnownClear(layer, false);
             }
 
             bool suppress = false;
@@ -1422,6 +1449,7 @@ public:
             if (!freeze) {
                 // Mix canvas pre-loads the buffer with data from underlying layers
                 if (buffer->IsCanvasMix(layer) && layer < numLayers - 1 && !buffer->IsRenderingDisabled(layer)) {
+                    buffer->SetLayerKnownClear(layer, false); // the pre-load writes this layer
                     auto vl = info.validLayers;
                     bool doBlendLayer = false;
                     if (info.settingsMaps[layer].Get("LayersSelected", "") != "") {
@@ -1607,8 +1635,15 @@ public:
                 }
             }
             if (blend) {
-                { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-                  buffer->SetColors(effectiveNumLayers, &((*seqData)[frame][0]), seqData->NumChannels()); }
+                // The main row's input is all zero when nothing upstream writes
+                // its channels; the blend layer then already holds that preload
+                // from an earlier frame and nothing else writes it.
+                const bool zeroInput = inputKnownZero && el == rowToRender && strand == -1;
+                if (!(zeroInput && info.zeroPreloadIndex == effectiveNumLayers)) {
+                    StageTimer st(profRender ? &profile.setColorsNs : nullptr);
+                    buffer->SetColors(effectiveNumLayers, &((*seqData)[frame][0]), seqData->NumChannels());
+                    info.zeroPreloadIndex = zeroInput ? effectiveNumLayers : -1;
+                }
                 info.validLayers[effectiveNumLayers] = true;
             }
             if (xldbgEffSumMatch(el->GetFullName()) && blend) {
@@ -1619,6 +1654,7 @@ public:
             { StageTimer st(profRender ? &profile.blendNs : nullptr);
               buffer->CalcOutput(frame, info.validLayers); }
             if (xldbgEffSumMatch(el->GetFullName())) {
+                buffer->FlushDeferredNodeColors(); // debug readers below look at the nodes
                 uint64_t h = 1469598103934665603ULL;
                 for (const auto& n : buffer->BufferForLayer(0, -1).GetNodes()) {
                     xlColor c;
@@ -3616,6 +3652,7 @@ private:
     SequenceElements *_seqElements;
     std::vector<bool> rangeRestriction;
     bool supportsModelBlending;
+    bool inputKnownZero = false;
 
     //stuff for handling the status;
     std::string statusMsg;
@@ -3903,6 +3940,7 @@ struct RenderEngine::RenderSetupRequest {
     int endFrame = 0;
     std::unique_ptr<IRenderProgressSink> sink;
     bool clear = false;
+    bool dataIsZero = false; // see SetNextRenderDataIsZero
     RenderProgressInfo* pi = nullptr;
 };
 
@@ -4035,6 +4073,8 @@ void RenderEngine::Render(SequenceElements& seqElements,
     req->endFrame = endFrame;
     req->sink = std::move(sink);
     req->clear = clear;
+    req->dataIsZero = _nextRenderDataIsZero;
+    _nextRenderDataIsZero = false;
     req->pi = pi;
 
     // The setup owns the batch from here; its own guard completes it on escape.
@@ -4315,6 +4355,18 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         for (int f = startFrame; f <= endFrame; f++) {
             for (const auto& it : ranges) {
                 seqData[f].Zero(it.start, it.end - it.start + 1);
+            }
+        }
+    }
+    // A row with no upstream writer only ever reads zeros from its channels
+    // before it writes them itself - but only when the data is known to start
+    // out zero. The clear above can't be relied on for that: for a full-range
+    // render (end == NumChannels) Zero() declines the request, so the data can
+    // still hold an earlier render's output or imported data layers.
+    if (req.dataIsZero) {
+        for (int r = 0; r < numRows; ++r) {
+            if (jobs[r] != nullptr && aggregators[r]->getNumAggregated() == 0) {
+                jobs[r]->SetInputKnownZero(true);
             }
         }
     }
