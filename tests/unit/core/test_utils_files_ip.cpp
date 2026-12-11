@@ -189,6 +189,14 @@ TEST_CASE("MakeRelativeFile ignores relative and empty input", "[utils]") {
     CHECK(FileUtils::MakeRelativeFileOrOriginal("already/relative.png") == "already/relative.png");
 }
 
+TEST_CASE("MakeRelativeFile with no show folder keeps absolute paths absolute", "[utils]") {
+    TempDir other;
+    FixFileScope scope("", { "" });
+    const std::string outside = (other.path / "c.png").string();
+    CHECK(FileUtils::MakeRelativeFile(outside).empty());
+    CHECK(FileUtils::MakeRelativeFileOrOriginal(outside) == outside);
+}
+
 TEST_CASE("MakeRelativeFile does not match a sibling with the same prefix", "[utils]") {
     TempDir d;
     const fs::path show = d.path / "show";

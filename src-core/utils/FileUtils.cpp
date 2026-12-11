@@ -545,6 +545,8 @@ std::string MakeRelativeFile(const std::string& file) {
     std::replace(f.begin(), f.end(), '\\', '/');
 
     auto stripPrefix = [&](std::string base) -> std::string {
+        // No folder set is not a folder every path is under.
+        if (base.empty()) return {};
         std::replace(base.begin(), base.end(), '\\', '/');
         std::string baseCmp = base;
         std::string fCmp = f;
