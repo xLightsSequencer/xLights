@@ -27,6 +27,8 @@
 #include "models/DMX/DmxColorAbilityWheel.h"
 #include "models/OutputModelManager.h"
 #include "shared/utils/wxUtilities.h"
+#include "../../xLightsMain.h"
+#include "../../xLightsApp.h"
 
 namespace DmxAbilityPropertyHelpers {
 
@@ -540,7 +542,7 @@ int OnGoboPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent&
                 std::string file = event.GetValue().GetString().ToStdString();
                 if (!file.empty()) {
                     ObtainAccessToURL(file);
-                    s.image = file;
+                    s.image = xLightsApp::GetFrame() != nullptr ? DmxGoboImages::ImportFile(*xLightsApp::GetFrame(), file) : file;
                 } else if (DmxGoboImages::BuiltinName(s.image).empty()) {
                     s.image = DmxGoboImages::BuiltinKey("Open");
                 }

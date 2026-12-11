@@ -66,6 +66,8 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         [[nodiscard]] int GetDmxChannelCount() const { return _dmxChannelCount; }
         void SetDmxChannelCount(int val) { _dmxChannelCount = std::max(0, val); }
         virtual std::list<std::string> CheckModelSettings() override;
+        [[nodiscard]] virtual std::list<std::string> GetFileReferences() override;
+        [[nodiscard]] virtual bool CleanupFileLocations(RenderContext* ctx) override;
 
         [[nodiscard]] virtual std::vector<std::string> GenerateNodeNames() const;
 

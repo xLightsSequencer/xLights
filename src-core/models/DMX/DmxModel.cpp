@@ -28,6 +28,7 @@
 #include "DmxDimmerAbility.h"
 #include "DmxOpticsAbility.h"
 #include "DmxGoboAbility.h"
+#include "DmxGoboImages.h"
 #include "DmxPrismAbility.h"
 #include "../ModelScreenLocation.h"
 #include "../../graphics/IModelPreview.h"
@@ -200,6 +201,42 @@ void DmxModel::SetNodeNames(const std::string& default_names, bool force)
             nodeNames.push_back(t2);
         }
     }
+}
+
+std::list<std::string> DmxModel::GetFileReferences()
+{
+    std::list<std::string> res = Model::GetFileReferences();
+    if (gobo_ability != nullptr) {
+        for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+            for (const auto& s : gobo_ability->GetWheel(w).slots) {
+                if (!s.image.empty() && DmxGoboImages::BuiltinName(s.image).empty()) {
+                    res.push_back(s.image);
+                }
+            }
+        }
+    }
+    return res;
+}
+
+bool DmxModel::CleanupFileLocations(RenderContext* ctx)
+{
+    bool rc = false;
+    if (gobo_ability != nullptr && ctx != nullptr) {
+        for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+            for (auto& s : gobo_ability->GetWheel(w).slots) {
+                std::string moved = DmxGoboImages::ImportFile(*ctx, s.image);
+                if (moved != s.image) {
+                    s.image = moved;
+                    rc = true;
+                }
+            }
+        }
+    }
+    if (rc) {
+        IncrementChangeCount();
+        AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxModel::CleanupFileLocations");
+    }
+    return Model::CleanupFileLocations(ctx) || rc;
 }
 
 std::list<std::string> DmxModel::CheckModelSettings()

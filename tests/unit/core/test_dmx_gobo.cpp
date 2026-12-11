@@ -3,6 +3,7 @@
 // GDTF wheel import, and how the preview draws a gobo into the beam.
 
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 #include <set>
 #include <string>
@@ -14,6 +15,7 @@
 #include <pugixml.hpp>
 
 #include "utils/FileUtils.h"
+#include "render/HeadlessRenderContext.h"
 #include "models/DMX/DmxBeamRenderer.h"
 #include "models/DMX/DmxGoboAbility.h"
 #include "models/DMX/DmxGoboImages.h"
@@ -225,7 +227,7 @@ TEST_CASE("An SVG gobo is drawn into a square mask", "[dmx][gobo]") {
     CHECK(DmxGoboImages::Get(dir.Write("bad.svg", "not svg")) == nullptr);
 }
 
-TEST_CASE("A gobo image file is looked at again after it changes", "[dmx][gobo]") {
+TEST_CASE("A gobo image file is loaded once and looked up again after the cache is cleared", "[dmx][gobo]") {
     TempDir dir;
     const std::string white = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#FFFFFF\"/></svg>";
     const std::string black = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#000000\"/></svg>";
@@ -234,26 +236,22 @@ TEST_CASE("A gobo image file is looked at again after it changes", "[dmx][gobo]"
     const std::string before = FileUtils::GetFixFileShowDir();
     FileUtils::SetFixFileShowDir("");
     DmxGoboImages::ClearCache();
-    DmxGoboImages::SetRecheckInterval(std::chrono::hours(1));
-    // a file that isn't there yet (still downloading, say) is remembered as missing...
+    // a missing file is remembered as missing, not looked for every frame
     CHECK(DmxGoboImages::Get(path) == nullptr);
     dir.Write("late.svg", white);
     CHECK(DmxGoboImages::Get(path) == nullptr);
-    // ...only until the next check
-    DmxGoboImages::SetRecheckInterval(std::chrono::milliseconds(0));
+    DmxGoboImages::ClearCache();
     auto img = DmxGoboImages::Get(path);
     REQUIRE(img != nullptr);
     CHECK(DmxGoboImages::SampleAlpha(*img, 0.5f, 0.5f) == Approx(1.0f));
-    // unchanged: the same image comes back
-    CHECK(DmxGoboImages::Get(path) == img);
-    // rewritten (a re-import, say): the new picture is used
+    // loaded once: a rewrite isn't seen until the cache is cleared
     dir.Write("late.svg", black);
-    std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds(5));
+    CHECK(DmxGoboImages::Get(path) == img);
+    DmxGoboImages::ClearCache();
     auto img2 = DmxGoboImages::Get(path);
     REQUIRE(img2 != nullptr);
     CHECK(DmxGoboImages::SampleAlpha(*img2, 0.5f, 0.5f) == Approx(0.0f));
     FileUtils::SetFixFileShowDir(before);
-    DmxGoboImages::SetRecheckInterval(std::chrono::milliseconds(2000));
     DmxGoboImages::ClearCache();
 }
 
@@ -265,19 +263,82 @@ TEST_CASE("A gobo image file is found again in a new show folder", "[dmx][gobo]"
     b.Write("gobos/g.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#000000\"/></svg>");
     const std::string before = FileUtils::GetFixFileShowDir();
     DmxGoboImages::ClearCache();
-    DmxGoboImages::SetRecheckInterval(std::chrono::hours(1));
     FileUtils::SetFixFileShowDir(a.path.string());
     auto img = DmxGoboImages::Get("gobos/g.svg");
     REQUIRE(img != nullptr);
     CHECK(DmxGoboImages::SampleAlpha(*img, 0.5f, 0.5f) == Approx(1.0f));
-    // switching shows looks the relative path up again straight away
+    // switching shows looks the relative path up again
     FileUtils::SetFixFileShowDir(b.path.string());
     auto img2 = DmxGoboImages::Get("gobos/g.svg");
     REQUIRE(img2 != nullptr);
     CHECK(DmxGoboImages::SampleAlpha(*img2, 0.5f, 0.5f) == Approx(0.0f));
     FileUtils::SetFixFileShowDir(before);
-    DmxGoboImages::SetRecheckInterval(std::chrono::milliseconds(2000));
     DmxGoboImages::ClearCache();
+}
+
+namespace {
+// Copies the way the desktop and iPad do; the headless base moves nothing.
+struct CopyingContext : HeadlessRenderContext {
+    std::vector<std::string> subdirs;
+    std::string MoveToShowFolder(const std::string& file, const std::string& sub, bool) override {
+        subdirs.push_back(sub);
+        std::filesystem::path dest = std::filesystem::path(GetShowDirectory() + sub) / std::filesystem::path(file).filename();
+        std::filesystem::create_directories(dest.parent_path());
+        std::filesystem::copy_file(file, dest, std::filesystem::copy_options::overwrite_existing);
+        return dest.string();
+    }
+};
+
+struct GoboShow {
+    TempDir show, media, outside;
+    CopyingContext ctx;
+    std::string before = FileUtils::GetFixFileShowDir();
+    GoboShow() {
+        show.Write("xlights_networks.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb version=\"2\"/>\n");
+        show.Write("xlights_rgbeffects.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb><models/><modelGroups/></xrgb>\n");
+        REQUIRE(ctx.LoadShowFolder(show.path.string(), { media.path.string() }));
+    }
+    ~GoboShow() {
+        FileUtils::SetFixFileShowDir(before);
+        FileUtils::SetFixFileDirectories({});
+    }
+};
+} // namespace
+
+TEST_CASE("A picked gobo image outside the show is copied into its gobos folder", "[dmx][gobo]") {
+    GoboShow g;
+    const std::string out = g.outside.Write("logo.png", "png bytes");
+    const std::string copied = DmxGoboImages::ImportFile(g.ctx, out);
+    CHECK(copied == (std::filesystem::path(g.ctx.GetShowDirectory() + std::string(1, std::filesystem::path::preferred_separator) + "gobos") / "logo.png").string());
+    CHECK(std::filesystem::exists(copied));
+    REQUIRE(g.ctx.subdirs.size() == 1);
+    // files already in the show or a media folder stay where they are
+    const std::string inShow = g.show.Write("mine.png", "x");
+    const std::string inMedia = g.media.Write("lib.png", "x");
+    CHECK(DmxGoboImages::ImportFile(g.ctx, inShow) == inShow);
+    CHECK(DmxGoboImages::ImportFile(g.ctx, inMedia) == inMedia);
+    // as do builtins, show-relative paths and files that aren't there
+    CHECK(DmxGoboImages::ImportFile(g.ctx, "builtin:Star") == "builtin:Star");
+    CHECK(DmxGoboImages::ImportFile(g.ctx, "gobos/x.png") == "gobos/x.png");
+    CHECK(DmxGoboImages::ImportFile(g.ctx, g.outside.File("missing.png")) == g.outside.File("missing.png"));
+    CHECK(g.ctx.subdirs.size() == 1);
+}
+
+TEST_CASE("DMX models list their gobo files and move outside ones into the show", "[dmx][gobo]") {
+    GoboShow g;
+    const std::string out = g.outside.Write("logo.png", "png bytes");
+    Show s;
+    auto* mh = GoboHead(s, "DmxGobo2Channel=\"10\" DmxGobo2Slot0Name=\"Logo\" DmxGobo2Slot0Image=\"" + out + "\" DmxGobo2Slot0Min=\"0\" DmxGobo2Slot0Max=\"255\" ");
+    // the file slot is referenced (packaging, collaboration, Check Sequence); builtins aren't
+    auto refs = mh->GetFileReferences();
+    CHECK(std::find(refs.begin(), refs.end(), out) != refs.end());
+    CHECK(std::none_of(refs.begin(), refs.end(), [](const std::string& r) { return r.rfind("builtin:", 0) == 0; }));
+    CHECK(mh->CleanupFileLocations(&g.ctx));
+    const std::string& moved = mh->GetGoboAbility()->GetWheel(1).slots[0].image;
+    CHECK(moved != out);
+    CHECK(g.ctx.IsInShowFolder(moved));
+    CHECK(mh->GetGoboAbility()->GetWheel(0).slots[1].image == "builtin:Dots");
+    CHECK_FALSE(mh->CleanupFileLocations(&g.ctx));
 }
 
 // --- wheel state -------------------------------------------------------------

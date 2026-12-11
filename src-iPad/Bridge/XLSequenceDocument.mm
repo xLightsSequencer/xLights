@@ -11763,7 +11763,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
             NSString* path = [value isKindOfClass:[NSString class]] ? (NSString*)value : @"";
             std::string file = path.UTF8String ? std::string(path.UTF8String) : "";
             // clearing the file leaves the slot open
-            std::string image = file.empty() ? DmxGoboImages::BuiltinKey("Open") : file;
+            std::string image = file.empty() ? DmxGoboImages::BuiltinKey("Open") : DmxGoboImages::ImportFile(*_context, file);
             if (wheel.slots[idx].image != image) { wheel.slots[idx].image = image; changed = YES; }
         } else {
             return NO;

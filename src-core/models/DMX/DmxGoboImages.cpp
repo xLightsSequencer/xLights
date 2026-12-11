@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <cctype>
 #include <vector>
-#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -24,6 +23,7 @@
 #include "../../utils/FileUtils.h"
 #include "../../utils/nanosvg_xl.h"
 #include "../../utils/xlImage.h"
+#include "../../render/RenderContext.h"
 
 namespace DmxGoboImages {
 
@@ -242,13 +242,9 @@ static std::shared_ptr<xlImage> LoadFileMask(const std::string& resolved)
 struct CacheEntry {
     std::shared_ptr<const xlImage> img;
     std::string showDir;
-    std::string resolved;
-    std::filesystem::file_time_type modified;
-    std::chrono::steady_clock::time_point checked;
 };
 static std::mutex s_lock;
 static std::map<std::string, CacheEntry> s_cache;
-static std::chrono::milliseconds s_recheck{ 2000 };
 
 std::shared_ptr<const xlImage> Get(const std::string& image)
 {
@@ -264,55 +260,23 @@ std::shared_ptr<const xlImage> Get(const std::string& image)
         }
         return it->second.img;
     }
-    // Files are looked at again every few seconds rather than every frame: a
-    // re-import can rewrite the file and a cloud file may still be downloading.
-    // A file already found is only stat'ed (no lookup, nothing downloaded); it
-    // is looked up again when the show folder changes or the file goes.
-    const auto now = std::chrono::steady_clock::now();
-    const std::string showDir = FileUtils::GetFixFileShowDir();
-    if (it != s_cache.end() && it->second.showDir == showDir) {
-        CacheEntry& e = it->second;
-        if (now - e.checked < s_recheck) {
-            return e.img;
-        }
-        if (e.img) {
-            e.checked = now;
-            std::error_code ec;
-            auto modified = std::filesystem::last_write_time(e.resolved, ec);
-            if (!ec) {
-                // a file caught half written keeps the old picture until it reads
-                if (modified != e.modified) {
-                    if (auto img = LoadFileMask(e.resolved)) {
-                        e.img = img;
-                        e.modified = modified;
-                    }
-                }
-                return e.img;
-            }
-        }
+    // a relative path names a different file in another show
+    if (it != s_cache.end() && it->second.showDir == FileUtils::GetFixFileShowDir()) {
+        return it->second.img;
     }
     CacheEntry entry;
-    entry.checked = now;
-    entry.resolved = FileUtils::FixFile("", image);
+    std::string resolved = FileUtils::FixFile("", image);
     // FixFile adopts a show folder when none is set yet, so read it after
     entry.showDir = FileUtils::GetFixFileShowDir();
-    if (!entry.resolved.empty()) {
-        ObtainAccessToURL(entry.resolved);
-        if (FileExists(entry.resolved)) {
-            std::error_code ec;
-            entry.modified = std::filesystem::last_write_time(entry.resolved, ec);
-            entry.img = LoadFileMask(entry.resolved);
+    if (!resolved.empty()) {
+        ObtainAccessToURL(resolved);
+        if (FileExists(resolved)) {
+            entry.img = LoadFileMask(resolved);
         }
     }
     auto& slot = s_cache[image];
     slot = std::move(entry);
     return slot.img;
-}
-
-void SetRecheckInterval(std::chrono::milliseconds interval)
-{
-    std::lock_guard<std::mutex> lock(s_lock);
-    s_recheck = interval;
 }
 
 float SampleAlpha(const xlImage& image, float u, float v)
@@ -323,6 +287,18 @@ float SampleAlpha(const xlImage& image, float u, float v)
     int x = std::clamp((int)(u * image.GetWidth()), 0, image.GetWidth() - 1);
     int y = std::clamp((int)(v * image.GetHeight()), 0, image.GetHeight() - 1);
     return image.GetAlpha(x, y) / 255.0f;
+}
+
+std::string ImportFile(RenderContext& ctx, const std::string& file)
+{
+    if (file.empty() || !BuiltinName(file).empty() || !std::filesystem::path(file).is_absolute()) {
+        return file;
+    }
+    ObtainAccessToURL(file);
+    if (ctx.IsInShowOrMediaFolder(file) || !FileExists(file)) {
+        return file;
+    }
+    return ctx.MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "gobos");
 }
 
 void ClearCache()

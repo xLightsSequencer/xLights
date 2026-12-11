@@ -10,7 +10,6 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,6 +20,8 @@ class xlImage;
 // point of the gobo lets through. A slot's image is either "builtin:<Name>"
 // (drawn here, no file needed) or a path to an image file (GDTF wheel
 // media or the user's own), whose brightness becomes the mask.
+class RenderContext;
+
 namespace DmxGoboImages {
     constexpr int BUILTIN_SIZE = 128;
 
@@ -34,7 +35,7 @@ namespace DmxGoboImages {
 
     // The mask for a slot image, cached; nullptr for open or an unreadable
     // file. File paths are resolved against the show and media folders, and
-    // looked at again once the recheck interval passes (reloaded if changed).
+    // looked up again when the show folder changes or the cache is cleared.
     [[nodiscard]] std::shared_ptr<const xlImage> Get(const std::string& image);
 
     // Builds a builtin mask (exposed for tests; Get caches these).
@@ -44,6 +45,9 @@ namespace DmxGoboImages {
     [[nodiscard]] float SampleAlpha(const xlImage& image, float u, float v);
 
     void ClearCache();
-    // How long Get trusts a cached file before checking it again (tests set 0).
-    void SetRecheckInterval(std::chrono::milliseconds interval);
+
+    // The path a slot keeps for a picked image file. A file outside the show
+    // and media folders is copied into the show's "gobos" folder: under the
+    // macOS/iPad sandbox an outside file can't be opened again next launch.
+    [[nodiscard]] std::string ImportFile(RenderContext& ctx, const std::string& file);
 }

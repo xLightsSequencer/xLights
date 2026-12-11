@@ -16,7 +16,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that zooms, softens and strobes, the Moving Head effect has a Beam tab to
                                  drive them, and GDTF import maps them (plus the dimmer)
     -enh (dkulp)                 DMX moving heads: up to two gobo wheels with named slots, builtin gobo images
-                                 or image files (including SVG), shake and index/spin rotation ranges (16 bit
+                                 or image files (including SVG; a picked file from outside the show and media
+                                 folders is copied into the show's gobos folder), shake and index/spin rotation ranges (16 bit
                                  with a fine channel). The preview projects the gobo into the beam, the Moving
                                  Head effect picks, rotates and shakes it, and GDTF import maps the wheels with
                                  their gobo images
