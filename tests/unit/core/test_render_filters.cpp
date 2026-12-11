@@ -1,6 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
+
 #include "test_render_common.h"
+
+#include "models/Model.h"
+#include "utils/xlPoint.h"
 
 using namespace renderhelp;
 
@@ -206,6 +211,98 @@ TEST_CASE("Blur of a uniform colour changes nothing in the interior", "[render][
         if (r.rgb(3, n).r > 200) ++red;
     }
     CHECK(red > 20);
+}
+
+// Renders a two-colour Marquee with and without `blur` and checks every node of
+// the blurred frame against the original per-pixel small-blur loop applied to
+// the unblurred frame: each pixel (colour and alpha) becomes the integer average
+// of the in-buffer pixels in [x - d, x + u] x [y - d, y + u]. Marquee leaves
+// the pixels between its bands transparent, so the blurred alpha varies and the
+// layer blend then scales the colour by it (truncating colour * alpha / 255,
+// computed in float). Marquee has no GPU implementation, so the layer stays on
+// the CPU and the CPU small-blur path runs everywhere.
+static void CheckSmallBlur(const std::string& model, int blur, int d, int u) {
+    ShowSpec s;
+    s.models = model;
+    s.effects.push_back(Eff("M", 0, "Marquee", 0, 1000, Pal("#FF0000", "#0000FF")));
+    ShowSpec sb = s;
+    sb.effects[0] = Eff("M", 0, "Marquee", 0, 1000, Pal("#FF0000", "#0000FF"), "B_SLIDER_Blur=" + std::to_string(blur));
+    Show base(s);
+    REQUIRE(base.result.rendered);
+    Show blurred(sb);
+    REQUIRE(blurred.result.rendered);
+    Model* m = base.ctx->AllModels["M"];
+    REQUIRE(m != nullptr);
+    const int W = m->GetDefaultBufferWi();
+    const int H = m->GetDefaultBufferHt();
+    REQUIRE(W > 1);
+    REQUIRE(H > 1);
+    REQUIRE(W != H);
+    std::vector<int> nodeAt((size_t)W * H, -1);
+    for (int n = 0; n < (int)m->GetNodeCount(); ++n) {
+        std::vector<xlPoint> pts;
+        m->GetNodeCoords(n, pts);
+        REQUIRE(pts.size() == 1);
+        REQUIRE(pts[0].x >= 0);
+        REQUIRE(pts[0].x < W);
+        REQUIRE(pts[0].y >= 0);
+        REQUIRE(pts[0].y < H);
+        nodeAt[(size_t)pts[0].y * W + pts[0].x] = n;
+    }
+    for (int n : nodeAt) {
+        REQUIRE(n >= 0);
+    }
+    int changed = 0;
+    for (unsigned frame = 0; frame < base.result.frames; ++frame) {
+        for (int x = 0; x < W; ++x) {
+            for (int y = 0; y < H; ++y) {
+                int r = 0, g = 0, b = 0, a = 0, sm = 0;
+                for (int i = x - d; i <= x + u; ++i) {
+                    for (int j = y - d; j <= y + u; ++j) {
+                        if (i >= 0 && i < W && j >= 0 && j < H) {
+                            const Rgb c = base.result.rgb(frame, nodeAt[(size_t)j * W + i]);
+                            r += c.r;
+                            g += c.g;
+                            b += c.b;
+                            a += (c.r || c.g || c.b) ? 255 : 0; // lit pixels are opaque, the rest transparent
+                            ++sm;
+                        }
+                    }
+                }
+                r /= sm;
+                g /= sm;
+                b /= sm;
+                a /= sm;
+                const Rgb got = blurred.result.rgb(frame, nodeAt[(size_t)y * W + x]);
+                Rgb expected{ r, g, b };
+                int tol = 0;
+                if (a == 0) {
+                    expected = { 0, 0, 0 };
+                } else if (a < 255) {
+                    const float f = (float)a / 255.0f;
+                    expected = { (int)(r * f), (int)(g * f), (int)(b * f) };
+                    tol = 1; // float rounding of the blend differs slightly between backends
+                }
+                const bool ok = std::abs(got.r - expected.r) <= tol && std::abs(got.g - expected.g) <= tol && std::abs(got.b - expected.b) <= tol;
+                if (!ok) {
+                    INFO("frame " << frame << " x " << x << " y " << y << " alpha " << a);
+                    CHECK(got == expected);
+                }
+                if (!(got == base.result.rgb(frame, nodeAt[(size_t)y * W + x]))) ++changed;
+            }
+        }
+    }
+    CHECK(changed > 0);
+}
+
+TEST_CASE("Blur of 2 averages each pixel with its left, lower and lower-left neighbours", "[render][filters][buffer]") {
+    // Not square, to catch a width/height mix-up.
+    CheckSmallBlur(Matrix("M", 1, 9, 7), 2, 1, 0);
+}
+
+TEST_CASE("Blur of 3 on a short buffer averages the 3x3 window around each pixel", "[render][filters][buffer]") {
+    // A side of 6 or less keeps blur 3 on the small-blur path (d = u = 1).
+    CheckSmallBlur(Matrix("M", 1, 9, 5), 3, 1, 1);
 }
 
 TEST_CASE("Sub buffer restricts the effect to part of the model", "[render][filters][buffer]") {
