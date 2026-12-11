@@ -14,6 +14,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          On macOS, saving an import mapping after loading one put the whole file path in the
                                  Save dialog's name field
 
+    -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
+                                 its title, artist and album tags again (#7511)
     -bug (derwin12)              State names with capital letters (imported .xmodel or GDTF fixtures)
                                  never lit in the State effect; they are now lowercased on load (#7498)
     -bug (derwin12)              Preferences: a media/resource directory added while Save FSEQ File
