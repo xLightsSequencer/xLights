@@ -423,9 +423,9 @@ public:
     void InitPerModelBuffers(const ModelGroup& model, int layer, int timing);
     void InitPerModelBuffersDeep(const ModelGroup& model, int layer, int timing);
 
-    void Clear(int which);
     // See EffectRenderCache::ReleaseWhenIdle; covers the layer's per-model buffers too.
     void ReleaseIdleLayerResources(int layer, int keepEffectId);
+    void Clear(int which);
 
     void SetLayerSettings(int layer, const SettingsMap& settings, bool layerEnabled);
     bool IsRenderingDisabled(int layer) const;
