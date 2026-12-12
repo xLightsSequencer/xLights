@@ -58,6 +58,8 @@
 #include "../models/DMX/DmxFlame.h"
 #include "../models/DMX/DmxCO2.h"
 #include "../models/DMX/DmxSmoke.h"
+#include "../models/DMX/DmxSnow.h"
+#include "../models/DMX/DmxBubble.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxMovingHeadAdv.h"
@@ -247,6 +249,10 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
         model = DeserializeDmxCO2(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxSmokeType) {
         model = DeserializeDmxSmoke(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxSnowType) {
+        model = DeserializeDmxSnow(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxBubbleType) {
+        model = DeserializeDmxBubble(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxGeneralType || node_name == "dmxgeneral") {
         model = DeserializeDmxGeneral(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxServoType || node_name == "dmxservo") {
@@ -1575,6 +1581,11 @@ static void DeserializeDmxEmitter(DmxEmitter* model, pugi::xml_node node) {
     model->SetAllowPixelFire(node.attribute(XmlNodeKeys::EmitterAllowPixelFireAttribute).as_bool(false));
     model->SetArmMode(static_cast<DmxEmitter::ArmMode>(node.attribute(XmlNodeKeys::EmitterArmModeAttribute).as_int(0)));
     model->SetArmLayout(static_cast<DmxEmitter::ArmLayout>(node.attribute(XmlNodeKeys::EmitterArmLayoutAttribute).as_int(0)));
+    model->SetHasFanChannel(node.attribute(XmlNodeKeys::EmitterFanAttribute).as_bool(model->GetHasFanSetting()));
+    model->SetFanMode(static_cast<DmxEmitter::FanMode>(node.attribute(XmlNodeKeys::EmitterFanModeAttribute).as_int(static_cast<int>(model->GetFanMode()))));
+    model->SetFanLevel(node.attribute(XmlNodeKeys::EmitterFanLevelAttribute).as_int(model->GetFanLevel()));
+    model->SetFanMin(node.attribute(XmlNodeKeys::EmitterFanMinAttribute).as_int(model->GetFanMin()));
+    model->SetDropHeight(node.attribute(XmlNodeKeys::EmitterDropHeightAttribute).as_float(model->GetDropHeight()));
 }
 
 Model* XmlDeserializingModelFactory::DeserializeDmxFountain(pugi::xml_node node, ModelManager& modelManager, bool importing) {
@@ -1655,6 +1666,30 @@ Model* XmlDeserializingModelFactory::DeserializeDmxSmoke(pugi::xml_node node, Mo
     DeserializeDmxEmitter(model, node);
     model->SetSmokeStyle(static_cast<DmxSmoke::SmokeStyle>(node.attribute(XmlNodeKeys::SmokeStyleAttribute).as_int(0)));
     model->SetMaxRunS(node.attribute(XmlNodeKeys::SmokeMaxRunAttribute).as_float(model->GetMaxRunS()));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxSnow(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxSnow* model = new DmxSnow(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetMaxRunS(node.attribute(XmlNodeKeys::SnowMaxRunAttribute).as_float(model->GetMaxRunS()));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxBubble(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxBubble* model = new DmxBubble(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetColorMode(static_cast<DmxBubble::ColorMode>(node.attribute(XmlNodeKeys::BubbleLightsAttribute).as_int(0)));
+    model->SetBubbleSizeCm(node.attribute(XmlNodeKeys::BubbleSizeAttribute).as_float(model->GetBubbleSizeCm()));
+    model->SetMaxRunS(node.attribute(XmlNodeKeys::BubbleMaxRunAttribute).as_float(model->GetMaxRunS()));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;

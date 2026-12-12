@@ -715,6 +715,45 @@ ModelTypeMeta MakeSmoke() {
     return t;
 }
 
+void FanAttrs(List& l, bool fanByDefault) {
+    Add(l, { Bool("EmitterFan", "Fan Channel", fanByDefault ? "A fan speed channel per head, after Output (on by default)." : "A fan speed channel per head, after Output (off by default: the fan runs with the output on one channel)."),
+             Enum("EmitterFanMode", "Fan Mode", "How pixel effects (Per Head and groups) drive the fan. Held: at Fan Level in every frame of every sequence. Follows Output: at Fan Level while the head's output is on. DMX Effect Only: only the DMX effect sets it.",
+                  { { "0", "Held On All Sequence" }, { "1", "Follows Output" }, { "2", "DMX Effect Only" } }),
+             Int("EmitterFanLevel", "Fan Level", "The fan value pixel effects write (Held, Follows Output).").Range(0, 255),
+             Int("EmitterFanMin", "Min Fan", "Check Sequence warns when the output runs with the fan below this.").Range(0, 255),
+             Flt("EmitterDropHeight", "Drop Height", "How far below the machine the ground is; what it throws falls this far before it lands.").Range(0, 100).Unit("m") });
+}
+
+ModelTypeMeta MakeSnow() {
+    ModelTypeMeta t{ "DmxSnow", "boxed", kEmitterLocation,
+                     { "A snow machine (EmitterHeads machines). Each head has an Output channel (the fluid pump; 8 bit, or Output + Output Fine) and, by default, a Fan channel. Flakes are blown out along the aim, then drift down, swaying, until they have fallen EmitterDropHeight below the machine. The default aim is 40 degrees tilt. EmitterMaxHeight is the throw in metres at full fan.",
+                       "Check Sequence warns when the pump runs with the fan below EmitterFanMin, and when a machine runs longer than SnowMaxRun seconds without a break (0, the default, turns that off).",
+                       "Channel names \"Machine N Output\", \"Machine N Fan\".", kEmitterBuffer },
+                     {} };
+    EmitterAttrs(t.attributes, "Machine", true);
+    FanAttrs(t.attributes, true);
+    Add(t.attributes, { Flt("SnowMaxRun", "Max Run", "Check Sequence warns when a machine runs longer than this without a break. 0 turns the check off.").Range(0, 3600).Unit("s") });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeBubble() {
+    ModelTypeMeta t{ "DmxBubble", "boxed", kEmitterLocation,
+                     { "A bubble machine (EmitterHeads machines). Each head has an Output channel (the wand wheel, or wheel and fan together), an optional Fan channel and optional RGB lights that tint the bubbles. Bubbles are blown out along the aim, sink slowly and wander, then pop after 2 to 10 s or when they have fallen EmitterDropHeight below the machine. The default aim is 55 degrees tilt. EmitterMaxHeight is the throw in metres at full fan.",
+                       "Check Sequence warns when the output runs with the fan below EmitterFanMin, and when a machine runs longer than BubbleMaxRun seconds without a break (0, the default, turns that off).",
+                       "Channel names \"Machine N Output\", \"Machine N Fan\", \"Machine N Red\"...", kEmitterBuffer },
+                     {} };
+    EmitterAttrs(t.attributes, "Machine", true);
+    FanAttrs(t.attributes, false);
+    Add(t.attributes, { Enum("BubbleLights", "Lights", "RGB channels per machine that light the bubbles.", { { "0", "None" }, { "1", "RGB" } }),
+                        Flt("BubbleSize", "Bubble Size", "Average bubble diameter.").Range(0.5, 50).Unit("cm"),
+                        Flt("BubbleMaxRun", "Max Run", "Check Sequence warns when a machine runs longer than this without a break. 0 turns the check off.").Range(0, 3600).Unit("s") });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
 ModelTypeMeta MakeFloodlight(const char* type, const char* desc) {
     ModelTypeMeta t{ type, "boxed", std::string(kDmxBoxNote) + "The light is drawn in the box; the beam shows toward the viewer.",
                      { desc,
@@ -840,7 +879,7 @@ std::map<std::string, ModelTypeMeta> BuildTypes() {
     std::map<std::string, ModelTypeMeta> m;
     for (ModelTypeMeta t : { MakeArches(), MakeCandyCanes(), MakeChannelBlock(), MakeCircle(), MakeCube(), MakeCustom(), MakeIcicles(), MakeImage(), MakeLabel(), MakeMatrix(),
                              MakeMultiPoint(), MakePolyLine(), MakeSingleLine(), MakeSphere(), MakeSpinner(), MakeStar(), MakeTree(), MakeWindowFrame(), MakeWreath(),
-                             MakeColdSpark(), MakeCO2(), MakeFlame(), MakeFountain(), MakeSmoke(),
+                             MakeColdSpark(), MakeCO2(), MakeFlame(), MakeFountain(), MakeSmoke(), MakeSnow(), MakeBubble(),
                              MakeFloodlight("DmxFloodlight", "A DMX flood light: a colour (RGBW) fixture with optional shutter. Drawn as a lamp with a beam."),
                              MakeFloodlight("DmxFloodArea", "A DMX flood area light: like a floodlight, drawn as an area."),
                              MakeGeneral(), MakeMovingHead(false), MakeMovingHead(true), MakeServo(), MakeServo3d(false), MakeServo3d(true), MakeSkull() }) {

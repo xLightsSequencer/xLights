@@ -813,6 +813,12 @@
     <ClCompile Include="..\src-core\models\DMX\DmxSmoke.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxSnow.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxBubble.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\app-shell\AboutDialog.cpp" />
     <ClCompile Include="..\src-core\outputs\KinetOutput.cpp">
       <Filter>Outputs</Filter>
@@ -1311,6 +1317,12 @@
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.cpp">
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.cpp">
@@ -2692,6 +2704,12 @@
     <ClInclude Include="..\src-core\models\DMX\DmxSmoke.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxSnow.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxBubble.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\app-shell\AboutDialog.h" />
     <ClInclude Include="..\src-core\outputs\KinetOutput.h">
       <Filter>Outputs</Filter>
@@ -3117,6 +3135,12 @@
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.h">
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.h">

@@ -168,6 +168,8 @@
 #include "models/DMX/DmxFlame.h"
 #include "models/DMX/DmxCO2.h"
 #include "models/DMX/DmxSmoke.h"
+#include "models/DMX/DmxSnow.h"
+#include "models/DMX/DmxBubble.h"
 #include "models/DMX/DmxGeneral.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
 #include "models/DMX/DmxSkull.h"
@@ -6116,6 +6118,8 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
         @"DmxServo3d",
         @"DmxSkull",
         @"DmxSmoke",
+        @"DmxSnow",
+        @"DmxBubble",
         @"Icicles",
         @"Image",
         @"Matrix",
@@ -10247,6 +10251,21 @@ static void AppendDmxEmitterFireProps(DmxEmitter* e, NSMutableArray* out) {
     }
 }
 
+// Snow and bubble machines: the optional fan channel and how pixel effects
+// drive it.
+static void AppendDmxEmitterFanProps(DmxEmitter* e, NSMutableArray* out) {
+    if (!e->SupportsFan()) {
+        return;
+    }
+    [out addObject:MakeBoolProp(@"EmitterFan", @"Fan Channel",
+                                  e->GetHasFanSetting() ? YES : NO)];
+    if (e->HasFanChannel()) {
+        [out addObject:MakeEnumProp(@"EmitterFanMode", @"Fan Mode",
+                                     (int)e->GetFanMode(), @[ @"Held On All Sequence", @"Follows Output", @"DMX Effect Only" ])];
+        [out addObject:MakeIntProp(@"EmitterFanLevel", @"Fan Level", e->GetFanLevel(), 0, 255)];
+    }
+}
+
 // Optional per-head motion channels; shown after the type's own channel options.
 static void AppendDmxEmitterMotionChannelProps(DmxEmitter* e, NSMutableArray* out) {
     [out addObject:MakeBoolProp(@"EmitterPanChannel", @"Pan Channel",
@@ -10385,6 +10404,44 @@ static void BuildDmxSmokeProps(DmxSmoke* sm, NSMutableArray* out) {
                                     sm->GetMaxRunS(), 0.0, 3600.0, 5.0, 1)];
     if (sm->HasPresetAbility()) {
         AppendDmxPresetProps(*sm->GetPresetAbility(), out);
+    }
+}
+
+static void BuildDmxSnowProps(DmxSnow* sn, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(sn, out);
+    AppendDmxEmitterFanProps(sn, out);
+    AppendDmxEmitterMotionChannelProps(sn, out);
+    AppendDmxEmitterTailProps(sn, out, @"Response (ms)", @"Throw (m)");
+    [out addObject:MakeDoubleProp(@"EmitterDropHeight", @"Drop Height (m)",
+                                    sn->GetDropHeight(), 0.0, 100.0, 0.5, 1)];
+    if (sn->HasFanChannel()) {
+        [out addObject:MakeIntProp(@"EmitterFanMin", @"Min Fan", sn->GetFanMin(), 0, 255)];
+    }
+    [out addObject:MakeDoubleProp(@"SnowMaxRun", @"Max Run (s)",
+                                    sn->GetMaxRunS(), 0.0, 3600.0, 5.0, 1)];
+    if (sn->HasPresetAbility()) {
+        AppendDmxPresetProps(*sn->GetPresetAbility(), out);
+    }
+}
+
+static void BuildDmxBubbleProps(DmxBubble* b, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(b, out);
+    [out addObject:MakeEnumProp(@"BubbleLights", @"Lights",
+                                 (int)b->GetColorMode(), @[ @"None", @"RGB" ])];
+    AppendDmxEmitterFanProps(b, out);
+    AppendDmxEmitterMotionChannelProps(b, out);
+    AppendDmxEmitterTailProps(b, out, @"Response (ms)", @"Throw (m)");
+    [out addObject:MakeDoubleProp(@"EmitterDropHeight", @"Drop Height (m)",
+                                    b->GetDropHeight(), 0.0, 100.0, 0.5, 1)];
+    [out addObject:MakeDoubleProp(@"BubbleSize", @"Bubble Size (cm)",
+                                    b->GetBubbleSizeCm(), 0.5, 50.0, 0.5, 1)];
+    if (b->HasFanChannel()) {
+        [out addObject:MakeIntProp(@"EmitterFanMin", @"Min Fan", b->GetFanMin(), 0, 255)];
+    }
+    [out addObject:MakeDoubleProp(@"BubbleMaxRun", @"Max Run (s)",
+                                    b->GetMaxRunS(), 0.0, 3600.0, 5.0, 1)];
+    if (b->HasPresetAbility()) {
+        AppendDmxPresetProps(*b->GetPresetAbility(), out);
     }
 }
 
@@ -10641,6 +10698,12 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         break;
     case DisplayAsType::DmxSmoke:
         BuildDmxSmokeProps(static_cast<DmxSmoke*>(m), out);
+        break;
+    case DisplayAsType::DmxSnow:
+        BuildDmxSnowProps(static_cast<DmxSnow*>(m), out);
+        break;
+    case DisplayAsType::DmxBubble:
+        BuildDmxBubbleProps(static_cast<DmxBubble*>(m), out);
         break;
     case DisplayAsType::DmxSkull:
         BuildDmxSkullProps(static_cast<DmxSkull*>(m), out);
@@ -11345,7 +11408,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     // DmxEmitter (fountain, cold spark, ...) — keys that change the channel
     // map also resize the model's channel count so start channels get recomputed.
     else if ((k.rfind("Emitter", 0) == 0 || k.rfind("Fountain", 0) == 0 || k.rfind("ColdSpark", 0) == 0 || k.rfind("Flame", 0) == 0
-              || k.rfind("Smoke", 0) == 0 || k.rfind("CO2", 0) == 0)
+              || k.rfind("Smoke", 0) == 0 || k.rfind("CO2", 0) == 0 || k.rfind("Snow", 0) == 0 || k.rfind("Bubble", 0) == 0)
              && dynamic_cast<DmxEmitter*>(m)) {
         auto* e = static_cast<DmxEmitter*>(m);
         auto* f = dynamic_cast<DmxFountain*>(m);
@@ -11353,6 +11416,8 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         auto* fl = dynamic_cast<DmxFlame*>(m);
         auto* sm = dynamic_cast<DmxSmoke*>(m);
         auto* co2 = dynamic_cast<DmxCO2*>(m);
+        auto* sn = dynamic_cast<DmxSnow*>(m);
+        auto* bb = dynamic_cast<DmxBubble*>(m);
         bool channelMap = false;
         if (k == "EmitterAllowPixelFire") {
             BOOL v = asBool(&ok); if (!ok) return NO;
@@ -11363,6 +11428,33 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "EmitterArmLayout") {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)e->GetArmLayout() != v) { e->SetArmLayout((DmxEmitter::ArmLayout)v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFan") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->GetHasFanSetting() != (bool)v) { e->SetHasFanChannel(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFanMode") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetFanMode() != v) { e->SetFanMode((DmxEmitter::FanMode)v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFanLevel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetFanLevel() != v) { e->SetFanLevel(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFanMin") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetFanMin() != v) { e->SetFanMin(v); changed = YES; }
+        } else if (k == "EmitterDropHeight") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetDropHeight() != (float)v) { e->SetDropHeight((float)v); changed = YES; }
+        } else if (k == "SnowMaxRun" && sn) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (sn->GetMaxRunS() != (float)v) { sn->SetMaxRunS((float)v); changed = YES; }
+        } else if (k == "BubbleLights" && bb) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)bb->GetColorMode() != v) { bb->SetColorMode((DmxBubble::ColorMode)v); changed = YES; channelMap = true; }
+        } else if (k == "BubbleSize" && bb) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (bb->GetBubbleSizeCm() != (float)v) { bb->SetBubbleSizeCm((float)v); changed = YES; }
+        } else if (k == "BubbleMaxRun" && bb) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (bb->GetMaxRunS() != (float)v) { bb->SetMaxRunS((float)v); changed = YES; }
         } else if (k == "EmitterHeads") {
             int v = asInt(&ok); if (!ok) return NO;
             if (e->GetNumHeads() != v) { e->SetNumHeads(v); changed = YES; channelMap = true; }

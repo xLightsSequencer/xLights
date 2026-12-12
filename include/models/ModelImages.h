@@ -50,3 +50,5 @@
 #include "add_dmx_flame.xpm"
 #include "add_dmx_co2.xpm"
 #include "add_dmx_smoke.xpm"
+#include "add_dmx_snow.xpm"
+#include "add_dmx_bubble.xpm"

@@ -257,24 +257,57 @@ bool DmxEmitter::IsArmHeld() const {
 }
 
 void DmxEmitter::GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const {
-    if (!IsFireMachine() || !IsArmHeld()) {
-        return;
-    }
     const uint32_t first = GetFirstChannel();
-    const uint8_t v = GetGateOnValue();
     const int count = ComputeChannelCount();
-    auto add = [&](int ch) {
+    auto add = [&](int ch, uint8_t v) {
         if (ch >= 0 && ch < count) {
             out.emplace_back(first + (uint32_t)ch, v);
         }
     };
+    if (HasFanChannel() && _fanMode == FanMode::Held) {
+        for (int h = 0; h < _numHeads; ++h) {
+            add(GetRoleChannel(h, ChannelRole::Fan), (uint8_t)_fanLevel);
+        }
+    }
+    if (!IsFireMachine() || !IsArmHeld()) {
+        return;
+    }
+    const uint8_t v = GetGateOnValue();
     if (IsArmShared()) {
-        add(GetSharedArmChannel());
+        add(GetSharedArmChannel(), v);
         return;
     }
     for (int h = 0; h < _numHeads; ++h) {
-        add(GetRoleChannel(h, ChannelRole::Gate));
+        add(GetRoleChannel(h, ChannelRole::Gate), v);
     }
+}
+
+void DmxEmitter::SetHasFanChannel(bool b) {
+    if (b != _hasFan) {
+        _hasFan = b;
+        ChannelMapChanged();
+    }
+}
+
+void DmxEmitter::SetFanMode(FanMode m) {
+    _fanMode = (m == FanMode::Held || m == FanMode::DmxOnly) ? m : FanMode::FollowsOutput;
+}
+
+void DmxEmitter::AppendFanGroup(std::vector<ChannelGroup>& groups) const {
+    if (HasFanChannel()) {
+        groups.push_back({ { "Fan" }, { ChannelRole::Fan } });
+    }
+}
+
+void DmxEmitter::ReadFan(int head, const ChannelSource& value, HeadState& hs) const {
+    const int ch = HasFanChannel() ? GetRoleChannel(head, ChannelRole::Fan) : -1;
+    if (ch < 0) {
+        hs.fan = 1.0f;
+        hs.fanRaw = -1;
+        return;
+    }
+    hs.fanRaw = value(ch);
+    hs.fan = (float)hs.fanRaw / 255.0f;
 }
 
 void DmxEmitter::AppendMotionGroups(std::vector<ChannelGroup>& groups) const {
@@ -496,7 +529,10 @@ void DmxEmitter::AppendChannelNodes(std::vector<NodeBaseClassPtr>& newNodes, boo
         case ChannelRole::Tilt: kind = perHead ? Kind::Center : Kind::Level; break;
         default: break;
         }
-        const uint8_t gateOn = ci.role == ChannelRole::Trigger ? 255 : GetGateOnValue();
+        if (ci.role == ChannelRole::Fan) {
+            kind = !perHead ? Kind::Level : _fanMode == FanMode::Held ? Kind::Constant : _fanMode == FanMode::FollowsOutput ? Kind::Gate : Kind::Zero;
+        }
+        const uint8_t gateOn = ci.role == ChannelRole::Trigger ? 255 : ci.role == ChannelRole::Fan ? (uint8_t)_fanLevel : GetGateOnValue();
         newNodes.push_back(NodeBaseClassPtr(new EmitterChannelNode(*Nodes[cur], kind, gateOn, heights)));
         for (auto& coord : newNodes.back()->Coords) {
             coord.bufX = perHead ? std::max(0, ci.head) : (int)cur;
@@ -583,6 +619,41 @@ std::vector<DmxEmitter::TimingIssue> DmxEmitter::CheckOutputTiming(int numFrames
     return issues;
 }
 
+void DmxEmitter::FindLongRuns(int head, const std::vector<HeadState>& states, int frameMs, int maxRunMs, int rule, std::vector<TimingEvent>& out) {
+    if (maxRunMs <= 0) {
+        return;
+    }
+    int runStart = -1;
+    bool reported = false;
+    for (size_t f = 0; f < states.size(); ++f) {
+        const int t = (int)f * frameMs;
+        if (!states[f].running) {
+            runStart = -1;
+            reported = false;
+            continue;
+        }
+        if (runStart < 0) {
+            runStart = t;
+        }
+        if (!reported && t + frameMs - runStart > maxRunMs) {
+            out.push_back({ rule, head, runStart });
+            reported = true;
+        }
+    }
+}
+
+void DmxEmitter::FindLowFan(int head, const std::vector<HeadState>& states, int frameMs, int rule, std::vector<TimingEvent>& out) const {
+    bool low = false;
+    for (size_t f = 0; f < states.size(); ++f) {
+        const HeadState& hs = states[f];
+        const bool now = hs.running && hs.fanRaw >= 0 && hs.fanRaw < _fanMin;
+        if (now && !low) {
+            out.push_back({ rule, head, (int)f * frameMs });
+        }
+        low = now;
+    }
+}
+
 void DmxEmitter::GetHeadPosition(int head, float& x, float& z) const {
     x = 0.0f;
     z = 0.0f;
@@ -628,6 +699,9 @@ std::list<std::string> DmxEmitter::CheckModelSettings() {
     }
     if (IsFireMachine() && _allowPixelFire) {
         res.push_back(fmt::format("    WARN: {} '{}' lets pixel effects fire it. Any lit pixel from an effect on the model or a group it is in (Per Head) fires it.", GetTypeLabel(), GetName()));
+    }
+    if (HasFanChannel() && _fanMode != FanMode::DmxOnly && _fanLevel < _fanMin) {
+        res.push_back(fmt::format("    WARN: {} '{}' has its Fan Level ({}) below its Min Fan ({}), so pixel effects run it with too little air.", GetTypeLabel(), GetName(), _fanLevel, _fanMin));
     }
     if (IsFireMachine() && HasArmChannel() && _armMode == ArmMode::FollowsFire && !IsArmShared() && !_allowPixelFire) {
         res.push_back(fmt::format("    WARN: {} '{}' has its arm set to follow fire, but pixel effects can't fire it, so only the DMX effect sets the arm.", GetTypeLabel(), GetName()));
@@ -748,7 +822,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     }
 
     const float response = (float)_responseMs;
-    const EmitterAxes responses{ response, (float)_motionResponseMs, (float)_motionResponseMs };
+    const EmitterAxes responses{ response, (float)_motionResponseMs, (float)_motionResponseMs, response };
     const int64_t now = preview->getCurrentFrameTime();
     const int64_t ignitionMs = std::max(0, GetIgnitionDelayMs());
     const int64_t keepMs = GetMaxParticleLifeMs() + ignitionMs + 2 * kEmitIntervalMs;
@@ -763,6 +837,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
 
     const auto procKinds = GetProceduralKinds();
     const bool procedural = !procKinds.empty();
+    const bool shapes = DrawsShapes();
     // Where the camera looks from, in the heads' metre space. Metres map to
     // the unit box scaled by (aspectX, 1, aspectZ) / max height, the box is
     // drawn scaled by the location's scale and then placed by the model
@@ -770,7 +845,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     // camera. That chain is a rotation and one overall scale, so the rows of
     // the normalised result are the camera's axes.
     EmitterPhysics::Vec3 viewAxes[3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };
-    if (procedural && is3d) {
+    if ((procedural || shapes) && is3d) {
         const glm::vec3 boxScale = GetModelScreenLocation().GetScaleMatrix();
         const glm::mat4 vm = preview->GetViewMatrix() * GetModelScreenLocation().GetModelMatrix() *
                              glm::scale(glm::mat4(1.0f), glm::vec3(boxScale.x * aspectX, boxScale.y, boxScale.z * aspectZ));
@@ -790,10 +865,11 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
         const int tiltCh = _hasTilt ? GetRoleChannel(i, ChannelRole::Tilt) : -1;
         const EmitterAxes targets{ hs.target,
                                    panCh >= 0 ? (float)GetChannelValue(panCh, false) / 255.0f : 0.5f,
-                                   tiltCh >= 0 ? (float)GetChannelValue(tiltCh, false) / 255.0f : 0.5f };
+                                   tiltCh >= 0 ? (float)GetChannelValue(tiltCh, false) / 255.0f : 0.5f,
+                                   hs.fan };
         EmitterHistory& hist = st.heads[i];
         hist.Advance(now, targets, hs.enabled, hs.color, responses, keepMs);
-        if (procedural) {
+        if (procedural || shapes) {
             HeadNow hn;
             hn.at.head = i;
             hn.at.aspectX = aspectX;
@@ -807,6 +883,9 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
             heads.push_back(hn);
         }
 
+        if (shapes) {
+            continue;
+        }
         Emission e;
         e.head = i;
         e.aspectX = aspectX;
@@ -824,6 +903,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
                 continue;
             }
             e.command = cmd[kAxisHeight];
+            e.fan = cmd[kAxisFan];
             e.dir = GetAimDirection(i, cmd[kAxisPan], cmd[kAxisTilt]);
             e.index = k;
             e.ageS = (float)(((double)now - t) / 1000.0);
@@ -831,6 +911,17 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
         }
     }
     int pEnd = tvac->getCount();
+    if (shapes) {
+        const int sStart = tvac->getCount();
+        BuildShapes(heads, now, tvac);
+        const int sEnd = tvac->getCount();
+        if (sEnd > sStart) {
+            tprogram->addStep([=](xlGraphicsContext* ctx) {
+                ctx->drawTriangles(tvac, sStart, sEnd - sStart);
+            });
+        }
+        return;
+    }
     std::vector<ProceduralQuads> quads;
     if (procedural) {
         BuildProceduralQuads(heads, now, quads);

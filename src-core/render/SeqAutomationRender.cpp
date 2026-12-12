@@ -546,6 +546,7 @@ const char* EmitterRoleName(DmxEmitter::ChannelRole r) {
     case DmxEmitter::ChannelRole::Pan: return "pan";
     case DmxEmitter::ChannelRole::Tilt: return "tilt";
     case DmxEmitter::ChannelRole::Trigger: return "trigger";
+    case DmxEmitter::ChannelRole::Fan: return "fan";
     }
     return "";
 }
@@ -556,7 +557,7 @@ nlohmann::json WorldPoint(const ModelScreenLocation& loc, float x, float y, floa
 }
 
 // DMX models: what each channel is and its absolute number; for emitters
-// (cold spark, fountain, CO2, flame, smoke) each head's channels, nozzle and aim.
+// (cold spark, fountain, CO2, flame, smoke, snow, bubble) each head's channels, nozzle and aim.
 void AddDmxInfo(nlohmann::json& j, Model* m) {
     auto* dmx = dynamic_cast<DmxModel*>(m);
     if (dmx == nullptr) return;
@@ -779,7 +780,7 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
                     "What models are and where they sit. With model / models: type, light count, centre, rotation and extent "
                     "in the layout (world units, y up), strings, channels, controller, render buffer size, submodels, groups "
                     "containing it, faces and states, its buffer styles with the grid each gives, and for DMX models each channel's name "
-                    "and absolute channel number and, for emitters (cold spark, fountain, CO2, flame, smoke), each head's world-space "
+                    "and absolute channel number and, for emitters (cold spark, fountain, CO2, flame, smoke, snow, bubble), each head's world-space "
                     "nozzle, where full output reaches and its channel numbers (groups: their members). With neither: every model briefly (type, "
                     "layout group, light count, centre, extent), optionally only one layout group (preview).",
                     nlohmann::json::parse(R"({"type":"object","properties":{

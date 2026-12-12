@@ -69,6 +69,8 @@ const ModelTypeInfo kModelTypes[] = {
     { "DmxServo3Axis", "DMX servo with three axes" },
     { "DmxSkull", "DMX skull" },
     { "DmxSmoke", "DMX smoke machine" },
+    { "DmxSnow", "DMX snow machine" },
+    { "DmxBubble", "DMX bubble machine" },
     { "Icicles", "Icicles" },
     { "Image", "A picture shown in the layout" },
     { "Label", "A text label" },
@@ -742,7 +744,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                     "Explain one model type (from listModelTypes): every attribute a client can set, with the exact stored key, a label, "
                     "what it means for this type (counts, start corner, DMX channel settings...), value type, default, range, choices with "
                     "their stored values and units; what the model's location (center, start/end, points) means relative to its lights; "
-                    "its buffer styles and what they do; and notes such as, for DMX emitters (cold spark, fountain, CO2, flame, smoke), the "
+                    "its buffer styles and what they do; and notes such as, for DMX emitters (cold spark, fountain, CO2, flame, smoke, snow, bubble), the "
                     "channel layout, calibration, arm/safety windows and the warm-up Check Sequence enforces. 'common' are the attributes "
                     "every type has (string type, pixel style, start channel...). Without a type, lists the types and the common "
                     "attributes.",

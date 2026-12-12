@@ -108,6 +108,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  preview; Check Sequence warns about cylinders sent back mid-stroke,
                                  servos asked to move too fast, too many cylinders moving on one air
                                  supply and cylinders left extended at the end
+    -enh (dkulp)                 DMX Snow Machine and Bubble Machine models (Experimental): output and
+                                 fan channels (the fan held, following the output, or left to the DMX
+                                 effect), RGB lights on bubble machines, a preview of flakes that drift
+                                 down and bubbles that sink, wander and pop, and Check Sequence warnings
+                                 for running with too little fan or too long
     -bug (derwin12)              Windows - sequence packages whose folder names end in a space can be imported
     -change (dkulp)              DMX Flame, Cold Spark and CO2 Jet: pixel effects (Per Head, model
                                  groups) no longer fire them unless the model's new Allow Pixel

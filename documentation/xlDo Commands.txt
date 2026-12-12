@@ -843,7 +843,7 @@ Seeing the show (these need no edit session)
         model briefly (type, layout group, light count, centre, extent), "preview" to filter.
         Also bufferStyles (name, width, height for this model); for DMX models channels (index,
         absolute channel, name such as "Head 1 Height", head, role); for emitters (cold spark,
-        fountain, CO2, flame, smoke) emitter.headPositions with each head's world nozzle, reach, aim
+        fountain, CO2, flame, smoke, snow, bubble) emitter.headPositions with each head's world nozzle, reach, aim
         and channels, and worldUnitsPerMetre.
     {"cmd":"getAudioFeatures","start":120000,"end":180000}
         analyses the open sequence's audio and changes nothing ("track" = an alternate track from

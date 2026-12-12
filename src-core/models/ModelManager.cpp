@@ -68,6 +68,8 @@
 #include "DMX/DmxFlame.h"
 #include "DMX/DmxCO2.h"
 #include "DMX/DmxSmoke.h"
+#include "DMX/DmxSnow.h"
+#include "DMX/DmxBubble.h"
 #include "DMX/DmxGeneral.h"
 #include "DMX/DmxMovingHead.h"
 #include "DMX/DmxMovingHeadAdv.h"
@@ -1751,6 +1753,16 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
         model = m;
     } else if (type == "DmxSmoke") {
         auto* m = new DmxSmoke(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxSnow") {
+        auto* m = new DmxSnow(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxBubble") {
+        auto* m = new DmxBubble(*this);
         protocol = xlEMPTY_STRING;
         m->SetStringType("Single Color White");
         model = m;

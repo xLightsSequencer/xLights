@@ -44,6 +44,26 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
 
     AddChannelProperties(grid);
 
+    if (_emitter.SupportsFan()) {
+        p = grid->Append(new wxBoolProperty("Fan Channel", "EmitterFan", _emitter.GetHasFanSetting()));
+        p->SetEditor("CheckBox");
+        p->SetHelpString("A fan speed channel per " + head.Lower() + ", after Output. Off for machines whose fan runs with the output on one channel.");
+        if (_emitter.HasFanChannel()) {
+            wxPGChoices modes;
+            modes.Add("Held On All Sequence");
+            modes.Add("Follows Output");
+            modes.Add("DMX Effect Only");
+            p = grid->Append(new wxEnumProperty("Fan Mode", "EmitterFanMode", modes, static_cast<int>(_emitter.GetFanMode())));
+            p->SetHelpString("How pixel effects (Per Head and groups) drive the fan. Held: at Fan Level in every frame of every sequence. "
+                             "Follows Output: at Fan Level while the " + head.Lower() + "'s output is on. DMX Effect Only: only the DMX effect sets it.");
+            p = grid->Append(new wxUIntProperty("Fan Level", "EmitterFanLevel", _emitter.GetFanLevel()));
+            p->SetAttribute("Min", 0);
+            p->SetAttribute("Max", 255);
+            p->SetEditor("SpinCtrl");
+            p->SetHelpString("The fan value pixel effects write (Held, Follows Output).");
+        }
+    }
+
     if (_emitter.IsFireMachine()) {
         p = grid->Append(new wxBoolProperty("Allow Pixel Effects To Fire", "EmitterAllowPixelFire", _emitter.GetAllowPixelFire()));
         p->SetEditor("CheckBox");
@@ -174,7 +194,24 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
         p->SetHelpString("Time for the " + head.Lower() + " to move across its whole pan or tilt range.");
     }
 
+    if (_emitter.UsesDropHeight()) {
+        p = grid->Append(new wxFloatProperty("Drop Height (m)", "EmitterDropHeight", _emitter.GetDropHeight()));
+        p->SetAttribute("Min", 0.0);
+        p->SetAttribute("Max", 100.0);
+        p->SetAttribute("Precision", 1);
+        p->SetAttribute("Step", 0.5);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("How far below the machine the ground is; what it throws falls this far before it lands.");
+    }
+
     AddLookProperties(grid);
+    if (_emitter.HasFanChannel()) {
+        p = grid->Append(new wxUIntProperty("Min Fan", "EmitterFanMin", _emitter.GetFanMin()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 255);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Check Sequence warns when the output runs with the fan below this.");
+    }
     AddCheckProperties(grid);
 
     if (_emitter.HasPresetAbility()) {
@@ -212,6 +249,26 @@ int DmxEmitterPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gri
     } else if (name == "EmitterArmLayout") {
         _emitter.SetArmLayout(static_cast<DmxEmitter::ArmLayout>(event.GetPropertyValue().GetLong()));
         ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterArmLayout");
+        return 0;
+    } else if (name == "EmitterFan") {
+        _emitter.SetHasFanChannel(event.GetPropertyValue().GetBool());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterFan");
+        return 0;
+    } else if (name == "EmitterFanMode") {
+        _emitter.SetFanMode(static_cast<DmxEmitter::FanMode>(event.GetPropertyValue().GetLong()));
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterFanMode");
+        return 0;
+    } else if (name == "EmitterFanLevel") {
+        _emitter.SetFanLevel((int)event.GetPropertyValue().GetLong());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterFanLevel");
+        return 0;
+    } else if (name == "EmitterFanMin") {
+        _emitter.SetFanMin((int)event.GetPropertyValue().GetLong());
+        CheckLimitChanged("DmxEmitterPropertyAdapter::EmitterFanMin");
+        return 0;
+    } else if (name == "EmitterDropHeight") {
+        _emitter.SetDropHeight((float)event.GetPropertyValue().GetDouble());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterDropHeight");
         return 0;
     } else if (name == "EmitterHeads") {
         _emitter.SetNumHeads((int)event.GetPropertyValue().GetLong());

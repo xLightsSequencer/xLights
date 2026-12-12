@@ -95,6 +95,8 @@ private:
     Model* DeserializeDmxFlame(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxCO2(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxSmoke(pugi::xml_node node, ModelManager& modelManager, bool importing);
+    Model* DeserializeDmxSnow(pugi::xml_node node, ModelManager& modelManager, bool importing);
+    Model* DeserializeDmxBubble(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxGeneral(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxFloodArea(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxFloodlight(pugi::xml_node node, ModelManager& modelManager, bool importing);

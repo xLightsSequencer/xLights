@@ -30,6 +30,8 @@ std::string DisplayAsTypeToString(DisplayAsType type) {
         case DisplayAsType::DmxFlame:         return XmlNodeKeys::DmxFlameType;
         case DisplayAsType::DmxCO2:           return XmlNodeKeys::DmxCO2Type;
         case DisplayAsType::DmxSmoke:         return XmlNodeKeys::DmxSmokeType;
+        case DisplayAsType::DmxSnow:          return XmlNodeKeys::DmxSnowType;
+        case DisplayAsType::DmxBubble:        return XmlNodeKeys::DmxBubbleType;
         case DisplayAsType::DmxGeneral:       return XmlNodeKeys::DmxGeneralType;
         case DisplayAsType::DmxServo:         return XmlNodeKeys::DmxServoType;
         case DisplayAsType::DmxServo3d:       return XmlNodeKeys::DmxServo3dType;
@@ -79,6 +81,8 @@ DisplayAsType DisplayAsTypeFromString(const std::string& str) {
         {XmlNodeKeys::DmxFlameType,         DisplayAsType::DmxFlame},
         {XmlNodeKeys::DmxCO2Type,           DisplayAsType::DmxCO2},
         {XmlNodeKeys::DmxSmokeType,         DisplayAsType::DmxSmoke},
+        {XmlNodeKeys::DmxSnowType,          DisplayAsType::DmxSnow},
+        {XmlNodeKeys::DmxBubbleType,        DisplayAsType::DmxBubble},
         {XmlNodeKeys::DmxGeneralType,       DisplayAsType::DmxGeneral},
         {XmlNodeKeys::DmxServoType,         DisplayAsType::DmxServo},
         {XmlNodeKeys::DmxServo3dType,       DisplayAsType::DmxServo3d},
@@ -136,6 +140,8 @@ bool IsDmxDisplayType(DisplayAsType type) {
         case DisplayAsType::DmxFlame:
         case DisplayAsType::DmxCO2:
         case DisplayAsType::DmxSmoke:
+        case DisplayAsType::DmxSnow:
+        case DisplayAsType::DmxBubble:
         case DisplayAsType::DmxGeneral:
         case DisplayAsType::DmxServo:
         case DisplayAsType::DmxServo3d:

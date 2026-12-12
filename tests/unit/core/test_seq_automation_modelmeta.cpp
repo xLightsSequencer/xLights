@@ -226,6 +226,27 @@ TEST_CASE("getModelInfo aims a leaning emitter's heads", "[automation][layout][m
     CHECK(info["channels"][0]["name"] == "Nozzle 1 Height");
 }
 
+TEST_CASE("getModelInfo names a snow machine's fan channel and describes the new machines", "[automation][layout][modelmeta][snow]") {
+    MetaFixture f;
+    REQUIRE(f.Run("addModel", { { "type", "DmxSnow" }, { "name", "Snow" }, { "center", { { "x", 0 }, { "y", 0 }, { "z", 0 } } },
+                                { "attributes", { { "StartChannel", "201" } } } })
+                .code == 200);
+    const json info = f.Info("Snow");
+    REQUIRE(info["channels"].size() == 2);
+    CHECK(info["channels"][0]["name"] == "Output");
+    CHECK(info["channels"][1]["name"] == "Fan");
+    CHECK(info["channels"][1]["role"] == "fan");
+    CHECK(info["emitter"]["headPositions"][0]["channels"]["fan"] == 202);
+
+    for (const char* type : { "DmxSnow", "DmxBubble" }) {
+        INFO(type);
+        auto r = f.Run("describeModelType", { { "type", type } });
+        REQUIRE(r.code == 200);
+        CHECK(r.body.dump().find("EmitterFanMode") != std::string::npos);
+        CHECK(r.body.dump().find("EmitterDropHeight") != std::string::npos);
+    }
+}
+
 TEST_CASE("getLayout reports the real-world scale from the ruler", "[automation][layout][scale]") {
     RulerFixture f;
     auto r = f.Run("getLayout");

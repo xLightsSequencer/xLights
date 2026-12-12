@@ -71,6 +71,8 @@
 #include "../models/DMX/DmxFlame.h"
 #include "../models/DMX/DmxCO2.h"
 #include "../models/DMX/DmxSmoke.h"
+#include "../models/DMX/DmxSnow.h"
+#include "../models/DMX/DmxBubble.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxShutterAbility.h"
@@ -1280,6 +1282,15 @@ void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, At
         attrs.Add(XmlNodeKeys::EmitterArmModeAttribute, std::to_string(static_cast<int>(model.GetArmMode())));
         attrs.Add(XmlNodeKeys::EmitterArmLayoutAttribute, std::to_string(static_cast<int>(model.GetArmLayout())));
     }
+    if (model.SupportsFan()) {
+        attrs.Add(XmlNodeKeys::EmitterFanAttribute, model.GetHasFanSetting() ? "1" : "0");
+        attrs.Add(XmlNodeKeys::EmitterFanModeAttribute, std::to_string(static_cast<int>(model.GetFanMode())));
+        attrs.Add(XmlNodeKeys::EmitterFanLevelAttribute, std::to_string(model.GetFanLevel()));
+        attrs.Add(XmlNodeKeys::EmitterFanMinAttribute, std::to_string(model.GetFanMin()));
+    }
+    if (model.UsesDropHeight()) {
+        attrs.Add(XmlNodeKeys::EmitterDropHeightAttribute, FloatToString(model.GetDropHeight()));
+    }
 }
 
 void BaseSerializingVisitor::Visit(const DmxFountain& model) {
@@ -1364,6 +1375,32 @@ void BaseSerializingVisitor::Visit(const DmxSmoke& model) {
     AddDmxEmitterAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::SmokeStyleAttribute, std::to_string(static_cast<int>(model.GetSmokeStyle())));
     attrs.Add(XmlNodeKeys::SmokeMaxRunAttribute, FloatToString(model.GetMaxRunS()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxSnow& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::SnowMaxRunAttribute, FloatToString(model.GetMaxRunS()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxBubble& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::BubbleLightsAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
+    attrs.Add(XmlNodeKeys::BubbleSizeAttribute, FloatToString(model.GetBubbleSizeCm()));
+    attrs.Add(XmlNodeKeys::BubbleMaxRunAttribute, FloatToString(model.GetMaxRunS()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

@@ -225,6 +225,11 @@ namespace XmlNodeKeys {
     constexpr auto EmitterAllowPixelFireAttribute = "EmitterAllowPixelFire";
     constexpr auto EmitterArmModeAttribute        = "EmitterArmMode";
     constexpr auto EmitterArmLayoutAttribute      = "EmitterArmLayout";
+    constexpr auto EmitterFanAttribute            = "EmitterFan";
+    constexpr auto EmitterFanModeAttribute        = "EmitterFanMode";
+    constexpr auto EmitterFanLevelAttribute       = "EmitterFanLevel";
+    constexpr auto EmitterFanMinAttribute         = "EmitterFanMin";
+    constexpr auto EmitterDropHeightAttribute     = "EmitterDropHeight";
     constexpr auto FountainValveAttribute         = "FountainValve";
     constexpr auto FountainMinValveCycleAttribute = "FountainMinValveCycle";
     constexpr auto FountainMinPumpRestartAttribute = "FountainMinPumpRestart";
@@ -244,6 +249,10 @@ namespace XmlNodeKeys {
     constexpr auto ColdSparkIgnitionAttribute     = "ColdSparkIgnition";
     constexpr auto SmokeStyleAttribute            = "SmokeStyle";
     constexpr auto SmokeMaxRunAttribute           = "SmokeMaxRun";
+    constexpr auto SnowMaxRunAttribute            = "SnowMaxRun";
+    constexpr auto BubbleLightsAttribute          = "BubbleLights";
+    constexpr auto BubbleSizeAttribute            = "BubbleSize";
+    constexpr auto BubbleMaxRunAttribute          = "BubbleMaxRun";
     constexpr auto CO2MinValveCycleAttribute      = "CO2MinValveCycle";
     constexpr auto CO2MaxBlastAttribute           = "CO2MaxBlast";
     constexpr auto FlameFireModeAttribute         = "FlameFireMode";
@@ -562,6 +571,8 @@ namespace XmlNodeKeys {
     constexpr auto DmxFlameType         = "DmxFlame";
     constexpr auto DmxCO2Type           = "DmxCO2";
     constexpr auto DmxSmokeType         = "DmxSmoke";
+    constexpr auto DmxSnowType          = "DmxSnow";
+    constexpr auto DmxBubbleType        = "DmxBubble";
     constexpr auto DmxGeneralType       = "DmxGeneral";
     constexpr auto DmxServoType         = "DmxServo";
     constexpr auto DmxServo3dType       = "DmxServo3d";

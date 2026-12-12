@@ -531,6 +531,8 @@ const long LayoutPanel::ID_ADD_DMX_COLD_SPARK = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_FLAME = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_CO2 = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SMOKE = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_SNOW = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_BUBBLE = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SKULL = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO_3D = wxNewId();
@@ -10264,6 +10266,8 @@ void LayoutPanel::DisplayAddDmxPopup() {
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLAME, "Flame", add_dmx_flame_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_CO2, "CO2 Jet", add_dmx_co2_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_SMOKE, "Smoke Machine", add_dmx_smoke_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_SNOW, "Snow Machine", add_dmx_snow_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_BUBBLE, "Bubble Machine", add_dmx_bubble_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD_ADV, "Moving Head Adv", dmx_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD, "Moving Head", add_dmx_moving_head_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_SERVO, "Servo", add_dmx_servo_xpm);
@@ -10317,6 +10321,16 @@ void LayoutPanel::OnAddDmxPopup(wxCommandEvent& event)
     else if (id == ID_ADD_DMX_SMOKE) {
         spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_SMOKE");
         selectedDmxModelType = "DmxSmoke";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_SNOW) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_SNOW");
+        selectedDmxModelType = "DmxSnow";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_BUBBLE) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_BUBBLE");
+        selectedDmxModelType = "DmxBubble";
         object_created = true;
     }
     else if (id == ID_ADD_DMX_FLOODAREA) {

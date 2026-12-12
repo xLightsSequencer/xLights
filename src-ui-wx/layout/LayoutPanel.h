@@ -333,6 +333,8 @@ class LayoutPanel: public wxPanel
         static const long ID_ADD_DMX_FLAME;
         static const long ID_ADD_DMX_CO2;
         static const long ID_ADD_DMX_SMOKE;
+        static const long ID_ADD_DMX_SNOW;
+        static const long ID_ADD_DMX_BUBBLE;
         static const long ID_ADD_DMX_MOVING_HEAD_ADV;
         static const long ID_ADD_DMX_SERVO;
         static const long ID_ADD_DMX_SERVO_3D;

@@ -14,6 +14,7 @@
 #include "EmitterPhysics.h"
 #include "../../graphics/xlGraphicsContext.h"
 
+#include <algorithm>
 #include <functional>
 #include <list>
 #include <map>
@@ -36,8 +37,9 @@ public:
     // What a channel does, which decides how a pixel colour drives it in the
     // "Per Head" buffer style.
     // Trigger: an on/off output channel (e.g. a flame unit's fire channel);
-    // in Per Head any lit pixel turns it fully on.
-    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White, Pan, Tilt, Trigger };
+    // in Per Head any lit pixel turns it fully on. Fan: a snow or bubble
+    // machine's fan speed, driven by the model's Fan Mode in Per Head.
+    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White, Pan, Tilt, Trigger, Fan };
     // How each head's fixed pan is chosen: all the same way, away from or
     // toward the middle of the line/ring, or alternating (crossing jets).
     enum class AimPattern { Same = 0, Outward = 1, Inward = 2, Alternate = 3 };
@@ -51,6 +53,10 @@ public:
     // whole model before or after the heads' channels (units with several
     // fire outputs and a single safety channel).
     enum class ArmLayout { PerHead = 0, SharedFirst = 1, SharedLast = 2 };
+    // How pixel effects (Per Head and groups) drive a fan channel. Held: at
+    // Fan Level in every frame of every sequence. FollowsOutput: at Fan Level
+    // while the head's output is on. DmxOnly: only the DMX effect sets it.
+    enum class FanMode { Held = 0, FollowsOutput = 1, DmxOnly = 2 };
 
     // Buffer style where each buffer pixel is one head: its brightness is the
     // height, its colour the lights, and any lit pixel opens the valve / arms
@@ -136,8 +142,26 @@ public:
     // "Safety", "Arm": names the shared channel.
     [[nodiscard]] virtual std::string GetArmLabel() const { return "Arm"; }
     // Channels written with a fixed value into every rendered frame (0-based
-    // absolute channel, value): the held arm channels.
+    // absolute channel, value): the held arm and fan channels.
     void GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const override;
+
+    // Snow and bubble machines can have a fan channel per head.
+    [[nodiscard]] virtual bool SupportsFan() const { return false; }
+    [[nodiscard]] bool HasFanChannel() const { return SupportsFan() && _hasFan; }
+    [[nodiscard]] bool GetHasFanSetting() const { return _hasFan; }
+    void SetHasFanChannel(bool b);
+    [[nodiscard]] FanMode GetFanMode() const { return _fanMode; }
+    void SetFanMode(FanMode m);
+    // The value pixel effects write to the fan (Held, Follows Output).
+    [[nodiscard]] int GetFanLevel() const { return _fanLevel; }
+    void SetFanLevel(int v) { _fanLevel = std::clamp(v, 0, 255); }
+    // Check Sequence warns when the output runs with the fan below this.
+    [[nodiscard]] int GetFanMin() const { return _fanMin; }
+    void SetFanMin(int v) { _fanMin = std::clamp(v, 0, 255); }
+    // Snow and bubbles fall below the machine: how far down the ground is (m).
+    [[nodiscard]] virtual bool UsesDropHeight() const { return false; }
+    [[nodiscard]] float GetDropHeight() const { return _dropM; }
+    void SetDropHeight(float m) { _dropM = std::clamp(m, 0.0f, 100.0f); }
 
     // "Nozzle", "Head", ...: used in channel names.
     [[nodiscard]] virtual std::string GetHeadLabel() const = 0;
@@ -261,6 +285,8 @@ protected:
         bool running = false;
         bool enabled = true;
         xlColor color = xlWHITE;
+        float fan = 1.0f;  // [0,1] fan speed
+        int fanRaw = -1;   // the fan channel's value; -1 without one
     };
     [[nodiscard]] virtual HeadState ReadHeadState(int head, const ChannelSource& ch) const = 0;
     // From the model's current channel values.
@@ -280,6 +306,16 @@ protected:
     // How long after its output channel comes on a head really starts
     // emitting (ms); the preview draws it that late.
     [[nodiscard]] virtual int GetIgnitionDelayMs() const { return 0; }
+    // Rule `rule` at each start of a run of `states` that is longer than
+    // `maxRunMs` (0 = no limit).
+    static void FindLongRuns(int head, const std::vector<HeadState>& states, int frameMs, int maxRunMs, int rule, std::vector<TimingEvent>& out);
+    // Rule `rule` where the output starts, or the fan drops, with the fan
+    // below Fan Min; once per run.
+    void FindLowFan(int head, const std::vector<HeadState>& states, int frameMs, int rule, std::vector<TimingEvent>& out) const;
+    // The fan group, when the model has a fan channel.
+    void AppendFanGroup(std::vector<ChannelGroup>& groups) const;
+    // Reads the fan channel of `head` into `hs`.
+    void ReadFan(int head, const ChannelSource& value, HeadState& hs) const;
     // What breaking `rule` means, for the check message.
     [[nodiscard]] virtual std::string TimingRuleMessage(int rule) const { return {}; }
 
@@ -298,6 +334,7 @@ protected:
         float aspectX = 1.0f; // horizontal metres -> unit box, per axis, relative to height
         float aspectZ = 1.0f;
         int particles = 1;  // particles to draw for this emission
+        float fan = 1.0f;   // fan speed it left with, 0..1
         EmitterPhysics::Vec3 dir{ 0.0f, 1.0f, 0.0f }; // launch direction
     };
     // Adds the particles of one emission to `tvac` as points.
@@ -334,6 +371,10 @@ protected:
     // Adds `puff` to a Vapor quad set as one quad facing the camera, sized to
     // the puff's outline from there. `seed` (0..999) varies its pattern.
     void AddVaporPuff(const HeadNow& hn, const VaporPuff& puff, int seed, std::vector<float>& verts) const;
+    // Emitters drawn as camera-facing shapes in the transparent program
+    // (bubbles) add their triangles here; heads as for BuildProceduralQuads.
+    [[nodiscard]] virtual bool DrawsShapes() const { return false; }
+    virtual void BuildShapes(const std::vector<HeadNow>& heads, int64_t nowMs, xlVertexColorAccumulator* tvac) const {}
     [[nodiscard]] virtual float GetPointScale() const { return 1.0f; }
     [[nodiscard]] virtual xlColor GetGuideColor() const { return xlColor(120, 170, 255, 80); }
 
@@ -369,6 +410,11 @@ protected:
     bool _allowPixelFire = false;
     ArmMode _armMode = ArmMode::Held;
     ArmLayout _armLayout = ArmLayout::PerHead;
+    bool _hasFan = false;
+    FanMode _fanMode = FanMode::FollowsOutput;
+    int _fanLevel = 255;
+    int _fanMin = 64;
+    float _dropM = 3.0f;
     bool _updateNodeNames = false;
 
 private:

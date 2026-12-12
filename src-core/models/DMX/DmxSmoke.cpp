@@ -60,27 +60,7 @@ void DmxSmoke::SetMaxRunS(float s) {
 }
 
 void DmxSmoke::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
-    const int maxRunMs = (int)std::lround(_maxRunS * 1000.0f);
-    if (maxRunMs <= 0) {
-        return;
-    }
-    int runStart = -1;
-    bool reported = false;
-    for (size_t f = 0; f < states.size(); ++f) {
-        const int t = (int)f * frameMs;
-        if (!states[f].running) {
-            runStart = -1;
-            reported = false;
-            continue;
-        }
-        if (runStart < 0) {
-            runStart = t;
-        }
-        if (!reported && t + frameMs - runStart > maxRunMs) {
-            out.push_back({ kLongRun, head, runStart });
-            reported = true;
-        }
-    }
+    FindLongRuns(head, states, frameMs, (int)std::lround(_maxRunS * 1000.0f), kLongRun, out);
 }
 
 std::string DmxSmoke::TimingRuleMessage(int rule) const {

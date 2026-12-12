@@ -80,7 +80,7 @@ T* As(Model* m) {
     return t;
 }
 
-const char* const kDmxTypes[] = { "DmxMovingHead", "DmxMovingHeadAdv", "DmxFloodlight", "DmxFloodArea", "DmxSkull", "DmxServo", "DmxServo3d", "DmxGeneral", "DmxFountain", "DmxColdSpark", "DmxFlame", "DmxCO2", "DmxSmoke" };
+const char* const kDmxTypes[] = { "DmxMovingHead", "DmxMovingHeadAdv", "DmxFloodlight", "DmxFloodArea", "DmxSkull", "DmxServo", "DmxServo3d", "DmxGeneral", "DmxFountain", "DmxColdSpark", "DmxFlame", "DmxCO2", "DmxSmoke", "DmxSnow", "DmxBubble" };
 
 } // namespace
 
@@ -104,7 +104,7 @@ TEST_CASE("Default DMX models report their expected channel counts", "[models2][
         const char* type;
         int channels;
     };
-    const Case cases[] = { { "DmxMovingHead", 8 }, { "DmxMovingHeadAdv", 8 }, { "DmxFloodlight", 3 }, { "DmxFloodArea", 3 }, { "DmxSkull", 26 }, { "DmxServo", 2 }, { "DmxServo3d", 2 }, { "DmxGeneral", 8 }, { "DmxFountain", 20 }, { "DmxColdSpark", 4 }, { "DmxFlame", 4 }, { "DmxCO2", 2 }, { "DmxSmoke", 1 } };
+    const Case cases[] = { { "DmxMovingHead", 8 }, { "DmxMovingHeadAdv", 8 }, { "DmxFloodlight", 3 }, { "DmxFloodArea", 3 }, { "DmxSkull", 26 }, { "DmxServo", 2 }, { "DmxServo3d", 2 }, { "DmxGeneral", 8 }, { "DmxFountain", 20 }, { "DmxColdSpark", 4 }, { "DmxFlame", 4 }, { "DmxCO2", 2 }, { "DmxSmoke", 1 }, { "DmxSnow", 2 }, { "DmxBubble", 1 } };
     for (const auto& c : cases) {
         INFO(c.type);
         ShowFixture f;

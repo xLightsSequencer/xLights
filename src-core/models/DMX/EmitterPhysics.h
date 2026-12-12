@@ -79,7 +79,8 @@ float Hash01(uint32_t a, int64_t b, uint32_t c);
 } // namespace EmitterPhysics
 
 // The axes a head's history tracks, each slewing at its own rate.
-enum EmitterAxis { kAxisHeight = 0, kAxisPan = 1, kAxisTilt = 2, kEmitterAxes = 3 };
+// kAxisFan: a snow or bubble machine's fan, 0..1 (1 for machines without one).
+enum EmitterAxis { kAxisHeight = 0, kAxisPan = 1, kAxisTilt = 2, kAxisFan = 3, kEmitterAxes = 4 };
 using EmitterAxes = std::array<float, kEmitterAxes>;
 
 // What one head was doing from frame time `ms` until the next frame.

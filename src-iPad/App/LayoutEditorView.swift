@@ -2384,6 +2384,8 @@ struct LayoutEditorView: View {
         if displayAs == "DmxFlame"          { return "flame.fill" }
         if displayAs == "DmxCO2"            { return "carbon.dioxide.cloud.fill" }
         if displayAs == "DmxSmoke"          { return "smoke.fill" }
+        if displayAs == "DmxSnow"           { return "snowflake" }
+        if displayAs == "DmxBubble"         { return "bubbles.and.sparkles" }
         if displayAs.contains("Dmx") || displayAs.contains("DMX") {
             return "lightbulb.led"
         }
@@ -3849,6 +3851,8 @@ struct LayoutEditorView: View {
         case "DmxFlame":        return "DMX Flame"
         case "DmxCO2":          return "DMX CO2 Jet"
         case "DmxSmoke":        return "DMX Smoke Machine"
+        case "DmxSnow":         return "DMX Snow Machine"
+        case "DmxBubble":       return "DMX Bubble Machine"
         case "DmxGeneral":      return "DMX General"
         case "DmxMovingHead":   return "DMX Moving Head"
         case "DmxMovingHeadAdv":return "DMX Moving Head Adv"
