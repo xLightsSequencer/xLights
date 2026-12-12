@@ -83,6 +83,11 @@ public:
     virtual void DrawText(const std::string& msg, int x, int y, double rotation) = 0;
     virtual void DrawText(const std::string& msg, int x, int y) = 0;
     virtual void GetTextExtent(const std::string& msg, double* width, double* height) = 0;
+    // One cumulative width per UTF-8 code point of msg (not per byte or UTF-16
+    // unit): extents[k] is where the letter after code point k starts. The Text
+    // effect places each letter (UTF8LetterLength in utils/string_utils.h) at the
+    // entry for the code point before it, so only entries that end a letter must
+    // be exact.
     virtual void GetTextExtents(const std::string& msg, std::vector<double>& extents) = 0;
     virtual void SetOverlayMode(bool b = true) = 0;
 

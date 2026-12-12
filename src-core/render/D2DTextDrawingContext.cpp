@@ -539,15 +539,18 @@ void D2DTextDrawingContext::GetTextExtents(const std::string& msg, std::vector<d
     // advances measured from the whole string place characters where they
     // were not actually drawn, and glyphs end up overlapping or gapped -
     // worst at the small pixel sizes typical of an LED matrix. Measure each
-    // character the same way it will be drawn: one code point at a time, which
-    // is also how the caller splits the string and indexes the result.
+    // letter the same way it will be drawn: one at a time, keeping an emoji
+    // with its skin tone or an accent with its letter (UTF8LetterLength).
+    // Every code point gets an entry; the caller only reads those that end a
+    // letter, so the ones inside it repeat the letter's end.
     double running = 0;
     for (size_t i = 0; i < msg.size();) {
-        size_t len = UTF8SequenceLength(msg, i);
+        size_t codePoints = 1;
+        size_t len = UTF8LetterLength(msg, i, &codePoints);
         double charWidth = 0, charHeight = 0;
         GetTextExtent(msg.substr(i, len), &charWidth, &charHeight);
         running += charWidth;
-        extents.push_back(running);
+        extents.insert(extents.end(), codePoints, running);
         i += len;
     }
 }

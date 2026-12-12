@@ -202,6 +202,9 @@ bool DrewOnlyValidUtf8() {
 
 const std::string kEnye = "\xC3\x91";      // U+00D1, two UTF-8 bytes
 const std::string kEuro = "\xE2\x82\xAC";  // U+20AC, three UTF-8 bytes
+const std::string kThumbsMedium = "\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD"; // U+1F44D + skin tone U+1F3FD
+const std::string kFlagUS = "\xF0\x9F\x87\xBA\xF0\x9F\x87\xB8";       // regional indicators U+1F1FA U+1F1F8
+const std::string kEAcuteDecomposed = "E\xCC\x81";                       // E + combining U+0301
 
 TextFontInfo ParseFakeFont(const std::string& s) {
     TextFontInfo f;
@@ -803,6 +806,26 @@ TEST_CASE("Text OS font colours a non-ASCII letter as one letter, not byte by by
     CHECK(words.allLit(0, [mid](const xlColor& c, int x, int) { return x < mid ? PureRed(c, x, 0) : PureBlue(c, x, 0); }));
 }
 
+TEST_CASE("Text OS font colours an emoji sequence or accented letter as one letter", "[effects][drawing]") {
+    Fixture f;
+    Frames fr = f.Render("Text", OS("A" + kThumbsMedium + kFlagUS + kEAcuteDecomposed, "os-cluster 4"), kRedBlue, 24, 8, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    CHECK(Log().drawn.size() == 4);
+    CHECK(Drew(kThumbsMedium));
+    CHECK(Drew(kFlagUS));
+    CHECK(Drew(kEAcuteDecomposed));
+    // the fake backend draws one 1x4 block per code point, 2 columns apart:
+    // A | thumb, tone | flag halves | E, accent -> red, blue, red, blue
+    CHECK(fr.lit(0) == 28);
+    Box b = fr.box(0);
+    CHECK(b.width() == 13);
+    const std::vector<bool> red = { true, false, false, true, true, false, false };
+    for (size_t k = 0; k < red.size(); ++k) {
+        const xlColor& c = fr.at(0, b.minX + 2 * (int)k, b.minY);
+        CHECK((red[k] ? PureRed(c, 0, 0) : PureBlue(c, 0, 0)));
+    }
+}
+
 TEST_CASE("Text OS font countdown formats", "[effects][drawing]") {
     Fixture f;
     RenderOpts o;
@@ -952,6 +975,16 @@ TEST_CASE("Text OS font vertical text keeps non-ASCII letters whole", "[effects]
     CHECK(Log().drawn[2] == kEuro);
     CHECK(down.box(0).height() == 12);
     CHECK(down.box(0).width() == 1);
+}
+
+TEST_CASE("Text OS font vertical text keeps emoji sequences whole", "[effects][drawing]") {
+    Fixture f;
+    f.Render("Text", OS("A" + kThumbsMedium + kFlagUS, "os-vup-cluster 4", { { "E_CHOICE_Text_Effect", "vert text up" } }), kRed, 12, 20, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    REQUIRE(Log().drawn.size() >= 3);
+    CHECK(Log().drawn[0] == kFlagUS);
+    CHECK(Log().drawn[1] == kThumbsMedium);
+    CHECK(Log().drawn[2] == "A");
 }
 
 TEST_CASE("Text OS font rotated text passes the rotation to the context for every direction", "[effects][drawing]") {

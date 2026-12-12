@@ -681,10 +681,12 @@ void DrawLabel(TextDrawingContext *dc,
                 if (colors.size() != 1) {
                     std::vector<double> d;
                     dc->GetTextExtents(curLine, d);
-                    // d holds one entry per code point, not per byte
+                    // d holds one entry per code point, and a letter can be several
+                    // (an accent mark, an emoji with a skin tone)
                     size_t cp = 0;
-                    for (size_t x1 = 0; x1 < curLine.size(); ++cp) {
-                        std::string c = curLine.substr(x1, UTF8SequenceLength(curLine, x1));
+                    for (size_t x1 = 0; x1 < curLine.size();) {
+                        size_t letterCodePoints = 1;
+                        std::string c = curLine.substr(x1, UTF8LetterLength(curLine, x1, &letterCodePoints));
                         if (c != " ") {
                             SetFont(dc, fontString, colors[curPos % colors.size()]);
                             double loc = xRealStart;
@@ -699,6 +701,7 @@ void DrawLabel(TextDrawingContext *dc,
                             dc->DrawText(c, loc, y);
                         }
                         x1 += c.size();
+                        cp += letterCodePoints;
                         if ((perWord && c == " " && x1 < curLine.size() && curLine[x1] != ' ') ||
                             (!perWord && c != " ")) {
                             curPos++;
@@ -800,10 +803,10 @@ std::shared_ptr<const CachedRGBAImage> TextEffect::RenderTextLine(RenderBuffer &
     {
         case 1: // vertical text up
         case 2: { // vertical text down
-            // one code point per line, so multi-byte UTF-8 letters stay whole
+            // one letter per line, so accented letters and emoji stay whole
             std::vector<std::string> chars;
             for (size_t p = 0; p < msg.size(); p += chars.back().size()) {
-                chars.push_back(msg.substr(p, UTF8SequenceLength(msg, p)));
+                chars.push_back(msg.substr(p, UTF8LetterLength(msg, p)));
             }
             if (Effect == 1) {
                 std::reverse(chars.begin(), chars.end());
