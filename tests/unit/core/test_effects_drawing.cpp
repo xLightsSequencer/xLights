@@ -181,6 +181,28 @@ bool Drew(const std::string& s) {
     return std::find(d.begin(), d.end(), s) != d.end();
 }
 
+bool ValidUtf8(const std::string& s) {
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = (unsigned char)s[i];
+        size_t len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+        if (len == 0 || i + len > s.size()) return false;
+        for (size_t k = 1; k < len; ++k) {
+            if (((unsigned char)s[i + k] & 0xC0) != 0x80) return false;
+        }
+        i += len;
+    }
+    return true;
+}
+bool DrewOnlyValidUtf8() {
+    for (const auto& s : Log().drawn) {
+        if (!ValidUtf8(s)) return false;
+    }
+    return true;
+}
+
+const std::string kEnye = "\xC3\x91";      // U+00D1, two UTF-8 bytes
+const std::string kEuro = "\xE2\x82\xAC";  // U+20AC, three UTF-8 bytes
+
 TextFontInfo ParseFakeFont(const std::string& s) {
     TextFontInfo f;
     f.faceName = s;
@@ -238,12 +260,12 @@ public:
         *width = longest * GW();
         *height = msg.empty() ? 0 : lines * GH();
     }
+    // One cumulative width per code point, as every backend reports it.
     void GetTextExtents(const std::string& msg, std::vector<double>& extents) override {
         extents.clear();
         int n = 0;
         for (unsigned char c : msg) {
-            if ((c & 0xC0) != 0x80) ++n;
-            extents.push_back(n * GW());
+            if ((c & 0xC0) != 0x80) extents.push_back(++n * GW());
         }
     }
     void SetOverlayMode(bool) override {}
@@ -755,6 +777,32 @@ TEST_CASE("Text OS font draws letters or words in successive palette colours", "
     CHECK(words.allLit(0, [mid](const xlColor& c, int x, int) { return x < mid ? PureRed(c, x, 0) : PureBlue(c, x, 0); }));
 }
 
+TEST_CASE("Text OS font colours a non-ASCII letter as one letter, not byte by byte", "[effects][drawing]") {
+    Fixture f;
+    Frames fr = f.Render("Text", OS("A" + kEnye + "B" + kEuro, "os-utf8 4"), kRedBlue, 24, 8, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    CHECK(Drew(kEnye));
+    CHECK(Drew(kEuro));
+    // four glyphs, 1 column x 4 rows each, 2 columns apart, alternating red and blue
+    CHECK(fr.lit(0) == 16);
+    Box b = fr.box(0);
+    CHECK(b.width() == 7);
+    CHECK(PureRed(fr.at(0, b.minX, b.minY), 0, 0));
+    CHECK(PureBlue(fr.at(0, b.minX + 2, b.minY), 0, 0));
+    CHECK(PureRed(fr.at(0, b.minX + 4, b.minY), 0, 0));
+    CHECK(PureBlue(fr.at(0, b.minX + 6, b.minY), 0, 0));
+
+    Log() = TextLog();
+    Frames words = f.Render("Text", OS(kEnye + "A " + kEuro + "B", "os-utf8-words 4", { { "E_CHECKBOX_Text_Color_PerWord", "1" } }), kRedBlue, 24, 8, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    CHECK(Drew(kEnye));
+    CHECK(Drew(kEuro));
+    CHECK(words.lit(0) == 16);
+    Box wb = words.box(0);
+    int mid = (wb.minX + wb.maxX) / 2;
+    CHECK(words.allLit(0, [mid](const xlColor& c, int x, int) { return x < mid ? PureRed(c, x, 0) : PureBlue(c, x, 0); }));
+}
+
 TEST_CASE("Text OS font countdown formats", "[effects][drawing]") {
     Fixture f;
     RenderOpts o;
@@ -883,6 +931,27 @@ TEST_CASE("Text OS font vertical text draws one letter per line", "[effects][dra
     CHECK(Log().drawn[1] == "B");
     CHECK(fr.box(0).height() == 8);
     CHECK(fr.box(0).width() == 1);
+}
+
+TEST_CASE("Text OS font vertical text keeps non-ASCII letters whole", "[effects][drawing]") {
+    Fixture f;
+    Frames up = f.Render("Text", OS("A" + kEnye + kEuro, "os-vup-utf8 4", { { "E_CHOICE_Text_Effect", "vert text up" } }), kRed, 12, 20, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    REQUIRE(Log().drawn.size() >= 3);
+    CHECK(Log().drawn[0] == kEuro);
+    CHECK(Log().drawn[1] == kEnye);
+    CHECK(Log().drawn[2] == "A");
+    CHECK(up.box(0).height() == 12);
+
+    Log() = TextLog();
+    Frames down = f.Render("Text", OS("A" + kEnye + kEuro, "os-vdown-utf8 4", { { "E_CHOICE_Text_Effect", "vert text down" } }), kRedBlue, 12, 20, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    REQUIRE(Log().drawn.size() >= 3);
+    CHECK(Log().drawn[0] == "A");
+    CHECK(Log().drawn[1] == kEnye);
+    CHECK(Log().drawn[2] == kEuro);
+    CHECK(down.box(0).height() == 12);
+    CHECK(down.box(0).width() == 1);
 }
 
 TEST_CASE("Text OS font rotated text passes the rotation to the context for every direction", "[effects][drawing]") {

@@ -184,6 +184,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  crashes
     -bug (dkulp)                 Uploading to a controller whose protocol is Player Only reports that it has
                                  no outputs instead of crashing
+    -bug (ryanbuzzanca)          Text effect: accented and other non-ASCII letters (Ñ, É, ¿, €...) drew as
+                                 "�" with two or more palette colours or with vertical text
 
 2026.22  December 8, 2026
 
