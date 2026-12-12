@@ -2461,6 +2461,8 @@ public:
     // cheap advance stays serial, so the effect is byte-identical.
     int RenderParallelWindow(int a, int e, bool hasSnapshot) {
         int n = e - a + 1;
+        // The capture pre-pass would produce frame a again and advance Snapshottable state twice.
+        assert(producedFrame != a);
         // Build the first slot here, serially, so a submodel-lookup failure is
         // caught before any frame is farmed out - as the pre-sized clone pool
         // used to do.
@@ -3425,7 +3427,10 @@ public:
                     // the per-frame work is output/scatter-bound (serial per frame);
                     // effects whose internal parallel_for already saturates cores
                     // see no gain.
-                    if (parEligible && !abort &&
+                    //
+                    // A frame RenderFrame already produced (then suspended at the gate)
+                    // is left to RenderFrame: a window would produce it a second time.
+                    if (parEligible && !abort && producedFrame != resumeFrame &&
                             origChangeCount == rowToRender->getChangeCount()) {
                         bool windowHasSnapshot = false;
                         if (FrameIsParallelSafe(resumeFrame, windowHasSnapshot)) {
