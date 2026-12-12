@@ -241,3 +241,42 @@ TEST_CASE("An auto sized controller shrinks when its models do", "[models][rewor
     CHECK(f.ctl->GetOutputCount() == 1);
     CHECK(f.ctl->GetChannels() == 510);
 }
+
+namespace {
+// A "Use Start Channel" single line of two strings of 10 RGB nodes whose second
+// string starts at `string2`.
+Model* WithIndivStrings(ShowFixture& f, const std::string& name, const std::string& string2) {
+    return f.Add("<model name=\"" + name + "\" DisplayAs=\"Single Line\" parm1=\"2\" parm2=\"10\" parm3=\"1\" StringType=\"RGB Nodes\" "
+                 "StartChannel=\"1\" Controller=\"\" Advanced=\"1\" String1=\"1\" String2=\"" + string2 + "\"/>");
+}
+} // namespace
+
+TEST_CASE("A string start channel relative to a No Controller model does not push it further each pass", "[models][rework]") {
+    ShowFixture f;
+    f.OnPort("A", "ws2811", 1, "", 10);
+    Model* n = f.OnPort("N", "ws2811", 0, "", 2, "", "No Controller");
+    WithIndivStrings(f, "U", "@N:1");
+    f.Rework();
+    CHECK(n->GetModelStartChannel() == "511");
+    for (int i = 0; i < 5; ++i) {
+        f.Rework();
+    }
+    CHECK(n->GetModelStartChannel() == "511");
+    CHECK(n->GetFirstChannel() == 510);
+}
+
+TEST_CASE("Taking a model off its controller does not make No Controller start channels climb", "[models][rework]") {
+    ShowFixture f;
+    f.OnPort("A", "ws2811", 1, "", 10);
+    Model* b = f.OnPort("B", "ws2811", 2, "", 2);
+    WithIndivStrings(f, "U", "@B:1");
+    f.Rework();
+    b->SetControllerName(NO_CONTROLLER, true);
+    f.Rework();
+    const std::string first = b->GetModelStartChannel();
+    CHECK(first == "511");
+    for (int i = 0; i < 5; ++i) {
+        f.Rework();
+    }
+    CHECK(b->GetModelStartChannel() == first);
+}
