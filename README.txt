@@ -136,12 +136,6 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -change (dkulp)              Check Sequence no longer warns about model groups that mix pixel models
                                  with DMX fountain, cold spark, flame, CO2 or smoke models, which are one
                                  pixel per head in a group
-    -change (dkulp)              DMX moving heads, floodlights and other DMX models with colour channels
-                                 are one pixel in model groups: pixel effects on the group set them as
-                                 on the model itself (colour, fixed channels, and 0 on pan, tilt and
-                                 the rest) instead of writing the colour's red into every channel.
-                                 The DMX effect on a group still writes every channel in the Per Model
-                                 styles, and Check Sequence no longer warns about these in mixed groups
     -bug (dkulp)                 A value-curve sub-buffer on a Per Model group effect now covers the same
                                  part of the group as the same fixed sub-buffer
     -bug (dkulp)                 DMX fixed (preset) channels above 255 were saved as the wrong channel

@@ -1066,7 +1066,6 @@ void PixelBufferClass::InitPerModelBuffers(const ModelGroup& model, int layer, i
         RenderBuffer* buf = new RenderBuffer(renderContext, this, m);
         buf->SetLayerIndex(layer);
         buf->SetFrameTimeInMs(timing);
-        Model::PerModelBuildScope perModel;
         m->InitGroupMemberNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
         if (m->GetGroupHeadCount() > 0) {
             buf->dmx_buffer = false;
@@ -1089,7 +1088,6 @@ void PixelBufferClass::InitPerModelBuffersDeep(const ModelGroup& model, int laye
         RenderBuffer* buf = new RenderBuffer(renderContext, this, m);
         buf->SetLayerIndex(layer);
         buf->SetFrameTimeInMs(timing);
-        Model::PerModelBuildScope perModel;
         m->InitGroupMemberNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
         if (m->GetGroupHeadCount() > 0) {
             buf->dmx_buffer = false;
@@ -2335,8 +2333,6 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
 
         inf->BufferOffsetX = 0;
         inf->BufferOffsetY = 0;
-        // held for the member buffers below too
-        Model::PerModelBuildScope perModel(StartsWith(type, "Per Model"));
         model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
         if (origNodeCount != 0 && (size_t)origNodeCount != inf->buffer.Nodes.size()) {
             inf->buffer.Nodes.clear();
@@ -3244,7 +3240,6 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
         // the same nodes SetLayerSettings built: a Per Model group's buffer is
         // its members' own nodes on a single line
         const bool perModel = StartsWith(type, "Per Model");
-        Model::PerModelBuildScope scope(perModel);
         model->InitRenderBufferNodes(perModel ? std::string("Single Line") : type, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger,
                                      perModel && EndsWith(type, "Deep"));
     }

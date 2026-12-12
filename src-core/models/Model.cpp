@@ -1951,26 +1951,6 @@ bool Model::IsDmxBufferStyle(const std::string& style) const {
     return IsDmxDisplayType(DisplayAs);
 }
 
-namespace {
-thread_local int perModelBuildDepth = 0;
-}
-
-Model::PerModelBuildScope::PerModelBuildScope(bool active) : _active(active) {
-    if (_active) {
-        ++perModelBuildDepth;
-    }
-}
-
-Model::PerModelBuildScope::~PerModelBuildScope() {
-    if (_active) {
-        --perModelBuildDepth;
-    }
-}
-
-bool Model::InPerModelBuild() {
-    return perModelBuildDepth > 0;
-}
-
 const std::string& Model::GetDmxEffectBufferStyle() const {
     static const std::string none;
     return none;

@@ -258,21 +258,6 @@ public:
     // themselves by nodes or strands, count heads instead. Such a member's own
     // Per Model buffer is a pixel buffer, not a DMX one.
     [[nodiscard]] virtual int GetGroupHeadCount() const { return 0; }
-    // Held while a group builds a Per Model buffer, where each member renders
-    // as if the effect were on it alone and the group's nodes must match the
-    // member's own node for node. A model whose group slot covers only some
-    // of its channels gives all of them here.
-    class PerModelBuildScope {
-    public:
-        explicit PerModelBuildScope(bool active = true);
-        ~PerModelBuildScope();
-        PerModelBuildScope(const PerModelBuildScope&) = delete;
-        PerModelBuildScope& operator=(const PerModelBuildScope&) = delete;
-
-    private:
-        bool _active;
-    };
-    [[nodiscard]] static bool InPerModelBuild();
     // Places the nodes from firstNode on in a render buffer of the given
     // style; InitRenderBufferNodes is a copy of the model's nodes followed by
     // this.
