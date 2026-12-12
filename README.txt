@@ -139,6 +139,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 DMX fixed (preset) channels above 255 were saved as the wrong channel
     -bug (dkulp)                 Check Sequence counted its DMX fountain, cold spark and flame warnings but
                                  left them out of the report
+    -bug (dkulp)                 Automation layout and frame pictures of a long, flat layout (a row of lights
+                                 seen from the front) came out as an empty sliver
     -bug (derwin12)              Windows - sequence packages whose folder names end in a space can be imported
     -change (dkulp)              DMX Flame, Cold Spark and CO2 Jet: pixel effects (Per Head, model
                                  groups) no longer fire them unless the model's new Allow Pixel

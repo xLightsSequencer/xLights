@@ -562,6 +562,30 @@ glm::mat3 TiltMatrix(float degrees) {
 }
 } // namespace
 
+void DmxLightBar::AppendPreviewReach(std::vector<glm::vec3>& local) const {
+    if (beam_ability->GetBeamLength() <= 0.0f) {
+        return;
+    }
+    // As DrawModel draws the beams: in the fixture's real proportions.
+    const float sx = std::max(0.0001f, std::abs(screenLocation.GetScaleX()));
+    const float sy = std::max(0.0001f, std::abs(screenLocation.GetScaleY()));
+    const float sz = std::max(0.0001f, std::abs(screenLocation.GetScaleZ()));
+    const float length = beam_ability->GetBeamLength() * std::max(sx, sy);
+    const float lensZ = 0.01f * std::max(sx, sy) / sz;
+    const float half = HasTilt() || HasCellTilt() ? std::min(180.0f, (float)_tiltRange / 2.0f) : 0.0f;
+    for (float deg = -half;; deg = std::min(half, deg + 15.0f)) {
+        const glm::vec3 r = TiltMatrix(deg) * glm::vec3(0.0f, 0.0f, length);
+        for (float x : { -0.5f, 0.5f }) {
+            for (float y : { -0.5f, 0.5f }) {
+                local.emplace_back(x, y + r.y / sy, lensZ + r.z / sz);
+            }
+        }
+        if (deg >= half) {
+            break;
+        }
+    }
+}
+
 bool DmxLightBar::GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const {
     if (index != 0 || !HasTilt()) {
         return false;

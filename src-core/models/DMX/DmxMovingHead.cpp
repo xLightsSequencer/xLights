@@ -649,6 +649,28 @@ static inline void AddVertex(xlVertexColorAccumulator& va, const dmxPoint3& poin
     va.AddVertex(point.x, point.y, point.z, c);
 }
 
+// The beam can point anywhere: its length (as the preview draws it) every way
+// from where it starts.
+static void AppendBeamSphere(std::vector<glm::vec3>& local, float length, const glm::vec3& from)
+{
+    if (length <= 0.0f) {
+        return;
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        for (float sign : { -1.0f, 1.0f }) {
+            glm::vec3 p = from;
+            p[axis] += sign * length;
+            local.push_back(p);
+        }
+    }
+}
+
+void DmxMovingHead::AppendPreviewReach(std::vector<glm::vec3>& local) const
+{
+    // As DrawModel sizes it (the bar styles draw it twice as long at half scale).
+    AppendBeamSphere(local, beam_ability->GetBeamLength() / 2.0f, glm::vec3(0.0f));
+}
+
 void DmxMovingHead::Draw3DBeam(xlVertexColorAccumulator* tvac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, float beam_angle, float softness, const DmxBeamRenderer::BeamLook& look)
 {
     auto dark = [](const xlColor& c) { return c.red == 0 && c.green == 0 && c.blue == 0; };

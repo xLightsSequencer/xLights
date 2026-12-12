@@ -71,6 +71,8 @@ class DmxMovingHeadAdv : public DmxMovingHeadComm
 
     protected:
         virtual void InitModel() override;
+        // The beam can point anywhere: its length every way.
+        void AppendPreviewReach(std::vector<glm::vec3>& local) const override;
 
         void DrawModel(IModelPreview* preview, xlGraphicsContext *ctx, xlGraphicsProgram *sprogram, xlGraphicsProgram *tprogram, bool active, const xlColor *c);
 

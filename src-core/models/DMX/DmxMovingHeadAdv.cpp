@@ -706,6 +706,31 @@ void DmxMovingHeadAdv::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx,
     });
 }
 
+// The beam can point anywhere: its length (as the preview draws it) every way
+// from where it starts.
+static void AppendBeamSphere(std::vector<glm::vec3>& local, float length, const glm::vec3& from)
+{
+    if (length <= 0.0f) {
+        return;
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        for (float sign : { -1.0f, 1.0f }) {
+            glm::vec3 p = from;
+            p[axis] += sign * length;
+            local.push_back(p);
+        }
+    }
+}
+
+void DmxMovingHeadAdv::AppendPreviewReach(std::vector<glm::vec3>& local) const
+{
+    // As DrawModel sizes it.
+    const float scw = screenLocation.GetRenderWi() * screenLocation.GetScaleX();
+    const float sch = screenLocation.GetRenderHt() * screenLocation.GetScaleY();
+    const float scd = screenLocation.GetRenderDp() * screenLocation.GetScaleZ();
+    AppendBeamSphere(local, beam_ability->GetBeamLength() * std::max(scw, std::max(sch, scd)), glm::vec3(0.0f, beam_ability->GetBeamYOffset(), 0.0f));
+}
+
 void DmxMovingHeadAdv::Draw3DBeam(xlVertexColorAccumulator* tvac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, float beam_angle, float softness, float beam_offset, const DmxBeamRenderer::BeamLook& look)
 {
     auto dark = [](const xlColor& c) { return c.red == 0 && c.green == 0 && c.blue == 0; };

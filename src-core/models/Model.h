@@ -469,6 +469,10 @@ public:
     virtual void AdvancePreviewState(IModelPreview* preview) {}
     // Names of the moving parts other models can follow.
     [[nodiscard]] virtual std::vector<std::string> GetMotionParts() const { return {}; }
+    // World points the 3D preview draws beyond the model's lights (a
+    // fixture's body, the reach of its beams), so a picture framed on the
+    // layout keeps them in. Placed as of the last PrepareToDraw.
+    virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const {}
     // World-space transform taking the part from its rest pose to where it
     // is in the preview named `preview` (moving parts with a travel time are
     // somewhere different in each preview); "" for no particular preview.

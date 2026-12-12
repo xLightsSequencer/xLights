@@ -118,6 +118,24 @@ void DmxFloodlight::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsConte
     }
 }
 
+void DmxFloodlight::AppendPreviewReach(std::vector<glm::vec3>& local) const
+{
+    // As DisplayModelOnWindow sizes it; an area flood's reaches half as far.
+    const float min_size = std::min(screenLocation.GetMWidth(), screenLocation.GetMHeight());
+    float length = beam_ability->GetBeamLength() * min_size;
+    if (GetDisplayAs() == DisplayAsType::DmxFloodArea) {
+        length /= 2.0f;
+    }
+    if (length <= 0.0f) {
+        return;
+    }
+    for (float x : { -0.5f, 0.5f }) {
+        for (float y : { -0.5f, 0.5f }) {
+            local.emplace_back(x, y, length);
+        }
+    }
+}
+
 void DmxFloodlight::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)
 {
     if (!IsActive() && preview->IsNoCurrentModel()) {

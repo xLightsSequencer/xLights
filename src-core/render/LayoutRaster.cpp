@@ -245,6 +245,9 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         std::vector<std::tuple<float, float, float, uint32_t>> pts; // x, y, z, node
     };
     std::vector<WorldModel> world;
+    // In 3D, what the models draw beyond their lights (bodies, beams) is
+    // framed too, but isn't part of their light boxes.
+    std::vector<glm::vec3> extent;
     float minX = kBig, minY = kBig, minZ = kBig, maxX = -kBig, maxY = -kBig, maxZ = -kBig;
     for (Model* m : chosen) {
         WorldModel wm{ m, {} };
@@ -267,6 +270,9 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
                     wm.pts.emplace_back(sx, sy, sz, n);
                 }
             }
+            if (is3d && !wm.pts.empty()) {
+                m->GetPreviewExtent(extent);
+            }
         }
         for (const auto& [x, y, z, n] : wm.pts) {
             minX = std::min(minX, x), maxX = std::max(maxX, x);
@@ -280,6 +286,11 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         return;
     }
     _minX = minX, _minY = minY, _maxX = maxX, _maxY = maxY;
+    for (const glm::vec3& p : extent) {
+        minX = std::min(minX, p.x), maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y), maxY = std::max(maxY, p.y);
+        minZ = std::min(minZ, p.z), maxZ = std::max(maxZ, p.z);
+    }
 
     // Project.
     glm::mat4 viewProj(1.0f);
@@ -324,6 +335,16 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
             raw[i].push_back(s);
         }
     }
+    for (const glm::vec3& p : extent) {
+        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
+        if (clip.w <= 0.0f) {
+            continue;
+        }
+        const float x = clip.x / clip.w;
+        const float y = clip.y / clip.w;
+        rx0 = std::min(rx0, x), rx1 = std::max(rx1, x);
+        ry0 = std::min(ry0, y), ry1 = std::max(ry1, y);
+    }
     if (keepFraming) {
         rx0 = -1, rx1 = 1, ry0 = -1, ry1 = 1;
     } else if (rx0 > rx1) {
@@ -334,20 +355,27 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
     const float spanY = std::max(ry1 - ry0, keepFraming ? 2.0f : (is3d ? 1e-4f : 1.0f));
 
     _width = std::clamp(o.width > 0 ? o.width : 800, 16, kMaxSide);
+    const int margin = keepFraming ? 0 : std::max(8, o.pointSize / 2 + 2); // room for the largest dot
+    // With no height asked for, the width sets the scale and the height
+    // follows, margins included: a long, flat layout (a row of lights seen
+    // from the front) is a thin picture, not a squashed one.
+    bool heightFromWidth = false;
     if (o.height > 0) {
         _height = o.height;
     } else if (keepFraming) {
         _height = (int)std::lround(_width * (float)std::max(1, o.cameraAspectH) / (float)std::max(1, o.cameraAspectW));
     } else {
-        _height = (int)std::lround(_width * (spanY / spanX));
+        _height = (int)std::ceil((_width - 2.0f * margin) * (spanY / spanX)) + 2 * margin;
+        heightFromWidth = _height <= kMaxSide;
     }
     _height = std::clamp(_height, 16, kMaxSide);
 
-    const int margin = keepFraming ? 0 : std::max(8, o.pointSize / 2 + 2); // room for the largest dot
     float scaleX, scaleY;
     if (keepFraming) {
         scaleX = _width / spanX;  // the camera's framing fills the picture
         scaleY = _height / spanY;
+    } else if (heightFromWidth) {
+        scaleX = scaleY = (_width - 2.0f * margin) / spanX;
     } else {
         scaleX = scaleY = std::min((_width - 2.0f * margin) / spanX, (_height - 2.0f * margin) / spanY);
     }

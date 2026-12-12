@@ -107,6 +107,7 @@ protected:
     xlTexture *createTexture(const xlImage &image, bool pvt, const std::string &n);
     void setPointSize(float ps, bool smoothPoints);
 
+    // False only when the pipeline could not be built (the draw must be skipped).
     bool setPipelineState(const std::string &name, const char *vShader, const char *fShader);
 
     bool blending = false;

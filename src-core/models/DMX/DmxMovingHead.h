@@ -49,6 +49,8 @@ class DmxMovingHead : public DmxMovingHeadComm
         void Accept(BaseObjectVisitor &visitor) const override { return visitor.Visit(*this); }
 
     protected:
+        // The beam can point anywhere: its length every way.
+        void AppendPreviewReach(std::vector<glm::vec3>& local) const override;
         void Draw3DDMXBaseLeft(xlVertexColorAccumulator &va, const xlColor& c, float pan_angle);
         void Draw3DDMXBaseRight(xlVertexColorAccumulator &va, const xlColor& c, float pan_angle);
         void Draw3DDMXHead(xlVertexColorAccumulator &va, const xlColor& c, float pan_angle, float combinedAngle);

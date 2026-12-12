@@ -77,9 +77,15 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
 
         using Model::GetPartMotion;
         [[nodiscard]] bool GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
+        // The model's box, and what AppendPreviewReach adds.
+        void GetPreviewExtent(std::vector<glm::vec3>& points) const override;
 
     protected:
         virtual void InitModel() override;
+
+        // Points in the model's own drawing coordinates (before its screen
+        // location) that its beams reach at rest, or wherever they can point.
+        virtual void AppendPreviewReach(std::vector<glm::vec3>& local) const {}
 
         // Motion of moving part `index` (an entry of GetMotionParts()) in
         // model-local coordinates, where it is in the preview named `preview`.

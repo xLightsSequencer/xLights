@@ -113,6 +113,30 @@ void DmxModel::InitModel()
     SetBufferSize(1, _dmxChannelCount);
 }
 
+void DmxModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
+{
+    const ModelScreenLocation& loc = GetModelScreenLocation();
+    const float w = loc.GetRenderWi() / 2.0f;
+    const float h = loc.GetRenderHt() / 2.0f;
+    const float d = loc.GetRenderDp() / 2.0f;
+    std::vector<glm::vec3> local;
+    for (float x : { -w, w }) {
+        for (float y : { -h, h }) {
+            for (float z : { -d, d }) {
+                local.emplace_back(x, y, z);
+            }
+        }
+    }
+    AppendPreviewReach(local);
+    for (const glm::vec3& p : local) {
+        float x = p.x;
+        float y = p.y;
+        float z = p.z;
+        loc.TranslatePoint(x, y, z);
+        points.emplace_back(x, y, z);
+    }
+}
+
 bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const
 {
     const std::vector<std::string> parts = GetMotionParts();

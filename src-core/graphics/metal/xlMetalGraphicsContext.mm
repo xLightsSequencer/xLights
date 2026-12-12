@@ -2055,9 +2055,9 @@ bool xlMetalGraphicsContext::setPipelineState(const std::string &name, const cha
         lastPipeline = name;
         lastPipelineBlend = blending;
         lastAccumulator = nullptr;
-        return true;
     }
-    return false;
+    // Bound now, or already: the draw can go ahead.
+    return true;
 }
 
 

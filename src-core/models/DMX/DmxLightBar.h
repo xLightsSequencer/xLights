@@ -193,6 +193,8 @@ public:
 protected:
     void InitModel() override;
     bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
+    // Out of the front, and across the tilt range when it tilts.
+    void AppendPreviewReach(std::vector<glm::vec3>& local) const override;
 
 private:
     void ChannelMapChanged();
