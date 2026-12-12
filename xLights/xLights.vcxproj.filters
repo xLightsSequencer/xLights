@@ -1434,6 +1434,9 @@
     <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadAdv.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadComm.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\utils\SpecialOptions.cpp" />
     <ClCompile Include="..\src-ui-wx\model\EditSubmodelAliasesDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\effectpanels\MovingHeadPanels\MovingHeadDimmerPanel.cpp">

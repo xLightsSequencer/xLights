@@ -535,6 +535,10 @@ OutputManager::ChannelRanges xLightsShowContext::SFXOutputBlockedChannels() cons
         const auto* e = dynamic_cast<const DmxEmitter*>(m);
         if (e != nullptr && e->IsFireMachine()) {
             ranges.emplace_back((int32_t)e->GetFirstChannel(), (int32_t)e->ComputeChannelCount());
+            // An arm channel at its own address is outside the model's range.
+            if (const int arm = e->GetArmAddressChannel(); arm >= 0) {
+                ranges.emplace_back((int32_t)arm, 1);
+            }
         }
     }
     return ranges;

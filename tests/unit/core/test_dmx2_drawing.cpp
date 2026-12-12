@@ -30,6 +30,8 @@
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
+#include "render/LayoutRaster.h"
+#include "render/SequenceData.h"
 
 #include "support/TempDir.h"
 #include "test_dmx2_support.h"
@@ -224,6 +226,47 @@ TEST_CASE("Moving head pan is slew limited between frames", "[dmx2]") {
     SetPan16(mh, 16384);
     DrawEffect(mh, p5);
     CHECK(BeamDirection(p5.TransAcc()) == Approx(90.0f).margin(0.5));
+}
+
+TEST_CASE("Moving head pictures far apart show the pan where playing would", "[dmx2]") {
+    Show s;
+    auto* mh = AddHead(s, "", "<PanMotor ChannelCoarse=\"1\" ChannelFine=\"2\" RangeOfMotion=\"360\" MinLimit=\"-360\" MaxLimit=\"360\" SlewLimit=\"100\"/><TiltMotor ChannelCoarse=\"3\"/>");
+    // Long enough to swing across its whole range at 100 degrees a second.
+    CHECK(mh->GetPreviewMemoryMs() == 3600);
+    SequenceData data;
+    data.init(16, 80, 25); // 2 s
+    for (unsigned int f = 0; f < 80; ++f) {
+        data[f][3] = 255; // red, so the beam shows
+        if (f >= 40) data[f][0] = 64; // pan to 90 degrees from 1 s
+    }
+    auto picture = [&](const std::string& name, int frame, int lastFrame, bool step) {
+        if (step) {
+            StepPreviewFrames(*mh, data, frame, lastFrame, [&](uint32_t ms) {
+                FakePreview q;
+                q.name = name;
+                q.frameTime = ms;
+                mh->AdvancePreviewState(&q);
+            });
+        } else {
+            ModelFrameColours(*mh, data, frame);
+        }
+        FakePreview p;
+        p.name = name;
+        p.frameTime = (uint32_t)frame * 25;
+        DrawEffect(mh, p);
+        return BeamDirection(p.TransAcc());
+    };
+    // A picture at 0 and one 600 ms into the swing: too far apart for the
+    // preview to follow, so on its own the head is already there.
+    picture("jump", 0, -1, false);
+    CHECK(picture("jump", 64, 0, false) == Approx(90.0f).margin(0.5));
+    float played = 0.0f;
+    for (int f = 0; f <= 64; ++f) {
+        played = picture("played", f, f - 1, false);
+    }
+    CHECK(played == Approx(62.5f).margin(0.5));
+    picture("stepped", 0, -1, true);
+    CHECK(picture("stepped", 64, 0, true) == Approx(played).margin(0.01));
 }
 
 TEST_CASE("Moving head slew state is kept per preview", "[dmx2]") {

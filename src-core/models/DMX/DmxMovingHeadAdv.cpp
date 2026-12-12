@@ -442,6 +442,19 @@ std::list<std::string> DmxMovingHeadAdv::CheckModelSettings()
     return res;
 }
 
+void DmxMovingHeadAdv::TargetPanTilt(float& pan, float& tilt) const {
+    pan = 0.0f;
+    if (pan_motor->GetChannelCoarse() > 0) {
+        pan = pan_motor->GetPosition(GetChannelValue(pan_motor->GetChannelCoarse() - 1, pan_motor->GetChannelFine() - 1));
+    }
+    pan += pan_motor->GetOrientZero();
+    tilt = 0.0f;
+    if (tilt_motor->GetChannelCoarse() > 0) {
+        tilt = tilt_motor->GetPosition(GetChannelValue(tilt_motor->GetChannelCoarse() - 1, tilt_motor->GetChannelFine() - 1));
+    }
+    tilt += tilt_motor->GetOrientZero();
+}
+
 void DmxMovingHeadAdv::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool active, const xlColor* c)
 {
     // crash protection
@@ -480,86 +493,23 @@ void DmxMovingHeadAdv::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx,
     }
 
     // retrieve the model state
-    float old_pan_angle = 0.0f;
-    float old_tilt_angle = 0.0f;
-    uint32_t old_ms = 0;
-
     PanTiltState &st = panTiltStates[preview->getName()];
+    float pan_angle = pan_motor->GetOrientZero();
+    float tilt_angle = tilt_motor->GetOrientZero();
     if (active) {
-        old_ms = st.ms;
-        old_pan_angle = st.pan_angle;
-        old_tilt_angle = st.tilt_angle;
+        TargetPanTilt(pan_angle, tilt_angle);
     }
-
-    float pan_angle = 0;
-    if (pan_motor->GetChannelCoarse() > 0 && active) {
-        pan_angle = pan_motor->GetPosition(GetChannelValue(pan_motor->GetChannelCoarse() - 1, pan_motor->GetChannelFine() - 1));
-    }
-    pan_angle += pan_motor->GetOrientZero();
-
-    float tilt_angle = 0;
-    if (tilt_motor->GetChannelCoarse() > 0 && active) {
-        tilt_angle = tilt_motor->GetPosition(GetChannelValue(tilt_motor->GetChannelCoarse() - 1, tilt_motor->GetChannelFine() - 1));
-    }
-    tilt_angle += tilt_motor->GetOrientZero();
 
     uint32_t ms = preview->getCurrentFrameTime();
-    uint32_t time_delta = 0;
-    if (ms > old_ms) {
-        time_delta = ms - old_ms;
-    } else if (ms == old_ms && active) {
-        pan_angle = old_pan_angle;
-        tilt_angle = old_tilt_angle;
+    uint32_t time_delta = FrameDelta(st, ms);
+    if (ms == st.ms && active) {
+        pan_angle = st.pan_angle;
+        tilt_angle = st.tilt_angle;
     }
-    if (time_delta > 500) {
-        // more than 1/2 second off, assume a jump of some sort
-        time_delta = 0;
+    if (active) {
+        SlewPanTilt(st, time_delta, pan_angle, tilt_angle);
     }
-
-    if (time_delta != 0 && active) {
-        // pan slew limiting
-        float pan_slew_rate = pan_motor->GetSlewLimit();
-        bool pan_speed_scaled = false;
-        if (pan_motor->GetSpeedChannel() > 0 && pan_motor->GetSpeedChannel() <= (int)NodeCount) {
-            pan_slew_rate *= (float)GetChannelValue(pan_motor->GetSpeedChannel() - 1, false) / 255.0f;
-            pan_speed_scaled = true;
-        }
-        // a speed channel scaling the rate to 0 means "don't move" (the fixture's
-        // speed channel is at 0), not "unlimited" -- only a SlewLimit of 0 with no
-        // speed channel configured means unlimited/instant movement.
-        if (pan_slew_rate > 0.0f || pan_speed_scaled) {
-            float slew_limit = pan_slew_rate * (float)time_delta / 1000.0f;
-            float pan_delta = pan_angle - old_pan_angle;
-            if (std::abs(pan_delta) > slew_limit) {
-                if (pan_delta < 0) {
-                    slew_limit *= -1.0f;
-                }
-                pan_angle = old_pan_angle + slew_limit;
-            }
-        }
-    }
-
     float pan_angle_raw = pan_angle;
-
-    if (time_delta != 0 && active) {
-        // tilt slew limiting
-        float tilt_slew_rate = tilt_motor->GetSlewLimit();
-        bool tilt_speed_scaled = false;
-        if (tilt_motor->GetSpeedChannel() > 0 && tilt_motor->GetSpeedChannel() <= (int)NodeCount) {
-            tilt_slew_rate *= (float)GetChannelValue(tilt_motor->GetSpeedChannel() - 1, false) / 255.0f;
-            tilt_speed_scaled = true;
-        }
-        if (tilt_slew_rate > 0.0f || tilt_speed_scaled) {
-            float slew_limit = tilt_slew_rate * (float)time_delta / 1000.0f;
-            float tilt_delta = tilt_angle - old_tilt_angle;
-            if (std::abs(tilt_delta) > slew_limit) {
-                if (tilt_delta < 0) {
-                    slew_limit *= -1.0f;
-                }
-                tilt_angle = old_tilt_angle + slew_limit;
-            }
-        }
-    }
 
     // Determine if we need to flip the beam
     int tilt_pos = (int)(RenderBuffer::cos(ToRadians(tilt_angle)));

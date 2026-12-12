@@ -211,7 +211,7 @@ DmxEmitter::HeadState DmxFlame::ReadHeadState(int head, const ChannelSource& val
         hs.target = value(GetFireChannel(head)) >= 128 ? 1.0f : 0.0f;
     }
     if (_hasSafety) {
-        int v = value(GetSafetyChannel(head));
+        int v = ArmValue(head, value);
         hs.enabled = v >= _safetyMin && v <= _safetyMax;
     }
     return hs;

@@ -1,6 +1,7 @@
 // Servo and pneumatic drives: travel time in the preview, the "Per Servo"
 // buffer nodes, saving the settings and the Check Sequence rules.
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -440,6 +441,10 @@ TEST_CASE("Check Sequence reports servo timing from the rendered output", "[dmx]
     auto* b = As<DmxServo3d>(show.Add("<model name=\"PopB\" DisplayAs=\"DmxServo3d\" StartChannel=\"12\" StringType=\"Single Color White\" "
                                       "DmxChannelCount=\"1\" NumServos=\"1\" Bits16=\"0\"><Servo1 Channel=\"1\" Drive=\"Pneumatic\" "
                                       "ExtendTime=\"400\" AirSupply=\"Shed\"/></model>"));
+    // A skull whose jaw is a cylinder.
+    show.Add("<model name=\"Bones\" DisplayAs=\"DmxSkull\" StartChannel=\"13\" StringType=\"Single Color White\" DmxChannelCount=\"1\" "
+             "Bits16=\"0\" HasJaw=\"1\" HasPan=\"0\" HasTilt=\"0\" HasNod=\"0\" HasEyeUD=\"0\" HasEyeLR=\"0\" HasColor=\"0\">"
+             "<JawServo Channel=\"1\" Drive=\"Pneumatic\" ExtendTime=\"400\"/></model>");
     REQUIRE(a->GetFirstChannel() == 10);
     REQUIRE(b->GetFirstChannel() == 11);
 
@@ -450,8 +455,9 @@ TEST_CASE("Check Sequence reports servo timing from the rendered output", "[dmx]
         data[f][10] = 255;
         data[f][11] = 255;
     }
-    for (unsigned int f = 200; f < 250; ++f) { // A out at the end
+    for (unsigned int f = 200; f < 250; ++f) { // A and the jaw out at the end
         data[f][10] = 255;
+        data[f][12] = 255;
     }
     CheckSequenceReport report;
     for (const auto& sec : CheckSequenceReport::REPORT_SECTIONS) {
@@ -468,7 +474,8 @@ TEST_CASE("Check Sequence reports servo timing from the rendered output", "[dmx]
             }
         }
     }
-    REQUIRE(msgs.size() == 2);
-    CHECK(msgs[0].find("'PopA' servo 1: the cylinder is left extended") != std::string::npos);
-    CHECK(msgs[1].find("Air supply 'Shed': up to 2 cylinders move at once but it can feed 1") != std::string::npos);
+    REQUIRE(msgs.size() == 3);
+    CHECK(std::count_if(msgs.begin(), msgs.end(), [](const std::string& m) { return m.find("'PopA' servo 1: the cylinder is left extended") != std::string::npos; }) == 1);
+    CHECK(std::count_if(msgs.begin(), msgs.end(), [](const std::string& m) { return m.find("Skull model 'Bones' jaw servo: the cylinder is left extended") != std::string::npos; }) == 1);
+    CHECK(std::count_if(msgs.begin(), msgs.end(), [](const std::string& m) { return m.find("Air supply 'Shed': up to 2 cylinders move at once but it can feed 1") != std::string::npos; }) == 1);
 }

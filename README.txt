@@ -107,12 +107,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and retract times, and servos can have a travel time, both shown in the
                                  preview; Check Sequence warns about cylinders sent back mid-stroke,
                                  servos asked to move too fast, too many cylinders moving on one air
-                                 supply and cylinders left extended at the end
+                                 supply and cylinders left extended at the end; DMX Skull servos get
+                                 the same drives, travel times and checks
     -enh (dkulp)                 DMX Snow Machine and Bubble Machine models (Experimental): output and
                                  fan channels (the fan held, following the output, or left to the DMX
                                  effect), RGB lights on bubble machines, a preview of flakes that drift
                                  down and bubbles that sink, wander and pop, and Check Sequence warnings
-                                 for running with too little fan or too long
+                                 for running with too little fan or too long; bubble-haze machines get
+                                 a haze channel that fills the bubbles with fog, with a warm-up check
     -enh (dkulp)                 DMX Light Bar model, added from the Add DMX menu as LED Bar, Blinder or
                                  Strobe Bar: a grid of cells that each repeat the same channels (red,
                                  green, blue, white, amber, UV, cell dimmer, cell strobe), with master
@@ -132,7 +134,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the whole sequence by default (or follows the fire, or is left to the
                                  DMX effect)
     -enh (dkulp)                 DMX Flame and Cold Spark: one safety / arm channel shared by every
-                                 head; Cold Spark On/Off fire mode, ignition delay and Check Sequence
+                                 head, among the model's channels or at its own address (a separate
+                                 safety box); Cold Spark On/Off fire mode, ignition delay and Check Sequence
                                  limits for the shortest trigger, longest firing and time between
                                  shots; Flame limit for every head burning at once
     -enh (dkulp)                 Enable SFX Output (Preferences > Output; the Layout editor's output
@@ -144,7 +147,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  toward their tips, and flames burn yellow-orange so crossing flames
                                  keep their shape instead of turning white
     -bug (dkulp)                 Automation pictures and clips with frames far apart show DMX fountains,
-                                 flames and other effect machines as they look while playing
+                                 flames and other effect machines, and moving heads' pan and tilt, as
+                                 they look while playing
     -enh (scott)                 Batch render flags sequences with missing referenced files or
                                  relocated media as they render, shown in a new Issues column in
                                  the render progress window

@@ -9,6 +9,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -493,4 +494,131 @@ TEST_CASE("The bubble preview draws rings, tinted by the lights", "[dmx][bubble]
     CHECK(red > blue * 3 / 2);
     auto off = draw(0, 255);
     CHECK(off->TransAcc().v.empty());
+}
+
+TEST_CASE("Bubble-haze machines: the haze channel", "[dmx][bubble][render]") {
+    dmx2::Show show;
+    auto* b = dmx2::As<DmxBubble>(show.Add(dmx2::Dmx("DmxBubble", "EmitterHeads=\"2\" EmitterFan=\"1\" BubbleHaze=\"1\"")));
+    // Output, fan, haze per machine.
+    CHECK(b->ComputeChannelCount() == 6);
+    CHECK(b->GetHazeChannel(0) == 2);
+    CHECK(b->GetHazeChannel(1) == 5);
+    const auto names = b->GenerateNodeNames();
+    REQUIRE(names.size() >= 3);
+    CHECK(names[2] == "Machine 1 Haze");
+    b->SetHasHaze(false);
+    CHECK(b->ComputeChannelCount() == 4);
+    CHECK(b->GetHazeChannel(0) == -1);
+
+    // Per Head: the haze is left to the DMX effect unless pixel effects may drive it.
+    auto run = [](const std::string& attrs) {
+        renderhelp::ShowSpec s;
+        s.models = Mdl("B", "DmxBubble", 1, "EmitterHeads=\"2\" BubbleHaze=\"1\" " + attrs);
+        s.modelElements = { "B" };
+        s.durationMs = 1500;
+        s.effects = { renderhelp::Eff("B", 0, "On", 0, 1000, renderhelp::Pal("#808080"), "B_CHOICE_BufferStyle=Per Head") };
+        return renderhelp::Render(s);
+    };
+    auto r = run("");
+    REQUIRE(r.rendered);
+    CHECK(r.at(kFrame, 0) == 128);
+    CHECK(r.at(kFrame, 1) == 0);
+    CHECK(r.at(kFrame, 3) == 0);
+    r = run("BubbleHazePixels=\"1\"");
+    REQUIRE(r.rendered);
+    CHECK(r.at(kFrame, 0) == 128);
+    CHECK(r.at(kFrame, 1) == 255);
+    CHECK(r.at(kFrame, 3) == 255);
+    CHECK(r.at(r.frames - 1, 1) == 0);
+}
+
+TEST_CASE("Bubble-haze machines: haze before the heater has warmed up is reported", "[dmx][bubble][check]") {
+    dmx2::Show show;
+    auto* b = dmx2::As<DmxBubble>(show.Add(dmx2::Dmx("DmxBubble", "EmitterHeads=\"1\" BubbleHaze=\"1\" BubbleHazeWarmUp=\"60\"")));
+    REQUIRE(b->GetHazeChannel(0) == 1);
+    Channels early(120, 2);
+    early.Set(0, 255, 0, 120000);
+    early.Set(1, 200, 10000, 20000);
+    early.Set(1, 200, 30000, 40000);
+    auto issues = early.Check(b);
+    INFO(All(issues));
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].message.find("Haze Warm-Up") != std::string::npos);
+    CHECK(issues[0].timeMs == 10000);
+    // Haze only after the warm-up is fine.
+    Channels late(120, 2);
+    late.Set(0, 255, 0, 120000);
+    late.Set(1, 200, 70000, 80000);
+    CHECK(late.Check(b).empty());
+    // 0 turns the check off.
+    b->SetHazeWarmUpS(0);
+    CHECK(early.Check(b).empty());
+}
+
+TEST_CASE("Bubble-haze settings save and load", "[dmx][bubble][xml]") {
+    dmx2::Show show;
+    auto* b = dmx2::As<DmxBubble>(show.Add(dmx2::Dmx("DmxBubble", "EmitterHeads=\"1\"")));
+    CHECK(Serialize(b).find("BubbleHaze") == std::string::npos);
+    b->SetHasHaze(true);
+    b->SetHazeFromPixels(true);
+    b->SetHazeWarmUpS(90);
+    auto* back = dmx2::As<DmxBubble>(show.Add(Serialize(b)));
+    CHECK(back->HasHaze());
+    CHECK(back->GetHazeFromPixels());
+    CHECK(back->GetHazeWarmUpS() == 90);
+    CHECK(back->ComputeChannelCount() == 2);
+}
+
+TEST_CASE("A hazy bubble lets its fog out where it pops", "[dmx][bubble][preview]") {
+    const Vec3 dir = EmitterPhysics::AimDirection(55.0f, 0.0f);
+    const auto r = R7(0.5f);
+    const float life = 2.0f + 8.0f * std::pow(0.5f, 1.5f);
+    auto wisp = [&](float t) { return DmxBubble::WispAt(dir, 3.0f, 0.0f, 100.0f, 4.0f, 1.0f, t, r); };
+    CHECK_FALSE(wisp(life - 0.1f).alive);
+    const auto popped = DmxBubble::BubbleAt(dir, 3.0f, 0.0f, 100.0f, 4.0f, 1.0f, life - 0.001f, r);
+    const auto w0 = wisp(life + 0.001f);
+    REQUIRE(w0.alive);
+    CHECK(w0.fade == Approx(1.0f).margin(0.01f));
+    CHECK(w0.center.x == Approx(popped.center.x).margin(1e-3));
+    CHECK(w0.center.y == Approx(popped.center.y).margin(1e-2));
+    const auto w1 = wisp(life + DmxBubble::kWispS * 0.5f);
+    REQUIRE(w1.alive);
+    CHECK(w1.fade == Approx(0.5f).margin(0.01f));
+    CHECK(w1.radius > w0.radius * 1.5f);
+    CHECK(w1.center.y > w0.center.y);
+    CHECK_FALSE(wisp(life + DmxBubble::kWispS).alive);
+    // One that popped on the ground lets nothing out in the air.
+    CHECK_FALSE(DmxBubble::WispAt(EmitterPhysics::AimDirection(85.0f, 0.0f), 3.0f, 0.0f, 0.05f, 4.0f, 1.0f, 3.0f, R7(0.99f)).alive);
+}
+
+TEST_CASE("The bubble preview fills hazy bubbles with fog", "[dmx][bubble][preview]") {
+    dmx2::Show show;
+    auto* b = dmx2::As<DmxBubble>(show.Add(dmx2::Dmx("DmxBubble", "EmitterHeads=\"1\" EmitterResponse=\"0\" BubbleHaze=\"1\"")));
+    auto fogVerts = [&](uint8_t haze) {
+        dmx2::ClearChans(b);
+        dmx2::Chan(b, 1, 255);
+        dmx2::Chan(b, 2, haze);
+        static int n = 0;
+        dmx2::FakePreview p;
+        p.name = "Haze " + std::to_string(++n);
+        p.frameTime = 20000;
+        dmx2::DrawEffect(b, p);
+        // Fog is the unlit bubble colour lifted toward white, with no rainbow.
+        // Inside a bubble it is thicker in the middle (alpha 0.55 of full)
+        // than any wisp a popped one leaves (0.4 at most).
+        int fog = 0, filled = 0;
+        for (const auto& v : p.TransAcc().v) {
+            if (v.c.red == 208 && v.c.green == 210 && v.c.blue == 215) {
+                ++fog;
+                if (v.c.alpha >= 130) ++filled;
+            }
+        }
+        return std::make_tuple(fog, filled, (int)p.TransAcc().v.size());
+    };
+    const auto clear = fogVerts(0);
+    const auto hazy = fogVerts(255);
+    CHECK(std::get<0>(clear) == 0);
+    CHECK(std::get<0>(hazy) > 1000);
+    CHECK(std::get<1>(hazy) > 100);
+    CHECK(std::get<2>(hazy) > std::get<2>(clear));
 }

@@ -80,7 +80,8 @@ float Hash01(uint32_t a, int64_t b, uint32_t c);
 
 // The axes a head's history tracks, each slewing at its own rate.
 // kAxisFan: a snow or bubble machine's fan, 0..1 (1 for machines without one).
-enum EmitterAxis { kAxisHeight = 0, kAxisPan = 1, kAxisTilt = 2, kAxisFan = 3, kEmitterAxes = 4 };
+// kAxisAux: a second output some machines have (a bubble machine's haze), 0..1.
+enum EmitterAxis { kAxisHeight = 0, kAxisPan = 1, kAxisTilt = 2, kAxisFan = 3, kAxisAux = 4, kEmitterAxes = 5 };
 using EmitterAxes = std::array<float, kEmitterAxes>;
 
 // What one head was doing from frame time `ms` until the next frame.

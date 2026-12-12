@@ -225,6 +225,7 @@ namespace XmlNodeKeys {
     constexpr auto EmitterAllowPixelFireAttribute = "EmitterAllowPixelFire";
     constexpr auto EmitterArmModeAttribute        = "EmitterArmMode";
     constexpr auto EmitterArmLayoutAttribute      = "EmitterArmLayout";
+    constexpr auto EmitterArmAddressAttribute     = "EmitterArmAddress";
     constexpr auto EmitterFanAttribute            = "EmitterFan";
     constexpr auto EmitterFanModeAttribute        = "EmitterFanMode";
     constexpr auto EmitterFanLevelAttribute       = "EmitterFanLevel";
@@ -263,6 +264,9 @@ namespace XmlNodeKeys {
     constexpr auto LightBarZigZagAttribute        = "LightBarZigZag";
     constexpr auto LightBarWhiteModeAttribute     = "LightBarWhiteMode";
     constexpr auto LightBarDimmerLevelAttribute   = "LightBarDimmerLevel";
+    constexpr auto BubbleHazeAttribute            = "BubbleHaze";
+    constexpr auto BubbleHazePixelsAttribute      = "BubbleHazePixels";
+    constexpr auto BubbleHazeWarmUpAttribute      = "BubbleHazeWarmUp";
     constexpr auto CO2MinValveCycleAttribute      = "CO2MinValveCycle";
     constexpr auto CO2MaxBlastAttribute           = "CO2MaxBlast";
     constexpr auto FlameFireModeAttribute         = "FlameFireMode";

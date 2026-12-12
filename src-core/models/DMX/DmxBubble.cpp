@@ -41,6 +41,10 @@ xlColor Rainbow(float h) {
     default: return xlColor(hi, lo, mid(1.0f - f));
     }
 }
+// Most pop within a few seconds; a few last much longer.
+float BubbleLife(const std::array<float, 7>& r) {
+    return 2.0f + (DmxBubble::kMaxLifeS - 2.0f) * std::pow(r[5], 1.5f);
+}
 } // namespace
 
 DmxBubble::DmxBubble(const ModelManager& manager) :
@@ -70,12 +74,33 @@ void DmxBubble::SetMaxRunS(float s) {
     _maxRunS = std::clamp(s, 0.0f, 3600.0f);
 }
 
+void DmxBubble::SetHasHaze(bool b) {
+    if (b != _hasHaze) {
+        _hasHaze = b;
+        ChannelMapChanged();
+    }
+}
+
+void DmxBubble::SetHazeFromPixels(bool b) {
+    if (b != _hazeFromPixels) {
+        _hazeFromPixels = b;
+        ChannelMapChanged();
+    }
+}
+
+void DmxBubble::SetHazeWarmUpS(int s) {
+    _hazeWarmUpS = std::clamp(s, 0, 1800);
+}
+
 std::vector<DmxEmitter::ChannelGroup> DmxBubble::GetChannelGroups() const {
     using R = ChannelRole;
     std::vector<ChannelGroup> g;
     g.push_back(_height16Bit ? ChannelGroup{ { "Output", "-Output Fine" }, { R::Height, R::HeightFine } }
                              : ChannelGroup{ { "Output" }, { R::Height } });
     AppendFanGroup(g);
+    if (_hasHaze) {
+        g.push_back({ { "Haze" }, { R::Haze } });
+    }
     AppendMotionGroups(g);
     if (_colorMode == ColorMode::RGB) {
         g.push_back({ { "Red", "Green", "Blue" }, { R::Red, R::Green, R::Blue } });
@@ -87,6 +112,9 @@ DmxEmitter::HeadState DmxBubble::ReadHeadState(int head, const ChannelSource& va
     HeadState hs;
     hs.target = ReadHeightCommand(GetOutputChannel(head), GetOutputFineChannel(head), value, &hs.running);
     ReadFan(head, value, hs);
+    if (_hasHaze) {
+        hs.aux = (float)value(GetHazeChannel(head)) / 255.0f;
+    }
     hs.color = xlColor(225, 232, 245);
     if (_colorMode == ColorMode::RGB) {
         // Lit by the lights; unlit bubbles still catch a little light.
@@ -99,17 +127,34 @@ DmxEmitter::HeadState DmxBubble::ReadHeadState(int head, const ChannelSource& va
 }
 
 int64_t DmxBubble::GetMaxParticleLifeMs() const {
-    return (int64_t)(kMaxLifeS * 1000.0f) + kSlotMs;
+    return (int64_t)((kMaxLifeS + (_hasHaze ? kWispS : 0.0f)) * 1000.0f) + kSlotMs;
 }
 
 void DmxBubble::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
     FindLowFan(head, states, frameMs, kLowFan, out);
     FindLongRuns(head, states, frameMs, (int)std::lround(_maxRunS * 1000.0f), kLongRun, out);
+    if (_hasHaze && _hazeWarmUpS > 0) {
+        for (size_t f = 0; f < states.size(); ++f) {
+            const int t = (int)f * frameMs;
+            if ((int64_t)t >= (int64_t)_hazeWarmUpS * 1000) {
+                break;
+            }
+            if (states[f].aux >= 0.002f) {
+                out.push_back({ kHazeWarmUp, head, t });
+                break;
+            }
+        }
+    }
 }
 
 std::string DmxBubble::TimingRuleMessage(int rule) const {
     if (rule == kLowFan) {
         return fmt::format("it runs with the fan below {} (Min Fan), so the film breaks on the wands instead of blowing into bubbles", _fanMin);
+    }
+    if (rule == kHazeWarmUp) {
+        return fmt::format("it asks for haze less than {} s into the sequence, before the fog heater has warmed up (Haze Warm-Up). "
+                           "Switch the machine on earlier, or set Haze Warm-Up to 0 if the show warms it up beforehand",
+                           _hazeWarmUpS);
     }
     return fmt::format("it runs for more than {:g} s without a break (Max Run)", _maxRunS);
 }
@@ -118,8 +163,7 @@ DmxBubble::Bubble DmxBubble::BubbleAt(const EmitterPhysics::Vec3& dir, float thr
                                       float fan, float ageS, const std::array<float, 7>& r) {
     using namespace EmitterPhysics;
     Bubble b;
-    // Most pop within a few seconds; a few last much longer.
-    const float life = 2.0f + (kMaxLifeS - 2.0f) * std::pow(r[5], 1.5f);
+    const float life = BubbleLife(r);
     if (ageS < 0.0f || ageS >= life) {
         return b;
     }
@@ -145,6 +189,44 @@ DmxBubble::Bubble DmxBubble::BubbleAt(const EmitterPhysics::Vec3& dir, float thr
     // A popping film flies apart.
     b.radius *= 1.0f + 0.4f * b.pop;
     return b;
+}
+
+DmxBubble::Wisp DmxBubble::WispAt(const EmitterPhysics::Vec3& dir, float throwM, float sprayDeg, float dropM, float sizeCm,
+                                  float fan, float ageS, const std::array<float, 7>& r) {
+    Wisp w;
+    const float life = BubbleLife(r);
+    if (ageS < life || ageS >= life + kWispS) {
+        return w;
+    }
+    // Where it popped; one that reached the ground first burst there instead.
+    const Bubble b = BubbleAt(dir, throwM, sprayDeg, dropM, sizeCm, fan, life - 0.001f, r);
+    if (!b.alive) {
+        return w;
+    }
+    const float u = (ageS - life) / kWispS;
+    w.alive = true;
+    w.center = { b.center.x, b.center.y + 0.08f * u, b.center.z };
+    w.radius = b.radius * (1.2f + 2.3f * std::sqrt(u));
+    w.fade = 1.0f - u;
+    return w;
+}
+
+void DmxBubble::FogDisc(const EmitterPhysics::Vec3& c, float radius, float centreAlpha, const EmitterPhysics::Vec3& R,
+                        const EmitterPhysics::Vec3& U, std::vector<std::array<float, 5>>& out) {
+    if (radius <= 0.0f || centreAlpha <= 0.0f) {
+        return;
+    }
+    const std::array<float, 5> centre{ c.x, c.y, c.z, centreAlpha, -2.0f };
+    for (int i = 0; i < kRimSegments; ++i) {
+        const float a0 = kTwoPi * (float)i / (float)kRimSegments;
+        const float a1 = kTwoPi * (float)(i + 1) / (float)kRimSegments;
+        auto edge = [&](float a) {
+            const float x = std::cos(a) * radius;
+            const float y = std::sin(a) * radius;
+            return std::array<float, 5>{ c.x + R.x * x + U.x * y, c.y + R.y * x + U.y * y, c.z + R.z * x + U.z * y, 0.0f, -2.0f };
+        };
+        out.insert(out.end(), { centre, edge(a0), edge(a1) });
+    }
 }
 
 void DmxBubble::BubbleTriangles(const Bubble& b, const EmitterPhysics::Vec3& R, const EmitterPhysics::Vec3& U,
@@ -196,7 +278,7 @@ void DmxBubble::BuildShapes(const std::vector<HeadNow>& heads, int64_t nowMs, xl
     // A bubble lives about 4.6 s on average.
     const int perHeadAlive = (int)(4.6f * 1000.0f / (float)kSlotMs);
     const int perSlot = std::clamp(kBubbleBudget / std::max(1, perHeadAlive * (int)heads.size()), 1, kMaxPerSlot);
-    const int64_t lifeMs = (int64_t)(kMaxLifeS * 1000.0f);
+    const int64_t lifeMs = (int64_t)((kMaxLifeS + (_hasHaze ? kWispS : 0.0f)) * 1000.0f);
     const int64_t k0 = (int64_t)std::ceil((double)(nowMs - lifeMs) / kSlotMs);
     const int64_t k1 = (int64_t)std::floor((double)nowMs / kSlotMs);
     std::vector<std::array<float, 5>> tris;
@@ -227,18 +309,32 @@ void DmxBubble::BuildShapes(const std::vector<HeadNow>& heads, int64_t nowMs, xl
                 }
                 const Bubble b = BubbleAt(dir, _maxHeightM, _sprayAngle, _dropM, _sizeCm, cmd[kAxisFan], age, r);
                 tris.clear();
+                // Fog inside first, so the film draws over it.
+                const float haze = _hasHaze ? std::clamp(cmd[kAxisAux], 0.0f, 1.0f) : 0.0f;
+                if (haze > 0.002f) {
+                    if (b.alive) {
+                        FogDisc(b.center, b.radius * 0.95f, 0.55f * haze * (1.0f - b.pop), hn.viewRight, hn.viewUp, tris);
+                    } else {
+                        const Wisp w = WispAt(dir, _maxHeightM, _sprayAngle, _dropM, _sizeCm, cmd[kAxisFan], age, r);
+                        if (w.alive) {
+                            FogDisc(w.center, w.radius, 0.4f * haze * w.fade, hn.viewRight, hn.viewUp, tris);
+                        }
+                    }
+                }
                 BubbleTriangles(b, hn.viewRight, hn.viewUp, tris);
                 const float sheen = hue + r[2];
                 for (const auto& v : tris) {
                     float x, y, z;
                     ToUnitBox(hn.at, { v[0], v[1], v[2] }, x, y, z);
-                    xlColor c = v[4] < 0.0f ? xlColor(255, 255, 255) : tint;
+                    xlColor c = v[4] < -1.5f ? xlColor((uint8_t)((tint.red + 400) / 3), (uint8_t)((tint.green + 400) / 3), (uint8_t)((tint.blue + 400) / 3))
+                                : v[4] < 0.0f ? xlColor(255, 255, 255)
+                                              : tint;
                     if (v[4] >= 0.0f) {
                         // A thin film's colours run round the rim.
                         const xlColor rb = Rainbow(sheen + 0.7f * v[4]);
                         c = xlColor((uint8_t)((c.red * 2 + rb.red) / 3), (uint8_t)((c.green * 2 + rb.green) / 3), (uint8_t)((c.blue * 2 + rb.blue) / 3));
                     }
-                    c.alpha = (uint8_t)std::lround(std::clamp(v[3], 0.0f, 1.0f) * (v[4] < 0.0f ? 235.0f : 200.0f));
+                    c.alpha = (uint8_t)std::lround(std::clamp(v[3], 0.0f, 1.0f) * (v[4] < -1.5f ? 255.0f : v[4] < 0.0f ? 235.0f : 200.0f));
                     tvac->AddVertex(x, y, z, c);
                 }
             }

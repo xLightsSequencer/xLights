@@ -120,7 +120,23 @@ class DmxMovingHeadComm : public DmxModel {
             return DMX_MOVING_HEAD_1;
         }
 
+        // Pan/tilt slew, a scrolling colour wheel and spinning gobos carry on
+        // from frame to frame in each preview.
+        [[nodiscard]] int64_t GetPreviewMemoryMs() const override;
+        void AdvancePreviewState(IModelPreview* preview) override;
+
     protected:
+        // This frame's pan and tilt (degrees) from the channels, before the
+        // motors' slew limits, in the model type's own convention.
+        virtual void TargetPanTilt(float& pan, float& tilt) const = 0;
+        // `pan` and `tilt` held to what the motors can reach from `st`'s
+        // last angles in `time_delta` ms.
+        void SlewPanTilt(const PanTiltState& st, uint32_t time_delta, float& pan, float& tilt) const;
+        // The ms since `st`'s last frame, 0 for the first frame, a repeat or
+        // a jump (backwards, or more than half a second ahead).
+        static uint32_t FrameDelta(const PanTiltState& st, uint32_t ms);
+
         int fixture_val{ 0 };
         std::string dmx_fixture = "MH1";
+        std::map<std::string, PanTiltState> panTiltStates;
 };

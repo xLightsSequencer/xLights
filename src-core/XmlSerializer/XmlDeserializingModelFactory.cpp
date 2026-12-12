@@ -1584,6 +1584,7 @@ static void DeserializeDmxEmitter(DmxEmitter* model, pugi::xml_node node) {
     model->SetAllowPixelFire(node.attribute(XmlNodeKeys::EmitterAllowPixelFireAttribute).as_bool(false));
     model->SetArmMode(static_cast<DmxEmitter::ArmMode>(node.attribute(XmlNodeKeys::EmitterArmModeAttribute).as_int(0)));
     model->SetArmLayout(static_cast<DmxEmitter::ArmLayout>(node.attribute(XmlNodeKeys::EmitterArmLayoutAttribute).as_int(0)));
+    model->SetArmAddress(node.attribute(XmlNodeKeys::EmitterArmAddressAttribute).as_string(""));
     model->SetHasFanChannel(node.attribute(XmlNodeKeys::EmitterFanAttribute).as_bool(model->GetHasFanSetting()));
     model->SetFanMode(static_cast<DmxEmitter::FanMode>(node.attribute(XmlNodeKeys::EmitterFanModeAttribute).as_int(static_cast<int>(model->GetFanMode()))));
     model->SetFanLevel(node.attribute(XmlNodeKeys::EmitterFanLevelAttribute).as_int(model->GetFanLevel()));
@@ -1693,6 +1694,9 @@ Model* XmlDeserializingModelFactory::DeserializeDmxBubble(pugi::xml_node node, M
     model->SetColorMode(static_cast<DmxBubble::ColorMode>(node.attribute(XmlNodeKeys::BubbleLightsAttribute).as_int(0)));
     model->SetBubbleSizeCm(node.attribute(XmlNodeKeys::BubbleSizeAttribute).as_float(model->GetBubbleSizeCm()));
     model->SetMaxRunS(node.attribute(XmlNodeKeys::BubbleMaxRunAttribute).as_float(model->GetMaxRunS()));
+    model->SetHasHaze(node.attribute(XmlNodeKeys::BubbleHazeAttribute).as_int(0) != 0);
+    model->SetHazeFromPixels(node.attribute(XmlNodeKeys::BubbleHazePixelsAttribute).as_int(0) != 0);
+    model->SetHazeWarmUpS(node.attribute(XmlNodeKeys::BubbleHazeWarmUpAttribute).as_int(0));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;

@@ -58,7 +58,7 @@ class DmxMovingHead : public DmxMovingHeadComm
 
         std::unique_ptr<DmxMotor> pan_motor = nullptr;
         std::unique_ptr<DmxMotor> tilt_motor = nullptr;
-        std::map<std::string, PanTiltState> panTiltStates;
+        void TargetPanTilt(float& pan, float& tilt) const override;
 
         bool hide_body {false};
         bool style_changed {false};

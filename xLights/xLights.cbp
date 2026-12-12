@@ -1354,6 +1354,7 @@
 		<Unit filename="../src-core/models/DMX/DmxMovingHead.h" />
 		<Unit filename="../src-core/models/DMX/DmxMovingHeadAdv.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxMovingHeadAdv.h" />
+		<Unit filename="../src-core/models/DMX/DmxMovingHeadComm.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxMovingHeadComm.h" />
 		<Unit filename="../src-core/models/DMX/DmxPresetAbility.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxPresetAbility.h" />

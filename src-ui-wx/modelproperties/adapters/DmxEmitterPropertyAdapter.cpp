@@ -83,9 +83,16 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
             layouts.Add("One Per " + head);
             layouts.Add("Shared, Before the " + head + "s");
             layouts.Add("Shared, After the " + head + "s");
+            layouts.Add("Shared, At Its Own Address");
             p = grid->Append(new wxEnumProperty(arm + " Channel Position", "EmitterArmLayout", layouts, static_cast<int>(_emitter.GetArmLayout())));
             p->SetHelpString("Shared: one " + arm.Lower() + " channel for every " + head.Lower() + ", for units with several outputs and a single " +
-                             arm.Lower() + " channel. A shared channel is always held.");
+                             arm.Lower() + " channel. At its own address: the shared channel is somewhere else, such as a separate safety box, "
+                             "and isn't one of this model's channels. A shared channel is always held.");
+            if (_emitter.GetArmLayout() == DmxEmitter::ArmLayout::AtAddress) {
+                p = grid->Append(new wxStringProperty(arm + " Address", "EmitterArmAddress", _emitter.GetArmAddress()));
+                p->SetHelpString("The " + arm.Lower() + " channel, written like a start channel: 1201, #2:17 (universe 2, channel 17), "
+                                 ">Controller:5 or @Model:1. xLights writes the " + arm.Lower() + " value there in every frame.");
+            }
         }
     }
 
@@ -245,6 +252,10 @@ int DmxEmitterPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gri
     } else if (name == "EmitterArmMode") {
         _emitter.SetArmMode(static_cast<DmxEmitter::ArmMode>(event.GetPropertyValue().GetLong()));
         ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterArmMode");
+        return 0;
+    } else if (name == "EmitterArmAddress") {
+        _emitter.SetArmAddress(event.GetPropertyValue().GetString().ToStdString());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterArmAddress");
         return 0;
     } else if (name == "EmitterArmLayout") {
         _emitter.SetArmLayout(static_cast<DmxEmitter::ArmLayout>(event.GetPropertyValue().GetLong()));

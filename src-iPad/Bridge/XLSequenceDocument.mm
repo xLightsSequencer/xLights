@@ -9883,6 +9883,39 @@ static void BuildDmxMovingHeadAdvProps(DmxMovingHeadAdv* mh, NSMutableArray* out
 // a checkbox sheet we haven't ported. Per-servo channel / min /
 // max / orient are editable inline when the matching `HasXxx`
 // bool is set; the four head/jaw/eye meshes stay desktop-only.
+static void AppendDmxServoDriveProps(NSString* keyPrefix, const Servo* s, NSMutableArray* out) {
+    // Drive and travel: Proportional servos get a travel time, pneumatic
+    // cylinders extend / retract times, a retract valve (double-acting)
+    // and the air supply Check Sequence counts.
+    [out addObject:MakeEnumProp([keyPrefix stringByAppendingString:@"Drive"],
+                                  @"Drive",
+                                  (int)s->GetDrive(),
+                                  @[@"Proportional", @"Pneumatic", @"Pneumatic Double"])];
+    if (!s->IsPneumatic()) {
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"TravelTime"],
+                                     @"Travel Time (ms)",
+                                     s->GetTravelMs(), 0, 60000)];
+    } else {
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"ExtendTime"],
+                                     @"Extend Time (ms)",
+                                     s->GetExtendMs(), 0, 60000)];
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"RetractTime"],
+                                     @"Retract Time (ms)",
+                                     s->GetRetractMs(), 0, 60000)];
+        if (s->GetDrive() == Servo::Drive::PneumaticDouble) {
+            [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"RetractChannel"],
+                                         @"Retract Channel",
+                                         s->GetRetractChannel(), 0, 512)];
+        }
+        [out addObject:MakeStringProp([keyPrefix stringByAppendingString:@"AirSupply"],
+                                        @"Air Supply",
+                                        [NSString stringWithUTF8String:s->GetAirSupply().c_str()])];
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"AirMax"],
+                                     @"Air Max",
+                                     s->GetAirMax(), 0, 512)];
+    }
+}
+
 static void AppendDmxSkullServoProps(NSString* keyPrefix,
                                        NSString* header,
                                        Servo* servo,
@@ -9903,6 +9936,7 @@ static void AppendDmxSkullServoProps(NSString* keyPrefix,
     [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"Orient"],
                                  @"Orient (deg)",
                                  orient, -360, 360)];
+    AppendDmxServoDriveProps(keyPrefix, servo, out);
 }
 
 static void BuildDmxSkullProps(DmxSkull* sk, NSMutableArray* out) {
@@ -10053,36 +10087,7 @@ static void AppendDmxServoKnobProps(NSString* keyPrefix,
     [out addObject:MakeBoolProp([keyPrefix stringByAppendingString:@"ControllerReverse"],
                                   @"Reverse",
                                   s->GetControllerReverse() ? YES : NO)];
-    // Drive and travel: Proportional servos get a travel time, pneumatic
-    // cylinders extend / retract times, a retract valve (double-acting)
-    // and the air supply Check Sequence counts.
-    [out addObject:MakeEnumProp([keyPrefix stringByAppendingString:@"Drive"],
-                                  @"Drive",
-                                  (int)s->GetDrive(),
-                                  @[@"Proportional", @"Pneumatic", @"Pneumatic Double"])];
-    if (!s->IsPneumatic()) {
-        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"TravelTime"],
-                                     @"Travel Time (ms)",
-                                     s->GetTravelMs(), 0, 60000)];
-    } else {
-        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"ExtendTime"],
-                                     @"Extend Time (ms)",
-                                     s->GetExtendMs(), 0, 60000)];
-        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"RetractTime"],
-                                     @"Retract Time (ms)",
-                                     s->GetRetractMs(), 0, 60000)];
-        if (s->GetDrive() == Servo::Drive::PneumaticDouble) {
-            [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"RetractChannel"],
-                                         @"Retract Channel",
-                                         s->GetRetractChannel(), 0, 512)];
-        }
-        [out addObject:MakeStringProp([keyPrefix stringByAppendingString:@"AirSupply"],
-                                        @"Air Supply",
-                                        [NSString stringWithUTF8String:s->GetAirSupply().c_str()])];
-        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"AirMax"],
-                                     @"Air Max",
-                                     s->GetAirMax(), 0, 512)];
-    }
+    AppendDmxServoDriveProps(keyPrefix, s, out);
 }
 
 // J-3 (DMX) — DmxServo basic surface. N servos (1–25) with the
@@ -10251,7 +10256,12 @@ static void AppendDmxEmitterFireProps(DmxEmitter* e, NSMutableArray* out) {
                                      (int)e->GetArmLayout(),
                                      @[ [NSString stringWithFormat:@"One Per %@", head],
                                         [NSString stringWithFormat:@"Shared, Before the %@s", head],
-                                        [NSString stringWithFormat:@"Shared, After the %@s", head] ])];
+                                        [NSString stringWithFormat:@"Shared, After the %@s", head],
+                                        @"Shared, At Its Own Address" ])];
+        if (e->GetArmLayout() == DmxEmitter::ArmLayout::AtAddress) {
+            [out addObject:MakeStringProp(@"EmitterArmAddress", [NSString stringWithFormat:@"%@ Address", arm],
+                                            [NSString stringWithUTF8String:e->GetArmAddress().c_str()])];
+        }
     }
 }
 
@@ -10432,6 +10442,10 @@ static void BuildDmxBubbleProps(DmxBubble* b, NSMutableArray* out) {
     AppendDmxEmitterHeadProps(b, out);
     [out addObject:MakeEnumProp(@"BubbleLights", @"Lights",
                                  (int)b->GetColorMode(), @[ @"None", @"RGB" ])];
+    [out addObject:MakeBoolProp(@"BubbleHaze", @"Haze Channel", b->HasHaze() ? YES : NO)];
+    if (b->HasHaze()) {
+        [out addObject:MakeBoolProp(@"BubbleHazePixels", @"Haze With Pixel Effects", b->GetHazeFromPixels() ? YES : NO)];
+    }
     AppendDmxEmitterFanProps(b, out);
     AppendDmxEmitterMotionChannelProps(b, out);
     AppendDmxEmitterTailProps(b, out, @"Response (ms)", @"Throw (m)");
@@ -10444,6 +10458,9 @@ static void BuildDmxBubbleProps(DmxBubble* b, NSMutableArray* out) {
     }
     [out addObject:MakeDoubleProp(@"BubbleMaxRun", @"Max Run (s)",
                                     b->GetMaxRunS(), 0.0, 3600.0, 5.0, 1)];
+    if (b->HasHaze()) {
+        [out addObject:MakeIntProp(@"BubbleHazeWarmUp", @"Haze Warm-Up (s)", b->GetHazeWarmUpS(), 0, 1800)];
+    }
     if (b->HasPresetAbility()) {
         AppendDmxPresetProps(*b->GetPresetAbility(), out);
     }
@@ -11481,6 +11498,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "EmitterArmMode") {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)e->GetArmMode() != v) { e->SetArmMode((DmxEmitter::ArmMode)v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterArmAddress") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (e->GetArmAddress() != v) { e->SetArmAddress(v); changed = YES; channelMap = true; }
         } else if (k == "EmitterArmLayout") {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)e->GetArmLayout() != v) { e->SetArmLayout((DmxEmitter::ArmLayout)v); changed = YES; channelMap = true; }
@@ -11511,6 +11531,15 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "BubbleMaxRun" && bb) {
             double v = asDouble(&ok); if (!ok) return NO;
             if (bb->GetMaxRunS() != (float)v) { bb->SetMaxRunS((float)v); changed = YES; }
+        } else if (k == "BubbleHaze" && bb) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (bb->HasHaze() != (bool)v) { bb->SetHasHaze(v); changed = YES; channelMap = true; }
+        } else if (k == "BubbleHazePixels" && bb) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (bb->GetHazeFromPixels() != (bool)v) { bb->SetHazeFromPixels(v); changed = YES; channelMap = true; }
+        } else if (k == "BubbleHazeWarmUp" && bb) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (bb->GetHazeWarmUpS() != v) { bb->SetHazeWarmUpS(v); changed = YES; }
         } else if (k == "EmitterHeads") {
             int v = asInt(&ok); if (!ok) return NO;
             if (e->GetNumHeads() != v) { e->SetNumHeads(v); changed = YES; channelMap = true; }
@@ -12088,7 +12117,11 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                && (k.find("Channel") != std::string::npos
                    || k.find("MinLimit") != std::string::npos
                    || k.find("MaxLimit") != std::string::npos
-                   || k.find("Orient") != std::string::npos)) {
+                   || k.find("Orient") != std::string::npos
+                   || k.find("Drive") != std::string::npos
+                   || k.find("Time") != std::string::npos
+                   || k.find("AirSupply") != std::string::npos
+                   || k.find("AirMax") != std::string::npos)) {
         auto* sk = dynamic_cast<DmxSkull*>(m);
         if (!sk) return NO;
         // Decode `Skull<servo><suffix>`. Servo name is whatever
@@ -12113,7 +12146,30 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                                               servoName = "EyeLR"; }
         else return NO;
         const std::string suffix = k.substr(5 + servoName.size());
-        if (suffix == "Channel") {
+        if (suffix == "Drive") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && v >= 0 && v <= 2 && (int)servo->GetDrive() != v) {
+                servo->SetDrive((Servo::Drive)v); changed = YES;
+            }
+        } else if (suffix == "TravelTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetTravelMs() != v) { servo->SetTravelMs(v); changed = YES; }
+        } else if (suffix == "ExtendTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetExtendMs() != v) { servo->SetExtendMs(v); changed = YES; }
+        } else if (suffix == "RetractTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetRetractMs() != v) { servo->SetRetractMs(v); changed = YES; }
+        } else if (suffix == "RetractChannel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetRetractChannel() != v) { servo->SetRetractChannel(v); changed = YES; }
+        } else if (suffix == "AirSupply") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (servo && servo->GetAirSupply() != v) { servo->SetAirSupply(v); changed = YES; }
+        } else if (suffix == "AirMax") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetAirMax() != v) { servo->SetAirMax(v); changed = YES; }
+        } else if (suffix == "Channel") {
             int v = asInt(&ok); if (!ok) return NO;
             if (servo && servo->GetChannel() != v) {
                 servo->SetChannel(v); changed = YES;

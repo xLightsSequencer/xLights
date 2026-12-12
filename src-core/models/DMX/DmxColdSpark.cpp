@@ -196,7 +196,7 @@ DmxEmitter::HeadState DmxColdSpark::ReadHeadState(int head, const ChannelSource&
         hs.target = ReadHeightCommand(GetHeightChannel(head), GetHeightFineChannel(head), value);
     }
     if (_hasArm) {
-        const int v = value(GetArmChannel(head));
+        const int v = ArmValue(head, value);
         hs.enabled = v >= _armMin && v <= _armMax;
     }
     return hs;

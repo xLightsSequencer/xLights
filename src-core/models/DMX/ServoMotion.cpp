@@ -191,7 +191,8 @@ ServoTrack SimulateServo(const Servo& servo, int numFrames, int frameMs, const s
 
 std::vector<ServoTimingIssue> CheckServoTiming(const std::string& typeLabel, const std::string& modelName,
                                                const std::vector<const Servo*>& servos, int numFrames, int frameMs,
-                                               const std::function<int(int frame, int ch)>& channel) {
+                                               const std::function<int(int frame, int ch)>& channel,
+                                               const std::vector<std::string>& servoNames) {
     std::vector<ServoTimingIssue> issues;
     if (numFrames <= 0 || frameMs <= 0) {
         return issues;
@@ -205,7 +206,8 @@ std::vector<ServoTimingIssue> CheckServoTiming(const std::string& typeLabel, con
             continue;
         }
         const ServoTrack t = SimulateServo(*s, numFrames, frameMs, channel);
-        const std::string who = fmt::format("    WARN: {} '{}' servo {}", typeLabel, modelName, i + 1);
+        const std::string who = i < servoNames.size() ? fmt::format("    WARN: {} '{}' {} servo", typeLabel, modelName, servoNames[i])
+                                                      : fmt::format("    WARN: {} '{}' servo {}", typeLabel, modelName, i + 1);
         std::vector<int> events;
         if (s->IsPneumatic()) {
             // Sent the other way while still part way through a stroke.
@@ -354,32 +356,18 @@ std::vector<ServoTimingIssue> DmxServoBase::CheckOutputTiming(int numFrames, int
                             [&channel](int frame, int ch) { return ch <= 0 ? 0 : channel(frame, ch - 1); });
 }
 
+ServoPreviewMotion::ChannelValue DmxServoBase::ChannelReader() const {
+    return [this](int ch) { return ch > 0 ? GetChannelValue(ch - 1, false) : 0; };
+}
+
 float DmxServoBase::PreviewPosition(IModelPreview* preview, int index, const Servo& servo) {
-    const size_t n = std::max(GetServoList().size(), (size_t)index + 1);
     const std::string name = preview != nullptr ? preview->getName() : std::string();
-    auto& travel = _travel[name];
-    auto& targets = _targets[name];
-    travel.resize(std::max(travel.size(), n));
-    targets.resize(std::max(targets.size(), n), 0.0f);
-    auto& last = _lastFraction[name];
-    last.resize(std::max(last.size(), n), 0.0f);
-    const float target = servo.TargetFraction([this](int ch) { return ch > 0 ? GetChannelValue(ch - 1, false) : 0; },
-                                              targets[(size_t)index]);
-    targets[(size_t)index] = target;
     const int64_t now = preview != nullptr ? (int64_t)preview->getCurrentFrameTime() : 0;
-    const float f = travel[(size_t)index].Advance(now, target, servo.GetRiseRate(), servo.GetFallRate());
-    last[(size_t)index] = f;
-    return servo.PositionForFraction(f);
+    return _motion.Advance(name, now, index, servo, ChannelReader());
 }
 
 int64_t DmxServoBase::GetPreviewMemoryMs() const {
-    int64_t ms = 0;
-    for (const Servo* s : GetServoList()) {
-        if (s != nullptr && s->GetChannel() > 0) {
-            ms = std::max<int64_t>(ms, std::max({ s->GetTravelMs(), s->GetExtendMs(), s->GetRetractMs() }));
-        }
-    }
-    return ms;
+    return ServoPreviewMotion::MemoryMs(GetServoList());
 }
 
 void DmxServoBase::AdvancePreviewState(IModelPreview* preview) {
@@ -392,12 +380,40 @@ void DmxServoBase::AdvancePreviewState(IModelPreview* preview) {
 }
 
 float DmxServoBase::LastPosition(const std::string& preview, int index, const Servo& servo) const {
-    auto it = _lastFraction.find(preview);
-    const bool drawn = it != _lastFraction.end() && index >= 0 && (size_t)index < it->second.size();
-    const float last = drawn ? it->second[(size_t)index] : 0.0f;
+    return _motion.Last(preview, index, servo, ChannelReader());
+}
+
+float ServoPreviewMotion::Advance(const std::string& preview, int64_t nowMs, int index, const Servo& servo, const ChannelValue& value) {
+    PerPreview& p = _previews[preview];
+    const size_t n = (size_t)std::max(index, 0) + 1;
+    if (p.travel.size() < n) {
+        p.travel.resize(n);
+        p.target.resize(n, 0.0f);
+        p.fraction.resize(n, 0.0f);
+    }
+    const size_t i = (size_t)std::max(index, 0);
+    p.target[i] = servo.TargetFraction(value, p.target[i]);
+    p.fraction[i] = p.travel[i].Advance(nowMs, p.target[i], servo.GetRiseRate(), servo.GetFallRate());
+    return servo.PositionForFraction(p.fraction[i]);
+}
+
+float ServoPreviewMotion::Last(const std::string& preview, int index, const Servo& servo, const ChannelValue& value) const {
+    auto it = _previews.find(preview);
+    const bool drawn = it != _previews.end() && index >= 0 && (size_t)index < it->second.fraction.size();
+    const float last = drawn ? it->second.fraction[(size_t)index] : 0.0f;
     if (drawn && (servo.GetRiseRate() > 0.0f || servo.GetFallRate() > 0.0f)) {
         return servo.PositionForFraction(last);
     }
     // Not drawn in this preview yet (or no travel time): where the channels put it.
-    return servo.PositionForFraction(servo.TargetFraction([this](int ch) { return ch > 0 ? GetChannelValue(ch - 1, false) : 0; }, last));
+    return servo.PositionForFraction(servo.TargetFraction(value, last));
+}
+
+int64_t ServoPreviewMotion::MemoryMs(const std::vector<const Servo*>& servos) {
+    int64_t ms = 0;
+    for (const Servo* s : servos) {
+        if (s != nullptr && s->GetChannel() > 0) {
+            ms = std::max<int64_t>(ms, s->IsPneumatic() ? std::max(s->GetExtendMs(), s->GetRetractMs()) : s->GetTravelMs());
+        }
+    }
+    return ms;
 }

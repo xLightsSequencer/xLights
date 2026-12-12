@@ -44,6 +44,29 @@ private:
     float _position = 0.0f;
 };
 
+// Where each of a model's servos is in each preview, following its travel
+// times frame by frame. `value(ch)` reads 1-based model channel `ch`.
+class ServoPreviewMotion {
+public:
+    using ChannelValue = std::function<int(int ch)>;
+    // Servo `index`'s position (as Servo::PositionForFraction) in the preview
+    // called `preview` at `nowMs`, moving it on from its last frame there.
+    float Advance(const std::string& preview, int64_t nowMs, int index, const Servo& servo, const ChannelValue& value);
+    // Where it was last drawn in `preview`; where the channels put it when
+    // it hasn't been drawn there (or moves instantly).
+    [[nodiscard]] float Last(const std::string& preview, int index, const Servo& servo, const ChannelValue& value) const;
+    // The longest full move of any of `servos`.
+    [[nodiscard]] static int64_t MemoryMs(const std::vector<const Servo*>& servos);
+
+private:
+    struct PerPreview {
+        std::vector<ServoTravel> travel;
+        std::vector<float> target;
+        std::vector<float> fraction;
+    };
+    std::map<std::string, PerPreview> _previews;
+};
+
 // The "Per Servo" buffer style and the group slots of servo models: one
 // buffer pixel per servo, whose brightness is the servo's position between
 // its limits (or, for a cylinder, extended at half brightness and above).
@@ -73,10 +96,12 @@ struct ServoTimingIssue {
 };
 // Check Sequence rules for one model's servos: a cylinder sent back before
 // its stroke finished, a servo asked to move faster than its travel time
-// allows, and a cylinder left extended when the sequence ends.
+// allows, and a cylinder left extended when the sequence ends. Servos are
+// numbered in the messages unless `servoNames` names them.
 std::vector<ServoTimingIssue> CheckServoTiming(const std::string& typeLabel, const std::string& modelName,
                                                const std::vector<const Servo*>& servos, int numFrames, int frameMs,
-                                               const std::function<int(int frame, int ch)>& channel);
+                                               const std::function<int(int frame, int ch)>& channel,
+                                               const std::vector<std::string>& servoNames = {});
 
 // Cylinders across the layout that share an air supply.
 struct AirCylinder {
@@ -121,7 +146,6 @@ protected:
     [[nodiscard]] float LastPosition(const std::string& preview, int index, const Servo& servo) const;
 
 private:
-    std::map<std::string, std::vector<ServoTravel>> _travel;
-    std::map<std::string, std::vector<float>> _targets;
-    std::map<std::string, std::vector<float>> _lastFraction;
+    [[nodiscard]] ServoPreviewMotion::ChannelValue ChannelReader() const;
+    ServoPreviewMotion _motion;
 };

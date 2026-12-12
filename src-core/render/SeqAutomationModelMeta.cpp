@@ -740,15 +740,18 @@ ModelTypeMeta MakeSnow() {
 
 ModelTypeMeta MakeBubble() {
     ModelTypeMeta t{ "DmxBubble", "boxed", kEmitterLocation,
-                     { "A bubble machine (EmitterHeads machines). Each head has an Output channel (the wand wheel, or wheel and fan together), an optional Fan channel and optional RGB lights that tint the bubbles. Bubbles are blown out along the aim, sink slowly and wander, then pop after 2 to 10 s or when they have fallen EmitterDropHeight below the machine. The default aim is 55 degrees tilt. EmitterMaxHeight is the throw in metres at full fan.",
-                       "Check Sequence warns when the output runs with the fan below EmitterFanMin, and when a machine runs longer than BubbleMaxRun seconds without a break (0, the default, turns that off).",
-                       "Channel names \"Machine N Output\", \"Machine N Fan\", \"Machine N Red\"...", kEmitterBuffer },
+                     { "A bubble machine (EmitterHeads machines). Each head has an Output channel (the wand wheel, or wheel and fan together), an optional Fan channel, an optional Haze channel (bubble-haze machines fill the bubbles with fog, which lingers briefly when they pop) and optional RGB lights that tint the bubbles. Bubbles are blown out along the aim, sink slowly and wander, then pop after 2 to 10 s or when they have fallen EmitterDropHeight below the machine. The default aim is 55 degrees tilt. EmitterMaxHeight is the throw in metres at full fan.",
+                       "Check Sequence warns when the output runs with the fan below EmitterFanMin, when a machine runs longer than BubbleMaxRun seconds without a break (0, the default, turns that off), and when haze is asked for less than BubbleHazeWarmUp seconds into the sequence (0, the default, turns that off).",
+                       "Channel names \"Machine N Output\", \"Machine N Fan\", \"Machine N Haze\", \"Machine N Red\"...", kEmitterBuffer },
                      {} };
     EmitterAttrs(t.attributes, "Machine", true);
     FanAttrs(t.attributes, false);
     Add(t.attributes, { Enum("BubbleLights", "Lights", "RGB channels per machine that light the bubbles.", { { "0", "None" }, { "1", "RGB" } }),
                         Flt("BubbleSize", "Bubble Size", "Average bubble diameter.").Range(0.5, 50).Unit("cm"),
-                        Flt("BubbleMaxRun", "Max Run", "Check Sequence warns when a machine runs longer than this without a break. 0 turns the check off.").Range(0, 3600).Unit("s") });
+                        Flt("BubbleMaxRun", "Max Run", "Check Sequence warns when a machine runs longer than this without a break. 0 turns the check off.").Range(0, 3600).Unit("s"),
+                        Bool("BubbleHaze", "Haze Channel", "A haze channel per machine (bubble-haze machines).").Opt(),
+                        Bool("BubbleHazePixels", "Haze With Pixel Effects", "In Per Head and groups, a lit pixel turns the haze fully on; otherwise only the DMX effect drives it. Written only with BubbleHaze.").Opt(),
+                        Int("BubbleHazeWarmUp", "Haze Warm-Up", "Check Sequence warns when haze is asked for sooner than this into the sequence (the fog heater warming after power-on). 0 turns the check off. Written only with BubbleHaze.").Range(0, 1800).Unit("s").Opt() });
     DmxCommon(t.attributes);
     LocBoxed(t.attributes);
     return t;

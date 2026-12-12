@@ -39,7 +39,7 @@ public:
     // Trigger: an on/off output channel (e.g. a flame unit's fire channel);
     // in Per Head any lit pixel turns it fully on. Fan: a snow or bubble
     // machine's fan speed, driven by the model's Fan Mode in Per Head.
-    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White, Pan, Tilt, Trigger, Fan };
+    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White, Pan, Tilt, Trigger, Fan, Haze };
     // How each head's fixed pan is chosen: all the same way, away from or
     // toward the middle of the line/ring, or alternating (crossing jets).
     enum class AimPattern { Same = 0, Outward = 1, Inward = 2, Alternate = 3 };
@@ -52,7 +52,9 @@ public:
     // Where the arm / safety channel is: one per head, or one channel for the
     // whole model before or after the heads' channels (units with several
     // fire outputs and a single safety channel).
-    enum class ArmLayout { PerHead = 0, SharedFirst = 1, SharedLast = 2 };
+    // AtAddress: one channel shared by every head, at its own address
+    // (anywhere on any controller) rather than among the model's channels.
+    enum class ArmLayout { PerHead = 0, SharedFirst = 1, SharedLast = 2, AtAddress = 3 };
     // How pixel effects (Per Head and groups) drive a fan channel. Held: at
     // Fan Level in every frame of every sequence. FollowsOutput: at Fan Level
     // while the head's output is on. DmxOnly: only the DMX effect sets it.
@@ -134,8 +136,17 @@ public:
     [[nodiscard]] bool IsArmShared() const { return HasArmChannel() && _armLayout != ArmLayout::PerHead; }
     // Each head has its own arm channel.
     [[nodiscard]] bool IsArmPerHead() const { return HasArmChannel() && _armLayout == ArmLayout::PerHead; }
-    // 0-based channel of the shared arm channel; -1 when per head or none.
+    // 0-based channel of the shared arm channel within the model; -1 when
+    // per head, at its own address, or none.
     [[nodiscard]] int GetSharedArmChannel() const;
+    // The shared arm channel is at its own address.
+    [[nodiscard]] bool IsArmAtAddress() const { return HasArmChannel() && _armLayout == ArmLayout::AtAddress; }
+    // Its address, in start channel form ("1201", "#2:17", ">Controller:5",
+    // "@Model:1"), and the 0-based absolute channel that comes to (-1 when
+    // it doesn't resolve).
+    [[nodiscard]] const std::string& GetArmAddress() const { return _armAddress; }
+    void SetArmAddress(const std::string& a) { _armAddress = a; }
+    [[nodiscard]] int GetArmAddressChannel() const;
     // The arm is held on for the whole sequence. A shared arm channel can't
     // follow one head's fire, so Follows fire holds it too.
     [[nodiscard]] bool IsArmHeld() const;
@@ -169,7 +180,7 @@ public:
     [[nodiscard]] virtual std::string GetTypeLabel() const = 0;
 
     [[nodiscard]] int GetChannelsPerHead() const;
-    [[nodiscard]] int ComputeChannelCount() const { return _numHeads * GetChannelsPerHead() + (IsArmShared() ? 1 : 0); }
+    [[nodiscard]] int ComputeChannelCount() const { return _numHeads * GetChannelsPerHead() + (IsArmShared() && !IsArmAtAddress() ? 1 : 0); }
 
     // Head base position in the model's unit box (x, z), base at y = -0.5.
     void GetHeadPosition(int head, float& x, float& z) const;
@@ -289,10 +300,14 @@ protected:
         xlColor color = xlWHITE;
         float fan = 1.0f;  // [0,1] fan speed
         int fanRaw = -1;   // the fan channel's value; -1 without one
+        float aux = 0.0f;  // [0,1] a second output (a bubble machine's haze)
     };
     [[nodiscard]] virtual HeadState ReadHeadState(int head, const ChannelSource& ch) const = 0;
     // From the model's current channel values.
     [[nodiscard]] HeadState ReadCurrentHeadState(int head) const;
+    // Head `head`'s arm / safety channel value; an arm at its own address is
+    // held by xLights, so it reads as on.
+    [[nodiscard]] int ArmValue(int head, const ChannelSource& value) const;
 
     // One rule broken by one head at one time, found by FindTimingEvents.
     struct TimingEvent {
@@ -308,6 +323,9 @@ protected:
     // How long after its output channel comes on a head really starts
     // emitting (ms); the preview draws it that late.
     [[nodiscard]] virtual int GetIgnitionDelayMs() const { return 0; }
+    // In "Per Head", a lit pixel turns the second output (haze) fully on;
+    // otherwise only the DMX effect drives it.
+    [[nodiscard]] virtual bool AuxFollowsPixels() const { return false; }
     // Rule `rule` at each start of a run of `states` that is longer than
     // `maxRunMs` (0 = no limit).
     static void FindLongRuns(int head, const std::vector<HeadState>& states, int frameMs, int maxRunMs, int rule, std::vector<TimingEvent>& out);
@@ -412,6 +430,7 @@ protected:
     bool _allowPixelFire = false;
     ArmMode _armMode = ArmMode::Held;
     ArmLayout _armLayout = ArmLayout::PerHead;
+    std::string _armAddress;
     bool _hasFan = false;
     FanMode _fanMode = FanMode::FollowsOutput;
     int _fanLevel = 255;

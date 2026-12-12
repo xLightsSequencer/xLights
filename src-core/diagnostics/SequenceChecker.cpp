@@ -25,6 +25,7 @@
 #include "effects/StateEffect.h"
 #include "media/MediaCompatibility.h"
 #include "models/DMX/DmxEmitter.h"
+#include "models/DMX/DmxSkull.h"
 #include "models/DMX/Servo.h"
 #include "models/DMX/ServoMotion.h"
 #include "models/DMX/DmxMovingHeadComm.h"
@@ -1623,10 +1624,18 @@ void SequenceChecker::RunEmitterTimingChecks(CheckSequenceReport& report) {
 }
 
 void SequenceChecker::RunServoTimingChecks(CheckSequenceReport& report) {
-    std::vector<const DmxServoBase*> models;
+    // Servo, Servo 3D and skull models: their servos, and their own checks.
+    struct ServoModel {
+        const Model* model;
+        std::vector<const Servo*> servos;
+        std::function<std::vector<ServoTimingIssue>(int, int, const std::function<int(int, int)>&)> check;
+    };
+    std::vector<ServoModel> models;
     for (const auto& it : _models) {
         if (const auto* m = dynamic_cast<const DmxServoBase*>(it.second)) {
-            models.push_back(m);
+            models.push_back({ m, m->GetServoList(), [m](int n, int ms, const std::function<int(int, int)>& ch) { return m->CheckOutputTiming(n, ms, ch); } });
+        } else if (const auto* sk = dynamic_cast<const DmxSkull*>(it.second)) {
+            models.push_back({ sk, sk->GetServoList(), [sk](int n, int ms, const std::function<int(int, int)>& ch) { return sk->CheckOutputTiming(n, ms, ch); } });
         }
     }
     if (models.empty() || _seqData == nullptr || !_seqData->IsValidData() || _seqData->NumFrames() == 0 || _seqData->FrameTime() == 0) {
@@ -1640,18 +1649,19 @@ void SequenceChecker::RunServoTimingChecks(CheckSequenceReport& report) {
     const SequenceData& data = *_seqData;
     const unsigned int numChannels = data.NumChannels();
     std::vector<AirCylinder> cylinders;
-    for (const DmxServoBase* m : models) {
+    for (const ServoModel& sm : models) {
+        const Model* m = sm.model;
         const uint32_t first = m->GetFirstChannel();
         auto channel = [&data, first, numChannels](int frame, int ch) {
             const uint64_t abs = (uint64_t)first + (uint64_t)ch;
             return abs < numChannels ? (int)data[(unsigned int)frame][(unsigned int)abs][0] : 0;
         };
-        for (const auto& issue : m->CheckOutputTiming(numFrames, frameMs, channel)) {
+        for (const auto& issue : sm.check(numFrames, frameMs, channel)) {
             auto r = CheckSequenceReport::ReportIssue::ForModel(CheckSequenceReport::ReportIssue::WARNING, issue.message, "sfx", m->GetName());
             r.startTimeMS = issue.timeMs;
             RecordIssue(report, "sequence", r);
         }
-        for (const Servo* s : m->GetServoList()) {
+        for (const Servo* s : sm.servos) {
             if (s != nullptr && s->IsPneumatic() && !s->GetAirSupply().empty()) {
                 cylinders.push_back({ m->GetName(), s,
                                       SimulateServo(*s, numFrames, frameMs, [&channel](int frame, int ch) { return ch <= 0 ? 0 : channel(frame, ch - 1); }) });

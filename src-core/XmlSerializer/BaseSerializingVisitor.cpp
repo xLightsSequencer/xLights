@@ -1282,6 +1282,9 @@ void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, At
         attrs.Add(XmlNodeKeys::EmitterAllowPixelFireAttribute, model.GetAllowPixelFire() ? "1" : "0");
         attrs.Add(XmlNodeKeys::EmitterArmModeAttribute, std::to_string(static_cast<int>(model.GetArmMode())));
         attrs.Add(XmlNodeKeys::EmitterArmLayoutAttribute, std::to_string(static_cast<int>(model.GetArmLayout())));
+        if (!model.GetArmAddress().empty()) {
+            attrs.Add(XmlNodeKeys::EmitterArmAddressAttribute, model.GetArmAddress());
+        }
     }
     if (model.SupportsFan()) {
         attrs.Add(XmlNodeKeys::EmitterFanAttribute, model.GetHasFanSetting() ? "1" : "0");
@@ -1402,6 +1405,11 @@ void BaseSerializingVisitor::Visit(const DmxBubble& model) {
     attrs.Add(XmlNodeKeys::BubbleLightsAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
     attrs.Add(XmlNodeKeys::BubbleSizeAttribute, FloatToString(model.GetBubbleSizeCm()));
     attrs.Add(XmlNodeKeys::BubbleMaxRunAttribute, FloatToString(model.GetMaxRunS()));
+    if (model.HasHaze()) {
+        attrs.Add(XmlNodeKeys::BubbleHazeAttribute, "1");
+        attrs.Add(XmlNodeKeys::BubbleHazePixelsAttribute, model.GetHazeFromPixels() ? "1" : "0");
+        attrs.Add(XmlNodeKeys::BubbleHazeWarmUpAttribute, std::to_string(model.GetHazeWarmUpS()));
+    }
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

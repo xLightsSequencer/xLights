@@ -547,6 +547,7 @@ const char* EmitterRoleName(DmxEmitter::ChannelRole r) {
     case DmxEmitter::ChannelRole::Tilt: return "tilt";
     case DmxEmitter::ChannelRole::Trigger: return "trigger";
     case DmxEmitter::ChannelRole::Fan: return "fan";
+    case DmxEmitter::ChannelRole::Haze: return "haze";
     }
     return "";
 }

@@ -25,6 +25,7 @@
 #include "../../graphics/IModelPreview.h"
 #include "../../graphics/xlGraphicsContext.h"
 #include "../../graphics/xlGraphicsAccumulators.h"
+#include "../../utils/string_utils.h"
 
 namespace {
 constexpr float kPi = 3.14159265358979f;
@@ -156,7 +157,7 @@ void DmxEmitter::SetArmMode(ArmMode m) {
 }
 
 void DmxEmitter::SetArmLayout(ArmLayout l) {
-    const ArmLayout n = (l == ArmLayout::SharedFirst || l == ArmLayout::SharedLast) ? l : ArmLayout::PerHead;
+    const ArmLayout n = (l == ArmLayout::SharedFirst || l == ArmLayout::SharedLast || l == ArmLayout::AtAddress) ? l : ArmLayout::PerHead;
     if (n != _armLayout) {
         _armLayout = n;
         ChannelMapChanged();
@@ -164,10 +165,27 @@ void DmxEmitter::SetArmLayout(ArmLayout l) {
 }
 
 int DmxEmitter::GetSharedArmChannel() const {
-    if (!IsArmShared()) {
+    if (!IsArmShared() || IsArmAtAddress()) {
         return -1;
     }
     return _armLayout == ArmLayout::SharedFirst ? 0 : _numHeads * GetChannelsPerHead();
+}
+
+int DmxEmitter::GetArmAddressChannel() const {
+    if (!IsArmAtAddress() || Trim(_armAddress).empty()) {
+        return -1;
+    }
+    bool valid = false;
+    std::string dependsOn;
+    const int ch = GetNumberFromChannelString(_armAddress, valid, dependsOn);
+    return valid && ch >= 1 ? ch - 1 : -1;
+}
+
+int DmxEmitter::ArmValue(int head, const ChannelSource& value) const {
+    if (IsArmAtAddress()) {
+        return GetGateOnValue();
+    }
+    return value(GetRoleChannel(head, ChannelRole::Gate));
 }
 
 bool DmxEmitter::IsArmHeld() const {
@@ -194,6 +212,13 @@ void DmxEmitter::GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out)
         return;
     }
     const uint8_t v = GetGateOnValue();
+    if (IsArmAtAddress()) {
+        const int ch = GetArmAddressChannel();
+        if (ch >= 0) {
+            out.emplace_back((uint32_t)ch, v);
+        }
+        return;
+    }
     if (IsArmShared()) {
         add(GetSharedArmChannel(), v);
         return;
@@ -453,7 +478,12 @@ void DmxEmitter::AppendChannelNodes(std::vector<NodeBaseClassPtr>& newNodes, boo
         if (ci.role == ChannelRole::Fan) {
             kind = !perHead ? Kind::Level : _fanMode == FanMode::Held ? Kind::Constant : _fanMode == FanMode::FollowsOutput ? Kind::Gate : Kind::Zero;
         }
-        const uint8_t gateOn = ci.role == ChannelRole::Trigger ? 255 : ci.role == ChannelRole::Fan ? (uint8_t)_fanLevel : GetGateOnValue();
+        if (ci.role == ChannelRole::Haze) {
+            kind = !perHead ? Kind::Level : AuxFollowsPixels() ? Kind::Gate : Kind::Zero;
+        }
+        const uint8_t gateOn = ci.role == ChannelRole::Trigger || ci.role == ChannelRole::Haze ? 255
+                               : ci.role == ChannelRole::Fan                                   ? (uint8_t)_fanLevel
+                                                                                               : GetGateOnValue();
         newNodes.push_back(NodeBaseClassPtr(new EmitterChannelNode(*Nodes[cur], kind, gateOn, heights)));
         for (auto& coord : newNodes.back()->Coords) {
             coord.bufX = perHead ? std::max(0, ci.head) : (int)cur;
@@ -623,6 +653,17 @@ std::list<std::string> DmxEmitter::CheckModelSettings() {
     }
     if (HasFanChannel() && _fanMode != FanMode::DmxOnly && _fanLevel < _fanMin) {
         res.push_back(fmt::format("    WARN: {} '{}' has its Fan Level ({}) below its Min Fan ({}), so pixel effects run it with too little air.", GetTypeLabel(), GetName(), _fanLevel, _fanMin));
+    }
+    if (IsArmAtAddress()) {
+        const int ch = GetArmAddressChannel();
+        const int first = (int)GetFirstChannel();
+        if (ch < 0) {
+            res.push_back(fmt::format("    ERR: {} '{}' has its {} channel at '{}', which isn't a channel xLights can find. It won't be armed.",
+                                      GetTypeLabel(), GetName(), GetArmLabel(), _armAddress));
+        } else if (first >= 0 && ch >= first && ch < first + ComputeChannelCount()) {
+            res.push_back(fmt::format("    WARN: {} '{}' has its {} channel at {}, one of its own channels.", GetTypeLabel(), GetName(),
+                                      GetArmLabel(), ch + 1));
+        }
     }
     if (IsFireMachine() && HasArmChannel() && _armMode == ArmMode::FollowsFire && !IsArmShared() && !_allowPixelFire) {
         res.push_back(fmt::format("    WARN: {} '{}' has its arm set to follow fire, but pixel effects can't fire it, so only the DMX effect sets the arm.", GetTypeLabel(), GetName()));
@@ -867,7 +908,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
 
 EmitterAxes DmxEmitter::HistoryResponses() const {
     const float response = (float)_responseMs;
-    return { response, (float)_motionResponseMs, (float)_motionResponseMs, response };
+    return { response, (float)_motionResponseMs, (float)_motionResponseMs, response, 0.0f };
 }
 
 int64_t DmxEmitter::GetPreviewMemoryMs() const {
@@ -889,7 +930,8 @@ DmxEmitter::PreviewState& DmxEmitter::AdvanceHistories(IModelPreview* preview) {
         const EmitterAxes targets{ hs.target,
                                    panCh >= 0 ? (float)GetChannelValue(panCh, false) / 255.0f : 0.5f,
                                    tiltCh >= 0 ? (float)GetChannelValue(tiltCh, false) / 255.0f : 0.5f,
-                                   hs.fan };
+                                   hs.fan,
+                                   hs.aux };
         st.heads[i].Advance(now, targets, hs.enabled, hs.color, responses, keepMs);
     }
     return st;

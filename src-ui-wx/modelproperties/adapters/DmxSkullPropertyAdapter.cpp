@@ -164,22 +164,22 @@ void DmxSkullPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, O
     bool doPWM = _skull.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM();
 
     if (_skull.HasJaw() && _skull.GetJawServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetJawServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetJawServo(), doPWM, true);
     }
     if (_skull.HasPan() && _skull.GetPanServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetPanServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetPanServo(), doPWM, true);
     }
     if (_skull.HasTilt() && _skull.GetTiltServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetTiltServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetTiltServo(), doPWM, true);
     }
     if (_skull.HasNod() && _skull.GetNodServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetNodServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetNodServo(), doPWM, true);
     }
     if (_skull.HasEyeUD() && _skull.GetEyeUDServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetEyeUDServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetEyeUDServo(), doPWM, true);
     }
     if (_skull.HasEyeLR() && _skull.GetEyeLRServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetEyeLRServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetEyeLRServo(), doPWM, true);
     }
 
     grid->Append(new wxPropertyCategory("Orientation Properties", "OrientProperties"));

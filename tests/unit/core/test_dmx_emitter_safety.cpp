@@ -508,3 +508,82 @@ TEST_CASE("SFX output blocks every fire machine's channels until it is enabled",
     ctx->SetEnableSFXOutput(false);
     CHECK(ctx->GetOutputManager()->GetBlockedChannels().size() == 3);
 }
+
+TEST_CASE("A shared safety channel at its own address", "[dmx][flame][safety]") {
+    dmx2::Show show;
+    // A safety box elsewhere on the network, and a 5-head flame bar.
+    show.Add(dmx2::Dmx("DmxGeneral", "DmxChannelCount=\"4\""));
+    auto* f = dmx2::As<DmxFlame>(show.Add(dmx2::Dmx("DmxFlame", "EmitterHeads=\"5\" EmitterArmLayout=\"3\" EmitterArmAddress=\"201\"")));
+    REQUIRE(f->IsArmAtAddress());
+    // Only the fire channels are the model's own.
+    CHECK(f->ComputeChannelCount() == 5);
+    CHECK(f->GetSharedArmChannel() == -1);
+    for (int h = 0; h < 5; ++h) {
+        CHECK(f->GetFireChannel(h) == h);
+        CHECK(f->GetSafetyChannel(h) == -1);
+    }
+    const auto names = f->GenerateNodeNames();
+    CHECK(std::find(names.begin(), names.end(), "Safety") == names.end());
+    CHECK(f->GetArmAddressChannel() == 200);
+    // Held there in every frame.
+    std::vector<std::pair<uint32_t, uint8_t>> held;
+    f->GetHeldChannels(held);
+    REQUIRE(held.size() == 1);
+    CHECK(held[0] == std::make_pair(200u, (uint8_t)153));
+    // The preview takes the held safety as on: it fires.
+    dmx2::FakePreview p;
+    p.ctx.procedural = true;
+    p.frameTime = 2000;
+    dmx2::Chan(f, 1, 255);
+    dmx2::DrawEffect(f, p);
+    CHECK(p.ctx.procs.size() == 1);
+
+    auto has = [](const std::list<std::string>& l, const std::string& t) {
+        return std::any_of(l.begin(), l.end(), [&](const std::string& s) { return s.find(t) != std::string::npos; });
+    };
+    CHECK_FALSE(has(f->CheckModelSettings(), "Safety channel"));
+    // One that can't be found is never armed: an error.
+    f->SetArmAddress("");
+    CHECK(f->GetArmAddressChannel() == -1);
+    held.clear();
+    f->GetHeldChannels(held);
+    CHECK(held.empty());
+    CHECK(has(f->CheckModelSettings(), "isn't a channel xLights can find"));
+    f->SetArmAddress("@NoSuchModel:1");
+    CHECK(f->GetArmAddressChannel() == -1);
+    // One of its own channels.
+    f->SetArmAddress("@" + f->GetName() + ":2");
+    CHECK(f->GetArmAddressChannel() == (int)f->GetFirstChannel() + 1);
+    CHECK(has(f->CheckModelSettings(), "one of its own channels"));
+
+    // Saved and loaded.
+    f->SetArmAddress("#2:17");
+    auto* back = dmx2::As<DmxFlame>(show.Add(Serialize(f)));
+    CHECK(back->GetArmLayout() == DmxEmitter::ArmLayout::AtAddress);
+    CHECK(back->GetArmAddress() == "#2:17");
+}
+
+TEST_CASE("A safety channel at its own address is held there, and blocked with SFX output off", "[dmx][flame][safety][render][sfx]") {
+    renderhelp::ShowSpec s;
+    // The flame's safety is channel 2 of a box on 11-14.
+    s.models = Mdl("L", "DmxFlame", 1, "EmitterHeads=\"2\" EmitterArmLayout=\"3\" EmitterArmAddress=\"@Box:2\" EmitterAllowPixelFire=\"1\"") +
+               Mdl("Box", "DmxGeneral", 11, "DmxChannelCount=\"4\"");
+    s.modelElements = { "L" };
+    s.durationMs = 1500;
+    s.effects = { renderhelp::Eff("L", 0, "On", 0, 1000, renderhelp::Pal("#FFFFFF"), "B_CHOICE_BufferStyle=Per Head") };
+    auto r = renderhelp::Render(s);
+    REQUIRE(r.rendered);
+    CHECK(r.at(kFrame, 0) == 255);
+    CHECK(r.at(kFrame, 1) == 255);
+    CHECK(r.at(kFrame, 2) == 0);
+    CHECK(r.at(kFrame, 11) == 153);
+    CHECK(r.at(r.frames - 1, 0) == 0);
+    CHECK(r.at(r.frames - 1, 11) == 153);
+    CHECK(r.at(kFrame, 10) == 0);
+
+    renderhelp::Show show(s);
+    REQUIRE(show.result.loaded);
+    auto blocked = show.ctx->SFXOutputBlockedChannels();
+    std::sort(blocked.begin(), blocked.end());
+    CHECK(blocked == OutputManager::ChannelRanges{ { 0, 2 }, { 11, 1 } });
+}

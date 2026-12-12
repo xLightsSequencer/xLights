@@ -638,6 +638,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\models\DMX\DmxDimmerAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxMotor.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadAdv.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadComm.cpp" />
     <ClCompile Include="..\src-core\models\DMX\MovingHeads\MhChannel.cpp" />
     <ClCompile Include="..\src-core\models\DMX\MovingHeads\MhFeature.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\ServicesPanel.cpp" />

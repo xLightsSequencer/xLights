@@ -99,7 +99,7 @@ class DmxMovingHeadAdv : public DmxMovingHeadComm
 
         std::string obj_path;
         std::vector<std::unique_ptr<MhFeature>> features;
-        std::map<std::string, PanTiltState> panTiltStates;
         std::vector<PositionZone> position_zones;
+        void TargetPanTilt(float& pan, float& tilt) const override;
 };
 
