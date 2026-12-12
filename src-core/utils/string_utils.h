@@ -41,6 +41,16 @@ std::string GenerateGuid();
         return (int)c - 97 + 10;
     }
 
+    // Bytes in the UTF-8 sequence starting at s[i], from its lead byte; a stray
+    // continuation byte, an invalid lead byte or a sequence cut off by the end of
+    // the string counts as one byte. Text drawing splits strings into code points
+    // with this, so the Text effect and every text backend must agree on it.
+    inline size_t UTF8SequenceLength(const std::string& s, size_t i) {
+        unsigned char b = (unsigned char)s[i];
+        size_t len = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : (b & 0xF8) == 0xF0 ? 4 : 1;
+        return i + len <= s.size() ? len : 1;
+    }
+
     inline int CountChar(const std::string& s, char c) {
         return static_cast<int>(std::count(begin(s), end(s), c));
     }

@@ -20,6 +20,7 @@
 #include <fstream>
 #include <spdlog/fmt/fmt.h>
 #include <mutex>
+#include <algorithm>
 #include <array>
 #include <sstream>
 #include <unordered_map>
@@ -680,14 +681,16 @@ void DrawLabel(TextDrawingContext *dc,
                 if (colors.size() != 1) {
                     std::vector<double> d;
                     dc->GetTextExtents(curLine, d);
-                    for (int x1 = 0; x1 < (int)curLine.size(); x1++) {
-                        std::string c(1, curLine[x1]);
+                    // d holds one entry per code point, not per byte
+                    size_t cp = 0;
+                    for (size_t x1 = 0; x1 < curLine.size(); ++cp) {
+                        std::string c = curLine.substr(x1, UTF8SequenceLength(curLine, x1));
                         if (c != " ") {
                             SetFont(dc, fontString, colors[curPos % colors.size()]);
                             double loc = xRealStart;
-                            if (x1 != 0) {
-                                if (x1 - 1 < (int)d.size()) {
-                                    loc += d[x1 - 1];
+                            if (cp != 0) {
+                                if (cp - 1 < d.size()) {
+                                    loc += d[cp - 1];
                                 }
                                 else {
                                     assert(false); // this seems to happen when fonts are not good
@@ -695,7 +698,8 @@ void DrawLabel(TextDrawingContext *dc,
                             }
                             dc->DrawText(c, loc, y);
                         }
-                        if ((perWord && c == " " && x1 + 1 < (int)curLine.size() && curLine[x1 + 1] != ' ') ||
+                        x1 += c.size();
+                        if ((perWord && c == " " && x1 < curLine.size() && curLine[x1] != ' ') ||
                             (!perWord && c != " ")) {
                             curPos++;
                         }
@@ -781,7 +785,7 @@ std::shared_ptr<const CachedRGBAImage> TextEffect::RenderTextLine(RenderBuffer &
 {
     int i;
     std::string Line = Line_orig;
-    std::string msg, tempmsg;
+    std::string msg;
 
     if (Line.empty()) return nullptr;
 
@@ -792,27 +796,21 @@ std::shared_ptr<const CachedRGBAImage> TextEffect::RenderTextLine(RenderBuffer &
     ReplaceVaribles(msg, buffer);
 
     double TextRotation=0.0;
-    switch(Effect)
-    {
-        case 1:
-            // vertical text up
-            tempmsg=msg;
-            msg.clear();
-            for(i=0; i<(int)tempmsg.length(); i++)
-            {
-                msg = msg + tempmsg[tempmsg.length()-i-1] + "\n";
-            }
-            break;
-        case 2:
-            // vertical text down
-            tempmsg=msg;
-            msg.clear();
-            for(i=0; i<(int)tempmsg.length(); i++)
-            {
-                msg = msg + tempmsg[i] + "\n";
-            }
-            break;
-        default: break;
+    if (Effect == 1 || Effect == 2) {
+        // vertical text up (1) or down (2): one code point per line
+        std::vector<std::string> chars;
+        for (size_t p = 0; p < msg.size();) {
+            chars.push_back(msg.substr(p, UTF8SequenceLength(msg, p)));
+            p += chars.back().size();
+        }
+        if (Effect == 1) {
+            std::reverse(chars.begin(), chars.end());
+        }
+        msg.clear();
+        for (const auto& c : chars) {
+            msg += c;
+            msg += "\n";
+        }
     }
     
     TextRenderCache *cache = GetCache(buffer, id);
