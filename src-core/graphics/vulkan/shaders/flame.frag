@@ -24,12 +24,14 @@ vec4 procFlame(vec2 uv, float t, float seed, float intensity, float aspect, vec4
     // Narrow at the nozzle and fading in over its first few percent, so the
     // quad's base edge never shows as a hard cut, whatever the aim.
     heat *= smoothstep(0.0, 0.05, y);
-    vec3 col = vec3(clamp(heat * 1.7, 0.0, 1.0), clamp(heat * heat * 1.3, 0.0, 1.0), clamp(heat * heat * heat * heat * 1.1, 0.0, 1.0));
-    // Premultiplied and blended (one, one - alpha): fire adds its light to
-    // what is behind and only partly covers it, so the dim rim of one flame
-    // doesn't draw a dark seam over a brighter one behind it.
+    vec3 col = vec3(clamp(heat * 1.7, 0.0, 1.0), clamp(heat * heat * 0.85, 0.0, 1.0), clamp(heat * heat * heat * heat * 0.4, 0.0, 1.0));
+    // Premultiplied and blended (one, one - alpha). Where it is bright it
+    // covers most of what is behind it, so crossing flames keep their shape
+    // instead of adding up to white; its alpha never exceeds the light it
+    // adds, so the dim rim of one flame can't draw a dark seam over a
+    // brighter one behind it.
     vec3 e = col * smoothstep(0.04, 0.35, heat);
-    return vec4(e * tint.rgb * tint.a, 0.5 * max(max(e.r, e.g), e.b) * tint.a);
+    return vec4(e * tint.rgb * tint.a, 0.8 * max(max(e.r, e.g), e.b) * tint.a);
 }
 
 void main() {

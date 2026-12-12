@@ -128,7 +128,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  xLights sends 0 to flame, cold spark and CO2 models
     -bug (dkulp)                 DMX Flame preview: flames and fireballs no longer show a bright line
                                  down the middle; flames narrow to the nozzle instead of ending in a
-                                 hard edge, and Spray Angle sets how wide they are
+                                 hard edge, Spray Angle sets how wide they are, aimed flames bend up
+                                 toward their tips, and flames burn yellow-orange so crossing flames
+                                 keep their shape instead of turning white
+    -bug (dkulp)                 Automation pictures and clips with frames far apart show DMX fountains,
+                                 flames and other effect machines as they look while playing
     -enh (scott)                 Batch render flags sequences with missing referenced files or
                                  relocated media as they render, shown in a new Issues column in
                                  the render progress window

@@ -12,6 +12,8 @@
 #include "models/DMX/DmxFlame.h"
 #include "models/DMX/DmxFountain.h"
 #include "models/DMX/EmitterPhysics.h"
+#include "render/LayoutRaster.h"
+#include "render/SequenceData.h"
 #include "test_dmx2_support.h"
 
 using Catch::Approx;
@@ -438,7 +440,65 @@ TEST_CASE("No flame without the safety, and an aimed flame leans", "[dmx][flame]
         tipX += t.x / 2.0f;
         tipY += t.y / 2.0f;
     }
-    CHECK(tipX / (tipY + 0.47f) == Approx(std::tan(30.0f * 3.14159265f / 180.0f)).epsilon(1e-3));
+    // The tip leans toward +x, but the hot gas has bent it up from the aim:
+    // it is where the flame's path puts it.
+    const float a = 30.0f * 3.14159265f / 180.0f;
+    std::vector<EmitterPhysics::Vec3> path;
+    std::vector<float> along;
+    DmxFlame::FlamePath({ std::sin(a), std::cos(a), 0.0f }, 1.0f, 8, path, along);
+    CHECK(tipX > 0.0f);
+    CHECK(tipX / (tipY + 0.47f) == Approx(path.back().x / path.back().y).epsilon(1e-3));
+    CHECK(tipX / (tipY + 0.47f) < std::tan(a) - 0.1f);
+    // It leaves the nozzle along the aim: the first stretch of the strip
+    // runs at the aimed angle.
+    std::vector<RecTexVertex> firsts;
+    for (const auto& v : p2.ctx.procs[0].verts) {
+        if (v.v == along[1]) firsts.push_back(v);
+    }
+    REQUIRE(!firsts.empty());
+    float fx = 0.0f, fy = 0.0f;
+    for (const auto& v : firsts) {
+        fx += v.x / (float)firsts.size();
+        fy += v.y / (float)firsts.size();
+    }
+    CHECK(std::atan2(fx, fy + 0.47f) == Approx(a).margin(0.05f));
+}
+
+TEST_CASE("An aimed flame bends up toward its tip, and keeps its length", "[dmx][flame][preview]") {
+    using EmitterPhysics::Vec3;
+    std::vector<Vec3> path;
+    std::vector<float> along;
+    auto arc = [&]() {
+        float l = 0.0f;
+        for (size_t i = 1; i < path.size(); ++i) {
+            l += std::hypot(std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y), path[i].z - path[i - 1].z);
+        }
+        return l;
+    };
+    // Fired level: the tip rises by the curl over the distance out.
+    DmxFlame::FlamePath({ 0.0f, 0.0f, 1.0f }, 2.0f, 16, path, along);
+    REQUIRE(path.size() == 17);
+    CHECK(path.front().x == 0.0f);
+    CHECK(path.front().y == 0.0f);
+    CHECK(path.front().z == 0.0f);
+    CHECK(arc() == Approx(2.0f).epsilon(1e-4));
+    CHECK(along.front() == 0.0f);
+    CHECK(along.back() == Approx(1.0f));
+    CHECK(path.back().x == Approx(0.0f).margin(1e-6));
+    CHECK(path.back().y / path.back().z == Approx(DmxFlame::kFlameCurl).epsilon(1e-4));
+    for (size_t i = 1; i < path.size(); ++i) {
+        CHECK(path[i].y >= path[i - 1].y); // only ever up
+        CHECK(along[i] > along[i - 1]);
+    }
+    // Straight up stays straight; straight down falls straight (no sideways part of "up").
+    for (float y : { 1.0f, -1.0f }) {
+        DmxFlame::FlamePath({ 0.0f, y, 0.0f }, 2.0f, 8, path, along);
+        for (const auto& p : path) {
+            CHECK(p.x == Approx(0.0f).margin(1e-6));
+            CHECK(p.z == Approx(0.0f).margin(1e-6));
+        }
+        CHECK(path.back().y == Approx(2.0f * y).epsilon(1e-5));
+    }
 }
 
 TEST_CASE("Quick poofs leave a train of rising fireballs", "[dmx][flame][poofer][preview]") {
@@ -513,6 +573,70 @@ TEST_CASE("A poofer's column pulls together into its fireball when the fire stop
     const float ballHeight = MaxY(ball[0]) - MinY(ball[0]);
     CHECK(ballHeight < pullHeight);
     CHECK(MinY(ball[0]) > MinY(pulling[0]));
+}
+
+TEST_CASE("Pictures far apart step the preview through the frames between", "[dmx][flame][preview][export]") {
+    Show s;
+    // A flame that takes 100 ms to come up to height.
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\" EmitterMaxHeight=\"2\" EmitterResponse=\"100\"")));
+    REQUIRE(f->GetPreviewMemoryMs() > 0);
+    constexpr int kFrameMs = 25;
+    SequenceData data;
+    data.init(8, 80, kFrameMs); // 2 s
+    for (unsigned int fr = 36; fr < 44; ++fr) { // fire 900 to 1100 ms
+        data[fr][0] = 255;
+    }
+    // Draws pictures of `frames` in one preview the way an export does,
+    // stepping through the frames in between or not, and returns the last
+    // picture's draws.
+    auto pictures = [&](const std::string& name, const std::vector<int>& frames, bool step) {
+        std::vector<ProcDraw> last;
+        int lastFrame = -1;
+        for (int fr : frames) {
+            if (step) {
+                StepPreviewFrames(*f, data, fr, lastFrame, [&](uint32_t ms) {
+                    FakePreview q;
+                    q.name = name;
+                    q.frameTime = ms;
+                    f->AdvancePreviewState(&q);
+                });
+            } else {
+                ModelFrameColours(*f, data, fr);
+            }
+            FakePreview p;
+            p.name = name;
+            p.ctx.procedural = true;
+            p.frameTime = (uint32_t)(fr * kFrameMs);
+            DrawEffect(f, p);
+            last = p.ctx.procs;
+            lastFrame = fr;
+        }
+        return last;
+    };
+    // Pictures 200 ms apart, the last 100 ms into the shot. The preview
+    // only sees the fire start at that picture, so without the frames in
+    // between the flame hasn't started to grow.
+    const std::vector<int> sparse{ 0, 8, 16, 24, 32, 40 };
+    CHECK(pictures("sparse", sparse, false).empty());
+    auto stepped = pictures("stepped", sparse, true);
+    REQUIRE(stepped.size() == 1);
+    CHECK(stepped[0].kind == xlProceduralKind::Flame);
+    // The same picture as playing every frame.
+    std::vector<int> every;
+    for (int fr = 0; fr <= 40; ++fr) every.push_back(fr);
+    auto played = pictures("played", every, false);
+    REQUIRE(played.size() == 1);
+    REQUIRE(played[0].verts.size() == stepped[0].verts.size());
+    for (size_t v = 0; v < played[0].verts.size(); ++v) {
+        CHECK(stepped[0].verts[v].y == Approx(played[0].verts[v].y).margin(1e-5));
+    }
+
+    // Consecutive frames need no steps; a model that remembers nothing never does.
+    CHECK(StepPreviewFrames(*f, data, 41, 40, [](uint32_t) {}) == 0);
+    CHECK(StepPreviewFrames(*f, data, 60, 40, [](uint32_t) {}) == 19);
+    auto* plain = s.Add(Dmx("DmxGeneral", "DmxChannelCount=\"3\""));
+    REQUIRE(plain->GetPreviewMemoryMs() == 0);
+    CHECK(StepPreviewFrames(*plain, data, 60, 10, [](uint32_t) {}) == 0);
 }
 
 TEST_CASE("A context without the fireball program falls back to points", "[dmx][flame][poofer][preview]") {

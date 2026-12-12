@@ -59,7 +59,7 @@ public:
 protected:
     virtual void InitModel() override;
     void Clear();
-    bool GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) const override;
+    bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
     bool HasValidServoSetup() const;
 
     void DrawModel(IModelPreview* preview, xlGraphicsContext *ctx, xlGraphicsProgram *program, const xlColor* c, bool active);

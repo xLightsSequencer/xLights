@@ -288,7 +288,7 @@ void DmxMovingHeadAdv::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsCo
         return;
 
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
     screenLocation.UpdateBoundingBox(Nodes);
     if (boundingBox) {
         boundingBox[0] = -0.5;

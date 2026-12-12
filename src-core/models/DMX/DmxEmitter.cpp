@@ -821,16 +821,11 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
         return;
     }
 
-    const float response = (float)_responseMs;
-    const EmitterAxes responses{ response, (float)_motionResponseMs, (float)_motionResponseMs, response };
+    const EmitterAxes responses = HistoryResponses();
     const int64_t now = preview->getCurrentFrameTime();
     const int64_t ignitionMs = std::max(0, GetIgnitionDelayMs());
-    const int64_t keepMs = GetMaxParticleLifeMs() + ignitionMs + 2 * kEmitIntervalMs;
-
-    PreviewState& st = _previewStates[preview->getName()];
-    if ((int)st.heads.size() != _numHeads) {
-        st.heads.assign(_numHeads, EmitterHistory());
-    }
+    const int64_t keepMs = GetPreviewMemoryMs();
+    PreviewState& st = AdvanceHistories(preview);
 
     const int64_t emissionsPerHead = keepMs / kEmitIntervalMs + 1;
     const int particles = std::clamp((int)(kParticleBudget / std::max<int64_t>(1, emissionsPerHead * _numHeads)), 1, kMaxParticlesPerEmission);
@@ -860,15 +855,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     std::vector<HeadNow> heads;
     int pStart = tvac->getCount();
     for (int i = 0; i < _numHeads; ++i) {
-        HeadState hs = ReadCurrentHeadState(i);
-        const int panCh = _hasPan ? GetRoleChannel(i, ChannelRole::Pan) : -1;
-        const int tiltCh = _hasTilt ? GetRoleChannel(i, ChannelRole::Tilt) : -1;
-        const EmitterAxes targets{ hs.target,
-                                   panCh >= 0 ? (float)GetChannelValue(panCh, false) / 255.0f : 0.5f,
-                                   tiltCh >= 0 ? (float)GetChannelValue(tiltCh, false) / 255.0f : 0.5f,
-                                   hs.fan };
         EmitterHistory& hist = st.heads[i];
-        hist.Advance(now, targets, hs.enabled, hs.color, responses, keepMs);
         if (procedural || shapes) {
             HeadNow hn;
             hn.at.head = i;
@@ -955,6 +942,40 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
             }
         });
     }
+}
+
+EmitterAxes DmxEmitter::HistoryResponses() const {
+    const float response = (float)_responseMs;
+    return { response, (float)_motionResponseMs, (float)_motionResponseMs, response };
+}
+
+int64_t DmxEmitter::GetPreviewMemoryMs() const {
+    return GetMaxParticleLifeMs() + std::max(0, GetIgnitionDelayMs()) + 2 * kEmitIntervalMs;
+}
+
+DmxEmitter::PreviewState& DmxEmitter::AdvanceHistories(IModelPreview* preview) {
+    PreviewState& st = _previewStates[preview->getName()];
+    if ((int)st.heads.size() != _numHeads) {
+        st.heads.assign(_numHeads, EmitterHistory());
+    }
+    const EmitterAxes responses = HistoryResponses();
+    const int64_t now = preview->getCurrentFrameTime();
+    const int64_t keepMs = GetPreviewMemoryMs();
+    for (int i = 0; i < _numHeads; ++i) {
+        HeadState hs = ReadCurrentHeadState(i);
+        const int panCh = _hasPan ? GetRoleChannel(i, ChannelRole::Pan) : -1;
+        const int tiltCh = _hasTilt ? GetRoleChannel(i, ChannelRole::Tilt) : -1;
+        const EmitterAxes targets{ hs.target,
+                                   panCh >= 0 ? (float)GetChannelValue(panCh, false) / 255.0f : 0.5f,
+                                   tiltCh >= 0 ? (float)GetChannelValue(tiltCh, false) / 255.0f : 0.5f,
+                                   hs.fan };
+        st.heads[i].Advance(now, targets, hs.enabled, hs.color, responses, keepMs);
+    }
+    return st;
+}
+
+void DmxEmitter::AdvancePreviewState(IModelPreview* preview) {
+    AdvanceHistories(preview);
 }
 
 void DmxEmitter::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,

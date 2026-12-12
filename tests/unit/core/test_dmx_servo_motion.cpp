@@ -15,6 +15,7 @@
 #include "models/DMX/DmxServo3D.h"
 #include "models/DMX/Servo.h"
 #include "models/DMX/ServoMotion.h"
+#include "render/LayoutRaster.h"
 #include "render/SequenceData.h"
 #include "render/SequenceElements.h"
 #include "support/TempDir.h"
@@ -165,6 +166,68 @@ TEST_CASE("The servo preview moves no faster than the travel time", "[dmx][servo
     CHECK(DrawnFraction(fast, "q", 0) == Approx(0.0f).margin(1e-4));
     Chan(fast, 1, 255);
     CHECK(DrawnFraction(fast, "q", 100) == Approx(1.0f).margin(1e-4));
+}
+
+TEST_CASE("Models riding a servo follow it in the preview being drawn", "[dmx][servo][preview][motion]") {
+    Show s;
+    auto* m = As<DmxServo>(s.Add(ServoXml("TravelTime=\"1000\"")));
+    REQUIRE(m->GetMotionParts().size() == 1);
+    const std::string part = m->GetMotionParts()[0];
+    DrawnFraction(m, "slow", 0);
+    Chan(m, 1, 255);
+    REQUIRE(DrawnFraction(m, "slow", 100) == Approx(0.1f).margin(1e-4));
+    // Another preview that has just been opened shows it already there; it
+    // is drawn last, and the first preview's riders must not jump with it.
+    REQUIRE(DrawnFraction(m, "fresh", 100) == Approx(1.0f).margin(1e-4));
+
+    auto moved = [&](const std::string& preview) {
+        glm::mat4 motion(1.0f);
+        REQUIRE(m->GetPartMotion(part, false, preview, motion));
+        return glm::vec3(motion * glm::vec4(0, 0, 0, 1));
+    };
+    const glm::vec3 slow = moved("slow");
+    const glm::vec3 fresh = moved("fresh");
+    REQUIRE(std::abs(fresh.x) > 1.0f);
+    CHECK(slow.x == Approx(0.1f * fresh.x).margin(1e-3));
+    // A preview that hasn't drawn the servo yet puts riders where the
+    // channels put the servo.
+    CHECK(moved("never").x == Approx(fresh.x).margin(1e-3));
+}
+
+TEST_CASE("Pictures far apart show a servo where playing would", "[dmx][servo][preview]") {
+    Show s;
+    auto* m = As<DmxServo>(s.Add(ServoXml("TravelTime=\"1000\"")));
+    REQUIRE(m->GetPreviewMemoryMs() == 1000);
+    SequenceData data;
+    data.init(8, 100, 20); // 2 s
+    for (unsigned int f = 50; f < 100; ++f) { // full travel from 1 s
+        data[f][0] = 255;
+    }
+    // A picture at 0 and one 300 ms into the move: too far apart for the
+    // preview to follow, so on its own it lands on the target.
+    auto picture = [&](const std::string& name, int frame, int lastFrame, bool step) {
+        if (step) {
+            StepPreviewFrames(*m, data, frame, lastFrame, [&](uint32_t ms) {
+                FakePreview q;
+                q.name = name;
+                q.frameTime = ms;
+                m->AdvancePreviewState(&q);
+            });
+        } else {
+            ModelFrameColours(*m, data, frame);
+        }
+        return DrawnFraction(m, name, (uint32_t)frame * 20);
+    };
+    picture("jump", 0, -1, false);
+    CHECK(picture("jump", 65, 0, false) == Approx(1.0f).margin(1e-4));
+    // Playing every frame, it is about 30% of the way there.
+    float played = 0.0f;
+    for (int f = 0; f <= 65; ++f) {
+        played = picture("played", f, f - 1, false);
+    }
+    CHECK(played == Approx(0.32f).margin(1e-4));
+    picture("stepped", 0, -1, true);
+    CHECK(picture("stepped", 65, 0, true) == Approx(played).margin(1e-4));
 }
 
 TEST_CASE("A pneumatic cylinder strokes out and back at its own times", "[dmx][servo][preview]") {

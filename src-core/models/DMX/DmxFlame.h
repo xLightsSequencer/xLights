@@ -126,6 +126,14 @@ public:
     // straight down the axis, it lies across `viewRight`.
     static std::array<EmitterPhysics::Vec3, 4> FacingQuad(const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
                                                           const EmitterPhysics::Vec3& viewFwd, const EmitterPhysics::Vec3& viewRight);
+    // How far the hot gas lifts the tip of a flame fired level, as a
+    // fraction of its length; aimed flames bend up toward their tips.
+    static constexpr float kFlameCurl = 0.35f;
+    // The centre line of a flame aimed along `dir` (unit), `len` long
+    // (metres along the curve), from the nozzle: `segments` + 1 points, and
+    // how far along it (0..1) each is. A flame aimed straight up is straight.
+    static void FlamePath(const EmitterPhysics::Vec3& dir, float len, int segments, std::vector<EmitterPhysics::Vec3>& points,
+                          std::vector<float>& along);
 
 protected:
     [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
@@ -147,6 +155,10 @@ private:
     // A FacingQuad for `hn`'s camera, in metres from the head.
     void AddFacingQuad(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
                        xlProceduralKind kind, const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const;
+    // A flame column from `base` aimed along `dir`, bending up as FlamePath
+    // does: a strip of camera-facing quads, v running along the curve.
+    void AddFlameColumn(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& dir, float len, float width,
+                        const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const;
 
     FireMode _fireMode = FireMode::OnOff;
     FlameStyle _style = FlameStyle::Projector;

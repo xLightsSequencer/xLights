@@ -160,7 +160,8 @@ TEST_CASE("Motion parent matches the drawn motion of a Servo3d mesh chain", "[dm
             INFO("mesh " << part + 1);
             Model* child = AddChild(s, body, "Mesh " + std::to_string(part + 1));
             glm::mat4 motion;
-            REQUIRE(child->GetMotionTransform(false, motion));
+            // Where the preview that drew it put it.
+            REQUIRE(child->GetMotionTransform(false, moved.getName(), motion));
             glm::mat4 delta = moved.ctx.solids[1 + part].matrix * glm::inverse(rest.ctx.solids[1 + part].matrix);
             CheckFollows(body, delta, motion);
         }

@@ -327,7 +327,7 @@ std::vector<std::string> DmxSkull::GetMotionParts() const
     return { "Head", "Jaw" };
 }
 
-bool DmxSkull::GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) const
+bool DmxSkull::GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const
 {
     if (index < 0 || index > 1 || !HasValidServoChannels()) {
         return false;
@@ -365,7 +365,7 @@ void DmxSkull::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* c
         return;
 
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
     screenLocation.UpdateBoundingBox(1, 1, 1);
     if (boundingBox) {
         boundingBox[0] = -0.5;

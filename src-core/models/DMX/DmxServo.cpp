@@ -161,7 +161,7 @@ void DmxServo::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* c
         return;
 
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
     screenLocation.UpdateBoundingBox(Nodes);
     if (boundingBox) {
         boundingBox[0] = -0.5;
@@ -301,7 +301,7 @@ std::vector<std::string> DmxServo::GetMotionParts() const
     return parts;
 }
 
-bool DmxServo::GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) const
+bool DmxServo::GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const
 {
     if (index < 0 || index >= (int)servos.size() || !HasValidServoSetup()) {
         return false;
@@ -309,7 +309,7 @@ bool DmxServo::GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) cons
     const Servo* servo = servos[index].get();
     float servo_pos = 0.0f;
     if (servo->GetChannel() > 0) {
-        servo_pos = LastPosition(index, *servo);
+        servo_pos = LastPosition(preview, index, *servo);
     }
     glm::mat4 servoMatrix(1.0f);
     servo->FillMotionMatrix(servo_pos, servoMatrix);

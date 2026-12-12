@@ -105,6 +105,9 @@ public:
     void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
                               std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
     [[nodiscard]] int GetGroupHeadCount() const override { return (int)GetServoList().size(); }
+    // The longest full move of any servo or cylinder.
+    [[nodiscard]] int64_t GetPreviewMemoryMs() const override;
+    void AdvancePreviewState(IModelPreview* preview) override;
 
     // Check Sequence: `channel(frame, ch)` reads 0-based channel `ch` of
     // this model at `frame`.
@@ -113,12 +116,12 @@ public:
 
 protected:
     // Servo `index`'s position in `preview` for the current frame, after its
-    // travel time; GetPartLocalMotion reads the last one drawn.
+    // travel time; GetPartLocalMotion reads the last one drawn in that preview.
     float PreviewPosition(IModelPreview* preview, int index, const Servo& servo);
-    [[nodiscard]] float LastPosition(int index, const Servo& servo) const;
+    [[nodiscard]] float LastPosition(const std::string& preview, int index, const Servo& servo) const;
 
 private:
     std::map<std::string, std::vector<ServoTravel>> _travel;
     std::map<std::string, std::vector<float>> _targets;
-    std::vector<float> _lastFraction;
+    std::map<std::string, std::vector<float>> _lastFraction;
 };

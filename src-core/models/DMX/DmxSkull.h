@@ -180,7 +180,7 @@ protected:
     bool HasValidServoChannels() const;
     void ComputeServoMatrices(bool active, const std::function<float(Servo*, bool)>& servoPos,
                               glm::mat4& head_matrix, glm::mat4& jaw_matrix, glm::mat4& eye_matrix) const;
-    bool GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) const override;
+    bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
 
     virtual std::list<std::string> CheckModelSettings() override;
 

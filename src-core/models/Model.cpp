@@ -3191,7 +3191,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
 
     ModelScreenLocation& screenLocation = GetModelScreenLocation();
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
 
     const std::string& cacheFamily = allowSelected
                                          ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
@@ -4769,7 +4769,7 @@ void Model::SetMotionParent(const std::string& model, const std::string& part)
     _motionParentPart = model.empty() ? std::string() : part;
 }
 
-bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
+bool Model::GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion, int depth) const
 {
     // a skull on an arm on a body is three levels; the cap also stops cycles
     static constexpr int MAX_MOTION_DEPTH = 8;
@@ -4781,12 +4781,12 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
         return false;
     }
     glm::mat4 partMotion(1.0f);
-    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, partMotion);
+    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, preview, partMotion);
     if (!moved) {
         partMotion = glm::mat4(1.0f);
     }
     glm::mat4 ancestors;
-    if (parent->GetMotionTransform(is_3d, ancestors, depth + 1)) {
+    if (parent->GetMotionTransform(is_3d, preview, ancestors, depth + 1)) {
         partMotion = ancestors * partMotion;
         moved = true;
     }
@@ -4796,7 +4796,7 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
     return moved;
 }
 
-void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
+void Model::PreparePreviewMotion(bool is_3d, bool allowSelected, const IModelPreview* preview)
 {
     // A submodel shares its parent's screen location, so it has to follow
     // the parent's motion rather than clear it.
@@ -4805,7 +4805,7 @@ void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
         owner = static_cast<const SubModel*>(this)->GetParent();
     }
     glm::mat4 motion;
-    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, motion)) {
+    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, preview != nullptr ? preview->getName() : std::string(), motion)) {
         GetModelScreenLocation().SetPreviewMotion(motion);
     } else {
         GetModelScreenLocation().ClearPreviewMotion();

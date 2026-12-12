@@ -388,6 +388,81 @@ void DmxFlame::AddFacingQuad(const HeadNow& hn, const EmitterPhysics::Vec3& base
     out.push_back(std::move(q));
 }
 
+void DmxFlame::FlamePath(const EmitterPhysics::Vec3& dir, float len, int segments, std::vector<EmitterPhysics::Vec3>& points,
+                         std::vector<float>& along) {
+    using EmitterPhysics::Vec3;
+    segments = std::max(1, segments);
+    // Momentum carries the gas out along the aim; buoyancy lifts it more the
+    // further it has gone. Only the part of "up" across the aim bends it.
+    const float upAlong = dir.y;
+    const Vec3 lift{ -upAlong * dir.x * kFlameCurl, (1.0f - upAlong * dir.y) * kFlameCurl, -upAlong * dir.z * kFlameCurl };
+    points.resize((size_t)segments + 1);
+    along.resize((size_t)segments + 1);
+    float arc = 0.0f;
+    for (int i = 0; i <= segments; ++i) {
+        const float t = (float)i / (float)segments;
+        points[(size_t)i] = { dir.x * t + lift.x * t * t, dir.y * t + lift.y * t * t, dir.z * t + lift.z * t * t };
+        if (i > 0) {
+            const Vec3& a = points[(size_t)i - 1];
+            const Vec3& b = points[(size_t)i];
+            arc += std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+        }
+        along[(size_t)i] = arc;
+    }
+    // As long along the curve as it would be straight.
+    const float scale = arc > 1e-6f ? len / arc : len;
+    for (int i = 0; i <= segments; ++i) {
+        Vec3& p = points[(size_t)i];
+        p = { p.x * scale, p.y * scale, p.z * scale };
+        along[(size_t)i] = arc > 1e-6f ? along[(size_t)i] / arc : (float)i / (float)segments;
+    }
+}
+
+void DmxFlame::AddFlameColumn(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& dir, float len, float width,
+                              const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const {
+    using EmitterPhysics::Vec3;
+    // Aimed (near enough) straight up there is nothing to bend: one card.
+    if (dir.y > 0.999f) {
+        AddFacingQuad(hn, base, dir, len, width, xlProceduralKind::Flame, params, out);
+        return;
+    }
+    constexpr int kSegments = 8;
+    std::vector<Vec3> path;
+    std::vector<float> along;
+    FlamePath(dir, len, kSegments, path, along);
+    // Each point's sideways offset: across its own direction, facing the
+    // camera, as FacingQuad does for a straight card.
+    std::vector<Vec3> side(path.size());
+    for (size_t i = 0; i < path.size(); ++i) {
+        const Vec3& a = path[i == 0 ? 0 : i - 1];
+        const Vec3& b = path[std::min(i + 1, path.size() - 1)];
+        Vec3 t{ b.x - a.x, b.y - a.y, b.z - a.z };
+        const float tl = std::max(std::sqrt(t.x * t.x + t.y * t.y + t.z * t.z), 1e-6f);
+        t = { t.x / tl, t.y / tl, t.z / tl };
+        const auto q = FacingQuad({ 0.0f, 0.0f, 0.0f }, t, 0.0f, width, hn.viewFwd, hn.viewRight);
+        side[i] = q[1];
+    }
+    ProceduralQuads q;
+    q.kind = xlProceduralKind::Flame;
+    q.params = params;
+    auto add = [&](size_t i, float u) {
+        const Vec3 p{ base.x + path[i].x + (u * 2.0f - 1.0f) * side[i].x, base.y + path[i].y + (u * 2.0f - 1.0f) * side[i].y,
+                      base.z + path[i].z + (u * 2.0f - 1.0f) * side[i].z };
+        float x, y, z;
+        ToUnitBox(hn.at, p, x, y, z);
+        q.verts.insert(q.verts.end(), { x, y, z, u, along[i] });
+    };
+    for (size_t i = 0; i + 1 < path.size(); ++i) {
+        add(i, 0.0f);
+        add(i, 1.0f);
+        add(i + 1, 1.0f);
+        add(i, 0.0f);
+        add(i + 1, 1.0f);
+        add(i + 1, 0.0f);
+    }
+    out.push_back(std::move(q));
+}
+
 float DmxFlame::ColumnWidth(float heightM, float sprayDeg) {
     // The column is 1.25 x the flame height long, as wide at its widest as
     // the spray cone is at that length, and never thinner than a tenth of it.
@@ -436,7 +511,7 @@ void DmxFlame::BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t n
             p.seed = std::fmod(0.37f + 1.618f * (float)hn.at.head, 1.0f) * 10.0f;
             p.intensity = fade;
             p.aspect = len / width;
-            AddFacingQuad(hn, { dir.x * lift, dir.y * lift, dir.z * lift }, dir, len, width, xlProceduralKind::Flame, p, out);
+            AddFlameColumn(hn, { dir.x * lift, dir.y * lift, dir.z * lift }, dir, len, width, p, out);
         }
         if (!poofer) {
             continue;

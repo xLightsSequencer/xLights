@@ -72,6 +72,10 @@ public:
     bool Draw(const OffscreenPreviewView& view, const std::vector<OffscreenPreviewItem>& models, const std::vector<ViewObject*>& objects,
               uint32_t frameTimeMS, xlImage& out);
 
+    // Moves this preview's state for `model` (moving parts, particles) on
+    // to `frameTimeMS` from its current node colours, without drawing.
+    void Advance(Model& model, uint32_t frameTimeMS);
+
     // IModelPreview
     int getWidth() const override { return _view.width; }
     int getHeight() const override { return _view.height; }

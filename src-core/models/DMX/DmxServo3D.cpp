@@ -231,7 +231,7 @@ void DmxServo3d::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext*
         return;
 
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
     screenLocation.UpdateBoundingBox(Nodes);
     if (boundingBox) {
         boundingBox[0] = -0.5;
@@ -455,7 +455,7 @@ std::vector<std::string> DmxServo3d::GetMotionParts() const
     return parts;
 }
 
-bool DmxServo3d::GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) const
+bool DmxServo3d::GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const
 {
     if (index < 0 || index >= num_motion || index >= (int)servos.size() || index >= (int)motion_meshs.size() || !HasValidServoSetup()) {
         return false;
@@ -463,7 +463,7 @@ bool DmxServo3d::GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) co
     float servo_pos[SUPPORTED_SERVOS] = { 0.0f };
     for (int i = 0; i < (int)servos.size(); ++i) {
         if (servos[i]->GetChannel() > 0) {
-            servo_pos[i] = LastPosition(i, *servos[i]);
+            servo_pos[i] = LastPosition(preview, i, *servos[i]);
             if (servos[i]->IsTranslate()) {
                 glm::vec3 scale = GetBaseObjectScreenLocation().GetScaleMatrix();
                 servo_pos[i] /= scale.x;

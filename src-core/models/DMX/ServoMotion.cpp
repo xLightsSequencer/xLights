@@ -361,20 +361,43 @@ float DmxServoBase::PreviewPosition(IModelPreview* preview, int index, const Ser
     auto& targets = _targets[name];
     travel.resize(std::max(travel.size(), n));
     targets.resize(std::max(targets.size(), n), 0.0f);
-    _lastFraction.resize(std::max(_lastFraction.size(), n), 0.0f);
+    auto& last = _lastFraction[name];
+    last.resize(std::max(last.size(), n), 0.0f);
     const float target = servo.TargetFraction([this](int ch) { return ch > 0 ? GetChannelValue(ch - 1, false) : 0; },
                                               targets[(size_t)index]);
     targets[(size_t)index] = target;
     const int64_t now = preview != nullptr ? (int64_t)preview->getCurrentFrameTime() : 0;
     const float f = travel[(size_t)index].Advance(now, target, servo.GetRiseRate(), servo.GetFallRate());
-    _lastFraction[(size_t)index] = f;
+    last[(size_t)index] = f;
     return servo.PositionForFraction(f);
 }
 
-float DmxServoBase::LastPosition(int index, const Servo& servo) const {
-    const float last = index >= 0 && (size_t)index < _lastFraction.size() ? _lastFraction[(size_t)index] : 0.0f;
-    if (servo.GetRiseRate() > 0.0f || servo.GetFallRate() > 0.0f) {
+int64_t DmxServoBase::GetPreviewMemoryMs() const {
+    int64_t ms = 0;
+    for (const Servo* s : GetServoList()) {
+        if (s != nullptr && s->GetChannel() > 0) {
+            ms = std::max<int64_t>(ms, std::max({ s->GetTravelMs(), s->GetExtendMs(), s->GetRetractMs() }));
+        }
+    }
+    return ms;
+}
+
+void DmxServoBase::AdvancePreviewState(IModelPreview* preview) {
+    const auto servos = GetServoList();
+    for (int i = 0; i < (int)servos.size(); ++i) {
+        if (servos[i] != nullptr && servos[i]->GetChannel() > 0) {
+            PreviewPosition(preview, i, *servos[i]);
+        }
+    }
+}
+
+float DmxServoBase::LastPosition(const std::string& preview, int index, const Servo& servo) const {
+    auto it = _lastFraction.find(preview);
+    const bool drawn = it != _lastFraction.end() && index >= 0 && (size_t)index < it->second.size();
+    const float last = drawn ? it->second[(size_t)index] : 0.0f;
+    if (drawn && (servo.GetRiseRate() > 0.0f || servo.GetFallRate() > 0.0f)) {
         return servo.PositionForFraction(last);
     }
+    // Not drawn in this preview yet (or no travel time): where the channels put it.
     return servo.PositionForFraction(servo.TargetFraction([this](int ch) { return ch > 0 ? GetChannelValue(ch - 1, false) : 0; }, last));
 }

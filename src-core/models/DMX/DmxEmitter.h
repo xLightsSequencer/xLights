@@ -219,6 +219,8 @@ public:
                                       bool highlightFirst = false, int highlightpixel = 0,
                                       float* boundingBox = nullptr) override;
     virtual void DisplayEffectOnWindow(IModelPreview* preview, double pointSize) override;
+    [[nodiscard]] int64_t GetPreviewMemoryMs() const override;
+    void AdvancePreviewState(IModelPreview* preview) override;
 
     // Reads 0-based channel `ch` of this model (0..255).
     using ChannelSource = std::function<int(int ch)>;
@@ -421,5 +423,9 @@ private:
     struct PreviewState {
         std::vector<EmitterHistory> heads;
     };
+    // Feeds the current channel values into `preview`'s head histories at
+    // its current frame time.
+    PreviewState& AdvanceHistories(IModelPreview* preview);
+    [[nodiscard]] EmitterAxes HistoryResponses() const;
     std::map<std::string, PreviewState> _previewStates;
 };

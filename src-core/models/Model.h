@@ -396,8 +396,8 @@ protected:
 
     // Called next to PrepareToDraw by each DisplayModelOnWindow so the model's
     // placement follows its motion parent while a sequence plays.
-    void PreparePreviewMotion(bool is_3d, bool allowSelected);
-    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const;
+    void PreparePreviewMotion(bool is_3d, bool allowSelected, const IModelPreview* preview);
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion, int depth) const;
 
     FaceStateData faceInfo;
     FaceStateNodes faceInfoNodes;
@@ -456,13 +456,24 @@ public:
     void SetMotionParent(const std::string& model, const std::string& part);
     [[nodiscard]] const std::string& GetMotionParent() const { return _motionParent; }
     [[nodiscard]] const std::string& GetMotionParentPart() const { return _motionParentPart; }
+    // How far back (ms) this model's look in a preview depends on earlier
+    // frames: parts that take time to move, particles still in the air. 0
+    // when each frame stands alone.
+    [[nodiscard]] virtual int64_t GetPreviewMemoryMs() const { return 0; }
+    // Moves `preview`'s state for this model on to its current frame time
+    // from the current channel values, without drawing; for a preview that
+    // shows frames far apart and steps through the ones in between.
+    virtual void AdvancePreviewState(IModelPreview* preview) {}
     // Names of the moving parts other models can follow.
     [[nodiscard]] virtual std::vector<std::string> GetMotionParts() const { return {}; }
-    // World-space transform taking the part from its rest pose to where the
-    // current channel values put it.
-    [[nodiscard]] virtual bool GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const { return false; }
+    // World-space transform taking the part from its rest pose to where it
+    // is in the preview named `preview` (moving parts with a travel time are
+    // somewhere different in each preview); "" for no particular preview.
+    [[nodiscard]] virtual bool GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const { return false; }
+    [[nodiscard]] bool GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const { return GetPartMotion(part, is_3d, std::string(), motion); }
     // Combined world-space transform from the whole motion parent chain.
-    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion) const { return GetMotionTransform(is_3d, motion, 0); }
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion) const { return GetMotionTransform(is_3d, preview, motion, 0); }
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion) const { return GetMotionTransform(is_3d, std::string(), motion, 0); }
     [[nodiscard]] std::string GetModelChain() const;
     [[nodiscard]] const std::vector<Model*>& GetSubModels() const {
         return subModels;

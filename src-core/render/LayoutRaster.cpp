@@ -139,6 +139,8 @@ struct LayoutRasterizer::Impl {
     std::vector<ViewObject*> objects;
 
     OffscreenPreview* Gpu() { return OffscreenPreview::Shared(); }
+    // The frame the GPU drew last; -1 before the first.
+    int lastGpuFrame = -1;
 };
 
 std::vector<xlColor> ModelFrameColours(Model& model, const SequenceData& data, int frame) {
@@ -462,6 +464,13 @@ void LayoutRasterizer::DrawDots(xlImage& img, bool frameColours, const std::vect
 bool LayoutRasterizer::DrawGpu(OffscreenPreview& gpu, const SequenceData* data, int frame, const std::vector<std::vector<xlColor>>& colours,
                                xlImage& img) {
     const bool frameColours = data != nullptr && frame >= 0;
+    if (frameColours) {
+        for (ModelSpots& ms : _impl->models) {
+            StepPreviewFrames(*ms.model, *data, frame, _impl->lastGpuFrame,
+                              [&](uint32_t frameTimeMS) { gpu.Advance(*ms.model, frameTimeMS); });
+        }
+        _impl->lastGpuFrame = frame;
+    }
     std::vector<OffscreenPreviewItem> items;
     items.reserve(_impl->models.size());
     for (size_t i = 0; i < _impl->models.size(); ++i) {
@@ -554,6 +563,23 @@ xlImage LayoutRasterizer::Draw(const SequenceData* data, int frame, std::vector<
         }
     }
     return img;
+}
+
+int StepPreviewFrames(Model& model, const SequenceData& data, int frame, int lastFrame,
+                      const std::function<void(uint32_t frameTimeMS)>& advance) {
+    const int64_t memoryMs = model.GetPreviewMemoryMs();
+    if (memoryMs <= 0) return 0;
+    const int frameMs = (int)std::max(1u, data.FrameTime());
+    // One frame more than it remembers, so the first is a fresh start.
+    int from = frame - (int)((memoryMs + frameMs - 1) / frameMs) - 1;
+    if (lastFrame >= 0 && lastFrame < frame) from = std::max(from, lastFrame + 1);
+    from = std::max(from, 0);
+    for (int f = from; f < frame; ++f) {
+        ModelFrameColours(model, data, f);
+        advance((uint32_t)f * (uint32_t)frameMs);
+    }
+    ModelFrameColours(model, data, frame);
+    return std::max(0, frame - from);
 }
 
 LayoutRasterResult RasterizeLayout(ModelManager& mm, const LayoutRasterOptions& o, const SequenceData* data, int frame) {

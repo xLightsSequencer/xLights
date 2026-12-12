@@ -113,7 +113,7 @@ void DmxModel::InitModel()
     SetBufferSize(1, _dmxChannelCount);
 }
 
-bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const
+bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const
 {
     const std::vector<std::string> parts = GetMotionParts();
     auto it = std::find(parts.begin(), parts.end(), part);
@@ -121,7 +121,7 @@ bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, glm::mat4& mot
         return false;
     }
     glm::mat4 local;
-    if (!GetPartLocalMotion((int)(it - parts.begin()), is_3d, local)) {
+    if (!GetPartLocalMotion((int)(it - parts.begin()), is_3d, preview, local)) {
         return false;
     }
     const glm::mat4 world = screenLocation.GetModelViewMatrix(is_3d);

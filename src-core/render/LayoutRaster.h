@@ -21,6 +21,8 @@
 // (a named one, or the preview's saved 3D view) keeping that camera's
 // framing; or an orbit around the layout's centre (yaw / pitch, fitted).
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -153,3 +155,13 @@ int LayoutDotDiameter(std::vector<std::pair<float, float>> points);
 // The colour of every light of `model` in `frame` (sets the model's node
 // colours from the frame, as the preview does). Main thread.
 std::vector<xlColor> ModelFrameColours(Model& model, const SequenceData& data, int frame);
+
+// Before a preview draws `model` at `frame`, having last drawn `lastFrame`
+// (-1 for none): some models look different depending on earlier frames (a
+// servo still travelling, fire still burning off), and the preview follows
+// them frame by frame. Calls `advance` with the frame time of each frame in
+// between that the model still remembers, with the model's nodes set from
+// that frame, then leaves the nodes set from `frame`. Returns how many. A
+// model that remembers nothing is left alone.
+int StepPreviewFrames(Model& model, const SequenceData& data, int frame, int lastFrame,
+                      const std::function<void(uint32_t frameTimeMS)>& advance);

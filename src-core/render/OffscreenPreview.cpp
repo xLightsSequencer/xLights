@@ -101,6 +101,12 @@ void OffscreenPreview::EndDrawing(bool swapBuffers) {
     _ok = _out != nullptr && _surface->End(*_out);
 }
 
+void OffscreenPreview::Advance(Model& model, uint32_t frameTimeMS) {
+    std::lock_guard<std::mutex> guard(_lock);
+    _frameTime = frameTimeMS;
+    model.AdvancePreviewState(this);
+}
+
 bool OffscreenPreview::Draw(const OffscreenPreviewView& view, const std::vector<OffscreenPreviewItem>& models,
                             const std::vector<ViewObject*>& objects, uint32_t frameTimeMS, xlImage& out) {
     if (view.width <= 0 || view.height <= 0) return false;
