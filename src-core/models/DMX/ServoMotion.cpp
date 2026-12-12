@@ -14,9 +14,11 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <memory>
 
 #include <spdlog/fmt/fmt.h>
 
+#include "DmxChannelNode.h"
 #include "Servo.h"
 #include "../Model.h"
 #include "../../graphics/IModelPreview.h"
@@ -46,42 +48,13 @@ float ServoTravel::Advance(int64_t ms, float target, float riseRate, float fallR
 
 namespace {
 
-// Render-buffer node for one servo channel: a pixel's brightness picks the
-// byte written through `_table`.
-class ServoChannelNode : public NodeBaseClass {
-public:
-    using Table = std::array<uint8_t, 256>;
-    ServoChannelNode(const NodeBaseClass& src, const Table& table) :
-        NodeBaseClass(src), _table(table) {
-        chanCnt = NODE_SINGLE_COLOR_CHAN_CNT;
-    }
-    void SetColor(const xlColor& color) override {
-        c[0] = c[1] = c[2] = _table[std::max(color.red, std::max(color.green, color.blue))];
-    }
-    void SetFromChannels(const unsigned char* buf) override {
-        c[0] = c[1] = c[2] = buf[0];
-    }
-    void GetForChannels(unsigned char* buf) const override {
-        buf[0] = c[0];
-    }
-    void GetColor(xlColor& color) const override {
-        color.Set(c[0], c[0], c[0]);
-    }
-    const std::string& GetNodeType() const override {
-        return WHITE;
-    }
-    NodeBaseClass* clone() const override {
-        return new ServoChannelNode(*this);
-    }
-
-private:
-    Table _table;
-};
-
 enum class ByteKind { Coarse, Fine, Extend, Retract };
 
-ServoChannelNode::Table MakeTable(const Servo& s, ByteKind kind) {
-    ServoChannelNode::Table t{};
+// A pixel's brightness picks the channel's value through this table (in its
+// low byte, or both bytes of a 16 bit position).
+std::shared_ptr<const DmxChannelNode::HeightTable> MakeTable(const Servo& s, ByteKind kind) {
+    auto table = std::make_shared<DmxChannelNode::HeightTable>();
+    auto& t = *table;
     for (int b = 0; b < 256; ++b) {
         switch (kind) {
         case ByteKind::Extend:
@@ -95,17 +68,12 @@ ServoChannelNode::Table MakeTable(const Servo& s, ByteKind kind) {
             const int top = s.Is16Bit() ? 65535 : 255;
             const int lo = std::clamp(s.GetMinLimit(), 0, top);
             const int hi = std::clamp(s.GetMaxLimit(), lo, top);
-            const int v = (int)std::lround(lo + (double)(hi - lo) * b / 255.0);
-            if (!s.Is16Bit()) {
-                t[b] = (uint8_t)v;
-            } else {
-                t[b] = kind == ByteKind::Coarse ? (uint8_t)(v >> 8) : (uint8_t)(v & 0xFF);
-            }
+            t[b] = (uint16_t)std::lround(lo + (double)(hi - lo) * b / 255.0);
             break;
         }
         }
     }
-    return t;
+    return table;
 }
 
 std::string FormatTime(int ms) {
@@ -142,7 +110,10 @@ void AppendNodes(const std::vector<const Servo*>& servos, const std::vector<Node
             if (ch <= 0 || ch > (int)modelNodes.size()) {
                 return;
             }
-            out.push_back(NodeBaseClassPtr(new ServoChannelNode(*modelNodes[(size_t)ch - 1], MakeTable(*s, kind))));
+            // the coarse byte of a 16 bit position is the table's high byte;
+            // everything else is its low byte
+            const auto part = kind == ByteKind::Coarse && s->Is16Bit() ? DmxChannelNode::Kind::HeightCoarse : DmxChannelNode::Kind::HeightFine;
+            out.push_back(NodeBaseClassPtr(new DmxChannelNode(*modelNodes[(size_t)ch - 1], part, 255, MakeTable(*s, kind))));
             for (auto& coord : out.back()->Coords) {
                 coord.bufX = (int)i;
                 coord.bufY = 0;

@@ -7,10 +7,13 @@
  * Copyright claimed based on commit dates recorded in Github
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include "ISPCComputeUtilities.h"
+#include "../../models/DMX/DmxChannelNode.h"
 
 #include "Parallel.h"
 #include <log.h>
@@ -245,11 +248,56 @@ bool ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
     }
     
     xlColor *colors = (xlColor*)(&pixelBuffer->blendDataBuffer[0]);
-    int nc = pixelBuffer->layers[saveLayer]->buffer.GetNodeCount();
+    auto& saveBuffer = pixelBuffer->layers[saveLayer]->buffer;
+    int nc = saveBuffer.GetNodeCount();
     for (int x = 0; x < nc; x++) {
-        pixelBuffer->layers[saveLayer]->buffer.Nodes[x]->SetColor(colors[x]);
+        saveBuffer.Nodes[x]->SetColor(colors[x]);
+    }
+    if (pixelBuffer->channelBlendLayer >= 0) {
+        // blended as channel values already (see ToChannelValues)
+        for (uint32_t x : saveBuffer.channelNodeIndices) {
+            if ((int)x < nc) {
+                saveBuffer.Nodes[x]->SetFromChannels(&colors[x].red);
+            }
+        }
     }
     return true;
+}
+
+// Model blending puts the model's existing channel values in a layer, and a
+// head's channels can't share a pixel there. So for channel nodes every
+// layer's colour becomes that channel's value (grey, keeping its alpha) and
+// the existing value comes from the data layer's node, before the layers are
+// blended.
+void ISPCComputeUtilities::ToChannelValues(PixelBufferClass *pixelBuffer, const std::vector<bool>& validLayers, int saveLayer, int start, int end) {
+    const int dataLayer = pixelBuffer->channelBlendLayer;
+    const auto& saveBuffer = pixelBuffer->layers[saveLayer]->buffer;
+    const auto& indices = saveBuffer.channelNodeIndices;
+    for (auto it = std::lower_bound(indices.begin(), indices.end(), (uint32_t)start); it != indices.end() && (int)*it < end; ++it) {
+        const uint32_t x = *it;
+        const auto* node = static_cast<const DmxChannelNode*>(saveBuffer.Nodes[x].get());
+        for (int l = validLayers.size() - 1; l >= 0; --l) {
+            if (!validLayers[l]) {
+                continue;
+            }
+            auto& layerBuffer = pixelBuffer->layers[l]->buffer;
+            if (x >= layerBuffer.blendBuffer.size() || x >= layerBuffer.Nodes.size()) {
+                continue;
+            }
+            xlColor c;
+            uint8_t v;
+            if (l == dataLayer) {
+                layerBuffer.Nodes[x]->GetColor(c);
+                v = c.red;
+                c.alpha = 255;
+            } else {
+                std::memcpy(&c, &layerBuffer.blendBuffer[x], sizeof(c));
+                v = node->ToChannel(c);
+            }
+            c.red = c.green = c.blue = v;
+            std::memcpy(&layerBuffer.blendBuffer[x], &c, sizeof(c));
+        }
+    }
 }
 
 void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effectPeriod, const std::vector<bool>& validLayers, int saveLayer, int start, int end) {
@@ -301,6 +349,10 @@ void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
         }
     }
     
+    if (pixelBuffer->channelBlendLayer >= 0) {
+        ToChannelValues(pixelBuffer, validLayers, saveLayer, start, end);
+    }
+
     // now all the pixels are loaded and adjusted, now start the blending
     bool first = true;
     for (int l = validLayers.size() - 1; l >= 0; --l) {

@@ -4,11 +4,13 @@
 // channels and the same fixture with them turned off, and expects the same
 // output (and, where the value is known, that value).
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "test_gpu_common.h"
 #include "test_render_common.h"
 
 namespace {
@@ -166,4 +168,119 @@ TEST_CASE("A DMX General with no colour type saved still takes a group effect ch
     CHECK(a == run(plain));
     // channels past the colour ones still get the effect
     CHECK((a[3] != 0 || a[4] != 0 || a[5] != 0));
+}
+
+namespace {
+// Models whose group slots are one pixel per head or cell, with several
+// channels behind each pixel: a 2-head flame (fire, safety per head), a
+// 2-cell RGB bar with dimmer and strobe in front, and a double-acting
+// cylinder (extend, retract).
+struct SlotFixture {
+    const char* name;
+    std::string xml;
+    int start; // 0-based first channel
+    int count;
+};
+const std::vector<SlotFixture> kSlotFixtures = {
+    { "Flame", "<model name=\"X\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" "
+               "EmitterAllowPixelFire=\"1\" EmitterArmMode=\"1\" WorldPosX=\"-100\"/>", 0, 4 },
+    { "Light bar", "<model name=\"X\" DisplayAs=\"DmxLightBar\" StartChannel=\"1\" StringType=\"Single Color White\" LightBarColumns=\"2\" "
+                   "LightBarCellChannels=\"RGB\" LightBarChannelsBefore=\"DS\" WorldPosX=\"-100\"/>", 0, 8 },
+    { "Cylinder", "<model name=\"X\" DisplayAs=\"DmxServo3d\" StartChannel=\"1\" StringType=\"Single Color White\" DmxChannelCount=\"2\" NumServos=\"1\" "
+                  "Bits16=\"0\" WorldPosX=\"-100\"><Servo1 Channel=\"1\" Drive=\"Pneumatic Double\" RetractChannel=\"2\"/></model>", 0, 2 },
+};
+} // namespace
+
+TEST_CASE("A transparent group effect passes a head-slot model's own channels through", "[dmx][group][render]") {
+    for (const auto& f : kSlotFixtures) {
+        INFO(f.name);
+        std::vector<int> own;
+        for (int i = 1; i <= f.count; ++i) {
+            own.push_back(i * 10);
+        }
+        for (const auto& rows : std::vector<std::vector<std::string>>{ { "G", "X" }, { "X", "G" } }) {
+            INFO(rows[0] << " first");
+            renderhelp::ShowSpec s;
+            s.durationMs = 1500;
+            s.models = f.xml + "<model name=\"Line\" DisplayAs=\"Single Line\" StartChannel=\"41\" NumStrings=\"1\" NodesPerString=\"20\" StringType=\"RGB Nodes\" WorldPosX=\"0\"/>";
+            s.groups = R"(<modelGroup name="G" models="X,Line" layout="minimalGrid" GridSize="400"/>)";
+            s.modelElements = rows;
+            s.effects = { renderhelp::Eff("X", 0, "DMX", 0, 1000, renderhelp::Pal("#FFFFFF"), DmxSliders(f.count)),
+                          renderhelp::Eff("G", 0, "Off", 0, 1000, renderhelp::Pal("#FFFFFF"), "E_CHECKBOX_Off_Transparent=1") };
+            auto r = renderhelp::Render(s);
+            REQUIRE(r.rendered);
+            CHECK(Channels(r, f.start, f.count) == own);
+        }
+    }
+}
+
+TEST_CASE("A group effect on a lower layer reaches head-slot models as on the top layer", "[dmx][group][render]") {
+    for (const auto& f : kSlotFixtures) {
+        INFO(f.name);
+        for (const char* style : { "Default", "Per Model Default", "Per Preview" }) {
+            INFO(style);
+            auto run = [&](int layer) {
+                renderhelp::ShowSpec s;
+                s.durationMs = 1500;
+                s.models = f.xml;
+                s.groups = R"(<modelGroup name="G" models="X" layout="minimalGrid" GridSize="400"/>)";
+                s.modelElements = { "G" };
+                s.effects = { renderhelp::Eff("G", layer, "On", 0, 1000, renderhelp::Pal("#C08040"), std::string("B_CHOICE_BufferStyle=") + style) };
+                auto r = renderhelp::Render(s);
+                REQUIRE(r.rendered);
+                return Channels(r, f.start, f.count);
+            };
+            const auto top = run(0);
+            CHECK(top == run(1));
+            CHECK(top != std::vector<int>(f.count, 0));
+        }
+    }
+}
+
+TEST_CASE("A part-transparent group effect mixes a head-slot model's own channels with the effect's", "[dmx][group][render]") {
+    for (const auto& f : kSlotFixtures) {
+        INFO(f.name);
+        auto run = [&](bool ownEffect, const std::string& mix) {
+            renderhelp::ShowSpec s;
+            s.durationMs = 1500;
+            s.models = f.xml;
+            s.groups = R"(<modelGroup name="G" models="X" layout="minimalGrid" GridSize="400"/>)";
+            s.modelElements = { "X", "G" };
+            s.effects = { renderhelp::Eff("G", 0, "On", 0, 1000, renderhelp::Pal("#C08040"), mix) };
+            if (ownEffect) {
+                s.effects.push_back(renderhelp::Eff("X", 0, "DMX", 0, 1000, renderhelp::Pal("#FFFFFF"), DmxSliders(f.count)));
+            }
+            auto r = renderhelp::Render(s);
+            REQUIRE(r.rendered);
+            return Channels(r, f.start, f.count);
+        };
+        const auto full = run(false, "");
+        const auto mixed = run(true, "T_SLIDER_EffectLayerMix=50");
+        bool between = true, differs = false;
+        for (int i = 0; i < f.count; ++i) {
+            const int own = (i + 1) * 10;
+            between = between && mixed[i] >= std::min(own, full[i]) && mixed[i] <= std::max(own, full[i]);
+            differs = differs || (mixed[i] != own && mixed[i] != full[i]);
+        }
+        INFO("full " << ::Catch::Detail::stringify(full) << " mixed " << ::Catch::Detail::stringify(mixed));
+        CHECK(between);
+        CHECK(differs);
+    }
+}
+
+TEST_CASE("Head-slot models keep their own channels under a transparent group effect with GPU blending", "[dmx][group][render][gpu]") {
+    XL_REQUIRE_GPU();
+    gpuhelp::GpuPreference keep;
+    GPURenderUtils::SetEnabled(true);
+    // a big matrix in the group, so the GPU would take the blend
+    renderhelp::ShowSpec s;
+    s.durationMs = 1500;
+    s.models = kSlotFixtures[0].xml + renderhelp::Matrix("M", 101, gpuhelp::kSide, gpuhelp::kSide);
+    s.groups = R"(<modelGroup name="G" models="X,M" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "X", "G" };
+    s.effects = { renderhelp::Eff("X", 0, "DMX", 0, 1000, renderhelp::Pal("#FFFFFF"), DmxSliders(4)),
+                  renderhelp::Eff("G", 0, "Off", 0, 1000, renderhelp::Pal("#FFFFFF"), "E_CHECKBOX_Off_Transparent=1") };
+    auto r = renderhelp::Render(s);
+    REQUIRE(r.rendered);
+    CHECK(Channels(r, 0, 4) == std::vector<int>{ 10, 20, 30, 40 });
 }

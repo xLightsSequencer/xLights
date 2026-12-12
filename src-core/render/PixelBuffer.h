@@ -349,6 +349,12 @@ private:
     // a model settings edit bumps the model generation and rebuilds the
     // render tree, which reallocates this buffer via a fresh reset()).
     bool anyDimmingCurve = false;
+    // The layer SetColors last loaded with output channel values (model
+    // blending), consumed by the next CalcOutput; -1 for none.
+    int channelDataLayer = -1;
+    // During a CalcOutput: the layer holding channel values that channel
+    // nodes blend in channel terms rather than as colours; -1 for none.
+    int channelBlendLayer = -1;
 
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix
     void mixColors(int x, int y, xlColor& fg, xlColor& bg, int layer);

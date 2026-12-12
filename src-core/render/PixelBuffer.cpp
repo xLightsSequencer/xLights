@@ -2893,6 +2893,7 @@ void PixelBufferClass::GetColors(unsigned char* fdata, const std::vector<bool>& 
 void PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned int numChannels) {
     if ((size_t)layer >= layers.size())
         return;
+    channelDataLayer = layer;
 
     xlColor color;
     // Hoisted per-coord store: SetPixel(x, y, color, wrap=false, useAlpha=false,
@@ -3392,7 +3393,18 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
     // XL_NO_GPU_BLEND=1 forces the ISPC layer-blend path (Metal effects still
     // run) — determinism diagnostic to isolate the GPU blend chain.
     static const bool noGpuBlend = (getenv("XL_NO_GPU_BLEND") != nullptr);
-    if (noGpuBlend || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
+    // A layer holding the model's existing channel values (model blending)
+    // can't share a pixel among a head's channels, so channel nodes blend in
+    // channel terms: each layer's colour is turned into the channel's value
+    // first and the result is written to the channel as is. Only the CPU
+    // blend does that.
+    const int dataLayer = channelDataLayer;
+    channelDataLayer = -1;
+    channelBlendLayer = (!saveToPixels && dataLayer >= 0 && (size_t)dataLayer < validLayers.size() && validLayers[dataLayer] &&
+                         !layers[saveLayer]->buffer.channelNodeIndices.empty())
+                            ? dataLayer
+                            : -1;
+    if (noGpuBlend || channelBlendLayer >= 0 || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
         for (int ii = (numLayers - 1); ii >= 0; --ii) {
             if (!validLayers[ii]) {
                 continue;
@@ -3401,6 +3413,7 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
         }
         ISPCComputeUtilities::INSTANCE.blendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels);
     }
+    channelBlendLayer = -1;
 }
 
 static int DecodeType(const std::string& type) {

@@ -48,6 +48,11 @@ public:
     [[nodiscard]] Kind GetKind() const { return _kind; }
 
     void SetColor(const xlColor& color) override {
+        const uint8_t v = ToChannel(color);
+        c[0] = c[1] = c[2] = v;
+    }
+    // The channel value a pixel effect's colour gives this channel.
+    [[nodiscard]] uint8_t ToChannel(const xlColor& color) const {
         uint8_t v = 0;
         switch (_kind) {
         case Kind::Level:
@@ -94,7 +99,7 @@ public:
             break;
         }
         }
-        c[0] = c[1] = c[2] = v;
+        return v;
     }
     void SetFromChannels(const unsigned char* buf) override {
         c[0] = c[1] = c[2] = buf[0];

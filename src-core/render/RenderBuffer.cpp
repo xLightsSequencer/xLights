@@ -27,6 +27,7 @@
 #include "DimmingCurve.h"
 #include "UtilFunctions.h"
 #include "ValueCurveConsts.h"
+#include "models/DMX/DmxChannelNode.h"
 #include "models/DMX/DmxModel.h"
 #include "models/DMX/DmxColorAbility.h"
 #include "GPURenderUtils.h"
@@ -241,9 +242,13 @@ void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::strin
         indexVector.resize(indexCount);
     }
     allSimpleIndex = true;
+    channelNodeIndices.clear();
     int idx = 0;
     int extraIdx = Nodes.size();
     for (auto &n : Nodes) {
+        if (dynamic_cast<const DmxChannelNode*>(n.get()) != nullptr) {
+            channelNodeIndices.push_back((uint32_t)idx);
+        }
         if (n->Coords.size() > 1) {
             allSimpleIndex = false;
             indexVector[idx] = extraIdx | 0x80000000;

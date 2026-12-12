@@ -571,6 +571,9 @@ private:
     std::vector<uint32_t> blendBuffer;
     std::vector<uint32_t> indexVector;
     bool allSimpleIndex = true;
+    // Nodes that turn a pixel's colour into one DMX channel's value (a head
+    // or cell slot), in ascending order.
+    std::vector<uint32_t> channelNodeIndices;
 public:
     uint32_t GetPixelCount() { return pixelVector.size(); }
     xlColor *GetPixels() { return pixels; }
