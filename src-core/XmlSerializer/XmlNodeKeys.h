@@ -253,6 +253,16 @@ namespace XmlNodeKeys {
     constexpr auto BubbleLightsAttribute          = "BubbleLights";
     constexpr auto BubbleSizeAttribute            = "BubbleSize";
     constexpr auto BubbleMaxRunAttribute          = "BubbleMaxRun";
+    constexpr auto LightBarColumnsAttribute       = "LightBarColumns";
+    constexpr auto LightBarRowsAttribute          = "LightBarRows";
+    constexpr auto LightBarCellChannelsAttribute  = "LightBarCellChannels";
+    constexpr auto LightBarBeforeAttribute        = "LightBarChannelsBefore";
+    constexpr auto LightBarAfterAttribute         = "LightBarChannelsAfter";
+    constexpr auto LightBarCellLayoutAttribute    = "LightBarCellLayout";
+    constexpr auto LightBarStartCornerAttribute   = "LightBarStartCorner";
+    constexpr auto LightBarZigZagAttribute        = "LightBarZigZag";
+    constexpr auto LightBarWhiteModeAttribute     = "LightBarWhiteMode";
+    constexpr auto LightBarDimmerLevelAttribute   = "LightBarDimmerLevel";
     constexpr auto CO2MinValveCycleAttribute      = "CO2MinValveCycle";
     constexpr auto CO2MaxBlastAttribute           = "CO2MaxBlast";
     constexpr auto FlameFireModeAttribute         = "FlameFireMode";
@@ -573,6 +583,7 @@ namespace XmlNodeKeys {
     constexpr auto DmxSmokeType         = "DmxSmoke";
     constexpr auto DmxSnowType          = "DmxSnow";
     constexpr auto DmxBubbleType        = "DmxBubble";
+    constexpr auto DmxLightBarType      = "DmxLightBar";
     constexpr auto DmxGeneralType       = "DmxGeneral";
     constexpr auto DmxServoType         = "DmxServo";
     constexpr auto DmxServo3dType       = "DmxServo3d";

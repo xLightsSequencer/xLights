@@ -46,6 +46,7 @@ class DmxCO2;
 class DmxSmoke;
 class DmxSnow;
 class DmxBubble;
+class DmxLightBar;
 class DmxEmitter;
 class DmxGeneral;
 class DmxMotor;
@@ -127,6 +128,7 @@ public:
     void Visit(const DmxSmoke& model) override;
     void Visit(const DmxSnow& model) override;
     void Visit(const DmxBubble& model) override;
+    void Visit(const DmxLightBar& model) override;
     void Visit(const DmxGeneral& model) override;
     void Visit(const DmxMovingHeadAdv& model) override;
     void Visit(const DmxMovingHead& model) override;

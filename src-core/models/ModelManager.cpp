@@ -70,6 +70,7 @@
 #include "DMX/DmxSmoke.h"
 #include "DMX/DmxSnow.h"
 #include "DMX/DmxBubble.h"
+#include "DMX/DmxLightBar.h"
 #include "DMX/DmxGeneral.h"
 #include "DMX/DmxMovingHead.h"
 #include "DMX/DmxMovingHeadAdv.h"
@@ -1764,6 +1765,24 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
     } else if (type == "DmxBubble") {
         auto* m = new DmxBubble(*this);
         protocol = xlEMPTY_STRING;
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxLightBar" || type == "DmxBlinder" || type == "DmxStrobeBar") {
+        // One model type; the Add menus offer it set up as the usual fixtures.
+        auto* m = new DmxLightBar(*this);
+        protocol = xlEMPTY_STRING;
+        if (type == "DmxBlinder") {
+            m->SetColumns(2);
+            m->SetRows(2);
+            m->SetCellChannels("W");
+        } else if (type == "DmxStrobeBar") {
+            m->SetColumns(8);
+            m->SetCellChannels("W");
+        } else {
+            m->SetColumns(8);
+            m->SetCellChannels("RGB");
+        }
+        m->SetChannelsBefore("DS");
         m->SetStringType("Single Color White");
         model = m;
     } else if (type == "DmxGeneral") {

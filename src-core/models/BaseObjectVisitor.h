@@ -26,6 +26,7 @@ class DmxCO2;
 class DmxSmoke;
 class DmxSnow;
 class DmxBubble;
+class DmxLightBar;
 class DmxGeneral;
 class DmxMovingHead;
 class DmxMovingHeadAdv;
@@ -71,6 +72,7 @@ public:
     virtual void Visit(const DmxSmoke& model) = 0;
     virtual void Visit(const DmxSnow& model) = 0;
     virtual void Visit(const DmxBubble& model) = 0;
+    virtual void Visit(const DmxLightBar& model) = 0;
     virtual void Visit(const DmxGeneral& model) = 0;
     virtual void Visit(const DmxMovingHead& model) = 0;
     virtual void Visit(const DmxMovingHeadAdv& model) = 0;

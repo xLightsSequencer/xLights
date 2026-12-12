@@ -2386,6 +2386,9 @@ struct LayoutEditorView: View {
         if displayAs == "DmxSmoke"          { return "smoke.fill" }
         if displayAs == "DmxSnow"           { return "snowflake" }
         if displayAs == "DmxBubble"         { return "bubbles.and.sparkles" }
+        if displayAs == "DmxLightBar"       { return "light.strip.2" }
+        if displayAs == "DmxBlinder"        { return "square.grid.2x2.fill" }
+        if displayAs == "DmxStrobeBar"      { return "bolt.fill" }
         if displayAs.contains("Dmx") || displayAs.contains("DMX") {
             return "lightbulb.led"
         }
@@ -3853,6 +3856,9 @@ struct LayoutEditorView: View {
         case "DmxSmoke":        return "DMX Smoke Machine"
         case "DmxSnow":         return "DMX Snow Machine"
         case "DmxBubble":       return "DMX Bubble Machine"
+        case "DmxLightBar":     return "DMX LED Bar"
+        case "DmxBlinder":      return "DMX Blinder"
+        case "DmxStrobeBar":    return "DMX Strobe Bar"
         case "DmxGeneral":      return "DMX General"
         case "DmxMovingHead":   return "DMX Moving Head"
         case "DmxMovingHeadAdv":return "DMX Moving Head Adv"
@@ -10747,7 +10753,7 @@ private struct DmxPresetListEditorSheet: View {
                                 LayoutEditorIntSpin(
                                     id: "preset.ch.\(row.id)",
                                     initial: row.channel,
-                                    range: 0...255,
+                                    range: 0...512,
                                     commit: { row.channel = $0 })
                             }
                             VStack(alignment: .leading, spacing: 1) {

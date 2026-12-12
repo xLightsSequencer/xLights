@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "DmxEmitter.h"
+#include "DmxChannelNode.h"
 
 #include <algorithm>
 #include <array>
@@ -28,87 +29,7 @@
 namespace {
 constexpr float kPi = 3.14159265358979f;
 
-// Render-buffer node for one emitter channel. A buffer pixel's colour becomes
-// this channel's single value according to the channel's job, so in the
-// "Per Head" style one pixel per head drives height, lights and valve
-// together. A grey pixel (what the DMX effect writes) passes through every
-// level kind unchanged.
-class EmitterChannelNode : public NodeBaseClass {
-public:
-    // Height: brightness through the model's height calibration (`heights`,
-    // indexed by brightness); HeightFine: the low byte of a 16 bit height.
-    // Zero: always 0 (a fire or arm channel pixel effects may not drive);
-    // Constant: always the gate's on value (a held arm channel).
-    enum class Kind { Level, Red, Green, Blue, White, Gate, Center, Height, HeightCoarse, HeightFine, Zero, Constant };
-    using HeightTable = std::array<uint16_t, 256>;
-
-    EmitterChannelNode(const NodeBaseClass& src, Kind kind, uint8_t gateOn = 255,
-                       std::shared_ptr<const HeightTable> heights = nullptr) :
-        NodeBaseClass(src), _kind(kind), _gateOn(gateOn), _heights(std::move(heights)) {
-        chanCnt = NODE_SINGLE_COLOR_CHAN_CNT;
-    }
-
-    void SetColor(const xlColor& color) override {
-        uint8_t v = 0;
-        switch (_kind) {
-        case Kind::Level:
-            v = std::max(color.red, std::max(color.green, color.blue));
-            break;
-        case Kind::Red:
-            v = color.red;
-            break;
-        case Kind::Green:
-            v = color.green;
-            break;
-        case Kind::Blue:
-            v = color.blue;
-            break;
-        case Kind::White:
-            v = std::min(color.red, std::min(color.green, color.blue));
-            break;
-        case Kind::Gate:
-            v = (color.red | color.green | color.blue) ? _gateOn : 0;
-            break;
-        case Kind::Center:
-            v = 128;
-            break;
-        case Kind::Zero:
-            v = 0;
-            break;
-        case Kind::Constant:
-            v = _gateOn;
-            break;
-        case Kind::Height:
-        case Kind::HeightCoarse:
-        case Kind::HeightFine: {
-            const uint16_t h = (*_heights)[std::max(color.red, std::max(color.green, color.blue))];
-            v = _kind == Kind::HeightCoarse ? (uint8_t)(h >> 8) : (uint8_t)(h & 0xFF);
-            break;
-        }
-        }
-        c[0] = c[1] = c[2] = v;
-    }
-    void SetFromChannels(const unsigned char* buf) override {
-        c[0] = c[1] = c[2] = buf[0];
-    }
-    void GetForChannels(unsigned char* buf) const override {
-        buf[0] = c[0];
-    }
-    void GetColor(xlColor& color) const override {
-        color.Set(c[0], c[0], c[0]);
-    }
-    const std::string& GetNodeType() const override {
-        return WHITE;
-    }
-    NodeBaseClass* clone() const override {
-        return new EmitterChannelNode(*this);
-    }
-
-private:
-    Kind _kind;
-    uint8_t _gateOn;
-    std::shared_ptr<const HeightTable> _heights;
-};
+using EmitterChannelNode = DmxChannelNode;
 } // namespace
 
 const std::string DmxEmitter::PER_HEAD_BUFFER_STYLE = "Per Head";

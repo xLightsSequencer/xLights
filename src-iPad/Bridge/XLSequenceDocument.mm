@@ -170,6 +170,7 @@
 #include "models/DMX/DmxSmoke.h"
 #include "models/DMX/DmxSnow.h"
 #include "models/DMX/DmxBubble.h"
+#include "models/DMX/DmxLightBar.h"
 #include "models/DMX/DmxGeneral.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
 #include "models/DMX/DmxSkull.h"
@@ -6120,6 +6121,9 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
         @"DmxSmoke",
         @"DmxSnow",
         @"DmxBubble",
+        @"DmxLightBar",
+        @"DmxBlinder",
+        @"DmxStrobeBar",
         @"Icicles",
         @"Image",
         @"Matrix",
@@ -10445,6 +10449,55 @@ static void BuildDmxBubbleProps(DmxBubble* b, NSMutableArray* out) {
     }
 }
 
+// Light bars, blinders and other multi-cell fixtures. Mirrors desktop's
+// DmxLightBarPropertyAdapter: the shutter channel is the S channel, so it
+// shows but can't be edited.
+static void BuildDmxLightBarProps(DmxLightBar* lb, NSMutableArray* out) {
+    [out addObject:MakeIntProp(@"LightBarColumns", @"# Columns", lb->GetColumns(), 1, DmxLightBar::kMaxColumns)];
+    [out addObject:MakeIntProp(@"LightBarRows", @"# Rows", lb->GetRows(), 1, DmxLightBar::kMaxRows)];
+    [out addObject:MakeStringProp(@"LightBarCellChannels", @"Cell Channels (RGBWAUDS-)",
+                                  [NSString stringWithUTF8String:lb->GetCellChannels().c_str()])];
+    [out addObject:MakeStringProp(@"LightBarChannelsBefore", @"Channels Before Cells (DFS-)",
+                                  [NSString stringWithUTF8String:lb->GetChannelsBefore().c_str()])];
+    [out addObject:MakeStringProp(@"LightBarChannelsAfter", @"Channels After Cells (DFS-)",
+                                  [NSString stringWithUTF8String:lb->GetChannelsAfter().c_str()])];
+    [out addObject:MakeEnumProp(@"LightBarCellLayout", @"Cell Layout",
+                                 (int)lb->GetCellLayout(), @[ @"Per Cell", @"Grouped by Color" ])];
+    [out addObject:MakeEnumProp(@"LightBarStartCorner", @"Cell 1 At",
+                                 (int)lb->GetStartCorner(), @[ @"Top Left", @"Top Right", @"Bottom Left", @"Bottom Right" ])];
+    if (lb->GetRows() > 1) {
+        [out addObject:MakeBoolProp(@"LightBarZigZag", @"Zig Zag", lb->GetZigZag() ? YES : NO)];
+    }
+    const std::string& cell = lb->GetCellChannels();
+    if (cell.find('W') != std::string::npos && cell.find_first_of("RGB") != std::string::npos) {
+        [out addObject:MakeEnumProp(@"LightBarWhiteMode", @"White",
+                                     (int)lb->GetWhiteMode(), @[ @"Mix", @"Add", @"RGB Only" ])];
+    }
+    if (lb->GetFixtureChannel(DmxLightBar::Role::Dimmer) >= 0) {
+        [out addObject:MakeIntProp(@"LightBarDimmerLevel", @"Dimmer Level", lb->GetDimmerLevel(), 0, 255)];
+    }
+    NSMutableDictionary* count = MakeIntProp(@"LightBarChannels", @"# Channels", lb->ComputeChannelCount(), 0, 65535);
+    count[@"enabled"] = @NO;
+    [out addObject:count];
+    if (lb->HasPresetAbility()) {
+        AppendDmxPresetProps(*lb->GetPresetAbility(), out);
+    }
+    const bool strobe = lb->GetFixtureChannel(DmxLightBar::Role::Shutter) >= 0 || cell.find('S') != std::string::npos;
+    if (strobe && lb->HasShutterAbility()) {
+        NSMutableArray* shutter = [NSMutableArray array];
+        AppendDmxShutterProps(*lb->GetShutterAbility(), shutter);
+        for (NSMutableDictionary* d in shutter) {
+            if ([d[@"key"] isEqualToString:@"DmxShutterChannel"]) {
+                d[@"enabled"] = @NO;
+            }
+        }
+        [out addObjectsFromArray:shutter];
+    }
+    if (lb->HasBeamAbility()) {
+        AppendDmxBeamProps(*lb->GetBeamAbility(), out);
+    }
+}
+
 static void BuildDmxColdSparkProps(DmxColdSpark* c, NSMutableArray* out) {
     AppendDmxEmitterHeadProps(c, out);
     [out addObject:MakeEnumProp(@"ColdSparkFireMode", @"Fire Mode",
@@ -10704,6 +10757,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         break;
     case DisplayAsType::DmxBubble:
         BuildDmxBubbleProps(static_cast<DmxBubble*>(m), out);
+        break;
+    case DisplayAsType::DmxLightBar:
+        BuildDmxLightBarProps(static_cast<DmxLightBar*>(m), out);
         break;
     case DisplayAsType::DmxSkull:
         BuildDmxSkullProps(static_cast<DmxSkull*>(m), out);
@@ -11618,6 +11674,48 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
             e->UpdateChannelCount(e->ComputeChannelCount(), /* do_work */ true);
         }
     }
+    // Light bars: every key but the white mode and dimmer level changes the
+    // channel map, so the channel count is refreshed too.
+    else if (k.rfind("LightBar", 0) == 0 && dynamic_cast<DmxLightBar*>(m)) {
+        auto* lb = static_cast<DmxLightBar*>(m);
+        bool channelMap = false;
+        if (k == "LightBarColumns") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetColumns() != v) { lb->SetColumns(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarRows") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetRows() != v) { lb->SetRows(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarCellChannels") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (DmxLightBar::NormalizeCellChannels(v) != lb->GetCellChannels()) { lb->SetCellChannels(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarChannelsBefore") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (DmxLightBar::NormalizeFixtureChannels(v) != lb->GetChannelsBefore()) { lb->SetChannelsBefore(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarChannelsAfter") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (DmxLightBar::NormalizeFixtureChannels(v) != lb->GetChannelsAfter()) { lb->SetChannelsAfter(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarCellLayout") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)lb->GetCellLayout() != v) { lb->SetCellLayout((DmxLightBar::CellLayout)v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarStartCorner") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)lb->GetStartCorner() != v) { lb->SetStartCorner((DmxLightBar::StartCorner)v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarZigZag") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (lb->GetZigZag() != (bool)v) { lb->SetZigZag(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarWhiteMode") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)lb->GetWhiteMode() != v) { lb->SetWhiteMode((DmxLightBar::WhiteMode)std::clamp(v, 0, 2)); changed = YES; }
+        } else if (k == "LightBarDimmerLevel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetDimmerLevel() != v) { lb->SetDimmerLevel(v); changed = YES; }
+        } else {
+            return NO;
+        }
+        if (channelMap) {
+            lb->UpdateChannelCount(lb->ComputeChannelCount(), /* do_work */ true);
+        }
+    }
     else if (k == "DmxChannelCount") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* dmx = dynamic_cast<DmxModel*>(m);
@@ -12065,7 +12163,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         for (id obj in arr) {
             if (![obj isKindOfClass:[NSDictionary class]]) continue;
             NSDictionary* d = obj;
-            uint8_t ch  = (uint8_t)[(NSNumber*)d[@"channel"] intValue];
+            uint16_t ch = (uint16_t)std::clamp([(NSNumber*)d[@"channel"] intValue], 0, 65535);
             uint8_t val = (uint8_t)[(NSNumber*)d[@"value"]   intValue];
             NSString* descNS = (NSString*)d[@"description"] ?: @"";
             std::string desc = std::string([descNS UTF8String]);

@@ -989,6 +989,10 @@ void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
             model->InitRenderBufferNodes("Default", "2D", "None", layers[x]->buffer.Nodes, layers[x]->BufferWi, layers[x]->BufferHt, layers[x]->stagger);
             layers[x]->bufferType = "Default";
         }
+        // A DMX model's Default buffer need not be its raw channels (a light
+        // bar's is its cells), so ask the model rather than keep the
+        // constructor's guess from the display type.
+        layers[x]->buffer.dmx_buffer = model->IsDmxBufferStyle(layers[x]->bufferType);
         layers[x]->camera = "2D";
         layers[x]->renderingDisabled = false;
         layers[x]->bufferTransform = "None";

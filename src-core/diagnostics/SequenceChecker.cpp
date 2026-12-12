@@ -922,14 +922,17 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
         }
     }
 
-    // Model Groups with DMX models likely to cause issues
+    // Model Groups with DMX models likely to cause issues. A model that gives
+    // a group one pixel per head or cell (GetGroupHeadCount) is a pixel model
+    // there, so it mixes with anything.
+    auto rawDmx = [](const Model* m) { return m->IsDMXModel() && m->GetGroupHeadCount() == 0; };
     std::list<ModelGroup*> modelGroupsWithDMXModels;
     for (const auto& it : _models) {
         ModelGroup* mg = dynamic_cast<ModelGroup*>(it.second);
         if (mg != nullptr) {
             for (const auto& it2 : mg->ModelNames()) {
                 auto m = _models[it2];
-                if (m != nullptr && m->IsDMXModel()) {
+                if (m != nullptr && rawDmx(m)) {
                     modelGroupsWithDMXModels.push_back(mg);
                     break;
                 }
@@ -954,7 +957,7 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
         int numchannels = -1;
         for (const auto& it2 : it->ModelNames()) {
             auto m = _models[it2];
-            if (m == nullptr || !m->IsDMXModel()) {
+            if (m == nullptr || !rawDmx(m)) {
                 std::string msg = fmt::format("    WARN: Model group '{}' contains a mix of DMX and non DMX models. This is not likely to work as expected.",
                                               it->Name());
                 RecordIssue(report, "models",

@@ -816,6 +816,9 @@
     <ClCompile Include="..\src-core\models\DMX\DmxSnow.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxLightBar.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxBubble.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
@@ -1320,6 +1323,9 @@
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxLightBarPropertyAdapter.cpp">
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.cpp">
@@ -2707,6 +2713,12 @@
     <ClInclude Include="..\src-core\models\DMX\DmxSnow.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxLightBar.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelNode.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxBubble.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
@@ -3138,6 +3150,9 @@
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxLightBarPropertyAdapter.h">
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.h">

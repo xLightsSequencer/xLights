@@ -113,6 +113,18 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  effect), RGB lights on bubble machines, a preview of flakes that drift
                                  down and bubbles that sink, wander and pop, and Check Sequence warnings
                                  for running with too little fan or too long
+    -enh (dkulp)                 DMX Light Bar model, added from the Add DMX menu as LED Bar, Blinder or
+                                 Strobe Bar: a grid of cells that each repeat the same channels (red,
+                                 green, blue, white, amber, UV, cell dimmer, cell strobe), with master
+                                 dimmer, shutter/strobe and fixed (mode) channels before or after the
+                                 cells. Pixel effects drive the cells directly while the dimmer and
+                                 shutter are held open, each cell is one pixel in model groups, the DMX
+                                 effect still writes the raw channels, and the preview shows the lit
+                                 cells (with short beams in 3D)
+    -change (dkulp)              Check Sequence no longer warns about model groups that mix pixel models
+                                 with DMX fountain, cold spark, flame, CO2 or smoke models, which are one
+                                 pixel per head in a group
+    -bug (dkulp)                 DMX fixed (preset) channels above 255 were saved as the wrong channel
     -bug (derwin12)              Windows - sequence packages whose folder names end in a space can be imported
     -change (dkulp)              DMX Flame, Cold Spark and CO2 Jet: pixel effects (Per Head, model
                                  groups) no longer fire them unless the model's new Allow Pixel

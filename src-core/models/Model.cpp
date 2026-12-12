@@ -1951,6 +1951,11 @@ bool Model::IsDmxBufferStyle(const std::string& style) const {
     return IsDmxDisplayType(DisplayAs);
 }
 
+const std::string& Model::GetDmxEffectBufferStyle() const {
+    static const std::string none;
+    return none;
+}
+
 const std::string Model::AdjustBufferStyle(const std::string &style) const {
     auto styles = GetBufferStyles();
     if (std::find(styles.begin(), styles.end(), style) == styles.end()) {
@@ -5157,6 +5162,10 @@ std::string Model::DetermineClass(const std::string& displayAs, bool isSingingFa
 
     if (displayAs == "DmxBubble") {
         return "Bubble Machine";
+    }
+
+    if (displayAs == "DmxLightBar") {
+        return "Light Bar";
     }
 
     if (displayAs == "DmxGeneral" || displayAs == "DmxServo" || displayAs == "DmxSkull") {

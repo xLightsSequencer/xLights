@@ -73,6 +73,7 @@
 #include "../models/DMX/DmxSmoke.h"
 #include "../models/DMX/DmxSnow.h"
 #include "../models/DMX/DmxBubble.h"
+#include "../models/DMX/DmxLightBar.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxShutterAbility.h"
@@ -1401,6 +1402,26 @@ void BaseSerializingVisitor::Visit(const DmxBubble& model) {
     attrs.Add(XmlNodeKeys::BubbleLightsAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
     attrs.Add(XmlNodeKeys::BubbleSizeAttribute, FloatToString(model.GetBubbleSizeCm()));
     attrs.Add(XmlNodeKeys::BubbleMaxRunAttribute, FloatToString(model.GetMaxRunS()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxLightBar& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::LightBarColumnsAttribute, std::to_string(model.GetColumns()));
+    attrs.Add(XmlNodeKeys::LightBarRowsAttribute, std::to_string(model.GetRows()));
+    attrs.Add(XmlNodeKeys::LightBarCellChannelsAttribute, model.GetCellChannels());
+    attrs.Add(XmlNodeKeys::LightBarBeforeAttribute, model.GetChannelsBefore());
+    attrs.Add(XmlNodeKeys::LightBarAfterAttribute, model.GetChannelsAfter());
+    attrs.Add(XmlNodeKeys::LightBarCellLayoutAttribute, std::to_string(static_cast<int>(model.GetCellLayout())));
+    attrs.Add(XmlNodeKeys::LightBarStartCornerAttribute, std::to_string(static_cast<int>(model.GetStartCorner())));
+    attrs.Add(XmlNodeKeys::LightBarZigZagAttribute, model.GetZigZag() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::LightBarWhiteModeAttribute, std::to_string(static_cast<int>(model.GetWhiteMode())));
+    attrs.Add(XmlNodeKeys::LightBarDimmerLevelAttribute, std::to_string(model.GetDimmerLevel()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

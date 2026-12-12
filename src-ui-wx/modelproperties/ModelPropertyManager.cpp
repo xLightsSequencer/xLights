@@ -35,6 +35,7 @@
 #include "adapters/DmxFlamePropertyAdapter.h"
 #include "adapters/DmxSmokePropertyAdapter.h"
 #include "adapters/DmxSnowPropertyAdapter.h"
+#include "adapters/DmxLightBarPropertyAdapter.h"
 #include "adapters/DmxBubblePropertyAdapter.h"
 #include "adapters/DmxCO2PropertyAdapter.h"
 #include "adapters/DmxGeneralPropertyAdapter.h"
@@ -104,6 +105,8 @@ std::unique_ptr<ModelPropertyAdapter> ModelPropertyManager::CreateAdapter(Model&
             return std::make_unique<DmxSmokePropertyAdapter>(model);
         case DisplayAsType::DmxSnow:
             return std::make_unique<DmxSnowPropertyAdapter>(model);
+        case DisplayAsType::DmxLightBar:
+            return std::make_unique<DmxLightBarPropertyAdapter>(model);
         case DisplayAsType::DmxBubble:
             return std::make_unique<DmxBubblePropertyAdapter>(model);
         case DisplayAsType::DmxGeneral:

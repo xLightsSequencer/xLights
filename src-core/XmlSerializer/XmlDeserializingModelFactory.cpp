@@ -60,6 +60,7 @@
 #include "../models/DMX/DmxSmoke.h"
 #include "../models/DMX/DmxSnow.h"
 #include "../models/DMX/DmxBubble.h"
+#include "../models/DMX/DmxLightBar.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxMovingHeadAdv.h"
@@ -253,6 +254,8 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
         model = DeserializeDmxSnow(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxBubbleType) {
         model = DeserializeDmxBubble(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxLightBarType) {
+        model = DeserializeDmxLightBar(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxGeneralType || node_name == "dmxgeneral") {
         model = DeserializeDmxGeneral(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxServoType || node_name == "dmxservo") {
@@ -1229,7 +1232,7 @@ void XmlDeserializingModelFactory::DeserializePresetAbility(DmxModel* model, pug
         if (node.attribute(dmxChanKey).empty() || node.attribute(dmxValueKey).empty()) {
             break;
         }
-        uint8_t dmxChan = node.attribute(dmxChanKey).as_int(1);
+        uint16_t dmxChan = (uint16_t)std::clamp(node.attribute(dmxChanKey).as_int(1), 0, 65535);
         uint8_t dmxVal = node.attribute(dmxValueKey).as_int(0);
         std::string dmxDesc = node.attribute(descKey).as_string();
         preset_ability->AddPreset(dmxChan, dmxVal, dmxDesc);
@@ -1690,6 +1693,26 @@ Model* XmlDeserializingModelFactory::DeserializeDmxBubble(pugi::xml_node node, M
     model->SetColorMode(static_cast<DmxBubble::ColorMode>(node.attribute(XmlNodeKeys::BubbleLightsAttribute).as_int(0)));
     model->SetBubbleSizeCm(node.attribute(XmlNodeKeys::BubbleSizeAttribute).as_float(model->GetBubbleSizeCm()));
     model->SetMaxRunS(node.attribute(XmlNodeKeys::BubbleMaxRunAttribute).as_float(model->GetMaxRunS()));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxLightBar(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxLightBar* model = new DmxLightBar(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    // Rows before columns: each is limited so the cells fit kMaxCells.
+    model->SetRows(node.attribute(XmlNodeKeys::LightBarRowsAttribute).as_int(model->GetRows()));
+    model->SetColumns(node.attribute(XmlNodeKeys::LightBarColumnsAttribute).as_int(model->GetColumns()));
+    model->SetCellChannels(node.attribute(XmlNodeKeys::LightBarCellChannelsAttribute).as_string(model->GetCellChannels().c_str()));
+    model->SetChannelsBefore(node.attribute(XmlNodeKeys::LightBarBeforeAttribute).as_string(""));
+    model->SetChannelsAfter(node.attribute(XmlNodeKeys::LightBarAfterAttribute).as_string(""));
+    model->SetCellLayout(static_cast<DmxLightBar::CellLayout>(node.attribute(XmlNodeKeys::LightBarCellLayoutAttribute).as_int(0)));
+    model->SetStartCorner(static_cast<DmxLightBar::StartCorner>(node.attribute(XmlNodeKeys::LightBarStartCornerAttribute).as_int(0)));
+    model->SetZigZag(node.attribute(XmlNodeKeys::LightBarZigZagAttribute).as_bool(false));
+    model->SetWhiteMode(static_cast<DmxLightBar::WhiteMode>(std::clamp(node.attribute(XmlNodeKeys::LightBarWhiteModeAttribute).as_int(0), 0, 2)));
+    model->SetDimmerLevel(node.attribute(XmlNodeKeys::LightBarDimmerLevelAttribute).as_int(model->GetDimmerLevel()));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;

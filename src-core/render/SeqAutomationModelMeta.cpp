@@ -754,6 +754,32 @@ ModelTypeMeta MakeBubble() {
     return t;
 }
 
+ModelTypeMeta MakeLightBar() {
+    ModelTypeMeta t{ "DmxLightBar", "boxed", std::string(kDmxBoxNote) + "The cells are drawn as lenses in a grid filling the box; in 3D each lit cell throws a short beam toward the front.",
+                     { "A fixture made of a grid of identical light cells: LED bars and battens, blinders, segmented strobe bars, small matrix panels. LightBarColumns x LightBarRows cells, each with the channels LightBarCellChannels names, one letter per channel: R G B W A (amber) U (UV) D (cell dimmer) S (cell strobe) - (unused).",
+                       "Fixture-wide channels come before the cells (LightBarChannelsBefore) and after them (LightBarChannelsAfter): D master dimmer, F its fine byte, S shutter/strobe, - anything else (set it with a preset, e.g. a mode channel). The shutter ranges (DmxShutter...) say what the S channels do.",
+                       "The Default buffer style is the cell grid, so pixel effects drive the cells; the master dimmer is held at LightBarDimmerLevel, the shutter and cell strobes at their open value, cell dimmers at full, and presets at their values. Per Preview, Single Line and As Pixel are cells too. DMX Channels is the raw channel buffer; the DMX effect always renders into it. In a model group each cell is one slot.",
+                       "Channel names \"Dimmer\", \"Shutter\", \"Cell N Red\"...; cell 1 is at LightBarStartCorner and the cells run along the rows (alternate rows reversed with LightBarZigZag)." },
+                     {} };
+    Add(t.attributes, { Int("LightBarColumns", "Columns", "Cells across.").Range(1, 128),
+                        Int("LightBarRows", "Rows", "Cells down; at most 512 cells in all.").Range(1, 64),
+                        Str("LightBarCellChannels", "Cell Channels", "One letter per channel of a cell, in order: R G B W A U D S -."),
+                        Str("LightBarChannelsBefore", "Channels Before Cells", "One letter per fixture-wide channel before the cells: D F S -."),
+                        Str("LightBarChannelsAfter", "Channels After Cells", "One letter per fixture-wide channel after the cells: D F S -."),
+                        Enum("LightBarCellLayout", "Cell Layout", "Per Cell: each cell's channels together. Grouped: every cell's first channel, then every cell's second, and so on.",
+                             { { "0", "Per Cell" }, { "1", "Grouped" } }),
+                        Enum("LightBarStartCorner", "Cell 1", "Where cell 1 is.", { { "0", "Top Left" }, { "1", "Top Right" }, { "2", "Bottom Left" }, { "3", "Bottom Right" } }),
+                        Bool("LightBarZigZag", "Zig Zag", "1 when alternate rows run the other way."),
+                        Enum("LightBarWhiteMode", "White", "How a pixel colour reaches RGBW cells. Mix: the common part of red, green and blue goes to white and is taken out of them. Add: white gets it and red, green and blue keep it. RGB Only: white stays dark.",
+                             { { "0", "Mix" }, { "1", "Add" }, { "2", "RGB Only" } }),
+                        Int("LightBarDimmerLevel", "Dimmer Level", "The master dimmer value pixel effects hold.").Range(0, 255) });
+    DmxShutter(t.attributes);
+    DmxBeam(t.attributes, false);
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
 ModelTypeMeta MakeFloodlight(const char* type, const char* desc) {
     ModelTypeMeta t{ type, "boxed", std::string(kDmxBoxNote) + "The light is drawn in the box; the beam shows toward the viewer.",
                      { desc,
@@ -879,7 +905,7 @@ std::map<std::string, ModelTypeMeta> BuildTypes() {
     std::map<std::string, ModelTypeMeta> m;
     for (ModelTypeMeta t : { MakeArches(), MakeCandyCanes(), MakeChannelBlock(), MakeCircle(), MakeCube(), MakeCustom(), MakeIcicles(), MakeImage(), MakeLabel(), MakeMatrix(),
                              MakeMultiPoint(), MakePolyLine(), MakeSingleLine(), MakeSphere(), MakeSpinner(), MakeStar(), MakeTree(), MakeWindowFrame(), MakeWreath(),
-                             MakeColdSpark(), MakeCO2(), MakeFlame(), MakeFountain(), MakeSmoke(), MakeSnow(), MakeBubble(),
+                             MakeColdSpark(), MakeCO2(), MakeFlame(), MakeFountain(), MakeSmoke(), MakeSnow(), MakeBubble(), MakeLightBar(),
                              MakeFloodlight("DmxFloodlight", "A DMX flood light: a colour (RGBW) fixture with optional shutter. Drawn as a lamp with a beam."),
                              MakeFloodlight("DmxFloodArea", "A DMX flood area light: like a floodlight, drawn as an area."),
                              MakeGeneral(), MakeMovingHead(false), MakeMovingHead(true), MakeServo(), MakeServo3d(false), MakeServo3d(true), MakeSkull() }) {

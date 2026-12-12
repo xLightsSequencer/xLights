@@ -35,6 +35,7 @@ enum class DisplayAsType {
     DmxSmoke,
     DmxSnow,
     DmxBubble,
+    DmxLightBar,
     DmxGeneral,
     DmxServo,
     DmxServo3d,

@@ -52,3 +52,6 @@
 #include "add_dmx_smoke.xpm"
 #include "add_dmx_snow.xpm"
 #include "add_dmx_bubble.xpm"
+#include "add_dmx_light_bar.xpm"
+#include "add_dmx_blinder.xpm"
+#include "add_dmx_strobe_bar.xpm"

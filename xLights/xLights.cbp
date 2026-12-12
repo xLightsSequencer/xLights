@@ -1333,6 +1333,9 @@
 		<Unit filename="../src-core/models/DMX/DmxSmoke.h" />
 		<Unit filename="../src-core/models/DMX/DmxSnow.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxSnow.h" />
+		<Unit filename="../src-core/models/DMX/DmxLightBar.cpp" />
+		<Unit filename="../src-core/models/DMX/DmxLightBar.h" />
+		<Unit filename="../src-core/models/DMX/DmxChannelNode.h" />
 		<Unit filename="../src-core/models/DMX/DmxBubble.cpp" />
 		<Unit filename="../src-core/models/DMX/DmxBubble.h" />
 		<Unit filename="../src-core/models/DMX/DmxFountain.cpp" />
@@ -1756,6 +1759,8 @@
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxSmokePropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxSnowPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxSnowPropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxLightBarPropertyAdapter.cpp" />
+		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxLightBarPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxBubblePropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxBubblePropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/modelproperties/adapters/DmxCO2PropertyAdapter.cpp" />

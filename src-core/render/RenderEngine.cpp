@@ -3518,6 +3518,14 @@ private:
             loadSettingsMap(el->GetEffectName(),
                             el,
                             settingsMap);
+            // The DMX effect writes channel n at buffer pixel n, so it needs
+            // the raw channel buffer whatever the model's default buffer is.
+            if (el->GetEffectName() == "DMX" && buffer->GetModel() != nullptr) {
+                const std::string& dmxStyle = buffer->GetModel()->GetDmxEffectBufferStyle();
+                if (!dmxStyle.empty()) {
+                    settingsMap["CHOICE_BufferStyle"] = dmxStyle;
+                }
+            }
         }
         buffer->SetLayerSettings(layer, settingsMap, layerEnabled);
         if (el != nullptr) {
