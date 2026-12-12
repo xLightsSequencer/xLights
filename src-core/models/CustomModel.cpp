@@ -335,6 +335,10 @@ void CustomModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, 
 int CustomModel::NodesPerString() const
 {
     int nodes = GetChanCount() / std::max(GetChanCountPerNode(), 1);
+    // The channel span includes whatever lies between strings on different controllers
+    if (_hasIndivChans && !SingleNode) {
+        nodes = (int)GetNodeCount();
+    }
 
     int ts = GetSmartTs();
     if (ts <= 1) {
@@ -593,6 +597,36 @@ int CustomModel::GetCustomMaxChannel() const
     return maxval;
 }
 
+// One-based first node of each string: its Start Node, or an even split of the highest node number
+std::vector<int> CustomModel::GetStringStartNodes() const
+{
+    int strings = std::max(_strings, 1);
+    int maxval = std::max(GetCustomMaxChannel(), 1);
+    int cpn = std::max((int)GetNodeChannelCount(StringType), 1);
+    int chansPerString = maxval * cpn / strings;
+    std::vector<int> starts(strings);
+    for (int i = 0; i < strings; i++) {
+        int node = (i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
+        if (node <= 0) {
+            node = ((chansPerString * i) / cpn) + 1;
+        }
+        starts[i] = std::min(node, maxval);
+    }
+    return starts;
+}
+
+// The string a one-based node belongs to: the one with the highest start node at or below it, -1 if none
+int CustomModel::StringForNode(const std::vector<int>& stringStartNodes, int node)
+{
+    int str = -1;
+    for (int i = 0; i < (int)stringStartNodes.size(); i++) {
+        if (stringStartNodes[i] <= node && (str < 0 || stringStartNodes[i] >= stringStartNodes[str])) {
+            str = i;
+        }
+    }
+    return str;
+}
+
 std::string CustomModel::CustomModelToCompressed(const std::string& customModel)
 {
     return CustomModel::ToCompressed(XmlSerialize::ParseCustomModel(customModel));
@@ -708,6 +742,13 @@ void CustomModel::InitCustomMatrix() {
         firstStartChan = std::min(it, firstStartChan);
     }
 
+    // With individual start channels a string can sit anywhere (even on another controller),
+    // so each node is placed from its own string's start channel
+    std::vector<int> stringStartNodes;
+    if (_hasIndivChans && _strings > 1 && (int)stringStartChan.size() >= _strings) {
+        stringStartNodes = GetStringStartNodes();
+    }
+
     int cpn = -1;
 
     // now populate the nodes
@@ -728,7 +769,12 @@ void CustomModel::InitCustomMatrix() {
                         if (cpn == -1) {
                             cpn = GetChanCountPerNode();
                         }
-                        Nodes.back()->ActChan = firstStartChan + idx * cpn;
+                        int str = stringStartNodes.empty() ? -1 : StringForNode(stringStartNodes, c);
+                        if (str >= 0) {
+                            Nodes.back()->ActChan = stringStartChan[str] + (c - stringStartNodes[str]) * cpn;
+                        } else {
+                            Nodes.back()->ActChan = firstStartChan + idx * cpn;
+                        }
                         if (idx < (int)nodeNames.size() && !nodeNames[idx].empty()) {
                             Nodes.back()->SetName(nodeNames[idx]);
                         } else {
@@ -934,6 +980,21 @@ int CustomModel::NodesPerString(int string) const
 {
     if (_strings == 1) {
         return NodesPerString();
+    }
+
+    // Start channels on different controllers say nothing about a string's length, so count its nodes
+    if (_hasIndivChans) {
+        auto starts = GetStringStartNodes();
+        if (string < 0 || string >= (int)starts.size()) {
+            return 0;
+        }
+        int next = GetCustomMaxChannel() + 1;
+        for (int i = 0; i < (int)starts.size(); i++) {
+            if (i != string && starts[i] > starts[string] && starts[i] < next) {
+                next = starts[i];
+            }
+        }
+        return std::max(next - starts[string], 0);
     }
 
     int32_t lowestStartChannel = 2000000000;

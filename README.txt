@@ -13,6 +13,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.23  December ??, 2026
     -bug (ryanbuzzanca)          Models on No Controller crept to ever higher start channels, until xLights ran out of
                                  memory, when another model had a string start channel relative to one of them (#7561)
+    -bug (ryanbuzzanca)          Icicles and Custom models with Indiv Start Chans sent each string after the
+                                 previous one instead of to its own start channel (such as another controller)
     -bug (ryanbuzzanca)          Exported model GIFs and automation GIF clips could carry stray colors from
                                  leftover memory in frames with few colors, and the same export could
                                  differ from run to run

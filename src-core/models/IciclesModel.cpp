@@ -43,6 +43,7 @@ void IciclesModel::InitModel()
     SetNodeCount(numStrings, lightsPerString, rgbOrder);
     ParseDropSizes();
 
+    int chanPerNode = GetNodeChannelCount(StringType);
     int width = -1;
     size_t curNode = 0;
     size_t curCoord = 0;
@@ -51,11 +52,22 @@ void IciclesModel::InitModel()
         size_t y = 0;
         size_t curDrop = 0;
         size_t nodesInDrop = _dropSizes[curDrop];
+        size_t stringFirstNode = 0;
+        int32_t stringStart = 0;
         width++;
         while (lights > 0) {
             if (curCoord >= Nodes[curNode]->Coords.size()) {
                 curNode++;
                 curCoord = 0;
+            }
+            if (lights == lightsPerString) {
+                stringFirstNode = curNode;
+                // Without individual start channels the strings stay packed back to back, as they always have
+                if (HasIndividualStartChannels() && x < (int)stringStartChan.size()) {
+                    stringStart = stringStartChan[x];
+                } else {
+                    stringStart = stringStartChan[0] + (int32_t)(curNode * chanPerNode);
+                }
             }
             while (y >= _dropSizes[curDrop]) {
                 width++;
@@ -66,7 +78,7 @@ void IciclesModel::InitModel()
                 }
                 nodesInDrop = _dropSizes[curDrop];
             }
-            Nodes[curNode]->ActChan = stringStartChan[0] + curNode * GetNodeChannelCount(StringType);
+            Nodes[curNode]->ActChan = stringStart + (curNode - stringFirstNode) * chanPerNode;
             Nodes[curNode]->StringNum = x;
             Nodes[curNode]->Coords[curCoord].bufX = width;
             if (HasAlternateNodes()) {
