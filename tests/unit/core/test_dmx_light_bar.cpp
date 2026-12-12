@@ -1,7 +1,8 @@
-// DMX light bars (LED bars, blinders, strobe bars): the channel map, where
-// the cells sit, what pixel effects and the DMX effect write, model groups,
-// the preview's cell light, saving, and the checks.
+// DMX light bars (LED bars, blinders, strobe bars, moving bars): the channel
+// map, where the cells sit, what pixel effects and the DMX effect write, model
+// groups, the preview's cell light, tilt and zoom, saving, and the checks.
 
+#include <algorithm>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -10,6 +11,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <glm/glm.hpp>
 #include <pugixml.hpp>
 
 #include "XmlSerializer/XmlSerializer.h"
@@ -118,10 +120,12 @@ TEST_CASE("Light bar channel letters are cleaned up", "[dmx][lightbar]") {
     CHECK(DmxLightBar::NormalizeCellChannels("rgbw") == "RGBW");
     CHECK(DmxLightBar::NormalizeCellChannels("R G B, x") == "RGB");
     CHECK(DmxLightBar::NormalizeCellChannels("") == "RGB");
-    CHECK(DmxLightBar::NormalizeCellChannels("xyz") == "RGB");
+    CHECK(DmxLightBar::NormalizeCellChannels("xyq") == "RGB");
     CHECK(DmxLightBar::NormalizeCellChannels("d-rgbwaus") == "D-RGBWAUS");
-    CHECK(DmxLightBar::NormalizeCellChannels(std::string(40, 'R')).size() == (size_t)DmxLightBar::kMaxLetters);
+    CHECK(DmxLightBar::NormalizeCellChannels(std::string(100, 'R')).size() == (size_t)DmxLightBar::kMaxLetters);
     CHECK(DmxLightBar::NormalizeFixtureChannels("dfs-rgb") == "DFS-");
+    CHECK(DmxLightBar::NormalizeCellChannels("rgbtfzf") == "RGBTFZF");
+    CHECK(DmxLightBar::NormalizeFixtureChannels("tfzfdx") == "TFZFD");
     CHECK(DmxLightBar::NormalizeFixtureChannels("") == "");
 }
 
@@ -442,6 +446,7 @@ TEST_CASE("Fixed channels past 255 keep their channel when saved", "[dmx][lightb
 TEST_CASE("Light bar model settings checks", "[dmx][lightbar][check]") {
     dmx2::Show show;
     auto* lb = dmx2::As<DmxLightBar>(show.Add(dmx2::Dmx("DmxLightBar", "LightBarColumns=\"4\" LightBarChannelsBefore=\"F\"")));
+    auto stray = "a fine channel (F) that doesn't follow a D, T or Z";
     auto has = [&](const char* what) {
         for (const auto& s : lb->CheckModelSettings()) {
             if (s.find(what) != std::string::npos) {
@@ -450,12 +455,18 @@ TEST_CASE("Light bar model settings checks", "[dmx][lightbar][check]") {
         }
         return false;
     };
-    CHECK(has("Dimmer Fine channel (F) but no Dimmer channel (D)"));
+    CHECK(has(stray));
     CHECK_FALSE(has("holds its master dimmer at 0"));
     lb->SetChannelsBefore("D");
     lb->SetDimmerLevel(0);
     CHECK(has("holds its master dimmer at 0"));
-    CHECK_FALSE(has("Dimmer Fine"));
+    CHECK_FALSE(has(stray));
+    lb->SetChannelsBefore("DFTFZF");
+    CHECK_FALSE(has(stray));
+    lb->SetCellChannels("RGBF");
+    CHECK(has(stray));
+    lb->SetCellChannels("RGBTF");
+    CHECK_FALSE(has(stray));
     lb->SetColumns(128);
     lb->SetRows(4);
     lb->SetCellChannels("RGBW");
@@ -495,3 +506,303 @@ TEST_CASE("Light bars mix with pixel models in a group without a DMX warning", "
     CHECK(groupWarnings("Gen,Line") == 1);
 }
 
+
+TEST_CASE("Light bar tilt, zoom and fine channels", "[dmx][lightbar][tilt]") {
+    dmx2::Show show;
+    auto* lb = dmx2::As<DmxLightBar>(show.Add(dmx2::Dmx("DmxLightBar",
+        "LightBarColumns=\"2\" LightBarCellChannels=\"RGBTFZ\" LightBarChannelsBefore=\"TFDFZ-F\"")));
+    CHECK(lb->ComputeChannelCount() == 7 + 2 * 6);
+    CHECK(lb->GetFixtureChannel(Role::Tilt) == 0);
+    CHECK(lb->GetFixtureChannel(Role::TiltFine) == 1);
+    CHECK(lb->GetFixtureChannel(Role::Dimmer) == 2);
+    CHECK(lb->GetFixtureChannel(Role::DimmerFine) == 3);
+    CHECK(lb->GetFixtureChannel(Role::Zoom) == 4);
+    CHECK(lb->GetFixtureChannel(Role::ZoomFine) == -1);
+    CHECK(lb->GetFixtureChannel(Role::Unused) == 5); // the '-'; the F after it is unused too
+    CHECK(lb->HasTilt());
+    CHECK(lb->HasCellTilt());
+    CHECK(lb->HasZoom());
+    CHECK(lb->CellLetter(Role::CellTilt) == 3);
+    CHECK(lb->CellLetter(Role::CellTiltFine) == 4);
+    CHECK(lb->CellLetter(Role::CellZoom) == 5);
+    const auto names = lb->GenerateNodeNames();
+    CHECK(names[0] == "Tilt");
+    CHECK(names[1] == "Tilt Fine");
+    CHECK(names[3] == "Dimmer Fine");
+    CHECK(names[4] == "Zoom");
+    CHECK(names[6].empty());
+    CHECK(names[7 + 3] == "Cell 1 Tilt");
+    CHECK(names[7 + 4] == "Cell 1 Tilt Fine");
+    CHECK(names[7 + 6 + 5] == "Cell 2 Zoom");
+
+    std::vector<int> ch(lb->ComputeChannelCount(), 0);
+    auto value = [&](int c) { return c >= 0 && c < (int)ch.size() ? ch[c] : 0; };
+    // 16 bit fixture tilt across 180 degrees, centred on the front.
+    lb->SetTiltRange(180);
+    ch[0] = 0x80;
+    ch[1] = 0x00;
+    CHECK(lb->GetTiltFraction(-1, value) == Approx(0x8000 / 65535.0f));
+    CHECK(lb->TiltDegrees(lb->GetTiltFraction(-1, value)) == Approx(0.0f).margin(0.01f));
+    ch[0] = 0xFF;
+    ch[1] = 0xFF;
+    CHECK(lb->TiltDegrees(lb->GetTiltFraction(-1, value)) == Approx(90.0f));
+    ch[0] = 0;
+    ch[1] = 0;
+    CHECK(lb->TiltDegrees(lb->GetTiltFraction(-1, value)) == Approx(-90.0f));
+    // Each cell's own tilt.
+    ch[lb->GetCellChannel(1, 3)] = 0xFF;
+    ch[lb->GetCellChannel(1, 4)] = 0xFF;
+    CHECK(lb->GetTiltFraction(1, value) == Approx(1.0f));
+    CHECK(lb->GetTiltFraction(0, value) == Approx(0.0f));
+
+    // A cell's zoom wins over the fixture's; with neither the beam width is used.
+    lb->SetZoomAt0(10);
+    lb->SetZoomAt255(50);
+    ch[4] = 255;
+    ch[lb->GetCellChannel(0, 5)] = 0;
+    CHECK(lb->GetBeamAngle(0, value) == Approx(10.0f));
+    ch[lb->GetCellChannel(0, 5)] = 255;
+    CHECK(lb->GetBeamAngle(0, value) == Approx(50.0f));
+    lb->SetCellChannels("RGB");
+    CHECK(lb->GetBeamAngle(0, value) == Approx(50.0f)); // the fixture's zoom (channel 5, still 255)
+    lb->SetChannelsBefore("D");
+    lb->GetBeamAbility()->SetBeamWidth(33.0f);
+    CHECK_FALSE(lb->HasZoom());
+    CHECK(lb->GetBeamAngle(0, value) == Approx(33.0f));
+    // A fixture with no tilt sits at the centre of its range.
+    CHECK(lb->GetTiltFraction(-1, value) == Approx(0.5f));
+    CHECK(lb->GetMotionParts().empty());
+}
+
+TEST_CASE("Pixel effects hold a light bar's tilt and zoom", "[dmx][lightbar][tilt][render]") {
+    auto r = renderhelp::Render(OneEffect(BarXml("MB", 1, "LightBarColumns=\"2\" LightBarCellChannels=\"RGBTF\" LightBarChannelsBefore=\"TFZD\" "
+                                                          "LightBarTiltHold=\"100\" LightBarZoomHold=\"60\""),
+                                          "MB", "On", renderhelp::Pal("#FF0000"), ""));
+    REQUIRE(r.rendered);
+    CHECK(r.at(kFrame, 0) == 100); // tilt
+    CHECK(r.at(kFrame, 1) == 0);   // tilt fine
+    CHECK(r.at(kFrame, 2) == 60);  // zoom
+    CHECK(r.at(kFrame, 3) == 255); // dimmer
+    for (int cell = 0; cell < 2; ++cell) {
+        INFO("cell " << cell);
+        const int base = 4 + cell * 5;
+        CHECK(r.at(kFrame, base) == 255);
+        CHECK(r.at(kFrame, base + 3) == 100);
+        CHECK(r.at(kFrame, base + 4) == 0);
+    }
+}
+
+TEST_CASE("A light bar's tilt follows its travel time in the preview", "[dmx][lightbar][tilt][preview]") {
+    dmx2::Show show;
+    auto* lb = dmx2::As<DmxLightBar>(show.Add(dmx2::Dmx("DmxLightBar",
+        "LightBarColumns=\"2\" LightBarCellChannels=\"RGBT\" LightBarChannelsBefore=\"T\" LightBarTiltTravel=\"1000\" LightBarTiltRange=\"180\"")));
+    CHECK(lb->GetPreviewMemoryMs() == 1000);
+    REQUIRE(lb->GetMotionParts() == std::vector<std::string>{ "Tilt" });
+
+    // The fixture tilt turns a point in front of the bar about its long axis.
+    auto front = [&](const std::string& preview) {
+        glm::mat4 motion(1.0f);
+        REQUIRE(lb->GetPartMotion("Tilt", true, preview, motion));
+        const glm::vec3 c(lb->GetModelScreenLocation().GetWorldPosition());
+        return glm::vec3(motion * glm::vec4(c + glm::vec3(0.0f, 0.0f, 10.0f), 1.0f)) - c;
+    };
+    dmx2::Chan(lb, 1, 0);
+    dmx2::FakePreview p;
+    p.frameTime = 1000;
+    lb->AdvancePreviewState(&p);
+    glm::vec3 d = front(p.name);
+    CHECK(d.y == Approx(-10.0f).margin(0.01f)); // DMX 0: pointing down
+    CHECK(d.z == Approx(0.0f).margin(0.01f));
+
+    // Sent to full, it takes the travel time to get there.
+    dmx2::Chan(lb, 1, 255);
+    p.frameTime = 1250;
+    lb->AdvancePreviewState(&p);
+    d = front(p.name);
+    // a quarter of the way: from -90 to -45 degrees
+    CHECK(d.y == Approx(-10.0f * std::sqrt(0.5f)).margin(0.05f));
+    CHECK(d.z == Approx(10.0f * std::sqrt(0.5f)).margin(0.05f));
+    for (uint32_t t = 1300; t <= 2300; t += 50) {
+        p.frameTime = t;
+        lb->AdvancePreviewState(&p);
+    }
+    d = front(p.name);
+    CHECK(d.y == Approx(10.0f).margin(0.01f));
+    // Another preview that hasn't drawn it yet sees where the channels put it.
+    d = front("Other");
+    CHECK(d.y == Approx(10.0f).margin(0.01f));
+
+    // The cells' tilts move the same way, and the lenses turn with them.
+    dmx2::Chan(lb, 1, 128); // the bar itself about level
+    dmx2::Chan(lb, 2, 255); // cell 1 red
+    dmx2::Chan(lb, 5, 255); // cell 1 tilt full: up 90 degrees
+    dmx2::Chan(lb, 9, 128); // cell 2 about level
+    auto lensHeight = [](const dmx2::RecColorAcc& acc, int cell) {
+        float lo = 1e9f;
+        float hi = -1e9f;
+        for (int i = 6 + cell * 60; i < 6 + (cell + 1) * 60; ++i) {
+            lo = std::min(lo, acc.v[i].y);
+            hi = std::max(hi, acc.v[i].y);
+        }
+        return hi - lo;
+    };
+    dmx2::FakePreview e;
+    e.name = "Effect";
+    e.frameTime = 5000;
+    dmx2::DrawEffect(lb, e);
+    REQUIRE(e.SolidAcc().v.size() >= 6 + 2 * 60);
+    // Cell 1's lens is edge-on, so it has next to no height; cell 2's faces the front.
+    CHECK(lensHeight(e.SolidAcc(), 1) > 0.1f);
+    CHECK(lensHeight(e.SolidAcc(), 0) < 0.05f * lensHeight(e.SolidAcc(), 1));
+    // The layout shows the rest pose: both lenses face the front.
+    dmx2::FakePreview l;
+    dmx2::DrawLayout(lb, l);
+    CHECK(lensHeight(l.SolidAcc(), 0) == Approx(lensHeight(l.SolidAcc(), 1)));
+    CHECK(lensHeight(l.SolidAcc(), 0) > 0.1f);
+}
+
+TEST_CASE("Check Sequence warns when a light bar tilt moves faster than its travel time", "[dmx][lightbar][tilt][check]") {
+    dmx2::Show show;
+    auto* lb = dmx2::As<DmxLightBar>(show.Add(BarXml("Mover", 1,
+        "LightBarColumns=\"3\" LightBarCellChannels=\"RGBT\" LightBarChannelsBefore=\"T\" LightBarTiltTravel=\"1000\"")));
+    constexpr int frames = 200;
+    constexpr int frameMs = 25;
+    std::vector<std::vector<int>> data(frames, std::vector<int>(lb->ComputeChannelCount(), 0));
+    auto channel = [&](int f, int c) { return data[(size_t)f][(size_t)c]; };
+    // A slow sweep it can follow: no warning.
+    for (int f = 0; f < frames; ++f) {
+        data[(size_t)f][0] = std::min(255, f * 255 / 160);
+    }
+    CHECK(lb->CheckOutputTiming(frames, frameMs, channel).empty());
+    // A snap from 0 to full at 0.5 s.
+    for (int f = 0; f < frames; ++f) {
+        data[(size_t)f][0] = f >= 20 ? 255 : 0;
+    }
+    auto issues = lb->CheckOutputTiming(frames, frameMs, channel);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].message.find("Light bar 'Mover' tilt: asked to move faster than its travel time of 1000 ms allows (1 time, first at 0:00.500)") != std::string::npos);
+    CHECK(issues[0].timeMs == 500);
+    // Two of the three cells snap: one line for the cells.
+    data.assign(frames, std::vector<int>(lb->ComputeChannelCount(), 0));
+    for (int f = 40; f < frames; ++f) {
+        data[(size_t)f][(size_t)lb->GetCellChannel(0, 3)] = 255;
+        data[(size_t)f][(size_t)lb->GetCellChannel(2, 3)] = 255;
+    }
+    issues = lb->CheckOutputTiming(frames, frameMs, channel);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].message.find("Light bar 'Mover' cell tilt (2 of 3 cells): asked to move faster than its travel time of 1000 ms allows (2 times, first at 0:01.000)") != std::string::npos);
+    // No travel time: nothing to check.
+    lb->SetTiltTravelMs(0);
+    CHECK(lb->CheckOutputTiming(frames, frameMs, channel).empty());
+    lb->SetTiltTravelMs(1000);
+
+    // Through Check Sequence, on the rendered channels.
+    SequenceElements elements(nullptr);
+    SequenceData seq;
+    seq.init(lb->ComputeChannelCount() + 8, frames, frameMs);
+    for (unsigned int f = 20; f < (unsigned int)frames; ++f) {
+        seq[f][0] = 255;
+    }
+    CheckSequenceReport report;
+    for (const auto& sec : CheckSequenceReport::REPORT_SECTIONS) {
+        report.AddSection(sec);
+    }
+    SequenceChecker checker(elements, show.mm, show.om, nullptr, "");
+    checker.SetSequenceData(&seq);
+    checker.RunSequenceChecks(report);
+    int found = 0;
+    for (const auto& sec : report.GetSections()) {
+        for (const auto& i : sec.issues) {
+            if (i.message.find("Light bar 'Mover' tilt: asked to move faster") != std::string::npos) {
+                ++found;
+                CHECK(i.startTimeMS == 500);
+            }
+        }
+    }
+    CHECK(found == 1);
+}
+
+TEST_CASE("Light bar tilt and zoom settings save and load", "[dmx][lightbar][tilt][xml]") {
+    dmx2::Show show;
+    auto* lb = dmx2::As<DmxLightBar>(show.Add(dmx2::Dmx("DmxLightBar", "LightBarCellChannels=\"RGBTZ\" LightBarChannelsBefore=\"TFZF\"")));
+    lb->SetTiltRange(270);
+    lb->SetTiltTravelMs(2500);
+    lb->SetTiltHold(90);
+    lb->SetZoomAt0(45);
+    lb->SetZoomAt255(6);
+    lb->SetZoomHold(200);
+    auto* back = dmx2::As<DmxLightBar>(show.Add(Serialize(lb)));
+    CHECK(back->GetChannelsBefore() == "TFZF");
+    CHECK(back->GetCellChannels() == "RGBTZ");
+    CHECK(back->GetTiltRange() == 270);
+    CHECK(back->GetTiltTravelMs() == 2500);
+    CHECK(back->GetTiltHold() == 90);
+    CHECK(back->GetZoomAt0() == 45);
+    CHECK(back->GetZoomAt255() == 6);
+    CHECK(back->GetZoomHold() == 200);
+    CHECK(back->GetFixtureChannel(Role::ZoomFine) == 3);
+
+    // The Add menu's moving bar: 16 bit tilt with a travel time, RGBW cells.
+    std::unique_ptr<Model> d(show.mm.CreateDefaultModel("DmxMovingBar", "1"));
+    REQUIRE(d != nullptr);
+    auto* mb = static_cast<DmxLightBar*>(d.get());
+    CHECK(d->GetDisplayAs() == DisplayAsType::DmxLightBar);
+    CHECK(mb->HasTilt());
+    CHECK(mb->GetFixtureChannel(Role::TiltFine) == 1);
+    CHECK(mb->GetTiltTravelMs() > 0);
+    CHECK(d->GetChanCount() == 4 + 8 * 4);
+}
+
+TEST_CASE("A light bar's 3D beams follow its tilt and zoom", "[dmx][lightbar][tilt][preview]") {
+    dmx2::Show show;
+    auto* lb = dmx2::As<DmxLightBar>(show.Add(dmx2::Dmx("DmxLightBar",
+        "LightBarColumns=\"2\" LightBarCellChannels=\"RGB\" LightBarChannelsBefore=\"TZ\" LightBarTiltRange=\"180\" "
+        "LightBarZoomAt0=\"10\" LightBarZoomAt255=\"40\" DmxBeamLength=\"1\" ScaleX=\"100\" ScaleY=\"20\" ScaleZ=\"20\"")));
+    auto draw = [&](uint8_t tilt) {
+        dmx2::Chan(lb, 1, tilt);
+        dmx2::Chan(lb, 3, 255); // cell 1 red
+        dmx2::FakePreview p;
+        p.name = "3D " + std::to_string(tilt);
+        p.is3d = true;
+        lb->DisplayModelOnWindow(&p, &p.ctx, &p.solid, &p.transparent, true, nullptr, false);
+        p.Run();
+        float lo = 1e9f;
+        float hi = -1e9f;
+        for (const auto& v : p.TransAcc().v) {
+            lo = std::min(lo, v.y);
+            hi = std::max(hi, v.y);
+        }
+        return std::make_tuple(p.TransAcc().v.size(), lo, hi);
+    };
+    // Straight down: the beam reaches far below the bar.
+    auto [n, lo, hi] = draw(0);
+    REQUIRE(n > 0);
+    CHECK(lo < -2.0f);
+    // Straight up: far above it.
+    std::tie(n, lo, hi) = draw(255);
+    REQUIRE(n > 0);
+    CHECK(hi > 2.0f);
+}
+
+TEST_CASE("A moving bar without zoom throws beams at its beam width", "[dmx][lightbar][tilt][preview]") {
+    dmx2::Show show;
+    auto* lb = dmx2::As<DmxLightBar>(show.Add(dmx2::Dmx("DmxLightBar",
+        "LightBarColumns=\"8\" LightBarCellChannels=\"RGBW\" LightBarChannelsBefore=\"TFDS\" LightBarTiltRange=\"180\" LightBarTiltTravel=\"1500\" "
+        "DmxShutterRangeType0=\"Open\" DmxShutterRangeMin0=\"0\" DmxShutterRangeMax0=\"9\" DmxShutterRangeType1=\"Strobe\" DmxShutterRangeMin1=\"10\" "
+        "DmxShutterRangeMax1=\"255\" DmxShutterRangeFrom1=\"1\" DmxShutterRangeTo1=\"20\" DmxBeamLength=\"1.5\" ScaleX=\"700\" ScaleY=\"80\" ScaleZ=\"80\"")));
+    dmx2::Chan(lb, 1, 128);
+    dmx2::Chan(lb, 3, 255); // dimmer
+    dmx2::Chan(lb, 5, 255); // cell 1 red
+    dmx2::FakePreview p;
+    p.is3d = true;
+    p.frameTime = 1000;
+    lb->DisplayModelOnWindow(&p, &p.ctx, &p.solid, &p.transparent, true, nullptr, false);
+    p.Run();
+    INFO("beam width " << lb->GetBeamAbility()->GetBeamWidth() << " length " << lb->GetBeamAbility()->GetBeamLength());
+    REQUIRE(!p.TransAcc().v.empty());
+    float far = 0.0f;
+    for (const auto& v : p.TransAcc().v) {
+        far = std::max(far, v.z);
+    }
+    CHECK(far > 2.0f); // out of the front
+}

@@ -52,6 +52,8 @@ namespace XmlSerialize {
         // master) is in a range: ModeFrom, scaled to 4 bytes
         std::string modeMaster;
         int64_t modeFrom = 0;
+        // the function's Default, 8 bit scale; -1 when not given
+        int defaultValue = -1;
     };
 
     // Structure to hold parsed DMX channel information
@@ -65,6 +67,15 @@ namespace XmlSerialize {
         bool isVirtual = false;
         std::list<DMXChannelValue> values;
         std::vector<DMXChannelFunction> functions;
+        // the Geometry the channel drives
+        std::string geometry;
+        // A channel written once for a geometry the fixture repeats (a
+        // GeometryReference) becomes one channel per repeat: which one, as
+        // an index into GdtfModelData::cells; -1 for the rest.
+        int cell = -1;
+        // the value the fixture rests at (its initial function's Default),
+        // 8 bit scale; -1 when not given
+        int defaultValue = -1;
 
         DMXChannelInfo() : channelStart(0), channels(0) {}
 
@@ -101,6 +112,24 @@ namespace XmlSerialize {
     // translation column (c, f), else the translation row (g, h).
     bool FacetOffset(const std::string& rotation, float& x, float& y);
 
+    // One repeat of a geometry (a GeometryReference): the cells of LED
+    // bars, blinders and pixel moving heads. The referenced geometry's
+    // channels are written once with offsets from 1; this repeat's land at
+    // dmxOffset onwards.
+    struct GdtfCell {
+        std::string name;
+        std::string geometry;
+        int dmxOffset = 1;
+        // where it sits in the fixture (metres, x across, y up the face)
+        bool hasPosition = false;
+        float x = 0.0f;
+        float y = 0.0f;
+    };
+
+    // The translation of a GDTF 4x4 Position matrix "{a,b,c,d}{e,f,g,h}...":
+    // the last column (d, h), else the last row.
+    bool PositionOffset(const std::string& matrix, float& x, float& y);
+
     // Structure to hold parsed GDTF data
     struct GdtfModelData {
         std::list<DMXChannelInfo> channels;
@@ -109,6 +138,8 @@ namespace XmlSerialize {
         std::string selectedMode;
         std::string fixtureName;
         std::map<std::string, std::vector<GdtfWheelSlot>> wheels;
+        // the repeats the selected mode's channels are spread over, in DMX order
+        std::vector<GdtfCell> cells;
 
         GdtfModelData() : totalChannels(0), isMovingHead(false) {}
     };
@@ -132,7 +163,16 @@ namespace XmlSerialize {
                               const std::map<std::string, std::vector<uint8_t>>& wheelFiles,
                               const std::string& showDir);
 
-    // Convert parsed GDTF data to DMX model
+    // A fixture of repeated cells without pan (LED bars, battens, blinders,
+    // moving bars) as a DMX light bar: the cells' channel letters, the
+    // fixture-wide channels before and after them, the grid from the cells'
+    // positions, and tilt, zoom and shutter from their functions. nullptr
+    // when the fixture isn't one, or its channels don't fit the light bar's
+    // layouts (every cell's channels together, or grouped by colour).
+    Model* CreateLightBarFromGdtfData(const GdtfModelData& gdtfData, ModelManager& modelManager, const std::string& startChannel);
+
+    // Convert parsed GDTF data to DMX model: a light bar when
+    // CreateLightBarFromGdtfData makes one, else a moving head.
     Model* CreateDmxModelFromGdtfData(
         Model* existingModel,
         const GdtfModelData& gdtfData,

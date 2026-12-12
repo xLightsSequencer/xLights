@@ -758,24 +758,31 @@ ModelTypeMeta MakeBubble() {
 }
 
 ModelTypeMeta MakeLightBar() {
-    ModelTypeMeta t{ "DmxLightBar", "boxed", std::string(kDmxBoxNote) + "The cells are drawn as lenses in a grid filling the box; in 3D each lit cell throws a short beam toward the front.",
-                     { "A fixture made of a grid of identical light cells: LED bars and battens, blinders, segmented strobe bars, small matrix panels. LightBarColumns x LightBarRows cells, each with the channels LightBarCellChannels names, one letter per channel: R G B W A (amber) U (UV) D (cell dimmer) S (cell strobe) - (unused).",
-                       "Fixture-wide channels come before the cells (LightBarChannelsBefore) and after them (LightBarChannelsAfter): D master dimmer, F its fine byte, S shutter/strobe, - anything else (set it with a preset, e.g. a mode channel). The shutter ranges (DmxShutter...) say what the S channels do.",
-                       "The Default buffer style is the cell grid, so pixel effects drive the cells; the master dimmer is held at LightBarDimmerLevel, the shutter and cell strobes at their open value, cell dimmers at full, and presets at their values. Per Preview, Single Line and As Pixel are cells too. DMX Channels is the raw channel buffer; the DMX effect always renders into it. In a model group each cell is one slot.",
+    ModelTypeMeta t{ "DmxLightBar", "boxed", std::string(kDmxBoxNote) + "The cells are drawn as lenses in a grid filling the box; in 3D each lit cell throws a short beam toward the front. Tilt turns the whole fixture (T before or after the cells) or each cell (T in the cell) about its long axis, at LightBarTiltTravel in the preview.",
+                     { "A fixture made of a grid of identical light cells: LED bars and battens, blinders, segmented strobe bars, small matrix panels, moving bars. LightBarColumns x LightBarRows cells, each with the channels LightBarCellChannels names, one letter per channel: R G B W A (amber) U (UV) D (cell dimmer) S (cell strobe) T (cell tilt) Z (cell zoom) F (fine byte of the D, T or Z before it) - (unused).",
+                       "Fixture-wide channels come before the cells (LightBarChannelsBefore) and after them (LightBarChannelsAfter): D master dimmer, S shutter/strobe, T tilt, Z zoom, F the fine byte of the D, T or Z before it, - anything else (set it with a preset, e.g. a mode channel). The shutter ranges (DmxShutter...) say what the S channels do.",
+                       "Tilt: DMX 0 to full sweeps LightBarTiltRange degrees centred on straight out of the front (up is positive); a full move takes LightBarTiltTravel ms, and Check Sequence warns when a tilt is asked to move faster. Zoom: the beam angle runs from LightBarZoomAt0 to LightBarZoomAt255 degrees; with no Z the beam width is used. The part \"Tilt\" (fixture-wide tilt) can carry other models.",
+                       "The Default buffer style is the cell grid, so pixel effects drive the cells; the master dimmer is held at LightBarDimmerLevel, tilts at LightBarTiltHold, zooms at LightBarZoomHold, the shutter and cell strobes at their open value, cell dimmers at full, and presets at their values. Per Preview, Single Line and As Pixel are cells too. DMX Channels is the raw channel buffer; the DMX effect always renders into it. In a model group each cell is one slot.",
                        "Channel names \"Dimmer\", \"Shutter\", \"Cell N Red\"...; cell 1 is at LightBarStartCorner and the cells run along the rows (alternate rows reversed with LightBarZigZag)." },
                      {} };
     Add(t.attributes, { Int("LightBarColumns", "Columns", "Cells across.").Range(1, 128),
                         Int("LightBarRows", "Rows", "Cells down; at most 512 cells in all.").Range(1, 64),
-                        Str("LightBarCellChannels", "Cell Channels", "One letter per channel of a cell, in order: R G B W A U D S -."),
-                        Str("LightBarChannelsBefore", "Channels Before Cells", "One letter per fixture-wide channel before the cells: D F S -."),
-                        Str("LightBarChannelsAfter", "Channels After Cells", "One letter per fixture-wide channel after the cells: D F S -."),
+                        Str("LightBarCellChannels", "Cell Channels", "One letter per channel of a cell, in order: R G B W A U D S T Z F -."),
+                        Str("LightBarChannelsBefore", "Channels Before Cells", "One letter per fixture-wide channel before the cells: D S T Z F -."),
+                        Str("LightBarChannelsAfter", "Channels After Cells", "One letter per fixture-wide channel after the cells: D S T Z F -."),
                         Enum("LightBarCellLayout", "Cell Layout", "Per Cell: each cell's channels together. Grouped: every cell's first channel, then every cell's second, and so on.",
                              { { "0", "Per Cell" }, { "1", "Grouped" } }),
                         Enum("LightBarStartCorner", "Cell 1", "Where cell 1 is.", { { "0", "Top Left" }, { "1", "Top Right" }, { "2", "Bottom Left" }, { "3", "Bottom Right" } }),
                         Bool("LightBarZigZag", "Zig Zag", "1 when alternate rows run the other way."),
                         Enum("LightBarWhiteMode", "White", "How a pixel colour reaches RGBW cells. Mix: the common part of red, green and blue goes to white and is taken out of them. Add: white gets it and red, green and blue keep it. RGB Only: white stays dark.",
                              { { "0", "Mix" }, { "1", "Add" }, { "2", "RGB Only" } }),
-                        Int("LightBarDimmerLevel", "Dimmer Level", "The master dimmer value pixel effects hold.").Range(0, 255) });
+                        Int("LightBarDimmerLevel", "Dimmer Level", "The master dimmer value pixel effects hold.").Range(0, 255),
+                        Int("LightBarTiltRange", "Tilt Range", "Degrees a tilt sweeps from DMX 0 to full.").Range(0, 720),
+                        Int("LightBarTiltTravel", "Tilt Travel Time", "Milliseconds a full tilt move takes; 0 = instant.").Range(0, 60000),
+                        Int("LightBarTiltHold", "Tilt Hold", "The tilt value pixel effects hold.").Range(0, 255),
+                        Int("LightBarZoomAt0", "Zoom At 0", "Beam angle (degrees) at zoom DMX 0.").Range(1, 120),
+                        Int("LightBarZoomAt255", "Zoom At 255", "Beam angle (degrees) at zoom DMX 255.").Range(1, 120),
+                        Int("LightBarZoomHold", "Zoom Hold", "The zoom value pixel effects hold.").Range(0, 255) });
     DmxShutter(t.attributes);
     DmxBeam(t.attributes, false);
     DmxCommon(t.attributes);

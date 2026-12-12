@@ -189,6 +189,34 @@ ServoTrack SimulateServo(const Servo& servo, int numFrames, int frameMs, const s
     return t;
 }
 
+std::vector<int> TravelLagTimes(const ServoTrack& track, int frameMs) {
+    // Commanded faster than it can move: it falls more than a tenth of its
+    // range behind, and has caught up when it is back within a twentieth.
+    constexpr float kLagStart = 0.10f;
+    constexpr float kLagEnd = 0.05f;
+    std::vector<int> times;
+    bool lagging = false;
+    const size_t n = std::min(track.target.size(), track.position.size());
+    for (size_t f = 0; f < n; ++f) {
+        const float lag = std::abs(track.target[f] - track.position[f]);
+        if (!lagging && lag > kLagStart) {
+            lagging = true;
+            times.push_back((int)f * frameMs);
+        } else if (lagging && lag < kLagEnd) {
+            lagging = false;
+        }
+    }
+    return times;
+}
+
+std::string TravelLagMessage(int travelMs, const std::vector<int>& times) {
+    if (times.empty()) {
+        return std::string();
+    }
+    return fmt::format("asked to move faster than its travel time of {} ms allows ({}, first at {}).", travelMs, Times(times.size()),
+                       FormatTime(*std::min_element(times.begin(), times.end())));
+}
+
 std::vector<ServoTimingIssue> CheckServoTiming(const std::string& typeLabel, const std::string& modelName,
                                                const std::vector<const Servo*>& servos, int numFrames, int frameMs,
                                                const std::function<int(int frame, int ch)>& channel,
@@ -198,8 +226,6 @@ std::vector<ServoTimingIssue> CheckServoTiming(const std::string& typeLabel, con
         return issues;
     }
     constexpr float kEnd = 0.01f;
-    constexpr float kLagStart = 0.10f;
-    constexpr float kLagEnd = 0.05f;
     for (size_t i = 0; i < servos.size(); ++i) {
         const Servo* s = servos[i];
         if (s == nullptr || s->GetChannel() <= 0) {
@@ -227,21 +253,9 @@ std::vector<ServoTimingIssue> CheckServoTiming(const std::string& typeLabel, con
                 issues.push_back({ fmt::format("{}: the cylinder is left extended when the sequence ends.", who), end });
             }
         } else if (s->GetTravelMs() > 0) {
-            // Commanded faster than it can move: it falls behind.
-            bool lagging = false;
-            for (int f = 0; f < numFrames; ++f) {
-                const float lag = std::abs(t.target[(size_t)f] - t.position[(size_t)f]);
-                if (!lagging && lag > kLagStart) {
-                    lagging = true;
-                    events.push_back(f * frameMs);
-                } else if (lagging && lag < kLagEnd) {
-                    lagging = false;
-                }
-            }
+            events = TravelLagTimes(t, frameMs);
             if (!events.empty()) {
-                issues.push_back({ fmt::format("{}: asked to move faster than its travel time of {} ms allows ({}, first at {}).", who,
-                                               s->GetTravelMs(), Times(events.size()), FormatTime(events.front())),
-                                   events.front() });
+                issues.push_back({ fmt::format("{}: {}", who, TravelLagMessage(s->GetTravelMs(), events)), events.front() });
             }
         }
     }

@@ -536,6 +536,7 @@ const long LayoutPanel::ID_ADD_DMX_BUBBLE = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_LIGHT_BAR = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_BLINDER = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_STROBE_BAR = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_MOVING_BAR = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SKULL = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO_3D = wxNewId();
@@ -10267,6 +10268,7 @@ void LayoutPanel::DisplayAddDmxPopup() {
     AddObjectButton(mnuObjects, ID_ADD_DMX_LIGHT_BAR, "LED Bar", add_dmx_light_bar_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_BLINDER, "Blinder", add_dmx_blinder_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_STROBE_BAR, "Strobe Bar", add_dmx_strobe_bar_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_BAR, "Moving Bar", add_dmx_moving_bar_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FOUNTAIN, "Fountain", add_dmx_fountain_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_COLD_SPARK, "Cold Spark", add_dmx_cold_spark_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLAME, "Flame", add_dmx_flame_xpm);
@@ -10352,6 +10354,11 @@ void LayoutPanel::OnAddDmxPopup(wxCommandEvent& event)
     else if (id == ID_ADD_DMX_STROBE_BAR) {
         spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_STROBE_BAR");
         selectedDmxModelType = "DmxStrobeBar";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_MOVING_BAR) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_MOVING_BAR");
+        selectedDmxModelType = "DmxMovingBar";
         object_created = true;
     }
     else if (id == ID_ADD_DMX_FLOODAREA) {

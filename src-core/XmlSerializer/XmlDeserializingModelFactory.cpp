@@ -1717,6 +1717,12 @@ Model* XmlDeserializingModelFactory::DeserializeDmxLightBar(pugi::xml_node node,
     model->SetZigZag(node.attribute(XmlNodeKeys::LightBarZigZagAttribute).as_bool(false));
     model->SetWhiteMode(static_cast<DmxLightBar::WhiteMode>(std::clamp(node.attribute(XmlNodeKeys::LightBarWhiteModeAttribute).as_int(0), 0, 2)));
     model->SetDimmerLevel(node.attribute(XmlNodeKeys::LightBarDimmerLevelAttribute).as_int(model->GetDimmerLevel()));
+    model->SetTiltRange(node.attribute(XmlNodeKeys::LightBarTiltRangeAttribute).as_int(model->GetTiltRange()));
+    model->SetTiltTravelMs(node.attribute(XmlNodeKeys::LightBarTiltTravelAttribute).as_int(model->GetTiltTravelMs()));
+    model->SetTiltHold(node.attribute(XmlNodeKeys::LightBarTiltHoldAttribute).as_int(model->GetTiltHold()));
+    model->SetZoomAt0(node.attribute(XmlNodeKeys::LightBarZoomAt0Attribute).as_int(model->GetZoomAt0()));
+    model->SetZoomAt255(node.attribute(XmlNodeKeys::LightBarZoomAt255Attribute).as_int(model->GetZoomAt255()));
+    model->SetZoomHold(node.attribute(XmlNodeKeys::LightBarZoomHoldAttribute).as_int(model->GetZoomHold()));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;

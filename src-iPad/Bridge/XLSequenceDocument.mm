@@ -6124,6 +6124,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
         @"DmxLightBar",
         @"DmxBlinder",
         @"DmxStrobeBar",
+        @"DmxMovingBar",
         @"Icicles",
         @"Image",
         @"Matrix",
@@ -10472,11 +10473,11 @@ static void BuildDmxBubbleProps(DmxBubble* b, NSMutableArray* out) {
 static void BuildDmxLightBarProps(DmxLightBar* lb, NSMutableArray* out) {
     [out addObject:MakeIntProp(@"LightBarColumns", @"# Columns", lb->GetColumns(), 1, DmxLightBar::kMaxColumns)];
     [out addObject:MakeIntProp(@"LightBarRows", @"# Rows", lb->GetRows(), 1, DmxLightBar::kMaxRows)];
-    [out addObject:MakeStringProp(@"LightBarCellChannels", @"Cell Channels (RGBWAUDS-)",
+    [out addObject:MakeStringProp(@"LightBarCellChannels", @"Cell Channels (RGBWAUDSTZF-)",
                                   [NSString stringWithUTF8String:lb->GetCellChannels().c_str()])];
-    [out addObject:MakeStringProp(@"LightBarChannelsBefore", @"Channels Before Cells (DFS-)",
+    [out addObject:MakeStringProp(@"LightBarChannelsBefore", @"Channels Before Cells (DSTZF-)",
                                   [NSString stringWithUTF8String:lb->GetChannelsBefore().c_str()])];
-    [out addObject:MakeStringProp(@"LightBarChannelsAfter", @"Channels After Cells (DFS-)",
+    [out addObject:MakeStringProp(@"LightBarChannelsAfter", @"Channels After Cells (DSTZF-)",
                                   [NSString stringWithUTF8String:lb->GetChannelsAfter().c_str()])];
     [out addObject:MakeEnumProp(@"LightBarCellLayout", @"Cell Layout",
                                  (int)lb->GetCellLayout(), @[ @"Per Cell", @"Grouped by Color" ])];
@@ -10492,6 +10493,16 @@ static void BuildDmxLightBarProps(DmxLightBar* lb, NSMutableArray* out) {
     }
     if (lb->GetFixtureChannel(DmxLightBar::Role::Dimmer) >= 0) {
         [out addObject:MakeIntProp(@"LightBarDimmerLevel", @"Dimmer Level", lb->GetDimmerLevel(), 0, 255)];
+    }
+    if (lb->HasTilt() || lb->HasCellTilt()) {
+        [out addObject:MakeIntProp(@"LightBarTiltRange", @"Tilt Range (deg)", lb->GetTiltRange(), 0, 720)];
+        [out addObject:MakeIntProp(@"LightBarTiltTravel", @"Tilt Travel Time (ms)", lb->GetTiltTravelMs(), 0, 60000)];
+        [out addObject:MakeIntProp(@"LightBarTiltHold", @"Tilt Hold", lb->GetTiltHold(), 0, 255)];
+    }
+    if (lb->HasZoom()) {
+        [out addObject:MakeIntProp(@"LightBarZoomAt0", @"Zoom At 0 (deg)", lb->GetZoomAt0(), 1, 120)];
+        [out addObject:MakeIntProp(@"LightBarZoomAt255", @"Zoom At 255 (deg)", lb->GetZoomAt255(), 1, 120)];
+        [out addObject:MakeIntProp(@"LightBarZoomHold", @"Zoom Hold", lb->GetZoomHold(), 0, 255)];
     }
     NSMutableDictionary* count = MakeIntProp(@"LightBarChannels", @"# Channels", lb->ComputeChannelCount(), 0, 65535);
     count[@"enabled"] = @NO;
@@ -11703,8 +11714,8 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
             e->UpdateChannelCount(e->ComputeChannelCount(), /* do_work */ true);
         }
     }
-    // Light bars: every key but the white mode and dimmer level changes the
-    // channel map, so the channel count is refreshed too.
+    // Light bars: every key but the white mode and the levels, tilt and zoom
+    // settings changes the channel map, so the channel count is refreshed too.
     else if (k.rfind("LightBar", 0) == 0 && dynamic_cast<DmxLightBar*>(m)) {
         auto* lb = static_cast<DmxLightBar*>(m);
         bool channelMap = false;
@@ -11738,6 +11749,24 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "LightBarDimmerLevel") {
             int v = asInt(&ok); if (!ok) return NO;
             if (lb->GetDimmerLevel() != v) { lb->SetDimmerLevel(v); changed = YES; }
+        } else if (k == "LightBarTiltRange") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetTiltRange() != v) { lb->SetTiltRange(v); changed = YES; }
+        } else if (k == "LightBarTiltTravel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetTiltTravelMs() != v) { lb->SetTiltTravelMs(v); changed = YES; }
+        } else if (k == "LightBarTiltHold") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetTiltHold() != v) { lb->SetTiltHold(v); changed = YES; }
+        } else if (k == "LightBarZoomAt0") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetZoomAt0() != v) { lb->SetZoomAt0(v); changed = YES; }
+        } else if (k == "LightBarZoomAt255") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetZoomAt255() != v) { lb->SetZoomAt255(v); changed = YES; }
+        } else if (k == "LightBarZoomHold") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetZoomHold() != v) { lb->SetZoomHold(v); changed = YES; }
         } else {
             return NO;
         }

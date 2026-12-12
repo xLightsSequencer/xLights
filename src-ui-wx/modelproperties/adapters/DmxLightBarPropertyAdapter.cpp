@@ -34,12 +34,14 @@ void DmxLightBarPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid
 
     p = grid->Append(new wxStringProperty("Cell Channels", "LightBarCellChannels", _bar.GetCellChannels()));
     p->SetHelpString("The channels of one cell, one letter each, in order: R red, G green, B blue, W white, A amber, U UV, "
-                     "D cell dimmer, S cell strobe, - unused. RGB, RGBW, WRGB, DRGB, W...");
+                     "D cell dimmer, S cell strobe, T cell tilt, Z cell zoom, F fine byte of the D, T or Z before it, - unused. "
+                     "RGB, RGBW, WRGB, DRGB, W, RGBWTF...");
     p = grid->Append(new wxStringProperty("Channels Before Cells", "LightBarChannelsBefore", _bar.GetChannelsBefore()));
-    p->SetHelpString("Fixture-wide channels before the cells, one letter each: D master dimmer, F dimmer fine, S shutter/strobe, "
-                     "- anything else (a mode or macro channel; hold it with a preset). Empty for none.");
+    p->SetHelpString("Fixture-wide channels before the cells, one letter each: D master dimmer, S shutter/strobe, T tilt, Z zoom, "
+                     "F fine byte of the D, T or Z before it, - anything else (a mode or macro channel; hold it with a preset). Empty for none.");
     p = grid->Append(new wxStringProperty("Channels After Cells", "LightBarChannelsAfter", _bar.GetChannelsAfter()));
-    p->SetHelpString("Fixture-wide channels after the cells: D master dimmer, F dimmer fine, S shutter/strobe, - anything else. Empty for none.");
+    p->SetHelpString("Fixture-wide channels after the cells: D master dimmer, S shutter/strobe, T tilt, Z zoom, F fine byte of the D, T or Z "
+                     "before it, - anything else. Empty for none.");
 
     wxPGChoices layouts;
     layouts.Add("Per Cell");
@@ -76,6 +78,41 @@ void DmxLightBarPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid
         p->SetAttribute("Max", 255);
         p->SetEditor("SpinCtrl");
         p->SetHelpString("The master dimmer value pixel effects hold. The DMX effect sets it directly.");
+    }
+
+    if (_bar.HasTilt() || _bar.HasCellTilt()) {
+        p = grid->Append(new wxUIntProperty("Tilt Range (deg)", "LightBarTiltRange", _bar.GetTiltRange()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 720);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Degrees the tilt sweeps from DMX 0 to full. The middle of the range points straight out of the front.");
+        p = grid->Append(new wxUIntProperty("Tilt Travel Time (ms)", "LightBarTiltTravel", _bar.GetTiltTravelMs()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 60000);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("How long a full tilt move takes. The preview moves at this speed and Check Sequence warns when the tilt is asked to move faster. 0 = instant.");
+        p = grid->Append(new wxUIntProperty("Tilt Hold", "LightBarTiltHold", _bar.GetTiltHold()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 255);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("The tilt value pixel effects hold. The DMX effect sets it directly.");
+    }
+    if (_bar.HasZoom()) {
+        p = grid->Append(new wxUIntProperty("Zoom At 0 (deg)", "LightBarZoomAt0", _bar.GetZoomAt0()));
+        p->SetAttribute("Min", 1);
+        p->SetAttribute("Max", 120);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("The beam angle at zoom DMX 0.");
+        p = grid->Append(new wxUIntProperty("Zoom At 255 (deg)", "LightBarZoomAt255", _bar.GetZoomAt255()));
+        p->SetAttribute("Min", 1);
+        p->SetAttribute("Max", 120);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("The beam angle at zoom DMX 255.");
+        p = grid->Append(new wxUIntProperty("Zoom Hold", "LightBarZoomHold", _bar.GetZoomHold()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 255);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("The zoom value pixel effects hold. The DMX effect sets it directly.");
     }
 
     p = grid->Append(new wxUIntProperty("# Channels", "LightBarChannels", _bar.ComputeChannelCount()));
@@ -164,6 +201,30 @@ int DmxLightBarPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gr
     } else if (name == "LightBarDimmerLevel") {
         _bar.SetDimmerLevel((int)event.GetPropertyValue().GetLong());
         LookChanged("DmxLightBarPropertyAdapter::LightBarDimmerLevel");
+        return 0;
+    } else if (name == "LightBarTiltRange") {
+        _bar.SetTiltRange((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxLightBarPropertyAdapter::LightBarTiltRange");
+        return 0;
+    } else if (name == "LightBarTiltTravel") {
+        _bar.SetTiltTravelMs((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxLightBarPropertyAdapter::LightBarTiltTravel");
+        return 0;
+    } else if (name == "LightBarTiltHold") {
+        _bar.SetTiltHold((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxLightBarPropertyAdapter::LightBarTiltHold");
+        return 0;
+    } else if (name == "LightBarZoomAt0") {
+        _bar.SetZoomAt0((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxLightBarPropertyAdapter::LightBarZoomAt0");
+        return 0;
+    } else if (name == "LightBarZoomAt255") {
+        _bar.SetZoomAt255((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxLightBarPropertyAdapter::LightBarZoomAt255");
+        return 0;
+    } else if (name == "LightBarZoomHold") {
+        _bar.SetZoomHold((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxLightBarPropertyAdapter::LightBarZoomHold");
         return 0;
     }
 

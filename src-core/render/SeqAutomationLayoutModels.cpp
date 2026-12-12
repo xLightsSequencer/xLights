@@ -71,7 +71,7 @@ const ModelTypeInfo kModelTypes[] = {
     { "DmxSmoke", "DMX smoke machine" },
     { "DmxSnow", "DMX snow machine" },
     { "DmxBubble", "DMX bubble machine" },
-    { "DmxLightBar", "DMX light bar, blinder or other multi-cell fixture" },
+    { "DmxLightBar", "DMX light bar, blinder, moving bar or other multi-cell fixture" },
     { "Icicles", "Icicles" },
     { "Image", "A picture shown in the layout" },
     { "Label", "A text label" },

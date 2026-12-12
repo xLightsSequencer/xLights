@@ -25,6 +25,7 @@
 #include "effects/StateEffect.h"
 #include "media/MediaCompatibility.h"
 #include "models/DMX/DmxEmitter.h"
+#include "models/DMX/DmxLightBar.h"
 #include "models/DMX/DmxSkull.h"
 #include "models/DMX/Servo.h"
 #include "models/DMX/ServoMotion.h"
@@ -1624,7 +1625,8 @@ void SequenceChecker::RunEmitterTimingChecks(CheckSequenceReport& report) {
 }
 
 void SequenceChecker::RunServoTimingChecks(CheckSequenceReport& report) {
-    // Servo, Servo 3D and skull models: their servos, and their own checks.
+    // Servo, Servo 3D and skull models: their servos, and their own checks;
+    // light bars' tilts.
     struct ServoModel {
         const Model* model;
         std::vector<const Servo*> servos;
@@ -1636,6 +1638,10 @@ void SequenceChecker::RunServoTimingChecks(CheckSequenceReport& report) {
             models.push_back({ m, m->GetServoList(), [m](int n, int ms, const std::function<int(int, int)>& ch) { return m->CheckOutputTiming(n, ms, ch); } });
         } else if (const auto* sk = dynamic_cast<const DmxSkull*>(it.second)) {
             models.push_back({ sk, sk->GetServoList(), [sk](int n, int ms, const std::function<int(int, int)>& ch) { return sk->CheckOutputTiming(n, ms, ch); } });
+        } else if (const auto* lb = dynamic_cast<const DmxLightBar*>(it.second)) {
+            if (lb->GetTiltTravelMs() > 0 && (lb->HasTilt() || lb->HasCellTilt())) {
+                models.push_back({ lb, {}, [lb](int n, int ms, const std::function<int(int, int)>& ch) { return lb->CheckOutputTiming(n, ms, ch); } });
+            }
         }
     }
     if (models.empty() || _seqData == nullptr || !_seqData->IsValidData() || _seqData->NumFrames() == 0 || _seqData->FrameTime() == 0) {

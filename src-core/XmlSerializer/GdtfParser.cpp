@@ -12,6 +12,8 @@
 #include "../models/Model.h"
 #include "../models/BoxedScreenLocation.h"
 #include "../models/DMX/DmxMovingHead.h"
+#include "../models/DMX/DmxLightBar.h"
+#include "../models/DMX/DmxPresetAbility.h"
 #include "../models/DMX/DmxColorAbility.h"
 #include "../models/DMX/DmxColorAbilityCMY.h"
 #include "../models/DMX/DmxColorAbilityRGB.h"
@@ -33,6 +35,9 @@
 #include <cstdint>
 #include <cmath>
 #include <filesystem>
+#include <functional>
+#include <list>
+#include <map>
 #include <set>
 #include <fstream>
 #include <string_view>
@@ -83,6 +88,7 @@ namespace XmlSerialize {
         } else {
             info.isVirtual = true;
         }
+        info.geometry = channelNode.attribute("Geometry").as_string();
         // the named channel sets of each function, at the channel's resolution
         std::vector<std::list<DMXChannelValue>> named;
         for (pugi::xml_node nn = channelNode.first_child(); nn; nn = nn.next_sibling()) {
@@ -100,6 +106,9 @@ namespace XmlSerialize {
                         fn.modeMaster = nnn.attribute("ModeMaster").as_string();
                         if (!fn.modeMaster.empty()) {
                             fn.modeFrom = ParseDmxValue(nnn.attribute("ModeFrom").as_string(), 4);
+                        }
+                        if (pugi::xml_attribute d = nnn.attribute("Default"); d && info.channels > 0) {
+                            fn.defaultValue = Dmx8(ParseDmxValue(d.as_string(), info.channels), info.channels);
                         }
                         named.emplace_back();
                         for (pugi::xml_node nnnn = nnn.first_child(); nnnn; nnnn = nnnn.next_sibling()) {
@@ -161,6 +170,23 @@ namespace XmlSerialize {
             info.values.splice(info.values.end(), named[i]);
         }
         info.functions = std::move(kept);
+        // Where the fixture rests: GDTF 1.0 gives the channel a Default; 1.1
+        // gives each function one and names the first to use (InitialFunction
+        // "Geometry_Attribute.Logical.Function", else the first function).
+        if (pugi::xml_attribute d = channelNode.attribute("Default"); d && info.channels > 0) {
+            info.defaultValue = Dmx8(ParseDmxValue(d.as_string(), info.channels), info.channels);
+        } else if (!info.functions.empty()) {
+            const std::string initial = channelNode.attribute("InitialFunction").as_string();
+            const std::string initialName = initial.substr(initial.rfind('.') == std::string::npos ? 0 : initial.rfind('.') + 1);
+            const DMXChannelFunction* first = &info.functions.front();
+            for (const auto& fn : info.functions) {
+                if (!initialName.empty() && fn.name == initialName) {
+                    first = &fn;
+                    break;
+                }
+            }
+            info.defaultValue = first->defaultValue;
+        }
         // a function runs up to where the next one starts
         for (size_t i = 0; i < info.functions.size(); ++i) {
             auto& fn = info.functions[i];
@@ -172,6 +198,184 @@ namespace XmlSerialize {
         }
         return info;
     }
+    bool PositionOffset(const std::string& matrix, float& x, float& y) {
+        std::vector<float> v;
+        const char* p = matrix.c_str();
+        while (*p != 0) {
+            if (*p == '-' || *p == '+' || *p == '.' || std::isdigit((unsigned char)*p)) {
+                char* end = nullptr;
+                const float f = std::strtof(p, &end);
+                if (end == p) {
+                    ++p;
+                    continue;
+                }
+                v.push_back(f);
+                p = end;
+            } else {
+                ++p;
+            }
+        }
+        if (v.size() != 16) {
+            return false;
+        }
+        x = v[3];
+        y = v[7];
+        if (x == 0.0f && y == 0.0f) {
+            x = v[12];
+            y = v[13];
+        }
+        return true;
+    }
+
+    static bool IsColorAttribute(const std::string& a) {
+        return a.rfind("ColorAdd_", 0) == 0 || a.rfind("ColorRGB_", 0) == 0;
+    }
+
+    // The cells a mode's channels are spread over. A GeometryReference
+    // repeats a geometry whose channels are written once (offsets from 1)
+    // at its Break's DMXOffset: each such channel becomes one per repeat.
+    // Without references, sibling geometries that each have the same
+    // colour channels (Pixel 1, Pixel 2...) are the cells.
+    static void SpreadOverCells(pugi::xml_node root, GdtfModelData& data) {
+        std::map<std::string, std::string> topOf; // geometry -> its top-level geometry
+        std::map<std::string, std::pair<float, float>> positionOf;
+        std::vector<GdtfCell> refs;
+        std::function<void(pugi::xml_node, const std::string&)> walk = [&](pugi::xml_node node, const std::string& top) {
+            for (pugi::xml_node c = node.first_child(); c; c = c.next_sibling()) {
+                const std::string_view kind = c.name();
+                const std::string name = c.attribute("Name").as_string();
+                float x = 0.0f;
+                float y = 0.0f;
+                const bool hasPos = PositionOffset(c.attribute("Position").as_string(), x, y);
+                if (kind == "GeometryReference") {
+                    pugi::xml_node brk = c.child("Break");
+                    if (!brk) {
+                        continue;
+                    }
+                    GdtfCell cell;
+                    cell.name = name;
+                    cell.geometry = c.attribute("Geometry").as_string();
+                    cell.dmxOffset = std::max(1, brk.attribute("DMXOffset").as_int(1));
+                    cell.hasPosition = hasPos;
+                    cell.x = x;
+                    cell.y = y;
+                    refs.push_back(cell);
+                    continue;
+                }
+                if (!name.empty()) {
+                    const std::string t = top.empty() ? name : top;
+                    topOf.emplace(name, t);
+                    if (hasPos) {
+                        positionOf.emplace(name, std::make_pair(x, y));
+                    }
+                    walk(c, t);
+                }
+            }
+        };
+        for (pugi::xml_node ft = root.child("FixtureType"); ft; ft = ft.next_sibling("FixtureType")) {
+            for (pugi::xml_node g = ft.child("Geometries"); g; g = g.next_sibling("Geometries")) {
+                walk(g, std::string());
+            }
+        }
+        auto templateOf = [&](const std::string& geometry) {
+            auto it = topOf.find(geometry);
+            return it == topOf.end() ? geometry : it->second;
+        };
+
+        if (!refs.empty()) {
+            std::set<std::string> written;
+            for (const auto& ch : data.channels) {
+                written.insert(templateOf(ch.geometry));
+            }
+            std::vector<GdtfCell> used;
+            for (const auto& r : refs) {
+                if (written.count(r.geometry) != 0) {
+                    used.push_back(r);
+                }
+            }
+            std::stable_sort(used.begin(), used.end(), [](const GdtfCell& a, const GdtfCell& b) { return a.dmxOffset < b.dmxOffset; });
+            if (!used.empty()) {
+                std::list<DMXChannelInfo> spread;
+                for (const auto& ch : data.channels) {
+                    const std::string t = templateOf(ch.geometry);
+                    bool repeated = false;
+                    for (size_t i = 0; i < used.size(); ++i) {
+                        if (used[i].geometry != t) {
+                            continue;
+                        }
+                        repeated = true;
+                        DMXChannelInfo copy = ch;
+                        copy.cell = (int)i;
+                        if (!copy.isVirtual) {
+                            for (auto& o : copy.offsets) {
+                                o += used[i].dmxOffset - 1;
+                            }
+                            copy.channelStart = copy.offsets.front();
+                        }
+                        spread.push_back(std::move(copy));
+                    }
+                    if (!repeated) {
+                        spread.push_back(ch);
+                    }
+                }
+                data.channels = std::move(spread);
+                data.cells = std::move(used);
+                return;
+            }
+        }
+
+        // Sibling geometries with the same colour channels.
+        std::map<std::string, std::vector<std::pair<std::string, int>>> signature;
+        std::map<std::string, int> firstChannel;
+        for (const auto& ch : data.channels) {
+            if (ch.IsVirtual() || ch.geometry.empty()) {
+                continue;
+            }
+            signature[ch.geometry].emplace_back(ch.attribute, ch.channels);
+            auto [it, added] = firstChannel.emplace(ch.geometry, ch.channelStart);
+            if (!added) {
+                it->second = std::min(it->second, ch.channelStart);
+            }
+        }
+        std::map<std::vector<std::pair<std::string, int>>, std::vector<std::string>> groups;
+        for (auto& [geometry, sig] : signature) {
+            if (std::none_of(sig.begin(), sig.end(), [](const auto& a) { return IsColorAttribute(a.first); })) {
+                continue;
+            }
+            std::sort(sig.begin(), sig.end());
+            groups[sig].push_back(geometry);
+        }
+        const std::vector<std::string>* best = nullptr;
+        for (const auto& [sig, geometries] : groups) {
+            if (geometries.size() >= 2 && (best == nullptr || geometries.size() > best->size())) {
+                best = &geometries;
+            }
+        }
+        if (best == nullptr) {
+            return;
+        }
+        std::vector<std::string> order = *best;
+        std::stable_sort(order.begin(), order.end(), [&](const std::string& a, const std::string& b) { return firstChannel[a] < firstChannel[b]; });
+        for (const auto& geometry : order) {
+            GdtfCell cell;
+            cell.name = geometry;
+            cell.geometry = geometry;
+            cell.dmxOffset = firstChannel[geometry];
+            if (auto it = positionOf.find(geometry); it != positionOf.end()) {
+                cell.hasPosition = true;
+                cell.x = it->second.first;
+                cell.y = it->second.second;
+            }
+            data.cells.push_back(cell);
+        }
+        for (auto& ch : data.channels) {
+            auto it = std::find(order.begin(), order.end(), ch.geometry);
+            if (it != order.end() && !ch.IsVirtual()) {
+                ch.cell = (int)(it - order.begin());
+            }
+        }
+    }
+
     bool ParseGdtfDescriptionXml(
         pugi::xml_document& gdtf_doc,
         ModelManager& modelManager,
@@ -247,20 +451,21 @@ namespace XmlSerialize {
         // Parse channels for the selected mode
         outData.totalChannels = 0;
         outData.isMovingHead = false;
+        outData.channels.clear();
+        outData.cells.clear();
         for (pugi::xml_node n = modes[selectedMode].first_child(); n; n = n.next_sibling()) {
             if (std::string_view(n.name()) == "DMXChannels") {
                 for (pugi::xml_node nn = n.first_child(); nn; nn = nn.next_sibling()) {
                     if (std::string_view(nn.name()) == "DMXChannel") {
-                        DMXChannelInfo channelInfo = ParseDmxChannel(nn);
-                        outData.channels.push_back(channelInfo);
-                        outData.totalChannels = std::max(
-                            outData.totalChannels,
-                            channelInfo.channelStart + channelInfo.channels - 1
-                        );
-                        outData.isMovingHead |= channelInfo.IsMovingHead();
+                        outData.channels.push_back(ParseDmxChannel(nn));
                     }
                 }
             }
+        }
+        SpreadOverCells(root, outData);
+        for (const auto& channelInfo : outData.channels) {
+            outData.totalChannels = std::max(outData.totalChannels, channelInfo.channelStart + channelInfo.channels - 1);
+            outData.isMovingHead |= channelInfo.IsMovingHead();
         }
         return true;
     }
@@ -770,6 +975,340 @@ namespace XmlSerialize {
         }
     }
 
+    // A cell channel's letter in a light bar's cell string.
+    static char CellLetterFor(const std::string& a) {
+        if (a == "ColorAdd_R" || a == "ColorRGB_Red") return 'R';
+        if (a == "ColorAdd_G" || a == "ColorRGB_Green") return 'G';
+        if (a == "ColorAdd_B" || a == "ColorRGB_Blue") return 'B';
+        if (a == "ColorAdd_W" || a == "ColorAdd_WW" || a == "ColorAdd_CW") return 'W';
+        if (a == "ColorAdd_A") return 'A';
+        if (a == "ColorAdd_UV") return 'U';
+        if (a == "Dimmer") return 'D';
+        if (a == "Shutter" || a == "Shutter1" || a == "StrobeFrequency") return 'S';
+        if (a == "Tilt") return 'T';
+        if (a == "Zoom") return 'Z';
+        return '-';
+    }
+
+    // A fixture-wide channel's letter: the light bar drives only these.
+    static char FixtureLetterFor(const std::string& a) {
+        const char l = CellLetterFor(a);
+        return l == 'D' || l == 'S' || l == 'T' || l == 'Z' ? l : '-';
+    }
+
+    static void AddChannelStates(FaceStateData& stateInfo, const DMXChannelInfo& channel) {
+        if (channel.values.empty()) {
+            return;
+        }
+        std::map<std::string, std::string> states;
+        states["Type"] = "NodeRange";
+        states["CustomColors"] = "1";
+        int stateNum = 1;
+        for (const auto& value : channel.values) {
+            states[fmt::format("s{}-Name", stateNum)] = value.description;
+            states[fmt::format("s{}", stateNum)] = std::to_string(channel.channelStart);
+            const int level = Dmx8(value.low, channel.channels);
+            states[fmt::format("s{}-Color", stateNum)] = fmt::format("#{:02x}{:02x}{:02x}", level, level, level);
+            stateNum++;
+        }
+        stateInfo[channel.attribute] = states;
+    }
+
+    Model* CreateLightBarFromGdtfData(const GdtfModelData& d, ModelManager& modelManager, const std::string& startChannel) {
+        const int n = (int)d.cells.size();
+        if (n < 2 || n > DmxLightBar::kMaxCells || d.totalChannels <= 0) {
+            return nullptr;
+        }
+        // Every byte of the mode: who it belongs to and what it does.
+        struct Byte {
+            const DMXChannelInfo* channel = nullptr;
+            int index = 0;  // byte of the channel, 0 = coarse
+            int coarse = 0; // the channel's coarse byte
+            char letter = '-';
+        };
+        std::vector<std::map<int, Byte>> cellBytes((size_t)n);
+        std::map<int, Byte> fixtureBytes;
+        std::set<int> taken;
+        for (const auto& ch : d.channels) {
+            if (ch.IsVirtual()) {
+                continue;
+            }
+            if (ch.attribute == "Pan" || ch.cell >= n) {
+                return nullptr;
+            }
+            const char letter = ch.cell >= 0 ? CellLetterFor(ch.attribute) : FixtureLetterFor(ch.attribute);
+            for (size_t b = 0; b < ch.offsets.size(); ++b) {
+                const int at = ch.offsets[b];
+                if (at <= 0 || at > d.totalChannels || !taken.insert(at).second) {
+                    return nullptr;
+                }
+                Byte byte{ &ch, (int)b, ch.offsets.front(), letter };
+                (ch.cell >= 0 ? cellBytes[(size_t)ch.cell] : fixtureBytes)[at] = byte;
+            }
+        }
+        // Each cell's bytes from its first: the same in every cell.
+        std::vector<int> start((size_t)n);
+        for (int i = 0; i < n; ++i) {
+            if (cellBytes[(size_t)i].empty()) {
+                return nullptr;
+            }
+            start[(size_t)i] = cellBytes[(size_t)i].begin()->first;
+        }
+        auto shape = [&](int i) {
+            std::vector<std::tuple<int, int, int, char>> v;
+            for (const auto& [at, b] : cellBytes[(size_t)i]) {
+                v.emplace_back(at - start[(size_t)i], b.index, b.coarse - start[(size_t)i], b.letter);
+            }
+            return v;
+        };
+        const auto first = shape(0);
+        for (int i = 1; i < n; ++i) {
+            if (shape(i) != first) {
+                return nullptr;
+            }
+        }
+        std::vector<int> order((size_t)n);
+        for (int i = 0; i < n; ++i) {
+            order[(size_t)i] = i;
+        }
+        std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return start[(size_t)a] < start[(size_t)b]; });
+        const int base = start[(size_t)order[0]];
+        const int span = std::get<0>(first.back()) + 1;
+        auto evenly = [&](int stride) {
+            for (int k = 0; k < n; ++k) {
+                if (start[(size_t)order[(size_t)k]] != base + k * stride) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        auto isFineOf = [](char coarse) { return coarse == 'D' || coarse == 'T' || coarse == 'Z'; };
+        // Every cell's channels together (RGBRGB...), or every cell's first
+        // channel then every cell's second (RR..GG..BB..).
+        std::string letters;
+        DmxLightBar::CellLayout layout = DmxLightBar::CellLayout::PerCell;
+        const int stride = start[(size_t)order[1]] - base;
+        if (stride >= span && evenly(stride)) {
+            letters.assign((size_t)stride, '-');
+            for (const auto& [rel, index, coarse, letter] : first) {
+                if (index == 0) {
+                    letters[(size_t)rel] = letter;
+                } else if (index == 1 && rel == coarse + 1 && isFineOf(letter)) {
+                    letters[(size_t)rel] = 'F';
+                }
+            }
+        } else if (stride == 1 && evenly(1)) {
+            layout = DmxLightBar::CellLayout::Grouped;
+            for (const auto& entry : first) {
+                if (std::get<0>(entry) % n != 0) {
+                    return nullptr;
+                }
+            }
+            letters.assign((size_t)((span - 1) / n + 1), '-');
+            for (const auto& [rel, index, coarse, letter] : first) {
+                if (index == 0) {
+                    letters[(size_t)(rel / n)] = letter;
+                } else if (index == 1 && rel == coarse + n && isFineOf(letter)) {
+                    letters[(size_t)(rel / n)] = 'F';
+                }
+            }
+        } else {
+            return nullptr;
+        }
+        if ((int)letters.size() > DmxLightBar::kMaxLetters || letters.find_first_of("RGBWAU") == std::string::npos) {
+            return nullptr;
+        }
+        const int blockEnd = base + n * (int)letters.size() - 1;
+        if (blockEnd > d.totalChannels) {
+            return nullptr;
+        }
+        // The fixture-wide channels before and after the cells; only the
+        // first of each kind is driven.
+        std::string before((size_t)(base - 1), '-');
+        std::string after((size_t)(d.totalChannels - blockEnd), '-');
+        if ((int)before.size() > DmxLightBar::kMaxLetters || (int)after.size() > DmxLightBar::kMaxLetters) {
+            return nullptr;
+        }
+        auto letterAt = [&](int at) -> char& { return at < base ? before[(size_t)(at - 1)] : after[(size_t)(at - blockEnd - 1)]; };
+        std::set<char> seen;
+        for (const auto& [at, b] : fixtureBytes) {
+            if (at >= base && at <= blockEnd) {
+                return nullptr;
+            }
+            if (b.index == 0) {
+                if (b.letter != '-' && seen.insert(b.letter).second) {
+                    letterAt(at) = b.letter;
+                }
+            } else if (b.index == 1 && at == b.coarse + 1 && isFineOf(letterAt(b.coarse))) {
+                letterAt(at) = 'F';
+            }
+        }
+
+        Model* model = modelManager.CreateDefaultModel("DmxLightBar", startChannel);
+        auto* lb = dynamic_cast<DmxLightBar*>(model);
+        if (lb == nullptr) {
+            delete model;
+            return nullptr;
+        }
+        lb->SetCellLayout(layout);
+        lb->SetCellChannels(letters);
+        lb->SetChannelsBefore(before);
+        lb->SetChannelsAfter(after);
+
+        // The grid from where the cells sit, in DMX order: x across from the
+        // left, y up from the bottom. Without positions, one row.
+        lb->SetColumns(1);
+        lb->SetRows(1);
+        lb->SetColumns(n);
+        lb->SetStartCorner(DmxLightBar::StartCorner::TopLeft);
+        lb->SetZigZag(false);
+        if (std::all_of(d.cells.begin(), d.cells.end(), [](const GdtfCell& c) { return c.hasPosition; })) {
+            auto distinct = [&](auto get) {
+                std::vector<float> v;
+                for (const auto& c : d.cells) {
+                    v.push_back(get(c));
+                }
+                std::sort(v.begin(), v.end());
+                const float tol = std::max(1e-5f, 1e-3f * (v.back() - v.front()));
+                std::vector<float> out;
+                for (float f : v) {
+                    if (out.empty() || f - out.back() > tol) {
+                        out.push_back(f);
+                    }
+                }
+                return std::make_pair(out, tol);
+            };
+            const auto [xs, xtol] = distinct([](const GdtfCell& c) { return c.x; });
+            const auto [ys, ytol] = distinct([](const GdtfCell& c) { return c.y; });
+            const int cols = (int)xs.size();
+            const int rows = (int)ys.size();
+            auto slot = [](const std::vector<float>& v, float f, float tol) {
+                for (size_t i = 0; i < v.size(); ++i) {
+                    if (std::abs(v[i] - f) <= tol) {
+                        return (int)i;
+                    }
+                }
+                return -1;
+            };
+            std::vector<std::pair<int, int>> where;
+            std::set<std::pair<int, int>> used;
+            for (int k = 0; k < n; ++k) {
+                const GdtfCell& c = d.cells[(size_t)order[(size_t)k]];
+                where.emplace_back(slot(xs, c.x, xtol), slot(ys, c.y, ytol));
+                used.insert(where.back());
+            }
+            if (cols * rows == n && (int)used.size() == n && cols <= DmxLightBar::kMaxColumns && rows <= DmxLightBar::kMaxRows) {
+                lb->SetColumns(1);
+                lb->SetRows(rows);
+                lb->SetColumns(cols);
+                bool matched = false;
+                for (int corner = 0; corner < 4 && !matched; ++corner) {
+                    for (int zig = 0; zig < (rows > 1 ? 2 : 1) && !matched; ++zig) {
+                        lb->SetStartCorner((DmxLightBar::StartCorner)corner);
+                        lb->SetZigZag(zig == 1);
+                        matched = true;
+                        for (int k = 0; k < n && matched; ++k) {
+                            int col = 0;
+                            int row = 0;
+                            lb->GetCellPosition(k, col, row);
+                            matched = where[(size_t)k] == std::make_pair(col, row);
+                        }
+                    }
+                }
+                if (!matched) {
+                    lb->SetColumns(1);
+                    lb->SetRows(1);
+                    lb->SetColumns(n);
+                    lb->SetStartCorner(DmxLightBar::StartCorner::TopLeft);
+                    lb->SetZigZag(false);
+                }
+            }
+        }
+
+        if (lb->GetNumCells() != n) {
+            delete model;
+            return nullptr;
+        }
+
+        // Tilt, zoom and the shutter from the first channel of each (the
+        // fixture's own, else the first cell's).
+        auto find = [&](char letter) -> const DMXChannelInfo* {
+            const DMXChannelInfo* cellOne = nullptr;
+            for (const auto& ch : d.channels) {
+                if (ch.IsVirtual() || CellLetterFor(ch.attribute) != letter) {
+                    continue;
+                }
+                if (ch.cell < 0) {
+                    return &ch;
+                }
+                if (cellOne == nullptr && ch.cell == order[0]) {
+                    cellOne = &ch;
+                }
+            }
+            return cellOne;
+        };
+        if (const DMXChannelInfo* tilt = find('T')) {
+            if (const DMXChannelFunction* fn = MainFunction(*tilt)) {
+                const float range = std::abs(fn->physicalTo - fn->physicalFrom);
+                if (range >= 2.0f) {
+                    lb->SetTiltRange((int)std::lround(range));
+                }
+            }
+        }
+        if (const DMXChannelInfo* zoom = find('Z')) {
+            if (const DMXChannelFunction* fn = MainFunction(*zoom)) {
+                if (fn->physicalFrom != fn->physicalTo && std::max(fn->physicalFrom, fn->physicalTo) > 1.0f) {
+                    lb->SetZoomAt0((int)std::lround(fn->physicalFrom));
+                    lb->SetZoomAt255((int)std::lround(fn->physicalTo));
+                }
+            }
+        }
+        if (const DMXChannelInfo* shutter = find('S')) {
+            MapShutterChannel(lb->GetShutterAbility(), *shutter);
+        }
+
+        // Fixture-wide channels the bar doesn't drive (mode, control,
+        // macros) are held where the fixture rests.
+        for (const auto& [at, b] : fixtureBytes) {
+            if (b.index == 0 && letterAt(at) == '-' && b.channel->defaultValue > 0) {
+                lb->GetPresetAbility()->AddPreset((uint16_t)at, (uint8_t)b.channel->defaultValue, b.channel->attribute);
+            }
+        }
+
+        // Names: the light bar's own, and the GDTF attribute for the rest.
+        std::vector<std::string> names = lb->GenerateNodeNames();
+        std::vector<int> cellNumber((size_t)n);
+        for (int k = 0; k < n; ++k) {
+            cellNumber[(size_t)order[(size_t)k]] = k + 1;
+        }
+        auto nameRest = [&](const std::map<int, Byte>& bytes) {
+            for (const auto& [at, b] : bytes) {
+                if (at - 1 >= (int)names.size() || !names[(size_t)(at - 1)].empty()) {
+                    continue;
+                }
+                std::string name = b.channel->channels > 1 ? fmt::format("{}-{}", b.channel->attribute, b.index + 1) : b.channel->attribute;
+                if (b.channel->cell >= 0) {
+                    name = fmt::format("Cell {} {}", cellNumber[(size_t)b.channel->cell], name);
+                }
+                names[(size_t)(at - 1)] = name;
+            }
+        };
+        nameRest(fixtureBytes);
+        for (const auto& bytes : cellBytes) {
+            nameRest(bytes);
+        }
+        std::string joined;
+        for (size_t i = 0; i < names.size(); ++i) {
+            if (i > 0) {
+                joined += ",";
+            }
+            joined += names[i];
+        }
+        lb->SetUpdateNodeNames(false);
+        model->SetNodeNames(joined);
+        return model;
+    }
+
     Model* CreateDmxModelFromGdtfData(
         Model* existingModel,
         const GdtfModelData& gdtfData,
@@ -787,6 +1326,33 @@ namespace XmlSerialize {
         existingModel = nullptr;
         if (gdtfData.totalChannels < 0 || gdtfData.totalChannels > 65536) {
             return nullptr;
+        }
+        // Fixtures of repeated cells (LED bars, blinders, moving bars) are
+        // light bars.
+        if (Model* bar = CreateLightBarFromGdtfData(gdtfData, modelManager, startChannel)) {
+            bar->SetHcenterPos(x);
+            bar->SetVcenterPos(y);
+            // As wide as the moving head would be (5 x the custom model),
+            // and as tall as its cells need.
+            const auto* lb = static_cast<DmxLightBar*>(bar);
+            const float aspect = std::max(0.125f, (float)lb->GetRows() / (float)std::max(1, lb->GetColumns()));
+            ((BoxedScreenLocation&)bar->GetModelScreenLocation()).SetScale(w * 5, w * 5 * aspect);
+            bar->SetLayoutGroup(lg);
+            if (!gdtfData.selectedMode.empty()) {
+                bar->SetDescription("Mode: " + gdtfData.selectedMode);
+            }
+            FaceStateData stateInfo;
+            for (const auto& channel : gdtfData.channels) {
+                if (!channel.IsVirtual() && channel.cell < 0) {
+                    AddChannelStates(stateInfo, channel);
+                }
+            }
+            if (!stateInfo.empty()) {
+                bar->SetStateInfo(stateInfo);
+                bar->UpdateStateInfoNodes();
+            }
+            bar->Selected(true);
+            return bar;
         }
         // Create appropriate DMX model type
         Model* model = nullptr;
@@ -862,8 +1428,10 @@ namespace XmlSerialize {
             if (channel.IsVirtual()) {
                 continue;
             }
-            // Map standard DMX attributes to model attributes
-            if (channel.attribute == "Pan") {
+            // Map standard DMX attributes to model attributes; a head with
+            // repeated cells (pixel rings) gets its colours from the first.
+            if (channel.cell > 0) {
+            } else if (channel.attribute == "Pan") {
                 MapMotor(mh->GetPanMotor(), channel);
             } else if (channel.attribute == "Tilt") {
                 MapMotor(mh->GetTiltMotor(), channel);
@@ -957,30 +1525,20 @@ namespace XmlSerialize {
                 }
             }
             // Setup node names for this channel
+            const std::string cellName = channel.cell >= 0 && channel.cell < (int)gdtfData.cells.size() ? gdtfData.cells[(size_t)channel.cell].name + " " : std::string();
             for (int i = 0; i < channel.channels; ++i) {
                 int nodeIndex = channel.channelStart + i - 1;
                 if (nodeIndex >= 0 && nodeIndex < (int)nodeNames.size()) {
                     if (channel.channels == 1) {
-                        nodeNames[nodeIndex] = channel.attribute;
+                        nodeNames[nodeIndex] = cellName + channel.attribute;
                     } else {
-                        nodeNames[nodeIndex] = fmt::format("{}-{}", channel.attribute, i + 1);
+                        nodeNames[nodeIndex] = fmt::format("{}{}-{}", cellName, channel.attribute, i + 1);
                     }
                 }
             }
             // Add state information for channels with values
-            if (!channel.values.empty()) {
-                std::map<std::string, std::string> states;
-                states["Type"] = "NodeRange";
-                states["CustomColors"] = "1";
-                int stateNum = 1;
-                for (const auto& value : channel.values) {
-                    states[fmt::format("s{}-Name", stateNum)] = value.description;
-                    states[fmt::format("s{}", stateNum)] = std::to_string(channel.channelStart);
-                    const int level = Dmx8(value.low, channel.channels);
-                    states[fmt::format("s{}-Color", stateNum)] = fmt::format("#{:02x}{:02x}{:02x}", level, level, level);
-                    stateNum++;
-                }
-                stateInfo[channel.attribute] = states;
+            if (channel.cell <= 0) {
+                AddChannelStates(stateInfo, channel);
             }
         }
         // Set node names

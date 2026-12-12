@@ -1767,10 +1767,11 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
         protocol = xlEMPTY_STRING;
         m->SetStringType("Single Color White");
         model = m;
-    } else if (type == "DmxLightBar" || type == "DmxBlinder" || type == "DmxStrobeBar") {
+    } else if (type == "DmxLightBar" || type == "DmxBlinder" || type == "DmxStrobeBar" || type == "DmxMovingBar") {
         // One model type; the Add menus offer it set up as the usual fixtures.
         auto* m = new DmxLightBar(*this);
         protocol = xlEMPTY_STRING;
+        m->SetChannelsBefore("DS");
         if (type == "DmxBlinder") {
             m->SetColumns(2);
             m->SetRows(2);
@@ -1778,11 +1779,17 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
         } else if (type == "DmxStrobeBar") {
             m->SetColumns(8);
             m->SetCellChannels("W");
+        } else if (type == "DmxMovingBar") {
+            // a tilting pixel bar: 16 bit tilt, dimmer and strobe, RGBW cells
+            m->SetColumns(8);
+            m->SetCellChannels("RGBW");
+            m->SetChannelsBefore("TFDS");
+            m->SetTiltRange(180);
+            m->SetTiltTravelMs(1500);
         } else {
             m->SetColumns(8);
             m->SetCellChannels("RGB");
         }
-        m->SetChannelsBefore("DS");
         m->SetStringType("Single Color White");
         model = m;
     } else if (type == "DmxGeneral") {

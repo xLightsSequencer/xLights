@@ -22,6 +22,7 @@
 #include <map>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <spdlog/fmt/fmt.h>
 
 #include "../ModelScreenLocation.h"
@@ -82,6 +83,7 @@ DmxLightBar::DmxLightBar(const ModelManager& manager) :
     beam_ability = std::make_unique<DmxBeamAbility>();
     beam_ability->SetDefaultBeamWidth(25.0f);
     beam_ability->SetBeamWidth(25.0f);
+    _cellRoles = CellRoles(_cellChannels);
     _dmxChannelCount = ComputeChannelCount();
 }
 
@@ -89,35 +91,68 @@ DmxLightBar::~DmxLightBar() {
 }
 
 std::string DmxLightBar::NormalizeCellChannels(const std::string& s) {
-    std::string out = KeepLetters(s, "RGBWAUDS-");
+    std::string out = KeepLetters(s, "RGBWAUDSTZF-");
     return out.empty() ? "RGB" : out;
 }
 
 std::string DmxLightBar::NormalizeFixtureChannels(const std::string& s) {
-    return KeepLetters(s, "DFS-");
+    return KeepLetters(s, "DFSTZ-");
 }
 
-DmxLightBar::Role DmxLightBar::CellRole(char letter) {
-    switch (letter) {
-    case 'R': return Role::Red;
-    case 'G': return Role::Green;
-    case 'B': return Role::Blue;
-    case 'W': return Role::White;
-    case 'A': return Role::Amber;
-    case 'U': return Role::UV;
-    case 'D': return Role::CellDimmer;
-    case 'S': return Role::CellStrobe;
-    default: return Role::CellUnused;
+std::vector<DmxLightBar::Role> DmxLightBar::CellRoles(const std::string& letters) {
+    std::vector<Role> roles;
+    roles.reserve(letters.size());
+    for (char letter : letters) {
+        Role r = Role::CellUnused;
+        switch (letter) {
+        case 'R': r = Role::Red; break;
+        case 'G': r = Role::Green; break;
+        case 'B': r = Role::Blue; break;
+        case 'W': r = Role::White; break;
+        case 'A': r = Role::Amber; break;
+        case 'U': r = Role::UV; break;
+        case 'D': r = Role::CellDimmer; break;
+        case 'S': r = Role::CellStrobe; break;
+        case 'T': r = Role::CellTilt; break;
+        case 'Z': r = Role::CellZoom; break;
+        case 'F': {
+            const Role prev = roles.empty() ? Role::CellUnused : roles.back();
+            r = prev == Role::CellDimmer ? Role::CellDimmerFine
+                : prev == Role::CellTilt ? Role::CellTiltFine
+                : prev == Role::CellZoom ? Role::CellZoomFine
+                                         : Role::CellUnused;
+            break;
+        }
+        default: break;
+        }
+        roles.push_back(r);
     }
+    return roles;
 }
 
-DmxLightBar::Role DmxLightBar::FixtureRole(char letter) {
-    switch (letter) {
-    case 'D': return Role::Dimmer;
-    case 'F': return Role::DimmerFine;
-    case 'S': return Role::Shutter;
-    default: return Role::Unused;
+std::vector<DmxLightBar::Role> DmxLightBar::FixtureRoles(const std::string& letters) {
+    std::vector<Role> roles;
+    roles.reserve(letters.size());
+    for (char letter : letters) {
+        Role r = Role::Unused;
+        switch (letter) {
+        case 'D': r = Role::Dimmer; break;
+        case 'S': r = Role::Shutter; break;
+        case 'T': r = Role::Tilt; break;
+        case 'Z': r = Role::Zoom; break;
+        case 'F': {
+            const Role prev = roles.empty() ? Role::Unused : roles.back();
+            r = prev == Role::Dimmer ? Role::DimmerFine
+                : prev == Role::Tilt ? Role::TiltFine
+                : prev == Role::Zoom ? Role::ZoomFine
+                                     : Role::Unused;
+            break;
+        }
+        default: break;
+        }
+        roles.push_back(r);
     }
+    return roles;
 }
 
 const char* DmxLightBar::RoleName(Role r) {
@@ -129,10 +164,19 @@ const char* DmxLightBar::RoleName(Role r) {
     case Role::Amber: return "Amber";
     case Role::UV: return "UV";
     case Role::CellDimmer: return "Dimmer";
+    case Role::CellDimmerFine: return "Dimmer Fine";
     case Role::CellStrobe: return "Strobe";
+    case Role::CellTilt: return "Tilt";
+    case Role::CellTiltFine: return "Tilt Fine";
+    case Role::CellZoom: return "Zoom";
+    case Role::CellZoomFine: return "Zoom Fine";
     case Role::Dimmer: return "Dimmer";
     case Role::DimmerFine: return "Dimmer Fine";
     case Role::Shutter: return "Shutter";
+    case Role::Tilt: return "Tilt";
+    case Role::TiltFine: return "Tilt Fine";
+    case Role::Zoom: return "Zoom";
+    case Role::ZoomFine: return "Zoom Fine";
     case Role::CellUnused:
     case Role::Unused: return "";
     }
@@ -140,8 +184,12 @@ const char* DmxLightBar::RoleName(Role r) {
 }
 
 void DmxLightBar::ChannelMapChanged() {
+    _cellRoles = CellRoles(_cellChannels);
+    _beforeRoles = FixtureRoles(_channelsBefore);
+    _afterRoles = FixtureRoles(_channelsAfter);
     _updateNodeNames = true;
     _dmxChannelCount = ComputeChannelCount();
+    _tiltStates.clear();
 }
 
 void DmxLightBar::SetColumns(int n) {
@@ -211,6 +259,30 @@ void DmxLightBar::SetDimmerLevel(int v) {
     _dimmerLevel = std::clamp(v, 0, 255);
 }
 
+void DmxLightBar::SetTiltRange(int degrees) {
+    _tiltRange = std::clamp(degrees, 0, 720);
+}
+
+void DmxLightBar::SetTiltTravelMs(int ms) {
+    _tiltTravelMs = std::clamp(ms, 0, 60000);
+}
+
+void DmxLightBar::SetTiltHold(int v) {
+    _tiltHold = std::clamp(v, 0, 255);
+}
+
+void DmxLightBar::SetZoomAt0(int degrees) {
+    _zoomAt0 = std::clamp(degrees, 1, 120);
+}
+
+void DmxLightBar::SetZoomAt255(int degrees) {
+    _zoomAt255 = std::clamp(degrees, 1, 120);
+}
+
+void DmxLightBar::SetZoomHold(int v) {
+    _zoomHold = std::clamp(v, 0, 255);
+}
+
 int DmxLightBar::ComputeChannelCount() const {
     return (int)_channelsBefore.size() + GetNumCells() * (int)_cellChannels.size() + (int)_channelsAfter.size();
 }
@@ -227,31 +299,40 @@ int DmxLightBar::GetCellChannel(int cell, int letter) const {
 
 std::vector<DmxLightBar::ChannelInfo> DmxLightBar::GetChannelInfo() const {
     std::vector<ChannelInfo> info(ComputeChannelCount());
-    for (size_t i = 0; i < _channelsBefore.size(); ++i) {
-        info[i] = { -1, FixtureRole(_channelsBefore[i]) };
+    for (size_t i = 0; i < _beforeRoles.size(); ++i) {
+        info[i] = { -1, _beforeRoles[i] };
     }
     for (int cell = 0; cell < GetNumCells(); ++cell) {
-        for (int k = 0; k < (int)_cellChannels.size(); ++k) {
-            info[GetCellChannel(cell, k)] = { cell, CellRole(_cellChannels[k]) };
+        for (int k = 0; k < (int)_cellRoles.size(); ++k) {
+            info[GetCellChannel(cell, k)] = { cell, _cellRoles[k] };
         }
     }
     const size_t after = _channelsBefore.size() + (size_t)GetNumCells() * _cellChannels.size();
-    for (size_t i = 0; i < _channelsAfter.size(); ++i) {
-        info[after + i] = { -1, FixtureRole(_channelsAfter[i]) };
+    for (size_t i = 0; i < _afterRoles.size(); ++i) {
+        info[after + i] = { -1, _afterRoles[i] };
     }
     return info;
 }
 
 int DmxLightBar::GetFixtureChannel(Role role) const {
-    for (size_t i = 0; i < _channelsBefore.size(); ++i) {
-        if (FixtureRole(_channelsBefore[i]) == role) {
+    for (size_t i = 0; i < _beforeRoles.size(); ++i) {
+        if (_beforeRoles[i] == role) {
             return (int)i;
         }
     }
     const size_t after = _channelsBefore.size() + (size_t)GetNumCells() * _cellChannels.size();
-    for (size_t i = 0; i < _channelsAfter.size(); ++i) {
-        if (FixtureRole(_channelsAfter[i]) == role) {
+    for (size_t i = 0; i < _afterRoles.size(); ++i) {
+        if (_afterRoles[i] == role) {
             return (int)(after + i);
+        }
+    }
+    return -1;
+}
+
+int DmxLightBar::CellLetter(Role role) const {
+    for (size_t k = 0; k < _cellRoles.size(); ++k) {
+        if (_cellRoles[k] == role) {
+            return (int)k;
         }
     }
     return -1;
@@ -291,25 +372,34 @@ xlColor DmxLightBar::GetCellLight(int cell, const ChannelSource& value, uint32_t
     float g = 0.0f;
     float b = 0.0f;
     float level = 1.0f;
-    for (int k = 0; k < (int)_cellChannels.size(); ++k) {
+    for (int k = 0; k < (int)_cellRoles.size(); ++k) {
+        const Role role = _cellRoles[k];
+        if (role == Role::CellDimmer || role == Role::CellDimmerFine) {
+            continue;
+        }
         const int v = value(GetCellChannel(cell, k));
         const float f = (float)v;
-        switch (CellRole(_cellChannels[k])) {
+        switch (role) {
         case Role::Red: r += f; break;
         case Role::Green: g += f; break;
         case Role::Blue: b += f; break;
         case Role::White: r += f; g += f; b += f; break;
         case Role::Amber: r += f; g += f * 0.75f; break;
         case Role::UV: r += f * 0.35f; b += f * 0.8f; break;
-        case Role::CellDimmer: level *= f / 255.0f; break;
         case Role::CellStrobe: level *= shutter_ability->GetOpennessForValue(v, ms, frameMs); break;
         default: break;
         }
     }
+    auto fraction = [&value](int coarse, int fine) {
+        return fine >= 0 ? (float)((value(coarse) << 8) | value(fine)) / 65535.0f : (float)value(coarse) / 255.0f;
+    };
+    if (const int k = CellLetter(Role::CellDimmer); k >= 0) {
+        const int fk = k + 1 < (int)_cellRoles.size() && _cellRoles[k + 1] == Role::CellDimmerFine ? k + 1 : -1;
+        level *= fraction(GetCellChannel(cell, k), fk >= 0 ? GetCellChannel(cell, fk) : -1);
+    }
     const int dim = GetFixtureChannel(Role::Dimmer);
     if (dim >= 0) {
-        const int fine = GetFixtureChannel(Role::DimmerFine);
-        level *= fine >= 0 ? (float)((value(dim) << 8) | value(fine)) / 65535.0f : (float)value(dim) / 255.0f;
+        level *= fraction(dim, GetFixtureChannel(Role::DimmerFine));
     }
     const int shutter = GetFixtureChannel(Role::Shutter);
     if (shutter >= 0) {
@@ -317,6 +407,172 @@ xlColor DmxLightBar::GetCellLight(int cell, const ChannelSource& value, uint32_t
     }
     auto byte = [level](float c) { return (uint8_t)std::clamp((int)std::lround(c * level), 0, 255); };
     return xlColor(byte(r), byte(g), byte(b));
+}
+
+float DmxLightBar::GetTiltFraction(int cell, const ChannelSource& value) const {
+    int coarse = -1;
+    int fine = -1;
+    if (cell < 0) {
+        coarse = GetFixtureChannel(Role::Tilt);
+        fine = GetFixtureChannel(Role::TiltFine);
+    } else if (const int k = CellLetter(Role::CellTilt); k >= 0) {
+        coarse = GetCellChannel(cell, k);
+        if (k + 1 < (int)_cellRoles.size() && _cellRoles[k + 1] == Role::CellTiltFine) {
+            fine = GetCellChannel(cell, k + 1);
+        }
+    }
+    if (coarse < 0) {
+        return 0.5f;
+    }
+    return fine >= 0 ? (float)((value(coarse) << 8) | value(fine)) / 65535.0f : (float)value(coarse) / 255.0f;
+}
+
+float DmxLightBar::GetBeamAngle(int cell, const ChannelSource& value) const {
+    int coarse = -1;
+    int fine = -1;
+    if (const int k = CellLetter(Role::CellZoom); k >= 0 && cell >= 0) {
+        coarse = GetCellChannel(cell, k);
+        if (k + 1 < (int)_cellRoles.size() && _cellRoles[k + 1] == Role::CellZoomFine) {
+            fine = GetCellChannel(cell, k + 1);
+        }
+    } else {
+        coarse = GetFixtureChannel(Role::Zoom);
+        fine = GetFixtureChannel(Role::ZoomFine);
+    }
+    if (coarse < 0) {
+        return std::clamp(beam_ability->GetBeamWidth(), 1.0f, 120.0f);
+    }
+    const float f = fine >= 0 ? (float)((value(coarse) << 8) | value(fine)) / 65535.0f : (float)value(coarse) / 255.0f;
+    return (float)_zoomAt0 + ((float)_zoomAt255 - (float)_zoomAt0) * f;
+}
+
+std::vector<ServoTimingIssue> DmxLightBar::CheckOutputTiming(int numFrames, int frameMs,
+                                                             const std::function<int(int frame, int ch)>& channel) const {
+    std::vector<ServoTimingIssue> issues;
+    if (_tiltTravelMs <= 0 || numFrames <= 0 || frameMs <= 0 || (!HasTilt() && !HasCellTilt())) {
+        return issues;
+    }
+    const float rate = 1.0f / (float)_tiltTravelMs;
+    auto lagTimes = [&](int cell) {
+        ServoTrack t;
+        t.target.resize((size_t)numFrames);
+        t.position.resize((size_t)numFrames);
+        for (int f = 0; f < numFrames; ++f) {
+            const float target = GetTiltFraction(cell, [&channel, f](int ch) { return channel(f, ch); });
+            t.target[(size_t)f] = target;
+            t.position[(size_t)f] = f == 0 ? target : ServoStep(t.position[(size_t)f - 1], target, rate, rate, (double)frameMs);
+        }
+        return TravelLagTimes(t, frameMs);
+    };
+    if (HasTilt()) {
+        const auto times = lagTimes(-1);
+        if (!times.empty()) {
+            issues.push_back({ fmt::format("    WARN: Light bar '{}' tilt: {}", GetName(), TravelLagMessage(_tiltTravelMs, times)), times.front() });
+        }
+    }
+    if (HasCellTilt()) {
+        // One line for all the cells: they usually move together.
+        std::vector<int> all;
+        int cells = 0;
+        for (int cell = 0; cell < GetNumCells(); ++cell) {
+            const auto times = lagTimes(cell);
+            if (!times.empty()) {
+                ++cells;
+                all.insert(all.end(), times.begin(), times.end());
+            }
+        }
+        if (!all.empty()) {
+            std::sort(all.begin(), all.end());
+            issues.push_back({ fmt::format("    WARN: Light bar '{}' cell tilt ({} of {} cells): {}", GetName(), cells, GetNumCells(),
+                                           TravelLagMessage(_tiltTravelMs, all)),
+                               all.front() });
+        }
+    }
+    return issues;
+}
+
+int DmxLightBar::NodeValue(int ch) const {
+    if (ch < 0 || ch >= (int)Nodes.size()) {
+        return 0;
+    }
+    xlColor c;
+    Nodes[ch]->GetColor(c);
+    return (int)c.red;
+}
+
+const std::vector<float>& DmxLightBar::AdvanceTilt(const std::string& preview, int64_t ms) {
+    TiltState& st = _tiltStates[preview];
+    const size_t axes = 1 + (size_t)GetNumCells();
+    if (st.travel.size() != axes) {
+        st.travel.assign(axes, ServoTravel());
+        st.fraction.assign(axes, 0.5f);
+    }
+    const float rate = _tiltTravelMs > 0 ? 1.0f / (float)_tiltTravelMs : 0.0f;
+    const ChannelSource value = [this](int ch) { return NodeValue(ch); };
+    if (HasTilt()) {
+        st.fraction[0] = st.travel[0].Advance(ms, GetTiltFraction(-1, value), rate, rate);
+    }
+    if (HasCellTilt()) {
+        for (int cell = 0; cell < GetNumCells(); ++cell) {
+            st.fraction[(size_t)cell + 1] = st.travel[(size_t)cell + 1].Advance(ms, GetTiltFraction(cell, value), rate, rate);
+        }
+    }
+    return st.fraction;
+}
+
+std::vector<float> DmxLightBar::LastTilt(const std::string& preview) const {
+    const size_t axes = 1 + (size_t)GetNumCells();
+    auto it = _tiltStates.find(preview);
+    if (_tiltTravelMs > 0 && it != _tiltStates.end() && it->second.fraction.size() == axes) {
+        return it->second.fraction;
+    }
+    const ChannelSource value = [this](int ch) { return NodeValue(ch); };
+    std::vector<float> f(axes, 0.5f);
+    f[0] = GetTiltFraction(-1, value);
+    if (HasCellTilt()) {
+        for (int cell = 0; cell < GetNumCells(); ++cell) {
+            f[(size_t)cell + 1] = GetTiltFraction(cell, value);
+        }
+    }
+    return f;
+}
+
+int64_t DmxLightBar::GetPreviewMemoryMs() const {
+    return HasTilt() || HasCellTilt() ? _tiltTravelMs : 0;
+}
+
+void DmxLightBar::AdvancePreviewState(IModelPreview* preview) {
+    if (preview == nullptr || (!HasTilt() && !HasCellTilt())) {
+        return;
+    }
+    AdvanceTilt(preview->getName(), (int64_t)preview->getCurrentFrameTime());
+}
+
+std::vector<std::string> DmxLightBar::GetMotionParts() const {
+    if (HasTilt()) {
+        return { "Tilt" };
+    }
+    return {};
+}
+
+namespace {
+// A tilt of `degrees` (up is positive) about the fixture's long (x) axis.
+glm::mat3 TiltMatrix(float degrees) {
+    return glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(-degrees), glm::vec3(1.0f, 0.0f, 0.0f)));
+}
+} // namespace
+
+bool DmxLightBar::GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const {
+    if (index != 0 || !HasTilt()) {
+        return false;
+    }
+    // The tilt is a rotation in the fixture's real proportions; the model's
+    // unit box is scaled from them.
+    const glm::vec3 scale(std::max(0.0001f, std::abs(screenLocation.GetScaleX())), std::max(0.0001f, std::abs(screenLocation.GetScaleY())),
+                          std::max(0.0001f, std::abs(screenLocation.GetScaleZ())));
+    const glm::mat4 rot(TiltMatrix(TiltDegrees(LastTilt(preview)[0])));
+    motion = glm::scale(glm::mat4(1.0f), 1.0f / scale) * rot * glm::scale(glm::mat4(1.0f), scale);
+    return true;
 }
 
 std::vector<std::string> DmxLightBar::GenerateNodeNames() const {
@@ -347,8 +603,17 @@ std::list<std::string> DmxLightBar::CheckModelSettings() {
     if (GetFixtureChannel(Role::Dimmer) >= 0 && _dimmerLevel == 0) {
         res.push_back(fmt::format("    WARN: Light bar '{}' holds its master dimmer at 0 for pixel effects, so they leave it dark.", GetName()));
     }
-    if (GetFixtureChannel(Role::DimmerFine) >= 0 && GetFixtureChannel(Role::Dimmer) < 0) {
-        res.push_back(fmt::format("    WARN: Light bar '{}' has a Dimmer Fine channel (F) but no Dimmer channel (D).", GetName()));
+    auto strayFine = [](const std::string& letters, const std::vector<Role>& roles, Role unused) {
+        for (size_t i = 0; i < letters.size() && i < roles.size(); ++i) {
+            if (letters[i] == 'F' && roles[i] == unused) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (strayFine(_channelsBefore, _beforeRoles, Role::Unused) || strayFine(_channelsAfter, _afterRoles, Role::Unused) ||
+        strayFine(_cellChannels, _cellRoles, Role::CellUnused)) {
+        res.push_back(fmt::format("    WARN: Light bar '{}' has a fine channel (F) that doesn't follow a D, T or Z, so it is left at 0.", GetName()));
     }
     res.splice(res.end(), DmxModel::CheckModelSettings());
     return res;
@@ -405,6 +670,20 @@ void DmxLightBar::AppendCellNodes(std::vector<NodeBaseClassPtr>& newNodes, const
                 // full is 0xFFFF; anything lower is just its coarse byte
                 kind = Kind::Constant;
                 value = _dimmerLevel == 255 ? 255 : 0;
+                break;
+            case Role::CellDimmerFine:
+                kind = Kind::Constant;
+                value = 255;
+                break;
+            case Role::Tilt:
+            case Role::CellTilt:
+                kind = Kind::Constant;
+                value = (uint8_t)_tiltHold;
+                break;
+            case Role::Zoom:
+            case Role::CellZoom:
+                kind = Kind::Constant;
+                value = (uint8_t)_zoomHold;
                 break;
             case Role::Shutter:
             case Role::CellStrobe:
@@ -536,27 +815,18 @@ void DmxLightBar::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram,
     ApplyTransparency(edge, transparency, transparency);
     ApplyTransparency(idle, transparency, transparency);
 
-    // Lenses stay round when the box is not square: their radius is worked
-    // out in the box's own units, then divided back by each axis's scale.
+    // Lenses stay round when the box is not square: their radius is in the
+    // fixture's real units, divided back by each axis's scale when drawn.
     const float sx = std::max(0.0001f, std::abs(screenLocation.GetScaleX()));
     const float sy = std::max(0.0001f, std::abs(screenLocation.GetScaleY()));
     const float sz = std::max(0.0001f, std::abs(screenLocation.GetScaleZ()));
     const float radius = 0.38f * std::min(sx / (float)_columns, sy / (float)_rows);
-    const float rx = radius / sx;
-    const float ry = radius / sy;
     // Lenses stand a little proud of the housing (1% of the fixture's size)
     // so they don't fight it for depth in 3D.
     const float lensZ = 0.01f * std::max(sx, sy) / sz;
 
     const uint32_t ms = preview->getCurrentFrameTime();
-    auto value = [this](int ch) {
-        if (ch < 0 || ch >= (int)Nodes.size()) {
-            return 0;
-        }
-        xlColor c;
-        Nodes[ch]->GetColor(c);
-        return (int)c.red;
-    };
+    const ChannelSource value = [this](int ch) { return NodeValue(ch); };
 
     const int cells = GetNumCells();
     std::vector<xlColor> lights(cells, xlBLACK);
@@ -566,13 +836,34 @@ void DmxLightBar::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram,
         }
     }
 
-    const int triStart = vac->getCount();
-    vac->AddRectAsTriangles(-0.5f, -0.5f, 0.5f, 0.5f, 0.0f, housing);
-    constexpr int segs = 20;
-    for (int cell = 0; cell < cells; ++cell) {
+    // Tilts are rotations in the fixture's real proportions: points are
+    // worked out in those units, turned, and divided back into the unit box.
+    // The layout shows the rest pose (straight out of the front).
+    std::vector<float> tilt(1 + (size_t)cells, 0.5f);
+    if (active && (HasTilt() || HasCellTilt())) {
+        tilt = AdvanceTilt(preview->getName(), (int64_t)ms);
+    }
+    const glm::vec3 scale(sx, sy, sz);
+    const glm::mat3 fixtureTilt = TiltMatrix(HasTilt() ? TiltDegrees(tilt[0]) : 0.0f);
+    auto put = [&](const glm::vec3& p) { return (fixtureTilt * p) / scale; };
+    auto cellTilt = [&](int cell) { return TiltMatrix(HasCellTilt() ? TiltDegrees(tilt[(size_t)cell + 1]) : 0.0f); };
+    auto cellCenter = [&](int cell) {
         float cx = 0.0f;
         float cy = 0.0f;
         GetCellCenter(cell, cx, cy);
+        return glm::vec3(cx * sx, cy * sy, lensZ * sz);
+    };
+
+    const glm::vec3 corner[4] = { put({ -0.5f * sx, -0.5f * sy, 0.0f }), put({ 0.5f * sx, -0.5f * sy, 0.0f }),
+                                  put({ 0.5f * sx, 0.5f * sy, 0.0f }), put({ -0.5f * sx, 0.5f * sy, 0.0f }) };
+    const int triStart = vac->getCount();
+    for (int i : { 0, 1, 2, 0, 2, 3 }) {
+        vac->AddVertex(corner[i].x, corner[i].y, corner[i].z, housing);
+    }
+    constexpr int segs = 20;
+    for (int cell = 0; cell < cells; ++cell) {
+        const glm::vec3 center = cellCenter(cell);
+        const glm::mat3 turn = cellTilt(cell);
         xlColor c = idle;
         if (active) {
             c = lights[cell];
@@ -581,17 +872,25 @@ void DmxLightBar::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram,
             c.green = std::max<uint8_t>(c.green, 22);
             c.blue = std::max<uint8_t>(c.blue, 24);
         }
+        const glm::vec3 mid = put(center);
         for (int s = 0; s < segs; ++s) {
             const float a0 = 2.0f * kPi * (float)s / (float)segs;
             const float a1 = 2.0f * kPi * (float)(s + 1) / (float)segs;
-            vac->AddVertex(cx, cy, lensZ, c);
-            vac->AddVertex(cx + rx * std::cos(a0), cy + ry * std::sin(a0), lensZ, c);
-            vac->AddVertex(cx + rx * std::cos(a1), cy + ry * std::sin(a1), lensZ, c);
+            const glm::vec3 p0 = put(center + turn * glm::vec3(radius * std::cos(a0), radius * std::sin(a0), 0.0f));
+            const glm::vec3 p1 = put(center + turn * glm::vec3(radius * std::cos(a1), radius * std::sin(a1), 0.0f));
+            vac->AddVertex(mid.x, mid.y, mid.z, c);
+            vac->AddVertex(p0.x, p0.y, p0.z, c);
+            vac->AddVertex(p1.x, p1.y, p1.z, c);
         }
     }
     const int triEnd = vac->getCount();
     const int lineStart = vac->getCount();
-    vac->AddRectAsLines(-0.5f, -0.5f, 0.5f, 0.5f, 0.0f, edge);
+    for (int i = 0; i < 4; ++i) {
+        const glm::vec3& a = corner[i];
+        const glm::vec3& b = corner[(i + 1) % 4];
+        vac->AddVertex(a.x, a.y, a.z, edge);
+        vac->AddVertex(b.x, b.y, b.z, edge);
+    }
     const int lineEnd = vac->getCount();
     sprogram->addStep([=](xlGraphicsContext* ctx) {
         ctx->drawTriangles(vac, triStart, triEnd - triStart);
@@ -601,21 +900,19 @@ void DmxLightBar::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram,
     if (!active || !is3d || beam_ability->GetBeamLength() <= 0.0f) {
         return;
     }
-    // A short beam out of the front of each lit cell, in the box's units
-    // like the lenses so it stays round and straight.
+    // A short beam out of the front of each lit cell.
     const float length = beam_ability->GetBeamLength() * std::max(sx, sy);
-    const float angle = std::clamp(beam_ability->GetBeamWidth(), 1.0f, 120.0f);
     const int bStart = tvac->getCount();
     for (int cell = 0; cell < cells; ++cell) {
         const xlColor& c = lights[cell];
         if (c.red == 0 && c.green == 0 && c.blue == 0) {
             continue;
         }
-        float cx = 0.0f;
-        float cy = 0.0f;
-        GetCellCenter(cell, cx, cy);
+        const glm::vec3 center = cellCenter(cell);
+        const glm::mat3 turn = cellTilt(cell);
+        const float angle = std::clamp(GetBeamAngle(cell, value), 1.0f, 120.0f);
         DmxBeamRenderer::AddCone(tvac, c, length, angle, 0.5f, [=](const glm::vec3& p) {
-            return glm::vec3(cx + p.y / sx, cy + p.z / sy, lensZ + p.x / sz);
+            return put(center + turn * glm::vec3(p.y, p.z, p.x));
         });
     }
     const int bEnd = tvac->getCount();

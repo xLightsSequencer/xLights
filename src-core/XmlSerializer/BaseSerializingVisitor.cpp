@@ -1430,6 +1430,12 @@ void BaseSerializingVisitor::Visit(const DmxLightBar& model) {
     attrs.Add(XmlNodeKeys::LightBarZigZagAttribute, model.GetZigZag() ? "1" : "0");
     attrs.Add(XmlNodeKeys::LightBarWhiteModeAttribute, std::to_string(static_cast<int>(model.GetWhiteMode())));
     attrs.Add(XmlNodeKeys::LightBarDimmerLevelAttribute, std::to_string(model.GetDimmerLevel()));
+    attrs.Add(XmlNodeKeys::LightBarTiltRangeAttribute, std::to_string(model.GetTiltRange()));
+    attrs.Add(XmlNodeKeys::LightBarTiltTravelAttribute, std::to_string(model.GetTiltTravelMs()));
+    attrs.Add(XmlNodeKeys::LightBarTiltHoldAttribute, std::to_string(model.GetTiltHold()));
+    attrs.Add(XmlNodeKeys::LightBarZoomAt0Attribute, std::to_string(model.GetZoomAt0()));
+    attrs.Add(XmlNodeKeys::LightBarZoomAt255Attribute, std::to_string(model.GetZoomAt255()));
+    attrs.Add(XmlNodeKeys::LightBarZoomHoldAttribute, std::to_string(model.GetZoomHold()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

@@ -115,18 +115,30 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  down and bubbles that sink, wander and pop, and Check Sequence warnings
                                  for running with too little fan or too long; bubble-haze machines get
                                  a haze channel that fills the bubbles with fog, with a warm-up check
-    -enh (dkulp)                 DMX Light Bar model, added from the Add DMX menu as LED Bar, Blinder or
-                                 Strobe Bar: a grid of cells that each repeat the same channels (red,
-                                 green, blue, white, amber, UV, cell dimmer, cell strobe), with master
-                                 dimmer, shutter/strobe and fixed (mode) channels before or after the
-                                 cells. Pixel effects drive the cells directly while the dimmer and
-                                 shutter are held open, each cell is one pixel in model groups, the DMX
-                                 effect still writes the raw channels, and the preview shows the lit
-                                 cells (with short beams in 3D)
+    -enh (dkulp)                 DMX Light Bar model, added from the Add DMX menu as LED Bar, Blinder,
+                                 Strobe Bar or Moving Bar: a grid of cells that each repeat the same channels
+                                 (red, green, blue, white, amber, UV, cell dimmer, cell strobe, cell tilt,
+                                 cell zoom), with master dimmer, shutter/strobe, tilt, zoom (8 or 16 bit) and
+                                 fixed (mode) channels before or after the cells. Pixel effects drive the
+                                 cells directly while the dimmer and shutter are held open, each cell is one
+                                 pixel in model groups, the DMX effect still writes the raw channels, and the
+                                 preview shows the lit cells (with beams in 3D that follow the zoom). Tilt
+                                 turns the whole bar or each cell at the fixture's travel time, other models
+                                 can ride the bar's tilt, and Check Sequence warns when a tilt is asked to
+                                 move faster than it can
+    -enh (dkulp)                 GDTF import: fixtures made of repeated cells without pan (LED bars, battens,
+                                 blinders, moving bars) become DMX Light Bars, with the cell grid from the
+                                 cells' positions, tilt and zoom ranges, shutter ranges, and mode or control
+                                 channels held at their default values
+    -bug (dkulp)                 GDTF import: fixtures with repeated cells (such as pixel rings on a moving
+                                 head) put the cells' channels at the wrong addresses and counted too few
+                                 channels
     -change (dkulp)              Check Sequence no longer warns about model groups that mix pixel models
                                  with DMX fountain, cold spark, flame, CO2 or smoke models, which are one
                                  pixel per head in a group
     -bug (dkulp)                 DMX fixed (preset) channels above 255 were saved as the wrong channel
+    -bug (dkulp)                 Check Sequence counted its DMX fountain, cold spark and flame warnings but
+                                 left them out of the report
     -bug (derwin12)              Windows - sequence packages whose folder names end in a space can be imported
     -change (dkulp)              DMX Flame, Cold Spark and CO2 Jet: pixel effects (Per Head, model
                                  groups) no longer fire them unless the model's new Allow Pixel

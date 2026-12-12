@@ -338,6 +338,7 @@ class LayoutPanel: public wxPanel
         static const long ID_ADD_DMX_LIGHT_BAR;
         static const long ID_ADD_DMX_BLINDER;
         static const long ID_ADD_DMX_STROBE_BAR;
+        static const long ID_ADD_DMX_MOVING_BAR;
         static const long ID_ADD_DMX_MOVING_HEAD_ADV;
         static const long ID_ADD_DMX_SERVO;
         static const long ID_ADD_DMX_SERVO_3D;

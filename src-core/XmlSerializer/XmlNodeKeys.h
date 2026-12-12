@@ -264,6 +264,12 @@ namespace XmlNodeKeys {
     constexpr auto LightBarZigZagAttribute        = "LightBarZigZag";
     constexpr auto LightBarWhiteModeAttribute     = "LightBarWhiteMode";
     constexpr auto LightBarDimmerLevelAttribute   = "LightBarDimmerLevel";
+    constexpr auto LightBarTiltRangeAttribute     = "LightBarTiltRange";
+    constexpr auto LightBarTiltTravelAttribute    = "LightBarTiltTravel";
+    constexpr auto LightBarTiltHoldAttribute      = "LightBarTiltHold";
+    constexpr auto LightBarZoomAt0Attribute       = "LightBarZoomAt0";
+    constexpr auto LightBarZoomAt255Attribute     = "LightBarZoomAt255";
+    constexpr auto LightBarZoomHoldAttribute      = "LightBarZoomHold";
     constexpr auto BubbleHazeAttribute            = "BubbleHaze";
     constexpr auto BubbleHazePixelsAttribute      = "BubbleHazePixels";
     constexpr auto BubbleHazeWarmUpAttribute      = "BubbleHazeWarmUp";

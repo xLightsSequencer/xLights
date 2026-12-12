@@ -2389,6 +2389,7 @@ struct LayoutEditorView: View {
         if displayAs == "DmxLightBar"       { return "light.strip.2" }
         if displayAs == "DmxBlinder"        { return "square.grid.2x2.fill" }
         if displayAs == "DmxStrobeBar"      { return "bolt.fill" }
+        if displayAs == "DmxMovingBar"      { return "light.beacon.max.fill" }
         if displayAs.contains("Dmx") || displayAs.contains("DMX") {
             return "lightbulb.led"
         }
@@ -3859,6 +3860,7 @@ struct LayoutEditorView: View {
         case "DmxLightBar":     return "DMX LED Bar"
         case "DmxBlinder":      return "DMX Blinder"
         case "DmxStrobeBar":    return "DMX Strobe Bar"
+        case "DmxMovingBar":    return "DMX Moving Bar"
         case "DmxGeneral":      return "DMX General"
         case "DmxMovingHead":   return "DMX Moving Head"
         case "DmxMovingHeadAdv":return "DMX Moving Head Adv"

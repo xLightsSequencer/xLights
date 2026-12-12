@@ -90,6 +90,13 @@ struct ServoTrack {
 // `channel(frame, ch)` reads 1-based model channel `ch` at `frame` (0..255).
 ServoTrack SimulateServo(const Servo& servo, int numFrames, int frameMs, const std::function<int(int frame, int ch)>& channel);
 
+// When a servo with a travel time falls behind where it is told to be:
+// the time (ms) each lag starts.
+std::vector<int> TravelLagTimes(const ServoTrack& track, int frameMs);
+// "asked to move faster than its travel time of N ms allows (k times, first
+// at m:ss.mmm)." for `times` from TravelLagTimes; "" when there are none.
+std::string TravelLagMessage(int travelMs, const std::vector<int>& times);
+
 struct ServoTimingIssue {
     std::string message;
     int timeMs = 0; // first time it happens
