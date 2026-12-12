@@ -1470,14 +1470,29 @@ bool ModelManager::ModelHasNoDependencyOnNoController(Model* m, std::list<std::s
     if (!m->CouldComputeStartChannel) // this should stop this looping forever due to chain loops
         return false;
 
-    std::string sc = m->ModelStartChannel;
-    if (sc != "" && (sc[0] == '>' || sc[0] == '@')) {
-        std::string dependson = BeforeFirst(sc.substr(1), ':');
-        Model* mm = GetModel(dependson);
-        if (mm != nullptr) {
-            if (mm->GetControllerName() == NO_CONTROLLER)
+    // A string start channel counts too: if one sits relative to a No Controller
+    // model, counting this model's channels would place that model after itself,
+    // pushing it further out on every pass.
+    auto dependsOnNoController = [&](const std::string& start) {
+        std::string sc = Trim(start);
+        if (sc.empty() || (sc[0] != '>' && sc[0] != '@'))
+            return false;
+        Model* mm = GetModel(BeforeFirst(sc.substr(1), ':'));
+        if (mm == nullptr)
+            return false;
+        if (mm->GetControllerName() == NO_CONTROLLER)
+            return true;
+        // Each reference gets its own path so two strings on one model aren't taken for a loop.
+        std::list<std::string> path = visited;
+        return !ModelHasNoDependencyOnNoController(mm, path);
+    };
+
+    if (dependsOnNoController(m->ModelStartChannel))
+        return false;
+    if (m->HasIndividualStartChannels()) {
+        for (size_t i = 0; i < m->IndivStartChannelCount(); ++i) {
+            if (dependsOnNoController(m->GetIndividualStartChannel(i)))
                 return false;
-            return ModelHasNoDependencyOnNoController(mm, visited);
         }
     }
 

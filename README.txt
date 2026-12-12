@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (ryanbuzzanca)          Models on No Controller crept to ever higher start channels, until xLights ran out of
+                                 memory, when another model had a string start channel relative to one of them (#7561)
     -enh (dkulp)                 DMX moving heads: zoom, iris, focus and frost channels and shutter ranges
                                  (closed, open, strobe, pulse, random). The preview draws a round beam
                                  that zooms, softens and strobes, the Moving Head effect has a Beam tab to
