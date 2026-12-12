@@ -138,9 +138,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  pixel per head in a group
     -bug (dkulp)                 A value-curve sub-buffer on a Per Model group effect now covers the same
                                  part of the group as the same fixed sub-buffer
-    -bug (dkulp)                 A group effect blended over a fountain, flame, cold spark or CO2 model's own
-                                 effects no longer scrambles its channels (a transparent group effect could
-                                 fire a flame); its heads now blend channel by channel
+    -bug (dkulp)                 A group effect blended over a fountain, flame, cold spark, CO2 or smoke
+                                 model's own effects no longer scrambles its channels (a transparent group
+                                 effect could fire a flame); its heads now blend channel by channel
     -bug (dkulp)                 DMX fixed (preset) channels above 255 were saved as the wrong channel
     -bug (dkulp)                 Check Sequence counted its DMX fountain, cold spark and flame warnings but
                                  left them out of the report
