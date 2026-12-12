@@ -796,21 +796,26 @@ std::shared_ptr<const CachedRGBAImage> TextEffect::RenderTextLine(RenderBuffer &
     ReplaceVaribles(msg, buffer);
 
     double TextRotation=0.0;
-    if (Effect == 1 || Effect == 2) {
-        // vertical text up (1) or down (2): one code point per line
-        std::vector<std::string> chars;
-        for (size_t p = 0; p < msg.size();) {
-            chars.push_back(msg.substr(p, UTF8SequenceLength(msg, p)));
-            p += chars.back().size();
+    switch(Effect)
+    {
+        case 1: // vertical text up
+        case 2: { // vertical text down
+            // one code point per line, so multi-byte UTF-8 letters stay whole
+            std::vector<std::string> chars;
+            for (size_t p = 0; p < msg.size(); p += chars.back().size()) {
+                chars.push_back(msg.substr(p, UTF8SequenceLength(msg, p)));
+            }
+            if (Effect == 1) {
+                std::reverse(chars.begin(), chars.end());
+            }
+            msg.clear();
+            for (const auto& c : chars) {
+                msg += c;
+                msg += "\n";
+            }
         }
-        if (Effect == 1) {
-            std::reverse(chars.begin(), chars.end());
-        }
-        msg.clear();
-        for (const auto& c : chars) {
-            msg += c;
-            msg += "\n";
-        }
+            break;
+        default: break;
     }
     
     TextRenderCache *cache = GetCache(buffer, id);
