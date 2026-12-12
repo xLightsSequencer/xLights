@@ -366,6 +366,89 @@ std::vector<std::string> DmxModel::GenerateNodeNames() const
     return names;
 }
 
+namespace {
+// One channel of a fixture's group slot: the value the channel gets when a
+// pixel effect on the fixture itself sets the pixel's colour.
+class DmxSlotChannelNode : public NodeBaseClass {
+public:
+    DmxSlotChannelNode(const NodeBaseClass& src, const DmxModel* dmx, int channel) :
+        NodeBaseClass(src), _dmx(dmx), _channel(channel) {
+        chanCnt = NODE_SINGLE_COLOR_CHAN_CNT;
+    }
+
+    void SetColor(const xlColor& color) override {
+        thread_local xlColorVector channels;
+        channels.assign((size_t)std::max(_dmx->GetDmxChannelCount(), _channel + 1), xlBLACK);
+        if (_dmx->HasColorAbility()) {
+            _dmx->GetColorAbility()->SetColorPixels(color, channels);
+        }
+        _dmx->EnableFixedChannels(channels);
+        c[0] = c[1] = c[2] = channels[_channel].red;
+    }
+    void SetFromChannels(const unsigned char* buf) override {
+        c[0] = c[1] = c[2] = buf[0];
+    }
+    void GetForChannels(unsigned char* buf) const override {
+        buf[0] = c[0];
+    }
+    void GetColor(xlColor& color) const override {
+        color.Set(c[0], c[0], c[0]);
+    }
+    const std::string& GetNodeType() const override {
+        return WHITE;
+    }
+    NodeBaseClass* clone() const override {
+        return new DmxSlotChannelNode(*this);
+    }
+
+private:
+    const DmxModel* _dmx;
+    int _channel;
+};
+} // namespace
+
+bool DmxModel::HasGroupSlot() const {
+    if (color_ability == nullptr || InPerModelBuild()) {
+        return false;
+    }
+    for (uint32_t ch = 1; ch <= Nodes.size(); ++ch) {
+        if (color_ability->IsColorChannel(ch)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void DmxModel::InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                                    std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const {
+    if (!HasGroupSlot()) {
+        Model::InitGroupMemberNodes(type, camera, transform, newNodes, BufferWi, BufferHi, stagger);
+        return;
+    }
+    const int first = (int)newNodes.size();
+    for (int ch = 0; ch < (int)Nodes.size(); ++ch) {
+        auto* n = new DmxSlotChannelNode(*Nodes[ch], this, ch);
+        n->model = this;
+        for (auto& coord : n->Coords) {
+            coord.bufX = 0;
+            coord.bufY = 0;
+            // the fixture's centre, so Per Preview puts the slot where it sits
+            coord.screenX = 0.0f;
+            coord.screenY = 0.0f;
+            coord.screenZ = 0.0f;
+        }
+        newNodes.emplace_back(n);
+    }
+    const std::string style = type.starts_with("Per Model ") ? type.substr(10) : type;
+    if (style == "Per Preview" || style == "Per Preview No Offset") {
+        LayoutRenderBufferNodes(type, camera, transform, newNodes, first, BufferWi, BufferHi, stagger);
+        return;
+    }
+    BufferWi = 1;
+    BufferHi = 1;
+    ApplyTransform(transform, newNodes, BufferWi, BufferHi, first);
+}
+
 void DmxModel::EnableFixedChannels(xlColorVector& pixelVector) const
 {
     if (nullptr != preset_ability) {

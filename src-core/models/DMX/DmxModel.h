@@ -57,6 +57,16 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         void InitColorAbility(int type);
 
         virtual void EnableFixedChannels(xlColorVector& pixelVector) const;
+
+        // In a model group a fixture with colour channels is one pixel. Every
+        // channel sits on that pixel and gets what a pixel effect on the
+        // fixture alone gives it: the colour channels through the colour
+        // ability, the fixed channels their values, the rest 0. A fixture
+        // without colour channels keeps one pixel per channel.
+        void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                                  std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
+        [[nodiscard]] int GetGroupHeadCount() const override { return HasGroupSlot() ? 1 : 0; }
+        [[nodiscard]] bool HasGroupSlot() const;
         virtual bool SupportsExportAsCustom() const override { return false; }
         virtual bool SupportsWiringView() const override { return false; }
         virtual int GetNumPhysicalStrings() const override { return 1; }

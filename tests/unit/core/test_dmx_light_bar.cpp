@@ -482,7 +482,7 @@ TEST_CASE("Light bars mix with pixel models in a group without a DMX warning", "
         dmx2::Show show;
         show.Add(BarXml("Bar", 1, "LightBarColumns=\"4\""));
         show.Add("<model name=\"Line\" DisplayAs=\"Single Line\" StartChannel=\"100\" NumStrings=\"1\" NodesPerString=\"4\" StringType=\"RGB Nodes\"/>");
-        show.Add("<model name=\"Gen\" DisplayAs=\"DmxGeneral\" StartChannel=\"200\" StringType=\"Single Color White\" DmxChannelCount=\"4\"/>");
+        show.Add("<model name=\"Gen\" DisplayAs=\"DmxGeneral\" StartChannel=\"200\" StringType=\"Single Color White\" DmxChannelCount=\"4\" DmxRedChannel=\"0\" DmxGreenChannel=\"0\" DmxBlueChannel=\"0\"/>");
         show.Add("<modelGroup name=\"G\" models=\"" + members + "\" layout=\"minimalGrid\" GridSize=\"400\"/>");
         SequenceElements elements(nullptr);
         CheckSequenceReport report;
