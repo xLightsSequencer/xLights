@@ -1789,6 +1789,7 @@
     <ClCompile Include="..\src-core\discovery\Discovery.cpp" />
     <ClCompile Include="..\src-core\utils\FileUtils.cpp" />
     <ClCompile Include="..\src-core\utils\NodeUtils.cpp" />
+    <ClCompile Include="..\src-core\utils\NodeLabelLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLCanvas.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.cpp" />
@@ -3707,6 +3708,7 @@
     </ClInclude>
     <ClInclude Include="..\src-core\utils\FileUtils.h" />
     <ClInclude Include="..\src-core\utils\NodeUtils.h" />
+    <ClInclude Include="..\src-core\utils\NodeLabelLayout.h" />
     <ClInclude Include="..\src-core\effects\ispc\CirclesFunctions.ispc.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\IGLCanvas.h" />

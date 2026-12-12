@@ -553,6 +553,10 @@ public:
     float GetPreviewDimScale(IModelPreview* preview, int& w, int& h);
     void GetScreenLocation(float& sx, float& sy, const NodeBaseClass::CoordStruct& it2, int w, int h, float scale);
     bool GetScreenLocations(IModelPreview* preview, std::map<int, std::pair<float, float>>& coords);
+    // One entry per node (index = node - 1): its first coordinate in the space GetNodeNear tests against.
+    // Nodes without coordinates get NO_PREVIEW_POSITION.
+    static constexpr float NO_PREVIEW_POSITION = -1e9f;
+    void GetNodePreviewPositions(IModelPreview* preview, std::vector<std::pair<float, float>>& pts);
     std::string GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip);
     std::vector<int> GetNodesInBoundingBox(IModelPreview* preview, xlPoint start, xlPoint end);
     std::vector<int> GetNodesNearPath(IModelPreview* preview, const std::vector<xlPoint>& path);
@@ -893,6 +897,18 @@ public:
     ControllerConnection& GetCtrlConn() { return _controllerConnection; }
     const ControllerConnection& GetConstCtrlConn() const { return _controllerConnection; }
 private:
+    // Node screen coordinates to preview space, shared by GetNodeNear / GetScreenLocations / GetNodePreviewPositions.
+    struct PreviewXform {
+        bool centerBased = false;
+        float renderWi = 0.0f, renderHt = 0.0f, vScaleFactor = 1.0f;
+        float ml = 0.0f, mb = 0.0f, scale = 1.0f;
+        int w = 0, h = 0;
+        void Apply(float& sx, float& sy) const;
+    };
+    PreviewXform MakePreviewXform(float scale, int w, int h);
+    // Scale and centre DisplayEffectOnWindow uses for models drawn from buffer coords.
+    void BufCoordPreviewFrame(int w, int h, float& scale, float& ml, float& mb) const;
+
     ControllerConnection _controllerConnection;
 
 protected:
