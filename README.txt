@@ -49,6 +49,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Skips mode was rendering could crash xLights
     -bug (ryanbuzzanca)          A Keep XY submodel with an open-ended range such as "5-" crashed xLights,
                                  and Keep XY submodels showed a start channel of 0
+    -bug (ryanbuzzanca)          Rendering could give different results from run to run: a frame-parallel
+                                 window could produce its first frame a second time, so Twinkle, Snowflakes
+                                 and other stateful effects ran one step ahead for the rest of the effect
     -bug (ryanbuzzanca)          A malformed rgb()/rgba() colour (e.g. "rgb(255,0" sent by an automation
                                  or MCP client) crashed xLights; it is now treated as an unknown colour
     -bug (ryanbuzzanca)          A custom model (hand-edited or from another tool) whose layers had

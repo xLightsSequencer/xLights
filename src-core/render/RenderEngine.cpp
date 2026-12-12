@@ -2461,6 +2461,14 @@ public:
     // cheap advance stays serial, so the effect is byte-identical.
     int RenderParallelWindow(int a, int e, bool hasSnapshot) {
         int n = e - a + 1;
+        // Callers must never start a window on a frame whose produce() already
+        // ran on the serial buffers (split path, suspended at the upstream gate
+        // before output): the capture pre-pass below would advance every
+        // Snapshottable layer's simulation a second time for frame a.
+        assert(producedFrame != a);
+        if (xldbgParallelWindows && producedFrame == a) {
+            fprintf(stderr, "XL_PARALLEL_WINDOWS REPRODUCE m='%s' a=%d\n", rowToRender->GetModelName().c_str(), a);
+        }
         // Build the first slot here, serially, so a submodel-lookup failure is
         // caught before any frame is farmed out - as the pre-sized clone pool
         // used to do.
@@ -3425,7 +3433,15 @@ public:
                     // the per-frame work is output/scatter-bound (serial per frame);
                     // effects whose internal parallel_for already saturates cores
                     // see no gain.
-                    if (parEligible && !abort &&
+                    //
+                    // Not on a frame RenderFrame already produced (it ran produce()
+                    // on the serial buffers, then suspended at the upstream gate):
+                    // a window starting there would re-run produce() for that frame
+                    // in its capture pre-pass and advance each Snapshottable sim
+                    // twice.  Let RenderFrame finish it (it skips the produce and
+                    // only gates + outputs); the window then starts at the next
+                    // frame and its capture continues the serial sim exactly.
+                    if (parEligible && !abort && producedFrame != resumeFrame &&
                             origChangeCount == rowToRender->getChangeCount()) {
                         bool windowHasSnapshot = false;
                         if (FrameIsParallelSafe(resumeFrame, windowHasSnapshot)) {
