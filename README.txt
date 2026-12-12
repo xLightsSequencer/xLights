@@ -11,8 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
-    -bug (ryanbuzzanca)          Clicking a State or Faces effect could switch it to its timing track option
-                                 and leave the prop dark (seen on imported talking-tree State effects)
+    -bug (ryanbuzzanca)          Clicking a State or Faces effect added over MCP could switch it to its timing
+                                 track option and leave the prop dark
     -bug (ryanbuzzanca)          Exported model GIFs and automation GIF clips could carry stray colors from
                                  leftover memory in frames with few colors, and the same export could
                                  differ from run to run
