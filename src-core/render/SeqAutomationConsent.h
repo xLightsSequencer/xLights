@@ -32,6 +32,8 @@
 #include <string>
 #include <vector>
 
+#include "SeqAutomationAgents.h"
+
 struct EditSessionRequest {
     std::string id;
     std::string client;
@@ -65,8 +67,6 @@ struct CallerGrant {
     std::string description;
     int64_t lastUsedMS = 0;
 };
-
-class SeqAutomationAgents;
 
 class SeqAutomationSessions {
 public:
@@ -149,6 +149,12 @@ public:
     // The live session for `token`, or nullptr; doesn't refresh it.
     EditSession* Find(const std::string& token);
     bool End(const std::string& token);
+    // The agent bars' rows, Stop and Close, by client name: an assistant may
+    // ask for a new session for each task. End ends every live session of the
+    // client; Close takes it off the list and refuses (false) while one is live.
+    std::vector<SeqAutomationAgents::ClientRow> AgentClients();
+    bool EndAgentClient(const std::string& client);
+    bool CloseAgentClient(const std::string& client);
     void EndAll(); // sessions, grants and waiting requests
     // The sequence closed: its sessions and the requests for them end; caller grants stay.
     void EndSequenceSessions();

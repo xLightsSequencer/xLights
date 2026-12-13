@@ -12,10 +12,12 @@
 
 // A strip above the sequencer shown while an automation client (an AI
 // assistant, a script) has an edit session or steps on the open sequence:
-// who, what it says it is doing, and Stop / Undo last / Undo all. Also owns
-// the presence the grid draws for each of them (AgentPresence).
+// one row per client, however many sessions it used, with what it says it is
+// doing and Stop (Close once it is done) / Undo last / Undo all. Scrolls past
+// a few rows so the grid keeps its room. Also owns the presence the grid draws
+// for each live session (AgentPresence).
 
-#include <wx/panel.h>
+#include <wx/scrolwin.h>
 
 #include <memory>
 
@@ -24,7 +26,7 @@
 class xLightsFrame;
 class DesktopAutomationConsent;
 
-class AutomationAgentBar : public wxPanel {
+class AutomationAgentBar : public wxScrolledWindow {
 public:
     AutomationAgentBar(wxWindow* parent, xLightsFrame* frame);
     ~AutomationAgentBar() override;
