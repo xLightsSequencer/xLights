@@ -571,6 +571,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     OfferConflictedCopies(ToStdString(CurrentDir));
 
     // load network
+    ReportLoadStatus(_("Loading controllers..."));
     networkFile.AssignDir(CurrentDir);
     networkFile.SetFullName(_(XLIGHTS_NETWORK_FILE));
     if (FileExists(networkFile)) {
@@ -692,6 +693,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     // work that genuinely needs to run after a load is already explicitly
     // re-queued via AddImmediateWork just below, so nothing legitimate is lost.
     _outputModelManager.DisableASAPWork(true);
+    ReportLoadStatus(_("Loading layout..."));
     LoadEffectsFile();
     _outputModelManager.DisableASAPWork(false);
 
@@ -705,6 +707,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 
     if (mBackupOnLaunch && !_renderMode && !CurrentDir.StartsWith(wxFileName::GetTempDir())) {
         spdlog::debug("Backing up show directory before we do anything this session in this folder : {}.", ToStdString(CurrentDir));
+        ReportLoadStatus(_("Backing up show folder..."));
         DoBackup(false, true);
         spdlog::debug("Backup completed.");
     }
@@ -749,7 +752,7 @@ bool xLightsFrame::PromptForDirectorySelection(const std::string &msg, std::stri
 }
 
 
-bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &defaultDir) {
+bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &defaultDir, const std::function<PickedFolderAction(const wxString&)>& preCheck) {
 
     wxDirDialog DirDialog1(this, _("Select Show Directory"), defaultDir, wxDD_DEFAULT_STYLE, wxDefaultPosition, wxDefaultSize, _T("wxDirDialog"));
 
@@ -758,6 +761,16 @@ bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &def
         AbortRender(); // make sure nothing is still rendering
         wxString newdir = DirDialog1.GetPath();
         ObtainAccessToURL(newdir, true);
+        if (preCheck) {
+            PickedFolderAction action = preCheck(newdir);
+            if (action == PickedFolderAction::Abort) {
+                return false;
+            }
+            if (action == PickedFolderAction::PickAgain) {
+                DirDialog1.SetPath(newdir);
+                continue;
+            }
+        }
         if (newdir == CurrentDir) return true;
 
         if (ShowFolderIsInBackup(ToStdString(newdir))) {

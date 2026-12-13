@@ -800,9 +800,9 @@ TEST_CASE("A moving bar without zoom throws beams at its beam width", "[dmx][lig
     p.Run();
     INFO("beam width " << lb->GetBeamAbility()->GetBeamWidth() << " length " << lb->GetBeamAbility()->GetBeamLength());
     REQUIRE(!p.TransAcc().v.empty());
-    float far = 0.0f;
+    float maxZ = 0.0f;
     for (const auto& v : p.TransAcc().v) {
-        far = std::max(far, v.z);
+        maxZ = std::max(maxZ, v.z);
     }
-    CHECK(far > 2.0f); // out of the front
+    CHECK(maxZ > 2.0f); // out of the front
 }

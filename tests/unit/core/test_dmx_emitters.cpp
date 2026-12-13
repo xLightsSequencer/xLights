@@ -524,15 +524,15 @@ TEST_CASE("Emitter types keep their own defaults when attributes are missing", "
 
 TEST_CASE("Aim direction follows tilt from vertical and pan around it", "[dmx][emitter][aim]") {
     using namespace EmitterPhysics;
-    auto near = [](const Vec3& v, float x, float y, float z) {
+    auto nearly = [](const Vec3& v, float x, float y, float z) {
         return std::abs(v.x - x) < 1e-4f && std::abs(v.y - y) < 1e-4f && std::abs(v.z - z) < 1e-4f;
     };
-    CHECK(near(AimDirection(0.0f, 123.0f), 0.0f, 1.0f, 0.0f));
-    CHECK(near(AimDirection(90.0f, 0.0f), 1.0f, 0.0f, 0.0f));
-    CHECK(near(AimDirection(90.0f, 90.0f), 0.0f, 0.0f, 1.0f));
-    CHECK(near(AimDirection(-30.0f, 0.0f), AimDirection(30.0f, 180.0f).x, AimDirection(30.0f, 180.0f).y, AimDirection(30.0f, 180.0f).z));
+    CHECK(nearly(AimDirection(0.0f, 123.0f), 0.0f, 1.0f, 0.0f));
+    CHECK(nearly(AimDirection(90.0f, 0.0f), 1.0f, 0.0f, 0.0f));
+    CHECK(nearly(AimDirection(90.0f, 90.0f), 0.0f, 0.0f, 1.0f));
+    CHECK(nearly(AimDirection(-30.0f, 0.0f), AimDirection(30.0f, 180.0f).x, AimDirection(30.0f, 180.0f).y, AimDirection(30.0f, 180.0f).z));
     const float r = std::sqrt(0.5f);
-    CHECK(near(AimDirection(45.0f, 90.0f), 0.0f, r, r));
+    CHECK(nearly(AimDirection(45.0f, 90.0f), 0.0f, r, r));
 }
 
 TEST_CASE("A spray cone keeps the speed and leans by the cone angle", "[dmx][emitter][aim]") {
@@ -614,28 +614,28 @@ TEST_CASE("Pan and tilt channels join each head's block", "[dmx][emitter][aim]")
 }
 
 TEST_CASE("Fixed aim and aim patterns point each head", "[dmx][emitter][aim]") {
-    auto near = [](const EmitterPhysics::Vec3& a, const EmitterPhysics::Vec3& b) {
+    auto nearly = [](const EmitterPhysics::Vec3& a, const EmitterPhysics::Vec3& b) {
         return std::abs(a.x - b.x) < 1e-4f && std::abs(a.y - b.y) < 1e-4f && std::abs(a.z - b.z) < 1e-4f;
     };
     using EmitterPhysics::AimDirection;
     ShowFixture f;
     auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"4\" EmitterFixedTilt=\"45\"")));
     for (int i = 0; i < 4; ++i) {
-        CHECK(near(fn->GetAimDirection(i, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+        CHECK(nearly(fn->GetAimDirection(i, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
     }
     // Without the channels, pan/tilt positions are ignored.
-    CHECK(near(fn->GetAimDirection(0, 1.0f, 0.0f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(fn->GetAimDirection(0, 1.0f, 0.0f), AimDirection(45.0f, 0.0f)));
 
     fn->SetAimPattern(DmxEmitter::AimPattern::Outward);
-    CHECK(near(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
-    CHECK(near(fn->GetAimDirection(1, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
-    CHECK(near(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(fn->GetAimDirection(1, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
     fn->SetAimPattern(DmxEmitter::AimPattern::Inward);
-    CHECK(near(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
-    CHECK(near(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
     fn->SetAimPattern(DmxEmitter::AimPattern::Alternate);
-    CHECK(near(fn->GetAimDirection(2, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
-    CHECK(near(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(fn->GetAimDirection(2, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
 
     // A ring aimed inward leans every jet toward the middle.
     fn->SetArrangement(DmxEmitter::Arrangement::Ring);
@@ -652,11 +652,11 @@ TEST_CASE("Fixed aim and aim patterns point each head", "[dmx][emitter][aim]") {
     ShowFixture f2;
     auto* m = AsFountain(f2.Add(Fountain("EmitterHeads=\"1\" EmitterFixedTilt=\"45\" EmitterFixedPan=\"90\" "
                                          "EmitterTiltChannel=\"1\" EmitterTiltRange=\"60\" EmitterPanChannel=\"1\" EmitterPanRange=\"180\"")));
-    CHECK(near(m->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 90.0f)));
-    CHECK(near(m->GetAimDirection(0, 0.5f, 1.0f), AimDirection(75.0f, 90.0f)));
-    CHECK(near(m->GetAimDirection(0, 0.5f, 0.0f), AimDirection(15.0f, 90.0f)));
-    CHECK(near(m->GetAimDirection(0, 1.0f, 0.5f), AimDirection(45.0f, 180.0f)));
-    CHECK(near(m->GetAimDirection(0, 0.0f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 90.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 0.5f, 1.0f), AimDirection(75.0f, 90.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 0.5f, 0.0f), AimDirection(15.0f, 90.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 1.0f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 0.0f, 0.5f), AimDirection(45.0f, 0.0f)));
 }
 
 TEST_CASE("Aim and motion settings survive a save and load", "[dmx][emitter][aim]") {

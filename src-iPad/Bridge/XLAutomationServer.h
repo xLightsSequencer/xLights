@@ -75,6 +75,16 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
 @property (nonatomic, readonly) NSArray<XLAutomationAgentStep*>* steps; // oldest first
 @end
 
+// One automation client as the agent bar shows it: all of its edit sessions
+// that aren't closed (an assistant may ask for a new one for each task).
+@interface XLAutomationAgentClient : NSObject
+@property (nonatomic, readonly) NSString* client;
+@property (nonatomic, readonly) uint32_t colorRGB; // 0xRRGGBB
+@property (nonatomic, readonly) BOOL live;          // one of its sessions is still active
+@property (nonatomic, readonly) NSString* message;  // what its newest session says it is doing; may be empty
+@property (nonatomic, readonly) NSArray<XLAutomationAgentStep*>* steps; // oldest first
+@end
+
 @interface XLAutomationServer : NSObject
 
 - (instancetype)initWithDocument:(XLSequenceDocument*)document;
@@ -122,12 +132,17 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
 - (NSArray<XLAutomationAgent*>*)agents;
 // Main thread; called whenever an agent, its steps or its focus changes.
 @property (nonatomic, copy, nullable) void (^agentsChangedHandler)(void);
-// Takes back the agent's newest `count` steps (0: all of them). YES when at
-// least one was undone; `message` says what happened or why it stopped.
-- (BOOL)undoAgentSteps:(NSString*)token count:(NSInteger)count message:(NSString* _Nullable* _Nullable)message
-    NS_SWIFT_NAME(undoAgentSteps(token:count:message:));
-// Ends the agent's edit session; its record stays.
-- (void)stopAgent:(NSString*)token;
+// The agent bar's rows, one per client.
+- (NSArray<XLAutomationAgentClient*>*)agentClients;
+// Takes back the client's newest `count` steps across its sessions (0: all of
+// them). YES when at least one was undone; `message` says what happened or why
+// it stopped.
+- (BOOL)undoAgentClientSteps:(NSString*)client count:(NSInteger)count message:(NSString* _Nullable* _Nullable)message
+    NS_SWIFT_NAME(undoAgentClientSteps(client:count:message:));
+// Ends the client's edit sessions; its record stays.
+- (void)stopAgentClient:(NSString*)client;
+// Takes a client with no live session off the list; its changes stay.
+- (void)closeAgentClient:(NSString*)client;
 // This device's network addresses (IPv4, without loopback or link-local),
 // for telling a client where to connect.
 + (NSArray<NSString*>*)localAddresses;
