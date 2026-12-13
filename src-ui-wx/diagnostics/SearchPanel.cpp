@@ -136,7 +136,7 @@ void SearchPanel::OnButtonSelectAllClick(wxCommandEvent& event)
     for (int i = 0; i < ListCtrl_Results->GetItemCount(); ++i) {
         ListCtrl_Results->SetItemState(i, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     }
-    ScheduleSelectEffects();
+    ScheduleSelectEffects(false);
 }
 
 std::vector<wxString> SearchPanel::GetModelList() const
@@ -259,7 +259,7 @@ void SearchPanel::FindSettings()
     StaticText_Count->SetLabel(wxString::Format("%d Effects Found", ListCtrl_Results->GetItemCount()));
     if (ListCtrl_Results->GetItemCount() == 1) {
         ListCtrl_Results->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
-        SelectEffects();
+        ScheduleSelectEffects(false);
     }
 }
 
@@ -341,8 +341,11 @@ void SearchPanel::SelectEffects()
 // The list control sends one selected/deselected event per row, so Select All,
 // a shift-click range or a click that clears a large selection arrives as a
 // burst of events. Apply the final selection once, after the burst.
-void SearchPanel::ScheduleSelectEffects()
+// SelectEffects leaves keyboard focus on the effect grid; a click in the list
+// takes it back to the list, Select All leaves it on the grid for copy/delete.
+void SearchPanel::ScheduleSelectEffects(bool focusList)
 {
+    mFocusListAfterSelect = focusList;
     if (mSelectEffectsPending) {
         return;
     }
@@ -350,16 +353,18 @@ void SearchPanel::ScheduleSelectEffects()
     CallAfter([this]() {
         mSelectEffectsPending = false;
         SelectEffects();
-        ListCtrl_Results->SetFocus();
+        if (mFocusListAfterSelect) {
+            ListCtrl_Results->SetFocus();
+        }
     });
 }
 
 void SearchPanel::OnListCtrl_ResultsItemSelect(wxListEvent& event)
 {
-    ScheduleSelectEffects();
+    ScheduleSelectEffects(true);
 }
 
 void SearchPanel::OnListCtrl_ResultsItemDeselect(wxListEvent& event)
 {
-    ScheduleSelectEffects();
+    ScheduleSelectEffects(true);
 }

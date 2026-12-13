@@ -104,11 +104,12 @@ class SelectPanel: public wxPanel
         // come back selected when the filter is relaxed again
         std::set<wxString> mUserSelectedModels;
         bool mSelectEffectsPending = false;
+        bool mFocusListAfterSelect = false;
 
         void populateModelsList();
         void populateEffectsList();
         void SelectEffects();
-        void ScheduleSelectEffects();
+        void ScheduleSelectEffects(bool focusList);
         void ResetEndTime();
         void RememberModelSelections();
 

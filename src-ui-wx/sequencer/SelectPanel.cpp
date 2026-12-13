@@ -318,7 +318,7 @@ void SelectPanel::populateEffectsList()
 
         if (ListCtrl_Select_Effects->GetItemCount() == 1) {
             ListCtrl_Select_Effects->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
-            SelectEffects();
+            ScheduleSelectEffects(false);
         }
     }
 }
@@ -356,8 +356,11 @@ void SelectPanel::SelectEffects()
 // The list control sends one selected/deselected event per row, so Select All,
 // a shift-click range or a click that clears a large selection arrives as a
 // burst of events. Apply the final selection once, after the burst.
-void SelectPanel::ScheduleSelectEffects()
+// SelectEffects leaves keyboard focus on the effect grid; a click in the list
+// takes it back to the list, Select All leaves it on the grid for copy/delete.
+void SelectPanel::ScheduleSelectEffects(bool focusList)
 {
+    mFocusListAfterSelect = focusList;
     if (mSelectEffectsPending) {
         return;
     }
@@ -365,7 +368,9 @@ void SelectPanel::ScheduleSelectEffects()
     CallAfter([this]() {
         mSelectEffectsPending = false;
         SelectEffects();
-        ListCtrl_Select_Effects->SetFocus();
+        if (mFocusListAfterSelect) {
+            ListCtrl_Select_Effects->SetFocus();
+        }
     });
 }
 
@@ -405,7 +410,7 @@ void SelectPanel::OnButton_Select_Effect_AllClick(wxCommandEvent& event)
     for (int i = 0; i < ListCtrl_Select_Effects->GetItemCount(); ++i) {
         ListCtrl_Select_Effects->SetItemState(i, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     }
-    ScheduleSelectEffects();
+    ScheduleSelectEffects(false);
 }
 
 void SelectPanel::OnTextCtrl_Select_StartTimeText(wxCommandEvent& event)
@@ -583,10 +588,10 @@ void SelectPanel::OnButton_Select_All_ColorClick(wxCommandEvent& event)
 
 void SelectPanel::OnListCtrl_Select_EffectsItemSelect(wxListEvent& event)
 {
-    ScheduleSelectEffects();
+    ScheduleSelectEffects(true);
 }
 
 void SelectPanel::OnListCtrl_Select_EffectsItemDeselect(wxListEvent& event)
 {
-    ScheduleSelectEffects();
+    ScheduleSelectEffects(true);
 }
