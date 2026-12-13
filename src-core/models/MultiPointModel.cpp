@@ -122,8 +122,37 @@ void MultiPointModel::InitLine() {
         ChanIncr = -ChanIncr;
     }
 
+    // Every point is on string 0, so with individual start channels the string comes from the start nodes
+    std::vector<int> stringStartNodes;
+    if (HasIndividualStartChannels() && _strings > 1 && !SingleNode && (int)stringStartChan.size() >= _strings) {
+        for (int i = 0; i < _strings; i++) {
+            int node = (_hasIndivNodes && i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
+            stringStartNodes.push_back(node > 0 ? node : ComputeStringStartNode(i));
+        }
+    }
+
     int idx = 0;
     for(size_t n=0; n<NodeCount; n++) {
+        if (!stringStartNodes.empty()) {
+            int nodeNum = (int)n + 1;
+            int str = -1;
+            for (int i = 0; i < (int)stringStartNodes.size(); i++) {
+                if (stringStartNodes[i] <= nodeNum && (str < 0 || stringStartNodes[i] >= stringStartNodes[str])) {
+                    str = i;
+                }
+            }
+            if (str >= 0) {
+                int lastNode = (int)NodeCount;
+                for (int i = 0; i < (int)stringStartNodes.size(); i++) {
+                    if (stringStartNodes[i] > stringStartNodes[str] && stringStartNodes[i] - 1 < lastNode) {
+                        lastNode = stringStartNodes[i] - 1;
+                    }
+                }
+                int offset = IsLtoR ? nodeNum - stringStartNodes[str] : lastNode - nodeNum;
+                chan = stringStartChan[str] + offset * GetNodeChannelCount(StringType);
+                LastStringNum = Nodes[n]->StringNum;
+            }
+        }
         if ((int)Nodes[n]->StringNum != LastStringNum) {
             LastStringNum=Nodes[n]->StringNum;
             chan=stringStartChan[LastStringNum];

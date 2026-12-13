@@ -131,6 +131,41 @@ TEST_CASE("Custom model strings use their own individual start channels", "[mode
     }
 }
 
+TEST_CASE("MultiPoint strings use their own individual start channels", "[models][indivstart][multipoint]") {
+    ShowFixture f;
+    const std::string points = R"(NumPoints="6" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0")";
+    auto multi = [&](const std::string& extra) {
+        return "<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"3\" " + points + " " + extra + "/>";
+    };
+
+    SECTION("even split") {
+        Model* m = f.Add(multi(R"(Advanced="1" String1="1" String2="31" String3="1001")"));
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 30, 33, 1000, 1003 });
+        CHECK(m->NodesPerString(0) == 2);
+        CHECK(m->NodesPerString(2) == 2);
+    }
+
+    SECTION("start nodes, a string below the first one") {
+        Model* m = f.Add(multi(R"(MultiNode1="1" MultiNode2="4" MultiNode3="6" Advanced="1" String1="5001" String2="101" String3="2001")"));
+        CHECK(Channels(m) == std::vector<uint32_t>{ 5000, 5003, 5006, 100, 103, 2000 });
+    }
+
+    SECTION("start nodes out of order") {
+        Model* m = f.Add(multi(R"(MultiNode1="3" MultiNode2="1" MultiNode3="5" Advanced="1" String1="1001" String2="1" String3="2001")"));
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 1000, 1003, 2000, 2003 });
+    }
+
+    SECTION("right to left, each string counts down from its own end") {
+        Model* m = f.Add(multi(R"(Dir="R" MultiNode1="1" MultiNode2="4" MultiNode3="6" Advanced="1" String1="1" String2="1001" String3="2001")"));
+        CHECK(Channels(m) == std::vector<uint32_t>{ 6, 3, 0, 1003, 1000, 2000 });
+    }
+
+    SECTION("without individual start channels the points stay back to back") {
+        Model* m = f.Add(multi(R"(MultiNode1="1" MultiNode2="4" MultiNode3="6")"));
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 9, 12, 15 });
+    }
+}
+
 // Every multi-string model type: turning on individual start channels must move each
 // string's block of channels to that string's own start and change nothing else.
 // Built with the option off and on; a node keeps its offset within its string.
@@ -139,8 +174,7 @@ namespace {
 
 enum class Check {
     Both,     // option off: one packed block; option on: each string moves to its own start
-    OffOnly,  // option on is wrong for this model type and tracked separately
-    FixedHere // option on was wrong before #7430 (Icicles, Custom)
+    FixedHere // option on was wrong before #7430 (Icicles, Custom, MultiPoint)
 };
 
 struct AllModelCase {
@@ -151,10 +185,12 @@ struct AllModelCase {
     bool packed = true; // false where unused node numbers leave gaps by design
 };
 
-// Not here: MultiPoint with the option on, Star / Circle single colour strings with
-// fewer layers than strings, Tree with a first strand, Poly Line with an uneven
-// automatic split or out of order start nodes when reversed, and layered Arches
-// with more than one arch (one physical string). Those are separate problems.
+// Not here: reversed MultiPoint, Star / Circle single colour strings with fewer
+// layers than strings, Tree with a first strand, Poly Line with an uneven automatic
+// split or out of order start nodes when reversed, and layered Arches with more than
+// one arch (one physical string). Those are separate problems. MultiPoint rows set
+// start nodes in order: with the option off it ignores them, so only then is the off
+// build a fair baseline.
 std::vector<AllModelCase> AllModelCases() {
     return {
         { "Arches", R"(DisplayAs="Arches" NumArches="3" NodesPerArch="8")", 3 },
@@ -209,7 +245,8 @@ std::vector<AllModelCase> AllModelCases() {
         { "Sphere single colour", R"(DisplayAs="Sphere" NumStrings="4" NodesPerString="10" StrandsPerString="2" StringType="Single Color White")", 4 },
         { "Sphere one node per strand", R"(DisplayAs="Sphere" NumStrings="3" NodesPerString="4" StrandsPerString="4" Dir="R")", 3 },
 
-        { "MultiPoint", R"(DisplayAs="MultiPoint" MultiStrings="2" NumPoints="6" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0" MultiNode1="1" MultiNode2="4")", 2, Check::OffOnly },
+        { "MultiPoint", R"(DisplayAs="MultiPoint" MultiStrings="2" NumPoints="6" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0" MultiNode1="1" MultiNode2="4")", 2, Check::FixedHere },
+        { "MultiPoint uneven start nodes, RGBW", R"(DisplayAs="MultiPoint" MultiStrings="3" NumPoints="7" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0,60,0,0" MultiNode1="1" MultiNode2="2" MultiNode3="6" StringType="RGBW Nodes")", 3, Check::FixedHere },
 
         { "Poly Line", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" NumPoints="2" PointData="0,0,0,10,0,0")", 3 },
         { "Poly Line 4 strings", R"(DisplayAs="Poly Line" PolyStrings="4" NodesPerString="40" NumPoints="2" PointData="0,0,0,10,0,0")", 4 },
@@ -349,7 +386,7 @@ TEST_CASE("Individual start channels move each string of every model type", "[mo
     }
 }
 
-TEST_CASE("Individual start channels move each string of Icicles and Custom variants", "[models][indivstart]") {
+TEST_CASE("Individual start channels move each string of Icicles, Custom and MultiPoint variants", "[models][indivstart]") {
     for (const auto& tc : AllModelCases()) {
         if (tc.check == Check::FixedHere) {
             CheckIndivStarts(tc, false, true);
