@@ -1,3 +1,4 @@
+#include <chrono>
 #include <string>
 
 #include <catch2/catch_test_macros.hpp>
@@ -279,4 +280,66 @@ TEST_CASE("Taking a model off its controller does not make No Controller start c
         f.Rework();
     }
     CHECK(b->GetModelStartChannel() == first);
+}
+
+TEST_CASE("A '<' string start channel relative to a No Controller model does not push it further each pass", "[models][rework]") {
+    ShowFixture f;
+    f.OnPort("A", "ws2811", 1, "", 10);
+    Model* n = f.OnPort("N", "ws2811", 0, "", 2, "", "No Controller");
+    WithIndivStrings(f, "U", "<N:1");
+    f.Rework();
+    CHECK(n->GetModelStartChannel() == "511");
+    for (int i = 0; i < 5; ++i) {
+        f.Rework();
+    }
+    CHECK(n->GetModelStartChannel() == "511");
+}
+
+TEST_CASE("A string start channel on a submodel of a No Controller model does not push it further each pass", "[models][rework]") {
+    ShowFixture f;
+    f.OnPort("A", "ws2811", 1, "", 10);
+    Model* n = f.Add("<model name=\"N\" DisplayAs=\"Single Line\" parm1=\"1\" parm2=\"2\" parm3=\"1\" StringType=\"RGB Nodes\" "
+                     "StartChannel=\"1\" Controller=\"No Controller\">"
+                     "<subModel name=\"Arm\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-2\"/></model>");
+    WithIndivStrings(f, "U", "@N/Arm:1");
+    f.Rework();
+    CHECK(n->GetModelStartChannel() == "511");
+    for (int i = 0; i < 5; ++i) {
+        f.Rework();
+    }
+    CHECK(n->GetModelStartChannel() == "511");
+}
+
+TEST_CASE("A string start channel on its own model still counts the model before No Controller models", "[models][rework]") {
+    ShowFixture f;
+    f.OnPort("A", "ws2811", 1, "", 10);
+    Model* n = f.OnPort("N", "ws2811", 0, "", 2, "", "No Controller");
+    Model* u = f.Add("<model name=\"U\" DisplayAs=\"Single Line\" parm1=\"2\" parm2=\"10\" parm3=\"1\" StringType=\"RGB Nodes\" "
+                     "StartChannel=\"600\" Controller=\"\" Advanced=\"1\" String1=\"600\" String2=\"@U:31\"/>");
+    f.Rework();
+    f.Rework();
+    REQUIRE(u->GetLastChannel() > 510);
+    CHECK(n->GetFirstChannel() == u->GetLastChannel() + 1);
+}
+
+TEST_CASE("Deep chains of many-string models are checked once each", "[models][rework]") {
+    // Every string of each model starts on the model before it. Walking each
+    // reference separately costs strings^depth: tens of seconds here.
+    ShowFixture f;
+    f.OnPort("L0", "ws2811", 1, "", 10);
+    Model* n = f.OnPort("N", "ws2811", 0, "", 2, "", "No Controller");
+    constexpr int strings = 8;
+    for (int d = 1; d <= 8; ++d) {
+        std::string xml = "<model name=\"L" + std::to_string(d) + "\" DisplayAs=\"Single Line\" parm1=\"" + std::to_string(strings) +
+                          "\" parm2=\"10\" parm3=\"1\" StringType=\"RGB Nodes\" StartChannel=\"@L" + std::to_string(d - 1) +
+                          ":1\" Controller=\"\" Advanced=\"1\"";
+        for (int s = 1; s <= strings; ++s) {
+            xml += " String" + std::to_string(s) + "=\"@L" + std::to_string(d - 1) + ":1\"";
+        }
+        f.Add(xml + "/>");
+    }
+    auto start = std::chrono::steady_clock::now();
+    f.Rework();
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1));
+    CHECK(n->GetModelStartChannel() == "511");
 }
