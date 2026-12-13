@@ -2099,13 +2099,16 @@ bool xLightsApp::OnInit()
         std::exit(allOk ? 0 : 1);
     }
 
+    // Launches from scripts or at show time have nobody to answer a startup prompt.
+    const bool unattended = parser.Found("cs") || parser.Found("o") || parser.Found("q");
+
     //(*AppInitialize
     bool wxsOK = true;
     wxInitAllImageHandlers();
     BitmapCache::SetupArtProvider();
     if (wxsOK)
     {
-    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode);
+    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode, unattended);
         if (Frame->CurrentDir == "") {
             spdlog::info("Show directory not set");
         }

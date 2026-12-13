@@ -1446,6 +1446,13 @@ void UDController::Rescan(bool eliminateOverlaps) {
             }
         }
     }
+    // Taken after the scan: unplugging overlapping models above edits them in
+    // place but frees nothing, so the pointers just captured are still good.
+    _modelGeneration = _modelManager->GetModelGeneration();
+}
+
+bool UDController::IsCurrent() const {
+    return _modelManager->GetModelGeneration() == _modelGeneration;
 }
 #pragma endregion
 
