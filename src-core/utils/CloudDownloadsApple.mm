@@ -14,10 +14,10 @@
 
 #import <Foundation/Foundation.h>
 
+#include "CloudDownloadStall.h"
+
 #include <chrono>
 #include <thread>
-
-enum class CloudFileState { Local, Downloading, Error, Waiting };
 
 // Counts a file as local only when it is .current, the same rule FileExists
 // (fileExistsCheckingDownload) uses, since that is what SetDir waits on.
@@ -60,35 +60,22 @@ bool WaitForCloudDownloads(const std::vector<std::string>& paths, int startTimeo
             }
         }
 
-        // Providers drop a downloaded file in place all at once, so a healthy
-        // download shows no progress; only one that never starts or errors is stalled.
+        CloudDownloadStallCheck stall{ std::chrono::milliseconds(startTimeoutMs), std::chrono::milliseconds(maxWaitMs) };
         const auto start = std::chrono::steady_clock::now();
-        const auto startDeadline = start + std::chrono::milliseconds(startTimeoutMs);
-        const auto maxDeadline = start + std::chrono::milliseconds(maxWaitMs);
-        static constexpr auto errorGrace = std::chrono::seconds(1);
-        NSMutableSet<NSURL*>* started = [NSMutableSet set];
+        std::vector<CloudFileState> states;
         while (pending.count > 0) {
-            bool stalled = false;
-            const auto now = std::chrono::steady_clock::now();
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+            states.clear();
             NSMutableIndexSet* done = [NSMutableIndexSet indexSet];
             for (NSUInteger i = 0; i < pending.count; ++i) {
-                switch (GetCloudFileState(pending[i])) {
-                case CloudFileState::Local:
+                CloudFileState state = GetCloudFileState(pending[i]);
+                if (state == CloudFileState::Local) {
                     [done addIndex:i];
-                    break;
-                case CloudFileState::Downloading:
-                    [started addObject:pending[i]];
-                    break;
-                case CloudFileState::Error:
-                    stalled = stalled || now - start >= errorGrace;
-                    break;
-                case CloudFileState::Waiting:
-                    stalled = stalled || (![started containsObject:pending[i]] && now >= startDeadline);
-                    break;
                 }
+                states.push_back(state);
             }
             [pending removeObjectsAtIndexes:done];
-            if (pending.count == 0 || stalled || now >= maxDeadline) {
+            if (pending.count == 0 || stall.Stalled(states, elapsed)) {
                 break;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
