@@ -28,7 +28,7 @@
                     "control": "choice",
                     "default": "",
                     "optionsSource": "stateNames",
-                    "description": "The state of E_CHOICE_State_StateDefinition to show for the whole effect, or <ALL>. Used when E_CHOICE_State_TimingTrack is empty."
+                    "description": "The state of E_CHOICE_State_StateDefinition to show for the whole effect, or <ALL>. Send either this or E_CHOICE_State_TimingTrack, and leave the other key out rather than sending it empty."
                 },
                 {
                     "key": "E_CHOICE_State_TimingTrack",
@@ -37,7 +37,7 @@
                     "control": "choice",
                     "default": "",
                     "optionsSource": "timingTracks",
-                    "description": "A timing track whose mark labels name the states to show. When set, it is used instead of E_CHOICE_State_State."
+                    "description": "A timing track whose mark labels name the states to show. When set, it is used instead of E_CHOICE_State_State. Leave this key out when you use E_CHOICE_State_State."
                 }
             ]
         },
