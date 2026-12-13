@@ -407,6 +407,36 @@ TEST_CASE("FSEQ v2 sparse read leaves channels outside the ranges untouched", "[
     CHECK(fd->GetSize() == 8);
 }
 
+TEST_CASE("FSEQ v2 zstd last block holding more frames than the others", "[fseq]") {
+    // 5099 frames at 255 blocks gives 20 frames a block, but the short first
+    // block (10 frames) leaves 9 extra frames for the last one, so its buffer
+    // has to grow past the size the writer reserves for a block.
+    TempDir td;
+    for (bool sparse : { false, true }) {
+        INFO("sparse " << sparse);
+        WriteSpec s;
+        s.channels = 4000;
+        s.frames = 5099;
+        Ranges expected;
+        if (sparse) {
+            s.sparse = { { 0, 2000 }, { 2100, 1900 } };
+            expected = s.sparse;
+        }
+        auto p = td.File(std::string("lastblock") + (sparse ? "s" : "d") + ".fseq");
+        REQUIRE(WriteFile(p, s));
+        std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(p));
+        auto* v2 = dynamic_cast<V2FSEQFile*>(f.get());
+        REQUIRE(v2 != nullptr);
+        const auto& offs = v2->m_frameOffsets;
+        REQUIRE(offs.size() >= 4);
+        const uint32_t perBlock = offs[2].first - offs[1].first;
+        const uint32_t lastBlock = s.frames - offs[offs.size() - 2].first;
+        CHECK(lastBlock > perBlock);
+        f.reset();
+        CheckAllFrames(p, s, expected);
+    }
+}
+
 TEST_CASE("FSEQ v2 sparse file is smaller than the dense equivalent", "[fseq]") {
     TempDir td;
     WriteSpec dense;
