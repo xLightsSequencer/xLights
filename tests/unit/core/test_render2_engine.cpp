@@ -566,17 +566,14 @@ TEST_CASE("A skipped output lands the row's pending GPU work on its own frame", 
 
 namespace {
 
-void SetEnv(const char* name, const char* value) {
-#ifdef _WIN32
-    _putenv_s(name, value ? value : "");
-#else
-    if (value) {
-        setenv(name, value, 1);
-    } else {
-        unsetenv(name);
-    }
-#endif
-}
+// Holds the render memory governor at `mb` for the scope. Setting
+// XL_RENDER_MEM_LIMIT_MB instead does nothing once an earlier test has rendered.
+struct MemoryLimitOverride {
+    explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
+    ~MemoryLimitOverride() { RenderEngine::SetMemoryLimitOverrideMB(-1); }
+    MemoryLimitOverride(const MemoryLimitOverride&) = delete;
+    MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
+};
 
 // With `downstream` set, holds row "U" inside its blur on frame `holdFrame`
 // until row "G" (`downstream`) has produced that frame, then takes G's render
@@ -637,7 +634,7 @@ protected:
 TEST_CASE("A frame produced before an upstream wait is not produced again by a parallel window", "[render2][engine][gpu-fake]") {
     // Throttle frame-parallel windows to one frame each, as under memory
     // pressure; a 600x600 group buffer is well over the 1 MB a slot must cost.
-    SetEnv("XL_RENDER_MEM_LIMIT_MB", "1");
+    MemoryLimitOverride memoryLimit(1);
     const int twinkleStart = 10;                     // 500 ms at 50 ms frames
     const unsigned firstUnsharedChannel = 8 * 8 * 3; // U covers the first 192 channels of M
     ShowSpec s;
@@ -671,7 +668,6 @@ TEST_CASE("A frame produced before an upstream wait is not produced again by a p
     gpu.releaseFrame = twinkleStart + 5;
     REQUIRE(show.ctx->RenderAndWait(60000));
     show.Capture();
-    SetEnv("XL_RENDER_MEM_LIMIT_MB", nullptr);
     REQUIRE(gpu.downstreamProduced);
     REQUIRE(gpu.downstreamLocked);
     REQUIRE(gpu.downstreamReleased);

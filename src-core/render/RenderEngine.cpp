@@ -155,6 +155,12 @@ public:
         return _peakMB;
     }
 
+    void SetLimitOverrideMB(long mb) {
+        std::unique_lock<std::mutex> lock(_lock);
+        _overrideMB = mb;
+        _sampled = false;
+    }
+
     Pressure Level() {
         Sample();
         std::unique_lock<std::mutex> lock(_lock);
@@ -212,8 +218,9 @@ private:
             _peakMB = _footprintMB;
         }
 
-        if (_envLimitMB >= 0) {
-            _softLimitMB = (uint64_t)_envLimitMB;
+        const long limitMB = _overrideMB >= 0 ? _overrideMB : _envLimitMB;
+        if (limitMB >= 0) {
+            _softLimitMB = (uint64_t)limitMB;
             _hardLimitMB = _softLimitMB + _softLimitMB / 8;
             return;
         }
@@ -246,6 +253,8 @@ private:
         const char* e = getenv("XL_RENDER_MEM_LIMIT_MB");
         return e != nullptr ? strtol(e, nullptr, 10) : -1;
     }();
+
+    long _overrideMB = -1;
 
     std::mutex _lock;
     std::chrono::steady_clock::time_point _lastSample{};
@@ -4956,6 +4965,10 @@ void RenderEngine::OnAllRenderJobsComplete() {
 
 void RenderEngine::RequeueJob(Job* job) {
     _jobPool.PushJob(job);
+}
+
+void RenderEngine::SetMemoryLimitOverrideMB(long mb) {
+    RenderMemoryGovernor::Get().SetLimitOverrideMB(mb);
 }
 
 size_t RenderEngine::RecommendedPoolSize() {
