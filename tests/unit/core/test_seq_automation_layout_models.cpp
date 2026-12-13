@@ -149,6 +149,7 @@ TEST_CASE("addModel refuses taken names, unknown types and protected attributes"
     CHECK(f.Run("addModel", { { "name", "X" } }).code == 400);
     CHECK(f.Run("addModel", { { "type", "Arches" }, { "name", "a/b" } }).code == 400);
     CHECK(f.Run("addModel", { { "type", "Arches" }, { "name", "a,b" } }).code == 400);
+    CHECK(f.Run("addModel", { { "type", "Arches" }, { "name", "a\x01" "b" } }).code == 400);
     for (const char* key : { "name", "DisplayAs", "xlId" }) {
         INFO(key);
         CHECK(f.Run("addModel", { { "type", "Arches" }, { "attributes", { { key, "x" } } } }).code == 400);
@@ -208,6 +209,7 @@ TEST_CASE("renameModel refuses taken, invalid and unknown names", "[automation][
     CHECK(f.Run("renameModel", { { "from", "Line" }, { "to", "All" } }).code == 409);
     CHECK(f.Run("renameModel", { { "from", "Line" }, { "to", "a/b" } }).code == 400);
     CHECK(f.Run("renameModel", { { "from", "Line" }, { "to", "a,b" } }).code == 400);
+    CHECK(f.Run("renameModel", { { "from", "Line" }, { "to", "a\x01" "b" } }).code == 400);
     CHECK(f.Run("renameModel", { { "from", "Line" }, { "to", " x" } }).code == 400);
     CHECK(f.Run("renameModel", { { "from", "Line" }, { "to", "Line" } }).code == 400);
     CHECK(f.Run("renameModel", { { "from", "Nope" }, { "to", "X" } }).code == 404);
