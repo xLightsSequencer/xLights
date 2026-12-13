@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -126,5 +128,231 @@ TEST_CASE("Custom model strings use their own individual start channels", "[mode
         CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 9, 12, 15 });
         CHECK(m->NodesPerString(0) == 2);
         CHECK(m->NodesPerString(2) == 2);
+    }
+}
+
+// Every multi-string model type: turning on individual start channels must move each
+// string's block of channels to that string's own start and change nothing else.
+// Built with the option off and on; a node keeps its offset within its string.
+
+namespace {
+
+enum class Check {
+    Both,     // option off: one packed block; option on: each string moves to its own start
+    OffOnly,  // option on is wrong for this model type and tracked separately
+    FixedHere // option on was wrong before #7430 (Icicles, Custom)
+};
+
+struct AllModelCase {
+    const char* name;
+    std::string attrs; // DisplayAs plus the type's own settings
+    int strings;
+    Check check = Check::Both;
+    bool packed = true; // false where unused node numbers leave gaps by design
+};
+
+// Not here: MultiPoint with the option on, Star / Circle single colour strings with
+// fewer layers than strings, Tree with a first strand, Poly Line with an uneven
+// automatic split or out of order start nodes when reversed, and layered Arches
+// with more than one arch (one physical string). Those are separate problems.
+std::vector<AllModelCase> AllModelCases() {
+    return {
+        { "Arches", R"(DisplayAs="Arches" NumArches="3" NodesPerArch="8")", 3 },
+        { "Arches right to left", R"(DisplayAs="Arches" NumArches="3" NodesPerArch="8" Dir="R")", 3 },
+        { "Arches 3 lights per node", R"(DisplayAs="Arches" NumArches="2" NodesPerArch="5" LightsPerNode="3")", 2 },
+        { "Arches single colour", R"(DisplayAs="Arches" NumArches="4" NodesPerArch="5" StringType="Single Color White")", 4 },
+        { "Arches 3 channel RGB right to left", R"(DisplayAs="Arches" NumArches="2" NodesPerArch="4" LightsPerNode="2" StringType="3 Channel RGB" Dir="R")", 2 },
+        { "Arches RGBW right to left", R"(DisplayAs="Arches" NumArches="4" NodesPerArch="6" StringType="RGBW Nodes" Dir="R")", 4 },
+
+        { "Candy Canes", R"(DisplayAs="Candy Canes" NumCanes="3" NodesPerCane="6")", 3 },
+        { "Candy Canes right to left", R"(DisplayAs="Candy Canes" NumCanes="3" NodesPerCane="6" Dir="R")", 3 },
+        { "Candy Canes right to left, alternate nodes", R"(DisplayAs="Candy Canes" NumCanes="4" NodesPerCane="5" Dir="R" AlternateNodes="true")", 4 },
+        { "Candy Canes single colour", R"(DisplayAs="Candy Canes" NumCanes="2" NodesPerCane="6" StringType="Single Color White")", 2 },
+        { "Candy Canes single colour as saved", R"(DisplayAs="Candy Canes" NumCanes="3" NodesPerCane="1" LightsPerNode="6" StringType="Single Color White")", 3 },
+        { "Candy Canes 3 channel RGB right to left, sticks", R"(DisplayAs="Candy Canes" NumCanes="2" NodesPerCane="9" StringType="3 Channel RGB" Dir="R" CandyCaneSticks="true")", 2 },
+        { "Candy Canes RGBW, sticks reversed", R"(DisplayAs="Candy Canes" NumCanes="4" NodesPerCane="6" LightsPerNode="2" StringType="RGBW Nodes" CandyCaneSticks="true" CandyCaneReverse="true")", 4 },
+
+        { "Channel Block", R"(DisplayAs="Channel Block" NumChannels="3" StringType="Single Color White")", 3 },
+        { "Channel Block 2 channels", R"(DisplayAs="Channel Block" NumChannels="2" StringType="Single Color White")", 2 },
+        { "Channel Block 4 channels", R"(DisplayAs="Channel Block" NumChannels="4" StringType="Single Color White")", 4 },
+        { "Channel Block default string type", R"(DisplayAs="Channel Block" NumChannels="3")", 3 },
+        { "Channel Block legacy parm1", R"(DisplayAs="Channel Block" parm1="3" StringType="Single Color White")", 3 },
+
+        { "Circle", R"(DisplayAs="Circle" NumStrings="3" NodesPerString="10")", 3 },
+        { "Circle RGBW", R"(DisplayAs="Circle" NumStrings="2" NodesPerString="12" StringType="RGBW Nodes")", 2 },
+        { "Circle right to left, bottom start", R"(DisplayAs="Circle" NumStrings="4" NodesPerString="8" Dir="R" StartSide="B")", 4 },
+        { "Circle layers not aligned to strings", R"(DisplayAs="Circle" NumStrings="3" NodesPerString="10" LayerSizes="6,10,14")", 3 },
+        { "Circle inside out, legacy sizes", R"(DisplayAs="Circle" NumStrings="3" NodesPerString="10" circleSizes="14,10,6" InsideOut="1" centerPercent="40")", 3 },
+        { "Circle single colour, layer per string", R"(DisplayAs="Circle" NumStrings="3" NodesPerString="10" StringType="Single Color White" LayerSizes="10,10,10")", 3 },
+
+        { "Horiz Matrix", R"(DisplayAs="Horiz Matrix" NumStrings="3" NodesPerString="10" StrandsPerString="2")", 3 },
+        { "Horiz Matrix right to left, top start", R"(DisplayAs="Horiz Matrix" NumStrings="2" NodesPerString="12" StrandsPerString="3" Dir="R" StartSide="T")", 2 },
+        { "Horiz Matrix no zig zag, RGBW", R"(DisplayAs="Horiz Matrix" NumStrings="4" NodesPerString="8" StrandsPerString="2" NoZig="true" StringType="RGBW Nodes")", 4 },
+        { "Horiz Matrix alternate nodes, node single colour", R"(DisplayAs="Horiz Matrix" NumStrings="3" NodesPerString="10" StrandsPerString="2" AlternateNodes="true" StringType="Node Single Color" Dir="R")", 3 },
+        { "Horiz Matrix single colour", R"(DisplayAs="Horiz Matrix" NumStrings="4" NodesPerString="10" StrandsPerString="2" StringType="Single Color White" StartSide="T")", 4 },
+        { "Vert Matrix", R"(DisplayAs="Vert Matrix" NumStrings="3" NodesPerString="10" StrandsPerString="2")", 3 },
+        { "Vert Matrix alternate nodes, right to left, top start", R"(DisplayAs="Vert Matrix" NumStrings="4" NodesPerString="9" StrandsPerString="3" AlternateNodes="true" Dir="R" StartSide="T")", 4 },
+        { "Vert Matrix no zig zag, one strand", R"(DisplayAs="Vert Matrix" NumStrings="3" NodesPerString="10" StrandsPerString="1" NoZig="true" Dir="R")", 3 },
+        { "Matrix Vertical attribute, 3 channel RGB", R"(DisplayAs="Horiz Matrix" Vertical="true" NumStrings="2" NodesPerString="6" StrandsPerString="2" StringType="3 Channel RGB")", 2 },
+
+        { "Tree", R"(DisplayAs="Tree" NumStrings="3" NodesPerString="10" StrandsPerString="2")", 3 },
+        { "Tree flat, right to left, top start, no zig zag", R"(DisplayAs="Tree" TreeType="1" NumStrings="2" NodesPerString="8" StrandsPerString="4" Dir="R" StartSide="T" NoZig="true")", 2 },
+        { "Tree ribbon RGBW, alternate nodes", R"(DisplayAs="Tree" TreeType="2" NumStrings="4" NodesPerString="12" StrandsPerString="3" StringType="RGBW Nodes" AlternateNodes="true")", 4 },
+        { "Tree horizontal strands", R"(DisplayAs="Tree" NumStrings="3" NodesPerString="10" StrandsPerString="2" StrandDir="Horizontal" Dir="R")", 3 },
+        { "Tree single colour", R"(DisplayAs="Tree" NumStrings="3" NodesPerString="10" StrandsPerString="2" StringType="Single Color White")", 3 },
+        { "Tree horizontal 3 channel RGB", R"(DisplayAs="Tree" NumStrings="4" NodesPerString="6" StrandsPerString="1" StrandDir="Horizontal" StringType="3 Channel RGB" StartSide="T")", 4 },
+
+        { "Sphere", R"(DisplayAs="Sphere" NumStrings="3" NodesPerString="10" StrandsPerString="2")", 3 },
+        { "Sphere right to left, top start, partial", R"(DisplayAs="Sphere" NumStrings="2" NodesPerString="12" StrandsPerString="3" Dir="R" StartSide="T" Degrees="180" StartLatitude="-60" EndLatitude="60")", 2 },
+        { "Sphere RGBW, alternate nodes", R"(DisplayAs="Sphere" NumStrings="4" NodesPerString="8" StrandsPerString="2" AlternateNodes="true" StringType="RGBW Nodes")", 4 },
+        { "Sphere no zig zag, node single colour", R"(DisplayAs="Sphere" NumStrings="3" NodesPerString="10" StrandsPerString="5" NoZig="true" StringType="Node Single Color")", 3 },
+        { "Sphere single colour", R"(DisplayAs="Sphere" NumStrings="4" NodesPerString="10" StrandsPerString="2" StringType="Single Color White")", 4 },
+        { "Sphere one node per strand", R"(DisplayAs="Sphere" NumStrings="3" NodesPerString="4" StrandsPerString="4" Dir="R")", 3 },
+
+        { "MultiPoint", R"(DisplayAs="MultiPoint" MultiStrings="2" NumPoints="6" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0" MultiNode1="1" MultiNode2="4")", 2, Check::OffOnly },
+
+        { "Poly Line", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" NumPoints="2" PointData="0,0,0,10,0,0")", 3 },
+        { "Poly Line 4 strings", R"(DisplayAs="Poly Line" PolyStrings="4" NodesPerString="40" NumPoints="2" PointData="0,0,0,10,0,0")", 4 },
+        { "Poly Line right to left, 2 lights per node", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" LightsPerNode="2" NumPoints="2" PointData="0,0,0,10,0,0" Dir="R")", 3 },
+        { "Poly Line drops, alternate nodes, right to left", R"(DisplayAs="Poly Line" PolyStrings="2" NodesPerString="32" DropPattern="3,4,5,4" AlternateNodes="true" NumPoints="2" PointData="0,0,0,10,0,0" Dir="R")", 2 },
+        { "Poly Line segment sizes, right to left", R"(DisplayAs="Poly Line" PolyStrings="3" NumPoints="3" PointData="0,0,0,10,0,0,10,10,0" Seg1="10" Seg2="20" Dir="R")", 3 },
+        { "Poly Line start nodes out of order", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" NumPoints="2" PointData="0,0,0,10,0,0" PolyNode1="11" PolyNode2="1" PolyNode3="16")", 3 },
+        { "Poly Line uneven start nodes, right to left", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" NumPoints="2" PointData="0,0,0,10,0,0" PolyNode1="1" PolyNode2="6" PolyNode3="16" Dir="R")", 3 },
+
+        { "Single Line", R"(DisplayAs="Single Line" NumStrings="3" NodesPerString="10")", 3 },
+        { "Single Line right to left", R"(DisplayAs="Single Line" NumStrings="3" NodesPerString="10" Dir="R")", 3 },
+        { "Single Line single colour, right to left", R"(DisplayAs="Single Line" NumStrings="4" NodesPerString="10" Dir="R" StringType="Single Color White")", 4 },
+        { "Single Line RGBW, 3 lights per node, right to left", R"(DisplayAs="Single Line" NumStrings="2" NodesPerString="7" LightsPerNode="3" Dir="R" StringType="RGBW Nodes")", 2 },
+        { "Single Line 4 channel RGBW", R"(DisplayAs="Single Line" NumStrings="3" NodesPerString="5" StringType="4 Channel RGBW")", 3 },
+        { "Single Line one pixel per string, right to left", R"(DisplayAs="Single Line" NumStrings="4" NodesPerString="1" Dir="R")", 4 },
+
+        { "Spinner", R"(DisplayAs="Spinner" NumStrings="3" NodesPerArm="5" ArmsPerString="2")", 3 },
+        { "Spinner right to left, top start", R"(DisplayAs="Spinner" NumStrings="3" NodesPerArm="5" ArmsPerString="2" Dir="R" StartSide="T")", 3 },
+        { "Spinner zig zag, node single colour", R"(DisplayAs="Spinner" NumStrings="2" NodesPerArm="8" ArmsPerString="1" ZigZag="true" StringType="Node Single Color")", 2 },
+        { "Spinner alternate", R"(DisplayAs="Spinner" NumStrings="4" NodesPerArm="4" ArmsPerString="3" Alternate="true")", 4 },
+        { "Spinner RGBW, partial arc", R"(DisplayAs="Spinner" NumStrings="3" NodesPerArm="4" ArmsPerString="2" StringType="RGBW Nodes" Arc="180" StartAngle="45" Hollow="10")", 3 },
+        { "Spinner single colour", R"(DisplayAs="Spinner" NumStrings="3" NodesPerArm="5" ArmsPerString="2" StringType="Single Color White")", 3 },
+        { "Spinner 3 channel RGB, right to left", R"(DisplayAs="Spinner" NumStrings="4" NodesPerArm="5" ArmsPerString="1" StringType="3 Channel RGB" Dir="R")", 4 },
+
+        { "Star", R"(DisplayAs="Star" NumStrings="3" NodesPerString="20" StarPoints="5")", 3 },
+        { "Star legacy direction and start side", R"(DisplayAs="Star" NumStrings="3" NodesPerString="20" StarPoints="5" Dir="R" StartSide="T")", 3 },
+        { "Star layers not aligned to strings", R"(DisplayAs="Star" NumStrings="3" NodesPerString="20" StarPoints="6" LayerSizes="25,20,15" StarStartLocation="Bottom Ctr-CCW")", 3 },
+        { "Star inside start, layers short of the nodes", R"(DisplayAs="Star" NumStrings="2" NodesPerString="25" StarPoints="5" LayerSizes="10,10" StarStartLocation="Top Ctr-CW Inside")", 2 },
+        { "Star RGBW, 4 layers", R"(DisplayAs="Star" NumStrings="4" NodesPerString="15" StarPoints="5" StringType="RGBW Nodes" LayerSizes="20,16,14,10" StarStartLocation="Left Bottom-CW")", 4 },
+        { "Star single colour, layer per string", R"(DisplayAs="Star" NumStrings="3" NodesPerString="20" StarPoints="5" StringType="Single Color White" LayerSizes="20,20,20")", 3 },
+
+        { "Wreath", R"(DisplayAs="Wreath" NumStrings="3" NodesPerString="10")", 3 },
+        { "Wreath right to left, top start", R"(DisplayAs="Wreath" NumStrings="2" NodesPerString="12" Dir="R" StartSide="T")", 2 },
+        { "Wreath single colour", R"(DisplayAs="Wreath" NumStrings="4" NodesPerString="10" StringType="Single Color White")", 4 },
+        { "Wreath RGBW, right to left", R"(DisplayAs="Wreath" NumStrings="3" NodesPerString="8" Dir="R" StringType="RGBW Nodes")", 3 },
+        { "Wreath 4 channel RGBW", R"(DisplayAs="Wreath" NumStrings="2" NodesPerString="6" StringType="4 Channel RGBW")", 2 },
+
+        { "Icicles", R"(DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4")", 3, Check::FixedHere },
+        { "Icicles right to left, alternate nodes", R"(DisplayAs="Icicles" Dir="R" AlternateNodes="true" NumStrings="2" NodesPerString="12" DropPattern="5,3")", 2, Check::FixedHere },
+        { "Icicles single colour", R"(DisplayAs="Icicles" StringType="Single Color White" NumStrings="4" NodesPerString="8")", 4, Check::FixedHere },
+        { "Icicles 4 channel RGBW", R"(DisplayAs="Icicles" StringType="4 Channel RGBW" NumStrings="3" NodesPerString="6" DropPattern="2,3")", 3, Check::FixedHere },
+        { "Icicles RGBW, empty drop", R"(DisplayAs="Icicles" StringType="RGBW Nodes" StartSide="T" NumStrings="4" NodesPerString="7" DropPattern="4,0,2")", 4, Check::FixedHere },
+        { "Icicles node single colour", R"(DisplayAs="Icicles" StringType="Node Single Color" NumStrings="2" NodesPerString="9")", 2, Check::FixedHere },
+
+        { "Custom", R"(DisplayAs="Custom" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3")", 3, Check::FixedHere },
+        { "Custom uneven start nodes, RGBW", R"(DisplayAs="Custom" StringType="RGBW Nodes" CustomWidth="4" CustomHeight="3" CustomModel="1,2,3,4;8,7,6,5;9,10,11,12" CustomStrings="4" NodeStart1="1" NodeStart2="2" NodeStart3="7" NodeStart4="10")", 4, Check::FixedHere },
+        { "Custom start nodes out of order, compressed", R"(DisplayAs="Custom" CustomWidth="4" CustomHeight="2" CustomModelCompressed="1,0,0;2,0,1;3,0,2;4,0,3;5,1,3;6,1,2;7,1,1;8,1,0" CustomStrings="2" NodeStart1="5" NodeStart2="1")", 2, Check::FixedHere },
+        { "Custom 2 layers", R"(DisplayAs="Custom" CustomWidth="3" CustomHeight="2" Depth="2" CustomModel="1,2,3;6,5,4|7,8,9;12,11,10" CustomStrings="3")", 3, Check::FixedHere },
+        { "Custom single colour, shared and blank cells", R"(DisplayAs="Custom" StringType="Single Color White" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,3;4,1,5,6" CustomStrings="3")", 3, Check::FixedHere },
+        { "Custom unused node numbers", R"(DisplayAs="Custom" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8," CustomStrings="2")", 2, Check::FixedHere, false },
+    };
+}
+
+// One-based start channel for each string: far apart, with the last string below the first
+std::vector<int32_t> SpreadStarts(int strings) {
+    std::vector<int32_t> r;
+    for (int i = 0; i < strings - 1; ++i) {
+        r.push_back(10000 * (i + 1) + 1);
+    }
+    r.push_back(1);
+    return r;
+}
+
+void CheckIndivStarts(const AllModelCase& tc, bool checkOff, bool checkOn) {
+    INFO(tc.name);
+    auto starts = SpreadStarts(tc.strings);
+
+    ShowFixture offShow;
+    Model* off = offShow.Add("<model name=\"Off\" StartChannel=\"" + std::to_string(starts[0]) + "\" " + tc.attrs + "/>");
+    uint32_t n = off->GetNodeCount();
+    REQUIRE(n > 0);
+
+    if (checkOff && tc.packed) {
+        std::vector<std::pair<uint32_t, uint32_t>> ranges;
+        for (uint32_t k = 0; k < n; ++k) {
+            ranges.push_back({ off->GetNode(k)->ActChan, off->GetNode(k)->GetChanCount() });
+        }
+        std::sort(ranges.begin(), ranges.end());
+        uint32_t next = (uint32_t)starts[0] - 1;
+        bool packed = true;
+        for (const auto& [chan, count] : ranges) {
+            packed = packed && chan == next;
+            next = chan + count;
+        }
+        CHECK(packed);
+    }
+    if (!checkOn) {
+        return;
+    }
+
+    std::string indiv = " Advanced=\"1\"";
+    for (int i = 0; i < tc.strings; ++i) {
+        indiv += " String" + std::to_string(i + 1) + "=\"" + std::to_string(starts[i]) + "\"";
+    }
+    ShowFixture onShow;
+    Model* on = onShow.Add("<model name=\"On\" StartChannel=\"" + std::to_string(starts[0]) + "\" " + tc.attrs + indiv + "/>");
+    REQUIRE(on->GetNodeCount() == n);
+
+    // Reversed Candy Canes reorder their string starts, so pair the two builds by string slot
+    std::vector<int32_t> offStarts, onStarts, wantStarts;
+    for (int i = 0; i < tc.strings; ++i) {
+        offStarts.push_back(off->GetStringStartChan(i));
+        onStarts.push_back(on->GetStringStartChan(i));
+        wantStarts.push_back(starts[i] - 1);
+    }
+    auto sortedOn = onStarts;
+    std::sort(sortedOn.begin(), sortedOn.end());
+    std::sort(wantStarts.begin(), wantStarts.end());
+    CHECK(sortedOn == wantStarts);
+
+    int wrong = 0;
+    std::string firstWrong;
+    for (uint32_t k = 0; k < n; ++k) {
+        uint32_t offChan = off->GetNode(k)->ActChan;
+        int str = -1;
+        for (int i = 0; i < tc.strings; ++i) {
+            if ((uint32_t)offStarts[i] <= offChan && (str < 0 || offStarts[i] >= offStarts[str])) {
+                str = i;
+            }
+        }
+        REQUIRE(str >= 0);
+        uint32_t want = (uint32_t)onStarts[str] + (offChan - (uint32_t)offStarts[str]);
+        uint32_t got = on->GetNode(k)->ActChan;
+        if (got != want && wrong++ == 0) {
+            firstWrong = "node " + std::to_string(k) + " (string slot " + std::to_string(str + 1) + "): " + std::to_string(got) + ", expected " + std::to_string(want);
+        }
+    }
+    INFO(firstWrong);
+    CHECK(wrong == 0);
+}
+
+} // namespace
+
+TEST_CASE("Individual start channels move each string of every model type", "[models][indivstart][allmodels]") {
+    for (const auto& tc : AllModelCases()) {
+        CheckIndivStarts(tc, true, tc.check == Check::Both);
+    }
+}
+
+TEST_CASE("Individual start channels move each string of Icicles and Custom variants", "[models][indivstart]") {
+    for (const auto& tc : AllModelCases()) {
+        if (tc.check == Check::FixedHere) {
+            CheckIndivStarts(tc, false, true);
+        }
     }
 }
