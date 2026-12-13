@@ -3179,8 +3179,12 @@ bool xLightsFrame::ApplySetting(wxString name, const wxString &value, int count)
 			wxSpinCtrl* ctrl = (wxSpinCtrl*)CtrlWin;
 			ctrl->SetValue(wxAtoi(value));
 		} else if (name.StartsWith("ID_CHOICE")) {
+			// A choice paired with a radio (State/Faces: state or phoneme vs timing
+			// track) only selects its radio when it holds a value. Effects can store
+			// the unused source as an empty key (e.g. E_CHOICE_State_TimingTrack=),
+			// which would otherwise flip the panel to that source and write it back.
 			wxString nn = "IDD_RADIOBUTTON" + name.SubString(9, name.size());
-			wxRadioButton *b = (wxRadioButton*)wxWindow::FindWindowByName(nn, ContextWin);
+			wxRadioButton *b = value.empty() ? nullptr : (wxRadioButton*)wxWindow::FindWindowByName(nn, ContextWin);
 			if (b != nullptr) {
 				b->SetValue(true);
 				wxCommandEvent evt(wxEVT_RADIOBUTTON, b->GetId());
