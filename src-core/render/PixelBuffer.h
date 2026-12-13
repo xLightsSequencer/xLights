@@ -437,6 +437,9 @@ public:
     void Clear(int which);
     bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->knownClear; }
     void SetLayerKnownClear(int layer, bool v) { if (layer >= 0 && layer < (int)layers.size()) layers[layer]->knownClear = v; }
+    // For a kept SetColors preload: marks the layer as holding channel values
+    // again, as SetColors does, for the next CalcOutput.
+    void SetChannelDataLayer(int layer) { channelDataLayer = layer; }
 
     void SetLayerSettings(int layer, const SettingsMap& settings, bool layerEnabled);
     bool IsRenderingDisabled(int layer) const;

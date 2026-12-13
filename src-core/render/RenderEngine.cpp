@@ -1643,6 +1643,8 @@ public:
                     StageTimer st(profRender ? &profile.setColorsNs : nullptr);
                     buffer->SetColors(effectiveNumLayers, &((*seqData)[frame][0]), seqData->NumChannels());
                     info.zeroPreloadIndex = zeroInput ? effectiveNumLayers : -1;
+                } else {
+                    buffer->SetChannelDataLayer(effectiveNumLayers);
                 }
                 info.validLayers[effectiveNumLayers] = true;
             }
