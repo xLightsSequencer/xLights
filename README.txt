@@ -15,6 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  sequence now has one row per client instead of one per edit session, scrolls
                                  past three rows, and has Close to remove a finished client. Undo last / Undo
                                  all reach back across all of that client's sessions
+    -bug (dkulp)                 The controller Visualise dialog could crash when hovering over a port or model
+                                 after models were added, replaced or deleted while it was open
     -bug (dkulp)                 Importing a LOR sequence as a data layer crashed when the LOR file had more
                                  channels than the show
     -bug (ryanbuzzanca)          Models on No Controller crept to ever higher start channels, until xLights ran out of
