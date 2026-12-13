@@ -88,7 +88,7 @@ class ModelManager : public ObjectManager
         void AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask);
         void LoadModels(pugi::xml_node modelNode, int previewW, int previewH);
         bool LoadGroups(pugi::xml_node groupNode, int previewW, int previewH);
-        bool ModelHasNoDependencyOnNoController(Model* m, std::list<std::string>& visited) const;
+        bool ModelHasNoDependencyOnNoController(Model* m, std::map<std::string, bool>& known, std::unordered_set<std::string>& walking) const;
 
         bool RenameController(const std::string& oldName, const std::string& newName);
         bool DeleteController(const std::string& name);

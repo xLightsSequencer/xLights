@@ -1956,6 +1956,7 @@ public:
 #define SCROLLBY 20
     virtual wxDragResult OnDragOver(wxCoord x, wxCoord y, wxDragResult def) override
     {
+        _owner->EnsureModelsCurrent();
         // handle auto scroll while dragging
         if (y > _target->GetSize().GetHeight() - SCROLLMARGIN) {
             if (_owner->Scroll(_target, 0, SCROLLBY))
@@ -2412,6 +2413,22 @@ bool ModelSortName(const BaseCMObject* first, const BaseCMObject* second)
     return NumberAwareStringCompare(m1, m2) < 0;
 }
 
+// _cud's ports hold the Model* from its last Rescan, but this dialog's modal
+// loop still dispatches collaboration edits and queued model work, which can
+// add, replace or delete models under it. Every handler that reads _cud or
+// _lastDropped calls this first.
+bool ControllerModelDialog::EnsureModelsCurrent()
+{
+    if (_cud->IsCurrent()) {
+        return false;
+    }
+    if (!_mm->IsModelValid(_lastDropped)) {
+        _lastDropped = nullptr;
+    }
+    ReloadModels();
+    return true;
+}
+
 void ControllerModelDialog::ReloadModels()
 {
     // we are  deleting the models, make sure the deleted stuff is not referenced
@@ -2822,6 +2839,7 @@ void ControllerModelDialog::ReloadModels()
 
 void ControllerModelDialog::OnPopupCommand(wxCommandEvent& event)
 {
+    EnsureModelsCurrent();
     
 
     int id = event.GetId();
@@ -3419,8 +3437,8 @@ void ControllerModelDialog::FixDMXChannels()
         _xLights->GetOutputModelManager()->RemoveWork("ASAP", OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW);
     }
 
-    // if we changed anything we need to scan it one more time
-    if (changed) {
+    // if we changed anything, or the work above changed the models, we need to scan it one more time
+    if (changed || !_cud->IsCurrent()) {
         _cud->Rescan(true);
     }
 }
@@ -3576,6 +3594,7 @@ void ControllerModelDialog::DropModelFromModelsPaneOnModel(ModelCMObject* droppe
 
 void ControllerModelDialog::DropFromModels(const wxPoint& location, const std::string& name, wxPanel* target)
 {
+    EnsureModelsCurrent();
     
 
     auto m = _mm->GetModel(name);
@@ -3806,6 +3825,7 @@ bool CloseTo(const wxPoint& p1, const wxPoint& p2)
 
 void ControllerModelDialog::DropFromController(const wxPoint& location, const std::string& name, wxPanel* target)
 {
+    EnsureModelsCurrent();
 
 
     if (StartsWith(name, "PORT:")) {
@@ -4204,6 +4224,7 @@ void ControllerModelDialog::DropFromController(const wxPoint& location, const st
 
 void ControllerModelDialog::OnPanelControllerLeftDown(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     int portMargin = _controllers.front()->GetRect().GetRight() + 2;
 
     wxPoint mouse = event.GetPosition();
@@ -4416,6 +4437,7 @@ bool ControllerModelDialog::MaybeSetSmartRemote(wxKeyEvent& event)
 
 void ControllerModelDialog::OnPanelControllerKeyDown(wxKeyEvent& event)
 {
+    EnsureModelsCurrent();
     if (!MaybeSetSmartRemote(event)) {
         ScrollToKey(event.GetKeyCode());
     }
@@ -4428,6 +4450,7 @@ void ControllerModelDialog::OnPanelControllerKeyDown(wxKeyEvent& event)
 
 void ControllerModelDialog::OnKeyDown(wxKeyEvent& event)
 {
+    EnsureModelsCurrent();
     if (!MaybeSetSmartRemote(event)) {
         ScrollToKey(event.GetKeyCode());
     }
@@ -4440,6 +4463,7 @@ void ControllerModelDialog::OnKeyDown(wxKeyEvent& event)
 
 void ControllerModelDialog::OnPanelModelsKeyDown(wxKeyEvent& event)
 {
+    EnsureModelsCurrent();
     if (!MaybeSetSmartRemote(event)) {
         ScrollToKey(event.GetKeyCode());
     }
@@ -4452,12 +4476,14 @@ void ControllerModelDialog::OnPanelModelsKeyDown(wxKeyEvent& event)
 
 void ControllerModelDialog::OnPanelControllerLeftUp(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     _dragging = nullptr;
     ClearOver(PanelController, _controllers);
 }
 
 void ControllerModelDialog::OnPanelControllerLeftDClick(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     wxPoint adjustedMouse = mouse + GetScrollPosition(PanelController);
 
@@ -4475,6 +4501,7 @@ void ControllerModelDialog::OnPanelControllerLeftDClick(wxMouseEvent& event)
 
 void ControllerModelDialog::OnPanelControllerMouseMove(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     mouse += GetScrollPosition(PanelController);
 
@@ -4989,6 +5016,7 @@ wxPoint ControllerModelDialog::GetScrollPosition(wxPanel* panel) const
 
 void ControllerModelDialog::OnPanelControllerRightDown(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     wxPoint adjustedMouse = mouse + GetScrollPosition(PanelController);
     mouse += wxPoint(0, GetScrollPosition(PanelController).y);
@@ -5021,6 +5049,13 @@ void ControllerModelDialog::OnPanelControllerPaint(wxPaintEvent& event)
     dc.SetPen(__backgroundPen);
     dc.SetBrush(__backgroundBrush);
     dc.DrawRectangle(0, 0, PanelController->GetSize().GetWidth(), PanelController->GetSize().GetHeight());
+
+    // Reloading runs queued model work, which doesn't belong inside a paint;
+    // the reload refreshes both panels.
+    if (!_cud->IsCurrent()) {
+        CallAfter([this]() { EnsureModelsCurrent(); });
+        return;
+    }
 
     if (_controllers.size() == 0)
         return;
@@ -5187,6 +5222,13 @@ void ControllerModelDialog::OnPanelModelsPaint(wxPaintEvent& event)
     dc.SetBrush(__backgroundBrush);
     dc.DrawRectangle(0, 0, PanelModels->GetSize().GetWidth(), PanelModels->GetSize().GetHeight());
 
+    // Reloading runs queued model work, which doesn't belong inside a paint;
+    // the reload refreshes both panels.
+    if (!_cud->IsCurrent()) {
+        CallAfter([this]() { EnsureModelsCurrent(); });
+        return;
+    }
+
     int yOffset = ScrollBar_Models->GetThumbPosition();
 
     dc.SetDeviceOrigin(0, -yOffset);
@@ -5217,6 +5259,7 @@ void ControllerModelDialog::ScrollToKey(int keyCode)
 
 void ControllerModelDialog::OnPanelModelsLeftDown(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
 
     mouse += GetScrollPosition(PanelModels);
@@ -5356,6 +5399,7 @@ void ControllerModelDialog::ClearNotOnControllerHighlight()
 
 void ControllerModelDialog::OnPanelModelsLeftUp(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     _dragging = nullptr;
     ClearOver(PanelController, _controllers);
     ClearNotOnControllerHighlight();
@@ -5363,6 +5407,7 @@ void ControllerModelDialog::OnPanelModelsLeftUp(wxMouseEvent& event)
 
 void ControllerModelDialog::OnPanelModelsLeftDClick(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     if (_lastDropped == nullptr)
         return;
 
@@ -5429,6 +5474,7 @@ void ControllerModelDialog::EnsureSelectedModelIsVisible(ModelCMObject* cm)
 
 void ControllerModelDialog::OnPanelModelsRightDown(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     mouse += GetScrollPosition(PanelModels);
 
@@ -5446,6 +5492,7 @@ void ControllerModelDialog::OnPanelModelsRightDown(wxMouseEvent& event)
 
 void ControllerModelDialog::OnPanelModelsMouseMove(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     mouse += GetScrollPosition(PanelModels);
 

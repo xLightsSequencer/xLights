@@ -19,8 +19,10 @@
 #include "SequenceCommands.h"
 #include "SequenceElements.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 
 namespace {
 
@@ -77,37 +79,28 @@ nlohmann::json AgentActivityJson(ISeqAutomationHost& host) {
     return b;
 }
 
-SeqAutomationResult UndoAgentSteps(ISeqAutomationHost& host, const std::string& token, int count) {
+namespace {
+
+// Takes back steps newest first, as `next` picks them (0: none left).
+SeqAutomationResult UndoSteps(ISeqAutomationHost& host, SeqAutomationAgents& agents, const std::string& client, int count,
+                              const std::function<uint64_t()>& next, bool clientWide) {
     using namespace SeqAuto;
-    if (!host.HasOpenSequence()) {
-        return Error(503, "No sequence is open.");
-    }
-    SeqAutomationSessions* sessions = host.Sessions();
-    if (sessions == nullptr || token.empty()) {
-        return Error(404, "There are no automation steps to undo.");
-    }
-    SeqAutomationAgents& agents = sessions->Agents();
-    const SeqAutomationAgents::Agent* agent = agents.Find(token);
-    if (agent == nullptr || !agents.Attached()) {
-        return Error(404, "There are no automation steps to undo.");
-    }
     CommandExecutor& exec = Exec(host);
     UndoManager& undo = Seq(host).get_undo_mgr();
     if (exec.InBatch() || exec.InPreview() || exec.IsApplying() || exec.IsCapturing() || undo.IsReplaying()) {
         return Error(503, "xLights is busy (an edit is in progress); try again in a moment.");
     }
-    const std::string client = agent->client;
     nlohmann::json done = nlohmann::json::array();
     SeqAutomationResult stop;
     bool stopped = false;
     while (count <= 0 || static_cast<int>(done.size()) < count) {
-        const uint64_t id = agents.NewestUndoable(token);
+        const uint64_t id = next();
         if (id == 0) {
             break;
         }
         const SeqAutomationAgents::Step* step = agents.FindStep(id);
         const std::string label = step != nullptr ? step->label : std::string();
-        if (SeqAutomationAgents::Conflict c = agents.ConflictFor(id); c.any) {
+        if (SeqAutomationAgents::Conflict c = agents.ConflictFor(id, clientWide); c.any) {
             stop = Refused("'" + label + "' was not undone: " + (c.by.empty() ? std::string("it has been changed since (by the user or a collaborator)") : c.by + " has changed it since") +
                            ". Undo stops there, so nothing they did is lost.");
             stop.body["changedSince"] = c.by.empty() ? std::string("user") : c.by;
@@ -173,6 +166,42 @@ SeqAutomationResult UndoAgentSteps(ISeqAutomationHost& host, const std::string& 
         }
     }
     return Ok(body);
+}
+
+} // namespace
+
+SeqAutomationResult UndoAgentSteps(ISeqAutomationHost& host, const std::string& token, int count) {
+    using namespace SeqAuto;
+    if (!host.HasOpenSequence()) {
+        return Error(503, "No sequence is open.");
+    }
+    SeqAutomationSessions* sessions = host.Sessions();
+    if (sessions == nullptr || token.empty()) {
+        return Error(404, "There are no automation steps to undo.");
+    }
+    SeqAutomationAgents& agents = sessions->Agents();
+    const SeqAutomationAgents::Agent* agent = agents.Find(token);
+    if (agent == nullptr || !agents.Attached()) {
+        return Error(404, "There are no automation steps to undo.");
+    }
+    return UndoSteps(host, agents, agent->client, count, [&]() { return agents.NewestUndoable(token); }, false);
+}
+
+SeqAutomationResult UndoClientSteps(ISeqAutomationHost& host, const std::string& client, int count) {
+    using namespace SeqAuto;
+    if (!host.HasOpenSequence()) {
+        return Error(503, "No sequence is open.");
+    }
+    SeqAutomationSessions* sessions = host.Sessions();
+    if (sessions == nullptr || client.empty() || !sessions->Agents().Attached()) {
+        return Error(404, "There are no automation steps to undo.");
+    }
+    SeqAutomationAgents& agents = sessions->Agents();
+    const bool known = std::any_of(agents.All().begin(), agents.All().end(), [&](const SeqAutomationAgents::Agent& a) { return a.client == client && !a.closed; });
+    if (!known) {
+        return Error(404, "There are no automation steps to undo.");
+    }
+    return UndoSteps(host, agents, client, count, [&]() { return agents.NewestUndoableOfClient(client); }, true);
 }
 
 namespace SeqAuto {

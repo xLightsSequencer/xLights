@@ -335,6 +335,9 @@ class UDController
     std::list<Model*> _noConnectionModels;
     OutputManager* _outputManager = nullptr;
     ModelManager* _modelManager = nullptr;
+    // The ports above hold raw Model* taken at the last Rescan; they are only
+    // valid while the ModelManager is still at this generation.
+    unsigned int _modelGeneration = 0;
     #pragma endregion
 
     #pragma region Private Functions
@@ -351,6 +354,9 @@ class UDController
     UDController(Controller* controller, OutputManager* om, ModelManager* mm, bool eliminateOverlaps);
 	~UDController();
     void Rescan(bool eliminateOverlaps);
+    // False once any model has been added, replaced or deleted since the last
+    // Rescan, so the Model* held by the ports may be freed: Rescan before use.
+    [[nodiscard]] bool IsCurrent() const;
     #pragma endregion
 
     #pragma region Port Handling

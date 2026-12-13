@@ -968,6 +968,21 @@ int progress_callback(void *clientp,
 }
 
 
+// FPP may answer a chunk with an error before it has read the whole body. The rest of
+// the body is then still pending on the connection, and the next request sent on it would
+// be stored as part of this chunk. Aborting the transfer on an error status makes libcurl
+// close the connection instead of returning it to the pool.
+static size_t v7HeaderCallback(char *buffer, size_t size, size_t nitems, void *) {
+    size_t len = size * nitems;
+    if (len > 5 && strncmp(buffer, "HTTP/", 5) == 0) {
+        const char *sp = static_cast<const char *>(memchr(buffer, ' ', len));
+        if (sp && strtol(sp + 1, nullptr, 10) >= 300) {
+            return 0;
+        }
+    }
+    return len;
+}
+
 void prepareCurlForMulti(V7ProgressStruct *ps) {
     auto logger = spdlog::get("curl");
 
@@ -977,13 +992,14 @@ void prepareCurlForMulti(V7ProgressStruct *ps) {
 
     //if we cannot upload a single chunk in 3 minutes, we have serious issues
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 1000*3*60);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, v7HeaderCallback);
 
     struct curl_slist *headers = nullptr;
     headers = curl_slist_append(headers, "Content-Type: application/offset+octet-stream");
     headers = curl_slist_append(headers, "X-Requested-With: FPPConnect");
     headers = curl_slist_append(headers, "Expect:");
     headers = curl_slist_append(headers, "Connection: keep-alive");
-    
+
     std::string offsetHeader = "Upload-Offset: " + std::to_string(ps->offset);
     headers = curl_slist_append(headers, offsetHeader.c_str());
     headers = curl_slist_append(headers, ps->fileSizeHeader.c_str());
@@ -1192,6 +1208,7 @@ bool FPP::CheckUploadMedia(const std::string &media, std::string &mediaBaseName)
     if (username != "") {
         CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
     }
+    // Own connection for the same reason as in PrefetchSequenceMeta.
     CurlManager::INSTANCE.addGet(fullUrl, [this, mfn, mediaBaseName, mediaFile](int rc, const std::string &resp) {
         bool doMediaUpload = true;
         std::error_code sizeEc;
@@ -1235,7 +1252,7 @@ bool FPP::CheckUploadMedia(const std::string &media, std::string &mediaBaseName)
                 uploadOrCopyFile(mediaBaseName, mediaFile, dir);
             }
         }
-    });
+    }, true);
         
     return cancelled;
 }
@@ -1303,11 +1320,14 @@ void FPP::PrefetchSequenceMeta(const std::string &seq) {
         CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
     }
     _prefetchedMetaName = baseName;
+    // Own connection: when the sequence isn't on the FPP yet, FPP's error answer has been
+    // seen to leave data on a kept-alive connection that the next upload chunk then read
+    // as its own response.
     CurlManager::INSTANCE.addGet(fullUrl, [this, fullUrl](int rc, const std::string &resp) {
         _prefetchedMetaRC = rc;
         _prefetchedMeta = resp;
         spdlog::info("FPPConnect GET {}  - Return: RC: {}", fullUrl, rc);
-    });
+    }, true);
 }
 
 bool FPP::PrepareUploadSequence(FSEQFile *file,

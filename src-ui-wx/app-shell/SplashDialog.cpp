@@ -15,6 +15,7 @@
 #include <wx/string.h>
 //*)
 
+#include <wx/control.h>
 #include <wx/dcclient.h>
 #include "xLightsVersion.h"
 #include "UtilFunctions.h"
@@ -63,6 +64,18 @@ SplashDialog::~SplashDialog()
 	//*)
 }
 
+void SplashDialog::SetStatus(const wxString& status)
+{
+    if (status == _status) {
+        return;
+    }
+    _status = status;
+    if (IsShown()) {
+        Refresh();
+        Update();
+    }
+}
+
 void SplashDialog::OnPaint(wxPaintEvent& event)
 {
     
@@ -86,4 +99,10 @@ void SplashDialog::OnPaint(wxPaintEvent& event)
     wxString fb = "www.xlights.org/facebook"; 
     dc.GetTextExtent(fb, &w, &h, &descent);
     dc.DrawText(fb, wxPoint(size.GetWidth() - w - FromDIP(10), size.GetHeight() - 10 - h));
+
+    if (!_status.empty()) {
+        int margin = FromDIP(10);
+        wxString status = wxControl::Ellipsize(_status, dc, wxELLIPSIZE_MIDDLE, size.GetWidth() - 2 * margin);
+        dc.DrawText(status, wxPoint(margin, size.GetHeight() - 10 - 2 * h - FromDIP(6)));
+    }
 }
