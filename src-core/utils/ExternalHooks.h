@@ -56,3 +56,17 @@ inline bool CoordinatedFileReplace(const std::string& path, const std::function<
 inline bool ReplaceFileKeepingAttributes(const std::string&, const std::string&, std::string& error) { error = "not supported"; return false; }
 
 #endif
+
+#include <string>
+#include <vector>
+
+// Starts downloading any of `paths` that are online-only cloud files (iCloud
+// Drive, Dropbox and other File Provider folders) and waits for them. Returns
+// false when a download stalls: it never starts within `startTimeoutMs`, it
+// reports an error, or it is still not local after `maxWaitMs`. Missing and
+// ordinary local files count as local.
+#if defined(__APPLE__)
+bool WaitForCloudDownloads(const std::vector<std::string>& paths, int startTimeoutMs, int maxWaitMs);
+#else
+inline bool WaitForCloudDownloads(const std::vector<std::string>&, int, int) { return true; }
+#endif
