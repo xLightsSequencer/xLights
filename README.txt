@@ -15,6 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  sequence now has one row per client instead of one per edit session, scrolls
                                  past three rows, and has Close to remove a finished client. Undo last / Undo
                                  all reach back across all of that client's sessions
+    -bug (dkulp)                 Importing a LOR sequence as a data layer crashed when the LOR file had more
+                                 channels than the show
     -bug (ryanbuzzanca)          Models on No Controller crept to ever higher start channels, until xLights ran out of
                                  memory, when another model had a string start channel relative to one of them (#7561)
     -bug (ryanbuzzanca)          Exported model GIFs and automation GIF clips could carry stray colors from
