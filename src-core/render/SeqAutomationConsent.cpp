@@ -330,6 +330,34 @@ bool SeqAutomationSessions::End(const std::string& token) {
     return true;
 }
 
+std::vector<SeqAutomationAgents::ClientRow> SeqAutomationSessions::AgentClients() {
+    return _agents->Clients([this](const std::string& token) { return _sessions.count(token) != 0; });
+}
+
+bool SeqAutomationSessions::EndAgentClient(const std::string& client) {
+    bool any = false;
+    for (auto it = _sessions.begin(); it != _sessions.end();) {
+        if (it->second.client == client) {
+            it = _sessions.erase(it);
+            any = true;
+        } else {
+            ++it;
+        }
+    }
+    if (any) Changed();
+    return any;
+}
+
+bool SeqAutomationSessions::CloseAgentClient(const std::string& client) {
+    for (const auto& a : _agents->All()) {
+        if (a.client == client && !a.closed && _sessions.count(a.token) != 0) {
+            return false;
+        }
+    }
+    _agents->Close(client);
+    return true;
+}
+
 void SeqAutomationSessions::EndAll() {
     bool changed = !_sessions.empty() || !_grants.empty();
     _sessions.clear();

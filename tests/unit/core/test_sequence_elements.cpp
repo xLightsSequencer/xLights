@@ -245,6 +245,36 @@ TEST_CASE("SequenceElements change count increases on edits", "[sequence][elemen
     CHECK(m->getChangeCount() > 0);
 }
 
+TEST_CASE("Removing submodel rows changes the sequence change count", "[sequence][elements]") {
+    // The Search panel keeps raw Effect* and only re-validates them when the
+    // change counts move; deleting a submodel in Layout frees that row's effects.
+    SeqFixture f;
+    auto* m = f.Model("A");
+    SubModelElement* arm = m->GetSubModel("Arm", true);
+    REQUIRE(arm != nullptr);
+    Add(arm->AddEffectLayer(), "On", 0, 100);
+    auto counts = [&] { return f.se.GetChangeCount() + f.se.GetMasterViewChangeCount(); };
+
+    SECTION("RemoveSubModel") {
+        unsigned before = counts();
+        m->RemoveSubModel("Nope");
+        CHECK(counts() == before);
+        m->RemoveSubModel("Arm");
+        CHECK(m->GetSubModelCount() == 0);
+        CHECK(counts() != before);
+    }
+    SECTION("RemoveAllSubModels, as the submodel dialog's reorder does before freeing dropped rows") {
+        unsigned before = counts();
+        m->RemoveAllSubModels();
+        CHECK(m->GetSubModelCount() == 0);
+        CHECK(counts() != before);
+        delete arm;
+        unsigned after = counts();
+        m->RemoveAllSubModels();
+        CHECK(counts() == after);
+    }
+}
+
 TEST_CASE("Element tracks dirty range of edits", "[sequence][elements]") {
     SeqFixture f;
     auto* m = f.Model("A");

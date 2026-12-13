@@ -488,11 +488,11 @@ TEST_CASE("GDTF conversion ignores channels beyond the total", "[models2][gdtf]"
     XmlSerialize::GdtfModelData data;
     data.totalChannels = 2;
     data.isMovingHead = true;
-    XmlSerialize::DMXChannelInfo far;
-    far.attribute = "Gobo1";
-    far.channelStart = 9;
-    far.channels = 1;
-    data.channels.push_back(far);
+    XmlSerialize::DMXChannelInfo beyond;
+    beyond.attribute = "Gobo1";
+    beyond.channelStart = 9;
+    beyond.channels = 1;
+    data.channels.push_back(beyond);
     XmlSerialize::DMXChannelInfo ok;
     ok.attribute = "Dimmer";
     ok.channelStart = 1;

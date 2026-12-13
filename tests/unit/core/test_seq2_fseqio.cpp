@@ -272,9 +272,9 @@ TEST_CASE("FSEQFileIO WriteModel writes only that model's channels", "[seq2][fse
     }
 
     SECTION("model outside the data or an empty window fails") {
-        Model* far = f.Line("Far", 2, 1001);
+        Model* farModel = f.Line("Far", 2, 1001);
         f.ctx.AllModels.RecalcStartChannels();
-        CHECK_FALSE(FSEQFileIO::WriteModel(td.File("far.fseq"), sd, far));
+        CHECK_FALSE(FSEQFileIO::WriteModel(td.File("far.fseq"), sd, farModel));
         CHECK_FALSE(FSEQFileIO::WriteModel(td.File("empty.fseq"), sd, a, 10, 10));
         CHECK_FALSE(FSEQFileIO::WriteModel(td.File("null.fseq"), sd, nullptr));
     }

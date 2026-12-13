@@ -187,6 +187,10 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
 // "changedSince", at a step someone else has changed the same thing after.
 // For the apps' "Claude is editing" panel, and undoAgentSteps.
 SeqAutomationResult UndoAgentSteps(ISeqAutomationHost& host, const std::string& token, int count);
+// The same for every session of `client` not taken off the list (the apps'
+// agent bars show one row per client, however many sessions it used). Its
+// own sessions' later changes don't count as someone else's.
+SeqAutomationResult UndoClientSteps(ISeqAutomationHost& host, const std::string& client, int count);
 // The agents and their steps, as getAgentActivity answers.
 nlohmann::json AgentActivityJson(ISeqAutomationHost& host);
 
