@@ -29,7 +29,7 @@
                         "rest",
                         "(off)"
                     ],
-                    "description": "A fixed mouth shape for the whole effect. Used when E_CHOICE_Faces_TimingTrack is empty."
+                    "description": "A fixed mouth shape for the whole effect. Send either this or E_CHOICE_Faces_TimingTrack, and leave the other key out rather than sending it empty."
                 },
                 {
                     "key": "E_CHOICE_Faces_TimingTrack",
@@ -38,7 +38,7 @@
                     "control": "choice",
                     "default": "",
                     "optionsSource": "lyricTimingTracks",
-                    "description": "A lyric timing track (phrases / words / phonemes) that drives lip sync. When set, it is used instead of E_CHOICE_Faces_Phoneme."
+                    "description": "A lyric timing track (phrases / words / phonemes) that drives lip sync. When set, it is used instead of E_CHOICE_Faces_Phoneme. Leave this key out when you use E_CHOICE_Faces_Phoneme."
                 }
             ]
         },

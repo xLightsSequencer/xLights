@@ -845,7 +845,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     splash.Show();
     splash.Update();
     wxYield();
-    _loadStatusHook = [&splash](const wxString& status) { splash.SetStatus(status); };
+    // Loading brings back a splash a startup prompt hid, but only once it starts,
+    // so the splash stays out of the way of the folder picker and its warnings.
+    _loadStatusHook = [&splash](const wxString& status) {
+        splash.SetStatus(status);
+        splash.Show();
+        splash.Update();
+    };
     struct ClearLoadStatusHook {
         std::function<void(const wxString&)>& hook;
         ~ClearLoadStatusHook() { hook = nullptr; }
@@ -2133,10 +2139,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
             wxExit();
             return;
         }
-        if (answer == CloudShowFolderAnswer::Wait) {
-            splash.Show();
-            splash.Update();
-        }
         // A folder picked instead of this one gets the same check before
         // PromptForShowDirectory's own FileExists waits on its files.
         bool quitRequested = false;
@@ -2148,8 +2150,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
                 quitRequested = true;
                 return PickedFolderAction::Abort;
             default:
-                splash.Show();
-                splash.Update();
                 return PickedFolderAction::Accept;
             }
         };
