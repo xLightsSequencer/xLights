@@ -383,8 +383,8 @@ TEST_CASE("describeEffect leaves out UI-only rows and lists every saved compound
 }
 
 TEST_CASE("describeEffect: State and Faces say to leave the unused source key out", "[automation][effectmeta]") {
-    // A key sent as "" is stored, and the desktop panel then picks the timing-track source for it
-    // when the effect is clicked, so clients are told to leave the unused one out.
+    // A key sent as "" is stored as an empty setting rather than dropped, so clients are told to
+    // leave the unused one out.
     AutoFixture f;
     for (const auto& [effect, keys] : std::vector<std::pair<std::string, std::vector<std::string>>>{
              { "State", { "E_CHOICE_State_State", "E_CHOICE_State_TimingTrack" } },

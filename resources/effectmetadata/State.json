@@ -37,7 +37,7 @@
                     "control": "choice",
                     "default": "",
                     "optionsSource": "timingTracks",
-                    "description": "A timing track whose mark labels name the states to show. When set, it is used instead of E_CHOICE_State_State. Leave this key out when you use E_CHOICE_State_State; an empty value can switch the effect to its Timing Track option when it is clicked in the desktop sequencer."
+                    "description": "A timing track whose mark labels name the states to show. When set, it is used instead of E_CHOICE_State_State. Leave this key out when you use E_CHOICE_State_State."
                 }
             ]
         },
