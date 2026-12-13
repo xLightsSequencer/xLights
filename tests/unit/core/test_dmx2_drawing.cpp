@@ -411,9 +411,9 @@ TEST_CASE("Moving head bar styles draw one bar per channel", "[dmx2]") {
         size_t first = v.size() - 10 * 6;
         auto barLen = [&](int ch) {
             const auto& r = v[first + (ch - 1) * 6];
-            const auto& far = v[first + (ch - 1) * 6 + 2];
+            const auto& tip = v[first + (ch - 1) * 6 + 2];
             REQUIRE(r.x == Approx(0.65f));
-            return far.x - r.x;
+            return tip.x - r.x;
         };
         CHECK(barLen(1) == Approx(0.8f));
         CHECK(barLen(2) == Approx(0.0f));
@@ -564,11 +564,11 @@ TEST_CASE("General DMX draws a bar per channel sized by its value", "[dmx2]") {
     for (int i = 0; i < 5; ++i) {
         INFO(i);
         const auto& a = v[(4 + i) * 6];
-        const auto& far = v[(4 + i) * 6 + 2];
+        const auto& tip = v[(4 + i) * 6 + 2];
         CHECK(a.x == Approx(-0.4f));
-        CHECK(far.x - a.x == Approx(vals[i] / 255.0f * 1.8f));
+        CHECK(tip.x - a.x == Approx(vals[i] / 255.0f * 1.8f));
         CHECK(a.y == Approx(0.825f - i * lineSize));
-        CHECK(far.y == Approx(0.825f - i * lineSize - lineSize * 0.8f));
+        CHECK(tip.y == Approx(0.825f - i * lineSize - lineSize * 0.8f));
     }
     CHECK(v[4 * 6].c.red == 255);
     CHECK(v[4 * 6].c.green == 0);

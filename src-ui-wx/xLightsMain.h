@@ -384,7 +384,7 @@ class xLightsFrame: public xlFrame, public xLightsShowContext, public UICallback
 {
 public:
 
-    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false);
+    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false);
     virtual ~xLightsFrame();
 
     static bool IsCheckSequenceOptionDisabledS(const std::string& option);
@@ -678,8 +678,8 @@ public:
     // live-layout session proposes it), and why the layout can't be changed now.
     bool ApplyAutomationLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why);
     std::string AutomationLayoutBusyReason();
-    // Takes back an automation client's newest steps (0: all); "" on success, else why not.
-    std::string AutomationUndoAgentSteps(const std::string& token, int count);
+    // Takes back an automation client's newest steps across its sessions (0: all); "" on success, else why not.
+    std::string AutomationUndoClientSteps(const std::string& client, int count);
     bool SaveLayoutForAutomation(std::string& why);
     void PushAutomationLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after);
 
@@ -1670,13 +1670,22 @@ public:
     std::map<int, wxString> _favoriteMenuPaths;
     void OnMRUSequence(wxCommandEvent& event);
     bool SetDir(const wxString& dirname, bool permanent);
+    // Set only while the startup splash is up, so show-folder loading can name its phase there.
+    std::function<void(const wxString&)> _loadStatusHook;
+    void ReportLoadStatus(const wxString& status) {
+        if (_loadStatusHook) {
+            _loadStatusHook(status);
+        }
+    }
     void SetBaseShowDir(const wxString& baseShowDir);
     void UpdateFromBaseShowFolder(bool prompt);
     bool CanPromoteToBaseShowFolder() const;
     void PromoteToBaseShowFolder(const std::vector<std::string>& controllers, const std::vector<std::string>& models, const std::vector<std::string>& objects);
     void UpdateRecentFilesList(bool reload);
     void AddToMRU(const std::string& filename);
-    bool PromptForShowDirectory(bool permanent, const std::string &defaultDir = "");
+    // What PromptForShowDirectory does with a folder after its pre-check runs.
+    enum class PickedFolderAction { Accept, PickAgain, Abort };
+    bool PromptForShowDirectory(bool permanent, const std::string &defaultDir = "", const std::function<PickedFolderAction(const wxString&)>& preCheck = nullptr);
     bool OfferDefaultShowDirectory(bool permanent);
     bool PromptForDirectorySelection(const std::string &msg, std::string &dir);
     bool SaveNetworksFile();

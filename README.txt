@@ -11,6 +11,24 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (ryanbuzzanca)          Deleting a submodel with effects in Layout, then using an old Search Effects
+                                 result (Select All or a result row), could crash xLights
+    -bug (ryanbuzzanca)          Select All in the Select Effects and Search Effects panels could freeze xLights for
+                                 minutes, or crash it, when the list held many effects (#7300)
+    -bug (ryanbuzzanca)          Clicking a State or Faces effect added over MCP could switch it to its timing
+                                 track option and leave the prop dark
+    -bug (derwin12)              FPP Connect on macOS could store a corrupt sequence on FPP when uploading a
+                                 sequence that wasn't on the FPP yet
+    -enh (dkulp)                 The bar above the sequencer that shows AI assistants and scripts editing the
+                                 sequence now has one row per client instead of one per edit session, scrolls
+                                 past three rows, and has Close to remove a finished client. Undo last / Undo
+                                 all reach back across all of that client's sessions
+    -bug (dkulp)                 The controller Visualise dialog could crash when hovering over a port or model
+                                 after models were added, replaced or deleted while it was open
+    -bug (dkulp)                 Importing a LOR sequence as a data layer crashed when the LOR file had more
+                                 channels than the show
+    -bug (ryanbuzzanca)          Models on No Controller crept to ever higher start channels, until xLights ran out of
+                                 memory, when another model had a string start channel relative to one of them (#7561)
     -bug (ryanbuzzanca)          Exported model GIFs and automation GIF clips could carry stray colors from
                                  leftover memory in frames with few colors, and the same export could
                                  differ from run to run
@@ -71,6 +89,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  at the wrong speed and could crash on 5.1 / multichannel audio
     -bug (ryanbuzzanca)          VU Meter, Music value curves and other audio-driven effects got invalid
                                  audio levels from a silent (or very quiet) audio track
+    -enh (ryanbuzzanca)          Faster rendering of a layer blur of 2 (and small blurs on small buffers) on
+                                 effects that render on the CPU, such as Fire on a whole-house group
     -bug (ryanbuzzanca)          After Frame Sync was turned on and then off, DDP output no longer marked frames
                                  for display until xLights was restarted, so some DDP controllers stopped updating
     -bug (dkulp)                 With Frame Sync on, DDP controllers on another subnet or network interface never got

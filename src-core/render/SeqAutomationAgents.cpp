@@ -11,6 +11,7 @@
 #include "SeqAutomationAgents.h"
 
 #include <algorithm>
+#include <cstdint>
 
 #include "SequenceCommands.h"
 #include "SequenceElements.h"
@@ -92,7 +93,9 @@ SeqAutomationAgents::Scope::Scope(SeqAutomationAgents& agents, const std::string
         n.token = token;
         n.client = client;
         n.purpose = purpose;
-        n.colour = Collab::ParticipantColour(kAgentColourBase + _agents._nextColour++);
+        // A client's later sessions keep its colour: the apps show it as one row.
+        const auto same = std::find_if(_agents._agents.begin(), _agents._agents.end(), [&](const Agent& a) { return a.client == client; });
+        n.colour = same != _agents._agents.end() ? same->colour : Collab::ParticipantColour(kAgentColourBase + _agents._nextColour++);
         n.lastActivityMS = nowMS;
         _agents._agents.push_back(std::move(n));
         _agents.Changed();
@@ -200,6 +203,7 @@ void SeqAutomationAgents::OnCommandApplied(const SequenceCommand& applied, const
     agent->focusStartMS = s.startMS;
     agent->focusEndMS = s.endMS;
     agent->lastActivityMS = _currentNowMS;
+    agent->closed = false;
     agent->steps.push_back(std::move(s));
     _pending.push_back(id);
 
@@ -309,21 +313,94 @@ uint64_t SeqAutomationAgents::NewestUndoable(const std::string& token) const {
     return 0;
 }
 
-SeqAutomationAgents::Conflict SeqAutomationAgents::ConflictFor(uint64_t stepId) const {
+uint64_t SeqAutomationAgents::NewestUndoableOfClient(const std::string& client) const {
+    uint64_t newest = 0;
+    for (const Agent& a : _agents) {
+        if (a.closed || a.client != client) {
+            continue;
+        }
+        for (auto it = a.steps.rbegin(); it != a.steps.rend(); ++it) {
+            if (!it->undone) {
+                newest = std::max(newest, it->id);
+                break;
+            }
+        }
+    }
+    return newest;
+}
+
+std::vector<SeqAutomationAgents::ClientRow> SeqAutomationAgents::Clients(const std::function<bool(const std::string&)>& isLive) const {
+    std::vector<ClientRow> rows;
+    std::vector<int64_t> newest; // per row: the activity time its message came from
+    std::vector<bool> fromLive;
+    for (const Agent& a : _agents) {
+        if (a.closed) {
+            continue;
+        }
+        const bool live = isLive && isLive(a.token);
+        if (!live && a.steps.empty()) {
+            continue;
+        }
+        auto it = std::find_if(rows.begin(), rows.end(), [&](const ClientRow& r) { return r.client == a.client; });
+        size_t i = it - rows.begin();
+        if (it == rows.end()) {
+            ClientRow r;
+            r.client = a.client;
+            rows.push_back(std::move(r));
+            newest.push_back(INT64_MIN);
+            fromLive.push_back(false);
+        }
+        ClientRow& r = rows[i];
+        r.live = r.live || live;
+        r.steps.insert(r.steps.end(), a.steps.begin(), a.steps.end());
+        // The message is the newest live session's, else the newest one's.
+        if ((live && !fromLive[i]) || (live == fromLive[i] && a.lastActivityMS >= newest[i])) {
+            r.message = a.message.empty() ? a.purpose : a.message;
+            r.colour = a.colour;
+            newest[i] = a.lastActivityMS;
+            fromLive[i] = live;
+        }
+    }
+    for (ClientRow& r : rows) {
+        std::sort(r.steps.begin(), r.steps.end(), [](const Step& x, const Step& y) { return x.id < y.id; });
+    }
+    return rows;
+}
+
+void SeqAutomationAgents::Close(const std::string& client) {
+    bool any = false;
+    for (Agent& a : _agents) {
+        if (a.client == client && !a.closed) {
+            a.closed = true;
+            any = true;
+        }
+    }
+    if (any) {
+        Changed();
+    }
+}
+
+SeqAutomationAgents::Conflict SeqAutomationAgents::ConflictFor(uint64_t stepId, bool clientWide) const {
     Conflict c;
     auto r = _records.find(stepId);
     if (r == _records.end() || _seq == nullptr) {
         return c;
     }
+    const Agent* owner = Find(r->second.token);
     for (const std::string& item : Collab::ConflictItems(*_seq, *r->second.inverse)) {
         auto t = _touch.find(item);
-        if (t != _touch.end() && t->second.stamp > r->second.stamp && t->second.author != r->second.token) {
-            c.any = true;
-            if (const Agent* other = Find(t->second.author)) {
-                c.by = other->client;
-            }
-            return c;
+        if (t == _touch.end() || t->second.stamp <= r->second.stamp || t->second.author == r->second.token) {
+            continue;
         }
+        const Agent* other = t->second.author.empty() ? nullptr : Find(t->second.author);
+        if (clientWide && owner != nullptr && other != nullptr && !other->closed && other->client == owner->client) {
+            continue;
+        }
+        c.any = true;
+        if (other != nullptr) {
+            c.by = other->client;
+        }
+        return c;
     }
     return c;
 }
