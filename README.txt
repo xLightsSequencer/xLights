@@ -11,6 +11,9 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS, when the
+                                 show folder's files have not downloaded from iCloud Drive, Dropbox or another
+                                 sync app, startup offers Wait / Choose a Different Show Folder / Quit
     -bug (ryanbuzzanca)          Deleting a submodel with effects in Layout, then using an old Search Effects
                                  result (Select All or a result row), could crash xLights
     -bug (ryanbuzzanca)          Select All in the Select Effects and Search Effects panels could freeze xLights for
@@ -212,6 +215,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Text effect: accented and other non-ASCII letters (Ñ, É, ¿, €...) and emoji
                                  (skin tones, flags...) drew as "�" or in pieces with two or more palette
                                  colours or with vertical text
+    -bug (ryanbuzzanca)          AI assistants could add view objects with names the layout editor wouldn't
+                                 allow (/ , : @ or leading spaces); addViewObject now refuses them like addModel
 
 2026.22  December 8, 2026
 
