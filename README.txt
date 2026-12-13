@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (ryanbuzzanca)          Select All in the Select Effects and Search Effects panels could freeze xLights for
+                                 minutes, or crash it, when the list held many effects (#7300)
     -bug (ryanbuzzanca)          Clicking a State or Faces effect added over MCP could switch it to its timing
                                  track option and leave the prop dark
     -bug (derwin12)              FPP Connect on macOS could store a corrupt sequence on FPP when uploading a
