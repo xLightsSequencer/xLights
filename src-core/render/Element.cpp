@@ -569,7 +569,13 @@ ModelElement::~ModelElement()
 // remove but dont delete all submodels ... used for submodel reordering
 void ModelElement::RemoveAllSubModels()
 {
+    if (mSubModels.empty()) {
+        return;
+    }
     mSubModels.clear();
+    // Callers usually free some of these rows (and their effects) next, so
+    // anything caching Effect* until the change count moves has to see it.
+    IncrementChangeCount(-1, -1);
 }
 
 void ModelElement::CleanupAfterRender() {
@@ -910,6 +916,7 @@ void ModelElement::RemoveSubModel(const std::string &name) {
         if (name == (*a)->GetName()) {
             delete *a;
             mSubModels.erase(a);
+            IncrementChangeCount(-1, -1);
             break;
         }
     }

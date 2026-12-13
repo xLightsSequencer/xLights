@@ -61,10 +61,12 @@ public:
     void addCURL(const std::string& furl, CURL* curl, std::function<void(CURL*)>&& callback, bool autoCleanCurl = true);
 
     // Asynchronous methods for string content
+    // ownConnection: open a new connection for this request and close it afterwards.
     void add(const std::string& furl, const std::string& method, const std::string& data,
              const std::list<std::string>& extraHeaders,
-             std::function<void(int rc, const std::string& resp)>&& callback);
-    void addGet(const std::string& furl, std::function<void(int rc, const std::string& resp)>&& callback);
+             std::function<void(int rc, const std::string& resp)>&& callback,
+             bool ownConnection = false);
+    void addGet(const std::string& furl, std::function<void(int rc, const std::string& resp)>&& callback, bool ownConnection = false);
     void addPost(const std::string& furl, const std::string& data, const std::string& contentType, std::function<void(int rc, const std::string& resp)>&& callback);
     void addPut(const std::string& furl, const std::string& data, const std::string& contentType, std::function<void(int rc, const std::string& resp)>&& callback);
 
