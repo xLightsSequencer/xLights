@@ -1,5 +1,8 @@
 #include "test_seq_automation_common.h"
 
+#include <algorithm>
+#include <cctype>
+
 #include "effects/EffectManager.h"
 #include "effects/EffectMetadataKeys.h"
 #include "effects/RenderableEffect.h"
@@ -377,6 +380,26 @@ TEST_CASE("describeEffect leaves out UI-only rows and lists every saved compound
     // the shared panels' "UI-only" reset rows and the roto-zoom preset menu
     json bu = Describe(f, "Buffer");
     CHECK(bu["settings"].dump().find("RotoZoomPreset") == std::string::npos);
+}
+
+TEST_CASE("describeEffect: State and Faces say to leave the unused source key out", "[automation][effectmeta]") {
+    // A key sent as "" is stored as an empty setting rather than dropped, so clients are told to
+    // leave the unused one out.
+    AutoFixture f;
+    for (const auto& [effect, keys] : std::vector<std::pair<std::string, std::vector<std::string>>>{
+             { "State", { "E_CHOICE_State_State", "E_CHOICE_State_TimingTrack" } },
+             { "Faces", { "E_CHOICE_Faces_Phoneme", "E_CHOICE_Faces_TimingTrack" } } }) {
+        json d = Describe(f, effect);
+        for (const auto& k : keys) {
+            INFO(k);
+            const json* s = FindSetting(d, k);
+            REQUIRE(s != nullptr);
+            std::string desc = s->value("description", std::string());
+            std::transform(desc.begin(), desc.end(), desc.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+            CHECK(desc.find("leave") != std::string::npos);
+            CHECK(desc.find("key out") != std::string::npos);
+        }
+    }
 }
 
 TEST_CASE("describeEffect: bad names and rows", "[automation][effectmeta]") {
