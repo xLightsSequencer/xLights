@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (ryanbuzzanca)          Restore Backup no longer offers an autosave made before the restore, which
+                                 replaced the restored files with the older unsaved changes (#7390)
     -enh (dkulp)                 The bar above the sequencer that shows AI assistants and scripts editing the
                                  sequence now has one row per client instead of one per edit session, scrolls
                                  past three rows, and has Close to remove a finished client. Undo last / Undo

@@ -9696,11 +9696,18 @@ void xLightsFrame::OnMenuItemRestoreBackupSelected(wxCommandEvent& event)
                 }
                 continue;
             }
-            bool success = wxCopyFile(restoreFolder + GetPathSeparator() + file,
-                                      showDirectory + GetPathSeparator() + file);
+            const wxString target = showDirectory + GetPathSeparator() + file;
+            bool success = wxCopyFile(restoreFolder + GetPathSeparator() + file, target);
             if (!success) {
                 errors += "Unable to copy file \"" + file + "\"\n";
+                continue;
             }
+            if (file == XLIGHTS_PRESETS_FILE) {
+                // Otherwise the reload asks to save the old in-memory presets over the restored file.
+                UnsavedPresetChanges = false;
+            }
+            // An autosave made before the restore would be offered back over the restored file.
+            ShowAutosave::RetireAutosavesOf(showDirectory, target.ToStdString());
         }
 
         if (!errors.empty()) {
