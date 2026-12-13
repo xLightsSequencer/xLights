@@ -1422,9 +1422,10 @@ bool ModelManager::ReworkStartChannel() const
     std::list<std::string> modelsToSet;
     {
         std::lock_guard<std::recursive_mutex> lock(_modelMutex);
+        std::map<std::string, bool> known;
+        std::unordered_set<std::string> walking;
         for (auto itm : models) {
-            std::list<std::string> visited;
-            if (ModelHasNoDependencyOnNoController(itm.second, visited) || itm.second->GetControllerName() == NO_CONTROLLER) {
+            if (ModelHasNoDependencyOnNoController(itm.second, known, walking) || itm.second->GetControllerName() == NO_CONTROLLER) {
                 if (itm.second->GetControllerName() != NO_CONTROLLER) {
                     lastChannel = std::max(lastChannel, itm.second->GetLastChannel() + 1);
                 } else {
@@ -1460,28 +1461,52 @@ bool ModelManager::ReworkStartChannel() const
     return outputsChanged;
 }
 
-bool ModelManager::ModelHasNoDependencyOnNoController(Model* m, std::list<std::string>& visited) const
+// known caches each model's answer for the pass, so a model many strings refer to
+// is walked once. walking holds the models on the current walk; meeting one again
+// is a reference loop, which counts as a dependency (as does any model reaching it).
+bool ModelManager::ModelHasNoDependencyOnNoController(Model* m, std::map<std::string, bool>& known, std::unordered_set<std::string>& walking) const
 {
-    if (std::find(visited.begin(), visited.end(), m->GetName()) != visited.end())
+    const std::string name = m->GetName();
+    if (auto it = known.find(name); it != known.end())
+        return it->second;
+    if (!walking.insert(name).second)
         return false;
 
-    visited.push_back(m->GetName());
+    // A string start channel counts too: if one sits relative to a No Controller
+    // model, counting this model's channels would place that model after itself,
+    // pushing it further out on every pass.
+    auto dependsOnNoController = [&](const std::string& start) {
+        std::string sc = Trim(start);
+        // The same prefixes Model::GetNumberFromChannelString resolves.
+        if (sc.empty() || (sc[0] != '>' && sc[0] != '@' && sc[0] != '<'))
+            return false;
+        Model* mm = GetModel(BeforeFirst(sc.substr(1), ':'));
+        if (mm == nullptr)
+            return false;
+        // A submodel's channels are its parent's, and it carries no controller of its own.
+        if (mm->GetDisplayAs() == DisplayAsType::SubModel)
+            mm = static_cast<SubModel*>(mm)->GetParent();
+        // A string placed on its own model follows the main start channel, checked separately.
+        if (mm == m)
+            return false;
+        if (mm->GetControllerName() == NO_CONTROLLER)
+            return true;
+        return !ModelHasNoDependencyOnNoController(mm, known, walking);
+    };
 
-    if (!m->CouldComputeStartChannel) // this should stop this looping forever due to chain loops
-        return false;
-
-    std::string sc = m->ModelStartChannel;
-    if (sc != "" && (sc[0] == '>' || sc[0] == '@')) {
-        std::string dependson = BeforeFirst(sc.substr(1), ':');
-        Model* mm = GetModel(dependson);
-        if (mm != nullptr) {
-            if (mm->GetControllerName() == NO_CONTROLLER)
-                return false;
-            return ModelHasNoDependencyOnNoController(mm, visited);
+    bool independent = m->CouldComputeStartChannel && !dependsOnNoController(m->ModelStartChannel);
+    if (independent && m->HasIndividualStartChannels()) {
+        for (size_t i = 0; i < m->IndivStartChannelCount(); ++i) {
+            if (dependsOnNoController(m->GetIndividualStartChannel(i))) {
+                independent = false;
+                break;
+            }
         }
     }
 
-    return true;
+    walking.erase(name);
+    known[name] = independent;
+    return independent;
 }
 
 bool ModelManager::LoadGroups(pugi::xml_node groupNode, int previewW, int previewH)
