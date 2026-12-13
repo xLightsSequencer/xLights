@@ -253,7 +253,7 @@ void xLightsFrame::RenderRange(RenderCommandEvent& evt)
     }
     if (evt.model == "") {
         if ((evt.start != -1) && (evt.end != -1)) {
-            RenderTimeSlice(evt.start, evt.end, evt.clear);
+            RenderTimeSlice(evt.start, evt.end);
         } else {
             if (!_suspendRender)
                 _renderEngine->RenderDirtyModels(_sequenceElements, _seqData, _suspendRender, modelsChangeCount);
@@ -483,7 +483,7 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& callback)
 // RenderTimeSlice — renders a time range with full UI state management
 // ---------------------------------------------------------------------------
 
-void xLightsFrame::RenderTimeSlice(int startms, int endms, bool clear)
+void xLightsFrame::RenderTimeSlice(int startms, int endms)
 {
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     spdlog::debug("Render tree built for time slice {}ms-{}ms. {} entries.",
@@ -517,8 +517,11 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms, bool clear)
     _appProgress->Reset();
 
     auto sw = std::chrono::steady_clock::now();
+    // Never clear: like Render All, the effects render over the data layers
+    // RenderIseqData loaded, and rows without effects aren't re-rendered, so a
+    // clear would leave the data-layer channels in this slice black.
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, startframe, endframe,
-           std::make_unique<WxRenderProgressSink>(this), clear,
+           std::make_unique<WxRenderProgressSink>(this), false,
            [this, sw](bool /*aborted*/) {
                spdlog::info("   Effects done.");
                ProgressBar->SetValue(100);

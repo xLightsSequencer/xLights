@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
@@ -105,6 +106,54 @@ TEST_CASE("Partial render with clear only rewrites its frame range", "[render2][
             CHECK(show.result.rgb(f, 0) == Rgb{ 0x11, 0x11, 0x11 });
             CHECK(show.result.rgb(f, 2) == Rgb{ 0x11, 0x11, 0x11 });
         }
+    }
+}
+
+TEST_CASE("Full render with clear zeroes channels no model writes", "[render2][engine]") {
+    // A on channels 1-6, B on 10-15: 7-9 belong to no model, so only the clear
+    // can change them.
+    ShowSpec spec;
+    spec.models = SingleLine("A", 1, 2) + SingleLine("B", 10, 2);
+    spec.modelElements = { "A", "B" };
+    spec.effects.push_back(Eff("A", 0, "On", 0, 1000, Pal("#FF0000")));
+    spec.effects.push_back(Eff("B", 0, "On", 0, 1000, Pal("#00FF00")));
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    REQUIRE(sd.NumChannels() >= 15);
+    FillAll(sd, 0x11);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, (int)sd.NumFrames() - 1, nullptr, true,
+                [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    show.Capture();
+    for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+        INFO("frame " << f);
+        CHECK(show.result.rgb(f, 0) == kRed);
+        CHECK(show.result.rgb(f, 2) == kBlack);
+        CHECK(show.result.rgb(f, 3) == kGreen);
+    }
+}
+
+TEST_CASE("Full re-render with clear drops output from an effect that was shortened", "[render2][engine]") {
+    // The iPad's RenderAll re-renders the whole sequence with clear=true into
+    // the data the previous render filled.
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    for (unsigned f = 0; f < 20; ++f) REQUIRE(show.result.rgb(f, 0) == kRed);
+    FirstEffect(*show.ctx, "A")->SetEndTimeMS(500);
+    auto& sd = show.ctx->_seqData;
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, (int)sd.NumFrames() - 1, nullptr, true,
+                [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    show.Capture();
+    for (unsigned f = 0; f < 20; ++f) {
+        INFO("frame " << f);
+        CHECK(show.result.rgb(f, 0) == (f < 10 ? kRed : kBlack));
+        CHECK(show.result.rgb(f, 2) == kGreen);
     }
 }
 
@@ -561,4 +610,121 @@ TEST_CASE("A skipped output lands the row's pending GPU work on its own frame", 
 
     CHECK(gpu.landed);
     CHECK(gpu.landedOnItsOwnPixels);
+}
+
+namespace {
+
+// Holds the render memory governor at `mb` for the scope. Setting
+// XL_RENDER_MEM_LIMIT_MB instead does nothing once an earlier test has rendered.
+struct MemoryLimitOverride {
+    explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
+    ~MemoryLimitOverride() { RenderEngine::SetMemoryLimitOverrideMB(-1); }
+    MemoryLimitOverride(const MemoryLimitOverride&) = delete;
+    MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
+};
+
+// With `downstream` set, holds row "U" inside its blur on frame `holdFrame`
+// until row "G" (`downstream`) has produced that frame, then takes G's render
+// lock so G, once it has suspended at the upstream gate, can't resume.  U
+// renders on and releases the lock on `releaseFrame`, so G resumes on a frame
+// it already produced with upstream several frames ahead - the state a busy
+// job pool leaves a row in.  Every GPU stage stays on the CPU either way.
+class HoldUpstreamGPU : public GPURenderUtils {
+public:
+    ModelElement* downstream = nullptr;
+    int holdFrame = 0;
+    int releaseFrame = 0;
+    std::mutex lock;
+    std::condition_variable produced;
+    bool downstreamProduced = false;
+    bool downstreamLocked = false;
+    bool downstreamReleased = false;
+
+protected:
+    bool enabled() override { return true; }
+    void enable(bool) override {}
+    void doCleanUp(PixelBufferClass*) override {}
+    void doCleanUp(RenderBuffer*) override {}
+    void doSetupRenderBuffer(PixelBufferClass*, RenderBuffer*, int) override {}
+    void doCommitRenderBuffer(RenderBuffer*) override {}
+    bool doBlur(RenderBuffer* rb, int) override {
+        if (downstream == nullptr) {
+            return false;
+        }
+        if (rb->GetModelName() == "G" && rb->curPeriod == holdFrame) {
+            std::unique_lock<std::mutex> l(lock);
+            downstreamProduced = true;
+            produced.notify_all();
+        } else if (rb->GetModelName() == "U" && rb->curPeriod == holdFrame && !downstreamLocked) {
+            {
+                std::unique_lock<std::mutex> l(lock);
+                produced.wait_for(l, std::chrono::seconds(10), [this] { return downstreamProduced; });
+            }
+            // Blocks until G's slice ends, i.e. G has suspended waiting for this frame.
+            downstream->GetRenderLock().lock();
+            downstreamLocked = true;
+        } else if (rb->GetModelName() == "U" && rb->curPeriod == releaseFrame && downstreamLocked && !downstreamReleased) {
+            downstreamReleased = true;
+            downstream->GetRenderLock().unlock();
+        }
+        return false;
+    }
+    void doWaitForRenderCompletion(RenderBuffer*) override {}
+    bool doHasPendingGPUWork(RenderBuffer*) override { return false; }
+    bool doRotoZoom(RenderBuffer*, RotoZoomSettings&) override { return false; }
+    bool doTransitions(PixelBufferClass*, int, RenderBuffer*) override { return false; }
+    bool doBlendLayers(PixelBufferClass*, int, const std::vector<bool>&, int, bool) override { return false; }
+    void setPrioritizeGraphics(bool) override {}
+};
+
+} // namespace
+
+TEST_CASE("A frame produced before an upstream wait is not produced again by a parallel window", "[render2][engine][gpu-fake]") {
+    // Throttle frame-parallel windows to one frame each, as under memory
+    // pressure; a 600x600 group buffer is well over the 1 MB a slot must cost.
+    MemoryLimitOverride memoryLimit(1);
+    const int twinkleStart = 10;                     // 500 ms at 50 ms frames
+    const unsigned firstUnsharedChannel = 8 * 8 * 3; // U covers the first 192 channels of M
+    ShowSpec s;
+    s.models = Matrix("U", 1, 8, 8) + Matrix("M", 1, 600, 600);
+    s.groups = R"(<modelGroup name="G" models="M"/>)";
+    s.modelElements = { "U", "G" };
+    s.effects.push_back(Eff("U", 0, "On", 0, 1000, Pal("#FF0000"), "B_SLIDER_Blur=4"));
+    // A short effect opens G's first window, which applies the throttle; G
+    // then runs through idle frames to Twinkle, a Snapshottable effect.
+    s.effects.push_back(Eff("G", 0, "On", 0, 150, Pal("#0000FF")));
+    s.effects.push_back(Eff("G", 0, "Twinkle", 500, 1000, Pal("#00FF00"), "B_SLIDER_Blur=4,E_SLIDER_Twinkle_Count=50,E_SLIDER_Twinkle_Steps=20"));
+    RestoreGPU restore;
+    HoldUpstreamGPU gpu;
+
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const std::vector<std::vector<uint8_t>> expected = show.result.data;
+    REQUIRE(expected.size() == 20);
+    size_t lit = 0;
+    for (unsigned c = firstUnsharedChannel; c < expected[15].size(); ++c) {
+        lit += expected[15][c] != 0;
+    }
+    REQUIRE(lit > 0);
+
+    // RenderAndWait clears seqData first; G's model-blending preload must not
+    // read the reference render's output.
+    gpu.downstream = dynamic_cast<ModelElement*>(show.ctx->_sequenceElements.GetElement("G"));
+    REQUIRE(gpu.downstream != nullptr);
+    gpu.holdFrame = twinkleStart;
+    gpu.releaseFrame = twinkleStart + 5;
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    show.Capture();
+    REQUIRE(gpu.downstreamProduced);
+    REQUIRE(gpu.downstreamLocked);
+    REQUIRE(gpu.downstreamReleased);
+
+    int differingFrames = 0;
+    for (size_t f = twinkleStart; f < expected.size(); ++f) {
+        if (!std::equal(show.result.data[f].begin() + firstUnsharedChannel, show.result.data[f].end(),
+                        expected[f].begin() + firstUnsharedChannel)) {
+            ++differingFrames;
+        }
+    }
+    CHECK(differingFrames == 0);
 }
