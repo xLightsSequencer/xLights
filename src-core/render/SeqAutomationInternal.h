@@ -217,6 +217,10 @@ pugi::xml_node LayoutSection(pugi::xml_node root, LayoutKind kind);
 // The record named `name` (a model, group or view object; only `*kind` when
 // given). Sets `found` to its kind.
 pugi::xml_node FindLayoutRecord(pugi::xml_node root, const std::string& name, const std::optional<LayoutKind>& kind, LayoutKind& found);
+// Model, group and view object names (SeqAutomationLayoutModels.cpp): false,
+// with the reason in `why`, for an empty name or one the layout editors would
+// change.
+bool ValidLayoutName(const std::string& name, std::string& why);
 // Builds a model or group from a record without adding it (nullptr when the
 // record doesn't make one). The caller deletes it.
 Model* ScratchModel(ISeqAutomationHost& host, pugi::xml_node record);
