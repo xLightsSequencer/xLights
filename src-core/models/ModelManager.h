@@ -17,6 +17,7 @@
 #include <vector>
 #include <mutex>
 #include <atomic>
+#include <functional>
 
 #include "ObjectManager.h"
 #include "ModelSetManager.h"
@@ -143,6 +144,25 @@ class ModelManager : public ObjectManager
         void SetUsedRuler() { _usedRuler = true; }
         bool UsedRuler() const { return _usedRuler; }
 
+        // A model file being imported can carry names with characters a name
+        // can't have (vendor files, hand edits). The import cleans each one with
+        // Model::SafeModelName and notes the change here; the caller clears the
+        // list before the import and shows ImportedNameChangesMessage() after it.
+        struct ImportedNameChange {
+            std::string kind;
+            std::string from;
+            std::string to;
+        };
+        // `name` cleaned, noting the change when characters were removed. A name
+        // with nothing left becomes `kind`; `taken` says when the cleaned name
+        // would clash with one already there, and the result gets -2, -3...
+        std::string CleanImportedName(const std::string& kind, const std::string& name, bool allowAt,
+                                      const std::function<bool(const std::string&)>& taken = nullptr) const;
+        const std::vector<ImportedNameChange>& GetImportedNameChanges() const { return _importedNameChanges; }
+        void ClearImportedNameChanges() const { _importedNameChanges.clear(); }
+        // Empty when nothing was changed.
+        std::string ImportedNameChangesMessage() const;
+
         std::map<std::string, Model *> GetModels() const { return models; }
 
         // Bumped on every structural mutation (add / replace / delete /
@@ -210,6 +230,7 @@ class ModelManager : public ObjectManager
     std::atomic<bool> _modelsLoading;
     mutable std::atomic<unsigned int> _modelGeneration{ 0 };
     mutable std::string lastGeneratedModelName = "";
+    mutable std::vector<ImportedNameChange> _importedNameChanges;
     std::vector<Model*> _parkedModels;
     mutable std::mutex _parkedModelMutex;
     // Set by the destructor: nothing can be rendering any more, and the

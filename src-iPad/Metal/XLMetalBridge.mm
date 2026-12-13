@@ -2893,10 +2893,12 @@ public:
                                              viewSize:(CGSize)viewSize
                                     targetLayoutGroup:(nullable NSString*)targetLayoutGroup
                                           forDocument:(XLSequenceDocument*)doc {
+    _lastImportNameChangesMessage = nil;
     if ([doc refusesLayoutEdit]) return nil;
     if (!_preview || !doc || !path || path.length == 0) return nil;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return nil;
+    rctx->GetModelManager().ClearImportedNameChanges();
 
     const bool isGdtf = [[path.pathExtension lowercaseString] isEqualToString:@"gdtf"];
 
@@ -3095,6 +3097,11 @@ public:
     }
 
     rctx->GetModelManager().RecalcStartChannels();
+    const std::string renamed = rctx->GetModelManager().ImportedNameChangesMessage();
+    rctx->GetModelManager().ClearImportedNameChanges();
+    if (!renamed.empty()) {
+        _lastImportNameChangesMessage = [NSString stringWithUTF8String:renamed.c_str()];
+    }
     return names;
 }
 

@@ -1086,6 +1086,11 @@ class SequencerViewModel {
     /// `HandleMemoryWarning`). Drives a tap-to-dismiss banner the
     /// user can clear once they re-render and re-save.
     var warningBannerMessage: String?
+
+    /// Names an .xmodel import had to change (characters a name
+    /// can't have). Shown as a tap-to-dismiss banner in the Layout
+    /// Editor window, which doesn't show `warningBannerMessage`.
+    var layoutImportNotice: String?
     private static let memoryWarningThresholdMB: Int64 = 256
     private static let memoryRecoveredThresholdMB: Int64 = 384  // hysteresis
     private var memoryPressureSource: DispatchSourceMemoryPressure?

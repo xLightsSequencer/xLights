@@ -8,6 +8,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -731,8 +732,23 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
     {
         return;
     }
+    // The file's own submodels were cleaned as they were read; point at them
+    // by their cleaned names.
+    {
+        static const std::string exported = "EXPORTEDMODEL/";
+        std::string cleaned;
+        for (const auto& it : Split(grpModels, ',')) {
+            if (!cleaned.empty()) cleaned += ",";
+            if (it.starts_with(exported)) {
+                cleaned += exported + Model::SafeModelName(it.substr(exported.size()), true);
+            } else {
+                cleaned += it;
+            }
+        }
+        grpModels = cleaned;
+    }
 
-    std::string mgname = n.attribute("name").as_string();
+    std::string mgname = CleanImportedName("Group", n.attribute("name").as_string(), false);
     bool alias { false };
     if (models.find(mgname) != models.end()) {
         for (const auto& [name, mm] : models) {
@@ -884,7 +900,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
     LayoutObjectId::StripFromXml(tempNode);
 
     // Fix model names by replacing EXPORTEDMODEL with the actual model name
-    auto modelsList = Split(std::string(tempNode.attribute("models").as_string()), ',');
+    auto modelsList = Split(grpModels, ',');
     std::string fixedModels;
     for (auto& it : modelsList) {
         if (!fixedModels.empty()) fixedModels += ",";
@@ -1706,6 +1722,54 @@ std::string ModelManager::GenerateModelName(const std::string& candidateName) co
 {
     lastGeneratedModelName = GenerateObjectName(candidateName);
     return GetLastGeneratedModelName();
+}
+
+std::string ModelManager::CleanImportedName(const std::string& kind, const std::string& name, bool allowAt,
+                                            const std::function<bool(const std::string&)>& taken) const
+{
+    // Surrounding spaces were already trimmed quietly before this (#6547);
+    // only removed characters are worth telling the user about.
+    const std::string trimmed = Trim(name);
+    std::string clean = Model::SafeModelName(trimmed, allowAt);
+    if (clean == trimmed) {
+        // A clean name is left alone unless an earlier cleaned name took it
+        // ("Spoke/4" became "Spoke4", then the file's own "Spoke4" arrives).
+        const bool cleaningTookIt = taken && taken(clean) &&
+            std::any_of(_importedNameChanges.begin(), _importedNameChanges.end(),
+                        [&](const ImportedNameChange& c) { return c.kind == kind && c.to == clean; });
+        if (!cleaningTookIt) {
+            return clean;
+        }
+    }
+    if (clean.empty()) {
+        clean = kind;
+    }
+    if (taken && taken(clean)) {
+        std::string base = clean;
+        for (int i = 2; taken(clean); ++i) {
+            clean = base + "-" + std::to_string(i);
+        }
+    }
+    _importedNameChanges.push_back({ kind, trimmed, clean });
+    return clean;
+}
+
+std::string ModelManager::ImportedNameChangesMessage() const
+{
+    if (_importedNameChanges.empty()) {
+        return "";
+    }
+    constexpr size_t kMaxListed = 20;
+    std::string msg = "Some names in the imported model file had characters xLights doesn't allow in names "
+                      "(such as / , : @) and were changed:\n";
+    for (size_t i = 0; i < _importedNameChanges.size() && i < kMaxListed; ++i) {
+        const auto& c = _importedNameChanges[i];
+        msg += "\n" + c.kind + " '" + c.from + "' is now '" + c.to + "'";
+    }
+    if (_importedNameChanges.size() > kMaxListed) {
+        msg += "\n... and " + std::to_string(_importedNameChanges.size() - kMaxListed) + " more";
+    }
+    return msg;
 }
 
 Model* ModelManager::CreateDefaultModel(const std::string& type, const std::string& startChannel) const

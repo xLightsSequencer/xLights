@@ -81,6 +81,15 @@
 
 using namespace XmlSerialize;
 
+// Face/state definitions read from a model file being imported, added under
+// cleaned names so one with a '/' or ',' can still be picked in an effect.
+static void AddImportedDefinitions(const ModelManager& mm, const std::string& kind, FaceStateData& read, FaceStateData& into) {
+    for (auto& [name, def] : read) {
+        std::string clean = mm.CleanImportedName(kind, name, true, [&into](const std::string& n) { return into.count(n) > 0; });
+        into[clean] = std::move(def);
+    }
+}
+
 // Helper to read an attribute, falling back to a legacy attribute name
 static std::string GetAttrWithLegacyFallback(pugi::xml_node node, const char* newAttr, const char* legacyAttr, const char* defaultVal = "") {
     if (!node.attribute(newAttr).empty()) {
@@ -367,7 +376,7 @@ void XmlDeserializingModelFactory::DeserializeBaseObjectAttributes(Model* model,
     std::string name = Trim(node.attribute("name").as_string());
     if (importing)
     {
-        name = modelManager.GenerateModelName(name);
+        name = modelManager.GenerateModelName(modelManager.CleanImportedName("Model", name, false));
         model->SetLayoutGroup("Unassigned", true);
     } else {
         model->SetLayoutGroup(node.attribute(XmlNodeKeys::LayoutGroupAttribute).as_string("Unassigned"), true);
@@ -495,12 +504,24 @@ void XmlDeserializingModelFactory::DeserializeCommonModelChildElements(Model* mo
         std::string_view fname = f.name();
         if ("faceInfo" == fname) {
             FaceStateData newFaceInfo(model->GetFaceInfo());
-            XmlSerialize::DeserializeFaceInfo(f, newFaceInfo);
+            if (importing) {
+                FaceStateData read;
+                XmlSerialize::DeserializeFaceInfo(f, read);
+                AddImportedDefinitions(modelManager, "Face", read, newFaceInfo);
+            } else {
+                XmlSerialize::DeserializeFaceInfo(f, newFaceInfo);
+            }
             model->SetFaceInfo(newFaceInfo);
             model->UpdateFaceInfoNodes();
         } else if ("stateInfo" == fname) {
             FaceStateData newStateInfo(model->GetStateInfo());
-            XmlSerialize::DeserializeStateInfo(f, newStateInfo);
+            if (importing) {
+                FaceStateData read;
+                XmlSerialize::DeserializeStateInfo(f, read);
+                AddImportedDefinitions(modelManager, "State", read, newStateInfo);
+            } else {
+                XmlSerialize::DeserializeStateInfo(f, newStateInfo);
+            }
             model->SetStateInfo(newStateInfo);
             model->UpdateStateInfoNodes();
         } else if (XmlNodeKeys::DimmingCurveName == fname) {
@@ -561,6 +582,10 @@ void XmlDeserializingModelFactory::DeserializeSubModel(Model* model, pugi::xml_n
     auto smData = XmlSerialize::ParseSubModelNode(node);
     if (!smData) {
         return; // Invalid submodel node
+    }
+    if (importing) {
+        smData->name = model->GetModelManager().CleanImportedName("Submodel", smData->name, true,
+                                                                  [model](const std::string& n) { return model->GetSubModel(n) != nullptr; });
     }
 
     // Create the SubModel object

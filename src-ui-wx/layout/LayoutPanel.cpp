@@ -6599,9 +6599,11 @@ void LayoutPanel::FinalizeModel()
         std::map<std::string, Model*> modelsByFileName;
         glm::vec3 firstModelPos(0.0f);
         glm::vec3 multiModelAnchor(0.0f);
-        if (b != nullptr && (b->GetModelType() == "Import Custom" || b->GetModelType() == "Download"))
+        const bool importingFile = b != nullptr && (b->GetModelType() == "Import Custom" || b->GetModelType() == "Download");
+        if (importingFile)
         {
             xlights->AddTraceMessage("LayoutPanel::FinalizeModel We were downloading or importing.");
+            xlights->AllModels.ClearImportedNameChanges();
             bool cancelled = false;
             auto pos = _newModel->GetBaseObjectScreenLocation().GetWorldPosition();
             firstModelPos = pos;
@@ -6832,6 +6834,16 @@ void LayoutPanel::FinalizeModel()
             }
             xlights->AllModels.RemapMotionParents(renames);
             xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
+        }
+
+        if (importingFile) {
+            const std::string renamed = xlights->AllModels.ImportedNameChangesMessage();
+            xlights->AllModels.ClearImportedNameChanges();
+            if (!renamed.empty()) {
+                if (auto* ui = xlights->GetUICallbacks()) {
+                    ui->ShowMessage(renamed, "Names Changed");
+                }
+            }
         }
 
         modelPreview->SetCursor(wxCURSOR_DEFAULT);
