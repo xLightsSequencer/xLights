@@ -977,13 +977,17 @@ void prepareCurlForMulti(V7ProgressStruct *ps) {
 
     //if we cannot upload a single chunk in 3 minutes, we have serious issues
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 1000*3*60);
+    // Each chunk gets its own connection. On macOS a reused connection after a 404 meta
+    // GET handed the PATCH a 404 while its body was still going out; FPP then saved the
+    // retry's request headers and body into the file as if they were the rest of it.
+    curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+    curl_easy_setopt(curl, CURLOPT_FORBID_REUSE, 1L);
 
     struct curl_slist *headers = nullptr;
     headers = curl_slist_append(headers, "Content-Type: application/offset+octet-stream");
     headers = curl_slist_append(headers, "X-Requested-With: FPPConnect");
     headers = curl_slist_append(headers, "Expect:");
-    headers = curl_slist_append(headers, "Connection: keep-alive");
-    
+
     std::string offsetHeader = "Upload-Offset: " + std::to_string(ps->offset);
     headers = curl_slist_append(headers, offsetHeader.c_str());
     headers = curl_slist_append(headers, ps->fileSizeHeader.c_str());
