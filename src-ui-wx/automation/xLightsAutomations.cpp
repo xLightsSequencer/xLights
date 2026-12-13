@@ -2474,9 +2474,9 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
 }
 */
 
-std::string xLightsFrame::AutomationUndoAgentSteps(const std::string& token, int count) {
+std::string xLightsFrame::AutomationUndoClientSteps(const std::string& client, int count) {
     FrameSeqAutomationHost host(*this);
-    SeqAutomationResult r = UndoAgentSteps(host, token, count);
+    SeqAutomationResult r = UndoClientSteps(host, client, count);
     if (r.code == 200) {
         if (r.body.contains("stoppedAt") && r.body["stoppedAt"].is_string()) {
             return r.body["stoppedAt"].get<std::string>();
