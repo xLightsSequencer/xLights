@@ -662,8 +662,9 @@ wxBEGIN_EVENT_TABLE(xlMacDockIcon, wxTaskBarIcon)
         wxEND_EVENT_TABLE()
 #endif
 
-// How long startup lets online-only show files download before asking whether to wait.
-static constexpr int CLOUD_SHOW_FOLDER_WAIT_MS = 3000;
+// Matches the FileExists cloud wait: a download gets 10 s to start and 60 s in all.
+static constexpr int CLOUD_SHOW_FOLDER_START_MS = 10000;
+static constexpr int CLOUD_SHOW_FOLDER_MAX_WAIT_MS = 60000;
 
 struct SplashScreenShow {
     SplashScreenShow(bool suppress)
@@ -716,10 +717,10 @@ static CloudShowFolderAnswer CheckShowFolderDownloaded(const wxString& dir, Spla
 {
     ObtainAccessToURL(ToStdString(dir));
     const std::string base = ToStdString(dir) + GetPathSeparator();
-    if (WaitForCloudDownloads({ base + XLIGHTS_NETWORK_FILE, base + XLIGHTS_RGBEFFECTS_FILE }, CLOUD_SHOW_FOLDER_WAIT_MS)) {
+    if (WaitForCloudDownloads({ base + XLIGHTS_NETWORK_FILE, base + XLIGHTS_RGBEFFECTS_FILE }, CLOUD_SHOW_FOLDER_START_MS, CLOUD_SHOW_FOLDER_MAX_WAIT_MS)) {
         return CloudShowFolderAnswer::Ready;
     }
-    spdlog::warn("Show folder files are online-only and did not download in {}ms: {}", CLOUD_SHOW_FOLDER_WAIT_MS, ToStdString(dir));
+    spdlog::warn("Show folder files are online-only and their download stalled: {}", ToStdString(dir));
     splash.Hide();
     wxMessageDialog dlg(nullptr,
                         wxString::Format(_("The show folder\n\n%s\n\nis stored in the cloud and its files have not finished downloading. "
@@ -744,7 +745,7 @@ xLightsFrame *xLightsFrame::GetFrame() {
     return xLightsApp::__frame;
 }
 
-xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode) :
+xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode, bool unattended) :
     _presetSequenceElements(this),
     _renderMode(renderOnlyMode),
     color_mgr(this)
@@ -2126,7 +2127,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     EnableSequenceControls(true);
     if (ok && !dir.IsEmpty()) {
         ReportLoadStatus(wxString::Format(_("Loading show folder %s..."), dir));
-        CloudShowFolderAnswer answer = renderOnlyMode ? CloudShowFolderAnswer::Ready : CheckShowFolderDownloaded(dir, splash);
+        CloudShowFolderAnswer answer = (renderOnlyMode || unattended) ? CloudShowFolderAnswer::Ready : CheckShowFolderDownloaded(dir, splash);
         if (answer == CloudShowFolderAnswer::Quit) {
             CurrentDir = "";
             wxExit();
@@ -2147,6 +2148,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
                 quitRequested = true;
                 return PickedFolderAction::Abort;
             default:
+                splash.Show();
+                splash.Update();
                 return PickedFolderAction::Accept;
             }
         };

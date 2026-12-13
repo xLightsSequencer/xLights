@@ -23,11 +23,11 @@ TEST_CASE("WaitForCloudDownloads treats local and missing files as local", "[clo
     const std::string missing = dir.File("xlights_rgbeffects.xml");
 
     auto start = std::chrono::steady_clock::now();
-    CHECK(WaitForCloudDownloads({ networks, missing, std::string() }, 5000));
+    CHECK(WaitForCloudDownloads({ networks, missing, std::string() }, 5000, 5000));
     auto elapsed = std::chrono::steady_clock::now() - start;
     CHECK(elapsed < std::chrono::seconds(1));
 }
 
 TEST_CASE("WaitForCloudDownloads with no paths succeeds", "[cloud]") {
-    CHECK(WaitForCloudDownloads({}, 0));
+    CHECK(WaitForCloudDownloads({}, 0, 0));
 }
