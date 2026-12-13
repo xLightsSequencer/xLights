@@ -114,6 +114,85 @@ TEST_CASE("FPP 7 upload retries a failed chunk three times then gives up", "[fpp
     CHECK_THAT(f->messages.back(), ContainsSubstring("ERROR Uploading file: a.fseq. Response code: 500"));
 }
 
+// FPP keeps connections open, and the chunks of one upload and later uploads should
+// go out on the same connection rather than one connection per chunk.
+TEST_CASE("FPP 7 uploads to one FPP share a kept-alive connection", "[fpp3][transfer][connection]") {
+    TempDir dir;
+    dir.Write("a.fseq", "aaaa");
+    dir.Write("b.fseq", "bbbb");
+    FppServer srv(true);
+    auto f = MakeFpp(srv, 9);
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+    f->uploadFileV7("b.fseq", (dir.path / "b.fseq").string(), "sequences");
+    DrainCurls();
+    INFO(srv.All());
+    auto up = srv.Sent("PATCH", "/api/file/sequences");
+    REQUIRE(up.size() == 2);
+    CHECK(up[0].connection == up[1].connection);
+    CHECK(f->faileduploads.empty());
+}
+
+// An FPP that answers a chunk with an error before reading its body leaves the rest of
+// the body on the connection. Anything sent on it afterwards would be stored as part of
+// that chunk, so the connection must never be used again.
+TEST_CASE("FPP 7 upload never reuses the connection of a chunk FPP rejected early", "[fpp3][transfer][connection]") {
+    TempDir dir;
+    const std::string a(4096, 'a');
+    const std::string b(4096, 'b');
+    dir.Write("a.fseq", a);
+    dir.Write("b.fseq", b);
+    FppServer srv(true);
+    srv.FailEarly("PATCH", "/api/file/sequences", 404);
+    auto f = MakeFpp(srv, 9);
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+    f->uploadFileV7("b.fseq", (dir.path / "b.fseq").string(), "sequences");
+    DrainCurls();
+    INFO(srv.All());
+    auto all = srv.Requests();
+    REQUIRE(all.size() == 3);
+    REQUIRE(all[0].answeredEarly);
+    CHECK(all[1].connection != all[0].connection);
+    CHECK(all[2].connection != all[0].connection);
+    auto up = srv.Sent("PATCH", "/api/file/sequences");
+    REQUIRE(up.size() == 3);
+    CHECK(up[1].body == a);
+    CHECK(up[2].body == b);
+    CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("The sequence and media checks don't hand their connection to the upload", "[fpp3][transfer][connection]") {
+    TempDir dir;
+    dir.Write("a.fseq", "abc");
+    dir.Write("song.mp3", "0123456789");
+    FppServer srv(true);
+    auto f = MakeFpp(srv, 10);
+
+    f->PrefetchSequenceMeta((dir.path / "a.fseq").string());
+    DrainCurls();
+    CHECK(f->_prefetchedMetaRC == 404);
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+
+    std::string base;
+    f->CheckUploadMedia((dir.path / "song.mp3").string(), base);
+    DrainCurls();
+
+    INFO(srv.All());
+    auto seqMeta = srv.Sent("GET", "/api/sequence/a.fseq/meta");
+    auto seqUp = srv.Sent("PATCH", "/api/file/sequences");
+    auto mediaMeta = srv.Sent("GET", "/api/media/song.mp3/meta");
+    auto mediaUp = srv.Sent("PATCH", "/api/file/music");
+    REQUIRE(seqMeta.size() == 1);
+    REQUIRE(seqUp.size() == 1);
+    REQUIRE(mediaMeta.size() == 1);
+    REQUIRE(mediaUp.size() == 1);
+    CHECK(seqUp[0].connection != seqMeta[0].connection);
+    CHECK(mediaUp[0].connection != mediaMeta[0].connection);
+    CHECK(mediaUp[0].body == "0123456789");
+}
+
 // The chunks are pumped by whoever runs CurlManager next (the app's idle handler), so
 // an FPP destroyed mid-upload must finish the transfer itself rather than leave the
 // callbacks holding a dangling pointer to it.
