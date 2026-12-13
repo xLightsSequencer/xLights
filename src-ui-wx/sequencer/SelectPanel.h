@@ -103,10 +103,12 @@ class SelectPanel: public wxPanel
         // model names the user picked, kept while a filter hides them so they
         // come back selected when the filter is relaxed again
         std::set<wxString> mUserSelectedModels;
+        bool mSelectEffectsPending = false;
 
         void populateModelsList();
         void populateEffectsList();
         void SelectEffects();
+        void ScheduleSelectEffects();
         void ResetEndTime();
         void RememberModelSelections();
 

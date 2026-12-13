@@ -71,8 +71,10 @@ class SearchPanel: public wxPanel
         SequenceElements * mSequenceElements;
         MainSequencer* mainSequencer;
         unsigned int mResultsChangeCount = 0;
+        bool mSelectEffectsPending = false;
 
         unsigned int SequenceChangeCount() const;
+        void ScheduleSelectEffects();
 
 
 		std::vector<wxString> GetModelList() const;

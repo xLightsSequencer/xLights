@@ -353,6 +353,22 @@ void SelectPanel::SelectEffects()
     }
 }
 
+// The list control sends one selected/deselected event per row, so Select All,
+// a shift-click range or a click that clears a large selection arrives as a
+// burst of events. Apply the final selection once, after the burst.
+void SelectPanel::ScheduleSelectEffects()
+{
+    if (mSelectEffectsPending) {
+        return;
+    }
+    mSelectEffectsPending = true;
+    CallAfter([this]() {
+        mSelectEffectsPending = false;
+        SelectEffects();
+        ListCtrl_Select_Effects->SetFocus();
+    });
+}
+
 void SelectPanel::OnButton_Select_RefreshClick(wxCommandEvent& event)
 {
 #ifdef __LINUX__
@@ -389,7 +405,7 @@ void SelectPanel::OnButton_Select_Effect_AllClick(wxCommandEvent& event)
     for (int i = 0; i < ListCtrl_Select_Effects->GetItemCount(); ++i) {
         ListCtrl_Select_Effects->SetItemState(i, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     }
-    SelectEffects();
+    ScheduleSelectEffects();
 }
 
 void SelectPanel::OnTextCtrl_Select_StartTimeText(wxCommandEvent& event)
@@ -567,12 +583,10 @@ void SelectPanel::OnButton_Select_All_ColorClick(wxCommandEvent& event)
 
 void SelectPanel::OnListCtrl_Select_EffectsItemSelect(wxListEvent& event)
 {
-    SelectEffects();
-    ListCtrl_Select_Effects->SetFocus();
+    ScheduleSelectEffects();
 }
 
 void SelectPanel::OnListCtrl_Select_EffectsItemDeselect(wxListEvent& event)
 {
-    SelectEffects();
-    ListCtrl_Select_Effects->SetFocus();
+    ScheduleSelectEffects();
 }

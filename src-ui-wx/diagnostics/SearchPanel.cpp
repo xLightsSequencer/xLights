@@ -136,7 +136,7 @@ void SearchPanel::OnButtonSelectAllClick(wxCommandEvent& event)
     for (int i = 0; i < ListCtrl_Results->GetItemCount(); ++i) {
         ListCtrl_Results->SetItemState(i, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     }
-    SelectEffects();
+    ScheduleSelectEffects();
 }
 
 std::vector<wxString> SearchPanel::GetModelList() const
@@ -338,14 +338,28 @@ void SearchPanel::SelectEffects()
     }
 }
 
+// The list control sends one selected/deselected event per row, so Select All,
+// a shift-click range or a click that clears a large selection arrives as a
+// burst of events. Apply the final selection once, after the burst.
+void SearchPanel::ScheduleSelectEffects()
+{
+    if (mSelectEffectsPending) {
+        return;
+    }
+    mSelectEffectsPending = true;
+    CallAfter([this]() {
+        mSelectEffectsPending = false;
+        SelectEffects();
+        ListCtrl_Results->SetFocus();
+    });
+}
+
 void SearchPanel::OnListCtrl_ResultsItemSelect(wxListEvent& event)
 {
-    SelectEffects();
-    ListCtrl_Results->SetFocus();
+    ScheduleSelectEffects();
 }
 
 void SearchPanel::OnListCtrl_ResultsItemDeselect(wxListEvent& event)
 {
-    SelectEffects();
-    ListCtrl_Results->SetFocus();
+    ScheduleSelectEffects();
 }
