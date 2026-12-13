@@ -1869,7 +1869,7 @@ public:
     void LogRenderStatus();
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
-    void RenderTimeSlice(int startms, int endms, bool clear);
+    void RenderTimeSlice(int startms, int endms);
 
     void RenderRange(RenderCommandEvent &cmd);
     void RenderDone();

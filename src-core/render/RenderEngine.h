@@ -52,6 +52,12 @@ public:
     // and iPad pool setup so the heuristic lives in one place.
     static size_t RecommendedPoolSize();
 
+    // Test hook: sets the render memory governor's soft limit in MB as
+    // XL_RENDER_MEM_LIMIT_MB would (0 turns the governor off); -1 goes back to
+    // the variable or the RAM-based limit. The variable is read once per
+    // process, so a test that sets it after an earlier render has no effect.
+    static void SetMemoryLimitOverrideMB(long mb);
+
     // ---- render tree ----
     void BuildRenderTree(SequenceElements& elements, unsigned int modelsChangeCount);
 
