@@ -11,6 +11,10 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -enh (dkulp)                 The bar above the sequencer that shows AI assistants and scripts editing the
+                                 sequence now has one row per client instead of one per edit session, scrolls
+                                 past three rows, and has Close to remove a finished client. Undo last / Undo
+                                 all reach back across all of that client's sessions
     -bug (ryanbuzzanca)          Models on No Controller crept to ever higher start channels, until xLights ran out of
                                  memory, when another model had a string start channel relative to one of them (#7561)
     -bug (ryanbuzzanca)          Exported model GIFs and automation GIF clips could carry stray colors from
