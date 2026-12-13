@@ -338,6 +338,7 @@ void xLightsFrame::LoadEffectsFile()
     }
 
     // Load presets: try separate JSON file first, fall back to XML for migration
+    ReportLoadStatus(_("Loading effect presets..."));
     {
         wxFileName presetsFile;
         presetsFile.AssignDir(CurrentDir);
@@ -727,6 +728,7 @@ void xLightsFrame::LoadEffectsFile()
             }
         }
     }
+    ReportLoadStatus(_("Loading models..."));
     LoadModels(modelsNode, modelGroupsNode, viewObjectsNode);
 
     mSequencerInitialize = false;

@@ -44,6 +44,8 @@ final class AutomationState {
     var activeClients: [String] = []
     /// Clients with a session or steps on the open sequence ("Claude is editing").
     var agents: [XLAutomationAgent] = []
+    /// The agent bar's rows: one per client, however many sessions it used.
+    var agentClients: [XLAutomationAgentClient] = []
     /// Why the last Undo from the agent bar did not (fully) happen.
     var agentNotice: String?
     /// The request on screen, waiting for the user.
@@ -189,13 +191,14 @@ extension SequencerViewModel {
     func refreshAutomationAgents() {
         let list = isSequenceLoaded ? (automation.server?.agents() ?? []) : []
         automation.agents = list
-        if list.isEmpty { automation.agentNotice = nil }
+        automation.agentClients = isSequenceLoaded ? (automation.server?.agentClients() ?? []) : []
+        if automation.agentClients.isEmpty { automation.agentNotice = nil }
     }
 
-    func undoAgentSteps(_ agent: XLAutomationAgent, count: Int) {
+    func undoAgentSteps(_ agent: XLAutomationAgentClient, count: Int) {
         guard let s = automation.server else { return }
         var message: NSString?
-        let ok = s.undoAgentSteps(token: agent.token, count: count, message: &message)
+        let ok = s.undoAgentClientSteps(client: agent.client, count: count, message: &message)
         if let m = message as String?, !m.isEmpty {
             automation.agentNotice = m
         } else {
@@ -204,8 +207,13 @@ extension SequencerViewModel {
         refreshAutomationAgents()
     }
 
-    func stopAgent(_ agent: XLAutomationAgent) {
-        automation.server?.stopAgent(agent.token)
+    func stopAgent(_ agent: XLAutomationAgentClient) {
+        automation.server?.stopAgentClient(agent.client)
+        refreshAutomationAgents()
+    }
+
+    func closeAgent(_ agent: XLAutomationAgentClient) {
+        automation.server?.closeAgentClient(agent.client)
         refreshAutomationAgents()
     }
 
@@ -451,16 +459,20 @@ struct AutomationPromptModifier: ViewModifier {
 
 
 /// "Claude is editing": one row per automation client with a session or steps
-/// on the open sequence.
+/// on the open sequence, however many sessions it used. Scrolls past a few rows
+/// so the grid keeps its room.
 struct AutomationAgentBar: View {
     @Bindable var viewModel: SequencerViewModel
 
     var body: some View {
-        let agents = viewModel.automation.agents
+        let agents = viewModel.automation.agentClients
         if viewModel.isSequenceLoaded && !agents.isEmpty {
             VStack(spacing: 0) {
-                ForEach(agents, id: \.token) { agent in
-                    row(agent)
+                if agents.count <= Self.maxVisibleRows {
+                    rows(agents)
+                } else {
+                    ScrollView(.vertical) { rows(agents) }
+                        .frame(height: CGFloat(Self.maxVisibleRows) * Self.rowHeight)
                 }
                 if let notice = viewModel.automation.agentNotice {
                     HStack(spacing: 8) {
@@ -484,10 +496,21 @@ struct AutomationAgentBar: View {
         }
     }
 
-    private func row(_ agent: XLAutomationAgent) -> some View {
+    private static let maxVisibleRows = 3
+    private static let rowHeight: CGFloat = 34
+
+    private func rows(_ agents: [XLAutomationAgentClient]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(agents, id: \.client) { agent in
+                row(agent)
+            }
+        }
+    }
+
+    private func row(_ agent: XLAutomationAgentClient) -> some View {
         let live = agent.live
         let undoable = agent.steps.filter { !$0.undone }.count
-        let text = agent.message.isEmpty ? agent.purpose : agent.message
+        let text = agent.message
         return HStack(spacing: 8) {
             Circle()
                 .fill(CollabOverlay.color(agent.colorRGB))
@@ -508,8 +531,12 @@ struct AutomationAgentBar: View {
                     Text("\(undoable) step\(undoable == 1 ? "" : "s")").font(.caption)
                 }
             }
-            Button("Stop") { viewModel.stopAgent(agent) }
-                .disabled(!live)
+            if live {
+                Button("Stop") { viewModel.stopAgent(agent) }
+            } else {
+                Button("Close") { viewModel.closeAgent(agent) }
+                    .help("Remove \(agent.client) from the list. Its changes stay; Undo can still take them back.")
+            }
             Button("Undo Last") { viewModel.undoAgentSteps(agent, count: 1) }
                 .disabled(undoable == 0)
             Button("Undo All") { viewModel.undoAgentSteps(agent, count: 0) }

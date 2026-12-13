@@ -620,6 +620,12 @@ void FileConverter::ReadLorFile(ConvertParameters& params)
                         curchannel = -1;
                     }
                 }
+                // GetAbsoluteChannel is controller start + offset with no upper bound, so a
+                // LOR file with more channels than the show maps past ChannelNames/seq_data.
+                if (curchannel >= totalChannels)
+                {
+                    curchannel = -1;
+                }
                 if (curchannel >= 0)
                 {
                     if (ChannelNames[curchannel].size() != 0)

@@ -233,6 +233,32 @@ TEST_CASE("UDController splits a multi string model over consecutive ports", "[f
     CHECK(cud.GetControllerPortModel("Tree", 1)->GetStartChannel() == 16);
 }
 
+TEST_CASE("UDController reports when models changed since its last scan", "[fpp3][uploaddata]") {
+    FppShow s;
+    s.OnPort("A", "ws2811", 1, 10, "!Ctl:1");
+    s.OnPort("B", "ws2811", 2, 10, "!Ctl:31");
+    s.Recalc();
+
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    CHECK(cud.IsCurrent());
+    REQUIRE(cud.GetControllerPortModel("B", 0) != nullptr);
+
+    // Deleting B frees the Model* port 2 still holds.
+    s.mm.Delete("B", false);
+    CHECK_FALSE(cud.IsCurrent());
+    cud.Rescan(false);
+    CHECK(cud.IsCurrent());
+    CHECK(cud.GetControllerPortModel("B", 0) == nullptr);
+
+    // Replacing a model by name frees the old one too.
+    s.OnPort("A", "ws2811", 1, 12, "!Ctl:1");
+    CHECK_FALSE(cud.IsCurrent());
+    cud.Rescan(false);
+    CHECK(cud.IsCurrent());
+    REQUIRE(cud.GetControllerPortModel("A", 0) != nullptr);
+    CHECK(cud.GetControllerPortModel("A", 0)->GetModel() == s.mm["A"]);
+}
+
 TEST_CASE("UDController lists models with no usable connection separately", "[fpp3][uploaddata]") {
     FppShow s;
     Model* none = s.Add(R"(<model name="NoPort" DisplayAs="Single Line" parm1="1" parm2="5" parm3="1" StringType="RGB Nodes" StartChannel="!Ctl:1" Controller="Ctl"/>)");

@@ -22,6 +22,10 @@
 //   per-user undo does, when someone else has changed the same thing since:
 //   every change to the sequence (the user's edits, undo/redo, other
 //   participants' commits) is recorded per item with who made it.
+// - The apps show one row per client name (Clients), however many edit
+//   sessions it used: an assistant may ask for a new one for each task.
+//   UndoClientSteps (SeqAutomation.h) undoes across all of them, newest
+//   first. Close takes a finished client off the list.
 // - Presence: the rows and time span an agent's latest step touched, or what
 //   it said it is working on (setAgentFocus).
 
@@ -60,7 +64,16 @@ public:
         int focusStartMS = -1;
         int focusEndMS = -1;
         int64_t lastActivityMS = 0;
+        bool closed = false;     // taken off the list (Close)
         std::vector<Step> steps; // oldest first
+    };
+    // One client name's sessions that aren't closed, as the agent bars show them.
+    struct ClientRow {
+        std::string client;
+        xlColor colour;
+        bool live = false;       // one of its sessions is still active
+        std::string message;     // what its newest session says it is doing, or is for
+        std::vector<Step> steps; // all of its sessions' steps, oldest first
     };
     // Who else changed what an undo would revert.
     struct Conflict {
@@ -103,14 +116,27 @@ public:
     const std::vector<Agent>& All() const { return _agents; }
     const Agent* Find(const std::string& token) const;
 
+    // Clients with a live session or a step, in the order they first appeared.
+    // `isLive(token)`: whether that edit session is still active.
+    std::vector<ClientRow> Clients(const std::function<bool(const std::string&)>& isLive) const;
+    // Takes the client's sessions off the list (SeqAutomationSessions::CloseAgentClient
+    // checks none is live). Their steps stay in the undo history; the client-wide
+    // undo no longer reaches them. A new session from the client starts a new row.
+    void Close(const std::string& client);
+
     // ---- for UndoAgentSteps ----
     // The agent's newest step not undone, or 0.
     uint64_t NewestUndoable(const std::string& token) const;
+    // The newest step not undone of the client's sessions that aren't closed, or 0.
+    uint64_t NewestUndoableOfClient(const std::string& client) const;
     const Step* FindStep(uint64_t stepId) const;
     const Agent* OwnerOf(uint64_t stepId) const;
     // Whether undoing the step would overwrite or bring back something
-    // another agent, the user or a collaborator changed after it.
-    Conflict ConflictFor(uint64_t stepId) const;
+    // another agent, the user or a collaborator changed after it. With
+    // `clientWide`, the same client's other sessions that aren't closed count
+    // as its own: undoing client-wide, newest first, has already taken back
+    // their later steps.
+    Conflict ConflictFor(uint64_t stepId, bool clientWide = false) const;
     // The step is the next one Undo would replay from the local history.
     bool IsTopOfHistory(uint64_t stepId) const;
     // A copy of what undoes the step.
