@@ -40,6 +40,21 @@
 
 namespace SeqAuto {
 
+// Model, group and view object names share one space. The editors strip
+// these characters from a name, so a name that has any is refused rather than
+// quietly changed.
+bool ValidLayoutName(const std::string& name, std::string& why) {
+    if (name.empty()) {
+        why = "the name is empty";
+        return false;
+    }
+    if (Model::SafeModelName(name) != name) {
+        why = "names can't start or end with a space or contain , ~ ! ; < > \" ' & : | / \\ @ or control characters";
+        return false;
+    }
+    return true;
+}
+
 namespace {
 
 // What CreateDefaultModel builds. It reports anything else through a dialog,
@@ -94,21 +109,6 @@ bool KnownModelType(const std::string& type) {
 bool NameTaken(pugi::xml_node root, const std::string& name) {
     LayoutKind k;
     return (bool)FindLayoutRecord(root, name, std::nullopt, k);
-}
-
-// Model, group and view object names share one space. The editors strip
-// these characters from a name, so a name that has any is refused rather than
-// quietly changed.
-bool ValidName(const std::string& name, std::string& why) {
-    if (name.empty()) {
-        why = "the name is empty";
-        return false;
-    }
-    if (Model::SafeModelName(name) != name) {
-        why = "names can't start or end with a space or contain , ~ ! ; < > \" ' & : | / \\ @ or control characters";
-        return false;
-    }
-    return true;
 }
 
 // `base`, then base-2, base-3 ... the first name no record has.
@@ -380,7 +380,7 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
     std::string name;
     if (!wanted.empty()) {
         std::string why;
-        if (!ValidName(wanted, why)) return BadArgs(at + "'" + wanted + "' can't be a name: " + why + ". Nothing was changed.");
+        if (!ValidLayoutName(wanted, why)) return BadArgs(at + "'" + wanted + "' can't be a name: " + why + ". Nothing was changed.");
         if (NameTaken(root, wanted)) return Refused(at + "the name '" + wanted + "' is already used by a model, group or view object. Nothing was changed.");
         name = wanted;
     } else {
@@ -483,7 +483,7 @@ SeqAutomationResult CmdRenameModel(ISeqAutomationHost& host, const nlohmann::jso
     if (from.empty() || to.empty()) return BadArgs("'from' (the current name) and 'to' (the new name) are required.");
     if (from == to) return BadArgs("'from' and 'to' are the same name.");
     std::string why;
-    if (!ValidName(to, why)) return BadArgs("'" + to + "' can't be a name: " + why + ".");
+    if (!ValidLayoutName(to, why)) return BadArgs("'" + to + "' can't be a name: " + why + ".");
     // The sequence's timing tracks are rows named like models; the row rename
     // would fail and the effects on the model's row be left behind.
     if (host.HasOpenSequence()) {
@@ -676,7 +676,7 @@ SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& 
         if (!rec) {
             if (!create) return NotFound("No group named '" + name + "'. Pass create:true to make one.");
             std::string why;
-            if (!ValidName(name, why)) return BadArgs("'" + name + "' can't be a name: " + why + ".");
+            if (!ValidLayoutName(name, why)) return BadArgs("'" + name + "' can't be a name: " + why + ".");
             rec = LayoutSection(root, LayoutKind::Group).append_child("modelGroup");
             LayoutRecords::SetAttribute(rec, "name", name);
             LayoutRecords::SetAttribute(rec, "DisplayAs", "ModelGroup");
