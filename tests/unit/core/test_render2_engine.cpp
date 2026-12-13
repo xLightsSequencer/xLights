@@ -707,9 +707,8 @@ TEST_CASE("A frame produced before an upstream wait is not produced again by a p
     }
     REQUIRE(lit > 0);
 
-    // A full-range render doesn't clear seqData (#7557), and G's model-blending
-    // preload would read the reference render's output.
-    FillAll(show.ctx->_seqData, 0);
+    // RenderAndWait clears seqData first; G's model-blending preload must not
+    // read the reference render's output.
     gpu.downstream = dynamic_cast<ModelElement*>(show.ctx->_sequenceElements.GetElement("G"));
     REQUIRE(gpu.downstream != nullptr);
     gpu.holdFrame = twinkleStart;
