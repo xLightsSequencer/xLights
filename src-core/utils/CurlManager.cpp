@@ -266,11 +266,16 @@ CURL* CurlManager::createCurl(const std::string& fullUrl, CurlPrivateData** cpd,
 
 void CurlManager::add(const std::string& furl, const std::string& method, const std::string& data,
                       const std::list<std::string>& extraHeaders,
-                      std::function<void(int rc, const std::string& resp)>&& callback) {
+                      std::function<void(int rc, const std::string& resp)>&& callback,
+                      bool ownConnection) {
     auto logger_curl = spdlog::get("curl");
     logger_curl->info("Adding CURL - URL: {}    Method: {}", furl.c_str(), method.c_str());
     
     CURL* curl = createCurl(furl);
+    if (ownConnection) {
+        curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+        curl_easy_setopt(curl, CURLOPT_FORBID_REUSE, 1L);
+    }
 
     if (method == "POST") {
         curl_easy_setopt(curl, CURLOPT_POST, 1);
@@ -317,8 +322,8 @@ void CurlManager::add(const std::string& furl, const std::string& method, const 
         callback(rc, resp);
     });
 }
-void CurlManager::addGet(const std::string& url, std::function<void(int rc, const std::string& resp)>&& callback) {
-    add(url, "GET", "", {}, [callback](int rc, const std::string& resp) { callback(rc, resp); });
+void CurlManager::addGet(const std::string& url, std::function<void(int rc, const std::string& resp)>&& callback, bool ownConnection) {
+    add(url, "GET", "", {}, [callback](int rc, const std::string& resp) { callback(rc, resp); }, ownConnection);
 }
 
 void CurlManager::addPost(const std::string& url, const std::string& data, const std::string& contentType, std::function<void(int rc, const std::string& resp)>&& callback) {

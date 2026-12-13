@@ -662,7 +662,11 @@ wxBEGIN_EVENT_TABLE(xlMacDockIcon, wxTaskBarIcon)
         wxEND_EVENT_TABLE()
 #endif
 
-            struct SplashScreenShow {
+// Matches the FileExists cloud wait: a download gets 10 s to start and 60 s in all.
+static constexpr int CLOUD_SHOW_FOLDER_START_MS = 10000;
+static constexpr int CLOUD_SHOW_FOLDER_MAX_WAIT_MS = 60000;
+
+struct SplashScreenShow {
     SplashScreenShow(bool suppress)
     {
         if (!suppress) {
@@ -696,14 +700,52 @@ wxBEGIN_EVENT_TABLE(xlMacDockIcon, wxTaskBarIcon)
             splash->Update();
     }
 
+    void SetStatus(const wxString& status)
+    {
+        if (splash)
+            splash->SetStatus(status);
+    }
+
     SplashDialog* splash = nullptr;
 };
+
+enum class CloudShowFolderAnswer { Ready, Wait, ChooseOther, Quit };
+
+// Gives an online-only show folder's key files a few seconds to download, and
+// asks what to do if they don't. Ready means they are local; no prompt shown.
+static CloudShowFolderAnswer CheckShowFolderDownloaded(const wxString& dir, SplashScreenShow& splash)
+{
+    ObtainAccessToURL(ToStdString(dir));
+    const std::string base = ToStdString(dir) + GetPathSeparator();
+    if (WaitForCloudDownloads({ base + XLIGHTS_NETWORK_FILE, base + XLIGHTS_RGBEFFECTS_FILE }, CLOUD_SHOW_FOLDER_START_MS, CLOUD_SHOW_FOLDER_MAX_WAIT_MS)) {
+        return CloudShowFolderAnswer::Ready;
+    }
+    spdlog::warn("Show folder files are online-only and their download stalled: {}", ToStdString(dir));
+    splash.Hide();
+    wxMessageDialog dlg(nullptr,
+                        wxString::Format(_("The show folder\n\n%s\n\nis stored in the cloud and its files have not finished downloading. "
+                                           "Loading it can take a long time if iCloud, Dropbox or another sync app is paused or offline."),
+                                         dir),
+                        _("Show Folder Not Downloaded"), wxYES_NO | wxCANCEL | wxICON_WARNING);
+    dlg.SetYesNoCancelLabels(_("Wait"), _("Choose a Different Show Folder..."), _("Quit"));
+    switch (dlg.ShowModal()) {
+    case wxID_CANCEL:
+        spdlog::info("Show folder not downloaded: user chose to quit.");
+        return CloudShowFolderAnswer::Quit;
+    case wxID_NO:
+        spdlog::info("Show folder not downloaded: user chose to pick a different folder.");
+        return CloudShowFolderAnswer::ChooseOther;
+    default:
+        spdlog::info("Show folder not downloaded: user chose to wait.");
+        return CloudShowFolderAnswer::Wait;
+    }
+}
 
 xLightsFrame *xLightsFrame::GetFrame() {
     return xLightsApp::__frame;
 }
 
-xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode) :
+xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode, bool unattended) :
     _presetSequenceElements(this),
     _renderMode(renderOnlyMode),
     color_mgr(this)
@@ -803,6 +845,11 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     splash.Show();
     splash.Update();
     wxYield();
+    _loadStatusHook = [&splash](const wxString& status) { splash.SetStatus(status); };
+    struct ClearLoadStatusHook {
+        std::function<void(const wxString&)>& hook;
+        ~ClearLoadStatusHook() { hook = nullptr; }
+    } clearLoadStatusHook{ _loadStatusHook };
 
     mCurrentPerpective = nullptr;
     MenuItemPreviews = nullptr;
@@ -2079,12 +2126,41 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     ResetEffectsXml();
     EnableSequenceControls(true);
     if (ok && !dir.IsEmpty()) {
-        if (!SetDir(dir, !showDirFromCommandLine)) {
+        ReportLoadStatus(wxString::Format(_("Loading show folder %s..."), dir));
+        CloudShowFolderAnswer answer = (renderOnlyMode || unattended) ? CloudShowFolderAnswer::Ready : CheckShowFolderDownloaded(dir, splash);
+        if (answer == CloudShowFolderAnswer::Quit) {
             CurrentDir = "";
-            if (!PromptForShowDirectory(true, dir)) {
+            wxExit();
+            return;
+        }
+        if (answer == CloudShowFolderAnswer::Wait) {
+            splash.Show();
+            splash.Update();
+        }
+        // A folder picked instead of this one gets the same check before
+        // PromptForShowDirectory's own FileExists waits on its files.
+        bool quitRequested = false;
+        auto checkPickedFolder = [&](const wxString& picked) {
+            switch (CheckShowFolderDownloaded(picked, splash)) {
+            case CloudShowFolderAnswer::ChooseOther:
+                return PickedFolderAction::PickAgain;
+            case CloudShowFolderAnswer::Quit:
+                quitRequested = true;
+                return PickedFolderAction::Abort;
+            default:
+                splash.Show();
+                splash.Update();
+                return PickedFolderAction::Accept;
+            }
+        };
+        if (answer == CloudShowFolderAnswer::ChooseOther || !SetDir(dir, !showDirFromCommandLine)) {
+            CurrentDir = "";
+            if (!PromptForShowDirectory(true, dir, checkPickedFolder)) {
                 CurrentDir = "";
                 splash.Hide();
-                wxMessageBox("Exiting as setting a show folder is not optional.");
+                if (!quitRequested) {
+                    wxMessageBox("Exiting as setting a show folder is not optional.");
+                }
                 wxExit();
                 return;
             }
@@ -2107,6 +2183,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
             return;
         }
     }
+    ReportLoadStatus(_("Finishing startup..."));
 
     // This is for keith ... I like my debug version to be distinctive so I can tell it apart from the prior version
 #ifndef NDEBUG
