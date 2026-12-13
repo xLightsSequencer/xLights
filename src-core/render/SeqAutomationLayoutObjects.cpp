@@ -122,7 +122,8 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
     const bool hasFile = typeName == "Mesh" || typeName == "Image" || typeName == "Terrain";
     if (!file.empty() && !hasFile) return BadArgs(at + "'file' only applies to Mesh, Image and Terrain.");
     if (!nameArg.empty() && NameTaken(root, nameArg)) return Refused(at + "the name '" + nameArg + "' is already used by a model, group or view object.");
-    if (!nameArg.empty() && nameArg.find_first_of("<>&\"'") != std::string::npos) return BadArgs(at + "the name has characters a name can't have.");
+    std::string why;
+    if (!nameArg.empty() && !ValidLayoutName(nameArg, why)) return BadArgs(at + "'" + nameArg + "' can't be a name: " + why + ".");
 
     std::string resolved;
     if (!file.empty()) {

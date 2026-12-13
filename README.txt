@@ -200,6 +200,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Text effect: accented and other non-ASCII letters (Ñ, É, ¿, €...) and emoji
                                  (skin tones, flags...) drew as "�" or in pieces with two or more palette
                                  colours or with vertical text
+    -bug (ryanbuzzanca)          AI assistants could add view objects with names the layout editor wouldn't
+                                 allow (/ , : @ or leading spaces); addViewObject now refuses them like addModel
 
 2026.22  December 8, 2026
 
