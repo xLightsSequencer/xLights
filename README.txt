@@ -214,7 +214,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  (skin tones, flags...) drew as "�" or in pieces with two or more palette
                                  colours or with vertical text
     -bug (ryanbuzzanca)          AI assistants could add view objects with names the layout editor wouldn't
-                                 allow (/ , : @ or leading spaces); addViewObject now refuses them like addModel
+                                 allow (/ , : @ or leading spaces); addViewObject now refuses them like addModel.
+                                 Models, groups and view objects also refuse names with control characters
 
 2026.22  December 8, 2026
 
