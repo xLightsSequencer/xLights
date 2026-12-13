@@ -48,7 +48,9 @@ bool ValidLayoutName(const std::string& name, std::string& why) {
         why = "the name is empty";
         return false;
     }
-    if (Model::SafeModelName(name) != name) {
+    // SafeModelName strips only tab, CR and LF; the message promises every control character.
+    const bool control = std::any_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; });
+    if (control || Model::SafeModelName(name) != name) {
         why = "names can't start or end with a space or contain , ~ ! ; < > \" ' & : | / \\ @ or control characters";
         return false;
     }
