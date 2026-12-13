@@ -124,7 +124,7 @@ TEST_CASE("addViewObject refuses a taken name, an unknown type and bad input, ch
 TEST_CASE("addViewObject refuses a name the layout editor would change, as addModel does", "[automation][layout][objects]") {
     ObjFixture f;
     const size_t objects = f.ctx.AllObjects.size();
-    for (const char* bad : { "Yard/Tree", "a,b", "x@y", " padded ", "a:b", "a|b", "a;b", "a~b", "a!b", "a\\b", "a\tb" }) {
+    for (const char* bad : { "Yard/Tree", "a,b", "x@y", " padded ", "a:b", "a|b", "a;b", "a~b", "a!b", "a\\b", "a\tb", "a\x01" "b", "a\x7f" "b" }) {
         INFO(bad);
         auto r = f.Run("addViewObject", { { "type", "Gridlines" }, { "name", bad } });
         INFO(r.body.dump());

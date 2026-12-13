@@ -73,6 +73,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Skips mode was rendering could crash xLights
     -bug (ryanbuzzanca)          A Keep XY submodel with an open-ended range such as "5-" crashed xLights,
                                  and Keep XY submodels showed a start channel of 0
+    -bug (ryanbuzzanca)          Rendering could differ from run to run: Twinkle, Snowflakes and other
+                                 stateful effects sometimes ran one frame ahead for the rest of the effect
     -bug (ryanbuzzanca)          A malformed rgb()/rgba() colour (e.g. "rgb(255,0" sent by an automation
                                  or MCP client) crashed xLights; it is now treated as an unknown colour
     -bug (ryanbuzzanca)          A custom model (hand-edited or from another tool) whose layers had
@@ -105,6 +107,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  cores instead of waiting on one thread to copy every frame
     -bug (ryanbuzzanca)          Twinkly output read past the end of the frame for strings over 300 RGB pixels
                                  and sent stray bytes after the real data in the last packet
+    -bug (ryanbuzzanca)          iPad - Re-rendering a sequence no longer leaves the old output of a shortened,
+                                 moved or deleted effect behind: a full render now clears the data first
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
 
@@ -216,7 +220,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  (skin tones, flags...) drew as "�" or in pieces with two or more palette
                                  colours or with vertical text
     -bug (ryanbuzzanca)          AI assistants could add view objects with names the layout editor wouldn't
-                                 allow (/ , : @ or leading spaces); addViewObject now refuses them like addModel
+                                 allow (/ , : @ or leading spaces); addViewObject now refuses them like addModel.
+                                 Models, groups and view objects also refuse names with control characters
 
 2026.22  December 8, 2026
 
