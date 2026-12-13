@@ -13,6 +13,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.23  December ??, 2026
     -bug (ryanbuzzanca)          Clicking a State or Faces effect added over MCP could switch it to its timing
                                  track option and leave the prop dark
+    -bug (derwin12)              FPP Connect on macOS could store a corrupt sequence on FPP when uploading a
+                                 sequence that wasn't on the FPP yet
     -enh (dkulp)                 The bar above the sequencer that shows AI assistants and scripts editing the
                                  sequence now has one row per client instead of one per edit session, scrolls
                                  past three rows, and has Close to remove a finished client. Undo last / Undo
@@ -83,6 +85,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  at the wrong speed and could crash on 5.1 / multichannel audio
     -bug (ryanbuzzanca)          VU Meter, Music value curves and other audio-driven effects got invalid
                                  audio levels from a silent (or very quiet) audio track
+    -enh (ryanbuzzanca)          Faster rendering of a layer blur of 2 (and small blurs on small buffers) on
+                                 effects that render on the CPU, such as Fire on a whole-house group
     -bug (ryanbuzzanca)          After Frame Sync was turned on and then off, DDP output no longer marked frames
                                  for display until xLights was restarted, so some DDP controllers stopped updating
     -bug (dkulp)                 With Frame Sync on, DDP controllers on another subnet or network interface never got
