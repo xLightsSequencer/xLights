@@ -145,6 +145,7 @@ class ControllerModelDialog: public wxDialog
 		virtual ~ControllerModelDialog();
 
 		static bool IsAnyActive() { return s_activeCount > 0; }
+		bool EnsureModelsCurrent();
 
 		//(*Declarations(ControllerModelDialog)
 		wxCheckBox* CheckBox_HideOtherControllerModels;

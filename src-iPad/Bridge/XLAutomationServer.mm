@@ -79,6 +79,16 @@
 @implementation XLAutomationAgent
 @end
 
+@interface XLAutomationAgentClient ()
+@property (nonatomic, readwrite) NSString* client;
+@property (nonatomic, readwrite) uint32_t colorRGB;
+@property (nonatomic, readwrite) BOOL live;
+@property (nonatomic, readwrite) NSString* message;
+@property (nonatomic, readwrite) NSArray<XLAutomationAgentStep*>* steps;
+@end
+@implementation XLAutomationAgentClient
+@end
+
 @interface XLAutomationLayoutChange ()
 @property (nonatomic, readwrite) NSArray<NSString*>* removed;
 @property (nonatomic, readwrite) NSArray<NSArray<NSString*>*>* renamed;
@@ -420,6 +430,7 @@ constexpr int64_t kRequestTimeoutSec = 15;
 - (NSArray<XLAutomationAgent*>*)agents {
     NSMutableArray<XLAutomationAgent*>* out = [NSMutableArray array];
     for (const auto& a : _host->sessions.Agents().All()) {
+        if (a.closed) continue;
         XLAutomationAgent* o = [XLAutomationAgent new];
         o.token = NS(a.token);
         o.client = NS(a.client);
@@ -445,9 +456,30 @@ constexpr int64_t kRequestTimeoutSec = 15;
     return out;
 }
 
-- (BOOL)undoAgentSteps:(NSString*)token count:(NSInteger)count message:(NSString**)message {
+- (NSArray<XLAutomationAgentClient*>*)agentClients {
+    NSMutableArray<XLAutomationAgentClient*>* out = [NSMutableArray array];
+    for (const auto& c : _host->sessions.AgentClients()) {
+        XLAutomationAgentClient* o = [XLAutomationAgentClient new];
+        o.client = NS(c.client);
+        o.colorRGB = ((uint32_t)c.colour.Red() << 16) | ((uint32_t)c.colour.Green() << 8) | (uint32_t)c.colour.Blue();
+        o.live = c.live;
+        o.message = NS(c.message);
+        NSMutableArray<XLAutomationAgentStep*>* steps = [NSMutableArray array];
+        for (const auto& st : c.steps) {
+            XLAutomationAgentStep* so = [XLAutomationAgentStep new];
+            so.label = NS(st.label);
+            so.undone = st.undone;
+            [steps addObject:so];
+        }
+        o.steps = steps;
+        [out addObject:o];
+    }
+    return out;
+}
+
+- (BOOL)undoAgentClientSteps:(NSString*)client count:(NSInteger)count message:(NSString**)message {
     _host->BeginRequest();
-    SeqAutomationResult r = UndoAgentSteps(*_host, token.UTF8String, (int)count);
+    SeqAutomationResult r = UndoClientSteps(*_host, client.UTF8String, (int)count);
     _host->EndRequest();
     if (message != nullptr) {
         std::string text;
@@ -460,8 +492,12 @@ constexpr int64_t kRequestTimeoutSec = 15;
     return r.code < 400 && r.body.is_object() && r.body.contains("undone") && r.body["undone"].is_array() && !r.body["undone"].empty();
 }
 
-- (void)stopAgent:(NSString*)token {
-    _host->sessions.End(token.UTF8String);
+- (void)stopAgentClient:(NSString*)client {
+    _host->sessions.EndAgentClient(client.UTF8String);
+}
+
+- (void)closeAgentClient:(NSString*)client {
+    _host->sessions.CloseAgentClient(client.UTF8String);
 }
 
 - (void)fireEvent:(XLAutomationEvent)event payload:(id)payload {
