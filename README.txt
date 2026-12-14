@@ -11,7 +11,7 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
-    -enh (ryanbuzzanca)          Windows/Linux: faster layer blending on a discrete graphics card
+    -enh (ryanbuzzanca)          Faster layer blending on a discrete graphics card (Windows, Linux and Intel Macs)
     -enh (ryanbuzzanca)          Faster rendering of models with model blending on, mostly large matrices under a
                                  group that writes them first
     -bug (dkulp)                 A transition such as Fold or Swap on a submodel's bottom layer could show the model
