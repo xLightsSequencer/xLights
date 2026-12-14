@@ -508,6 +508,11 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
     if (saveLayer == 0 && !saveToPixels && pixelBuffer->DeferNodeColors(colors, (size_t)nc)) {
         return true;
     }
+    // A canvas pre-load of a layer other than 0 only needs the pixels written
+    // above; nothing reads that layer's node colours (see RenderBuffer::Nodes).
+    if (saveToPixels && saveLayer != 0) {
+        return true;
+    }
     // Deliberately serial.  SetColor is a few byte writes, so a parallel_for
     // here costs more in pool dispatch (job alloc, queue lock, CV wait) than
     // the copy itself - measured 2-7% slower across sequences on the GPU path,

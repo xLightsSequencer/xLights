@@ -10,6 +10,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #ifdef _MSC_VER
@@ -180,7 +181,8 @@ uint64_t RenderBuffer::GetApproxMemoryBytes() const
                + (uint64_t)tempbufVector.capacity() * sizeof(xlColor)
                + (uint64_t)transformScratch.capacity() * sizeof(xlColor)
                + (uint64_t)blendBuffer.capacity() * sizeof(uint32_t)
-               + (uint64_t)indexVector.capacity() * sizeof(uint32_t);
+               + (uint64_t)indexVector.capacity() * sizeof(uint32_t)
+               + (uint64_t)uncoveredRuns.capacity() * sizeof(PixelRun);
     // Each node is an individually-allocated clone; on a whole-house group
     // buffer there are tens of thousands of them, so they are not noise.
     b += (uint64_t)Nodes.capacity() * sizeof(NodeBaseClassPtr);
@@ -279,8 +281,91 @@ void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::strin
         }
         ++idx;
     }
-    
+    indexNodeCount = (uint32_t)Nodes.size();
+    uncoveredRunsValid = false;
+
     isTransformed = (bufferTransform != "None");
+}
+
+const std::vector<RenderBuffer::PixelRun>& RenderBuffer::GetUncoveredPixelRuns()
+{
+    if (uncoveredRunsValid) {
+        return uncoveredRuns;
+    }
+    uncoveredRuns.clear();
+    const size_t w = BufferWi > 0 ? (size_t)BufferWi : 0;
+    const size_t h = (BufferHt > 0 && w > 0) ? std::min((size_t)BufferHt, pixelVector.size() / w) : 0;
+    const size_t total = w * h;
+    if (total == 0) {
+        uncoveredRunsValid = true;
+        return uncoveredRuns;
+    }
+
+    // Built in parallel because a variable sub-buffer can rebuild the index
+    // every frame. Nodes can share a pixel, so the marks are atomic (relaxed
+    // stores of the same value; the parallel_for join orders them before the
+    // scan).
+    std::vector<std::atomic<uint8_t>> covered(total);
+    const size_t nodeCount = std::min((size_t)indexNodeCount, indexVector.size());
+    constexpr size_t nodesPerBlock = 8192;
+    const int nodeBlocks = (int)((nodeCount + nodesPerBlock - 1) / nodesPerBlock);
+    parallel_for(0, nodeBlocks, [&](int b) {
+        const size_t end = std::min(nodeCount, (size_t)(b + 1) * nodesPerBlock);
+        for (size_t n = (size_t)b * nodesPerBlock; n < end; ++n) {
+            const uint32_t idx = indexVector[n];
+            if (idx == 0xFFFFFFFF) {
+                continue;
+            }
+            if (idx & 0x80000000) {
+                const size_t countIdx = idx & 0x7FFFFFFF;
+                if (countIdx >= indexVector.size()) {
+                    continue;
+                }
+                const size_t last = std::min(indexVector.size(), countIdx + 1 + indexVector[countIdx]);
+                for (size_t c = countIdx + 1; c < last; ++c) {
+                    if (indexVector[c] < total) {
+                        covered[indexVector[c]].store(1, std::memory_order_relaxed);
+                    }
+                }
+            } else if (idx < total) {
+                covered[idx].store(1, std::memory_order_relaxed);
+            }
+        }
+    });
+
+    const size_t rowsPerBlock = std::max((size_t)1, (size_t)16384 / w);
+    const int rowBlocks = (int)((h + rowsPerBlock - 1) / rowsPerBlock);
+    std::vector<std::vector<PixelRun>> blockRuns(rowBlocks);
+    parallel_for(0, rowBlocks, [&](int b) {
+        auto& runs = blockRuns[b];
+        const size_t endRow = std::min(h, (size_t)(b + 1) * rowsPerBlock);
+        for (size_t y = (size_t)b * rowsPerBlock; y < endRow; ++y) {
+            const size_t rowStart = y * w;
+            size_t x = 0;
+            while (x < w) {
+                while (x < w && covered[rowStart + x].load(std::memory_order_relaxed)) {
+                    ++x;
+                }
+                const size_t start = x;
+                while (x < w && !covered[rowStart + x].load(std::memory_order_relaxed)) {
+                    ++x;
+                }
+                if (x > start) {
+                    runs.push_back({ (uint32_t)(rowStart + start), (uint32_t)(x - start) });
+                }
+            }
+        }
+    });
+    size_t runCount = 0;
+    for (const auto& runs : blockRuns) {
+        runCount += runs.size();
+    }
+    uncoveredRuns.reserve(runCount);
+    for (const auto& runs : blockRuns) {
+        uncoveredRuns.insert(uncoveredRuns.end(), runs.begin(), runs.end());
+    }
+    uncoveredRunsValid = true;
+    return uncoveredRuns;
 }
 
 void RenderBuffer::Clear()

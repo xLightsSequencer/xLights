@@ -1431,12 +1431,20 @@ public:
             // many-layer rows).
             const bool idleLayer = (ef == nullptr) && buffer->BufferForLayer(layer, -1).pendingSnapshot == nullptr &&
                                    buffer->BufferForLayer(layer, -1).captureSnapshot == nullptr;
+            // Mix canvas pre-loads the buffer with data from underlying layers
+            const bool canvasPreload = !freeze && buffer->IsCanvasMix(layer) && layer < numLayers - 1 && !buffer->IsRenderingDisabled(layer);
             if ((!persist && !freeze) || info.currentEffects[layer] == nullptr || info.currentEffects[layer]->GetEffectIndex() == -1) {
-                if (!(idleLayer && buffer->IsLayerKnownClear(layer))) {
-                    StageTimer st(profRender ? &profile.clearNs : nullptr);
-                    buffer->Clear(layer);
+                if (canvasPreload && buffer->CanvasPreloadWritesWholeLayer(layer)) {
+                    // Nothing reads the layer before the pre-load below
+                    // overwrites every pixel, so the clear would be dead stores.
+                    buffer->SetLayerKnownClear(layer, false);
+                } else {
+                    if (!(idleLayer && buffer->IsLayerKnownClear(layer))) {
+                        StageTimer st(profRender ? &profile.clearNs : nullptr);
+                        buffer->Clear(layer);
+                    }
+                    buffer->SetLayerKnownClear(layer, idleLayer);
                 }
-                buffer->SetLayerKnownClear(layer, idleLayer);
             } else {
                 buffer->SetLayerKnownClear(layer, false);
             }
@@ -1450,8 +1458,7 @@ public:
             bool b = info.effectStates[layer];
 
             if (!freeze) {
-                // Mix canvas pre-loads the buffer with data from underlying layers
-                if (buffer->IsCanvasMix(layer) && layer < numLayers - 1 && !buffer->IsRenderingDisabled(layer)) {
+                if (canvasPreload) {
                     buffer->SetLayerKnownClear(layer, false); // the pre-load writes this layer
                     auto vl = info.validLayers;
                     bool doBlendLayer = false;
@@ -1514,27 +1521,8 @@ public:
                     { StageTimer st(profRender ? &profile.blendNs : nullptr);
                       buffer->CalcOutput(frame, vl, layer, true); }
                     StageTimer fillTimer(profRender ? &profile.canvasFillNs : nullptr);
-                    std::vector<uint8_t> done(rb.GetPixelCount());
-                    parallel_for(0, rb.GetNodes().size(), [&](int n) {
-                        for (auto &a : rb.GetNodes()[n]->Coords) {
-                            int x = a.bufX;
-                            int y = a.bufY;
-                            if (x >= 0 && x < rb.BufferWi && y >= 0 && y < rb.BufferHt && y*rb.BufferWi + x < (int)rb.GetPixelCount()) {
-                                done[y*rb.BufferWi+x] = true;
-                            }
-                        }
-                    }, 500);
                     // now fill in any spaces in the buffer that don't have nodes mapped to them
-                    buffer->PrepareMixedColorParams(vl, frame);
-                    parallel_for(0, rb.BufferHt, [&rb, &buffer, &done, &vl, frame](int y) {
-                        xlColor c;
-                        for (int x = 0; x < rb.BufferWi; x++) {
-                            if (!done[y * rb.BufferWi + x]) {
-                                buffer->GetMixedColor(x, y, c, vl, frame);
-                                rb.SetPixel(x, y, c);
-                            }
-                        }
-                        });
+                    buffer->FillCanvasGaps(layer, vl, frame);
                     buffer->UnMergeBuffersForLayer(layer);
 
                     if (xldbgEffSumMatch(el->GetFullName())) {
