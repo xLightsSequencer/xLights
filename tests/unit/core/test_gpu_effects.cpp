@@ -246,7 +246,12 @@ TEST_CASE("GPU canvas blend with and without layers below matches the CPU blend"
     // zeroed shows on the first frame.
     GpuPreference keep;
     GPURenderUtils::SetEnabled(true);
+    uint64_t before = st.blend.load();
     Pair again{ p.cpu, Render(s) };
+    {
+        INFO("the GPU blend did not run on the second render");
+        CHECK(st.blend.load() > before);
+    }
     CheckWithin(again, {});
 }
 

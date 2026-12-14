@@ -159,7 +159,11 @@ public:
     // read of the pixels would have to waitForCompletion.  Used to decide whether
     // a small-node blend is still worth doing on the GPU.
     bool hasQueuedGpuWork() { return recording || hasPendingShaderFrame(); }
-    void waitForCompletion();
+    // Submits any recorded work and waits for it.  False when recorded work
+    // did not run to completion (the submit failed or the device was lost):
+    // nothing it was meant to write can be trusted.  True when it ran, or
+    // when there was nothing to run.
+    bool waitForCompletion();
 
     // Deferred native-Shader graphics frame: the Shader effect submits its draw
     // and registers it here instead of blocking in Render(); the fence wait and
@@ -298,9 +302,10 @@ public:
     // allocation while in-flight GPU work still references it.
     void drainDeferredFreesIfIdle();
     bool createDeviceBuffer(VulkanBuffer& b, size_t size, const std::string& name);
-    // Device-local if it fits, else a shared (host-visible) buffer.  For buffers
-    // only GPU commands touch, where either placement computes the same bytes:
-    // running out of VRAM costs bandwidth, not the GPU path.
+    // Device-local if it fits in three quarters of the device heap's budget,
+    // else a shared (host-visible) buffer.  For buffers only GPU commands touch,
+    // where either placement computes the same bytes: running short of VRAM
+    // costs bandwidth, not the GPU path.
     bool createDeviceBufferOrShared(VulkanBuffer& b, size_t size, const std::string& name);
     void destroyBuffer(VulkanBuffer& b);
 
@@ -423,6 +428,7 @@ public:
     uint32_t graphicsQueueFamilyIndex = 0;
     bool surfaceExtensionsEnabled = false;
     bool swapchainExtensionEnabled = false;
+    bool memoryBudgetExtensionEnabled = false;
     std::mutex graphicsQueueMutex;
     std::mutex& graphicsSubmitMutex() { return graphicsQueue == queue ? queueMutex : graphicsQueueMutex; }
     VmaAllocator allocator = VK_NULL_HANDLE;
@@ -498,6 +504,7 @@ public:
 
 private:
     bool allocDeviceBuffer(VulkanBuffer& b, size_t size, const std::string& name);
+    bool deviceHeapHasRoomFor(size_t size);
     void doInit();
     bool createInstance(bool wantValidation);
     bool pickPhysicalDevice();
