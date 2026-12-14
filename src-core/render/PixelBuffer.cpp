@@ -951,6 +951,7 @@ PixelBufferClass::~PixelBufferClass() {
 static const bool xldbgValidateNodeModels = (getenv("XL_VALIDATE_NODES") != nullptr);
 
 void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
+    InvalidateOutputMap();
     // Callers are required to AbortRender before changing/deleting the
     // model this buffer points at, so model should always be non-null
     // here. Crash reports show otherwise (top mac/iPad crash); guard
@@ -2364,6 +2365,9 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
         //}
 
         int origNodeCount = inf->buffer.Nodes.size();
+        if (layer == 0) {
+            InvalidateOutputMap();
+        }
         inf->buffer.Nodes.clear();
 
         // If we are a 'Per Model Default' render buffer then we need to ensure we create a full set of pixels
@@ -2923,6 +2927,17 @@ bool PixelBufferClass::BuildOutputMap() {
     return true;
 }
 
+void PixelBufferClass::InvalidateOutputMap() {
+    outMapKey = nullptr;
+    outMapCount = 0;
+    outMapOk = false;
+    outMapChan.clear();
+    outMapModel = nullptr;
+    deferredState = 0;
+    deferredColors = nullptr;
+    deferredCount = 0;
+}
+
 bool PixelBufferClass::DeferNodeColors(const xlColor* colors, size_t count) {
     // A channel blend leaves channel values, not colours, for its channel
     // nodes (SetFromChannels), which the map can't write.
@@ -2930,9 +2945,11 @@ bool PixelBufferClass::DeferNodeColors(const xlColor* colors, size_t count) {
         count != layers[0]->buffer.Nodes.size() || !BuildOutputMap()) {
         deferredState = 0;
         deferredColors = nullptr;
+        deferredCount = 0;
         return false;
     }
     deferredColors = colors;
+    deferredCount = count;
     deferredState = 1;
     return true;
 }
@@ -2944,7 +2961,8 @@ void PixelBufferClass::FlushDeferredNodeColors() const {
     }
     const auto& nodes = layers[0]->buffer.Nodes;
     const DimmingCurve* curve = (deferredState == 2 && outMapModel != nullptr) ? outMapModel->GetDimmingCurve() : nullptr;
-    for (size_t i = 0; i < nodes.size(); ++i) {
+    const size_t n = std::min({ nodes.size(), deferredCount, outMapChan.size() });
+    for (size_t i = 0; i < n; ++i) {
         xlColor c = deferredColors[i];
         // GetColors dimmed only the nodes it wrote: inside the frame and in range.
         const uint32_t start = outMapChan[i];
@@ -2956,6 +2974,20 @@ void PixelBufferClass::FlushDeferredNodeColors() const {
     }
     deferredState = 0;
     deferredColors = nullptr;
+    deferredCount = 0;
+}
+
+void PixelBufferClass::SyncDeferredNodeColorsForDebug() const {
+    if (deferredState != 1) {
+        FlushDeferredNodeColors();
+        return;
+    }
+    // Undimmed, as the old path left the nodes between the blend and GetColors.
+    const auto& nodes = layers[0]->buffer.Nodes;
+    const size_t n = std::min(nodes.size(), deferredCount);
+    for (size_t i = 0; i < n; ++i) {
+        nodes[i]->SetColor(deferredColors[i]);
+    }
 }
 
 void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
@@ -2964,7 +2996,7 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
     const uint8_t o0 = outMapOff[0], o1 = outMapOff[1], o2 = outMapOff[2];
     const uint32_t* chan = outMapChan.data();
     const xlColor* colors = deferredColors;
-    const size_t n = outMapChan.size();
+    const size_t n = std::min({ outMapChan.size(), deferredCount, nodes.size() });
     const bool unrestricted = restrictRange.empty();
     // A per-channel curve becomes three lookups instead of virtual calls per node.
     uint8_t lutR[256], lutG[256], lutB[256];

@@ -368,6 +368,8 @@ private:
     // nodes would hold them with the dimming curve applied).
     mutable int deferredState = 0;
     mutable const xlColor* deferredColors = nullptr;
+    // How many colours `deferredColors` holds; bounds every read of it.
+    mutable size_t deferredCount = 0;
     // What GetColors wrote with, so a later flush dims exactly the nodes it
     // dimmed (the restriction belongs to the render job that owns this buffer).
     mutable unsigned int deferredNumChannels = 0;
@@ -379,6 +381,9 @@ private:
     uint8_t outMapOff[3] = { 0, 1, 2 };
     std::vector<uint32_t> outMapChan;
     bool BuildOutputMap();
+    // Layer-0 nodes were (or are about to be) rebuilt: the map and any deferred
+    // colours describe the old nodes, so neither may be used again.
+    void InvalidateOutputMap();
     void WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
 
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix
@@ -468,6 +473,10 @@ public:
     // accessor that reads them.  `colors` must stay valid until GetColors.
     bool DeferNodeColors(const xlColor* colors, size_t count);
     void FlushDeferredNodeColors() const;
+    // For debug readers between the blend and GetColors (XL_EFFSUM,
+    // XLDBG_NDUMP): brings the nodes up to date without ending the deferral,
+    // so GetColors still takes the output-map path.
+    void SyncDeferredNodeColorsForDebug() const;
     bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->knownClear; }
     void SetLayerKnownClear(int layer, bool v) { if (layer >= 0 && layer < (int)layers.size()) layers[layer]->knownClear = v; }
 

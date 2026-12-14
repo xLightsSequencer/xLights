@@ -774,3 +774,85 @@ TEST_CASE("A transition over a layer that has gone idle sees it as black", "[ren
         CHECK(used.result.data[f] == unused.result.data[f]);
     }
 }
+
+namespace {
+
+std::string LineWith(const std::string& name, int startChannel, int nodes, const std::string& type, const std::string& inner) {
+    return "<model name=\"" + name + "\" DisplayAs=\"Single Line\" StartChannel=\"" + std::to_string(startChannel) +
+           "\" NumStrings=\"1\" NodesPerString=\"" + std::to_string(nodes) + "\" StringType=\"" + type + "\">" + inner + "</model>";
+}
+
+std::vector<xlColor> TestColors(size_t n) {
+    std::vector<xlColor> c;
+    for (size_t i = 0; i < n; ++i) {
+        c.emplace_back((uint8_t)(i * 37 + 5), (uint8_t)(i * 91 + 13), (uint8_t)(i * 53 + 200));
+    }
+    return c;
+}
+
+// The same final blend colours through the node path (copied into the
+// layer-0 nodes, then GetColors) and through the output map (DeferNodeColors,
+// then GetColors) must write the same channels and leave the nodes the same.
+void CheckOutputMapMatchesNodePath(Show& show, const std::string& model, const std::vector<bool>& restrict, unsigned numChannels) {
+    Model* m = show.ctx->GetModel(model);
+    REQUIRE(m != nullptr);
+    PixelBufferClass nodePb(show.ctx.get());
+    PixelBufferClass mapPb(show.ctx.get());
+    nodePb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+    mapPb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+    const auto& nodes = nodePb.BufferForLayer(0, -1).GetNodes();
+    REQUIRE(!nodes.empty());
+    const std::vector<xlColor> colors = TestColors(nodes.size());
+
+    const size_t frameSize = show.ctx->_seqData.NumChannels() + 8;
+    std::vector<uint8_t> viaNodes(frameSize, 0x5A);
+    std::vector<uint8_t> viaMap(frameSize, 0x5A);
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        nodes[i]->SetColor(colors[i]);
+    }
+    nodePb.GetColors(viaNodes.data(), restrict, numChannels);
+    REQUIRE(mapPb.DeferNodeColors(colors.data(), colors.size()));
+    mapPb.GetColors(viaMap.data(), restrict, numChannels);
+
+    CHECK(viaMap == viaNodes);
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        INFO("node " << i);
+        CHECK(mapPb.GetNodeColor(i) == nodePb.GetNodeColor(i));
+    }
+}
+
+} // namespace
+
+TEST_CASE("The output map writes what the node path writes", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = LineWith("GRBCurve", 1, 20, "GRB Nodes", R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)") +
+               LineWith("BGRRed", 61, 20, "BGR Nodes", R"(<dimmingCurve><red gamma="1.8"/><blue brightness="30"/></dimmingCurve>)") +
+               LineWith("Plain", 121, 20, "RGB Nodes", "");
+    s.modelElements = { "GRBCurve", "BGRRed", "Plain" };
+    s.effects.push_back(Eff("Plain", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    REQUIRE(numChannels >= 180);
+
+    for (const char* model : { "GRBCurve", "BGRRed", "Plain" }) {
+        INFO(model);
+        SECTION(std::string(model) + " unrestricted") {
+            CheckOutputMapMatchesNodePath(show, model, {}, numChannels);
+        }
+        SECTION(std::string(model) + " restricted to some nodes") {
+            // Only the nodes whose start channel is in the first half of each model.
+            std::vector<bool> restrict(numChannels, false);
+            for (unsigned c = 0; c < numChannels; ++c) {
+                restrict[c] = (c % 60) < 30;
+            }
+            CheckOutputMapMatchesNodePath(show, model, restrict, numChannels);
+        }
+    }
+    SECTION("last node clamped at the end of the frame") {
+        // BGRRed covers channels 61-120 (0-based 60-119): end the frame two
+        // channels into its last node, and before its last two nodes start.
+        CheckOutputMapMatchesNodePath(show, "BGRRed", {}, 118);
+        CheckOutputMapMatchesNodePath(show, "BGRRed", {}, 113);
+    }
+}
