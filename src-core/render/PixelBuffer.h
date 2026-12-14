@@ -295,8 +295,10 @@ private:
         void clear();
         // True only while the layer's pixels (and per-model buffers) are known
         // to be all zero: set by the render loop after it clears a layer that
-        // then gets no effect, reset whenever the layer is (re)initialised or
-        // could be written. Lets an idle layer skip its per-frame clear.
+        // then gets no effect. Every PixelBufferClass method that writes the
+        // layer (SetColors, the model-buffer merges) resets it, as does the
+        // render loop for writes it makes itself. Lets an idle layer skip its
+        // per-frame clear.
         bool knownClear = false;
 
         float outputHueAdjust = 0.0f;
@@ -439,9 +441,6 @@ public:
     void Clear(int which);
     bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->knownClear; }
     void SetLayerKnownClear(int layer, bool v) { if (layer >= 0 && layer < (int)layers.size()) layers[layer]->knownClear = v; }
-    // For a kept SetColors preload: marks the layer as holding channel values
-    // again, as SetColors does, for the next CalcOutput.
-    void SetChannelDataLayer(int layer) { channelDataLayer = layer; }
 
     void SetLayerSettings(int layer, const SettingsMap& settings, bool layerEnabled);
     bool IsRenderingDisabled(int layer) const;
