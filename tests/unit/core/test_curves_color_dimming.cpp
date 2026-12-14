@@ -456,6 +456,38 @@ void CheckTablesMatchApply(const DimmingCurve& dc) {
     CHECK(mismatches == 0);
 }
 
+// GetReverseChannelTables must give exactly what reverse() gives, the same way.
+void CheckReverseTablesMatchReverse(const DimmingCurve& dc) {
+    uint8_t r[256], g[256], b[256];
+    REQUIRE(dc.GetReverseChannelTables(r, g, b));
+    int mismatches = 0;
+    std::string first;
+    for (int v = 0; v < 256; ++v) {
+        for (int other : { 0, 1, 77, 128, 254, 255 }) {
+            for (int ch = 0; ch < 3; ++ch) {
+                xlColor c(ch == 0 ? v : other, ch == 1 ? v : other, ch == 2 ? v : other);
+                xlColor want = c;
+                dc.reverse(want);
+                if (r[c.red] != want.red || g[c.green] != want.green || b[c.blue] != want.blue) {
+                    if (mismatches++ == 0) {
+                        first = std::to_string(c.red) + "," + std::to_string(c.green) + "," + std::to_string(c.blue);
+                    }
+                }
+            }
+        }
+        xlColor grey(v, v, v);
+        xlColor want = grey;
+        dc.reverse(want);
+        if (r[v] != want.red || g[v] != want.green || b[v] != want.blue) {
+            if (mismatches++ == 0) {
+                first = "grey " + std::to_string(v);
+            }
+        }
+    }
+    INFO("first mismatch at " << first);
+    CHECK(mismatches == 0);
+}
+
 std::string CurveFile(TempDir& td, const std::string& name, int (*f)(int)) {
     std::string text;
     for (int x = 0; x < 256; ++x) {
@@ -496,4 +528,38 @@ TEST_CASE("DimmingCurve channel tables match apply for per-channel and file curv
     std::unique_ptr<DimmingCurve> file(DimmingCurve::createFromFile(stepped));
     REQUIRE(file != nullptr);
     CheckTablesMatchApply(*file);
+}
+
+TEST_CASE("DimmingCurve reverse tables match reverse for brightness and gamma curves", "[curves][dimming]") {
+    for (auto [brightness, gamma] : std::vector<std::pair<int, float>>{ { 0, 2.2f }, { 50, 1.0f }, { 25, 1.0f }, { -30, 0.6f }, { 100, 2.8f }, { -100, 1.0f }, { 20, 1.7f } }) {
+        INFO("brightness " << brightness << " gamma " << gamma);
+        std::unique_ptr<DimmingCurve> dc(DimmingCurve::createBrightnessGamma(brightness, gamma));
+        REQUIRE(dc != nullptr);
+        CheckReverseTablesMatchReverse(*dc);
+    }
+}
+
+TEST_CASE("DimmingCurve reverse tables match reverse for per-channel and file curves", "[curves][dimming]") {
+    TempDir td;
+    const std::string reversed = CurveFile(td, "rev.txt", [](int x) { return 255 - x; });
+    const std::string stepped = CurveFile(td, "step.txt", [](int x) { return (x / 32) * 36; });
+    using Info = std::map<std::string, std::map<std::string, std::string>>;
+    const std::vector<std::pair<std::string, Info>> cases = {
+        { "all", { { "all", { { "gamma", "2.2" }, { "brightness", "-10" } } } } },
+        { "red", { { "red", { { "gamma", "1.8" }, { "brightness", "0" } } } } },
+        { "green", { { "green", { { "brightness", "-40" } } } } },
+        { "red+blue", { { "red", { { "gamma", "2.0" }, { "brightness", "10" } } }, { "blue", { { "gamma", "0.7" }, { "brightness", "-20" } } } } },
+        { "red+green+blue", { { "red", { { "gamma", "2.4" } } }, { "green", { { "brightness", "40" } } }, { "blue", { { "gamma", "1.3" }, { "brightness", "-50" } } } } },
+        { "file all", { { "all", { { "filename", reversed } } } } },
+        { "file green, gamma red", { { "green", { { "filename", stepped } } }, { "red", { { "gamma", "2.2" } } } } },
+    };
+    for (const auto& [name, info] : cases) {
+        INFO(name);
+        std::unique_ptr<DimmingCurve> dc(DimmingCurve::createFromInfo(info));
+        REQUIRE(dc != nullptr);
+        CheckReverseTablesMatchReverse(*dc);
+    }
+    std::unique_ptr<DimmingCurve> file(DimmingCurve::createFromFile(stepped));
+    REQUIRE(file != nullptr);
+    CheckReverseTablesMatchReverse(*file);
 }

@@ -689,6 +689,35 @@ private:
     std::vector<NodeBaseClassPtr> Nodes;
     TextDrawingContext *_textDrawingContext = nullptr;
 
+    // PixelBufferClass::SetColors' map of Nodes, in node order, built on first
+    // use. InitBuffer drops it along with indexVector: every rebuild of Nodes
+    // or their Coords is followed by an InitBuffer, which the blends rely on too.
+    struct InputRun {
+        uint32_t node = 0;  // first node
+        uint32_t count = 0;
+        uint32_t chan = 0;  // node k reads chan + 3k
+        uint32_t pixel = 0; // and writes only pixel + k
+        uint32_t curve = 0; // plain runs: the inputCurves entry of their model
+        uint8_t off[3] = { 0, 1, 2 };
+        bool plain = false; // false: these nodes take the node-by-node path
+    };
+    // One per model of the plain runs. `node` (a node of that model) and
+    // `nodes` are part of the map; SetColors sets `table` on every call from
+    // the model's current dimming curve.
+    struct InputCurve {
+        uint32_t node = 0;
+        uint32_t nodes = 0; // how many nodes the plain runs of this model hold
+        uint32_t table = UINT32_MAX; // this call's reversed curve in inputCurveTables, if built
+    };
+    std::vector<InputRun> inputMap;
+    std::vector<InputCurve> inputCurves;
+    std::vector<uint8_t> inputCurveTables; // scratch: r, g, b tables of 256 per built entry
+    bool inputMapBuilt = false;
+    size_t inputMapNodes = 0;
+    int inputMapWi = 0;
+    int inputMapHt = 0;
+    size_t inputMapPixels = 0;
+
     // Deterministic per-buffer RNG state (see rand01()/hashRandom()).
     uint64_t rngModelHash = 0;   // stable hash of cur_model, computed once in ctor
     uint64_t rngBaseSeed = 0;    // hash(modelHash, layer, curEffStartPer); per effect

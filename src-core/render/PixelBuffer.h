@@ -445,6 +445,7 @@ private:
     // colours describe the old nodes, so neither may be used again.
     void InvalidateOutputMap();
     void ApplyNodeDimmingCurve(NodeBaseClass& n) const;
+    static void BuildInputMap(RenderBuffer& rb);
     void WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
 
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix
