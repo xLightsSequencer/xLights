@@ -2908,18 +2908,47 @@ static void ReadClampedNode(NodeBaseClass& n, const unsigned char* fdata, size_t
     n.SetFromChannels(tmp);
 }
 
+static std::atomic<uint64_t> s_nextRestrictionId{ 1 };
+
+ChannelRestriction::ChannelRestriction(std::vector<bool> bits) :
+    _bits(std::move(bits)), _id(_bits.empty() ? 0 : s_nextRestrictionId.fetch_add(1, std::memory_order_relaxed)) {
+}
+
+ChannelRestriction::ChannelRestriction(ChannelRestriction&& o) noexcept :
+    _bits(std::move(o._bits)), _id(o._id) {
+    o._bits.clear();
+    o._id = 0;
+}
+
+ChannelRestriction& ChannelRestriction::operator=(ChannelRestriction&& o) noexcept {
+    if (this != &o) {
+        _bits = std::move(o._bits);
+        _id = o._id;
+        o._bits.clear();
+        o._id = 0;
+    }
+    return *this;
+}
+
 // Output map (see DeferNodeColors in PixelBuffer.h), built once per node
 // vector.  Every node keeps its place in node order, so the output is written
 // in exactly the order the node-by-node path wrote it.
 bool PixelBufferClass::BuildOutputMap() {
-    if (outMapBuilt) {
-        return outMapOk;
-    }
     const auto& nodes = layers[0]->buffer.Nodes;
+    if (outMapBuilt) {
+        if (outMapNodes == nodes.size()) {
+            return outMapOk;
+        }
+        // Every site that rebuilds the nodes should have dropped the map; one
+        // that didn't is caught here when the count changed, rather than
+        // writing the new nodes through the old map.
+        InvalidateOutputMap();
+    }
     outMapBuilt = true;
     outMapOk = false;
-    outMapNodes = 0;
-    outMapRangeKey = nullptr;
+    // Recorded even when the build fails, so a failed map is not rebuilt on every call.
+    outMapNodes = nodes.size();
+    outMapRangeValid = false;
     outMapSegs.clear();
     outMapCurves.clear();
     outMapSegInRange.clear();
@@ -2965,17 +2994,23 @@ bool PixelBufferClass::BuildOutputMap() {
             continue;
         }
         // A node extends the previous run only when its three channels follow
-        // straight on and the offsets are a permutation: then every node of
-        // the run writes its own three channels and nothing else, so the run
-        // can be written in one pass.
+        // straight on (above the run's last node, or below it for a run going
+        // down) and the offsets are a permutation: then every node of the run
+        // writes its own three channels and nothing else, so the run can be
+        // written in one pass.
         const bool permutation = off[0] != off[1] && off[0] != off[2] && off[1] != off[2];
         if (permutation && !outMapSegs.empty()) {
             OutMapSeg& prev = outMapSegs.back();
             if (prev.kind == 0 && prev.curve == lastSlot && prev.count < UINT32_MAX / 3 &&
-                prev.off[0] == off[0] && prev.off[1] == off[1] && prev.off[2] == off[2] &&
-                (uint64_t)prev.chan + 3 * (uint64_t)prev.count == n->ActChan) {
-                ++prev.count;
-                continue;
+                prev.off[0] == off[0] && prev.off[1] == off[1] && prev.off[2] == off[2]) {
+                const uint64_t span = 3 * (uint64_t)prev.count;
+                const bool up = (prev.count == 1 || !prev.rev) && (uint64_t)prev.chan + span == n->ActChan;
+                const bool down = (prev.count == 1 || prev.rev) && (uint64_t)n->ActChan + span == prev.chan;
+                if (up || down) {
+                    prev.rev = down ? 1 : 0;
+                    ++prev.count;
+                    continue;
+                }
             }
         }
         OutMapSeg& sg = outMapSegs.emplace_back();
@@ -2987,7 +3022,6 @@ bool PixelBufferClass::BuildOutputMap() {
         sg.off[2] = off[2];
         sg.kind = 0;
     }
-    outMapNodes = nodes.size();
     outMapOk = true;
     return true;
 }
@@ -2998,8 +3032,8 @@ void PixelBufferClass::InvalidateOutputMap() {
     outMapNodes = 0;
     outMapSegs.clear();
     outMapCurves.clear();
-    outMapRangeKey = nullptr;
-    outMapRangeSize = 0;
+    outMapRangeValid = false;
+    outMapRangeId = 0;
     outMapSegInRange.clear();
     deferredState = 0;
     deferredColors = nullptr;
@@ -3087,11 +3121,11 @@ void PixelBufferClass::SyncDeferredNodeColorsForDebug() const {
 }
 
 // A run of plain RGB nodes whose channels all lie inside the frame and the
-// restriction: node k's three channels are d[3k + o0/o1/o2].
-template <int Curve>
+// restriction: node k's three channels are d[Step * k + o0/o1/o2].
+template <int Curve, int Step>
 static inline void WriteOutputRun(unsigned char* __restrict d, const xlColor* colors, uint32_t count, uint8_t o0, uint8_t o1, uint8_t o2,
                                   const uint8_t* lr, const uint8_t* lg, const uint8_t* lb, const DimmingCurve* curve) {
-    for (uint32_t k = 0; k < count; ++k, d += 3) {
+    for (uint32_t k = 0; k < count; ++k, d += Step) {
         xlColor c = colors[k];
         if constexpr (Curve == 1) {
             c.red = lr[c.red];
@@ -3106,11 +3140,17 @@ static inline void WriteOutputRun(unsigned char* __restrict d, const xlColor* co
     }
 }
 
-void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
+// The start channel of node k of a kind-0 segment.
+static inline size_t OutMapNodeChan(uint32_t chan, bool rev, uint32_t k) {
+    return rev ? (size_t)chan - 3 * (size_t)k : (size_t)chan + 3 * (size_t)k;
+}
+
+void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels) {
     const auto& nodes = layers[0]->buffer.Nodes;
-    if (outMapRangeKey != &restrictRange || outMapRangeSize != restrictRange.size()) {
-        outMapRangeKey = &restrictRange;
-        outMapRangeSize = restrictRange.size();
+    const std::vector<bool>& restrictRange = restriction.bits();
+    if (!outMapRangeValid || outMapRangeId != restriction.id()) {
+        outMapRangeValid = true;
+        outMapRangeId = restriction.id();
         // Every node's own start channel decides whether it is written, so a
         // segment is in range only if all of them are.
         outMapSegInRange.assign(outMapSegs.size(), 1);
@@ -3120,7 +3160,7 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
                 continue;
             }
             for (uint32_t k = 0; k < sg.count; ++k) {
-                if (!IsInRange(restrictRange, (size_t)sg.chan + 3 * (size_t)k)) {
+                if (!IsInRange(restrictRange, OutMapNodeChan(sg.chan, sg.rev, k))) {
                     outMapSegInRange[s] = 0;
                     break;
                 }
@@ -3170,21 +3210,31 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
         }
         const OutMapCurve& mc = curves[sg.curve];
         const int curveKind = mc.tables ? 1 : (mc.curve != nullptr ? 2 : 0);
-        if (segInRange[s] && (size_t)sg.chan + 3 * (size_t)count <= numChannels) {
+        // A run going down ends highest at its first node.
+        const size_t top = sg.rev ? (size_t)sg.chan + 3 : (size_t)sg.chan + 3 * (size_t)count;
+        if (segInRange[s] && top <= numChannels) {
             unsigned char* d = fd + sg.chan;
-            if (curveKind == 1) {
-                WriteOutputRun<1>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], mc.r, mc.g, mc.b, nullptr);
+            if (sg.rev) {
+                if (curveKind == 1) {
+                    WriteOutputRun<1, -3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], mc.r, mc.g, mc.b, nullptr);
+                } else if (curveKind == 2) {
+                    WriteOutputRun<2, -3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, mc.curve);
+                } else {
+                    WriteOutputRun<0, -3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, nullptr);
+                }
+            } else if (curveKind == 1) {
+                WriteOutputRun<1, 3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], mc.r, mc.g, mc.b, nullptr);
             } else if (curveKind == 2) {
-                WriteOutputRun<2>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, mc.curve);
+                WriteOutputRun<2, 3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, mc.curve);
             } else {
-                WriteOutputRun<0>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, nullptr);
+                WriteOutputRun<0, 3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, nullptr);
             }
             i += count;
             continue;
         }
         // Part of the run is outside the restriction or the frame: node by node.
         for (uint32_t k = 0; k < count; ++k, ++i) {
-            const size_t start = (size_t)sg.chan + 3 * (size_t)k;
+            const size_t start = OutMapNodeChan(sg.chan, sg.rev, k);
             if (start >= numChannels || !(segInRange[s] || IsInRange(restrictRange, start))) {
                 continue;
             }
@@ -3226,11 +3276,12 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
 // sharing an output channel, e.g. a group listing a nested group plus that
 // group's members) correct by construction - last node wins, rather than
 // whichever thread got there last.
-void PixelBufferClass::GetColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
+void PixelBufferClass::GetColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels) {
+    const std::vector<bool>& restrictRange = restriction.bits();
     if (layers[0] != nullptr) { // I dont like this ... it should never be null
         layers[0]->markNodesWritten(); // the dimming curve is applied to the nodes in place
         if (deferredState == 1) {
-            WriteDeferredColors(fdata, restrictRange, numChannels);
+            WriteDeferredColors(fdata, restriction, numChannels);
             return;
         }
         FlushDeferredNodeColors();
@@ -5054,5 +5105,8 @@ uint64_t PixelBufferClass::GetApproxMemoryBytes() const {
             b += m->GetApproxMemoryBytes();
         }
     }
+    b += (uint64_t)outMapSegs.capacity() * sizeof(OutMapSeg)
+         + (uint64_t)outMapCurves.capacity() * sizeof(OutMapCurve)
+         + (uint64_t)outMapSegInRange.capacity();
     return b;
 }

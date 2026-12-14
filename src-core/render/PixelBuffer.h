@@ -82,6 +82,34 @@ struct SubBufferRect {
 // A parsed sub-buffer definition string: the six fields (x1, y1, x2, y2 and
 // the x/y centre offsets) as either a static value or a value curve. Parsing
 // is hoisted out of the per-frame path.
+// The channels a render job may write, indexed by 0-based start channel;
+// empty means every channel. The id changes with the contents (0 only for the
+// empty restriction), so a cache keyed on it can't outlive the bits it was
+// built from, as one keyed on the address could when a new restriction reuses
+// an old one's storage. GetColors may keep a pointer to the bits until the
+// buffer's next GetColors or node flush, so the restriction must outlive that.
+class ChannelRestriction {
+public:
+    ChannelRestriction() = default;
+    explicit ChannelRestriction(std::vector<bool> bits);
+    ChannelRestriction(const ChannelRestriction&) = default;
+    ChannelRestriction& operator=(const ChannelRestriction&) = default;
+    // A moved-from restriction is empty, so it gives up its id.
+    ChannelRestriction(ChannelRestriction&& o) noexcept;
+    ChannelRestriction& operator=(ChannelRestriction&& o) noexcept;
+
+    const std::vector<bool>& bits() const {
+        return _bits;
+    }
+    uint64_t id() const {
+        return _id;
+    }
+
+private:
+    std::vector<bool> _bits;
+    uint64_t _id = 0;
+};
+
 class SubBufferSpec {
 public:
     void Parse(const std::string& subBuffer);
@@ -419,7 +447,8 @@ private:
     // kind 0: plain RGB NodeBaseClass nodes, written from the colour array,
     // the k-th starting at chan + 3k, all with the same curve slot and channel
     // offsets (more than one node only when the offsets are a permutation of
-    // 0,1,2); 1: one node of any other type, which goes through its own
+    // 0,1,2), or at chan - 3k when `rev` is set (a reversed submodel or
+    // string); 1: one node of any other type, which goes through its own
     // SetColor/GetForChannels as before; 2: missing nodes.
     struct OutMapSeg {
         uint32_t count = 0;
@@ -427,6 +456,7 @@ private:
         uint16_t curve = 0;
         uint8_t off[3] = { 0, 1, 2 };
         uint8_t kind = 0;
+        uint8_t rev = 0;
     };
     // One per model in the buffer: that model's dimming curve as per-channel
     // tables when it has them, rebuilt by every GetColors.
@@ -439,10 +469,9 @@ private:
     std::vector<OutMapSeg> outMapSegs;
     std::vector<OutMapCurve> outMapCurves;
     // Per segment: whether every node in it starts inside the job's channel
-    // restriction, cached per restriction vector (fixed for the life of a
-    // render job).
-    const std::vector<bool>* outMapRangeKey = nullptr;
-    size_t outMapRangeSize = 0;
+    // restriction, cached per restriction id.
+    bool outMapRangeValid = false;
+    uint64_t outMapRangeId = 0;
     std::vector<uint8_t> outMapSegInRange;
     bool BuildOutputMap();
     // Layer-0 nodes were (or are about to be) rebuilt: the map and any deferred
@@ -450,7 +479,7 @@ private:
     void InvalidateOutputMap();
     void ApplyNodeDimmingCurve(NodeBaseClass& n) const;
     static void BuildInputMap(RenderBuffer& rb);
-    void WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
+    void WriteDeferredColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels);
 
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix
     void mixColors(int x, int y, xlColor& fg, xlColor& bg, int layer);
@@ -525,7 +554,8 @@ public:
 
     int GetLayerCount() const;
     // Approximate heap bytes held by every layer buffer (including the
-    // per-model buffer sets). What the render memory governor prices a row on.
+    // per-model buffer sets) and the output map. What the render memory
+    // governor prices a row on.
     uint64_t GetApproxMemoryBytes() const;
     void InitBuffer(const Model& pbc, int layers, int timing);
     void InitStrandBuffer(const Model& pbc, int strand, int timing, int layers);
@@ -584,7 +614,7 @@ public:
     void CalcOutput(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer = 0, bool saveToPixels = false);
     // Returns true when the layer already held this all-zero load and was left as it was.
     bool SetColors(int layer, const unsigned char* fdata, unsigned int numChannels);
-    void GetColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
+    void GetColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels);
 
     // place for GPU Renderers to attach extra data/objects it needs
     void* gpuRenderData = nullptr;
