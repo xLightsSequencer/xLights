@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <iterator>
 #include <list>
 #include <memory>
@@ -888,6 +889,60 @@ TEST_CASE("Text OS font countdown formats", "[effects][drawing]") {
         CHECK(Drew("invalid format"));
         f.Render("Text", OS("!x", "os-cd-p4 4", { { "E_CHOICE_Text_Count", "!to date!%fmt" } }), kRed, 40, 8, { 0 }, o);
         CHECK(Drew("invalid date"));
+    }
+}
+
+// An RFC 822 date the given number of seconds from now, in UTC.
+static std::string DateFromNow(long secs) {
+    const std::time_t t = std::time(nullptr) + secs;
+    std::tm tmv{};
+#ifdef _WIN32
+    gmtime_s(&tmv, &t);
+#else
+    gmtime_r(&t, &tmv);
+#endif
+    char buf[64];
+    std::strftime(buf, sizeof(buf), "%a, %d %b %Y %H:%M:%S +0000", &tmv);
+    return buf;
+}
+
+TEST_CASE("Text OS font to-date countdowns count whole days", "[effects][drawing]") {
+    // Targets sit half a minute past a whole minute, so a few seconds of
+    // render time can't move the minutes shown.
+    Fixture f;
+    RenderOpts o;
+    o.endMs = 4000;
+    const long day = 24 * 60 * 60;
+    auto shown = [&](long secs, const char* count, const char* font) {
+        Log() = TextLog();
+        f.Render("Text", OS(DateFromNow(secs), font, { { "E_CHOICE_Text_Count", count } }), kRed, 80, 8, { 0 }, o);
+        REQUIRE(!Log().drawn.empty());
+        return Log().drawn.back();
+    };
+    auto number = [](const std::string& s) { return std::strtol(s.c_str(), nullptr, 10); };
+
+    SECTION("'m' or 's' shows minutes, days included") {
+        CHECK(shown(2 * day + 3 * 60 + 30, "to date 'm' or 's'", "os-cd-days1 4") == "2883 m");
+        CHECK(shown(5 * 60 + 30, "to date 'm' or 's'", "os-cd-days2 4") == "5 m");
+    }
+    SECTION("'m' or 's' shows seconds only under five minutes") {
+        const std::string s = shown(3 * 60 + 30, "to date 'm' or 's'", "os-cd-days3 4");
+        CHECK(std::regex_match(s, std::regex("^[0-9]+$")));
+        CHECK(number(s) > 3 * 60);
+        CHECK(number(s) <= 3 * 60 + 30);
+        // a day and three minutes away is not under five minutes
+        CHECK(shown(day + 3 * 60 + 30, "to date 'm' or 's'", "os-cd-days4 4") == "1443 m");
+    }
+    SECTION("'s' counts every second, days included") {
+        const std::string s = shown(2 * day + 3 * 60 + 30, "to date 's'", "os-cd-days5 4");
+        CHECK(number(s) > 2 * day + 3 * 60);
+        CHECK(number(s) <= 2 * day + 3 * 60 + 30);
+    }
+    SECTION("'h:m:s' counts days into the hours") {
+        CHECK(std::regex_match(shown(2 * day + 5 * 3600 + 3 * 60 + 30, "to date 'h:m:s'", "os-cd-days6 4"), std::regex("^53 : 3 : [0-9]+$")));
+    }
+    SECTION("'d h m s' still splits out the days") {
+        CHECK(std::regex_match(shown(2 * day + 5 * 3600 + 3 * 60 + 30, "to date 'd h m s'", "os-cd-days7 4"), std::regex("^2d 5h 3m [0-9]+s$")));
     }
 }
 
