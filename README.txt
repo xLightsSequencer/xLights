@@ -13,6 +13,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.23  December ??, 2026
     -bug (ryanbuzzanca)          Text effect countdowns to a date in 'm' or 's', 's' and 'h:m:s' left out whole days, so
                                  a date days away could count down from under a day, or show seconds
+    -bug (dkulp)                 Running out of memory while writing a sequence file could crash xLights, or let
+                                 FPP Connect upload an incomplete sequence; the save or upload now fails instead
     -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS, when the
                                  show folder's files have not downloaded from iCloud Drive, Dropbox or another
                                  sync app, startup offers Wait / Choose a Different Show Folder / Quit

@@ -1614,11 +1614,26 @@ bool FPP::AddFrameToUpload(uint32_t frame, uint8_t *data) {
 bool FPP::FinalizeUploadSequence() {
     bool cancelled = false;
     if (outputFile) {
+        bool writeFailed = false;
         if (!outputFileIsOriginal) {
             outputFile->finalize();
+            writeFailed = outputFile->writeFailed();
             delete outputFile;
         }
         outputFile = nullptr;
+        if (writeFailed) {
+            spdlog::error("FPP::FinalizeUploadSequence - Unable to write the temporary FSEQ file {} for {}", tempFileName, ipAddress);
+            messages.push_back("ERROR Uploading file: " + baseSeqName + "    Could not write the sequence file " + tempFileName);
+            faileduploads.push_back(baseSeqName);
+            if (tempFileName != "") {
+                std::error_code ec;
+                std::filesystem::remove(tempFileName, ec);
+            }
+            tempFileName = "";
+            outputFileIsOriginal = false;
+            updateProgress(1000, false);
+            return cancelled;
+        }
         if (tempFileName != "" && (fppType == FPP_TYPE::FPP || fppType == FPP_TYPE::ESPIXELSTICK)) {
             std::string directory = "sequences";
             if (EndsWith(baseSeqName, ".eseq")) {
