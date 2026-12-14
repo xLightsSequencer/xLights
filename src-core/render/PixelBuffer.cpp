@@ -2912,35 +2912,39 @@ static void ReadClampedNode(NodeBaseClass& n, const unsigned char* fdata, size_t
 // vector.  Every node keeps its place in node order, so the output is written
 // in exactly the order the node-by-node path wrote it.
 bool PixelBufferClass::BuildOutputMap() {
-    const auto& nodes = layers[0]->buffer.Nodes;
-    if (outMapKey == nodes.data() && outMapCount == nodes.size()) {
+    if (outMapBuilt) {
         return outMapOk;
     }
-    outMapKey = nodes.data();
-    outMapCount = nodes.size();
+    const auto& nodes = layers[0]->buffer.Nodes;
+    outMapBuilt = true;
     outMapOk = false;
-    outMapUniform = false;
+    outMapNodes = 0;
     outMapRangeKey = nullptr;
-    outMap.clear();
+    outMapSegs.clear();
     outMapCurves.clear();
-    outMapChan.clear();
+    outMapSegInRange.clear();
     std::unordered_map<const Model*, uint16_t> curveIndex;
     const std::type_info& baseTI = typeid(NodeBaseClass);
     const Model* lastModel = nullptr;
     uint16_t lastSlot = 0;
-    outMap.resize(nodes.size());
     for (size_t i = 0; i < nodes.size(); ++i) {
-        OutMapEntry& e = outMap[i];
         const auto& n = nodes[i];
         if (n == nullptr) {
-            e.kind = 2;
+            if (!outMapSegs.empty() && outMapSegs.back().kind == 2 && outMapSegs.back().count < UINT32_MAX) {
+                ++outMapSegs.back().count;
+            } else {
+                OutMapSeg& sg = outMapSegs.emplace_back();
+                sg.count = 1;
+                sg.kind = 2;
+            }
             continue;
         }
         if (n->model != lastModel || outMapCurves.empty()) {
             auto it = curveIndex.find(n->model);
             if (it == curveIndex.end()) {
                 if (outMapCurves.size() >= 0xFFFF) {
-                    outMap.clear();
+                    outMapSegs.clear();
+                    outMapCurves.clear();
                     return false;
                 }
                 it = curveIndex.emplace(n->model, (uint16_t)outMapCurves.size()).first;
@@ -2950,44 +2954,53 @@ bool PixelBufferClass::BuildOutputMap() {
             lastModel = n->model;
             lastSlot = it->second;
         }
-        e.curve = lastSlot;
-        e.chan = n->ActChan;
         const uint8_t* off = n->GetChannelOffsets();
         const std::type_info& ti = typeid(*n);
-        if ((&ti == &baseTI || ti == baseTI) && n->GetChanCount() == 3 && off[0] < 3 && off[1] < 3 && off[2] < 3) {
-            e.kind = 0;
-            e.off[0] = off[0];
-            e.off[1] = off[1];
-            e.off[2] = off[2];
-        } else {
-            e.kind = 1;
+        if (!((&ti == &baseTI || ti == baseTI) && n->GetChanCount() == 3 && off[0] < 3 && off[1] < 3 && off[2] < 3)) {
+            OutMapSeg& sg = outMapSegs.emplace_back();
+            sg.count = 1;
+            sg.chan = n->ActChan;
+            sg.curve = lastSlot;
+            sg.kind = 1;
+            continue;
         }
-    }
-    outMapUniform = !outMap.empty() && outMapCurves.size() == 1;
-    for (size_t i = 0; outMapUniform && i < outMap.size(); ++i) {
-        const OutMapEntry& e = outMap[i];
-        outMapUniform = e.kind == 0 && e.off[0] == outMap[0].off[0] && e.off[1] == outMap[0].off[1] && e.off[2] == outMap[0].off[2];
-    }
-    if (outMapUniform) {
-        outMapChan.reserve(outMap.size());
-        for (const auto& e : outMap) {
-            outMapChan.push_back(e.chan);
+        // A node extends the previous run only when its three channels follow
+        // straight on and the offsets are a permutation: then every node of
+        // the run writes its own three channels and nothing else, so the run
+        // can be written in one pass.
+        const bool permutation = off[0] != off[1] && off[0] != off[2] && off[1] != off[2];
+        if (permutation && !outMapSegs.empty()) {
+            OutMapSeg& prev = outMapSegs.back();
+            if (prev.kind == 0 && prev.curve == lastSlot && prev.count < UINT32_MAX / 3 &&
+                prev.off[0] == off[0] && prev.off[1] == off[1] && prev.off[2] == off[2] &&
+                (uint64_t)prev.chan + 3 * (uint64_t)prev.count == n->ActChan) {
+                ++prev.count;
+                continue;
+            }
         }
+        OutMapSeg& sg = outMapSegs.emplace_back();
+        sg.count = 1;
+        sg.chan = n->ActChan;
+        sg.curve = lastSlot;
+        sg.off[0] = off[0];
+        sg.off[1] = off[1];
+        sg.off[2] = off[2];
+        sg.kind = 0;
     }
+    outMapNodes = nodes.size();
     outMapOk = true;
     return true;
 }
 
 void PixelBufferClass::InvalidateOutputMap() {
-    outMapKey = nullptr;
-    outMapCount = 0;
+    outMapBuilt = false;
     outMapOk = false;
-    outMap.clear();
+    outMapNodes = 0;
+    outMapSegs.clear();
     outMapCurves.clear();
-    outMapUniform = false;
-    outMapChan.clear();
     outMapRangeKey = nullptr;
     outMapRangeSize = 0;
+    outMapSegInRange.clear();
     deferredState = 0;
     deferredColors = nullptr;
     deferredCount = 0;
@@ -3039,7 +3052,7 @@ void PixelBufferClass::FlushDeferredNodeColors() const {
     }
     layers[0]->markNodesWritten();
     const auto& nodes = layers[0]->buffer.Nodes;
-    const size_t n = std::min({ nodes.size(), deferredCount, outMap.size() });
+    const size_t n = std::min({ nodes.size(), deferredCount, outMapNodes });
     for (size_t i = 0; i < n; ++i) {
         if (nodes[i] == nullptr) {
             continue;
@@ -3073,19 +3086,47 @@ void PixelBufferClass::SyncDeferredNodeColorsForDebug() const {
     }
 }
 
+// A run of plain RGB nodes whose channels all lie inside the frame and the
+// restriction: node k's three channels are d[3k + o0/o1/o2].
+template <int Curve>
+static inline void WriteOutputRun(unsigned char* __restrict d, const xlColor* colors, uint32_t count, uint8_t o0, uint8_t o1, uint8_t o2,
+                                  const uint8_t* lr, const uint8_t* lg, const uint8_t* lb, const DimmingCurve* curve) {
+    for (uint32_t k = 0; k < count; ++k, d += 3) {
+        xlColor c = colors[k];
+        if constexpr (Curve == 1) {
+            c.red = lr[c.red];
+            c.green = lg[c.green];
+            c.blue = lb[c.blue];
+        } else if constexpr (Curve == 2) {
+            curve->apply(c);
+        }
+        d[o0] = c.red;
+        d[o1] = c.green;
+        d[o2] = c.blue;
+    }
+}
+
 void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
     const auto& nodes = layers[0]->buffer.Nodes;
     if (outMapRangeKey != &restrictRange || outMapRangeSize != restrictRange.size()) {
         outMapRangeKey = &restrictRange;
         outMapRangeSize = restrictRange.size();
-        outMapAllInRange = true;
-        for (size_t i = 0; outMapAllInRange && i < outMap.size(); ++i) {
-            if (outMap[i].kind != 2 && !IsInRange(restrictRange, outMap[i].chan)) {
-                outMapAllInRange = false;
+        // Every node's own start channel decides whether it is written, so a
+        // segment is in range only if all of them are.
+        outMapSegInRange.assign(outMapSegs.size(), 1);
+        for (size_t s = 0; s < outMapSegs.size(); ++s) {
+            const OutMapSeg& sg = outMapSegs[s];
+            if (sg.kind == 2) {
+                continue;
+            }
+            for (uint32_t k = 0; k < sg.count; ++k) {
+                if (!IsInRange(restrictRange, (size_t)sg.chan + 3 * (size_t)k)) {
+                    outMapSegInRange[s] = 0;
+                    break;
+                }
             }
         }
     }
-    const bool allInRange = outMapAllInRange;
     // Each model's curve tables, rebuilt every call: a few hundred bytes per
     // model, and an edited curve can come back at the address of the old one,
     // so the curve pointer can't tell whether cached tables are still right.
@@ -3098,62 +3139,25 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
     // The output frame never overlaps the colour array, the map or the
     // tables; saying so lets the compiler keep them in registers.
     unsigned char* __restrict fd = fdata;
-    if (outMapUniform) {
-        const OutMapCurve& mc = outMapCurves[0];
-        uint8_t lr[256], lg[256], lb[256];
-        const bool tables = mc.tables;
-        if (tables) {
-            memcpy(lr, mc.r, 256);
-            memcpy(lg, mc.g, 256);
-            memcpy(lb, mc.b, 256);
-        }
-        const DimmingCurve* curve = tables ? nullptr : mc.curve;
-        const uint8_t o0 = outMap[0].off[0], o1 = outMap[0].off[1], o2 = outMap[0].off[2];
-        const uint32_t* chan = outMapChan.data();
-        const size_t n = std::min({ outMapChan.size(), deferredCount, nodes.size() });
-        for (size_t i = 0; i < n; ++i) {
-            const uint32_t start = chan[i];
-            if (start >= numChannels || !(allInRange || IsInRange(restrictRange, start))) {
-                continue;
-            }
-            xlColor c = colors[i];
-            if (tables) {
-                c.red = lr[c.red];
-                c.green = lg[c.green];
-                c.blue = lb[c.blue];
-            } else if (curve != nullptr) {
-                curve->apply(c);
-            }
-            if (start + 3 > numChannels) {
-                // Same clamp as the node path (WriteClampedNode): never spill into the next frame.
-                nodes[i]->SetColor(c);
-                WriteClampedNode(*nodes[i], fd, start, numChannels);
-                continue;
-            }
-            unsigned char* d = fd + start;
-            d[o0] = c.red;
-            d[o1] = c.green;
-            d[o2] = c.blue;
-        }
-        deferredNumChannels = numChannels;
-        deferredRestrict = restrictRange.empty() ? nullptr : &restrictRange;
-        deferredState = 2;
-        return;
-    }
-    const OutMapEntry* map = outMap.data();
+    const OutMapSeg* segs = outMapSegs.data();
+    const uint8_t* segInRange = outMapSegInRange.data();
     const OutMapCurve* curves = outMapCurves.data();
-    const size_t n = std::min({ outMap.size(), deferredCount, nodes.size() });
-    for (size_t i = 0; i < n; ++i) {
-        const OutMapEntry& e = map[i];
-        if (e.kind == 2) {
+    const size_t n = std::min({ outMapNodes, deferredCount, nodes.size() });
+    size_t i = 0;
+    for (size_t s = 0; s < outMapSegs.size() && i < n; ++s) {
+        const OutMapSeg& sg = segs[s];
+        const uint32_t count = (uint32_t)std::min((size_t)sg.count, n - i);
+        if (sg.kind == 2) {
+            i += count;
             continue;
         }
-        if (e.kind == 1) {
+        if (sg.kind == 1) {
             // Not a plain RGB node: its own conversions, exactly as before.
             NodeBaseClass& node = *nodes[i];
             node.SetColor(colors[i]);
             const size_t start = node.ActChan;
-            if (start >= numChannels || !(allInRange || IsInRange(restrictRange, start))) {
+            ++i;
+            if (start >= numChannels || !(segInRange[s] || IsInRange(restrictRange, start))) {
                 continue;
             }
             ApplyNodeDimmingCurve(node);
@@ -3164,29 +3168,45 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
             }
             continue;
         }
-        const uint32_t start = e.chan;
-        if (start >= numChannels || !(allInRange || IsInRange(restrictRange, start))) {
+        const OutMapCurve& mc = curves[sg.curve];
+        const int curveKind = mc.tables ? 1 : (mc.curve != nullptr ? 2 : 0);
+        if (segInRange[s] && (size_t)sg.chan + 3 * (size_t)count <= numChannels) {
+            unsigned char* d = fd + sg.chan;
+            if (curveKind == 1) {
+                WriteOutputRun<1>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], mc.r, mc.g, mc.b, nullptr);
+            } else if (curveKind == 2) {
+                WriteOutputRun<2>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, mc.curve);
+            } else {
+                WriteOutputRun<0>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, nullptr);
+            }
+            i += count;
             continue;
         }
-        xlColor c = colors[i];
-        const OutMapCurve& mc = curves[e.curve];
-        if (mc.tables) {
-            c.red = mc.r[c.red];
-            c.green = mc.g[c.green];
-            c.blue = mc.b[c.blue];
-        } else if (mc.curve != nullptr) {
-            mc.curve->apply(c);
+        // Part of the run is outside the restriction or the frame: node by node.
+        for (uint32_t k = 0; k < count; ++k, ++i) {
+            const size_t start = (size_t)sg.chan + 3 * (size_t)k;
+            if (start >= numChannels || !(segInRange[s] || IsInRange(restrictRange, start))) {
+                continue;
+            }
+            xlColor c = colors[i];
+            if (curveKind == 1) {
+                c.red = mc.r[c.red];
+                c.green = mc.g[c.green];
+                c.blue = mc.b[c.blue];
+            } else if (curveKind == 2) {
+                mc.curve->apply(c);
+            }
+            if (start + 3 > numChannels) {
+                // Same clamp as the node path (WriteClampedNode): never spill into the next frame.
+                nodes[i]->SetColor(c);
+                WriteClampedNode(*nodes[i], fd, start, numChannels);
+                continue;
+            }
+            unsigned char* d = fd + start;
+            d[sg.off[0]] = c.red;
+            d[sg.off[1]] = c.green;
+            d[sg.off[2]] = c.blue;
         }
-        if (start + 3 > numChannels) {
-            // Same clamp as the node path (WriteClampedNode): never spill into the next frame.
-            nodes[i]->SetColor(c);
-            WriteClampedNode(*nodes[i], fd, start, numChannels);
-            continue;
-        }
-        unsigned char* d = fd + start;
-        d[e.off[0]] = c.red;
-        d[e.off[1]] = c.green;
-        d[e.off[2]] = c.blue;
     }
     deferredNumChannels = numChannels;
     deferredRestrict = restrictRange.empty() ? nullptr : &restrictRange;
@@ -3979,6 +3999,9 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
     const std::string& type = inf->type;
     const std::string& camera = inf->camera;
     const std::string& transform = inf->transform;
+    if (layer == 0) {
+        InvalidateOutputMap();
+    }
     {
         StageTimer st(prof != nullptr ? &prof->subBufNodesNs : nullptr);
         inf->buffer.Nodes.clear();

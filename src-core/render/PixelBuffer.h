@@ -409,13 +409,20 @@ private:
     // dimmed (the restriction belongs to the render job that owns this buffer).
     mutable unsigned int deferredNumChannels = 0;
     mutable const std::vector<bool>* deferredRestrict = nullptr;
-    const void* outMapKey = nullptr;
-    size_t outMapCount = 0;
+    // Set by BuildOutputMap, cleared by InvalidateOutputMap, which every site
+    // that rebuilds the layer-0 nodes calls.
+    bool outMapBuilt = false;
     bool outMapOk = false;
-    // One entry per layer-0 node.  kind 0: plain RGB NodeBaseClass, written
-    // from the colour array; 1: any other node type, which goes through its
-    // own SetColor/GetForChannels as before; 2: no node.
-    struct OutMapEntry {
+    // The layer-0 node count the map covers.
+    size_t outMapNodes = 0;
+    // The map: segments in node order, each covering the next `count` nodes.
+    // kind 0: plain RGB NodeBaseClass nodes, written from the colour array,
+    // the k-th starting at chan + 3k, all with the same curve slot and channel
+    // offsets (more than one node only when the offsets are a permutation of
+    // 0,1,2); 1: one node of any other type, which goes through its own
+    // SetColor/GetForChannels as before; 2: missing nodes.
+    struct OutMapSeg {
+        uint32_t count = 0;
         uint32_t chan = 0;
         uint16_t curve = 0;
         uint8_t off[3] = { 0, 1, 2 };
@@ -429,17 +436,14 @@ private:
         bool tables = false;
         uint8_t r[256], g[256], b[256];
     };
-    std::vector<OutMapEntry> outMap;
+    std::vector<OutMapSeg> outMapSegs;
     std::vector<OutMapCurve> outMapCurves;
-    // Every node plain RGB from one model with one channel order (a matrix):
-    // GetColors uses a tighter loop over just the start channels.
-    bool outMapUniform = false;
-    std::vector<uint32_t> outMapChan;
-    // Whether every node starts inside the job's channel restriction, cached
-    // per restriction vector (fixed for the life of a render job).
+    // Per segment: whether every node in it starts inside the job's channel
+    // restriction, cached per restriction vector (fixed for the life of a
+    // render job).
     const std::vector<bool>* outMapRangeKey = nullptr;
     size_t outMapRangeSize = 0;
-    bool outMapAllInRange = false;
+    std::vector<uint8_t> outMapSegInRange;
     bool BuildOutputMap();
     // Layer-0 nodes were (or are about to be) rebuilt: the map and any deferred
     // colours describe the old nodes, so neither may be used again.
@@ -547,6 +551,10 @@ public:
     // XLDBG_NDUMP): brings the nodes up to date without ending the deferral,
     // so GetColors still takes the output-map path.
     void SyncDeferredNodeColorsForDebug() const;
+    // Segments in the output map; 0 while it isn't built (for tests).
+    size_t GetOutputMapSegmentCount() const {
+        return outMapBuilt ? outMapSegs.size() : 0;
+    }
     bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->content == LayerInfo::Content::Clear; }
     void SetLayerKnownClear(int layer, bool v) {
         if (layer >= 0 && layer < (int)layers.size()) {
