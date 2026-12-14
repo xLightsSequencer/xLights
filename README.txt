@@ -115,6 +115,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  offers to import it instead of asking to map each missing model
     -enh (ryanbuzzanca)          Faster rendering of models with many layers: layers with no effect are no
                                  longer cleared every frame
+    -enh (ryanbuzzanca)          Faster rendering of large single-model rows such as video matrices: blended
+                                 colours are written straight to the output instead of through every node
 
     -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
                                  its title, artist and album tags again (#7511)
