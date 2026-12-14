@@ -24,6 +24,7 @@
 #include <cassert>
 #include "Parallel.h"
 #include "VideoPixelConvert.h"
+#include "utils/BackgroundRelease.h"
 #include <winerror.h>
 #include <d3d11_4.h>
 
@@ -36,7 +37,6 @@
 #include <map>
 #include <mutex>
 #include <string>
-#include <thread>
 
 // How long a single ReadSample may take before the reader is written off.
 // Generous on purpose: a first decode of a large frame on a box already running
@@ -325,38 +325,32 @@ public:
 // Release a wedged reader's Media Foundation and D3D objects off the render
 // thread. IMFSourceReader::Release tears the decoder down, which is exactly the
 // thing that has stopped responding, so doing it inline would trade a hung
-// render for a hung render. The thread is detached and may never finish; that
-// leak is bounded by the one-shot latch above and is the point of the exercise.
+// render for a hung render. The background worker is drained, with a bound, at
+// exit, so a release that does finish never runs into Media Foundation's
+// shutdown; one that never finishes is abandoned with the worker.
 static void AbandonReaderObjects(IMFSourceReader* reader, MFReadSampleCallback* callback,
                                  IMFDXGIDeviceManager* deviceManager, ID3D11Device* device,
                                  bool releaseSlot)
 {
-    // Stop delivery first, on this thread: if the thread below cannot start we
-    // still must not be left with a callback that can fire into a dead reader.
+    // Stop delivery first, on this thread, so a late delivery can never write
+    // into a reader that is gone, whenever the release below gets to run.
     if (callback != nullptr)
         callback->Orphan();
-    try {
-        std::thread([reader, callback, deviceManager, device, releaseSlot]() {
-            if (reader != nullptr)
-                reader->Release();
-            if (callback != nullptr)
-                callback->Release();
-            if (deviceManager != nullptr)
-                deviceManager->Release();
-            if (device != nullptr)
-                device->Release();
-            // Only now is the decoder session really gone. Giving the slot back
-            // any earlier would let a replacement open against a session the
-            // driver has not actually let go of.
-            if (releaseSlot)
-                WindowsHardwareVideoReader::ReleaseDecoder();
-        }).detach();
-    } catch (...) {
-        // Out of threads. Leaking these is the only safe option left - the
-        // decoder still owns them and releasing here could block the render.
-        // The slot stays taken, which is honest: the session is still out there.
-        spdlog::warn("WHVD: could not start cleanup thread; abandoning decoder objects");
-    }
+    BackgroundRelease::Post([reader, callback, deviceManager, device, releaseSlot]() {
+        if (reader != nullptr)
+            reader->Release();
+        if (callback != nullptr)
+            callback->Release();
+        if (deviceManager != nullptr)
+            deviceManager->Release();
+        if (device != nullptr)
+            device->Release();
+        // Only now is the decoder session really gone. Giving the slot back
+        // any earlier would let a replacement open against a session the
+        // driver has not actually let go of.
+        if (releaseSlot)
+            WindowsHardwareVideoReader::ReleaseDecoder();
+    });
 }
 
 // All of this allows me to dynamically load the Direct X DLLs ensuring that on older platforms it still loads but hardware decoding wont work
@@ -664,6 +658,11 @@ WindowsHardwareVideoReader::~WindowsHardwareVideoReader()
 #ifdef DETAILED_LOGGING
     spdlog::debug("WHVD: Destructor.");
 #endif
+    // Almost every reader that served a frame has the next one in flight.
+    // Releasing the source reader under it would make the release wait on the
+    // decoder; if the decoder has stopped responding this hands everything to
+    // the abandonment path instead and the releases below find nothing.
+    QuiesceRead(_curPos);
     // Release the reader before our own reference to the callback: the reader
     // holds one too, and dropping ours first would leave it calling into an
     // object that is already gone.
@@ -696,7 +695,7 @@ WindowsHardwareVideoReader::~WindowsHardwareVideoReader()
 
 // A read missed its deadline. The decoder still owns the request and may
 // complete it at any time or not at all, so this reader is finished: its Media
-// Foundation objects are handed to a detached thread and never touched again.
+// Foundation objects are handed to the background worker and never touched again.
 // The caller falls back to software decode for this file, and hardware decode
 // stands down for a cooldown so the files after it do not each pay the deadline.
 void WindowsHardwareVideoReader::HandleReadTimeout(uint32_t timestampMS)
@@ -716,11 +715,138 @@ void WindowsHardwareVideoReader::HandleReadTimeout(uint32_t timestampMS)
     }
 
     AbandonReaderObjects(_reader, _callback, _deviceManager, _device, _reservedDecoder);
-    _reservedDecoder = false; // the cleanup thread owns the slot now
+    _reservedDecoder = false; // the cleanup task owns the slot now
+    _readPending = false;     // the read went with the reader
+    DropHeld();
     _reader = nullptr;
     _callback = nullptr;
     _deviceManager = nullptr;
     _device = nullptr;
+}
+
+// The one place a read is requested. Asynchronous form: every out-parameter
+// must be null and the result arrives on the callback. Only one read may be
+// outstanding per stream, which _readPending guarantees.
+HRESULT WindowsHardwareVideoReader::IssueRead()
+{
+    assert(!_readPending);
+    HRESULT hr = _reader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, nullptr, nullptr, nullptr);
+    if (SUCCEEDED(hr)) {
+        _readPending = true;
+    }
+    return hr;
+}
+
+// Wait up to timeoutMS for the outstanding read. On success the sample
+// reference passes to the caller. False means it has not arrived: the read is
+// still outstanding, and at the read deadline the caller must abandon the reader.
+bool WindowsHardwareVideoReader::TakeRead(DWORD timeoutMS, HRESULT& status, DWORD& flags, LONGLONG& timestamp, IMFSample** sample)
+{
+    assert(_readPending);
+    if (!_callback->WaitForSample(timeoutMS, status, flags, timestamp, sample)) {
+        return false;
+    }
+    _readPending = false;
+    return true;
+}
+
+// Called once a frame has been served for a real timestamp, including a repeat
+// of the last one. Keeps the decoder one sample ahead of the caller, and when
+// that sample has already arrived, takes it and starts its conversion on the
+// GPU, so the next request finds the work done while the caller rendered the
+// rest of its frame. Never waits.
+void WindowsHardwareVideoReader::ReadAhead()
+{
+    if (_held || _reader == nullptr) {
+        return;
+    }
+    if (!_readPending) {
+        if (FAILED(IssueRead())) {
+            // Not fatal: the next request reads for itself and meets the same
+            // error on the normal path.
+            spdlog::debug("WHVD: could not read ahead in {} at {}ms", _filename, _curPos);
+        }
+        return;
+    }
+    if (!TakeRead(0, _heldStatus, _heldFlags, _heldTimestamp, &_heldSample)) {
+        return; // still decoding; the next request takes it as usual
+    }
+    _held = true;
+    _heldPrepared = false;
+    // Only a plain frame is prepared. A failure or end of stream is held to be
+    // reported to the request that reaches it, exactly as if that request had
+    // read it. A frame that changes the output type is held raw: the picture
+    // rectangle it brings is applied when it is consumed, before its
+    // conversion, and reading the type while another read is in flight is
+    // avoided, so nothing more is requested until it is consumed.
+    const DWORD noPrepare = MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED;
+    if (!_useVideoProcessor || FAILED(_heldStatus) || _heldSample == nullptr || (_heldFlags & noPrepare) != 0) {
+        return;
+    }
+    if (!BltToStaging(_heldSample)) {
+        return; // the request that consumes it converts it again and reports any failure
+    }
+    // D3D11 batches commands; without this the copy would not start until the
+    // Map that is meant to find it finished.
+    _immediateContext->Flush();
+    _heldPrepared = true;
+    if (FAILED(IssueRead())) {
+        spdlog::debug("WHVD: could not read ahead in {} at {}ms", _filename, _curPos);
+    }
+}
+
+void WindowsHardwareVideoReader::DropHeld()
+{
+    SafeRelease(&_heldSample);
+    _held = false;
+    _heldPrepared = false;
+}
+
+// Wait for and discard everything read ahead of need, so the reader is idle for
+// a seek or a release. Returns false if the outstanding read never came back,
+// in which case the reader has been abandoned exactly as for any other missed
+// deadline.
+bool WindowsHardwareVideoReader::QuiesceRead(uint32_t timestampMS)
+{
+    // The picture rectangle follows the decoder's output type. A change
+    // reported on a sample nobody will see still applies to the samples after it.
+    auto applyTypeChange = [this](DWORD flags) {
+        if (_useVideoProcessor && (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && _reader != nullptr) {
+            IMFMediaType* cur = nullptr;
+            if (SUCCEEDED(_reader->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &cur)) && cur != nullptr) {
+                UpdatePictureRect(cur);
+                SafeRelease(&cur);
+            }
+        }
+    };
+    if (_held) {
+        // Nothing is requested behind a held type change, so no read is in
+        // flight while the type is read.
+        const DWORD flags = _heldFlags;
+        DropHeld();
+        if (!_readPending) {
+            applyTypeChange(flags);
+        }
+    }
+    if (!_readPending) {
+        return true;
+    }
+    HRESULT status = S_OK;
+    DWORD flags = 0;
+    LONGLONG timestamp = 0;
+    IMFSample* sample = nullptr;
+    if (!TakeRead(ReadSampleTimeoutMS(), status, flags, timestamp, &sample)) {
+        HandleReadTimeout(timestampMS);
+        return false;
+    }
+    SafeRelease(&sample);
+    if (FAILED(status)) {
+        // Nobody asked for this sample yet. If the decoder really is in
+        // trouble, the next read reports it to whoever does ask.
+        spdlog::debug("WHVD: discarded read-ahead failed in {}: {}", _filename, DecodeMFError(status));
+    }
+    applyTypeChange(flags);
+    return true;
 }
 
 // The decoder answered but produced no usable frame: the read itself failed, or
@@ -730,6 +856,9 @@ void WindowsHardwareVideoReader::HandleReadTimeout(uint32_t timestampMS)
 // frame - for the whole file instead of falling back to software.
 void WindowsHardwareVideoReader::HandleDecodeFailure(uint32_t timestampMS, const char* what)
 {
+    // The caller drops this reader as soon as it sees the failure, often inline
+    // on the render row, so do not leave it a read to wait for.
+    QuiesceRead(timestampMS);
     if (_hardwareFailed) {
         return;
     }
@@ -953,6 +1082,11 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
     if (_reader == nullptr || pos > GetDuration())
         return false;
 
+    // An asynchronous reader refuses to reposition while a read is outstanding
+    // (MF_E_INVALIDREQUEST), and that would be taken as a failed seek.
+    if (!QuiesceRead(pos))
+        return false;
+
     HRESULT hr = S_OK;
     PROPVARIANT var;
     PropVariantInit(&var);
@@ -967,7 +1101,27 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
 #ifdef DETAILED_LOGGING
     spdlog::debug("WHVD: Seeking to {}", pos);
 #endif
-    SAFEEXEC(_reader->SetCurrentPosition(GUID_NULL, var), "WHVD: Failed to seek");
+    hr = _reader->SetCurrentPosition(GUID_NULL, var);
+    // The callback hands its sample over before the source reader has retired
+    // the request, and until it has, the reader refuses to reposition with
+    // MF_E_INVALIDREQUEST. A seek straight after a read lands in that gap, so
+    // wait it out (bounded by the read deadline) rather than fail the seek.
+    if (hr == MF_E_INVALIDREQUEST) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ReadSampleTimeoutMS());
+        int retries = 0;
+        while (hr == MF_E_INVALIDREQUEST && std::chrono::steady_clock::now() < deadline) {
+            if (retries++ < 64) {
+                ::SwitchToThread();
+            } else {
+                ::Sleep(1);
+            }
+            hr = _reader->SetCurrentPosition(GUID_NULL, var);
+        }
+        spdlog::trace("WHVD: seek to {}ms waited {} retries for the last read to retire", pos, retries);
+    }
+    if (FAILED(hr)) {
+        spdlog::error("---------- WHVD: Failed to seek : {:#08x}x : {}", hr, DecodeMFError(hr));
+    }
 
     if (FAILED(hr)) {
         // A reader that cannot reposition is finished - every later frame
@@ -1232,6 +1386,13 @@ bool WindowsHardwareVideoReader::InitVideoProcessor(DXGI_FORMAT inputFormat)
 // back the (small) result. Only the final target-size frame crosses the bus.
 bool WindowsHardwareVideoReader::BltFromSample(IMFSample* sample)
 {
+    return BltToStaging(sample) && ReadStaging();
+}
+
+// Queue the conversion of the sample's surface into _staging. Returns without
+// waiting for the GPU.
+bool WindowsHardwareVideoReader::BltToStaging(IMFSample* sample)
+{
     IMFMediaBuffer* buf = nullptr;
     if (FAILED(sample->GetBufferByIndex(0, &buf)) || buf == nullptr) {
         return false;
@@ -1280,19 +1441,7 @@ bool WindowsHardwareVideoReader::BltFromSample(IMFSample* sample)
 
             if (SUCCEEDED(_videoContext->VideoProcessorBlt(_videoProcessor, _vpOutputView, 0, 1, &stream))) {
                 _immediateContext->CopyResource(_staging, _vpOutput);
-
-                D3D11_MAPPED_SUBRESOURCE map = {};
-                if (SUCCEEDED(_immediateContext->Map(_staging, 0, D3D11_MAP_READ, 0, &map))) {
-                    const uint8_t pb = GetPixelBytes();
-                    const bool bgrOut = (_pixelFormat == AV_PIX_FMT_BGRA || _pixelFormat == AV_PIX_FMT_BGR24);
-                    // See BitmapFromSample: near-black must land on exact
-                    // zero or TransparentBlack treats it as opaque.
-                    VideoPixelConvert::ConvertBGRAImage((const uint8_t*)map.pData, (ptrdiff_t)map.RowPitch,
-                                                        _frame->data[0], _frame->linesize[0],
-                                                        _width, _height, pb, bgrOut);
-                    _immediateContext->Unmap(_staging, 0);
-                    ok = true;
-                }
+                ok = true;
             }
             SafeRelease(&iv);
         }
@@ -1302,6 +1451,25 @@ bool WindowsHardwareVideoReader::BltFromSample(IMFSample* sample)
     SafeRelease(&dxgi);
     SafeRelease(&buf);
     return ok;
+}
+
+// Read the converted frame out of _staging into _frame, waiting for the GPU if
+// it has not finished.
+bool WindowsHardwareVideoReader::ReadStaging()
+{
+    D3D11_MAPPED_SUBRESOURCE map = {};
+    if (FAILED(_immediateContext->Map(_staging, 0, D3D11_MAP_READ, 0, &map))) {
+        return false;
+    }
+    const uint8_t pb = GetPixelBytes();
+    const bool bgrOut = (_pixelFormat == AV_PIX_FMT_BGRA || _pixelFormat == AV_PIX_FMT_BGR24);
+    // See BitmapFromSample: near-black must land on exact
+    // zero or TransparentBlack treats it as opaque.
+    VideoPixelConvert::ConvertBGRAImage((const uint8_t*)map.pData, (ptrdiff_t)map.RowPitch,
+                                        _frame->data[0], _frame->linesize[0],
+                                        _width, _height, pb, bgrOut);
+    _immediateContext->Unmap(_staging, 0);
+    return true;
 }
 
 void WindowsHardwareVideoReader::UpdatePictureRect(IMFMediaType* type)
@@ -1484,6 +1652,13 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
 #ifdef DETAILED_LOGGING
         spdlog::debug("WHVD: Just returning last frame at {}.", _curPos);
 #endif
+        // A read issued when the last frame was served may have arrived since
+        // ReadAhead last looked; prepare it now. Only a read already in flight
+        // is taken, and ReadAhead requests another only behind a plain frame,
+        // so this never reads past an end of stream.
+        if (_readPending) {
+            ReadAhead();
+        }
         return _frame;
     }
 
@@ -1495,11 +1670,13 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
     }
 
     IMFSample* sample = nullptr;
+    bool samplePrepared = false; // `sample` is already converted into _staging
     bool wantMore = false;   // set at the bottom of the loop; drives the do-while
     uint32_t lastPos = _curPos;
     int stalled = 0;
     do {
         assert(sample == nullptr);
+        samplePrepared = false;
 
 #ifdef DETAILED_LOGGING
         spdlog::debug("WHVD: Reading sample");
@@ -1509,17 +1686,29 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
         spdlog::trace("WHVD: ReadSample enter pos={}ms target={}ms thread={:#x}", _curPos, timestampMS, (uintptr_t)::GetCurrentThreadId());
         {
             auto _rs_t0 = std::chrono::steady_clock::now();
-            // Asynchronous form: every out-parameter must be null, the result
-            // arrives on the callback. Only one read may be outstanding per
-            // stream, which holds because this is the sole caller and it waits.
-            SAFEEXEC(_reader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, nullptr, nullptr, nullptr), "WHVD: Failed to request frame");
-            if (SUCCEEDED(hr)) {
-                HRESULT readStatus = S_OK;
-                if (!_callback->WaitForSample(ReadSampleTimeoutMS(), readStatus, dwFlags, currentTime, &sample)) {
-                    HandleReadTimeout(timestampMS);
-                    return nullptr;
+            if (_held) {
+                // Read, and usually converted, after the previous frame was served.
+                hr = _heldStatus;
+                dwFlags = _heldFlags;
+                currentTime = _heldTimestamp;
+                sample = _heldSample;
+                samplePrepared = _heldPrepared;
+                _heldSample = nullptr;
+                _held = false;
+                _heldPrepared = false;
+            } else {
+                // Often already issued when the previous frame was served.
+                if (!_readPending) {
+                    SAFEEXEC(IssueRead(), "WHVD: Failed to request frame");
                 }
-                hr = readStatus;
+                if (SUCCEEDED(hr)) {
+                    HRESULT readStatus = S_OK;
+                    if (!TakeRead(ReadSampleTimeoutMS(), readStatus, dwFlags, currentTime, &sample)) {
+                        HandleReadTimeout(timestampMS);
+                        return nullptr;
+                    }
+                    hr = readStatus;
+                }
             }
             auto _rs_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - _rs_t0).count();
             if (_rs_ms > 500)
@@ -1622,7 +1811,26 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
         // was read. Returning nullptr here made every single step of that scrub
         // indistinguishable from the end of the stream.
         if (timestampMS != 0xFFFFFFFF) {
-            if (_useVideoProcessor ? !BltFromSample(sample) : !BitmapFromSample(sample, _frame)) {
+            // Have the decoder start on the next sample before this one is
+            // converted. MF delivers samples in order, so whichever request
+            // comes next sees exactly the samples it would have read itself,
+            // and one that seeks discards them first. A scrub step never reads
+            // ahead (its seek is still running) and an end of stream never
+            // gets here.
+            if (!_readPending && !_held && FAILED(IssueRead())) {
+                // Not fatal: the next request reads for itself and meets the
+                // same error on the normal path.
+                spdlog::debug("WHVD: could not read ahead in {} at {}ms", _filename, _curPos);
+            }
+            bool ok;
+            if (!_useVideoProcessor) {
+                ok = BitmapFromSample(sample, _frame);
+            } else if (samplePrepared) {
+                ok = ReadStaging();
+            } else {
+                ok = BltFromSample(sample);
+            }
+            if (!ok) {
                 SafeRelease(&sample);
                 HandleDecodeFailure(timestampMS, "could not extract the decoded frame");
                 return nullptr;
@@ -1632,6 +1840,9 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
         spdlog::debug("WHVD: Release sample");
 #endif
         SafeRelease(&sample);
+        if (timestampMS != 0xFFFFFFFF) {
+            ReadAhead();
+        }
 #ifdef DETAILED_LOGGING
         spdlog::debug("WHVD: GetNextFrame {} DONE.", timestampMS);
 #endif
