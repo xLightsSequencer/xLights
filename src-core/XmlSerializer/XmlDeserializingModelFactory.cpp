@@ -1565,8 +1565,9 @@ static void DeserializeDmxEmitter(DmxEmitter* model, pugi::xml_node node) {
     model->SetNumHeads(node.attribute(XmlNodeKeys::EmitterHeadsAttribute).as_int(model->GetNumHeads()));
     model->SetHeight16Bit(node.attribute(XmlNodeKeys::EmitterHeight16BitAttribute).as_bool(model->IsHeight16Bit()));
     model->SetChannelLayout(static_cast<DmxEmitter::ChannelLayout>(node.attribute(XmlNodeKeys::EmitterChannelLayoutAttribute).as_int(0)));
-    int arrangement = node.attribute(XmlNodeKeys::EmitterArrangementAttribute).as_int(0);
-    model->SetArrangement(arrangement == 1 ? DmxEmitter::Arrangement::Ring : DmxEmitter::Arrangement::Line);
+    model->SetArrangement(static_cast<DmxEmitter::Arrangement>(node.attribute(XmlNodeKeys::EmitterArrangementAttribute).as_int(0)));
+    model->SetReverseNumbering(node.attribute(XmlNodeKeys::EmitterReverseNumberingAttribute).as_bool(false));
+    model->SetDrawPool(node.attribute(XmlNodeKeys::EmitterPoolAttribute).as_bool(false));
     model->SetMaxHeight(node.attribute(XmlNodeKeys::EmitterMaxHeightAttribute).as_float(model->GetMaxHeight()));
     model->SetHeightGamma(node.attribute(XmlNodeKeys::EmitterHeightGammaAttribute).as_float(model->GetHeightGamma()));
     model->SetHeightMax(node.attribute(XmlNodeKeys::EmitterHeightMaxAttribute).as_int(model->GetHeightMax()));
@@ -1603,6 +1604,10 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFountain(pugi::xml_node node,
     model->SetColorMode(static_cast<DmxFountain::ColorMode>(node.attribute(XmlNodeKeys::FountainColorAttribute).as_int(1)));
     model->SetStreamStyle(static_cast<DmxFountain::StreamStyle>(node.attribute(XmlNodeKeys::FountainStreamAttribute).as_int(0)));
     model->SetSplash(node.attribute(XmlNodeKeys::FountainSplashAttribute).as_bool(true));
+    model->SetFallResponseMs(node.attribute(XmlNodeKeys::FountainFallResponseAttribute).as_int(model->GetFallResponseMs()));
+    model->SetInstantRise(node.attribute(XmlNodeKeys::FountainInstantRiseAttribute).as_float(model->GetInstantRise()));
+    model->SetPumpDelayMs(node.attribute(XmlNodeKeys::FountainPumpDelayAttribute).as_int(model->GetPumpDelayMs()));
+    model->SetCenterMaxHeight(node.attribute(XmlNodeKeys::FountainCenterHeightAttribute).as_float(model->GetCenterMaxHeight()));
     model->SetUpdateNodeNames(false);
     model->Setup();
     return model;

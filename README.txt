@@ -194,6 +194,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 A group effect blended over a fountain, flame, cold spark, CO2 or smoke
                                  model's own effects no longer scrambles its channels (a transparent group
                                  effect could fire a flame); its heads now blend channel by channel
+    -enh (dkulp)                 DMX Fountain water acts more like real water: air drag shortens and
+                                 rounds the arcs, a pump can have a start delay, a separate fall time and
+                                 an instant first jump, and a jet coming back up into its own falling
+                                 water bursts into spray
+    -enh (dkulp)                 DMX Fountain, Cold Spark, Flame, CO2 and other emitter models can be laid
+                                 out as a ring with a centre nozzle (with its own max height), a square or
+                                 a grid, numbered in reverse, and drawn with a pool
+    -enh (dkulp)                 A layer's DMX Channels setting (Layer Blending) lets an effect drive only
+                                 the output (height, fire, valves, aim) or only the lights of DMX fountain,
+                                 emitter, light bar and servo models, leaving the rest to the layers below
     -bug (dkulp)                 DMX fixed (preset) channels above 255 were saved as the wrong channel
     -bug (dkulp)                 Check Sequence counted its DMX fountain, cold spark and flame warnings but
                                  left them out of the report

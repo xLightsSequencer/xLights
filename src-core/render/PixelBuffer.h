@@ -241,6 +241,11 @@ private:
         float effectMixThreshold;
         bool effectMixVaries;
         bool canvas = false;
+        // Which channels of DMX channel-node models (emitters, light bars,
+        // servos) this layer drives; the rest pass through from the layers
+        // below. 0: all, 1: output only (everything but the lights), 2:
+        // lights only.
+        int dmxChannels = 0;
         bool persistent = false;
         bool renderingDisabled = false;
         int fadeInSteps;
@@ -425,6 +430,8 @@ private:
     // During a CalcOutput: the layer holding channel values that channel
     // nodes blend in channel terms rather than as colours; -1 for none.
     int channelBlendLayer = -1;
+    // During a CalcOutput: some layer drives only part of the channel nodes.
+    bool channelFilter = false;
 
     // Output-map state (see DeferNodeColors).  0 = nodes current, 1 = blended
     // colours deferred, 2 = deferred colours already written to seqData (the

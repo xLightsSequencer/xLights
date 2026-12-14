@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <functional>
 #include <list>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -33,7 +34,12 @@ class xlVertexColorAccumulator;
 class DmxEmitter : public DmxModel {
 public:
     enum class ChannelLayout { PerHead = 0, Grouped = 1 };
-    enum class Arrangement { Line = 0, Ring = 1 };
+    // RingCenter: a ring with one more head in the middle (the last one).
+    // Square: round the edge of a square, starting at the middle of the
+    // front edge. Grid: rows from front to back, left to right, with a short
+    // last row centred.
+    enum class Arrangement { Line = 0, Ring = 1, RingCenter = 2, Square = 3, Grid = 4 };
+    static constexpr int kArrangementCount = 5;
     // What a channel does, which decides how a pixel colour drives it in the
     // "Per Head" buffer style.
     // Trigger: an on/off output channel (e.g. a flame unit's fire channel);
@@ -99,7 +105,16 @@ public:
     void SetNumHeads(int n);
     void SetHeight16Bit(bool b);
     void SetChannelLayout(ChannelLayout l);
-    void SetArrangement(Arrangement a) { _arrangement = a; }
+    void SetArrangement(Arrangement a);
+    // Rings and squares number clockwise seen from above, lines and grids
+    // left to right; reversed numbers the other way.
+    [[nodiscard]] bool GetReverseNumbering() const { return _reverseNumbering; }
+    void SetReverseNumbering(bool b) { _reverseNumbering = b; }
+    // Draw the basin the heads stand in.
+    [[nodiscard]] bool GetDrawPool() const { return _drawPool; }
+    void SetDrawPool(bool b) { _drawPool = b; }
+    // The middle head of a Ring With Center arrangement.
+    [[nodiscard]] bool IsCenterHead(int head) const;
     void SetMaxHeight(float m);
     void SetHeightGamma(float g);
     void SetHeightStart(int v);
@@ -184,6 +199,10 @@ public:
 
     // Head base position in the model's unit box (x, z), base at y = -0.5.
     void GetHeadPosition(int head, float& x, float& z) const;
+    // Full-output height of one head (m), and the height the model's box
+    // stands for (the tallest head).
+    [[nodiscard]] virtual float GetHeadMaxHeight(int head) const { return _maxHeightM; }
+    [[nodiscard]] virtual float GetBoxHeight() const { return _maxHeightM; }
     // The head's fixed pan (degrees) from the aim pattern, before Fixed Pan.
     [[nodiscard]] float GetHeadPatternPan(int head) const;
     // Launch direction of `head` with its pan and tilt channels at pan01 and
@@ -191,8 +210,15 @@ public:
     [[nodiscard]] EmitterPhysics::Vec3 GetAimDirection(int head, float pan01, float tilt01) const;
     // 0-based channel with `role` on `head`, -1 when the head has none.
     [[nodiscard]] int GetRoleChannel(int head, ChannelRole role) const;
-    // Air drag on the particles (1/s); 0 for water.
+    // Linear air drag on the particles (1/s); 0 for none.
     [[nodiscard]] virtual float GetDrag() const { return 0.0f; }
+    // The path a particle launched at `velocity` follows (m from the head),
+    // the vertical launch speed that reaches heightM, and the time a particle
+    // launched upward at vy takes to come back to the head's height. Linear
+    // drag (GetDrag) unless an emitter flies differently (water).
+    [[nodiscard]] virtual EmitterPhysics::Vec3 TrajectoryAt(const EmitterPhysics::Vec3& velocity, float ageS) const;
+    [[nodiscard]] virtual float LaunchSpeedFor(float heightM) const;
+    [[nodiscard]] virtual float FlightTimeFor(float vy) const;
     // False for emitters whose particles do not fly ballistically (flames).
     [[nodiscard]] virtual bool IsBallistic() const { return true; }
     // Value a lit pixel writes to the valve / arm / safety channel in the
@@ -372,7 +398,7 @@ protected:
     struct HeadNow {
         Emission at;                 // head position and box aspect (age/command unused)
         const EmitterHistory* history = nullptr;
-        EmitterAxes responses{};
+        EmitterSlew responses{};
         // The camera's right, up and toward-the-viewer directions in the
         // head's metre space; the flat front view unless drawn in 3D.
         EmitterPhysics::Vec3 viewRight{ 1.0f, 0.0f, 0.0f };
@@ -413,6 +439,8 @@ protected:
     bool _height16Bit = false;
     ChannelLayout _channelLayout = ChannelLayout::PerHead;
     Arrangement _arrangement = Arrangement::Line;
+    bool _reverseNumbering = false;
+    bool _drawPool = false;
     float _maxHeightM = 3.0f;
     float _heightGamma = 1.0f;
     int _heightStart = 0;
@@ -438,13 +466,33 @@ protected:
     float _dropM = 3.0f;
     bool _updateNodeNames = false;
 
-private:
+protected:
+    // A burst of spray where falling water met a rising jet (fountains).
+    struct HeadBurst {
+        JetCollisions::Burst burst;
+        xlColor color;
+        EmitterPhysics::Vec3 dir{ 0.0f, 1.0f, 0.0f }; // the jet's aim when it burst
+    };
     struct PreviewState {
         std::vector<EmitterHistory> heads;
+        // Fountains: each jet's collision tracker, the bursts still in the
+        // air, and the last emission index stepped into the trackers.
+        std::vector<JetCollisions> collisions;
+        std::vector<std::vector<HeadBurst>> bursts;
+        int64_t collisionsTo = std::numeric_limits<int64_t>::min();
     };
+    // Called after each frame is fed into the histories; `reset` when any
+    // head's history was rebuilt (a seek).
+    virtual void AfterHistoriesAdvanced(PreviewState& st, int64_t now, bool reset) {}
+    // Draws anything a head adds beyond its emissions (fountain bursts);
+    // `base` has the head's position and box aspect.
+    virtual void EmitHeadExtras(const PreviewState& st, const Emission& base, int64_t now, xlVertexColorAccumulator* tvac) const {}
+    // How each head's axes follow their targets in the preview.
+    [[nodiscard]] virtual EmitterSlew HistoryResponses() const;
+
+private:
     // Feeds the current channel values into `preview`'s head histories at
     // its current frame time.
     PreviewState& AdvanceHistories(IModelPreview* preview);
-    [[nodiscard]] EmitterAxes HistoryResponses() const;
     std::map<std::string, PreviewState> _previewStates;
 };

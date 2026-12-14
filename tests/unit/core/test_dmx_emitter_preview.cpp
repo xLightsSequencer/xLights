@@ -31,10 +31,25 @@ DmxFountain* LeapingJet(Show& s, const std::string& stream, bool splash = false)
     return f;
 }
 
-// Height (m) of the ideal 45 degree jet at horizontal distance x (m) for a
-// 1 m vertical jet: y = x tan a - g x^2 / (2 v0^2 cos^2 a) = x - x^2 / 2.
-float IdealHeight(float x) {
-    return x - x * x / 2.0f;
+// The 45 degree jet's launch speeds along each axis, for a pump that
+// would throw water 1 m straight up through the stream's air drag.
+std::pair<float, float> JetSpeeds(float drag) {
+    const float v0 = EmitterPhysics::QuadLaunchSpeed(1.0f, drag);
+    return { v0 * std::sin(0.25f * 3.14159265f), v0 * std::cos(0.25f * 3.14159265f) };
+}
+
+// Height (m) of the 45 degree jet at horizontal distance x (m), from the
+// closed forms: x = ln(1 + k vx t) / k gives the time, then the height.
+float IdealHeight(float x, float drag) {
+    const auto [vx, vy] = JetSpeeds(drag);
+    const float t = std::expm1(drag * x) / (drag * vx);
+    return EmitterPhysics::QuadHeightAt(vy, drag, t);
+}
+
+// Where the jet lands (m out).
+float LandingX(float drag) {
+    const auto [vx, vy] = JetSpeeds(drag);
+    return EmitterPhysics::QuadDistanceAt(vx, drag, EmitterPhysics::QuadFlightTime(vy, drag));
 }
 
 } // namespace
@@ -57,7 +72,7 @@ TEST_CASE("A laminar jet is a dense line on the ideal arc", "[dmx][emitter][prev
     float worst = 0.0f;
     for (const auto& [x, y] : pts) {
         CHECK(y >= 0.0f);
-        worst = std::max(worst, std::abs(y - IdealHeight(x)));
+        worst = std::max(worst, std::abs(y - IdealHeight(x, f->GetWaterDrag())));
     }
     CHECK(worst < 1e-3f);
 
@@ -68,9 +83,10 @@ TEST_CASE("A laminar jet is a dense line on the ideal arc", "[dmx][emitter][prev
         maxGap = std::max(maxGap, std::hypot(pts[i].first - pts[i - 1].first, pts[i].second - pts[i - 1].second));
     }
     CHECK(maxGap < 0.02f);
-    // The arc lands about 2 m out (twice the vertical height at 45 degrees).
-    CHECK(pts.back().first > 1.9f);
-    CHECK(pts.back().first < 2.01f);
+    // The arc lands where the drag-slowed jet comes down, a little short of
+    // the 2 m a drag-free 45 degree jet would reach.
+    CHECK(pts.back().first > LandingX(f->GetWaterDrag()) - 0.1f);
+    CHECK(pts.back().first < LandingX(f->GetWaterDrag()) + 0.01f);
 }
 
 TEST_CASE("A spray jet scatters drops off the ideal arc", "[dmx][emitter][preview]") {
@@ -82,7 +98,7 @@ TEST_CASE("A spray jet scatters drops off the ideal arc", "[dmx][emitter][previe
     REQUIRE(!p.TransAcc().v.empty());
     float worst = 0.0f;
     for (const auto& v : p.TransAcc().v) {
-        worst = std::max(worst, std::abs((v.y + 0.47f) - IdealHeight(v.x)));
+        worst = std::max(worst, std::abs((v.y + 0.47f) - IdealHeight(v.x, f->GetWaterDrag())));
     }
     CHECK(worst > 0.01f);
 }
@@ -133,8 +149,12 @@ TEST_CASE("A landed drop splashes back up and out, then is gone", "[dmx][fountai
 }
 
 TEST_CASE("A jet splashes where it lands, and not when splash is off", "[dmx][fountain][splash][preview]") {
-    // Unit-box x and y are metres here; the 45 degree, 1 m jet lands 2 m out.
+    // Unit-box x and y are metres here; the 45 degree, 1 m jet lands a
+    // little short of 2 m out (air drag).
     auto beyond = [](DmxFountain* f) {
+        const float land = LandingX(f->GetWaterDrag());
+        CHECK(land < 2.0f);
+        CHECK(land > 1.0f);
         FakePreview p;
         p.frameTime = 5000;
         DrawEffect(f, p);
@@ -147,7 +167,7 @@ TEST_CASE("A jet splashes where it lands, and not when splash is off", "[dmx][fo
         } seen;
         for (const auto& v : p.TransAcc().v) {
             const float y = v.y + 0.47f;
-            if (v.x > 2.01f) {
+            if (v.x > land + 0.01f) {
                 // Low over the water, never below it.
                 CHECK(y >= -1e-4f);
                 CHECK(y < 0.3f);

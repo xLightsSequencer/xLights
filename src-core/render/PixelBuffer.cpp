@@ -2067,6 +2067,7 @@ static const std::string CHOICE_LayerMethod("CHOICE_LayerMethod");
 static const std::string SLIDER_EffectLayerMix("SLIDER_EffectLayerMix");
 static const std::string CHECKBOX_LayerMorph("CHECKBOX_LayerMorph");
 static const std::string CHECKBOX_Canvas("CHECKBOX_Canvas");
+static const std::string CHOICE_DMXChannels("CHOICE_DMXChannels");
 static const std::string TEXTCTRL_Fadein("TEXTCTRL_Fadein");
 static const std::string TEXTCTRL_Fadeout("TEXTCTRL_Fadeout");
 static const std::string SLIDER_Blur("SLIDER_Blur");
@@ -2331,6 +2332,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
     inf->effectMixThreshold = (float)settingsMap.GetInt(SLIDER_EffectLayerMix, 0) / 100.0;
     inf->effectMixVaries = settingsMap.GetBool(CHECKBOX_LayerMorph);
     inf->canvas = settingsMap.GetBool(CHECKBOX_Canvas, false);
+    {
+        const std::string& channels = settingsMap.Get(CHOICE_DMXChannels, STR_EMPTY);
+        inf->dmxChannels = channels == "Output Only" ? 1 : channels == "Lights Only" ? 2 : 0;
+    }
     inf->mixedColorAdjustPeriod = -1;
 
     inf->type = settingsMap.Get(CHOICE_BufferStyle, STR_DEFAULT);
@@ -4243,7 +4248,19 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
                          !layers[saveLayer]->buffer.channelNodeIndices.empty())
                             ? dataLayer
                             : -1;
-    if (noGpuBlend || channelBlendLayer >= 0 || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
+    // A layer set to drive only the output or only the lights leaves the
+    // other channels of channel nodes to the layers below; the CPU blend
+    // does that.
+    channelFilter = false;
+    if (!layers[saveLayer]->buffer.channelNodeIndices.empty()) {
+        for (size_t l = 0; l < validLayers.size() && l < layers.size(); ++l) {
+            if (validLayers[l] && (int)l != dataLayer && layers[l]->dmxChannels != 0) {
+                channelFilter = true;
+                break;
+            }
+        }
+    }
+    if (noGpuBlend || channelBlendLayer >= 0 || channelFilter || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
         for (int ii = (numLayers - 1); ii >= 0; --ii) {
             if (!validLayers[ii]) {
                 continue;
@@ -4253,6 +4270,7 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
         ISPCComputeUtilities::INSTANCE.blendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels);
     }
     channelBlendLayer = -1;
+    channelFilter = false;
 }
 
 static int DecodeType(const std::string& type) {
