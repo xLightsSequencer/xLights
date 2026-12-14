@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (ryanbuzzanca)          Text effect countdowns to a date in 'm' or 's', 's' and 'h:m:s' left out whole days, so
+                                 a date days away could count down from under a day, or show seconds
     -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS, when the
                                  show folder's files have not downloaded from iCloud Drive, Dropbox or another
                                  sync app, startup offers Wait / Choose a Different Show Folder / Quit
