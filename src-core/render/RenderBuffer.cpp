@@ -231,6 +231,10 @@ void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::strin
         }
     }
     
+    inputMap.clear();
+    inputCurves.clear();
+    inputMapBuilt = false;
+
     blendBuffer.resize(Nodes.size());
     int indexCount = Nodes.size();
     for (auto &n : Nodes) {
