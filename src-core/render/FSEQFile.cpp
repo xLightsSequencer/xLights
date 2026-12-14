@@ -1621,26 +1621,83 @@ public:
         write(m_outBuffer.dst, m_outBuffer.pos);
         m_outBuffer.pos = 0;
     }
+    // Block buffers are written in full before they are read, so unlike
+    // vector::resize they are never zero-filled.
+    struct ByteBuf {
+        std::unique_ptr<uint8_t[]> p;
+        size_t cap = 0;
+        size_t len = 0;
+        void reserve(size_t n) {
+            if (n > cap) {
+                size_t ncap = std::max(n, cap + cap / 2);
+                std::unique_ptr<uint8_t[]> np(new uint8_t[ncap]);
+                if (len > 0) {
+                    memcpy(np.get(), p.get(), len);
+                }
+                p = std::move(np);
+                cap = ncap;
+            }
+        }
+        void append(const uint8_t* d, size_t n) {
+            reserve(len + n);
+            memcpy(p.get() + len, d, n);
+            len += n;
+        }
+    };
+    // Recycles block buffers.  Each block is many MB, and allocating it fresh
+    // means the OS maps, zeroes and faults in new pages for every one of
+    // thousands of blocks (and on Windows unmaps them again when freed).
+    struct BufferPool {
+        std::mutex lock;
+        std::vector<ByteBuf> free;
+        ByteBuf get(size_t n) {
+            ByteBuf b;
+            {
+                std::lock_guard<std::mutex> lg(lock);
+                if (!free.empty()) {
+                    b = std::move(free.back());
+                    free.pop_back();
+                }
+            }
+            b.len = 0;
+            b.reserve(n);
+            return b;
+        }
+        void put(ByteBuf&& b) {
+            if (b.cap > 0) {
+                std::lock_guard<std::mutex> lg(lock);
+                free.push_back(std::move(b));
+            }
+            b.cap = 0;
+            b.len = 0;
+        }
+        void clear() {
+            std::lock_guard<std::mutex> lg(lock);
+            free.clear();
+        }
+    };
     // A single seekable block, buffered uncompressed while it fills, then
     // compressed on a worker thread and written (in block order) by the caller.
     struct ParallelBlock {
         uint32_t startFrame = 0;
         int level = 3;
-        std::vector<uint8_t> raw;
-        std::vector<uint8_t> comp;
+        size_t rawBytes = 0;
+        ByteBuf raw;
+        ByteBuf comp;
     };
-    static void compressParallelBlock(ParallelBlock* b) {
-        size_t bound = ZSTD_compressBound(b->raw.size());
-        b->comp.resize(bound);
+    void compressParallelBlock(ParallelBlock* b) {
+        size_t bound = ZSTD_compressBound(b->raw.len);
+        b->comp = m_compPool.get(bound);
         ZSTD_CCtx* cctx = ZSTD_createCCtx();
         ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, b->level);
-        size_t r = ZSTD_compress2(cctx, b->comp.data(), bound, b->raw.data(), b->raw.size());
+        size_t r = ZSTD_compress2(cctx, b->comp.p.get(), bound, b->raw.p.get(), b->raw.len);
         ZSTD_freeCCtx(cctx);
+        m_rawPool.put(std::move(b->raw));
         if (ZSTD_isError(r)) {
             LogErr(VB_SEQUENCE, "ZSTD block compression failed: %s\n", ZSTD_getErrorName(r));
-            b->comp.clear();
+            b->comp.len = 0;
         } else {
-            b->comp.resize(r);
+            b->comp.len = r;
         }
     }
     // Pull the oldest still-pending block, wait for its compression to finish,
@@ -1648,27 +1705,29 @@ public:
     void writeOldestBlock() {
         std::shared_ptr<ParallelBlock> b = m_pendingBlocks.front().get();
         m_pendingBlocks.pop_front();
-        m_inFlightBytes -= b->raw.size();
+        m_inFlightBytes -= b->rawBytes;
         uint64_t offset = tell();
         m_file->m_frameOffsets.push_back(std::pair<uint32_t, uint64_t>(b->startFrame, offset));
-        write(b->comp.data(), b->comp.size());
+        write(b->comp.p.get(), b->comp.len);
+        m_compPool.put(std::move(b->comp));
     }
     void submitCurrentBlock() {
         auto b = std::make_shared<ParallelBlock>();
         b->startFrame = m_curBlockStartFrame;
         b->level = m_curBlockLevel;
+        b->rawBytes = m_curRaw.len;
         b->raw = std::move(m_curRaw);
-        m_curRaw = std::vector<uint8_t>();
+        m_curRaw = ByteBuf();
         // Bound the work in flight by both block count (keep the workers fed) and
         // total buffered bytes (so long sequences with large blocks don't balloon
         // memory).  Always leave room for at least this block to make progress.
-        size_t blockBytes = b->raw.size();
+        size_t blockBytes = b->rawBytes;
         while (!m_pendingBlocks.empty() && ((int)m_pendingBlocks.size() >= m_maxBlocksInFlight || (m_inFlightBytes + blockBytes) > INFLIGHT_BYTE_BUDGET)) {
             writeOldestBlock();
         }
         m_inFlightBytes += blockBytes;
         try {
-            m_pendingBlocks.push_back(std::async(std::launch::async, [b]() {
+            m_pendingBlocks.push_back(std::async(std::launch::async, [this, b]() {
                 compressParallelBlock(b.get());
                 return b;
             }));
@@ -1699,12 +1758,15 @@ public:
                 clevel = 0;
             }
             m_curBlockLevel = clevel;
+            // Size the block for all its frames up front (the first block holds
+            // 10); only the last block can outgrow it.
+            m_curRaw = m_rawPool.get((size_t)std::max<uint32_t>(m_framesPerBlock, 10) * frameBytes());
         }
         if (m_file->m_sparseRanges.empty()) {
-            m_curRaw.insert(m_curRaw.end(), data, data + m_file->getChannelCount());
+            m_curRaw.append(data, m_file->getChannelCount());
         } else {
             for (auto& a : m_file->m_sparseRanges) {
-                m_curRaw.insert(m_curRaw.end(), &data[a.first], &data[a.first] + a.second);
+                m_curRaw.append(&data[a.first], a.second);
             }
         }
         m_curFrameInBlock++;
@@ -1719,7 +1781,20 @@ public:
         while (!m_pendingBlocks.empty()) {
             writeOldestBlock();
         }
+        m_rawPool.clear();
+        m_compPool.clear();
         V2CompressedHandler::finalize();
+    }
+    // Bytes one frame adds to a block: its sparse ranges, or every channel.
+    size_t frameBytes() const {
+        if (m_file->m_sparseRanges.empty()) {
+            return m_file->getChannelCount();
+        }
+        size_t n = 0;
+        for (const auto& a : m_file->m_sparseRanges) {
+            n += a.second;
+        }
+        return n;
     }
 
     virtual void addFrame(uint32_t frame, const uint8_t* data) override {
@@ -1828,7 +1903,11 @@ public:
     uint32_t m_curBlockStartFrame = 0;
     int m_curBlockLevel = 2;
     size_t m_inFlightBytes = 0;
-    std::vector<uint8_t> m_curRaw;
+    ByteBuf m_curRaw;
+    // Declared before m_pendingBlocks so that, if the handler is destroyed
+    // without finalize(), the futures finish (and stop using the pools) first.
+    BufferPool m_rawPool;
+    BufferPool m_compPool;
     std::deque<std::future<std::shared_ptr<ParallelBlock>>> m_pendingBlocks;
 
     // Block-parallel read state (see bulkConfigure).  m_bulkWorkers == 0 selects
