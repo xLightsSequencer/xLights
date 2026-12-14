@@ -10,6 +10,11 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <atomic>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
 #include "Color.h"
 #include "GPURenderUtils.h"
 #include "RenderBuffer.h"
@@ -293,6 +298,43 @@ private:
         bool isMasked(int x, int y);
 
         void clear();
+        // What is known about the layer, so work that would only rewrite the
+        // same values can be skipped. One state, so the two marks exclude each
+        // other:
+        //  Clear    - the pixels (and per-model buffers) are all zero. Set by
+        //             the render loop after it clears a layer that then gets no
+        //             effect; lets an idle layer skip its per-frame clear.
+        //  ZeroLoad - the last SetColors read all-zero channel data over
+        //             zeroLoadRanges, and the pixels and nodes still hold what
+        //             it left; lets SetColors skip reloading the same zeros.
+        // Only the render loop sets Clear and only SetColors sets ZeroLoad.
+        // Every PixelBufferClass method that writes the layer's pixels calls
+        // markWritten(); one that writes only its nodes calls
+        // markNodesWritten() (Clear says nothing about nodes). The render loop
+        // drops both through SetLayerKnownClear for the writes it makes itself.
+        enum class Content : uint8_t { Unknown, Clear, ZeroLoad };
+        Content content = Content::Unknown;
+        void markWritten() { content = Content::Unknown; }
+        void markNodesWritten() {
+            if (content == Content::ZeroLoad) {
+                content = Content::Unknown;
+            }
+        }
+        // The node channels the ZeroLoad load read, as merged [start, end)
+        // runs clamped to zeroLoadNumChannels. Rebuilt by the full load that
+        // sets ZeroLoad, never carried over from an older node set.
+        std::vector<std::pair<uint32_t, uint32_t>> zeroLoadRanges;
+        unsigned int zeroLoadNumChannels = 0;
+        // On a buffer with dimming curves: each distinct (model, colour the
+        // zero channels gave) of that load and what the model's curve turned it
+        // into. A skip re-runs the curves on these colours and needs the same
+        // results, so a curve replaced since the load forces a full one.
+        struct ZeroLoadCurve {
+            const Model* model;
+            xlColor in;
+            xlColor out;
+        };
+        std::vector<ZeroLoadCurve> zeroLoadCurves;
 
         float outputHueAdjust = 0.0f;
         float outputSaturationAdjust = 0.0f;
@@ -356,6 +398,56 @@ private:
     // nodes blend in channel terms rather than as colours; -1 for none.
     int channelBlendLayer = -1;
 
+    // Output-map state (see DeferNodeColors).  0 = nodes current, 1 = blended
+    // colours deferred, 2 = deferred colours already written to seqData (the
+    // nodes would hold them with the dimming curve applied).
+    mutable int deferredState = 0;
+    mutable const xlColor* deferredColors = nullptr;
+    // How many colours `deferredColors` holds; bounds every read of it.
+    mutable size_t deferredCount = 0;
+    // What GetColors wrote with, so a later flush dims exactly the nodes it
+    // dimmed (the restriction belongs to the render job that owns this buffer).
+    mutable unsigned int deferredNumChannels = 0;
+    mutable const std::vector<bool>* deferredRestrict = nullptr;
+    const void* outMapKey = nullptr;
+    size_t outMapCount = 0;
+    bool outMapOk = false;
+    // One entry per layer-0 node.  kind 0: plain RGB NodeBaseClass, written
+    // from the colour array; 1: any other node type, which goes through its
+    // own SetColor/GetForChannels as before; 2: no node.
+    struct OutMapEntry {
+        uint32_t chan = 0;
+        uint16_t curve = 0;
+        uint8_t off[3] = { 0, 1, 2 };
+        uint8_t kind = 0;
+    };
+    // One per model in the buffer: that model's dimming curve as per-channel
+    // tables when it has them, rebuilt by every GetColors.
+    struct OutMapCurve {
+        const Model* model = nullptr;
+        const DimmingCurve* curve = nullptr;
+        bool tables = false;
+        uint8_t r[256], g[256], b[256];
+    };
+    std::vector<OutMapEntry> outMap;
+    std::vector<OutMapCurve> outMapCurves;
+    // Every node plain RGB from one model with one channel order (a matrix):
+    // GetColors uses a tighter loop over just the start channels.
+    bool outMapUniform = false;
+    std::vector<uint32_t> outMapChan;
+    // Whether every node starts inside the job's channel restriction, cached
+    // per restriction vector (fixed for the life of a render job).
+    const std::vector<bool>* outMapRangeKey = nullptr;
+    size_t outMapRangeSize = 0;
+    bool outMapAllInRange = false;
+    bool BuildOutputMap();
+    // Layer-0 nodes were (or are about to be) rebuilt: the map and any deferred
+    // colours describe the old nodes, so neither may be used again.
+    void InvalidateOutputMap();
+    void ApplyNodeDimmingCurve(NodeBaseClass& n) const;
+    static void BuildInputMap(RenderBuffer& rb);
+    void WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
+
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix
     void mixColors(int x, int y, xlColor& fg, xlColor& bg, int layer);
     void reset(int layers, int timing, bool isNode = false);
@@ -388,6 +480,14 @@ public:
     // GetMixedColor recomputes them itself for any layer that was missed.
     void PrepareMixedColorParams(const std::vector<bool>& validLayers, int EffectPeriod);
     void GetMixedColor(int x, int y, xlColor& c, const std::vector<bool>& validLayers, int EffectPeriod);
+    // Second half of a canvas pre-load: after CalcOutput(..., layer, true) has
+    // written every pixel a node of `layer` covers, write the rest from the
+    // layers below.
+    void FillCanvasGaps(int layer, const std::vector<bool>& validLayers, int EffectPeriod);
+    // Whether a canvas pre-load writes every pixel of the layer, so clearing it
+    // first is wasted work. A DMX buffer's SetPixel only writes the fixture's
+    // channels, and a Per Model layer's clear also clears its model buffers.
+    bool CanvasPreloadWritesWholeLayer(int layer) const;
     void GetNodeChannelValues(size_t nodenum, unsigned char* buf);
     void SetNodeChannelValues(size_t nodenum, const unsigned char* buf);
     xlColor GetNodeColor(size_t nodenum) const;
@@ -433,6 +533,32 @@ public:
     void ReleaseIdleLayerResources(int layer, int keepEffectId);
     void Clear(int which);
 
+    // Output map.  The blend backends finish with the final colour of every
+    // layer-0 node in one contiguous array, which used to be copied into the
+    // node objects only for GetColors to copy it straight back out.  The
+    // backend instead hands the array over (DeferNodeColors returns true) and
+    // GetColors writes seqData from it through a precomputed channel map, in
+    // node order (so a channel two nodes share still gets the later one).  The
+    // nodes are brought up to date on demand (FlushDeferredNodeColors) by any
+    // accessor that reads them.  `colors` must stay valid until GetColors.
+    bool DeferNodeColors(const xlColor* colors, size_t count);
+    void FlushDeferredNodeColors() const;
+    // For debug readers between the blend and GetColors (XL_EFFSUM,
+    // XLDBG_NDUMP): brings the nodes up to date without ending the deferral,
+    // so GetColors still takes the output-map path.
+    void SyncDeferredNodeColorsForDebug() const;
+    bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->content == LayerInfo::Content::Clear; }
+    void SetLayerKnownClear(int layer, bool v) {
+        if (layer >= 0 && layer < (int)layers.size()) {
+            layers[layer]->content = v ? LayerInfo::Content::Clear : LayerInfo::Content::Unknown;
+        }
+    }
+    bool IsLayerZeroLoaded(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->content == LayerInfo::Content::ZeroLoad; }
+    // SetColors calls that found the layer still holding an all-zero load of
+    // the same all-zero channels and left it as it was (all buffers, all
+    // threads). Read by tests, like GPURenderUtils::stats.
+    static inline std::atomic<uint64_t> setColorsZeroSkips{ 0 };
+
     void SetLayerSettings(int layer, const SettingsMap& settings, bool layerEnabled);
     bool IsRenderingDisabled(int layer) const;
     bool IsPersistent(int layer);
@@ -445,9 +571,11 @@ public:
     void SetTimes(int layer, int startTime, int endTime);
 
     void HandleLayerBlurZoom(int EffectPeriod, int layer);
-    void HandleLayerTransitions(int EffectPeriod, int layer);
+    // effectLayers: how many of the buffer's layers hold effects this frame.
+    void HandleLayerTransitions(int EffectPeriod, int layer, int effectLayers);
     void CalcOutput(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer = 0, bool saveToPixels = false);
-    void SetColors(int layer, const unsigned char* fdata, unsigned int numChannels);
+    // Returns true when the layer already held this all-zero load and was left as it was.
+    bool SetColors(int layer, const unsigned char* fdata, unsigned int numChannels);
     void GetColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
 
     // place for GPU Renderers to attach extra data/objects it needs

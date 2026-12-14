@@ -4,21 +4,30 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
+#include <functional>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <chrono>
 #include <thread>
 
+#include "support/TempDir.h"
+#include "render/DimmingCurve.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
 #include "render/GPURenderUtils.h"
 #include "render/IRenderProgressSink.h"
+#include "models/Model.h"
+#include "models/ModelGroup.h"
+#include "render/PixelBuffer.h"
 #include "render/RenderBuffer.h"
 #include "render/RenderEngine.h"
 #include "render/RenderProgressInfo.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceMutationGuard.h"
+#include "utils/UtilClasses.h"
 
 #include "test_render_common.h"
 
@@ -727,4 +736,878 @@ TEST_CASE("A frame produced before an upstream wait is not produced again by a p
         }
     }
     CHECK(differingFrames == 0);
+}
+
+TEST_CASE("Writing a layer through PixelBufferClass drops its known-clear mark", "[render2][engine]") {
+    // An idle layer skips its clear while it is marked known clear, so every
+    // write to it must drop the mark. SetColors reaches a layer the render loop
+    // marked when a submodel's blend layer index moves with an inherited Duplicate.
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    Model* a = show.ctx->GetModel("A");
+    REQUIRE(a != nullptr);
+    PixelBufferClass pb(show.ctx.get());
+    pb.InitBuffer(*a, 2, show.ctx->_seqData.FrameTime());
+    pb.SetLayerKnownClear(1, true);
+    REQUIRE(pb.IsLayerKnownClear(1));
+    std::vector<uint8_t> data(show.ctx->_seqData.NumChannels(), 0x40);
+    pb.SetColors(1, data.data(), (unsigned)data.size());
+    CHECK_FALSE(pb.IsLayerKnownClear(1));
+}
+
+TEST_CASE("A transition over a layer that has gone idle sees it as black", "[render2][engine]") {
+    // Fold reads the layer below the transitioning one. That layer had an
+    // effect earlier and is now idle, so it skips its clear after the first
+    // idle frame; the output must match a show where it was never used.
+    auto spec = [](bool earlyLowerEffect) {
+        ShowSpec s;
+        s.models = Matrix("M", 1, 8, 8);
+        s.modelElements = { "M" };
+        s.effects.push_back(Eff("M", 0, "On", 400, 900, Pal("#00FF00"), "T_CHOICE_In_Transition_Type=Fold,T_TEXTCTRL_Fadein=0.3"));
+        if (earlyLowerEffect) {
+            s.effects.push_back(Eff("M", 1, "On", 0, 200, Pal("#FF0000")));
+        }
+        s.effects.push_back(Eff("M", 1, "On", 950, 1000, Pal("#0000FF")));
+        return s;
+    };
+    Show used(spec(true));
+    Show unused(spec(false));
+    REQUIRE(used.result.rendered);
+    REQUIRE(unused.result.rendered);
+    REQUIRE(used.result.data.size() == 20);
+    CHECK(used.result.rgb(0, 0) == kRed);
+    for (size_t f = 8; f < 18; ++f) {
+        INFO("frame " << f);
+        CHECK(used.result.data[f] == unused.result.data[f]);
+    }
+}
+
+namespace {
+
+std::string LineWith(const std::string& name, int startChannel, int nodes, const std::string& type, const std::string& inner) {
+    return "<model name=\"" + name + "\" DisplayAs=\"Single Line\" StartChannel=\"" + std::to_string(startChannel) +
+           "\" NumStrings=\"1\" NodesPerString=\"" + std::to_string(nodes) + "\" StringType=\"" + type + "\">" + inner + "</model>";
+}
+
+std::vector<xlColor> TestColors(size_t n) {
+    std::vector<xlColor> c;
+    for (size_t i = 0; i < n; ++i) {
+        c.emplace_back((uint8_t)(i * 37 + 5), (uint8_t)(i * 91 + 13), (uint8_t)(i * 53 + 200));
+    }
+    return c;
+}
+
+// The same final blend colours through the node path (copied into the
+// layer-0 nodes, then GetColors) and through the output map (DeferNodeColors,
+// then GetColors) must write the same channels and leave the nodes the same.
+void CheckOutputMapMatchesNodePath(Show& show, const std::string& model, const std::vector<bool>& restrict, unsigned numChannels) {
+    Model* m = show.ctx->GetModel(model);
+    REQUIRE(m != nullptr);
+    PixelBufferClass nodePb(show.ctx.get());
+    PixelBufferClass mapPb(show.ctx.get());
+    nodePb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+    mapPb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+    const auto& nodes = nodePb.BufferForLayer(0, -1).GetNodes();
+    REQUIRE(!nodes.empty());
+    const std::vector<xlColor> colors = TestColors(nodes.size());
+
+    const size_t frameSize = show.ctx->_seqData.NumChannels() + 8;
+    std::vector<uint8_t> viaNodes(frameSize, 0x5A);
+    std::vector<uint8_t> viaMap(frameSize, 0x5A);
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        nodes[i]->SetColor(colors[i]);
+    }
+    nodePb.GetColors(viaNodes.data(), restrict, numChannels);
+    REQUIRE(mapPb.DeferNodeColors(colors.data(), colors.size()));
+    mapPb.GetColors(viaMap.data(), restrict, numChannels);
+
+    // Report the first difference as numbers: printing the whole frame as
+    // characters is unreadable (and trips Catch2 on bytes that aren't UTF-8).
+    int firstChannel = -1;
+    for (size_t c = 0; c < viaMap.size() && firstChannel < 0; ++c) {
+        if (viaMap[c] != viaNodes[c]) {
+            firstChannel = (int)c;
+        }
+    }
+    if (firstChannel >= 0) {
+        INFO("channel " << firstChannel << ": map " << (int)viaMap[firstChannel] << ", nodes " << (int)viaNodes[firstChannel]);
+        CHECK(firstChannel == -1);
+    }
+    int firstNode = -1;
+    for (size_t i = 0; i < nodes.size() && firstNode < 0; ++i) {
+        if (mapPb.GetNodeColor(i) != nodePb.GetNodeColor(i)) {
+            firstNode = (int)i;
+        }
+    }
+    if (firstNode >= 0) {
+        INFO("node " << firstNode << ": map " << mapPb.GetNodeColor(firstNode).GetRGB() << ", nodes " << nodePb.GetNodeColor(firstNode).GetRGB());
+        CHECK(firstNode == -1);
+    }
+}
+
+} // namespace
+
+TEST_CASE("The output map writes what the node path writes", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = LineWith("GRBCurve", 1, 20, "GRB Nodes", R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)") +
+               LineWith("BGRRed", 61, 20, "BGR Nodes", R"(<dimmingCurve><red gamma="1.8"/><blue brightness="30"/></dimmingCurve>)") +
+               LineWith("Plain", 121, 20, "RGB Nodes", "");
+    s.modelElements = { "GRBCurve", "BGRRed", "Plain" };
+    s.effects.push_back(Eff("Plain", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    REQUIRE(numChannels >= 180);
+
+    for (const char* model : { "GRBCurve", "BGRRed", "Plain" }) {
+        INFO(model);
+        SECTION(std::string(model) + " unrestricted") {
+            CheckOutputMapMatchesNodePath(show, model, {}, numChannels);
+        }
+        SECTION(std::string(model) + " restricted to some nodes") {
+            // Only the nodes whose start channel is in the first half of each model.
+            std::vector<bool> restrict(numChannels, false);
+            for (unsigned c = 0; c < numChannels; ++c) {
+                restrict[c] = (c % 60) < 30;
+            }
+            CheckOutputMapMatchesNodePath(show, model, restrict, numChannels);
+        }
+    }
+    SECTION("last node clamped at the end of the frame") {
+        // BGRRed covers channels 61-120 (0-based 60-119): end the frame two
+        // channels into its last node, and before its last two nodes start.
+        CheckOutputMapMatchesNodePath(show, "BGRRed", {}, 118);
+        CheckOutputMapMatchesNodePath(show, "BGRRed", {}, 113);
+    }
+}
+
+TEST_CASE("The output map writes what the node path writes for model groups", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = LineWith("GRBCurve", 1, 20, "GRB Nodes", R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)") +
+               LineWith("BGRRed", 61, 20, "BGR Nodes", R"(<dimmingCurve><red gamma="1.8"/><blue brightness="30"/></dimmingCurve>)") +
+               LineWith("Plain", 121, 20, "RGB Nodes", "") +
+               LineWith("RedOnly", 181, 10, "Single Color Red", R"(<dimmingCurve><all gamma="2.0"/></dimmingCurve>)");
+    // Mixed: plain RGB with and without curves, two channel orders and
+    // single-colour nodes. Nested: Plain twice, so shared channels (last
+    // node wins). Solo: one RGB model, the uniform path.
+    s.groups = R"(<modelGroup name="Mixed" models="GRBCurve,Plain,RedOnly,BGRRed"/>)"
+               R"(<modelGroup name="Inner" models="Plain,GRBCurve"/>)"
+               R"(<modelGroup name="Nested" models="Inner,Plain,BGRRed"/>)"
+               R"(<modelGroup name="Solo" models="BGRRed"/>)";
+    s.modelElements = { "GRBCurve", "BGRRed", "Plain", "RedOnly" };
+    s.effects.push_back(Eff("Plain", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    REQUIRE(numChannels > 180); // RedOnly starts at channel 181
+
+    for (const char* group : { "Mixed", "Nested", "Solo" }) {
+        INFO(group);
+        CheckOutputMapMatchesNodePath(show, group, {}, numChannels);
+        // Only GRBCurve's channels and the first half of Plain's.
+        std::vector<bool> restrict(numChannels, false);
+        for (unsigned c = 0; c < numChannels; ++c) {
+            restrict[c] = c < 60 || (c >= 120 && c < 150);
+        }
+        CheckOutputMapMatchesNodePath(show, group, restrict, numChannels);
+        // The frame ends inside Plain's 4th node; RedOnly and BGRRed's tail
+        // (in Solo, part of BGRRed) fall outside it.
+        CheckOutputMapMatchesNodePath(show, group, {}, 130);
+        CheckOutputMapMatchesNodePath(show, group, {}, 110);
+    }
+}
+
+// ---- SetColors skips reloading an all-zero model-blending input ----
+
+namespace {
+
+// A layer's pixels and every node's colour and channel state.
+struct LayerState {
+    std::vector<uint32_t> pixels;
+    std::vector<uint32_t> nodeColors;
+    std::vector<uint8_t> nodeChannels;
+    bool operator==(const LayerState& o) const {
+        return pixels == o.pixels && nodeColors == o.nodeColors && nodeChannels == o.nodeChannels;
+    }
+};
+
+LayerState StateOf(PixelBufferClass& pb, int layer) {
+    LayerState s;
+    RenderBuffer& rb = pb.BufferForLayer(layer, -1);
+    const xlColor* px = rb.GetPixels();
+    for (uint32_t i = 0; i < rb.GetPixelCount(); ++i) {
+        s.pixels.push_back(px[i].GetRGBA());
+    }
+    for (const auto& n : rb.GetNodes()) {
+        if (n == nullptr) {
+            continue;
+        }
+        xlColor c;
+        n->GetColor(c);
+        s.nodeColors.push_back(c.GetRGBA());
+        std::vector<uint8_t> ch(n->GetChanCount() + 4, 0);
+        n->GetForChannels(ch.data());
+        s.nodeChannels.insert(s.nodeChannels.end(), ch.begin(), ch.begin() + n->GetChanCount());
+    }
+    return s;
+}
+
+// M: a 4x4 matrix on channels 1-48. B: a line on 52-63, leaving 49-51 to no
+// model; group Rev lists B before M, so its nodes run out of channel order.
+// C has a dimming curve; X is a DMX model.
+ShowSpec ZeroLoadShow() {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 4, 4) + SingleLine("B", 52, 4) +
+               LineWith("C", 70, 4, "RGB Nodes", R"(<dimmingCurve><all gamma="2.2" brightness="0"/></dimmingCurve>)") +
+               "<model name=\"X\" DisplayAs=\"DmxFlame\" StartChannel=\"90\" StringType=\"Single Color White\" EmitterHeads=\"2\" "
+               "EmitterAllowPixelFire=\"1\" EmitterArmMode=\"1\" WorldPosX=\"-100\"/>";
+    s.groups = R"(<modelGroup name="Rev" models="B,M"/><modelGroup name="Rev2" models="C,M"/>)";
+    s.modelElements = { "M" };
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    return s;
+}
+
+struct ZeroLoadFixture {
+    Show show;
+    unsigned numChannels = 0;
+    std::vector<uint8_t> zero;
+
+    ZeroLoadFixture() : show(ZeroLoadShow()) {
+        REQUIRE(show.result.rendered);
+        numChannels = show.ctx->_seqData.NumChannels();
+        REQUIRE(numChannels >= 81); // C ends on channel 81
+        zero.assign(numChannels + 16, 0);
+    }
+    Model& M(const std::string& name) {
+        Model* m = show.ctx->GetModel(name);
+        REQUIRE(m != nullptr);
+        return *m;
+    }
+    std::unique_ptr<PixelBufferClass> Buffer(const std::string& name, int layers = 2) {
+        auto pb = std::make_unique<PixelBufferClass>(show.ctx.get());
+        pb->InitBuffer(M(name), layers, show.ctx->_seqData.FrameTime());
+        return pb;
+    }
+    // What one load of `data` leaves in a buffer that never loaded before.
+    LayerState FreshLoad(const std::string& name, int layer, const std::vector<uint8_t>& data, unsigned n) {
+        auto pb = Buffer(name);
+        pb->SetColors(layer, data.data(), n);
+        return StateOf(*pb, layer);
+    }
+};
+
+uint64_t ZeroSkips() {
+    return PixelBufferClass::setColorsZeroSkips.load();
+}
+
+} // namespace
+
+TEST_CASE("SetColors skips reloading all-zero data into a layer that still holds it", "[render2][engine][zeroload]") {
+    ZeroLoadFixture fx;
+    for (const char* model : { "M", "Rev", "X" }) {
+        INFO(model);
+        auto pb = fx.Buffer(model);
+        // Something other than a zero load in the layer first.
+        std::vector<uint8_t> lit(fx.zero.size(), 0x7F);
+        pb->SetColors(2, lit.data(), fx.numChannels);
+        CHECK_FALSE(pb->IsLayerZeroLoaded(2));
+
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(2, fx.zero.data(), fx.numChannels);
+        CHECK(ZeroSkips() == before);
+        CHECK(pb->IsLayerZeroLoaded(2));
+        const LayerState loaded = StateOf(*pb, 2);
+        CHECK((loaded == fx.FreshLoad(model, 2, fx.zero, fx.numChannels)));
+
+        pb->SetColors(2, fx.zero.data(), fx.numChannels);
+        CHECK(ZeroSkips() == before + 1);
+        CHECK(pb->IsLayerZeroLoaded(2));
+        CHECK((StateOf(*pb, 2) == loaded));
+    }
+}
+
+TEST_CASE("SetColors reports a skip only when it left the layer as it was", "[render2][engine][zeroload]") {
+    // The render job counts skips from this result (XL_RENDER_PROFILE), and
+    // every load that is not a skip has to return as well.
+    ZeroLoadFixture fx;
+    for (const char* model : { "M", "Rev", "X", "C" }) {
+        INFO(model);
+        auto pb = fx.Buffer(model);
+        std::vector<uint8_t> lit(fx.zero.size(), 0x7F);
+        CHECK_FALSE(pb->SetColors(2, lit.data(), fx.numChannels));
+        CHECK_FALSE(pb->SetColors(2, fx.zero.data(), fx.numChannels));
+        CHECK(pb->SetColors(2, fx.zero.data(), fx.numChannels));
+        CHECK_FALSE(pb->SetColors(2, lit.data(), fx.numChannels));
+    }
+}
+
+TEST_CASE("SetColors reloads when any channel a node reads is not zero", "[render2][engine][zeroload]") {
+    ZeroLoadFixture fx;
+    // M's first, middle and last channel; B's first and last (Rev reads B, then M).
+    const std::vector<std::pair<std::string, unsigned>> cases = {
+        { "M", 0 }, { "M", 23 }, { "M", 47 }, { "Rev", 0 }, { "Rev", 47 }, { "Rev", 51 }, { "Rev", 62 }
+    };
+    for (const auto& [model, channel] : cases) {
+        INFO(model << " channel " << channel);
+        auto pb = fx.Buffer(model);
+        pb->SetColors(2, fx.zero.data(), fx.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(2));
+
+        std::vector<uint8_t> data = fx.zero;
+        data[channel] = 0x80;
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(2, data.data(), fx.numChannels);
+        CHECK(ZeroSkips() == before);
+        CHECK_FALSE(pb->IsLayerZeroLoaded(2));
+        CHECK((StateOf(*pb, 2) == fx.FreshLoad(model, 2, data, fx.numChannels)));
+
+        // Back to zero: a full load again, which marks the layer again.
+        pb->SetColors(2, fx.zero.data(), fx.numChannels);
+        CHECK(ZeroSkips() == before);
+        CHECK(pb->IsLayerZeroLoaded(2));
+        CHECK((StateOf(*pb, 2) == fx.FreshLoad(model, 2, fx.zero, fx.numChannels)));
+    }
+}
+
+TEST_CASE("SetColors checks only the channels its nodes read", "[render2][engine][zeroload]") {
+    ZeroLoadFixture fx;
+    SECTION("a channel between two members of a group") {
+        auto pb = fx.Buffer("Rev");
+        pb->SetColors(2, fx.zero.data(), fx.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(2));
+        std::vector<uint8_t> data = fx.zero;
+        data[48] = data[49] = data[50] = 0xFF; // channels 49-51 belong to no member
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(2, data.data(), fx.numChannels);
+        CHECK(ZeroSkips() == before + 1);
+    }
+    SECTION("past the end of a frame that ends inside a node") {
+        // The frame ends two channels into M's last node, which reads only those two.
+        const unsigned n = 47;
+        std::vector<uint8_t> data = fx.zero;
+        for (size_t c = n; c < data.size(); ++c) {
+            data[c] = 0xFF;
+        }
+        auto pb = fx.Buffer("M");
+        pb->SetColors(2, data.data(), n);
+        REQUIRE(pb->IsLayerZeroLoaded(2));
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(2, data.data(), n);
+        CHECK(ZeroSkips() == before + 1);
+        CHECK((StateOf(*pb, 2) == fx.FreshLoad("M", 2, data, n)));
+
+        // ...but a lit byte the clamped node does read is loaded.
+        data[n - 1] = 0x40;
+        pb->SetColors(2, data.data(), n);
+        CHECK(ZeroSkips() == before + 1);
+        CHECK((StateOf(*pb, 2) == fx.FreshLoad("M", 2, data, n)));
+    }
+    SECTION("a different frame size") {
+        auto pb = fx.Buffer("M");
+        pb->SetColors(2, fx.zero.data(), fx.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(2));
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(2, fx.zero.data(), 40);
+        CHECK(ZeroSkips() == before);
+        CHECK(pb->IsLayerZeroLoaded(2));
+    }
+}
+
+TEST_CASE("SetColors skips a zero reload on a dimming-curve buffer while the curve is unchanged", "[render2][engine][zeroload]") {
+    ZeroLoadFixture fx;
+    for (const char* model : { "C", "Rev2" }) {
+        INFO(model);
+        auto pb = fx.Buffer(model);
+        std::vector<uint8_t> lit(fx.zero.size(), 0x7F);
+        pb->SetColors(2, lit.data(), fx.numChannels);
+        CHECK_FALSE(pb->IsLayerZeroLoaded(2));
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(2, fx.zero.data(), fx.numChannels);
+        CHECK(ZeroSkips() == before);
+        REQUIRE(pb->IsLayerZeroLoaded(2));
+        pb->SetColors(2, fx.zero.data(), fx.numChannels);
+        CHECK(ZeroSkips() == before + 1);
+        CHECK((StateOf(*pb, 2) == fx.FreshLoad(model, 2, fx.zero, fx.numChannels)));
+    }
+}
+
+TEST_CASE("SetColors skips a zero reload on a group of many curved models", "[render2][engine][zeroload]") {
+    // A whole-house group covers far more models than one buffer usually
+    // does; every one has a curve here, and the skip must still apply.
+    ShowSpec spec;
+    std::string members;
+    for (int i = 0; i < 70; ++i) {
+        const std::string name = "L" + std::to_string(i);
+        spec.models += LineWith(name, 1 + i * 6, 2, "RGB Nodes", R"(<dimmingCurve><all brightness="25" gamma="1.0"/></dimmingCurve>)");
+        members += (i ? "," : "") + name;
+    }
+    spec.groups = "<modelGroup name=\"Many\" models=\"" + members + "\"/>";
+    spec.modelElements = { "L0" };
+    spec.effects.push_back(Eff("L0", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    const unsigned n = show.ctx->_seqData.NumChannels();
+    std::vector<uint8_t> zero(n + 16, 0);
+    Model* g = show.ctx->GetModel("Many");
+    REQUIRE(g != nullptr);
+    auto pb = std::make_unique<PixelBufferClass>(show.ctx.get());
+    pb->InitBuffer(*g, 2, show.ctx->_seqData.FrameTime());
+    pb->SetColors(2, zero.data(), n);
+    REQUIRE(pb->IsLayerZeroLoaded(2));
+    const uint64_t before = ZeroSkips();
+    pb->SetColors(2, zero.data(), n);
+    CHECK(ZeroSkips() == before + 1);
+}
+
+TEST_CASE("SetColors reloads zeros when a model's dimming curve now maps black differently", "[render2][engine][zeroload]") {
+    // A model's curve can be replaced while a render job runs; the full load
+    // would use the new one, so a skip must not keep the old curve's pixels.
+    ZeroLoadFixture fx;
+    Model& c = fx.M("C");
+    REQUIRE(c.GetDimmingCurve() != nullptr);
+    xlColor oldBlack(0, 0, 0);
+    c.GetDimmingCurve()->reverse(oldBlack);
+    // Brightness/gamma curves keep black black; a file curve that maps the
+    // low inputs to 0 reverses black to the last of them (200).
+    TempDir dir;
+    std::string body;
+    for (int x = 0; x < 256; ++x) {
+        body += std::to_string(x <= 200 ? 0 : std::min(255, (x - 200) * 5)) + "\n";
+    }
+    const std::map<std::string, std::map<std::string, std::string>> info = { { "all", { { "filename", dir.Write("curve.txt", body) } } } };
+    {
+        std::unique_ptr<DimmingCurve> probe(DimmingCurve::createFromInfo(info));
+        REQUIRE(probe != nullptr);
+        xlColor b(0, 0, 0);
+        probe->reverse(b);
+        REQUIRE((b.red != oldBlack.red || b.green != oldBlack.green || b.blue != oldBlack.blue));
+    }
+
+    auto pb = fx.Buffer("C");
+    pb->SetColors(2, fx.zero.data(), fx.numChannels);
+    REQUIRE(pb->IsLayerZeroLoaded(2));
+    c.SetDimmingInfo(info);
+    const uint64_t before = ZeroSkips();
+    pb->SetColors(2, fx.zero.data(), fx.numChannels);
+    CHECK(ZeroSkips() == before);
+    CHECK((StateOf(*pb, 2) == fx.FreshLoad("C", 2, fx.zero, fx.numChannels)));
+    // The full load recorded the new curve, so the next zero load skips again
+    // and keeps the grey that curve gives black.
+    REQUIRE(pb->IsLayerZeroLoaded(2));
+    const LayerState grey = StateOf(*pb, 2);
+    pb->SetColors(2, fx.zero.data(), fx.numChannels);
+    CHECK(ZeroSkips() == before + 1);
+    CHECK((StateOf(*pb, 2) == grey));
+
+    // And back: a curve that keeps black black must not keep that grey.
+    c.SetDimmingInfo({ { "all", { { "gamma", "2.2" }, { "brightness", "0" } } } });
+    pb->SetColors(2, fx.zero.data(), fx.numChannels);
+    CHECK(ZeroSkips() == before + 1);
+    CHECK((StateOf(*pb, 2) == fx.FreshLoad("C", 2, fx.zero, fx.numChannels)));
+    CHECK_FALSE((StateOf(*pb, 2) == grey));
+}
+
+TEST_CASE("SetColors checks every channel of a submodel whose nodes run high to low", "[render2][engine][zeroload]") {
+    // Descending nodes grow one channel range downward; a lit byte anywhere in
+    // it must still force a full load.
+    ShowSpec s;
+    s.models = R"(<model name="R" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="16" StringType="RGB Nodes">)"
+               R"(<subModel name="down" layout="horizontal" type="ranges" bufferstyle="Default" line0="16-1"/>)"
+               R"(<subModel name="halves" layout="horizontal" type="ranges" bufferstyle="Default" line0="8-1,16-9"/>)"
+               R"(<subModel name="gap" layout="horizontal" type="ranges" bufferstyle="Default" line0="16-12,4-1"/></model>)";
+    s.modelElements = { "R" };
+    s.effects.push_back(Eff("R", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned n = show.ctx->_seqData.NumChannels();
+    REQUIRE(n >= 48);
+    Model* r = show.ctx->GetModel("R");
+    REQUIRE(r != nullptr);
+    const std::vector<uint8_t> zero(n + 16, 0);
+    const std::vector<std::pair<std::string, std::vector<unsigned>>> cases = {
+        { "down", { 0, 1, 23, 24, 46, 47 } },
+        { "halves", { 0, 23, 24, 47 } },
+        { "gap", { 0, 11, 33, 47 } },
+    };
+    for (const auto& [name, channels] : cases) {
+        Model* sub = r->GetSubModel(name);
+        REQUIRE(sub != nullptr);
+        for (unsigned ch : channels) {
+            INFO(name << " channel " << ch);
+            auto pb = std::make_unique<PixelBufferClass>(show.ctx.get());
+            pb->InitBuffer(*sub, 2, show.ctx->_seqData.FrameTime());
+            pb->SetColors(2, zero.data(), n);
+            REQUIRE(pb->IsLayerZeroLoaded(2));
+            const uint64_t before = ZeroSkips();
+            pb->SetColors(2, zero.data(), n);
+            CHECK(ZeroSkips() == before + 1);
+
+            std::vector<uint8_t> data = zero;
+            data[ch] = 0x80;
+            pb->SetColors(2, data.data(), n);
+            CHECK(ZeroSkips() == before + 1);
+            CHECK_FALSE(pb->IsLayerZeroLoaded(2));
+        }
+    }
+    // Channels 13-33 (nodes 5-11) belong to none of "gap"'s nodes.
+    auto pb = std::make_unique<PixelBufferClass>(show.ctx.get());
+    pb->InitBuffer(*r->GetSubModel("gap"), 2, show.ctx->_seqData.FrameTime());
+    pb->SetColors(2, zero.data(), n);
+    REQUIRE(pb->IsLayerZeroLoaded(2));
+    std::vector<uint8_t> data = zero;
+    data[12] = data[20] = data[32] = 0xFF;
+    const uint64_t before = ZeroSkips();
+    pb->SetColors(2, data.data(), n);
+    CHECK(ZeroSkips() == before + 1);
+}
+
+TEST_CASE("SetColors reloads zeros after a curve change on nodes it loads one by one", "[render2][engine][zeroload]") {
+    // The input map's plain runs record their models' curves from the map;
+    // every other node records its own: RGBW nodes, a run the frame ends
+    // inside, and the output layer, which never uses the map.
+    ShowSpec spec;
+    const std::string gamma = R"(<dimmingCurve><all gamma="2.2" brightness="0"/></dimmingCurve>)";
+    spec.models = LineWith("C", 1, 4, "RGB Nodes", gamma) + LineWith("W", 13, 4, "RGBW Nodes", gamma);
+    spec.modelElements = { "C" };
+    spec.effects.push_back(Eff("C", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    const unsigned total = show.ctx->_seqData.NumChannels();
+    REQUIRE(total >= 28); // W ends on channel 28
+    std::vector<uint8_t> zero(total + 16, 0);
+
+    TempDir dir;
+    std::string body;
+    for (int x = 0; x < 256; ++x) {
+        body += std::to_string(x <= 200 ? 0 : std::min(255, (x - 200) * 5)) + "\n";
+    }
+    const std::map<std::string, std::map<std::string, std::string>> gammaInfo = { { "all", { { "gamma", "2.2" }, { "brightness", "0" } } } };
+    const std::map<std::string, std::map<std::string, std::string>> fileInfo = { { "all", { { "filename", dir.Write("curve.txt", body) } } } };
+
+    struct Case {
+        const char* model;
+        int layer;
+        unsigned numChannels;
+    };
+    // C's last node reads only channel 10 of a 10-channel frame.
+    for (const Case& c : { Case{ "W", 2, total }, Case{ "C", 0, total }, Case{ "C", 2, 10 } }) {
+        INFO(c.model << " layer " << c.layer << " frame " << c.numChannels);
+        Model* m = show.ctx->GetModel(c.model);
+        REQUIRE(m != nullptr);
+        m->SetDimmingInfo(gammaInfo);
+        auto buffer = [&]() {
+            auto pb = std::make_unique<PixelBufferClass>(show.ctx.get());
+            pb->InitBuffer(*m, 2, show.ctx->_seqData.FrameTime());
+            return pb;
+        };
+        auto pb = buffer();
+        pb->SetColors(c.layer, zero.data(), c.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(c.layer));
+
+        m->SetDimmingInfo(fileInfo);
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(c.layer, zero.data(), c.numChannels);
+        CHECK(ZeroSkips() == before);
+        CHECK(pb->IsLayerZeroLoaded(c.layer));
+        auto fresh = buffer();
+        fresh->SetColors(c.layer, zero.data(), c.numChannels);
+        const LayerState want = StateOf(*fresh, c.layer);
+        CHECK((StateOf(*pb, c.layer) == want));
+        // The new curve does not keep black black, so a skip would show.
+        RenderBuffer& rb = fresh->BufferForLayer(c.layer, -1);
+        bool lit = false;
+        for (uint32_t i = 0; i < rb.GetPixelCount(); ++i) {
+            lit = lit || rb.GetPixels()[i].red != 0;
+        }
+        CHECK(lit);
+    }
+}
+
+TEST_CASE("Every write to a layer drops its zero-load mark", "[render2][engine][zeroload]") {
+    ZeroLoadFixture fx;
+    // Zero-load layer `layer`, let `write` touch it, then zero-load it again:
+    // the mark must be gone after the write, and the second load must be a
+    // full one that leaves what a fresh buffer given the same write would.
+    auto check = [&](const std::string& model, int layer, const std::function<void(PixelBufferClass&)>& write) {
+        auto pb = fx.Buffer(model);
+        pb->SetColors(layer, fx.zero.data(), fx.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(layer));
+        write(*pb);
+        CHECK_FALSE(pb->IsLayerZeroLoaded(layer));
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(layer, fx.zero.data(), fx.numChannels);
+        CHECK(ZeroSkips() == before);
+        CHECK(pb->IsLayerZeroLoaded(layer));
+
+        auto ref = fx.Buffer(model);
+        write(*ref);
+        ref->SetColors(layer, fx.zero.data(), fx.numChannels);
+        CHECK((StateOf(*pb, layer) == StateOf(*ref, layer)));
+    };
+    SECTION("Clear") {
+        check("M", 2, [](PixelBufferClass& pb) { pb.Clear(2); });
+        check("M", 2, [](PixelBufferClass& pb) { pb.Clear(-1); });
+    }
+    SECTION("SetLayerKnownClear") {
+        check("M", 2, [](PixelBufferClass& pb) { pb.SetLayerKnownClear(2, false); });
+        check("M", 2, [](PixelBufferClass& pb) { pb.SetLayerKnownClear(2, true); });
+    }
+    SECTION("SetLayerSettings") {
+        // Default rather than the blend layer's Single Line: the nodes are rebuilt.
+        check("M", 2, [](PixelBufferClass& pb) { pb.SetLayerSettings(2, SettingsMap(), true); });
+    }
+    SECTION("PrepareVariableSubBuffer") {
+        SettingsMap sm;
+        sm["CUSTOM_SubBuffer"] = "0x0xActive=TRUE|Id=ID_VALUECURVE_SubBuffer|Type=Flat|Min=1.00|Max=200.00|P1=50.00|RV=TRUE|x100";
+        auto pb = fx.Buffer("M");
+        pb->SetLayerSettings(1, sm, true);
+        pb->SetTimes(1, 0, 1000);
+        REQUIRE(pb->IsVariableSubBuffer(1));
+        pb->SetColors(1, fx.zero.data(), fx.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(1));
+        pb->PrepareVariableSubBuffer(5, 1);
+        CHECK_FALSE(pb->IsLayerZeroLoaded(1));
+    }
+    SECTION("Merges of per-model buffers") {
+        auto* group = dynamic_cast<ModelGroup*>(&fx.M("Rev"));
+        REQUIRE(group != nullptr);
+        for (bool merge : { false, true }) {
+            INFO((merge ? "merge" : "unmerge"));
+            auto pb = fx.Buffer("Rev");
+            pb->InitPerModelBuffers(*group, 1, fx.show.ctx->_seqData.FrameTime());
+            SettingsMap sm;
+            sm["CHOICE_BufferStyle"] = "Per Model Default";
+            pb->SetLayerSettings(1, sm, true);
+            pb->SetColors(1, fx.zero.data(), fx.numChannels);
+            REQUIRE(pb->IsLayerZeroLoaded(1));
+            if (merge) {
+                pb->MergeBuffersForLayer(1);
+            } else {
+                pb->UnMergeBuffersForLayer(1);
+            }
+            CHECK_FALSE(pb->IsLayerZeroLoaded(1));
+        }
+    }
+    SECTION("CalcOutput into the layer") {
+        check("M", 1, [](PixelBufferClass& pb) { pb.CalcOutput(0, { false, false, true }, 1, true); });
+        check("M", 1, [](PixelBufferClass& pb) { pb.CalcOutput(0, { false, false, true }, 1, false); });
+    }
+    SECTION("Blur, rotozoom and transitions") {
+        check("M", 1, [](PixelBufferClass& pb) { pb.HandleLayerBlurZoom(0, 1); });
+        check("M", 1, [](PixelBufferClass& pb) { pb.HandleLayerTransitions(0, 1, 2); });
+    }
+    SECTION("Layer 0 node writers") {
+        auto pb = fx.Buffer("M");
+        pb->SetColors(0, fx.zero.data(), fx.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(0));
+        const uint8_t lit[3] = { 1, 2, 3 };
+        pb->SetNodeChannelValues(0, lit);
+        CHECK_FALSE(pb->IsLayerZeroLoaded(0));
+
+        pb->SetColors(0, fx.zero.data(), fx.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(0));
+        std::vector<uint8_t> out(fx.zero.size(), 0);
+        pb->GetColors(out.data(), {}, fx.numChannels);
+        CHECK_FALSE(pb->IsLayerZeroLoaded(0));
+    }
+}
+
+TEST_CASE("A zero load and a known-clear mark exclude each other", "[render2][engine][zeroload]") {
+    ZeroLoadFixture fx;
+    auto pb = fx.Buffer("M");
+    pb->SetLayerKnownClear(1, true);
+    pb->SetColors(1, fx.zero.data(), fx.numChannels);
+    CHECK(pb->IsLayerZeroLoaded(1));
+    CHECK_FALSE(pb->IsLayerKnownClear(1));
+    pb->SetLayerKnownClear(1, true);
+    CHECK(pb->IsLayerKnownClear(1));
+    CHECK_FALSE(pb->IsLayerZeroLoaded(1));
+}
+
+TEST_CASE("A variable sub-buffer whose rect has not moved keeps the layer's marks", "[render2][engine][zeroload]") {
+    // Only a rebuild writes the layer. A frame-parallel clone keeps an ended
+    // effect's sub-buffer on its idle layer, so this runs there every frame;
+    // dropping the mark would clear that layer every frame again.
+    ZeroLoadFixture fx;
+    SettingsMap sm;
+    sm["CUSTOM_SubBuffer"] = "0x0xActive=TRUE|Id=ID_VALUECURVE_SubBuffer|Type=Flat|Min=1.00|Max=200.00|P1=50.00|RV=TRUE|x100";
+    auto pb = fx.Buffer("M");
+    pb->SetLayerSettings(1, sm, true);
+    pb->SetTimes(1, 0, 1000);
+    REQUIRE(pb->IsVariableSubBuffer(1));
+    pb->PrepareVariableSubBuffer(5, 1); // builds the rect
+
+    pb->Clear(1);
+    pb->SetLayerKnownClear(1, true);
+    pb->PrepareVariableSubBuffer(6, 1);
+    CHECK(pb->IsLayerKnownClear(1));
+
+    pb->SetColors(1, fx.zero.data(), fx.numChannels);
+    REQUIRE(pb->IsLayerZeroLoaded(1));
+    pb->PrepareVariableSubBuffer(7, 1);
+    CHECK(pb->IsLayerZeroLoaded(1));
+    const uint64_t before = ZeroSkips();
+    pb->SetColors(1, fx.zero.data(), fx.numChannels);
+    CHECK(ZeroSkips() == before + 1);
+}
+
+namespace {
+
+// Renders [start, end] with the engine's own Render and waits for the job.
+void RenderRange(Show& show, int start, int end, bool clear) {
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, start, end, nullptr, clear,
+                [done](bool) { done->store(true); });
+    // The completion callback runs from the engine's done-processing, which
+    // WaitDone drives; waiting on the flag first would never see it set.
+    REQUIRE(WaitDone(*show.ctx));
+    REQUIRE(done->load());
+}
+
+std::vector<uint8_t> FrameBytes(Show& show, unsigned frame, unsigned count) {
+    auto& sd = show.ctx->_seqData;
+    std::vector<uint8_t> v(count);
+    for (unsigned c = 0; c < count; ++c) {
+        v[c] = sd[frame][c];
+    }
+    return v;
+}
+
+// Pre-fills every frame for a clear=false render: model channels hold a
+// pattern on `lit` frames and are zero elsewhere.
+void Prefill(Show& show, unsigned channels, const std::function<bool(unsigned)>& lit) {
+    auto& sd = show.ctx->_seqData;
+    for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+        for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+            sd[f][c] = (lit(f) && c < channels) ? (uint8_t)(0x20 + (c * 7) % 0x90) : 0;
+        }
+    }
+}
+
+// Model blending under a half-transparent constant effect, rendered over
+// existing data that is zero except on `lit` frames. Each output frame must
+// match a job that rendered only that frame: a fresh buffer, so its load is
+// never skipped. The skip counter must move (the zero frames repeat).
+// Every GPU stage stays on the CPU; records each PixelBufferClass that blends,
+// so a test can tell frames rendered on frame-parallel clones from serial ones.
+class BlendingBuffersGPU : public GPURenderUtils {
+public:
+    size_t Buffers() {
+        std::unique_lock<std::mutex> l(lock);
+        return buffers.size();
+    }
+    void Reset() {
+        std::unique_lock<std::mutex> l(lock);
+        buffers.clear();
+    }
+
+protected:
+    bool enabled() override { return true; }
+    void enable(bool) override {}
+    void doCleanUp(PixelBufferClass*) override {}
+    void doCleanUp(RenderBuffer*) override {}
+    void doSetupRenderBuffer(PixelBufferClass*, RenderBuffer*, int) override {}
+    void doCommitRenderBuffer(RenderBuffer*) override {}
+    void doWaitForRenderCompletion(RenderBuffer*) override {}
+    bool doBlur(RenderBuffer*, int) override { return false; }
+    bool doRotoZoom(RenderBuffer*, RotoZoomSettings&) override { return false; }
+    bool doTransitions(PixelBufferClass*, int, RenderBuffer*) override { return false; }
+    bool doBlendLayers(PixelBufferClass* pb, int, const std::vector<bool>&, int, bool) override {
+        std::unique_lock<std::mutex> l(lock);
+        buffers.insert(pb);
+        return false;
+    }
+    void setPrioritizeGraphics(bool) override {}
+
+private:
+    std::mutex lock;
+    std::set<const PixelBufferClass*> buffers;
+};
+
+void CheckBlendOverExistingData(const std::string& models, unsigned channels, int durationMs, const std::function<bool(unsigned)>& lit,
+                                bool expectClones = false) {
+    RestoreGPU restore;
+    BlendingBuffersGPU gpu;
+    ShowSpec s;
+    s.models = models;
+    s.durationMs = durationMs;
+    s.modelElements = { "M" };
+    s.effects.push_back(Eff("M", 0, "On", 0, durationMs, Pal("#0000FF"), "T_SLIDER_EffectLayerMix=50"));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned frames = show.ctx->_seqData.NumFrames();
+    int zeroFrame = -1;
+    int litFrame = -1;
+    for (unsigned f = 0; f < frames; ++f) {
+        (lit(f) ? litFrame : zeroFrame) = (int)f;
+    }
+    REQUIRE(zeroFrame >= 0);
+    REQUIRE(litFrame >= 0);
+
+    Prefill(show, channels, lit);
+    RenderRange(show, zeroFrame, zeroFrame, false);
+    const std::vector<uint8_t> overZero = FrameBytes(show, zeroFrame, channels);
+    Prefill(show, channels, lit);
+    RenderRange(show, litFrame, litFrame, false);
+    const std::vector<uint8_t> overData = FrameBytes(show, litFrame, channels);
+    REQUIRE((overZero != overData));
+
+    Prefill(show, channels, lit);
+    const uint64_t before = ZeroSkips();
+    gpu.Reset();
+    RenderRange(show, 0, (int)frames - 1, false);
+    CHECK(ZeroSkips() > before);
+    INFO("blending buffers " << gpu.Buffers());
+    // One buffer for the row; more means frames ran on frame-parallel clones.
+    CHECK((gpu.Buffers() > 1) == expectClones);
+    for (unsigned f = 0; f < frames; ++f) {
+        INFO("frame " << f);
+        CHECK((FrameBytes(show, f, channels) == (lit(f) ? overData : overZero)));
+    }
+}
+
+} // namespace
+
+TEST_CASE("Model blending loads existing data on every frame it is not zero", "[render2][engine][zeroload]") {
+    CheckBlendOverExistingData(Matrix("M", 1, 4, 4), 48, 1000, [](unsigned f) { return f >= 5 && f <= 9; });
+}
+
+TEST_CASE("Model blending loads existing data on every frame it is not zero in parallel windows", "[render2][engine][zeroload]") {
+    // 64x64 is over the frame-parallel model floor, so the frames spread over
+    // clone buffers; the zero run at the end is longer than the clone count.
+    CheckBlendOverExistingData(Matrix("M", 1, 64, 64), 64 * 64 * 3, 3000,
+                               [](unsigned f) { return (f >= 3 && f <= 4) || (f >= 10 && f <= 14); }, true);
+}
+
+TEST_CASE("Model blending loads an upstream row's output on the frames it writes", "[render2][engine][zeroload]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 4, 4);
+    s.groups = R"(<modelGroup name="G" models="M"/>)";
+    s.modelElements = { "G", "M" };
+    s.effects.push_back(Eff("G", 0, "On", 250, 500, Pal("#00FF00")));
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#0000FF"), "T_SLIDER_EffectLayerMix=50"));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+
+    auto frameAlone = [&](unsigned f) {
+        for (unsigned x = 0; x < sd.NumFrames(); ++x) {
+            sd[x].Zero();
+        }
+        RenderRange(show, (int)f, (int)f, true);
+        return FrameBytes(show, f, 48);
+    };
+    const std::vector<uint8_t> overBlack = frameAlone(2);
+    const std::vector<uint8_t> overGroup = frameAlone(7);
+    REQUIRE((overBlack != overGroup));
+
+    const uint64_t before = ZeroSkips();
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    CHECK(ZeroSkips() > before);
+    for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+        INFO("frame " << f);
+        CHECK((FrameBytes(show, f, 48) == ((f >= 5 && f <= 9) ? overGroup : overBlack)));
+    }
 }

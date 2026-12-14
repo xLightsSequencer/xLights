@@ -57,6 +57,8 @@ struct RenderJobProfile {
     uint64_t subBufInitNs = 0;     //    RenderBuffer::InitBuffer
     uint64_t subBufGpuNs = 0;      //    GPURenderUtils::setupRenderBuffer
     uint64_t layerLoopNs = 0;   // ProduceFrame's whole per-layer loop, inclusive
+    uint64_t setColorsCalls = 0;      // SetColors preloads (setColorsNs times them)
+    uint64_t setColorsZeroSkips = 0;  // ...of which reused an identical all-zero load
 
     uint64_t frames = 0;       // frames actually rendered
     uint64_t slices = 0;        // ProcessSlice entries
@@ -118,6 +120,8 @@ struct RenderJobProfile {
         subBufInitNs += o.subBufInitNs;
         subBufGpuNs += o.subBufGpuNs;
         layerLoopNs += o.layerLoopNs;
+        setColorsCalls += o.setColorsCalls;
+        setColorsZeroSkips += o.setColorsZeroSkips;
         frames += o.frames;
         slices += o.slices;
         suspends += o.suspends;

@@ -1875,9 +1875,13 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
 
                     for (const auto &inst : instances) {
                         if (!cancelled && doUpload[row]) {
+                            const size_t failuresBeforeFinalize = inst->faileduploads.size();
                             cancelled |= inst->FinalizeUploadSequence();
 
-                            if (inst->fppType == FPP_TYPE::FALCONV4V5) {
+                            if (inst->faileduploads.size() > failuresBeforeFinalize) {
+                                // The sequence file couldn't be written, so there is nothing to send.
+                                inst->ClearTempFile();
+                            } else if (inst->fppType == FPP_TYPE::FALCONV4V5) {
                                 // a falcon
                                 std::string proxy = "";
                                 auto c = _outputManager->GetControllers(inst->ipAddress);
