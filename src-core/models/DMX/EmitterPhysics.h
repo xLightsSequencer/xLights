@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <deque>
 #include <vector>
 
@@ -90,6 +91,52 @@ Vec3 ConeVelocity(const Vec3& dir, float speed, float theta, float phi);
 Vec3 PositionAt(const Vec3& velocity, float k, float ageS);
 // The same with quadratic drag k (1/m).
 Vec3 QuadPositionAt(const Vec3& velocity, float k, float ageS);
+
+// Velocity after ageS of a particle launched at `velocity`, quadratic drag k.
+Vec3 QuadVelocity3At(const Vec3& velocity, float k, float ageS);
+// Time for a particle moving up at vy (negative: down) to fall dropM below
+// where it is now, quadratic drag k.
+float QuadDropTime(float vy, float k, float dropM);
+
+// Where water from two jets meets. Jet A leaves (0,0,0) at velocity va, jet
+// B leaves `b` (metres from A, same height) at vb. Returns false when their
+// paths never come within the width of the two jets (sprays widen with
+// `sprayHalf`, radians), meet below the nozzles, or meet too gently to
+// matter (closing speed under kMinMeetSpeed, e.g. side by side jets).
+// Otherwise `aS` / `bS` are each water's age there and `at` the point (from
+// A's nozzle).
+constexpr float kMinMeetSpeed = 1.0f;
+struct JetMeeting {
+    float aS = 0.0f;
+    float bS = 0.0f;
+    Vec3 at;
+    float closing = 0.0f; // how fast they meet, m/s
+};
+bool FindJetMeeting(const Vec3& va, const Vec3& b, const Vec3& vb, float k, float sprayHalf, JetMeeting& out);
+
+// A jet whose path water launched at some moment crosses, if it keeps
+// launching `otherVel`.
+struct MeetCandidate {
+    int other = 0;
+    JetMeeting meeting;
+    Vec3 otherVel;
+};
+// What water that met other jets does from there.
+struct MergedMeet {
+    float tS = 0.0f;  // its age at the meeting
+    Vec3 at;          // where, from its nozzle
+    Vec3 vel;         // the merged water's velocity
+    float closing = 0.0f;
+    Vec3 axis{ 1.0f, 0.0f, 0.0f }; // unit: the line it met the first jet along
+};
+// Settles the meeting of water launched at `vel` with the jets it would
+// cross (`candidates`, earliest first). `otherLaunch(other, offsetS, v)`
+// gives what jet `other` launched offsetS after this water left (false: it
+// wasn't firing). Every jet that got there at about the same time with the
+// water assumed counts; the merged water has their average velocity (equal
+// flows). False when none did.
+bool SettleMeeting(const Vec3& vel, const std::vector<MeetCandidate>& candidates, float k,
+                   const std::function<bool(int, float, Vec3&)>& otherLaunch, MergedMeet& out);
 
 // Deterministic [0,1) value for a (head, emission, particle) triple, so
 // particles are drawn in the same place on every redraw of the same frame.

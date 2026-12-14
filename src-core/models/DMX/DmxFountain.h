@@ -95,6 +95,18 @@ public:
     // burst (m), or false once it has fallen back to the water.
     static bool BurstDropOffset(const JetCollisions::Burst& b, int d, float ageS, float drag, EmitterPhysics::Vec3& out);
     [[nodiscard]] static int BurstDrops(float closing);
+    // When the last water of an emission that met another jet lands, and
+    // where its middle lands (metres from the nozzle).
+    struct MeetFall {
+        float landS = 0.0f;
+        EmitterPhysics::Vec3 at;
+    };
+    [[nodiscard]] static MeetFall MeetFallFor(const JetMeet* meet, float k);
+    // How fast the sheet two meeting jets make spreads, per m/s they met at.
+    static constexpr float kMeetSheet = 0.25f;
+    // A merged drop's velocity: the merged water's, plus a push across the
+    // line the jets met along (r1: which way round, r2: how hard).
+    [[nodiscard]] static EmitterPhysics::Vec3 MeetKick(const JetMeet& m, float r1, float r2);
 
     // Ring With Center: the middle nozzle's full height (m); 0 follows Max
     // Height.

@@ -331,6 +331,18 @@ bool DmxEmitter::ParticlePosition(const Emission& e, float v0, float theta, floa
     return true;
 }
 
+EmitterPhysics::Vec3 DmxEmitter::GetHeadPositionMetres(int head) const {
+    float x = 0.0f, z = 0.0f;
+    GetHeadPosition(head, x, z);
+    const float sy = std::abs(screenLocation.GetScaleY());
+    const float sx = std::abs(screenLocation.GetScaleX());
+    const float sz = std::abs(screenLocation.GetScaleZ());
+    const float aspectX = sx > 0.0001f ? sy / sx : 1.0f;
+    const float aspectZ = sz > 0.0001f ? sy / sz : 1.0f;
+    const float box = GetBoxHeight();
+    return { x * box / aspectX, 0.0f, z * box / aspectZ };
+}
+
 void DmxEmitter::ToUnitBox(const Emission& e, const EmitterPhysics::Vec3& m, float& x, float& y, float& z) const {
     const float box = GetBoxHeight();
     x = e.x + m.x / box * e.aspectX;
@@ -967,6 +979,13 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
             e.dir = GetAimDirection(i, cmd[kAxisPan], cmd[kAxisTilt]);
             e.index = k;
             e.ageS = (float)(((double)now - t) / 1000.0);
+            e.meet = nullptr;
+            if (i < (int)st.meets.size()) {
+                const auto it = st.meets[i].find(k);
+                if (it != st.meets[i].end()) {
+                    e.meet = &it->second;
+                }
+            }
             EmitParticles(e, tvac);
         }
         EmitHeadExtras(st, e, now, tvac);

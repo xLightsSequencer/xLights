@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace EmitterPhysics {
 
@@ -262,6 +263,147 @@ Vec3 PositionAt(const Vec3& v, float k, float ageS) {
 
 Vec3 QuadPositionAt(const Vec3& v, float k, float ageS) {
     return { QuadDistanceAt(v.x, k, ageS), QuadHeightAt(v.y, k, ageS), QuadDistanceAt(v.z, k, ageS) };
+}
+
+Vec3 QuadVelocity3At(const Vec3& v, float k, float ageS) {
+    auto h = [&](float vh) { return k > 0.0f ? vh / (1.0f + k * std::abs(vh) * ageS) : vh; };
+    return { h(v.x), QuadVelocityAt(v.y, k, ageS), h(v.z) };
+}
+
+float QuadDropTime(float vy, float k, float dropM) {
+    dropM = std::max(0.0f, dropM);
+    if (k <= 0.0f) {
+        return (vy + std::sqrt(vy * vy + 2.0f * kGravity * dropM)) / kGravity;
+    }
+    const float vt = QuadTerminal(k);
+    if (vy > 0.0f) {
+        // Up to the apex, then a fall from rest.
+        const float fall = QuadApexHeight(vy, k) + dropM;
+        return QuadApexTime(vy, k) + vt / kGravity * std::acosh(std::exp(std::min(k * fall, 60.0f)));
+    }
+    const float phi0 = std::atanh(std::min(-vy / vt, 0.999f));
+    return vt / kGravity * (std::acosh(std::cosh(phi0) * std::exp(std::min(k * dropM, 60.0f))) - phi0);
+}
+
+bool FindJetMeeting(const Vec3& va, const Vec3& b, const Vec3& vb, float k, float sprayHalf, JetMeeting& out) {
+    if (va.y <= 0.0f || vb.y <= 0.0f) {
+        return false;
+    }
+    const float ta = QuadFlightTime(va.y, k);
+    const float tb = QuadFlightTime(vb.y, k);
+    // Jets that can't reach each other sideways never meet.
+    const float reachA = std::hypot(QuadDistanceAt(va.x, k, ta), QuadDistanceAt(va.z, k, ta));
+    const float reachB = std::hypot(QuadDistanceAt(vb.x, k, tb), QuadDistanceAt(vb.z, k, tb));
+    if (std::hypot(b.x, b.z) > reachA + reachB + 0.5f) {
+        return false;
+    }
+    auto pa = [&](float s) { return QuadPositionAt(va, k, s); };
+    auto pb = [&](float s) {
+        const Vec3 p = QuadPositionAt(vb, k, s);
+        return Vec3{ b.x + p.x, b.y + p.y, b.z + p.z };
+    };
+    auto dist2 = [](const Vec3& p, const Vec3& q) {
+        const float dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z;
+        return dx * dx + dy * dy + dz * dz;
+    };
+    // The closest the two paths come: a coarse grid over both ages, then
+    // two finer passes around the best cell.
+    constexpr int kN = 32;
+    float bestA = 0.0f, bestB = 0.0f, best = std::numeric_limits<float>::max();
+    float stepA = ta / kN, stepB = tb / kN;
+    float loA = 0.0f, loB = 0.0f;
+    for (int pass = 0; pass < 3; ++pass) {
+        Vec3 qa[kN + 1], qb[kN + 1];
+        for (int n = 0; n <= kN; ++n) {
+            qa[n] = pa(std::clamp(loA + stepA * n, 0.0f, ta));
+            qb[n] = pb(std::clamp(loB + stepB * n, 0.0f, tb));
+        }
+        for (int i = 0; i <= kN; ++i) {
+            for (int j = 0; j <= kN; ++j) {
+                const float d = dist2(qa[i], qb[j]);
+                if (d < best) {
+                    best = d;
+                    bestA = std::clamp(loA + stepA * i, 0.0f, ta);
+                    bestB = std::clamp(loB + stepB * j, 0.0f, tb);
+                }
+            }
+        }
+        loA = bestA - stepA;
+        loB = bestB - stepB;
+        stepA *= 2.0f / kN;
+        stepB *= 2.0f / kN;
+    }
+    // Not at the nozzles, and above them.
+    if (bestA < 0.05f || bestB < 0.05f) {
+        return false;
+    }
+    const Vec3 at = pa(bestA);
+    if (at.y <= 0.0f) {
+        return false;
+    }
+    // Each jet is as wide as its spray has spread by then, at least a few
+    // centimetres either side.
+    auto halfWidth = [&](const Vec3& p) { return std::max(0.06f, std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z) * std::tan(sprayHalf)); };
+    const Vec3 atB = QuadPositionAt(vb, k, bestB);
+    const float reach = halfWidth(at) + halfWidth(atB);
+    if (best > reach * reach) {
+        return false;
+    }
+    const Vec3 wa = QuadVelocity3At(va, k, bestA);
+    const Vec3 wb = QuadVelocity3At(vb, k, bestB);
+    const float closing = std::sqrt(dist2(wa, wb));
+    if (closing < kMinMeetSpeed) {
+        return false;
+    }
+    out = { bestA, bestB, at, closing };
+    return true;
+}
+
+bool SettleMeeting(const Vec3& vel, const std::vector<MeetCandidate>& candidates, float k,
+                   const std::function<bool(int, float, Vec3&)>& otherLaunch, MergedMeet& out) {
+    if (candidates.empty()) {
+        return false;
+    }
+    const auto& c0 = candidates.front();
+    const float tA = c0.meeting.aS;
+    const Vec3 own = QuadVelocity3At(vel, k, tA);
+    Vec3 sum = own;
+    Vec3 axis{ 0.0f, 0.0f, 0.0f };
+    int count = 1;
+    float closing = 0.0f;
+    for (const auto& c : candidates) {
+        if (c.meeting.aS > tA + 0.15f) {
+            break;
+        }
+        // The other jet's water there left it this long after ours.
+        Vec3 vj;
+        if (!otherLaunch(c.other, c.meeting.aS - c.meeting.bS, vj)) {
+            continue;
+        }
+        const float dx = vj.x - c.otherVel.x, dy = vj.y - c.otherVel.y, dz = vj.z - c.otherVel.z;
+        const float speed = std::sqrt(c.otherVel.x * c.otherVel.x + c.otherVel.y * c.otherVel.y + c.otherVel.z * c.otherVel.z);
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) > 0.1f * speed + 0.2f) {
+            continue;
+        }
+        const Vec3 w = QuadVelocity3At(vj, k, c.meeting.bS);
+        sum = { sum.x + w.x, sum.y + w.y, sum.z + w.z };
+        if (count == 1) {
+            axis = { own.x - w.x, own.y - w.y, own.z - w.z };
+        }
+        ++count;
+        closing = std::max(closing, c.meeting.closing);
+    }
+    if (count < 2) {
+        return false;
+    }
+    const float inv = 1.0f / (float)count;
+    const float l = std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+    out.tS = tA;
+    out.at = c0.meeting.at;
+    out.vel = { sum.x * inv, sum.y * inv, sum.z * inv };
+    out.closing = closing;
+    out.axis = l > 1e-4f ? Vec3{ axis.x / l, axis.y / l, axis.z / l } : Vec3{ 1.0f, 0.0f, 0.0f };
+    return true;
 }
 
 float SlewAxis(float current, float target, double dtMs, float riseMs, float fallMs, float jump) {

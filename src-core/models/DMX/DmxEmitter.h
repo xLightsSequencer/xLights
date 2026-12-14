@@ -15,6 +15,7 @@
 #include "../../graphics/xlGraphicsContext.h"
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <list>
 #include <limits>
@@ -199,6 +200,9 @@ public:
 
     // Head base position in the model's unit box (x, z), base at y = -0.5.
     void GetHeadPosition(int head, float& x, float& z) const;
+    // The same in metres from the model's centre, as the preview draws the
+    // water (the box's proportions kept physical).
+    [[nodiscard]] EmitterPhysics::Vec3 GetHeadPositionMetres(int head) const;
     // Full-output height of one head (m), and the height the model's box
     // stands for (the tallest head).
     [[nodiscard]] virtual float GetHeadMaxHeight(int head) const { return _maxHeightM; }
@@ -369,6 +373,15 @@ protected:
     [[nodiscard]] virtual int64_t GetMaxParticleLifeMs() const = 0;
 
     // One emission instant of one head that is still worth drawing.
+    // Fountains: where an emission's water met another jet's, and what the
+    // merged water does from there.
+    struct JetMeet {
+        float tS = 0.0f;           // seconds after leaving the nozzle
+        EmitterPhysics::Vec3 at;   // metres from this head's nozzle
+        EmitterPhysics::Vec3 vel;  // the merged water's velocity
+        float closing = 0.0f;      // how hard they met, m/s
+        EmitterPhysics::Vec3 axis{ 1.0f, 0.0f, 0.0f }; // the line they met along (unit)
+    };
     struct Emission {
         int head = 0;
         int64_t index = 0;  // emission number, for the particle hash
@@ -382,6 +395,7 @@ protected:
         int particles = 1;  // particles to draw for this emission
         float fan = 1.0f;   // fan speed it left with, 0..1
         EmitterPhysics::Vec3 dir{ 0.0f, 1.0f, 0.0f }; // launch direction
+        const JetMeet* meet = nullptr; // where its water met another jet's
     };
     // Adds the particles of one emission to `tvac` as points.
     virtual void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const = 0;
@@ -480,6 +494,19 @@ protected:
         std::vector<JetCollisions> collisions;
         std::vector<std::vector<HeadBurst>> bursts;
         int64_t collisionsTo = std::numeric_limits<int64_t>::min();
+        // Fountains: water from two jets meeting. A head's emission whose
+        // path crosses other jets waits in `pendingMeets` until its water
+        // gets there, then is settled into `meets` (by emission index) if
+        // the other jet was really firing; `crossings` caches the path
+        // geometry for repeated commands.
+        struct PendingMeet {
+            int64_t index = 0;
+            EmitterPhysics::Vec3 vel; // this emission's launch velocity
+            std::vector<EmitterPhysics::MeetCandidate> candidates; // earliest first
+        };
+        std::vector<std::map<int64_t, JetMeet>> meets;
+        std::vector<std::vector<PendingMeet>> pendingMeets;
+        std::map<std::array<int32_t, 8>, std::optional<EmitterPhysics::JetMeeting>> crossings;
     };
     // Called after each frame is fed into the histories; `reset` when any
     // head's history was rebuilt (a seek).

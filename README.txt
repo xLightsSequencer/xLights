@@ -197,8 +197,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  effect could fire a flame); its heads now blend channel by channel
     -enh (dkulp)                 DMX Fountain water acts more like real water: air drag shortens and
                                  rounds the arcs, a pump can have a start delay, a separate fall time and
-                                 an instant first jump, and a jet coming back up into its own falling
-                                 water bursts into spray
+                                 an instant first jump, a jet coming back up into its own falling water
+                                 bursts into spray, and jets aimed at each other meet, splash and fall
+                                 where they hit instead of passing through each other
     -enh (dkulp)                 DMX Fountain, Cold Spark, Flame, CO2 and other emitter models can be laid
                                  out as a ring with a centre nozzle (with its own max height), a square or
                                  a grid, numbered in reverse, and drawn with a pool

@@ -438,3 +438,216 @@ TEST_CASE("The fountain preview follows its pump fall, instant rise and delay", 
     CHECK(run("EmitterResponse=\"0\"", 1300, start).top > 0.0f);
     CHECK(run("EmitterResponse=\"0\" FountainPumpDelay=\"400\"", 1300, start).top < 0.0f);
 }
+
+TEST_CASE("The time to fall a given drop matches a numerical integration", "[dmx][fountain][water]") {
+    for (float vy : { 4.0f, 0.0f, -3.0f }) {
+        for (float drop : { 0.0f, 0.5f, 2.0f }) {
+            INFO("vy " << vy << " drop " << drop);
+            const float t = QuadDropTime(vy, kDrag, drop);
+            if (vy <= 0.0f && drop == 0.0f) {
+                CHECK(t == Approx(0.0f).margin(1e-4));
+                continue;
+            }
+            CHECK(Integrate(vy, kDrag, t).y == Approx(-drop).margin(0.01));
+            CHECK(QuadHeightAt(vy, kDrag, t) == Approx(-drop).margin(0.005));
+        }
+    }
+    // Drag free: the plain kinematics.
+    CHECK(QuadDropTime(0.0f, 0.0f, 4.905f) == Approx(1.0f).margin(1e-4));
+}
+
+TEST_CASE("Two jets aimed at each other meet half way", "[dmx][fountain][water]") {
+    // Two nozzles 2 m apart, each leaning 30 degrees toward the other.
+    const float v0 = QuadLaunchSpeed(2.0f, kDrag) / std::cos(30.0f * 3.14159265f / 180.0f);
+    const Vec3 va = ConeVelocity(AimDirection(30.0f, 0.0f), v0, 0.0f, 0.0f);
+    const Vec3 vb = ConeVelocity(AimDirection(30.0f, 180.0f), v0, 0.0f, 0.0f);
+    JetMeeting m;
+    REQUIRE(FindJetMeeting(va, { 2.0f, 0.0f, 0.0f }, vb, kDrag, SprayHalfAngle(3.0f), m));
+    CHECK(m.at.x == Approx(1.0f).margin(0.08));
+    CHECK(m.at.y > 0.5f);
+    CHECK(m.aS == Approx(m.bS).margin(0.03));
+    // Head on: they close at about twice the sideways speed there.
+    CHECK(m.closing > 2.0f * QuadVelocity3At(va, kDrag, m.aS).x * 0.9f);
+
+    // Further apart than they can reach: no meeting.
+    CHECK_FALSE(FindJetMeeting(va, { 12.0f, 0.0f, 0.0f }, vb, kDrag, SprayHalfAngle(3.0f), m));
+    // Leaning away from each other: none.
+    CHECK_FALSE(FindJetMeeting(vb, { 2.0f, 0.0f, 0.0f }, va, kDrag, SprayHalfAngle(3.0f), m));
+    // Jets that cross at a shallow angle, close together: their paths touch
+    // but they hardly close on each other, so they mingle rather than meet.
+    const Vec3 up{ 0.0f, v0, 0.0f };
+    const Vec3 slight = ConeVelocity(AimDirection(4.0f, 180.0f), v0, 0.0f, 0.0f);
+    CHECK_FALSE(FindJetMeeting(up, { 0.15f, 0.0f, 0.0f }, slight, kDrag, SprayHalfAngle(3.0f), m));
+    // At a steeper angle the same pair does meet.
+    const Vec3 steep = ConeVelocity(AimDirection(25.0f, 180.0f), v0, 0.0f, 0.0f);
+    CHECK(FindJetMeeting(up, { 0.6f, 0.0f, 0.0f }, steep, kDrag, SprayHalfAngle(3.0f), m));
+    // One straight up, one leaning across it: they meet over the upright one.
+    REQUIRE(FindJetMeeting(up, { 1.0f, 0.0f, 0.0f }, vb, kDrag, SprayHalfAngle(3.0f), m));
+    CHECK(std::abs(m.at.x) < 0.15f);
+}
+
+namespace {
+// Two nozzles in a line leaning toward each other, run steady from 0 to
+// untilMs with the given levels each 50 ms frame. Returns the water drawn
+// in the last frame, in metres from the model's centre, and each nozzle's x.
+struct Pair {
+    std::vector<Vec3> points;
+    float nozzle[2] = { 0.0f, 0.0f };
+};
+Pair RunPair(uint32_t untilMs, const std::function<std::pair<uint8_t, uint8_t>(uint32_t)>& value, bool splash = false) {
+    Show s;
+    auto* f = As<DmxFountain>(s.Add(Dmx("DmxFountain", std::string("EmitterHeads=\"2\" FountainColor=\"0\" EmitterAimPattern=\"2\" EmitterFixedTilt=\"30\" "
+                                                                   "EmitterMaxHeight=\"2\" EmitterSprayAngle=\"3\" EmitterResponse=\"0\" FountainSplash=\"") +
+                                                           (splash ? "1" : "0") + "\" ScaleX=\"150\" ScaleY=\"100\" ScaleZ=\"100\"")));
+    Pair out;
+    float ux[2];
+    for (int h = 0; h < 2; ++h) {
+        float z;
+        f->GetHeadPosition(h, ux[h], z);
+        out.nozzle[h] = f->GetHeadPositionMetres(h).x;
+    }
+    const float perUnit = out.nozzle[1] / ux[1];
+    for (uint32_t ms = 0; ms <= untilMs; ms += 50) {
+        const auto [a, b] = value(ms);
+        Chan(f, 1, a);
+        Chan(f, 2, b);
+        FakePreview p;
+        p.frameTime = ms;
+        DrawEffect(f, p);
+        if (ms == untilMs) {
+            const float box = f->GetBoxHeight();
+            for (const auto& v : p.TransAcc().v) {
+                out.points.push_back({ v.x * perUnit, (v.y + 0.47f) * box, v.z * perUnit });
+            }
+        }
+    }
+    return out;
+}
+// Water past the far nozzle from the one that sent it: on the far side of
+// both nozzles, near the ground.
+int FarSide(const Pair& p) {
+    const float edge = std::max(std::abs(p.nozzle[0]), std::abs(p.nozzle[1])) + 0.3f;
+    int n = 0;
+    for (const auto& v : p.points) {
+        n += std::abs(v.x) > edge && v.y < 1.0f ? 1 : 0;
+    }
+    return n;
+}
+} // namespace
+
+TEST_CASE("Jets aimed at each other meet in the middle and fall there", "[dmx][fountain][water][preview]") {
+    // One jet alone crosses the middle and comes down past the other nozzle.
+    const Pair one = RunPair(3000, [](uint32_t) { return std::pair<uint8_t, uint8_t>{ 255, 0 }; });
+    INFO("nozzles " << one.nozzle[0] << " " << one.nozzle[1]);
+    REQUIRE(FarSide(one) > 30);
+    // Both: they meet in the middle and the water falls there.
+    const Pair both = RunPair(3000, [](uint32_t) { return std::pair<uint8_t, uint8_t>{ 255, 255 }; });
+    CHECK(FarSide(both) * 10 < FarSide(one));
+    int middle = 0;
+    for (const auto& v : both.points) {
+        middle += std::abs(v.x) < 0.5f && v.y < 0.8f ? 1 : 0;
+    }
+    CHECK(middle > 30);
+    // Jets that hit head on spread into a sheet across the line they met
+    // along (here x), not along it.
+    double sx = 0.0, sz = 0.0;
+    int n = 0;
+    for (const auto& v : both.points) {
+        if (v.y > 0.1f && v.y < 0.8f && std::abs(v.x) < 1.0f) {
+            sx += v.x * v.x;
+            sz += v.z * v.z;
+            ++n;
+        }
+    }
+    REQUIRE(n > 30);
+    CHECK(sz > 2.0 * sx);
+}
+
+TEST_CASE("Uneven jets meet and the water drifts toward the weaker one", "[dmx][fountain][water][preview]") {
+    // The left jet (nozzle 1) at full, the right one at half: they still
+    // meet, so the full jet's water no longer lands past the right nozzle,
+    // and the merged water goes the way the stronger jet was going.
+    const Pair alone = RunPair(3000, [](uint32_t) { return std::pair<uint8_t, uint8_t>{ 255, 0 }; });
+    const Pair p = RunPair(3000, [](uint32_t) { return std::pair<uint8_t, uint8_t>{ 255, 128 }; });
+    REQUIRE(p.nozzle[0] < p.nozzle[1]);
+    CHECK(FarSide(p) * 4 < FarSide(alone));
+    double sum = 0.0;
+    int n = 0;
+    for (const auto& v : p.points) {
+        if (v.y < 0.4f && std::abs(v.x) < p.nozzle[1] + 0.3f && std::abs(v.x - p.nozzle[0]) > 0.2f && std::abs(v.x - p.nozzle[1]) > 0.2f) {
+            sum += v.x;
+            ++n;
+        }
+    }
+    REQUIRE(n > 20);
+    CHECK(sum / n > 0.1);
+}
+
+TEST_CASE("Jets that fire at different times don't meet", "[dmx][fountain][water][preview]") {
+    // The right jet only fired for the first half second; long after, the
+    // left jet's water crosses over as if it were alone.
+    const Pair one = RunPair(3000, [](uint32_t) { return std::pair<uint8_t, uint8_t>{ 255, 0 }; });
+    const Pair early = RunPair(3000, [](uint32_t ms) { return std::pair<uint8_t, uint8_t>{ 255, (uint8_t)(ms < 500 ? 255 : 0) }; });
+    CHECK(FarSide(early) == FarSide(one));
+}
+
+TEST_CASE("Water only meets jets that were firing when their water had to leave", "[dmx][fountain][water]") {
+    // Water launched at `va` would cross jet 1 (launching vb) at 0.6 s; jet
+    // 1's water there left it 0.4 s after ours.
+    const Vec3 va{ 3.0f, 6.0f, 0.0f };
+    const Vec3 vb{ -1.5f, 3.0f, 0.0f };
+    MeetCandidate c;
+    c.other = 1;
+    c.meeting = { 0.6f, 0.2f, { 1.2f, 1.5f, 0.0f }, 4.0f };
+    c.otherVel = vb;
+    const std::vector<MeetCandidate> one{ c };
+    MergedMeet m;
+    float askedS = -1.0f;
+    // Still firing as assumed: they merge, with the average of the two
+    // velocities there.
+    REQUIRE(SettleMeeting(va, one, kDrag, [&](int other, float offsetS, Vec3& v) {
+        CHECK(other == 1);
+        askedS = offsetS;
+        v = vb;
+        return true;
+    }, m));
+    CHECK(askedS == Approx(0.4f));
+    const Vec3 wa = QuadVelocity3At(va, kDrag, 0.6f);
+    const Vec3 wb = QuadVelocity3At(vb, kDrag, 0.2f);
+    CHECK(m.tS == Approx(0.6f));
+    CHECK(m.at.x == Approx(1.2f));
+    CHECK(m.vel.x == Approx((wa.x + wb.x) / 2.0f));
+    CHECK(m.vel.y == Approx((wa.y + wb.y) / 2.0f));
+    // The stronger jet wins: the merged water goes its way.
+    CHECK(m.vel.x > 0.0f);
+    CHECK(m.axis.x > 0.9f);
+    // Stopped by then: no meeting.
+    CHECK_FALSE(SettleMeeting(va, one, kDrag, [](int, float, Vec3&) { return false; }, m));
+    // Aimed or running differently by then: its water goes elsewhere.
+    CHECK_FALSE(SettleMeeting(va, one, kDrag, [&](int, float, Vec3& v) {
+        v = { vb.x, vb.y * 1.5f, vb.z };
+        return true;
+    }, m));
+
+    // Three jets meeting together: the average of all three. Two meeting
+    // from opposite sides of a third cancel sideways.
+    MeetCandidate c2 = c;
+    c2.other = 2;
+    c2.otherVel = { 1.5f, 3.0f, 0.0f };
+    c2.meeting.aS = 0.65f;
+    MeetCandidate late = c;
+    late.other = 3;
+    late.meeting.aS = 0.9f; // well after: a different meeting
+    const Vec3 ua{ 0.0f, 6.0f, 0.0f };
+    REQUIRE(SettleMeeting(ua, { c, c2, late }, kDrag, [&](int other, float, Vec3& v) {
+        CHECK(other != 3);
+        v = other == 1 ? vb : c2.otherVel;
+        return true;
+    }, m));
+    const Vec3 wu = QuadVelocity3At(ua, kDrag, 0.6f);
+    const Vec3 w1 = QuadVelocity3At(vb, kDrag, 0.2f);
+    const Vec3 w2 = QuadVelocity3At(c2.otherVel, kDrag, 0.2f);
+    CHECK(m.vel.x == Approx((wu.x + w1.x + w2.x) / 3.0f).margin(1e-5));
+    CHECK(std::abs(m.vel.x) < 1e-4f);
+    CHECK(m.vel.y == Approx((wu.y + w1.y + w2.y) / 3.0f));
+}
