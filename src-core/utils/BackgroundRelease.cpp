@@ -13,15 +13,17 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <iterator>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <thread>
 
 namespace {
 
-// How long exit waits for queued teardown. Closing a Media Foundation reader
-// takes tens of milliseconds, so this only runs out on a decoder that has
-// stopped responding, and then exit should not hang on it.
+// How long exit waits for teardown, queued or on a thread of its own. Closing a
+// Media Foundation reader takes tens of milliseconds, so this only runs out on
+// a decoder that has stopped responding, and then exit should not hang on it.
 constexpr std::chrono::seconds kExitWait{ 10 };
 
 // Shared with the worker thread, so that a worker abandoned at exit still has
@@ -34,6 +36,8 @@ struct State {
     bool busy = false;
     bool stop = false;
     bool started = false;
+    // TryPostAlone tasks that have not finished.
+    int aloneRunning = 0;
 };
 
 void Run(std::shared_ptr<State> s) {
@@ -60,8 +64,26 @@ void Run(std::shared_ptr<State> s) {
     }
 }
 
+// `done` is shared rather than owned by the Worker so that a thread abandoned
+// at exit can still set it after the Worker is gone.
+void RunAlone(std::shared_ptr<State> s, std::shared_ptr<bool> done, std::function<void()> task) {
+    try {
+        task();
+    } catch (...) {
+    }
+    task = nullptr; // destroy the captures before reporting the task finished
+    std::lock_guard<std::mutex> lk(s->lock);
+    *done = true;
+    --s->aloneRunning;
+    s->idle.notify_all();
+}
+
+bool QueueIdle(const State& s) {
+    return s.queue.empty() && !s.busy;
+}
+
 bool WaitIdle(State& s, std::unique_lock<std::mutex>& lk, std::chrono::milliseconds timeout) {
-    return s.idle.wait_for(lk, timeout, [&] { return s.queue.empty() && !s.busy; });
+    return s.idle.wait_for(lk, timeout, [&] { return QueueIdle(s); });
 }
 
 // Trivially destructible, so it can still be read after the Worker is gone.
@@ -71,19 +93,28 @@ class Worker {
 public:
     ~Worker() {
         sWorkerGone.store(true, std::memory_order_release);
-        bool finished;
+        bool queueFinished;
+        std::list<AloneThread> finishedAlone;
         {
             std::unique_lock<std::mutex> lk(state->lock);
-            finished = !state->started || WaitIdle(*state, lk, kExitWait);
+            state->idle.wait_for(lk, kExitWait, [&] { return QueueIdle(*state) && state->aloneRunning == 0; });
+            queueFinished = QueueIdle(*state);
             state->stop = true;
             state->wake.notify_all();
+            TakeFinishedAlone(finishedAlone);
         }
         if (thread.joinable()) {
-            if (finished) {
+            if (queueFinished) {
                 thread.join();
             } else {
                 thread.detach();
             }
+        }
+        for (auto& a : finishedAlone) {
+            a.thread.join();
+        }
+        for (auto& a : alone) {
+            a.thread.detach();
         }
     }
 
@@ -102,14 +133,63 @@ public:
         return true;
     }
 
+    bool PostAlone(std::function<void()>& task) {
+        std::list<AloneThread> finished;
+        bool posted = false;
+        {
+            std::lock_guard<std::mutex> lk(state->lock);
+            // So that the threads of finished tasks do not pile up until exit.
+            TakeFinishedAlone(finished);
+            if (!state->stop) {
+                // The node first, so that a thread is never started without a
+                // place to keep it.
+                bool added = false;
+                try {
+                    alone.push_back(AloneThread{ std::thread(), std::make_shared<bool>(false) });
+                    added = true;
+                    alone.back().thread = std::thread(RunAlone, state, alone.back().done, std::move(task));
+                    ++state->aloneRunning;
+                    posted = true;
+                } catch (...) {
+                    if (added) {
+                        alone.pop_back();
+                    }
+                }
+            }
+        }
+        // Their tasks have returned, so these only wait for the threads to exit.
+        for (auto& a : finished) {
+            a.thread.join();
+        }
+        return posted;
+    }
+
     bool Drain(std::chrono::milliseconds timeout) {
         std::unique_lock<std::mutex> lk(state->lock);
         return WaitIdle(*state, lk, timeout);
     }
 
 private:
+    struct AloneThread {
+        std::thread thread;
+        std::shared_ptr<bool> done; // guarded by State::lock
+    };
+
+    // Moves the threads whose tasks have returned into `out`, to be joined off
+    // the lock. Called with State::lock held.
+    void TakeFinishedAlone(std::list<AloneThread>& out) {
+        for (auto it = alone.begin(); it != alone.end();) {
+            auto next = std::next(it);
+            if (*it->done) {
+                out.splice(out.end(), alone, it);
+            }
+            it = next;
+        }
+    }
+
     std::shared_ptr<State> state = std::make_shared<State>();
     std::thread thread;
+    std::list<AloneThread> alone; // guarded by State::lock
 };
 
 Worker& GetWorker() {
@@ -130,6 +210,16 @@ void BackgroundRelease::Post(std::function<void()> task) {
         task();
     } catch (...) {
     }
+}
+
+bool BackgroundRelease::TryPostAlone(std::function<void()> task) {
+    if (!task) {
+        return true; // nothing to run
+    }
+    if (sWorkerGone.load(std::memory_order_acquire)) {
+        return false;
+    }
+    return GetWorker().PostAlone(task);
 }
 
 bool BackgroundRelease::Drain(std::chrono::milliseconds timeout) {

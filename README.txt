@@ -11,6 +11,7 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -enh (ryanbuzzanca)          Faster rendering of Video effects on Windows, mostly in video-heavy sequences
     -enh (ryanbuzzanca)          Faster layer blending on a discrete graphics card (Windows, Linux and Intel Macs)
     -enh (ryanbuzzanca)          Faster rendering of models with model blending on, mostly large matrices under a
                                  group that writes them first

@@ -3,6 +3,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -25,6 +27,12 @@ struct Gate {
         std::unique_lock<std::mutex> lk(m);
         cv.wait(lk, [&] { return open; });
     }
+    // False if the gate was still shut after `timeout`, so a test that goes
+    // wrong fails instead of hanging.
+    bool WaitFor(std::chrono::milliseconds timeout) {
+        std::unique_lock<std::mutex> lk(m);
+        return cv.wait_for(lk, timeout, [&] { return open; });
+    }
     void Open() {
         {
             std::lock_guard<std::mutex> lk(m);
@@ -33,6 +41,26 @@ struct Gate {
         cv.notify_all();
     }
 };
+
+// Constructed before main, so destroyed after the worker, which is created on
+// first use during the tests. At that point TryPostAlone must refuse, and must
+// not run the task on the exiting thread instead. Nothing can report a failure
+// that late except the exit status.
+struct ExitProbe {
+    std::atomic<bool> armed{ false };
+    ~ExitProbe() {
+        if (!armed) {
+            return;
+        }
+        std::atomic<bool> ran{ false };
+        const bool posted = BackgroundRelease::TryPostAlone([&ran]() { ran = true; });
+        if (posted || ran) {
+            std::fprintf(stderr, "BackgroundRelease::TryPostAlone %s after the worker was destroyed\n",
+                         ran ? "ran the task on the exiting thread" : "accepted a task");
+            std::_Exit(EXIT_FAILURE);
+        }
+    }
+} sExitProbe;
 
 } // namespace
 
@@ -128,4 +156,53 @@ TEST_CASE("BackgroundRelease destroys a task's captures on the worker", "[backgr
     REQUIRE(BackgroundRelease::Drain(10s));
     CHECK(destroyedOn.load() != std::thread::id{});
     CHECK(destroyedOn.load() != std::this_thread::get_id());
+}
+
+// Nothing waits for a TryPostAlone task, so the state its tasks touch is shared
+// with them rather than left on the test's stack.
+
+TEST_CASE("BackgroundRelease TryPostAlone runs the task on a thread of its own", "[background_release]") {
+    const auto caller = std::this_thread::get_id();
+    auto gate = std::make_shared<Gate>();
+    auto finished = std::make_shared<Gate>();
+    auto onCaller = std::make_shared<std::atomic<bool>>(false);
+
+    // If the task ran on the caller, TryPostAlone would not return until the
+    // gate below opened; the timed wait turns that into a failure, not a hang.
+    REQUIRE(BackgroundRelease::TryPostAlone([=]() {
+        *onCaller = std::this_thread::get_id() == caller;
+        gate->WaitFor(5s);
+        finished->Open();
+    }));
+    gate->Open();
+    REQUIRE(finished->WaitFor(10s));
+    CHECK_FALSE(*onCaller);
+}
+
+TEST_CASE("BackgroundRelease TryPostAlone is not held up by a stuck task", "[background_release]") {
+    // A release that does not return, on the queue and on a thread of its own.
+    Gate stuckQueue;
+    auto stuckAlone = std::make_shared<Gate>();
+    std::atomic<bool> queuedBehind{ false };
+    BackgroundRelease::Post([&]() { stuckQueue.WaitFor(30s); });
+    BackgroundRelease::Post([&]() { queuedBehind = true; });
+    REQUIRE(BackgroundRelease::TryPostAlone([stuckAlone]() { stuckAlone->WaitFor(30s); }));
+
+    auto ran = std::make_shared<Gate>();
+    REQUIRE(BackgroundRelease::TryPostAlone([ran]() { ran->Open(); }));
+    CHECK(ran->WaitFor(10s));
+    CHECK_FALSE(queuedBehind);
+
+    stuckQueue.Open();
+    stuckAlone->Open();
+    REQUIRE(BackgroundRelease::Drain(10s));
+    CHECK(queuedBehind);
+}
+
+TEST_CASE("BackgroundRelease TryPostAlone refuses once exit has taken the worker down", "[background_release]") {
+    // Make sure the worker exists, so it is destroyed before sExitProbe.
+    auto ran = std::make_shared<Gate>();
+    REQUIRE(BackgroundRelease::TryPostAlone([ran]() { ran->Open(); }));
+    REQUIRE(ran->WaitFor(10s));
+    sExitProbe.armed = true;
 }

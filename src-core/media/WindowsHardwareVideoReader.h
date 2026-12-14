@@ -138,7 +138,9 @@ class WindowsHardwareVideoReader
     bool TakeRead(DWORD timeoutMS, HRESULT& status, DWORD& flags, LONGLONG& timestamp, IMFSample** sample);
     void ReadAhead();
     void DropHeld();
+    void DropReadAhead(DWORD waitMS);
     bool QuiesceRead(uint32_t timestampMS);
+    void AbandonReader();
     void HandleReadTimeout(uint32_t timestampMS);
     void HandleDecodeFailure(uint32_t timestampMS, const char* what);
     HRESULT SelectVideoStream(bool usenativeresolution, bool keepaspectratio);
@@ -146,7 +148,7 @@ class WindowsHardwareVideoReader
     bool BitmapFromSample(IMFSample* sample, AVFrame* frame);
     bool InitVideoProcessor(DXGI_FORMAT inputFormat);
     bool BltFromSample(IMFSample* sample);
-    bool BltToStaging(IMFSample* sample);
+    bool BltToStaging(IMFSample* sample, bool logFailure);
     bool ReadStaging();
     void UpdatePictureRect(IMFMediaType* type);
     void ReleaseVideoProcessor();
