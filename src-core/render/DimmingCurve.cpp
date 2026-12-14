@@ -112,28 +112,36 @@ public:
     }
 
     virtual bool GetChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
+        return FillChannelTables(data, r, g, b);
+    }
+    virtual bool GetReverseChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
+        return FillChannelTables(reverseData, r, g, b);
+    }
+
+    // apply() and reverse() differ only in the array they look up.
+    bool FillChannelTables(const unsigned char* d, uint8_t* r, uint8_t* g, uint8_t* b) const {
         for (int x = 0; x < 256; x++) {
             r[x] = g[x] = b[x] = (uint8_t)x;
         }
         switch (channel) {
             case -1:
                 for (int x = 0; x < 256; x++) {
-                    r[x] = g[x] = b[x] = data[x];
+                    r[x] = g[x] = b[x] = d[x];
                 }
                 return true;
             case 0:
                 for (int x = 0; x < 256; x++) {
-                    r[x] = data[x];
+                    r[x] = d[x];
                 }
                 return true;
             case 1:
                 for (int x = 0; x < 256; x++) {
-                    g[x] = data[x];
+                    g[x] = d[x];
                 }
                 return true;
             case 2:
                 for (int x = 0; x < 256; x++) {
-                    b[x] = data[x];
+                    b[x] = d[x];
                 }
                 return true;
             case 4: // applies only to grey pixels: not per-channel
@@ -254,7 +262,14 @@ public:
         }
     }
     virtual bool GetChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
-        // The parts apply in order red, green, blue; compose their tables.
+        return ComposeChannelTables(false, r, g, b);
+    }
+    virtual bool GetReverseChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
+        return ComposeChannelTables(true, r, g, b);
+    }
+    // apply() and reverse() both run the parts in order red, green, blue;
+    // compose their tables in that order.
+    bool ComposeChannelTables(bool rev, uint8_t* r, uint8_t* g, uint8_t* b) const {
         for (int x = 0; x < 256; x++) {
             r[x] = g[x] = b[x] = (uint8_t)x;
         }
@@ -263,7 +278,7 @@ public:
                 continue;
             }
             uint8_t pr[256], pg[256], pb[256];
-            if (!part->GetChannelTables(pr, pg, pb)) {
+            if (!(rev ? part->GetReverseChannelTables(pr, pg, pb) : part->GetChannelTables(pr, pg, pb))) {
                 return false;
             }
             for (int x = 0; x < 256; x++) {

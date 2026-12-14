@@ -5817,8 +5817,13 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
     if (_context) _context->DeclineLayoutAutosave();
 }
 
-- (void)discardLayoutAutosave {
-    if (_context) _context->DiscardLayoutAutosave();
+- (void)retireAutosavesOfRestoredFiles:(NSArray<NSString*>*)paths {
+    if (!_context) return;
+    std::vector<std::string> files;
+    for (NSString* p in paths) {
+        files.emplace_back(p.UTF8String);
+    }
+    _context->RetireAutosavesOf(files);
 }
 
 - (BOOL)saveLayoutChanges {
@@ -10232,7 +10237,10 @@ static void AppendDmxEmitterHeadProps(DmxEmitter* e, NSMutableArray* out) {
     [out addObject:MakeIntProp(@"EmitterHeads", [NSString stringWithFormat:@"# %@s", head],
                                  e->GetNumHeads(), 1, DmxEmitter::kMaxHeads)];
     [out addObject:MakeEnumProp(@"EmitterArrangement", @"Arrangement",
-                                 (int)e->GetArrangement(), @[ @"Line", @"Ring" ])];
+                                 (int)e->GetArrangement(), @[ @"Line", @"Ring", @"Ring With Center", @"Square", @"Grid" ])];
+    [out addObject:MakeBoolProp(@"EmitterReverseNumbering", @"Reverse Numbering",
+                                  e->GetReverseNumbering() ? YES : NO)];
+    [out addObject:MakeBoolProp(@"EmitterPool", @"Draw Pool", e->GetDrawPool() ? YES : NO)];
     // On/off heads have no height channel to make 16 bit or shape.
     if (e->GetRoleChannel(0, DmxEmitter::ChannelRole::Height) >= 0) {
         [out addObject:MakeBoolProp(@"EmitterHeight16Bit", @"16 Bit Height",
@@ -10344,6 +10352,16 @@ static void BuildDmxFountainProps(DmxFountain* f, NSMutableArray* out) {
     [out addObject:MakeEnumProp(@"FountainStream", @"Stream",
                                  (int)f->GetStreamStyle(), @[ @"Spray", @"Laminar" ])];
     [out addObject:MakeBoolProp(@"FountainSplash", @"Splash", f->HasSplash() ? YES : NO)];
+    if (f->GetArrangement() == DmxEmitter::Arrangement::RingCenter && f->GetNumHeads() > 1) {
+        [out addObject:MakeDoubleProp(@"FountainCenterHeight", @"Center Max Height (m)",
+                                        f->GetCenterMaxHeight(), 0.0, 200.0, 0.5, 1)];
+    }
+    [out addObject:MakeIntProp(@"FountainFallResponse", @"Pump Fall (ms)",
+                                 f->GetFallResponseMs(), 0, 30000)];
+    [out addObject:MakeIntProp(@"FountainInstantRise", @"Instant Rise (%)",
+                                 (int)std::lround(f->GetInstantRise() * 100.0f), 0, 100)];
+    [out addObject:MakeIntProp(@"FountainPumpDelay", @"Pump Delay (ms)",
+                                 f->GetPumpDelayMs(), 0, 5000)];
     if (f->HasValve()) {
         [out addObject:MakeIntProp(@"FountainMinValveCycle", @"Min Valve Cycle (ms)",
                                      f->GetMinValveCycleMs(), 0, 10000)];
@@ -11563,9 +11581,15 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "EmitterArrangement") {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)e->GetArrangement() != v) {
-                e->SetArrangement(v == 1 ? DmxEmitter::Arrangement::Ring : DmxEmitter::Arrangement::Line);
+                e->SetArrangement((DmxEmitter::Arrangement)v);
                 changed = YES;
             }
+        } else if (k == "EmitterReverseNumbering") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->GetReverseNumbering() != (bool)v) { e->SetReverseNumbering(v); changed = YES; }
+        } else if (k == "EmitterPool") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->GetDrawPool() != (bool)v) { e->SetDrawPool(v); changed = YES; }
         } else if (k == "EmitterMaxHeight") {
             double v = asDouble(&ok); if (!ok) return NO;
             if (e->GetMaxHeight() != (float)v) { e->SetMaxHeight((float)v); changed = YES; }
@@ -11620,6 +11644,18 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "FountainStream" && f) {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)f->GetStreamStyle() != v) { f->SetStreamStyle((DmxFountain::StreamStyle)v); changed = YES; }
+        } else if (k == "FountainCenterHeight" && f) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (f->GetCenterMaxHeight() != (float)v) { f->SetCenterMaxHeight((float)v); changed = YES; }
+        } else if (k == "FountainFallResponse" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (f->GetFallResponseMs() != v) { f->SetFallResponseMs(v); changed = YES; }
+        } else if (k == "FountainInstantRise" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)std::lround(f->GetInstantRise() * 100.0f) != v) { f->SetInstantRise((float)v / 100.0f); changed = YES; }
+        } else if (k == "FountainPumpDelay" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (f->GetPumpDelayMs() != v) { f->SetPumpDelayMs(v); changed = YES; }
         } else if (k == "FountainSplash" && f) {
             BOOL v = asBool(&ok); if (!ok) return NO;
             if (f->HasSplash() != (bool)v) { f->SetSplash(v); changed = YES; }

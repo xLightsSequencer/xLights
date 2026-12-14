@@ -45,6 +45,227 @@ void DmxFountain::SetMinPumpRestartS(int s) {
     _minPumpRestartS = std::clamp(s, 0, 600);
 }
 
+void DmxFountain::SetFallResponseMs(int ms) {
+    _fallResponseMs = std::clamp(ms, 0, 30000);
+}
+
+void DmxFountain::SetInstantRise(float f) {
+    _instantRise = std::clamp(f, 0.0f, 1.0f);
+}
+
+void DmxFountain::SetPumpDelayMs(int ms) {
+    _pumpDelayMs = std::clamp(ms, 0, 5000);
+}
+
+void DmxFountain::SetCenterMaxHeight(float m) {
+    _centerMaxHeightM = m <= 0.0f ? 0.0f : std::clamp(m, 0.1f, 200.0f);
+}
+
+float DmxFountain::GetHeadMaxHeight(int head) const {
+    return IsCenterHead(head) && _centerMaxHeightM > 0.0f ? _centerMaxHeightM : _maxHeightM;
+}
+
+float DmxFountain::GetBoxHeight() const {
+    return _arrangement == Arrangement::RingCenter && _numHeads > 1 ? std::max(_maxHeightM, _centerMaxHeightM) : _maxHeightM;
+}
+
+EmitterPhysics::Vec3 DmxFountain::TrajectoryAt(const EmitterPhysics::Vec3& velocity, float ageS) const {
+    return EmitterPhysics::QuadPositionAt(velocity, GetWaterDrag(), ageS);
+}
+
+float DmxFountain::LaunchSpeedFor(float heightM) const {
+    return EmitterPhysics::QuadLaunchSpeed(heightM, GetWaterDrag());
+}
+
+float DmxFountain::FlightTimeFor(float vy) const {
+    return EmitterPhysics::QuadFlightTime(vy, GetWaterDrag());
+}
+
+EmitterSlew DmxFountain::HistoryResponses() const {
+    EmitterSlew s = DmxEmitter::HistoryResponses();
+    s.fall[kAxisHeight] = (float)_fallResponseMs;
+    s.jump[kAxisHeight] = _instantRise;
+    return s;
+}
+
+int DmxFountain::BurstDrops(float closing) {
+    return std::clamp((int)(closing * 5.0f), 6, 48);
+}
+
+bool DmxFountain::BurstDropOffset(const JetCollisions::Burst& b, int d, float ageS, float drag, EmitterPhysics::Vec3& out) {
+    using namespace EmitterPhysics;
+    if (ageS < 0.0f || ageS >= kBurstS) {
+        return false;
+    }
+    // Thrown out all round and a little up, faster the harder they met.
+    const float r1 = Hash01(0xB0, b.id, d * 3);
+    const float r2 = Hash01(0xB0, b.id, d * 3 + 1);
+    const float r3 = Hash01(0xB0, b.id, d * 3 + 2);
+    const float out01 = 0.3f + 0.7f * r1;
+    const float h = 0.35f * b.closing * out01;
+    const float psi = 2.0f * kPi * r2;
+    const Vec3 v{ h * std::cos(psi), 0.3f * b.closing * r3, h * std::sin(psi) };
+    out = QuadPositionAt(v, drag, ageS);
+    return b.heightM + out.y > 0.0f;
+}
+
+void DmxFountain::AfterHistoriesAdvanced(PreviewState& st, int64_t now, bool reset) {
+    using EmitterPhysics::Vec3;
+    const int64_t keepMs = GetPreviewMemoryMs();
+    const int64_t k1 = (int64_t)std::floor((double)now / kEmitIntervalMs);
+    const int64_t first = (int64_t)std::ceil((double)(now - keepMs) / kEmitIntervalMs);
+    // A seek, a new head count or a jump past the remembered time starts the
+    // trackers over from the history, which a seek rebuilt as steady.
+    if (reset || (int)st.collisions.size() != _numHeads || st.collisionsTo == std::numeric_limits<int64_t>::min() ||
+        st.collisionsTo < first - 1 || st.collisionsTo > k1) {
+        st.collisions.assign(_numHeads, JetCollisions());
+        st.bursts.assign(_numHeads, {});
+        st.meets.assign(_numHeads, {});
+        st.pendingMeets.assign(_numHeads, {});
+        st.crossings.clear();
+        st.collisionsTo = first - 1;
+    }
+    const EmitterSlew slew = HistoryResponses();
+    const float drag = GetWaterDrag();
+    const float sprayHalf = EmitterPhysics::SprayHalfAngle(_sprayAngle);
+    // What leaves head i at t (ms): its launch velocity, aim and colour.
+    auto launch = [&](int i, double t, Vec3& vel, Vec3& dir, xlColor& color) {
+        EmitterAxes cmd;
+        bool enabled = false;
+        if (!st.heads[i].StateAt(t - (double)_pumpDelayMs, slew, cmd, enabled, color) || !enabled || cmd[kAxisHeight] < 0.002f) {
+            return false;
+        }
+        dir = GetAimDirection(i, cmd[kAxisPan], cmd[kAxisTilt]);
+        const float v0 = LaunchSpeedFor(cmd[kAxisHeight] * GetHeadMaxHeight(i));
+        vel = { dir.x * v0, dir.y * v0, dir.z * v0 };
+        return true;
+    };
+    std::vector<Vec3> nozzle(_numHeads);
+    for (int i = 0; i < _numHeads; ++i) {
+        nozzle[i] = GetHeadPositionMetres(i);
+    }
+    auto q = [](float v) { return (int32_t)std::lround(v * 64.0f); };
+    if (st.crossings.size() > 8192) {
+        st.crossings.clear();
+    }
+    std::vector<Vec3> vel(_numHeads), dir(_numHeads);
+    std::vector<xlColor> color(_numHeads);
+    std::vector<char> on(_numHeads);
+    for (int64_t k = st.collisionsTo + 1; k <= k1; ++k) {
+        const double t = (double)(k * kEmitIntervalMs);
+        for (int i = 0; i < _numHeads; ++i) {
+            on[i] = launch(i, t, vel[i], dir[i], color[i]);
+            if (!on[i]) {
+                dir[i] = { 0.0f, 1.0f, 0.0f };
+            }
+        }
+        for (int i = 0; i < _numHeads; ++i) {
+            if (_splash) {
+                st.collisions[i].Step(t / 1000.0, on[i] ? vel[i].y : 0.0f, drag);
+                for (const auto& b : st.collisions[i].TakeBursts()) {
+                    st.bursts[i].push_back({ b, color[i], dir[i] });
+                }
+            }
+            if (!on[i]) {
+                continue;
+            }
+            // Other jets this water's path crosses, if they keep firing as
+            // they are now.
+            PreviewState::PendingMeet pm;
+            pm.index = k;
+            pm.vel = vel[i];
+            for (int j = 0; j < _numHeads; ++j) {
+                if (j == i || !on[j]) {
+                    continue;
+                }
+                const Vec3 b{ nozzle[j].x - nozzle[i].x, 0.0f, nozzle[j].z - nozzle[i].z };
+                const std::array<int32_t, 8> key{ q(vel[i].x), q(vel[i].y), q(vel[i].z), q(b.x), q(b.z), q(vel[j].x), q(vel[j].y), q(vel[j].z) };
+                auto it = st.crossings.find(key);
+                if (it == st.crossings.end()) {
+                    EmitterPhysics::JetMeeting m;
+                    std::optional<EmitterPhysics::JetMeeting> found;
+                    if (EmitterPhysics::FindJetMeeting(vel[i], b, vel[j], drag, sprayHalf, m)) {
+                        found = m;
+                    }
+                    it = st.crossings.emplace(key, found).first;
+                }
+                if (it->second) {
+                    pm.candidates.push_back({ j, *it->second, vel[j] });
+                }
+            }
+            if (!pm.candidates.empty()) {
+                std::sort(pm.candidates.begin(), pm.candidates.end(), [](const auto& a, const auto& b) { return a.meeting.aS < b.meeting.aS; });
+                st.pendingMeets[i].push_back(std::move(pm));
+            }
+        }
+    }
+    st.collisionsTo = std::max(st.collisionsTo, k1);
+
+    // Settle the meetings whose water has got there: they happen if the
+    // other jet was firing as assumed when its water had to leave. The water
+    // of every jet meeting there together carries on with their average
+    // velocity (equal flows), so jets from all sides cancel and fall.
+    for (int i = 0; i < _numHeads; ++i) {
+        auto& pending = st.pendingMeets[i];
+        for (auto& pm : pending) {
+            const double t = (double)(pm.index * kEmitIntervalMs);
+            if (t + pm.candidates.front().meeting.aS * 1000.0 > (double)now) {
+                continue;
+            }
+            EmitterPhysics::MergedMeet mm;
+            const auto otherLaunch = [&](int other, float offsetS, Vec3& v) {
+                Vec3 d;
+                xlColor c;
+                return launch(other, std::min((double)now, t + (double)offsetS * 1000.0), v, d, c);
+            };
+            if (EmitterPhysics::SettleMeeting(pm.vel, pm.candidates, drag, otherLaunch, mm)) {
+                st.meets[i][pm.index] = { mm.tS, mm.at, mm.vel, mm.closing, mm.axis };
+            }
+            pm.index = std::numeric_limits<int64_t>::min(); // settled
+        }
+        pending.erase(std::remove_if(pending.begin(), pending.end(), [&](const auto& pm) {
+                          return pm.index == std::numeric_limits<int64_t>::min() || pm.index < first;
+                      }),
+                      pending.end());
+        auto& meets = st.meets[i];
+        meets.erase(meets.begin(), meets.lower_bound(first));
+    }
+    for (auto& list : st.bursts) {
+        list.erase(std::remove_if(list.begin(), list.end(), [&](const HeadBurst& hb) {
+                       return (double)now / 1000.0 - hb.burst.tS >= kBurstS;
+                   }),
+                   list.end());
+    }
+}
+
+void DmxFountain::EmitHeadExtras(const PreviewState& st, const Emission& base, int64_t now, xlVertexColorAccumulator* tvac) const {
+    if (!_splash || base.head >= (int)st.bursts.size()) {
+        return;
+    }
+    const float drag = GetWaterDrag();
+    for (const auto& hb : st.bursts[base.head]) {
+        const float age = (float)((double)now / 1000.0 - hb.burst.tS);
+        if (age < 0.0f || age >= kBurstS) {
+            continue;
+        }
+        // The burst sits on the jet's axis at its height.
+        const float along = hb.dir.y > 0.05f ? hb.burst.heightM / hb.dir.y : hb.burst.heightM;
+        const EmitterPhysics::Vec3 at{ hb.dir.x * along, hb.burst.heightM, hb.dir.z * along };
+        const float f = 1.0f - age / kBurstS;
+        const xlColor c(hb.color.red, hb.color.green, hb.color.blue, (uint8_t)(230.0f * f));
+        const int drops = BurstDrops(hb.burst.closing);
+        for (int d = 0; d < drops; ++d) {
+            EmitterPhysics::Vec3 off;
+            if (!BurstDropOffset(hb.burst, d, age, drag, off)) {
+                continue;
+            }
+            float x, y, z;
+            ToUnitBox(base, { at.x + off.x, at.y + off.y, at.z + off.z }, x, y, z);
+            tvac->AddVertex(x, y, z, c);
+        }
+    }
+}
+
 void DmxFountain::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
     // With a valve, the time from one opening to the next; without one,
     // how long the pump was off before it started again.
@@ -139,8 +360,40 @@ DmxEmitter::HeadState DmxFountain::ReadHeadState(int head, const ChannelSource& 
     return hs;
 }
 
+EmitterPhysics::Vec3 DmxFountain::MeetKick(const JetMeet& m, float r1, float r2) {
+    using EmitterPhysics::Vec3;
+    // Two unit vectors square to the axis and to each other.
+    const Vec3& a = m.axis;
+    const Vec3 ref = std::abs(a.y) < 0.9f ? Vec3{ 0.0f, 1.0f, 0.0f } : Vec3{ 1.0f, 0.0f, 0.0f };
+    Vec3 p{ a.y * ref.z - a.z * ref.y, a.z * ref.x - a.x * ref.z, a.x * ref.y - a.y * ref.x };
+    const float lp = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+    p = { p.x / lp, p.y / lp, p.z / lp };
+    const Vec3 q{ a.y * p.z - a.z * p.y, a.z * p.x - a.x * p.z, a.x * p.y - a.y * p.x };
+    const float psi = 2.0f * kPi * r1;
+    const float s = kMeetSheet * m.closing * std::sqrt(r2);
+    const float c = std::cos(psi) * s, sn = std::sin(psi) * s;
+    return { m.vel.x + c * p.x + sn * q.x, m.vel.y + c * p.y + sn * q.y, m.vel.z + c * p.z + sn * q.z };
+}
+
+DmxFountain::MeetFall DmxFountain::MeetFallFor(const JetMeet* meet, float k) {
+    MeetFall f;
+    if (meet == nullptr) {
+        return f;
+    }
+    // The merged water, with the most upward kick a drop can get.
+    const float up = meet->vel.y + kMeetSheet * meet->closing;
+    const float drop = EmitterPhysics::QuadDropTime(up, k, meet->at.y);
+    const float centre = EmitterPhysics::QuadDropTime(meet->vel.y, k, meet->at.y);
+    const EmitterPhysics::Vec3 q = EmitterPhysics::QuadPositionAt(meet->vel, k, centre);
+    f.landS = meet->tS + drop;
+    f.at = { meet->at.x + q.x, 0.0f, meet->at.z + q.z };
+    return f;
+}
+
 int64_t DmxFountain::GetMaxParticleLifeMs() const {
-    return (int64_t)((EmitterPhysics::FlightTime(_maxHeightM) + (_splash ? kSplashS : 0.0f)) * 1000.0f);
+    const float flight = FlightTimeFor(LaunchSpeedFor(GetBoxHeight()));
+    // Water that met another jet can stay up a little longer.
+    return (int64_t)((flight * 1.3f + (_splash ? kSplashS : 0.0f)) * 1000.0f);
 }
 
 bool DmxFountain::SplashOffset(const EmitterPhysics::Vec3& impact, float splashAgeS, float strength, float r1, float r2, float r3,
@@ -167,12 +420,13 @@ bool DmxFountain::SplashOffset(const EmitterPhysics::Vec3& impact, float splashA
 
 void DmxFountain::EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const {
     using namespace EmitterPhysics;
-    const float h = e.command * _maxHeightM;
-    const float v0 = LaunchSpeed(h);
-    // The vertical jet stays up longest; a tilted one lands sooner and is
-    // dropped by ParticlePosition.
-    const float flight = FlightTime(h);
-    if (e.ageS > flight * 1.05f + (_splash ? kSplashS : 0.0f)) {
+    const float h = e.command * GetHeadMaxHeight(e.head);
+    const float k = GetWaterDrag();
+    const float v0 = QuadLaunchSpeed(h, k);
+    // The vertical jet stays up longest; a tilted one lands sooner.
+    const float flight = QuadFlightTime(v0, k);
+    const MeetFall fall = MeetFallFor(e.meet, k);
+    if (e.ageS > std::max(flight * 1.05f, fall.landS) + (_splash ? kSplashS : 0.0f)) {
         return;
     }
     const float spray = SprayHalfAngle(_sprayAngle);
@@ -180,26 +434,54 @@ void DmxFountain::EmitParticles(const Emission& e, xlVertexColorAccumulator* tva
     const xlColor dc(e.color.red, e.color.green, e.color.blue, (uint8_t)(220.0f * fade));
     const bool laminar = _streamStyle == StreamStyle::Laminar;
     // A drop launched at `v` and `ageS` old: in the air, or splashing where
-    // it landed (water has no drag, so it lands at 2 vy / g).
-    auto drop = [&](const Vec3& v, float ageS, float r1, float r2, float r3) {
+    // it landed.
+    auto drop = [&](const Vec3& v, float ageS, int d, float r1, float r2, float r3) {
         if (v.y <= 0.0f) {
             return;
         }
-        const float landS = 2.0f * v.y / kGravity;
         float x, y, z;
+        if (e.meet && ageS >= e.meet->tS) {
+            // Met another jet: from where this drop got to, it carries on
+            // with the merged water. Jets that hit spread into a sheet across
+            // the line they met along, faster the harder they met.
+            const float tS = e.meet->tS;
+            const Vec3 p0 = QuadPositionAt(v, k, tS);
+            const Vec3 w = MeetKick(*e.meet, Hash01(e.head, e.index, d * 3 + 300), Hash01(e.head, e.index, d * 3 + 301));
+            const float after = ageS - tS;
+            const float landAfter = QuadDropTime(w.y, k, p0.y);
+            const Vec3 moved = QuadPositionAt(w, k, std::min(after, landAfter));
+            if (after < landAfter) {
+                ToUnitBox(e, { p0.x + moved.x, p0.y + moved.y, p0.z + moved.z }, x, y, z);
+                tvac->AddVertex(x, y, z, dc);
+                return;
+            }
+            Vec3 off;
+            if (!_splash || !SplashOffset(QuadVelocity3At(w, k, landAfter), after - landAfter, laminar ? 0.4f : 1.0f, r1, r2, r3, off)) {
+                return;
+            }
+            ToUnitBox(e, { p0.x + moved.x + off.x, off.y, p0.z + moved.z + off.z }, x, y, z);
+            const float f = 1.0f - (after - landAfter) / kSplashS;
+            tvac->AddVertex(x, y, z, xlColor(dc.red, dc.green, dc.blue, (uint8_t)(200.0f * f)));
+            return;
+        }
+        const float landS = QuadFlightTime(v.y, k);
         if (ageS < landS) {
             Emission s = e;
             s.ageS = ageS;
-            const Vec3 p = PositionAt(v, 0.0f, ageS);
+            const Vec3 p = QuadPositionAt(v, k, ageS);
             ToUnitBox(s, p, x, y, z);
             tvac->AddVertex(x, y, z, dc);
             return;
         }
+        // Drag has slowed it by the time it lands.
+        const auto slowed = [&](float vh) { return vh / (1.0f + k * std::abs(vh) * landS); };
+        const Vec3 impact{ slowed(v.x), QuadVelocityAt(v.y, k, landS), slowed(v.z) };
         Vec3 off;
-        if (!_splash || !SplashOffset({ v.x, -v.y, v.z }, ageS - landS, laminar ? 0.4f : 1.0f, r1, r2, r3, off)) {
+        if (!_splash || !SplashOffset(impact, ageS - landS, laminar ? 0.4f : 1.0f, r1, r2, r3, off)) {
             return;
         }
-        const Vec3 at{ v.x * landS + off.x, off.y, v.z * landS + off.z };
+        const Vec3 land = QuadPositionAt(v, k, landS);
+        const Vec3 at{ land.x + off.x, off.y, land.z + off.z };
         ToUnitBox(e, at, x, y, z);
         const float f = 1.0f - (ageS - landS) / kSplashS;
         tvac->AddVertex(x, y, z, xlColor(dc.red, dc.green, dc.blue, (uint8_t)(200.0f * f)));
@@ -214,7 +496,7 @@ void DmxFountain::EmitParticles(const Emission& e, xlVertexColorAccumulator* tva
             if (age < 0.0f) {
                 break;
             }
-            drop(v, age, Hash01(e.head, e.index, d * 3), Hash01(e.head, e.index, d * 3 + 1), Hash01(e.head, e.index, d * 3 + 2));
+            drop(v, age, d, Hash01(e.head, e.index, d * 3), Hash01(e.head, e.index, d * 3 + 1), Hash01(e.head, e.index, d * 3 + 2));
         }
     } else {
         for (int d = 0; d < e.particles; ++d) {
@@ -222,15 +504,21 @@ void DmxFountain::EmitParticles(const Emission& e, xlVertexColorAccumulator* tva
             float r2 = Hash01(e.head, e.index, d * 3 + 1);
             float r3 = Hash01(e.head, e.index, d * 3 + 2);
             const Vec3 v = ConeVelocity(e.dir, v0 * (1.0f - 0.06f * r3), spray * std::sqrt(r1), 2.0f * kPi * r2);
-            drop(v, e.ageS, Hash01(e.head, e.index, d * 3 + 100), Hash01(e.head, e.index, d * 3 + 101), r3);
+            drop(v, e.ageS, d, Hash01(e.head, e.index, d * 3 + 100), Hash01(e.head, e.index, d * 3 + 101), r3);
         }
     }
     if (!_splash) {
         return;
     }
-    // Foam: rings spreading out on the surface where the jet comes down.
+    // Foam: rings spreading out on the surface where the jet comes down (or
+    // where the merged water does).
     const Vec3 vc = ConeVelocity(e.dir, v0, 0.0f, 0.0f);
-    const float landS = vc.y > 0.0f ? 2.0f * vc.y / kGravity : 0.0f;
+    float landS = vc.y > 0.0f ? QuadFlightTime(vc.y, k) : 0.0f;
+    Vec3 landAt = QuadPositionAt(vc, k, landS);
+    if (e.meet) {
+        landS = fall.landS;
+        landAt = fall.at;
+    }
     const float s = e.ageS - landS;
     if (landS <= 0.0f || s < 0.0f || s >= kSplashS) {
         return;
@@ -239,7 +527,7 @@ void DmxFountain::EmitParticles(const Emission& e, xlVertexColorAccumulator* tva
     const float radius = 0.03f * h + (laminar ? 0.2f : 0.5f) * s;
     for (int i = 0; i < 2; ++i) {
         const float a = 2.0f * kPi * Hash01(e.head, e.index, 200 + i);
-        const Vec3 at{ vc.x * landS + radius * std::cos(a), 0.005f * h, vc.z * landS + radius * std::sin(a) };
+        const Vec3 at{ landAt.x + radius * std::cos(a), 0.005f * h, landAt.z + radius * std::sin(a) };
         float x, y, z;
         ToUnitBox(e, at, x, y, z);
         tvac->AddVertex(x, y, z, xlColor(dc.red, dc.green, dc.blue, (uint8_t)(150.0f * f * f)));

@@ -800,13 +800,21 @@ std::vector<xlColor> TestColors(size_t n) {
 // The same final blend colours through the node path (copied into the
 // layer-0 nodes, then GetColors) and through the output map (DeferNodeColors,
 // then GetColors) must write the same channels and leave the nodes the same.
-void CheckOutputMapMatchesNodePath(Show& show, const std::string& model, const std::vector<bool>& restrict, unsigned numChannels) {
+// `prepare` runs on both buffers' layer-0 nodes before either writes.
+// Returns the number of output-map segments the map buffer used.
+using PrepareNodes = std::function<void(const std::vector<NodeBaseClassPtr>&)>;
+size_t CheckOutputMapMatchesNodePath(Show& show, const std::string& model, const ChannelRestriction& restrict, unsigned numChannels,
+                                     const PrepareNodes& prepare = {}) {
     Model* m = show.ctx->GetModel(model);
     REQUIRE(m != nullptr);
     PixelBufferClass nodePb(show.ctx.get());
     PixelBufferClass mapPb(show.ctx.get());
     nodePb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
     mapPb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+    if (prepare) {
+        prepare(nodePb.BufferForLayer(0, -1).GetNodes());
+        prepare(mapPb.BufferForLayer(0, -1).GetNodes());
+    }
     const auto& nodes = nodePb.BufferForLayer(0, -1).GetNodes();
     REQUIRE(!nodes.empty());
     const std::vector<xlColor> colors = TestColors(nodes.size());
@@ -843,6 +851,7 @@ void CheckOutputMapMatchesNodePath(Show& show, const std::string& model, const s
         INFO("node " << firstNode << ": map " << mapPb.GetNodeColor(firstNode).GetRGB() << ", nodes " << nodePb.GetNodeColor(firstNode).GetRGB());
         CHECK(firstNode == -1);
     }
+    return mapPb.GetOutputMapSegmentCount();
 }
 
 } // namespace
@@ -870,7 +879,7 @@ TEST_CASE("The output map writes what the node path writes", "[render2][engine][
             for (unsigned c = 0; c < numChannels; ++c) {
                 restrict[c] = (c % 60) < 30;
             }
-            CheckOutputMapMatchesNodePath(show, model, restrict, numChannels);
+            CheckOutputMapMatchesNodePath(show, model, ChannelRestriction(std::move(restrict)), numChannels);
         }
     }
     SECTION("last node clamped at the end of the frame") {
@@ -909,7 +918,7 @@ TEST_CASE("The output map writes what the node path writes for model groups", "[
         for (unsigned c = 0; c < numChannels; ++c) {
             restrict[c] = c < 60 || (c >= 120 && c < 150);
         }
-        CheckOutputMapMatchesNodePath(show, group, restrict, numChannels);
+        CheckOutputMapMatchesNodePath(show, group, ChannelRestriction(std::move(restrict)), numChannels);
         // The frame ends inside Plain's 4th node; RedOnly and BGRRed's tail
         // (in Solo, part of BGRRed) fall outside it.
         CheckOutputMapMatchesNodePath(show, group, {}, 130);
@@ -1023,6 +1032,21 @@ TEST_CASE("SetColors skips reloading all-zero data into a layer that still holds
         CHECK(ZeroSkips() == before + 1);
         CHECK(pb->IsLayerZeroLoaded(2));
         CHECK((StateOf(*pb, 2) == loaded));
+    }
+}
+
+TEST_CASE("SetColors reports a skip only when it left the layer as it was", "[render2][engine][zeroload]") {
+    // The render job counts skips from this result (XL_RENDER_PROFILE), and
+    // every load that is not a skip has to return as well.
+    ZeroLoadFixture fx;
+    for (const char* model : { "M", "Rev", "X", "C" }) {
+        INFO(model);
+        auto pb = fx.Buffer(model);
+        std::vector<uint8_t> lit(fx.zero.size(), 0x7F);
+        CHECK_FALSE(pb->SetColors(2, lit.data(), fx.numChannels));
+        CHECK_FALSE(pb->SetColors(2, fx.zero.data(), fx.numChannels));
+        CHECK(pb->SetColors(2, fx.zero.data(), fx.numChannels));
+        CHECK_FALSE(pb->SetColors(2, lit.data(), fx.numChannels));
     }
 }
 
@@ -1244,6 +1268,68 @@ TEST_CASE("SetColors checks every channel of a submodel whose nodes run high to 
     const uint64_t before = ZeroSkips();
     pb->SetColors(2, data.data(), n);
     CHECK(ZeroSkips() == before + 1);
+}
+
+TEST_CASE("SetColors reloads zeros after a curve change on nodes it loads one by one", "[render2][engine][zeroload]") {
+    // The input map's plain runs record their models' curves from the map;
+    // every other node records its own: RGBW nodes, a run the frame ends
+    // inside, and the output layer, which never uses the map.
+    ShowSpec spec;
+    const std::string gamma = R"(<dimmingCurve><all gamma="2.2" brightness="0"/></dimmingCurve>)";
+    spec.models = LineWith("C", 1, 4, "RGB Nodes", gamma) + LineWith("W", 13, 4, "RGBW Nodes", gamma);
+    spec.modelElements = { "C" };
+    spec.effects.push_back(Eff("C", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    const unsigned total = show.ctx->_seqData.NumChannels();
+    REQUIRE(total >= 28); // W ends on channel 28
+    std::vector<uint8_t> zero(total + 16, 0);
+
+    TempDir dir;
+    std::string body;
+    for (int x = 0; x < 256; ++x) {
+        body += std::to_string(x <= 200 ? 0 : std::min(255, (x - 200) * 5)) + "\n";
+    }
+    const std::map<std::string, std::map<std::string, std::string>> gammaInfo = { { "all", { { "gamma", "2.2" }, { "brightness", "0" } } } };
+    const std::map<std::string, std::map<std::string, std::string>> fileInfo = { { "all", { { "filename", dir.Write("curve.txt", body) } } } };
+
+    struct Case {
+        const char* model;
+        int layer;
+        unsigned numChannels;
+    };
+    // C's last node reads only channel 10 of a 10-channel frame.
+    for (const Case& c : { Case{ "W", 2, total }, Case{ "C", 0, total }, Case{ "C", 2, 10 } }) {
+        INFO(c.model << " layer " << c.layer << " frame " << c.numChannels);
+        Model* m = show.ctx->GetModel(c.model);
+        REQUIRE(m != nullptr);
+        m->SetDimmingInfo(gammaInfo);
+        auto buffer = [&]() {
+            auto pb = std::make_unique<PixelBufferClass>(show.ctx.get());
+            pb->InitBuffer(*m, 2, show.ctx->_seqData.FrameTime());
+            return pb;
+        };
+        auto pb = buffer();
+        pb->SetColors(c.layer, zero.data(), c.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(c.layer));
+
+        m->SetDimmingInfo(fileInfo);
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(c.layer, zero.data(), c.numChannels);
+        CHECK(ZeroSkips() == before);
+        CHECK(pb->IsLayerZeroLoaded(c.layer));
+        auto fresh = buffer();
+        fresh->SetColors(c.layer, zero.data(), c.numChannels);
+        const LayerState want = StateOf(*fresh, c.layer);
+        CHECK((StateOf(*pb, c.layer) == want));
+        // The new curve does not keep black black, so a skip would show.
+        RenderBuffer& rb = fresh->BufferForLayer(c.layer, -1);
+        bool lit = false;
+        for (uint32_t i = 0; i < rb.GetPixelCount(); ++i) {
+            lit = lit || rb.GetPixels()[i].red != 0;
+        }
+        CHECK(lit);
+    }
 }
 
 TEST_CASE("Every write to a layer drops its zero-load mark", "[render2][engine][zeroload]") {
@@ -1532,5 +1618,393 @@ TEST_CASE("Model blending loads an upstream row's output on the frames it writes
     for (unsigned f = 0; f < sd.NumFrames(); ++f) {
         INFO("frame " << f);
         CHECK((FrameBytes(show, f, 48) == ((f >= 5 && f <= 9) ? overGroup : overBlack)));
+    }
+}
+
+namespace {
+
+// A channel restriction holding the 0-based channels `in` accepts.
+ChannelRestriction RestrictWhere(unsigned numChannels, const std::function<bool(unsigned)>& in) {
+    std::vector<bool> r(numChannels, false);
+    for (unsigned c = 0; c < numChannels; ++c) {
+        r[c] = in(c);
+    }
+    return ChannelRestriction(std::move(r));
+}
+
+// RenderBuffer keeps its nodes private (PixelBufferClass is the only one that
+// rebuilds them); a test that has to change them behind PixelBufferClass's
+// back reaches them through an explicit instantiation, which may name a
+// private member.
+std::vector<NodeBaseClassPtr>& NodesOf(RenderBuffer& rb);
+template <std::vector<NodeBaseClassPtr> RenderBuffer::*Member>
+struct NodesAccess {
+    friend std::vector<NodeBaseClassPtr>& NodesOf(RenderBuffer& rb) {
+        return rb.*Member;
+    }
+};
+template struct NodesAccess<&RenderBuffer::Nodes>;
+
+// NodeBaseClass has no setter for its channel offsets; this reaches them the
+// way a subclass may.
+struct NodeOffsets : NodeBaseClass {
+    static uint8_t* Of(NodeBaseClass& n) {
+        return n.*(&NodeOffsets::offsets);
+    }
+};
+
+const char* const kVariableSubBuffer = "0x0xActive=TRUE|Id=ID_VALUECURVE_SubBuffer|Type=Flat|Min=1.00|Max=200.00|P1=50.00|RV=TRUE|x100";
+
+} // namespace
+
+TEST_CASE("The output map writes runs of every channel order and length", "[render2][engine][outputmap]") {
+    const std::vector<std::string> orders = { "RGB", "RBG", "GRB", "GBR", "BRG", "BGR" };
+    const std::vector<int> lengths = { 1, 2, 3, 4, 5, 7, 9 };
+    struct Line {
+        std::string name;
+        unsigned start; // 0-based
+        int nodes;
+    };
+    std::vector<Line> lines;
+    ShowSpec s;
+    s.models.clear();
+    s.modelElements.clear();
+    unsigned next = 0;
+    for (bool curve : { false, true }) {
+        for (const auto& order : orders) {
+            for (int len : lengths) {
+                Line l{ order + std::to_string(len) + (curve ? "c" : ""), next, len };
+                s.models += LineWith(l.name, (int)l.start + 1, len, order + " Nodes",
+                                     curve ? R"(<dimmingCurve><red gamma="1.8"/><blue brightness="30"/></dimmingCurve>)" : "");
+                s.modelElements.push_back(l.name);
+                lines.push_back(l);
+                next += 3 * len;
+            }
+        }
+    }
+    s.models += Matrix("Mat", (int)next + 1, 20, 20);
+    s.modelElements.push_back("Mat");
+    s.effects.push_back(Eff("Mat", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    REQUIRE(numChannels >= next + 1200);
+
+    CHECK(CheckOutputMapMatchesNodePath(show, "Mat", {}, numChannels) == 1);
+    for (const auto& l : lines) {
+        INFO(l.name);
+        const unsigned first = l.start;
+        const unsigned end = l.start + 3 * l.nodes;
+        CHECK(CheckOutputMapMatchesNodePath(show, l.name, {}, numChannels) == 1);
+        // The frame ends at every channel of the run, and just past it.
+        for (unsigned fe = first; fe <= end + 1; ++fe) {
+            INFO("frame ends at " << fe);
+            CheckOutputMapMatchesNodePath(show, l.name, {}, fe);
+        }
+        // Restrictions that cut the run: a node in the middle out; only the
+        // first node in; the last node out; only channels that start no node.
+        const unsigned mid = first + 3 * (l.nodes / 2);
+        CheckOutputMapMatchesNodePath(show, l.name, RestrictWhere(numChannels, [&](unsigned c) { return c != mid; }), numChannels);
+        CheckOutputMapMatchesNodePath(show, l.name, RestrictWhere(numChannels, [&](unsigned c) { return c >= first && c < first + 3; }), numChannels);
+        CheckOutputMapMatchesNodePath(show, l.name, RestrictWhere(numChannels, [&](unsigned c) { return c < end - 3; }), numChannels);
+        CheckOutputMapMatchesNodePath(show, l.name, RestrictWhere(numChannels, [&](unsigned c) { return c >= first && (c - first) % 3 == 1; }), numChannels);
+        // A restriction and a frame end inside the same run.
+        CheckOutputMapMatchesNodePath(show, l.name, RestrictWhere(numChannels, [&](unsigned c) { return c != first; }), end - 1);
+    }
+}
+
+TEST_CASE("The output map writes nodes whose channel offsets are not a permutation one at a time", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = LineWith("Plain", 1, 20, "RGB Nodes", "") +
+               LineWith("Curve", 61, 20, "GRB Nodes", R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)");
+    s.modelElements = { "Plain", "Curve" };
+    s.effects.push_back(Eff("Plain", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    // Two channels of a node share an offset, so one of its channels is
+    // written twice (the later colour wins) and one not at all.
+    auto duplicates = [](const std::vector<NodeBaseClassPtr>& nodes) {
+        REQUIRE(nodes.size() == 20);
+        const uint8_t sets[3][3] = { { 0, 0, 2 }, { 2, 1, 2 }, { 1, 1, 1 } };
+        const size_t at[3] = { 3, 4, 10 };
+        for (int k = 0; k < 3; ++k) {
+            memcpy(NodeOffsets::Of(*nodes[at[k]]), sets[k], 3);
+        }
+    };
+    for (const char* model : { "Plain", "Curve" }) {
+        INFO(model);
+        // Runs 0-2, 5-9 and 11-19, and nodes 3, 4 and 10 on their own.
+        CHECK(CheckOutputMapMatchesNodePath(show, model, {}, numChannels, duplicates) == 6);
+        const unsigned first = std::string(model) == "Plain" ? 0 : 60;
+        CheckOutputMapMatchesNodePath(show, model, RestrictWhere(numChannels, [&](unsigned c) { return c != first + 12; }), numChannels, duplicates);
+        CheckOutputMapMatchesNodePath(show, model, {}, first + 14, duplicates);
+    }
+}
+
+TEST_CASE("The output map keeps node order across groups whose members overlap or leave gaps", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    // OvB starts one channel inside OvA's last node and OvC two channels
+    // inside OvB's; Far leaves a gap after OvC.
+    s.models = LineWith("OvA", 1, 4, "RGB Nodes", "") +
+               LineWith("OvB", 12, 4, "GRB Nodes", R"(<dimmingCurve><all gamma="2.2"/></dimmingCurve>)") +
+               LineWith("OvC", 22, 4, "RGB Nodes", "") +
+               LineWith("Far", 100, 5, "RGB Nodes", "");
+    s.groups = R"(<modelGroup name="Overlap" models="OvA,OvB,OvC"/>)"
+               R"(<modelGroup name="Backward" models="OvC,OvB,OvA"/>)"
+               R"(<modelGroup name="Gap" models="OvA,Far"/>)"
+               R"(<modelGroup name="Again" models="Overlap,OvB,OvA"/>)";
+    s.modelElements = { "OvA", "OvB", "OvC", "Far" };
+    s.effects.push_back(Eff("OvA", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    REQUIRE(numChannels >= 114);
+
+    CHECK(CheckOutputMapMatchesNodePath(show, "Overlap", {}, numChannels) == 3);
+    CHECK(CheckOutputMapMatchesNodePath(show, "Gap", {}, numChannels) == 2);
+    for (const char* group : { "Overlap", "Backward", "Gap", "Again" }) {
+        INFO(group);
+        CheckOutputMapMatchesNodePath(show, group, {}, numChannels);
+        for (unsigned fe = 0; fe <= 34; ++fe) {
+            INFO("frame ends at " << fe);
+            CheckOutputMapMatchesNodePath(show, group, {}, fe);
+        }
+        CheckOutputMapMatchesNodePath(show, group, RestrictWhere(numChannels, [](unsigned c) { return c < 11 || c >= 21; }), numChannels);
+        CheckOutputMapMatchesNodePath(show, group, RestrictWhere(numChannels, [](unsigned c) { return c % 9 != 0; }), numChannels);
+    }
+}
+
+TEST_CASE("The output map writes a submodel whose nodes run backwards as one run", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = "<model name=\"Line\" DisplayAs=\"Single Line\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"20\" StringType=\"BGR Nodes\">"
+               "<subModel name=\"Rev\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"20-1\"/>"
+               "<subModel name=\"Fwd\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-20\"/>"
+               "<dimmingCurve><green gamma=\"2.0\"/></dimmingCurve></model>";
+    s.modelElements = { "Line" };
+    s.effects.push_back(Eff("Line", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    CHECK(CheckOutputMapMatchesNodePath(show, "Line/Rev", {}, numChannels) == 1);
+    CHECK(CheckOutputMapMatchesNodePath(show, "Line/Fwd", {}, numChannels) == 1);
+    for (const char* sub : { "Line/Rev", "Line/Fwd" }) {
+        INFO(sub);
+        CheckOutputMapMatchesNodePath(show, sub, RestrictWhere(numChannels, [](unsigned c) { return c < 30; }), numChannels);
+        // The node at either end of the line alone in or out, and one in the middle out.
+        CheckOutputMapMatchesNodePath(show, sub, RestrictWhere(numChannels, [](unsigned c) { return c >= 57; }), numChannels);
+        CheckOutputMapMatchesNodePath(show, sub, RestrictWhere(numChannels, [](unsigned c) { return c < 3; }), numChannels);
+        CheckOutputMapMatchesNodePath(show, sub, RestrictWhere(numChannels, [](unsigned c) { return c != 0; }), numChannels);
+        CheckOutputMapMatchesNodePath(show, sub, RestrictWhere(numChannels, [](unsigned c) { return c != 30; }), numChannels);
+        for (unsigned fe = 0; fe <= 61; ++fe) {
+            INFO("frame ends at " << fe);
+            CheckOutputMapMatchesNodePath(show, sub, {}, fe);
+        }
+    }
+    // Runs that turn: 5-1 goes down, then node 10 starts just above where
+    // that run began (it would continue it if the direction were ignored),
+    // 10-20 goes up and 9-6 down again.
+    s.models = "<model name=\"Line\" DisplayAs=\"Single Line\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"20\" StringType=\"GRB Nodes\">"
+               "<subModel name=\"Zig\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"5-1,10-20,9-6\"/></model>";
+    Show zig(s);
+    REQUIRE(zig.result.rendered);
+    const unsigned zigChannels = zig.ctx->_seqData.NumChannels();
+    CHECK(CheckOutputMapMatchesNodePath(zig, "Line/Zig", {}, zigChannels) == 3);
+    for (unsigned fe = 0; fe <= 61; ++fe) {
+        INFO("frame ends at " << fe);
+        CheckOutputMapMatchesNodePath(zig, "Line/Zig", {}, fe);
+    }
+    CheckOutputMapMatchesNodePath(zig, "Line/Zig", RestrictWhere(zigChannels, [](unsigned c) { return c % 7 != 0; }), zigChannels);
+}
+
+TEST_CASE("The output map follows a change of channel restriction", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = LineWith("Plain", 1, 20, "RGB Nodes", "");
+    s.modelElements = { "Plain" };
+    s.effects.push_back(Eff("Plain", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    Model* m = show.ctx->GetModel("Plain");
+    REQUIRE(m != nullptr);
+    PixelBufferClass pb(show.ctx.get());
+    pb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+    const std::vector<xlColor> colors = TestColors(pb.GetNodeCount());
+    std::vector<uint8_t> frame(numChannels, 0);
+    auto writeWith = [&](const ChannelRestriction& r) {
+        std::fill(frame.begin(), frame.end(), 0);
+        REQUIRE(pb.DeferNodeColors(colors.data(), colors.size()));
+        pb.GetColors(frame.data(), r, numChannels);
+    };
+    auto checkHalf = [&]() {
+        for (unsigned c = 30; c < 60; ++c) {
+            INFO("channel " << c);
+            CHECK(frame[c] == 0);
+        }
+        CHECK(frame[29] != 0);
+    };
+    SECTION("a different restriction") {
+        const ChannelRestriction all(std::vector<bool>(numChannels, true));
+        const ChannelRestriction half = RestrictWhere(numChannels, [](unsigned c) { return c < 30; });
+        writeWith(all);
+        CHECK(frame[59] != 0);
+        writeWith(half);
+        checkHalf();
+    }
+    SECTION("new contents in the same restriction object, the same size") {
+        // Same address and size as before: only the contents tell them apart.
+        ChannelRestriction r(std::vector<bool>(numChannels, true));
+        writeWith(r);
+        CHECK(frame[59] != 0);
+        r = RestrictWhere(numChannels, [](unsigned c) { return c < 30; });
+        writeWith(r);
+        checkHalf();
+    }
+}
+
+TEST_CASE("The output map notices a node count change it was not told about", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 10, 10) + LineWith("Tail", 301, 12, "RGB Nodes", "");
+    s.modelElements = { "M", "Tail" };
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    REQUIRE(numChannels >= 336);
+    Model* m = show.ctx->GetModel("M");
+    REQUIRE(m != nullptr);
+    PixelBufferClass nodePb(show.ctx.get());
+    PixelBufferClass mapPb(show.ctx.get());
+    for (PixelBufferClass* pb : { &nodePb, &mapPb }) {
+        pb->InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+    }
+    std::vector<uint8_t> frame(numChannels, 0);
+    const std::vector<xlColor> first = TestColors(100);
+    REQUIRE(mapPb.DeferNodeColors(first.data(), first.size()));
+    mapPb.GetColors(frame.data(), {}, numChannels);
+    REQUIRE(mapPb.GetOutputMapSegmentCount() == 1);
+
+    // Ten more nodes on Tail's channels, added with no InvalidateOutputMap;
+    // the gap at 300 keeps them out of the matrix's run.
+    for (PixelBufferClass* pb : { &nodePb, &mapPb }) {
+        auto& nodes = NodesOf(pb->BufferForLayer(0, -1));
+        REQUIRE(nodes.size() == 100);
+        for (unsigned k = 0; k < 10; ++k) {
+            nodes.emplace_back(nodes[0]->clone());
+            nodes.back()->ActChan = 303 + 3 * k;
+        }
+    }
+    const std::vector<xlColor> colors = TestColors(110);
+    std::vector<uint8_t> viaNodes(numChannels, 0);
+    std::vector<uint8_t> viaMap(numChannels, 0);
+    const auto& nodes = nodePb.BufferForLayer(0, -1).GetNodes();
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        nodes[i]->SetColor(colors[i]);
+    }
+    nodePb.GetColors(viaNodes.data(), {}, numChannels);
+    REQUIRE(mapPb.DeferNodeColors(colors.data(), colors.size()));
+    mapPb.GetColors(viaMap.data(), {}, numChannels);
+    CHECK(mapPb.GetOutputMapSegmentCount() == 2);
+    CHECK(viaMap == viaNodes);
+    for (size_t i = 100; i < 110; ++i) {
+        INFO("node " << i);
+        CHECK(mapPb.GetNodeColor(i) == nodePb.GetNodeColor(i));
+    }
+}
+
+TEST_CASE("The memory estimate counts the output map", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = LineWith("Plain", 1, 20, "RGB Nodes", "");
+    s.modelElements = { "Plain" };
+    s.effects.push_back(Eff("Plain", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    Model* m = show.ctx->GetModel("Plain");
+    REQUIRE(m != nullptr);
+    // The same frame written through the node path and through the map: only
+    // the map buffer holds a map.
+    PixelBufferClass nodePb(show.ctx.get());
+    PixelBufferClass mapPb(show.ctx.get());
+    nodePb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+    mapPb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+    const std::vector<xlColor> colors = TestColors(nodePb.GetNodeCount());
+    std::vector<uint8_t> frame(show.ctx->_seqData.NumChannels(), 0);
+    const auto& nodes = nodePb.BufferForLayer(0, -1).GetNodes();
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        nodes[i]->SetColor(colors[i]);
+    }
+    nodePb.GetColors(frame.data(), {}, (unsigned)frame.size());
+    REQUIRE(mapPb.DeferNodeColors(colors.data(), colors.size()));
+    mapPb.GetColors(frame.data(), {}, (unsigned)frame.size());
+    REQUIRE(nodePb.GetOutputMapSegmentCount() == 0);
+    REQUIRE(mapPb.GetOutputMapSegmentCount() == 1);
+    // At least the one model's curve slot: three 256-entry tables.
+    CHECK(mapPb.GetApproxMemoryBytes() >= nodePb.GetApproxMemoryBytes() + 3 * 256);
+}
+
+TEST_CASE("Rebuilding layer-0 nodes drops the output map", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 10, 10);
+    s.modelElements = { "M" };
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    Model* m = show.ctx->GetModel("M");
+    REQUIRE(m != nullptr);
+    const std::vector<xlColor> colors = TestColors(100);
+
+    SECTION("a variable sub-buffer rebuild") {
+        SettingsMap settings;
+        settings["CUSTOM_SubBuffer"] = kVariableSubBuffer;
+        // The same frame through the node path and the map, then the
+        // sub-buffer rebuilds the nodes: both must be left with the new nodes.
+        PixelBufferClass nodePb(show.ctx.get());
+        PixelBufferClass mapPb(show.ctx.get());
+        for (PixelBufferClass* pb : { &nodePb, &mapPb }) {
+            pb->InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+            pb->SetLayerSettings(0, settings, true);
+            REQUIRE(pb->IsVariableSubBuffer(0));
+            REQUIRE(pb->GetNodeCount() == colors.size());
+        }
+        std::vector<uint8_t> viaNodes(numChannels, 0);
+        std::vector<uint8_t> viaMap(numChannels, 0);
+        const auto& nodes = nodePb.BufferForLayer(0, -1).GetNodes();
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            nodes[i]->SetColor(colors[i]);
+        }
+        nodePb.GetColors(viaNodes.data(), {}, numChannels);
+        REQUIRE(mapPb.DeferNodeColors(colors.data(), colors.size()));
+        mapPb.GetColors(viaMap.data(), {}, numChannels);
+        REQUIRE(viaMap == viaNodes);
+        REQUIRE(mapPb.GetOutputMapSegmentCount() > 0);
+
+        nodePb.PrepareVariableSubBuffer(0, 0);
+        mapPb.PrepareVariableSubBuffer(0, 0);
+        CHECK(mapPb.GetOutputMapSegmentCount() == 0);
+        // The rebuilt nodes must not pick up the previous frame's colours.
+        int firstNode = -1;
+        for (size_t i = 0; i < colors.size() && firstNode < 0; ++i) {
+            if (mapPb.GetNodeColor(i) != nodePb.GetNodeColor(i)) {
+                firstNode = (int)i;
+            }
+        }
+        CHECK(firstNode == -1);
+    }
+    SECTION("a layer settings change and a buffer reset") {
+        PixelBufferClass pb(show.ctx.get());
+        pb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+        std::vector<uint8_t> frame(numChannels, 0);
+        REQUIRE(pb.DeferNodeColors(colors.data(), colors.size()));
+        pb.GetColors(frame.data(), {}, numChannels);
+        REQUIRE(pb.GetOutputMapSegmentCount() == 1);
+        SettingsMap settings;
+        settings["CUSTOM_SubBuffer"] = "0x0x50x100";
+        pb.SetLayerSettings(0, settings, true);
+        CHECK(pb.GetOutputMapSegmentCount() == 0);
+        REQUIRE(pb.DeferNodeColors(colors.data(), colors.size()));
+        CHECK(pb.GetOutputMapSegmentCount() == 1);
+        pb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+        CHECK(pb.GetOutputMapSegmentCount() == 0);
     }
 }

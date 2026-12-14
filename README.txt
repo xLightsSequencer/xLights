@@ -20,6 +20,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the old choice in place, so the effects kept rendering the old setting
     -bug (kylegrymonprez)        iPad - Update All on State and Faces effects could leave both the state or phoneme
                                  and the timing track set, rendering the state while showing the timing track
+    -enh (ryanbuzzanca)          Faster layer blending on a discrete graphics card (Windows, Linux and Intel Macs)
+    -enh (ryanbuzzanca)          Faster rendering of models with model blending on, mostly large matrices under a
+                                 group that writes them first
     -bug (dkulp)                 A transition such as Fold or Swap on a submodel's bottom layer could show the model
                                  below as it was a frame earlier, and render differently each time with the GPU on
     -bug (dkulp)                 A submodel canvas effect that starts from Blend could hide a layer of a Duplicate
@@ -28,6 +31,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a date days away could count down from under a day, or show seconds
     -bug (dkulp)                 Running out of memory while writing a sequence file could crash xLights, or let
                                  FPP Connect upload an incomplete sequence; the save or upload now fails instead
+    -bug (ryanbuzzanca)          Restore Backup no longer offers an autosave made before the restore, which
+                                 replaced the restored files with the older unsaved changes (#7390)
     -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS, when the
                                  show folder's files have not downloaded from iCloud Drive, Dropbox or another
                                  sync app, startup offers Wait / Choose a Different Show Folder / Quit
@@ -121,6 +126,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the sync broadcast, so they were not told to display frames; they are now sent it directly
     -enh (ryanbuzzanca)          Rendering sequences with many video clips uses less memory, and on Windows far
                                  fewer threads: a clip's video decoder is closed when the clip ends
+    -bug (ryanbuzzanca)          A Video effect playing a video larger than its model, such as one decoded at
+                                 native resolution, wrote outside the model's pixel buffer and could crash
+    -bug (dkulp)                 A Video effect whose sub-buffer changes size during the effect (value curves)
+                                 could write past the end of the effect's pixels and crash
     -bug (ryanbuzzanca)          States created when importing a GDTF fixture (colour wheel, gobo and
                                  other channel sets) now work in the State effect instead of outputting
                                  nothing
@@ -130,9 +139,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  moved or deleted effect behind: a full render now clears the data first
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
-    -enh (ryanbuzzanca)          Faster rendering, mostly on large models, video matrices, model groups
-                                 and model blending where nothing is lit underneath; Video effects also render
-                                 faster on Windows and Linux
+    -enh (ryanbuzzanca)          Faster rendering, mostly on large models, video matrices, model groups,
+                                 canvas layers and model blending where nothing is lit underneath; Video effects
+                                 also render faster on Windows and Linux
 
     -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
                                  its title, artist and album tags again (#7511)
@@ -195,6 +204,17 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 A group effect blended over a fountain, flame, cold spark, CO2 or smoke
                                  model's own effects no longer scrambles its channels (a transparent group
                                  effect could fire a flame); its heads now blend channel by channel
+    -enh (dkulp)                 DMX Fountain water acts more like real water: air drag shortens and
+                                 rounds the arcs, a pump can have a start delay, a separate fall time and
+                                 an instant first jump, a jet coming back up into its own falling water
+                                 bursts into spray, and jets aimed at each other meet, splash and fall
+                                 where they hit instead of passing through each other
+    -enh (dkulp)                 DMX Fountain, Cold Spark, Flame, CO2 and other emitter models can be laid
+                                 out as a ring with a centre nozzle (with its own max height), a square or
+                                 a grid, numbered in reverse, and drawn with a pool
+    -enh (dkulp)                 A layer's DMX Channels setting (Layer Blending) lets an effect drive only
+                                 the output (height, fire, valves, aim) or only the lights of DMX fountain,
+                                 emitter, light bar and servo models, leaving the rest to the layers below
     -bug (dkulp)                 DMX fixed (preset) channels above 255 were saved as the wrong channel
     -bug (dkulp)                 Check Sequence counted its DMX fountain, cold spark and flame warnings but
                                  left them out of the report

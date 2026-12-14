@@ -208,6 +208,8 @@ namespace XmlNodeKeys {
     constexpr auto EmitterHeight16BitAttribute    = "EmitterHeight16Bit";
     constexpr auto EmitterChannelLayoutAttribute  = "EmitterChannelLayout";
     constexpr auto EmitterArrangementAttribute    = "EmitterArrangement";
+    constexpr auto EmitterReverseNumberingAttribute = "EmitterReverseNumbering";
+    constexpr auto EmitterPoolAttribute           = "EmitterPool";
     constexpr auto EmitterMaxHeightAttribute      = "EmitterMaxHeight";
     constexpr auto EmitterHeightGammaAttribute    = "EmitterHeightGamma";
     constexpr auto EmitterHeightStartAttribute    = "EmitterHeightStart";
@@ -237,6 +239,10 @@ namespace XmlNodeKeys {
     constexpr auto FountainColorAttribute         = "FountainColor";
     constexpr auto FountainStreamAttribute        = "FountainStream";
     constexpr auto FountainSplashAttribute        = "FountainSplash";
+    constexpr auto FountainFallResponseAttribute  = "FountainFallResponse";
+    constexpr auto FountainInstantRiseAttribute   = "FountainInstantRise";
+    constexpr auto FountainPumpDelayAttribute     = "FountainPumpDelay";
+    constexpr auto FountainCenterHeightAttribute  = "FountainCenterHeight";
     constexpr auto ColdSparkArmAttribute          = "ColdSparkArm";
     constexpr auto ColdSparkBurnTimeAttribute     = "ColdSparkBurnTime";
     constexpr auto ColdSparkWarmUpAttribute       = "ColdSparkWarmUp";
