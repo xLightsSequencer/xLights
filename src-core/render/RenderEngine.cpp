@@ -1432,7 +1432,7 @@ public:
             const bool idleLayer = (ef == nullptr) && buffer->BufferForLayer(layer, -1).pendingSnapshot == nullptr &&
                                    buffer->BufferForLayer(layer, -1).captureSnapshot == nullptr;
             // Mix canvas pre-loads the buffer with data from underlying layers
-            const bool canvasPreload = !freeze && buffer->IsCanvasMix(layer) && layer < numLayers - 1 && !buffer->IsRenderingDisabled(layer);
+            const bool canvasPreload = !freeze && buffer->IsCanvasMix(layer) && layer < effectiveNumLayers - 1 && !buffer->IsRenderingDisabled(layer);
             if ((!persist && !freeze) || info.currentEffects[layer] == nullptr || info.currentEffects[layer]->GetEffectIndex() == -1) {
                 if (canvasPreload && buffer->CanvasPreloadWritesWholeLayer(layer)) {
                     // Nothing reads the layer before the pre-load below
@@ -1471,6 +1471,7 @@ public:
                             ls.pop_back();
                         } else if (!ls.empty() && _seqElements != nullptr && _seqElements->SupportsModelBlending() &&
                                    std::atoi(ls.back().c_str()) >= numLayers - layer - 1) {
+                            // numLayers, not effectiveNumLayers: the dialog numbers the row's own layers.
                             // Sequences saved before the "Blend" pseudo-layer existed (xLights
                             // < 2024.09) could only select real layers below, so LayerSelectDialog
                             // silently ignored any out-of-range index. Once the Blend row was added
@@ -1499,9 +1500,8 @@ public:
                             }
                         }
                         if (doBlendLayer && CanOutputFrame(frame)) {
-                            { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-                              buffer->SetColors(numLayers, &((*seqData)[frame][0]), seqData->NumChannels()); }
-                            vl[numLayers] = true;
+                            LoadSeqData(buffer, effectiveNumLayers, frame);
+                            vl[effectiveNumLayers] = true;
                             blend = false;
                         }
                     } else {
@@ -1548,7 +1548,7 @@ public:
                     { StageTimer st(profRender ? &profile.blurZoomNs : nullptr);
                       buffer->HandleLayerBlurZoom(frame, layer); }
                     { StageTimer st(profRender ? &profile.transitionNs : nullptr);
-                      buffer->HandleLayerTransitions(frame, layer); }
+                      buffer->HandleLayerTransitions(frame, layer, effectiveNumLayers); }
                 }
 
                 // XL_EFFSUM_NOL=1 drops the SUM L stage: it is the only SUM
@@ -1626,8 +1626,7 @@ public:
                 }
             }
             if (blend) {
-                { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-                  buffer->SetColors(effectiveNumLayers, &((*seqData)[frame][0]), seqData->NumChannels()); }
+                LoadSeqData(buffer, effectiveNumLayers, frame);
                 info.validLayers[effectiveNumLayers] = true;
             }
             if (xldbgEffSumMatch(el->GetFullName()) && blend) {
@@ -1796,6 +1795,19 @@ public:
             ++profile.suspends;
         }
         return true;
+    }
+
+    // Loads the frame's sequence data into `layer`. The counts go where the
+    // time does, so frames a parallel window renders on pool workers count too.
+    void LoadSeqData(PixelBufferClass* buffer, int layer, int frame) {
+        StageTimer st(profRender ? &profile.setColorsNs : nullptr);
+        const bool skipped = buffer->SetColors(layer, &((*seqData)[frame][0]), seqData->NumChannels());
+        if (profRender) {
+            profile.setColorsCalls++;
+            if (skipped) {
+                profile.setColorsZeroSkips++;
+            }
+        }
     }
 
     // Slice-profile segment control (XL_RENDER_PROFILE).  Begin/End must only
@@ -3064,7 +3076,7 @@ public:
             { StageTimer st(profRender ? &profile.blurZoomNs : nullptr);
               buffer->HandleLayerBlurZoom(frame, 0); }
             { StageTimer st(profRender ? &profile.transitionNs : nullptr);
-              buffer->HandleLayerTransitions(frame, 0); }
+              buffer->HandleLayerTransitions(frame, 0, 1); }
             nodeShouldOutput[node] = true;
         }
     }
@@ -3086,8 +3098,7 @@ public:
         }
         //copy to output
         std::vector<bool> valid(2, true);
-        { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-          buffer->SetColors(1, &((*seqData)[frame][0]), seqData->NumChannels()); }
+        LoadSeqData(buffer, 1, frame);
         { StageTimer st(profRender ? &profile.blendNs : nullptr);
           buffer->CalcOutput(frame, valid); }
         { StageTimer st(profRender ? &profile.getColorsNs : nullptr);
