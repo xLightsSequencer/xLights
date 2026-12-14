@@ -3465,23 +3465,16 @@ void PixelBufferClass::BuildInputMap(RenderBuffer& rb) {
 // the last load and this one both read all zeros the reload is skipped. Only
 // the channels the nodes read are checked: a group's span also covers gap
 // channels other rows own, which this row is not ordered against.
-void PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned int numChannels) {
+bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned int numChannels) {
     if ((size_t)layer >= layers.size())
-        return;
+        return false;
     // Set on both paths: the next CalcOutput blends channel nodes against it.
     channelDataLayer = layer;
     LayerInfo* inf = layers[layer];
-    RenderJobProfile* prof = tlsRenderProfile;
-    if (prof != nullptr) {
-        prof->setColorsCalls++;
-    }
     if (inf->content == LayerInfo::Content::ZeroLoad && inf->zeroLoadNumChannels == numChannels &&
         ChannelRangesAllZero(fdata, inf->zeroLoadRanges) && ZeroLoadCurvesUnchanged(inf->zeroLoadCurves)) {
         setColorsZeroSkips.fetch_add(1, std::memory_order_relaxed);
-        if (prof != nullptr) {
-            prof->setColorsZeroSkips++;
-        }
-        return;
+        return true;
     }
     inf->markWritten();
 
@@ -3519,6 +3512,16 @@ void PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
         if (!ranges.empty() && start >= ranges.back().first && start <= ranges.back().second) {
             if (end > ranges.back().second) {
                 ranges.back().second = end;
+            }
+        } else if (!ranges.empty() && start < ranges.back().first && end >= ranges.back().first) {
+            // Nodes in descending channel order (a reversed submodel) grow
+            // the run downward rather than adding one range per node.
+            ranges.back().first = (uint32_t)start;
+            if (end > ranges.back().second) {
+                ranges.back().second = end;
+            }
+            if (ranges.size() > 1 && start <= ranges[ranges.size() - 2].second) {
+                sorted = false;
             }
         } else {
             if (!ranges.empty() && start < ranges.back().first) {
@@ -3657,7 +3660,7 @@ void PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
     }
 
     if (!curvesOk || !ChannelRangesAllZero(fdata, ranges)) {
-        return;
+        return false;
     }
     if (mapped && curves) {
         // The plain runs' nodes read only their three channels, now known to
@@ -3671,7 +3674,7 @@ void PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
                 continue;
             }
             if (zeroCurves.size() >= MAX_ZERO_LOAD_CURVES) {
-                return;
+                return false;
             }
             xlColor out = black;
             const DimmingCurve* curve = n->model->GetDimmingCurve();
@@ -3686,6 +3689,7 @@ void PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
     }
     inf->zeroLoadNumChannels = numChannels;
     inf->content = LayerInfo::Content::ZeroLoad;
+    return false;
 }
 
 // The values the rotations derive from the settings for one buffer size. The
@@ -3907,7 +3911,6 @@ bool PixelBufferClass::IsCanvasMix(int layer) const {
 void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
     if (!IsVariableSubBuffer(layer))
         return;
-    layers[layer]->markWritten(); // can rebuild the nodes and reallocate the pixels
 
     // A rect change below rebuilds the layer's node coords, so any index map
     // built against them in SetLayerSettings no longer describes the buffer.
@@ -3933,6 +3936,10 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
         inf->subBufferSpec.ComputeRect(offset, inf->buffer.GetStartTimeMS(), inf->buffer.GetEndTimeMS(), inf->fullBufferWi, inf->fullBufferHt) == inf->subBufferRect) {
         return;
     }
+
+    // Only a rebuild writes the layer: the cached-rect return above leaves
+    // its nodes and pixels as they were, so an idle layer keeps its mark.
+    inf->markWritten();
 
     RenderJobProfile* prof = tlsRenderProfile;
     if (prof != nullptr) {
@@ -3992,7 +3999,7 @@ void PixelBufferClass::HandleLayerBlurZoom(int EffectPeriod, int layer) {
         RotoZoom(layers[layer], offset);
     }
 }
-void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
+void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii, int effectLayers) {
     layers[ii]->markWritten();
     if (layers[ii]->use_music_sparkle_count &&
         layers[ii]->buffer.GetMedia() != nullptr) {
@@ -4042,9 +4049,11 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
             layers[ii]->outMaskFactor = fadeOutFactor;
         }
         // this is where it gets tricky, since calculateMask() handles both in and out transitions...
+        // The layer below, if it is one of this frame's effect layers. The
+        // layer past them is the model-blending input, which OutputFrame
+        // loads after this runs; a submodel's buffer can hold more layers.
         RenderBuffer* prevRB = nullptr;
-        int fakeLayerIndex = numLayers - 1;
-        if (fakeLayerIndex - ii > 1) {
+        if (ii + 1 < effectLayers && ii + 1 < numLayers) {
             prevRB = &layers[ii + 1]->buffer;
         }
         if (!GPURenderUtils::Transitions(this, ii, prevRB)) {

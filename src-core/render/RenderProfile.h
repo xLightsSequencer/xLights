@@ -57,8 +57,6 @@ struct RenderJobProfile {
     uint64_t subBufInitNs = 0;     //    RenderBuffer::InitBuffer
     uint64_t subBufGpuNs = 0;      //    GPURenderUtils::setupRenderBuffer
     uint64_t layerLoopNs = 0;   // ProduceFrame's whole per-layer loop, inclusive
-    // Counted through tlsRenderProfile, so only on the slice thread: frames a
-    // frame-parallel window renders on pool workers are not in these two.
     uint64_t setColorsCalls = 0;      // SetColors preloads (setColorsNs times them)
     uint64_t setColorsZeroSkips = 0;  // ...of which reused an identical all-zero load
 
