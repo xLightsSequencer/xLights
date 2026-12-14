@@ -548,12 +548,15 @@ void VulkanComputeUtilities::doInit() {
                     (unsigned long long)u.statSetup.load(), (unsigned long long)u.statBlurCall.load());
             // Fallback probes: any nonzero count here means a GPU path declined
             // for a transient reason and the output is not gated deterministic.
-            fprintf(stderr, "XL_GPU_STATS2: cbOverLimit=%llu cbBeginFail=%llu bufAllocFail=%llu descAllocFail=%llu paramsFail=%llu peakCB=%u peakDeferredMB=%llu activeCBatExit=%u\n",
+            // deviceFallback is the exception: it counts device-local buffers
+            // placed in host memory instead, which run the same kernels.
+            fprintf(stderr, "XL_GPU_STATS2: cbOverLimit=%llu cbBeginFail=%llu bufAllocFail=%llu descAllocFail=%llu paramsFail=%llu peakCB=%u peakDeferredMB=%llu activeCBatExit=%u deviceFallback=%llu\n",
                     (unsigned long long)u.statCbOverLimit.load(), (unsigned long long)u.statCbBeginFail.load(),
                     (unsigned long long)u.statBufAllocFail.load(), (unsigned long long)u.statDescAllocFail.load(),
                     (unsigned long long)u.statParamsFail.load(), u.peakCommandBuffers.load(),
                     (unsigned long long)(u.peakDeferredFreeBytes.load() >> 20),
-                    VulkanRenderBufferComputeData::activeCommandBufferCount());
+                    VulkanRenderBufferComputeData::activeCommandBufferCount(),
+                    (unsigned long long)u.statDeviceFallback.load());
         });
     }
 
@@ -688,10 +691,7 @@ bool VulkanComputeUtilities::createSharedBuffer(VulkanBuffer& b, size_t size, co
     return true;
 }
 
-bool VulkanComputeUtilities::createDeviceBuffer(VulkanBuffer& b, size_t size, const std::string& name) {
-    if (!enabled) {
-        return false;
-    }
+bool VulkanComputeUtilities::allocDeviceBuffer(VulkanBuffer& b, size_t size, const std::string& name) {
     VkBufferCreateInfo bi = {};
     bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bi.size = size;
@@ -703,9 +703,6 @@ bool VulkanComputeUtilities::createDeviceBuffer(VulkanBuffer& b, size_t size, co
     ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 
     if (vmaCreateBuffer(allocator, &bi, &ai, &b.buffer, &b.allocation, nullptr) != VK_SUCCESS) {
-        statBufAllocFail++;
-        spdlog::error("Vulkan compute: device-buffer alloc failed {} size={} deferred={}MB",
-                      name, size, deferredFreeBytes >> 20);
         b = VulkanBuffer();
         return false;
     }
@@ -713,6 +710,34 @@ bool VulkanComputeUtilities::createDeviceBuffer(VulkanBuffer& b, size_t size, co
     b.size = size;
     setObjectName((uint64_t)b.buffer, VK_OBJECT_TYPE_BUFFER, name);
     return true;
+}
+
+bool VulkanComputeUtilities::createDeviceBuffer(VulkanBuffer& b, size_t size, const std::string& name) {
+    if (!enabled) {
+        return false;
+    }
+    if (allocDeviceBuffer(b, size, name)) {
+        return true;
+    }
+    statBufAllocFail++;
+    spdlog::error("Vulkan compute: device-buffer alloc failed {} size={} deferred={}MB",
+                  name, size, deferredFreeBytes >> 20);
+    return false;
+}
+
+bool VulkanComputeUtilities::createDeviceBufferOrShared(VulkanBuffer& b, size_t size, const std::string& name) {
+    if (!enabled) {
+        return false;
+    }
+    if (allocDeviceBuffer(b, size, name)) {
+        return true;
+    }
+    uint64_t n = ++statDeviceFallback;
+    if ((n & (n - 1)) == 0) { // powers of two, avoid log spam
+        spdlog::warn("Vulkan compute: device-local alloc failed {} size={} deferred={}MB, using host-visible memory (count={})",
+                     name, size, deferredFreeBytes >> 20, n);
+    }
+    return createSharedBuffer(b, size, name);
 }
 
 void VulkanComputeUtilities::destroyBuffer(VulkanBuffer& b) {
@@ -955,6 +980,15 @@ void VulkanComputeUtilities::computeBarrier(VkCommandBuffer cb) {
                          0, 1, &mb, 0, nullptr, 0, nullptr);
 }
 
+void VulkanComputeUtilities::hostReadBarrier(VkCommandBuffer cb) {
+    VkMemoryBarrier mb = {};
+    mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                         0, 1, &mb, 0, nullptr, 0, nullptr);
+}
+
 // ---------------------------------------------------------------------------
 // VulkanPixelBufferComputeData
 
@@ -963,6 +997,7 @@ VulkanPixelBufferComputeData::VulkanPixelBufferComputeData() {
 VulkanPixelBufferComputeData::~VulkanPixelBufferComputeData() {
     VulkanComputeUtilities::INSTANCE.destroyBuffer(sparkleBuffer);
     VulkanComputeUtilities::INSTANCE.destroyBuffer(tmpBufferBlend);
+    VulkanComputeUtilities::INSTANCE.destroyBuffer(blendReadback);
 }
 
 bool VulkanPixelBufferComputeData::doTransitions(PixelBufferClass* pixelBuffer, int layer, RenderBuffer* prevRB) {
@@ -1204,7 +1239,15 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
     }
     if (!tmpBufferBlend) {
         size_t len = pixelBuffer->layers[saveLayer]->buffer.GetNodeCount() * sizeof(uint32_t);
-        if (!u.createSharedBuffer(tmpBufferBlend, len, pixelBuffer->GetModelName() + "-BlendBuffer")) {
+        // No blend has completed on this pixel buffer yet, so nothing (no
+        // deferred node colours) points into an older readback buffer.
+        u.destroyBuffer(blendReadback);
+        if (!u.createSharedBuffer(blendReadback, len, pixelBuffer->GetModelName() + "-BlendReadback")) {
+            return false;
+        }
+        memset(blendReadback.mapped, 0, len);
+        if (!u.createDeviceBufferOrShared(tmpBufferBlend, len, pixelBuffer->GetModelName() + "-BlendBuffer")) {
+            u.destroyBuffer(blendReadback);
             return false;
         }
         // Must start zeroed, matching the CPU path's std::vector scratch.  A
@@ -1214,8 +1257,8 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
         // the completion loop copies it into the nodes.  Freshly created VMA
         // memory is arbitrary (often a recycled GPU buffer's old contents), so
         // without this the canvas base was whatever memory happened to hold —
-        // different every run.
-        memset(tmpBufferBlend.mapped, 0, len);
+        // different every run.  The fill is recorded into the next blend.
+        blendAccumNeedsZero = true;
     }
     VulkanRenderBufferComputeData* slRMRB = VulkanRenderBufferComputeData::getVulkanRenderBufferComputeData(&pixelBuffer->layers[saveLayer]->buffer);
     if (!slRMRB) {
@@ -1313,6 +1356,37 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
     VkCommandBuffer cb = slRMRB->getCommandBuffer("-Blend");
     if (cb == VK_NULL_HANDLE) {
         return false;
+    }
+
+    // Bring the device copies of any rebuilt index/owner tables up to date and
+    // zero a new accumulator, ahead of every dispatch that reads them.  The
+    // leading barrier orders these writes after anything already recorded in
+    // this command buffer; the barrier in front of each dispatch below orders
+    // the dispatch after them.
+    std::vector<std::pair<VulkanRenderBufferComputeData*, bool>> uploads;
+    for (auto& lb : bits) {
+        uploads.push_back({ lb.cd, saveToPixels && lb.cd == slRMRB });
+    }
+    if (saveToPixels && std::find_if(uploads.begin(), uploads.end(), [slRMRB](const auto& up) { return up.first == slRMRB; }) == uploads.end()) {
+        uploads.push_back({ slRMRB, true });
+    }
+    bool barrierDone = false;
+    auto leadingBarrier = [&]() {
+        if (!barrierDone) {
+            VulkanComputeUtilities::computeBarrier(cb);
+            barrierDone = true;
+        }
+    };
+    for (auto& up : uploads) {
+        if (up.first->needsTableUploads(up.second)) {
+            leadingBarrier();
+            up.first->recordTableUploads(cb, up.second);
+        }
+    }
+    const bool zeroAccum = blendAccumNeedsZero;
+    if (zeroAccum) {
+        leadingBarrier();
+        vkCmdFillBuffer(cb, tmpBufferBlend.buffer, 0, VK_WHOLE_SIZE, 0);
     }
 
     static const bool noGpuSparkles = (getenv("XL_NO_GPU_SPARKLES") != nullptr);
@@ -1416,6 +1490,12 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
             return false;
         }
     }
+    // Every blend, saveToPixels included (its node SetColor loop reads the
+    // result too), ends with the accumulator copied to the host.
+    VulkanComputeUtilities::computeBarrier(cb);
+    VkBufferCopy readbackRegion = { 0, 0, (VkDeviceSize)std::min(tmpBufferBlend.size, blendReadback.size) };
+    vkCmdCopyBuffer(cb, tmpBufferBlend.buffer, blendReadback.buffer, 1, &readbackRegion);
+    VulkanComputeUtilities::hostReadBarrier(cb);
     // The blend command buffer (slRMRB) reads every input layer's pixel
     // buffer, which was written by that layer's own separate command buffer.
     // Metal serializes command-buffer execution in commit order, so the
@@ -1431,7 +1511,20 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
         }
     }
     slRMRB->commit();
+    // A failed submit drops the command buffer: nothing above ran, so the
+    // readback buffer does not hold this blend and the table copies and the
+    // accumulator fill are still owed.  Let the CPU blend this frame.
+    const bool submitted = slRMRB->isCommitted();
     slRMRB->waitForCompletion();
+    if (!submitted) {
+        return false;
+    }
+    for (auto& up : uploads) {
+        up.first->tableUploadsDone(up.second);
+    }
+    if (zeroAccum) {
+        blendAccumNeedsZero = false;
+    }
     u.statBlend++;
 
     // XL_BLENDSUM=1: dump per-layer node-color and final blend checksums to
@@ -1450,22 +1543,55 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
             }
             return h;
         };
+        // The layer scratch is device-local, so it is copied out by a command
+        // buffer of its own once the blend has completed: the blend records the
+        // same commands with or without XL_BLENDSUM.
+        std::vector<size_t> offsets;
+        size_t total = 0;
         for (auto& lb : bits) {
-            VulkanBuffer& bb = lb.cd->getBlendBuffer();
+            offsets.push_back(total);
+            total += (size_t)lb.layer->buffer.GetNodeCount() * 4;
+        }
+        VulkanBuffer staging;
+        bool copied = false;
+        if (total > 0 && u.createSharedBuffer(staging, total, pixelBuffer->GetModelName() + "-BlendSumStaging")) {
+            VkCommandBuffer scb = slRMRB->getCommandBuffer("-BlendSum");
+            if (scb != VK_NULL_HANDLE) {
+                // The fence wait gives no device-side visibility of the blend's
+                // shader writes to a later submission's transfer reads.
+                VulkanComputeUtilities::computeBarrier(scb);
+                for (size_t i = 0; i < bits.size(); i++) {
+                    VkBufferCopy r = { 0, (VkDeviceSize)offsets[i], (VkDeviceSize)bits[i].layer->buffer.GetNodeCount() * 4 };
+                    if (r.size > 0) {
+                        vkCmdCopyBuffer(scb, bits[i].blend, staging.buffer, 1, &r);
+                    }
+                }
+                VulkanComputeUtilities::hostReadBarrier(scb);
+                slRMRB->commit();
+                copied = slRMRB->isCommitted();
+                slRMRB->waitForCompletion();
+            }
+        }
+        for (size_t i = 0; i < bits.size(); i++) {
             int l = 0;
             for (int ii = 0; ii < (int)pixelBuffer->layers.size(); ii++) {
-                if (pixelBuffer->layers[ii] == lb.layer) {
+                if (pixelBuffer->layers[ii] == bits[i].layer) {
                     l = ii;
                 }
             }
-            fprintf(stderr, "BSUM f=%d m=%s l=%d h=%016llx\n", effectPeriod, pixelBuffer->GetModelName().c_str(), l,
-                    (unsigned long long)fnv((const uint8_t*)bb.mapped, lb.layer->buffer.GetNodeCount() * 4));
+            if (copied) {
+                fprintf(stderr, "BSUM f=%d m=%s l=%d h=%016llx\n", effectPeriod, pixelBuffer->GetModelName().c_str(), l,
+                        (unsigned long long)fnv(static_cast<const uint8_t*>(staging.mapped) + offsets[i], (size_t)bits[i].layer->buffer.GetNodeCount() * 4));
+            } else {
+                fprintf(stderr, "BSUM f=%d m=%s l=%d h=unavailable\n", effectPeriod, pixelBuffer->GetModelName().c_str(), l);
+            }
         }
+        u.destroyBuffer(staging);
         fprintf(stderr, "BSUM f=%d m=%s l=FINAL h=%016llx\n", effectPeriod, pixelBuffer->GetModelName().c_str(),
-                (unsigned long long)fnv((const uint8_t*)tmpBufferBlend.mapped, pixelBuffer->layers[saveLayer]->buffer.GetNodeCount() * 4));
+                (unsigned long long)fnv((const uint8_t*)blendReadback.mapped, pixelBuffer->layers[saveLayer]->buffer.GetNodeCount() * 4));
     }
 
-    xlColor* colors = (xlColor*)(tmpBufferBlend.mapped);
+    xlColor* colors = (xlColor*)(blendReadback.mapped);
     int nc = pixelBuffer->layers[saveLayer]->buffer.GetNodeCount();
     auto& nodes = pixelBuffer->layers[saveLayer]->buffer.Nodes;
     // Output map: hand the final colours to GetColors instead of copying them
@@ -1518,7 +1644,9 @@ VulkanRenderBufferComputeData::~VulkanRenderBufferComputeData() {
     u.destroyBuffer(pixelBufferCopy);
     u.destroyBuffer(blendBuffer);
     u.destroyBuffer(indexBuffer);
+    u.destroyBuffer(indexDeviceBuffer);
     u.destroyBuffer(ownerBuffer);
+    u.destroyBuffer(ownerDeviceBuffer);
     u.destroyBuffer(rotoOwnerBuffer);
     u.destroyBuffer(maskBuffer);
     u.destroyBuffer(cpuMaskUpload);
@@ -1971,13 +2099,48 @@ VulkanBuffer& VulkanRenderBufferComputeData::getBlendBuffer() {
         retireBuffer(blendBuffer);
     }
     if (!blendBuffer) {
-        VulkanComputeUtilities::INSTANCE.createSharedBuffer(blendBuffer, len, renderBuffer->GetModelName() + "-WorkBuffer" + std::to_string(layer));
+        VulkanComputeUtilities::INSTANCE.createDeviceBufferOrShared(blendBuffer, len, renderBuffer->GetModelName() + "-WorkBuffer" + std::to_string(layer));
     }
     return blendBuffer;
 }
 
 VulkanBuffer& VulkanRenderBufferComputeData::getIndexBuffer() {
-    return indexBuffer;
+    if (!indexBuffer) {
+        return indexBuffer;
+    }
+    if (indexDeviceBuffer && indexDeviceBuffer.size < indexBuffer.size) {
+        retireBuffer(indexDeviceBuffer);
+    }
+    if (!indexDeviceBuffer) {
+        if (!VulkanComputeUtilities::INSTANCE.createDeviceBufferOrShared(indexDeviceBuffer, indexBuffer.size, renderBuffer->GetModelName() + "IndexDeviceBuffer")) {
+            return indexDeviceBuffer;
+        }
+        indexDeviceStale = true;
+    }
+    return indexDeviceBuffer;
+}
+
+bool VulkanRenderBufferComputeData::needsTableUploads(bool withOwner) const {
+    return (indexDeviceStale && indexBuffer && indexDeviceBuffer) ||
+           (withOwner && ownerDeviceStale && ownerBuffer && ownerDeviceBuffer);
+}
+
+void VulkanRenderBufferComputeData::recordTableUploads(VkCommandBuffer cb, bool withOwner) {
+    if (indexDeviceStale && indexBuffer && indexDeviceBuffer) {
+        VkBufferCopy r = { 0, 0, (VkDeviceSize)std::min(indexBuffer.size, indexDeviceBuffer.size) };
+        vkCmdCopyBuffer(cb, indexBuffer.buffer, indexDeviceBuffer.buffer, 1, &r);
+    }
+    if (withOwner && ownerDeviceStale && ownerBuffer && ownerDeviceBuffer) {
+        VkBufferCopy r = { 0, 0, (VkDeviceSize)std::min(ownerBuffer.size, ownerDeviceBuffer.size) };
+        vkCmdCopyBuffer(cb, ownerBuffer.buffer, ownerDeviceBuffer.buffer, 1, &r);
+    }
+}
+
+void VulkanRenderBufferComputeData::tableUploadsDone(bool withOwner) {
+    indexDeviceStale = false;
+    if (withOwner) {
+        ownerDeviceStale = false;
+    }
 }
 
 // pixel -> owning node table for PutColorsForNodes.  Multiple nodes can map
@@ -1996,6 +2159,15 @@ VulkanBuffer& VulkanRenderBufferComputeData::getOwnerBuffer() {
         ownerSize = pixelCount;
         ownerStale = true;
     }
+    if (ownerDeviceBuffer && ownerDeviceBuffer.size < ownerBuffer.size) {
+        retireBuffer(ownerDeviceBuffer);
+    }
+    if (!ownerDeviceBuffer) {
+        if (!VulkanComputeUtilities::INSTANCE.createDeviceBufferOrShared(ownerDeviceBuffer, ownerBuffer.size, renderBuffer->GetModelName() + "OwnerDeviceBuffer")) {
+            return ownerDeviceBuffer;
+        }
+        ownerDeviceStale = true;
+    }
     if (ownerStale) {
         int32_t* owner = static_cast<int32_t*>(ownerBuffer.mapped);
         std::fill(owner, owner + pixelCount, -1);
@@ -2013,8 +2185,9 @@ VulkanBuffer& VulkanRenderBufferComputeData::getOwnerBuffer() {
             ++idx;
         }
         ownerStale = false;
+        ownerDeviceStale = true;
     }
-    return ownerBuffer;
+    return ownerDeviceBuffer;
 }
 
 VulkanBuffer& VulkanRenderBufferComputeData::getPixelBufferCopy() {
@@ -2096,6 +2269,7 @@ void VulkanRenderBufferComputeData::bufferResized() {
         }
         ++idx;
     }
+    indexDeviceStale = true;
 }
 
 VulkanBuffer& VulkanRenderBufferComputeData::getPixelBuffer(bool sendToGPU) {
