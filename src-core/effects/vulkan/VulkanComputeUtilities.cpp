@@ -1017,9 +1017,9 @@ void VulkanComputeUtilities::computeBarrier(VkCommandBuffer cb) {
 void VulkanComputeUtilities::hostReadBarrier(VkCommandBuffer cb) {
     VkMemoryBarrier mb = {};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
     mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                          0, 1, &mb, 0, nullptr, 0, nullptr);
 }
 
@@ -1387,10 +1387,21 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
         saveIndexes = ix.buffer;
     }
 
+    // The save layer's own effect may have left its command buffer open for
+    // the blend to append to.  Only a buffer begun here can be dropped when
+    // encoding fails; an inherited one keeps the effect's work, and the blend
+    // commands already in it only write blend scratch.
+    const bool cbInherited = slRMRB->hasOpenCommandBuffer();
     VkCommandBuffer cb = slRMRB->getCommandBuffer("-Blend");
     if (cb == VK_NULL_HANDLE) {
         return false;
     }
+    auto encodeFailed = [&]() {
+        if (!cbInherited) {
+            slRMRB->abortCommandBuffer();
+        }
+        return false;
+    };
 
     // Bring the device copies of any rebuilt index/owner tables up to date and
     // zero a new accumulator, ahead of every dispatch that reads them.  The
@@ -1435,13 +1446,13 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
         VulkanComputeUtilities::computeBarrier(cb);
         if (!slRMRB->encodeDispatch(cb, u.getColorsFunction, "GetColors", &data, sizeof(data),
                                     { lb.blend, lb.pixels, lb.mask, lb.indexes }, data.nodeCount, 0)) {
-            return false;
+            return encodeFailed();
         }
         if (layer->needsHSVAdjust) {
             VulkanComputeUtilities::computeBarrier(cb);
             if (!slRMRB->encodeDispatch(cb, u.adjustHSVFunction, "AdjustHSV", &data, sizeof(data),
                                         { lb.blend }, data.nodeCount, 0)) {
-                return false;
+                return encodeFailed();
             }
         }
         if (!noGpuSparkles &&
@@ -1452,21 +1463,21 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
             VulkanComputeUtilities::computeBarrier(cb);
             if (!slRMRB->encodeDispatch(cb, u.applySparklesFunction, "ApplySparkles", &data, sizeof(data),
                                         { lb.blend, sparkleBuffer.buffer }, data.nodeCount, 0)) {
-                return false;
+                return encodeFailed();
             }
         }
         if (layer->contrast != 0 || layer->outputBrightnessAdjust != 100) {
             VulkanComputeUtilities::computeBarrier(cb);
             if (!slRMRB->encodeDispatch(cb, u.brightnessContrastFunction, "ApplyBrightnessContrast", &data, sizeof(data),
                                         { lb.blend }, data.nodeCount, 0)) {
-                return false;
+                return encodeFailed();
             }
         }
         if (layer->brightnessLevel) {
             VulkanComputeUtilities::computeBarrier(cb);
             if (!slRMRB->encodeDispatch(cb, u.brightnessLevelFunction, "ApplyBrightnessLevel", &data, sizeof(data),
                                         { lb.blend }, data.nodeCount, 0)) {
-                return false;
+                return encodeFailed();
             }
         }
     }
@@ -1483,7 +1494,7 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
             VulkanComputeUtilities::computeBarrier(cb);
             if (!slRMRB->encodeDispatch(cb, u.firstLayerFadeFunction, "ApplyFadeBottomLayer", &data, sizeof(data),
                                         { tmpBufferBlend.buffer, lb.blend }, data.nodeCount, 0)) {
-                return false;
+                return encodeFailed();
             }
         } else {
             // Average applies the fade itself, as the layer's weight in the mix
@@ -1492,7 +1503,7 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
                 VulkanComputeUtilities::computeBarrier(cb);
                 if (!slRMRB->encodeDispatch(cb, u.nonAlphaFadeFunction, "ApplyNonAlphaFade", &data, sizeof(data),
                                             { lb.blend }, data.nodeCount, 0)) {
-                    return false;
+                    return encodeFailed();
                 }
             }
             if (layer->mixType == MixTypes::Mix_Average && layer->buffer.allowAlpha) {
@@ -1505,7 +1516,7 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
             if (!slRMRB->encodeDispatch(cb, f->function, f->name.c_str(), &data, sizeof(data),
                                         { tmpBufferBlend.buffer, lb.blend, f->needIndexes ? lb.indexes : VK_NULL_HANDLE },
                                         data.nodeCount, 0)) {
-                return false;
+                return encodeFailed();
             }
         }
     }
@@ -1521,7 +1532,7 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
                                     { savePixels, tmpBufferBlend.buffer, VK_NULL_HANDLE,
                                       saveIndexes, saveOwner },
                                     data.nodeCount, 0)) {
-            return false;
+            return encodeFailed();
         }
     }
     // The blend ends with the accumulator copied to the host, for the node
@@ -1533,7 +1544,6 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
         VulkanComputeUtilities::computeBarrier(cb);
         VkBufferCopy readbackRegion = { 0, 0, (VkDeviceSize)std::min(tmpBufferBlend.size, blendReadback.size) };
         vkCmdCopyBuffer(cb, tmpBufferBlend.buffer, blendReadback.buffer, 1, &readbackRegion);
-        VulkanComputeUtilities::hostReadBarrier(cb);
     }
     // The blend command buffer (slRMRB) reads every input layer's pixel
     // buffer, which was written by that layer's own separate command buffer.
@@ -1613,7 +1623,6 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
                     VkBufferCopy r = { 0, (VkDeviceSize)finalOffset, (VkDeviceSize)std::min(finalSize, tmpBufferBlend.size) };
                     vkCmdCopyBuffer(scb, tmpBufferBlend.buffer, staging.buffer, 1, &r);
                 }
-                VulkanComputeUtilities::hostReadBarrier(scb);
                 copied = slRMRB->waitForCompletion();
             }
         }
@@ -2029,6 +2038,10 @@ void VulkanRenderBufferComputeData::abortCommandBuffer() {
 void VulkanRenderBufferComputeData::commit() {
     if (recording && !committed) {
         VulkanComputeUtilities& u = VulkanComputeUtilities::INSTANCE;
+        // The CPU reads what these commands wrote (effect pixels, PutColors,
+        // blend readbacks) once the fence has signalled, and a fence wait alone
+        // does not make device writes visible to the host.
+        VulkanComputeUtilities::hostReadBarrier(commandBuffer);
         if (timestamped) {
             vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool, 1);
         }

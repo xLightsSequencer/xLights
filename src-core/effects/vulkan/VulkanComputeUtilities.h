@@ -313,8 +313,9 @@ public:
     // same command buffer.  Metal hazard-tracks this implicitly; Vulkan does
     // not, so every pair of dependent dispatches needs one.
     static void computeBarrier(VkCommandBuffer cb);
-    // Transfer write -> host read, after the copy into a buffer the CPU reads
-    // once the command buffer's fence has signalled.
+    // Compute/transfer write -> host read.  commit() ends every command buffer
+    // with it, so the CPU can read anything the commands wrote once the fence
+    // has signalled.
     static void hostReadBarrier(VkCommandBuffer cb);
 
     // One layout for every kernel: 6 positional storage-buffer bindings
