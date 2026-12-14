@@ -86,7 +86,11 @@ class ModelManager : public ObjectManager
         std::string GetLastModelOnPort(const std::string& controllerName, int port, const std::string& excludeModel, const std::string& protocol) const;
         std::string GetLastModelOnPort(const std::string& controllerName, int port, const std::string& excludeModel, const std::string& protocol, int smartReceiver) const;
         void ReplaceIPInStartChannels(const std::string& oldIP, const std::string& newIP);
-        void AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask);
+        // Adds or merges a <modelGroup> from a model file imported as `name`.
+        // subModelNames maps each of the file's submodel names to the name it
+        // was given, so EXPORTEDMODEL/<submodel> finds the right one.
+        void AddModelGroups(pugi::xml_node n, const std::string& name, const std::map<std::string, std::string>& subModelNames,
+                            bool& merge, bool& ask);
         void LoadModels(pugi::xml_node modelNode, int previewW, int previewH);
         bool LoadGroups(pugi::xml_node groupNode, int previewW, int previewH);
         bool ModelHasNoDependencyOnNoController(Model* m, std::map<std::string, bool>& known, std::unordered_set<std::string>& walking) const;
@@ -146,22 +150,40 @@ class ModelManager : public ObjectManager
 
         // A model file being imported can carry names with characters a name
         // can't have (vendor files, hand edits). The import cleans each one with
-        // Model::SafeModelName and notes the change here; the caller clears the
-        // list before the import and shows ImportedNameChangesMessage() after it.
+        // Model::SafeModelName and notes the change here. The caller clears the
+        // record before the import (ClearImportRecord), calls
+        // RemapImportedReferences once each file's models are in the show, and
+        // shows ImportedNameChangesMessage() at the end.
         struct ImportedNameChange {
             std::string kind;
             std::string from;
             std::string to;
         };
         // `name` cleaned, noting the change when characters were removed. A name
-        // with nothing left becomes `kind`; `taken` says when the cleaned name
-        // would clash with one already there, and the result gets -2, -3...
+        // that needs no cleaning is returned as it is. A name with nothing left
+        // becomes `kind`; `taken` says when the cleaned name would clash, and the
+        // result gets -2, -3... `taken` must also count every clean name the file
+        // itself uses in the same place, so a cleaned name never takes one of them.
         std::string CleanImportedName(const std::string& kind, const std::string& name, bool allowAt,
                                       const std::function<bool(const std::string&)>& taken = nullptr) const;
         const std::vector<ImportedNameChange>& GetImportedNameChanges() const { return _importedNameChanges; }
-        void ClearImportedNameChanges() const { _importedNameChanges.clear(); }
+        void ClearImportRecord();
         // Empty when nothing was changed.
         std::string ImportedNameChangesMessage() const;
+        // Recorded while a model file is read: the name each of its models
+        // (including shadow and associated models) and submodels was given, and
+        // the groups the import made.
+        void NoteImportedModelName(const std::string& fileName, const std::string& name);
+        void NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names);
+        void NoteImportedGroup(const std::string& name);
+        // Points the imported models' references to each other (start channels,
+        // model chain, motion parent, shadow model, members of the groups the
+        // import made) at the names the models were given. finalNames maps a
+        // model's name in the file to its name in the show when the caller
+        // renamed it after it was read. Call once per imported file, after its
+        // models are in the show; it forgets that file's names (but not the
+        // changes ImportedNameChangesMessage lists). Returns the models changed.
+        std::vector<std::string> RemapImportedReferences(const std::map<std::string, std::string>& finalNames = {});
 
         std::map<std::string, Model *> GetModels() const { return models; }
 
@@ -231,6 +253,9 @@ class ModelManager : public ObjectManager
     mutable std::atomic<unsigned int> _modelGeneration{ 0 };
     mutable std::string lastGeneratedModelName = "";
     mutable std::vector<ImportedNameChange> _importedNameChanges;
+    std::map<std::string, std::string> _importedModelNames;
+    std::map<std::string, std::map<std::string, std::string>> _importedSubModelNames;
+    std::vector<std::string> _importedGroups;
     std::vector<Model*> _parkedModels;
     mutable std::mutex _parkedModelMutex;
     // Set by the destructor: nothing can be rendering any more, and the

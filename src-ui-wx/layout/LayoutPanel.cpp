@@ -6603,7 +6603,7 @@ void LayoutPanel::FinalizeModel()
         if (importingFile)
         {
             xlights->AddTraceMessage("LayoutPanel::FinalizeModel We were downloading or importing.");
-            xlights->AllModels.ClearImportedNameChanges();
+            xlights->AllModels.ClearImportRecord();
             bool cancelled = false;
             auto pos = _newModel->GetBaseObjectScreenLocation().GetWorldPosition();
             firstModelPos = pos;
@@ -6750,6 +6750,34 @@ void LayoutPanel::FinalizeModel()
 
         _newModel->SetLayoutGroup(currentLayoutGroup == "All Models" ? "Default" : currentLayoutGroup);
 
+        if (!additionalModelObjects.empty()) {
+            for (Model* extraModel : additionalModelObjects) {
+                if (extraModel == nullptr) continue;
+                std::string uniqueName = xlights->AllModels.GenerateModelName(extraModel->name);
+                extraModel->name = uniqueName;
+                glm::vec3 origPos = extraModel->GetBaseObjectScreenLocation().GetWorldPosition();
+                glm::vec3 newPos(firstModelPos.x + (origPos.x - multiModelAnchor.x),
+                                 firstModelPos.y + (origPos.y - multiModelAnchor.y),
+                                 firstModelPos.z + (origPos.z - multiModelAnchor.z));
+                extraModel->GetBaseObjectScreenLocation().SetWorldPosition(newPos);
+                extraModel->SetLayoutGroup(currentLayoutGroup == "All Models" ? "Default" : currentLayoutGroup);
+                xlights->AllModels.AddModel(extraModel);
+            }
+            xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
+        }
+
+        if (importingFile) {
+            // Every model of the first file is in the show now; point their
+            // references to each other at the names they were given.
+            std::map<std::string, std::string> renames;
+            for (const auto& [fileName, m] : modelsByFileName) {
+                renames[fileName] = m->GetName();
+            }
+            if (!xlights->AllModels.RemapImportedReferences(renames).empty()) {
+                xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
+            }
+        }
+
         // Process additional models from multi-select download
         if (!additionalModels.empty()) {
             // Space each model by the actual width of its left neighbour (in layout units)
@@ -6762,6 +6790,12 @@ void LayoutPanel::FinalizeModel()
             float currentX = firstModelPos.x + previousWidth + BATCH_PLACEMENT_PADDING;
 
             for (const auto& modelInfo : additionalModels) {
+                // Each file's models refer to each other only; whatever happens
+                // to this one, its names are applied and forgotten before the next.
+                struct RemapWhenDone {
+                    ModelManager& models;
+                    ~RemapWhenDone() { models.RemapImportedReferences(); }
+                } remapWhenDone{ xlights->AllModels };
                 std::string extraModelPath = modelInfo.modelFile;
                 if (extraModelPath.empty()) continue;
 
@@ -6815,30 +6849,9 @@ void LayoutPanel::FinalizeModel()
             xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
         }
 
-        if (!additionalModelObjects.empty()) {
-            for (Model* extraModel : additionalModelObjects) {
-                if (extraModel == nullptr) continue;
-                std::string uniqueName = xlights->AllModels.GenerateModelName(extraModel->name);
-                extraModel->name = uniqueName;
-                glm::vec3 origPos = extraModel->GetBaseObjectScreenLocation().GetWorldPosition();
-                glm::vec3 newPos(firstModelPos.x + (origPos.x - multiModelAnchor.x),
-                                 firstModelPos.y + (origPos.y - multiModelAnchor.y),
-                                 firstModelPos.z + (origPos.z - multiModelAnchor.z));
-                extraModel->GetBaseObjectScreenLocation().SetWorldPosition(newPos);
-                extraModel->SetLayoutGroup(currentLayoutGroup == "All Models" ? "Default" : currentLayoutGroup);
-                xlights->AllModels.AddModel(extraModel);
-            }
-            std::map<std::string, std::string> renames;
-            for (const auto& [fileName, m] : modelsByFileName) {
-                renames[fileName] = m->GetName();
-            }
-            xlights->AllModels.RemapMotionParents(renames);
-            xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
-        }
-
         if (importingFile) {
             const std::string renamed = xlights->AllModels.ImportedNameChangesMessage();
-            xlights->AllModels.ClearImportedNameChanges();
+            xlights->AllModels.ClearImportRecord();
             if (!renamed.empty()) {
                 if (auto* ui = xlights->GetUICallbacks()) {
                     ui->ShowMessage(renamed, "Names Changed");

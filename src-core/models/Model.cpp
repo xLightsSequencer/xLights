@@ -699,15 +699,6 @@ std::string Model::SerialiseState() const
     return res;
 }
 
-void Model::AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask)
-{
-    std::string grpModels = n.attribute("models").as_string("");
-    if (grpModels.empty())
-        return;
-
-    const_cast<ModelManager&>(modelManager).AddModelGroups(n, name, merge, ask);
-}
-
 void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const std::string& layoutGroup) {
 
     int x = GetHcenterPos();

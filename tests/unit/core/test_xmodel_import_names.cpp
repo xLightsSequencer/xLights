@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,8 @@
 #include "models/ModelGroup.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
+#include "render/HeadlessRenderContext.h"
+#include "render/UICallbacks.h"
 
 namespace {
 
@@ -36,6 +39,70 @@ struct ImportFixture {
 bool Has(const std::vector<std::string>& v, const std::string& s) {
     return std::find(v.begin(), v.end(), s) != v.end();
 }
+
+std::vector<std::string> Members(ModelManager& mm, const std::string& group) {
+    auto* g = dynamic_cast<ModelGroup*>(mm.GetModel(group));
+    REQUIRE(g != nullptr);
+    return std::vector<std::string>(g->ModelNames().begin(), g->ModelNames().end());
+}
+
+std::vector<std::string> SubModelNames(Model* m) {
+    std::vector<std::string> names;
+    for (int i = 0; i < m->GetNumSubModels(); ++i) names.push_back(m->GetSubModel(i)->GetName());
+    return names;
+}
+
+// Answers the import's questions: every group in the file, and `yes` to
+// adding the model to groups the layout already has.
+class AnsweringUi : public UICallbacks {
+public:
+    bool yes = true;
+    void ShowMessage(const std::string&, const std::string&) const override {}
+    bool PromptYesNo(const std::string&, const std::string&) const override { return yes; }
+    std::string PromptForDirectory(const std::string&, const std::string&) const override { return ""; }
+    std::string PromptForFile(const std::string&, const std::string&, const std::string&) const override { return ""; }
+    long PromptForNumber(const std::string&, const std::string&, long d, long, long) const override { return d; }
+    std::string PromptForText(const std::string&, const std::string&, const std::string& d) const override { return d; }
+    std::vector<std::string> ChooseFromList(const std::string&, const std::vector<std::string>& options) const override { return options; }
+    ProgressToken BeginProgress(const std::string&, int) override { return 1; }
+    void UpdateProgress(ProgressToken, int, const std::string&) override {}
+    void EndProgress(ProgressToken) override {}
+};
+
+// A show with a layout already in it, imported into the way the layout does.
+struct ShowWithUi : public HeadlessRenderContext {
+    AnsweringUi ui;
+    pugi::xml_document doc;
+
+    UICallbacks* GetUICallbacks() override { return &ui; }
+
+    // Loaded as a layout load does, names kept as they are.
+    Model* Existing(const std::string& xml) {
+        pugi::xml_document d;
+        REQUIRE(d.load_string(xml.c_str()));
+        Model* m = AllModels.createAndAddModel(d.first_child(), 1000, 1000);
+        REQUIRE(m != nullptr);
+        return m;
+    }
+    Model* Import(const std::string& xml) {
+        REQUIRE(doc.load_string(xml.c_str()));
+        Model* base = AllModels.CreateDefaultModel("Custom", "1");
+        REQUIRE(base != nullptr);
+        bool cancelled = false;
+        Model* m = base->CreateDefaultModelFromSavedModelNode(base, doc.document_element(), AllModels, cancelled);
+        REQUIRE_FALSE(cancelled);
+        REQUIRE(m != nullptr);
+        AllModels.AddModel(m);
+        AllModels.RemapImportedReferences();
+        return m;
+    }
+};
+
+// The spinner an earlier import (before names were cleaned) left in the layout.
+const char* kOldSpinner = R"(<model name="OldSpinner" DisplayAs="Single Line" NumStrings="1" NodesPerString="3" StartChannel="1">
+        <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
+        <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="2"/>
+    </model>)";
 
 } // namespace
 
@@ -104,7 +171,7 @@ TEST_CASE("Names already in a layout are kept as they are", "[import][names]") {
 
 TEST_CASE("The import lists every name it changed", "[import][names]") {
     ImportFixture f;
-    f.mm.ClearImportedNameChanges();
+    f.mm.ClearImportRecord();
     f.Import(R"(<custommodel name="Arch/Left" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
         <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="1"/>
         <subModel name=" Spoke 5 " layout="horizontal" type="ranges" line0="2"/>
@@ -127,13 +194,13 @@ TEST_CASE("The import lists every name it changed", "[import][names]") {
     CHECK(msg.find("Model 'Arch/Left' is now 'ArchLeft'") != std::string::npos);
     CHECK(msg.find("Submodel 'Spoke/4' is now 'Spoke4'") != std::string::npos);
 
-    f.mm.ClearImportedNameChanges();
+    f.mm.ClearImportRecord();
     CHECK(f.mm.ImportedNameChangesMessage().empty());
 }
 
 TEST_CASE("A model file with clean names changes nothing", "[import][names]") {
     ImportFixture f;
-    f.mm.ClearImportedNameChanges();
+    f.mm.ClearImportRecord();
     Model* m = f.Import(R"(<custommodel name="Spinner" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
         <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
         <faceInfo Name="Mouth" Type="NodeRange" Mouth-O="1"/>
@@ -146,7 +213,7 @@ TEST_CASE("A model file with clean names changes nothing", "[import][names]") {
 
 TEST_CASE("Cleaned names that clash get a number", "[import][names]") {
     ImportFixture f;
-    f.mm.ClearImportedNameChanges();
+    f.mm.ClearImportRecord();
     Model* m = f.Import(R"(<custommodel name="Spinner" CustomWidth="3" CustomHeight="1" CustomModel="1,2,3">
         <subModel name="Spoke4" layout="horizontal" type="ranges" line0="1"/>
         <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="2"/>
@@ -155,7 +222,141 @@ TEST_CASE("Cleaned names that clash get a number", "[import][names]") {
         <subModel name="///" layout="horizontal" type="ranges" line0="3"/>
     </custommodel>)");
     REQUIRE(m->GetNumSubModels() == 5);
-    std::vector<std::string> names;
-    for (int i = 0; i < m->GetNumSubModels(); ++i) names.push_back(m->GetSubModel(i)->GetName());
-    CHECK(names == std::vector<std::string>{ "Spoke4", "Spoke4-2", "Arm1", "Arm1-2", "Submodel" });
+    // a name the file already has clean keeps it, whichever comes first
+    CHECK(SubModelNames(m) == std::vector<std::string>{ "Spoke4", "Spoke4-2", "Arm1-2", "Arm1", "Submodel" });
+}
+
+TEST_CASE("Groups in an imported file point at the submodels they named, even when cleaned names clash", "[import][names]") {
+    ImportFixture f;
+    Model* m = f.Import(R"(<custommodel name="Spinner" CustomWidth="4" CustomHeight="1" CustomModel="1,2,3,4">
+        <subModel name="Spoke4" layout="horizontal" type="ranges" line0="1"/>
+        <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="2"/>
+        <subModel name="Arm/1" layout="horizontal" type="ranges" line0="3"/>
+        <subModel name="Arm1" layout="horizontal" type="ranges" line0="4"/>
+        <modelGroup name="Dirty" models="EXPORTEDMODEL/Spoke/4,EXPORTEDMODEL/Arm/1" layout="minimalGrid" GridSize="400"/>
+        <modelGroup name="Clean" models="EXPORTEDMODEL/Spoke4,EXPORTEDMODEL/Arm1" layout="minimalGrid" GridSize="400"/>
+    </custommodel>)");
+    REQUIRE(SubModelNames(m) == std::vector<std::string>{ "Spoke4", "Spoke4-2", "Arm1-2", "Arm1" });
+    CHECK(Members(f.mm, "Dirty") == std::vector<std::string>{ "Spinner/Spoke4-2", "Spinner/Arm1-2" });
+    CHECK(Members(f.mm, "Clean") == std::vector<std::string>{ "Spinner/Spoke4", "Spinner/Arm1" });
+}
+
+TEST_CASE("Merging into a layout's group adds the imported model's renamed submodels", "[import][names]") {
+    ShowWithUi show;
+    show.Existing(kOldSpinner);
+    show.Existing(R"(<modelGroup name="Spokes" models="OldSpinner/Spoke 1,OldSpinner/Spoke/4" layout="minimalGrid" GridSize="400"/>)");
+    show.Import(R"(<custommodel name="NewSpinner" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+        <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
+        <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="2"/>
+        <modelGroup name="Spokes" models="EXPORTEDMODEL/Spoke 1,EXPORTEDMODEL/Spoke/4" layout="minimalGrid" GridSize="400"/>
+    </custommodel>)");
+    CHECK(Members(show.AllModels, "Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", "OldSpinner/Spoke/4",
+                                                                        "NewSpinner/Spoke 1", "NewSpinner/Spoke4" });
+}
+
+TEST_CASE("A layout's group whose name has characters a new name can't have still takes the import", "[import][names]") {
+    ShowWithUi show;
+    show.Existing(kOldSpinner);
+    show.Existing(R"(<modelGroup name="All: Spokes" models="OldSpinner/Spoke 1" layout="minimalGrid" GridSize="400"/>)");
+    show.Import(R"(<custommodel name="NewSpinner" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+        <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
+        <modelGroup name="All: Spokes" models="EXPORTEDMODEL/Spoke 1" layout="minimalGrid" GridSize="400"/>
+    </custommodel>)");
+    CHECK(Members(show.AllModels, "All: Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", "NewSpinner/Spoke 1" });
+    CHECK(show.AllModels.GetModel("All Spokes") == nullptr);
+
+    // a layout group under the cleaned name takes it too
+    show.Existing(R"(<modelGroup name="Arms" models="OldSpinner/Spoke 1" layout="minimalGrid" GridSize="400"/>)");
+    show.Import(R"(<custommodel name="ThirdSpinner" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+        <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
+        <modelGroup name="Arms:" models="EXPORTEDMODEL/Spoke 1" layout="minimalGrid" GridSize="400"/>
+    </custommodel>)");
+    CHECK(Members(show.AllModels, "Arms") == std::vector<std::string>{ "OldSpinner/Spoke 1", "ThirdSpinner/Spoke 1" });
+
+    // declining to add it makes a new group, under a name a group can have
+    show.ui.yes = false;
+    show.Import(R"(<custommodel name="FourthSpinner" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+        <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
+        <modelGroup name="All: Spokes" models="EXPORTEDMODEL/Spoke 1" layout="minimalGrid" GridSize="400"/>
+    </custommodel>)");
+    CHECK(Members(show.AllModels, "All Spokes") == std::vector<std::string>{ "FourthSpinner/Spoke 1" });
+}
+
+TEST_CASE("Models in one file keep pointing at each other when their names are cleaned", "[import][names]") {
+    OutputManager om;
+    ModelManager mm{ &om };
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(R"(<models>
+        <model name="Arch/Left" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+            <modelGroup name="Arches" models="EXPORTEDMODEL,Arch/Right,Arch/Right/Top/1,Shadow/Left" layout="minimalGrid" GridSize="400"/>
+            <shadowmodels>
+                <model name="Shadow/Left" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1" ShadowModelFor="Arch/Left"/>
+            </shadowmodels>
+        </model>
+        <model name="Arch/Right" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel=">Arch/Left:1" MotionParent="Arch/Left">
+            <subModel name="Top/1" layout="horizontal" type="ranges" line0="1"/>
+        </model>
+    </models>)"));
+
+    // what the layout does with a file of several models: each one is read,
+    // added under the name it was given, then the references are remapped
+    mm.ClearImportRecord();
+    bool cancelled = false;
+    Model* base = mm.CreateDefaultModel("Custom", "1");
+    Model* left = base->CreateDefaultModelFromSavedModelNode(base, doc.document_element(), mm, cancelled);
+    REQUIRE(left != nullptr);
+    mm.AddModel(left);
+    base = mm.CreateDefaultModel("Custom", "1");
+    Model* right = base->CreateDefaultModelFromSavedModelNode(base, doc.document_element().first_child().next_sibling(), mm, cancelled);
+    REQUIRE(right != nullptr);
+    REQUIRE_FALSE(cancelled);
+    mm.AddModel(right);
+    mm.RemapImportedReferences({ { "Arch/Left", left->GetName() }, { "Arch/Right", right->GetName() } });
+    mm.RecalcStartChannels();
+
+    REQUIRE(left->GetName() == "ArchLeft");
+    REQUIRE(right->GetName() == "ArchRight");
+    CHECK(right->GetModelStartChannel() == ">ArchLeft:1");
+    CHECK(right->GetFirstChannel() == left->GetLastChannel() + 1);
+    CHECK(right->GetMotionParent() == "ArchLeft");
+    Model* shadow = mm.GetModel("ShadowLeft");
+    REQUIRE(shadow != nullptr);
+    CHECK(shadow->GetShadowModelFor() == "ArchLeft");
+    CHECK(Members(mm, "Arches") == std::vector<std::string>{ "ArchLeft", "ArchRight", "ArchRight/Top1", "ShadowLeft" });
+}
+
+TEST_CASE("Repeated face and state definitions in an imported file are merged", "[import][names]") {
+    ImportFixture f;
+    f.mm.ClearImportRecord();
+    Model* m = f.Import(R"(<custommodel name="Singer" CustomWidth="3" CustomHeight="1" CustomModel="1,2,3">
+        <faceInfo Name="Mouth" Type="NodeRange" Mouth-AI="1"/>
+        <faceInfo Name="Mouth" Type="NodeRange" Eyes-Open="2"/>
+        <faceInfo Name="Mouth/O" Type="NodeRange" Mouth-O="1"/>
+        <faceInfo Name="Mouth/O" Type="NodeRange" Eyes-Closed="2"/>
+        <faceInfo Name="MouthO" Type="NodeRange" Mouth-E="3"/>
+        <stateInfo Name="On/Off" Type="NodeRange" s1="1" s1-Name="A"/>
+        <stateInfo Name="On/Off" Type="NodeRange" s2="2" s2-Name="B"/>
+    </custommodel>)");
+    const auto& faces = m->GetFaceInfo();
+    REQUIRE(faces.size() == 3);
+    REQUIRE(faces.count("Mouth") == 1);
+    CHECK(faces.at("Mouth").count("Mouth-AI") == 1);
+    CHECK(faces.at("Mouth").count("Eyes-Open") == 1);
+    // the file's own clean name keeps it; the different name that cleans the same gets a number
+    REQUIRE(faces.count("MouthO") == 1);
+    CHECK(faces.at("MouthO").count("Mouth-E") == 1);
+    CHECK(faces.at("MouthO").count("Mouth-O") == 0);
+    REQUIRE(faces.count("MouthO-2") == 1);
+    CHECK(faces.at("MouthO-2").count("Mouth-O") == 1);
+    CHECK(faces.at("MouthO-2").count("Eyes-Closed") == 1);
+
+    const auto& states = m->GetStateInfo();
+    REQUIRE(states.size() == 1);
+    REQUIRE(states.count("OnOff") == 1);
+    CHECK(states.at("OnOff").count("s001") == 1);
+    CHECK(states.at("OnOff").count("s002") == 1);
+
+    std::vector<std::string> seen;
+    for (const auto& c : f.mm.GetImportedNameChanges()) seen.push_back(c.kind + ":" + c.from + ">" + c.to);
+    CHECK(seen == std::vector<std::string>{ "Face:Mouth/O>MouthO-2", "State:On/Off>OnOff" });
 }

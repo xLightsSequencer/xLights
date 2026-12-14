@@ -164,7 +164,6 @@ public:
     static void WriteFaceInfo(pugi::xml_node fiNode, const FaceStateData& faceInfo);
     std::string SerialiseFace() const;
     std::string SerialiseState() const;
-    void AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask);
     void ImportExtraModels(pugi::xml_node n, ModelManager& modelManager, const std::string& layoutGroup);
 
     void UpdateFaceInfoNodes();

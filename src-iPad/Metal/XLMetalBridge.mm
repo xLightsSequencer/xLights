@@ -2898,7 +2898,7 @@ public:
     if (!_preview || !doc || !path || path.length == 0) return nil;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return nil;
-    rctx->GetModelManager().ClearImportedNameChanges();
+    rctx->GetModelManager().ClearImportRecord();
 
     const bool isGdtf = [[path.pathExtension lowercaseString] isEqualToString:@"gdtf"];
 
@@ -3037,11 +3037,12 @@ public:
     // anchor; here the primary is the anchor since we already pinned
     // it to the touch point above. The primary occupies index 0;
     // siblings follow it in document order.
+    // The name each model of the file was given, by its name in the file.
+    std::map<std::string, std::string> renames;
     if (std::string_view(root.name()) == "models") {
         pugi::xml_node primaryNode = root.first_child();
         while (primaryNode && primaryNode.type() != pugi::node_element)
             primaryNode = primaryNode.next_sibling();
-        std::map<std::string, std::string> renames;
         if (primaryNode) {
             renames[primaryNode.attribute("name").as_string()] = imported->GetName();
         }
@@ -3090,15 +3091,19 @@ public:
             rctx->MarkLayoutModelDirty(extra->GetName());
             [names addObject:[NSString stringWithUTF8String:extra->GetName().c_str()]];
         }
-        rctx->GetModelManager().RemapMotionParents(renames);
         for (const auto& [from, to] : renames) {
             rctx->MarkLayoutModelDirty(to);
         }
     }
+    // Start channels, motion parents, shadow models and the members of the
+    // groups the import made follow the names the models were given.
+    for (const auto& changed : rctx->GetModelManager().RemapImportedReferences(renames)) {
+        rctx->MarkLayoutModelDirty(changed);
+    }
 
     rctx->GetModelManager().RecalcStartChannels();
     const std::string renamed = rctx->GetModelManager().ImportedNameChangesMessage();
-    rctx->GetModelManager().ClearImportedNameChanges();
+    rctx->GetModelManager().ClearImportRecord();
     if (!renamed.empty()) {
         _lastImportNameChangesMessage = [NSString stringWithUTF8String:renamed.c_str()];
     }
