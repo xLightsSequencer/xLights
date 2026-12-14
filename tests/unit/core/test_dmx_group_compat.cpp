@@ -284,3 +284,36 @@ TEST_CASE("Head-slot models keep their own channels under a transparent group ef
     REQUIRE(r.rendered);
     CHECK(Channels(r, 0, 4) == std::vector<int>{ 10, 20, 30, 40 });
 }
+
+TEST_CASE("A head-slot group effect over all-zero data blends the same on every frame", "[dmx][group][render]") {
+    // A render into fresh data loads the all-zero model-blending input on the
+    // first frame only and keeps it; every frame must still blend channel by
+    // channel, so a steady effect gives the first frame's values throughout.
+    for (const auto& f : kSlotFixtures) {
+        INFO(f.name);
+        for (const char* mix : { "", "T_SLIDER_EffectLayerMix=50" }) {
+            INFO("mix '" << mix << "'");
+            renderhelp::ShowSpec s;
+            s.durationMs = 1500;
+            s.models = f.xml;
+            s.groups = R"(<modelGroup name="G" models="X" layout="minimalGrid" GridSize="400"/>)";
+            s.modelElements = { "G" };
+            s.effects = { renderhelp::Eff("G", 0, "On", 0, 1000, renderhelp::Pal("#C08040"), mix) };
+            auto r = renderhelp::Render(s);
+            REQUIRE(r.rendered);
+            std::vector<int> first;
+            for (int c = f.start; c < f.start + f.count; ++c) {
+                first.push_back(r.at(0, c));
+            }
+            CHECK(first != std::vector<int>(f.count, 0));
+            for (unsigned int frame = 1; frame < 20; ++frame) {
+                INFO("frame " << frame);
+                std::vector<int> v;
+                for (int c = f.start; c < f.start + f.count; ++c) {
+                    v.push_back(r.at(frame, c));
+                }
+                CHECK(v == first);
+            }
+        }
+    }
+}

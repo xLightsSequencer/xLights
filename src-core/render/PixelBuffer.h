@@ -293,6 +293,11 @@ private:
         bool isMasked(int x, int y);
 
         void clear();
+        // True only while the layer's pixels (and per-model buffers) are known
+        // to be all zero: set by the render loop after it clears a layer that
+        // then gets no effect, reset whenever the layer is (re)initialised or
+        // could be written. Lets an idle layer skip its per-frame clear.
+        bool knownClear = false;
 
         float outputHueAdjust = 0.0f;
         float outputSaturationAdjust = 0.0f;
@@ -432,6 +437,11 @@ public:
     // See EffectRenderCache::ReleaseWhenIdle; covers the layer's per-model buffers too.
     void ReleaseIdleLayerResources(int layer, int keepEffectId);
     void Clear(int which);
+    bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->knownClear; }
+    void SetLayerKnownClear(int layer, bool v) { if (layer >= 0 && layer < (int)layers.size()) layers[layer]->knownClear = v; }
+    // For a kept SetColors preload: marks the layer as holding channel values
+    // again, as SetColors does, for the next CalcOutput.
+    void SetChannelDataLayer(int layer) { channelDataLayer = layer; }
 
     void SetLayerSettings(int layer, const SettingsMap& settings, bool layerEnabled);
     bool IsRenderingDisabled(int layer) const;

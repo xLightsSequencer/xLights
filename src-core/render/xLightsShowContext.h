@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <utility>
 #include "render/RenderContext.h"
 #include "outputs/OutputManager.h"
 #include "models/OutputModelManager.h"
@@ -121,6 +122,7 @@ public:
 
     // The render engine's output buffer (frames × channels).
     SequenceData _seqData;
+    bool _seqDataFresh = false;
 
     // 3D viewpoints/cameras (loaded from the show's <Viewpoints>), used by
     // "Per Preview" 3D effect rendering via GetNamedCamera3D.
@@ -312,6 +314,14 @@ public:
     // render job holds raw pointers into, so this drains the render first; when
     // the abort times out it leaves _seqData untouched and returns false.
     bool ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime);
+
+    // True from ReinitSeqData until the caller takes it: _seqData was just
+    // allocated (all zeros) and nothing has written it yet. A caller that
+    // renders into it right away can tell the RenderEngine so
+    // (SetNextRenderDataIsZero). Taking it clears it.
+    bool TakeSeqDataFresh() {
+        return std::exchange(_seqDataFresh, false);
+    }
 
     // The only safe way to read the render progress list from a thread that is
     // not the one driving the render. IsRenderDone() erases completed entries
