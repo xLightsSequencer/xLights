@@ -1492,8 +1492,7 @@ public:
                             }
                         }
                         if (doBlendLayer && CanOutputFrame(frame)) {
-                            { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-                              buffer->SetColors(numLayers, &((*seqData)[frame][0]), seqData->NumChannels()); }
+                            LoadSeqData(buffer, numLayers, frame);
                             vl[numLayers] = true;
                             blend = false;
                         }
@@ -1638,8 +1637,7 @@ public:
                 }
             }
             if (blend) {
-                { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-                  buffer->SetColors(effectiveNumLayers, &((*seqData)[frame][0]), seqData->NumChannels()); }
+                LoadSeqData(buffer, effectiveNumLayers, frame);
                 info.validLayers[effectiveNumLayers] = true;
             }
             if (xldbgEffSumMatch(el->GetFullName()) && blend) {
@@ -1808,6 +1806,19 @@ public:
             ++profile.suspends;
         }
         return true;
+    }
+
+    // Loads the frame's sequence data into `layer`. The counts go where the
+    // time does, so frames a parallel window renders on pool workers count too.
+    void LoadSeqData(PixelBufferClass* buffer, int layer, int frame) {
+        StageTimer st(profRender ? &profile.setColorsNs : nullptr);
+        const bool skipped = buffer->SetColors(layer, &((*seqData)[frame][0]), seqData->NumChannels());
+        if (profRender) {
+            profile.setColorsCalls++;
+            if (skipped) {
+                profile.setColorsZeroSkips++;
+            }
+        }
     }
 
     // Slice-profile segment control (XL_RENDER_PROFILE).  Begin/End must only
@@ -3098,8 +3109,7 @@ public:
         }
         //copy to output
         std::vector<bool> valid(2, true);
-        { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-          buffer->SetColors(1, &((*seqData)[frame][0]), seqData->NumChannels()); }
+        LoadSeqData(buffer, 1, frame);
         { StageTimer st(profRender ? &profile.blendNs : nullptr);
           buffer->CalcOutput(frame, valid); }
         { StageTimer st(profRender ? &profile.getColorsNs : nullptr);

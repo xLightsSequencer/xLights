@@ -1176,8 +1176,74 @@ TEST_CASE("SetColors reloads zeros when a model's dimming curve now maps black d
     pb->SetColors(2, fx.zero.data(), fx.numChannels);
     CHECK(ZeroSkips() == before);
     CHECK((StateOf(*pb, 2) == fx.FreshLoad("C", 2, fx.zero, fx.numChannels)));
-    // The full load recorded the new curve, so the next zero load skips again.
-    CHECK(pb->IsLayerZeroLoaded(2));
+    // The full load recorded the new curve, so the next zero load skips again
+    // and keeps the grey that curve gives black.
+    REQUIRE(pb->IsLayerZeroLoaded(2));
+    const LayerState grey = StateOf(*pb, 2);
+    pb->SetColors(2, fx.zero.data(), fx.numChannels);
+    CHECK(ZeroSkips() == before + 1);
+    CHECK((StateOf(*pb, 2) == grey));
+
+    // And back: a curve that keeps black black must not keep that grey.
+    c.SetDimmingInfo({ { "all", { { "gamma", "2.2" }, { "brightness", "0" } } } });
+    pb->SetColors(2, fx.zero.data(), fx.numChannels);
+    CHECK(ZeroSkips() == before + 1);
+    CHECK((StateOf(*pb, 2) == fx.FreshLoad("C", 2, fx.zero, fx.numChannels)));
+    CHECK_FALSE((StateOf(*pb, 2) == grey));
+}
+
+TEST_CASE("SetColors checks every channel of a submodel whose nodes run high to low", "[render2][engine][zeroload]") {
+    // Descending nodes grow one channel range downward; a lit byte anywhere in
+    // it must still force a full load.
+    ShowSpec s;
+    s.models = R"(<model name="R" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="16" StringType="RGB Nodes">)"
+               R"(<subModel name="down" layout="horizontal" type="ranges" bufferstyle="Default" line0="16-1"/>)"
+               R"(<subModel name="halves" layout="horizontal" type="ranges" bufferstyle="Default" line0="8-1,16-9"/>)"
+               R"(<subModel name="gap" layout="horizontal" type="ranges" bufferstyle="Default" line0="16-12,4-1"/></model>)";
+    s.modelElements = { "R" };
+    s.effects.push_back(Eff("R", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned n = show.ctx->_seqData.NumChannels();
+    REQUIRE(n >= 48);
+    Model* r = show.ctx->GetModel("R");
+    REQUIRE(r != nullptr);
+    const std::vector<uint8_t> zero(n + 16, 0);
+    const std::vector<std::pair<std::string, std::vector<unsigned>>> cases = {
+        { "down", { 0, 1, 23, 24, 46, 47 } },
+        { "halves", { 0, 23, 24, 47 } },
+        { "gap", { 0, 11, 33, 47 } },
+    };
+    for (const auto& [name, channels] : cases) {
+        Model* sub = r->GetSubModel(name);
+        REQUIRE(sub != nullptr);
+        for (unsigned ch : channels) {
+            INFO(name << " channel " << ch);
+            auto pb = std::make_unique<PixelBufferClass>(show.ctx.get());
+            pb->InitBuffer(*sub, 2, show.ctx->_seqData.FrameTime());
+            pb->SetColors(2, zero.data(), n);
+            REQUIRE(pb->IsLayerZeroLoaded(2));
+            const uint64_t before = ZeroSkips();
+            pb->SetColors(2, zero.data(), n);
+            CHECK(ZeroSkips() == before + 1);
+
+            std::vector<uint8_t> data = zero;
+            data[ch] = 0x80;
+            pb->SetColors(2, data.data(), n);
+            CHECK(ZeroSkips() == before + 1);
+            CHECK_FALSE(pb->IsLayerZeroLoaded(2));
+        }
+    }
+    // Channels 13-33 (nodes 5-11) belong to none of "gap"'s nodes.
+    auto pb = std::make_unique<PixelBufferClass>(show.ctx.get());
+    pb->InitBuffer(*r->GetSubModel("gap"), 2, show.ctx->_seqData.FrameTime());
+    pb->SetColors(2, zero.data(), n);
+    REQUIRE(pb->IsLayerZeroLoaded(2));
+    std::vector<uint8_t> data = zero;
+    data[12] = data[20] = data[32] = 0xFF;
+    const uint64_t before = ZeroSkips();
+    pb->SetColors(2, data.data(), n);
+    CHECK(ZeroSkips() == before + 1);
 }
 
 TEST_CASE("Every write to a layer drops its zero-load mark", "[render2][engine][zeroload]") {
@@ -1281,6 +1347,33 @@ TEST_CASE("A zero load and a known-clear mark exclude each other", "[render2][en
     CHECK_FALSE(pb->IsLayerZeroLoaded(1));
 }
 
+TEST_CASE("A variable sub-buffer whose rect has not moved keeps the layer's marks", "[render2][engine][zeroload]") {
+    // Only a rebuild writes the layer. A frame-parallel clone keeps an ended
+    // effect's sub-buffer on its idle layer, so this runs there every frame;
+    // dropping the mark would clear that layer every frame again.
+    ZeroLoadFixture fx;
+    SettingsMap sm;
+    sm["CUSTOM_SubBuffer"] = "0x0xActive=TRUE|Id=ID_VALUECURVE_SubBuffer|Type=Flat|Min=1.00|Max=200.00|P1=50.00|RV=TRUE|x100";
+    auto pb = fx.Buffer("M");
+    pb->SetLayerSettings(1, sm, true);
+    pb->SetTimes(1, 0, 1000);
+    REQUIRE(pb->IsVariableSubBuffer(1));
+    pb->PrepareVariableSubBuffer(5, 1); // builds the rect
+
+    pb->Clear(1);
+    pb->SetLayerKnownClear(1, true);
+    pb->PrepareVariableSubBuffer(6, 1);
+    CHECK(pb->IsLayerKnownClear(1));
+
+    pb->SetColors(1, fx.zero.data(), fx.numChannels);
+    REQUIRE(pb->IsLayerZeroLoaded(1));
+    pb->PrepareVariableSubBuffer(7, 1);
+    CHECK(pb->IsLayerZeroLoaded(1));
+    const uint64_t before = ZeroSkips();
+    pb->SetColors(1, fx.zero.data(), fx.numChannels);
+    CHECK(ZeroSkips() == before + 1);
+}
+
 namespace {
 
 // Renders [start, end] with the engine's own Render and waits for the job.
@@ -1320,7 +1413,46 @@ void Prefill(Show& show, unsigned channels, const std::function<bool(unsigned)>&
 // existing data that is zero except on `lit` frames. Each output frame must
 // match a job that rendered only that frame: a fresh buffer, so its load is
 // never skipped. The skip counter must move (the zero frames repeat).
-void CheckBlendOverExistingData(const std::string& models, unsigned channels, int durationMs, const std::function<bool(unsigned)>& lit) {
+// Every GPU stage stays on the CPU; records each PixelBufferClass that blends,
+// so a test can tell frames rendered on frame-parallel clones from serial ones.
+class BlendingBuffersGPU : public GPURenderUtils {
+public:
+    size_t Buffers() {
+        std::unique_lock<std::mutex> l(lock);
+        return buffers.size();
+    }
+    void Reset() {
+        std::unique_lock<std::mutex> l(lock);
+        buffers.clear();
+    }
+
+protected:
+    bool enabled() override { return true; }
+    void enable(bool) override {}
+    void doCleanUp(PixelBufferClass*) override {}
+    void doCleanUp(RenderBuffer*) override {}
+    void doSetupRenderBuffer(PixelBufferClass*, RenderBuffer*, int) override {}
+    void doCommitRenderBuffer(RenderBuffer*) override {}
+    void doWaitForRenderCompletion(RenderBuffer*) override {}
+    bool doBlur(RenderBuffer*, int) override { return false; }
+    bool doRotoZoom(RenderBuffer*, RotoZoomSettings&) override { return false; }
+    bool doTransitions(PixelBufferClass*, int, RenderBuffer*) override { return false; }
+    bool doBlendLayers(PixelBufferClass* pb, int, const std::vector<bool>&, int, bool) override {
+        std::unique_lock<std::mutex> l(lock);
+        buffers.insert(pb);
+        return false;
+    }
+    void setPrioritizeGraphics(bool) override {}
+
+private:
+    std::mutex lock;
+    std::set<const PixelBufferClass*> buffers;
+};
+
+void CheckBlendOverExistingData(const std::string& models, unsigned channels, int durationMs, const std::function<bool(unsigned)>& lit,
+                                bool expectClones = false) {
+    RestoreGPU restore;
+    BlendingBuffersGPU gpu;
     ShowSpec s;
     s.models = models;
     s.durationMs = durationMs;
@@ -1347,8 +1479,12 @@ void CheckBlendOverExistingData(const std::string& models, unsigned channels, in
 
     Prefill(show, channels, lit);
     const uint64_t before = ZeroSkips();
+    gpu.Reset();
     RenderRange(show, 0, (int)frames - 1, false);
     CHECK(ZeroSkips() > before);
+    INFO("blending buffers " << gpu.Buffers());
+    // One buffer for the row; more means frames ran on frame-parallel clones.
+    CHECK((gpu.Buffers() > 1) == expectClones);
     for (unsigned f = 0; f < frames; ++f) {
         INFO("frame " << f);
         CHECK((FrameBytes(show, f, channels) == (lit(f) ? overData : overZero)));
@@ -1365,7 +1501,7 @@ TEST_CASE("Model blending loads existing data on every frame it is not zero in p
     // 64x64 is over the frame-parallel model floor, so the frames spread over
     // clone buffers; the zero run at the end is longer than the clone count.
     CheckBlendOverExistingData(Matrix("M", 1, 64, 64), 64 * 64 * 3, 3000,
-                               [](unsigned f) { return (f >= 3 && f <= 4) || (f >= 10 && f <= 14); });
+                               [](unsigned f) { return (f >= 3 && f <= 4) || (f >= 10 && f <= 14); }, true);
 }
 
 TEST_CASE("Model blending loads an upstream row's output on the frames it writes", "[render2][engine][zeroload]") {
