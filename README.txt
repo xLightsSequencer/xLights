@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -enh (ryanbuzzanca)          Faster rendering of models with model blending on, mostly large matrices under a
+                                 group that writes them first
     -bug (dkulp)                 A transition such as Fold or Swap on a submodel's bottom layer could show the model
                                  below as it was a frame earlier, and render differently each time with the GPU on
     -bug (dkulp)                 A submodel canvas effect that starts from Blend could hide a layer of a Duplicate

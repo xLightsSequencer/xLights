@@ -1,7 +1,6 @@
 // PixelBufferClass::SetColors loads a frame's channels into a layer (model
 // blending's data layer). These compare it, pixel for pixel and node for node,
-// with the node-by-node load it replaced, reimplemented here from the public
-// node API.
+// with a node-by-node reference load built here from the public node API.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -148,7 +147,9 @@ void CheckSame(PixelBufferClass& got, PixelBufferClass& want, int layer) {
 ShowSpec MixedShow() {
     ShowSpec s;
     // 0-based channels: M 0-179, GRB 180-239, BGR 240-299, W 300-339,
-    // R 340-349, Two 350-379, Curve 380-439, LB 440-447.
+    // R 340-349, Two 350-379, Curve 380-439, LB 440-447, BRG 448-507,
+    // GBR 508-957. BRG and GBR rotate the channels, so unlike GRB and BGR
+    // reading them in the wrong direction gives different colours.
     s.models = Matrix("M", 1, 6, 10) +
                LineWith("GRB", 181, 20, "GRB Nodes", "") +
                LineWith("BGR", 241, 20, "BGR Nodes", "") +
@@ -157,13 +158,16 @@ ShowSpec MixedShow() {
                LineWith("Two", 351, 10, "RGB Nodes", "", "LightsPerNode=\"2\"") +
                LineWith("Curve", 381, 20, "RGB Nodes", R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)") +
                "<model name=\"LB\" DisplayAs=\"DmxLightBar\" StartChannel=\"441\" StringType=\"Single Color White\" LightBarColumns=\"2\" "
-               "LightBarCellChannels=\"RGB\" LightBarChannelsBefore=\"DS\"/>";
+               "LightBarCellChannels=\"RGB\" LightBarChannelsBefore=\"DS\"/>" +
+               LineWith("BRG", 449, 20, "BRG Nodes", "") +
+               LineWith("GBR", 509, 150, "GBR Nodes", "");
     // Inner and Nested both hold M, so Nested has two nodes on each of M's channels.
     s.groups = R"(<modelGroup name="Mix" models="M,GRB,W,R,Two,BGR,LB"/>)"
                R"(<modelGroup name="Inner" models="M,GRB"/>)"
                R"(<modelGroup name="Nested" models="Inner,M,BGR"/>)"
-               R"(<modelGroup name="Curved" models="GRB,Curve"/>)";
-    s.modelElements = { "M", "GRB", "BGR", "W", "R", "Two", "Curve", "LB" };
+               R"(<modelGroup name="Curved" models="GRB,Curve"/>)"
+               R"(<modelGroup name="Rotated" models="GBR,M,BRG"/>)";
+    s.modelElements = { "M", "GRB", "BGR", "W", "R", "Two", "Curve", "LB", "BRG", "GBR" };
     s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
     return s;
 }
@@ -206,7 +210,8 @@ struct ModelCurveAccess : Model {
 };
 
 // 0-based channels: CM 0-179, U 180-239, PC 240-299, PR 300-359, F 360-419,
-// G 420-479, GY 480-539, GRB 540-599, BM 600-1199, BP 1200-1649, BG 1650-2099.
+// G 420-479, GY 480-539, GRB 540-599, BM 600-1199, BP 1200-1649, BG 1650-2099,
+// BR 2100-2549.
 // SetColors reverses the curve of a model with few plain nodes node by node
 // and builds tables for one with many; the B models are large enough for
 // tables, the others are not.
@@ -222,12 +227,13 @@ ShowSpec CurveShow() {
                LineWith("GRB", 541, 20, "GRB Nodes", "") +
                Matrix("BM", 601, 10, 20) +
                LineWith("BP", 1201, 150, "GRB Nodes", "") +
-               LineWith("BG", 1651, 150, "RGB Nodes", "");
+               LineWith("BG", 1651, 150, "RGB Nodes", "") +
+               LineWith("BR", 2101, 150, "BRG Nodes", "");
     s.groups = R"(<modelGroup name="CurveMix" models="CM,U,PC,PR,F,G,GRB,BM,BP"/>)"
                R"(<modelGroup name="CurveInner" models="CM,U,BM"/>)"
                R"(<modelGroup name="CurveNested" models="CurveInner,CM,F,GRB,BP"/>)"
                R"(<modelGroup name="GreyMix" models="U,GY,CM,GRB,BG,BM"/>)";
-    s.modelElements = { "CM", "U", "PC", "PR", "F", "G", "GY", "GRB", "BM", "BP", "BG" };
+    s.modelElements = { "CM", "U", "PC", "PR", "F", "G", "GY", "GRB", "BM", "BP", "BG", "BR" };
     s.effects.push_back(Eff("CM", 0, "On", 0, 1000, Pal("#FF0000")));
     return s;
 }
@@ -262,16 +268,23 @@ void CheckLoads(Show& show, const std::vector<const char*>& names, const std::ve
 
 } // namespace
 
-TEST_CASE("SetColors loads a layer the way the node-by-node path did", "[render2][setcolors]") {
+TEST_CASE("SetColors loads a layer as the node-by-node reference does", "[render2][setcolors]") {
     Show show(MixedShow());
     REQUIRE(show.result.rendered);
     const unsigned total = show.ctx->_seqData.NumChannels();
-    REQUIRE(total >= 448);
+    REQUIRE(total >= 958);
+    // The rotated orders must really be rotated, or they test nothing GRB does not.
+    for (const auto& [name, want] : std::map<std::string, std::vector<uint8_t>>{ { "BRG", { 1, 2, 0 } }, { "GBR", { 2, 0, 1 } } }) {
+        INFO(name);
+        const uint8_t* off = show.ctx->GetModel(name)->GetNode(0)->GetChannelOffsets();
+        CHECK((std::vector<uint8_t>(off, off + 3) == want));
+    }
 
     // Ends: the whole frame, inside a node (clamped), at a node boundary in the
-    // middle of a run, before a model starts, inside the light bar, nothing.
-    const std::vector<unsigned> ends = { total, 178, 179, 150, 245, 302, 352, 381, 445, 1, 0 };
-    for (const char* name : { "M", "GRB", "BGR", "W", "R", "Two", "Curve", "LB", "Mix", "Nested", "Curved" }) {
+    // middle of a run, before a model starts, inside the light bar, inside
+    // BRG and GBR, nothing.
+    const std::vector<unsigned> ends = { total, 178, 179, 150, 245, 302, 352, 381, 445, 470, 700, 1, 0 };
+    for (const char* name : { "M", "GRB", "BGR", "W", "R", "Two", "Curve", "LB", "BRG", "GBR", "Mix", "Nested", "Curved", "Rotated" }) {
         Model* m = show.ctx->GetModel(name);
         REQUIRE(m != nullptr);
         // Layer 2 is the Single Line blend layer, layer 1 a Default one.
@@ -427,7 +440,7 @@ TEST_CASE("SetColors follows a variable sub-buffer as it moves", "[render2][setc
     }
 }
 
-TEST_CASE("SetColors reverses dimming curves the way the node-by-node path did", "[render2][setcolors][dimming]") {
+TEST_CASE("SetColors reverses dimming curves as the node-by-node reference does", "[render2][setcolors][dimming]") {
     // Brightness only (as real layouts put on big matrices), per-channel
     // composites, a file curve, and groups mixing curved and uncurved members.
     TempDir td;
@@ -438,7 +451,7 @@ TEST_CASE("SetColors reverses dimming curves the way the node-by-node path did",
     const std::string fileName = td.Write("curve.txt", file);
     Show show(CurveShow());
     REQUIRE(show.result.rendered);
-    REQUIRE(show.ctx->_seqData.NumChannels() >= 2100);
+    REQUIRE(show.ctx->_seqData.NumChannels() >= 2550);
     show.ctx->GetModel("CM")->SetDimmingInfo(CurveInfo{ { "all", { { "brightness", "25" }, { "gamma", "1" } } } });
     show.ctx->GetModel("BM")->SetDimmingInfo(CurveInfo{ { "all", { { "brightness", "25" }, { "gamma", "1" } } } });
     show.ctx->GetModel("BP")->SetDimmingInfo(CurveInfo{ { "red", { { "gamma", "2.2" } } }, { "green", { { "brightness", "-20" } } }, { "blue", { { "gamma", "0.5" }, { "brightness", "10" } } } });
@@ -446,7 +459,8 @@ TEST_CASE("SetColors reverses dimming curves the way the node-by-node path did",
     show.ctx->GetModel("PR")->SetDimmingInfo(CurveInfo{ { "red", { { "gamma", "1.8" }, { "brightness", "-30" } } } });
     show.ctx->GetModel("F")->SetDimmingInfo(CurveInfo{ { "all", { { "filename", fileName } } } });
     show.ctx->GetModel("GRB")->SetDimmingInfo(CurveInfo{ { "all", { { "gamma", "2.2" }, { "brightness", "-10" } } } });
-    for (const char* name : { "CM", "PC", "PR", "F", "GRB", "BM", "BP" }) {
+    show.ctx->GetModel("BR")->SetDimmingInfo(CurveInfo{ { "red", { { "gamma", "2.2" } } }, { "green", { { "brightness", "-20" } } }, { "blue", { { "gamma", "0.5" }, { "brightness", "10" } } } });
+    for (const char* name : { "CM", "PC", "PR", "F", "GRB", "BM", "BP", "BR" }) {
         INFO(name);
         REQUIRE(show.ctx->GetModel(name)->GetDimmingCurve() != nullptr);
     }
@@ -455,8 +469,8 @@ TEST_CASE("SetColors reverses dimming curves the way the node-by-node path did",
     // Ends: the whole frame, inside the matrices (clamped) and at a node
     // boundary in them, at a boundary between models, inside curved lines, nothing.
     const unsigned total = show.ctx->_seqData.NumChannels();
-    CheckLoads(show, { "CM", "PC", "PR", "F", "G", "GRB", "BM", "BP", "CurveMix", "CurveNested" },
-               { total, 178, 150, 240, 305, 362, 905, 1200, 1430, 1, 0 }, false);
+    CheckLoads(show, { "CM", "PC", "PR", "F", "G", "GRB", "BM", "BP", "BR", "CurveMix", "CurveNested" },
+               { total, 178, 150, 240, 305, 362, 905, 1200, 1430, 2300, 1, 0 }, false);
 }
 
 TEST_CASE("SetColors reverses a curve with no channel tables node by node", "[render2][setcolors][dimming]") {
@@ -541,4 +555,20 @@ TEST_CASE("SetColors uses the model's current dimming curve on every call", "[re
         }
         CHECK(differs);
     }
+}
+
+TEST_CASE("The render memory estimate counts SetColors' input map", "[render2][setcolors]") {
+    // The frame-parallel memory governor sizes clones from this estimate.
+    Show show(MixedShow());
+    REQUIRE(show.result.rendered);
+    const unsigned total = show.ctx->_seqData.NumChannels();
+    Model* m = show.ctx->GetModel("Mix");
+    REQUIRE(m != nullptr);
+    PixelBufferClass pb(show.ctx.get());
+    pb.InitBuffer(*m, 2, show.ctx->_seqData.FrameTime());
+    RenderBuffer& rb = pb.BufferForLayer(2, -1);
+    const uint64_t before = rb.GetApproxMemoryBytes();
+    const std::vector<uint8_t> data = Frame(total, 0);
+    pb.SetColors(2, data.data(), total);
+    CHECK(rb.GetApproxMemoryBytes() > before);
 }

@@ -182,7 +182,10 @@ uint64_t RenderBuffer::GetApproxMemoryBytes() const
                + (uint64_t)transformScratch.capacity() * sizeof(xlColor)
                + (uint64_t)blendBuffer.capacity() * sizeof(uint32_t)
                + (uint64_t)indexVector.capacity() * sizeof(uint32_t)
-               + (uint64_t)uncoveredRuns.capacity() * sizeof(PixelRun);
+               + (uint64_t)uncoveredRuns.capacity() * sizeof(PixelRun)
+               + (uint64_t)inputMap.capacity() * sizeof(InputRun)
+               + (uint64_t)inputCurves.capacity() * sizeof(InputCurve)
+               + (uint64_t)inputCurveTables.capacity();
     // Each node is an individually-allocated clone; on a whole-house group
     // buffer there are tens of thousands of them, so they are not noise.
     b += (uint64_t)Nodes.capacity() * sizeof(NodeBaseClassPtr);
