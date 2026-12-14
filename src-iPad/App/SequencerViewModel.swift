@@ -2568,7 +2568,8 @@ class SequencerViewModel {
         // The layout autosave timer writes this device's layout autosave
         // from in-memory state; letting it fire across the restore
         // would leave a "recover unsaved changes" offer holding the
-        // pre-restore layout. Stop it, and drop any existing autosave.
+        // pre-restore layout. Stop it; the autosaves already on disk are
+        // retired after the copy.
         stopAutosaveTimer()
         let runPath = run.path
 
@@ -2588,18 +2589,18 @@ class SequencerViewModel {
             return ["Restore cancelled: the pre-restore safety backup did not complete."] + safetyErrors
         }
 
-        let errors = await Task.detached { () -> [String] in
+        let result = await Task.detached { () -> (errors: [String], restored: [String]) in
             ShowFolderBackup.restore(files: files, fromRun: runPath, toShowFolder: show)
         }.value
-        // The restored show file is now the newest state on disk; any
-        // layout autosave predates it and must not be offered.
-        document.discardLayoutAutosave()
+        // An autosave made before the restore must not be offered over
+        // the files it just put back.
+        document.retireAutosaves(ofRestoredFiles: result.restored)
         pendingLayoutAutosave = nil
         startAutosaveTimer()
         // Reload so OutputManager/ModelManager/presets pick up the
         // restored files (desktop's SetDir(showDirectory, true)).
         loadShowFolder(path: show, mediaFolders: mediaFolderPaths)
-        return errors
+        return result.errors
     }
 
     /// Discard all in-memory edits and reload the sequence from the

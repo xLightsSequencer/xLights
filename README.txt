@@ -19,6 +19,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a date days away could count down from under a day, or show seconds
     -bug (dkulp)                 Running out of memory while writing a sequence file could crash xLights, or let
                                  FPP Connect upload an incomplete sequence; the save or upload now fails instead
+    -bug (ryanbuzzanca)          Restore Backup no longer offers an autosave made before the restore, which
+                                 replaced the restored files with the older unsaved changes (#7390)
     -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS, when the
                                  show folder's files have not downloaded from iCloud Drive, Dropbox or another
                                  sync app, startup offers Wait / Choose a Different Show Folder / Quit

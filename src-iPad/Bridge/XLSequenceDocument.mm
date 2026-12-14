@@ -5817,8 +5817,13 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
     if (_context) _context->DeclineLayoutAutosave();
 }
 
-- (void)discardLayoutAutosave {
-    if (_context) _context->DiscardLayoutAutosave();
+- (void)retireAutosavesOfRestoredFiles:(NSArray<NSString*>*)paths {
+    if (!_context) return;
+    std::vector<std::string> files;
+    for (NSString* p in paths) {
+        files.emplace_back(p.UTF8String);
+    }
+    _context->RetireAutosavesOf(files);
 }
 
 - (BOOL)saveLayoutChanges {

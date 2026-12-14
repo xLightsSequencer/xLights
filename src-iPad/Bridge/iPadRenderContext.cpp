@@ -945,10 +945,12 @@ void iPadRenderContext::DeclineLayoutAutosave() {
     _checkedLayoutAutosavePath.clear();
 }
 
-void iPadRenderContext::DiscardLayoutAutosave() {
+void iPadRenderContext::RetireAutosavesOf(const std::vector<std::string>& restoredFiles) {
     _checkedLayoutAutosavePath.clear();
     if (showDirectory.empty()) return;
-    ShowAutosave::Remove(ShowAutosave::LayoutAutosavePath(showDirectory, XLIGHTS_RGBEFFECTS_FILE));
+    for (const std::string& f : restoredFiles) {
+        ShowAutosave::RetireAutosavesOf(showDirectory, f);
+    }
 }
 
 // The patched document goes to this install's autosave folder and the
