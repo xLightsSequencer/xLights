@@ -3757,7 +3757,7 @@ void PixelBufferClass::HandleLayerBlurZoom(int EffectPeriod, int layer) {
         RotoZoom(layers[layer], offset);
     }
 }
-void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
+void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii, int effectLayers) {
     layers[ii]->markWritten();
     if (layers[ii]->use_music_sparkle_count &&
         layers[ii]->buffer.GetMedia() != nullptr) {
@@ -3807,9 +3807,11 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
             layers[ii]->outMaskFactor = fadeOutFactor;
         }
         // this is where it gets tricky, since calculateMask() handles both in and out transitions...
+        // The layer below, if it is one of this frame's effect layers. The
+        // layer past them is the model-blending input, which OutputFrame
+        // loads after this runs; a submodel's buffer can hold more layers.
         RenderBuffer* prevRB = nullptr;
-        int fakeLayerIndex = numLayers - 1;
-        if (fakeLayerIndex - ii > 1) {
+        if (ii + 1 < effectLayers && ii + 1 < numLayers) {
             prevRB = &layers[ii + 1]->buffer;
         }
         if (!GPURenderUtils::Transitions(this, ii, prevRB)) {

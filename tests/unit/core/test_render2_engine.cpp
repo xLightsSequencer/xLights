@@ -1317,7 +1317,7 @@ TEST_CASE("Every write to a layer drops its zero-load mark", "[render2][engine][
     }
     SECTION("Blur, rotozoom and transitions") {
         check("M", 1, [](PixelBufferClass& pb) { pb.HandleLayerBlurZoom(0, 1); });
-        check("M", 1, [](PixelBufferClass& pb) { pb.HandleLayerTransitions(0, 1); });
+        check("M", 1, [](PixelBufferClass& pb) { pb.HandleLayerTransitions(0, 1, 2); });
     }
     SECTION("Layer 0 node writers") {
         auto pb = fx.Buffer("M");

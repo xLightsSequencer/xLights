@@ -1451,7 +1451,7 @@ public:
 
             if (!freeze) {
                 // Mix canvas pre-loads the buffer with data from underlying layers
-                if (buffer->IsCanvasMix(layer) && layer < numLayers - 1 && !buffer->IsRenderingDisabled(layer)) {
+                if (buffer->IsCanvasMix(layer) && layer < effectiveNumLayers - 1 && !buffer->IsRenderingDisabled(layer)) {
                     buffer->SetLayerKnownClear(layer, false); // the pre-load writes this layer
                     auto vl = info.validLayers;
                     bool doBlendLayer = false;
@@ -1464,6 +1464,7 @@ public:
                             ls.pop_back();
                         } else if (!ls.empty() && _seqElements != nullptr && _seqElements->SupportsModelBlending() &&
                                    std::atoi(ls.back().c_str()) >= numLayers - layer - 1) {
+                            // numLayers, not effectiveNumLayers: the dialog numbers the row's own layers.
                             // Sequences saved before the "Blend" pseudo-layer existed (xLights
                             // < 2024.09) could only select real layers below, so LayerSelectDialog
                             // silently ignored any out-of-range index. Once the Blend row was added
@@ -1492,8 +1493,8 @@ public:
                             }
                         }
                         if (doBlendLayer && CanOutputFrame(frame)) {
-                            LoadSeqData(buffer, numLayers, frame);
-                            vl[numLayers] = true;
+                            LoadSeqData(buffer, effectiveNumLayers, frame);
+                            vl[effectiveNumLayers] = true;
                             blend = false;
                         }
                     } else {
@@ -1559,7 +1560,7 @@ public:
                     { StageTimer st(profRender ? &profile.blurZoomNs : nullptr);
                       buffer->HandleLayerBlurZoom(frame, layer); }
                     { StageTimer st(profRender ? &profile.transitionNs : nullptr);
-                      buffer->HandleLayerTransitions(frame, layer); }
+                      buffer->HandleLayerTransitions(frame, layer, effectiveNumLayers); }
                 }
 
                 // XL_EFFSUM_NOL=1 drops the SUM L stage: it is the only SUM
@@ -3087,7 +3088,7 @@ public:
             { StageTimer st(profRender ? &profile.blurZoomNs : nullptr);
               buffer->HandleLayerBlurZoom(frame, 0); }
             { StageTimer st(profRender ? &profile.transitionNs : nullptr);
-              buffer->HandleLayerTransitions(frame, 0); }
+              buffer->HandleLayerTransitions(frame, 0, 1); }
             nodeShouldOutput[node] = true;
         }
     }

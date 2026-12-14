@@ -562,7 +562,8 @@ public:
     void SetTimes(int layer, int startTime, int endTime);
 
     void HandleLayerBlurZoom(int EffectPeriod, int layer);
-    void HandleLayerTransitions(int EffectPeriod, int layer);
+    // effectLayers: how many of the buffer's layers hold effects this frame.
+    void HandleLayerTransitions(int EffectPeriod, int layer, int effectLayers);
     void CalcOutput(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer = 0, bool saveToPixels = false);
     // Returns true when the layer already held this all-zero load and was left as it was.
     bool SetColors(int layer, const unsigned char* fdata, unsigned int numChannels);

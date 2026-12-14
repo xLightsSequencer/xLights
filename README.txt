@@ -11,6 +11,10 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (dkulp)                 A transition such as Fold or Swap on a submodel's bottom layer could show the model
+                                 below as it was a frame earlier, and render differently each time with the GPU on
+    -bug (dkulp)                 A submodel canvas effect that starts from Blend could hide a layer of a Duplicate
+                                 with Include Submodels
     -bug (ryanbuzzanca)          Text effect countdowns to a date in 'm' or 's', 's' and 'h:m:s' left out whole days, so
                                  a date days away could count down from under a day, or show seconds
     -bug (dkulp)                 Running out of memory while writing a sequence file could crash xLights, or let
