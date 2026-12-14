@@ -387,11 +387,10 @@ private:
         uint8_t kind = 0;
     };
     // One per model in the buffer: that model's dimming curve as per-channel
-    // tables when it has them, refreshed if the curve object changes.
+    // tables when it has them, rebuilt by every GetColors.
     struct OutMapCurve {
         const Model* model = nullptr;
         const DimmingCurve* curve = nullptr;
-        bool init = false;
         bool tables = false;
         uint8_t r[256], g[256], b[256];
     };

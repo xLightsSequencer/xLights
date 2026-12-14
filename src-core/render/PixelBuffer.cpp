@@ -3051,15 +3051,13 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
         }
     }
     const bool allInRange = outMapAllInRange;
-    // Refresh each model's curve tables (normally once per buffer: a curve
-    // only changes when the model is edited).
+    // Each model's curve tables, rebuilt every call: a few hundred bytes per
+    // model, and an edited curve can come back at the address of the old one,
+    // so the curve pointer can't tell whether cached tables are still right.
     for (auto& mc : outMapCurves) {
         const DimmingCurve* curve = (anyDimmingCurve && mc.model != nullptr) ? mc.model->GetDimmingCurve() : nullptr;
-        if (!mc.init || curve != mc.curve) {
-            mc.curve = curve;
-            mc.tables = curve != nullptr && curve->GetChannelTables(mc.r, mc.g, mc.b);
-            mc.init = true;
-        }
+        mc.curve = curve;
+        mc.tables = curve != nullptr && curve->GetChannelTables(mc.r, mc.g, mc.b);
     }
     const xlColor* colors = deferredColors;
     // The output frame never overlaps the colour array, the map or the
@@ -3094,7 +3092,7 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
             if (start + 3 > numChannels) {
                 // Same clamp as the node path (WriteClampedNode): never spill into the next frame.
                 nodes[i]->SetColor(c);
-                WriteClampedNode(*nodes[i], fdata, start, numChannels);
+                WriteClampedNode(*nodes[i], fd, start, numChannels);
                 continue;
             }
             unsigned char* d = fd + start;
@@ -3125,9 +3123,9 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
             }
             ApplyNodeDimmingCurve(node);
             if (start + node.GetChanCount() > numChannels) {
-                WriteClampedNode(node, fdata, start, numChannels);
+                WriteClampedNode(node, fd, start, numChannels);
             } else {
-                node.GetForChannels(&fdata[start]);
+                node.GetForChannels(&fd[start]);
             }
             continue;
         }
@@ -3147,7 +3145,7 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
         if (start + 3 > numChannels) {
             // Same clamp as the node path (WriteClampedNode): never spill into the next frame.
             nodes[i]->SetColor(c);
-            WriteClampedNode(*nodes[i], fdata, start, numChannels);
+            WriteClampedNode(*nodes[i], fd, start, numChannels);
             continue;
         }
         unsigned char* d = fd + start;

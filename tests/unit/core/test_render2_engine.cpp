@@ -814,10 +814,27 @@ void CheckOutputMapMatchesNodePath(Show& show, const std::string& model, const s
     REQUIRE(mapPb.DeferNodeColors(colors.data(), colors.size()));
     mapPb.GetColors(viaMap.data(), restrict, numChannels);
 
-    CHECK(viaMap == viaNodes);
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        INFO("node " << i);
-        CHECK(mapPb.GetNodeColor(i) == nodePb.GetNodeColor(i));
+    // Report the first difference as numbers: printing the whole frame as
+    // characters is unreadable (and trips Catch2 on bytes that aren't UTF-8).
+    int firstChannel = -1;
+    for (size_t c = 0; c < viaMap.size() && firstChannel < 0; ++c) {
+        if (viaMap[c] != viaNodes[c]) {
+            firstChannel = (int)c;
+        }
+    }
+    if (firstChannel >= 0) {
+        INFO("channel " << firstChannel << ": map " << (int)viaMap[firstChannel] << ", nodes " << (int)viaNodes[firstChannel]);
+        CHECK(firstChannel == -1);
+    }
+    int firstNode = -1;
+    for (size_t i = 0; i < nodes.size() && firstNode < 0; ++i) {
+        if (mapPb.GetNodeColor(i) != nodePb.GetNodeColor(i)) {
+            firstNode = (int)i;
+        }
+    }
+    if (firstNode >= 0) {
+        INFO("node " << firstNode << ": map " << mapPb.GetNodeColor(firstNode).GetRGB() << ", nodes " << nodePb.GetNodeColor(firstNode).GetRGB());
+        CHECK(firstNode == -1);
     }
 }
 
@@ -854,5 +871,41 @@ TEST_CASE("The output map writes what the node path writes", "[render2][engine][
         // channels into its last node, and before its last two nodes start.
         CheckOutputMapMatchesNodePath(show, "BGRRed", {}, 118);
         CheckOutputMapMatchesNodePath(show, "BGRRed", {}, 113);
+    }
+}
+
+TEST_CASE("The output map writes what the node path writes for model groups", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = LineWith("GRBCurve", 1, 20, "GRB Nodes", R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)") +
+               LineWith("BGRRed", 61, 20, "BGR Nodes", R"(<dimmingCurve><red gamma="1.8"/><blue brightness="30"/></dimmingCurve>)") +
+               LineWith("Plain", 121, 20, "RGB Nodes", "") +
+               LineWith("RedOnly", 181, 10, "Single Color Red", R"(<dimmingCurve><all gamma="2.0"/></dimmingCurve>)");
+    // Mixed: plain RGB with and without curves, two channel orders and
+    // single-colour nodes. Nested: Plain twice, so shared channels (last
+    // node wins). Solo: one RGB model, the uniform path.
+    s.groups = R"(<modelGroup name="Mixed" models="GRBCurve,Plain,RedOnly,BGRRed"/>)"
+               R"(<modelGroup name="Inner" models="Plain,GRBCurve"/>)"
+               R"(<modelGroup name="Nested" models="Inner,Plain,BGRRed"/>)"
+               R"(<modelGroup name="Solo" models="BGRRed"/>)";
+    s.modelElements = { "GRBCurve", "BGRRed", "Plain", "RedOnly" };
+    s.effects.push_back(Eff("Plain", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    REQUIRE(numChannels > 180); // RedOnly starts at channel 181
+
+    for (const char* group : { "Mixed", "Nested", "Solo" }) {
+        INFO(group);
+        CheckOutputMapMatchesNodePath(show, group, {}, numChannels);
+        // Only GRBCurve's channels and the first half of Plain's.
+        std::vector<bool> restrict(numChannels, false);
+        for (unsigned c = 0; c < numChannels; ++c) {
+            restrict[c] = c < 60 || (c >= 120 && c < 150);
+        }
+        CheckOutputMapMatchesNodePath(show, group, restrict, numChannels);
+        // The frame ends inside Plain's 4th node; RedOnly and BGRRed's tail
+        // (in Solo, part of BGRRed) fall outside it.
+        CheckOutputMapMatchesNodePath(show, group, {}, 130);
+        CheckOutputMapMatchesNodePath(show, group, {}, 110);
     }
 }
