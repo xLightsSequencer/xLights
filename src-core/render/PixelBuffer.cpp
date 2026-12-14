@@ -2662,6 +2662,7 @@ void PixelBufferClass::UnMergeBuffersForLayer(int layer) {
     if (inf->modelBuffers == nullptr) {
         return;
     }
+    inf->knownClear = false;
 
     GPURenderUtils::waitForRenderCompletion(&inf->buffer);
 
@@ -2707,6 +2708,7 @@ void PixelBufferClass::MergeBuffersForLayer(int layer) {
     if (inf->modelBuffers == nullptr) {
         return;
     }
+    inf->knownClear = false;
 
     auto& modelBuffers = *(inf->modelBuffers);
     for (auto& modelBuffer : modelBuffers) {
@@ -2746,6 +2748,7 @@ void PixelBufferClass::MergeBuffersForLayer(int layer) {
 void PixelBufferClass::UnMergeBuffersForLayerScalar(int layer) {
 
     if (layers[layer]->modelBuffers) {
+        layers[layer]->knownClear = false;
         // get all the data
         xlColor color;
         int nc = 0;
@@ -2782,6 +2785,7 @@ void PixelBufferClass::UnMergeBuffersForLayerScalar(int layer) {
 void PixelBufferClass::MergeBuffersForLayerScalar(int layer) {
 
     if (layers[layer]->modelBuffers) {
+        layers[layer]->knownClear = false;
         // get all the data
         xlColor color;
         int nc = 0;
@@ -3085,6 +3089,7 @@ void PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
     if ((size_t)layer >= layers.size())
         return;
     channelDataLayer = layer;
+    layers[layer]->knownClear = false;
 
     xlColor color;
     // Hoisted per-coord store: SetPixel(x, y, color, wrap=false, useAlpha=false,

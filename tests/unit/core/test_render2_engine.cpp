@@ -14,6 +14,8 @@
 #include "render/Element.h"
 #include "render/GPURenderUtils.h"
 #include "render/IRenderProgressSink.h"
+#include "models/Model.h"
+#include "render/PixelBuffer.h"
 #include "render/RenderBuffer.h"
 #include "render/RenderEngine.h"
 #include "render/RenderProgressInfo.h"
@@ -727,4 +729,48 @@ TEST_CASE("A frame produced before an upstream wait is not produced again by a p
         }
     }
     CHECK(differingFrames == 0);
+}
+
+TEST_CASE("Writing a layer through PixelBufferClass drops its known-clear mark", "[render2][engine]") {
+    // An idle layer skips its clear while it is marked known clear, so every
+    // write to it must drop the mark. SetColors reaches a layer the render loop
+    // marked when a submodel's blend layer index moves with an inherited Duplicate.
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    Model* a = show.ctx->GetModel("A");
+    REQUIRE(a != nullptr);
+    PixelBufferClass pb(show.ctx.get());
+    pb.InitBuffer(*a, 2, show.ctx->_seqData.FrameTime());
+    pb.SetLayerKnownClear(1, true);
+    REQUIRE(pb.IsLayerKnownClear(1));
+    std::vector<uint8_t> data(show.ctx->_seqData.NumChannels(), 0x40);
+    pb.SetColors(1, data.data(), (unsigned)data.size());
+    CHECK_FALSE(pb.IsLayerKnownClear(1));
+}
+
+TEST_CASE("A transition over a layer that has gone idle sees it as black", "[render2][engine]") {
+    // Fold reads the layer below the transitioning one. That layer had an
+    // effect earlier and is now idle, so it skips its clear after the first
+    // idle frame; the output must match a show where it was never used.
+    auto spec = [](bool earlyLowerEffect) {
+        ShowSpec s;
+        s.models = Matrix("M", 1, 8, 8);
+        s.modelElements = { "M" };
+        s.effects.push_back(Eff("M", 0, "On", 400, 900, Pal("#00FF00"), "T_CHOICE_In_Transition_Type=Fold,T_TEXTCTRL_Fadein=0.3"));
+        if (earlyLowerEffect) {
+            s.effects.push_back(Eff("M", 1, "On", 0, 200, Pal("#FF0000")));
+        }
+        s.effects.push_back(Eff("M", 1, "On", 950, 1000, Pal("#0000FF")));
+        return s;
+    };
+    Show used(spec(true));
+    Show unused(spec(false));
+    REQUIRE(used.result.rendered);
+    REQUIRE(unused.result.rendered);
+    REQUIRE(used.result.data.size() == 20);
+    CHECK(used.result.rgb(0, 0) == kRed);
+    for (size_t f = 8; f < 18; ++f) {
+        INFO("frame " << f);
+        CHECK(used.result.data[f] == unused.result.data[f]);
+    }
 }
