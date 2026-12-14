@@ -11,6 +11,10 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (dkulp)                 A transition such as Fold or Swap on a submodel's bottom layer could show the model
+                                 below as it was a frame earlier, and render differently each time with the GPU on
+    -bug (dkulp)                 A submodel canvas effect that starts from Blend could hide a layer of a Duplicate
+                                 with Include Submodels
     -bug (ryanbuzzanca)          Text effect countdowns to a date in 'm' or 's', 's' and 'h:m:s' left out whole days, so
                                  a date days away could count down from under a day, or show seconds
     -bug (dkulp)                 Running out of memory while writing a sequence file could crash xLights, or let
@@ -117,10 +121,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  moved or deleted effect behind: a full render now clears the data first
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
-    -enh (ryanbuzzanca)          Faster rendering, mostly on large models, video matrices and model groups:
-                                 layers with no effect are no longer cleared every frame, blended colours
-                                 are written straight to the output instead of through every node, and model
-                                 blending no longer reloads all-black input into the blend layer every frame
+    -enh (ryanbuzzanca)          Faster rendering, mostly on large models, video matrices, model groups
+                                 and model blending where nothing is lit underneath
 
     -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
                                  its title, artist and album tags again (#7511)
