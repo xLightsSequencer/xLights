@@ -437,6 +437,74 @@ TEST_CASE("FSEQ v2 zstd last block holding more frames than the others", "[fseq]
     }
 }
 
+TEST_CASE("FSEQ v2 zstd writes many blocks in order and identically every time", "[fseq]") {
+    // Hundreds of blocks, far more than are kept in flight, so most blocks wait
+    // for room and are written while later ones compress.
+    TempDir td;
+    for (bool sparse : { false, true }) {
+        INFO("sparse " << sparse);
+        WriteSpec s;
+        s.minor = 3;
+        s.channels = 4000;
+        s.frames = 3000;
+        Ranges expected;
+        if (sparse) {
+            s.sparse = { { 0, 1500 }, { 1600, 2400 } };
+            expected = s.sparse;
+        }
+        std::vector<uint8_t> first;
+        for (int run = 0; run < 2; ++run) {
+            INFO("run " << run);
+            auto p = td.File(std::string("order") + (sparse ? "s" : "d") + std::to_string(run) + ".fseq");
+            REQUIRE(WriteFile(p, s));
+            {
+                std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(p));
+                auto* v2 = dynamic_cast<V2FSEQFile*>(f.get());
+                REQUIRE(v2 != nullptr);
+                const auto& offs = v2->m_frameOffsets;
+                REQUIRE(offs.size() > 150);
+                for (size_t i = 1; i < offs.size(); ++i) {
+                    INFO("block " << i);
+                    REQUIRE(offs[i].first > offs[i - 1].first);
+                    REQUIRE(offs[i].second > offs[i - 1].second);
+                }
+            }
+            CheckAllFrames(p, s, expected);
+            auto bytes = Slurp(p);
+            REQUIRE(bytes.size() > 32);
+            std::fill(bytes.begin() + 24, bytes.begin() + 32, 0); // unique id
+            if (run == 0) {
+                first = std::move(bytes);
+            } else {
+                CHECK(bytes == first);
+            }
+        }
+    }
+}
+
+TEST_CASE("FSEQ v2 zstd writer destroyed without finalize does not hang or crash", "[fseq]") {
+    TempDir td;
+    for (uint32_t added : { 0u, 5u, 15u, 400u }) {
+        INFO("frames added " << added);
+        WriteSpec s;
+        s.minor = 3;
+        s.channels = 4000;
+        s.frames = 3000;
+        std::unique_ptr<FSEQFile> f(FSEQFile::createFSEQFile(td.File("abandon" + std::to_string(added) + ".fseq"), 2, s.ct, s.level));
+        REQUIRE(f != nullptr);
+        f->enableMinorVersionFeatures(3);
+        f->setChannelCount((int)s.channels);
+        f->setStepTime(s.step);
+        f->setNumFrames(s.frames);
+        f->writeHeader();
+        for (uint32_t i = 0; i < added; ++i) {
+            auto data = MakeFrame(s, i, s.channels);
+            f->addFrame(i, data.data());
+        }
+        f.reset();
+    }
+}
+
 TEST_CASE("FSEQ v2 sparse file is smaller than the dense equivalent", "[fseq]") {
     TempDir td;
     WriteSpec dense;
