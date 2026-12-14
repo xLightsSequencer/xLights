@@ -303,6 +303,10 @@ bool Write(const std::string& path,
         file->addFrame(fr - startFrame, &seqData[fr][0]);
     }
     file->finalize();
+    if (file->writeFailed()) {
+        spdlog::error("FSEQFileIO::Write: could not write {}", path);
+        return false;
+    }
 
     spdlog::info("FSEQFileIO::Write: wrote {} frames x {} channels to {}",
                  numFrames, seqData.NumChannels(), path);

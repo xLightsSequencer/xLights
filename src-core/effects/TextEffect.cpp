@@ -1295,10 +1295,12 @@ void TextEffect::FormatCountdown(int Countdown, int state, std::string& Line, Re
             seconds = longsecs % 60;
             if (Countdown == COUNTDOWN_D_H_M_S)
                 msg = fmt::format("{}d {}h {}m {}s", days, hours, minutes, seconds);
+            // Only 'd h m s' shows days; the other formats count whole days
+            // into their largest unit.
             else if (Countdown == COUNTDOWN_H_M_S)
-                msg = fmt::format("{} : {} : {}", hours, minutes, seconds);
+                msg = fmt::format("{} : {} : {}", longsecs / 3600, minutes, seconds);
             else if (Countdown == COUNTDOWN_S)
-                msg = fmt::format("{}", 60 * 60 * hours + 60 * minutes + seconds);
+                msg = fmt::format("{}", longsecs);
             else if (Countdown == COUNTDOWN_FREEFMT)
                 //            msg = _T("%%") + Line + _T("%%") + fmt + _T("%%");
                 if (fmt == "" || (EndsWith(fmt, "%") && !EndsWith(fmt, "%%")))
@@ -1335,10 +1337,10 @@ void TextEffect::FormatCountdown(int Countdown, int state, std::string& Line, Re
                     msg = result;
                 }
             else //if (Countdown == COUNTDOWN_M_or_S)
-                if (60 * hours + minutes < 5) //COUNTDOWN_M_or_S: show seconds
-                    msg = fmt::format("{}", 60 * 60 * hours + 60 * minutes + seconds);
+                if (longsecs < 5 * 60) //COUNTDOWN_M_or_S: show seconds
+                    msg = fmt::format("{}", longsecs);
                 else //COUNTDOWN_M_or_S: show minutes
-                    msg = fmt::format("{} m", 60 * hours + minutes);
+                    msg = fmt::format("{} m", longsecs / 60);
         }
             break;
         default:

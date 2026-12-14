@@ -801,9 +801,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                     fpp->AddFrameToUpload(startFrame + x, &frames[x][0]);
                 }
             }
+            const size_t failuresBeforeFinalize = fpp->faileduploads.size();
             fpp->FinalizeUploadSequence();
 
-            if (fpp->fppType == FPP_TYPE::FALCONV4V5) {
+            if (fpp->faileduploads.size() > failuresBeforeFinalize) {
+                // The sequence file couldn't be written, so there is nothing to send.
+                res = false;
+            } else if (fpp->fppType == FPP_TYPE::FALCONV4V5) {
                 // a falcon
                 std::string proxy = "";
                 auto c = _outputManager.GetControllers(fpp->ipAddress);
