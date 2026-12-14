@@ -238,3 +238,37 @@ TEST_CASE("Canvas layer can pick which layers it starts from", "[render2][rows][
     auto one = render(",T_LayersSelected=0");
     CHECK(all != one);
 }
+
+TEST_CASE("A submodel's blend layer is reloaded after an inherited Duplicate used it as an effect layer", "[render2][rows][duplicate]") {
+    // P's Duplicate of Q includes submodels on frames 10-14, so P/s renders
+    // Q/s's two layers there and its blend layer moves up one: the slot that
+    // holds the model-blending input on the other frames gets Q/s's red. When
+    // the Duplicate ends the slot is the blend layer again, over the same
+    // all-zero input as on frames 0-9, and must be loaded afresh, not kept red.
+    const std::string sub = "<subModel name=\"s\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-2\"/>";
+    const std::string models =
+        "<model name=\"P\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"8\" StrandsPerString=\"2\" StringType=\"RGB Nodes\">" + sub + "</model>"
+        "<model name=\"Q\" DisplayAs=\"Matrix\" StartChannel=\"25\" NumStrings=\"1\" NodesPerString=\"8\" StrandsPerString=\"2\" StringType=\"RGB Nodes\">" + sub + "</model>";
+    XsqBuilder b;
+    b.Element("P", "<EffectLayer>" +
+                       b.E("Duplicate", 500, 750, "#000000", "E_CHOICE_Duplicate_Model=Q,E_SPINCTRL_Duplicate_Layer=1,E_CHECKBOX_Duplicate_Include_Submodels=1") +
+                       "</EffectLayer><SubModelEffectLayer name=\"s\">" + b.E("On", 0, 500, "#0000FF", "T_SLIDER_EffectLayerMix=50") +
+                       b.E("On", 750, 1000, "#0000FF", "T_SLIDER_EffectLayerMix=50") + "</SubModelEffectLayer>");
+    b.Element("Q", "<EffectLayer/><SubModelEffectLayer name=\"s\" layer=\"1\">" + b.E("On", 0, 1000, "#FF0000") + "</SubModelEffectLayer>");
+    Show show = RenderXsq(models, b);
+    REQUIRE(show.result.rendered);
+    const Rendered& r = show.result;
+
+    const Rgb overBlack = r.rgb(2, 0);
+    CHECK(overBlack.r == 0);
+    CHECK(overBlack.b > 0);
+    for (unsigned f = 10; f <= 14; ++f) {
+        INFO("frame " << f);
+        CHECK(r.rgb(f, 0) == kRed);
+    }
+    for (unsigned f = 15; f < 20; ++f) {
+        INFO("frame " << f);
+        CHECK(r.rgb(f, 0) == overBlack);
+        CHECK(r.rgb(f, 1) == overBlack);
+    }
+}

@@ -10,6 +10,11 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <atomic>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
 #include "Color.h"
 #include "GPURenderUtils.h"
 #include "RenderBuffer.h"
@@ -293,13 +298,43 @@ private:
         bool isMasked(int x, int y);
 
         void clear();
-        // True only while the layer's pixels (and per-model buffers) are known
-        // to be all zero: set by the render loop after it clears a layer that
-        // then gets no effect. Every PixelBufferClass method that writes the
-        // layer (SetColors, the model-buffer merges) resets it, as does the
-        // render loop for writes it makes itself. Lets an idle layer skip its
-        // per-frame clear.
-        bool knownClear = false;
+        // What is known about the layer, so work that would only rewrite the
+        // same values can be skipped. One state, so the two marks exclude each
+        // other:
+        //  Clear    - the pixels (and per-model buffers) are all zero. Set by
+        //             the render loop after it clears a layer that then gets no
+        //             effect; lets an idle layer skip its per-frame clear.
+        //  ZeroLoad - the last SetColors read all-zero channel data over
+        //             zeroLoadRanges, and the pixels and nodes still hold what
+        //             it left; lets SetColors skip reloading the same zeros.
+        // Only the render loop sets Clear and only SetColors sets ZeroLoad.
+        // Every PixelBufferClass method that writes the layer's pixels calls
+        // markWritten(); one that writes only its nodes calls
+        // markNodesWritten() (Clear says nothing about nodes). The render loop
+        // drops both through SetLayerKnownClear for the writes it makes itself.
+        enum class Content : uint8_t { Unknown, Clear, ZeroLoad };
+        Content content = Content::Unknown;
+        void markWritten() { content = Content::Unknown; }
+        void markNodesWritten() {
+            if (content == Content::ZeroLoad) {
+                content = Content::Unknown;
+            }
+        }
+        // The node channels the ZeroLoad load read, as merged [start, end)
+        // runs clamped to zeroLoadNumChannels. Rebuilt by the full load that
+        // sets ZeroLoad, never carried over from an older node set.
+        std::vector<std::pair<uint32_t, uint32_t>> zeroLoadRanges;
+        unsigned int zeroLoadNumChannels = 0;
+        // On a buffer with dimming curves: each distinct (model, colour the
+        // zero channels gave) of that load and what the model's curve turned it
+        // into. A skip re-runs the curves on these colours and needs the same
+        // results, so a curve replaced since the load forces a full one.
+        struct ZeroLoadCurve {
+            const Model* model;
+            xlColor in;
+            xlColor out;
+        };
+        std::vector<ZeroLoadCurve> zeroLoadCurves;
 
         float outputHueAdjust = 0.0f;
         float outputSaturationAdjust = 0.0f;
@@ -503,8 +538,17 @@ public:
     // XLDBG_NDUMP): brings the nodes up to date without ending the deferral,
     // so GetColors still takes the output-map path.
     void SyncDeferredNodeColorsForDebug() const;
-    bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->knownClear; }
-    void SetLayerKnownClear(int layer, bool v) { if (layer >= 0 && layer < (int)layers.size()) layers[layer]->knownClear = v; }
+    bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->content == LayerInfo::Content::Clear; }
+    void SetLayerKnownClear(int layer, bool v) {
+        if (layer >= 0 && layer < (int)layers.size()) {
+            layers[layer]->content = v ? LayerInfo::Content::Clear : LayerInfo::Content::Unknown;
+        }
+    }
+    bool IsLayerZeroLoaded(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->content == LayerInfo::Content::ZeroLoad; }
+    // SetColors calls that found the layer still holding an all-zero load of
+    // the same all-zero channels and left it as it was (all buffers, all
+    // threads). Read by tests, like GPURenderUtils::stats.
+    static inline std::atomic<uint64_t> setColorsZeroSkips{ 0 };
 
     void SetLayerSettings(int layer, const SettingsMap& settings, bool layerEnabled);
     bool IsRenderingDisabled(int layer) const;
