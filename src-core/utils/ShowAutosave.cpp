@@ -505,8 +505,20 @@ int RetireAutosavesOf(const std::string& showDir, const std::string& realPath, c
         return 0;
     }
     const std::string fileName = real->filename().string();
+    std::string ext = real->extension().string();
+    for (auto& c : ext) {
+        c = (char)std::tolower((unsigned char)c);
+    }
+    // "<stem>.xbkp" is the autosave of both "<stem>.xsq" and an old-format
+    // "<stem>.xml" sequence. Once the .xsq exists it is the .xsq's (saving the
+    // .xml writes the .xsq), so restoring the .xml must not decline it.
+    std::filesystem::path siblingXsq = *real;
+    siblingXsq.replace_extension(".xsq");
+    const bool xsqOwnsBeside = ext == ".xml" && FileExists(siblingXsq.string(), false);
     std::vector<std::string> candidates;
-    candidates.push_back(LegacyLayoutAutosavePath(real->parent_path().string(), fileName));
+    if (!xsqOwnsBeside) {
+        candidates.push_back(LegacyLayoutAutosavePath(real->parent_path().string(), fileName));
+    }
     if (auto show = ToPath(showDir); show && !showDir.empty() && IsValidInstallId(myInstallId)) {
         std::error_code ec;
         if (std::filesystem::equivalent(real->parent_path(), *show, ec)) {

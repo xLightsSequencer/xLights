@@ -412,6 +412,27 @@ TEST_CASE("Restoring a sequence declines the autosave beside it", "[utils][autos
     CHECK(ShowAutosave::Check(top, topBackup, kMine).offer == AutosaveOffer::None);
 }
 
+TEST_CASE("Restoring an old-format .xml sequence leaves the .xsq's autosave offered", "[utils][autosave]") {
+    TempDir dir;
+    ShowFileGuard guard;
+    const std::string xsq = dir.Write("Song.xsq", "<xsequence>loaded</xsequence>");
+    guard.RecordFromDisk(xsq);
+    const std::string backup = dir.Write("Song.xbkp", "<xsequence>unsaved</xsequence>");
+    REQUIRE(ShowAutosave::WriteSidecar(backup, ShowAutosave::BaseFor(xsq, guard), Identity(kMine)));
+    REQUIRE(ShowAutosave::Check(xsq, backup, kMine).offer == AutosaveOffer::Offer);
+
+    // The backup run still holds the sequence from before it was converted.
+    const std::string xml = dir.Write("Song.xml", "<xsequence>old format</xsequence>");
+    CHECK(ShowAutosave::RetireAutosavesOf(dir.path.string(), xml, kMine) == 0);
+    CHECK(ShowAutosave::Check(xsq, backup, kMine).offer == AutosaveOffer::Offer);
+
+    // With no .xsq beside it, the .xml owns the autosave and it is declined.
+    std::filesystem::remove(xsq);
+    REQUIRE(ShowAutosave::Check(xml, backup, kMine).offer == AutosaveOffer::OfferConflict);
+    CHECK(ShowAutosave::RetireAutosavesOf(dir.path.string(), xml, kMine) == 1);
+    CHECK(ShowAutosave::Check(xml, backup, kMine).offer == AutosaveOffer::None);
+}
+
 TEST_CASE("Restoring one show file leaves the other files' autosaves offered", "[utils][autosave]") {
     Scenario s;
     const std::string presets = s.dir.Write("xlights_effectpresets.json", "{}");

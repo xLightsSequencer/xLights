@@ -146,7 +146,9 @@ void Remove(const std::string& backupPath);
 // holds what realPath holds is removed, and another install's is left alone.
 // Covers the autosave beside the file (sequences, older versions' layout
 // autosaves) and, for a file in the show folder itself, this install's layout
-// autosave. Call after realPath has its new contents. Returns how many
+// autosave. An old-format "<stem>.xml" sequence shares "<stem>.xbkp" with
+// "<stem>.xsq"; when the .xsq exists that autosave is left to it. Call after
+// realPath has its new contents. Returns how many
 // autosaves it declined or removed.
 int RetireAutosavesOf(const std::string& showDir, const std::string& realPath, const std::string& myInstallId);
 int RetireAutosavesOf(const std::string& showDir, const std::string& realPath);
