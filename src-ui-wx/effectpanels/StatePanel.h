@@ -26,6 +26,7 @@ public:
     void SetDefaultParameters() override;
     void SetPanelStatus(Model* cls) override;
     void SetRenderableEffect(RenderableEffect* eff) override;
+    bool BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid) override;
 
 protected:
     wxWindow* CreateCustomControl(wxWindow* parentWin, wxSizer* sizer,
@@ -39,6 +40,8 @@ private:
     void PopulateTimingTracks();
     // Enable/disable the state and timing-track choices based on which radio is selected.
     void UpdateStateSourceEnable();
+    // Right-click "Bulk Edit" on a source radio: switch all selected State effects to it.
+    void ShowSourceBulkEditMenu(bool timingTrack);
 
     // Resolves _modelName through the model manager; null once the model is gone.
     Model* GetModel() const;
