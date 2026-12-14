@@ -1011,6 +1011,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\outputs\ZCPPOutput.cpp" />
     <ClCompile Include="..\src-core\utils\Parallel.cpp" />
     <ClCompile Include="..\src-core\utils\RangeWorkPool.cpp" />
+    <ClCompile Include="..\src-core\utils\BackgroundRelease.cpp" />
     <ClCompile Include="..\src-ui-wx\model\PathGenerationDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\PerspectivesPanel.cpp" />
     <ClCompile Include="..\src-core\lyrics\LRCParser.cpp" />
@@ -1792,6 +1793,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\outputs\ZCPPOutput.h" />
     <ClInclude Include="..\src-core\utils\Parallel.h" />
     <ClInclude Include="..\src-core\utils\RangeWorkPool.h" />
+    <ClInclude Include="..\src-core\utils\BackgroundRelease.h" />
     <ClInclude Include="..\src-ui-wx\model\PathGenerationDialog.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\PerspectivesPanel.h" />
     <ClInclude Include="..\src-core\lyrics\LRCParser.h" />
@@ -1975,6 +1977,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\media\FFmpegVideoWriter.h" />
     <ClInclude Include="..\src-core\media\VideoFrame.h" />
     <ClInclude Include="..\src-core\media\VideoDecodeSizeRegistry.h" />
+    <ClInclude Include="..\src-core\media\VideoPixelConvert.h" />
     <ClInclude Include="..\src-core\media\LiveCameraCapture.h" />
     <ClInclude Include="..\src-core\media\VideoReader.h" />
     <ClInclude Include="..\src-core\media\VideoReaderImpl.h" />

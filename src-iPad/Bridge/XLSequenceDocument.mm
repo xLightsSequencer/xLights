@@ -2181,7 +2181,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         v2->addFrame(fr - startFrame, &modelData[fr][0]);
     }
     v2->finalize();
-    return YES;
+    return v2->writeFailed() ? NO : YES;
 }
 
 - (BOOL)exportModelAsSparseFSEQAtRow:(int)rowIndex toPath:(NSString*)path
@@ -5817,8 +5817,13 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
     if (_context) _context->DeclineLayoutAutosave();
 }
 
-- (void)discardLayoutAutosave {
-    if (_context) _context->DiscardLayoutAutosave();
+- (void)retireAutosavesOfRestoredFiles:(NSArray<NSString*>*)paths {
+    if (!_context) return;
+    std::vector<std::string> files;
+    for (NSString* p in paths) {
+        files.emplace_back(p.UTF8String);
+    }
+    _context->RetireAutosavesOf(files);
 }
 
 - (BOOL)saveLayoutChanges {
@@ -22160,8 +22165,13 @@ NSString* fppTypeString(FPP_TYPE t) {
             continue;
         }
         if (!c.prepared || c.failed) continue;
+        const size_t failuresBefore = c.fpp->faileduploads.size();
         bool finFail = c.fpp->FinalizeUploadSequence();
-        if (finFail) {
+        if (!finFail && c.fpp->faileduploads.size() > failuresBefore) {
+            // The sequence file couldn't be written or opened, so nothing was queued.
+            c.failed = true;
+            if (c.message.empty() && !c.fpp->messages.empty()) c.message = c.fpp->messages.back();
+        } else if (finFail) {
             c.failed = true;
             if (c.message.empty()) {
                 if (!c.fpp->messages.empty()) c.message = c.fpp->messages.front();

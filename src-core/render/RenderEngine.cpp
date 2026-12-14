@@ -1407,6 +1407,8 @@ public:
                 // render job ends otherwise).
                 buffer->ReleaseIdleLayerResources(layer, ef != nullptr ? ef->GetEffectIndex() : -1);
                 info.effectStates[layer] = true;
+                // initialize() may resize or rebuild the layer's buffers.
+                buffer->SetLayerKnownClear(layer, false);
             }
 
             if (buffer->IsVariableSubBuffer(layer)) {
@@ -1420,9 +1422,31 @@ public:
                 freeze = buffer->GetFreezeFrame(layer) != 999999 && buffer->GetFreezeFrame(layer) <= GetEffectFrame(ef, frame, mainBuffer->GetFrameTimeInMS());
             }
 
+            // A layer with no effect this frame stays all zero after its first
+            // clear: RenderEffectFromMap returns at once for a null effect, and
+            // the writes that can still reach it (SetColors when the blend layer
+            // index moves with an inherited Duplicate, the canvas pre-load below)
+            // reset the flag. Skipping its clear on later frames is byte-identical
+            // and saves a full-buffer fill per idle layer per frame (big on
+            // many-layer rows).
+            const bool idleLayer = (ef == nullptr) && buffer->BufferForLayer(layer, -1).pendingSnapshot == nullptr &&
+                                   buffer->BufferForLayer(layer, -1).captureSnapshot == nullptr;
+            // Mix canvas pre-loads the buffer with data from underlying layers
+            const bool canvasPreload = !freeze && buffer->IsCanvasMix(layer) && layer < effectiveNumLayers - 1 && !buffer->IsRenderingDisabled(layer);
             if ((!persist && !freeze) || info.currentEffects[layer] == nullptr || info.currentEffects[layer]->GetEffectIndex() == -1) {
-                StageTimer st(profRender ? &profile.clearNs : nullptr);
-                buffer->Clear(layer);
+                if (canvasPreload && buffer->CanvasPreloadWritesWholeLayer(layer)) {
+                    // Nothing reads the layer before the pre-load below
+                    // overwrites every pixel, so the clear would be dead stores.
+                    buffer->SetLayerKnownClear(layer, false);
+                } else {
+                    if (!(idleLayer && buffer->IsLayerKnownClear(layer))) {
+                        StageTimer st(profRender ? &profile.clearNs : nullptr);
+                        buffer->Clear(layer);
+                    }
+                    buffer->SetLayerKnownClear(layer, idleLayer);
+                }
+            } else {
+                buffer->SetLayerKnownClear(layer, false);
             }
 
             bool suppress = false;
@@ -1434,8 +1458,8 @@ public:
             bool b = info.effectStates[layer];
 
             if (!freeze) {
-                // Mix canvas pre-loads the buffer with data from underlying layers
-                if (buffer->IsCanvasMix(layer) && layer < numLayers - 1 && !buffer->IsRenderingDisabled(layer)) {
+                if (canvasPreload) {
+                    buffer->SetLayerKnownClear(layer, false); // the pre-load writes this layer
                     auto vl = info.validLayers;
                     bool doBlendLayer = false;
                     if (info.settingsMaps[layer].Get("LayersSelected", "") != "") {
@@ -1447,6 +1471,7 @@ public:
                             ls.pop_back();
                         } else if (!ls.empty() && _seqElements != nullptr && _seqElements->SupportsModelBlending() &&
                                    std::atoi(ls.back().c_str()) >= numLayers - layer - 1) {
+                            // numLayers, not effectiveNumLayers: the dialog numbers the row's own layers.
                             // Sequences saved before the "Blend" pseudo-layer existed (xLights
                             // < 2024.09) could only select real layers below, so LayerSelectDialog
                             // silently ignored any out-of-range index. Once the Blend row was added
@@ -1475,9 +1500,8 @@ public:
                             }
                         }
                         if (doBlendLayer && CanOutputFrame(frame)) {
-                            { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-                              buffer->SetColors(numLayers, &((*seqData)[frame][0]), seqData->NumChannels()); }
-                            vl[numLayers] = true;
+                            LoadSeqData(buffer, effectiveNumLayers, frame);
+                            vl[effectiveNumLayers] = true;
                             blend = false;
                         }
                     } else {
@@ -1497,27 +1521,8 @@ public:
                     { StageTimer st(profRender ? &profile.blendNs : nullptr);
                       buffer->CalcOutput(frame, vl, layer, true); }
                     StageTimer fillTimer(profRender ? &profile.canvasFillNs : nullptr);
-                    std::vector<uint8_t> done(rb.GetPixelCount());
-                    parallel_for(0, rb.GetNodes().size(), [&](int n) {
-                        for (auto &a : rb.GetNodes()[n]->Coords) {
-                            int x = a.bufX;
-                            int y = a.bufY;
-                            if (x >= 0 && x < rb.BufferWi && y >= 0 && y < rb.BufferHt && y*rb.BufferWi + x < (int)rb.GetPixelCount()) {
-                                done[y*rb.BufferWi+x] = true;
-                            }
-                        }
-                    }, 500);
                     // now fill in any spaces in the buffer that don't have nodes mapped to them
-                    buffer->PrepareMixedColorParams(vl, frame);
-                    parallel_for(0, rb.BufferHt, [&rb, &buffer, &done, &vl, frame](int y) {
-                        xlColor c;
-                        for (int x = 0; x < rb.BufferWi; x++) {
-                            if (!done[y * rb.BufferWi + x]) {
-                                buffer->GetMixedColor(x, y, c, vl, frame);
-                                rb.SetPixel(x, y, c);
-                            }
-                        }
-                        });
+                    buffer->FillCanvasGaps(layer, vl, frame);
                     buffer->UnMergeBuffersForLayer(layer);
 
                     if (xldbgEffSumMatch(el->GetFullName())) {
@@ -1543,7 +1548,7 @@ public:
                     { StageTimer st(profRender ? &profile.blurZoomNs : nullptr);
                       buffer->HandleLayerBlurZoom(frame, layer); }
                     { StageTimer st(profRender ? &profile.transitionNs : nullptr);
-                      buffer->HandleLayerTransitions(frame, layer); }
+                      buffer->HandleLayerTransitions(frame, layer, effectiveNumLayers); }
                 }
 
                 // XL_EFFSUM_NOL=1 drops the SUM L stage: it is the only SUM
@@ -1621,8 +1626,7 @@ public:
                 }
             }
             if (blend) {
-                { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-                  buffer->SetColors(effectiveNumLayers, &((*seqData)[frame][0]), seqData->NumChannels()); }
+                LoadSeqData(buffer, effectiveNumLayers, frame);
                 info.validLayers[effectiveNumLayers] = true;
             }
             if (xldbgEffSumMatch(el->GetFullName()) && blend) {
@@ -1633,6 +1637,7 @@ public:
             { StageTimer st(profRender ? &profile.blendNs : nullptr);
               buffer->CalcOutput(frame, info.validLayers); }
             if (xldbgEffSumMatch(el->GetFullName())) {
+                buffer->SyncDeferredNodeColorsForDebug(); // debug readers below look at the nodes
                 uint64_t h = 1469598103934665603ULL;
                 for (const auto& n : buffer->BufferForLayer(0, -1).GetNodes()) {
                     xlColor c;
@@ -1790,6 +1795,19 @@ public:
             ++profile.suspends;
         }
         return true;
+    }
+
+    // Loads the frame's sequence data into `layer`. The counts go where the
+    // time does, so frames a parallel window renders on pool workers count too.
+    void LoadSeqData(PixelBufferClass* buffer, int layer, int frame) {
+        StageTimer st(profRender ? &profile.setColorsNs : nullptr);
+        const bool skipped = buffer->SetColors(layer, &((*seqData)[frame][0]), seqData->NumChannels());
+        if (profRender) {
+            profile.setColorsCalls++;
+            if (skipped) {
+                profile.setColorsZeroSkips++;
+            }
+        }
     }
 
     // Slice-profile segment control (XL_RENDER_PROFILE).  Begin/End must only
@@ -2436,6 +2454,43 @@ public:
         ParFrameMark& operator=(const ParFrameMark&) = delete;
     };
 
+    // A window renders on clone slots, so the row's own buffers never see a
+    // layer move off an effect that ended before frame `a`, and ProduceFrame's
+    // ReleaseIdleLayerResources would not run until the next serial frame - if
+    // the row has one. Release those layers here. The current effect is only
+    // compared, never dereferenced: it may have been deleted since.
+    void ReleaseLayersEndedBefore(int a) {
+        auto release = [this, a](Element* el, EffectLayerInfo& info, PixelBufferClass* buffer) {
+            if (el == nullptr || buffer == nullptr) {
+                return;
+            }
+            const int layers = std::min({ (int)el->GetEffectLayerCount(), info.numLayers, (int)info.currentEffects.size() });
+            for (int layer = 0; layer < layers; ++layer) {
+                if (info.currentEffects[layer] == nullptr) {
+                    continue;
+                }
+                EffectLayer* elayer = el->GetEffectLayer(layer);
+                if (elayer == nullptr) {
+                    continue;
+                }
+                std::unique_lock<std::recursive_mutex> lock(elayer->GetLock());
+                int idx = 0;
+                Effect* ef = findEffectForFrame(elayer, a, idx);
+                if (ef != info.currentEffects[layer]) {
+                    buffer->ReleaseIdleLayerResources(layer, ef != nullptr ? ef->GetEffectIndex() : -1);
+                }
+            }
+        };
+        release(rowToRender, mainModelInfo, mainBuffer);
+        // A submodel inheriting the row's Duplicate holds the source model's
+        // effect, which its own layers do not have, so they can't be compared.
+        if (!subModelInfos.empty() && InheritedDuplicateSourceModel(a).empty()) {
+            for (auto* smi : subModelInfos) {
+                release(smi->element, *smi, smi->buffer.get());
+            }
+        }
+    }
+
     // Render frames [a,e] FULLY (produce + blur/transitions + blend/CalcOutput +
     // the seqData write) concurrently, each into its own clone buffer.  Every
     // frame writes only seqData[frame] - a distinct row - so the whole per-frame
@@ -2499,6 +2554,7 @@ public:
             }
             return e;
         }
+        ReleaseLayersEndedBefore(a);
         // Re-price this row's frame concurrency against the memory governor now
         // that a clone exists to measure.  Done per window rather than once per
         // row because pressure is a property of the whole batch: a row that
@@ -3020,7 +3076,7 @@ public:
             { StageTimer st(profRender ? &profile.blurZoomNs : nullptr);
               buffer->HandleLayerBlurZoom(frame, 0); }
             { StageTimer st(profRender ? &profile.transitionNs : nullptr);
-              buffer->HandleLayerTransitions(frame, 0); }
+              buffer->HandleLayerTransitions(frame, 0, 1); }
             nodeShouldOutput[node] = true;
         }
     }
@@ -3042,8 +3098,7 @@ public:
         }
         //copy to output
         std::vector<bool> valid(2, true);
-        { StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-          buffer->SetColors(1, &((*seqData)[frame][0]), seqData->NumChannels()); }
+        LoadSeqData(buffer, 1, frame);
         { StageTimer st(profRender ? &profile.blendNs : nullptr);
           buffer->CalcOutput(frame, valid); }
         { StageTimer st(profRender ? &profile.getColorsNs : nullptr);
@@ -5260,6 +5315,23 @@ static void DumpRenderProfile(RenderProgressInfo* rpi, long long elapsedMS) {
             fprintf(stderr, "  subBuf %-28.28s rebuilds %7llu  nodes %9.1f  initBuffer %9.1f  gpuSetup %9.1f  (%.3f ms/rebuild)\n",
                     rows[i].name.c_str(), (unsigned long long)p->subBufRebuilds, ms(p->subBufNodesNs), ms(p->subBufInitNs),
                     ms(p->subBufGpuNs), ms(p->subBufNs) / (double)p->subBufRebuilds);
+        }
+    }
+    // Model-blending loads, for the rows that spend the most time in them (not
+    // just the slowest rows: a head-of-chain group can be neither).
+    {
+        std::vector<size_t> byLoad;
+        for (size_t i = 0; i < rows.size(); i++) {
+            if (rows[i].p->setColorsCalls > 0) {
+                byLoad.push_back(i);
+            }
+        }
+        std::sort(byLoad.begin(), byLoad.end(), [&rows](size_t a, size_t b) { return rows[a].p->setColorsNs > rows[b].p->setColorsNs; });
+        for (size_t k = 0; k < byLoad.size() && k < 12; k++) {
+            const RenderJobProfile* p = rows[byLoad[k]].p;
+            fprintf(stderr, "  setCol %-28.28s loads %7llu  zero-input skips %7llu  setCol %9.1f\n",
+                    rows[byLoad[k]].name.c_str(), (unsigned long long)p->setColorsCalls, (unsigned long long)p->setColorsZeroSkips,
+                    ms(p->setColorsNs));
         }
     }
 

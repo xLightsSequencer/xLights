@@ -1668,8 +1668,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (nullable NSString*)saveLayoutAutosaveAsCopy;
 // Keep it but stop offering it.
 - (void)declineLayoutAutosave;
-// Remove this device's layout autosave.
-- (void)discardLayoutAutosave;
+// After Restore Backup replaced these files (full paths): stop offering
+// the autosaves made from what they held before.
+- (void)retireAutosavesOfRestoredFiles:(NSArray<NSString*>*)paths NS_SWIFT_NAME(retireAutosaves(ofRestoredFiles:));
 
 // Phase J-2 (touch UX) — read / write the `axis_tool` member on
 // the named model's screen location. Drives which descriptor
