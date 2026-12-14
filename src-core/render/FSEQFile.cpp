@@ -131,6 +131,8 @@ inline void AddSlowStorageWarning() {}
 #include <deque>
 #include <mutex>
 #include <condition_variable>
+#include <atomic>
+#include <exception>
 
 #ifdef ZSTD_STATIC_LINKING_ONLY
 class ZSTDThreadPoolHolder {
@@ -1175,6 +1177,10 @@ public:
     }
     virtual ~V2ZSTDCompressionHandler() {
         bulkShutdown();
+        // Destroyed without finalize(): let the blocks still compressing finish,
+        // but don't write them.
+        m_abandonWrites = true;
+        drainWrites();
         free(m_outBuffer.dst);
         if (m_inBuffer.src != nullptr) {
             free((void*)m_inBuffer.src);
@@ -1681,7 +1687,6 @@ public:
     struct ParallelBlock {
         uint32_t startFrame = 0;
         int level = 3;
-        size_t rawBytes = 0;
         ByteBuf raw;
         ByteBuf comp;
     };
@@ -1700,47 +1705,135 @@ public:
             b->comp.len = r;
         }
     }
-    // Pull the oldest still-pending block, wait for its compression to finish,
-    // record its offset and write it.  Called only on the writing thread.
-    void writeOldestBlock() {
-        std::shared_ptr<ParallelBlock> b = m_pendingBlocks.front().get();
+    struct PendingBlock {
+        std::future<std::shared_ptr<ParallelBlock>> block;
+        size_t rawBytes = 0;
+    };
+    // Takes the oldest queued block, waits for its compression, records its
+    // offset and writes it, so blocks reach the file strictly in order.  Runs
+    // on the writer thread, or on the adding thread if the writer thread could
+    // not be started.  Called and returns with m_writeLock held; drops it while
+    // waiting and writing.
+    void writeOldestBlock(std::unique_lock<std::mutex>& lk) {
+        PendingBlock pb = std::move(m_pendingBlocks.front());
         m_pendingBlocks.pop_front();
-        m_inFlightBytes -= b->rawBytes;
-        uint64_t offset = tell();
-        m_file->m_frameOffsets.push_back(std::pair<uint32_t, uint64_t>(b->startFrame, offset));
-        write(b->comp.p.get(), b->comp.len);
-        m_compPool.put(std::move(b->comp));
+        lk.unlock();
+        try {
+            std::shared_ptr<ParallelBlock> b = pb.block.get();
+            // After a failed block, or once the handler is being torn down
+            // without finalize(), blocks are still waited for but no longer
+            // written: the block table could not describe them.
+            if (!m_writeError && !m_abandonWrites) {
+                uint64_t offset = tell();
+                m_file->m_frameOffsets.push_back(std::pair<uint32_t, uint64_t>(b->startFrame, offset));
+                write(b->comp.p.get(), b->comp.len);
+            }
+            m_compPool.put(std::move(b->comp));
+        } catch (...) {
+            if (!m_writeError) {
+                m_writeError = std::current_exception();
+            }
+        }
+        lk.lock();
+        m_inFlightBlocks--;
+        m_inFlightBytes -= pb.rawBytes;
+        m_spaceCv.notify_one();
+    }
+    void writerLoop() {
+        std::unique_lock<std::mutex> lk(m_writeLock);
+        for (;;) {
+            m_writeCv.wait(lk, [this] { return !m_pendingBlocks.empty() || m_writerStop; });
+            if (m_pendingBlocks.empty()) {
+                return;
+            }
+            writeOldestBlock(lk);
+        }
+    }
+    // Writes every block still queued and stops the writer thread.
+    void drainWrites() {
+        if (m_writer.joinable()) {
+            {
+                std::lock_guard<std::mutex> lg(m_writeLock);
+                m_writerStop = true;
+            }
+            m_writeCv.notify_one();
+            m_writer.join();
+        } else {
+            std::unique_lock<std::mutex> lk(m_writeLock);
+            while (!m_pendingBlocks.empty()) {
+                writeOldestBlock(lk);
+            }
+        }
     }
     void submitCurrentBlock() {
+        if (!m_writerStarted) {
+            // The in-order fwrite of each compressed block gets its own thread
+            // so the thread adding frames only copies them into blocks.
+            m_writerStarted = true;
+            try {
+                m_writer = std::thread(&V2ZSTDCompressionHandler::writerLoop, this);
+            } catch (...) {
+                // No thread to spare: write the blocks from this thread instead.
+            }
+        }
         auto b = std::make_shared<ParallelBlock>();
         b->startFrame = m_curBlockStartFrame;
         b->level = m_curBlockLevel;
-        b->rawBytes = m_curRaw.len;
+        size_t blockBytes = m_curRaw.len;
         b->raw = std::move(m_curRaw);
         m_curRaw = ByteBuf();
-        // Bound the work in flight by both block count (keep the workers fed) and
-        // total buffered bytes (so long sequences with large blocks don't balloon
-        // memory).  Always leave room for at least this block to make progress.
-        size_t blockBytes = b->rawBytes;
-        while (!m_pendingBlocks.empty() && ((int)m_pendingBlocks.size() >= m_maxBlocksInFlight || (m_inFlightBytes + blockBytes) > INFLIGHT_BYTE_BUDGET)) {
-            writeOldestBlock();
+        {
+            // Bound the work in flight, from submission until the block is
+            // written, by both block count (keep the workers fed) and total
+            // buffered bytes (so long sequences with large blocks don't balloon
+            // memory).  Always leave room for at least this block to make progress.
+            std::unique_lock<std::mutex> lk(m_writeLock);
+            auto full = [&]() {
+                return m_inFlightBlocks > 0 && (m_inFlightBlocks >= m_maxBlocksInFlight || (m_inFlightBytes + blockBytes) > INFLIGHT_BYTE_BUDGET);
+            };
+            if (m_writer.joinable()) {
+                m_spaceCv.wait(lk, [&]() { return !full(); });
+            } else {
+                while (!m_pendingBlocks.empty() && full()) {
+                    writeOldestBlock(lk);
+                }
+            }
+            m_inFlightBlocks++;
+            m_inFlightBytes += blockBytes;
         }
-        m_inFlightBytes += blockBytes;
         try {
-            m_pendingBlocks.push_back(std::async(std::launch::async, [this, b]() {
+            PendingBlock pb;
+            pb.rawBytes = blockBytes;
+            try {
+                pb.block = std::async(std::launch::async, [this, b]() {
+                    compressParallelBlock(b.get());
+                    return b;
+                });
+            } catch (...) {
+                // std::async throws if a worker thread can't be started (e.g. heavy
+                // thread pressure when many controller uploads run at once).  Compress
+                // inline instead and hand back an already-satisfied future so ordering
+                // and byte accounting are unchanged.
                 compressParallelBlock(b.get());
-                return b;
-            }));
+                std::promise<std::shared_ptr<ParallelBlock>> p;
+                p.set_value(b);
+                pb.block = p.get_future();
+            }
+            std::lock_guard<std::mutex> lg(m_writeLock);
+            m_pendingBlocks.push_back(std::move(pb));
         } catch (...) {
-            // std::async throws if a worker thread can't be started (e.g. heavy
-            // thread pressure when many controller uploads run at once).  Compress
-            // inline instead and hand back an already-satisfied future so ordering
-            // and byte accounting are unchanged.
-            compressParallelBlock(b.get());
-            std::promise<std::shared_ptr<ParallelBlock>> p;
-            p.set_value(b);
-            m_pendingBlocks.push_back(p.get_future());
+            // The block never made it into the queue: give back its slot, or a
+            // caller that carries on after the exception (parallel_for swallows
+            // it) would wait forever for a write that never comes.
+            {
+                std::lock_guard<std::mutex> lg(m_writeLock);
+                m_inFlightBlocks--;
+                m_inFlightBytes -= blockBytes;
+            }
+            m_spaceCv.notify_one();
+            throw;
         }
+        m_writeCv.notify_one();
         m_curFrameInBlock = 0;
     }
     void addFrameParallel(uint32_t frame, const uint8_t* data) {
@@ -1778,11 +1871,16 @@ public:
         if (m_curFrameInBlock) {
             submitCurrentBlock();
         }
-        while (!m_pendingBlocks.empty()) {
-            writeOldestBlock();
-        }
+        drainWrites();
         m_rawPool.clear();
         m_compPool.clear();
+        if (m_writeError) {
+            // Surface a failed block (e.g. out of memory) to the caller, as it
+            // was when blocks were written from the adding thread.
+            std::exception_ptr e = m_writeError;
+            m_writeError = nullptr;
+            std::rethrow_exception(e);
+        }
         V2CompressedHandler::finalize();
     }
     // Bytes one frame adds to a block: its sparse ranges, or every channel.
@@ -1902,13 +2000,25 @@ public:
     uint32_t m_blocksStarted = 0;
     uint32_t m_curBlockStartFrame = 0;
     int m_curBlockLevel = 2;
-    size_t m_inFlightBytes = 0;
     ByteBuf m_curRaw;
     // Declared before m_pendingBlocks so that, if the handler is destroyed
     // without finalize(), the futures finish (and stop using the pools) first.
     BufferPool m_rawPool;
     BufferPool m_compPool;
-    std::deque<std::future<std::shared_ptr<ParallelBlock>>> m_pendingBlocks;
+    // Guards the queue, the in-flight counts and m_writerStop.
+    std::mutex m_writeLock;
+    std::condition_variable m_writeCv; // a block was queued, or stop
+    std::condition_variable m_spaceCv; // a block was written
+    std::deque<PendingBlock> m_pendingBlocks;
+    int m_inFlightBlocks = 0;
+    size_t m_inFlightBytes = 0;
+    bool m_writerStop = false;
+    bool m_writerStarted = false;
+    std::thread m_writer;
+    // Touched only by whichever thread writes blocks; read by the adding thread
+    // once the writer has been joined.
+    std::exception_ptr m_writeError;
+    std::atomic<bool> m_abandonWrites{ false };
 
     // Block-parallel read state (see bulkConfigure).  m_bulkWorkers == 0 selects
     // the serial streaming path, which is what ReadPattern::Streaming - the
