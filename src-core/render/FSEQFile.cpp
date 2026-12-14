@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <exception>
 #include <memory>
 
 #include <sys/stat.h>
@@ -1875,8 +1876,8 @@ public:
         m_rawPool.clear();
         m_compPool.clear();
         if (m_writeError) {
-            // Surface a failed block (e.g. out of memory) to the caller, as it
-            // was when blocks were written from the adding thread.
+            // Surface a failed block (e.g. out of memory) to V2FSEQFile, which
+            // reports it through writeFailed().
             std::exception_ptr e = m_writeError;
             m_writeError = nullptr;
             std::rethrow_exception(e);
@@ -2840,14 +2841,32 @@ FrameData* V2FSEQFile::getFrame(uint32_t frame) {
 }
 void V2FSEQFile::addFrame(uint32_t frame,
                           const uint8_t* data) {
-    if (m_handler != nullptr) {
-        m_handler->addFrame(frame, data);
+    if (m_handler != nullptr && !m_writeFailed) {
+        try {
+            m_handler->addFrame(frame, data);
+        } catch (const std::exception& e) {
+            LogErr(VB_SEQUENCE, "Error adding frame %d to %s: %s\n", (int)frame, m_filename.c_str(), e.what());
+            m_writeFailed = true;
+        } catch (...) {
+            LogErr(VB_SEQUENCE, "Error adding frame %d to %s\n", (int)frame, m_filename.c_str());
+            m_writeFailed = true;
+        }
     }
 }
 
 void V2FSEQFile::finalize() {
-    if (m_handler != nullptr) {
-        m_handler->finalize();
+    // After a failure the handler is left for its destructor to clean up: the
+    // file can't be completed, and its state may be part way through a frame.
+    if (m_handler != nullptr && !m_writeFailed) {
+        try {
+            m_handler->finalize();
+        } catch (const std::exception& e) {
+            LogErr(VB_SEQUENCE, "Error finishing %s: %s\n", m_filename.c_str(), e.what());
+            m_writeFailed = true;
+        } catch (...) {
+            LogErr(VB_SEQUENCE, "Error finishing %s\n", m_filename.c_str());
+            m_writeFailed = true;
+        }
     }
     FSEQFile::finalize();
 }
