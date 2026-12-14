@@ -2879,12 +2879,11 @@ static void ReadClampedNode(NodeBaseClass& n, const unsigned char* fdata, size_t
 // vector.  Every node keeps its place in node order, so the output is written
 // in exactly the order the node-by-node path wrote it.
 bool PixelBufferClass::BuildOutputMap() {
-    const auto& nodes = layers[0]->buffer.Nodes;
-    if (outMapKey == nodes.data() && outMapCount == nodes.size()) {
+    if (outMapBuilt) {
         return outMapOk;
     }
-    outMapKey = nodes.data();
-    outMapCount = nodes.size();
+    const auto& nodes = layers[0]->buffer.Nodes;
+    outMapBuilt = true;
     outMapOk = false;
     outMapUniform = false;
     outMapRangeKey = nullptr;
@@ -2946,8 +2945,7 @@ bool PixelBufferClass::BuildOutputMap() {
 }
 
 void PixelBufferClass::InvalidateOutputMap() {
-    outMapKey = nullptr;
-    outMapCount = 0;
+    outMapBuilt = false;
     outMapOk = false;
     outMap.clear();
     outMapCurves.clear();
@@ -3589,6 +3587,9 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
     const std::string& type = inf->type;
     const std::string& camera = inf->camera;
     const std::string& transform = inf->transform;
+    if (layer == 0) {
+        InvalidateOutputMap();
+    }
     {
         StageTimer st(prof != nullptr ? &prof->subBufNodesNs : nullptr);
         inf->buffer.Nodes.clear();

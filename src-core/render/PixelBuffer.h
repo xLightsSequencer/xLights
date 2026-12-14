@@ -374,8 +374,9 @@ private:
     // dimmed (the restriction belongs to the render job that owns this buffer).
     mutable unsigned int deferredNumChannels = 0;
     mutable const std::vector<bool>* deferredRestrict = nullptr;
-    const void* outMapKey = nullptr;
-    size_t outMapCount = 0;
+    // Set by BuildOutputMap, cleared by InvalidateOutputMap, which every site
+    // that rebuilds the layer-0 nodes calls.
+    bool outMapBuilt = false;
     bool outMapOk = false;
     // One entry per layer-0 node.  kind 0: plain RGB NodeBaseClass, written
     // from the colour array; 1: any other node type, which goes through its
@@ -503,6 +504,10 @@ public:
     // XLDBG_NDUMP): brings the nodes up to date without ending the deferral,
     // so GetColors still takes the output-map path.
     void SyncDeferredNodeColorsForDebug() const;
+    // Entries in the output map; 0 while it isn't built (for tests).
+    size_t GetOutputMapSegmentCount() const {
+        return outMapBuilt ? outMap.size() : 0;
+    }
     bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->knownClear; }
     void SetLayerKnownClear(int layer, bool v) { if (layer >= 0 && layer < (int)layers.size()) layers[layer]->knownClear = v; }
 

@@ -21,6 +21,7 @@
 #include "render/RenderProgressInfo.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceMutationGuard.h"
+#include "utils/UtilClasses.h"
 
 #include "test_render_common.h"
 
@@ -907,5 +908,76 @@ TEST_CASE("The output map writes what the node path writes for model groups", "[
         // (in Solo, part of BGRRed) fall outside it.
         CheckOutputMapMatchesNodePath(show, group, {}, 130);
         CheckOutputMapMatchesNodePath(show, group, {}, 110);
+    }
+}
+
+namespace {
+const char* const kVariableSubBuffer = "0x0xActive=TRUE|Id=ID_VALUECURVE_SubBuffer|Type=Flat|Min=1.00|Max=200.00|P1=50.00|RV=TRUE|x100";
+} // namespace
+
+TEST_CASE("Rebuilding layer-0 nodes drops the output map", "[render2][engine][outputmap]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 10, 10);
+    s.modelElements = { "M" };
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const unsigned numChannels = show.ctx->_seqData.NumChannels();
+    Model* m = show.ctx->GetModel("M");
+    REQUIRE(m != nullptr);
+    const std::vector<xlColor> colors = TestColors(100);
+
+    SECTION("a variable sub-buffer rebuild") {
+        SettingsMap settings;
+        settings["CUSTOM_SubBuffer"] = kVariableSubBuffer;
+        // The same frame through the node path and the map, then the
+        // sub-buffer rebuilds the nodes: both must be left with the new nodes.
+        PixelBufferClass nodePb(show.ctx.get());
+        PixelBufferClass mapPb(show.ctx.get());
+        for (PixelBufferClass* pb : { &nodePb, &mapPb }) {
+            pb->InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+            pb->SetLayerSettings(0, settings, true);
+            REQUIRE(pb->IsVariableSubBuffer(0));
+            REQUIRE(pb->GetNodeCount() == colors.size());
+        }
+        std::vector<uint8_t> viaNodes(numChannels, 0);
+        std::vector<uint8_t> viaMap(numChannels, 0);
+        const auto& nodes = nodePb.BufferForLayer(0, -1).GetNodes();
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            nodes[i]->SetColor(colors[i]);
+        }
+        nodePb.GetColors(viaNodes.data(), {}, numChannels);
+        REQUIRE(mapPb.DeferNodeColors(colors.data(), colors.size()));
+        mapPb.GetColors(viaMap.data(), {}, numChannels);
+        REQUIRE(viaMap == viaNodes);
+        REQUIRE(mapPb.GetOutputMapSegmentCount() > 0);
+
+        nodePb.PrepareVariableSubBuffer(0, 0);
+        mapPb.PrepareVariableSubBuffer(0, 0);
+        CHECK(mapPb.GetOutputMapSegmentCount() == 0);
+        // The rebuilt nodes must not pick up the previous frame's colours.
+        int firstNode = -1;
+        for (size_t i = 0; i < colors.size() && firstNode < 0; ++i) {
+            if (mapPb.GetNodeColor(i) != nodePb.GetNodeColor(i)) {
+                firstNode = (int)i;
+            }
+        }
+        CHECK(firstNode == -1);
+    }
+    SECTION("a layer settings change and a buffer reset") {
+        PixelBufferClass pb(show.ctx.get());
+        pb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+        std::vector<uint8_t> frame(numChannels, 0);
+        REQUIRE(pb.DeferNodeColors(colors.data(), colors.size()));
+        pb.GetColors(frame.data(), {}, numChannels);
+        REQUIRE(pb.GetOutputMapSegmentCount() > 0);
+        SettingsMap settings;
+        settings["CUSTOM_SubBuffer"] = "0x0x50x100";
+        pb.SetLayerSettings(0, settings, true);
+        CHECK(pb.GetOutputMapSegmentCount() == 0);
+        REQUIRE(pb.DeferNodeColors(colors.data(), colors.size()));
+        CHECK(pb.GetOutputMapSegmentCount() > 0);
+        pb.InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+        CHECK(pb.GetOutputMapSegmentCount() == 0);
     }
 }
