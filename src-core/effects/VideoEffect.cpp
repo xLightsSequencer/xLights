@@ -40,6 +40,7 @@
 #include "../models/Model.h"
 #include "../media/VideoDecodeSizeRegistry.h"
 #include "UtilFunctions.h"
+#include "utils/BackgroundRelease.h"
 #include "utils/ExternalHooks.h"
 
 #include "utils/FileUtils.h"
@@ -540,6 +541,19 @@ public:
 			_videoreader = nullptr;
 		}
 	};
+    // The layer has moved off Video (a back-to-back Video effect keeps this
+    // cache, and its init decides about reuse). Any reader left here only holds
+    // a decoder open until the render ends: on Windows a D3D11 device and its
+    // driver threads, on Apple the file's shared decoder and frame caches.
+    // Closing a hardware decoder can take a while, so it is done in the
+    // background rather than on the render row.
+    virtual void ReleaseWhenIdle() override {
+        if (_videoreader != nullptr) {
+            VideoReader* reader = _videoreader;
+            _videoreader = nullptr;
+            BackgroundRelease::Post([reader]() { delete reader; });
+        }
+    }
 
     VideoReader* _videoreader;
 	int _videoframerate;

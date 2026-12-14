@@ -104,6 +104,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  for display until xLights was restarted, so some DDP controllers stopped updating
     -bug (dkulp)                 With Frame Sync on, DDP controllers on another subnet or network interface never got
                                  the sync broadcast, so they were not told to display frames; they are now sent it directly
+    -enh (ryanbuzzanca)          Rendering sequences with many video clips uses less memory, and on Windows far
+                                 fewer threads: a clip's video decoder is closed when the clip ends
     -bug (ryanbuzzanca)          States created when importing a GDTF fixture (colour wheel, gobo and
                                  other channel sets) now work in the State effect instead of outputting
                                  nothing
@@ -113,6 +115,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  moved or deleted effect behind: a full render now clears the data first
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
+    -enh (ryanbuzzanca)          Faster rendering, mostly on large models, video matrices and model groups:
+                                 layers with no effect are no longer cleared every frame, and blended colours
+                                 are written straight to the output instead of through every node
 
     -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
                                  its title, artist and album tags again (#7511)

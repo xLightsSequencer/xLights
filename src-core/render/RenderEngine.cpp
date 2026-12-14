@@ -1401,7 +1401,14 @@ public:
                 SetInializingStatus(frame, layer, info.submodel, strand, -1);
                 StageTimer st(profRender ? &profile.initNs : nullptr);
                 initialize(layer, frame, ef, info.settingsMaps[layer], buffer);
+                // The layer's previous effect is over: let its state drop what
+                // only a running effect needs (an open video decoder holds a
+                // D3D11 device, driver threads and decode surfaces until the
+                // render job ends otherwise).
+                buffer->ReleaseIdleLayerResources(layer, ef != nullptr ? ef->GetEffectIndex() : -1);
                 info.effectStates[layer] = true;
+                // initialize() may resize or rebuild the layer's buffers.
+                buffer->SetLayerKnownClear(layer, false);
             }
 
             if (buffer->IsVariableSubBuffer(layer)) {
@@ -1415,9 +1422,23 @@ public:
                 freeze = buffer->GetFreezeFrame(layer) != 999999 && buffer->GetFreezeFrame(layer) <= GetEffectFrame(ef, frame, mainBuffer->GetFrameTimeInMS());
             }
 
+            // A layer with no effect this frame stays all zero after its first
+            // clear: RenderEffectFromMap returns at once for a null effect, and
+            // the writes that can still reach it (SetColors when the blend layer
+            // index moves with an inherited Duplicate, the canvas pre-load below)
+            // reset the flag. Skipping its clear on later frames is byte-identical
+            // and saves a full-buffer fill per idle layer per frame (big on
+            // many-layer rows).
+            const bool idleLayer = (ef == nullptr) && buffer->BufferForLayer(layer, -1).pendingSnapshot == nullptr &&
+                                   buffer->BufferForLayer(layer, -1).captureSnapshot == nullptr;
             if ((!persist && !freeze) || info.currentEffects[layer] == nullptr || info.currentEffects[layer]->GetEffectIndex() == -1) {
-                StageTimer st(profRender ? &profile.clearNs : nullptr);
-                buffer->Clear(layer);
+                if (!(idleLayer && buffer->IsLayerKnownClear(layer))) {
+                    StageTimer st(profRender ? &profile.clearNs : nullptr);
+                    buffer->Clear(layer);
+                }
+                buffer->SetLayerKnownClear(layer, idleLayer);
+            } else {
+                buffer->SetLayerKnownClear(layer, false);
             }
 
             bool suppress = false;
@@ -1431,6 +1452,7 @@ public:
             if (!freeze) {
                 // Mix canvas pre-loads the buffer with data from underlying layers
                 if (buffer->IsCanvasMix(layer) && layer < numLayers - 1 && !buffer->IsRenderingDisabled(layer)) {
+                    buffer->SetLayerKnownClear(layer, false); // the pre-load writes this layer
                     auto vl = info.validLayers;
                     bool doBlendLayer = false;
                     if (info.settingsMaps[layer].Get("LayersSelected", "") != "") {
@@ -1628,6 +1650,7 @@ public:
             { StageTimer st(profRender ? &profile.blendNs : nullptr);
               buffer->CalcOutput(frame, info.validLayers); }
             if (xldbgEffSumMatch(el->GetFullName())) {
+                buffer->SyncDeferredNodeColorsForDebug(); // debug readers below look at the nodes
                 uint64_t h = 1469598103934665603ULL;
                 for (const auto& n : buffer->BufferForLayer(0, -1).GetNodes()) {
                     xlColor c;
@@ -2431,6 +2454,43 @@ public:
         ParFrameMark& operator=(const ParFrameMark&) = delete;
     };
 
+    // A window renders on clone slots, so the row's own buffers never see a
+    // layer move off an effect that ended before frame `a`, and ProduceFrame's
+    // ReleaseIdleLayerResources would not run until the next serial frame - if
+    // the row has one. Release those layers here. The current effect is only
+    // compared, never dereferenced: it may have been deleted since.
+    void ReleaseLayersEndedBefore(int a) {
+        auto release = [this, a](Element* el, EffectLayerInfo& info, PixelBufferClass* buffer) {
+            if (el == nullptr || buffer == nullptr) {
+                return;
+            }
+            const int layers = std::min({ (int)el->GetEffectLayerCount(), info.numLayers, (int)info.currentEffects.size() });
+            for (int layer = 0; layer < layers; ++layer) {
+                if (info.currentEffects[layer] == nullptr) {
+                    continue;
+                }
+                EffectLayer* elayer = el->GetEffectLayer(layer);
+                if (elayer == nullptr) {
+                    continue;
+                }
+                std::unique_lock<std::recursive_mutex> lock(elayer->GetLock());
+                int idx = 0;
+                Effect* ef = findEffectForFrame(elayer, a, idx);
+                if (ef != info.currentEffects[layer]) {
+                    buffer->ReleaseIdleLayerResources(layer, ef != nullptr ? ef->GetEffectIndex() : -1);
+                }
+            }
+        };
+        release(rowToRender, mainModelInfo, mainBuffer);
+        // A submodel inheriting the row's Duplicate holds the source model's
+        // effect, which its own layers do not have, so they can't be compared.
+        if (!subModelInfos.empty() && InheritedDuplicateSourceModel(a).empty()) {
+            for (auto* smi : subModelInfos) {
+                release(smi->element, *smi, smi->buffer.get());
+            }
+        }
+    }
+
     // Render frames [a,e] FULLY (produce + blur/transitions + blend/CalcOutput +
     // the seqData write) concurrently, each into its own clone buffer.  Every
     // frame writes only seqData[frame] - a distinct row - so the whole per-frame
@@ -2494,6 +2554,7 @@ public:
             }
             return e;
         }
+        ReleaseLayersEndedBefore(a);
         // Re-price this row's frame concurrency against the memory governor now
         // that a clone exists to measure.  Done per window rather than once per
         // row because pressure is a property of the whole batch: a row that
