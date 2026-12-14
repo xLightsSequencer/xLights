@@ -1515,6 +1515,7 @@ void PixelBufferClass::PrepareMixedColorParams(const std::vector<bool>& validLay
 }
 
 void PixelBufferClass::FillCanvasGaps(int layer, const std::vector<bool>& validLayers, int EffectPeriod) {
+    layers[layer]->markWritten();
     RenderBuffer& rb = layers[layer]->buffer;
     PrepareMixedColorParams(validLayers, EffectPeriod);
     const auto& runs = rb.GetUncoveredPixelRuns();
