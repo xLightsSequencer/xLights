@@ -105,6 +105,11 @@ extern "C" {
 #else
     extern void VideoEffectProcessSample(const struct VideoData *data, int32_t startIdx, int32_t endIdx, uint8_t4   * result);
 #endif // VideoEffectProcessSample function declaraion
+#if defined(__cplusplus)
+    extern bool VideoEffectRowsUseIntPath(const struct VideoData &data, int32_t maxPixels);
+#else
+    extern bool VideoEffectRowsUseIntPath(const struct VideoData *data, int32_t maxPixels);
+#endif // VideoEffectRowsUseIntPath function declaraion
 #if defined(__cplusplus) && (! defined(__ISPC_NO_EXTERN_C) || !__ISPC_NO_EXTERN_C )
 } /* end extern C */
 #endif // __cplusplus

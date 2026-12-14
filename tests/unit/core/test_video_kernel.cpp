@@ -336,6 +336,7 @@ TEST_CASE("Video row kernel never writes before the buffer", "[video][ispc]") {
 
     Image img = MakeImage(g, rng);
     ispc::VideoData data = MakeData(g, img);
+    REQUIRE(ispc::VideoEffectRowsUseIntPath(data, g.maxPixels));
     Dest perIndex = MakeDest(g, 9);
     Dest rows = MakeDest(g, 9);
     const Dest untouched = MakeDest(g, 9);
@@ -346,10 +347,64 @@ TEST_CASE("Video row kernel never writes before the buffer", "[video][ispc]") {
     CHECK(SameMain(perIndex, rows));
 }
 
+TEST_CASE("Video row kernel's per-index fallback never writes before the buffer", "[video][ispc]") {
+    // A native 4K-wide RGB frame is past the 2^24-byte RGB limit, so the rows
+    // fall back to the per-index maths; centred on a small buffer it starts
+    // at a negative destination.
+    std::mt19937 rng(19);
+    Geometry g;
+    g.bw = 64;
+    g.bh = 64;
+    g.iw = 3841;
+    g.ih = 2160;
+    g.ch = 3;
+    g.startx = (g.bw - g.iw) / 2;
+    g.starty = (g.bh - g.ih) / 2;
+    g.maxPixels = g.bw * g.bh;
+    REQUIRE(HasNegativeDestination(g));
+
+    Image img = MakeImage(g, rng);
+    ispc::VideoData data = MakeData(g, img);
+    REQUIRE_FALSE(ispc::VideoEffectRowsUseIntPath(data, g.maxPixels));
+    Dest perIndex = MakeDest(g, 10);
+    Dest rows = MakeDest(g, 10);
+    const Dest untouched = MakeDest(g, 10);
+    RunPerIndex(g, data, perIndex);
+    RunRows(g, data, rows, 16);
+    CHECK_FALSE(SameGuards(perIndex, untouched));
+    CHECK(SameGuards(rows, untouched));
+    CHECK(SameMain(perIndex, rows));
+}
+
+TEST_CASE("Video row kernel bounds the whole destination sum for the int path", "[video][ispc]") {
+    // The per-index kernel adds x + startx and (y + starty) * bw in float. The
+    // int path is only taken while the sum of their magnitudes stays within
+    // 2^24, so no partial sum can round, in any order of addition.
+    std::mt19937 rng(23);
+    Geometry g;
+    g.bw = 4096;
+    g.bh = 1;
+    g.iw = 8;
+    g.ih = 8;
+    g.ch = 4;
+    g.maxPixels = g.bw * g.bh;
+    Image img = MakeImage(g, rng);
+
+    // (|starty| + bh) * bw is 2^24 - 4096 and |startx| + bw is 4096: exactly 2^24.
+    g.starty = -4094;
+    g.startx = 0;
+    CHECK(ispc::VideoEffectRowsUseIntPath(MakeData(g, img), g.maxPixels));
+    // One more pixel of startx puts the sum past 2^24, though each part is within it.
+    g.startx = -1;
+    CHECK_FALSE(ispc::VideoEffectRowsUseIntPath(MakeData(g, img), g.maxPixels));
+    g.startx = 1;
+    CHECK_FALSE(ispc::VideoEffectRowsUseIntPath(MakeData(g, img), g.maxPixels));
+}
+
 TEST_CASE("Video row kernel keeps the per-index float maths for images over 2^24 pixels", "[video][ispc]") {
     // 7681 x 2300 is over 2^24 pixels, so a source offset in the top rows is
-    // past 2^26 and the per-index kernel's float row offset rounds to a
-    // neighbouring pixel. The row kernel must draw the same (rounded) pixels.
+    // past 2^26, where float cannot hold every multiple of 4. The rows must
+    // fall back to the per-index maths and draw what it draws, rounding included.
     std::mt19937 rng(11);
     Geometry g;
     g.bw = 64;
@@ -362,13 +417,11 @@ TEST_CASE("Video row kernel keeps the per-index float maths for images over 2^24
 
     Image img = MakeImage(g, rng);
     ispc::VideoData data = MakeData(g, img);
+    REQUIRE_FALSE(ispc::VideoEffectRowsUseIntPath(data, g.maxPixels));
     Dest perIndex = MakeDest(g, 5);
     Dest rows = MakeDest(g, 5);
-    Dest exact = MakeDest(g, 5);
     RunPerIndex(g, data, perIndex);
     RunRows(g, data, rows, 16);
-    RunReference(g, img, exact);
-    REQUIRE_FALSE(SameMain(perIndex, exact));
     CHECK(SameMain(perIndex, rows));
 }
 
@@ -387,6 +440,7 @@ TEST_CASE("Video row kernel takes the int path for a 4K RGBA frame and matches",
 
     Image img = MakeImage(g, rng);
     ispc::VideoData data = MakeData(g, img);
+    REQUIRE(ispc::VideoEffectRowsUseIntPath(data, g.maxPixels));
     Dest perIndex = MakeDest(g, 6);
     Dest rows = MakeDest(g, 6);
     Dest exact = MakeDest(g, 6);
@@ -399,7 +453,8 @@ TEST_CASE("Video row kernel takes the int path for a 4K RGBA frame and matches",
 
 TEST_CASE("Video row kernel keeps the per-index float maths for RGB rows past 2^24 bytes", "[video][ispc]") {
     // 3-byte pixels with an odd row stride give odd source offsets, which float
-    // cannot hold past 2^24, so the RGB limit is 2^24 bytes, not 2^26.
+    // cannot hold past 2^24, so the RGB limit is 2^24 bytes, not 2^26: this
+    // frame is under 2^26 bytes but must still fall back.
     std::mt19937 rng(17);
     Geometry g;
     g.bw = 64;
@@ -411,13 +466,11 @@ TEST_CASE("Video row kernel keeps the per-index float maths for RGB rows past 2^
 
     Image img = MakeImage(g, rng);
     ispc::VideoData data = MakeData(g, img);
+    REQUIRE_FALSE(ispc::VideoEffectRowsUseIntPath(data, g.maxPixels));
     Dest perIndex = MakeDest(g, 8);
     Dest rows = MakeDest(g, 8);
-    Dest exact = MakeDest(g, 8);
     RunPerIndex(g, data, perIndex);
     RunRows(g, data, rows, 16);
-    RunReference(g, img, exact);
-    REQUIRE_FALSE(SameMain(perIndex, exact));
     CHECK(SameMain(perIndex, rows));
 }
 

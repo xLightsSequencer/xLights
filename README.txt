@@ -116,6 +116,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the sync broadcast, so they were not told to display frames; they are now sent it directly
     -enh (ryanbuzzanca)          Rendering sequences with many video clips uses less memory, and on Windows far
                                  fewer threads: a clip's video decoder is closed when the clip ends
+    -bug (ryanbuzzanca)          A Video effect playing a video larger than its model, such as one decoded at
+                                 native resolution, wrote outside the model's pixel buffer and could crash
     -bug (ryanbuzzanca)          States created when importing a GDTF fixture (colour wheel, gobo and
                                  other channel sets) now work in the State effect instead of outputting
                                  nothing
