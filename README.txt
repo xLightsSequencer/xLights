@@ -113,9 +113,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  moved or deleted effect behind: a full render now clears the data first
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
-    -enh (ryanbuzzanca)          Faster rendering of models with many layers and of video matrices: layers
-                                 with no effect are no longer cleared every frame, and a model no other row
-                                 writes to no longer reloads its blend layer every frame
+    -enh (ryanbuzzanca)          Faster rendering of models with many layers: layers with no effect are no
+                                 longer cleared every frame
     -enh (ryanbuzzanca)          Faster rendering of large single-model rows such as video matrices: blended
                                  colours are written straight to the output instead of through every node
     -enh (ryanbuzzanca)          Faster rendering of model groups (whole-house effects): the output map now

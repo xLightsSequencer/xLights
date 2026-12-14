@@ -286,9 +286,9 @@ TEST_CASE("Head-slot models keep their own channels under a transparent group ef
 }
 
 TEST_CASE("A head-slot group effect over all-zero data blends the same on every frame", "[dmx][group][render]") {
-    // A render into fresh data loads the all-zero model-blending input on the
-    // first frame only and keeps it; every frame must still blend channel by
-    // channel, so a steady effect gives the first frame's values throughout.
+    // The model-blending input is all zero on every frame; every frame must
+    // blend channel by channel, so a steady effect gives the first frame's
+    // values throughout.
     for (const auto& f : kSlotFixtures) {
         INFO(f.name);
         for (const char* mix : { "", "T_SLIDER_EffectLayerMix=50" }) {

@@ -952,6 +952,7 @@ PixelBufferClass::~PixelBufferClass() {
 static const bool xldbgValidateNodeModels = (getenv("XL_VALIDATE_NODES") != nullptr);
 
 void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
+    InvalidateOutputMap();
     // Callers are required to AbortRender before changing/deleting the
     // model this buffer points at, so model should always be non-null
     // here. Crash reports show otherwise (top mac/iPad crash); guard
@@ -2365,6 +2366,9 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
         //}
 
         int origNodeCount = inf->buffer.Nodes.size();
+        if (layer == 0) {
+            InvalidateOutputMap();
+        }
         inf->buffer.Nodes.clear();
 
         // If we are a 'Per Model Default' render buffer then we need to ensure we create a full set of pixels
@@ -2663,6 +2667,7 @@ void PixelBufferClass::UnMergeBuffersForLayer(int layer) {
     if (inf->modelBuffers == nullptr) {
         return;
     }
+    inf->knownClear = false;
 
     GPURenderUtils::waitForRenderCompletion(&inf->buffer);
 
@@ -2708,6 +2713,7 @@ void PixelBufferClass::MergeBuffersForLayer(int layer) {
     if (inf->modelBuffers == nullptr) {
         return;
     }
+    inf->knownClear = false;
 
     auto& modelBuffers = *(inf->modelBuffers);
     for (auto& modelBuffer : modelBuffers) {
@@ -2747,6 +2753,7 @@ void PixelBufferClass::MergeBuffersForLayer(int layer) {
 void PixelBufferClass::UnMergeBuffersForLayerScalar(int layer) {
 
     if (layers[layer]->modelBuffers) {
+        layers[layer]->knownClear = false;
         // get all the data
         xlColor color;
         int nc = 0;
@@ -2783,6 +2790,7 @@ void PixelBufferClass::UnMergeBuffersForLayerScalar(int layer) {
 void PixelBufferClass::MergeBuffersForLayerScalar(int layer) {
 
     if (layers[layer]->modelBuffers) {
+        layers[layer]->knownClear = false;
         // get all the data
         xlColor color;
         int nc = 0;
@@ -2937,6 +2945,21 @@ bool PixelBufferClass::BuildOutputMap() {
     return true;
 }
 
+void PixelBufferClass::InvalidateOutputMap() {
+    outMapKey = nullptr;
+    outMapCount = 0;
+    outMapOk = false;
+    outMap.clear();
+    outMapCurves.clear();
+    outMapUniform = false;
+    outMapChan.clear();
+    outMapRangeKey = nullptr;
+    outMapRangeSize = 0;
+    deferredState = 0;
+    deferredColors = nullptr;
+    deferredCount = 0;
+}
+
 bool PixelBufferClass::DeferNodeColors(const xlColor* colors, size_t count) {
     // A channel blend leaves channel values, not colours, for its channel
     // nodes (SetFromChannels), which the map can't write.
@@ -2944,9 +2967,11 @@ bool PixelBufferClass::DeferNodeColors(const xlColor* colors, size_t count) {
         count != layers[0]->buffer.Nodes.size() || !BuildOutputMap()) {
         deferredState = 0;
         deferredColors = nullptr;
+        deferredCount = 0;
         return false;
     }
     deferredColors = colors;
+    deferredCount = count;
     deferredState = 1;
     return true;
 }
@@ -2980,7 +3005,8 @@ void PixelBufferClass::FlushDeferredNodeColors() const {
         return;
     }
     const auto& nodes = layers[0]->buffer.Nodes;
-    for (size_t i = 0; i < nodes.size(); ++i) {
+    const size_t n = std::min({ nodes.size(), deferredCount, outMap.size() });
+    for (size_t i = 0; i < n; ++i) {
         if (nodes[i] == nullptr) {
             continue;
         }
@@ -2994,6 +3020,22 @@ void PixelBufferClass::FlushDeferredNodeColors() const {
     }
     deferredState = 0;
     deferredColors = nullptr;
+    deferredCount = 0;
+}
+
+void PixelBufferClass::SyncDeferredNodeColorsForDebug() const {
+    if (deferredState != 1) {
+        FlushDeferredNodeColors();
+        return;
+    }
+    // Undimmed, as the old path left the nodes between the blend and GetColors.
+    const auto& nodes = layers[0]->buffer.Nodes;
+    const size_t n = std::min(nodes.size(), deferredCount);
+    for (size_t i = 0; i < n; ++i) {
+        if (nodes[i] != nullptr) {
+            nodes[i]->SetColor(deferredColors[i]);
+        }
+    }
 }
 
 void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
@@ -3035,7 +3077,7 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
         const DimmingCurve* curve = tables ? nullptr : mc.curve;
         const uint8_t o0 = outMap[0].off[0], o1 = outMap[0].off[1], o2 = outMap[0].off[2];
         const uint32_t* chan = outMapChan.data();
-        const size_t n = outMapChan.size();
+        const size_t n = std::min({ outMapChan.size(), deferredCount, nodes.size() });
         for (size_t i = 0; i < n; ++i) {
             const uint32_t start = chan[i];
             if (start >= numChannels || !(allInRange || IsInRange(restrictRange, start))) {
@@ -3067,7 +3109,7 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const std::vect
     }
     const OutMapEntry* map = outMap.data();
     const OutMapCurve* curves = outMapCurves.data();
-    const size_t n = outMap.size();
+    const size_t n = std::min({ outMap.size(), deferredCount, nodes.size() });
     for (size_t i = 0; i < n; ++i) {
         const OutMapEntry& e = map[i];
         if (e.kind == 2) {
@@ -3209,6 +3251,7 @@ void PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
     if ((size_t)layer >= layers.size())
         return;
     channelDataLayer = layer;
+    layers[layer]->knownClear = false;
 
     xlColor color;
     // Hoisted per-coord store: SetPixel(x, y, color, wrap=false, useAlpha=false,
