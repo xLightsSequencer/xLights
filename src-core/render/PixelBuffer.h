@@ -452,6 +452,8 @@ public:
     void InitPerModelBuffers(const ModelGroup& model, int layer, int timing);
     void InitPerModelBuffersDeep(const ModelGroup& model, int layer, int timing);
 
+    // See EffectRenderCache::ReleaseWhenIdle; covers the layer's per-model buffers too.
+    void ReleaseIdleLayerResources(int layer, int keepEffectId);
     void Clear(int which);
 
     // Output map.  The blend backends finish with the final colour of every
