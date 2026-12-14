@@ -1036,6 +1036,21 @@ TEST_CASE("SetColors skips reloading all-zero data into a layer that still holds
     }
 }
 
+TEST_CASE("SetColors reports a skip only when it left the layer as it was", "[render2][engine][zeroload]") {
+    // The render job counts skips from this result (XL_RENDER_PROFILE), and
+    // every load that is not a skip has to return as well.
+    ZeroLoadFixture fx;
+    for (const char* model : { "M", "Rev", "X", "C" }) {
+        INFO(model);
+        auto pb = fx.Buffer(model);
+        std::vector<uint8_t> lit(fx.zero.size(), 0x7F);
+        CHECK_FALSE(pb->SetColors(2, lit.data(), fx.numChannels));
+        CHECK_FALSE(pb->SetColors(2, fx.zero.data(), fx.numChannels));
+        CHECK(pb->SetColors(2, fx.zero.data(), fx.numChannels));
+        CHECK_FALSE(pb->SetColors(2, lit.data(), fx.numChannels));
+    }
+}
+
 TEST_CASE("SetColors reloads when any channel a node reads is not zero", "[render2][engine][zeroload]") {
     ZeroLoadFixture fx;
     // M's first, middle and last channel; B's first and last (Rev reads B, then M).
