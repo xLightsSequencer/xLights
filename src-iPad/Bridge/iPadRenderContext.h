@@ -618,8 +618,9 @@ public:
     std::string SaveLayoutAutosaveAsCopy();
     // Keeps the checked autosave but stops offering it.
     void DeclineLayoutAutosave();
-    // Removes this install's layout autosave.
-    void DiscardLayoutAutosave();
+    // Restore Backup replaced these files: their earlier autosaves are no
+    // longer offered (ShowAutosave::RetireAutosavesOf).
+    void RetireAutosavesOf(const std::vector<std::string>& restoredFiles);
 
     // Merging with what someone else saved (the files LayoutFilesChangedOnDisk()
     // names, or the effect presets). This session's side of the layout is the

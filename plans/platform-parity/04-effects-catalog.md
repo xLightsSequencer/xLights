@@ -214,6 +214,17 @@ theme):
   FFmpeg/Windows-hardware readers hit the fallback (AVFoundation resizes in place), so
   macOS/iPad were unaffected; no row status changes.
 
+- **2026-12-14, shared/auto-applied (`src-core/effects/ispc/VideoFunctions.ispc`, #7592).**
+  Video draws each buffer row as one span (`VideoEffectProcessRows`) instead of one
+  pixel per index; output is unchanged. A frame bigger than the buffer (a
+  native-resolution decode) centres to a negative start, and the old kernel wrote those
+  pixels before the start of the pixel buffer; they are now skipped on the row path and
+  on its per-index fallback (frames or buffers past 2^24). Destinations are also bounded
+  by the real allocation (`GetPixelCount()`, smaller than `BufferWi * BufferHt` for a
+  variable sub-buffer), not by `BufferWi * BufferHt`: the 2026-09-17 clamp above
+  bounded only the indices walked, so an image centred lower down still wrote past the
+  end. The iPad links the same kernel, so no iPad-side work; no row status changes.
+
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
   `resources/effectmetadata/*.json`, adding an effect setting on desktop lands on iPad

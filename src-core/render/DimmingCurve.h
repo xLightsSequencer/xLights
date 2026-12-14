@@ -31,6 +31,8 @@ class DimmingCurve
         // loops can apply the curve without a virtual call per pixel.  Returns
         // false for curves that depend on more than one channel at a time.
         virtual bool GetChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const { return false; }
+        // The same for reverse().
+        virtual bool GetReverseChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const { return false; }
     
         static DimmingCurve *createFromInfo(const std::map<std::string, std::map<std::string, std::string>> &info);
         

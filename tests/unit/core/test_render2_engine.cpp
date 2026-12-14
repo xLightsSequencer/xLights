@@ -1271,6 +1271,68 @@ TEST_CASE("SetColors checks every channel of a submodel whose nodes run high to 
     CHECK(ZeroSkips() == before + 1);
 }
 
+TEST_CASE("SetColors reloads zeros after a curve change on nodes it loads one by one", "[render2][engine][zeroload]") {
+    // The input map's plain runs record their models' curves from the map;
+    // every other node records its own: RGBW nodes, a run the frame ends
+    // inside, and the output layer, which never uses the map.
+    ShowSpec spec;
+    const std::string gamma = R"(<dimmingCurve><all gamma="2.2" brightness="0"/></dimmingCurve>)";
+    spec.models = LineWith("C", 1, 4, "RGB Nodes", gamma) + LineWith("W", 13, 4, "RGBW Nodes", gamma);
+    spec.modelElements = { "C" };
+    spec.effects.push_back(Eff("C", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    const unsigned total = show.ctx->_seqData.NumChannels();
+    REQUIRE(total >= 28); // W ends on channel 28
+    std::vector<uint8_t> zero(total + 16, 0);
+
+    TempDir dir;
+    std::string body;
+    for (int x = 0; x < 256; ++x) {
+        body += std::to_string(x <= 200 ? 0 : std::min(255, (x - 200) * 5)) + "\n";
+    }
+    const std::map<std::string, std::map<std::string, std::string>> gammaInfo = { { "all", { { "gamma", "2.2" }, { "brightness", "0" } } } };
+    const std::map<std::string, std::map<std::string, std::string>> fileInfo = { { "all", { { "filename", dir.Write("curve.txt", body) } } } };
+
+    struct Case {
+        const char* model;
+        int layer;
+        unsigned numChannels;
+    };
+    // C's last node reads only channel 10 of a 10-channel frame.
+    for (const Case& c : { Case{ "W", 2, total }, Case{ "C", 0, total }, Case{ "C", 2, 10 } }) {
+        INFO(c.model << " layer " << c.layer << " frame " << c.numChannels);
+        Model* m = show.ctx->GetModel(c.model);
+        REQUIRE(m != nullptr);
+        m->SetDimmingInfo(gammaInfo);
+        auto buffer = [&]() {
+            auto pb = std::make_unique<PixelBufferClass>(show.ctx.get());
+            pb->InitBuffer(*m, 2, show.ctx->_seqData.FrameTime());
+            return pb;
+        };
+        auto pb = buffer();
+        pb->SetColors(c.layer, zero.data(), c.numChannels);
+        REQUIRE(pb->IsLayerZeroLoaded(c.layer));
+
+        m->SetDimmingInfo(fileInfo);
+        const uint64_t before = ZeroSkips();
+        pb->SetColors(c.layer, zero.data(), c.numChannels);
+        CHECK(ZeroSkips() == before);
+        CHECK(pb->IsLayerZeroLoaded(c.layer));
+        auto fresh = buffer();
+        fresh->SetColors(c.layer, zero.data(), c.numChannels);
+        const LayerState want = StateOf(*fresh, c.layer);
+        CHECK((StateOf(*pb, c.layer) == want));
+        // The new curve does not keep black black, so a skip would show.
+        RenderBuffer& rb = fresh->BufferForLayer(c.layer, -1);
+        bool lit = false;
+        for (uint32_t i = 0; i < rb.GetPixelCount(); ++i) {
+            lit = lit || rb.GetPixels()[i].red != 0;
+        }
+        CHECK(lit);
+    }
+}
+
 TEST_CASE("Every write to a layer drops its zero-load mark", "[render2][engine][zeroload]") {
     ZeroLoadFixture fx;
     // Zero-load layer `layer`, let `write` touch it, then zero-load it again:

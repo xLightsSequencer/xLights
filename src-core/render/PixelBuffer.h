@@ -449,6 +449,7 @@ private:
     // colours describe the old nodes, so neither may be used again.
     void InvalidateOutputMap();
     void ApplyNodeDimmingCurve(NodeBaseClass& n) const;
+    static void BuildInputMap(RenderBuffer& rb);
     void WriteDeferredColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
 
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix
@@ -483,6 +484,14 @@ public:
     // GetMixedColor recomputes them itself for any layer that was missed.
     void PrepareMixedColorParams(const std::vector<bool>& validLayers, int EffectPeriod);
     void GetMixedColor(int x, int y, xlColor& c, const std::vector<bool>& validLayers, int EffectPeriod);
+    // Second half of a canvas pre-load: after CalcOutput(..., layer, true) has
+    // written every pixel a node of `layer` covers, write the rest from the
+    // layers below.
+    void FillCanvasGaps(int layer, const std::vector<bool>& validLayers, int EffectPeriod);
+    // Whether a canvas pre-load writes every pixel of the layer, so clearing it
+    // first is wasted work. A DMX buffer's SetPixel only writes the fixture's
+    // channels, and a Per Model layer's clear also clears its model buffers.
+    bool CanvasPreloadWritesWholeLayer(int layer) const;
     void GetNodeChannelValues(size_t nodenum, unsigned char* buf);
     void SetNodeChannelValues(size_t nodenum, const unsigned char* buf);
     xlColor GetNodeColor(size_t nodenum) const;
