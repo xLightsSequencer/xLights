@@ -111,6 +111,37 @@ public:
         }
     }
 
+    virtual bool GetChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
+        for (int x = 0; x < 256; x++) {
+            r[x] = g[x] = b[x] = (uint8_t)x;
+        }
+        switch (channel) {
+            case -1:
+                for (int x = 0; x < 256; x++) {
+                    r[x] = g[x] = b[x] = data[x];
+                }
+                return true;
+            case 0:
+                for (int x = 0; x < 256; x++) {
+                    r[x] = data[x];
+                }
+                return true;
+            case 1:
+                for (int x = 0; x < 256; x++) {
+                    g[x] = data[x];
+                }
+                return true;
+            case 2:
+                for (int x = 0; x < 256; x++) {
+                    b[x] = data[x];
+                }
+                return true;
+            case 4: // applies only to grey pixels: not per-channel
+                return false;
+        }
+        return true; // any other channel value leaves the colour unchanged
+    }
+
     int channel;
     unsigned char data[256];
     unsigned char reverseData[256];
@@ -221,6 +252,27 @@ public:
         if (blue != nullptr) {
             blue->apply(c);
         }
+    }
+    virtual bool GetChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
+        // The parts apply in order red, green, blue; compose their tables.
+        for (int x = 0; x < 256; x++) {
+            r[x] = g[x] = b[x] = (uint8_t)x;
+        }
+        for (const DimmingCurve* part : { red, green, blue }) {
+            if (part == nullptr) {
+                continue;
+            }
+            uint8_t pr[256], pg[256], pb[256];
+            if (!part->GetChannelTables(pr, pg, pb)) {
+                return false;
+            }
+            for (int x = 0; x < 256; x++) {
+                r[x] = pr[r[x]];
+                g[x] = pg[g[x]];
+                b[x] = pb[b[x]];
+            }
+        }
+        return true;
     }
     virtual void reverse(xlColor &c) const {
         if (red != nullptr) {

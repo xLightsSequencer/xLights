@@ -1468,6 +1468,16 @@ bool VulkanPixelBufferComputeData::doBlendLayers(PixelBufferClass* pixelBuffer, 
     xlColor* colors = (xlColor*)(tmpBufferBlend.mapped);
     int nc = pixelBuffer->layers[saveLayer]->buffer.GetNodeCount();
     auto& nodes = pixelBuffer->layers[saveLayer]->buffer.Nodes;
+    // Output map: hand the final colours to GetColors instead of copying them
+    // through the node objects (see PixelBufferClass::DeferNodeColors).
+    if (saveLayer == 0 && !saveToPixels && pixelBuffer->DeferNodeColors(colors, (size_t)nc)) {
+        return true;
+    }
+    // A canvas pre-load of a layer other than 0 only needs the pixels written
+    // above; nothing reads that layer's node colours (see RenderBuffer::Nodes).
+    if (saveToPixels && saveLayer != 0) {
+        return true;
+    }
     // Deliberately serial - see the Metal path: SetColor is a few byte writes,
     // so a parallel_for costs more in pool dispatch than the copy itself.
     for (int x = 0; x < nc; ++x) {

@@ -11,6 +11,14 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (dkulp)                 A transition such as Fold or Swap on a submodel's bottom layer could show the model
+                                 below as it was a frame earlier, and render differently each time with the GPU on
+    -bug (dkulp)                 A submodel canvas effect that starts from Blend could hide a layer of a Duplicate
+                                 with Include Submodels
+    -bug (ryanbuzzanca)          Text effect countdowns to a date in 'm' or 's', 's' and 'h:m:s' left out whole days, so
+                                 a date days away could count down from under a day, or show seconds
+    -bug (dkulp)                 Running out of memory while writing a sequence file could crash xLights, or let
+                                 FPP Connect upload an incomplete sequence; the save or upload now fails instead
     -bug (ryanbuzzanca)          Restore Backup no longer offers an autosave made before the restore, which
                                  replaced the restored files with the older unsaved changes (#7390)
     -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS, when the
@@ -104,8 +112,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  for display until xLights was restarted, so some DDP controllers stopped updating
     -bug (dkulp)                 With Frame Sync on, DDP controllers on another subnet or network interface never got
                                  the sync broadcast, so they were not told to display frames; they are now sent it directly
-    -enh (ryanbuzzanca)          Windows: rendering sequences with many video clips uses far fewer threads and
-                                 less memory: a clip's hardware decoder is closed when the clip ends
+    -enh (ryanbuzzanca)          Rendering sequences with many video clips uses less memory, and on Windows far
+                                 fewer threads: a clip's video decoder is closed when the clip ends
     -bug (ryanbuzzanca)          States created when importing a GDTF fixture (colour wheel, gobo and
                                  other channel sets) now work in the State effect instead of outputting
                                  nothing
@@ -115,6 +123,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  moved or deleted effect behind: a full render now clears the data first
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
+    -enh (ryanbuzzanca)          Faster rendering, mostly on large models, video matrices, model groups,
+                                 canvas layers and model blending where nothing is lit underneath; Video effects
+                                 also render faster on Windows and Linux
 
     -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
                                  its title, artist and album tags again (#7511)
