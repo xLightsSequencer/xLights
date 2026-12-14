@@ -3478,6 +3478,7 @@ bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
         inf->zeroLoadNumChannels = numChannels;
         inf->content = LayerInfo::Content::ZeroLoad;
     }
+    return false;
 }
 
 // The values the rotations derive from the settings for one buffer size. The
