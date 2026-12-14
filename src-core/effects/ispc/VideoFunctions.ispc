@@ -20,11 +20,13 @@ export struct VideoData {
     void* bufferData;
 };
 
-// With skipNegative false this is the draw from before VideoEffectProcessRows,
-// destinations below 0 included; the unit tests use it as the reference.
+// With clip false this is the draw from before VideoEffectProcessRows, which
+// bounded destinations by buffer_width * buffer_height only, writing before the
+// buffer and past a smaller allocation; the unit tests use it as the reference.
+// With clip, only destinations in [0, dstEnd) are written.
 static void VideoEffectProcessIndices(const uniform VideoData &data,
                                       uniform int startIdx, uniform int endIdx,
-                                      uniform bool skipNegative,
+                                      uniform bool clip, uniform int dstEnd,
                                       uniform uint8<4> result[])
 {
     if (data.buffer_width <= 0 || data.buffer_height <= 0 || data.image_width <= 0 || data.image_height <= 0) {
@@ -61,7 +63,7 @@ static void VideoEffectProcessIndices(const uniform VideoData &data,
             continue;
         }
         
-        if (newIndex >= maxidx || (skipNegative && newIndex < 0)) {
+        if (newIndex >= maxidx || (clip && (newIndex < 0 || newIndex >= dstEnd))) {
             continue;
         }
 
@@ -86,7 +88,7 @@ export void VideoEffectProcess(const uniform VideoData &data,
                                uniform int startIdx, uniform int endIdx,
                                uniform uint8<4> result[])
 {
-    VideoEffectProcessIndices(data, startIdx, endIdx, false, result);
+    VideoEffectProcessIndices(data, startIdx, endIdx, false, 0, result);
 }
 
 static inline uniform int64 VideoAbs64(uniform int64 v) {
@@ -123,8 +125,10 @@ export uniform bool VideoEffectRowsUseIntPath(const uniform VideoData &data, uni
 
 // Same output as VideoEffectProcess over the indices [yStart * buffer_width,
 // min(yEnd * buffer_width, maxPixels)), with the per-pixel bounds tests done
-// once per buffer row. Destinations below 0 are skipped, on the int path and the
-// per-index fallback alike; the old draw wrote them before the buffer.
+// once per buffer row. maxPixels is the real allocation, which a variable
+// sub-buffer can make smaller than buffer_width * buffer_height. Destinations
+// below 0 or at maxPixels and past are skipped, on the int path and the
+// per-index fallback alike; the old draw wrote them outside the buffer.
 export void VideoEffectProcessRows(const uniform VideoData &data,
                                    uniform int yStart, uniform int yEnd, uniform int maxPixels,
                                    uniform uint8<4> result[])
@@ -144,7 +148,7 @@ export void VideoEffectProcessRows(const uniform VideoData &data,
         uniform int64 startIdx = (uniform int64)yStart * bw;
         uniform int64 endIdx = min((uniform int64)yEnd * bw, (uniform int64)maxPixels);
         if (endIdx > startIdx) {
-            VideoEffectProcessIndices(data, (uniform int)startIdx, (uniform int)endIdx, true, result);
+            VideoEffectProcessIndices(data, (uniform int)startIdx, (uniform int)endIdx, true, maxPixels, result);
         }
         return;
     }
@@ -154,7 +158,7 @@ export void VideoEffectProcessRows(const uniform VideoData &data,
     uniform int iw = data.image_width;
     uniform int ih = data.image_height;
     uniform int xoffset = data.xoffset;
-    uniform int maxidx = bw * bh;
+    uniform int dstEnd = min(bw * bh, maxPixels);
     uniform int yLast = min(yEnd, bh);
 
     for (uniform int y = yStart; y < yLast; ++y) {
@@ -164,7 +168,7 @@ export void VideoEffectProcessRows(const uniform VideoData &data,
         }
         uniform int dstRow = (y + data.starty) * bw + data.startx;
         uniform int x0 = max(max(0, -xoffset), -dstRow);
-        uniform int x1 = min(min(bw, iw - xoffset), min(maxPixels - y * bw, maxidx - dstRow));
+        uniform int x1 = min(min(bw, iw - xoffset), min(maxPixels - y * bw, dstEnd - dstRow));
         if (x1 <= x0) {
             continue;
         }

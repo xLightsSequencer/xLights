@@ -69,8 +69,10 @@ ispc::VideoData MakeData(const Geometry& g, Image& img) {
     return d;
 }
 
-// The buffer plus guard bands on both sides. The front band is big enough for
-// every destination the per-index kernel can compute below 0.
+// The real allocation (maxPixels, which a variable sub-buffer can make smaller
+// than bw * bh) plus guard bands on both sides. The front band is big enough
+// for every destination the per-index kernel can compute below 0, the back
+// band for every one it can compute up to bw * bh.
 struct Dest {
     int front = 0;
     int size = 0;
@@ -85,7 +87,8 @@ struct Dest {
 Dest MakeDest(const Geometry& g, uint32_t seed) {
     Dest d;
     d.front = std::abs(g.starty) * g.bw + std::abs(g.startx) + g.bw + 64;
-    d.size = g.bw * g.bh;
+    d.size = g.maxPixels;
+    d.back = g.bw * g.bh - g.maxPixels + 64;
     d.bytes.resize((size_t)(d.front + d.size + d.back) * 4);
     std::mt19937 rng(seed);
     for (auto& b : d.bytes) {
@@ -123,7 +126,7 @@ void RunRows(const Geometry& g, ispc::VideoData& data, Dest& out, int rowsPerBlo
     }
 }
 
-// Exact integer reference. Destinations below 0 are skipped. Only for a
+// Exact integer reference. Destinations outside [0, maxPixels) are skipped. Only for a
 // non-negative transparentBlackLevel, where no operand conversion can change the test.
 void RunReference(const Geometry& g, const Image& img, Dest& out) {
     uint8_t* dst = out.bytes.data() + (size_t)out.front * 4;
@@ -139,7 +142,7 @@ void RunReference(const Geometry& g, const Image& img, Dest& out) {
             continue;
         }
         int d = (y + g.starty) * g.bw + g.startx + x;
-        if (d < 0 || d >= g.bw * g.bh) {
+        if (d < 0 || d >= g.maxPixels) {
             continue;
         }
         const uint8_t* p = img.bytes.data() + ((size_t)row * g.iw + col) * g.ch;
@@ -151,18 +154,30 @@ void RunReference(const Geometry& g, const Image& img, Dest& out) {
     }
 }
 
-bool HasNegativeDestination(const Geometry& g) {
+// Whether the per-index kernel draws a pixel whose destination is below 0
+// (before the buffer) or, at maxPixels and past, beyond the allocation.
+bool HasDestination(const Geometry& g, bool negative) {
     for (int i = 0; i < g.maxPixels; ++i) {
         int y = i / g.bw;
         int x = i % g.bw;
         int row = g.ih - 1 - y - g.yoffset;
         int col = g.xoffset + x;
-        if (y < g.bh && row >= 0 && row < g.ih && col >= 0 && col < g.iw &&
-            (y + g.starty) * g.bw + g.startx + x < 0) {
-            return true;
+        if (y < g.bh && row >= 0 && row < g.ih && col >= 0 && col < g.iw) {
+            int d = (y + g.starty) * g.bw + g.startx + x;
+            if (negative ? d < 0 : (d >= g.maxPixels && d < g.bw * g.bh)) {
+                return true;
+            }
         }
     }
     return false;
+}
+
+bool HasNegativeDestination(const Geometry& g) {
+    return HasDestination(g, true);
+}
+
+bool HasDestinationPastAllocation(const Geometry& g) {
+    return HasDestination(g, false);
 }
 
 int Pick(std::mt19937& rng, int lo, int hi) {
@@ -236,7 +251,7 @@ void CheckGeometry(const Geometry& g, std::mt19937& rng, int rowsPerBlock) {
                << " level=" << g.transparentBlackLevel << " rowsPerBlock=" << rowsPerBlock);
     REQUIRE(SameMain(perIndex, rows));
     REQUIRE(SameGuards(rows, untouched));
-    if (!HasNegativeDestination(g)) {
+    if (!HasNegativeDestination(g) && !HasDestinationPastAllocation(g)) {
         REQUIRE(SameGuards(perIndex, untouched));
     }
     if (g.transparentBlackLevel >= 0) {
@@ -374,6 +389,48 @@ TEST_CASE("Video row kernel's per-index fallback never writes before the buffer"
     CHECK_FALSE(SameGuards(perIndex, untouched));
     CHECK(SameGuards(rows, untouched));
     CHECK(SameMain(perIndex, rows));
+}
+
+// A variable sub-buffer with fewer pixels than bw * bh and an image centred
+// lower down: the old kernel bounded destinations by bw * bh, not by the
+// allocation, and wrote past its end.
+void CheckShortSubBuffer(Geometry g, uint32_t seed, bool intPath) {
+    std::mt19937 rng(seed);
+    REQUIRE(HasDestinationPastAllocation(g));
+    Image img = MakeImage(g, rng);
+    ispc::VideoData data = MakeData(g, img);
+    REQUIRE(ispc::VideoEffectRowsUseIntPath(data, g.maxPixels) == intPath);
+    Dest perIndex = MakeDest(g, seed);
+    Dest rows = MakeDest(g, seed);
+    const Dest untouched = MakeDest(g, seed);
+    RunPerIndex(g, data, perIndex);
+    RunRows(g, data, rows, 16);
+    CHECK_FALSE(SameGuards(perIndex, untouched));
+    CHECK(SameGuards(rows, untouched));
+    CHECK(SameMain(perIndex, rows));
+}
+
+TEST_CASE("Video row kernel never writes past a short sub-buffer's allocation", "[video][ispc]") {
+    Geometry g;
+    g.bw = 40;
+    g.bh = 30;
+    g.iw = 40;
+    g.ih = 20;
+    g.ch = 4;
+    g.startx = 0;
+    g.starty = 10;
+    g.maxPixels = g.bw * g.bh - 75;
+    CheckShortSubBuffer(g, 25, true);
+
+    // The same on the per-index fallback: an RGB frame past 2^24 bytes.
+    g.bw = 64;
+    g.bh = 64;
+    g.iw = 3841;
+    g.ih = 2160;
+    g.ch = 3;
+    g.starty = 10;
+    g.maxPixels = g.bw * g.bh - 100;
+    CheckShortSubBuffer(g, 27, false);
 }
 
 TEST_CASE("Video row kernel bounds the whole destination sum for the int path", "[video][ispc]") {

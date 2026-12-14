@@ -859,7 +859,8 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
                     rdata.sampleSpacing = sampleSpacing;
 
                     // Clamp to the real allocation: GetPixelCount() can be < BufferWi*BufferHt
-                    // for a variable sub-buffer, and the ISPC kernel writes unguarded.
+                    // for a variable sub-buffer. The kernel keeps both the indices it walks
+                    // and the pixels it writes below it.
                     int max = std::min<int>(buffer.GetPixelCount(), buffer.BufferHt * buffer.BufferWi);
                     int bw = rdata.buffer_width;
                     if (bw > 0 && max > 0) {

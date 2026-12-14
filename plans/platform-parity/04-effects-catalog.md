@@ -219,8 +219,11 @@ theme):
   pixel per index; output is unchanged. A frame bigger than the buffer (a
   native-resolution decode) centres to a negative start, and the old kernel wrote those
   pixels before the start of the pixel buffer; they are now skipped on the row path and
-  on its per-index fallback (frames or buffers past 2^24). The iPad links the same
-  kernel, so no iPad-side work; no row status changes.
+  on its per-index fallback (frames or buffers past 2^24). Destinations are also bounded
+  by the real allocation (`GetPixelCount()`, smaller than `BufferWi * BufferHt` for a
+  variable sub-buffer), not by `BufferWi * BufferHt`: the 2026-09-17 clamp above
+  bounded only the indices walked, so an image centred lower down still wrote past the
+  end. The iPad links the same kernel, so no iPad-side work; no row status changes.
 
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
