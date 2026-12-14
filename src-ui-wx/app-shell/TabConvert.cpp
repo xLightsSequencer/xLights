@@ -622,6 +622,9 @@ void xLightsFrame::WriteFalconPiModelFile(const wxString& filename, long numChan
             file->addFrame(x - startFrame, &(*dataBuf)[x][0]);
         }
         file->finalize();
+        if (file->writeFailed()) {
+            DisplayError("Unable to write " + filename + ".");
+        }
         delete file;
     } else {
         static const int V1ESEQ_STEP_TIME = 50; // 50ms step time
