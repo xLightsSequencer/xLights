@@ -442,6 +442,18 @@ public:
     // which is where all the size is. Used by the render memory governor to
     // price a row (and a clone of it) before allocating more.
     uint64_t GetApproxMemoryBytes() const;
+
+    // A run of buffer pixels no node maps to, all in one row: pixel indexes
+    // start .. start + len - 1 (index = y * BufferWi + x).
+    struct PixelRun {
+        uint32_t start;
+        uint32_t len;
+    };
+    // The pixels no node covers, in ascending order. Built from the node index
+    // on first use and kept until InitBuffer rebuilds the index. Call it on the
+    // thread that owns this buffer, outside any parallel_for over it: the
+    // first call fills the list.
+    const std::vector<PixelRun>& GetUncoveredPixelRuns();
     void SetNodePixel(int nodeNum, const xlColor &color, bool dmx_ignore = false);
 
     void CopyPixel(int srcx, int srcy, int destx, int desty);
@@ -575,6 +587,11 @@ private:
     std::vector<uint32_t> blendBuffer;
     std::vector<uint32_t> indexVector;
     bool allSimpleIndex = true;
+    // Nodes indexVector was built for. Only InitBuffer writes indexVector, and
+    // it also drops uncoveredRuns, so the list always describes the index.
+    uint32_t indexNodeCount = 0;
+    std::vector<PixelRun> uncoveredRuns;
+    bool uncoveredRunsValid = false;
     // Nodes that turn a pixel's colour into one DMX channel's value (a head
     // or cell slot), in ascending order.
     std::vector<uint32_t> channelNodeIndices;
@@ -665,6 +682,10 @@ private:
     PixelBufferClass *parent;
     const Model *model;
     friend class PixelBufferClass;
+    // Node colours are only kept up to date on layer 0 (final blend, possibly
+    // deferred - see PixelBufferClass::DeferNodeColors) and on the model-blend
+    // data layer SetColors fills. A canvas pre-load on any other layer writes
+    // its pixels but not its nodes, so nothing may read node colours there.
     std::vector<NodeBaseClassPtr> Nodes;
     TextDrawingContext *_textDrawingContext = nullptr;
 

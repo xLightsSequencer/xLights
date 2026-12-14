@@ -255,6 +255,11 @@ bool ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
     if (saveLayer == 0 && !saveToPixels && pixelBuffer->DeferNodeColors(colors, (size_t)nc)) {
         return true;
     }
+    // A canvas pre-load of a layer other than 0 only needs the pixels written
+    // above; nothing reads that layer's node colours (see RenderBuffer::Nodes).
+    if (saveToPixels && saveLayer != 0) {
+        return true;
+    }
     for (int x = 0; x < nc; x++) {
         saveBuffer.Nodes[x]->SetColor(colors[x]);
     }

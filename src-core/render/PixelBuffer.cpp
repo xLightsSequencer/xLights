@@ -1514,6 +1514,36 @@ void PixelBufferClass::PrepareMixedColorParams(const std::vector<bool>& validLay
     }
 }
 
+void PixelBufferClass::FillCanvasGaps(int layer, const std::vector<bool>& validLayers, int EffectPeriod) {
+    RenderBuffer& rb = layers[layer]->buffer;
+    PrepareMixedColorParams(validLayers, EffectPeriod);
+    const auto& runs = rb.GetUncoveredPixelRuns();
+    if (runs.empty()) {
+        return;
+    }
+    size_t gapPixels = 0;
+    for (const auto& r : runs) {
+        gapPixels += r.len;
+    }
+    // at least ~256 pixels per task, so a few scattered gaps stay on this thread
+    const int minStep = (int)std::max((size_t)1, (runs.size() * 256 + gapPixels - 1) / gapPixels);
+    const int w = rb.BufferWi;
+    parallel_for(0, (int)runs.size(), [&](int i) {
+        const RenderBuffer::PixelRun& r = runs[i];
+        const int y = (int)(r.start / w);
+        const int x0 = (int)(r.start % w);
+        xlColor c;
+        for (int x = x0; x < x0 + (int)r.len; ++x) {
+            GetMixedColor(x, y, c, validLayers, EffectPeriod);
+            rb.SetPixel(x, y, c);
+        }
+    }, minStep);
+}
+
+bool PixelBufferClass::CanvasPreloadWritesWholeLayer(int layer) const {
+    return !layers[layer]->buffer.dmx_buffer && layers[layer]->modelBuffers == nullptr;
+}
+
 void PixelBufferClass::GetMixedColor(int lx, int ly, xlColor& c, const std::vector<bool>& validLayers, int EffectPeriod) {
     
 
