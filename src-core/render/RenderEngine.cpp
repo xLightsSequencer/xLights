@@ -5318,6 +5318,23 @@ static void DumpRenderProfile(RenderProgressInfo* rpi, long long elapsedMS) {
                     ms(p->subBufGpuNs), ms(p->subBufNs) / (double)p->subBufRebuilds);
         }
     }
+    // Model-blending loads, for the rows that spend the most time in them (not
+    // just the slowest rows: a head-of-chain group can be neither).
+    {
+        std::vector<size_t> byLoad;
+        for (size_t i = 0; i < rows.size(); i++) {
+            if (rows[i].p->setColorsCalls > 0) {
+                byLoad.push_back(i);
+            }
+        }
+        std::sort(byLoad.begin(), byLoad.end(), [&rows](size_t a, size_t b) { return rows[a].p->setColorsNs > rows[b].p->setColorsNs; });
+        for (size_t k = 0; k < byLoad.size() && k < 12; k++) {
+            const RenderJobProfile* p = rows[byLoad[k]].p;
+            fprintf(stderr, "  setCol %-28.28s loads %7llu  zero-input skips %7llu  setCol %9.1f\n",
+                    rows[byLoad[k]].name.c_str(), (unsigned long long)p->setColorsCalls, (unsigned long long)p->setColorsZeroSkips,
+                    ms(p->setColorsNs));
+        }
+    }
 
     // Per-effect table, ranked by cpu+gpu.  Keys are the union of the CPU and GPU
     // maps: GPU-only rows appear for stage work no effect owns ("(gpu blend)" etc).

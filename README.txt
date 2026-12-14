@@ -118,8 +118,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout again
                                  offers to import it instead of asking to map each missing model
     -enh (ryanbuzzanca)          Faster rendering, mostly on large models, video matrices and model groups:
-                                 layers with no effect are no longer cleared every frame, and blended colours
-                                 are written straight to the output instead of through every node
+                                 layers with no effect are no longer cleared every frame, blended colours
+                                 are written straight to the output instead of through every node, and model
+                                 blending no longer reloads all-black input into the blend layer every frame
 
     -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
                                  its title, artist and album tags again (#7511)
