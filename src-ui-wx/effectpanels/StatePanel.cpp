@@ -10,6 +10,8 @@
 
 #include "StatePanel.h"
 
+#include <algorithm>
+
 #include <wx/choice.h>
 #include <wx/radiobut.h>
 #include <wx/sizer.h>
@@ -20,7 +22,11 @@
 #include "models/Model.h"
 #include "models/ModelGroup.h"
 #include "models/ModelManager.h"
+#include "render/Effect.h"
+#include "render/EffectLayer.h"
+#include "render/Element.h"
 #include "render/SequenceElements.h"
+#include "sequencer/MainSequencer.h"
 #include "xLightsApp.h"
 #include "xLightsMain.h"
 
@@ -98,8 +104,23 @@ wxWindow* StatePanel::CreateCustomControl(wxWindow* parentWin, wxSizer* sizer,
         UpdateStateSourceEnable();
         e.Skip();
     });
+    _radioState->Bind(wxEVT_RIGHT_DOWN, [this](wxMouseEvent&) { ShowSourceBulkEditMenu(false); });
+    _radioTiming->Bind(wxEVT_RIGHT_DOWN, [this](wxMouseEvent&) { ShowSourceBulkEditMenu(true); });
 
     return _stateChoice;
+}
+
+// Radio right-click: switch every selected State effect to this source, using the value
+// currently shown in that source's dropdown. The dropdown can then be bulk edited as usual.
+void StatePanel::ShowSourceBulkEditMenu(bool timingTrack) {
+    auto onSwitched = [this]() { UpdateStateSourceEnable(); };
+    if (timingTrack) {
+        ShowExclusiveSourceBulkEditMenu(this, _radioTiming, _timingTrackChoice, "State",
+                                        "E_CHOICE_State_TimingTrack", "E_CHOICE_State_State", onSwitched);
+    } else {
+        ShowExclusiveSourceBulkEditMenu(this, _radioState, _stateChoice, "State",
+                                        "E_CHOICE_State_State", "E_CHOICE_State_TimingTrack", onSwitched);
+    }
 }
 
 void StatePanel::UpdateStateSourceEnable() {
@@ -162,6 +183,52 @@ void StatePanel::PopulateTimingTracks() {
     if (_timingTrackChoice->GetSelection() == wxNOT_FOUND && _timingTrackChoice->GetCount() > 0) {
         _timingTrackChoice->SetSelection(0);
     }
+}
+
+// The panel stores exactly one of E_CHOICE_State_State / E_CHOICE_State_TimingTrack
+// (the unused choice is disabled, so it is not serialized). A plain bulk edit would
+// add one key and leave the other, and since a non-empty State wins at render time,
+// the effect would keep rendering the old source while the panel showed the new one.
+bool StatePanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* /*vc*/, const std::string& /*vcid*/) {
+    if (rawId == "ID_CHOICE_State_State") {
+        BulkEditSetExclusiveSetting("State", "E_CHOICE_State_State", value, "E_CHOICE_State_TimingTrack");
+        return true;
+    }
+    if (rawId == "ID_CHOICE_State_TimingTrack") {
+        BulkEditSetExclusiveSetting("State", "E_CHOICE_State_TimingTrack", value, "E_CHOICE_State_State");
+        return true;
+    }
+    if (rawId == "ID_CHOICE_State_StateDefinition") {
+        // Mirror PopulateStates(): a state that isn't in the new definition falls back to <ALL>.
+        xLightsFrame* frame = xLightsApp::GetFrame();
+        StateEffect* stateEffect = _effect;
+        frame->GetMainSequencer()->ApplyCallbackToSelected("State", [frame, stateEffect, value](Effect* e) -> bool {
+            SettingsMap& settings = e->GetSettings();
+            bool changed = false;
+            if (!settings.Contains("E_CHOICE_State_StateDefinition") || settings.Get("E_CHOICE_State_StateDefinition", "") != value) {
+                settings["E_CHOICE_State_StateDefinition"] = value;
+                changed = true;
+            }
+            std::string state = settings.Get("E_CHOICE_State_State", "");
+            if (stateEffect != nullptr && !state.empty() && state != "<ALL>" &&
+                e->GetParentEffectLayer() != nullptr && e->GetParentEffectLayer()->GetParentElement() != nullptr) {
+                Model* model = frame->AllModels[e->GetParentEffectLayer()->GetParentElement()->GetFullName()];
+                if (model != nullptr) {
+                    std::list<std::string> states = stateEffect->GetStates(model, value);
+                    if (std::find(states.begin(), states.end(), state) == states.end()) {
+                        settings["E_CHOICE_State_State"] = "<ALL>";
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) {
+                e->IncrementChangeCount();
+            }
+            return changed;
+        });
+        return true;
+    }
+    return false;
 }
 
 Model* StatePanel::GetModel() const {

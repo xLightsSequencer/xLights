@@ -11,6 +11,15 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the State effect, and the
+                                 Phoneme / Timing Track options of the Faces effect, switches all selected effects
+                                 to that source
+    -bug (kylegrymonprez)        Bulk editing a slider by typing a value saved it unformatted (1.5 instead of 1.50),
+                                 so matching effects were stored as different effects in the sequence file
+    -bug (kylegrymonprez)        Bulk editing the State, Phoneme or Timing Track of State and Faces effects left
+                                 the old choice in place, so the effects kept rendering the old setting
+    -bug (kylegrymonprez)        iPad - Update All on State and Faces effects could leave both the state or phoneme
+                                 and the timing track set, rendering the state while showing the timing track
     -bug (dkulp)                 A transition such as Fold or Swap on a submodel's bottom layer could show the model
                                  below as it was a frame earlier, and render differently each time with the GPU on
     -bug (dkulp)                 A submodel canvas effect that starts from Blend could hide a layer of a Duplicate

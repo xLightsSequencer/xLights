@@ -25,6 +25,7 @@ public:
     void SetPanelStatus(Model* cls) override;
     void SetDefaultParameters() override;
     void ValidateWindow() override;
+    bool BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid) override;
 
 protected:
     wxWindow* CreateCustomControl(wxWindow* parentWin, wxSizer* sizer,
