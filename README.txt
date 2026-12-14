@@ -97,12 +97,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  at the wrong speed and could crash on 5.1 / multichannel audio
     -bug (ryanbuzzanca)          VU Meter, Music value curves and other audio-driven effects got invalid
                                  audio levels from a silent (or very quiet) audio track
+    -enh (ryanbuzzanca)          Faster saving of large rendered sequences in zstd .fseq format, mostly on
+                                 Windows
     -enh (ryanbuzzanca)          Faster rendering of a layer blur of 2 (and small blurs on small buffers) on
                                  effects that render on the CPU, such as Fire on a whole-house group
     -bug (ryanbuzzanca)          After Frame Sync was turned on and then off, DDP output no longer marked frames
                                  for display until xLights was restarted, so some DDP controllers stopped updating
     -bug (dkulp)                 With Frame Sync on, DDP controllers on another subnet or network interface never got
                                  the sync broadcast, so they were not told to display frames; they are now sent it directly
+    -enh (ryanbuzzanca)          Windows: rendering sequences with many video clips uses far fewer threads and
+                                 less memory: a clip's hardware decoder is closed when the clip ends
     -bug (ryanbuzzanca)          States created when importing a GDTF fixture (colour wheel, gobo and
                                  other channel sets) now work in the State effect instead of outputting
                                  nothing
