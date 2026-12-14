@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <spdlog/fmt/fmt.h>
 
@@ -540,6 +541,24 @@ public:
 			_videoreader = nullptr;
 		}
 	};
+    // A reader without frame-independent access is never reused by the next
+    // Video effect (init reopens it), so once the effect is over it only holds
+    // the decoder open. Frame-independent readers stay for that reuse.
+    virtual void ReleaseWhenIdle() override {
+        if (_videoreader != nullptr && !_videoreader->SupportsFrameIndependentAccess()) {
+            VideoReader* reader = _videoreader;
+            _videoreader = nullptr;
+            // Closing a hardware decoder tears down its D3D11 device and driver
+            // threads, which can take a while; the render row should not wait
+            // for it. Same pattern as WindowsHardwareVideoReader's release of a
+            // wedged reader.
+            try {
+                std::thread([reader]() { delete reader; }).detach();
+            } catch (...) {
+                delete reader;
+            }
+        }
+    }
 
     VideoReader* _videoreader;
 	int _videoframerate;

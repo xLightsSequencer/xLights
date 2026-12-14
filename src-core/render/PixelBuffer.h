@@ -434,6 +434,8 @@ public:
     void InitPerModelBuffers(const ModelGroup& model, int layer, int timing);
     void InitPerModelBuffersDeep(const ModelGroup& model, int layer, int timing);
 
+    // See EffectRenderCache::ReleaseWhenIdle; covers the layer's per-model buffers too.
+    void ReleaseIdleLayerResources(int layer, int keepEffectId);
     void Clear(int which);
     bool IsLayerKnownClear(int layer) const { return layer >= 0 && layer < (int)layers.size() && layers[layer]->knownClear; }
     void SetLayerKnownClear(int layer, bool v) { if (layer >= 0 && layer < (int)layers.size()) layers[layer]->knownClear = v; }
