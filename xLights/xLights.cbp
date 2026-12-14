@@ -576,6 +576,8 @@
 		<Unit filename="../src-core/utils/Parallel.h" />
 		<Unit filename="../src-core/utils/RangeWorkPool.cpp" />
 		<Unit filename="../src-core/utils/RangeWorkPool.h" />
+		<Unit filename="../src-core/utils/BackgroundRelease.cpp" />
+		<Unit filename="../src-core/utils/BackgroundRelease.h" />
 		<Unit filename="../src-ui-wx/model/PathGenerationDialog.cpp" />
 		<Unit filename="../src-ui-wx/model/PathGenerationDialog.h" />
 		<Unit filename="../src-ui-wx/sequencer/PerspectivesPanel.cpp" />

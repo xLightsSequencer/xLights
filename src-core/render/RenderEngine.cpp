@@ -2454,6 +2454,43 @@ public:
         ParFrameMark& operator=(const ParFrameMark&) = delete;
     };
 
+    // A window renders on clone slots, so the row's own buffers never see a
+    // layer move off an effect that ended before frame `a`, and ProduceFrame's
+    // ReleaseIdleLayerResources would not run until the next serial frame - if
+    // the row has one. Release those layers here. The current effect is only
+    // compared, never dereferenced: it may have been deleted since.
+    void ReleaseLayersEndedBefore(int a) {
+        auto release = [this, a](Element* el, EffectLayerInfo& info, PixelBufferClass* buffer) {
+            if (el == nullptr || buffer == nullptr) {
+                return;
+            }
+            const int layers = std::min({ (int)el->GetEffectLayerCount(), info.numLayers, (int)info.currentEffects.size() });
+            for (int layer = 0; layer < layers; ++layer) {
+                if (info.currentEffects[layer] == nullptr) {
+                    continue;
+                }
+                EffectLayer* elayer = el->GetEffectLayer(layer);
+                if (elayer == nullptr) {
+                    continue;
+                }
+                std::unique_lock<std::recursive_mutex> lock(elayer->GetLock());
+                int idx = 0;
+                Effect* ef = findEffectForFrame(elayer, a, idx);
+                if (ef != info.currentEffects[layer]) {
+                    buffer->ReleaseIdleLayerResources(layer, ef != nullptr ? ef->GetEffectIndex() : -1);
+                }
+            }
+        };
+        release(rowToRender, mainModelInfo, mainBuffer);
+        // A submodel inheriting the row's Duplicate holds the source model's
+        // effect, which its own layers do not have, so they can't be compared.
+        if (!subModelInfos.empty() && InheritedDuplicateSourceModel(a).empty()) {
+            for (auto* smi : subModelInfos) {
+                release(smi->element, *smi, smi->buffer.get());
+            }
+        }
+    }
+
     // Render frames [a,e] FULLY (produce + blur/transitions + blend/CalcOutput +
     // the seqData write) concurrently, each into its own clone buffer.  Every
     // frame writes only seqData[frame] - a distinct row - so the whole per-frame
@@ -2517,6 +2554,7 @@ public:
             }
             return e;
         }
+        ReleaseLayersEndedBefore(a);
         // Re-price this row's frame concurrency against the memory governor now
         // that a clone exists to measure.  Done per window rather than once per
         // row because pressure is a property of the whole batch: a row that

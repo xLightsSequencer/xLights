@@ -20,7 +20,6 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
-#include <thread>
 #include <unordered_map>
 #include <spdlog/fmt/fmt.h>
 
@@ -41,6 +40,7 @@
 #include "../models/Model.h"
 #include "../media/VideoDecodeSizeRegistry.h"
 #include "UtilFunctions.h"
+#include "utils/BackgroundRelease.h"
 #include "utils/ExternalHooks.h"
 
 #include "utils/FileUtils.h"
@@ -541,22 +541,17 @@ public:
 			_videoreader = nullptr;
 		}
 	};
-    // A reader without frame-independent access is never reused by the next
-    // Video effect (init reopens it), so once the effect is over it only holds
-    // the decoder open. Frame-independent readers stay for that reuse.
+    // The layer has moved off Video (a back-to-back Video effect keeps this
+    // cache, and its init decides about reuse). Any reader left here only holds
+    // a decoder open until the render ends: on Windows a D3D11 device and its
+    // driver threads, on Apple the file's shared decoder and frame caches.
+    // Closing a hardware decoder can take a while, so it is done in the
+    // background rather than on the render row.
     virtual void ReleaseWhenIdle() override {
-        if (_videoreader != nullptr && !_videoreader->SupportsFrameIndependentAccess()) {
+        if (_videoreader != nullptr) {
             VideoReader* reader = _videoreader;
             _videoreader = nullptr;
-            // Closing a hardware decoder tears down its D3D11 device and driver
-            // threads, which can take a while; the render row should not wait
-            // for it. Same pattern as WindowsHardwareVideoReader's release of a
-            // wedged reader.
-            try {
-                std::thread([reader]() { delete reader; }).detach();
-            } catch (...) {
-                delete reader;
-            }
+            BackgroundRelease::Post([reader]() { delete reader; });
         }
     }
 
