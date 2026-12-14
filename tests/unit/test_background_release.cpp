@@ -181,22 +181,23 @@ TEST_CASE("BackgroundRelease TryPostAlone runs the task on a thread of its own",
 
 TEST_CASE("BackgroundRelease TryPostAlone is not held up by a stuck task", "[background_release]") {
     // A release that does not return, on the queue and on a thread of its own.
-    Gate stuckQueue;
+    // Shared, so a failed REQUIRE leaves the blocked tasks nothing dangling.
+    auto stuckQueue = std::make_shared<Gate>();
     auto stuckAlone = std::make_shared<Gate>();
-    std::atomic<bool> queuedBehind{ false };
-    BackgroundRelease::Post([&]() { stuckQueue.WaitFor(30s); });
-    BackgroundRelease::Post([&]() { queuedBehind = true; });
+    auto queuedBehind = std::make_shared<std::atomic<bool>>(false);
+    BackgroundRelease::Post([stuckQueue]() { stuckQueue->WaitFor(30s); });
+    BackgroundRelease::Post([queuedBehind]() { *queuedBehind = true; });
     REQUIRE(BackgroundRelease::TryPostAlone([stuckAlone]() { stuckAlone->WaitFor(30s); }));
 
     auto ran = std::make_shared<Gate>();
     REQUIRE(BackgroundRelease::TryPostAlone([ran]() { ran->Open(); }));
     CHECK(ran->WaitFor(10s));
-    CHECK_FALSE(queuedBehind);
+    CHECK_FALSE(*queuedBehind);
 
-    stuckQueue.Open();
+    stuckQueue->Open();
     stuckAlone->Open();
     REQUIRE(BackgroundRelease::Drain(10s));
-    CHECK(queuedBehind);
+    CHECK(*queuedBehind);
 }
 
 TEST_CASE("BackgroundRelease TryPostAlone refuses once exit has taken the worker down", "[background_release]") {

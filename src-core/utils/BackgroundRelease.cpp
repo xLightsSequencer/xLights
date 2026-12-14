@@ -95,13 +95,17 @@ public:
         sWorkerGone.store(true, std::memory_order_release);
         bool queueFinished;
         std::list<AloneThread> finishedAlone;
+        std::list<AloneThread> stuckAlone;
         {
             std::unique_lock<std::mutex> lk(state->lock);
             state->idle.wait_for(lk, kExitWait, [&] { return QueueIdle(*state) && state->aloneRunning == 0; });
             queueFinished = QueueIdle(*state);
             state->stop = true;
             state->wake.notify_all();
+            // Both lists are taken under the lock: a PostAlone already past the
+            // sWorkerGone check may still reap `alone` once the lock is free.
             TakeFinishedAlone(finishedAlone);
+            stuckAlone.splice(stuckAlone.end(), alone);
         }
         if (thread.joinable()) {
             if (queueFinished) {
@@ -113,7 +117,7 @@ public:
         for (auto& a : finishedAlone) {
             a.thread.join();
         }
-        for (auto& a : alone) {
+        for (auto& a : stuckAlone) {
             a.thread.detach();
         }
     }
