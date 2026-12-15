@@ -546,8 +546,8 @@ TEST_CASE("Custom Check Sequence flags a start node past the last node when stri
 namespace {
 
 enum class Check {
-    Both,     // option off: one packed block; option on: each string moves to its own start
-    OnSeparately // option off checked here; option on checked by the Icicles, Custom and MultiPoint test case
+    Both,         // option off: one packed block; option on: each string moves to its own start
+    OnSeparately  // only option off is checked in this test case; option on has its own Icicles, Custom and MultiPoint test case
 };
 
 struct AllModelCase {
