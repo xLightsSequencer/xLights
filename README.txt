@@ -11,6 +11,16 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the State effect, and the
+                                 Phoneme / Timing Track options of the Faces effect, switches all selected effects
+                                 to that source
+    -bug (kylegrymonprez)        Bulk editing a slider by typing a value saved it unformatted (1.5 instead of 1.50),
+                                 so matching effects were stored as different effects in the sequence file
+    -bug (kylegrymonprez)        Bulk editing the State, Phoneme or Timing Track of State and Faces effects left
+                                 the old choice in place, so the effects kept rendering the old setting
+    -bug (kylegrymonprez)        iPad - Update All on State and Faces effects could leave both the state or phoneme
+                                 and the timing track set, rendering the state while showing the timing track
+    -enh (ryanbuzzanca)          Faster layer blending on a discrete graphics card (Windows, Linux and Intel Macs)
     -enh (ryanbuzzanca)          Faster rendering of models with model blending on, mostly large matrices under a
                                  group that writes them first
     -bug (dkulp)                 A transition such as Fold or Swap on a submodel's bottom layer could show the model
@@ -196,6 +206,17 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 A group effect blended over a fountain, flame, cold spark, CO2 or smoke
                                  model's own effects no longer scrambles its channels (a transparent group
                                  effect could fire a flame); its heads now blend channel by channel
+    -enh (dkulp)                 DMX Fountain water acts more like real water: air drag shortens and
+                                 rounds the arcs, a pump can have a start delay, a separate fall time and
+                                 an instant first jump, a jet coming back up into its own falling water
+                                 bursts into spray, and jets aimed at each other meet, splash and fall
+                                 where they hit instead of passing through each other
+    -enh (dkulp)                 DMX Fountain, Cold Spark, Flame, CO2 and other emitter models can be laid
+                                 out as a ring with a centre nozzle (with its own max height), a square or
+                                 a grid, numbered in reverse, and drawn with a pool
+    -enh (dkulp)                 A layer's DMX Channels setting (Layer Blending) lets an effect drive only
+                                 the output (height, fire, valves, aim) or only the lights of DMX fountain,
+                                 emitter, light bar and servo models, leaving the rest to the layers below
     -bug (dkulp)                 DMX fixed (preset) channels above 255 were saved as the wrong channel
     -bug (dkulp)                 Check Sequence counted its DMX fountain, cold spark and flame warnings but
                                  left them out of the report

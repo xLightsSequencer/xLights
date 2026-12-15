@@ -289,7 +289,7 @@ float DmxEmitter::GetHeadPatternPan(int head) const {
         float x, z;
         GetHeadPosition(head, x, z);
         float out = 0.0f;
-        if (_arrangement == Arrangement::Ring && _numHeads > 1) {
+        if (_arrangement != Arrangement::Line && _numHeads > 1) {
             out = std::atan2(z, x) * 180.0f / kPi;
         } else {
             out = x < 0.0f ? 180.0f : 0.0f;
@@ -303,12 +303,27 @@ float DmxEmitter::GetHeadPatternPan(int head) const {
 
 EmitterPhysics::Vec3 DmxEmitter::GetAimDirection(int head, float pan01, float tilt01) const {
     const float pan = GetHeadPatternPan(head) + _fixedPan + (_hasPan ? (pan01 - 0.5f) * _panRange : 0.0f);
-    const float tilt = std::clamp(_fixedTilt + (_hasTilt ? (tilt01 - 0.5f) * _tiltRange : 0.0f), -90.0f, 90.0f);
+    // The middle of a ring has no outward or inward to lean toward.
+    const bool radial = _aimPattern == AimPattern::Outward || _aimPattern == AimPattern::Inward;
+    const float fixedTilt = radial && IsCenterHead(head) ? 0.0f : _fixedTilt;
+    const float tilt = std::clamp(fixedTilt + (_hasTilt ? (tilt01 - 0.5f) * _tiltRange : 0.0f), -90.0f, 90.0f);
     return EmitterPhysics::AimDirection(tilt, pan);
 }
 
+EmitterPhysics::Vec3 DmxEmitter::TrajectoryAt(const EmitterPhysics::Vec3& velocity, float ageS) const {
+    return EmitterPhysics::PositionAt(velocity, GetDrag(), ageS);
+}
+
+float DmxEmitter::LaunchSpeedFor(float heightM) const {
+    return EmitterPhysics::DragLaunchSpeed(heightM, GetDrag());
+}
+
+float DmxEmitter::FlightTimeFor(float vy) const {
+    return EmitterPhysics::DragFlightTime(vy, GetDrag());
+}
+
 bool DmxEmitter::ParticlePosition(const Emission& e, float v0, float theta, float phi, float& x, float& y, float& z) const {
-    const auto p = EmitterPhysics::PositionAt(EmitterPhysics::ConeVelocity(e.dir, v0, theta, phi), GetDrag(), e.ageS);
+    const auto p = TrajectoryAt(EmitterPhysics::ConeVelocity(e.dir, v0, theta, phi), e.ageS);
     if (p.y < 0.0f) {
         return false;
     }
@@ -316,10 +331,23 @@ bool DmxEmitter::ParticlePosition(const Emission& e, float v0, float theta, floa
     return true;
 }
 
+EmitterPhysics::Vec3 DmxEmitter::GetHeadPositionMetres(int head) const {
+    float x = 0.0f, z = 0.0f;
+    GetHeadPosition(head, x, z);
+    const float sy = std::abs(screenLocation.GetScaleY());
+    const float sx = std::abs(screenLocation.GetScaleX());
+    const float sz = std::abs(screenLocation.GetScaleZ());
+    const float aspectX = sx > 0.0001f ? sy / sx : 1.0f;
+    const float aspectZ = sz > 0.0001f ? sy / sz : 1.0f;
+    const float box = GetBoxHeight();
+    return { x * box / aspectX, 0.0f, z * box / aspectZ };
+}
+
 void DmxEmitter::ToUnitBox(const Emission& e, const EmitterPhysics::Vec3& m, float& x, float& y, float& z) const {
-    x = e.x + m.x / _maxHeightM * e.aspectX;
-    y = kNozzleY + m.y / _maxHeightM;
-    z = e.z + m.z / _maxHeightM * e.aspectZ;
+    const float box = GetBoxHeight();
+    x = e.x + m.x / box * e.aspectX;
+    y = kNozzleY + m.y / box;
+    z = e.z + m.z / box * e.aspectZ;
 }
 
 int DmxEmitter::GetChannelsPerHead() const {
@@ -605,18 +633,77 @@ void DmxEmitter::FindLowFan(int head, const std::vector<HeadState>& states, int 
     }
 }
 
+void DmxEmitter::SetArrangement(Arrangement a) {
+    const int v = static_cast<int>(a);
+    _arrangement = v >= 0 && v < kArrangementCount ? a : Arrangement::Line;
+}
+
+bool DmxEmitter::IsCenterHead(int head) const {
+    return _arrangement == Arrangement::RingCenter && _numHeads > 1 && head == _numHeads - 1;
+}
+
 void DmxEmitter::GetHeadPosition(int head, float& x, float& z) const {
     x = 0.0f;
     z = 0.0f;
-    if (_numHeads <= 1) {
+    if (_numHeads <= 1 || IsCenterHead(head)) {
         return;
     }
-    if (_arrangement == Arrangement::Ring) {
-        float a = 2.0f * kPi * (float)head / (float)_numHeads;
+    // +z is the front (toward the default camera), so seen from above with
+    // the front at the bottom, turning from +x toward +z is clockwise.
+    switch (_arrangement) {
+    case Arrangement::Ring:
+    case Arrangement::RingCenter: {
+        const int n = _arrangement == Arrangement::RingCenter ? _numHeads - 1 : _numHeads;
+        float a = 2.0f * kPi * (float)head / (float)n;
         x = 0.45f * std::cos(a);
         z = 0.45f * std::sin(a);
-    } else {
+        break;
+    }
+    case Arrangement::Square: {
+        // Clockwise from the middle of the front edge: front-left half,
+        // left, back, right, front-right half.
+        constexpr float h = 0.45f;
+        float s = 8.0f * h * (float)head / (float)_numHeads;
+        if (s < h) {
+            x = -s;
+            z = h;
+        } else if (s < 3.0f * h) {
+            x = -h;
+            z = h - (s - h);
+        } else if (s < 5.0f * h) {
+            x = -h + (s - 3.0f * h);
+            z = -h;
+        } else if (s < 7.0f * h) {
+            x = h;
+            z = -h + (s - 5.0f * h);
+        } else {
+            x = h - (s - 7.0f * h);
+            z = h;
+        }
+        break;
+    }
+    case Arrangement::Grid: {
+        const int cols = (int)std::ceil(std::sqrt((float)_numHeads));
+        const int rows = (_numHeads + cols - 1) / cols;
+        const int r = head / cols;
+        const int c = head % cols;
+        const int inRow = std::min(cols, _numHeads - r * cols);
+        const float offset = 0.5f * (float)(cols - inRow);
+        x = -0.5f + ((float)c + offset + 0.5f) / (float)cols;
+        z = rows > 1 ? 0.5f - ((float)r + 0.5f) / (float)rows : 0.0f;
+        break;
+    }
+    case Arrangement::Line:
+    default:
         x = -0.5f + ((float)head + 0.5f) / (float)_numHeads;
+        break;
+    }
+    if (_reverseNumbering) {
+        if (_arrangement == Arrangement::Ring || _arrangement == Arrangement::RingCenter) {
+            z = -z;
+        } else {
+            x = -x;
+        }
     }
 }
 
@@ -701,21 +788,58 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     ApplyTransparency(baseColor, transparency, transparency);
     ApplyTransparency(headColor, transparency, transparency);
 
-    // Base outline: a line for a row of heads, a circle for a ring.
+    // Base outline: a line for a row of heads, a circle for a ring, a
+    // square for a square or grid.
+    const bool round = (_arrangement == Arrangement::Ring || _arrangement == Arrangement::RingCenter) && _numHeads > 1;
+    const bool squared = (_arrangement == Arrangement::Square || _arrangement == Arrangement::Grid) && _numHeads > 1;
+    constexpr int kRoundSegs = 48;
     int lineStart = vac->getCount();
-    if (_arrangement == Arrangement::Ring && _numHeads > 1) {
-        constexpr int segs = 48;
-        for (int s = 0; s < segs; ++s) {
-            float a0 = 2.0f * kPi * (float)s / (float)segs;
-            float a1 = 2.0f * kPi * (float)(s + 1) / (float)segs;
+    if (round) {
+        for (int s = 0; s < kRoundSegs; ++s) {
+            float a0 = 2.0f * kPi * (float)s / (float)kRoundSegs;
+            float a1 = 2.0f * kPi * (float)(s + 1) / (float)kRoundSegs;
             vac->AddVertex(0.5f * std::cos(a0), -0.5f, 0.5f * std::sin(a0), baseColor);
             vac->AddVertex(0.5f * std::cos(a1), -0.5f, 0.5f * std::sin(a1), baseColor);
+        }
+    } else if (squared) {
+        const float c[4][2] = { { -0.5f, 0.5f }, { -0.5f, -0.5f }, { 0.5f, -0.5f }, { 0.5f, 0.5f } };
+        for (int s = 0; s < 4; ++s) {
+            vac->AddVertex(c[s][0], -0.5f, c[s][1], baseColor);
+            vac->AddVertex(c[(s + 1) % 4][0], -0.5f, c[(s + 1) % 4][1], baseColor);
         }
     } else {
         vac->AddVertex(-0.5f, -0.5f, 0.0f, baseColor);
         vac->AddVertex(0.5f, -0.5f, 0.0f, baseColor);
     }
     int lineEnd = vac->getCount();
+    if (_drawPool) {
+        // The basin's water surface, just below the heads.
+        xlColor water(20, 50, 80, 60);
+        ApplyTransparency(water, transparency, transparency);
+        constexpr float y = -0.505f;
+        const int pStart = tvac->getCount();
+        if (round) {
+            for (int s = 0; s < kRoundSegs; ++s) {
+                float a0 = 2.0f * kPi * (float)s / (float)kRoundSegs;
+                float a1 = 2.0f * kPi * (float)(s + 1) / (float)kRoundSegs;
+                tvac->AddVertex(0.0f, y, 0.0f, water);
+                tvac->AddVertex(0.52f * std::cos(a0), y, 0.52f * std::sin(a0), water);
+                tvac->AddVertex(0.52f * std::cos(a1), y, 0.52f * std::sin(a1), water);
+            }
+        } else {
+            const float hz = squared ? 0.52f : 0.12f;
+            tvac->AddVertex(-0.52f, y, -hz, water);
+            tvac->AddVertex(0.52f, y, -hz, water);
+            tvac->AddVertex(0.52f, y, hz, water);
+            tvac->AddVertex(-0.52f, y, -hz, water);
+            tvac->AddVertex(0.52f, y, hz, water);
+            tvac->AddVertex(-0.52f, y, hz, water);
+        }
+        const int pEnd = tvac->getCount();
+        tprogram->addStep([=](xlGraphicsContext* ctx) {
+            ctx->drawTriangles(tvac, pStart, pEnd - pStart);
+        });
+    }
 
     int triStart = vac->getCount();
     const float headHalf = std::min(0.02f, 0.3f / (float)_numHeads);
@@ -741,10 +865,9 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
         // Layout editing: draw the path each head throws along at full output
         // with its fixed aim, so jets can be aimed at a target.
         xlColor guide = GetGuideColor();
-        const float k = GetDrag();
-        const float v0 = EmitterPhysics::DragLaunchSpeed(_maxHeightM, k);
         int gStart = tvac->getCount();
         for (int i = 0; i < _numHeads; ++i) {
+            const float v0 = LaunchSpeedFor(GetHeadMaxHeight(i));
             Emission e;
             e.aspectX = aspectX;
             e.aspectZ = aspectZ;
@@ -759,7 +882,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
                 tvac->AddVertex(qx, qy, qz, guide);
                 continue;
             }
-            const float flight = EmitterPhysics::DragFlightTime(v0 * e.dir.y, k);
+            const float flight = FlightTimeFor(v0 * e.dir.y);
             constexpr int segs = 32;
             for (int s = 1; s <= segs; ++s) {
                 e.ageS = flight * (float)s / (float)segs * 0.999f;
@@ -783,7 +906,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
         return;
     }
 
-    const EmitterAxes responses = HistoryResponses();
+    const EmitterSlew responses = HistoryResponses();
     const int64_t now = preview->getCurrentFrameTime();
     const int64_t ignitionMs = std::max(0, GetIgnitionDelayMs());
     const int64_t keepMs = GetPreviewMemoryMs();
@@ -856,8 +979,16 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
             e.dir = GetAimDirection(i, cmd[kAxisPan], cmd[kAxisTilt]);
             e.index = k;
             e.ageS = (float)(((double)now - t) / 1000.0);
+            e.meet = nullptr;
+            if (i < (int)st.meets.size()) {
+                const auto it = st.meets[i].find(k);
+                if (it != st.meets[i].end()) {
+                    e.meet = &it->second;
+                }
+            }
             EmitParticles(e, tvac);
         }
+        EmitHeadExtras(st, e, now, tvac);
     }
     int pEnd = tvac->getCount();
     if (shapes) {
@@ -906,9 +1037,9 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     }
 }
 
-EmitterAxes DmxEmitter::HistoryResponses() const {
+EmitterSlew DmxEmitter::HistoryResponses() const {
     const float response = (float)_responseMs;
-    return { response, (float)_motionResponseMs, (float)_motionResponseMs, response, 0.0f };
+    return EmitterSlew(EmitterAxes{ response, (float)_motionResponseMs, (float)_motionResponseMs, response, 0.0f });
 }
 
 int64_t DmxEmitter::GetPreviewMemoryMs() const {
@@ -920,9 +1051,10 @@ DmxEmitter::PreviewState& DmxEmitter::AdvanceHistories(IModelPreview* preview) {
     if ((int)st.heads.size() != _numHeads) {
         st.heads.assign(_numHeads, EmitterHistory());
     }
-    const EmitterAxes responses = HistoryResponses();
+    const EmitterSlew responses = HistoryResponses();
     const int64_t now = preview->getCurrentFrameTime();
     const int64_t keepMs = GetPreviewMemoryMs();
+    bool reset = false;
     for (int i = 0; i < _numHeads; ++i) {
         HeadState hs = ReadCurrentHeadState(i);
         const int panCh = _hasPan ? GetRoleChannel(i, ChannelRole::Pan) : -1;
@@ -932,8 +1064,9 @@ DmxEmitter::PreviewState& DmxEmitter::AdvanceHistories(IModelPreview* preview) {
                                    tiltCh >= 0 ? (float)GetChannelValue(tiltCh, false) / 255.0f : 0.5f,
                                    hs.fan,
                                    hs.aux };
-        st.heads[i].Advance(now, targets, hs.enabled, hs.color, responses, keepMs);
+        reset = st.heads[i].Advance(now, targets, hs.enabled, hs.color, responses, keepMs) || reset;
     }
+    AfterHistoriesAdvanced(st, now, reset);
     return st;
 }
 

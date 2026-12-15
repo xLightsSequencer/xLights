@@ -10,6 +10,8 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <functional>
+
 #include <wx/slider.h>
 #include <wx/textctrl.h>
 #include <wx/spinctrl.h>
@@ -20,6 +22,8 @@
 #include "shared/controls/ValueCurveButton.h"
 #include "shared/utils/xlLockButton.h"
 #include <wx/filepicker.h>
+
+class wxRadioButton;
 #include <wx/clrpicker.h>
 #include "color/xlColourPickerButton.h"
 
@@ -324,6 +328,14 @@ public:
 wxWindow* GetPanel(wxWindow* w);
 std::string GetPanelName(wxWindow* w);
 std::string FixIdForPanel(std::string panel, std::string id);
+// Bulk-edit helper for effects whose source is one of two mutually exclusive keys
+// (State: state vs timing track, Faces: phoneme vs timing track). Sets key on every
+// selected effect of effectName and removes clearKey, matching what the panel writes.
+void BulkEditSetExclusiveSetting(const std::string& effectName, const std::string& key, const std::string& value, const std::string& clearKey);
+// Right-click "Bulk Edit" menu for the source radio of such a pair: switches the panel's
+// radio, then every selected effect, to that source using the value shown in choice.
+void ShowExclusiveSourceBulkEditMenu(wxWindow* panel, wxRadioButton* radio, wxChoice* choice, const std::string& effectName,
+                                     const std::string& key, const std::string& clearKey, const std::function<void()>& onSwitched);
 bool IsAssociatedControl(wxWindow* source, wxWindow* target);
 wxWindow* GetAssociatedWindow(wxWindow* w, wxString ourName, wxString ourType, wxString desiredType);
 BulkEditValueCurveButton* GetSettingValueCurveButton(wxWindow* w, std::string ourName, std::string ourType);

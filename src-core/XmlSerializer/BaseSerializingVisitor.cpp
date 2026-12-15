@@ -1264,6 +1264,8 @@ void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, At
     attrs.Add(XmlNodeKeys::EmitterHeight16BitAttribute, model.IsHeight16Bit() ? "1" : "0");
     attrs.Add(XmlNodeKeys::EmitterChannelLayoutAttribute, std::to_string(static_cast<int>(model.GetChannelLayout())));
     attrs.Add(XmlNodeKeys::EmitterArrangementAttribute, std::to_string(static_cast<int>(model.GetArrangement())));
+    attrs.Add(XmlNodeKeys::EmitterReverseNumberingAttribute, model.GetReverseNumbering() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterPoolAttribute, model.GetDrawPool() ? "1" : "0");
     attrs.Add(XmlNodeKeys::EmitterMaxHeightAttribute, FloatToString(model.GetMaxHeight()));
     attrs.Add(XmlNodeKeys::EmitterHeightGammaAttribute, FloatToString(model.GetHeightGamma()));
     attrs.Add(XmlNodeKeys::EmitterHeightStartAttribute, std::to_string(model.GetHeightStart()));
@@ -1308,6 +1310,10 @@ void BaseSerializingVisitor::Visit(const DmxFountain& model) {
     attrs.Add(XmlNodeKeys::FountainColorAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
     attrs.Add(XmlNodeKeys::FountainStreamAttribute, std::to_string(static_cast<int>(model.GetStreamStyle())));
     attrs.Add(XmlNodeKeys::FountainSplashAttribute, model.HasSplash() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FountainFallResponseAttribute, std::to_string(model.GetFallResponseMs()));
+    attrs.Add(XmlNodeKeys::FountainInstantRiseAttribute, FloatToString(model.GetInstantRise()));
+    attrs.Add(XmlNodeKeys::FountainPumpDelayAttribute, std::to_string(model.GetPumpDelayMs()));
+    attrs.Add(XmlNodeKeys::FountainCenterHeightAttribute, FloatToString(model.GetCenterMaxHeight()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

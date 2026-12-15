@@ -16,8 +16,8 @@
 #include "models/DMX/DmxEmitter.h"
 #include "models/OutputModelManager.h"
 
-static const char* EMITTER_ARRANGEMENT_VALUES[] = { "Line", "Ring" };
-static wxPGChoices EMITTER_ARRANGEMENT(wxArrayString(2, EMITTER_ARRANGEMENT_VALUES));
+static const char* EMITTER_ARRANGEMENT_VALUES[] = { "Line", "Ring", "Ring With Center", "Square", "Grid" };
+static wxPGChoices EMITTER_ARRANGEMENT(wxArrayString(5, EMITTER_ARRANGEMENT_VALUES));
 
 static const char* EMITTER_AIM_VALUES[] = { "Same", "Outward", "Inward", "Alternate" };
 static wxPGChoices EMITTER_AIM(wxArrayString(4, EMITTER_AIM_VALUES));
@@ -32,7 +32,15 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
     p->SetAttribute("Max", DmxEmitter::kMaxHeads);
     p->SetEditor("SpinCtrl");
 
-    grid->Append(new wxEnumProperty("Arrangement", "EmitterArrangement", EMITTER_ARRANGEMENT, static_cast<int>(_emitter.GetArrangement())));
+    p = grid->Append(new wxEnumProperty("Arrangement", "EmitterArrangement", EMITTER_ARRANGEMENT, static_cast<int>(_emitter.GetArrangement())));
+    p->SetHelpString("Where the " + head.Lower() + "s stand. Ring With Center puts the last one in the middle. Square goes round the edge from the middle of the front. "
+                     "Grid fills rows from front to back.");
+    p = grid->Append(new wxBoolProperty("Reverse Numbering", "EmitterReverseNumbering", _emitter.GetReverseNumbering()));
+    p->SetEditor("CheckBox");
+    p->SetHelpString("Rings and squares number clockwise seen from above, lines and grids left to right. On numbers them the other way.");
+    p = grid->Append(new wxBoolProperty("Draw Pool", "EmitterPool", _emitter.GetDrawPool()));
+    p->SetEditor("CheckBox");
+    p->SetHelpString("Draw the basin's water surface under the " + head.Lower() + "s.");
 
     // On/off heads (a CO2 valve, a flame unit's fire switch) have no height
     // channel to make 16 bit or shape.
@@ -294,8 +302,18 @@ int DmxEmitterPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gri
         ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterChannelLayout");
         return 0;
     } else if (name == "EmitterArrangement") {
-        _emitter.SetArrangement(event.GetPropertyValue().GetLong() == 1 ? DmxEmitter::Arrangement::Ring : DmxEmitter::Arrangement::Line);
-        LookChanged("DmxEmitterPropertyAdapter::EmitterArrangement");
+        _emitter.SetArrangement(static_cast<DmxEmitter::Arrangement>(event.GetPropertyValue().GetLong()));
+        _emitter.IncrementChangeCount();
+        _emitter.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_PROPERTYGRID,
+                             "DmxEmitterPropertyAdapter::EmitterArrangement");
+        return 0;
+    } else if (name == "EmitterReverseNumbering") {
+        _emitter.SetReverseNumbering(event.GetPropertyValue().GetBool());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterReverseNumbering");
+        return 0;
+    } else if (name == "EmitterPool") {
+        _emitter.SetDrawPool(event.GetPropertyValue().GetBool());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterPool");
         return 0;
     } else if (name == "EmitterMaxHeight") {
         _emitter.SetMaxHeight((float)event.GetPropertyValue().GetDouble());

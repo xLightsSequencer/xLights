@@ -46,6 +46,22 @@ public:
     }
 
     [[nodiscard]] Kind GetKind() const { return _kind; }
+    // A light (colour) channel, as opposed to the output, valve, aim or
+    // anything else the head does.
+    [[nodiscard]] bool IsLight() const {
+        switch (_kind) {
+        case Kind::Red:
+        case Kind::Green:
+        case Kind::Blue:
+        case Kind::White:
+        case Kind::RedLessWhite:
+        case Kind::GreenLessWhite:
+        case Kind::BlueLessWhite:
+            return true;
+        default:
+            return false;
+        }
+    }
 
     void SetColor(const xlColor& color) override {
         const uint8_t v = ToChannel(color);

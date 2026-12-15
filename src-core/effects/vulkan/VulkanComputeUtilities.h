@@ -65,7 +65,17 @@ public:
 
     VulkanBuffer sparkleBuffer;
     size_t sparkleBufferCount = 0;
+    // The blend accumulator lives in device-local memory: on a discrete GPU every
+    // read-modify-write pass over a host-visible buffer crosses PCIe.  Each blend
+    // command buffer ends with one copy of it into blendReadback, the host-visible
+    // array the CPU reads (node SetColor loop, DeferNodeColors); that array stays
+    // valid until the next blend on this pixel buffer, as the accumulator did.
     VulkanBuffer tmpBufferBlend;
+    VulkanBuffer blendReadback;
+    // A blend with no valid input layers publishes the accumulator unwritten, so a
+    // new one must read as zero.  Device memory cannot be memset: the next blend
+    // records a fill, and the flag clears once that blend has run.
+    bool blendAccumNeedsZero = false;
 
 private:
     static void fillLayerBlendingData(struct LayerBlendingData& data, PixelBufferClass::LayerInfo* layer);
@@ -117,10 +127,22 @@ public:
 
     VulkanBuffer& getPixelBuffer(bool sendToGPU = true);
     VulkanBuffer& getPixelBufferCopy();
+    // The index and owner tables are built on the CPU into host-visible staging
+    // buffers; these return their device-local copies, which a blend refreshes
+    // with recordTableUploads before its first dispatch.
     VulkanBuffer& getIndexBuffer();
     VulkanBuffer& getBlendBuffer();
     VulkanBuffer& getOwnerBuffer();
     VulkanBuffer& getRotoOwnerBuffer();
+    // Records the staging -> device copy of each table rebuilt since its last
+    // upload (the owner table only when withOwner); needsTableUploads says
+    // whether there is any.  The caller owns the barriers around the copies and
+    // calls tableUploadsDone(withOwner) once that command buffer has completed,
+    // so a copy that never ran (failed submit, abandoned command buffer) is
+    // recorded again by the next blend.
+    bool needsTableUploads(bool withOwner) const;
+    void recordTableUploads(VkCommandBuffer cb, bool withOwner);
+    void tableUploadsDone(bool withOwner);
 
     void commit();
     bool isCommitted() { return committed; }
@@ -137,7 +159,11 @@ public:
     // read of the pixels would have to waitForCompletion.  Used to decide whether
     // a small-node blend is still worth doing on the GPU.
     bool hasQueuedGpuWork() { return recording || hasPendingShaderFrame(); }
-    void waitForCompletion();
+    // Submits any recorded work and waits for it.  False when recorded work
+    // did not run to completion (the submit failed or the device was lost):
+    // nothing it was meant to write can be trusted.  True when it ran, or
+    // when there was nothing to run.
+    bool waitForCompletion();
 
     // Deferred native-Shader graphics frame: the Shader effect submits its draw
     // and registers it here instead of blocking in Render(); the fence wait and
@@ -202,15 +228,27 @@ private:
     VulkanBuffer pixelBuffer;
     VulkanBuffer pixelBufferCopy;
     size_t pixelBufferSize = 0;
+    // Per-layer blend scratch: device-local (written and read only by the blend
+    // kernels).  One per GPU-blended RenderBuffer, so VRAM use grows with the
+    // node count of every GPU-blended row and each frame-parallel clone slot.
     VulkanBuffer blendBuffer;
+    // indexBuffer is the host-visible staging copy bufferResized writes;
+    // indexDeviceBuffer is what the kernels bind.  indexDeviceStale is set where
+    // the table is rebuilt and cleared when a blend that copied it has completed
+    // (both on the row thread, after the blend's waitForCompletion).
     VulkanBuffer indexBuffer;
+    VulkanBuffer indexDeviceBuffer;
+    bool indexDeviceStale = true;
     int32_t* indexes = nullptr;
     int indexesSize = 0;
     // pixel index -> node index that deterministically owns the pixel (the
     // last node in Nodes order covering it).  PutColorsForNodes gates its
     // scatter on this so concurrent GPU threads never race for a shared
     // pixel; rebuilt lazily after any geometry change (see bufferResized).
+    // Staging + device copy, like the index table.
     VulkanBuffer ownerBuffer;
+    VulkanBuffer ownerDeviceBuffer;
+    bool ownerDeviceStale = true;
     int ownerSize = 0;
     bool ownerStale = true;
     // per-dispatch scratch for the rotozoom claim pass (pixel -> winning
@@ -264,12 +302,21 @@ public:
     // allocation while in-flight GPU work still references it.
     void drainDeferredFreesIfIdle();
     bool createDeviceBuffer(VulkanBuffer& b, size_t size, const std::string& name);
+    // Device-local if it fits in three quarters of the device heap's budget,
+    // else a shared (host-visible) buffer.  For buffers only GPU commands touch,
+    // where either placement computes the same bytes: running short of VRAM
+    // costs bandwidth, not the GPU path.
+    bool createDeviceBufferOrShared(VulkanBuffer& b, size_t size, const std::string& name);
     void destroyBuffer(VulkanBuffer& b);
 
     // Compute→compute execution+memory barrier between two dispatches in the
     // same command buffer.  Metal hazard-tracks this implicitly; Vulkan does
     // not, so every pair of dependent dispatches needs one.
     static void computeBarrier(VkCommandBuffer cb);
+    // Compute/transfer write -> host read.  commit() ends every command buffer
+    // with it, so the CPU can read anything the commands wrote once the fence
+    // has signalled.
+    static void hostReadBarrier(VkCommandBuffer cb);
 
     // One layout for every kernel: 6 positional storage-buffer bindings
     // (kernels use bindings 0..n like Metal's setBuffer atIndex:1..; unused
@@ -382,6 +429,7 @@ public:
     uint32_t graphicsQueueFamilyIndex = 0;
     bool surfaceExtensionsEnabled = false;
     bool swapchainExtensionEnabled = false;
+    bool memoryBudgetExtensionEnabled = false;
     std::mutex graphicsQueueMutex;
     std::mutex& graphicsSubmitMutex() { return graphicsQueue == queue ? queueMutex : graphicsQueueMutex; }
     VmaAllocator allocator = VK_NULL_HANDLE;
@@ -440,6 +488,9 @@ public:
     std::atomic<uint64_t> statBufAllocFail{0};
     std::atomic<uint64_t> statDescAllocFail{0};
     std::atomic<uint64_t> statParamsFail{0};
+    // Device-local allocations that fell back to host-visible memory.  Not a
+    // determinism probe: the same kernels run either way.
+    std::atomic<uint64_t> statDeviceFallback{0};
     std::atomic<uint32_t> peakCommandBuffers{0};
     // bytes queued in deferredFree, and its high-water mark (only drains at
     // global GPU idle, so sustained load can grow it without bound).
@@ -453,6 +504,8 @@ public:
     static VulkanComputeUtilities INSTANCE;
 
 private:
+    bool allocDeviceBuffer(VulkanBuffer& b, size_t size, const std::string& name);
+    bool deviceHeapHasRoomFor(size_t size);
     void doInit();
     bool createInstance(bool wantValidation);
     bool pickPhysicalDevice();
