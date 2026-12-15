@@ -547,7 +547,7 @@ namespace {
 
 enum class Check {
     Both,     // option off: one packed block; option on: each string moves to its own start
-    FixedHere // option on was wrong before #7430 (Icicles, Custom, MultiPoint)
+    OnSeparately // option off checked here; option on checked by the Icicles, Custom and MultiPoint test case
 };
 
 struct AllModelCase {
@@ -557,7 +557,7 @@ struct AllModelCase {
     Check check = Check::Both;
     bool packed = true; // false where unused node numbers leave gaps by design
     // false where String1, pinned to the model's start channel, can't keep the option-off layout
-    // (start nodes out of order), or for Poly Line's uneven split (a separate, older problem)
+    // (start nodes out of order), or for Poly Line's uneven split (a separate problem)
     bool defaultsKeepLayout = true;
 };
 
@@ -621,8 +621,8 @@ std::vector<AllModelCase> AllModelCases() {
         { "Sphere single colour", R"(DisplayAs="Sphere" NumStrings="4" NodesPerString="10" StrandsPerString="2" StringType="Single Color White")", 4 },
         { "Sphere one node per strand", R"(DisplayAs="Sphere" NumStrings="3" NodesPerString="4" StrandsPerString="4" Dir="R")", 3 },
 
-        { "MultiPoint", R"(DisplayAs="MultiPoint" MultiStrings="2" NumPoints="6" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0" MultiNode1="1" MultiNode2="4")", 2, Check::FixedHere },
-        { "MultiPoint uneven start nodes, RGBW", R"(DisplayAs="MultiPoint" MultiStrings="3" NumPoints="7" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0,60,0,0" MultiNode1="1" MultiNode2="2" MultiNode3="6" StringType="RGBW Nodes")", 3, Check::FixedHere },
+        { "MultiPoint", R"(DisplayAs="MultiPoint" MultiStrings="2" NumPoints="6" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0" MultiNode1="1" MultiNode2="4")", 2, Check::OnSeparately },
+        { "MultiPoint uneven start nodes, RGBW", R"(DisplayAs="MultiPoint" MultiStrings="3" NumPoints="7" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0,60,0,0" MultiNode1="1" MultiNode2="2" MultiNode3="6" StringType="RGBW Nodes")", 3, Check::OnSeparately },
 
         { "Poly Line", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" NumPoints="2" PointData="0,0,0,10,0,0")", 3 },
         { "Poly Line 4 strings", R"(DisplayAs="Poly Line" PolyStrings="4" NodesPerString="40" NumPoints="2" PointData="0,0,0,10,0,0")", 4 },
@@ -660,19 +660,19 @@ std::vector<AllModelCase> AllModelCases() {
         { "Wreath RGBW, right to left", R"(DisplayAs="Wreath" NumStrings="3" NodesPerString="8" Dir="R" StringType="RGBW Nodes")", 3 },
         { "Wreath 4 channel RGBW", R"(DisplayAs="Wreath" NumStrings="2" NodesPerString="6" StringType="4 Channel RGBW")", 2 },
 
-        { "Icicles", R"(DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4")", 3, Check::FixedHere },
-        { "Icicles right to left, alternate nodes", R"(DisplayAs="Icicles" Dir="R" AlternateNodes="true" NumStrings="2" NodesPerString="12" DropPattern="5,3")", 2, Check::FixedHere },
-        { "Icicles single colour", R"(DisplayAs="Icicles" StringType="Single Color White" NumStrings="4" NodesPerString="8")", 4, Check::FixedHere },
-        { "Icicles 4 channel RGBW", R"(DisplayAs="Icicles" StringType="4 Channel RGBW" NumStrings="3" NodesPerString="6" DropPattern="2,3")", 3, Check::FixedHere },
-        { "Icicles RGBW, empty drop", R"(DisplayAs="Icicles" StringType="RGBW Nodes" StartSide="T" NumStrings="4" NodesPerString="7" DropPattern="4,0,2")", 4, Check::FixedHere },
-        { "Icicles node single colour", R"(DisplayAs="Icicles" StringType="Node Single Color" NumStrings="2" NodesPerString="9")", 2, Check::FixedHere },
+        { "Icicles", R"(DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4")", 3, Check::OnSeparately },
+        { "Icicles right to left, alternate nodes", R"(DisplayAs="Icicles" Dir="R" AlternateNodes="true" NumStrings="2" NodesPerString="12" DropPattern="5,3")", 2, Check::OnSeparately },
+        { "Icicles single colour", R"(DisplayAs="Icicles" StringType="Single Color White" NumStrings="4" NodesPerString="8")", 4, Check::OnSeparately },
+        { "Icicles 4 channel RGBW", R"(DisplayAs="Icicles" StringType="4 Channel RGBW" NumStrings="3" NodesPerString="6" DropPattern="2,3")", 3, Check::OnSeparately },
+        { "Icicles RGBW, empty drop", R"(DisplayAs="Icicles" StringType="RGBW Nodes" StartSide="T" NumStrings="4" NodesPerString="7" DropPattern="4,0,2")", 4, Check::OnSeparately },
+        { "Icicles node single colour", R"(DisplayAs="Icicles" StringType="Node Single Color" NumStrings="2" NodesPerString="9")", 2, Check::OnSeparately },
 
-        { "Custom", R"(DisplayAs="Custom" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3")", 3, Check::FixedHere },
-        { "Custom uneven start nodes, RGBW", R"(DisplayAs="Custom" StringType="RGBW Nodes" CustomWidth="4" CustomHeight="3" CustomModel="1,2,3,4;8,7,6,5;9,10,11,12" CustomStrings="4" NodeStart1="1" NodeStart2="2" NodeStart3="7" NodeStart4="10")", 4, Check::FixedHere },
-        { "Custom start nodes out of order, compressed", R"(DisplayAs="Custom" CustomWidth="4" CustomHeight="2" CustomModelCompressed="1,0,0;2,0,1;3,0,2;4,0,3;5,1,3;6,1,2;7,1,1;8,1,0" CustomStrings="2" NodeStart1="5" NodeStart2="1")", 2, Check::FixedHere, true, false },
-        { "Custom 2 layers", R"(DisplayAs="Custom" CustomWidth="3" CustomHeight="2" Depth="2" CustomModel="1,2,3;6,5,4|7,8,9;12,11,10" CustomStrings="3")", 3, Check::FixedHere },
-        { "Custom single colour, shared and blank cells", R"(DisplayAs="Custom" StringType="Single Color White" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,3;4,1,5,6" CustomStrings="3")", 3, Check::FixedHere },
-        { "Custom unused node numbers", R"(DisplayAs="Custom" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8," CustomStrings="2")", 2, Check::FixedHere, false },
+        { "Custom", R"(DisplayAs="Custom" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3")", 3, Check::OnSeparately },
+        { "Custom uneven start nodes, RGBW", R"(DisplayAs="Custom" StringType="RGBW Nodes" CustomWidth="4" CustomHeight="3" CustomModel="1,2,3,4;8,7,6,5;9,10,11,12" CustomStrings="4" NodeStart1="1" NodeStart2="2" NodeStart3="7" NodeStart4="10")", 4, Check::OnSeparately },
+        { "Custom start nodes out of order, compressed", R"(DisplayAs="Custom" CustomWidth="4" CustomHeight="2" CustomModelCompressed="1,0,0;2,0,1;3,0,2;4,0,3;5,1,3;6,1,2;7,1,1;8,1,0" CustomStrings="2" NodeStart1="5" NodeStart2="1")", 2, Check::OnSeparately, true, false },
+        { "Custom 2 layers", R"(DisplayAs="Custom" CustomWidth="3" CustomHeight="2" Depth="2" CustomModel="1,2,3;6,5,4|7,8,9;12,11,10" CustomStrings="3")", 3, Check::OnSeparately },
+        { "Custom single colour, shared and blank cells", R"(DisplayAs="Custom" StringType="Single Color White" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,3;4,1,5,6" CustomStrings="3")", 3, Check::OnSeparately },
+        { "Custom unused node numbers", R"(DisplayAs="Custom" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8," CustomStrings="2")", 2, Check::OnSeparately, false },
     };
 }
 
@@ -764,7 +764,7 @@ TEST_CASE("Individual start channels move each string of every model type", "[mo
 
 TEST_CASE("Individual start channels move each string of Icicles, Custom and MultiPoint variants", "[models][indivstart]") {
     for (const auto& tc : AllModelCases()) {
-        if (tc.check == Check::FixedHere) {
+        if (tc.check == Check::OnSeparately) {
             CheckIndivStarts(tc, false, true);
         }
     }

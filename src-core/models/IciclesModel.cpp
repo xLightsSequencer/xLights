@@ -62,7 +62,7 @@ void IciclesModel::InitModel()
             }
             if (lights == lightsPerString) {
                 stringFirstNode = curNode;
-                // Without individual start channels the strings stay packed back to back, as they always have
+                // Without individual start channels the strings stay packed back to back
                 if (HasIndividualStartChannels() && x < (int)stringStartChan.size()) {
                     stringStart = stringStartChan[x];
                 } else {
