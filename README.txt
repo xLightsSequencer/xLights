@@ -264,6 +264,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          AI assistants could add view objects with names the layout editor wouldn't
                                  allow (/ , : @ or leading spaces); addViewObject now refuses them like addModel.
                                  Models, groups and view objects also refuse names with control characters
+    -bug (dkulp)                 Windows: a live collaboration session whose host closed just after it was seen
+                                 could stay in the list of sessions to join
 
 2026.22  December 8, 2026
 
