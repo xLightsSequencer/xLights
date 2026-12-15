@@ -32,7 +32,8 @@ void Post(std::function<void()> task);
 // Run `task` on a thread of its own, for teardown that may never return
 // (releasing a decoder that has stopped responding): it holds up neither Post's
 // queue nor another task given its own thread. Exit waits for these threads
-// within the same bound as the queue. Never runs `task` on the caller's thread:
+// for a shorter time than for the queue (2 s rather than 10 s), then abandons
+// any still running. Never runs `task` on the caller's thread:
 // returns false if no thread can be started or static destruction has begun,
 // and `task` is then destroyed without being run: the caller must leave alone
 // whatever it was to release. A task that throws is ignored.

@@ -338,8 +338,9 @@ public:
 // it inline would trade a hung render for a hung render. It gets a thread of its
 // own, not the BackgroundRelease queue: a release that never returns must not
 // hold up the routine closes queued there, or another abandoned reader's
-// release and its decoder slot. Exit waits for that thread, with a bound, so a
-// release that does finish never runs into Media Foundation's shutdown.
+// release and its decoder slot. Exit waits a short while for that thread, so a
+// release that is only slow does not run into Media Foundation's shutdown,
+// while one that never returns holds exit up by no more than that.
 static void AbandonReaderObjects(IMFSourceReader* reader, MFReadSampleCallback* callback,
                                  IMFDXGIDeviceManager* deviceManager, ID3D11Device* device,
                                  bool releaseSlot)

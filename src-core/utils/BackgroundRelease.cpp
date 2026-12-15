@@ -21,10 +21,15 @@
 
 namespace {
 
-// How long exit waits for teardown, queued or on a thread of its own. Closing a
-// Media Foundation reader takes tens of milliseconds, so this only runs out on
-// a decoder that has stopped responding, and then exit should not hang on it.
+// How long exit waits for queued teardown. Closing a Media Foundation reader
+// takes tens of milliseconds, so this only runs out on a decoder that has
+// stopped responding, and then exit should not hang on it.
 constexpr std::chrono::seconds kExitWait{ 10 };
+
+// How long exit waits for TryPostAlone tasks, counted from the same start.
+// Shorter, because these are the releases expected never to return: one that is
+// only slow finishes well within it, and a stuck one holds exit no longer.
+constexpr std::chrono::seconds kAloneExitWait{ 2 };
 
 // Shared with the worker thread, so that a worker abandoned at exit still has
 // it after the Worker object is gone.
@@ -98,8 +103,9 @@ public:
         std::list<AloneThread> stuckAlone;
         {
             std::unique_lock<std::mutex> lk(state->lock);
-            state->idle.wait_for(lk, kExitWait, [&] { return QueueIdle(*state) && state->aloneRunning == 0; });
-            queueFinished = QueueIdle(*state);
+            const auto exitStart = std::chrono::steady_clock::now();
+            state->idle.wait_until(lk, exitStart + kAloneExitWait, [&] { return QueueIdle(*state) && state->aloneRunning == 0; });
+            queueFinished = state->idle.wait_until(lk, exitStart + kExitWait, [&] { return QueueIdle(*state); });
             state->stop = true;
             state->wake.notify_all();
             // Both lists are taken under the lock: a PostAlone already past the

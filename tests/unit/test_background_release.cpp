@@ -43,21 +43,46 @@ struct Gate {
 };
 
 // Constructed before main, so destroyed after the worker, which is created on
-// first use during the tests. At that point TryPostAlone must refuse, and must
-// not run the task on the exiting thread instead. Nothing can report a failure
-// that late except the exit status.
+// first use during the tests. Nothing can report a failure that late except the
+// exit status.
 struct ExitProbe {
-    std::atomic<bool> armed{ false };
+    // TryPostAlone must refuse once the worker is gone, and must not run the
+    // task on the exiting thread instead.
+    std::atomic<bool> checkRefusal{ false };
+
+    // Exit must wait for a TryPostAlone task that finishes, so it is done
+    // before anything destroyed after the worker, but must give up on a stuck
+    // one well before the queue's 10 s.
+    std::atomic<bool> checkExitWait{ false };
+    std::atomic<bool> slowAloneDone{ false };
+    std::chrono::steady_clock::time_point exitStarted{};
+    std::shared_ptr<Gate> stuckAlone = std::make_shared<Gate>();
+    std::shared_ptr<Gate> stuckAloneEnded = std::make_shared<Gate>();
+
     ~ExitProbe() {
-        if (!armed) {
-            return;
+        if (checkExitWait) {
+            const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - exitStarted);
+            if (!slowAloneDone) {
+                std::fprintf(stderr, "BackgroundRelease exit did not wait for a TryPostAlone task that finishes\n");
+                std::_Exit(EXIT_FAILURE);
+            }
+            if (waited >= 8s) {
+                std::fprintf(stderr, "BackgroundRelease exit waited %lldms for a stuck TryPostAlone task\n", (long long)waited.count());
+                std::_Exit(EXIT_FAILURE);
+            }
+            // Let the abandoned thread end, so that no thread is left blocked
+            // when the process exits.
+            stuckAlone->Open();
+            stuckAloneEnded->WaitFor(5s);
         }
-        std::atomic<bool> ran{ false };
-        const bool posted = BackgroundRelease::TryPostAlone([&ran]() { ran = true; });
-        if (posted || ran) {
-            std::fprintf(stderr, "BackgroundRelease::TryPostAlone %s after the worker was destroyed\n",
-                         ran ? "ran the task on the exiting thread" : "accepted a task");
-            std::_Exit(EXIT_FAILURE);
+        if (checkRefusal) {
+            std::atomic<bool> ran{ false };
+            const bool posted = BackgroundRelease::TryPostAlone([&ran]() { ran = true; });
+            if (posted || ran) {
+                std::fprintf(stderr, "BackgroundRelease::TryPostAlone %s after the worker was destroyed\n",
+                             ran ? "ran the task on the exiting thread" : "accepted a task");
+                std::_Exit(EXIT_FAILURE);
+            }
         }
     }
 } sExitProbe;
@@ -205,5 +230,25 @@ TEST_CASE("BackgroundRelease TryPostAlone refuses once exit has taken the worker
     auto ran = std::make_shared<Gate>();
     REQUIRE(BackgroundRelease::TryPostAlone([ran]() { ran->Open(); }));
     REQUIRE(ran->WaitFor(10s));
-    sExitProbe.armed = true;
+    sExitProbe.checkRefusal = true;
+}
+
+TEST_CASE("BackgroundRelease exit gives TryPostAlone tasks a short wait", "[background_release]") {
+    // Both still running when the tests end. sExitProbe checks the outcome.
+    REQUIRE(BackgroundRelease::TryPostAlone([]() {
+        std::this_thread::sleep_for(200ms);
+        sExitProbe.slowAloneDone = true;
+    }));
+    REQUIRE(BackgroundRelease::TryPostAlone([stuck = sExitProbe.stuckAlone, ended = sExitProbe.stuckAloneEnded]() {
+        stuck->WaitFor(60s);
+        ended->Open();
+    }));
+
+    // Constructed after the worker, so destroyed just before it: the start of
+    // the exit wait.
+    struct ExitClock {
+        ~ExitClock() { sExitProbe.exitStarted = std::chrono::steady_clock::now(); }
+    };
+    static ExitClock exitClock;
+    sExitProbe.checkExitWait = true;
 }
