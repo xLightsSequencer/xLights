@@ -723,6 +723,51 @@ void ModelManager::ReplaceIPInStartChannels(const std::string& oldIP, const std:
     }
 }
 
+// The entry of `names` that `ref` names, alone or followed by `sep` and more:
+// the longest one, as a name in a model file can hold the '/' or ':' that
+// also separates the parts of a reference.
+static const std::pair<const std::string, std::string>* ImportedNameAtStart(const std::map<std::string, std::string>& names,
+                                                                            const std::string& ref, char sep)
+{
+    const std::pair<const std::string, std::string>* best = nullptr;
+    for (const auto& entry : names) {
+        const std::string& from = entry.first;
+        if (from.empty() || !ref.starts_with(from)) {
+            continue;
+        }
+        if (ref.size() != from.size() && ref[from.size()] != sep) {
+            continue;
+        }
+        if (best == nullptr || from.size() > best->first.size()) {
+            best = &entry;
+        }
+    }
+    return best;
+}
+
+// "Name" / "Name/Submodel" in a model file, by the names the import gave.
+static std::string ImportedMemberName(const std::map<std::string, std::string>& names,
+                                      const std::map<std::string, std::map<std::string, std::string>>& subModelNames,
+                                      const std::string& ref)
+{
+    const auto* m = ImportedNameAtStart(names, ref, '/');
+    if (m == nullptr) {
+        return ref;
+    }
+    if (ref.size() == m->first.size()) {
+        return m->second;
+    }
+    std::string sub = ref.substr(m->first.size() + 1);
+    auto subs = subModelNames.find(m->first);
+    if (subs != subModelNames.end()) {
+        auto s = subs->second.find(sub);
+        if (s != subs->second.end()) {
+            sub = s->second;
+        }
+    }
+    return m->second + "/" + sub;
+}
+
 void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, const std::map<std::string, std::string>& subModelNames,
                                   bool& merge, bool& ask) {
     // 
@@ -877,6 +922,12 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
                 if (!found) {
                     // Add SubModel if not found with keiths way.
                     // I think it makes sense to add the model if the group is in the xmodel file.
+                    // Members name the file's models and submodels as the file
+                    // does. Those named so far are added under their new names;
+                    // RemapImportedReferences renames the others (models of a
+                    // <models> file read after this one).
+                    std::map<std::string, std::string> namedSoFar = _importedModelNames;
+                    std::erase_if(namedSoFar, [](const auto& entry) { return Trim(entry.first).empty(); });
                     const auto& newNames = Split(grpModels, ',');
                     for (const auto& it : newNames) {
                         auto& mmnmn = mmg->ModelNames();
@@ -885,12 +936,15 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
                             auto expPos = mgmn.find("EXPORTEDMODEL");
                             if (expPos != std::string::npos) {
                                 mgmn.replace(expPos, 13, mname);
+                            } else {
+                                mgmn = ImportedMemberName(namedSoFar, _importedSubModelNames, mgmn);
                             }
                             if (std::find(mmnmn.begin(), mmnmn.end(), mgmn) == mmnmn.end() &&
                                 std::find(prevousNames.begin(), prevousNames.end(), mgmn) == prevousNames.end() &&
                                 !mmg->DirectlyContainsModel(mgmn)) {
                                 prevousNames.push_back(mgmn);
                                 mmg->AddModel(mgmn);
+                                _importedGroupMembers.emplace_back(mgname, mgmn);
                             }
                         }
                     }
@@ -1781,6 +1835,7 @@ void ModelManager::ClearImportRecord()
     _importedModelNames.clear();
     _importedSubModelNames.clear();
     _importedGroups.clear();
+    _importedGroupMembers.clear();
 }
 
 std::string ModelManager::NameImportedModel(const std::string& fileName, const std::set<std::string>& namesInFile)
@@ -1825,28 +1880,6 @@ void ModelManager::NoteImportedGroup(const std::string& name)
     _importedGroups.push_back(name);
 }
 
-// The entry of `names` that `ref` names, alone or followed by `sep` and more:
-// the longest one, as a name in a model file can hold the '/' or ':' that
-// also separates the parts of a reference.
-static const std::pair<const std::string, std::string>* ImportedNameAtStart(const std::map<std::string, std::string>& names,
-                                                                            const std::string& ref, char sep)
-{
-    const std::pair<const std::string, std::string>* best = nullptr;
-    for (const auto& entry : names) {
-        const std::string& from = entry.first;
-        if (from.empty() || !ref.starts_with(from)) {
-            continue;
-        }
-        if (ref.size() != from.size() && ref[from.size()] != sep) {
-            continue;
-        }
-        if (best == nullptr || from.size() > best->first.size()) {
-            best = &entry;
-        }
-    }
-    return best;
-}
-
 std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<std::string, std::string>& finalNames)
 {
     std::map<std::string, std::string> names = _importedModelNames;
@@ -1855,9 +1888,11 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
     }
     std::map<std::string, std::map<std::string, std::string>> subModelNames = std::move(_importedSubModelNames);
     std::vector<std::string> groups = std::move(_importedGroups);
+    std::vector<std::pair<std::string, std::string>> groupMembers = std::move(_importedGroupMembers);
     _importedModelNames.clear();
     _importedSubModelNames.clear();
     _importedGroups.clear();
+    _importedGroupMembers.clear();
 
     // ">Name:1" / "@Name:1"
     auto startChannel = [&names](const std::string& sc) {
@@ -1872,24 +1907,7 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
         return sc.substr(0, 1) + m->second + ref.substr(m->first.size());
     };
     // "Name" / "Name/Submodel"
-    auto member = [&names, &subModelNames](const std::string& ref) {
-        const auto* m = ImportedNameAtStart(names, ref, '/');
-        if (m == nullptr) {
-            return ref;
-        }
-        if (ref.size() == m->first.size()) {
-            return m->second;
-        }
-        std::string sub = ref.substr(m->first.size() + 1);
-        auto subs = subModelNames.find(m->first);
-        if (subs != subModelNames.end()) {
-            auto s = subs->second.find(sub);
-            if (s != subs->second.end()) {
-                sub = s->second;
-            }
-        }
-        return m->second + "/" + sub;
-    };
+    auto member = [&names, &subModelNames](const std::string& ref) { return ImportedMemberName(names, subModelNames, ref); };
 
     std::vector<std::string> changed;
     std::set<std::string> imported;
@@ -1949,6 +1967,33 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
         if (remapped != members) {
             g->SetModels(remapped);
             g->IncrementChangeCount();
+            changed.push_back(name);
+        }
+    }
+
+    // Only the members a merge added; the rest of a layout group is the show's.
+    for (const auto& [name, ref] : groupMembers) {
+        auto* g = dynamic_cast<ModelGroup*>(GetModel(name));
+        if (g == nullptr) {
+            continue;
+        }
+        const std::string to = member(ref);
+        if (to == ref) {
+            continue;
+        }
+        std::vector<std::string> members(g->ModelNames().begin(), g->ModelNames().end());
+        auto it = std::find(members.begin(), members.end(), ref);
+        if (it == members.end()) {
+            continue;
+        }
+        if (std::find(members.begin(), members.end(), to) != members.end()) {
+            members.erase(it);
+        } else {
+            *it = to;
+        }
+        g->SetModels(members);
+        g->IncrementChangeCount();
+        if (std::find(changed.begin(), changed.end(), name) == changed.end()) {
             changed.push_back(name);
         }
     }

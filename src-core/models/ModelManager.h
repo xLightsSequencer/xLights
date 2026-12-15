@@ -188,7 +188,8 @@ class ModelManager : public ObjectManager
         void NoteImportedGroup(const std::string& name);
         // Points the imported models' references to each other (start channels,
         // model chain, motion parent, shadow model, members of the groups the
-        // import made) at the names the models were given. finalNames maps a
+        // import made, members a merge added to a layout's group) at the names
+        // the models were given. finalNames maps a
         // model's name in the file to its name in the show when the caller
         // renamed it after it was read. Call once per imported file, after its
         // models are in the show; it forgets that file's names (but not the
@@ -266,6 +267,8 @@ class ModelManager : public ObjectManager
     std::map<std::string, std::string> _importedModelNames;
     std::map<std::string, std::map<std::string, std::string>> _importedSubModelNames;
     std::vector<std::string> _importedGroups;
+    // layout group, member a merge added to it
+    std::vector<std::pair<std::string, std::string>> _importedGroupMembers;
     std::vector<Model*> _parkedModels;
     mutable std::mutex _parkedModelMutex;
     // Set by the destructor: nothing can be rendering any more, and the

@@ -57,8 +57,12 @@ std::vector<std::string> SubModelNames(Model* m) {
 class AnsweringUi : public UICallbacks {
 public:
     bool yes = true;
+    mutable int prompts = 0;
     void ShowMessage(const std::string&, const std::string&) const override {}
-    bool PromptYesNo(const std::string&, const std::string&) const override { return yes; }
+    bool PromptYesNo(const std::string&, const std::string&) const override {
+        ++prompts;
+        return yes;
+    }
     std::string PromptForDirectory(const std::string&, const std::string&) const override { return ""; }
     std::string PromptForFile(const std::string&, const std::string&, const std::string&) const override { return ""; }
     long PromptForNumber(const std::string&, const std::string&, long d, long, long) const override { return d; }
@@ -95,6 +99,34 @@ struct ShowWithUi : public HeadlessRenderContext {
         AllModels.AddModel(m);
         AllModels.RemapImportedReferences();
         return m;
+    }
+    // Every model of a <models> file, read and then added as the desktop
+    // layout does.
+    std::vector<Model*> ImportAll(const std::string& xml) {
+        REQUIRE(doc.load_string(xml.c_str()));
+        AllModels.ClearImportRecord();
+        std::vector<Model*> read;
+        std::vector<std::string> fileNames;
+        for (auto n = doc.document_element().first_child(); n; n = n.next_sibling()) {
+            Model* base = AllModels.CreateDefaultModel("Custom", "1");
+            REQUIRE(base != nullptr);
+            bool cancelled = false;
+            Model* m = base->CreateDefaultModelFromSavedModelNode(base, n, AllModels, cancelled);
+            REQUIRE_FALSE(cancelled);
+            REQUIRE(m != nullptr);
+            read.push_back(m);
+            fileNames.push_back(n.attribute("name").as_string());
+        }
+        std::map<std::string, std::string> renames;
+        for (size_t i = 0; i < read.size(); ++i) {
+            if (i > 0) {
+                read[i]->name = AllModels.GenerateModelName(read[i]->name);
+            }
+            AllModels.AddModel(read[i]);
+            renames[fileNames[i]] = read[i]->GetName();
+        }
+        AllModels.RemapImportedReferences(renames);
+        return read;
     }
 };
 
@@ -518,4 +550,35 @@ TEST_CASE("A cleaned model name the show already has is listed under the name th
         CHECK(Has(ChangesSeen(f.mm), "Model:Arch/Right>" + read[1]->GetName()));
         CHECK_FALSE(Has(ChangesSeen(f.mm), "Model:Arch/Right>ArchRight"));
     }
+}
+
+TEST_CASE("Merging a current-format file into a layout's group adds the members under their new names", "[import][names]") {
+    // The exporter writes a group's members as they are named in the show
+    // ("Spinner/Spoke/4"), not as EXPORTEDMODEL/<submodel>, and a <models>
+    // file's group can name another model of the file.
+    ShowWithUi show;
+    show.Existing(kOldSpinner);
+    // an earlier "Spinner" whose submodel has the file's old name
+    show.Existing(R"(<model name="Spinner" DisplayAs="Single Line" NumStrings="1" NodesPerString="3" StartChannel="1">
+        <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="2"/>
+    </model>)");
+    show.Existing(R"(<modelGroup name="Spokes" models="OldSpinner/Spoke 1" layout="minimalGrid" GridSize="400"/>)");
+    auto read = show.ImportAll(R"(<models>
+        <model name="Spinner" DisplayAs="Single Line" NumStrings="1" NodesPerString="3" StartChannel="1">
+            <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="2"/>
+            <modelGroup name="Spokes" models="Spinner/Spoke/4,Arch/Right,Spinner/Spoke/4" layout="minimalGrid" GridSize="400"/>
+        </model>
+        <model name="Arch/Right" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+    </models>)");
+    REQUIRE(read.size() == 2);
+    const std::string spinner = read[0]->GetName();
+    REQUIRE(spinner != "Spinner");
+    REQUIRE(read[1]->GetName() == "ArchRight");
+    REQUIRE(read[0]->GetSubModel("Spoke4") != nullptr);
+    CHECK(show.ui.prompts == 1);
+    CHECK(Members(show.AllModels, "Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", spinner + "/Spoke4", "ArchRight" });
+    CHECK(show.AllModels.GetModel(spinner + "/Spoke4") == read[0]->GetSubModel("Spoke4"));
+    // nothing is left over for the next import to add
+    show.AllModels.RemapImportedReferences();
+    CHECK(Members(show.AllModels, "Spokes").size() == 3);
 }
