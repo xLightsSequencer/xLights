@@ -383,21 +383,24 @@ void XmlDeserializingModelFactory::DeserializeControllerConnection(Model* model,
 }
 
 // Every model name in the model file `node` is part of: the models of a
-// <models> file (or the file's one model) and their shadow models.
-static std::set<std::string> ModelNamesInFile(pugi::xml_node node) {
-    std::set<std::string> names;
-    auto addModel = [&names](pugi::xml_node m) {
-        names.insert(Trim(m.attribute("name").as_string()));
-        for (pugi::xml_node c = m.first_child(); c; c = c.next_sibling()) {
-            if (c.type() == pugi::node_element && strcasecmp(c.name(), "shadowmodels") == 0) {
-                for (pugi::xml_node s = c.first_child(); s; s = s.next_sibling()) {
-                    if (s.type() == pugi::node_element) {
-                        names.insert(Trim(s.attribute("name").as_string()));
-                    }
+// <models> file (or the file's one model) and the shadow and associated
+// models each of them brings, as the import reads them all.
+static void AddModelNamesInFile(pugi::xml_node m, std::set<std::string>& names) {
+    names.insert(Trim(m.attribute("name").as_string()));
+    for (pugi::xml_node c = m.first_child(); c; c = c.next_sibling()) {
+        if (c.type() == pugi::node_element &&
+            (strcasecmp(c.name(), "shadowmodels") == 0 || strcasecmp(c.name(), "associatedmodels") == 0)) {
+            for (pugi::xml_node s = c.first_child(); s; s = s.next_sibling()) {
+                if (s.type() == pugi::node_element) {
+                    AddModelNamesInFile(s, names);
                 }
             }
         }
-    };
+    }
+}
+
+static std::set<std::string> ModelNamesInFile(pugi::xml_node node) {
+    std::set<std::string> names;
     pugi::xml_node root = node.root().first_child();
     while (root && root.type() != pugi::node_element) {
         root = root.next_sibling();
@@ -405,11 +408,11 @@ static std::set<std::string> ModelNamesInFile(pugi::xml_node node) {
     if (std::string_view(root.name()) == "models") {
         for (pugi::xml_node m = root.first_child(); m; m = m.next_sibling()) {
             if (m.type() == pugi::node_element) {
-                addModel(m);
+                AddModelNamesInFile(m, names);
             }
         }
     } else if (root) {
-        addModel(root);
+        AddModelNamesInFile(root, names);
     }
     names.erase("");
     return names;

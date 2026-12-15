@@ -582,3 +582,20 @@ TEST_CASE("Merging a current-format file into a layout's group adds the members 
     show.AllModels.RemapImportedReferences();
     CHECK(Members(show.AllModels, "Spokes").size() == 3);
 }
+
+TEST_CASE("A group naming the imported model finds it, not an associated model that took its number", "[import][names]") {
+    ShowWithUi show;
+    show.Existing(R"(<model name="Arch 1" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>)");
+    Model* m = show.Import(R"(<model name="Arch 1" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+        <modelGroup name="G" models="EXPORTEDMODEL" layout="minimalGrid" GridSize="400"/>
+        <associatedmodels>
+            <model name="Arch 2" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+        </associatedmodels>
+    </model>)");
+    Model* associated = show.AllModels.GetModel("Arch 2");
+    REQUIRE(associated != nullptr);
+    CHECK(associated != m);
+    CHECK(m->GetName() != "Arch 1");
+    CHECK(m->GetName() != "Arch 2");
+    CHECK(Members(show.AllModels, "G") == std::vector<std::string>{ m->GetName() });
+}

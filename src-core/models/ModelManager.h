@@ -178,8 +178,8 @@ class ModelManager : public ObjectManager
         //
         // The name for a model the file calls fileName, recorded: cleaned, and
         // taken by no model in the show, no other name in namesInFile (every
-        // model name the file uses) and no name this import gave another of its
-        // models. So a name the import gave is never a different model's name in
+        // model name the file uses, shadow and associated models included) and
+        // no name this import gave another of its models. So a name the import gave is never a different model's name in
         // the file, and a reference holding either kind of name finds its model.
         std::string NameImportedModel(const std::string& fileName, const std::set<std::string>& namesInFile);
         // A group the import makes doesn't take these either.
