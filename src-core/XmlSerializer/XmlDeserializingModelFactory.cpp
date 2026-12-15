@@ -423,7 +423,7 @@ void XmlDeserializingModelFactory::DeserializeBaseObjectAttributes(Model* model,
     std::string name = Trim(fileName);
     if (importing)
     {
-        name = modelManager.NameImportedModel(fileName, ModelNamesInFile(node));
+        name = modelManager.NameImportedModel(node, fileName, ModelNamesInFile(node));
         model->SetLayoutGroup("Unassigned", true);
     } else {
         model->SetLayoutGroup(node.attribute(XmlNodeKeys::LayoutGroupAttribute).as_string("Unassigned"), true);

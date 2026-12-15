@@ -934,8 +934,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
                     // once every model of the file has its name (a model of a
                     // <models> file read after this one can be the longer
                     // match: "Arch/Right" rather than "Arch" + "Right").
-                    std::map<std::string, std::string> namedSoFar = _importedModelNames;
-                    std::erase_if(namedSoFar, [](const auto& entry) { return Trim(entry.first).empty(); });
+                    const std::map<std::string, std::string> namedSoFar = ImportedNamesByFileName();
                     const auto& newNames = Split(grpModels, ',');
                     for (const auto& it : newNames) {
                         auto& mmnmn = mmg->ModelNames();
@@ -1850,8 +1849,15 @@ void ModelManager::ClearImportRecord()
     _importedGroupMembers.clear();
 }
 
-std::string ModelManager::NameImportedModel(const std::string& fileName, const std::set<std::string>& namesInFile)
+std::string ModelManager::NameImportedModel(pugi::xml_node node, const std::string& fileName, const std::set<std::string>& namesInFile)
 {
+    // A model can be read twice (shadow and associated models are), and the
+    // model read the first time is never added.
+    for (const auto& given : _importedModelNames) {
+        if (node && given.node == node && given.fileName == fileName && GetModel(given.name) == nullptr) {
+            return given.name;
+        }
+    }
     const std::string trimmed = Trim(fileName);
     auto taken = [&](const std::string& n) {
         if (GetModel(n) != nullptr) {
@@ -1860,22 +1866,28 @@ std::string ModelManager::NameImportedModel(const std::string& fileName, const s
         if (n != trimmed && namesInFile.count(n) > 0) {
             return true;
         }
-        for (const auto& [from, to] : _importedModelNames) {
-            if (to == n && from != fileName) {
-                return true;
-            }
-        }
-        return false;
+        return IsNameGivenByImport(n);
     };
     const std::string name = GenerateModelName(CleanImportedName("Model", trimmed, false, taken), taken);
-    _importedModelNames[fileName] = name;
+    _importedModelNames.push_back({ node, fileName, name });
     return name;
+}
+
+std::map<std::string, std::string> ModelManager::ImportedNamesByFileName() const
+{
+    std::map<std::string, std::string> names;
+    for (const auto& given : _importedModelNames) {
+        if (!Trim(given.fileName).empty()) {
+            names.emplace(given.fileName, given.name);
+        }
+    }
+    return names;
 }
 
 bool ModelManager::IsNameGivenByImport(const std::string& name) const
 {
-    for (const auto& [from, to] : _importedModelNames) {
-        if (to == name) {
+    for (const auto& given : _importedModelNames) {
+        if (given.name == name) {
             return true;
         }
     }
@@ -1884,7 +1896,7 @@ bool ModelManager::IsNameGivenByImport(const std::string& name) const
 
 void ModelManager::NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names)
 {
-    _importedSubModelNames[fileModelName] = names;
+    _importedSubModelNames.emplace(fileModelName, names);
 }
 
 void ModelManager::NoteImportedGroup(const std::string& name)
@@ -1894,13 +1906,14 @@ void ModelManager::NoteImportedGroup(const std::string& name)
 
 std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<std::string, std::string>& finalNames)
 {
-    std::map<std::string, std::string> names = _importedModelNames;
-    for (const auto& [from, to] : finalNames) {
-        names[from] = to;
-    }
+    std::map<std::string, std::string> names = ImportedNamesByFileName();
     std::set<std::string> imported;
-    for (const auto& [from, to] : names) {
+    for (const auto& given : _importedModelNames) {
+        imported.insert(given.name);
+    }
+    for (const auto& [from, to] : finalNames) {
         imported.insert(to);
+        names[from] = to;
     }
     // A model with no name in the file is named by nothing that refers to it,
     // and an empty reference means "none", not that model.

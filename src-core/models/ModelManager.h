@@ -176,14 +176,18 @@ class ModelManager : public ObjectManager
         // (including shadow and associated models) and submodels was given, and
         // the groups the import made.
         //
-        // The name for a model the file calls fileName, recorded: cleaned, and
-        // taken by no model in the show, no other name in namesInFile (every
-        // model name the file uses, shadow and associated models included) and
-        // no name this import gave another of its models. So a name the import gave is never a different model's name in
-        // the file, and a reference holding either kind of name finds its model.
-        std::string NameImportedModel(const std::string& fileName, const std::set<std::string>& namesInFile);
+        // The name for the model `node` (which the file calls fileName),
+        // recorded: cleaned, and taken by no model in the show, no other name in
+        // namesInFile (every model name the file uses, shadow and associated
+        // models included) and no name this import gave another of its models.
+        // So a name the import gave is never a different model's name in the
+        // file, and a reference holding either kind of name finds its model.
+        // The same node read again gets the name it got the first time; two
+        // models the file gives one name (or none) get a name each.
+        std::string NameImportedModel(pugi::xml_node node, const std::string& fileName, const std::set<std::string>& namesInFile);
         // A group the import makes doesn't take these either.
         bool IsNameGivenByImport(const std::string& name) const;
+        // Of two models the file gives one name, references find the first.
         void NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names);
         void NoteImportedGroup(const std::string& name);
         // Points the imported models' references to each other (start channels,
@@ -264,7 +268,15 @@ class ModelManager : public ObjectManager
     mutable std::atomic<unsigned int> _modelGeneration{ 0 };
     mutable std::string lastGeneratedModelName = "";
     mutable std::vector<ImportedNameChange> _importedNameChanges;
-    std::map<std::string, std::string> _importedModelNames;
+    struct ImportedModelName {
+        pugi::xml_node node;
+        std::string fileName;
+        std::string name;
+    };
+    std::vector<ImportedModelName> _importedModelNames;
+    // name in the file -> name given, for references: the first model of a
+    // repeated name, and none for a model with no name
+    std::map<std::string, std::string> ImportedNamesByFileName() const;
     std::map<std::string, std::map<std::string, std::string>> _importedSubModelNames;
     std::vector<std::string> _importedGroups;
     struct ImportedGroupMember {

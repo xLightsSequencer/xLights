@@ -123,7 +123,7 @@ struct ShowWithUi : public HeadlessRenderContext {
                 read[i]->name = AllModels.GenerateModelName(read[i]->name);
             }
             AllModels.AddModel(read[i]);
-            renames[fileNames[i]] = read[i]->GetName();
+            renames.emplace(fileNames[i], read[i]->GetName());
         }
         AllModels.RemapImportedReferences(renames);
         return read;
@@ -424,7 +424,7 @@ struct MultiModelImport {
         for (auto n = doc.document_element().first_child().next_sibling(); n; n = n.next_sibling(), ++i) {
             read[i]->name = mm.GenerateModelName(read[i]->name);
             mm.AddModel(read[i]);
-            renames[n.attribute("name").as_string()] = read[i]->GetName();
+            renames.emplace(n.attribute("name").as_string(), read[i]->GetName());
         }
         mm.RemapImportedReferences(renames);
         return read;
@@ -677,4 +677,83 @@ TEST_CASE("A merge puts a member naming a later model of the file at that model,
     CHECK(Members(show.AllModels, "Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", "ArchRight", arch + "/Spoke 1" });
     CHECK(show.AllModels.GetModel(arch + "/Spoke 1") == read[0]->GetSubModel("Spoke 1"));
     CHECK(show.AllModels.GetModel(arch + "/Right") == nullptr);
+}
+
+TEST_CASE("Models the file gives the same name, or none, get a name each", "[import][names]") {
+    SECTION("no name") {
+        const char* xml = R"(<models>
+            <model name="Arch/Left" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+            <model DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel=">Arch/Left:1"/>
+            <model DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel=">Arch/Left:2"/>
+        </models>)";
+        auto check = [](MultiModelImport& f, const std::vector<Model*>& read) {
+            REQUIRE(read.size() == 3);
+            CHECK(read[1]->GetName() == "Model");
+            CHECK(read[2]->GetName() == "Model-2");
+            CHECK(read[1]->GetModelStartChannel() == ">ArchLeft:1");
+            CHECK(read[2]->GetModelStartChannel() == ">ArchLeft:2");
+            CHECK(ChangesSeen(f.mm) == std::vector<std::string>{ "Model:Arch/Left>ArchLeft", "Model:>Model", "Model:>Model-2" });
+        };
+        SECTION("read all at once (desktop)") {
+            MultiModelImport f;
+            check(f, f.ImportAsDesktop(xml));
+        }
+        SECTION("added as read (iPad)") {
+            MultiModelImport f;
+            check(f, f.ImportAsIPad(xml));
+        }
+    }
+    SECTION("the same name") {
+        const char* xml = R"(<models>
+            <model name="Arch/Left" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <subModel name="Spoke1" layout="horizontal" type="ranges" line0="1"/>
+                <subModel name="Spoke/1" layout="horizontal" type="ranges" line0="2"/>
+                <modelGroup name="Spokes" models="Arch/Left/Spoke/1" layout="minimalGrid" GridSize="400"/>
+            </model>
+            <model name="Arch/Left" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <subModel name="Spoke/1" layout="horizontal" type="ranges" line0="3"/>
+            </model>
+            <model name="Arch/Right" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel=">Arch/Left:1"/>
+        </models>)";
+        auto check = [](MultiModelImport& f, const std::vector<Model*>& read) {
+            REQUIRE(read.size() == 3);
+            CHECK(read[0]->GetName() == "ArchLeft");
+            CHECK(read[1]->GetName() == "ArchLeft-2");
+            // a reference finds the first model of the name, as before the names were cleaned
+            CHECK(read[2]->GetModelStartChannel() == ">ArchLeft:1");
+            CHECK(Members(f.mm, "Spokes") == std::vector<std::string>{ "ArchLeft/Spoke1-2" });
+            CHECK(f.mm.GetModel("ArchLeft/Spoke1-2") == read[0]->GetSubModel("Spoke1-2"));
+            CHECK(Has(ChangesSeen(f.mm), "Model:Arch/Left>ArchLeft"));
+            CHECK(Has(ChangesSeen(f.mm), "Model:Arch/Left>ArchLeft-2"));
+            CHECK(Has(ChangesSeen(f.mm), "Model:Arch/Right>ArchRight"));
+            CHECK(f.mm.GetModel("ArchLeft-2/Spoke1") == read[1]->GetSubModel("Spoke1"));
+        };
+        SECTION("read all at once (desktop)") {
+            MultiModelImport f;
+            check(f, f.ImportAsDesktop(xml));
+        }
+        SECTION("added as read (iPad)") {
+            MultiModelImport f;
+            check(f, f.ImportAsIPad(xml));
+        }
+    }
+}
+
+TEST_CASE("An associated model read twice by the import keeps one name", "[import][names]") {
+    for (const std::string name : { std::string(), std::string("Arch/Left") }) {
+        CAPTURE(name);
+        ImportFixture f;
+        f.mm.ClearImportRecord();
+        const std::string nameAttr = name.empty() ? "" : "name=\"" + name + "\" ";
+        Model* m = f.Import(R"(<model name="Arch" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+            <associatedmodels>
+                <model )" + nameAttr + R"(DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+            </associatedmodels>
+        </model>)");
+        const std::string given = name.empty() ? "Model" : "ArchLeft";
+        CHECK(m->GetName() == "Arch");
+        CHECK(f.mm.GetModel(given) != nullptr);
+        CHECK(f.mm.GetModel(given + "-2") == nullptr);
+        CHECK(ChangesSeen(f.mm) == std::vector<std::string>{ "Model:" + name + ">" + given });
+    }
 }
