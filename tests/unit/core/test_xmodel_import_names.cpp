@@ -764,7 +764,7 @@ TEST_CASE("Models the file gives the same name, or none, get a name each", "[imp
 }
 
 TEST_CASE("An associated model read twice by the import keeps one name", "[import][names]") {
-    for (const std::string name : { std::string(), std::string("Arch/Left") }) {
+    for (const std::string& name : { std::string(), std::string("Arch/Left") }) {
         CAPTURE(name);
         ImportFixture f;
         f.mm.ClearImportRecord();
