@@ -856,7 +856,9 @@ void WindowsHardwareVideoReader::DropReadAhead(DWORD waitMS)
 // Wait for and discard everything read ahead of need, so the reader is idle for
 // a seek. The reader is still wanted, so this waits the read deadline, and a
 // read that misses it is a decoder that has stopped responding: returns false
-// with the reader abandoned exactly as for any other missed deadline.
+// with the reader abandoned exactly as for any other missed deadline. A read
+// that failed returns false through HandleDecodeFailure: after an error the
+// source reader must not be called again, so it cannot seek either.
 bool WindowsHardwareVideoReader::QuiesceRead(uint32_t timestampMS)
 {
     // The picture rectangle follows the decoder's output type. A change
@@ -870,11 +872,23 @@ bool WindowsHardwareVideoReader::QuiesceRead(uint32_t timestampMS)
             }
         }
     };
+    auto readFailed = [this, timestampMS](HRESULT status, DWORD flags) {
+        if (SUCCEEDED(status) && (flags & MF_SOURCE_READERF_ERROR) == 0) {
+            return false;
+        }
+        spdlog::warn("WHVD: the frame read ahead failed in {}: {} ({})", _filename, DecodeMFError(status), DecodeReadFlags(flags));
+        HandleDecodeFailure(timestampMS, "a frame read ahead failed before the seek");
+        return true;
+    };
     if (_held) {
-        // Nothing is requested behind a held type change, so no read is in
-        // flight while the type is read.
+        // Nothing is requested behind a held failure or type change, so no
+        // read is in flight while the type is read.
+        const HRESULT status = _heldStatus;
         const DWORD flags = _heldFlags;
         DropHeld();
+        if (readFailed(status, flags)) {
+            return false;
+        }
         if (!_readPending) {
             applyTypeChange(flags);
         }
@@ -891,10 +905,8 @@ bool WindowsHardwareVideoReader::QuiesceRead(uint32_t timestampMS)
         return false;
     }
     SafeRelease(&sample);
-    if (FAILED(status)) {
-        // Nobody asked for this sample yet. If the decoder really is in
-        // trouble, the next read reports it to whoever does ask.
-        spdlog::debug("WHVD: discarded read-ahead failed in {}: {}", _filename, DecodeMFError(status));
+    if (readFailed(status, flags)) {
+        return false;
     }
     applyTypeChange(flags);
     return true;
@@ -1778,7 +1790,8 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
         spdlog::info("Read flags: {:#08x}x : {}", dwFlags, DecodeReadFlags(dwFlags));
 #endif
 
-        if (FAILED(hr)) {
+        // MF_SOURCE_READERF_ERROR: the source reader must not be called again.
+        if (FAILED(hr) || (dwFlags & MF_SOURCE_READERF_ERROR)) {
             if (_device != nullptr) {
                 HRESULT removed = _device->GetDeviceRemovedReason();
                 if (FAILED(removed))
