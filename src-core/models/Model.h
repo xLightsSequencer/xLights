@@ -76,6 +76,14 @@ class Model : public BaseObject
     friend class SubModel;
 
 public:
+    // Submodels a model type offers for its own parts (a light bar's amber cells, ...): a horizontal ranges
+    // submodel with the Default buffer style, one line of 1-based node ranges per buffer row.
+    struct DefaultSubModel {
+        std::string name;
+        std::vector<std::string> lines;
+        bool operator==(const DefaultSubModel&) const = default;
+    };
+
 
     enum class PIXEL_STYLE {
         PIXEL_STYLE_SQUARE,
@@ -392,6 +400,12 @@ protected:
     
     std::vector<Model*> subModels;
     std::map<std::string, Model*> sortedSubModels;
+    // Runs in Setup before the submodels are set up again.
+    virtual void PrepareSubModels();
+    // The default submodels as of the last Setup. A default submodel nobody has edited follows the model when its
+    // parts move; one that appears after the first Setup is added. Nothing changes on the first Setup (loading).
+    std::vector<DefaultSubModel> _defaultSubModels;
+    bool _defaultSubModelsKnown = false;
     std::string _modelChain = "";
     std::string _motionParent;
     std::string _motionParentPart;
@@ -498,6 +512,13 @@ public:
     void RemoveSubModel(const std::string& name);
     void RemoveAllSubModels();
     void DeleteAllSubModels();
+
+    // The submodels a model type offers for its own parts (see DefaultSubModel).
+    [[nodiscard]] virtual std::vector<DefaultSubModel> GetDefaultSubModels() const { return {}; }
+    // Adds each default submodel whose name no submodel has yet; returns how many it added.
+    int AddDefaultSubModels();
+    // The node a submodel of this model holds for node `idx`.
+    [[nodiscard]] virtual NodeBaseClass* CreateSubModelNode(size_t idx) const;
     void ClearRenderCaches();
     [[nodiscard]] std::list<int> ParseFaceNodes(std::string channels);
 

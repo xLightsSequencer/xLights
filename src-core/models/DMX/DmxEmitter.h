@@ -299,6 +299,7 @@ public:
     static void VaporPuffFrame(const EmitterPhysics::Vec3& axis, EmitterPhysics::Vec3& side, EmitterPhysics::Vec3& up);
 
 protected:
+    [[nodiscard]] std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const override;
     // The render nodes for every channel: pixel kinds (gates, centred aim)
     // when `perHead`, raw levels otherwise. bufX is the head (perHead) or the
     // channel.

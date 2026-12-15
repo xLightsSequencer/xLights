@@ -188,7 +188,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  preview shows the lit cells (with beams in 3D that follow the zoom). Tilt
                                  turns the whole bar or each cell at the fixture's travel time, other models
                                  can ride the bar's tilt, and Check Sequence warns when a tilt is asked to
-                                 move faster than it can
+                                 move faster than it can. White (beside colour), Amber, UV and cell Strobe
+                                 channels get their own submodels, so an On or any pixel effect can drive
+                                 them; they follow later changes to the cells until edited, and Submodels >
+                                 Import > Add Default SubModels adds them to an existing bar
+    -bug (dkulp)                 Coloured effects on a submodel of a DMX model set its channels to the smallest of
+                                 red, green and blue, so most colours gave 0. Red, green and blue channels now
+                                 take their own part of the colour and every other channel the brightness
     -enh (dkulp)                 GDTF import: fixtures made of repeated cells without pan (LED bars, battens,
                                  blinders, moving bars) become DMX Light Bars, with the cell grid from the
                                  cells' positions, tilt and zoom ranges, shutter ranges, and mode or control

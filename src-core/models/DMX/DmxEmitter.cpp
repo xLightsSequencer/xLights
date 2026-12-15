@@ -407,6 +407,15 @@ std::vector<DmxEmitter::ChannelInfo> DmxEmitter::GetChannelInfo() const {
     return info;
 }
 
+std::vector<DmxChannelNode::Kind> DmxEmitter::GetSubModelChannelKinds() const {
+    using Kind = DmxChannelNode::Kind;
+    std::vector<Kind> kinds;
+    for (const auto& ci : GetChannelInfo()) {
+        kinds.push_back(ci.role == ChannelRole::Red ? Kind::Red : ci.role == ChannelRole::Green ? Kind::Green : ci.role == ChannelRole::Blue ? Kind::Blue : Kind::Level);
+    }
+    return kinds;
+}
+
 const std::vector<std::string>& DmxEmitter::GetBufferStyles() const {
     static const std::vector<std::string> styles = [] {
         std::vector<std::string> s = Model::DEFAULT_BUFFER_STYLES;

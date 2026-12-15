@@ -6942,6 +6942,23 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
     return d;
 }
 
+- (NSArray<NSDictionary*>*)defaultSubmodelDetailsForModel:(NSString*)modelName {
+    NSMutableArray<NSDictionary*>* out = [NSMutableArray array];
+    if (!_context || !_context->HasModelManager() || !modelName) return out;
+    Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
+    if (!m) return out;
+    for (const auto& d : m->GetDefaultSubModels()) {
+        XmlSerialize::SubModelImportData sm;
+        sm.name = d.name;
+        sm.vertical = false;
+        sm.isRanges = true;
+        sm.bufferStyle = "Default";
+        sm.strands = d.lines;
+        [out addObject:SubModelImportDataToDict(sm)];
+    }
+    return out;
+}
+
 - (NSArray<NSDictionary*>*)submodelDetailsFromXmodelFile:(NSString*)path {
     NSMutableArray<NSDictionary*>* out = [NSMutableArray array];
     if (!path || path.length == 0) return out;
