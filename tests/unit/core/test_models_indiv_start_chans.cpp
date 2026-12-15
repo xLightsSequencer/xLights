@@ -7,6 +7,7 @@
 
 #include <pugixml.hpp>
 
+#include "XmlSerializer/XmlSerializer.h"
 #include "models/CustomModel.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
@@ -356,6 +357,65 @@ TEST_CASE("Changing the string count re-splits the per-string start channels", "
         // starts 1, 8, 16, 23: the third string has 7 nodes
         CHECK(m->GetStringStartChan(3) == 60 + 7 * 3);
         CHECK(m->ComputeStringStartChannel(3) == "82");
+    }
+}
+
+TEST_CASE("An empty per-string start channel is placed like a missing one", "[models][indivstart][defaults]") {
+    ShowFixture f;
+
+    SECTION("MultiPoint: the empty string follows the previous string") {
+        Model* m = f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"4\" Advanced=\"1\" String1=\"1\" String2=\"31\" String3=\"61\" String4=\"\" " + MultiPointPoints(30) + "/>");
+        // starts 1, 8, 16, 23: the third string has 7 nodes
+        CHECK(m->GetStringStartChan(3) == 60 + 7 * 3);
+        CHECK(m->ComputeStringStartChannel(3) == "82");
+        CHECK_FALSE(StringsOverlap(m));
+        CHECK(m->CouldComputeStartChannel);
+    }
+
+    SECTION("Custom: a string added without a start channel stays put after saving and reloading") {
+        auto* m = dynamic_cast<CustomModel*>(f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="2" Advanced="1" String1="1" String2="10"/>)"));
+        REQUIRE(m != nullptr);
+        std::string msg;
+        REQUIRE(m->ChangeStringCount(3, msg));
+        m->Setup();
+        REQUIRE(m->IndivStartChannelCount() == 2);
+        // start nodes 1, 3, 5
+        const std::vector<uint32_t> want{ 0, 3, 9, 12, 15, 18 };
+        CHECK(Channels(m) == want);
+
+        pugi::xml_document doc;
+        XmlSerializingVisitor v(&doc);
+        m->Accept(v);
+        REQUIRE(doc.first_child());
+        REQUIRE(doc.first_child().attribute("String3"));
+        CHECK(std::string(doc.first_child().attribute("String3").value()).empty());
+
+        ShowFixture g;
+        Model* r = g.mm.createAndAddModel(doc.first_child(), 100, 100);
+        REQUIRE(r != nullptr);
+        g.mm.RecalcStartChannels();
+        REQUIRE(r->IndivStartChannelCount() == 3);
+        CHECK(Channels(r) == want);
+        CHECK_FALSE(StringsOverlap(r));
+        CHECK(r->CouldComputeStartChannel);
+    }
+
+    SECTION("Custom: consecutive empty strings each follow the one before") {
+        Model* m = f.Add(Custom("C", "Advanced=\"1\" String1=\"101\" String2=\"\" String3=\"\""));
+        CHECK(Channels(m) == std::vector<uint32_t>{ 100, 103, 106, 109, 112, 115 });
+        CHECK(m->ComputeStringStartChannel(1) == "107");
+        CHECK(m->ComputeStringStartChannel(2) == "113");
+        CHECK(m->CouldComputeStartChannel);
+    }
+
+    SECTION("strings of equal length still leave an empty start channel for the user to fill") {
+        Model* m = f.Add(Icicles("I", "Advanced=\"1\" String1=\"1\" String2=\"\" String3=\"1001\""));
+        CHECK_FALSE(m->CouldComputeStartChannel);
+    }
+
+    SECTION("a string set to channel 1 is still placed there") {
+        Model* m = f.Add(Custom("C", "Advanced=\"1\" String1=\"101\" String2=\"1\" String3=\"\""));
+        CHECK(Channels(m) == std::vector<uint32_t>{ 100, 103, 0, 3, 6, 9 });
     }
 }
 
