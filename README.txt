@@ -61,7 +61,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  characters names can't have (/ , : @ ...), so a model named "a/b" lost its
                                  submodels in groups. The import now removes them, keeps the file's groups,
                                  start channels and links between its models pointing at the renamed items,
-                                 and lists what it changed (#7398)
+                                 and lists what it changed. A file group with the name of a model (not a
+                                 group) in the show is now added as a new group instead of being dropped
+                                 after the merge question (#7398)
     -enh (dkulp)                 DMX moving heads: zoom, iris, focus and frost channels and shutter ranges
                                  (closed, open, strobe, pulse, random). The preview draws a round beam
                                  that zooms, softens and strobes, the Moving Head effect has a Beam tab to
