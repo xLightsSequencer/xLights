@@ -162,8 +162,8 @@ class ModelManager : public ObjectManager
             std::string to;
         };
         // `name` cleaned, noting the change when characters were removed. A name
-        // that needs no cleaning is returned as it is. A name with nothing left
-        // becomes `kind`; `taken` says when the cleaned name would clash, and the
+        // that needs no cleaning is returned as it is. An empty name, or one with
+        // nothing left, becomes `kind`; `taken` says when the cleaned name would clash, and the
         // result gets -2, -3... `taken` must also count every clean name the file
         // itself uses in the same place, so a cleaned name never takes one of them.
         std::string CleanImportedName(const std::string& kind, const std::string& name, bool allowAt,

@@ -1809,10 +1809,11 @@ std::string ModelManager::CleanImportedName(const std::string& kind, const std::
                                             const std::function<bool(const std::string&)>& taken) const
 {
     // Surrounding spaces were already trimmed quietly before this (#6547);
-    // only removed characters are worth telling the user about.
+    // only removed characters, or a name that was never there, are worth
+    // telling the user about.
     const std::string trimmed = Trim(name);
     std::string clean = Model::SafeModelName(trimmed, allowAt);
-    if (clean == trimmed) {
+    if (clean == trimmed && !clean.empty()) {
         return clean;
     }
     if (clean.empty()) {
@@ -1892,6 +1893,13 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
     for (const auto& [from, to] : finalNames) {
         names[from] = to;
     }
+    std::set<std::string> imported;
+    for (const auto& [from, to] : names) {
+        imported.insert(to);
+    }
+    // A model with no name in the file is named by nothing that refers to it,
+    // and an empty reference means "none", not that model.
+    std::erase_if(names, [](const auto& entry) { return Trim(entry.first).empty(); });
     std::map<std::string, std::map<std::string, std::string>> subModelNames = std::move(_importedSubModelNames);
     std::vector<std::string> groups = std::move(_importedGroups);
     std::vector<std::pair<std::string, std::string>> groupMembers = std::move(_importedGroupMembers);
@@ -1916,10 +1924,6 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
     auto member = [&names, &subModelNames](const std::string& ref) { return ImportedMemberName(names, subModelNames, ref); };
 
     std::vector<std::string> changed;
-    std::set<std::string> imported;
-    for (const auto& [from, to] : names) {
-        imported.insert(to);
-    }
     for (const auto& name : imported) {
         Model* m = GetModel(name);
         if (m == nullptr || m->GetDisplayAs() == DisplayAsType::ModelGroup) {
@@ -2012,8 +2016,8 @@ std::string ModelManager::ImportedNameChangesMessage() const
         return "";
     }
     constexpr size_t kMaxListed = 20;
-    std::string msg = "Some names in the imported model file had characters xLights doesn't allow in names "
-                      "(such as / , : @) and were changed:\n";
+    std::string msg = "Some names in the imported model file were empty or had characters xLights doesn't "
+                      "allow in names (such as / , : @), and were changed:\n";
     for (size_t i = 0; i < _importedNameChanges.size() && i < kMaxListed; ++i) {
         const auto& c = _importedNameChanges[i];
         msg += "\n" + c.kind + " '" + c.from + "' is now '" + c.to + "'";

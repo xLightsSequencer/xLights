@@ -623,3 +623,33 @@ TEST_CASE("A file's group never merges into a model of the same name", "[import]
     REQUIRE(arches != nullptr);
     CHECK(arches->GetDisplayAs() != DisplayAsType::ModelGroup);
 }
+
+TEST_CASE("A model with no name in the file gets one, and empty references stay empty", "[import][names]") {
+    const char* xml = R"(<models>
+        <model name="Arch/Left" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+        <model name="  " DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel=">Arch/Left:1"/>
+        <model DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+    </models>)";
+    auto check = [](MultiModelImport& f, const std::vector<Model*>& read) {
+        REQUIRE(read.size() == 3);
+        CHECK(read[0]->GetName() == "ArchLeft");
+        CHECK(read[1]->GetName() == "Model");
+        CHECK(read[2]->GetName() == "Model-2");
+        CHECK(f.mm.GetModel("") == nullptr);
+        for (Model* m : read) {
+            CHECK(m->GetMotionParent().empty());
+            CHECK(m->GetShadowModelFor().empty());
+        }
+        // a model that had no name still has its own references remapped
+        CHECK(read[1]->GetModelStartChannel() == ">ArchLeft:1");
+        CHECK(ChangesSeen(f.mm) == std::vector<std::string>{ "Model:Arch/Left>ArchLeft", "Model:>Model", "Model:>Model-2" });
+    };
+    SECTION("read all at once (desktop)") {
+        MultiModelImport f;
+        check(f, f.ImportAsDesktop(xml));
+    }
+    SECTION("added as read (iPad)") {
+        MultiModelImport f;
+        check(f, f.ImportAsIPad(xml));
+    }
+}
