@@ -9245,9 +9245,8 @@ static void BuildMultiPointProps(MultiPointModel* mp, NSMutableArray* out) {
             int strings = mp->GetNumStrings();
             int nodeCount = std::max(1, (int)mp->GetNodeCount());
             for (int i = 0; i < strings; ++i) {
-                int v = i < mp->GetIndivStartNodesCount() ? mp->GetIndivStartNode(i)
-                                                          : mp->ComputeStringStartNode(i);
-                if (v < 1) v = 1;
+                int v = i < mp->GetIndivStartNodesCount() ? mp->GetIndivStartNode(i) : 0;
+                if (v < 1) v = mp->ComputeStringStartNode(i);
                 if (v > nodeCount) v = nodeCount;
                 NSString* nm = [NSString stringWithUTF8String:mp->StartNodeAttrName(i).c_str()];
                 NSString* key = [NSString stringWithFormat:@"IndivStartNode%d", i];
@@ -10678,9 +10677,8 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
             int strings = cm->GetNumStrings();
             int nodeCount = std::max(1, (int)cm->GetNodeCount());
             for (int i = 0; i < strings; ++i) {
-                int v = i < cm->GetIndivStartNodesCount() ? cm->GetIndivStartNode(i)
-                                                          : cm->ComputeStringStartNode(i);
-                if (v < 1) v = 1;
+                int v = i < cm->GetIndivStartNodesCount() ? cm->GetIndivStartNode(i) : 0;
+                if (v < 1) v = cm->ComputeStringStartNode(i);
                 if (v > nodeCount) v = nodeCount;
                 NSString* nm = [NSString stringWithUTF8String:cm->StartNodeAttrName(i).c_str()];
                 NSString* key = [NSString stringWithFormat:@"IndivStartNode%d", i];
