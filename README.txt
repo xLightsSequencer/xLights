@@ -20,7 +20,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the old choice in place, so the effects kept rendering the old setting
     -bug (kylegrymonprez)        iPad - Update All on State and Faces effects could leave both the state or phoneme
                                  and the timing track set, rendering the state while showing the timing track
-    -enh (ryanbuzzanca)          Faster rendering of Video effects on Windows, mostly in video-heavy sequences
+    -enh (ryanbuzzanca)          Video effects on Windows use less CPU while rendering, mostly in video-heavy sequences
     -enh (ryanbuzzanca)          Faster layer blending on a discrete graphics card (Windows, Linux and Intel Macs)
     -enh (ryanbuzzanca)          Faster rendering of models with model blending on, mostly large matrices under a
                                  group that writes them first
