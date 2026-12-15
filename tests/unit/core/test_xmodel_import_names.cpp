@@ -653,3 +653,28 @@ TEST_CASE("A model with no name in the file gets one, and empty references stay 
         check(f, f.ImportAsIPad(xml));
     }
 }
+
+TEST_CASE("A merge puts a member naming a later model of the file at that model, not at a submodel of the renamed one", "[import][names]") {
+    ShowWithUi show;
+    show.Existing(kOldSpinner);
+    show.Existing(R"(<model name="Arch" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>)");
+    show.Existing(R"(<modelGroup name="Spokes" models="OldSpinner/Spoke 1" layout="minimalGrid" GridSize="400"/>)");
+    auto read = show.ImportAll(R"(<models>
+        <model name="Arch" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+            <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
+            <modelGroup name="Spokes" models="Arch/Right,Arch/Spoke 1" layout="minimalGrid" GridSize="400"/>
+            <modelGroup name="NewG" models="Arch/Right,Arch/Spoke 1" layout="minimalGrid" GridSize="400"/>
+        </model>
+        <model name="Arch/Right" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+    </models>)");
+    REQUIRE(read.size() == 2);
+    const std::string arch = read[0]->GetName();
+    REQUIRE(arch != "Arch");
+    REQUIRE(read[1]->GetName() == "ArchRight");
+    CHECK(show.ui.prompts == 1);
+    const std::vector<std::string> expected{ "ArchRight", arch + "/Spoke 1" };
+    CHECK(Members(show.AllModels, "NewG") == expected);
+    CHECK(Members(show.AllModels, "Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", "ArchRight", arch + "/Spoke 1" });
+    CHECK(show.AllModels.GetModel(arch + "/Spoke 1") == read[0]->GetSubModel("Spoke 1"));
+    CHECK(show.AllModels.GetModel(arch + "/Right") == nullptr);
+}

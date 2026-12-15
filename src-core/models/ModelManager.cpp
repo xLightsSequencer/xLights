@@ -929,9 +929,11 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
                     // Add SubModel if not found with keiths way.
                     // I think it makes sense to add the model if the group is in the xmodel file.
                     // Members name the file's models and submodels as the file
-                    // does. Those named so far are added under their new names;
-                    // RemapImportedReferences renames the others (models of a
-                    // <models> file read after this one).
+                    // does. They are added by the names given so far, and
+                    // RemapImportedReferences puts the file's member in place
+                    // once every model of the file has its name (a model of a
+                    // <models> file read after this one can be the longer
+                    // match: "Arch/Right" rather than "Arch" + "Right").
                     std::map<std::string, std::string> namedSoFar = _importedModelNames;
                     std::erase_if(namedSoFar, [](const auto& entry) { return Trim(entry.first).empty(); });
                     const auto& newNames = Split(grpModels, ',');
@@ -940,7 +942,8 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
                         if (Contains(it, "/")) {
                             std::string mgmn = it;
                             auto expPos = mgmn.find("EXPORTEDMODEL");
-                            if (expPos != std::string::npos) {
+                            const bool exported = expPos != std::string::npos;
+                            if (exported) {
                                 mgmn.replace(expPos, 13, mname);
                             } else {
                                 mgmn = ImportedMemberName(namedSoFar, _importedSubModelNames, mgmn);
@@ -950,7 +953,9 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
                                 !mmg->DirectlyContainsModel(mgmn)) {
                                 prevousNames.push_back(mgmn);
                                 mmg->AddModel(mgmn);
-                                _importedGroupMembers.emplace_back(mgname, mgmn);
+                                if (!exported) {
+                                    _importedGroupMembers.push_back({ mgname, it, mgmn });
+                                }
                             }
                         }
                     }
@@ -1902,7 +1907,7 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
     std::erase_if(names, [](const auto& entry) { return Trim(entry.first).empty(); });
     std::map<std::string, std::map<std::string, std::string>> subModelNames = std::move(_importedSubModelNames);
     std::vector<std::string> groups = std::move(_importedGroups);
-    std::vector<std::pair<std::string, std::string>> groupMembers = std::move(_importedGroupMembers);
+    std::vector<ImportedGroupMember> groupMembers = std::move(_importedGroupMembers);
     _importedModelNames.clear();
     _importedSubModelNames.clear();
     _importedGroups.clear();
@@ -1982,17 +1987,17 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
     }
 
     // Only the members a merge added; the rest of a layout group is the show's.
-    for (const auto& [name, ref] : groupMembers) {
+    for (const auto& [name, inFile, added] : groupMembers) {
         auto* g = dynamic_cast<ModelGroup*>(GetModel(name));
         if (g == nullptr) {
             continue;
         }
-        const std::string to = member(ref);
-        if (to == ref) {
+        const std::string to = member(inFile);
+        if (to == added) {
             continue;
         }
         std::vector<std::string> members(g->ModelNames().begin(), g->ModelNames().end());
-        auto it = std::find(members.begin(), members.end(), ref);
+        auto it = std::find(members.begin(), members.end(), added);
         if (it == members.end()) {
             continue;
         }

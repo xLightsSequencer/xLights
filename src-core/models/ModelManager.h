@@ -267,8 +267,12 @@ class ModelManager : public ObjectManager
     std::map<std::string, std::string> _importedModelNames;
     std::map<std::string, std::map<std::string, std::string>> _importedSubModelNames;
     std::vector<std::string> _importedGroups;
-    // layout group, member a merge added to it
-    std::vector<std::pair<std::string, std::string>> _importedGroupMembers;
+    struct ImportedGroupMember {
+        std::string group;
+        std::string inFile; // as the file names it
+        std::string added;  // as the merge added it, by the names given so far
+    };
+    std::vector<ImportedGroupMember> _importedGroupMembers;
     std::vector<Model*> _parkedModels;
     mutable std::mutex _parkedModelMutex;
     // Set by the destructor: nothing can be rendering any more, and the
