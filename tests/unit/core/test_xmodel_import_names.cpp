@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <pugixml.hpp>
 
@@ -124,6 +125,29 @@ struct ShowWithUi : public HeadlessRenderContext {
             }
             AllModels.AddModel(read[i]);
             renames.emplace(fileNames[i], read[i]->GetName());
+        }
+        AllModels.RemapImportedReferences(renames);
+        return read;
+    }
+    // Each model of a <models> file added as soon as it is read, as the iPad does.
+    std::vector<Model*> ImportAllAsIPad(const std::string& xml) {
+        REQUIRE(doc.load_string(xml.c_str()));
+        AllModels.ClearImportRecord();
+        std::vector<Model*> read;
+        std::map<std::string, std::string> renames;
+        for (auto n = doc.document_element().first_child(); n; n = n.next_sibling()) {
+            Model* base = AllModels.CreateDefaultModel("Custom", "1");
+            REQUIRE(base != nullptr);
+            bool cancelled = false;
+            Model* m = base->CreateDefaultModelFromSavedModelNode(base, n, AllModels, cancelled);
+            REQUIRE_FALSE(cancelled);
+            REQUIRE(m != nullptr);
+            if (!read.empty()) {
+                m->SetName(AllModels.GenerateModelName(m->GetName()));
+            }
+            AllModels.AddModel(m);
+            renames.emplace(n.attribute("name").as_string(), m->GetName());
+            read.push_back(m);
         }
         AllModels.RemapImportedReferences(renames);
         return read;
@@ -755,5 +779,88 @@ TEST_CASE("An associated model read twice by the import keeps one name", "[impor
         CHECK(f.mm.GetModel(given) != nullptr);
         CHECK(f.mm.GetModel(given + "-2") == nullptr);
         CHECK(ChangesSeen(f.mm) == std::vector<std::string>{ "Model:" + name + ">" + given });
+    }
+}
+
+TEST_CASE("A group two models of the file list holds each member once", "[import][names]") {
+    // The exporter writes a chosen group into every exported model's node.
+    enum class Order { Desktop, IPad };
+    auto import = [](ShowWithUi& show, Order order, const std::string& xml) {
+        return order == Order::Desktop ? show.ImportAll(xml) : show.ImportAllAsIPad(xml);
+    };
+    const Order order = GENERATE(Order::Desktop, Order::IPad);
+    CAPTURE(order == Order::Desktop ? "desktop" : "iPad");
+    SECTION("names the import cleans") {
+        ShowWithUi show;
+        auto read = import(show, order, R"(<models>
+            <model name="Arch/Left" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <subModel name="Spoke/1" layout="horizontal" type="ranges" line0="1"/>
+                <modelGroup name="G" models="Arch/Left/Spoke/1,Arch/Right" layout="minimalGrid" GridSize="400"/>
+            </model>
+            <model name="Arch/Right" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <modelGroup name="G" models="Arch/Left/Spoke/1,Arch/Right" layout="minimalGrid" GridSize="400"/>
+            </model>
+        </models>)");
+        REQUIRE(read.size() == 2);
+        REQUIRE(read[0]->GetName() == "ArchLeft");
+        REQUIRE(read[1]->GetName() == "ArchRight");
+        CHECK(show.ui.prompts == 1);
+        CHECK(Members(show.AllModels, "G") == std::vector<std::string>{ "ArchLeft/Spoke1", "ArchRight" });
+        CHECK(show.AllModels.GetModel("G_1") == nullptr);
+    }
+    SECTION("clean names imported again") {
+        ShowWithUi show;
+        show.Existing(R"(<model name="A" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+            <subModel name="S" layout="horizontal" type="ranges" line0="1"/>
+        </model>)");
+        show.Existing(R"(<model name="B" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>)");
+        auto read = import(show, order, R"(<models>
+            <model name="A" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <subModel name="S" layout="horizontal" type="ranges" line0="1"/>
+                <modelGroup name="G" models="A/S,B" layout="minimalGrid" GridSize="400"/>
+            </model>
+            <model name="B" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <modelGroup name="G" models="A/S,B" layout="minimalGrid" GridSize="400"/>
+            </model>
+        </models>)");
+        REQUIRE(read.size() == 2);
+        const std::string a = read[0]->GetName();
+        const std::string b = read[1]->GetName();
+        REQUIRE(a != "A");
+        REQUIRE(b != "B");
+        CHECK(show.ui.prompts == 1);
+        CHECK(Members(show.AllModels, "G") == std::vector<std::string>{ a + "/S", b });
+        CHECK(show.AllModels.GetModel(a + "/S") == read[0]->GetSubModel("S"));
+    }
+    SECTION("a group the show already has") {
+        ShowWithUi show;
+        show.Existing(R"(<model name="Other" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>)");
+        show.Existing(R"(<modelGroup name="G" models="Other" layout="minimalGrid" GridSize="400"/>)");
+        auto read = import(show, order, R"(<models>
+            <model name="Arch/Left" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <subModel name="Spoke/1" layout="horizontal" type="ranges" line0="1"/>
+                <modelGroup name="G" models="Arch/Left/Spoke/1,Arch/Right" layout="minimalGrid" GridSize="400"/>
+            </model>
+            <model name="Arch/Right" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <modelGroup name="G" models="Arch/Left/Spoke/1,Arch/Right" layout="minimalGrid" GridSize="400"/>
+            </model>
+        </models>)");
+        REQUIRE(read.size() == 2);
+        // each model of the file asks
+        CHECK(show.ui.prompts == 2);
+        CHECK(Members(show.AllModels, "G") == std::vector<std::string>{ "Other", "ArchLeft/Spoke1", "ArchRight" });
+    }
+    SECTION("the group lists a member twice") {
+        ShowWithUi show;
+        show.Existing(R"(<model name="B" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>)");
+        auto read = import(show, order, R"(<models>
+            <model name="B" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <modelGroup name="G" models="B,B" layout="minimalGrid" GridSize="400"/>
+            </model>
+        </models>)");
+        REQUIRE(read.size() == 1);
+        const std::string b = read[0]->GetName();
+        REQUIRE(b != "B");
+        CHECK(Members(show.AllModels, "G") == std::vector<std::string>{ b });
     }
 }

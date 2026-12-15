@@ -1988,9 +1988,14 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
             continue;
         }
         const std::vector<std::string> members(g->ModelNames().begin(), g->ModelNames().end());
+        // A member a later model of the file merged in under its given name
+        // is the same member as the file's name for it.
         std::vector<std::string> remapped;
         for (const auto& it : members) {
-            remapped.push_back(member(it));
+            std::string to = member(it);
+            if (std::find(remapped.begin(), remapped.end(), to) == remapped.end()) {
+                remapped.push_back(std::move(to));
+            }
         }
         if (remapped != members) {
             g->SetModels(remapped);
