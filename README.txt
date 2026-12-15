@@ -12,6 +12,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
+    -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD style uses FreeCAD's mouse mapping in the
+                                 3D layout and 3D previews
+    -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
     -enh (ryanbuzzanca)          Shows on a network drive open much faster when the layout
                                  names pictures or other files that can't be found
     -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models

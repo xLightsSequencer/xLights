@@ -234,6 +234,32 @@
 				<border>5</border>
 				<option>1</option>
 			</object>
+			<object class="sizeritem">
+				<object class="wxStaticText" name="wxID_ANY" variable="StaticText7" member="no">
+					<label>3D Navigation Style</label>
+				</object>
+				<col>0</col>
+				<row>12</row>
+				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+				<border>5</border>
+				<option>1</option>
+			</object>
+			<object class="sizeritem">
+				<object class="wxChoice" name="ID_CHOICE_NAVIGATION3D" variable="Choice_Navigation3D" member="yes">
+					<content>
+						<item>xLights</item>
+						<item>CAD (FreeCAD style)</item>
+					</content>
+					<selection>0</selection>
+					<tooltip>Mouse buttons used to orbit, pan and zoom the 3D layout and 3D previews.&#x0A;xLights: left drag orbits, middle drag pans, wheel zooms.&#x0A;CAD: middle drag pans; middle+left or Shift+right drag orbits; Ctrl+right drag pans; Ctrl+Shift+right drag zooms; wheel zooms; left click only selects.</tooltip>
+					<handler function="OnChoice_Navigation3DSelect" entry="EVT_CHOICE" />
+				</object>
+				<col>1</col>
+				<row>12</row>
+				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+				<border>5</border>
+				<option>1</option>
+			</object>
 		</object>
 	</object>
 </wxsmith>
