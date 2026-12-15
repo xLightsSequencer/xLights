@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (derwin12)              Curtain Open dropped a column on its first frame and was fully open one step before
+                                 the effect ended
     -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the State effect, and the
                                  Phoneme / Timing Track options of the Faces effect, switches all selected effects
                                  to that source
