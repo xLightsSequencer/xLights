@@ -12,6 +12,7 @@
 
 #include <list>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -77,7 +78,8 @@ class ModelManager : public ObjectManager
         // askAboutEffects false: the open sequence's effects on the model go
         // with it without asking (the model is gone from the layout either way).
         bool Delete(const std::string &name, bool askAboutEffects = true);
-        std::string GenerateModelName(const std::string& candidateModelName) const;
+        std::string GenerateModelName(const std::string& candidateModelName,
+                                      const std::function<bool(const std::string&)>& alsoTaken = nullptr) const;
         // Models added together under new names (an .xmodel import, a paste, a
         // duplicate) keep their Motion Parent links to each other. renames maps
         // each source name to the name the new model was given.
@@ -173,7 +175,15 @@ class ModelManager : public ObjectManager
         // Recorded while a model file is read: the name each of its models
         // (including shadow and associated models) and submodels was given, and
         // the groups the import made.
-        void NoteImportedModelName(const std::string& fileName, const std::string& name);
+        //
+        // The name for a model the file calls fileName, recorded: cleaned, and
+        // taken by no model in the show, no other name in namesInFile (every
+        // model name the file uses) and no name this import gave another of its
+        // models. So a name the import gave is never a different model's name in
+        // the file, and a reference holding either kind of name finds its model.
+        std::string NameImportedModel(const std::string& fileName, const std::set<std::string>& namesInFile);
+        // A group the import makes doesn't take these either.
+        bool IsNameGivenByImport(const std::string& name) const;
         void NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names);
         void NoteImportedGroup(const std::string& name);
         // Points the imported models' references to each other (start channels,

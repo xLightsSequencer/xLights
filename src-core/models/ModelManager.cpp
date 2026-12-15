@@ -901,11 +901,12 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
     }
 
     // create new groups
-    const std::string newName = CleanImportedName("Group", fileGroupName, false,
-                                                  [this](const std::string& name) { return models.find(name) != models.end(); });
+    // nor one this import gave a model that isn't in the show yet
+    auto groupNameTaken = [this](const std::string& name) { return models.find(name) != models.end() || IsNameGivenByImport(name); };
+    const std::string newName = CleanImportedName("Group", fileGroupName, false, groupNameTaken);
     std::string nn = newName;
     int i = 1;
-    while (models.find(nn) != models.end()) {
+    while (groupNameTaken(nn)) {
         nn = fmt::format("{}_{}", newName, i++);
     }
 
@@ -1737,9 +1738,10 @@ void ModelManager::RemapMotionParents(const std::map<std::string, std::string>& 
     }
 }
 
-std::string ModelManager::GenerateModelName(const std::string& candidateName) const
+std::string ModelManager::GenerateModelName(const std::string& candidateName,
+                                            const std::function<bool(const std::string&)>& alsoTaken) const
 {
-    lastGeneratedModelName = GenerateObjectName(candidateName);
+    lastGeneratedModelName = GenerateObjectName(candidateName, alsoTaken);
     return GetLastGeneratedModelName();
 }
 
@@ -1781,9 +1783,33 @@ void ModelManager::ClearImportRecord()
     _importedGroups.clear();
 }
 
-void ModelManager::NoteImportedModelName(const std::string& fileName, const std::string& name)
+std::string ModelManager::NameImportedModel(const std::string& fileName, const std::set<std::string>& namesInFile)
 {
+    const std::string trimmed = Trim(fileName);
+    auto taken = [&](const std::string& n) {
+        if (n != trimmed && namesInFile.count(n) > 0) {
+            return true;
+        }
+        for (const auto& [from, to] : _importedModelNames) {
+            if (to == n && from != fileName) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const std::string name = GenerateModelName(CleanImportedName("Model", trimmed, false, taken), taken);
     _importedModelNames[fileName] = name;
+    return name;
+}
+
+bool ModelManager::IsNameGivenByImport(const std::string& name) const
+{
+    for (const auto& [from, to] : _importedModelNames) {
+        if (to == name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void ModelManager::NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names)

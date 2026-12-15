@@ -360,3 +360,122 @@ TEST_CASE("Repeated face and state definitions in an imported file are merged", 
     for (const auto& c : f.mm.GetImportedNameChanges()) seen.push_back(c.kind + ":" + c.from + ">" + c.to);
     CHECK(seen == std::vector<std::string>{ "Face:Mouth/O>MouthO-2", "State:On/Off>OnOff" });
 }
+
+namespace {
+
+struct MultiModelImport {
+    OutputManager om;
+    ModelManager mm{ &om };
+    pugi::xml_document doc;
+
+    Model* Read(pugi::xml_node n) {
+        bool cancelled = false;
+        Model* base = mm.CreateDefaultModel("Custom", "1");
+        Model* m = base->CreateDefaultModelFromSavedModelNode(base, n, mm, cancelled);
+        REQUIRE_FALSE(cancelled);
+        REQUIRE(m != nullptr);
+        return m;
+    }
+    // Every model is read before any is added, then each sibling gets a
+    // name no model has, as the desktop layout does.
+    std::vector<Model*> ImportAsDesktop(const char* xml) {
+        REQUIRE(doc.load_string(xml));
+        mm.ClearImportRecord();
+        std::vector<Model*> read;
+        std::map<std::string, std::string> renames;
+        for (auto n = doc.document_element().first_child(); n; n = n.next_sibling()) {
+            read.push_back(Read(n));
+        }
+        mm.AddModel(read[0]);
+        renames[doc.document_element().first_child().attribute("name").as_string()] = read[0]->GetName();
+        size_t i = 1;
+        for (auto n = doc.document_element().first_child().next_sibling(); n; n = n.next_sibling(), ++i) {
+            read[i]->name = mm.GenerateModelName(read[i]->name);
+            mm.AddModel(read[i]);
+            renames[n.attribute("name").as_string()] = read[i]->GetName();
+        }
+        mm.RemapImportedReferences(renames);
+        return read;
+    }
+    // Each model is added as soon as it is read, as the iPad does.
+    std::vector<Model*> ImportAsIPad(const char* xml) {
+        REQUIRE(doc.load_string(xml));
+        mm.ClearImportRecord();
+        std::vector<Model*> read;
+        std::map<std::string, std::string> renames;
+        for (auto n = doc.document_element().first_child(); n; n = n.next_sibling()) {
+            Model* m = Read(n);
+            if (!read.empty()) {
+                m->SetName(mm.GenerateModelName(m->GetName()));
+            }
+            mm.AddModel(m);
+            renames.emplace(n.attribute("name").as_string(), m->GetName());
+            read.push_back(m);
+        }
+        mm.RemapImportedReferences(renames);
+        return read;
+    }
+};
+
+// Each model's own group, the other's group entry and the chained start
+// channel name the model the file meant, not one that took its name.
+void CheckModelsPointAtEachOther(MultiModelImport& f, const std::vector<Model*>& read) {
+    REQUIRE(read.size() == 2);
+    const std::string first = read[0]->GetName();
+    const std::string second = read[1]->GetName();
+    REQUIRE(first != second);
+    CHECK(f.mm.GetModel(first) == read[0]);
+    CHECK(f.mm.GetModel(second) == read[1]);
+    CHECK(read[1]->GetModelStartChannel() == ">" + first + ":1");
+    CHECK(Members(f.mm, "Pair") == std::vector<std::string>{ first, second });
+    CHECK(Members(f.mm, "Second") == std::vector<std::string>{ second });
+}
+
+// Numbered like models the layout already has.
+const char* kNumbered = R"(<models>
+        <model name="Arch 1" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+            <modelGroup name="Pair" models="EXPORTEDMODEL,Arch 2" layout="minimalGrid" GridSize="400"/>
+        </model>
+        <model name="Arch 2" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel=">Arch 1:1">
+            <modelGroup name="Second" models="EXPORTEDMODEL" layout="minimalGrid" GridSize="400"/>
+        </model>
+    </models>)";
+
+// Two different names that clean to the same one.
+const char* kCleanTheSame = R"(<models>
+        <model name="Arch/1" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+            <modelGroup name="Pair" models="EXPORTEDMODEL,Arch:1" layout="minimalGrid" GridSize="400"/>
+        </model>
+        <model name="Arch:1" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel=">Arch/1:1">
+            <modelGroup name="Second" models="EXPORTEDMODEL" layout="minimalGrid" GridSize="400"/>
+        </model>
+    </models>)";
+
+const char* kLayoutArch1 = R"(<model name="Arch 1" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>)";
+
+} // namespace
+
+TEST_CASE("A model's new name is never another model's name in the same file", "[import][names]") {
+    SECTION("numbered like the layout's models, read all at once (desktop)") {
+        MultiModelImport f;
+        pugi::xml_document d;
+        REQUIRE(d.load_string(kLayoutArch1));
+        REQUIRE(f.mm.createAndAddModel(d.first_child(), 1000, 1000) != nullptr);
+        CheckModelsPointAtEachOther(f, f.ImportAsDesktop(kNumbered));
+    }
+    SECTION("numbered like the layout's models, added as read (iPad)") {
+        MultiModelImport f;
+        pugi::xml_document d;
+        REQUIRE(d.load_string(kLayoutArch1));
+        REQUIRE(f.mm.createAndAddModel(d.first_child(), 1000, 1000) != nullptr);
+        CheckModelsPointAtEachOther(f, f.ImportAsIPad(kNumbered));
+    }
+    SECTION("names that clean the same, read all at once (desktop)") {
+        MultiModelImport f;
+        CheckModelsPointAtEachOther(f, f.ImportAsDesktop(kCleanTheSame));
+    }
+    SECTION("names that clean the same, added as read (iPad)") {
+        MultiModelImport f;
+        CheckModelsPointAtEachOther(f, f.ImportAsIPad(kCleanTheSame));
+    }
+}

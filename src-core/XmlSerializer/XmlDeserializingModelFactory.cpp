@@ -382,22 +382,45 @@ void XmlDeserializingModelFactory::DeserializeControllerConnection(Model* model,
     cc.UpdateProperty(CtrlProps::USE_SMART_REMOTE, cc.GetSmartRemote());
 }
 
+// Every model name in the model file `node` is part of: the models of a
+// <models> file (or the file's one model) and their shadow models.
+static std::set<std::string> ModelNamesInFile(pugi::xml_node node) {
+    std::set<std::string> names;
+    auto addModel = [&names](pugi::xml_node m) {
+        names.insert(Trim(m.attribute("name").as_string()));
+        for (pugi::xml_node c = m.first_child(); c; c = c.next_sibling()) {
+            if (c.type() == pugi::node_element && strcasecmp(c.name(), "shadowmodels") == 0) {
+                for (pugi::xml_node s = c.first_child(); s; s = s.next_sibling()) {
+                    if (s.type() == pugi::node_element) {
+                        names.insert(Trim(s.attribute("name").as_string()));
+                    }
+                }
+            }
+        }
+    };
+    pugi::xml_node root = node.root().first_child();
+    while (root && root.type() != pugi::node_element) {
+        root = root.next_sibling();
+    }
+    if (std::string_view(root.name()) == "models") {
+        for (pugi::xml_node m = root.first_child(); m; m = m.next_sibling()) {
+            if (m.type() == pugi::node_element) {
+                addModel(m);
+            }
+        }
+    } else if (root) {
+        addModel(root);
+    }
+    names.erase("");
+    return names;
+}
+
 void XmlDeserializingModelFactory::DeserializeBaseObjectAttributes(Model* model, pugi::xml_node node, ModelManager& modelManager, bool importing) {
     const std::string fileName = node.attribute("name").as_string();
     std::string name = Trim(fileName);
     if (importing)
     {
-        // A cleaned name never takes the name of another model in the same file.
-        auto namedInFile = [node](const std::string& n) {
-            for (pugi::xml_node c = node.parent().first_child(); c; c = c.next_sibling()) {
-                if (c != node && c.type() == pugi::node_element && Trim(c.attribute("name").as_string()) == n) {
-                    return true;
-                }
-            }
-            return false;
-        };
-        name = modelManager.GenerateModelName(modelManager.CleanImportedName("Model", name, false, namedInFile));
-        modelManager.NoteImportedModelName(fileName, name);
+        name = modelManager.NameImportedModel(fileName, ModelNamesInFile(node));
         model->SetLayoutGroup("Unassigned", true);
     } else {
         model->SetLayoutGroup(node.attribute(XmlNodeKeys::LayoutGroupAttribute).as_string("Unassigned"), true);
