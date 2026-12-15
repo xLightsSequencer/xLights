@@ -57,9 +57,9 @@ void MultiPointPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
             int c = _multiPoint.GetNumStrings();
             for (int x = 0; x < c; x++) {
                 nm = _multiPoint.StartNodeAttrName(x);
-                int v = _multiPoint.GetIndivStartNode(x);
-                if (v < 1) v = 1;
-                if (v > _multiPoint.NodesPerString()) v = _multiPoint.NodesPerString();
+                int v = (x < _multiPoint.GetIndivStartNodesCount()) ? _multiPoint.GetIndivStartNode(x) : 0;
+                if (v < 1) v = _multiPoint.ComputeStringStartNode(x);
+                if (v > (int)_multiPoint.GetNodeCount()) v = (int)_multiPoint.GetNodeCount();
                 if (x == 0) {
                     psn->SetValue(v);
                 } else {
@@ -97,10 +97,12 @@ int MultiPointPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gri
         _multiPoint.SetNumStrings(new_string_count);
         if (old_string_count != new_string_count) {
             if (_multiPoint.HasIndivStartNodes()) {
+                _multiPoint.SetIndivStartNodesCount(new_string_count);
                 for (int x = 0; x < new_string_count; x++) {
                     _multiPoint.SetIndivStartNode(x, _multiPoint.ComputeStringStartNode(x));
                 }
             }
+            _multiPoint.ResetIndividualStartChannels();
         }
         _multiPoint.IncrementChangeCount();
         _multiPoint.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |

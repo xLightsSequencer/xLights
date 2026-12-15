@@ -48,6 +48,39 @@ void Run(std::vector<uint32_t>& v, uint32_t start, int count) {
     }
 }
 
+std::vector<std::string> IndivStarts(const Model* m) {
+    std::vector<std::string> r;
+    for (size_t i = 0; i < m->IndivStartChannelCount(); ++i) {
+        r.push_back(m->GetIndividualStartChannel(i));
+    }
+    return r;
+}
+
+// What the desktop and iPad "Indiv Start Chans" toggles do: fill each string from ComputeStringStartChannel
+void TurnOnIndivStarts(Model* m) {
+    m->SetHasIndividualStartChannels(true);
+    int c = m->GetNumStrings();
+    m->ResizeIndivStartChannels(c);
+    for (int x = 0; x < c; ++x) {
+        m->SetIndividualStartChannel(x, m->ComputeStringStartChannel(x));
+    }
+    m->Setup();
+}
+
+bool StringsOverlap(const Model* m) {
+    std::vector<std::pair<uint32_t, uint32_t>> ranges;
+    for (uint32_t i = 0; i < m->GetNodeCount(); ++i) {
+        ranges.push_back({ m->GetNode(i)->ActChan, m->GetNode(i)->GetChanCount() });
+    }
+    std::sort(ranges.begin(), ranges.end());
+    for (size_t i = 1; i < ranges.size(); ++i) {
+        if (ranges[i].first < ranges[i - 1].first + ranges[i - 1].second) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string MultiPointPoints(int count) {
     std::string data;
     for (int i = 0; i < count; ++i) {
@@ -192,6 +225,140 @@ TEST_CASE("MultiPoint strings use their own individual start channels", "[models
     }
 }
 
+TEST_CASE("Turning on Indiv Start Chans fills each string after the previous string's own nodes", "[models][indivstart][defaults]") {
+    ShowFixture f;
+
+    SECTION("MultiPoint, even split") {
+        Model* m = f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"3\" " + MultiPointPoints(30) + "/>");
+        auto off = Channels(m);
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "31", "61" });
+        CHECK(Channels(m) == off);
+    }
+
+    SECTION("MultiPoint, start nodes") {
+        Model* m = f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"3\" MultiNode1=\"1\" MultiNode2=\"4\" MultiNode3=\"6\" " + MultiPointPoints(6) + "/>");
+        auto off = Channels(m);
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "10", "16" });
+        CHECK(Channels(m) == off);
+    }
+
+    SECTION("MultiPoint, uneven RGBW strings") {
+        Model* m = f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" StringType=\"RGBW Nodes\" MultiStrings=\"3\" MultiNode1=\"1\" MultiNode2=\"2\" MultiNode3=\"6\" " + MultiPointPoints(7) + "/>");
+        auto off = Channels(m);
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "5", "21" });
+        CHECK(Channels(m) == off);
+    }
+
+    SECTION("MultiPoint right to left: each string counts down inside its own channels") {
+        Model* m = f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" Dir=\"R\" MultiStrings=\"3\" MultiNode1=\"1\" MultiNode2=\"4\" MultiNode3=\"6\" " + MultiPointPoints(6) + "/>");
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "10", "16" });
+        CHECK(Channels(m) == std::vector<uint32_t>{ 6, 3, 0, 12, 9, 15 });
+    }
+
+    SECTION("Custom, start nodes") {
+        Model* m = f.Add(Custom("C", "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\""));
+        auto off = Channels(m);
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "7", "13" });
+        CHECK(Channels(m) == off);
+    }
+
+    SECTION("Custom, uneven RGBW strings") {
+        Model* m = f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="1" StringType="RGBW Nodes" CustomWidth="4" CustomHeight="3" CustomModel="1,2,3,4;8,7,6,5;9,10,11,12" CustomStrings="4" NodeStart1="1" NodeStart2="2" NodeStart3="7" NodeStart4="10"/>)");
+        auto off = Channels(m);
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "5", "25", "37" });
+        CHECK(Channels(m) == off);
+    }
+
+    SECTION("Custom with unused node numbers") {
+        Model* m = f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="1" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8," CustomStrings="2"/>)");
+        auto off = Channels(m);
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "10" });
+        CHECK(Channels(m) == off);
+    }
+
+    SECTION("Custom relative to another model keeps that form") {
+        f.Add(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>)");
+        Model* m = f.Add("<model name=\"C\" DisplayAs=\"Custom\" StartChannel=\">A:1\" CustomWidth=\"6\" CustomHeight=\"1\" CustomModel=\"1,2,3,4,5,6\" CustomStrings=\"3\" NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\"/>");
+        auto off = Channels(m);
+        REQUIRE(off.front() == 30);
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ ">A:1", ">A:7", ">A:13" });
+        CHECK(Channels(m) == off);
+    }
+
+    SECTION("Custom with start nodes out of order: strings follow one another without overlapping") {
+        Model* m = f.Add(Custom("C", "NodeStart1=\"4\" NodeStart2=\"1\" NodeStart3=\"6\""));
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "7", "16" });
+        CHECK(Channels(m) == std::vector<uint32_t>{ 6, 9, 12, 0, 3, 15 });
+        CHECK_FALSE(StringsOverlap(m));
+    }
+
+    SECTION("Custom with a string that loses a tied start node") {
+        Model* m = f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="1" CustomWidth="10" CustomHeight="1" CustomModel="1,2,3,4,5,6,7,8,9,10" CustomStrings="3" NodeStart1="1" NodeStart2="5" NodeStart3="5"/>)");
+        auto off = Channels(m);
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "13", "13" });
+        CHECK(Channels(m) == off);
+    }
+}
+
+TEST_CASE("Changing the string count re-splits the per-string start channels", "[models][indivstart][defaults]") {
+    ShowFixture f;
+
+    SECTION("Custom, fewer strings") {
+        auto* m = dynamic_cast<CustomModel*>(f.Add(Custom("C", "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\" Advanced=\"1\" String1=\"1\" String2=\"1001\" String3=\"2001\"")));
+        REQUIRE(m != nullptr);
+        // as CustomPropertyAdapter and the iPad bridge do
+        m->SetNumStrings(2);
+        m->SetIndivStartNodesCount(2);
+        for (int x = 0; x < 2; ++x) {
+            m->SetIndivStartNode(x, m->ComputeStringStartNode(x));
+        }
+        m->ResetIndividualStartChannels();
+        m->Setup();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "10" });
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 9, 12, 15 });
+    }
+
+    SECTION("MultiPoint, more strings") {
+        auto* m = dynamic_cast<MultiPointModel*>(f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"2\" Advanced=\"1\" String1=\"1\" String2=\"46\" " + MultiPointPoints(30) + "/>"));
+        REQUIRE(m != nullptr);
+        m->SetNumStrings(3);
+        m->ResetIndividualStartChannels();
+        m->Setup();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "31", "61" });
+        std::vector<uint32_t> want;
+        Run(want, 0, 30);
+        CHECK(Channels(m) == want);
+    }
+
+    SECTION("nothing to do without individual start channels") {
+        Model* m = f.Add(Custom("C", "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\""));
+        m->ResetIndividualStartChannels();
+        CHECK(m->IndivStartChannelCount() == 0);
+        CHECK_FALSE(m->HasIndividualStartChannels());
+    }
+
+    SECTION("a string added without a start channel follows the previous string") {
+        auto* m = dynamic_cast<MultiPointModel*>(f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"3\" Advanced=\"1\" String1=\"1\" String2=\"31\" String3=\"61\" " + MultiPointPoints(30) + "/>"));
+        REQUIRE(m != nullptr);
+        m->SetNumStrings(4);
+        m->Setup();
+        REQUIRE(m->IndivStartChannelCount() == 3);
+        // starts 1, 8, 16, 23: the third string has 7 nodes
+        CHECK(m->GetStringStartChan(3) == 60 + 7 * 3);
+        CHECK(m->ComputeStringStartChannel(3) == "82");
+    }
+}
+
 TEST_CASE("Custom and MultiPoint nodes below the lowest start node join that string", "[models][indivstart]") {
     ShowFixture f;
     const std::string custom2 = R"(DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="2")";
@@ -303,6 +470,9 @@ struct AllModelCase {
     int strings;
     Check check = Check::Both;
     bool packed = true; // false where unused node numbers leave gaps by design
+    // false where String1, pinned to the model's start channel, can't keep the option-off layout
+    // (start nodes out of order), or for Poly Line's uneven split (a separate, older problem)
+    bool defaultsKeepLayout = true;
 };
 
 // Not here: reversed MultiPoint, Star / Circle single colour strings with fewer
@@ -373,8 +543,8 @@ std::vector<AllModelCase> AllModelCases() {
         { "Poly Line right to left, 2 lights per node", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" LightsPerNode="2" NumPoints="2" PointData="0,0,0,10,0,0" Dir="R")", 3 },
         { "Poly Line drops, alternate nodes, right to left", R"(DisplayAs="Poly Line" PolyStrings="2" NodesPerString="32" DropPattern="3,4,5,4" AlternateNodes="true" NumPoints="2" PointData="0,0,0,10,0,0" Dir="R")", 2 },
         { "Poly Line segment sizes, right to left", R"(DisplayAs="Poly Line" PolyStrings="3" NumPoints="3" PointData="0,0,0,10,0,0,10,10,0" Seg1="10" Seg2="20" Dir="R")", 3 },
-        { "Poly Line start nodes out of order", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" NumPoints="2" PointData="0,0,0,10,0,0" PolyNode1="11" PolyNode2="1" PolyNode3="16")", 3 },
-        { "Poly Line uneven start nodes, right to left", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" NumPoints="2" PointData="0,0,0,10,0,0" PolyNode1="1" PolyNode2="6" PolyNode3="16" Dir="R")", 3 },
+        { "Poly Line start nodes out of order", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" NumPoints="2" PointData="0,0,0,10,0,0" PolyNode1="11" PolyNode2="1" PolyNode3="16")", 3, Check::Both, true, false },
+        { "Poly Line uneven start nodes, right to left", R"(DisplayAs="Poly Line" PolyStrings="3" NodesPerString="30" NumPoints="2" PointData="0,0,0,10,0,0" PolyNode1="1" PolyNode2="6" PolyNode3="16" Dir="R")", 3, Check::Both, true, false },
 
         { "Single Line", R"(DisplayAs="Single Line" NumStrings="3" NodesPerString="10")", 3 },
         { "Single Line right to left", R"(DisplayAs="Single Line" NumStrings="3" NodesPerString="10" Dir="R")", 3 },
@@ -413,7 +583,7 @@ std::vector<AllModelCase> AllModelCases() {
 
         { "Custom", R"(DisplayAs="Custom" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3")", 3, Check::FixedHere },
         { "Custom uneven start nodes, RGBW", R"(DisplayAs="Custom" StringType="RGBW Nodes" CustomWidth="4" CustomHeight="3" CustomModel="1,2,3,4;8,7,6,5;9,10,11,12" CustomStrings="4" NodeStart1="1" NodeStart2="2" NodeStart3="7" NodeStart4="10")", 4, Check::FixedHere },
-        { "Custom start nodes out of order, compressed", R"(DisplayAs="Custom" CustomWidth="4" CustomHeight="2" CustomModelCompressed="1,0,0;2,0,1;3,0,2;4,0,3;5,1,3;6,1,2;7,1,1;8,1,0" CustomStrings="2" NodeStart1="5" NodeStart2="1")", 2, Check::FixedHere },
+        { "Custom start nodes out of order, compressed", R"(DisplayAs="Custom" CustomWidth="4" CustomHeight="2" CustomModelCompressed="1,0,0;2,0,1;3,0,2;4,0,3;5,1,3;6,1,2;7,1,1;8,1,0" CustomStrings="2" NodeStart1="5" NodeStart2="1")", 2, Check::FixedHere, true, false },
         { "Custom 2 layers", R"(DisplayAs="Custom" CustomWidth="3" CustomHeight="2" Depth="2" CustomModel="1,2,3;6,5,4|7,8,9;12,11,10" CustomStrings="3")", 3, Check::FixedHere },
         { "Custom single colour, shared and blank cells", R"(DisplayAs="Custom" StringType="Single Color White" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,3;4,1,5,6" CustomStrings="3")", 3, Check::FixedHere },
         { "Custom unused node numbers", R"(DisplayAs="Custom" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8," CustomStrings="2")", 2, Check::FixedHere, false },
@@ -511,5 +681,19 @@ TEST_CASE("Individual start channels move each string of Icicles, Custom and Mul
         if (tc.check == Check::FixedHere) {
             CheckIndivStarts(tc, false, true);
         }
+    }
+}
+
+TEST_CASE("Turning on individual start channels leaves every model type's channels where they were", "[models][indivstart][allmodels][defaults]") {
+    for (const auto& tc : AllModelCases()) {
+        if (!tc.defaultsKeepLayout) {
+            continue;
+        }
+        INFO(tc.name);
+        ShowFixture show;
+        Model* m = show.Add("<model name=\"M\" StartChannel=\"1\" " + tc.attrs + "/>");
+        auto off = Channels(m);
+        TurnOnIndivStarts(m);
+        CHECK(Channels(m) == off);
     }
 }

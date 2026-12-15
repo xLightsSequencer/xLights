@@ -320,6 +320,8 @@ public:
 
     std::string ComputeStringStartChannel(int x);
     int ComputeStringStartNode(int x) const;
+    // Refills String2..N, each following the previous string; for after the strings were re-split
+    void ResetIndividualStartChannels();
 
     // Strings cut from one run of nodes at their one-based start nodes (Custom, MultiPoint).
     // A node belongs to the string with the highest start node at or below it (the later

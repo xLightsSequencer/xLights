@@ -213,11 +213,8 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
                 _custom.SetIndivStartNode(x, _custom.ComputeStringStartNode(x));
             }
         }
-        if (new_string_count != old_string_count && _custom.HasIndividualStartChannels()) {
-            _custom.SetIndivStartChannelCount(new_string_count);
-            for (int x = 0; x < new_string_count; x++) {
-                _custom.SetIndividualStartChannel(x, _custom.ComputeStringStartChannel(x));
-            }
+        if (new_string_count != old_string_count) {
+            _custom.ResetIndividualStartChannels();
         }
         _custom.IncrementChangeCount();
         _custom.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
@@ -239,26 +236,8 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
     } else if (event.GetPropertyName() == "ModelIndividualStartChannels") {
         bool hasIndivChans = event.GetValue().GetBool();
         _custom.SetHasIndividualStartChannels(hasIndivChans);
-        if (hasIndivChans && _custom.HasIndivStartNodes() && _custom.GetIndivStartNodesCount() > 0) {
-            int c = _custom.GetNumStrings();
-            _custom.SetIndivStartChannelCount(c);
-            int32_t modelStartChannel = _custom.GetNumberFromChannelString(_custom.GetModelStartChannel());
-            int chanPerNode = _custom.GetNodeChannelCount(_custom.GetStringType());
-            for (int x = 0; x < c; ++x) {
-                if (x == 0) {
-                    _custom.SetIndividualStartChannel(x, _custom.GetModelStartChannel());
-                } else {
-                    int node = _custom.GetIndivStartNode(x);
-                    int32_t startChannel = modelStartChannel + (node - 1) * chanPerNode;
-                    _custom.SetIndividualStartChannel(x, std::to_string(startChannel));
-                }
-            }
-        } else if (hasIndivChans) {
-            int c = _custom.GetNumStrings();
-            _custom.SetIndivStartChannelCount(c);
-            for (int x = 0; x < c; ++x) {
-                _custom.SetIndividualStartChannel(x, _custom.ComputeStringStartChannel(x));
-            }
+        if (hasIndivChans) {
+            _custom.ResetIndividualStartChannels();
         } else {
             _custom.SetIndivStartChannelCount(0);
         }

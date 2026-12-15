@@ -765,11 +765,9 @@ std::string Model::ComputeStringStartChannel(int i)
     const std::string& stch = ModelStartChannel;
     const std::string& priorStringStartChannelAsString = (i - 1 < (int)_indivStartChannels.size()) ? _indivStartChannels[i-1] : stch;
     int priorLength = CalcChannelsPerString();
-    // This will be required once custom model supports multiple strings ... working on that
-    // if (DisplayAs == "Custom")
-    //{
-    //    priorLength = GetStrandLength(i - 1) * GetChanCountPerNode();
-    //}
+    if (int priorNodes = StartNodeStringLength(i - 1); priorNodes >= 0) {
+        priorLength = priorNodes * GetNodeChannelCount(StringType);
+    }
     int32_t priorStringStartChannel = GetNumberFromChannelString(priorStringStartChannelAsString);
     int32_t startChannel = priorStringStartChannel + priorLength;
     if (stch.find(':') != std::string::npos) {
@@ -812,6 +810,18 @@ std::string Model::ComputeStringStartChannel(int i)
         }
     }
     return std::to_string(startChannel);
+}
+
+void Model::ResetIndividualStartChannels()
+{
+    if (!_hasIndivChans) {
+        return;
+    }
+    int strings = std::max(GetNumStrings(), 1);
+    _indivStartChannels.assign(strings, std::string());
+    for (int i = 0; i < strings; ++i) {
+        _indivStartChannels[i] = ComputeStringStartChannel(i);
+    }
 }
 
 static int LowestStartString(const std::vector<int>& startNodes)
@@ -1455,6 +1465,8 @@ void Model::SetStringStartChannels(int NumberOfStrings, int StartChannel, int Ch
             std::string dependsonmodel;
             stringStartChan[i] = GetNumberFromChannelString(_indivStartChannels[i], b, dependsonmodel) - 1;
             CouldComputeStartChannel &= b;
+        } else if (int priorNodes = (_hasIndivChans && i > 0) ? StartNodeStringLength(i - 1) : -1; priorNodes >= 0) {
+            stringStartChan[i] = stringStartChan[i - 1] + priorNodes * GetNodeChannelCount(StringType);
         } else if (_hasIndivNodes && i < (int)_indivStartNodes.size()) {
             int node = _indivStartNodes[i];
             if (node < 1) node = 1;

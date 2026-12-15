@@ -11308,6 +11308,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                     cm->SetIndivStartNode(x, cm->ComputeStringStartNode(x));
                 }
             }
+            cm->ResetIndividualStartChannels();
             changed = YES;
         }
     } else if (k == "CustomBkgImage") {
@@ -11388,7 +11389,17 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     } else if (k == "MultiPointStrings") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* mp = dynamic_cast<MultiPointModel*>(m);
-        if (mp && mp->GetNumStrings() != v) { mp->SetNumStrings(v); changed = YES; }
+        if (mp && mp->GetNumStrings() != v) {
+            mp->SetNumStrings(v);
+            if (mp->HasIndivStartNodes()) {
+                mp->SetIndivStartNodesCount(v);
+                for (int x = 0; x < v; ++x) {
+                    mp->SetIndivStartNode(x, mp->ComputeStringStartNode(x));
+                }
+            }
+            mp->ResetIndividualStartChannels();
+            changed = YES;
+        }
     }
     // J-20.2 — PolyLine
     else if (k == "PolyLineNodes") {
