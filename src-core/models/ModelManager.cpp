@@ -798,13 +798,19 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
         grpModels = renamed;
     }
 
+    // Only a group can take the file's group; a model of the same name
+    // leaves it to be made under a free name.
+    auto isGroup = [this](const std::string& name) {
+        auto it = models.find(name);
+        return it != models.end() && it->second->GetDisplayAs() == DisplayAsType::ModelGroup;
+    };
     // A group already in the layout keeps the name it has, even one a new
     // group couldn't be given, so look for the file's name as it is first.
     const std::string fileGroupName = n.attribute("name").as_string();
     std::string mgname = fileGroupName;
-    if (models.find(mgname) == models.end()) {
+    if (!isGroup(mgname)) {
         const std::string cleaned = Model::SafeModelName(mgname);
-        if (models.find(cleaned) != models.end()) {
+        if (isGroup(cleaned)) {
             mgname = cleaned;
         }
     }
@@ -821,7 +827,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
         }
     }
 
-    if (models.find(mgname) != models.end()) {
+    if (isGroup(mgname)) {
         if (ask && !alias) {
             if (auto* ui = GetUICallbacks()) {
                 if (ui->PromptYesNo("Model contains Model Group(s) that Already Exist.\n Would you Like to Add this Model to the Existing Groups?",

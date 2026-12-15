@@ -599,3 +599,27 @@ TEST_CASE("A group naming the imported model finds it, not an associated model t
     CHECK(m->GetName() != "Arch 2");
     CHECK(Members(show.AllModels, "G") == std::vector<std::string>{ m->GetName() });
 }
+
+TEST_CASE("A file's group never merges into a model of the same name", "[import][names]") {
+    ShowWithUi show;
+    show.Existing(R"(<model name="Arches" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>)");
+    SECTION("under the cleaned name") {
+        show.AllModels.ClearImportRecord();
+        show.Import(R"(<custommodel name="NewArch" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+            <modelGroup name="Arches:" models="EXPORTEDMODEL" layout="minimalGrid" GridSize="400"/>
+        </custommodel>)");
+        CHECK(show.ui.prompts == 0);
+        CHECK(Has(ChangesSeen(show.AllModels), "Group:Arches:>Arches-2"));
+        CHECK(Members(show.AllModels, "Arches-2") == std::vector<std::string>{ "NewArch" });
+    }
+    SECTION("under the file's own name") {
+        show.Import(R"(<custommodel name="NewArch" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+            <modelGroup name="Arches" models="EXPORTEDMODEL" layout="minimalGrid" GridSize="400"/>
+        </custommodel>)");
+        CHECK(show.ui.prompts == 0);
+        CHECK(Members(show.AllModels, "Arches_1") == std::vector<std::string>{ "NewArch" });
+    }
+    Model* arches = show.AllModels.GetModel("Arches");
+    REQUIRE(arches != nullptr);
+    CHECK(arches->GetDisplayAs() != DisplayAsType::ModelGroup);
+}
