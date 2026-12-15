@@ -600,8 +600,13 @@ int CustomModel::GetCustomMaxChannel() const
 // One-based first node of each string: its Start Node, or an even split of the highest node number
 std::vector<int> CustomModel::GetStringStartNodes() const
 {
+    return GetStringStartNodes(GetCustomMaxChannel());
+}
+
+std::vector<int> CustomModel::GetStringStartNodes(int maxNode) const
+{
     int strings = std::max(_strings, 1);
-    int maxval = std::max(GetCustomMaxChannel(), 1);
+    int maxval = std::max(maxNode, 1);
     int cpn = std::max((int)GetNodeChannelCount(StringType), 1);
     int chansPerString = maxval * cpn / strings;
     std::vector<int> starts(strings);
@@ -740,10 +745,11 @@ void CustomModel::InitCustomMatrix() {
 
     // With individual start channels a string can sit anywhere (even on another controller),
     // so each node is placed from its own string's start channel
+    _stringStartNodes = GetStringStartNodes(maxval);
     std::vector<int> stringStartNodes;
     std::vector<int> stringFirstNodes;
     if (_hasIndivChans && _strings > 1 && (int)stringStartChan.size() >= _strings) {
-        stringStartNodes = GetStringStartNodes();
+        stringStartNodes = _stringStartNodes;
         for (int i = 0; i < (int)stringStartNodes.size(); i++) {
             stringFirstNodes.push_back(StringFirstNode(stringStartNodes, i));
         }
@@ -830,13 +836,12 @@ int CustomModel::GetCustomNodeStringNumber(int node) const
         return 1;
     }
 
-    // Called per node when highlighting a string, so skip GetStringStartNodes' scan of the grid
-    std::vector<int> starts;
-    for (int i = 0; i < _strings; i++) {
-        int startNode = (_hasIndivNodes && i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
-        starts.push_back(startNode > 0 ? startNode : ComputeStringStartNode(i));
+    // Called per node when highlighting a string, so use the start nodes the nodes were placed with
+    // rather than scanning the grid again
+    if ((int)_stringStartNodes.size() == _strings) {
+        return StringOwningNode(_stringStartNodes, node) + 1;
     }
-    return StringOwningNode(starts, node) + 1;
+    return StringOwningNode(GetStringStartNodes(), node) + 1;
 }
 
 std::string CustomModel::GetNodeName(size_t x, bool def) const {

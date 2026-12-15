@@ -117,6 +117,7 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
     private:
         [[nodiscard]] int GetCustomMaxChannel() const;
         [[nodiscard]] std::vector<int> GetStringStartNodes() const;
+        [[nodiscard]] std::vector<int> GetStringStartNodes(int maxNode) const;
         void InitCustomMatrix();
 
         long _customWidth = 1;
@@ -130,4 +131,5 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         int _strings = 1;
         long _lightness = 0;
         std::vector<std::vector<std::vector<int>>> _locations;
+        std::vector<int> _stringStartNodes; // as the nodes were last placed
 };

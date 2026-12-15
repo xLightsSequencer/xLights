@@ -481,6 +481,9 @@ TEST_CASE("Custom strings with tied start nodes", "[models][indivstart][custom]"
         CHECK(m->NodesPerString(1) == 0);
         CHECK(m->NodesPerString(2) == 1);
         CHECK(m->GetNode(9)->ActChan == 2000);
+        CHECK(m->GetNodePhysicalStringIndex(8) == 0);
+        CHECK(m->GetNodePhysicalStringIndex(9) == 2);
+        CHECK(dynamic_cast<CustomModel*>(m)->GetCustomNodeStringNumber(10) == 3);
     }
 }
 
@@ -500,6 +503,29 @@ TEST_CASE("Custom string lengths count unused node numbers", "[models][indivstar
         CHECK(m->NodesPerString() == 8);
         CHECK(m->NodesPerString(0) == 4);
         CHECK(m->NodesPerString(1) == 4);
+    }
+}
+
+TEST_CASE("Custom string highlighting matches where the nodes are placed", "[models][indivstart][custom]") {
+    ShowFixture f;
+    // nodes 1,2,4,5,6,8; loading stores start nodes 1 and 4
+    const std::string gaps = R"(DisplayAs="Custom" StartChannel="1" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8," CustomStrings="2")";
+
+    SECTION("a string added without a start node splits the highest node number") {
+        auto* m = dynamic_cast<CustomModel*>(f.Add("<model name=\"C\" " + gaps + R"( Advanced="1" String1="1" String2="1001"/>)"));
+        REQUIRE(m != nullptr);
+        CHECK(m->GetCustomNodeStringNumber(5) == 2);
+        // the third string starts at node 6, two thirds of the way to node 8
+        m->SetNumStrings(3);
+        CHECK(m->GetCustomNodeStringNumber(5) == 2);
+        CHECK(m->GetCustomNodeStringNumber(6) == 3);
+        m->Setup();
+        REQUIRE(m->GetNodeNumber((size_t)3) == 5);
+        CHECK(m->GetNode(3)->ActChan == 1003);
+        CHECK(m->GetNodePhysicalStringIndex(3) == 1);
+        CHECK(m->GetNode(4)->ActChan == 1006);
+        CHECK(m->GetNodePhysicalStringIndex(4) == 2);
+        CHECK(m->GetCustomNodeStringNumber(5) == 2);
     }
 }
 
