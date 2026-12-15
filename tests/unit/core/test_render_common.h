@@ -38,6 +38,7 @@ struct ShowSpec {
     std::vector<std::string> modelElements = { "M" };
     std::string extraElementEffects;
     std::vector<std::string> disabledElements;
+    bool modelBlending = true;
 };
 
 inline std::string XmlEscape(const std::string& s) {
@@ -70,7 +71,7 @@ inline std::string BuildXsq(const ShowSpec& s) {
         v.push_back(x);
         return (int)v.size() - 1;
     };
-    std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsequence BaseChannel=\"0\" ChanCtrlBasic=\"0\" ChanCtrlColor=\"0\" FixedPointTiming=\"1\" ModelBlending=\"true\">"
+    std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsequence BaseChannel=\"0\" ChanCtrlBasic=\"0\" ChanCtrlColor=\"0\" FixedPointTiming=\"1\" ModelBlending=\"" + std::string(s.modelBlending ? "true" : "false") + "\">"
                       "<head><version>2024.01</version><mediaFile></mediaFile><sequenceTiming>" + std::to_string(s.frameMs) + " ms</sequenceTiming><sequenceType>Animation</sequenceType><sequenceDuration>" + Seconds(s.durationMs) + "</sequenceDuration></head>";
     out += "<DisplayElements>";
     for (const auto& m : s.modelElements) {

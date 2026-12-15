@@ -4692,6 +4692,15 @@ class SequencerViewModel {
     /// all like this"). Keys apply through the same
     /// `bulkKeyAppliesTo` filter so E_ keys don't leak across effect
     /// types. One compound undo step.
+    /// Mutually exclusive source keys (each listed both ways): the desktop panels and
+    /// the custom source rows store only one of each pair.
+    static let exclusiveSourceKeyPairs: [(String, String)] = [
+        ("E_CHOICE_State_State", "E_CHOICE_State_TimingTrack"),
+        ("E_CHOICE_State_TimingTrack", "E_CHOICE_State_State"),
+        ("E_CHOICE_Faces_Phoneme", "E_CHOICE_Faces_TimingTrack"),
+        ("E_CHOICE_Faces_TimingTrack", "E_CHOICE_Faces_Phoneme"),
+    ]
+
     func updateAllLikeAnchor() {
         guard let anchor = selectedEffect,
               selectedEffects.count > 1 else { return }
@@ -4735,6 +4744,25 @@ class SequencerViewModel {
                     prevValues.append(Prev(rowIndex: sel.rowIndex,
                                             effectIndex: sel.effectIndex,
                                             key: key, value: prev))
+                    anyChange = true
+                }
+            }
+            // State / Faces store exactly one of a pair of source keys. Copying the
+            // anchor's key onto a target in the other mode would leave both, and the
+            // non-timing key wins at render time while the panel shows the timing one.
+            for (key, partner) in Self.exclusiveSourceKeyPairs {
+                guard let anchorValue = settings[key], !anchorValue.isEmpty,
+                      (settings[partner] ?? "").isEmpty,
+                      bulkKeyAppliesTo(partner, target: sel, anchorName: anchor.name) else { continue }
+                let prev = document.effectSettingValue(forKey: partner,
+                                                        inRow: Int32(sel.rowIndex),
+                                                        at: Int32(sel.effectIndex))
+                if document.removeEffectSetting(forKey: partner,
+                                                 inRow: Int32(sel.rowIndex),
+                                                 at: Int32(sel.effectIndex)) {
+                    prevValues.append(Prev(rowIndex: sel.rowIndex,
+                                            effectIndex: sel.effectIndex,
+                                            key: partner, value: prev))
                     anyChange = true
                 }
             }
@@ -4833,13 +4861,22 @@ class SequencerViewModel {
                                                     inRow: Int32(r),
                                                     at: Int32(i))
             if curr == v { continue }
-            if document.setEffectSettingValue(v, forKey: k,
-                                               inRow: Int32(r), at: Int32(i)) {
+            // Redo of a source-key removal: remove again rather than storing "k=".
+            let isExclusiveRemoval = v.isEmpty && Self.exclusiveSourceKeyPairs.contains { $0.0 == k }
+            let applied = isExclusiveRemoval
+                ? document.removeEffectSetting(forKey: k, inRow: Int32(r), at: Int32(i))
+                : document.setEffectSettingValue(v, forKey: k,
+                                                 inRow: Int32(r), at: Int32(i))
+            if applied {
                 forwardValues.append(Curr(rowIndex: r, effectIndex: i,
                                            key: k, value: curr))
                 if selectedEffect?.rowIndex == r
                     && selectedEffect?.effectIndex == i {
-                    selectedEffectSettings[k] = v
+                    if isExclusiveRemoval {
+                        selectedEffectSettings.removeValue(forKey: k)
+                    } else {
+                        selectedEffectSettings[k] = v
+                    }
                 }
                 renderEffectAndTrack(rowIndex: r, effectIndex: i)
             }

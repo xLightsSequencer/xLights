@@ -8,6 +8,8 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 #include <algorithm>
+#include <utility>
+#include <vector>
 #include <array>
 #include <cstring>
 #include <functional>
@@ -363,11 +365,37 @@ void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
         ToChannelValues(pixelBuffer, validLayers, saveLayer, start, end);
     }
 
+    // A layer driving only the output or only the lights of channel nodes
+    // leaves the other channels as the layers below made them: those are
+    // saved before the layer is blended in and put back after.
+    const auto& channelIdx = pixelBuffer->layers[saveLayer]->buffer.channelNodeIndices;
+    const auto& channelNodes = pixelBuffer->layers[saveLayer]->buffer.Nodes;
+    std::vector<std::pair<uint32_t, uint32_t>> kept;
+    auto keepOthers = [&](int filter) {
+        kept.clear();
+        for (auto it = std::lower_bound(channelIdx.begin(), channelIdx.end(), (uint32_t)start); it != channelIdx.end() && (int)*it < end; ++it) {
+            const auto* node = static_cast<const DmxChannelNode*>(channelNodes[*it].get());
+            if (node->IsLight() != (filter == 2)) {
+                kept.emplace_back(*it, tmpBufferBlend[*it]);
+            }
+        }
+    };
+
     // now all the pixels are loaded and adjusted, now start the blending
     bool first = true;
     for (int l = validLayers.size() - 1; l >= 0; --l) {
         if (validLayers[l]) {
             auto layer = pixelBuffer->layers[l];
+            const int filter = pixelBuffer->channelFilter ? layer->dmxChannels : 0;
+            if (filter != 0) {
+                keepOthers(filter);
+                if (first) {
+                    // Nothing below: the other channels are off.
+                    for (auto& k : kept) {
+                        k.second = 0;
+                    }
+                }
+            }
             std::vector<uint32_t> &tmpBufferLayer = layer->buffer.blendBuffer;
             uint32_t * src = (uint32_t *)&tmpBufferLayer[0];
 
@@ -417,6 +445,11 @@ void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
                 }
                 data.mixTypeData = f->mixTypeData;
                 f->function(data, tmpBufferBlend, src, &layer->buffer.indexVector[0]);
+            }
+            if (filter != 0) {
+                for (const auto& [x, v] : kept) {
+                    tmpBufferBlend[x] = v;
+                }
             }
         }
     }

@@ -1238,12 +1238,13 @@ public:
             for (const auto& i : rng) {
                 if (i.end > maxEnd) maxEnd = i.end;
             }
-            rangeRestriction.resize(maxEnd + 1);
+            std::vector<bool> bits(maxEnd + 1);
             for (const auto& i : rng) {
                 for (unsigned int s = i.start; s <= i.end; s++) {
-                    rangeRestriction[s] = true;
+                    bits[s] = true;
                 }
             }
+            rangeRestriction = ChannelRestriction(std::move(bits));
         }
     }
 
@@ -3696,7 +3697,7 @@ private:
     RenderEngine *_engine;
     SequenceData *seqData;
     SequenceElements *_seqElements;
-    std::vector<bool> rangeRestriction;
+    ChannelRestriction rangeRestriction;
     bool supportsModelBlending;
 
     //stuff for handling the status;

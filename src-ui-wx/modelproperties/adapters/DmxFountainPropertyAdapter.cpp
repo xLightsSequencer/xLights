@@ -11,6 +11,8 @@
 #include <wx/propgrid/propgrid.h>
 #include <wx/propgrid/advprops.h>
 
+#include <cmath>
+
 #include "DmxFountainPropertyAdapter.h"
 #include "models/DMX/DmxFountain.h"
 
@@ -36,7 +38,32 @@ void DmxFountainPropertyAdapter::AddLookProperties(wxPropertyGridInterface* grid
     p->SetHelpString("Spray: a jet of separate drops. Laminar: one smooth, unbroken rod of water, like leaping-jet nozzles.");
     p = grid->Append(new wxBoolProperty("Splash", "FountainSplash", _fountain.HasSplash()));
     p->SetEditor("CheckBox");
-    p->SetHelpString("Water landing back at the nozzles' height splashes up and spreads in rings of foam. Turn off when the water lands somewhere else.");
+    p->SetHelpString("Water landing back at the nozzles' height splashes up and spreads in rings of foam, and water falling onto a rising jet bursts into spray. "
+                     "Turn off when the water lands somewhere else.");
+    if (_fountain.GetArrangement() == DmxEmitter::Arrangement::RingCenter && _fountain.GetNumHeads() > 1) {
+        p = grid->Append(new wxFloatProperty("Center Max Height (m)", "FountainCenterHeight", _fountain.GetCenterMaxHeight()));
+        p->SetAttribute("Min", 0.0);
+        p->SetAttribute("Max", 200.0);
+        p->SetAttribute("Precision", 1);
+        p->SetAttribute("Step", 0.5);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Full height of the middle nozzle. 0 uses Max Height.");
+    }
+    p = grid->Append(new wxUIntProperty("Pump Fall (ms)", "FountainFallResponse", _fountain.GetFallResponseMs()));
+    p->SetAttribute("Min", 0);
+    p->SetAttribute("Max", 30000);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Time for a pump to drop from Max Height to off. 0: at once, as water leaving a slowing pump does. Pump Response is the time to rise.");
+    p = grid->Append(new wxUIntProperty("Instant Rise (%)", "FountainInstantRise", (long)std::lround(_fountain.GetInstantRise() * 100.0f)));
+    p->SetAttribute("Min", 0);
+    p->SetAttribute("Max", 100);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Share of Max Height a jet reaches the moment its pump speeds up, before the rest of the rise. Small pumps jump most of the way at once.");
+    p = grid->Append(new wxUIntProperty("Pump Delay (ms)", "FountainPumpDelay", _fountain.GetPumpDelayMs()));
+    p->SetAttribute("Min", 0);
+    p->SetAttribute("Max", 5000);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("Time from a new value to water leaving the nozzle at the new speed.");
 }
 
 void DmxFountainPropertyAdapter::AddCheckProperties(wxPropertyGridInterface* grid) {
@@ -76,6 +103,22 @@ int DmxFountainPropertyAdapter::OnTypePropertyChange(wxPropertyGridInterface* gr
     } else if (name == "FountainSplash") {
         _fountain.SetSplash(event.GetPropertyValue().GetBool());
         LookChanged("DmxFountainPropertyAdapter::FountainSplash");
+        return 0;
+    } else if (name == "FountainCenterHeight") {
+        _fountain.SetCenterMaxHeight((float)event.GetPropertyValue().GetDouble());
+        LookChanged("DmxFountainPropertyAdapter::FountainCenterHeight");
+        return 0;
+    } else if (name == "FountainFallResponse") {
+        _fountain.SetFallResponseMs((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxFountainPropertyAdapter::FountainFallResponse");
+        return 0;
+    } else if (name == "FountainInstantRise") {
+        _fountain.SetInstantRise((float)event.GetPropertyValue().GetLong() / 100.0f);
+        LookChanged("DmxFountainPropertyAdapter::FountainInstantRise");
+        return 0;
+    } else if (name == "FountainPumpDelay") {
+        _fountain.SetPumpDelayMs((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxFountainPropertyAdapter::FountainPumpDelay");
         return 0;
     } else if (name == "FountainColor") {
         _fountain.SetColorMode(static_cast<DmxFountain::ColorMode>(event.GetPropertyValue().GetLong()));

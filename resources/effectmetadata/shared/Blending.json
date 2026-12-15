@@ -141,6 +141,20 @@
             ]
         },
         {
+            "id": "DMXChannels",
+            "label": "DMX Channels",
+            "type": "enum",
+            "controlType": "choice",
+            "options": [
+                "All",
+                "Output Only",
+                "Lights Only"
+            ],
+            "default": "All",
+            "suppressIfDefault": true,
+            "description": "For fountains, flame, spark, CO2, smoke, snow and bubble machines, light bars and servos: which of their channels this layer drives. Output Only: everything but the lights (height, fire, valve, aim). Lights Only: the light colours. The other channels are left as the layers below make them. Pixel models ignore it."
+        },
+        {
             "id": "In_Transition_Header",
             "label": "",
             "type": "string",

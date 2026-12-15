@@ -99,6 +99,17 @@ wxWindow* FacesPanel::BuildMouthMovements(wxWindow* parentWin, wxSizer* sizer) {
         UpdateMouthMovementEnable();
         e.Skip();
     });
+    // Right-click "Bulk Edit" on a radio switches all selected Faces effects to that source.
+    _radioPhoneme->Bind(wxEVT_RIGHT_DOWN, [this](wxMouseEvent&) {
+        ShowExclusiveSourceBulkEditMenu(this, _radioPhoneme, _phonemeChoice, "Faces",
+                                        "E_CHOICE_Faces_Phoneme", "E_CHOICE_Faces_TimingTrack",
+                                        [this]() { UpdateMouthMovementEnable(); });
+    });
+    _radioTiming->Bind(wxEVT_RIGHT_DOWN, [this](wxMouseEvent&) {
+        ShowExclusiveSourceBulkEditMenu(this, _radioTiming, _timingTrackChoice, "Faces",
+                                        "E_CHOICE_Faces_TimingTrack", "E_CHOICE_Faces_Phoneme",
+                                        [this]() { UpdateMouthMovementEnable(); });
+    });
 
     return _phonemeChoice;
 }
@@ -161,6 +172,21 @@ void FacesPanel::SetDefaultParameters() {
     }
     if (_transparentBlackCheck) _transparentBlackCheck->SetValue(false);
     UpdateMouthMovementEnable();
+}
+
+// Same exclusive pair as the State panel: only one of Phoneme / TimingTrack is stored.
+// Leaving both would make the phoneme win the mouth shape while "suppress when not
+// singing" still follows the timing track.
+bool FacesPanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* /*vc*/, const std::string& /*vcid*/) {
+    if (rawId == "ID_CHOICE_Faces_Phoneme") {
+        BulkEditSetExclusiveSetting("Faces", "E_CHOICE_Faces_Phoneme", value, "E_CHOICE_Faces_TimingTrack");
+        return true;
+    }
+    if (rawId == "ID_CHOICE_Faces_TimingTrack") {
+        BulkEditSetExclusiveSetting("Faces", "E_CHOICE_Faces_TimingTrack", value, "E_CHOICE_Faces_Phoneme");
+        return true;
+    }
+    return false;
 }
 
 void FacesPanel::PopulateLyricTimingTracks() {
