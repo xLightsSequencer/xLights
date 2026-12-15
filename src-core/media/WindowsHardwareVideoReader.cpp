@@ -737,8 +737,6 @@ void WindowsHardwareVideoReader::HandleReadTimeout(uint32_t timestampMS)
     AbandonReader();
 }
 
-// Give up the Media Foundation objects while a read is still in flight; see
-// AbandonReaderObjects. The reader serves nothing more.
 void WindowsHardwareVideoReader::AbandonReader()
 {
     AbandonReaderObjects(_reader, _callback, _deviceManager, _device, _reservedDecoder);
@@ -1173,7 +1171,7 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
     // MF_E_INVALIDREQUEST. A seek straight after a read lands in that gap, so
     // wait it out rather than fail the seek. The gap is microseconds to a
     // millisecond or two; a source that still refuses after SEEK_RETIRE_WAIT_MS
-    // refuses for some other reason, and fails the seek as it always did.
+    // refuses for some other reason, and the seek fails.
     if (hr == MF_E_INVALIDREQUEST) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(SEEK_RETIRE_WAIT_MS);
         int retries = 0;
@@ -1455,9 +1453,8 @@ bool WindowsHardwareVideoReader::BltFromSample(IMFSample* sample)
     return BltToStaging(sample, true) && ReadStaging();
 }
 
-// Queue the conversion of the sample's surface into _staging. Returns without
-// waiting for the GPU. ReadAhead passes logFailure false: a sample it cannot
-// prepare is converted again by the request that consumes it, which logs.
+// ReadAhead passes logFailure false: a sample it cannot prepare is converted
+// again by the request that consumes it, which logs.
 bool WindowsHardwareVideoReader::BltToStaging(IMFSample* sample, bool logFailure)
 {
     IMFMediaBuffer* buf = nullptr;
@@ -1522,8 +1519,6 @@ bool WindowsHardwareVideoReader::BltToStaging(IMFSample* sample, bool logFailure
     return ok;
 }
 
-// Read the converted frame out of _staging into _frame, waiting for the GPU if
-// it has not finished.
 bool WindowsHardwareVideoReader::ReadStaging()
 {
     D3D11_MAPPED_SUBRESOURCE map = {};
