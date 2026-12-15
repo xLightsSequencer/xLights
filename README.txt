@@ -57,13 +57,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Exported model GIFs and automation GIF clips could carry stray colors from
                                  leftover memory in frames with few colors, and the same export could
                                  differ from run to run
-    -bug (ryanbuzzanca)          Importing an .xmodel let model, submodel, face, state and group names keep
-                                 characters names can't have (/ , : @ ...), so a model named "a/b" lost its
-                                 submodels in groups. The import now removes them, keeps the file's groups,
-                                 start channels and links between its models pointing at the renamed items,
-                                 and lists what it changed. A file group with the name of a model (not a
-                                 group) in the show is now added as a new group instead of being dropped
-                                 after the merge question (#7398)
+    -bug (ryanbuzzanca)          Importing an .xmodel now removes characters names can't have (/ , : @ ...) from model,
+                                 submodel, face, state and group names, keeps the file's groups and links pointing at
+                                 them, lists what changed, and no longer drops a file group named like a show model (#7398)
     -enh (dkulp)                 DMX moving heads: zoom, iris, focus and frost channels and shutter ranges
                                  (closed, open, strobe, pulse, random). The preview draws a round beam
                                  that zooms, softens and strobes, the Moving Head effect has a Beam tab to
