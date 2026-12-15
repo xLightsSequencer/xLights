@@ -965,7 +965,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
     }
 
     // create new groups
-    // nor one this import gave a model that isn't in the show yet
+    // A new group can't take a name this import gave a model that isn't in the show yet.
     auto groupNameTaken = [this](const std::string& name) { return models.find(name) != models.end() || IsNameGivenByImport(name); };
     const std::string newName = CleanImportedName("Group", fileGroupName, false, groupNameTaken);
     std::string nn = newName;
@@ -1812,9 +1812,8 @@ std::string ModelManager::GenerateModelName(const std::string& candidateName,
 std::string ModelManager::CleanImportedName(const std::string& kind, const std::string& name, bool allowAt,
                                             const std::function<bool(const std::string&)>& taken) const
 {
-    // Surrounding spaces were already trimmed quietly before this (#6547);
-    // only removed characters, or a name that was never there, are worth
-    // telling the user about.
+    // Surrounding spaces are trimmed quietly; only removed characters, or a
+    // name that was never there, are worth telling the user about.
     const std::string trimmed = Trim(name);
     std::string clean = Model::SafeModelName(trimmed, allowAt);
     if (clean == trimmed && !clean.empty()) {

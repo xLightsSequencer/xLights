@@ -3037,7 +3037,6 @@ public:
     // anchor; here the primary is the anchor since we already pinned
     // it to the touch point above. The primary occupies index 0;
     // siblings follow it in document order.
-    // The name each model of the file was given, by its name in the file.
     std::map<std::string, std::string> renames;
     if (std::string_view(root.name()) == "models") {
         pugi::xml_node primaryNode = root.first_child();
@@ -3095,8 +3094,6 @@ public:
             rctx->MarkLayoutModelDirty(to);
         }
     }
-    // Start channels, motion parents, shadow models and the members of the
-    // groups the import made follow the names the models were given.
     for (const auto& changed : rctx->GetModelManager().RemapImportedReferences(renames)) {
         rctx->MarkLayoutModelDirty(changed);
     }
