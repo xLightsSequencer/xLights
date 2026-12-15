@@ -2784,6 +2784,31 @@ static bool LoadGdtfDescriptionXml(NSString* path, pugi::xml_document& outDoc) {
     return ok;
 }
 
+// The wheel images (gobos...) under wheels/ in a GDTF archive, by file name.
+static std::map<std::string, std::vector<uint8_t>> LoadGdtfWheelFiles(NSString* path) {
+    std::map<std::string, std::vector<uint8_t>> files;
+    unzFile uf = unzOpen([path UTF8String]);
+    if (!uf) return files;
+    for (int rc = unzGoToFirstFile(uf); rc == UNZ_OK; rc = unzGoToNextFile(uf)) {
+        char name[512] = {};
+        unz_file_info info;
+        if (unzGetCurrentFileInfo(uf, &info, name, sizeof(name) - 1, nullptr, 0, nullptr, 0) != UNZ_OK) continue;
+        std::string entry(name);
+        if (entry.rfind("wheels/", 0) != 0 || entry.size() <= 7 || entry.back() == '/') continue;
+        if (unzOpenCurrentFile(uf) != UNZ_OK) continue;
+        std::vector<uint8_t> bytes;
+        std::vector<char> chunk(64 * 1024);
+        int n;
+        while ((n = unzReadCurrentFile(uf, chunk.data(), (unsigned)chunk.size())) > 0) {
+            bytes.insert(bytes.end(), chunk.data(), chunk.data() + n);
+        }
+        unzCloseCurrentFile(uf);
+        files[entry.substr(7)] = std::move(bytes);
+    }
+    unzClose(uf);
+    return files;
+}
+
 // Enumerate the DMX mode names declared in a GDTF description.xml.
 // Mirrors the mode-walk in ParseGdtfDescriptionXml so the iPad can
 // present a mode picker before placement. Returns sorted names.
@@ -2899,6 +2924,8 @@ public:
                                                    gdtfCb, cancelled, gdtfData) || cancelled) {
             return nil;
         }
+        // gobo images go to the show folder so the model can point at them
+        XmlSerialize::ExtractGdtfWheelMedia(gdtfData, LoadGdtfWheelFiles(path), rctx->GetShowDirectory());
         // CreateDmxModelFromGdtfData consumes (deletes) its baseline
         // and returns a fresh DMX model; it requires a non-null one.
         Model* baseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");

@@ -36,11 +36,6 @@
             "type": "array",
             "items": { "type": "string" },
             "description": "Notes for automation clients writing this effect's settings (served by describeEffect). Not used by the panels; 'notes' stays for panel developers."
-        },
-        "rawDivisorSliders": {
-            "type": "boolean",
-            "default": false,
-            "description": "The effect's panel saves every slider with a divisor as the raw slider integer (as settingPrefix 'SLIDER' would), e.g. Moving Head's hand-written desktop panel. Read only by describeEffect; the panels ignore it."
         }
     },
     "definitions": {
@@ -152,7 +147,7 @@
                 },
                 "dynamicOptions": {
                     "type": "string",
-                    "description": "Source for dynamically populated options (e.g. 'faces', 'states', 'timingTracks', 'lyricTimingTracks', 'audioTracks')"
+                    "description": "Source for dynamically populated options (e.g. 'faces', 'states', 'timingTracks', 'lyricTimingTracks', 'audioTracks', 'goboSlots1'/'goboSlots2' for the moving head gobo wheels, 'prismSlots' for its prism)"
                 },
                 "dynamicLabel": {
                     "type": "object",

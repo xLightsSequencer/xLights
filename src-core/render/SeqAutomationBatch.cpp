@@ -42,6 +42,7 @@ struct Parsed {
     std::string ref;     // add: name to define; other ops: name of the effect to act on
     std::optional<SeqObjectId> uid;
     Element* row = nullptr;
+    int node = -1; // >= 0: `row` is a strand and this is its node row
     bool hasLayer = false;
     bool autoLayer = false;
     int layer = 0;
@@ -79,6 +80,33 @@ struct Batch {
     void Forget() { cache.clear(); }
 };
 
+// Where an effect goes: a row, or one node row of a strand (which has just
+// its one layer, and no layers to add or remove).
+struct Target {
+    Element* row = nullptr;
+    int node = -1;
+    bool IsNode() const { return node >= 0; }
+    int LayerCount() const {
+        if (IsNode()) return 1;
+        return (int)row->GetEffectLayerCount();
+    }
+    EffectLayer* LayerAt(int i) const {
+        if (IsNode()) {
+            auto* strand = dynamic_cast<StrandElement*>(row);
+            return i == 0 && strand != nullptr ? strand->GetNodeLayer(node) : nullptr;
+        }
+        return row->GetEffectLayer(i);
+    }
+    std::string Name() const {
+        if (IsNode()) {
+            if (const auto* strand = dynamic_cast<const StrandElement*>(row)) return NodeRowName(strand, node);
+        }
+        return row->GetFullName();
+    }
+};
+
+Target TargetOf(const EffectRef& r) { return { r.row, r.node }; }
+
 bool IsFixedTimingRow(const Element* row) {
     const auto* te = dynamic_cast<const TimingElement*>(row);
     return te != nullptr && te->IsFixedTiming();
@@ -101,7 +129,7 @@ nlohmann::json ResultFor(const char* op, Effect* e) {
     nlohmann::json j = nlohmann::json::object();
     j["op"] = op;
     j["uid"] = UidString(e->GetUid());
-    j["row"] = ref.row != nullptr ? ref.row->GetFullName() : std::string();
+    j["row"] = RowNameOf(ref);
     j["layer"] = ref.layerIndex;
     j["name"] = e->GetEffectName();
     j["start"] = e->GetStartTimeMS();
@@ -221,7 +249,7 @@ private:
     static std::string Describe(const Effect* e) {
         EffectRef r = LocOf(const_cast<Effect*>(e));
         return "effect " + UidString(e->GetUid()) + " (" + e->GetEffectName() + " " + std::to_string(e->GetStartTimeMS()) + "-" +
-               std::to_string(e->GetEndTimeMS()) + " on " + (r.row != nullptr ? r.row->GetFullName() : std::string()) + " layer " +
+               std::to_string(e->GetEndTimeMS()) + " on " + RowNameOf(r) + " layer " +
                std::to_string(r.layerIndex) + ")";
     }
 
@@ -233,30 +261,39 @@ private:
 
     // Finds (or creates) the layer for [s, e) and settles overlaps.
     // `self` is an effect being moved that must not count as an overlap.
-    Placement Place(Element* row, bool autoLayer, int layerIdx, int s, int e, Effect* self, const std::string& overlap) {
+    Placement Place(const Target& t, bool autoLayer, int layerIdx, int s, int e, Effect* self, const std::string& overlap) {
         Placement out;
-        const int count = (int)row->GetEffectLayerCount();
+        Element* row = t.row;
+        const int count = t.LayerCount();
         if (autoLayer) {
             for (int l = 0; l < count; ++l) {
-                EffectLayer* layer = row->GetEffectLayer(l);
+                EffectLayer* layer = t.LayerAt(l);
                 if (layer != nullptr && Overlapping(layer, s, e, self) == nullptr) {
                     out.layer = layer;
                     return out;
                 }
             }
+            if (t.IsNode()) {
+                out.err = OpError{ 409, "'" + t.Name() + "' is a node row, which has one layer, and it is already occupied there." };
+                return out;
+            }
             out.layer = _b.exec.InsertLayer(row, count);
             if (out.layer == nullptr) out.err = OpError{ 409, "Could not add a layer to '" + row->GetFullName() + "'." };
             return out;
         }
-        while ((int)row->GetEffectLayerCount() <= layerIdx) {
-            if (_b.exec.InsertLayer(row, (int)row->GetEffectLayerCount()) == nullptr) {
+        if (t.IsNode() && layerIdx != 0) {
+            out.err = OpError{ 400, "'" + t.Name() + "' is a node row; it has only layer 0." };
+            return out;
+        }
+        while (t.LayerCount() <= layerIdx) {
+            if (_b.exec.InsertLayer(row, t.LayerCount()) == nullptr) {
                 out.err = OpError{ 409, "Could not add a layer to '" + row->GetFullName() + "'." };
                 return out;
             }
         }
-        EffectLayer* layer = row->GetEffectLayer(layerIdx);
+        EffectLayer* layer = t.LayerAt(layerIdx);
         if (layer == nullptr) {
-            out.err = OpError{ 404, "Layer " + std::to_string(layerIdx) + " does not exist on '" + row->GetFullName() + "'." };
+            out.err = OpError{ 404, "Layer " + std::to_string(layerIdx) + " does not exist on '" + t.Name() + "'." };
             return out;
         }
         out.layer = layer;
@@ -309,8 +346,9 @@ private:
     // An op that fails (or is skipped) after Place added layers to the end of
     // `row` takes the empty ones away again, so a non-atomic batch doesn't
     // leave them behind.
-    void DropAddedLayers(Element* row, int before) {
-        while ((int)row->GetEffectLayerCount() > before) {
+    void DropAddedLayers(const Target& t, int before) {
+        Element* row = t.row;
+        while (!t.IsNode() && (int)row->GetEffectLayerCount() > before) {
             const int last = (int)row->GetEffectLayerCount() - 1;
             EffectLayer* layer = row->GetEffectLayer(last);
             if (layer == nullptr || layer->GetEffectCount() != 0 || !_b.exec.RemoveLayer(row, last)) break;
@@ -323,20 +361,21 @@ private:
     std::optional<OpError> Add(const Parsed& p, nlohmann::json& res) {
         const int s = (int)*p.start;
         const int e = (int)*p.end;
-        const int layersBefore = (int)p.row->GetEffectLayerCount();
-        Placement pl = Place(p.row, p.autoLayer, p.layer, s, e, nullptr, OverlapOf(p));
+        const Target target{ p.row, p.node };
+        const int layersBefore = target.LayerCount();
+        Placement pl = Place(target, p.autoLayer, p.layer, s, e, nullptr, OverlapOf(p));
         if (pl.err) {
-            DropAddedLayers(p.row, layersBefore);
+            DropAddedLayers(target, layersBefore);
             return pl.err;
         }
         if (pl.skipped) {
-            DropAddedLayers(p.row, layersBefore);
+            DropAddedLayers(target, layersBefore);
             res = { { "op", "add" }, { "skipped", "overlap" } };
             return std::nullopt;
         }
         Effect* eff = _b.exec.AddEffect(pl.layer, p.name, p.settingsNative, p.paletteNative, s, e, 0, false);
         if (eff == nullptr) {
-            DropAddedLayers(p.row, layersBefore);
+            DropAddedLayers(target, layersBefore);
             return OpError{ 409, "The effect could not be added (overlap, bad times or unknown effect type)." };
         }
         _b.cache[eff->GetUid()] = eff;
@@ -353,7 +392,7 @@ private:
         EffectLayer* layer = e->GetParentEffectLayer();
         const std::string overlap = OverlapOf(p);
         if (Overlapping(layer, ns, ne, e) != nullptr) {
-            Placement pl = Place(layer->GetParentElement(), false, LayerIndex(layer), ns, ne, e, overlap);
+            Placement pl = Place(TargetOf(LocOf(e)), false, LocOf(e).layerIndex, ns, ne, e, overlap);
             if (pl.err) return pl.err;
             if (pl.skipped) {
                 skipped = true;
@@ -409,11 +448,12 @@ private:
         const int ne = (int)neL;
         if (ne <= ns) return OpError{ 400, "'end' must be after 'start'." };
         Element* row = p.row != nullptr ? p.row : cur.row;
+        const Target target = p.row != nullptr ? Target{ p.row, p.node } : TargetOf(cur);
         // Also checked here for a move whose effect came from a ref.
         if ((row->GetType() == ElementType::ELEMENT_TYPE_TIMING) != (cur.row->GetType() == ElementType::ELEMENT_TYPE_TIMING)) {
             return OpError{ 400, "Effects cannot move between timing tracks and model rows." };
         }
-        const bool sameRow = row == cur.row;
+        const bool sameRow = row == cur.row && target.node == cur.node;
         const bool sameLayer = sameRow && (!p.hasLayer || (!p.autoLayer && p.layer == cur.layerIndex));
         const SeqObjectId oldUid = e->GetUid();
         if (sameLayer) {
@@ -428,14 +468,14 @@ private:
         }
         const bool autoLayer = p.hasLayer ? p.autoLayer : false;
         const int layerIdx = p.hasLayer ? p.layer : cur.layerIndex;
-        const int layersBefore = (int)row->GetEffectLayerCount();
-        Placement pl = Place(row, autoLayer, layerIdx, ns, ne, nullptr, OverlapOf(p));
+        const int layersBefore = target.LayerCount();
+        Placement pl = Place(target, autoLayer, layerIdx, ns, ne, nullptr, OverlapOf(p));
         if (pl.err) {
-            DropAddedLayers(row, layersBefore);
+            DropAddedLayers(target, layersBefore);
             return pl.err;
         }
         if (pl.skipped) {
-            DropAddedLayers(row, layersBefore);
+            DropAddedLayers(target, layersBefore);
             res = { { "op", "move" }, { "uid", UidString(oldUid) }, { "skipped", "overlap" } };
             return std::nullopt;
         }
@@ -445,12 +485,12 @@ private:
         const EffectState st = EffectState::Of(*e);
         Effect* created = _b.exec.AddEffect(pl.layer, st.name, st.settings, st.palette, ns, ne, 0, st.isProtected);
         if (created == nullptr) {
-            DropAddedLayers(row, layersBefore);
+            DropAddedLayers(target, layersBefore);
             return OpError{ 409, "The effect could not be re-created at its new position." };
         }
         if (!_b.exec.DeleteEffect(e)) {
             _b.exec.DeleteEffect(created);
-            DropAddedLayers(row, layersBefore);
+            DropAddedLayers(target, layersBefore);
             return OpError{ 409, "The original effect could not be removed." };
         }
         _b.cache.erase(oldUid);
@@ -550,6 +590,12 @@ SeqAutomationResult CmdEditEffects(ISeqAutomationHost& host, const nlohmann::jso
             const std::string rowName = StringOr(op, "row", "", e2);
             p.row = FindRow(host, rowName);
             if (rowName.empty()) return FailOp(i, p.type, { 400, "'row' is required." });
+            if (p.row == nullptr) {
+                if (NodeRow nr = FindNodeRow(host, rowName)) {
+                    p.row = nr.strand;
+                    p.node = nr.node;
+                }
+            }
             if (p.row == nullptr) return FailOp(i, p.type, { 404, "No row named '" + rowName + "'." });
             if (IsFixedTimingRow(p.row)) return FailOp(i, p.type, { 409, FixedTimingText(p.row) });
             p.name = StringOr(op, "name", "", e2);
@@ -598,6 +644,12 @@ SeqAutomationResult CmdEditEffects(ISeqAutomationHost& host, const nlohmann::jso
                 if (op.contains("row") && !op["row"].is_null()) {
                     const std::string rowName = StringOr(op, "row", "", e2);
                     p.row = FindRow(host, rowName);
+                    if (p.row == nullptr) {
+                        if (NodeRow nr = FindNodeRow(host, rowName)) {
+                            p.row = nr.strand;
+                            p.node = nr.node;
+                        }
+                    }
                     if (p.row == nullptr) return FailOp(i, p.type, { 404, "No row named '" + rowName + "'." });
                     if (IsFixedTimingRow(p.row)) return FailOp(i, p.type, { 409, FixedTimingText(p.row) });
                 }
@@ -609,7 +661,7 @@ SeqAutomationResult CmdEditEffects(ISeqAutomationHost& host, const nlohmann::jso
                     if (p.row != nullptr && (p.row->GetType() == ElementType::ELEMENT_TYPE_TIMING) != isTiming) {
                         return FailOp(i, p.type, { 400, "Effects cannot move between timing tracks and model rows." });
                     }
-                    const bool sameRow = p.row == nullptr || p.row == cur.row;
+                    const bool sameRow = p.row == nullptr || (p.row == cur.row && p.node == cur.node);
                     const bool sameLayer = sameRow && (!p.hasLayer || (!p.autoLayer && p.layer == cur.layerIndex));
                     if (collab && !sameLayer) {
                         return FailOp(i, p.type, { 409, "Moving an effect to another row or layer is not available while joined to a collaboration session; run it on the host." });

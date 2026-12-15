@@ -18,6 +18,9 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <cstdint>
+#include <utility>
+#include <vector>
 
 class Effect;
 class IRenderProgressSink;
@@ -48,6 +51,12 @@ public:
     // freeing the core) + slack for render-cache I/O.  Shared by the desktop
     // and iPad pool setup so the heuristic lives in one place.
     static size_t RecommendedPoolSize();
+
+    // Test hook: sets the render memory governor's soft limit in MB as
+    // XL_RENDER_MEM_LIMIT_MB would (0 turns the governor off); -1 goes back to
+    // the variable or the RAM-based limit. The variable is read once per
+    // process, so a test that sets it after an earlier render has no effect.
+    static void SetMemoryLimitOverrideMB(long mb);
 
     // ---- render tree ----
     void BuildRenderTree(SequenceElements& elements, unsigned int modelsChangeCount);
@@ -90,6 +99,10 @@ public:
     // normal, aborted, early-bail). The thread that decrements the last job
     // fires the render-batch completion callback.
     void NotifyJobFinished(RenderProgressInfo* rpi);
+    // Channels the models (and the members of groups) hold at a fixed value,
+    // and writing them into frames [startFrame, endFrame] of `seqData`.
+    static std::vector<std::pair<uint32_t, uint8_t>> CollectHeldChannels(const std::list<Model*>& models);
+    static void ApplyHeldChannels(SequenceData& seqData, const std::vector<std::pair<uint32_t, uint8_t>>& held, int startFrame, int endFrame);
 
     // Push a render job (back) onto the pool — used by suspended jobs waking
     // up and by row-ownership handoff between jobs.

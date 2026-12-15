@@ -63,3 +63,31 @@ struct CollabOverlay {
         return current;
     }
 };
+
+// Where automation clients with an edit session ("agents") are working; drawn
+// like a collaborator's presence, with or without a collaboration session.
+struct AgentPresence {
+    struct Entry {
+        xlColor colour;
+        std::vector<std::string> rows; // element names
+        int startMS = -1;
+        int endMS = -1;
+    };
+    std::vector<Entry> agents;
+
+    static AgentPresence*& Current() {
+        static AgentPresence* current = nullptr;
+        return current;
+    }
+    bool FocusesRow(const std::string& name, std::vector<xlColor>& out) const {
+        for (const auto& a : agents) {
+            for (const auto& r : a.rows) {
+                if (r == name) {
+                    out.push_back(a.colour);
+                    break;
+                }
+            }
+        }
+        return !out.empty();
+    }
+};

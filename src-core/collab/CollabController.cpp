@@ -19,6 +19,7 @@
 #include <system_error>
 
 #include "CollabCommandInfo.h"
+#include "render/CommandExecutor.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
@@ -190,6 +191,12 @@ private:
         case CommandType::SetEffectSymbol:
             // Effects anywhere may use them.
             _c.everything = true;
+            _whole = true;
+            break;
+        case CommandType::SetSequenceSettings:
+            // The length or audio changed: the render buffer was resized.
+            _c.everything = true;
+            _c.mediaChanged = true;
             _whole = true;
             break;
         case CommandType::SetTag:
@@ -1565,6 +1572,11 @@ void CollabController::OnCommitApplied(const CommitInfo& info, const SequenceCom
     SequenceChange c = Summarize(seq, applied, inverse);
     c.author = info.author;
     bool own = info.author == LocalParticipant();
+    if (!own || info.kind != EditKind::Edit) {
+        // Applied by the session, not the executor (this participant's own
+        // edits reached the executor's observers when they were made).
+        seq.GetCommandExecutor().NotifyExternal(applied, inverse);
+    }
     if (!own) {
         c.cause = SequenceChange::Cause::RemoteEdit;
     } else if (info.kind == EditKind::Edit) {

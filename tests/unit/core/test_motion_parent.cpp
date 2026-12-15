@@ -160,7 +160,8 @@ TEST_CASE("Motion parent matches the drawn motion of a Servo3d mesh chain", "[dm
             INFO("mesh " << part + 1);
             Model* child = AddChild(s, body, "Mesh " + std::to_string(part + 1));
             glm::mat4 motion;
-            REQUIRE(child->GetMotionTransform(false, motion));
+            // Where the preview that drew it put it.
+            REQUIRE(child->GetMotionTransform(false, moved.getName(), motion));
             glm::mat4 delta = moved.ctx.solids[1 + part].matrix * glm::inverse(rest.ctx.solids[1 + part].matrix);
             CheckFollows(body, delta, motion);
         }
@@ -193,7 +194,8 @@ TEST_CASE("Motion parent matches the drawn head and jaw of a skull", "[dmx2][mot
         INFO(parts[part]);
         Model* child = AddChild(s, sk, parts[part]);
         glm::mat4 motion;
-        REQUIRE(child->GetMotionTransform(false, motion));
+        // Where the preview that drew it put it.
+        REQUIRE(child->GetMotionTransform(false, moved.getName(), motion));
         glm::mat4 delta = moved.ctx.solids[part].matrix * glm::inverse(rest.ctx.solids[part].matrix);
         CheckFollows(sk, place * delta * glm::inverse(place), motion);
     }
@@ -225,6 +227,48 @@ TEST_CASE("Motion parent chains through a parent that follows another", "[dmx2][
     Chan(sk, 3, 0);
     REQUIRE(eyes->GetMotionTransform(false, motion));
     CheckNear(Apply(motion, { 110, 60, 0 }), Apply(armMotion, { 110, 60, 0 }));
+}
+
+TEST_CASE("A skull servo moves no faster than its travel time", "[dmx2][motion][servo]") {
+    CubeFiles cube;
+    Show s;
+    auto skull = [&](const std::string& travel) {
+        return As<DmxSkull>(s.Add(Dmx("DmxSkull", "DmxChannelCount=\"26\" Bits16=\"0\" HasJaw=\"0\" HasTilt=\"0\" HasNod=\"0\" HasEyeUD=\"0\" HasEyeLR=\"0\" HasColor=\"0\" DmxPanOrient=\"0\" " + kPlace,
+            "<PanServo Channel=\"3\" MinLimit=\"0\" MaxLimit=\"255\" RangeOfMotion=\"180\" ServoStyle=\"Rotate Y\" " + travel + "/>" +
+                cube.Mesh("HeadMesh") + cube.Mesh("JawMesh") + cube.Mesh("EyeMeshL") + cube.Mesh("EyeMeshR"))));
+    };
+    auto* sk = skull("TravelTime=\"1000\"");
+    auto* ref = skull("");
+    CHECK(sk->GetPreviewMemoryMs() == 1000);
+    CHECK(ref->GetPreviewMemoryMs() == 0);
+    auto draw = [&](const std::string& name, uint32_t ms) {
+        FakePreview p;
+        p.name = name;
+        p.frameTime = ms;
+        DrawEffect(sk, p);
+    };
+    auto head = [](DmxSkull* m, const std::string& preview) {
+        glm::mat4 motion(1.0f);
+        REQUIRE(m->GetPartMotion("Head", false, preview, motion));
+        return Apply(motion, { 130, 60, 10 });
+    };
+    Chan(sk, 3, 0);
+    draw("p", 0);
+    Chan(sk, 3, 255);
+    draw("p", 200);
+    // A fifth of the way after a fifth of its travel time.
+    Chan(ref, 3, 51);
+    CheckNear(head(sk, "p"), head(ref, ""));
+    // A preview that hasn't drawn it shows it where the channels put it.
+    Chan(ref, 3, 255);
+    CheckNear(head(sk, "fresh"), head(ref, ""));
+
+    // Check Sequence: asked to swing its whole range in one 20 ms frame.
+    auto issues = sk->CheckOutputTiming(50, 20, [](int frame, int ch) { return ch == 2 && frame >= 10 ? 255 : 0; });
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].message.find("Skull model") != std::string::npos);
+    CHECK(issues[0].timeMs == 200);
+    CHECK(ref->CheckOutputTiming(50, 20, [](int frame, int ch) { return ch == 2 && frame >= 10 ? 255 : 0; }).empty());
 }
 
 TEST_CASE("Motion parent ignores missing parents, unknown parts and cycles", "[dmx2][motion]") {

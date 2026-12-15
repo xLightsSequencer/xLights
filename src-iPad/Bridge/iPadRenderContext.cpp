@@ -457,6 +457,7 @@ void iPadRenderContext::LoadLayoutSettings(pugi::xml_node settingsNode) {
     _backgroundAlpha = 100;
     _scaleBackgroundImage = false;
     if (!settingsNode) return;
+    LayoutRecordPatch::RepairSettingsBackground(settingsNode);
     for (auto s = settingsNode.first_child(); s; s = s.next_sibling()) {
         std::string name = s.name();
         const char* v = s.attribute("value").as_string();
@@ -944,10 +945,12 @@ void iPadRenderContext::DeclineLayoutAutosave() {
     _checkedLayoutAutosavePath.clear();
 }
 
-void iPadRenderContext::DiscardLayoutAutosave() {
+void iPadRenderContext::RetireAutosavesOf(const std::vector<std::string>& restoredFiles) {
     _checkedLayoutAutosavePath.clear();
     if (showDirectory.empty()) return;
-    ShowAutosave::Remove(ShowAutosave::LayoutAutosavePath(showDirectory, XLIGHTS_RGBEFFECTS_FILE));
+    for (const std::string& f : restoredFiles) {
+        ShowAutosave::RetireAutosavesOf(showDirectory, f);
+    }
 }
 
 // The patched document goes to this install's autosave folder and the
@@ -1405,6 +1408,8 @@ bool iPadRenderContext::PatchLayoutDocument(pugi::xml_document& doc) {
         }
     }
 
+    // A file an earlier build saved with the background on <settings> itself.
+    LayoutRecordPatch::RepairSettingsBackground(root.child("settings"));
     for (const auto& grpName : _layoutDirt.Backgrounds()) {
         std::string bgPath;
         int bri, alpha;
@@ -1430,39 +1435,7 @@ bool iPadRenderContext::PatchLayoutDocument(pugi::xml_document& doc) {
             scale  = src->scaleBackgroundImage;
         }
 
-        pugi::xml_node target;
-        if (grpName == "Default") {
-            target = root.child("settings");
-            if (!target) target = root.append_child("settings");
-        } else {
-            auto layoutGroupsNode = root.child("layoutGroups");
-            if (!layoutGroupsNode) {
-                layoutGroupsNode = root.append_child("layoutGroups");
-            }
-            for (auto n = layoutGroupsNode.first_child(); n; n = n.next_sibling()) {
-                if (std::string_view(n.name()) != "layoutGroup") continue;
-                if (grpName == n.attribute("name").as_string()) {
-                    target = n;
-                    break;
-                }
-            }
-            if (!target) {
-                target = layoutGroupsNode.append_child("layoutGroup");
-                target.append_attribute("name") = grpName.c_str();
-            }
-        }
-        auto patch = [&](const char* k, const std::string& v) {
-            if (target.attribute(k)) target.remove_attribute(k);
-            if (!v.empty()) target.append_attribute(k) = v.c_str();
-        };
-        auto patchInt = [&](const char* k, int v) {
-            if (target.attribute(k)) target.remove_attribute(k);
-            target.append_attribute(k) = v;
-        };
-        patch("backgroundImage", FileUtils::MakeRelativeFileOrOriginal(bgPath));
-        patchInt("backgroundBrightness", bri);
-        patchInt("backgroundAlpha", alpha);
-        patchInt("scaleImage", scale ? 1 : 0);
+        LayoutRecordPatch::WriteBackground(root, grpName, { FileUtils::MakeRelativeFileOrOriginal(bgPath), bri, alpha, scale });
     }
 
     if (_layoutDirt.Views()) {

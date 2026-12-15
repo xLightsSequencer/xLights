@@ -68,6 +68,9 @@
 #include "DMX/DmxFlame.h"
 #include "DMX/DmxCO2.h"
 #include "DMX/DmxSmoke.h"
+#include "DMX/DmxSnow.h"
+#include "DMX/DmxBubble.h"
+#include "DMX/DmxLightBar.h"
 #include "DMX/DmxGeneral.h"
 #include "DMX/DmxMovingHead.h"
 #include "DMX/DmxMovingHeadAdv.h"
@@ -450,6 +453,14 @@ bool ModelManager::RenameSubModel(const std::string& oldName, const std::string&
             ModelGroup* mg = dynamic_cast<ModelGroup*>(m.second);
             changed |= mg->SubModelRenamed(on, nn);
         }
+    }
+
+    // The submodel's sequence row follows, or its effects stay on a row no
+    // submodel has (and the editors drop rows they don't recognise).
+    const size_t so = on.find('/');
+    const size_t sn = nn.find('/');
+    if (_renderContext != nullptr && so != std::string::npos && sn != std::string::npos && on.substr(0, so) == nn.substr(0, sn)) {
+        ElementEdits::RenameSubModelRows(_renderContext->GetSequenceElements(), on.substr(0, so), { { on.substr(so + 1), nn.substr(sn + 1) } });
     }
 
     return changed;
@@ -1411,9 +1422,10 @@ bool ModelManager::ReworkStartChannel() const
     std::list<std::string> modelsToSet;
     {
         std::lock_guard<std::recursive_mutex> lock(_modelMutex);
+        std::map<std::string, bool> known;
+        std::unordered_set<std::string> walking;
         for (auto itm : models) {
-            std::list<std::string> visited;
-            if (ModelHasNoDependencyOnNoController(itm.second, visited) || itm.second->GetControllerName() == NO_CONTROLLER) {
+            if (ModelHasNoDependencyOnNoController(itm.second, known, walking) || itm.second->GetControllerName() == NO_CONTROLLER) {
                 if (itm.second->GetControllerName() != NO_CONTROLLER) {
                     lastChannel = std::max(lastChannel, itm.second->GetLastChannel() + 1);
                 } else {
@@ -1449,28 +1461,52 @@ bool ModelManager::ReworkStartChannel() const
     return outputsChanged;
 }
 
-bool ModelManager::ModelHasNoDependencyOnNoController(Model* m, std::list<std::string>& visited) const
+// known caches each model's answer for the pass, so a model many strings refer to
+// is walked once. walking holds the models on the current walk; meeting one again
+// is a reference loop, which counts as a dependency (as does any model reaching it).
+bool ModelManager::ModelHasNoDependencyOnNoController(Model* m, std::map<std::string, bool>& known, std::unordered_set<std::string>& walking) const
 {
-    if (std::find(visited.begin(), visited.end(), m->GetName()) != visited.end())
+    const std::string name = m->GetName();
+    if (auto it = known.find(name); it != known.end())
+        return it->second;
+    if (!walking.insert(name).second)
         return false;
 
-    visited.push_back(m->GetName());
+    // A string start channel counts too: if one sits relative to a No Controller
+    // model, counting this model's channels would place that model after itself,
+    // pushing it further out on every pass.
+    auto dependsOnNoController = [&](const std::string& start) {
+        std::string sc = Trim(start);
+        // The same prefixes Model::GetNumberFromChannelString resolves.
+        if (sc.empty() || (sc[0] != '>' && sc[0] != '@' && sc[0] != '<'))
+            return false;
+        Model* mm = GetModel(BeforeFirst(sc.substr(1), ':'));
+        if (mm == nullptr)
+            return false;
+        // A submodel's channels are its parent's, and it carries no controller of its own.
+        if (mm->GetDisplayAs() == DisplayAsType::SubModel)
+            mm = static_cast<SubModel*>(mm)->GetParent();
+        // A string placed on its own model follows the main start channel, checked separately.
+        if (mm == m)
+            return false;
+        if (mm->GetControllerName() == NO_CONTROLLER)
+            return true;
+        return !ModelHasNoDependencyOnNoController(mm, known, walking);
+    };
 
-    if (!m->CouldComputeStartChannel) // this should stop this looping forever due to chain loops
-        return false;
-
-    std::string sc = m->ModelStartChannel;
-    if (sc != "" && (sc[0] == '>' || sc[0] == '@')) {
-        std::string dependson = BeforeFirst(sc.substr(1), ':');
-        Model* mm = GetModel(dependson);
-        if (mm != nullptr) {
-            if (mm->GetControllerName() == NO_CONTROLLER)
-                return false;
-            return ModelHasNoDependencyOnNoController(mm, visited);
+    bool independent = m->CouldComputeStartChannel && !dependsOnNoController(m->ModelStartChannel);
+    if (independent && m->HasIndividualStartChannels()) {
+        for (size_t i = 0; i < m->IndivStartChannelCount(); ++i) {
+            if (dependsOnNoController(m->GetIndividualStartChannel(i))) {
+                independent = false;
+                break;
+            }
         }
     }
 
-    return true;
+    walking.erase(name);
+    known[name] = independent;
+    return independent;
 }
 
 bool ModelManager::LoadGroups(pugi::xml_node groupNode, int previewW, int previewH)
@@ -1744,6 +1780,41 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
     } else if (type == "DmxSmoke") {
         auto* m = new DmxSmoke(*this);
         protocol = xlEMPTY_STRING;
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxSnow") {
+        auto* m = new DmxSnow(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxBubble") {
+        auto* m = new DmxBubble(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxLightBar" || type == "DmxBlinder" || type == "DmxStrobeBar" || type == "DmxMovingBar") {
+        // One model type; the Add menus offer it set up as the usual fixtures.
+        auto* m = new DmxLightBar(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetChannelsBefore("DS");
+        if (type == "DmxBlinder") {
+            m->SetColumns(2);
+            m->SetRows(2);
+            m->SetCellChannels("W");
+        } else if (type == "DmxStrobeBar") {
+            m->SetColumns(8);
+            m->SetCellChannels("W");
+        } else if (type == "DmxMovingBar") {
+            // a tilting pixel bar: 16 bit tilt, dimmer and strobe, RGBW cells
+            m->SetColumns(8);
+            m->SetCellChannels("RGBW");
+            m->SetChannelsBefore("TFDS");
+            m->SetTiltRange(180);
+            m->SetTiltTravelMs(1500);
+        } else {
+            m->SetColumns(8);
+            m->SetCellChannels("RGB");
+        }
         m->SetStringType("Single Color White");
         model = m;
     } else if (type == "DmxGeneral") {

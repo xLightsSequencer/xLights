@@ -4,14 +4,61 @@
 #include "support/TempDir.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <new>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
+
+namespace {
+// Fault injection for the zstd writer's block buffers (new uint8_t[]): while a
+// FailLargeArrayAllocs is alive, operator new[] throws std::bad_alloc for
+// allocations of at least its size made on the thread that created it, or
+// with offThread, on every other thread (the compression workers).
+std::atomic<size_t> g_failNewArrayBytes{ 0 };
+std::thread::id g_failNewArrayThread;
+bool g_failNewArrayOffThread = false;
+
+bool ShouldFailNewArray(size_t n) {
+    size_t limit = g_failNewArrayBytes.load(std::memory_order_acquire);
+    if (limit == 0 || n < limit) {
+        return false;
+    }
+    return (std::this_thread::get_id() == g_failNewArrayThread) != g_failNewArrayOffThread;
+}
+
+struct FailLargeArrayAllocs {
+    FailLargeArrayAllocs(size_t bytes, bool offThread) {
+        g_failNewArrayThread = std::this_thread::get_id();
+        g_failNewArrayOffThread = offThread;
+        g_failNewArrayBytes.store(bytes, std::memory_order_release);
+    }
+    ~FailLargeArrayAllocs() { g_failNewArrayBytes.store(0, std::memory_order_release); }
+};
+} // namespace
+
+void* operator new[](std::size_t n) {
+    if (ShouldFailNewArray(n)) {
+        throw std::bad_alloc();
+    }
+    if (void* p = std::malloc(n ? n : 1)) {
+        return p;
+    }
+    throw std::bad_alloc();
+}
+void operator delete[](void* p) noexcept {
+    std::free(p);
+}
+void operator delete[](void* p, std::size_t) noexcept {
+    std::free(p);
+}
 
 namespace {
 using Ranges = std::vector<std::pair<uint32_t, uint32_t>>;
@@ -405,6 +452,161 @@ TEST_CASE("FSEQ v2 sparse read leaves channels outside the ranges untouched", "[
         CHECK(buf[c] == Pattern(2, c));
     }
     CHECK(fd->GetSize() == 8);
+}
+
+TEST_CASE("FSEQ v2 zstd last block holding more frames than the others", "[fseq]") {
+    // 5099 frames at 255 blocks gives 20 frames a block, but the short first
+    // block (10 frames) leaves 9 extra frames for the last one, so its buffer
+    // has to grow past the size the writer reserves for a block.
+    TempDir td;
+    for (bool sparse : { false, true }) {
+        INFO("sparse " << sparse);
+        WriteSpec s;
+        s.channels = 4000;
+        s.frames = 5099;
+        Ranges expected;
+        if (sparse) {
+            s.sparse = { { 0, 2000 }, { 2100, 1900 } };
+            expected = s.sparse;
+        }
+        auto p = td.File(std::string("lastblock") + (sparse ? "s" : "d") + ".fseq");
+        REQUIRE(WriteFile(p, s));
+        std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(p));
+        auto* v2 = dynamic_cast<V2FSEQFile*>(f.get());
+        REQUIRE(v2 != nullptr);
+        const auto& offs = v2->m_frameOffsets;
+        REQUIRE(offs.size() >= 4);
+        const uint32_t perBlock = offs[2].first - offs[1].first;
+        const uint32_t lastBlock = s.frames - offs[offs.size() - 2].first;
+        CHECK(lastBlock > perBlock);
+        f.reset();
+        CheckAllFrames(p, s, expected);
+    }
+}
+
+TEST_CASE("FSEQ v2 zstd writes many blocks in order and identically every time", "[fseq]") {
+    // Hundreds of blocks, far more than are kept in flight, so most blocks wait
+    // for room and are written while later ones compress.
+    TempDir td;
+    for (bool sparse : { false, true }) {
+        INFO("sparse " << sparse);
+        WriteSpec s;
+        s.minor = 3;
+        s.channels = 4000;
+        s.frames = 3000;
+        Ranges expected;
+        if (sparse) {
+            s.sparse = { { 0, 1500 }, { 1600, 2400 } };
+            expected = s.sparse;
+        }
+        std::vector<uint8_t> first;
+        for (int run = 0; run < 2; ++run) {
+            INFO("run " << run);
+            auto p = td.File(std::string("order") + (sparse ? "s" : "d") + std::to_string(run) + ".fseq");
+            REQUIRE(WriteFile(p, s));
+            {
+                std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(p));
+                auto* v2 = dynamic_cast<V2FSEQFile*>(f.get());
+                REQUIRE(v2 != nullptr);
+                const auto& offs = v2->m_frameOffsets;
+                REQUIRE(offs.size() > 150);
+                for (size_t i = 1; i < offs.size(); ++i) {
+                    INFO("block " << i);
+                    REQUIRE(offs[i].first > offs[i - 1].first);
+                    REQUIRE(offs[i].second > offs[i - 1].second);
+                }
+            }
+            CheckAllFrames(p, s, expected);
+            auto bytes = Slurp(p);
+            REQUIRE(bytes.size() > 32);
+            std::fill(bytes.begin() + 24, bytes.begin() + 32, 0); // unique id
+            if (run == 0) {
+                first = std::move(bytes);
+            } else {
+                CHECK(bytes == first);
+            }
+        }
+    }
+}
+
+TEST_CASE("FSEQ v2 zstd writer destroyed without finalize does not hang or crash", "[fseq]") {
+    TempDir td;
+    for (uint32_t added : { 0u, 5u, 15u, 400u }) {
+        INFO("frames added " << added);
+        WriteSpec s;
+        s.minor = 3;
+        s.channels = 4000;
+        s.frames = 3000;
+        std::unique_ptr<FSEQFile> f(FSEQFile::createFSEQFile(td.File("abandon" + std::to_string(added) + ".fseq"), 2, s.ct, s.level));
+        REQUIRE(f != nullptr);
+        f->enableMinorVersionFeatures(3);
+        f->setChannelCount((int)s.channels);
+        f->setStepTime(s.step);
+        f->setNumFrames(s.frames);
+        f->writeHeader();
+        for (uint32_t i = 0; i < added; ++i) {
+            auto data = MakeFrame(s, i, s.channels);
+            f->addFrame(i, data.data());
+        }
+        f.reset();
+    }
+}
+
+TEST_CASE("FSEQ v2 zstd write that runs out of memory is reported, not thrown", "[fseq]") {
+    if (std::thread::hardware_concurrency() < 2) {
+        SKIP("the block-parallel writer is only used with more than one core");
+    }
+    TempDir td;
+    WriteSpec s;
+    s.minor = 3;
+    s.channels = 4000;
+    s.frames = 3000;
+    // A block is at least 10 frames of 4000 channels; nothing else the writer
+    // allocates with new[] comes close.
+    const size_t blockBytes = 10 * 4000;
+    for (bool offThread : { true, false }) {
+        // Off the adding thread the compression of every block fails and is only
+        // seen when finalize() waits for it; on it, addFrame can't start a block.
+        INFO((offThread ? "compressing a block" : "adding a frame") << " fails");
+        auto p = td.File(std::string("nomem") + (offThread ? "c" : "a") + ".fseq");
+        std::unique_ptr<FSEQFile> f(FSEQFile::createFSEQFile(p, 2, s.ct, s.level));
+        REQUIRE(f != nullptr);
+        f->enableMinorVersionFeatures(3);
+        f->setChannelCount((int)s.channels);
+        f->setStepTime(s.step);
+        f->setNumFrames(s.frames);
+        f->writeHeader();
+        {
+            FailLargeArrayAllocs fail(blockBytes, offThread);
+            for (uint32_t i = 0; i < s.frames; ++i) {
+                auto data = MakeFrame(s, i, s.channels);
+                REQUIRE_NOTHROW(f->addFrame(i, data.data()));
+            }
+            REQUIRE_NOTHROW(f->finalize());
+        }
+        CHECK(f->writeFailed());
+    }
+}
+
+TEST_CASE("FSEQ v2 zstd write reports success when nothing fails", "[fseq]") {
+    TempDir td;
+    WriteSpec s;
+    s.minor = 3;
+    s.channels = 4000;
+    s.frames = 300;
+    std::unique_ptr<FSEQFile> f(FSEQFile::createFSEQFile(td.File("ok.fseq"), 2, s.ct, s.level));
+    REQUIRE(f != nullptr);
+    f->enableMinorVersionFeatures(3);
+    f->setChannelCount((int)s.channels);
+    f->setStepTime(s.step);
+    f->setNumFrames(s.frames);
+    f->writeHeader();
+    for (uint32_t i = 0; i < s.frames; ++i) {
+        auto data = MakeFrame(s, i, s.channels);
+        f->addFrame(i, data.data());
+    }
+    f->finalize();
+    CHECK_FALSE(f->writeFailed());
 }
 
 TEST_CASE("FSEQ v2 sparse file is smaller than the dense equivalent", "[fseq]") {

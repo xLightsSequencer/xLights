@@ -16,7 +16,7 @@
 #include "../Node.h"
 #include "Color.h"
 
-void DmxPresetAbility::AddPreset(uint8_t chan, uint8_t val, const std::string& desc)
+void DmxPresetAbility::AddPreset(uint16_t chan, uint8_t val, const std::string& desc)
 {
     _presets.emplace_back(chan, val, desc);
 }

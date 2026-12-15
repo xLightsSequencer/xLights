@@ -629,8 +629,8 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
                 } else {
                     if ((CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
                         spdlog::warn("Fseq file had {} frames but sequence has {} frames so dumping the fseq data.",
-                                     CurrentSeqXmlFile->GetSequenceDurationMS() / ms,
-                                     _seqData.NumFrames());
+                                     _seqData.NumFrames(),
+                                     CurrentSeqXmlFile->GetSequenceDurationMS() / ms);
                     }
                 }
             }

@@ -125,6 +125,7 @@ public:
     int AddAudio(long len, uint8_t* buffer, int volume, int rate, long tracksize, long lengthMS) override;
     void RemoveAudio(int id) override;
     bool HasAudio(int id) const override;
+    bool HasPlayingAudio() override;
     void Play() override;
     void Stop() override;
     void Pause(int id, bool pause) override;

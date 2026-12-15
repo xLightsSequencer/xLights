@@ -333,6 +333,12 @@ class LayoutPanel: public wxPanel
         static const long ID_ADD_DMX_FLAME;
         static const long ID_ADD_DMX_CO2;
         static const long ID_ADD_DMX_SMOKE;
+        static const long ID_ADD_DMX_SNOW;
+        static const long ID_ADD_DMX_BUBBLE;
+        static const long ID_ADD_DMX_LIGHT_BAR;
+        static const long ID_ADD_DMX_BLINDER;
+        static const long ID_ADD_DMX_STROBE_BAR;
+        static const long ID_ADD_DMX_MOVING_BAR;
         static const long ID_ADD_DMX_MOVING_HEAD_ADV;
         static const long ID_ADD_DMX_SERVO;
         static const long ID_ADD_DMX_SERVO_3D;
@@ -757,6 +763,8 @@ class LayoutPanel: public wxPanel
         std::string GetSelectedModelName() const;
         bool Is3d() const;
         void Set3d(bool is3d);
+        // Shows the selected preview's background as memory now holds it.
+        void ReloadPreviewBackground();
         xlPropertyGrid* GetPropertyEditor() const { return propertyEditor; }
 
     private:

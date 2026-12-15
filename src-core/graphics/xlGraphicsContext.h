@@ -122,6 +122,11 @@ public:
     // Procedural quads (triangles with texture coordinates). A context that
     // has no program for `kind` reports false and draws nothing, so callers
     // check first and draw their own fallback.
+    // Light (beams, glows): adds to what is already drawn instead of covering it, and is
+    // depth-tested against solid geometry without writing depth, so overlapping light
+    // brightens rather than hiding whatever was drawn first. Falls back to normal blending.
+    virtual xlGraphicsContext* drawAdditiveTriangles(xlVertexColorAccumulator *vac, int start = 0, int count = -1) { return drawTriangles(vac, start, count); }
+
     virtual bool supportsProcedural(xlProceduralKind kind) const { return false; }
     virtual xlGraphicsContext* drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start = 0, int count = -1) { return this; }
 

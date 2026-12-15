@@ -596,6 +596,20 @@ void Model::UpdateFaceInfoNodes()
     }
 }
 
+void Model::SetStateInfo(FaceStateData const& info)
+{
+    stateInfo = info;
+    // The State effect lowercases its tokens before matching, so stored state names must be lowercase too
+    for (auto& [setName, entries] : stateInfo) {
+        for (auto& [key, value] : entries) {
+            if (EndsWith(key, "-Name")) {
+                value = Lower(value);
+            }
+        }
+    }
+    UpdateStateInfoNodes();
+}
+
 void Model::UpdateStateInfoNodes()
 {
     stateInfoNodes = ComputeStateInfoNodes(stateInfo);
@@ -1348,6 +1362,20 @@ Model* Model::GetSubModel(const std::string& name) const
     return nullptr;
 }
 
+bool Model::RenameSubModel(const std::string& from, const std::string& to)
+{
+    auto it = sortedSubModels.find(from);
+    if (it == sortedSubModels.end() || to.empty() || sortedSubModels.count(to) != 0) {
+        return false;
+    }
+    Model* sm = it->second;
+    sortedSubModels.erase(it);
+    sm->name = to;
+    sortedSubModels[to] = sm;
+    IncrementChangeCount();
+    return true;
+}
+
 std::string Model::GenerateUniqueSubmodelName(const std::string suggested) const
 {
     if (GetSubModel(suggested) == nullptr)
@@ -1921,6 +1949,11 @@ void Model::ApplyTransform(const std::string& type,
 
 bool Model::IsDmxBufferStyle(const std::string& style) const {
     return IsDmxDisplayType(DisplayAs);
+}
+
+const std::string& Model::GetDmxEffectBufferStyle() const {
+    static const std::string none;
+    return none;
 }
 
 const std::string Model::AdjustBufferStyle(const std::string &style) const {
@@ -3163,7 +3196,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
 
     ModelScreenLocation& screenLocation = GetModelScreenLocation();
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
 
     const std::string& cacheFamily = allowSelected
                                          ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
@@ -4741,7 +4774,7 @@ void Model::SetMotionParent(const std::string& model, const std::string& part)
     _motionParentPart = model.empty() ? std::string() : part;
 }
 
-bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
+bool Model::GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion, int depth) const
 {
     // a skull on an arm on a body is three levels; the cap also stops cycles
     static constexpr int MAX_MOTION_DEPTH = 8;
@@ -4753,12 +4786,12 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
         return false;
     }
     glm::mat4 partMotion(1.0f);
-    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, partMotion);
+    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, preview, partMotion);
     if (!moved) {
         partMotion = glm::mat4(1.0f);
     }
     glm::mat4 ancestors;
-    if (parent->GetMotionTransform(is_3d, ancestors, depth + 1)) {
+    if (parent->GetMotionTransform(is_3d, preview, ancestors, depth + 1)) {
         partMotion = ancestors * partMotion;
         moved = true;
     }
@@ -4768,7 +4801,7 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
     return moved;
 }
 
-void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
+void Model::PreparePreviewMotion(bool is_3d, bool allowSelected, const IModelPreview* preview)
 {
     // A submodel shares its parent's screen location, so it has to follow
     // the parent's motion rather than clear it.
@@ -4777,7 +4810,7 @@ void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
         owner = static_cast<const SubModel*>(this)->GetParent();
     }
     glm::mat4 motion;
-    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, motion)) {
+    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, preview != nullptr ? preview->getName() : std::string(), motion)) {
         GetModelScreenLocation().SetPreviewMotion(motion);
     } else {
         GetModelScreenLocation().ClearPreviewMotion();
@@ -5121,6 +5154,18 @@ std::string Model::DetermineClass(const std::string& displayAs, bool isSingingFa
 
     if (displayAs == "DmxSmoke") {
         return "Smoke Machine";
+    }
+
+    if (displayAs == "DmxSnow") {
+        return "Snow Machine";
+    }
+
+    if (displayAs == "DmxBubble") {
+        return "Bubble Machine";
+    }
+
+    if (displayAs == "DmxLightBar") {
+        return "Light Bar";
     }
 
     if (displayAs == "DmxGeneral" || displayAs == "DmxServo" || displayAs == "DmxSkull") {

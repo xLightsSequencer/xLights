@@ -968,6 +968,21 @@ int progress_callback(void *clientp,
 }
 
 
+// FPP may answer a chunk with an error before it has read the whole body. The rest of
+// the body is then still pending on the connection, and the next request sent on it would
+// be stored as part of this chunk. Aborting the transfer on an error status makes libcurl
+// close the connection instead of returning it to the pool.
+static size_t v7HeaderCallback(char *buffer, size_t size, size_t nitems, void *) {
+    size_t len = size * nitems;
+    if (len > 5 && strncmp(buffer, "HTTP/", 5) == 0) {
+        const char *sp = static_cast<const char *>(memchr(buffer, ' ', len));
+        if (sp && strtol(sp + 1, nullptr, 10) >= 300) {
+            return 0;
+        }
+    }
+    return len;
+}
+
 void prepareCurlForMulti(V7ProgressStruct *ps) {
     auto logger = spdlog::get("curl");
 
@@ -977,13 +992,14 @@ void prepareCurlForMulti(V7ProgressStruct *ps) {
 
     //if we cannot upload a single chunk in 3 minutes, we have serious issues
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 1000*3*60);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, v7HeaderCallback);
 
     struct curl_slist *headers = nullptr;
     headers = curl_slist_append(headers, "Content-Type: application/offset+octet-stream");
     headers = curl_slist_append(headers, "X-Requested-With: FPPConnect");
     headers = curl_slist_append(headers, "Expect:");
     headers = curl_slist_append(headers, "Connection: keep-alive");
-    
+
     std::string offsetHeader = "Upload-Offset: " + std::to_string(ps->offset);
     headers = curl_slist_append(headers, offsetHeader.c_str());
     headers = curl_slist_append(headers, ps->fileSizeHeader.c_str());
@@ -1192,6 +1208,7 @@ bool FPP::CheckUploadMedia(const std::string &media, std::string &mediaBaseName)
     if (username != "") {
         CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
     }
+    // Own connection for the same reason as in PrefetchSequenceMeta.
     CurlManager::INSTANCE.addGet(fullUrl, [this, mfn, mediaBaseName, mediaFile](int rc, const std::string &resp) {
         bool doMediaUpload = true;
         std::error_code sizeEc;
@@ -1235,7 +1252,7 @@ bool FPP::CheckUploadMedia(const std::string &media, std::string &mediaBaseName)
                 uploadOrCopyFile(mediaBaseName, mediaFile, dir);
             }
         }
-    });
+    }, true);
         
     return cancelled;
 }
@@ -1303,11 +1320,14 @@ void FPP::PrefetchSequenceMeta(const std::string &seq) {
         CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
     }
     _prefetchedMetaName = baseName;
+    // Own connection: when the sequence isn't on the FPP yet, FPP's error answer has been
+    // seen to leave data on a kept-alive connection that the next upload chunk then read
+    // as its own response.
     CurlManager::INSTANCE.addGet(fullUrl, [this, fullUrl](int rc, const std::string &resp) {
         _prefetchedMetaRC = rc;
         _prefetchedMeta = resp;
         spdlog::info("FPPConnect GET {}  - Return: RC: {}", fullUrl, rc);
-    });
+    }, true);
 }
 
 bool FPP::PrepareUploadSequence(FSEQFile *file,
@@ -1594,11 +1614,26 @@ bool FPP::AddFrameToUpload(uint32_t frame, uint8_t *data) {
 bool FPP::FinalizeUploadSequence() {
     bool cancelled = false;
     if (outputFile) {
+        bool writeFailed = false;
         if (!outputFileIsOriginal) {
             outputFile->finalize();
+            writeFailed = outputFile->writeFailed();
             delete outputFile;
         }
         outputFile = nullptr;
+        if (writeFailed) {
+            spdlog::error("FPP::FinalizeUploadSequence - Unable to write the temporary FSEQ file {} for {}", tempFileName, ipAddress);
+            messages.push_back("ERROR Uploading file: " + baseSeqName + "    Could not write the sequence file " + tempFileName);
+            faileduploads.push_back(baseSeqName);
+            if (tempFileName != "") {
+                std::error_code ec;
+                std::filesystem::remove(tempFileName, ec);
+            }
+            tempFileName = "";
+            outputFileIsOriginal = false;
+            updateProgress(1000, false);
+            return cancelled;
+        }
         if (tempFileName != "" && (fppType == FPP_TYPE::FPP || fppType == FPP_TYPE::ESPIXELSTICK)) {
             std::string directory = "sequences";
             if (EndsWith(baseSeqName, ".eseq")) {
@@ -2472,6 +2507,15 @@ inline std::string stripInvalidChars(std::string s) {
     return s;
 }
 
+// Two sources can claim the same start channel (FPP's saved ranges, the UDP
+// outputs, the ports); keep the longest so neither cuts the other short.
+static void AddRange(std::map<int, int>& rngs, int start, int len) {
+    auto [it, inserted] = rngs.try_emplace(start, len);
+    if (!inserted) {
+        it->second = std::max(it->second, len);
+    }
+}
+
 void FPP::FillRanges(std::map<int, int> &rngs) {
     if (ranges != "") {
         auto const r1 = Split(ranges, ',');
@@ -2488,7 +2532,7 @@ void FPP::FillRanges(std::map<int, int> &rngs) {
             if (r.size() == 2) {
                 len = std::max(1, (int)std::strtol(r[1].c_str(), nullptr, 10) - start + 1);
             }
-            rngs[start] = len;
+            AddRange(rngs, start, len);
         }
     }
 }
@@ -2553,16 +2597,11 @@ bool FPP::UploadUDPOutputsForProxy(OutputManager* outputManager) {
         messages.push_back("WARNING - Upload Proxy Output is enabled but no controllers have " + ipAddress + " set as their FPP Proxy; nothing will be uploaded.");
     }
 
-    nlohmann::json f = CreateUniverseFile(selected, false);
-
+    // Only fully Active controllers add to the sparse ranges; an xLights Only
+    // remote plays its own fseq, so this FPP never outputs its channels.
     std::map<int, int> rng;
     FillRanges(rng);
-    for (int x = 0; x < (int)f["channelOutputs"][0]["universes"].size(); x++) {
-        nlohmann::json u = f["channelOutputs"][0]["universes"][x];
-        int const start = u["startChannel"].get<int>() - 1;
-        int const len = u["channelCount"].get<int>();
-        rng[start] = len;
-    }
+    nlohmann::json f = CreateUniverseFile(selected, false, &rng);
     SetNewRanges(rng);
 
     return UploadUDPOut(f);
@@ -2677,6 +2716,20 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
 
         // Get universes based on IP
         std::list<Output*> outputs = eth->GetOutputs();
+        // Ranges follow the universe entries, so an output type FPP isn't sent
+        // never lands in its sparse fseq. A collapsed same-size entry stands
+        // for every output, so it adds all of their ranges.
+        bool const addRanges = rngs && !input && controllerEnabled == Controller::ACTIVESTATE::ACTIVE;
+        auto addOutputRange = [&](Output* o) {
+            if (addRanges && o->GetChannels() > 0) {
+                AddRange(*rngs, o->GetStartChannel() - 1, o->GetChannels());
+            }
+        };
+        auto addAllRanges = [&]() {
+            for (const auto& o : outputs) {
+                addOutputRange(o);
+            }
+        };
         for (const auto& it : outputs) {
             int c = it->GetStartChannel();
 
@@ -2695,10 +2748,6 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
             universe["deDuplicate"] = eth->IsSuppressDuplicateFrames() ? 1 : 0;
             universe["monitor"] = eth->IsMonitoring() ? 1 : 0;
 
-            if (rngs && it->GetChannels() > 0 && controllerEnabled == Controller::ACTIVESTATE::ACTIVE) {
-                (*rngs)[c] = c + it->GetChannels() - 1;
-            }
-
             if (it->GetType() == OUTPUT_E131) {
                 universe["type"] = (int)(it->GetIP() != "MULTICAST" ? 1 : 0);
                 if (!input && (it->GetIP() != "MULTICAST")) {
@@ -2715,11 +2764,13 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
                 if (allSameSize) {
                     universe["universeCount"] = it2->GetOutputCount();
                     universes.push_back(universe);
+                    addAllRanges();
                     break;
                 }
                 universe["universeCount"] = 1;
 
                 universes.push_back(universe);
+                addOutputRange(it);
             } else if (it->GetType() == OUTPUT_DDP || it->GetType() == OUTPUT_ZCPP) {
                 if (!input) {
                     universe["address"] = it->GetIP();
@@ -2730,6 +2781,7 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
                         universe["type"] = 5;
                     }
                     universes.push_back(universe);
+                    addOutputRange(it);
                 } else {
                     //create empty array DDP input
                     universes = nlohmann::json::array();
@@ -2757,19 +2809,23 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
                 if (allSameSize) {
                     universe["universeCount"] = it2->GetOutputCount();
                     universes.push_back(universe);
+                    addAllRanges();
                     break;
                 }
                 universe["universeCount"] = 1;
                 universes.push_back(universe);
+                addOutputRange(it);
             } else if (it->GetType() == OUTPUT_KINET) {
                 KinetOutput* kiNet = dynamic_cast<KinetOutput*>(it);
                 universe["address"] = kiNet->GetIP();
                 universe["type"] = kiNet->GetVersion() + 5;
                 universes.push_back(universe);
+                addOutputRange(it);
             } else if (it->GetType() == OUTPUT_TWINKLY) {
                 universe["address"] = it->GetIP();
                 universe["type"] = 8;
                 universes.push_back(universe);
+                addOutputRange(it);
             }
         }
 
@@ -3304,7 +3360,7 @@ bool FPP::UploadPanelOutputs(ModelManager* allmodels,
             // or a second upload of an unchanged config drops the panel's channels
             int channelCount = GetJSONIntValue(co, "channelCount");
             if (channelCount > 0) {
-                rngs[startChannel - 1] = channelCount;
+                AddRange(rngs, startChannel - 1, channelCount);
             }
         } else if (fullcontrol || pp != nullptr) {
             changed |= UpdateJSONValue(co, "enabled", 0);
@@ -3392,7 +3448,7 @@ bool FPP::UploadVirtualMatrixOutputs(ModelManager* allmodels,
                         } else {
                             changed |= UpdateJSONValue(origJson["channelOutputs"][x], "scaling", "Hardware");
                         }
-                        rngs[m->GetStartChannel()] = m->GetEndChannel() - m->GetStartChannel() + 1;
+                        AddRange(rngs, startChannel - 1, m->GetEndChannel() - startChannel + 1);
                     }
                 }
                 if (!found) {
@@ -3421,7 +3477,7 @@ bool FPP::UploadVirtualMatrixOutputs(ModelManager* allmodels,
                         v["scaling"] = std::string("Hardware");
                     }
                     origJson["channelOutputs"].push_back(v);
-                    rngs[m->GetStartChannel()] = m->GetEndChannel() - m->GetStartChannel() + 1;
+                    AddRange(rngs, startChannel - 1, m->GetEndChannel() - startChannel + 1);
                     changed = true;
                 }
                 if (changed) {
@@ -3541,7 +3597,7 @@ bool FPP::UploadSerialOutputs(ModelManager* allmodels,
             port["channelCount"] = mx;
             otherData["channelOutputs"].push_back(port);
 
-            rngs[sc - 1] = mx;
+            AddRange(rngs, sc - 1, mx);
 
             nlohmann::json otherOrigRoot = otherData;
             bool changed = true;
@@ -3902,7 +3958,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                     vs["startChannel"] = pvs->_startChannel - 1; // we need 0 based
                     vs["pixelCount"] = pvs->Channels() / pvs->_channelsPerPixel;
 
-                    rngs[pvs->_startChannel - 1] = pvs->Channels();
+                    AddRange(rngs, pvs->_startChannel - 1, pvs->Channels());
                 }
 
                 if (!pvs->_isDummy && (origStrings.find(vs["description"].get<std::string>()) != origStrings.end())) {
@@ -4170,7 +4226,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                 port["outputNumber"] = (sp - 1);
                 port["outputType"] = isDMX ? ("DMX") : ("Pixelnet");
                 bbbDmxData["outputs"].push_back(port);
-                rngs[sc] = isDMX ? (maxChan < 16 ? 16 : maxChan) : 4096;
+                AddRange(rngs, sc - 1, isDMX ? (maxChan < 16 ? 16 : maxChan) : 4096);
                 hasBBBDmx = true;
                 hasSerial = true;
             } else {
@@ -4213,7 +4269,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                 port["description"] = ("");
                 otherDmxData["channelOutputs"].push_back(port);
                 // so a sparse sequence carries the port's channels
-                rngs[sc - 1] = mx;
+                AddRange(rngs, sc - 1, mx);
             }
 
         } else if (portType == "BBBSerial") {

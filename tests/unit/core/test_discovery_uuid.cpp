@@ -1,0 +1,165 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <memory>
+#include <string>
+
+#include <pugixml.hpp>
+
+#include "discovery/Discovery.h"
+#include "outputs/ControllerEthernet.h"
+#include "outputs/OutputManager.h"
+
+namespace {
+
+ControllerEthernet* Configure(OutputManager& om, const std::string& name, const std::string& ip, const std::string& uuid = "") {
+    std::string xml = "<Controller Name=\"" + name + "\" Type=\"Ethernet\" Protocol=\"DDP\" IP=\"" + ip + "\" ActiveState=\"Inactive\"";
+    if (!uuid.empty()) {
+        xml += " UUID=\"" + uuid + "\"";
+    }
+    xml += "><network NetworkType=\"DDP\" ComPort=\"" + ip + "\" BaudRate=\"1\" MaxChannels=\"512\"/></Controller>";
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(xml.c_str()));
+    auto* c = dynamic_cast<ControllerEthernet*>(Controller::Create(&om, doc.first_child(), ""));
+    REQUIRE(c != nullptr);
+    om.AddController(c);
+    return c;
+}
+
+DiscoveredData* Discover(Discovery& d, OutputManager& om, const std::string& name, const std::string& ip, const std::string& uuid) {
+    auto* c = new ControllerEthernet(&om, true);
+    c->SetName(name);
+    c->SetIP(ip);
+    auto* dd = new DiscoveredData();
+    dd->ip = ip;
+    dd->uuid = uuid;
+    dd->controller = c;
+    d.GetResults().push_back(dd);
+    return dd;
+}
+
+} // namespace
+
+TEST_CASE("Ethernet controller keeps the device uuid", "[outputs][discovery]") {
+    OutputManager om;
+    auto* c = Configure(om, "Tree", "10.0.0.5", "M1-0000abcd1234");
+    CHECK(c->GetUUID() == "M1-0000abcd1234");
+
+    pugi::xml_document doc;
+    pugi::xml_node saved = c->Save(doc.append_child("root"));
+    CHECK(std::string(saved.attribute("UUID").as_string()) == "M1-0000abcd1234");
+
+    std::unique_ptr<Controller> copy(c->Copy(&om));
+    CHECK(dynamic_cast<ControllerEthernet*>(copy.get())->GetUUID() == "M1-0000abcd1234");
+
+    auto* other = Configure(om, "Star", "10.0.0.6");
+    CHECK(other->GetUUID().empty());
+    pugi::xml_document doc2;
+    CHECK(other->Save(doc2.append_child("root")).attribute("UUID").empty());
+}
+
+TEST_CASE("Discovery ignores uuids that do not identify a device", "[discovery]") {
+    CHECK(Discovery::UsableUUID("").empty());
+    CHECK(Discovery::UsableUUID("Unknown").empty());
+    CHECK(Discovery::UsableUUID(" unknown ").empty());
+    CHECK(Discovery::UsableUUID(" M1-0000abcd1234 ") == "M1-0000abcd1234");
+    CHECK(Discovery::UsableUUID("a4:cf:12:fd:ae:b8") == "a4:cf:12:fd:ae:b8");
+}
+
+TEST_CASE("Discovery moves a configured controller whose device changed IP", "[discovery]") {
+    OutputManager om;
+    auto* known = Configure(om, "Tree", "10.0.0.5", "M1-0000abcd1234");
+    Discovery d(&om);
+    auto* found = Discover(d, om, "Tree", "10.0.0.9", "M1-0000abcd1234");
+
+    bool changed = false;
+    CHECK(d.MatchConfiguredController(found, &changed) == known);
+    CHECK(changed);
+    CHECK(known->GetIP() == "10.0.0.9");
+}
+
+TEST_CASE("Discovery finds a moved device even after it was renamed", "[discovery]") {
+    OutputManager om;
+    auto* known = Configure(om, "Tree", "10.0.0.5", "a4cf12fdaeb8");
+    Discovery d(&om);
+    auto* found = Discover(d, om, "WLED-Garage", "10.0.0.9", "a4cf12fdaeb8");
+
+    CHECK(d.MatchConfiguredController(found) == known);
+    CHECK(known->GetIP() == "10.0.0.9");
+    CHECK(known->GetName() == "Tree");
+}
+
+TEST_CASE("Discovery records the uuid of a configured controller at the same IP", "[discovery]") {
+    OutputManager om;
+    auto* known = Configure(om, "Tree", "10.0.0.5");
+    Discovery d(&om);
+    auto* found = Discover(d, om, "Tree", "10.0.0.5", "M1-0000abcd1234");
+
+    bool changed = false;
+    CHECK(d.MatchConfiguredController(found, &changed) == nullptr);
+    CHECK(changed);
+    CHECK(known->GetUUID() == "M1-0000abcd1234");
+    CHECK(found->controller->GetUUID() == "M1-0000abcd1234");
+}
+
+TEST_CASE("Discovery keeps the uuid already recorded at the same IP", "[discovery]") {
+    OutputManager om;
+    auto* known = Configure(om, "Tree", "10.0.0.5", "M1-old");
+    Discovery d(&om);
+    auto* found = Discover(d, om, "Tree", "10.0.0.5", "M1-new");
+
+    bool changed = false;
+    CHECK(d.MatchConfiguredController(found, &changed) == nullptr);
+    CHECK_FALSE(changed);
+    CHECK(known->GetUUID() == "M1-old");
+}
+
+TEST_CASE("Discovery gives a new device its uuid", "[discovery]") {
+    OutputManager om;
+    Configure(om, "Tree", "10.0.0.5", "M1-0000abcd1234");
+    Discovery d(&om);
+    auto* found = Discover(d, om, "Star", "10.0.0.7", "M1-0000ffff9999");
+
+    bool changed = false;
+    CHECK(d.MatchConfiguredController(found, &changed) == nullptr);
+    CHECK_FALSE(changed);
+    CHECK(found->controller->GetUUID() == "M1-0000ffff9999");
+}
+
+TEST_CASE("Discovery does not move a device that answers on several IPs", "[discovery]") {
+    OutputManager om;
+    auto* known = Configure(om, "Tree", "10.0.0.5", "M1-0000abcd1234");
+    Discovery d(&om);
+    auto* wired = Discover(d, om, "Tree", "10.0.0.9", "M1-0000abcd1234");
+    Discover(d, om, "Tree", "10.0.1.9", "M1-0000abcd1234");
+
+    bool changed = false;
+    CHECK(d.MatchConfiguredController(wired, &changed) == nullptr);
+    CHECK_FALSE(changed);
+    CHECK(known->GetIP() == "10.0.0.5");
+}
+
+TEST_CASE("Discovery leaves a controller set by hostname where it is", "[discovery]") {
+    OutputManager om;
+    auto* known = Configure(om, "Tree", "tree.local", "M1-0000abcd1234");
+    Discovery d(&om);
+    auto* found = Discover(d, om, "Tree", "10.0.0.9", "M1-0000abcd1234");
+
+    bool changed = false;
+    CHECK(d.MatchConfiguredController(found, &changed) == known);
+    CHECK_FALSE(changed);
+    CHECK(known->GetIP() == "tree.local");
+}
+
+TEST_CASE("Discovery matches nothing without a usable uuid", "[discovery]") {
+    OutputManager om;
+    auto* known = Configure(om, "Tree", "10.0.0.5", "Unknown");
+    Discovery d(&om);
+    auto* noId = Discover(d, om, "Tree", "10.0.0.9", "");
+    auto* unknown = Discover(d, om, "Star", "10.0.0.10", "Unknown");
+
+    CHECK(d.MatchConfiguredController(noId) == nullptr);
+    CHECK(d.MatchConfiguredController(unknown) == nullptr);
+    CHECK(known->GetIP() == "10.0.0.5");
+    CHECK(noId->controller->GetUUID().empty());
+    CHECK(unknown->controller->GetUUID().empty());
+}

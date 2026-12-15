@@ -36,7 +36,12 @@ SeqAutomationResult CmdRequestEditSession(ISeqAutomationHost& host, const nlohma
     std::vector<std::string> rowList = rows ? *rows : std::vector<std::string>{};
     std::vector<std::string> missing;
     for (const auto& r : rowList) {
-        if (FindRow(host, r) == nullptr) missing.push_back(r);
+        if (FindRow(host, r) != nullptr) continue;
+        if (FindNodeRow(host, r)) {
+            return BadArgs("'" + r + "' is a node row. A session is limited by model, submodel or strand rows; name the strand (\"" +
+                           r.substr(0, r.rfind('/')) + "\") to allow its nodes.");
+        }
+        missing.push_back(r);
     }
     if (!missing.empty()) {
         std::string list;

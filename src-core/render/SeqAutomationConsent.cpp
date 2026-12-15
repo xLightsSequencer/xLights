@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "SeqAutomationConsent.h"
+#include "SeqAutomationAgents.h"
 #include "AutomationCaller.h"
 
 #include <random>
@@ -45,6 +46,12 @@ const char* SessionStateName(SeqAutomationSessions::State s) {
 std::string SeqAutomationSessions::PeerKey(const std::string& peer) {
     return "peer-address:" + peer;
 }
+
+SeqAutomationSessions::SeqAutomationSessions(int64_t idleMS) :
+    _idleMS(idleMS), _agents(std::make_unique<SeqAutomationAgents>()) {
+}
+
+SeqAutomationSessions::~SeqAutomationSessions() = default;
 
 void SeqAutomationSessions::Expire(int64_t nowMS) {
     bool changed = false;
@@ -323,6 +330,34 @@ bool SeqAutomationSessions::End(const std::string& token) {
     return true;
 }
 
+std::vector<SeqAutomationAgents::ClientRow> SeqAutomationSessions::AgentClients() {
+    return _agents->Clients([this](const std::string& token) { return _sessions.count(token) != 0; });
+}
+
+bool SeqAutomationSessions::EndAgentClient(const std::string& client) {
+    bool any = false;
+    for (auto it = _sessions.begin(); it != _sessions.end();) {
+        if (it->second.client == client) {
+            it = _sessions.erase(it);
+            any = true;
+        } else {
+            ++it;
+        }
+    }
+    if (any) Changed();
+    return any;
+}
+
+bool SeqAutomationSessions::CloseAgentClient(const std::string& client) {
+    for (const auto& a : _agents->All()) {
+        if (a.client == client && !a.closed && _sessions.count(a.token) != 0) {
+            return false;
+        }
+    }
+    _agents->Close(client);
+    return true;
+}
+
 void SeqAutomationSessions::EndAll() {
     bool changed = !_sessions.empty() || !_grants.empty();
     _sessions.clear();
@@ -337,6 +372,7 @@ void SeqAutomationSessions::EndAll() {
 }
 
 void SeqAutomationSessions::EndSequenceSessions() {
+    _agents->Reset();
     bool changed = !_sessions.empty();
     _sessions.clear();
     for (auto& [id, r] : _requests) {

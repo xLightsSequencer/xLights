@@ -97,12 +97,16 @@ endif()
 include(Catch)
 # ctest runs each test case in its own process, in parallel. The PixLite tests (core/, not
 # built on Windows) all need the fixed UDP discovery port 49150, so they take a lock and run
-# one at a time.
+# one at a time. The [loopback_udp] tests send datagrams to a Discovery port on loopback;
+# Discovery binds with SO_REUSEADDR, so two of them on the same port steal each other's
+# replies. They pick their port from the kernel, and the lock keeps them from overlapping.
 set(XL_NOT_LOCKED "")
 if(XL_TEST_FULL_CORE AND NOT WIN32)
     catch_discover_tests(xlights_unit_tests TEST_SPEC "[pixlite3]" TEST_LIST xlights_unit_tests_PIXLITE
         PROPERTIES RESOURCE_LOCK pixlite_udp_port)
-    set(XL_NOT_LOCKED "~[pixlite3]")
+    catch_discover_tests(xlights_unit_tests TEST_SPEC "[loopback_udp]" TEST_LIST xlights_unit_tests_LOOPBACK_UDP
+        PROPERTIES RESOURCE_LOCK loopback_udp_port)
+    set(XL_NOT_LOCKED "~[pixlite3]~[loopback_udp]")
 endif()
 if(XL_TEST_VULKAN)
     catch_discover_tests(xlights_unit_tests TEST_SPEC "~[gpu]${XL_NOT_LOCKED}")

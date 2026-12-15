@@ -859,7 +859,7 @@ struct SequencerGridV2View: View {
                                     viewModel.playLoopForTimingMark(rowIndex: rowId,
                                                                       markIndex: markIdx)
                                 },
-                                collabOverlay: viewModel.collab.overlay
+                                collabOverlay: viewModel.displayOverlay
                             )
                             .frame(height: timingBandH)
                         }
@@ -2235,7 +2235,7 @@ struct SequencerGridV2View: View {
             onBoundaryDragEnd: { viewModel.endSongBoundaryDrag() },
             onBoundaryDragCancel: { viewModel.cancelSongBoundaryDrag() },
             alternateTimingFormat: alternateTimingFormat,
-            collabBands: viewModel.collab.overlay.bands
+            collabBands: viewModel.displayOverlay.bands
         )
         .id(viewModel.songStructureRevision)
     }
@@ -2506,7 +2506,7 @@ struct SequencerGridV2View: View {
                     CollabRowStripe(colors: viewModel.collab.overlay.stripes[row.id] ?? [])
                 }
                 .overlay(alignment: .bottom) {
-                    CollabAssignedMark(assigned: viewModel.collab.overlay.assigned[row.id], showName: row.layerIndex == 0)
+                    CollabAssignedMark(assigned: viewModel.displayOverlay.assigned[row.id], showName: row.layerIndex == 0)
                 }
             }
         }
@@ -2581,7 +2581,8 @@ struct SequencerGridV2View: View {
         let hasLoopRegion = viewModel.hasLoopRegion
         let modelsWithSelection = viewModel.modelsWithSelectedEffects()
         let collabStripes = viewModel.collab.overlay.stripes
-        let collabAssigned = viewModel.collab.overlay.assigned
+        let displayOverlay = viewModel.displayOverlay
+        let collabAssigned = displayOverlay.assigned
         return VStack(spacing: 0) {
             ForEach(rows) { row in
                 let h: CGFloat = (row.id == selectedRowId)
@@ -2821,7 +2822,7 @@ struct SequencerGridV2View: View {
             inspectorRevision: viewModel.inspectorRevision,
             showEffectBackgrounds: showEffectBackgrounds,
             showTransitionMarks: showTransitionMarks,
-            collabOverlay: viewModel.collab.overlay,
+            collabOverlay: viewModel.displayOverlay,
             scrollOffsetX: Binding(
                 get: { timeline.hScrollOffsetPx },
                 set: { timeline.hScrollOffsetPx = $0 }),

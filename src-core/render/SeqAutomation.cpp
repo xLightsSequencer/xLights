@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "SeqAutomation.h"
+#include "SeqAutomationAgents.h"
 #include "SeqAutomationInternal.h"
 #include "SeqAutomationConsent.h"
 
@@ -303,6 +304,7 @@ const char* RowKindName(RowKind k) {
     case RowKind::SubModel: return "submodel";
     case RowKind::Strand: return "strand";
     case RowKind::Timing: return "timing";
+    case RowKind::Node: return "node";
     }
     return "model";
 }
@@ -345,6 +347,56 @@ std::vector<Element*> AllRows(ISeqAutomationHost& host, bool includeSubRows, boo
     return out;
 }
 
+std::string NodeRowName(const StrandElement* strand, int node) {
+    return strand->GetFullName() + "/Node " + std::to_string(node + 1);
+}
+
+bool LooksLikeNodeRow(const std::string& fullName) {
+    const size_t slash = fullName.rfind('/');
+    return slash != std::string::npos && fullName.compare(slash + 1, 5, "Node ") == 0;
+}
+
+NodeRow FindNodeRow(ISeqAutomationHost& host, const std::string& fullName) {
+    NodeRow out;
+    const size_t slash = fullName.rfind('/');
+    if (slash == std::string::npos || slash == 0) return out;
+    StrandElement* strand = dynamic_cast<StrandElement*>(Seq(host).GetElement(fullName.substr(0, slash)));
+    if (strand == nullptr) return out;
+    const std::string tail = fullName.substr(slash + 1);
+    const int count = strand->GetNodeLayerCount();
+    if (tail.compare(0, 5, "Node ") == 0 && tail.size() > 5 && tail.find_first_not_of("0123456789", 5) == std::string::npos) {
+        const long n = std::strtol(tail.c_str() + 5, nullptr, 10);
+        if (n >= 1 && n <= count) {
+            out.strand = strand;
+            out.node = (int)n - 1;
+            out.layer = strand->GetNodeLayer(out.node);
+        }
+        return out;
+    }
+    int hit = -1;
+    for (int i = 0; i < count; ++i) {
+        const NodeLayer* nl = strand->GetNodeLayer(i);
+        if (nl != nullptr && !tail.empty() && nl->GetNodeName() == tail) {
+            if (hit >= 0) return out; // not unique
+            hit = i;
+        }
+    }
+    if (hit >= 0) {
+        out.strand = strand;
+        out.node = hit;
+        out.layer = strand->GetNodeLayer(hit);
+    }
+    return out;
+}
+
+std::string RowNameOf(const EffectRef& ref) {
+    if (ref.row == nullptr) return {};
+    if (ref.node >= 0) {
+        if (const auto* strand = dynamic_cast<const StrandElement*>(ref.row)) return NodeRowName(strand, ref.node);
+    }
+    return ref.row->GetFullName();
+}
+
 EffectRef RefOf(Effect* effect) {
     EffectRef r;
     if (effect == nullptr) return r;
@@ -352,6 +404,13 @@ EffectRef RefOf(Effect* effect) {
     r.layer = effect->GetParentEffectLayer();
     if (r.layer != nullptr) {
         r.row = r.layer->GetParentElement();
+        if (auto* nl = dynamic_cast<NodeLayer*>(r.layer)) {
+            if (auto* strand = dynamic_cast<StrandElement*>(r.row)) {
+                r.node = strand->GetNodeNumber(nl);
+                r.layerIndex = 0;
+                return r;
+            }
+        }
         r.layerIndex = r.layer->GetLayerNumber() - 1; // GetLayerNumber is 1-based
     }
     return r;
@@ -370,6 +429,22 @@ EffectRef FindEffect(ISeqAutomationHost& host, SeqObjectId uid) {
                 r.layerIndex = (int)l;
                 r.effect = e;
                 return r;
+            }
+        }
+        // Node rows: only layers that hold effects, so a big model isn't a layer-by-layer search.
+        if (auto* strand = dynamic_cast<StrandElement*>(row)) {
+            for (int n = 0; n < strand->GetNodeLayerCount(); ++n) {
+                NodeLayer* nl = strand->GetNodeLayer(n);
+                if (nl == nullptr || nl->GetEffectCount() == 0) continue;
+                if (Effect* e = nl->GetEffectFromUid(uid)) {
+                    EffectRef r;
+                    r.row = row;
+                    r.layer = nl;
+                    r.layerIndex = 0;
+                    r.node = n;
+                    r.effect = e;
+                    return r;
+                }
             }
         }
     }
@@ -407,7 +482,7 @@ nlohmann::json EffectToJson(const EffectRef& ref, const EffectJsonOptions& opts)
     const Effect* e = ref.effect;
     if (e == nullptr) return j;
     j["uid"] = UidString(e->GetUid());
-    j["row"] = ref.row != nullptr ? ref.row->GetFullName() : std::string();
+    j["row"] = RowNameOf(ref);
     j["layer"] = ref.layerIndex;
     j["name"] = e->GetEffectName();
     j["start"] = e->GetStartTimeMS();
@@ -567,6 +642,13 @@ namespace {
 thread_local const std::function<std::string()>* g_editVeto = nullptr;
 } // namespace
 
+thread_local const std::string* g_agentToken = nullptr;
+
+const std::string& CurrentAgentToken() {
+    static const std::string none;
+    return g_agentToken != nullptr ? *g_agentToken : none;
+}
+
 SeqAutomationResult RunEdit(ISeqAutomationHost& host, const std::string& label, bool rowsChanged,
                             const std::function<SeqAutomationResult()>& body) {
     SequenceElements& se = Seq(host);
@@ -673,7 +755,13 @@ const std::vector<SeqAutomationCommand>& SeqAutomationCommands() {
         SeqAuto::RegisterLayoutLocationCommands(t);
         SeqAuto::RegisterLayoutModelsCommands(t);
         SeqAuto::RegisterLayoutObjectsCommands(t);
+        SeqAuto::RegisterLayoutWiringCommands(t);
+        SeqAuto::RegisterLayoutSubModelsCommands(t);
         SeqAuto::RegisterEffectMetaCommands(t);
+        SeqAuto::RegisterSpliceCommands(t);
+        SeqAuto::RegisterAudioCommands(t);
+        SeqAuto::RegisterAppCommands(t);
+        SeqAuto::RegisterAgentCommands(t);
         for (auto& c : t) {
             if (!c.edits) continue;
             if (!c.inputSchema.is_object()) c.inputSchema = nlohmann::json::object();
@@ -880,7 +968,31 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
     // The handler may end sessions (or the sequence may close), so count the
     // edit against the session found again by its token afterwards.
     const std::string sessionToken = session != nullptr ? session->token : std::string();
+    // Whose steps these are (presence, undoing only theirs). A session passed
+    // where none was needed (approval off, or a trusted program) still counts.
+    std::string agentToken = sessionToken;
+    std::string agentClient = session != nullptr ? session->client : std::string();
+    std::string agentPurpose = session != nullptr ? session->purpose : std::string();
+    if (agentToken.empty() && host.Sessions() != nullptr && args.contains("session") && args["session"].is_string()) {
+        if (EditSession* s = host.Sessions()->Find(args["session"].get<std::string>())) {
+            agentToken = s->token;
+            agentClient = s->client;
+            agentPurpose = s->purpose;
+        }
+    }
     session = nullptr;
+    std::optional<SeqAutomationAgents::Scope> agentScope;
+    if (!agentToken.empty() && host.HasOpenSequence() && host.Sessions() != nullptr) {
+        SeqAutomationAgents& agents = host.Sessions()->Agents();
+        agents.Attach(SeqAuto::Seq(host), host.SequenceFile());
+        agentScope.emplace(agents, agentToken, agentClient, agentPurpose, host.NowMS());
+    }
+    const std::string* const priorAgent = SeqAuto::g_agentToken;
+    SeqAuto::g_agentToken = agentScope ? &agentToken : nullptr;
+    struct RestoreAgent {
+        const std::string* prior;
+        ~RestoreAgent() { SeqAuto::g_agentToken = prior; }
+    } restoreAgent{ priorAgent };
     UndoManager& undo = SeqAuto::Seq(host).get_undo_mgr();
     const uint64_t historyBefore = undo.GetHistorySerial();
     std::optional<ChangeCollector> collector;
@@ -943,6 +1055,9 @@ std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, co
     if (r.body.is_object() && r.body.contains("rollbackFailed")) {
         rollbackFailed = true;
         r.body.erase("rollbackFailed");
+    }
+    if (agentScope) {
+        agentScope->Finish(r.code < 400 && !rollbackFailed);
     }
     if (raiseCap) {
         undo.SetMaxSteps(maxSteps);

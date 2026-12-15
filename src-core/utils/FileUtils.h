@@ -19,6 +19,7 @@ namespace FileUtils
 	// File path resolution — resolves missing/moved files by searching show dir, media dirs, etc.
 	std::string FixFile(const std::string& showDir, const std::string& file);
 	void SetFixFileShowDir(const std::string& showDir);
+	std::string GetFixFileShowDir();
 	void SetFixFileDirectories(const std::list<std::string>& dirs);
 	std::string MakeRelativeFile(const std::string& file);
 
@@ -36,6 +37,20 @@ namespace FileUtils
 	// change. Never waits for an iCloud download — callers here only decide how
 	// to rewrite a path, they do not read the file.
 	bool CachedFileExists(const std::string& file);
+
+	// True when the file is a cloud-sync placeholder whose data is not on disk:
+	// OneDrive Files On-Demand and other Windows cloud-filter providers, or an
+	// online-only iCloud/Dropbox/... file on Apple. Reading any byte of such a
+	// file blocks while the provider downloads the whole file, so callers that
+	// only want to list or describe files should check this first and avoid
+	// opening them (and, on Apple, avoid FileExists, which waits for the
+	// download). Never triggers a download. Always false on Linux.
+	bool IsCloudPlaceholder(const std::string& path);
+
+	// FileExists for code that only lists or describes files: a cloud-only
+	// file counts as existing, and nothing is downloaded or waited for (on
+	// Apple, FileExists waits for a cloud-only file to download).
+	bool FileExistsNoDownload(const std::string& path);
 
 	// Filename component of a path, splitting on both '/' and '\'
 	std::string GetFilenameFromPath(const std::string& path);

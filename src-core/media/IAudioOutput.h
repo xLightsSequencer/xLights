@@ -27,6 +27,11 @@ public:
     virtual int AddAudio(long len, uint8_t* buffer, int volume, int rate, long tracksize, long lengthMS) = 0;
     virtual void RemoveAudio(int id) = 0;
     virtual bool HasAudio(int id) const = 0;
+    // True while any stream on this output still has data to play and is not
+    // paused. Several AudioManagers can share one output (xSchedule plays
+    // playlists over each other), so one of them must not stop the device
+    // while another is still playing. The default keeps the old behaviour.
+    virtual bool HasPlayingAudio() { return false; }
 
     virtual void Play() = 0;
     virtual void Stop() = 0;

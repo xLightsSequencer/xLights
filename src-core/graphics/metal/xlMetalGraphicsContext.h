@@ -47,6 +47,7 @@ public:
     virtual xlGraphicsContext* drawLineStrip(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTriangles(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTriangleStrip(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
+    virtual xlGraphicsContext* drawAdditiveTriangles(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawPoints(xlVertexColorAccumulator *vac, float pointSize, bool smoothPoints, int start = 0, int count = -1) override;
 
     virtual xlGraphicsContext* drawLines(xlVertexIndexedColorAccumulator *vac, int start = 0, int count = -1) override;
@@ -106,6 +107,7 @@ protected:
     xlTexture *createTexture(const xlImage &image, bool pvt, const std::string &n);
     void setPointSize(float ps, bool smoothPoints);
 
+    // False only when the pipeline could not be built (the draw must be skipped).
     bool setPipelineState(const std::string &name, const char *vShader, const char *fShader);
 
     bool blending = false;

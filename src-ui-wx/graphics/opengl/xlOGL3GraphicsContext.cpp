@@ -10,6 +10,7 @@
 
 
 #include "xlOGL3GraphicsContext.h"
+#include "xlGLCanvas.h"
 
 #include <log.h>
 
@@ -429,15 +430,16 @@ static const char* FLAME_GLSL =
     "    float n = procFbm(q * 2.0 + vec2(seed * 7.13, -t * 2.6));\n"
     "    float n2 = procFbm(q * 4.0 + vec2(-seed * 3.1, -t * 4.3));\n"
     "    x += (n - 0.5) * 0.9 * y;\n"
-    "    float w = 0.62 * pow(max(1.0 - y, 0.0), 0.55) * (0.6 + 0.6 * smoothstep(0.0, 0.18, y));\n"
+    "    float w = 0.62 * pow(max(1.0 - y, 0.0), 0.55) * (0.15 + 1.05 * smoothstep(0.0, 0.22, y));\n"
     "    float body = 1.0 - smoothstep(w * 0.45, w + 0.0001, abs(x));\n"
     "    float tip = 1.0 - smoothstep(0.45, 0.95, y + (n2 - 0.5) * 0.5);\n"
     "    float heat = body * tip * (0.75 + 0.5 * n2) * intensity;\n"
     "    float core = (1.0 - smoothstep(0.0, w * 0.5 + 0.001, abs(x))) * (1.0 - smoothstep(0.1, 0.6, y));\n"
     "    heat = clamp(heat + core * 0.35 * intensity, 0.0, 1.4);\n"
-    "    vec3 col = vec3(clamp(heat * 1.7, 0.0, 1.0), clamp(heat * heat * 1.3, 0.0, 1.0), clamp(heat * heat * heat * heat * 1.1, 0.0, 1.0));\n"
+    "    heat *= smoothstep(0.0, 0.05, y);\n"
+    "    vec3 col = vec3(clamp(heat * 1.7, 0.0, 1.0), clamp(heat * heat * 0.85, 0.0, 1.0), clamp(heat * heat * heat * heat * 0.4, 0.0, 1.0));\n"
     "    vec3 e = col * smoothstep(0.04, 0.35, heat);\n"
-    "    return vec4(e * tint.rgb * tint.a, 0.5 * max(max(e.r, e.g), e.b) * tint.a);\n"
+    "    return vec4(e * tint.rgb * tint.a, 0.8 * max(max(e.r, e.g), e.b) * tint.a);\n"
     "}\n"
     "vec4 procFireball(vec2 uv, float t, float seed, float intensity, float aspect, vec4 tint) {\n"
     "    vec2 p = (uv - 0.5) * 2.0;\n"
@@ -471,6 +473,8 @@ static const char* FLAME_GLSL =
     "    float shade = 0.72 + 0.28 * lp.y + 0.15 * (n2 - 0.5);\n"
     "    return vec4(tint.rgb * shade * a, a);\n"
     "}\n";
+
+std::atomic<bool> xlOGL3GraphicsContext::s_sharedContextReady{ false };
 
 bool xlOGL3GraphicsContext::InitializeSharedContext() {
 
@@ -870,6 +874,7 @@ bool xlOGL3GraphicsContext::InitializeSharedContext() {
         }
     }
 
+    s_sharedContextReady = valid;
     return valid;
 }
 
@@ -989,7 +994,7 @@ public:
     bool coreProfile = true;
 };
 
-xlOGL3GraphicsContext::xlOGL3GraphicsContext(xlGLCanvas *c) : canvas(c) {
+xlOGL3GraphicsContext::xlOGL3GraphicsContext(IGLCanvas *c) : canvas(c) {
 }
 xlOGL3GraphicsContext::~xlOGL3GraphicsContext() {}
 
@@ -1487,6 +1492,21 @@ xlGraphicsContext* xlOGL3GraphicsContext::drawLineStrip(xlVertexColorAccumulator
 }
 xlGraphicsContext* xlOGL3GraphicsContext::drawTriangles(xlVertexColorAccumulator *vac, int start, int count) {
     return drawPrimitive(GL_TRIANGLES, vac, start, count);
+}
+xlGraphicsContext* xlOGL3GraphicsContext::drawAdditiveTriangles(xlVertexColorAccumulator *vac, int start, int count) {
+    // Depth-test against solid geometry without writing depth, and add to what is behind.
+    if (!isBlending) {
+        LOG_GL_ERRORV(glEnable(GL_BLEND));
+    }
+    LOG_GL_ERRORV(glDepthMask(GL_FALSE));
+    LOG_GL_ERRORV(glBlendFunc(GL_SRC_ALPHA, GL_ONE));
+    drawPrimitive(GL_TRIANGLES, vac, start, count);
+    LOG_GL_ERRORV(glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+    LOG_GL_ERRORV(glDepthMask(GL_TRUE));
+    if (!isBlending) {
+        LOG_GL_ERRORV(glDisable(GL_BLEND));
+    }
+    return this;
 }
 xlGraphicsContext* xlOGL3GraphicsContext::drawTriangleStrip(xlVertexColorAccumulator *vac, int start, int count) {
     return drawPrimitive(GL_TRIANGLE_STRIP, vac, start, count);
@@ -2353,7 +2373,7 @@ xlGraphicsContext* xlOGL3GraphicsContext::SetViewport(int topleft_x, int topleft
 
         int depth = canvas->GetZDepth();
         
-        double sf = canvas->GetContentScaleFactor();
+        double sf = canvas->GetGLContentScaleFactor();
         x = sf * x;
         y = sf * y;
         x2 = sf * x2;
@@ -2379,7 +2399,7 @@ xlGraphicsContext* xlOGL3GraphicsContext::SetViewport(int topleft_x, int topleft
         x2 = bottomright_x;
         y2 = std::max(bottomright_y,topleft_y);
 
-        double sf = canvas->GetContentScaleFactor();
+        double sf = canvas->GetGLContentScaleFactor();
         x = sf * x;
         y = sf * y;
         x2 = sf * x2;

@@ -183,7 +183,7 @@ public:
 
     virtual void SetFaceInfo(FaceStateData const& info) { faceInfo = info; UpdateFaceInfoNodes(); };
     virtual void SetFaceInfoNodes(FaceStateNodes const& nodes) { faceInfoNodes = nodes; };
-    virtual void SetStateInfo(FaceStateData const& info) { stateInfo = info; UpdateStateInfoNodes(); };
+    virtual void SetStateInfo(FaceStateData const& info);
     virtual void SetStateInfoNodes(FaceStateNodes const& nodes) { stateInfoNodes = nodes; };
 
     // Add face with data structure-based method
@@ -239,6 +239,9 @@ public:
     // Whether a render buffer of this style routes pixels through the DMX
     // colour handling (only the first pixel counts) rather than storing them.
     [[nodiscard]] virtual bool IsDmxBufferStyle(const std::string& style) const;
+    // The buffer style the DMX effect renders into on this model, when its
+    // "Default" buffer is not the raw channels; empty to use the effect's own.
+    [[nodiscard]] virtual const std::string& GetDmxEffectBufferStyle() const;
     virtual void GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform, int& BufferWi, int& BufferHi, int stagger) const;
     virtual void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
         std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger, bool deep = false) const;
@@ -396,8 +399,8 @@ protected:
 
     // Called next to PrepareToDraw by each DisplayModelOnWindow so the model's
     // placement follows its motion parent while a sequence plays.
-    void PreparePreviewMotion(bool is_3d, bool allowSelected);
-    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const;
+    void PreparePreviewMotion(bool is_3d, bool allowSelected, const IModelPreview* preview);
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion, int depth) const;
 
     FaceStateData faceInfo;
     FaceStateNodes faceInfoNodes;
@@ -456,18 +459,35 @@ public:
     void SetMotionParent(const std::string& model, const std::string& part);
     [[nodiscard]] const std::string& GetMotionParent() const { return _motionParent; }
     [[nodiscard]] const std::string& GetMotionParentPart() const { return _motionParentPart; }
+    // How far back (ms) this model's look in a preview depends on earlier
+    // frames: parts that take time to move, particles still in the air. 0
+    // when each frame stands alone.
+    [[nodiscard]] virtual int64_t GetPreviewMemoryMs() const { return 0; }
+    // Moves `preview`'s state for this model on to its current frame time
+    // from the current channel values, without drawing; for a preview that
+    // shows frames far apart and steps through the ones in between.
+    virtual void AdvancePreviewState(IModelPreview* preview) {}
     // Names of the moving parts other models can follow.
     [[nodiscard]] virtual std::vector<std::string> GetMotionParts() const { return {}; }
-    // World-space transform taking the part from its rest pose to where the
-    // current channel values put it.
-    [[nodiscard]] virtual bool GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const { return false; }
+    // World points the 3D preview draws beyond the model's lights (a
+    // fixture's body, the reach of its beams), so a picture framed on the
+    // layout keeps them in. Placed as of the last PrepareToDraw.
+    virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const {}
+    // World-space transform taking the part from its rest pose to where it
+    // is in the preview named `preview` (moving parts with a travel time are
+    // somewhere different in each preview); "" for no particular preview.
+    [[nodiscard]] virtual bool GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const { return false; }
+    [[nodiscard]] bool GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const { return GetPartMotion(part, is_3d, std::string(), motion); }
     // Combined world-space transform from the whole motion parent chain.
-    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion) const { return GetMotionTransform(is_3d, motion, 0); }
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion) const { return GetMotionTransform(is_3d, preview, motion, 0); }
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion) const { return GetMotionTransform(is_3d, std::string(), motion, 0); }
     [[nodiscard]] std::string GetModelChain() const;
     [[nodiscard]] const std::vector<Model*>& GetSubModels() const {
         return subModels;
     }
     [[nodiscard]] Model* GetSubModel(const std::string& name) const;
+    // Renames one submodel (false when there is none named `from` or `to` is taken).
+    bool RenameSubModel(const std::string& from, const std::string& to);
     [[nodiscard]] std::string GenerateUniqueSubmodelName(const std::string suggested) const;
     [[nodiscard]] int GetNumSubModels() const {
         return subModels.size();
@@ -528,6 +548,9 @@ public:
     [[nodiscard]] bool IsValidStartChannelString() const;
     virtual uint32_t GetFirstChannel() const;
     virtual uint32_t GetLastChannel() const;
+    // Channels the render writes with a fixed value into every frame it
+    // renders, after the effects (0-based absolute channel, value).
+    virtual void GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const {}
     uint32_t GetNumChannels() const;
     [[nodiscard]] virtual uint32_t GetNodeNumber(size_t nodenum) const;
     uint32_t GetNodeNumber(int bufY, int bufX) const;

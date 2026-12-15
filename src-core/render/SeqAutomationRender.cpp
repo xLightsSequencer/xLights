@@ -23,6 +23,9 @@
 
 #include "../media/VideoWriter.h"
 
+#include "ModelGifExporter.h"
+#include "../models/DMX/DmxEmitter.h"
+#include "../models/DMX/DmxModel.h"
 #include "../models/Model.h"
 #include "../models/ModelGroup.h"
 #include "../models/ModelManager.h"
@@ -137,7 +140,17 @@ std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, cons
     const std::string camera = StringOr(args, "camera", "", err);
     auto yaw = GetInt(args, "yaw", err);
     auto pitch = GetInt(args, "pitch", err);
+    const std::string renderer = StringOr(args, "renderer", "auto", err);
     if (!err.empty()) return BadArgs(err);
+    if (renderer == "auto") {
+        o.renderer = LayoutRasterRenderer::Auto;
+    } else if (renderer == "gpu") {
+        o.renderer = LayoutRasterRenderer::Gpu;
+    } else if (renderer == "cpu") {
+        o.renderer = LayoutRasterRenderer::Cpu;
+    } else {
+        return BadArgs("'renderer' must be \"auto\", \"gpu\" or \"cpu\".");
+    }
     if (models) o.models = *models;
     if (!one.empty()) o.models.push_back(one);
     if (width < 16 || width > 4096 || (height != 0 && (height < 16 || height > 4096))) {
@@ -152,6 +165,7 @@ std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, cons
     o.width = (int)width;
     o.height = (int)height;
     o.pointSize = (int)pointSize;
+    host.Show().GetRenderPreviewSize(o.virtualWidth, o.virtualHeight);
     if (yaw || pitch) {
         o.orbit = true;
         o.yaw = (float)yaw.value_or(0);
@@ -166,7 +180,37 @@ std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, cons
         }
         host.Show().GetRenderPreviewSize(o.cameraAspectW, o.cameraAspectH);
     }
+    // The house preview's view objects (meshes, terrain, images) go with a
+    // whole preview, not a chosen set of models.
+    if (o.models.empty() && (o.layoutGroup == "Default" || o.layoutGroup == "All Models")) {
+        for (const auto& it : host.Show().AllObjects) {
+            if (it.second != nullptr) o.viewObjects.push_back(it.second);
+        }
+    }
     return std::nullopt;
+}
+
+void AddRendererInfo(nlohmann::json& body, const LayoutRasterizer& raster) {
+    body["renderer"] = raster.Renderer();
+    if (raster.SmallLights()) {
+        // In 3D a light's size doesn't follow the picture's size.
+        body["hint"] = raster.Is3D()
+                           ? "Most lights are drawn about 1 pixel across (each model's own pixel size, as the house preview's 3D view "
+                             "draws it), so they look faint and dense props run together. To see each light, pass a \"pointSize\" "
+                             "or \"renderer\":\"cpu\"."
+                           : "Most lights are drawn about 1 pixel across at this size (each model's own pixel size, as the house preview "
+                             "would draw it in a window this big), so they look faint and dense props run together. To see each light, "
+                             "pass a larger width, a \"pointSize\", or \"renderer\":\"cpu\".";
+    }
+}
+
+std::optional<SeqAutomationResult> GpuDrawFailed(const LayoutRasterizer& raster) {
+    if (!raster.GpuFailed()) return std::nullopt;
+    return Error(503, "The picture couldn't be drawn on the GPU here (with OpenGL, a preview window must be on screen); use renderer \"cpu\" or \"auto\".");
+}
+
+SeqAutomationResult RasterError(const LayoutRasterizer& raster) {
+    return raster.GpuMissing() ? Error(503, raster.Error()) : NotFound(raster.Error());
 }
 
 // Drawing runs on the app's main thread and any caller may ask for it, so
@@ -235,16 +279,18 @@ SeqAutomationResult CmdExportFrame(ISeqAutomationHost& host, const nlohmann::jso
     if (o.bufferView && (o.camera != nullptr || o.orbit)) return BadArgs("view \"buffer\" has no camera.");
     const int frame = TimeToFrame(host, *time);
     LayoutRasterizer raster(host.Show().AllModels, o);
-    if (!raster.Error().empty()) return NotFound(raster.Error());
+    if (!raster.Error().empty()) return RasterError(raster);
     if (auto bad = CheckDrawWork(raster, 1)) return *bad;
     LayoutRasterResult r;
     r.image = raster.Draw(&data, frame, &r.models);
+    if (auto bad = GpuDrawFailed(raster)) return *bad;
 
     nlohmann::json body = nlohmann::json::object();
     body["time"] = frame * FrameMS(host);
     body["frame"] = frame;
     body["rendered"] = RenderIdle(host);
     body["models"] = ModelBoxes(r.models, false, true);
+    AddRendererInfo(body, raster);
     if (auto bad = DeliverImage(host, args, r.image, body)) return *bad;
     return Ok(body);
 }
@@ -253,10 +299,11 @@ SeqAutomationResult CmdExportLayoutImage(ISeqAutomationHost& host, const nlohman
     LayoutRasterOptions o;
     if (auto bad = ReadRasterArgs(host, args, o)) return *bad;
     LayoutRasterizer raster(host.Show().AllModels, o);
-    if (!raster.Error().empty()) return NotFound(raster.Error());
+    if (!raster.Error().empty()) return RasterError(raster);
     if (auto bad = CheckDrawWork(raster, 1)) return *bad;
     LayoutRasterResult r;
     r.image = raster.Draw(nullptr, -1, &r.models);
+    if (auto bad = GpuDrawFailed(raster)) return *bad;
     nlohmann::json body = nlohmann::json::object();
     body["models"] = ModelBoxes(r.models, true, false);
     nlohmann::json bounds = nlohmann::json::object();
@@ -266,12 +313,13 @@ SeqAutomationResult CmdExportLayoutImage(ISeqAutomationHost& host, const nlohman
     bounds["maxY"] = raster.MaxY();
     body["worldBounds"] = bounds;
     body["cameras"] = CameraNames(host);
+    AddRendererInfo(body, raster);
     if (auto bad = DeliverImage(host, args, r.image, body)) return *bad;
     return Ok(body);
 }
 
 // Several moments of a range: tiled into one PNG ("sheet", what a model can
-// look at), or an MP4 video.
+// look at), an MP4 video, or an animated GIF.
 SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json& args) {
     std::string err;
     auto start = GetInt(args, "start", err);
@@ -279,16 +327,17 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     const std::string format = StringOr(args, "format", "sheet", err);
     const int frames = (int)IntOr(args, "frames", 12, err);
     const int columnsArg = (int)IntOr(args, "columns", 0, err);
-    const int fps = (int)IntOr(args, "fps", 20, err);
+    const bool isGif = format == "gif";
+    const int fps = (int)IntOr(args, "fps", isGif ? 10 : 20, err);
     if (!err.empty()) return BadArgs(err);
     if (!start || !end) return BadArgs("'start' and 'end' (ms) are required.");
     if (*start < 0 || *end <= *start || *end > host.SequenceDurationMS()) return BadArgs("'start' / 'end' must be a range inside the sequence.");
-    if (format != "sheet" && format != "mp4") return BadArgs("'format' must be \"sheet\" or \"mp4\".");
+    if (format != "sheet" && format != "mp4" && format != "gif") return BadArgs("'format' must be \"sheet\", \"mp4\" or \"gif\".");
     const SequenceData& data = host.Show().GetSeqData();
     if (!data.IsValidData()) return Error(503, "The sequence has no rendered data yet.");
 
     LayoutRasterOptions o;
-    if (auto bad = ReadRasterArgs(host, args, o, format == "sheet" ? 320 : 640)) return *bad;
+    if (auto bad = ReadRasterArgs(host, args, o, format == "sheet" || isGif ? 320 : 640)) return *bad;
     const int frameMS = std::max(1, FrameMS(host));
     nlohmann::json body = nlohmann::json::object();
     body["rendered"] = RenderIdle(host);
@@ -302,7 +351,7 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         o.width = std::min(o.width, (4096 - gap * (columns - 1)) / columns);
         if (o.width < 16) return BadArgs("Too many columns for the sheet width.");
         LayoutRasterizer raster(host.Show().AllModels, o);
-        if (!raster.Error().empty()) return NotFound(raster.Error());
+        if (!raster.Error().empty()) return RasterError(raster);
         if (auto bad = CheckDrawWork(raster, frames)) return *bad;
         const int tw = raster.Width(), th = raster.Height();
         if ((long long)rows * (th + gap) > 4096) return BadArgs("The sheet would be taller than 4096 pixels; use fewer frames or a smaller width.");
@@ -333,11 +382,13 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         body["tileWidth"] = tw;
         body["tileHeight"] = th;
         body["models"] = ModelBoxes(boxes, false, false); // boxes within a tile
+        if (auto bad = GpuDrawFailed(raster)) return *bad;
+        AddRendererInfo(body, raster);
         if (auto bad = DeliverImage(host, args, sheet, body)) return *bad;
         return Ok(body);
     }
 
-    // MP4.
+    // MP4 or GIF.
     if (fps < 1 || fps > 60) return BadArgs("'fps' must be 1 to 60.");
     const long long count = (*end - *start) * fps / 1000;
     if (count < 1) return BadArgs("The range is shorter than one video frame.");
@@ -348,8 +399,8 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         return Error(403, "Only programs on this computer may write files; leave out 'file' to get the video in the reply.");
     }
     LayoutRasterizer raster(host.Show().AllModels, o);
-    if (!raster.Error().empty()) return NotFound(raster.Error());
-    const int vw = raster.Width() & ~1, vh = raster.Height() & ~1; // H.264 wants even sizes
+    if (!raster.Error().empty()) return RasterError(raster);
+    const int vw = isGif ? raster.Width() : raster.Width() & ~1, vh = isGif ? raster.Height() : raster.Height() & ~1; // H.264 wants even sizes
     // Encoding runs on the app's main thread, so bound the work: about 30
     // seconds of 1280x720 at 20 fps.
     constexpr long long kMaxClipPixels = 1280LL * 720 * 600;
@@ -361,8 +412,17 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     std::error_code ec;
     const std::filesystem::path tempDir = MakePrivateTempDir();
     if (tempDir.empty()) return Error(500, "Could not make a temporary folder for the video.");
-    const std::string temp = (tempDir / "clip.mp4").string();
+    const std::string temp = (tempDir / (isGif ? "clip.gif" : "clip.mp4")).string();
     try {
+      if (isGif) {
+        xlImage last;
+        const bool wrote = ModelGifExporter::WriteRgbaGif(temp, vw, vh, (int)count, (int)std::lround(100.0 / fps), [&](int index) -> const uint8_t* {
+            const long long t = std::min<long long>(*start + (long long)index * 1000 / fps, *end - 1);
+            last = raster.Draw(&data, TimeToFrame(host, t));
+            return last.GetData();
+        });
+        if (!wrote) throw std::runtime_error("the GIF encoder failed");
+      } else {
         VideoWriterParams params;
         params.width = vw;
         params.height = vh;
@@ -389,21 +449,27 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         writer.initialize();
         writer.exportFrames((int)count);
         writer.completeExport();
+      }
     } catch (const std::exception& ex) {
         std::filesystem::remove_all(tempDir, ec);
-        return Error(500, std::string("Could not write the video: ") + ex.what());
+        return Error(500, std::string("Could not write the clip: ") + ex.what());
+    }
+    if (auto bad = GpuDrawFailed(raster)) {
+        std::filesystem::remove_all(tempDir, ec);
+        return *bad;
     }
     const uintmax_t size = std::filesystem::file_size(temp, ec);
     if (!ec && file.empty() && size > 32u * 1024 * 1024) {
         std::filesystem::remove_all(tempDir, ec);
-        return Error(413, "The video is over 32 MB; pass 'file', or a smaller width / shorter range.");
+        return Error(413, "The clip is over 32 MB; pass 'file', or a smaller width / shorter range.");
     }
     std::ifstream in(temp, std::ios::binary);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     in.close();
     std::filesystem::remove_all(tempDir, ec);
-    if (bytes.empty()) return Error(500, "The video came out empty.");
-    body["format"] = "mp4";
+    if (bytes.empty()) return Error(500, "The clip came out empty.");
+    body["format"] = isGif ? "gif" : "mp4";
+    AddRendererInfo(body, raster);
     body["width"] = vw;
     body["height"] = vh;
     body["fps"] = fps;
@@ -415,9 +481,14 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
         if (!out) return Error(500, "Could not write '" + file + "'.");
         body["file"] = file;
     } else {
-        if (bytes.size() > 32u * 1024 * 1024) return Error(413, "The video is over 32 MB; pass 'file', or a smaller width / shorter range.");
-        body["video"] = Base64::Encode(bytes.data(), bytes.size());
-        body["mimeType"] = "video/mp4";
+        if (bytes.size() > 32u * 1024 * 1024) return Error(413, "The clip is over 32 MB; pass 'file', or a smaller width / shorter range.");
+        if (isGif) {
+            body["image"] = Base64::Encode(bytes.data(), bytes.size());
+            body["mimeType"] = "image/gif";
+        } else {
+            body["video"] = Base64::Encode(bytes.data(), bytes.size());
+            body["mimeType"] = "video/mp4";
+        }
     }
     return Ok(body);
 }
@@ -463,6 +534,94 @@ nlohmann::json Names(const std::vector<std::string>& v) {
     return a;
 }
 
+const char* EmitterRoleName(DmxEmitter::ChannelRole r) {
+    switch (r) {
+    case DmxEmitter::ChannelRole::Height: return "height";
+    case DmxEmitter::ChannelRole::HeightFine: return "heightFine";
+    case DmxEmitter::ChannelRole::Gate: return "gate";
+    case DmxEmitter::ChannelRole::Red: return "red";
+    case DmxEmitter::ChannelRole::Green: return "green";
+    case DmxEmitter::ChannelRole::Blue: return "blue";
+    case DmxEmitter::ChannelRole::White: return "white";
+    case DmxEmitter::ChannelRole::Pan: return "pan";
+    case DmxEmitter::ChannelRole::Tilt: return "tilt";
+    case DmxEmitter::ChannelRole::Trigger: return "trigger";
+    case DmxEmitter::ChannelRole::Fan: return "fan";
+    case DmxEmitter::ChannelRole::Haze: return "haze";
+    }
+    return "";
+}
+
+nlohmann::json WorldPoint(const ModelScreenLocation& loc, float x, float y, float z) {
+    loc.TranslatePoint(x, y, z);
+    return { { "x", x }, { "y", y }, { "z", z } };
+}
+
+// DMX models: what each channel is and its absolute number; for emitters
+// (cold spark, fountain, CO2, flame, smoke, snow, bubble) each head's channels, nozzle and aim.
+void AddDmxInfo(nlohmann::json& j, Model* m) {
+    auto* dmx = dynamic_cast<DmxModel*>(m);
+    if (dmx == nullptr) return;
+    const int first = (int)m->GetFirstChannel() + 1;
+    const int count = dmx->GetDmxChannelCount();
+    auto* emitter = dynamic_cast<DmxEmitter*>(m);
+    std::vector<DmxEmitter::ChannelInfo> info;
+    if (emitter != nullptr) info = emitter->GetChannelInfo();
+    nlohmann::json chans = nlohmann::json::array();
+    for (int i = 0; i < count; ++i) {
+        nlohmann::json c = { { "index", i + 1 }, { "channel", first + i }, { "name", m->GetNodeName((size_t)i, true) } };
+        if ((size_t)i < info.size()) {
+            c["head"] = info[i].head + 1;
+            c["role"] = EmitterRoleName(info[i].role);
+        }
+        chans.push_back(c);
+    }
+    j["channelCount"] = count;
+    j["channels"] = chans;
+    if (emitter == nullptr) return;
+
+    const ModelScreenLocation& loc = m->GetModelScreenLocation();
+    loc.PrepareToDraw(false, false);
+    const glm::vec3 sc = loc.GetScaleMatrix();
+    const float sx = std::abs(sc.x), sy = std::abs(sc.y), sz = std::abs(sc.z);
+    const float maxH = emitter->GetMaxHeight();
+    nlohmann::json e = nlohmann::json::object();
+    e["heads"] = emitter->GetNumHeads();
+    e["maxHeightMetres"] = maxH;
+    e["ballistic"] = emitter->IsBallistic();
+    if (maxH > 0) e["worldUnitsPerMetre"] = sy / maxH;
+    e["note"] = "nozzle is where each head's output leaves, in world units (y up). reach is the point full output reaches along the head's fixed aim in a straight line (for sprays and sparks that fly in an arc, the real path is shorter sideways; a vertical jet's top is its reach). aim is the unit direction from nozzle to reach.";
+    nlohmann::json heads = nlohmann::json::array();
+    for (int h = 0; h < emitter->GetNumHeads(); ++h) {
+        float x = 0, z = 0;
+        emitter->GetHeadPosition(h, x, z);
+        const float y = DmxEmitter::kNozzleY;
+        nlohmann::json hj = nlohmann::json::object();
+        hj["head"] = h + 1;
+        hj["nozzle"] = WorldPoint(loc, x, y, z);
+        // The unit-box point full output reaches: the aim in metres over the max height,
+        // each axis scaled the way the preview draws it.
+        const auto dir = emitter->GetAimDirection(h, 0.5f, 0.5f);
+        const float ax = sx > 0.0001f ? sy / sx : 1.0f;
+        const float az = sz > 0.0001f ? sy / sz : 1.0f;
+        nlohmann::json reach = WorldPoint(loc, x + dir.x * ax, y + dir.y, z + dir.z * az);
+        hj["reach"] = reach;
+        const double dx = reach["x"].get<double>() - hj["nozzle"]["x"].get<double>();
+        const double dy = reach["y"].get<double>() - hj["nozzle"]["y"].get<double>();
+        const double dz = reach["z"].get<double>() - hj["nozzle"]["z"].get<double>();
+        const double len = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (len > 1e-9) hj["aim"] = { { "x", dx / len }, { "y", dy / len }, { "z", dz / len } };
+        nlohmann::json hc = nlohmann::json::object();
+        for (int i = 0; i < (int)info.size(); ++i) {
+            if (info[i].head == h) hc[EmitterRoleName(info[i].role)] = first + i;
+        }
+        hj["channels"] = hc;
+        heads.push_back(hj);
+    }
+    e["headPositions"] = heads;
+    j["emitter"] = e;
+}
+
 nlohmann::json ModelInfo(ISeqAutomationHost& host, Model* m, bool full) {
     nlohmann::json j = nlohmann::json::object();
     j["name"] = m->GetName();
@@ -501,6 +660,15 @@ nlohmann::json ModelInfo(ISeqAutomationHost& host, Model* m, bool full) {
     j["stringType"] = m->GetStringType();
     j["controller"] = m->GetControllerName();
     j["buffer"] = { { "width", m->GetDefaultBufferWi() }, { "height", m->GetDefaultBufferHt() } };
+    // The buffer styles effects can use on this model and the grid each gives.
+    nlohmann::json styles = nlohmann::json::array();
+    for (const auto& style : m->GetBufferStyles()) {
+        int w = 0, h = 0;
+        m->GetBufferSize(style, "2D", "None", w, h, 0);
+        styles.push_back({ { "name", style }, { "width", w }, { "height", h } });
+    }
+    j["bufferStyles"] = styles;
+    AddDmxInfo(j, m);
     nlohmann::json subs = nlohmann::json::array();
     for (Model* s : m->GetSubModels()) {
         if (s != nullptr) subs.push_back(m->GetName() + "/" + s->GetName());
@@ -558,7 +726,8 @@ constexpr const char* kRasterProps = R"(
     "preview":{"type":"string","description":"Layout group to draw (default \"Default\", the house preview; \"All Models\" for every model)."},
     "models":{"type":"array","items":{"type":"string"},"description":"Only these models (groups expand to their members)."},
     "model":{"type":"string","description":"Only this model."},
-    "pointSize":{"type":"integer","description":"Dot size in pixels, 1 to 64; default from the density."},
+    "pointSize":{"type":"integer","description":"Light size in pixels, 1 to 64; default: each model's own pixel size as the house preview draws it (cpu: from the spacing of its lights)."},
+    "renderer":{"type":"string","enum":["auto","gpu","cpu"],"description":"gpu: as the house preview draws it (pixel styles and sizes, glows, DMX fixtures, meshes); use it to judge how the show looks. cpu: one dot per light at its exact colour, sized from the spacing of each model's lights, lit lights on top of unlit, and the same on every computer; use it to see each light (small pictures, dense props, chases, every-other-node patterns), to read exact colours, where lights overlap, or to compare pictures. auto (default): gpu where there is one. The reply's renderer says which drew it, and a hint when the lights came out too small to see one by one."},
     "showOff":{"type":"boolean","description":"Draw unlit lights dimly so the layout shows (default true)."},
     "camera":{"type":"string","description":"\"2D\" (default, front view), \"3D\" (the preview's saved 3D view) or a named 3D camera (exportLayoutImage lists them); keeps that camera's framing."},
     "yaw":{"type":"integer","description":"Orbit view: degrees around the layout's centre (0 front, positive from the right). Overrides camera."},
@@ -573,8 +742,8 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
                     "and before exportFrame / getModelPixels.",
                     nlohmann::json::parse(R"({"type":"object","properties":{}})"), &CmdGetRenderStatus, false, false, true });
     out.push_back({ "exportFrame",
-                    "A picture (PNG) of the show at one moment: every light drawn as a dot at its place in the layout (front "
-                    "view), coloured from the rendered sequence. Returns the image (MCP: an image you can look at) and each "
+                    "A picture (PNG) of the show at one moment as the house preview draws it (front view unless a camera is "
+                    "given), coloured from the rendered sequence. Returns the image (MCP: an image you can look at) and each "
                     "model's box in image pixels. view \"buffer\" draws one model's lights on its render grid instead. Check "
                     "getRenderStatus first so recent edits are included (\"rendered\" says whether they were).",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{
@@ -583,21 +752,21 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
                                           kRasterProps + R"(},"required":["time"]})"),
                     &CmdExportFrame, false, false, true });
     out.push_back({ "exportLayoutImage",
-                    "A picture (PNG) of the layout: every light drawn as a dot at its place (front view), each model in its own "
-                    "colour, with each model's box in image pixels and colour, so you can see which models exist and where.",
+                    "A picture (PNG) of the layout as the house preview draws it (front view unless a camera is given), each "
+                    "model in its own colour, with each model's box in image pixels and colour, so you can see which models exist and where.",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{)") + kRasterProps + R"(}})"),
                     &CmdExportLayoutImage, false, false, false });
     out.push_back({ "exportClip",
                     "Several moments of a time range. format \"sheet\" (default): frames tiled into one PNG you can look at, "
                     "with each tile's time and position, to judge motion. format \"mp4\": a video (MCP: an embedded "
-                    "resource), for people. Same view options as exportFrame.",
+                    "resource), for people. format \"gif\": an animated GIF that loops (MCP: an image), for people and chat; keep it small. Same view options as exportFrame.",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{
                         "start":{"type":"integer","description":"Milliseconds."},
                         "end":{"type":"integer","description":"Milliseconds."},
-                        "format":{"type":"string","enum":["sheet","mp4"]},
+                        "format":{"type":"string","enum":["sheet","mp4","gif"]},
                         "frames":{"type":"integer","description":"sheet: how many moments, evenly spaced (1-64, default 12)."},
                         "columns":{"type":"integer","description":"sheet: tiles per row (default about square)."},
-                        "fps":{"type":"integer","description":"mp4: frames per second (1-60, default 20). A clip is limited to about 30 s of 1280x720 at 20 fps."},)") +
+                        "fps":{"type":"integer","description":"mp4 / gif: frames per second (1-60, default 20 for mp4, 10 for gif; a GIF's delay is in hundredths of a second). A clip is limited to about 30 s of 1280x720 at 20 fps."},)") +
                                           kRasterProps + R"(},"required":["start","end"]})"),
                     &CmdExportClip, false, false, true });
     out.push_back({ "getModelPixels",
@@ -611,7 +780,9 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getModelInfo",
                     "What models are and where they sit. With model / models: type, light count, centre, rotation and extent "
                     "in the layout (world units, y up), strings, channels, controller, render buffer size, submodels, groups "
-                    "containing it, faces and states (groups: their members). With neither: every model briefly (type, "
+                    "containing it, faces and states, its buffer styles with the grid each gives, and for DMX models each channel's name "
+                    "and absolute channel number and, for emitters (cold spark, fountain, CO2, flame, smoke, snow, bubble), each head's world-space "
+                    "nozzle, where full output reaches and its channel numbers (groups: their members). With neither: every model briefly (type, "
                     "layout group, light count, centre, extent), optionally only one layout group (preview).",
                     nlohmann::json::parse(R"({"type":"object","properties":{
                         "model":{"type":"string"},

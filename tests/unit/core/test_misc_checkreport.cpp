@@ -253,3 +253,15 @@ TEST_CASE("CheckSequenceReport preference issues only show for their categories"
     CHECK(r.GenerateHTML().find("hidden message") == std::string::npos);
     CHECK(r.GetTotalErrors() == 1);
 }
+
+TEST_CASE("CheckSequenceReport HTML shows DMX effects machine and moving part warnings", "[misc][diagnostics][sfx]") {
+    auto r = Standard();
+    auto html = r.GenerateHTML();
+    CHECK(html.find("No DMX effects machine or moving part issues found") != std::string::npos);
+    r.AddIssue("sequence", Issue(Issue::WARNING, "    WARN: Light bar 'Mover' tilt: asked to move faster than its travel time", "sfx"));
+    r.AddIssue("sequence", Issue(Issue::INFO, "    INFO: DMX fountain, cold spark and flame timing was not checked", "sfx"));
+    html = r.GenerateHTML();
+    CHECK(html.find("Light bar &#39;Mover&#39; tilt: asked to move faster") != std::string::npos);
+    CHECK(html.find("DMX fountain, cold spark and flame timing was not checked") != std::string::npos);
+    CHECK(html.find("No DMX effects machine or moving part issues found") == std::string::npos);
+}

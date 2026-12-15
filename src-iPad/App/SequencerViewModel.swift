@@ -408,6 +408,7 @@ class SequencerViewModel {
     /// layout session), empty when it can.
     var layoutSaveRefusal = ""
     @ObservationIgnored private var layoutLockObserver: NSObjectProtocol?
+    @ObservationIgnored private var sequenceSettingsObserver: NSObjectProtocol?
 
     // Rendering (background)
     var isRendering = false
@@ -2567,7 +2568,8 @@ class SequencerViewModel {
         // The layout autosave timer writes this device's layout autosave
         // from in-memory state; letting it fire across the restore
         // would leave a "recover unsaved changes" offer holding the
-        // pre-restore layout. Stop it, and drop any existing autosave.
+        // pre-restore layout. Stop it; the autosaves already on disk are
+        // retired after the copy.
         stopAutosaveTimer()
         let runPath = run.path
 
@@ -2587,18 +2589,18 @@ class SequencerViewModel {
             return ["Restore cancelled: the pre-restore safety backup did not complete."] + safetyErrors
         }
 
-        let errors = await Task.detached { () -> [String] in
+        let result = await Task.detached { () -> (errors: [String], restored: [String]) in
             ShowFolderBackup.restore(files: files, fromRun: runPath, toShowFolder: show)
         }.value
-        // The restored show file is now the newest state on disk; any
-        // layout autosave predates it and must not be offered.
-        document.discardLayoutAutosave()
+        // An autosave made before the restore must not be offered over
+        // the files it just put back.
+        document.retireAutosaves(ofRestoredFiles: result.restored)
         pendingLayoutAutosave = nil
         startAutosaveTimer()
         // Reload so OutputManager/ModelManager/presets pick up the
         // restored files (desktop's SetDir(showDirectory, true)).
         loadShowFolder(path: show, mediaFolders: mediaFolderPaths)
-        return errors
+        return result.errors
     }
 
     /// Discard all in-memory edits and reload the sequence from the
@@ -2834,6 +2836,17 @@ class SequencerViewModel {
     /// Keeps `isLayoutLocked` in step with the document. Call once at app startup.
     func startLayoutLockMonitoring() {
         refreshLayoutLock()
+        if sequenceSettingsObserver == nil {
+            sequenceSettingsObserver = NotificationCenter.default.addObserver(
+                forName: .XLSequenceSettingsChanged,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.sequenceSettingsChangedByCommand()
+                }
+            }
+        }
         guard layoutLockObserver == nil else { return }
         layoutLockObserver = NotificationCenter.default.addObserver(
             forName: .XLLayoutLockChanged,
@@ -2844,6 +2857,20 @@ class SequencerViewModel {
                 self?.refreshLayoutLock()
             }
         }
+    }
+
+    /// A command (automation, undo/redo, a collaborator) changed the
+    /// duration or the alternate audio tracks; a splice also moves tags and
+    /// song-structure regions.
+    func sequenceSettingsChangedByCommand() {
+        guard isSequenceLoaded else { return }
+        sequenceDurationMS = Int(document.sequenceDurationMS())
+        refreshTimelineExtent()
+        hasAudio = document.hasAudio()
+        reloadAltTracks()
+        reloadTagPositions()
+        reloadSongStructure()
+        loadWaveform(startMS: 0, endMS: sequenceDurationMS)
     }
 
     func refreshLayoutLock() {
@@ -4329,6 +4356,11 @@ class SequencerViewModel {
             return document.faces(forRow: row, at: idx)
         case "modelNodeNames":
             return document.modelNodeNames(forRow: row, at: idx)
+        case "goboSlots1", "goboSlots2":
+            // the Moving Head Beam tab's gobo choice: slot names of that wheel
+            return document.goboSlotNames(forRow: row, wheel: source == "goboSlots1" ? 0 : 1)
+        case "prismSlots":
+            return document.prismSlotNames(forRow: row)
         case "effect":
             return document.effectSettingOptions(forRow: row,
                                                   at: idx,
@@ -4456,6 +4488,27 @@ class SequencerViewModel {
             _ = document.syncMovingHeadShutter(forRow: Int32(rowIndex),
                                                 atIndex: Int32(effectIndex))
         }
+        if Self.isMovingHeadBeamKey(key) {
+            _ = document.syncMovingHeadBeam(forRow: Int32(rowIndex),
+                                             atIndex: Int32(effectIndex))
+        }
+    }
+
+    /// Beam-tab keys: each feature's enable checkbox, slider and value curve.
+    private static func isMovingHeadBeamKey(_ key: String) -> Bool {
+        for slot in ["Gobo1", "Gobo2", "Prism"]
+            where key == "E_CHECKBOX_MH\(slot)Enable" || key == "E_TEXTCTRL_MH\(slot)" {
+            return true
+        }
+        for name in ["Zoom", "Iris", "Focus", "Frost", "Strobe",
+                     "Gobo1Rotate", "Gobo1Shake", "Gobo2Rotate", "Gobo2Shake",
+                     "PrismRotate", "ColorScroll"] {
+            if key == "E_CHECKBOX_MH\(name)Enable" || key == "E_SLIDER_MH\(name)"
+                || key == "E_VALUECURVE_MH\(name)" {
+                return true
+            }
+        }
+        return false
     }
 
     /// Snapshot the eight `MH<n>_Settings` strings and register an undo
@@ -4634,6 +4687,15 @@ class SequencerViewModel {
     /// all like this"). Keys apply through the same
     /// `bulkKeyAppliesTo` filter so E_ keys don't leak across effect
     /// types. One compound undo step.
+    /// Mutually exclusive source keys (each listed both ways): the desktop panels and
+    /// the custom source rows store only one of each pair.
+    static let exclusiveSourceKeyPairs: [(String, String)] = [
+        ("E_CHOICE_State_State", "E_CHOICE_State_TimingTrack"),
+        ("E_CHOICE_State_TimingTrack", "E_CHOICE_State_State"),
+        ("E_CHOICE_Faces_Phoneme", "E_CHOICE_Faces_TimingTrack"),
+        ("E_CHOICE_Faces_TimingTrack", "E_CHOICE_Faces_Phoneme"),
+    ]
+
     func updateAllLikeAnchor() {
         guard let anchor = selectedEffect,
               selectedEffects.count > 1 else { return }
@@ -4677,6 +4739,25 @@ class SequencerViewModel {
                     prevValues.append(Prev(rowIndex: sel.rowIndex,
                                             effectIndex: sel.effectIndex,
                                             key: key, value: prev))
+                    anyChange = true
+                }
+            }
+            // State / Faces store exactly one of a pair of source keys. Copying the
+            // anchor's key onto a target in the other mode would leave both, and the
+            // non-timing key wins at render time while the panel shows the timing one.
+            for (key, partner) in Self.exclusiveSourceKeyPairs {
+                guard let anchorValue = settings[key], !anchorValue.isEmpty,
+                      (settings[partner] ?? "").isEmpty,
+                      bulkKeyAppliesTo(partner, target: sel, anchorName: anchor.name) else { continue }
+                let prev = document.effectSettingValue(forKey: partner,
+                                                        inRow: Int32(sel.rowIndex),
+                                                        at: Int32(sel.effectIndex))
+                if document.removeEffectSetting(forKey: partner,
+                                                 inRow: Int32(sel.rowIndex),
+                                                 at: Int32(sel.effectIndex)) {
+                    prevValues.append(Prev(rowIndex: sel.rowIndex,
+                                            effectIndex: sel.effectIndex,
+                                            key: partner, value: prev))
                     anyChange = true
                 }
             }
@@ -4775,13 +4856,22 @@ class SequencerViewModel {
                                                     inRow: Int32(r),
                                                     at: Int32(i))
             if curr == v { continue }
-            if document.setEffectSettingValue(v, forKey: k,
-                                               inRow: Int32(r), at: Int32(i)) {
+            // Redo of a source-key removal: remove again rather than storing "k=".
+            let isExclusiveRemoval = v.isEmpty && Self.exclusiveSourceKeyPairs.contains { $0.0 == k }
+            let applied = isExclusiveRemoval
+                ? document.removeEffectSetting(forKey: k, inRow: Int32(r), at: Int32(i))
+                : document.setEffectSettingValue(v, forKey: k,
+                                                 inRow: Int32(r), at: Int32(i))
+            if applied {
                 forwardValues.append(Curr(rowIndex: r, effectIndex: i,
                                            key: k, value: curr))
                 if selectedEffect?.rowIndex == r
                     && selectedEffect?.effectIndex == i {
-                    selectedEffectSettings[k] = v
+                    if isExclusiveRemoval {
+                        selectedEffectSettings.removeValue(forKey: k)
+                    } else {
+                        selectedEffectSettings[k] = v
+                    }
                 }
                 renderEffectAndTrack(rowIndex: r, effectIndex: i)
             }

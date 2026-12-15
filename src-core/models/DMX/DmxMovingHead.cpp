@@ -16,7 +16,12 @@
 
 #include "DmxMovingHead.h"
 #include "DmxBeamAbility.h"
+#include "DmxBeamRenderer.h"
 #include "DmxDimmerAbility.h"
+#include "DmxOpticsAbility.h"
+#include "DmxGoboAbility.h"
+#include "DmxPrismAbility.h"
+#include "DmxGoboImages.h"
 #include "DmxColorAbilityRGB.h"
 #include "DmxColorAbilityCMY.h"
 #include "DmxColorAbilityWheel.h"
@@ -52,6 +57,9 @@ DmxMovingHead::DmxMovingHead(const ModelManager &manager) :
     color_ability = std::make_unique<DmxColorAbilityRGB>();
     dimmer_ability = std::make_unique<DmxDimmerAbility>();
     shutter_ability = std::make_unique<DmxShutterAbility>();
+    optics_ability = std::make_unique<DmxOpticsAbility>();
+    gobo_ability = std::make_unique<DmxGoboAbility>();
+    prism_ability = std::make_unique<DmxPrismAbility>();
     beam_ability = std::make_unique<DmxBeamAbility>();
     beam_ability->SetDefaultBeamLength(4.0);
     beam_ability->SetDefaultBeamWidth(30.0);
@@ -173,7 +181,7 @@ void DmxMovingHead::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsConte
         return;
 
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
     screenLocation.UpdateBoundingBox(Nodes);
     if (boundingBox) {
         boundingBox[0] = -0.5;
@@ -313,6 +321,19 @@ std::list<std::string> DmxMovingHead::CheckModelSettings()
     return res;
 }
 
+void DmxMovingHead::TargetPanTilt(float& pan, float& tilt) const {
+    pan = 0.0f;
+    if (pan_motor->GetChannelCoarse() > 0) {
+        pan = -1.0f * pan_motor->GetPosition(GetChannelValue(pan_motor->GetChannelCoarse() - 1, pan_motor->GetChannelFine() - 1));
+    }
+    pan -= pan_motor->GetOrientZero();
+    tilt = 0.0f;
+    if (tilt_motor->GetChannelCoarse() > 0) {
+        tilt = -1.0f * tilt_motor->GetPosition(GetChannelValue(tilt_motor->GetChannelCoarse() - 1, tilt_motor->GetChannelFine() - 1));
+    }
+    tilt -= tilt_motor->GetOrientZero();
+}
+
 void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool is3d, bool active, const xlColor* c)
 {
     if (pan_motor->GetChannelCoarse() > (int)Nodes.size()) {
@@ -336,7 +357,10 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
     if ((( nullptr != color_ability ) && !color_ability->IsValidModelSettings(this)) ||
         !preset_ability->IsValidModelSettings(this) ||
         shutter_ability->GetShutterChannel() > (int)NodeCount ||
-        dimmer_ability->GetDimmerChannel() > (int)NodeCount )
+        dimmer_ability->GetDimmerChannel() > (int)NodeCount ||
+        !optics_ability->IsValidModelSettings((int)NodeCount) ||
+        !gobo_ability->IsValidModelSettings((int)NodeCount) ||
+        !prism_ability->IsValidModelSettings((int)NodeCount))
     {
         DmxModel::DrawInvalid(sprogram, &(GetModelScreenLocation()), false, false);
         return;
@@ -358,109 +382,65 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
     int trans = color == xlBLACK ? blackTransparency : transparency;
 
     xlColor beam_color = color_ability == nullptr ? xlWHITE : color_ability->GetBeamColor(Nodes);
+    // a colour wheel between slots splits the beam
+    DmxBeamRenderer::BeamLook look;
+    const auto* wheel = dynamic_cast<const DmxColorAbilityWheel*>(color_ability.get());
+    if (wheel != nullptr && active) {
+        // the same frame interval the pan/tilt code below works out
+        PanTiltState& wst = panTiltStates[preview->getName()];
+        uint32_t wheel_delta = FrameDelta(wst, preview->getCurrentFrameTime());
+        auto wl = wheel->GetLook(Nodes, wst.color_wheel_pos, wheel_delta);
+        beam_color = wl.color;
+        look.split_color = wl.split_color;
+        look.split = wl.split;
+    }
 
-    // apply dimmer to beam
+    // the dimmer and transparency apply to both colours of a split beam
+    float dimmer_level = 1.0f;
     if (dimmer_ability->GetDimmerChannel() > 0 && active) {
         xlColor proxy;
         Nodes[dimmer_ability->GetDimmerChannel() - 1]->GetColor(proxy);
-        HSVValue hsv = proxy.asHSV();
-        beam_color.red = (beam_color.red * hsv.value);
-        beam_color.blue = (beam_color.blue * hsv.value);
-        beam_color.green = (beam_color.green * hsv.value);
+        dimmer_level = (float)proxy.asHSV().value;
     }
+    auto dim = [&](xlColor c) {
+        c.red = (c.red * dimmer_level);
+        c.blue = (c.blue * dimmer_level);
+        c.green = (c.green * dimmer_level);
+        return c;
+    };
+    beam_color = dim(beam_color);
+    look.split_color = dim(look.split_color);
 
     if (!active) {
         beam_color = xlWHITE;
     } else {
-        marker_color = beam_color;
+        marker_color = look.split > 0.5f ? look.split_color : beam_color;
     }
     ApplyTransparency(beam_color, trans, trans);
+    ApplyTransparency(look.split_color, trans, trans);
     ApplyTransparency(ccolor, trans, trans);
     ApplyTransparency(base_color, trans, trans);
     ApplyTransparency(base_color2, trans, trans);
     ApplyTransparency(pnt_color, trans, trans);
 
     // retrieve the model state
-    float old_pan_angle = 0.0f;
-    float old_tilt_angle = 0.0f;
-    uint32_t old_ms = 0;
-
     PanTiltState &st = panTiltStates[preview->getName()];
+    float pan_angle = -pan_motor->GetOrientZero();
+    float tilt_angle = -tilt_motor->GetOrientZero();
     if (active) {
-        old_ms = st.ms;
-        old_pan_angle = st.pan_angle;
-        old_tilt_angle = st.tilt_angle;
+        TargetPanTilt(pan_angle, tilt_angle);
     }
-
-    float pan_angle = 0;
-    if (pan_motor->GetChannelCoarse() > 0 && active) {
-        pan_angle = -1.0f * pan_motor->GetPosition(GetChannelValue(pan_motor->GetChannelCoarse() - 1, pan_motor->GetChannelFine() - 1));
-    }
-    pan_angle -= pan_motor->GetOrientZero();
-
-    float tilt_angle = 0;
-    if (tilt_motor->GetChannelCoarse() > 0 && active) {
-        tilt_angle = -1.0f * tilt_motor->GetPosition(GetChannelValue(tilt_motor->GetChannelCoarse() - 1, tilt_motor->GetChannelFine() - 1));
-    }
-    tilt_angle -= tilt_motor->GetOrientZero();
 
     uint32_t ms = preview->getCurrentFrameTime();
-    uint32_t time_delta = 0;
-    if (ms > old_ms) {
-        time_delta = ms - old_ms;
-    } else if (ms == old_ms && active) {
-        pan_angle = old_pan_angle;
-        tilt_angle = old_tilt_angle;
+    uint32_t time_delta = FrameDelta(st, ms);
+    if (ms == st.ms && active) {
+        pan_angle = st.pan_angle;
+        tilt_angle = st.tilt_angle;
     }
-    if (time_delta > 500) {
-        // more than 1/2 second off, assume a jump of some sort
-        time_delta = 0;
+    if (active) {
+        SlewPanTilt(st, time_delta, pan_angle, tilt_angle);
     }
-
-    if (time_delta != 0 && active) {
-        // pan slew limiting
-        float pan_slew_rate = pan_motor->GetSlewLimit();
-        bool pan_speed_scaled = false;
-        if (pan_motor->GetSpeedChannel() > 0 && pan_motor->GetSpeedChannel() <= (int)NodeCount) {
-            pan_slew_rate *= (float)GetChannelValue(pan_motor->GetSpeedChannel() - 1, false) / 255.0f;
-            pan_speed_scaled = true;
-        }
-        // a speed channel scaling the rate to 0 means "don't move" (the fixture's
-        // speed channel is at 0), not "unlimited" -- only a SlewLimit of 0 with no
-        // speed channel configured means unlimited/instant movement.
-        if (pan_slew_rate > 0.0f || pan_speed_scaled) {
-            float slew_limit = pan_slew_rate * (float)time_delta / 1000.0f;
-            float pan_delta = pan_angle - old_pan_angle;
-            if (std::abs(pan_delta) > slew_limit) {
-                if (pan_delta < 0) {
-                    slew_limit *= -1.0f;
-                }
-                pan_angle = old_pan_angle + slew_limit;
-            }
-        }
-    }
-
     float pan_angle_raw = pan_angle;
-
-    if (time_delta != 0 && active) {
-        // tilt slew limiting
-        float tilt_slew_rate = tilt_motor->GetSlewLimit();
-        bool tilt_speed_scaled = false;
-        if (tilt_motor->GetSpeedChannel() > 0 && tilt_motor->GetSpeedChannel() <= (int)NodeCount) {
-            tilt_slew_rate *= (float)GetChannelValue(tilt_motor->GetSpeedChannel() - 1, false) / 255.0f;
-            tilt_speed_scaled = true;
-        }
-        if (tilt_slew_rate > 0.0f || tilt_speed_scaled) {
-            float slew_limit = tilt_slew_rate * (float)time_delta / 1000.0f;
-            float tilt_delta = tilt_angle - old_tilt_angle;
-            if (std::abs(tilt_delta) > slew_limit) {
-                if (tilt_delta < 0) {
-                    slew_limit *= -1.0f;
-                }
-                tilt_angle = old_tilt_angle + slew_limit;
-            }
-        }
-    }
 
     // Determine if we need to flip the beam
     float tilt_pos = RenderBuffer::cos(ToRadians(tilt_angle));
@@ -481,22 +461,35 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
     }
 
     // save the model state
+    if (active) {
+        st.NoteFrame(time_delta);
+    }
     st.ms = ms;
     st.pan_angle = pan_angle_raw;
     st.tilt_angle = tilt_angle;
 
-    // determine if shutter is open for heads that support it
-    bool shutter_open = true;
-    if (shutter_ability->GetShutterChannel() > 0 && shutter_ability->GetShutterChannel() <= (int)NodeCount && active) {
-        xlColor proxy;
-        Nodes[shutter_ability->GetShutterChannel() - 1]->GetColor(proxy);
-        int shutter_value = proxy.red;
-        if (shutter_value >= 0) {
-            shutter_open = shutter_value >= shutter_ability->GetShutterThreshold();
-        } else {
-            shutter_open = shutter_value <= std::abs(shutter_ability->GetShutterThreshold());
-        }
+    // how much light the shutter lets out right now (strobes flash over time)
+    float shutter_openness = active ? shutter_ability->GetOpenness(Nodes, ms, st.frame_ms) : 1.0f;
+    bool shutter_open = shutter_openness > 0.0f;
+    beam_color = DmxBeamRenderer::ApplyOpenness(beam_color, shutter_openness);
+    look.split_color = DmxBeamRenderer::ApplyOpenness(look.split_color, shutter_openness);
+    DmxOpticsAbility::BeamShape beam_shape;
+    beam_shape.angle = beam_ability->GetBeamWidth();
+    if (active) {
+        beam_shape = optics_ability->GetBeamShape(Nodes, beam_ability->GetBeamWidth());
     }
+    DmxGoboProjection gobo;
+    DmxPrismState prism;
+    if (active) {
+        gobo = gobo_ability->GetProjection(Nodes, st.gobo_angle, time_delta, ms);
+        prism = prism_ability->GetState(Nodes, st.prism_angle, time_delta);
+    }
+    if (gobo.Any()) {
+        look.gobo = [&gobo](float x, float y) { return gobo.Sample(x, y); };
+    }
+    look.facets = prism.facets;
+    look.linear = prism.linear;
+    look.prism_deg = prism.angle;
 
     auto tvac = tprogram->getAccumulator();
     int tStart = tvac->getCount();
@@ -519,25 +512,9 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
         beam_length_displayed *= 2;
     }
 
-    float angle1 = angle - beam_ability->GetBeamWidth() / 2.0f;
-    float angle2 = angle + beam_ability->GetBeamWidth() / 2.0f;
-    if (angle1 < 0.0f) {
-        angle1 += 360.0f;
-    }
-    if (angle2 > 360.f) {
-        angle2 -= 360.0f;
-    }
-    float x1 = (RenderBuffer::cos(ToRadians(angle1)) * beam_length_displayed);
-    float y1 = (RenderBuffer::sin(ToRadians(angle1)) * beam_length_displayed);
-    float x2 = (RenderBuffer::cos(ToRadians(angle2)) * beam_length_displayed);
-    float y2 = (RenderBuffer::sin(ToRadians(angle2)) * beam_length_displayed);
-
     // Draw the light beam
     if (dmx_style_val != DMX_STYLE_MOVING_HEAD_BARS && dmx_style_val != DMX_STYLE_MOVING_HEAD_3D && shutter_open) {
-        tvac->AddVertex(0, 0, 0, beam_color);
-        beam_color.alpha = 0;
-        tvac->AddVertex(x1, y1, 0, beam_color);
-        tvac->AddVertex(x2, y2, 0, beam_color);
+        DmxBeamRenderer::AddFlatBeam(tvac, beam_color, beam_length_displayed, angle, beam_shape.angle, beam_shape.softness, look);
     }
 
     if (!hide_body) {
@@ -640,7 +617,9 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
         pan_angle_raw = 360.0f - pan_angle_raw;
         bool facing_right = pan_angle_raw <= 90.0f || pan_angle_raw >= 270.0f;
 
-        Draw3DBeam(tvac, beam_color, beam_length_displayed, pan_angle_raw, tilt_angle, shutter_open);
+        if (shutter_open) {
+            Draw3DBeam(tvac, beam_color, beam_length_displayed, pan_angle_raw, tilt_angle, beam_shape.angle, beam_shape.softness, look);
+        }
 
         if (!hide_body) {
             if (!facing_right) {
@@ -656,7 +635,7 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
     }
     int tEnd = tvac->getCount();
     tprogram->addStep([=](xlGraphicsContext* ctx) {
-        ctx->drawTriangles(tvac, tStart, tEnd - tStart);
+        ctx->drawAdditiveTriangles(tvac, tStart, tEnd - tStart);
     });
 
     int end = vac->getCount();
@@ -670,58 +649,39 @@ static inline void AddVertex(xlVertexColorAccumulator& va, const dmxPoint3& poin
     va.AddVertex(point.x, point.y, point.z, c);
 }
 
-void DmxMovingHead::Draw3DBeam(xlVertexColorAccumulator* tvac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, bool shutter_open)
+// The beam can point anywhere: its length (as the preview draws it) every way
+// from where it starts.
+static void AppendBeamSphere(std::vector<glm::vec3>& local, float length, const glm::vec3& from)
 {
-    xlColor beam_color_end(beam_color);
-    beam_color_end.alpha = 0;
-
-    bool facing_right = pan_angle_raw <= 90.0f || pan_angle_raw >= 270.0f;
-
-    float combined_angle = tilt_angle;
-    if (beam_color.red != 0 || beam_color.green != 0 || beam_color.blue != 0) {
-        if (shutter_open) {
-            float angle1 = float(beam_ability->GetBeamWidth()) / 2.0f;
-            if (angle1 < 0.0f) {
-                angle1 += 360.0f;
-            }
-            float x1 = (RenderBuffer::cos(ToRadians(angle1)) * beam_length_displayed);
-            float y1 = (RenderBuffer::sin(ToRadians(angle1)) * beam_length_displayed);
-
-            dmxPoint3 p1(x1, -y1, -y1, pan_angle_raw, combined_angle);
-            dmxPoint3 p2(x1, -y1, y1, pan_angle_raw, combined_angle);
-            dmxPoint3 p3(x1, y1, -y1, pan_angle_raw, combined_angle);
-            dmxPoint3 p4(x1, y1, y1, pan_angle_raw, combined_angle);
-            dmxPoint3 p0(0, 0, 0, pan_angle_raw, combined_angle);
-
-            if (!facing_right) {
-                tvac->AddVertex(p2.x, p2.y, p2.z, beam_color_end);
-                tvac->AddVertex(p4.x, p4.y, p4.z, beam_color_end);
-                tvac->AddVertex(p0.x, p0.y, p0.z, beam_color);
-            } else {
-                tvac->AddVertex(p1.x, p1.y, p1.z, beam_color_end);
-                tvac->AddVertex(p3.x, p3.y, p3.z, beam_color_end);
-                tvac->AddVertex(p0.x, p0.y, p0.z, beam_color);
-            }
-
-            tvac->AddVertex(p1.x, p1.y, p1.z, beam_color_end);
-            tvac->AddVertex(p2.x, p2.y, p2.z, beam_color_end);
-            tvac->AddVertex(p0.x, p0.y, p0.z, beam_color);
-
-            tvac->AddVertex(p3.x, p3.y, p3.z, beam_color_end);
-            tvac->AddVertex(p4.x, p4.y, p4.z, beam_color_end);
-            tvac->AddVertex(p0.x, p0.y, p0.z, beam_color);
-
-            if (facing_right) {
-                tvac->AddVertex(p2.x, p2.y, p2.z, beam_color_end);
-                tvac->AddVertex(p4.x, p4.y, p4.z, beam_color_end);
-                tvac->AddVertex(p0.x, p0.y, p0.z, beam_color);
-            } else {
-                tvac->AddVertex(p1.x, p1.y, p1.z, beam_color_end);
-                tvac->AddVertex(p3.x, p3.y, p3.z, beam_color_end);
-                tvac->AddVertex(p0.x, p0.y, p0.z, beam_color);
-            }
+    if (length <= 0.0f) {
+        return;
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        for (float sign : { -1.0f, 1.0f }) {
+            glm::vec3 p = from;
+            p[axis] += sign * length;
+            local.push_back(p);
         }
     }
+}
+
+void DmxMovingHead::AppendPreviewReach(std::vector<glm::vec3>& local) const
+{
+    // As DrawModel sizes it (the bar styles draw it twice as long at half scale).
+    AppendBeamSphere(local, beam_ability->GetBeamLength() / 2.0f, glm::vec3(0.0f));
+}
+
+void DmxMovingHead::Draw3DBeam(xlVertexColorAccumulator* tvac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, float beam_angle, float softness, const DmxBeamRenderer::BeamLook& look)
+{
+    auto dark = [](const xlColor& c) { return c.red == 0 && c.green == 0 && c.blue == 0; };
+    if (dark(beam_color) && (look.split <= 0.0f || dark(look.split_color))) {
+        return;
+    }
+    auto xform = [&](const glm::vec3& p) {
+        dmxPoint3 r(p.x, p.y, p.z, pan_angle_raw, tilt_angle);
+        return glm::vec3(r.x, r.y, r.z);
+    };
+    DmxBeamRenderer::AddBeam(tvac, beam_color, beam_length_displayed, beam_angle, softness, look, xform);
 }
 
 void DmxMovingHead::Draw3DDMXBaseLeft(xlVertexColorAccumulator& va, const xlColor& c, float pan_angle)
@@ -980,9 +940,10 @@ void DmxMovingHead::Draw3DDMXHead(xlVertexColorAccumulator& va, const xlColor& c
 
 void DmxMovingHead::EnableFixedChannels(xlColorVector& pixelVector) const
 {
-    if (shutter_ability->GetShutterChannel() != 0 && shutter_ability->GetShutterOnValue()!= 0) {
+    const int open = shutter_ability->GetOpenValue();
+    if (shutter_ability->GetShutterChannel() != 0 && open != 0) {
         if ((int)Nodes.size() > shutter_ability->GetShutterChannel() - 1) {
-            xlColor c(shutter_ability->GetShutterOnValue(), shutter_ability->GetShutterOnValue(), shutter_ability->GetShutterOnValue());
+            xlColor c(open, open, open);
             pixelVector[shutter_ability->GetShutterChannel() - 1] = c;
         }
     }

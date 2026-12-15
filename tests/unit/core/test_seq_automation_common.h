@@ -28,6 +28,9 @@
 #include "collab/CollabLayout.h"
 #include "XmlSerializer/StringSerializingVisitor.h"
 #include "XmlSerializer/XmlSerializer.h"
+
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 #include "utils/FileUtils.h"
 
 #include <nlohmann/json.hpp>
@@ -76,6 +79,7 @@ struct TestHost : ISeqAutomationHost {
     bool requireConsent = false;
     bool canPrompt = true;
     SeqAutomationSessions* sessions = nullptr;
+    bool refuseUndoRedo = false; // as the iPad does when its own undo stack is ahead
     std::vector<std::string> prompted; // request ids shown to the "user"
     int64_t now = 1000000;
     std::string sequenceFile = "/show/Test.xsq";
@@ -91,6 +95,7 @@ struct TestHost : ISeqAutomationHost {
     }
     bool UndoRedo(bool redo) override {
         ++undoRedoCalls;
+        if (refuseUndoRedo) return false;
         return ISeqAutomationHost::UndoRedo(redo);
     }
     PhonemeDictionary* Phonemes() override { return phonemes; }
@@ -160,6 +165,31 @@ struct TestHost : ISeqAutomationHost {
         ++layoutSaves;
         return true;
     }
+    // saveSequence / renderAll / lightsOn / lightsOff.
+    std::vector<std::string> sequenceSaves;
+    std::string saveRefusal;
+    int renders = 0;
+    bool renderHighDef = false;
+    bool renderFinishes = true;
+    std::vector<bool> lights;
+    bool SaveSequence(const std::string& path, std::string& why) override {
+        if (!saveRefusal.empty()) {
+            why = saveRefusal;
+            return false;
+        }
+        sequenceSaves.push_back(path);
+        return true;
+    }
+    bool RenderAll(bool highDefinition, bool& finished, std::string&) override {
+        ++renders;
+        renderHighDef = highDefinition;
+        finished = renderFinishes;
+        return true;
+    }
+    bool SetOutputToLights(bool on, std::string&) override {
+        lights.push_back(on);
+        return true;
+    }
     // The app's layout Undo: the last step taken back, later changes kept.
     bool UndoLayout() {
         if (layoutUndo.empty()) return false;
@@ -193,6 +223,9 @@ struct AutoFixture {
     TestHost host;
 
     AutoFixture() : se(ctx.GetSequenceElements()), host(ctx) {
+        // Layout edits settle start channels through ModelManager, which logs
+        // to the "work" logger the apps register at startup.
+        if (!spdlog::get("work")) spdlog::register_logger(std::make_shared<spdlog::logger>("work", std::make_shared<spdlog::sinks::null_sink_mt>()));
         REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
         se.SetViewsManager(&ctx._sequenceViewManager);
         se.SetFrequency(40);

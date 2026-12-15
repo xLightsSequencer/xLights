@@ -138,7 +138,8 @@ TEST_CASE("The DMX effect still sets raw channel values", "[dmx][emitter][render
 }
 
 TEST_CASE("A colour on a Per Head buffer fires the cold spark heads", "[dmx][coldspark][render]") {
-    const std::string xml = "<model name=\"S\" DisplayAs=\"DmxColdSpark\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"3\"/>";
+    // Opted in to pixel firing, with the arm following the fire.
+    const std::string xml = "<model name=\"S\" DisplayAs=\"DmxColdSpark\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"3\" EmitterAllowPixelFire=\"1\" EmitterArmMode=\"1\"/>";
     ShowSpec spec = OneEffect(xml, "S", "On", Pal("#806040"), "B_CHOICE_BufferStyle=Per Head");
     spec.durationMs = 1500;
     Rendered r = Render(spec);
@@ -173,8 +174,9 @@ TEST_CASE("Per Head holds pan and tilt at the fixed aim; the DMX effect moves th
 }
 
 TEST_CASE("Per Head fires flames with a safety value inside the window", "[dmx][flame][render]") {
+    // Opted in to pixel firing, with the safety following the fire.
     const std::string xml = "<model name=\"L\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" "
-                            "EmitterHeads=\"2\" FlameSafetyMin=\"100\" FlameSafetyMax=\"200\"/>";
+                            "EmitterHeads=\"2\" FlameSafetyMin=\"100\" FlameSafetyMax=\"200\" EmitterAllowPixelFire=\"1\" EmitterArmMode=\"1\"/>";
     // A dim pixel still fires an on/off flame.
     Rendered r = Render(OneEffect(xml, "L", "On", Pal("#202020"), "B_CHOICE_BufferStyle=Per Head"));
     REQUIRE(r.rendered);
@@ -184,7 +186,7 @@ TEST_CASE("Per Head fires flames with a safety value inside the window", "[dmx][
         CHECK(r.at(kFrame, k * 2 + 1) == 153); // the safety on value, inside the window
     }
     const std::string var = "<model name=\"L\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" "
-                            "EmitterHeads=\"1\" FlameFireMode=\"1\" FlameSafety=\"0\"/>";
+                            "EmitterHeads=\"1\" FlameFireMode=\"1\" FlameSafety=\"0\" EmitterAllowPixelFire=\"1\"/>";
     Rendered v = Render(OneEffect(var, "L", "On", Pal("#406080"), "B_CHOICE_BufferStyle=Per Head"));
     REQUIRE(v.rendered);
     CHECK(v.at(kFrame, 0) == 0x80); // variable: brightness is the flame height
@@ -230,8 +232,9 @@ TEST_CASE("Pixel effects on a group drive emitter heads as Per Head does", "[dmx
 
 TEST_CASE("Flame and cold spark heads in a group fire with their safety and arm values", "[dmx][emitter][render][group]") {
     ShowSpec s;
-    s.models = "<model name=\"L\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" WorldPosX=\"-100\"/>"
-               "<model name=\"S\" DisplayAs=\"DmxColdSpark\" StartChannel=\"5\" StringType=\"Single Color White\" EmitterHeads=\"2\" WorldPosX=\"100\"/>";
+    // Opted in to pixel firing, with the safety and arm following the fire.
+    s.models = "<model name=\"L\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" WorldPosX=\"-100\" EmitterAllowPixelFire=\"1\" EmitterArmMode=\"1\"/>"
+               "<model name=\"S\" DisplayAs=\"DmxColdSpark\" StartChannel=\"5\" StringType=\"Single Color White\" EmitterHeads=\"2\" WorldPosX=\"100\" EmitterAllowPixelFire=\"1\" EmitterArmMode=\"1\"/>";
     s.groups = R"(<modelGroup name="G" models="L,S" layout="minimalGrid" GridSize="400"/>)";
     s.modelElements = { "G" };
     s.effects = { Eff("G", 0, "On", 0, 1000, Pal("#404040"), "") };

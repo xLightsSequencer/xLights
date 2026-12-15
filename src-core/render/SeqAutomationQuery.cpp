@@ -34,7 +34,7 @@ int EffectsIn(const Element* row) {
     return n;
 }
 
-nlohmann::json BuildRows(ISeqAutomationHost& host, bool allSubRows, nlohmann::json* effectTypes, nlohmann::json* timingTracks) {
+nlohmann::json BuildRows(ISeqAutomationHost& host, bool allSubRows, nlohmann::json* effectTypes, nlohmann::json* timingTracks, bool includeNodes = false) {
     nlohmann::json rows = nlohmann::json::array();
     std::map<std::string, long long> types;
     std::string parent;
@@ -54,14 +54,32 @@ nlohmann::json BuildRows(ISeqAutomationHost& host, bool allSubRows, nlohmann::js
             }
         }
         const bool sub = kind == RowKind::SubModel || kind == RowKind::Strand;
-        if (sub && effects == 0 && !allSubRows) continue;
-        nlohmann::json r = nlohmann::json::object();
-        r["name"] = row->GetFullName();
-        r["type"] = RowKindName(kind);
-        if (sub) r["parent"] = parent;
-        r["layers"] = (int)row->GetEffectLayerCount();
-        r["effects"] = effects;
-        rows.push_back(std::move(r));
+        if (!(sub && effects == 0 && !allSubRows)) {
+            nlohmann::json r = nlohmann::json::object();
+            r["name"] = row->GetFullName();
+            r["type"] = RowKindName(kind);
+            if (sub) r["parent"] = parent;
+            r["layers"] = (int)row->GetEffectLayerCount();
+            r["effects"] = effects;
+            rows.push_back(std::move(r));
+        }
+        if (includeNodes && kind == RowKind::Strand) {
+            if (const auto* strand = dynamic_cast<const StrandElement*>(row)) {
+                for (int n = 0; n < strand->GetNodeLayerCount(); ++n) {
+                    const NodeLayer* nl = strand->GetNodeLayer(n);
+                    if (nl == nullptr) continue;
+                    if (nl->GetEffectCount() == 0 && !allSubRows) continue;
+                    nlohmann::json nr = nlohmann::json::object();
+                    nr["name"] = NodeRowName(strand, n);
+                    nr["type"] = RowKindName(RowKind::Node);
+                    nr["parent"] = row->GetFullName();
+                    if (!nl->GetNodeName().empty()) nr["nodeName"] = nl->GetNodeName();
+                    nr["layers"] = 1;
+                    nr["effects"] = nl->GetEffectCount();
+                    rows.push_back(std::move(nr));
+                }
+            }
+        }
     }
     if (effectTypes != nullptr) {
         *effectTypes = nlohmann::json::object();
@@ -90,9 +108,10 @@ SeqAutomationResult CmdGetSequenceSummary(ISeqAutomationHost& host, const nlohma
 SeqAutomationResult CmdGetRows(ISeqAutomationHost& host, const nlohmann::json& args) {
     std::string err;
     const bool allSub = BoolOr(args, "allSubRows", false, err);
+    const bool nodes = BoolOr(args, "includeNodes", false, err);
     if (!err.empty()) return BadArgs(err);
     nlohmann::json body = nlohmann::json::object();
-    body["rows"] = BuildRows(host, allSub, nullptr, nullptr);
+    body["rows"] = BuildRows(host, allSub, nullptr, nullptr, nodes);
     return Ok(body);
 }
 
@@ -108,6 +127,7 @@ SeqAutomationResult CmdFindEffects(ISeqAutomationHost& host, const nlohmann::jso
     if (!err.empty()) return BadArgs(err);
     const std::string prefix = StringOr(args, "rowPrefix", "", err);
     const bool includeSub = BoolOr(args, "includeSubRows", true, err);
+    const bool includeNodes = BoolOr(args, "includeNodes", false, err);
     const bool includeTiming = BoolOr(args, "includeTiming", false, err);
     const long long start = IntOr(args, "start", -1, err);
     const long long end = IntOr(args, "end", -1, err);
@@ -156,7 +176,7 @@ SeqAutomationResult CmdFindEffects(ISeqAutomationHost& host, const nlohmann::jso
     if (rowNames) {
         std::string missing;
         for (const auto& n : *rowNames) {
-            if (FindRow(host, n) == nullptr) {
+            if (FindRow(host, n) == nullptr && !FindNodeRow(host, n)) {
                 if (!missing.empty()) missing += ", ";
                 missing += "'" + n + "'";
             }
@@ -170,6 +190,46 @@ SeqAutomationResult CmdFindEffects(ISeqAutomationHost& host, const nlohmann::jso
     const EffectJsonOptions opts = IncludeOptions(args, EffectJsonOptions());
     nlohmann::json out = nlohmann::json::array();
     long long total = 0;
+    auto scanLayer = [&](Element* row, EffectLayer* layer, int l, int node, const std::string& full, bool timing) {
+        if (layer == nullptr) return;
+        const int n = layer->GetEffectCount();
+        for (int i = 0; i < n; ++i) {
+            Effect* e = layer->GetEffect(i);
+            if (e == nullptr) continue;
+            if (hasStart && e->GetEndTimeMS() <= start) continue;
+            if (hasEnd && e->GetStartTimeMS() >= end) continue;
+            if (!typeSet.empty() && typeSet.count(e->GetEffectName()) == 0) continue;
+            if (!match.empty()) {
+                bool ok = true;
+                for (const auto& [k, v] : match) {
+                    const SettingsMap& sm = e->GetSettings();
+                    const SettingsMap& pm = e->GetPaletteMap();
+                    if (sm.Contains(k)) ok = sm.Get(k, "") == v;
+                    else if (pm.Contains(k)) ok = pm.Get(k, "") == v;
+                    else ok = false;
+                    if (!ok) break;
+                }
+                if (!ok) continue;
+            }
+            if (total >= offset && (long long)out.size() < limit) {
+                if (timing) {
+                    nlohmann::json m = MarkToJson(e);
+                    m["row"] = full;
+                    m["layer"] = l;
+                    out.push_back(std::move(m));
+                } else {
+                    EffectRef ref;
+                    ref.row = row;
+                    ref.layer = layer;
+                    ref.layerIndex = l;
+                    ref.node = node;
+                    ref.effect = e;
+                    out.push_back(EffectToJson(ref, opts));
+                }
+            }
+            ++total;
+        }
+    };
     std::string parent;
     bool parentWanted = false;
     for (Element* row : AllRows(host, true, true)) {
@@ -190,47 +250,25 @@ SeqAutomationResult CmdFindEffects(ISeqAutomationHost& host, const nlohmann::jso
             pass = !rowNames || wanted.count(full) > 0;
         }
         if (pass && !prefix.empty() && full.compare(0, prefix.size(), prefix) != 0) pass = false;
-        if (!pass) continue;
-
-        for (size_t l = 0; l < row->GetEffectLayerCount(); ++l) {
-            if (hasLayers && layerSet.count((int)l) == 0) continue;
-            EffectLayer* layer = row->GetEffectLayer((int)l);
-            if (layer == nullptr) continue;
-            const int n = layer->GetEffectCount();
-            for (int i = 0; i < n; ++i) {
-                Effect* e = layer->GetEffect(i);
-                if (e == nullptr) continue;
-                if (hasStart && e->GetEndTimeMS() <= start) continue;
-                if (hasEnd && e->GetStartTimeMS() >= end) continue;
-                if (!typeSet.empty() && typeSet.count(e->GetEffectName()) == 0) continue;
-                if (!match.empty()) {
-                    bool ok = true;
-                    for (const auto& [k, v] : match) {
-                        const SettingsMap& sm = e->GetSettings();
-                        const SettingsMap& pm = e->GetPaletteMap();
-                        if (sm.Contains(k)) ok = sm.Get(k, "") == v;
-                        else if (pm.Contains(k)) ok = pm.Get(k, "") == v;
-                        else ok = false;
-                        if (!ok) break;
-                    }
-                    if (!ok) continue;
-                }
-                if (total >= offset && (long long)out.size() < limit) {
-                    if (timing) {
-                        nlohmann::json m = MarkToJson(e);
-                        m["row"] = full;
-                        m["layer"] = (int)l;
-                        out.push_back(std::move(m));
-                    } else {
-                        EffectRef ref;
-                        ref.row = row;
-                        ref.layer = layer;
-                        ref.layerIndex = (int)l;
-                        ref.effect = e;
-                        out.push_back(EffectToJson(ref, opts));
-                    }
-                }
-                ++total;
+        if (pass) {
+            for (size_t l = 0; l < row->GetEffectLayerCount(); ++l) {
+                if (hasLayers && layerSet.count((int)l) == 0) continue;
+                scanLayer(row, row->GetEffectLayer((int)l), (int)l, -1, full, timing);
+            }
+        }
+        // Node rows are searched when named, or on request (includeNodes) within the rows selected.
+        if (kind == RowKind::Strand && (!wanted.empty() || includeNodes)) {
+            const auto* strand = dynamic_cast<const StrandElement*>(row);
+            for (int n = 0; strand != nullptr && n < strand->GetNodeLayerCount(); ++n) {
+                NodeLayer* nl = strand->GetNodeLayer(n);
+                if (nl == nullptr || nl->GetEffectCount() == 0) continue;
+                const std::string nodeFull = NodeRowName(strand, n);
+                bool nodePass = wanted.count(nodeFull) > 0;
+                if (!nodePass && !nl->GetNodeName().empty()) nodePass = wanted.count(full + "/" + nl->GetNodeName()) > 0;
+                if (!nodePass && includeNodes) nodePass = !rowNames || wanted.count(full) > 0 || parentWanted;
+                if (nodePass && !prefix.empty() && nodeFull.compare(0, prefix.size(), prefix) != 0) nodePass = false;
+                if (!nodePass || (hasLayers && layerSet.count(0) == 0)) continue;
+                scanLayer(row, nl, 0, n, nodeFull, false);
             }
         }
     }
@@ -254,17 +292,18 @@ void RegisterQueryCommands(std::vector<SeqAutomationCommand>& out) {
                     &CmdGetSequenceSummary, false, false, true });
     out.push_back({ "getRows",
                     "List only the rows of the open sequence (same rows array as getSequenceSummary, without the totals): "
-                    "name, type (model, group, submodel, strand, timing), layers, effects. Cheaper than getSequenceSummary "
+                    "name, type (model, group, submodel, strand, node, timing), layers, effects. Cheaper than getSequenceSummary "
                     "when you only need row names to pass to findEffects or editEffects.",
                     nlohmann::json::parse(R"({"type":"object","properties":{
-                        "allSubRows":{"type":"boolean","description":"List submodel and strand rows even when they have no effects (default false)."}}})"),
+                        "allSubRows":{"type":"boolean","description":"List submodel and strand rows even when they have no effects (default false)."},
+                        "includeNodes":{"type":"boolean","description":"Also list node rows (\"Model/Strand 1/Node 3\"), after their strand: only nodes with effects, or every node with allSubRows. Default false; a model can have thousands."}}})"),
                     &CmdGetRows, false, false, true });
     out.push_back({ "findEffects",
                     "List effects of the open sequence matching all the given filters (all optional): rows (exact full "
                     "row names, e.g. \"Arch 1\" or \"Arch 1/Left\"), rowPrefix, includeSubRows (default true: also search "
                     "submodel/strand rows of the matched models), types (effect names), start/end (ms window; effects "
                     "overlapping it), layers (layer indexes), settingsMatch (exact setting or palette key/value pairs). "
-                    "Timing marks are returned only with includeTiming or when a timing track is named in rows. Results are "
+                    "Node rows (per-node layers of a strand) are searched only when named in rows or with includeNodes. Timing marks are returned only with includeTiming or when a timing track is named in rows. Results are "
                     "ordered by row, then layer, then start time. Page with limit (default 2000, max 20000) and offset: "
                     "total is the match count before paging and truncated says more remain. Use include "
                     "[\"settings\",\"palette\",\"colors\"] to get details; omit it for compact results.",
@@ -272,6 +311,7 @@ void RegisterQueryCommands(std::vector<SeqAutomationCommand>& out) {
                         "rows":{"type":"array","items":{"type":"string"},"description":"Exact full row names."},
                         "rowPrefix":{"type":"string","description":"Only rows whose full name starts with this."},
                         "includeSubRows":{"type":"boolean","description":"Include submodel/strand rows of the matched models (default true)."},
+                        "includeNodes":{"type":"boolean","description":"Also search node rows (\"Model/Strand 1/Node 3\") of the selected strands (default false). Node rows named in rows are always searched."},
                         "types":{"type":"array","items":{"type":"string"},"description":"Effect names, e.g. Bars, On."},
                         "start":{"type":"integer","description":"Window start in ms: effects ending after it."},
                         "end":{"type":"integer","description":"Window end in ms: effects starting before it."},

@@ -368,6 +368,13 @@ void ControllerEthernetPropertyAdapter::AddProperties(wxPropertyGrid* propertyGr
 
     p = propertyGrid->Append(new wxStringProperty("IP Address", "IP", ip));
 
+    if (!_ethernet.GetUUID().empty()) {
+        p = propertyGrid->Append(new wxStringProperty("Device ID", "UUID", _ethernet.GetUUID()));
+        p->ChangeFlag(wxPGFlags::ReadOnly, true);
+        p->SetTextColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+        p->SetHelpString("The unique id the device reported when it was discovered. Discovery uses it to find the device again when its IP address changes.");
+    }
+
     p = propertyGrid->Append(new wxStringProperty("FPP Proxy IP/Hostname", "FPPProxy", _ethernet.GetControllerFPPProxy()));
     p->SetHelpString("This is typically the WIFI IP of a FPP instance that bridges two networks.");
 

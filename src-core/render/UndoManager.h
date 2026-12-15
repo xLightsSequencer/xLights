@@ -54,6 +54,18 @@ public:
 // that reverses it; undoing applies those commands (in lenient mode) and
 // keeps their inverses for redo. Changes are grouped into steps by markers.
 // CommandExecutor records into it.
+// Hears every undo / redo replayed on the local stacks (not those a
+// redirect takes over). `stepTag` is the tag the step was given with
+// TagCurrentStep, 0 for none.
+class IUndoReplayListener {
+public:
+    virtual ~IUndoReplayListener() = default;
+    // One recorded inverse was applied; `inverse` is what undoes that.
+    virtual void OnReplayApplied(const SequenceCommand& applied, const SequenceCommand& inverse, uint64_t stepTag) = 0;
+    // The whole step was replayed.
+    virtual void OnStepReplayed(uint64_t stepTag, bool redo) = 0;
+};
+
 class UndoManager
 {
     public:
@@ -130,6 +142,13 @@ class UndoManager
         // last two steps are kept, since they are never replayed. Installing
         // or removing a redirect clears the history.
         void SetRedirect(IUndoRedirect* redirect);
+        // Marks the newest undo step; the tag moves with it between the undo
+        // and redo stacks.
+        void TagCurrentStep(uint64_t tag);
+        // The tag of the step Undo would replay locally (0: none, or no step).
+        uint64_t TopStepTag() const;
+        void SetReplayListener(IUndoReplayListener* listener) { mReplayListener = listener; }
+        IUndoReplayListener* GetReplayListener() const { return mReplayListener; }
         IUndoRedirect* GetRedirect() const { return mRedirect; }
 
         // Commands whose Apply changes something render threads read without
@@ -140,10 +159,11 @@ class UndoManager
             UNDO_ACTIONS kind = UNDO_MARKER;
             std::string label;                      // UNDO_BATCH only
             std::unique_ptr<SequenceCommand> inverse; // null for markers
+            uint64_t tag = 0;                       // markers only
         };
 
         void Push(UNDO_ACTIONS kind, std::unique_ptr<SequenceCommand> inverse, const std::string& label = "");
-        void ProcessUndoStep(std::vector<Entry> &fromList, std::vector<Entry> &toList);
+        void ProcessUndoStep(std::vector<Entry> &fromList, std::vector<Entry> &toList, uint64_t tag = 0);
         bool Replay(std::vector<Entry>& fromList, std::vector<Entry>& toList);
         bool StopRenderIfStepNeeds(const std::vector<Entry>& list);
         static bool StepNeedsRenderStopped(const std::vector<Entry>& list);
@@ -158,6 +178,7 @@ class UndoManager
         bool mCaptureUndo;
         size_t mMaxSteps = 0;
         IUndoRedirect* mRedirect = nullptr;
+        IUndoReplayListener* mReplayListener = nullptr;
         int mReplayDepth = 0;
         uint64_t mHistorySerial = 0;
         unsigned int mStepSerial = 0;

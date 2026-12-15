@@ -40,6 +40,7 @@
 #include "../models/Model.h"
 #include "../media/VideoDecodeSizeRegistry.h"
 #include "UtilFunctions.h"
+#include "utils/BackgroundRelease.h"
 #include "utils/ExternalHooks.h"
 
 #include "utils/FileUtils.h"
@@ -540,6 +541,19 @@ public:
 			_videoreader = nullptr;
 		}
 	};
+    // The layer has moved off Video (a back-to-back Video effect keeps this
+    // cache, and its init decides about reuse). Any reader left here only holds
+    // a decoder open until the render ends: on Windows a D3D11 device and its
+    // driver threads, on Apple the file's shared decoder and frame caches.
+    // Closing a hardware decoder can take a while, so it is done in the
+    // background rather than on the render row.
+    virtual void ReleaseWhenIdle() override {
+        if (_videoreader != nullptr) {
+            VideoReader* reader = _videoreader;
+            _videoreader = nullptr;
+            BackgroundRelease::Post([reader]() { delete reader; });
+        }
+    }
 
     VideoReader* _videoreader;
 	int _videoframerate;
@@ -845,19 +859,21 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
                     rdata.sampleSpacing = sampleSpacing;
 
                     // Clamp to the real allocation: GetPixelCount() can be < BufferWi*BufferHt
-                    // for a variable sub-buffer, and the ISPC kernel writes unguarded.
+                    // for a variable sub-buffer. The kernel keeps both the indices it walks
+                    // and the pixels it writes below it.
                     int max = std::min<int>(buffer.GetPixelCount(), buffer.BufferHt * buffer.BufferWi);
-                    constexpr int bfBlockSize = 4096;
-                    int blocks = max / bfBlockSize + 1;
+                    int bw = rdata.buffer_width;
+                    if (bw > 0 && max > 0) {
+                        int rows = (max + bw - 1) / bw;
+                        int rowsPerBlock = std::max(1, 16384 / bw);
+                        int blocks = (rows + rowsPerBlock - 1) / rowsPerBlock;
 
-                    parallel_for(0, blocks, [&rdata, &buffer, max](int y) {
-                        int start = y * bfBlockSize;
-                        int end = start + bfBlockSize;
-                        if (end > max) {
-                            end = max;
-                        }
-                        VideoEffectProcess(rdata, start, end, (ispc::uint8_t4 *)buffer.GetPixels());
-                    });
+                        parallel_for(0, blocks, [&rdata, &buffer, max, rows, rowsPerBlock](int b) {
+                            int yStart = b * rowsPerBlock;
+                            int yEnd = std::min(rows, yStart + rowsPerBlock);
+                            VideoEffectProcessRows(rdata, yStart, yEnd, max, (ispc::uint8_t4 *)buffer.GetPixels());
+                        });
+                    }
                 } else {
                     // this handles video sampling where we sample pixels from the image rather than scaling it and thus washing out the colours
                     int xneeded = buffer.BufferWi * sampleSpacing;

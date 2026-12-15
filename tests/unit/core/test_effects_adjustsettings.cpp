@@ -626,3 +626,37 @@ TEST_CASE("Loading moves a file the iPad saved under E_FILEPICKER_ to the key th
         CHECK(both->GetSettings().Get(c.key, "").find("new.file") != std::string::npos);
     }
 }
+
+TEST_CASE("Moving Head load moves the iPad's E_TEXTCTRL_MH<id> sliders to the desktop's E_SLIDER_MH<id>", "[effects][adjust][movinghead]") {
+    AdjustFixture f;
+    const std::string fixture = "E_TEXTCTRL_MH1_Settings=Pan: 90.0;Tilt: 10.0;Heads: 1";
+
+    Effect* e = f.Migrate("Moving Head", "2026.21",
+                          fixture + ",E_TEXTCTRL_MHPan=900,E_TEXTCTRL_MHTilt=-120,E_TEXTCTRL_MHPanOffset=5,E_TEXTCTRL_MHTiltOffset=6,"
+                                    "E_TEXTCTRL_MHCycles=10,E_TEXTCTRL_MHPathScale=-30,E_TEXTCTRL_MHTimeOffset=70");
+    const auto& s = e->GetSettings();
+    CHECK(s.Get("E_SLIDER_MHPan", "") == "900");
+    CHECK(s.Get("E_SLIDER_MHTilt", "") == "-120");
+    CHECK(s.Get("E_SLIDER_MHPanOffset", "") == "5");
+    CHECK(s.Get("E_SLIDER_MHTiltOffset", "") == "6");
+    CHECK(s.Get("E_SLIDER_MHCycles", "") == "10");
+    CHECK(s.Get("E_SLIDER_MHPathScale", "") == "-30");
+    CHECK(s.Get("E_SLIDER_MHTimeOffset", "") == "70");
+    for (const char* id : { "Pan", "Tilt", "PanOffset", "TiltOffset", "Cycles", "PathScale", "TimeOffset" }) {
+        CHECK_FALSE(s.Contains(std::string("E_TEXTCTRL_MH") + id));
+    }
+    CHECK(s.Get("E_TEXTCTRL_MH1_Settings", "") == "Pan: 90.0;Tilt: 10.0;Heads: 1");
+
+    // the desktop key wins when both are present; the old key is dropped either way
+    Effect* both = f.Migrate("Moving Head", "2026.21", fixture + ",E_TEXTCTRL_MHPan=111,E_SLIDER_MHPan=222");
+    CHECK(both->GetSettings().Get("E_SLIDER_MHPan", "") == "222");
+    CHECK_FALSE(both->GetSettings().Contains("E_TEXTCTRL_MHPan"));
+
+    // nothing to migrate: nothing invented
+    Effect* none = f.Migrate("Moving Head", "2026.21", fixture);
+    CHECK_FALSE(none->GetSettings().Contains("E_SLIDER_MHPan"));
+
+    // a file saved by an iPad build of the current release still carries the old keys
+    Effect* cur = f.Migrate("Moving Head", "2026.22", fixture + ",E_TEXTCTRL_MHPan=300");
+    CHECK(cur->GetSettings().Get("E_SLIDER_MHPan", "") == "300");
+}

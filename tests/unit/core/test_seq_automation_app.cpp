@@ -1,0 +1,134 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+// The app-level commands both apps answer (SeqAutomationApp.cpp): show folder,
+// open sequence, controllers, save, render and output to the lights.
+
+#include "test_seq_automation_common.h"
+
+#include "render/SeqAutomationConsent.h"
+
+#include <filesystem>
+
+using namespace seqauto_test;
+
+namespace {
+
+AutomationCaller Remote() {
+    AutomationCaller c;
+    c.kind = AutomationCaller::Kind::Remote;
+    c.id = "host:192.168.1.50";
+    c.description = "The computer at 192.168.1.50";
+    return c;
+}
+
+std::string ApprovedSession(AutoFixture& f, SeqAutomationSessions& table) {
+    auto asked = f.Run("requestEditSession", { { "client", "Claude" }, { "purpose", "test" } });
+    REQUIRE(asked.code == 200);
+    const std::string id = asked.body["request"];
+    REQUIRE(table.Approve(id, f.host.now));
+    return f.Run("getEditSession", { { "request", id } }).body["session"];
+}
+
+} // namespace
+
+TEST_CASE("App commands: show folder, open sequence and controllers", "[automation][app]") {
+    AutoFixture f;
+    auto folder = f.Run("getShowFolder");
+    REQUIRE(folder.code == 200);
+    CHECK(folder.body["folder"] == f.host.ctx.GetShowDirectory());
+
+    auto seq = f.Run("getOpenSequence");
+    REQUIRE(seq.code == 200);
+    CHECK(seq.body["seq"] == "Test");
+    CHECK(seq.body["fullseq"] == "/show/Test.xsq");
+    CHECK(seq.body["len"] == f.host.durationMS);
+    CHECK(seq.body["framems"].get<int>() > 0);
+
+    auto controllers = f.Run("getControllers");
+    REQUIRE(controllers.code == 200);
+    CHECK(controllers.body["controllers"].is_array());
+
+    // These answer with nothing open (getOpenSequence says so).
+    f.host.open = false;
+    CHECK(f.Run("getShowFolder").code == 200);
+    auto none = f.Run("getOpenSequence");
+    CHECK(none.code == 503);
+    CHECK(none.body["msg"] == "Sequence not open.");
+}
+
+TEST_CASE("App commands: saveSequence", "[automation][app]") {
+    AutoFixture f;
+    REQUIRE(f.Run("saveSequence").code == 200);
+    REQUIRE(f.host.sequenceSaves == std::vector<std::string>{ "" });
+
+    // A bare name lands in the show folder.
+    REQUIRE(f.Run("saveSequence", { { "seq", "Copy.xsq" } }).code == 200);
+    CHECK(f.host.sequenceSaves.back() == (std::filesystem::path(f.host.ctx.GetShowDirectory()) / "Copy.xsq").string());
+
+    f.host.saveRefusal = "The file is read-only.";
+    auto refused = f.Run("saveSequence");
+    CHECK(refused.code == 503);
+    CHECK(refused.body["msg"] == "The file is read-only.");
+    f.host.saveRefusal.clear();
+
+    f.host.open = false;
+    CHECK(f.Run("saveSequence").code == 503);
+}
+
+TEST_CASE("App commands: saving, rendering and the lights need approval from other computers only", "[automation][app]") {
+    AutoFixture f;
+    SeqAutomationSessions table;
+    f.host.sessions = &table;
+    f.host.requireConsent = true;
+
+    // A program on this computer: no session, as the desktop's commands never needed one.
+    AutomationCaller local;
+    local.kind = AutomationCaller::Kind::Local;
+    local.id = "local";
+    f.host.SetCaller(local);
+    CHECK(f.Run("saveSequence").code == 200);
+    CHECK(f.Run("renderAll").code == 200);
+    CHECK(f.Run("lightsOn").code == 200);
+
+    // Another computer needs an approved session, and may only name a file inside the show folder.
+    const std::string token = ApprovedSession(f, table);
+    f.host.SetCaller(Remote());
+    const size_t saves = f.host.sequenceSaves.size();
+    CHECK(f.Run("saveSequence").code == 401);
+    CHECK(f.Run("renderAll").code == 401);
+    CHECK(f.Run("lightsOff").code == 401);
+    CHECK(f.host.sequenceSaves.size() == saves);
+    CHECK(f.Run("saveSequence", { { "session", token } }).code == 200);
+    CHECK(f.Run("saveSequence", { { "session", token }, { "seq", "/etc/elsewhere.xsq" } }).code == 403);
+    CHECK(f.Run("saveSequence", { { "session", token }, { "seq", "../outside.xsq" } }).code == 403);
+    CHECK(f.Run("saveSequence", { { "session", token }, { "seq", "Inside.xsq" } }).code == 200);
+    CHECK(f.host.sequenceSaves.size() == saves + 2);
+}
+
+TEST_CASE("App commands: renderAll and the lights", "[automation][app]") {
+    AutoFixture f;
+    auto r = f.Run("renderAll", { { "highdef", "true" } }); // REST callers send strings
+    REQUIRE(r.code == 200);
+    CHECK(f.host.renderHighDef);
+    CHECK(r.body["finished"] == true);
+    CHECK(r.body["msg"] == "Rendered.");
+
+    f.host.renderFinishes = false; // the iPad renders in the background
+    auto bg = f.Run("renderAll");
+    CHECK(bg.body["finished"] == false);
+    CHECK(f.host.renders == 2);
+
+    f.host.open = false;
+    CHECK(f.Run("renderAll").code == 503);
+    CHECK(f.Run("lightsOn").code == 200); // no sequence needed
+    CHECK(f.Run("lightsOff").code == 200);
+    CHECK(f.host.lights == std::vector<bool>{ true, false });
+}

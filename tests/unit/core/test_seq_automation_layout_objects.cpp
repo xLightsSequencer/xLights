@@ -121,6 +121,35 @@ TEST_CASE("addViewObject refuses a taken name, an unknown type and bad input, ch
     CHECK(f.host.layoutUndo.size() == undo);
 }
 
+TEST_CASE("addViewObject refuses a name the layout editor would change, as addModel does", "[automation][layout][objects]") {
+    ObjFixture f;
+    const size_t objects = f.ctx.AllObjects.size();
+    for (const char* bad : { "Yard/Tree", "a,b", "x@y", " padded ", "a:b", "a|b", "a;b", "a~b", "a!b", "a\\b", "a\tb", "a\x01" "b", "a\x7f" "b" }) {
+        INFO(bad);
+        auto r = f.Run("addViewObject", { { "type", "Gridlines" }, { "name", bad } });
+        INFO(r.body.dump());
+        CHECK(r.code == 400);
+        CHECK(r.body.value("msg", std::string()).find("Nothing was changed.") != std::string::npos);
+        CHECK_FALSE(f.Has(bad));
+    }
+    // In a batch, one bad name adds none of them.
+    auto r = f.Run("addViewObject", { { "objects", json::array({ { { "type", "Gridlines" }, { "name", "Ground" } }, { { "type", "Ruler" }, { "name", "Yard/Ruler" } } }) } });
+    CHECK(r.code == 400);
+    CHECK_FALSE(f.Has("Ground"));
+    CHECK(f.ctx.AllObjects.size() == objects);
+    CHECK(f.host.layoutUndo.empty());
+
+    // A clean name, and no name at all, still work.
+    auto ok = f.Run("addViewObject", { { "type", "Gridlines" }, { "name", "Yard Grid" } });
+    INFO(ok.body.dump());
+    REQUIRE(ok.code == 200);
+    CHECK(f.Has("Yard Grid"));
+    auto dflt = f.Run("addViewObject", { { "type", "Ruler" } });
+    REQUIRE(dflt.code == 200);
+    CHECK(dflt.body["name"] == "Ruler");
+    CHECK(f.Has("Ruler"));
+}
+
 TEST_CASE("addViewObject: a file must exist, and callers that can't use files stay in the show", "[automation][layout][objects]") {
     ObjFixture f;
     f.show.dir.Write("House.obj", "o house\n");

@@ -1114,7 +1114,8 @@ TEST_CASE("ReembedMediaFromDisk refreshes an embedded text file and keeps it emb
     auto e = m.GetTextFile("t.txt");
     CHECK(e->GetContent() == "new");
     CHECK(e->IsEmbedded());
-    auto node = SaveDoc(m).child("root").child("SequenceMedia").child("TextFile");
+    auto saved = SaveDoc(m);
+    auto node = saved.child("root").child("SequenceMedia").child("TextFile");
     REQUIRE(node);
     CHECK(std::string(node.attribute("path").as_string()) == "t.txt");
     CHECK(Base64::Decode(node.child("Data").text().as_string()) == std::vector<uint8_t>{ 'n', 'e', 'w' });

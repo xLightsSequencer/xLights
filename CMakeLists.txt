@@ -402,6 +402,7 @@ file(GLOB_RECURSE SRC_UI
     src-ui-wx/effectpanels/*.cpp
     src-ui-wx/effects/*.cpp
     src-ui-wx/graphics/opengl/xlGLCanvas.cpp
+    src-ui-wx/graphics/opengl/xlGLOffscreenSurface.cpp
     src-ui-wx/graphics/opengl/xlOGL3GraphicsContext.cpp
     src-ui-wx/graphics/wxTextDrawingContext.cpp
     src-ui-wx/import_export/*.cpp

@@ -757,6 +757,16 @@ bool OutputSDL::HasAudio(int id) const {
     return GetData(id) != nullptr;
 }
 
+bool OutputSDL::HasPlayingAudio() {
+    std::unique_lock<std::mutex> locker(_audio_Lock);
+    for (const auto* it : _audioData) {
+        if (!it->_paused && it->_audio_len > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<float> OutputSDL::GetSpectrum(int ms) const {
     std::vector<float> res;
 

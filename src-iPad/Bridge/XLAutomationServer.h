@@ -54,6 +54,37 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
 @property (nonatomic, readonly) NSArray<NSArray<NSString*>*>* renamed; // pairs of old, new
 @end
 
+// One step an automation client made to the open sequence.
+@interface XLAutomationAgentStep : NSObject
+@property (nonatomic, readonly) NSString* label;
+@property (nonatomic, readonly) BOOL undone;
+@end
+
+// An automation client with an edit session ("Claude is editing"): who, its
+// colour, what it says it is working on and what it has done.
+@interface XLAutomationAgent : NSObject
+@property (nonatomic, readonly) NSString* token;
+@property (nonatomic, readonly) NSString* client;
+@property (nonatomic, readonly) NSString* purpose;
+@property (nonatomic, readonly) uint32_t colorRGB; // 0xRRGGBB
+@property (nonatomic, readonly) BOOL live;          // its edit session is still active
+@property (nonatomic, readonly) NSString* message;  // what it says it is doing; may be empty
+@property (nonatomic, readonly) NSArray<NSString*>* focusRows;
+@property (nonatomic, readonly) NSInteger focusStartMS; // -1: unknown
+@property (nonatomic, readonly) NSInteger focusEndMS;
+@property (nonatomic, readonly) NSArray<XLAutomationAgentStep*>* steps; // oldest first
+@end
+
+// One automation client as the agent bar shows it: all of its edit sessions
+// that aren't closed (an assistant may ask for a new one for each task).
+@interface XLAutomationAgentClient : NSObject
+@property (nonatomic, readonly) NSString* client;
+@property (nonatomic, readonly) uint32_t colorRGB; // 0xRRGGBB
+@property (nonatomic, readonly) BOOL live;          // one of its sessions is still active
+@property (nonatomic, readonly) NSString* message;  // what its newest session says it is doing; may be empty
+@property (nonatomic, readonly) NSArray<XLAutomationAgentStep*>* steps; // oldest first
+@end
+
 @interface XLAutomationServer : NSObject
 
 - (instancetype)initWithDocument:(XLSequenceDocument*)document;
@@ -69,6 +100,12 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
 // Called on the main thread just before each request runs (the selection's
 // indices are still valid then).
 @property (nonatomic, copy, nullable) void (^willHandleHandler)(void);
+// saveSequence (path nil: under the current name), renderAll (started in the
+// background) and lightsOn / lightsOff, done the way the app's own controls
+// do them. Each returns nil when it worked, else why it didn't.
+@property (nonatomic, copy, nullable) NSString* _Nullable (^saveHandler)(NSString* _Nullable path);
+@property (nonatomic, copy, nullable) NSString* _Nullable (^renderHandler)(void);
+@property (nonatomic, copy, nullable) NSString* _Nullable (^lightsHandler)(BOOL on);
 
 // AutomationApproval: 0 Auto, 1 Always, 2 Never.
 @property (nonatomic) NSInteger approvalMode;
@@ -91,6 +128,21 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
 - (void)sequenceClosed;
 // Who may edit now (session clients and allowed callers).
 - (NSArray<NSString*>*)activeClients;
+// The agents with a session or steps on the open sequence.
+- (NSArray<XLAutomationAgent*>*)agents;
+// Main thread; called whenever an agent, its steps or its focus changes.
+@property (nonatomic, copy, nullable) void (^agentsChangedHandler)(void);
+// The agent bar's rows, one per client.
+- (NSArray<XLAutomationAgentClient*>*)agentClients;
+// Takes back the client's newest `count` steps across its sessions (0: all of
+// them). YES when at least one was undone; `message` says what happened or why
+// it stopped.
+- (BOOL)undoAgentClientSteps:(NSString*)client count:(NSInteger)count message:(NSString* _Nullable* _Nullable)message
+    NS_SWIFT_NAME(undoAgentClientSteps(client:count:message:));
+// Ends the client's edit sessions; its record stays.
+- (void)stopAgentClient:(NSString*)client;
+// Takes a client with no live session off the list; its changes stay.
+- (void)closeAgentClient:(NSString*)client;
 // This device's network addresses (IPv4, without loopback or link-local),
 // for telling a client where to connect.
 + (NSArray<NSString*>*)localAddresses;

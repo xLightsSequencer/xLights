@@ -127,6 +127,26 @@ public:
         why = "This app can't save its layout from automation.";
         return false;
     }
+    // saveSequence, renderAll and lightsOn/lightsOff, done the way the app's
+    // own UI does them. False with `why` when the app didn't (or can't).
+    // `path` empty saves under the current name.
+    virtual bool SaveSequence(const std::string& path, std::string& why) {
+        (void)path;
+        why = "This app can't save the sequence from automation.";
+        return false;
+    }
+    // `finished` false: the render goes on in the background.
+    virtual bool RenderAll(bool highDefinition, bool& finished, std::string& why) {
+        (void)highDefinition;
+        finished = false;
+        why = "This app can't render from automation.";
+        return false;
+    }
+    virtual bool SetOutputToLights(bool on, std::string& why) {
+        (void)on;
+        why = "This app can't control output to the lights from automation.";
+        return false;
+    }
 
 protected:
     AutomationCaller _caller;
@@ -159,6 +179,20 @@ const SeqAutomationCommand* FindSeqAutomationCommand(const std::string& name);
 // Runs `name` if it is one of SeqAutomationCommands(); std::nullopt otherwise.
 // `args` must be a JSON object (anything else is a 400).
 std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, const std::string& name, const nlohmann::json& args);
+
+// Takes back the newest `count` steps (0 or less: all of them) of the agent
+// whose session token is `token`, newest first, wherever they are in the
+// history: the step on top of the history is undone (so Redo brings it
+// back), an older one is reverted as a new step. Stops, with 409 and
+// "changedSince", at a step someone else has changed the same thing after.
+// For the apps' "Claude is editing" panel, and undoAgentSteps.
+SeqAutomationResult UndoAgentSteps(ISeqAutomationHost& host, const std::string& token, int count);
+// The same for every session of `client` not taken off the list (the apps'
+// agent bars show one row per client, however many sessions it used). Its
+// own sessions' later changes don't count as someone else's.
+SeqAutomationResult UndoClientSteps(ISeqAutomationHost& host, const std::string& client, int count);
+// The agents and their steps, as getAgentActivity answers.
+nlohmann::json AgentActivityJson(ISeqAutomationHost& host);
 
 // What undoing an automation layout step should bring the layout to: `current`
 // with the step (`before` -> `after`) taken back, keeping whatever changed

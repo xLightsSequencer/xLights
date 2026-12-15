@@ -69,6 +69,40 @@ void DmxFlame::SetMaxDutyPct(int pct) {
     _maxDutyPct = std::clamp(pct, 0, 100);
 }
 
+void DmxFlame::SetMaxBurnAllS(float s) {
+    _maxBurnAllS = std::clamp(s, 0.0f, 600.0f);
+}
+
+void DmxFlame::FindModelTimingEvents(const std::vector<std::vector<HeadState>>& states, int frameMs, std::vector<TimingEvent>& out) const {
+    const int limitMs = (int)std::lround(_maxBurnAllS * 1000.0f);
+    if (limitMs <= 0 || _numHeads < 2 || (int)states.size() < _numHeads) {
+        return;
+    }
+    const size_t frames = states[0].size();
+    int runStart = -1;
+    bool reported = false;
+    for (size_t f = 0; f < frames; ++f) {
+        const int t = (int)f * frameMs;
+        bool all = true;
+        for (int h = 0; h < _numHeads && all; ++h) {
+            const HeadState& s = states[(size_t)h][f];
+            all = s.target >= 0.002f && s.enabled;
+        }
+        if (!all) {
+            runStart = -1;
+            reported = false;
+            continue;
+        }
+        if (runStart < 0) {
+            runStart = t;
+        }
+        if (!reported && t + frameMs - runStart > limitMs) {
+            out.push_back({ kLongBurnAll, -1, runStart });
+            reported = true;
+        }
+    }
+}
+
 void DmxFlame::FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {
     const int maxBurnMs = (int)std::lround(_maxBurnS * 1000.0f);
     const bool checkDuty = _maxDutyPct > 0 && _maxDutyPct < 100;
@@ -128,6 +162,8 @@ std::string DmxFlame::TimingRuleMessage(int rule) const {
         return "it fires, but the model has no safety channel. Most flame units need one to fire, and it is the interlock that stops a stray value from firing them. Turn off Require Safety if this unit has none";
     case kLongBurn:
         return fmt::format("a single burn lasts longer than {:g} s, more than most flame units allow", _maxBurnS);
+    case kLongBurnAll:
+        return fmt::format("all heads burn together for longer than {:g} s, the limit with every head firing", _maxBurnAllS);
     default:
         return fmt::format("it burns more than {}% of the time in a minute, starting from the time given", _maxDutyPct);
     }
@@ -156,7 +192,7 @@ std::vector<DmxEmitter::ChannelGroup> DmxFlame::GetChannelGroups() const {
     } else {
         g.push_back({ { "Fire" }, { R::Trigger } });
     }
-    if (_hasSafety) {
+    if (IsArmPerHead()) {
         g.push_back({ { "Safety" }, { R::Gate } });
     }
     AppendMotionGroups(g);
@@ -175,7 +211,7 @@ DmxEmitter::HeadState DmxFlame::ReadHeadState(int head, const ChannelSource& val
         hs.target = value(GetFireChannel(head)) >= 128 ? 1.0f : 0.0f;
     }
     if (_hasSafety) {
-        int v = value(GetSafetyChannel(head));
+        int v = ArmValue(head, value);
         hs.enabled = v >= _safetyMin && v <= _safetyMax;
     }
     return hs;
@@ -318,42 +354,125 @@ std::optional<DmxFlame::Fireball> DmxFlame::FireballAt(const Burst& burst, const
     return fb;
 }
 
-void DmxFlame::AddCrossedQuads(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
-                               xlProceduralKind kind, const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const {
-    using namespace EmitterPhysics;
+std::array<EmitterPhysics::Vec3, 4> DmxFlame::FacingQuad(const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
+                                                        const EmitterPhysics::Vec3& viewFwd, const EmitterPhysics::Vec3& viewRight) {
+    using EmitterPhysics::Vec3;
+    // One card turned about its axis toward the camera. Crossed cards gave
+    // the shape body in 3D, but a card seen edge-on squeezes its light into
+    // a bright line down the middle.
+    Vec3 side{ axis.y * viewFwd.z - axis.z * viewFwd.y, axis.z * viewFwd.x - axis.x * viewFwd.z, axis.x * viewFwd.y - axis.y * viewFwd.x };
+    float sl = std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+    if (sl < 0.05f) {
+        side = viewRight;
+        sl = 1.0f;
+    }
+    const float hw = 0.5f * width / sl;
+    side = { side.x * hw, side.y * hw, side.z * hw };
+    const Vec3 tip{ base.x + axis.x * len, base.y + axis.y * len, base.z + axis.z * len };
+    return { Vec3{ base.x - side.x, base.y - side.y, base.z - side.z }, Vec3{ base.x + side.x, base.y + side.y, base.z + side.z },
+             Vec3{ tip.x + side.x, tip.y + side.y, tip.z + side.z }, Vec3{ tip.x - side.x, tip.y - side.y, tip.z - side.z } };
+}
+
+void DmxFlame::AddFacingQuad(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
+                             xlProceduralKind kind, const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const {
     ProceduralQuads q;
     q.kind = kind;
     q.params = params;
-    const Vec3 tip{ base.x + axis.x * len, base.y + axis.y * len, base.z + axis.z * len };
-    // Two crossed quads so the shape has body from any 3D view; in the flat
-    // 2D view the side-on one has no area.
-    for (float phi : { 0.0f, 0.5f * kPi }) {
-        const Vec3 side = ConeVelocity(axis, 0.5f * width, 0.5f * kPi, phi);
-        const Vec3 corners[4] = {
-            { base.x - side.x, base.y - side.y, base.z - side.z },
-            { base.x + side.x, base.y + side.y, base.z + side.z },
-            { tip.x + side.x, tip.y + side.y, tip.z + side.z },
-            { tip.x - side.x, tip.y - side.y, tip.z - side.z },
-        };
-        const float uv[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-        for (int idx : { 0, 1, 2, 0, 2, 3 }) {
-            float x, y, z;
-            ToUnitBox(hn.at, corners[idx], x, y, z);
-            q.verts.insert(q.verts.end(), { x, y, z, uv[idx][0], uv[idx][1] });
-        }
+    const auto corners = FacingQuad(base, axis, len, width, hn.viewFwd, hn.viewRight);
+    const float uv[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+    for (int idx : { 0, 1, 2, 0, 2, 3 }) {
+        float x, y, z;
+        ToUnitBox(hn.at, corners[idx], x, y, z);
+        q.verts.insert(q.verts.end(), { x, y, z, uv[idx][0], uv[idx][1] });
     }
     out.push_back(std::move(q));
 }
 
-float DmxFlame::ColumnWidth(float heightM, float spreadTan) const {
-    // The shader's flame fills about 80% of the quad's length and the middle
-    // of its width.
-    return 2.6f * (0.05f * _maxHeightM + heightM * spreadTan) + 0.25f * heightM;
+void DmxFlame::FlamePath(const EmitterPhysics::Vec3& dir, float len, int segments, std::vector<EmitterPhysics::Vec3>& points,
+                         std::vector<float>& along) {
+    using EmitterPhysics::Vec3;
+    segments = std::max(1, segments);
+    // Momentum carries the gas out along the aim; buoyancy lifts it more the
+    // further it has gone. Only the part of "up" across the aim bends it.
+    const float upAlong = dir.y;
+    const Vec3 lift{ -upAlong * dir.x * kFlameCurl, (1.0f - upAlong * dir.y) * kFlameCurl, -upAlong * dir.z * kFlameCurl };
+    points.resize((size_t)segments + 1);
+    along.resize((size_t)segments + 1);
+    float arc = 0.0f;
+    for (int i = 0; i <= segments; ++i) {
+        const float t = (float)i / (float)segments;
+        points[(size_t)i] = { dir.x * t + lift.x * t * t, dir.y * t + lift.y * t * t, dir.z * t + lift.z * t * t };
+        if (i > 0) {
+            const Vec3& a = points[(size_t)i - 1];
+            const Vec3& b = points[(size_t)i];
+            arc += std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+        }
+        along[(size_t)i] = arc;
+    }
+    // As long along the curve as it would be straight.
+    const float scale = arc > 1e-6f ? len / arc : len;
+    for (int i = 0; i <= segments; ++i) {
+        Vec3& p = points[(size_t)i];
+        p = { p.x * scale, p.y * scale, p.z * scale };
+        along[(size_t)i] = arc > 1e-6f ? along[(size_t)i] / arc : (float)i / (float)segments;
+    }
+}
+
+void DmxFlame::AddFlameColumn(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& dir, float len, float width,
+                              const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const {
+    using EmitterPhysics::Vec3;
+    // Aimed (near enough) straight up there is nothing to bend: one card.
+    if (dir.y > 0.999f) {
+        AddFacingQuad(hn, base, dir, len, width, xlProceduralKind::Flame, params, out);
+        return;
+    }
+    constexpr int kSegments = 8;
+    std::vector<Vec3> path;
+    std::vector<float> along;
+    FlamePath(dir, len, kSegments, path, along);
+    // Each point's sideways offset: across its own direction, facing the
+    // camera, as FacingQuad does for a straight card.
+    std::vector<Vec3> side(path.size());
+    for (size_t i = 0; i < path.size(); ++i) {
+        const Vec3& a = path[i == 0 ? 0 : i - 1];
+        const Vec3& b = path[std::min(i + 1, path.size() - 1)];
+        Vec3 t{ b.x - a.x, b.y - a.y, b.z - a.z };
+        const float tl = std::max(std::sqrt(t.x * t.x + t.y * t.y + t.z * t.z), 1e-6f);
+        t = { t.x / tl, t.y / tl, t.z / tl };
+        const auto q = FacingQuad({ 0.0f, 0.0f, 0.0f }, t, 0.0f, width, hn.viewFwd, hn.viewRight);
+        side[i] = q[1];
+    }
+    ProceduralQuads q;
+    q.kind = xlProceduralKind::Flame;
+    q.params = params;
+    auto add = [&](size_t i, float u) {
+        const Vec3 p{ base.x + path[i].x + (u * 2.0f - 1.0f) * side[i].x, base.y + path[i].y + (u * 2.0f - 1.0f) * side[i].y,
+                      base.z + path[i].z + (u * 2.0f - 1.0f) * side[i].z };
+        float x, y, z;
+        ToUnitBox(hn.at, p, x, y, z);
+        q.verts.insert(q.verts.end(), { x, y, z, u, along[i] });
+    };
+    for (size_t i = 0; i + 1 < path.size(); ++i) {
+        add(i, 0.0f);
+        add(i, 1.0f);
+        add(i + 1, 1.0f);
+        add(i, 0.0f);
+        add(i + 1, 1.0f);
+        add(i + 1, 0.0f);
+    }
+    out.push_back(std::move(q));
+}
+
+float DmxFlame::ColumnWidth(float heightM, float sprayDeg) {
+    // The column is 1.25 x the flame height long, as wide at its widest as
+    // the spray cone is at that length, and never thinner than a tenth of it.
+    const float len = 1.25f * heightM;
+    const float widest = std::max(2.0f * len * std::tan(EmitterPhysics::SprayHalfAngle(sprayDeg)), 0.1f * len);
+    return widest / 0.67f;
 }
 
 void DmxFlame::BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const {
     using namespace EmitterPhysics;
-    const float spreadTan = std::tan(SprayHalfAngle(_sprayAngle));
     const bool poofer = _style == FlameStyle::Poofer;
     const float columnOffS = poofer ? kPooferColumnFadeS : kBurnOffS;
     const float columnRise = poofer ? 0.0f : kBurnOffRise;
@@ -385,14 +504,14 @@ void DmxFlame::BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t n
             const float h = std::max(cmd[kAxisHeight] * _maxHeightM, 0.02f);
             const Vec3 dir = GetAimDirection(hn.at.head, cmd[kAxisPan], cmd[kAxisTilt]);
             const float len = h * 1.25f;
-            const float width = ColumnWidth(h, spreadTan);
+            const float width = ColumnWidth(h, _sprayAngle);
             const float lift = offAge * columnRise;
             xlProceduralParams p;
             p.time = time;
             p.seed = std::fmod(0.37f + 1.618f * (float)hn.at.head, 1.0f) * 10.0f;
             p.intensity = fade;
             p.aspect = len / width;
-            AddCrossedQuads(hn, { dir.x * lift, dir.y * lift, dir.z * lift }, dir, len, width, xlProceduralKind::Flame, p, out);
+            AddFlameColumn(hn, { dir.x * lift, dir.y * lift, dir.z * lift }, dir, len, width, p, out);
         }
         if (!poofer) {
             continue;
@@ -411,9 +530,10 @@ void DmxFlame::BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t n
             p.seed = std::fmod((float)hn.at.head * 0.618f + (float)(b.startMs * 0.0137), 1.0f) * 10.0f;
             p.intensity = fb->heat;
             p.aspect = 1.0f;
-            // The ball itself, upright.
-            Vec3 base{ fb->center.x, fb->center.y - fb->radius, fb->center.z };
-            Vec3 axis{ 0.0f, 1.0f, 0.0f };
+            // The ball itself, upright on the screen.
+            const Vec3& up = hn.viewUp;
+            Vec3 base{ fb->center.x - up.x * fb->radius, fb->center.y - up.y * fb->radius, fb->center.z - up.z * fb->radius };
+            Vec3 axis = up;
             float len = 2.0f * fb->radius;
             float width = len;
             if (age < kPooferColumnFadeS) {
@@ -424,7 +544,7 @@ void DmxFlame::BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t n
                 const float h = std::max(b.height01 * _maxHeightM, 0.05f);
                 const Vec3 colBase{ dir.x * 0.1f * h, dir.y * 0.1f * h, dir.z * 0.1f * h };
                 const float colLen = 0.9f * h;
-                const float colWidth = 0.5f * ColumnWidth(h, spreadTan);
+                const float colWidth = 0.5f * ColumnWidth(h, _sprayAngle);
                 base = { colBase.x + (base.x - colBase.x) * e, colBase.y + (base.y - colBase.y) * e, colBase.z + (base.z - colBase.z) * e };
                 axis = { dir.x + (axis.x - dir.x) * e, dir.y + (axis.y - dir.y) * e, dir.z + (axis.z - dir.z) * e };
                 const float al = std::max(std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z), 0.0001f);
@@ -433,7 +553,7 @@ void DmxFlame::BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t n
                 width = colWidth + (width - colWidth) * e;
             }
             p.aspect = len / width;
-            AddCrossedQuads(hn, base, axis, len, width, xlProceduralKind::Fireball, p, out);
+            AddFacingQuad(hn, base, axis, len, width, xlProceduralKind::Fireball, p, out);
         }
     }
 }

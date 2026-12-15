@@ -16,8 +16,8 @@
 #include "models/DMX/DmxEmitter.h"
 #include "models/OutputModelManager.h"
 
-static const char* EMITTER_ARRANGEMENT_VALUES[] = { "Line", "Ring" };
-static wxPGChoices EMITTER_ARRANGEMENT(wxArrayString(2, EMITTER_ARRANGEMENT_VALUES));
+static const char* EMITTER_ARRANGEMENT_VALUES[] = { "Line", "Ring", "Ring With Center", "Square", "Grid" };
+static wxPGChoices EMITTER_ARRANGEMENT(wxArrayString(5, EMITTER_ARRANGEMENT_VALUES));
 
 static const char* EMITTER_AIM_VALUES[] = { "Same", "Outward", "Inward", "Alternate" };
 static wxPGChoices EMITTER_AIM(wxArrayString(4, EMITTER_AIM_VALUES));
@@ -32,7 +32,15 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
     p->SetAttribute("Max", DmxEmitter::kMaxHeads);
     p->SetEditor("SpinCtrl");
 
-    grid->Append(new wxEnumProperty("Arrangement", "EmitterArrangement", EMITTER_ARRANGEMENT, static_cast<int>(_emitter.GetArrangement())));
+    p = grid->Append(new wxEnumProperty("Arrangement", "EmitterArrangement", EMITTER_ARRANGEMENT, static_cast<int>(_emitter.GetArrangement())));
+    p->SetHelpString("Where the " + head.Lower() + "s stand. Ring With Center puts the last one in the middle. Square goes round the edge from the middle of the front. "
+                     "Grid fills rows from front to back.");
+    p = grid->Append(new wxBoolProperty("Reverse Numbering", "EmitterReverseNumbering", _emitter.GetReverseNumbering()));
+    p->SetEditor("CheckBox");
+    p->SetHelpString("Rings and squares number clockwise seen from above, lines and grids left to right. On numbers them the other way.");
+    p = grid->Append(new wxBoolProperty("Draw Pool", "EmitterPool", _emitter.GetDrawPool()));
+    p->SetEditor("CheckBox");
+    p->SetHelpString("Draw the basin's water surface under the " + head.Lower() + "s.");
 
     // On/off heads (a CO2 valve, a flame unit's fire switch) have no height
     // channel to make 16 bit or shape.
@@ -43,6 +51,58 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
     }
 
     AddChannelProperties(grid);
+
+    if (_emitter.SupportsFan()) {
+        p = grid->Append(new wxBoolProperty("Fan Channel", "EmitterFan", _emitter.GetHasFanSetting()));
+        p->SetEditor("CheckBox");
+        p->SetHelpString("A fan speed channel per " + head.Lower() + ", after Output. Off for machines whose fan runs with the output on one channel.");
+        if (_emitter.HasFanChannel()) {
+            wxPGChoices modes;
+            modes.Add("Held On All Sequence");
+            modes.Add("Follows Output");
+            modes.Add("DMX Effect Only");
+            p = grid->Append(new wxEnumProperty("Fan Mode", "EmitterFanMode", modes, static_cast<int>(_emitter.GetFanMode())));
+            p->SetHelpString("How pixel effects (Per Head and groups) drive the fan. Held: at Fan Level in every frame of every sequence. "
+                             "Follows Output: at Fan Level while the " + head.Lower() + "'s output is on. DMX Effect Only: only the DMX effect sets it.");
+            p = grid->Append(new wxUIntProperty("Fan Level", "EmitterFanLevel", _emitter.GetFanLevel()));
+            p->SetAttribute("Min", 0);
+            p->SetAttribute("Max", 255);
+            p->SetEditor("SpinCtrl");
+            p->SetHelpString("The fan value pixel effects write (Held, Follows Output).");
+        }
+    }
+
+    if (_emitter.IsFireMachine()) {
+        p = grid->Append(new wxBoolProperty("Allow Pixel Effects To Fire", "EmitterAllowPixelFire", _emitter.GetAllowPixelFire()));
+        p->SetEditor("CheckBox");
+        p->SetHelpString("Off: only the DMX effect fires this machine. On: any lit pixel from an effect on the model (Per Head) "
+                         "or on a group it is in fires it, so a whole-house effect can set it off.");
+        if (_emitter.HasArmChannel()) {
+            const wxString arm = _emitter.GetArmLabel();
+            wxPGChoices modes;
+            modes.Add("Held On All Sequence");
+            modes.Add("Follows Fire");
+            modes.Add("DMX Effect Only");
+            p = grid->Append(new wxEnumProperty(arm + " Mode", "EmitterArmMode", modes, static_cast<int>(_emitter.GetArmMode())));
+            p->SetHelpString("Held: the " + arm.Lower() + " channel is on in every frame of every sequence, so the machine keeps its pressure "
+                             "or heat between shots. Follows Fire: on only while a pixel effect fires the " + head.Lower() +
+                             ". DMX Effect Only: only the DMX effect sets it.");
+            wxPGChoices layouts;
+            layouts.Add("One Per " + head);
+            layouts.Add("Shared, Before the " + head + "s");
+            layouts.Add("Shared, After the " + head + "s");
+            layouts.Add("Shared, At Its Own Address");
+            p = grid->Append(new wxEnumProperty(arm + " Channel Position", "EmitterArmLayout", layouts, static_cast<int>(_emitter.GetArmLayout())));
+            p->SetHelpString("Shared: one " + arm.Lower() + " channel for every " + head.Lower() + ", for units with several outputs and a single " +
+                             arm.Lower() + " channel. At its own address: the shared channel is somewhere else, such as a separate safety box, "
+                             "and isn't one of this model's channels. A shared channel is always held.");
+            if (_emitter.GetArmLayout() == DmxEmitter::ArmLayout::AtAddress) {
+                p = grid->Append(new wxStringProperty(arm + " Address", "EmitterArmAddress", _emitter.GetArmAddress()));
+                p->SetHelpString("The " + arm.Lower() + " channel, written like a start channel: 1201, #2:17 (universe 2, channel 17), "
+                                 ">Controller:5 or @Model:1. xLights writes the " + arm.Lower() + " value there in every frame.");
+            }
+        }
+    }
 
     p = grid->Append(new wxBoolProperty("Pan Channel", "EmitterPanChannel", _emitter.HasPanChannel()));
     p->SetEditor("CheckBox");
@@ -149,7 +209,24 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
         p->SetHelpString("Time for the " + head.Lower() + " to move across its whole pan or tilt range.");
     }
 
+    if (_emitter.UsesDropHeight()) {
+        p = grid->Append(new wxFloatProperty("Drop Height (m)", "EmitterDropHeight", _emitter.GetDropHeight()));
+        p->SetAttribute("Min", 0.0);
+        p->SetAttribute("Max", 100.0);
+        p->SetAttribute("Precision", 1);
+        p->SetAttribute("Step", 0.5);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("How far below the machine the ground is; what it throws falls this far before it lands.");
+    }
+
     AddLookProperties(grid);
+    if (_emitter.HasFanChannel()) {
+        p = grid->Append(new wxUIntProperty("Min Fan", "EmitterFanMin", _emitter.GetFanMin()));
+        p->SetAttribute("Min", 0);
+        p->SetAttribute("Max", 255);
+        p->SetEditor("SpinCtrl");
+        p->SetHelpString("Check Sequence warns when the output runs with the fan below this.");
+    }
     AddCheckProperties(grid);
 
     if (_emitter.HasPresetAbility()) {
@@ -176,7 +253,43 @@ void DmxEmitterPropertyAdapter::CheckLimitChanged(const char* reason) {
 
 int DmxEmitterPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
     const wxString name = event.GetPropertyName();
-    if (name == "EmitterHeads") {
+    if (name == "EmitterAllowPixelFire") {
+        _emitter.SetAllowPixelFire(event.GetPropertyValue().GetBool());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterAllowPixelFire");
+        return 0;
+    } else if (name == "EmitterArmMode") {
+        _emitter.SetArmMode(static_cast<DmxEmitter::ArmMode>(event.GetPropertyValue().GetLong()));
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterArmMode");
+        return 0;
+    } else if (name == "EmitterArmAddress") {
+        _emitter.SetArmAddress(event.GetPropertyValue().GetString().ToStdString());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterArmAddress");
+        return 0;
+    } else if (name == "EmitterArmLayout") {
+        _emitter.SetArmLayout(static_cast<DmxEmitter::ArmLayout>(event.GetPropertyValue().GetLong()));
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterArmLayout");
+        return 0;
+    } else if (name == "EmitterFan") {
+        _emitter.SetHasFanChannel(event.GetPropertyValue().GetBool());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterFan");
+        return 0;
+    } else if (name == "EmitterFanMode") {
+        _emitter.SetFanMode(static_cast<DmxEmitter::FanMode>(event.GetPropertyValue().GetLong()));
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterFanMode");
+        return 0;
+    } else if (name == "EmitterFanLevel") {
+        _emitter.SetFanLevel((int)event.GetPropertyValue().GetLong());
+        ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterFanLevel");
+        return 0;
+    } else if (name == "EmitterFanMin") {
+        _emitter.SetFanMin((int)event.GetPropertyValue().GetLong());
+        CheckLimitChanged("DmxEmitterPropertyAdapter::EmitterFanMin");
+        return 0;
+    } else if (name == "EmitterDropHeight") {
+        _emitter.SetDropHeight((float)event.GetPropertyValue().GetDouble());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterDropHeight");
+        return 0;
+    } else if (name == "EmitterHeads") {
         _emitter.SetNumHeads((int)event.GetPropertyValue().GetLong());
         ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterHeads");
         return 0;
@@ -189,8 +302,18 @@ int DmxEmitterPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gri
         ChannelMapChanged("DmxEmitterPropertyAdapter::EmitterChannelLayout");
         return 0;
     } else if (name == "EmitterArrangement") {
-        _emitter.SetArrangement(event.GetPropertyValue().GetLong() == 1 ? DmxEmitter::Arrangement::Ring : DmxEmitter::Arrangement::Line);
-        LookChanged("DmxEmitterPropertyAdapter::EmitterArrangement");
+        _emitter.SetArrangement(static_cast<DmxEmitter::Arrangement>(event.GetPropertyValue().GetLong()));
+        _emitter.IncrementChangeCount();
+        _emitter.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE | OutputModelManager::WORK_RELOAD_PROPERTYGRID,
+                             "DmxEmitterPropertyAdapter::EmitterArrangement");
+        return 0;
+    } else if (name == "EmitterReverseNumbering") {
+        _emitter.SetReverseNumbering(event.GetPropertyValue().GetBool());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterReverseNumbering");
+        return 0;
+    } else if (name == "EmitterPool") {
+        _emitter.SetDrawPool(event.GetPropertyValue().GetBool());
+        LookChanged("DmxEmitterPropertyAdapter::EmitterPool");
         return 0;
     } else if (name == "EmitterMaxHeight") {
         _emitter.SetMaxHeight((float)event.GetPropertyValue().GetDouble());

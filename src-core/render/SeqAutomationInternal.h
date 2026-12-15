@@ -27,6 +27,8 @@
 class Effect;
 class EffectLayer;
 class Element;
+class StrandElement;
+class NodeLayer;
 class SequenceElements;
 class CommandExecutor;
 class Model;
@@ -84,9 +86,25 @@ int SnapMS(ISeqAutomationHost& host, long long ms);
 // its full name.
 Element* FindRow(ISeqAutomationHost& host, const std::string& fullName);
 
-enum class RowKind { Model, Group, SubModel, Strand, Timing };
+enum class RowKind { Model, Group, SubModel, Strand, Timing, Node };
 const char* RowKindName(RowKind k);
 RowKind KindOf(ISeqAutomationHost& host, const Element* row);
+
+// Node rows: the per-node layers a strand row expands into. The address is the
+// strand's full name plus "/Node N" (N counts from 1, as the sequencer's row
+// heading shows for an unnamed node), e.g. "Model/Strand 1/Node 3". A node the
+// model gave a name is also found by that name when it is unique in the strand.
+struct NodeRow {
+    StrandElement* strand = nullptr;
+    int node = -1; // 0-based
+    NodeLayer* layer = nullptr;
+    explicit operator bool() const { return layer != nullptr; }
+};
+std::string NodeRowName(const StrandElement* strand, int node);
+// Resolves a node row address; empty when `fullName` isn't one.
+NodeRow FindNodeRow(ISeqAutomationHost& host, const std::string& fullName);
+// True when `fullName` has the shape of a node row address ("<row>/Node N"), found or not.
+bool LooksLikeNodeRow(const std::string& fullName);
 
 // Every addressable row in display (master view) order: each model followed by
 // its submodel / strand rows when includeSubRows, timing tracks where they sit.
@@ -97,8 +115,14 @@ struct EffectRef {
     EffectLayer* layer = nullptr;
     int layerIndex = -1;
     Effect* effect = nullptr;
+    // On a node row `row` is the strand, `layer` its node layer, `node` the
+    // 0-based node and `layerIndex` 0; -1 everywhere else.
+    int node = -1;
     explicit operator bool() const { return effect != nullptr; }
 };
+// The row an effect lives on as the row commands name it (a node row's address
+// for node layers, otherwise the element's full name).
+std::string RowNameOf(const EffectRef& ref);
 // Finds an effect (or timing mark) anywhere in the sequence by its uid.
 EffectRef FindEffect(ISeqAutomationHost& host, SeqObjectId uid);
 // The row / layer an effect lives in.
@@ -168,7 +192,19 @@ void RegisterLayoutCommands(std::vector<SeqAutomationCommand>& out); // SeqAutom
 void RegisterLayoutLocationCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutLocation.cpp
 void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutModels.cpp
 void RegisterLayoutObjectsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutObjects.cpp
+void RegisterLayoutWiringCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutWiring.cpp
+void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutSubModels.cpp
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationEffectMeta.cpp
+void RegisterSpliceCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationSplice.cpp
+void RegisterAudioCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationAudio.cpp
+void RegisterAppCommands(std::vector<SeqAutomationCommand>& out);   // SeqAutomationApp.cpp
+void RegisterAgentCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationAgentCommands.cpp
+// The session token of the agent whose command is running (empty: none).
+const std::string& CurrentAgentToken();
+// Audio analysis cache (SeqAutomationAudio.cpp): how many whole-track analysis
+// passes have run, and emptying the cache. For tests.
+int AudioAnalysisRuns();
+void ClearAudioAnalysisCache();
 
 // ---- layout edits (SeqAutomationLayout.cpp) ----
 // A record of xlights_rgbeffects.xml an automation command can address.
@@ -181,6 +217,10 @@ pugi::xml_node LayoutSection(pugi::xml_node root, LayoutKind kind);
 // The record named `name` (a model, group or view object; only `*kind` when
 // given). Sets `found` to its kind.
 pugi::xml_node FindLayoutRecord(pugi::xml_node root, const std::string& name, const std::optional<LayoutKind>& kind, LayoutKind& found);
+// Model, group and view object names (SeqAutomationLayoutModels.cpp): false,
+// with the reason in `why`, for an empty name or one the layout editors would
+// change.
+bool ValidLayoutName(const std::string& name, std::string& why);
 // Builds a model or group from a record without adding it (nullptr when the
 // record doesn't make one). The caller deletes it.
 Model* ScratchModel(ISeqAutomationHost& host, pugi::xml_node record);
@@ -203,13 +243,32 @@ SeqAutomationResult CheckLayoutRecordSize(pugi::xml_node rec);
 // any record, applies the result (ISeqAutomationHost::ApplyLayout) and pushes
 // one layout undo step labelled `label`. A failing body changes nothing. The
 // reply gets "undo" and "changed" (the records touched).
+//
+// `settle`, when given, runs after the edit reached memory: it may bring
+// values that follow from the edit up to date in memory (start channels the
+// controller ports decide) and sets `settled` to the layout files as they now
+// are, returning true. When those differ from what was applied they are
+// applied too, and the undo step goes to them.
+using LayoutSettle = std::function<bool(const Collab::LayoutFiles& applied, Collab::LayoutFiles& settled)>;
+// A LayoutSettle for edits that touch models: works out the start channels
+// controller ports decide (ModelManager::ReworkStartChannel, as the app does
+// after a wiring or size change in its editors) and writes them, the chains
+// and the resized controllers back. SeqAutomationLayoutWiring.cpp.
+bool SettleControllerStarts(ISeqAutomationHost& host, const Collab::LayoutFiles& applied, Collab::LayoutFiles& settled);
 SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& label,
-                                  const std::function<SeqAutomationResult(pugi::xml_node root)>& body);
+                                  const std::function<SeqAutomationResult(pugi::xml_node root)>& body, const LayoutSettle& settle = {});
 // Applies one setModelLocation change ({center, rotation, ...}, the same
 // fields and meaning) to a model or view object record. "" on success, else
 // why not (the record may be partly written then; callers fail the edit).
 // SeqAutomationLayoutLocation.cpp.
 std::string SetRecordLocation(ISeqAutomationHost& host, pugi::xml_node rec, LayoutKind kind, const nlohmann::json& change, bool& changed);
+// Rewrites a location change that carries "units" ("ft" | "in" | "m" | "cm")
+// into world units, using the layout's ruler (`root` is the rgbeffects root
+// element): center, size, start, end and points are scaled and "units" is
+// removed. A change without "units" is left alone. Code 0 when fine; 409 when
+// the layout has no usable ruler, 400 for an unknown unit or a scale.
+// SeqAutomationLayoutLocation.cpp.
+SeqAutomationResult ConvertLocationUnits(pugi::xml_node root, nlohmann::json& change);
 
 // Clears [startMS, endMS) on one layer with clearTimeRange semantics, through
 // the executor (call inside RunEdit). mode: "trim" | "overlapping" | "inside".

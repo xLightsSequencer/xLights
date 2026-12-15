@@ -99,8 +99,9 @@ std::vector<std::vector<std::vector<int>>> ParseCustomModel(const std::string& c
 
         rows.clear();
         Split(lv, ';', rows);
-        height = rows.size();
-        locations.back().resize(height);
+        if (rows.size() > height)
+            height = rows.size();
+        locations.back().resize(rows.size());
 
         int row = 0;
         for (auto rv : rows) {
@@ -261,6 +262,9 @@ void DeserializeStateInfo(pugi::xml_node f, FaceStateData & stateInfo) {
                         int num = (int)std::strtol(numStr.c_str(), nullptr, 10);
                         storedKey = fmt::format("s{:03d}{}", num, (dashPos != std::string::npos ? key.substr(dashPos) : ""));
                     }
+                }
+                if (EndsWith(storedKey, "-Name")) {
+                    value = Lower(value);
                 }
                 stateInfo[name][storedKey] = value;
             }

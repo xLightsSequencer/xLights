@@ -42,6 +42,12 @@ final class AutomationState {
     var listening = false
     var statusText = "Off"
     var activeClients: [String] = []
+    /// Clients with a session or steps on the open sequence ("Claude is editing").
+    var agents: [XLAutomationAgent] = []
+    /// The agent bar's rows: one per client, however many sessions it used.
+    var agentClients: [XLAutomationAgentClient] = []
+    /// Why the last Undo from the agent bar did not (fully) happen.
+    var agentNotice: String?
     /// The request on screen, waiting for the user.
     var prompt: XLAutomationRequest?
     /// Shown non-modally until dismissed (a request expired, sessions ended).
@@ -67,6 +73,11 @@ extension SequencerViewModel {
         s.eventHandler = { [weak self] event, payload in
             MainActor.assumeIsolated {
                 self?.handleAutomationEvent(event, payload: payload)
+            }
+        }
+        s.agentsChangedHandler = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.refreshAutomationAgents()
             }
         }
         s.undoRedoHandler = { [weak self] redo in
@@ -96,6 +107,26 @@ extension SequencerViewModel {
                 self?.noteAutomationSelection()
             }
         }
+        s.saveHandler = { [weak self] path in
+            MainActor.assumeIsolated {
+                guard let self else { return "The sequence is not available." }
+                return self.automationSave(path: path)
+            }
+        }
+        s.renderHandler = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isSequenceLoaded else { return "No sequence is open." }
+                self.startBackgroundRender()
+                return nil
+            }
+        }
+        s.lightsHandler = { [weak self] on in
+            MainActor.assumeIsolated {
+                guard let self else { return "Output is not available." }
+                if self.isOutputting == on { return nil }
+                return self.toggleOutput()
+            }
+        }
         s.busyHandler = { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return nil }
@@ -109,6 +140,21 @@ extension SequencerViewModel {
         }
         automation.server = s
         return s
+    }
+
+    /// saveSequence from automation: the checks the Save button makes, with
+    /// the reason when it can't save rather than a sheet nobody is watching.
+    private func automationSave(path: String?) -> String? {
+        guard isSequenceLoaded else { return "No sequence is open." }
+        if let path {
+            return saveSequenceAs(path: path) ? nil : "The sequence was not saved (see the log)."
+        }
+        if isReadOnly { return "This sequence is read-only; save it under a new name (seq)." }
+        if collab.blocksPlainSave { return "The collaboration session host saves this sequence; save a copy under a new name (seq)." }
+        if document.changedSequenceFileName() != nil {
+            return "The sequence file was changed by another app; save from the iPad to choose what to keep."
+        }
+        return saveSequence() ? nil : "The sequence was not saved (see the log)."
     }
 
     /// The settings changed, or the app came to the foreground.
@@ -139,6 +185,59 @@ extension SequencerViewModel {
 
     func automationSequenceClosed() {
         automation.server?.sequenceClosed()
+        refreshAutomationAgents()
+    }
+
+    func refreshAutomationAgents() {
+        let list = isSequenceLoaded ? (automation.server?.agents() ?? []) : []
+        automation.agents = list
+        automation.agentClients = isSequenceLoaded ? (automation.server?.agentClients() ?? []) : []
+        if automation.agentClients.isEmpty { automation.agentNotice = nil }
+    }
+
+    func undoAgentSteps(_ agent: XLAutomationAgentClient, count: Int) {
+        guard let s = automation.server else { return }
+        var message: NSString?
+        let ok = s.undoAgentClientSteps(client: agent.client, count: count, message: &message)
+        if let m = message as String?, !m.isEmpty {
+            automation.agentNotice = m
+        } else {
+            automation.agentNotice = ok ? nil : "Nothing was undone."
+        }
+        refreshAutomationAgents()
+    }
+
+    func stopAgent(_ agent: XLAutomationAgentClient) {
+        automation.server?.stopAgentClient(agent.client)
+        refreshAutomationAgents()
+    }
+
+    func closeAgent(_ agent: XLAutomationAgentClient) {
+        automation.server?.closeAgentClient(agent.client)
+        refreshAutomationAgents()
+    }
+
+    /// The collaboration overlay plus each automation agent's focus rows
+    /// (tinted, with its name) and time span (a band), so it reads like a
+    /// collaborator without a session.
+    var displayOverlay: CollabOverlay {
+        let agents = automation.agents
+        if agents.isEmpty { return collab.overlay }
+        var o = collab.overlay
+        for ag in agents {
+            if ag.focusRows.isEmpty && ag.focusStartMS < 0 { continue }
+            let names = Set(ag.focusRows)
+            for row in rows where row.timing == nil && row.layerIndex == 0 && names.contains(row.displayName) {
+                if o.assigned[row.id] != nil { continue }
+                o.assigned[row.id] = CollabOverlay.Assigned(color: ag.colorRGB, name: ag.client, mine: false,
+                                                            text: "\(ag.client) is working here", canRelease: false)
+            }
+            if ag.focusStartMS >= 0, ag.focusEndMS >= ag.focusStartMS {
+                o.bands.append(CollabOverlay.Band(startMS: ag.focusStartMS, endMS: ag.focusEndMS,
+                                                  color: ag.colorRGB, name: ag.client))
+            }
+        }
+        return o
     }
 
     func answerAutomationPrompt(allow: Bool) {
@@ -355,5 +454,97 @@ struct AutomationPromptModifier: ViewModifier {
             + (req.layout ? " (layout changes with the layout editor's Undo)" : "")
             + ". You can stop it in Settings > Automation."
         return msg
+    }
+}
+
+
+/// "Claude is editing": one row per automation client with a session or steps
+/// on the open sequence, however many sessions it used. Scrolls past a few rows
+/// so the grid keeps its room.
+struct AutomationAgentBar: View {
+    @Bindable var viewModel: SequencerViewModel
+
+    var body: some View {
+        let agents = viewModel.automation.agentClients
+        if viewModel.isSequenceLoaded && !agents.isEmpty {
+            VStack(spacing: 0) {
+                if agents.count <= Self.maxVisibleRows {
+                    rows(agents)
+                } else {
+                    ScrollView(.vertical) { rows(agents) }
+                        .frame(height: CGFloat(Self.maxVisibleRows) * Self.rowHeight)
+                }
+                if let notice = viewModel.automation.agentNotice {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle")
+                        Text(notice).font(.caption).lineLimit(3)
+                        Spacer()
+                        Button {
+                            viewModel.automation.agentNotice = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.18))
+                }
+            }
+            .background(.regularMaterial)
+        }
+    }
+
+    private static let maxVisibleRows = 3
+    private static let rowHeight: CGFloat = 34
+
+    private func rows(_ agents: [XLAutomationAgentClient]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(agents, id: \.client) { agent in
+                row(agent)
+            }
+        }
+    }
+
+    private func row(_ agent: XLAutomationAgentClient) -> some View {
+        let live = agent.live
+        let undoable = agent.steps.filter { !$0.undone }.count
+        let text = agent.message
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(CollabOverlay.color(agent.colorRGB))
+                .frame(width: 10, height: 10)
+                .opacity(live ? 1 : 0.4)
+            Text(live ? "\(agent.client) is editing" : "\(agent.client) finished")
+                .font(.caption.weight(.semibold))
+            if !text.isEmpty {
+                Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            if !agent.steps.isEmpty {
+                Menu {
+                    ForEach(Array(agent.steps.enumerated().reversed()), id: \.offset) { _, step in
+                        Text(step.undone ? "\(step.label) (undone)" : step.label)
+                    }
+                } label: {
+                    Text("\(undoable) step\(undoable == 1 ? "" : "s")").font(.caption)
+                }
+            }
+            if live {
+                Button("Stop") { viewModel.stopAgent(agent) }
+            } else {
+                Button("Close") { viewModel.closeAgent(agent) }
+                    .help("Remove \(agent.client) from the list. Its changes stay; Undo can still take them back.")
+            }
+            Button("Undo Last") { viewModel.undoAgentSteps(agent, count: 1) }
+                .disabled(undoable == 0)
+            Button("Undo All") { viewModel.undoAgentSteps(agent, count: 0) }
+                .disabled(undoable == 0)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
     }
 }

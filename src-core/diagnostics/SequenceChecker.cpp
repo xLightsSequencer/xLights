@@ -23,7 +23,12 @@
 #include "effects/FacesEffect.h"
 #include "effects/RenderableEffect.h"
 #include "effects/StateEffect.h"
+#include "media/MediaCompatibility.h"
 #include "models/DMX/DmxEmitter.h"
+#include "models/DMX/DmxLightBar.h"
+#include "models/DMX/DmxSkull.h"
+#include "models/DMX/Servo.h"
+#include "models/DMX/ServoMotion.h"
 #include "models/DMX/DmxMovingHeadComm.h"
 #include "models/DisplayAsType.h"
 #include "models/Model.h"
@@ -919,14 +924,17 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
         }
     }
 
-    // Model Groups with DMX models likely to cause issues
+    // Model Groups with DMX models likely to cause issues. A model that gives
+    // a group one pixel per head or cell (GetGroupHeadCount) is a pixel model
+    // there, so it mixes with anything.
+    auto rawDmx = [](const Model* m) { return m->IsDMXModel() && m->GetGroupHeadCount() == 0; };
     std::list<ModelGroup*> modelGroupsWithDMXModels;
     for (const auto& it : _models) {
         ModelGroup* mg = dynamic_cast<ModelGroup*>(it.second);
         if (mg != nullptr) {
             for (const auto& it2 : mg->ModelNames()) {
                 auto m = _models[it2];
-                if (m != nullptr && m->IsDMXModel()) {
+                if (m != nullptr && rawDmx(m)) {
                     modelGroupsWithDMXModels.push_back(mg);
                     break;
                 }
@@ -951,7 +959,7 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
         int numchannels = -1;
         for (const auto& it2 : it->ModelNames()) {
             auto m = _models[it2];
-            if (m == nullptr || !m->IsDMXModel()) {
+            if (m == nullptr || !rawDmx(m)) {
                 std::string msg = fmt::format("    WARN: Model group '{}' contains a mix of DMX and non DMX models. This is not likely to work as expected.",
                                               it->Name());
                 RecordIssue(report, "models",
@@ -1616,9 +1624,67 @@ void SequenceChecker::RunEmitterTimingChecks(CheckSequenceReport& report) {
     }
 }
 
+void SequenceChecker::RunServoTimingChecks(CheckSequenceReport& report) {
+    // Servo, Servo 3D and skull models: their servos, and their own checks;
+    // light bars' tilts.
+    struct ServoModel {
+        const Model* model;
+        std::vector<const Servo*> servos;
+        std::function<std::vector<ServoTimingIssue>(int, int, const std::function<int(int, int)>&)> check;
+    };
+    std::vector<ServoModel> models;
+    for (const auto& it : _models) {
+        if (const auto* m = dynamic_cast<const DmxServoBase*>(it.second)) {
+            models.push_back({ m, m->GetServoList(), [m](int n, int ms, const std::function<int(int, int)>& ch) { return m->CheckOutputTiming(n, ms, ch); } });
+        } else if (const auto* sk = dynamic_cast<const DmxSkull*>(it.second)) {
+            models.push_back({ sk, sk->GetServoList(), [sk](int n, int ms, const std::function<int(int, int)>& ch) { return sk->CheckOutputTiming(n, ms, ch); } });
+        } else if (const auto* lb = dynamic_cast<const DmxLightBar*>(it.second)) {
+            if (lb->GetTiltTravelMs() > 0 && (lb->HasTilt() || lb->HasCellTilt())) {
+                models.push_back({ lb, {}, [lb](int n, int ms, const std::function<int(int, int)>& ch) { return lb->CheckOutputTiming(n, ms, ch); } });
+            }
+        }
+    }
+    if (models.empty() || _seqData == nullptr || !_seqData->IsValidData() || _seqData->NumFrames() == 0 || _seqData->FrameTime() == 0) {
+        return;
+    }
+    const int frameMs = (int)_seqData->FrameTime();
+    int numFrames = (int)_seqData->NumFrames();
+    if (_sequenceFile != nullptr && _sequenceFile->GetSequenceDurationMS() > 0) {
+        numFrames = std::min(numFrames, GetSequenceEndMS(_sequenceFile->GetSequenceDurationMS(), _sequenceFile->GetFrequency()) / frameMs);
+    }
+    const SequenceData& data = *_seqData;
+    const unsigned int numChannels = data.NumChannels();
+    std::vector<AirCylinder> cylinders;
+    for (const ServoModel& sm : models) {
+        const Model* m = sm.model;
+        const uint32_t first = m->GetFirstChannel();
+        auto channel = [&data, first, numChannels](int frame, int ch) {
+            const uint64_t abs = (uint64_t)first + (uint64_t)ch;
+            return abs < numChannels ? (int)data[(unsigned int)frame][(unsigned int)abs][0] : 0;
+        };
+        for (const auto& issue : sm.check(numFrames, frameMs, channel)) {
+            auto r = CheckSequenceReport::ReportIssue::ForModel(CheckSequenceReport::ReportIssue::WARNING, issue.message, "sfx", m->GetName());
+            r.startTimeMS = issue.timeMs;
+            RecordIssue(report, "sequence", r);
+        }
+        for (const Servo* s : sm.servos) {
+            if (s != nullptr && s->IsPneumatic() && !s->GetAirSupply().empty()) {
+                cylinders.push_back({ m->GetName(), s,
+                                      SimulateServo(*s, numFrames, frameMs, [&channel](int frame, int ch) { return ch <= 0 ? 0 : channel(frame, ch - 1); }) });
+            }
+        }
+    }
+    for (const auto& issue : CheckAirSupplies(cylinders, frameMs)) {
+        CheckSequenceReport::ReportIssue r(CheckSequenceReport::ReportIssue::WARNING, issue.message, "sfx");
+        r.startTimeMS = issue.timeMs;
+        RecordIssue(report, "sequence", r);
+    }
+}
+
 int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
     int startErrors = _errors;
     RunEmitterTimingChecks(report);
+    RunServoTimingChecks(report);
 
     if (_sequenceFile != nullptr) {
         if (_sequenceFile->GetRenderMode() == SequenceFile::CANVAS_MODE) {
@@ -1828,11 +1894,78 @@ int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
     return _errors - startErrors;
 }
 
+void SequenceChecker::RunMediaCompatibilityChecks(CheckSequenceReport& report,
+                                                  const std::set<std::string>& videoFiles) {
+    if (_callbacks == nullptr) {
+        return;
+    }
+
+    // Missing files are not probed: the media file and path checks already
+    // report them.
+    std::string audioFile;
+    if (_sequenceFile != nullptr && _sequenceFile->GetSequenceType() == "Media" &&
+        !_sequenceFile->GetMediaFile().empty()) {
+        std::string f = FileUtils::FixFile(_showFolder, _sequenceFile->GetMediaFile());
+        if (FileExists(f)) {
+            audioFile = f;
+        }
+    }
+    std::set<std::string> videos;
+    for (const auto& v : videoFiles) {
+        std::string f = FileUtils::FixFile(_showFolder, v);
+        if (!f.empty() && FileExists(f)) {
+            videos.insert(f);
+        }
+    }
+    if (audioFile.empty() && videos.empty()) {
+        return;
+    }
+
+    if (_callbacks->IsCheckOptionDisabled("MediaCompat")) {
+        RecordIssue(report, "sequence",
+                    CheckSequenceReport::ReportIssue(
+                        CheckSequenceReport::ReportIssue::INFO,
+                        "    Media compatibility - CHECK DISABLED.",
+                        "checkdisabled"));
+        return;
+    }
+
+    auto warn = [&](const std::string& msg) {
+        RecordIssue(report, "sequence",
+                    CheckSequenceReport::ReportIssue(
+                        CheckSequenceReport::ReportIssue::WARNING, msg, "mediacompat"));
+    };
+
+    if (!audioFile.empty()) {
+        std::string reason = _callbacks->CheckAudioCompatibility(audioFile);
+        if (!reason.empty()) {
+            warn(fmt::format("    WARN: Audio file '{}' may not be compatible: {}. It will not play on upcoming versions of xLights or on iPad. Convert it to AAC or MP3 to fix.",
+                             std::filesystem::path(audioFile).filename().string(), reason));
+        }
+    }
+    for (const auto& f : videos) {
+        std::string reason = _callbacks->CheckVideoCompatibility(f);
+        if (reason.empty()) {
+            continue;
+        }
+        MediaCompatibilityIssue issue{ f, reason, true };
+        std::string fix = issue.isAnimatedGif()
+                              ? "Use a Pictures effect for animated GIFs instead"
+                              : "Convert it to a compatible format (e.g. H.264/HEVC in MP4/MOV) to fix";
+        warn(fmt::format("    WARN: Video file '{}' may not be compatible: {}. It will not render on upcoming versions of xLights or on iPad. {}.",
+                         std::filesystem::path(f).filename().string(), reason, fix));
+    }
+}
+
 int SequenceChecker::RunFileReferenceChecks(CheckSequenceReport& report) {
     int startErrors = _errors;
 
     // Build the union of all referenced files (model file refs + effect refs)
     std::list<std::string> allfiles;
+    // Files the Video effect decodes, for the media compatibility probe.
+    // Taken from the effects rather than SequenceMedia's video cache, which
+    // keeps entries for effects that have since been deleted or changed.
+    std::set<std::string> videoFiles;
     for (const auto& it : _models) {
         allfiles.splice(allfiles.end(), it.second->GetFileReferences());
     }
@@ -1859,6 +1992,9 @@ int SequenceChecker::RunFileReferenceChecks(CheckSequenceReport& report) {
                     RenderableEffect* eff = em.GetEffect(ef->GetEffectIndex());
                     if (eff != nullptr && refModel != nullptr) {
                         auto refs = eff->GetFileReferences(_elements.GetRenderContext(), refModel, ef->GetSettings());
+                        if (ef->GetEffectName() == "Video") {
+                            videoFiles.insert(refs.begin(), refs.end());
+                        }
                         allfiles.splice(allfiles.end(), refs);
                     }
                     // Sequence-level face definitions aren't covered by the
@@ -1891,6 +2027,8 @@ int SequenceChecker::RunFileReferenceChecks(CheckSequenceReport& report) {
             }
         }
     }
+
+    RunMediaCompatibilityChecks(report, videoFiles);
 
     if (_showFolder.empty())
         return _errors - startErrors;

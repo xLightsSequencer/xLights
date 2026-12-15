@@ -94,7 +94,7 @@ void HttpResponse::MakeFromText(const wxString &text, const wxString &mimeType /
 	_headers.Add("Server", wxString::Format(SERVER_NAME "(" SERVER_VERSION ") (%s)", wxGetOsDescription()));
 	_headers.Add("Vary", "Accept-Encoding,Cookie");
 	_headers.Add("Cache-Control", "private, s-maxage=0, max-age=0, must-revalidate");
-	_headers.Add("Content-Type", mimeType + "; utf-8");
+	_headers.Add("Content-Type", mimeType + "; charset=utf-8");
 	_headers.Add("Content-Length", wxString::Format("%zu", _content.GetDataLen()));
 	_headers.Add("Content-Language", "it");
 	_headers.Add("Connection", "close");
@@ -129,7 +129,7 @@ void HttpResponse::MakeFromCode(HttpStatus::HttpStatusCode code /*= HttpStatus::
 		wxScopedCharBuffer buffer = content.ToUTF8();
 		_content.AppendData(buffer.data(), buffer.length());
 
-		_headers.Add("Content-Type", "text/html; utf-8");
+		_headers.Add("Content-Type", "text/html; charset=utf-8");
 		_headers.Add("Content-Length", wxString::Format("%zu", _content.GetDataLen()));
 	}
 }

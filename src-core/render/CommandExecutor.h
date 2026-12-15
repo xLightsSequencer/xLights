@@ -139,6 +139,12 @@ public:
     // change). A command may be reported more than once.
     void AddRecordListener(ICommandObserver* listener);
     void RemoveRecordListener(ICommandObserver* listener);
+    // Changes applied to the sequence without the executor (a live session
+    // applying other participants' edits, or this participant's undo it ran):
+    // whoever applies one reports it with NotifyExternal.
+    void AddExternalListener(ICommandObserver* listener);
+    void RemoveExternalListener(ICommandObserver* listener);
+    void NotifyExternal(const SequenceCommand& applied, const SequenceCommand& inverse);
     void SetGate(ICommandGate* gate) { _gate = gate; }
     ICommandGate* GetGate() const { return _gate; }
     // True when there is no gate or it lets `cmd` apply.
@@ -242,6 +248,7 @@ private:
     UndoManager& _undo;
     std::vector<ICommandObserver*> _observers;
     std::vector<ICommandObserver*> _recordListeners;
+    std::vector<ICommandObserver*> _externalListeners;
     ICommandGate* _gate = nullptr;
 
     int _batchDepth = 0;

@@ -11,6 +11,7 @@
  **************************************************************/
 
 #include "DmxModel.h"
+#include "ServoMotion.h"
 #include "Servo.h"
 #include <functional>
 
@@ -172,15 +173,28 @@ public:
     virtual std::vector<std::string> GenerateNodeNames() const override;
 
     [[nodiscard]] std::vector<std::string> GetMotionParts() const override;
+    // The skull's servos (pan, tilt, nod, jaw, eye up/down, eye left/right),
+    // nullptr for the ones it doesn't have.
+    [[nodiscard]] std::vector<const Servo*> GetServoList() const;
+    // Servos and cylinders with a travel time keep moving between frames.
+    [[nodiscard]] int64_t GetPreviewMemoryMs() const override;
+    void AdvancePreviewState(IModelPreview* preview) override;
+    // Check Sequence: `channel(frame, ch)` reads 0-based channel `ch` of
+    // this model at `frame`.
+    [[nodiscard]] std::vector<ServoTimingIssue> CheckOutputTiming(int numFrames, int frameMs,
+                                                                  const std::function<int(int frame, int ch)>& channel) const;
 protected:
     virtual void InitModel() override;
 
-    float GetServoPos(Servo* _servo, bool active);
-    float GetServoPosConst(const Servo* _servo, bool active) const;
+    // A servo's position in the preview called `preview` at `nowMs`, after
+    // its travel time; LastServoPos reads the last one drawn there.
+    float PreviewServoPos(const std::string& preview, int64_t nowMs, const Servo* servo, bool active);
+    [[nodiscard]] float LastServoPos(const std::string& preview, const Servo* servo, bool active) const;
+    [[nodiscard]] int ServoIndex(const Servo* servo) const;
     bool HasValidServoChannels() const;
     void ComputeServoMatrices(bool active, const std::function<float(Servo*, bool)>& servoPos,
                               glm::mat4& head_matrix, glm::mat4& jaw_matrix, glm::mat4& eye_matrix) const;
-    bool GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) const override;
+    bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
 
     virtual std::list<std::string> CheckModelSettings() override;
 
@@ -194,6 +208,7 @@ protected:
     std::unique_ptr<Servo> jaw_servo = nullptr;
     std::unique_ptr<Servo> eye_ud_servo = nullptr;
     std::unique_ptr<Servo> eye_lr_servo = nullptr;
+    ServoPreviewMotion _motion;
     bool _16bit = true;
     std::string obj_path;
     int eye_brightness_channel {0};

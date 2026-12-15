@@ -15,12 +15,16 @@
 #include <climits>
 #include <functional>
 #include <list>
+#include <cstdint>
+#include <utility>
+#include <vector>
 
 #include "IRenderJobStatus.h"
 
 class AggregatorRenderer;
 class IRenderProgressSink;
 class Model;
+class SequenceData;
 
 // Sentinel frame value used to indicate "rendering complete".
 #define END_OF_RENDER_FRAME INT_MAX
@@ -53,6 +57,10 @@ public:
     AggregatorRenderer** aggregators; // owned array
     IRenderProgressSink* progressSink; // owned; deleted when render group completes
     std::list<Model*> restriction;
+    // Written into every frame of the batch's range once its jobs are done:
+    // channels models hold at a fixed value (0-based channel, value).
+    SequenceData* seqData = nullptr;
+    std::vector<std::pair<uint32_t, uint8_t>> heldChannels;
 
     // Completion tracking. jobsRemaining is decremented by each RenderJob as it
     // reaches its Done state (normal, aborted, or early-bail paths).  When it

@@ -63,6 +63,9 @@ jobs:
 
     env:
       SCCACHE_GHA_ENABLED: "true"
+      # Pull requests only read master's objects: their entries are visible only
+      # to that pull request and would push master's out of the cache quota.
+      SCCACHE_GHA_RW_MODE: ${{ github.event_name == 'pull_request' && 'READ_ONLY' || 'READ_WRITE' }}
       BUILD_DIR: cmake_ninja
 
     steps:

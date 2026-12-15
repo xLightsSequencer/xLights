@@ -124,6 +124,19 @@ public:
     DiscoveredData *FindByIp(const std::string &ip, const std::string &hostname = "", bool create = false);
     std::string DescribeHost(const std::string &host);
     DiscoveredData *FindByUUID(const std::string &uuid, const std::string &ip);
+
+    // uuid with surrounding spaces removed, or "" when it does not identify a
+    // device (empty, or the "Unknown" FPP reports when it has no id).
+    static std::string UsableUUID(const std::string &uuid);
+
+    // Gives the discovered controller its device's uuid and records it on the
+    // configured controller at the same IP when that one has none yet. When the
+    // uuid belongs to a configured controller at another IP, that is the same
+    // device on a new address (DHCP): its IP is updated, unless it is set by
+    // hostname, and it is returned so the caller does not add the device again.
+    // Returns nullptr otherwise, or when the device answers on several IPs.
+    // configuredChanged is set when a configured controller was changed.
+    ControllerEthernet *MatchConfiguredController(DiscoveredData *discovered, bool *configuredChanged = nullptr);
 private:
     bool HandleAuth(const std::string &host, CURL* curl, int authStatus);
 

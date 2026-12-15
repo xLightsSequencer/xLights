@@ -19,10 +19,10 @@ class Model;
 class xlColor;
 
 struct PresetSetting {
-    PresetSetting(uint8_t channel, uint8_t value, std::string description) :
+    PresetSetting(uint16_t channel, uint8_t value, std::string description) :
         DMXChannel(channel), DMXValue(value), Description(description)
     {}
-    uint8_t DMXChannel;
+    uint16_t DMXChannel;
     uint8_t DMXValue;
     std::string Description;
 };
@@ -43,10 +43,10 @@ public:
 
     virtual void SetNodeNames(std::vector<std::string> & names) const;
 
-    void AddPreset(uint8_t chan, uint8_t val, const std::string& desc);
+    void AddPreset(uint16_t chan, uint8_t val, const std::string& desc);
     void PopPreset() { if (!_presets.empty()) _presets.pop_back(); }
     size_t GetPresetsCount() const { return _presets.size(); }
-    void SetPresetChannel(size_t idx, uint8_t chan) { _presets[idx].DMXChannel = chan; }
+    void SetPresetChannel(size_t idx, uint16_t chan) { _presets[idx].DMXChannel = chan; }
     void SetPresetValue(size_t idx, uint8_t val) { _presets[idx].DMXValue = val; }
     void SetPresetDescription(size_t idx, const std::string& desc) { _presets[idx].Description = desc; }
 

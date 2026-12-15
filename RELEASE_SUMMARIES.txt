@@ -1,79 +1,77 @@
 === macOS App Store (limit 4000) ===
-xLights 2026.21 - November 24, 2026
+xLights 2026.22 - December 8, 2026
 
 New
-- Much broader Undo: timing track add/delete/rename/reorder, model add/remove/reorder in the sequence, timing and effect imports, Shift Effects, Convert Data To Effects, Promote Node Effects, effect symbols, tags, song structure, sequence faces and every Media Manager edit can now be undone, each as one step.
-- Shared show folders: changes someone else saves to the layout, controllers or effect presets are merged with yours instead of overwritten. You only choose where you both changed the same thing, and their changes are brought into the open show once playback stops.
-- Shared show folders: you are warned before overwriting someone else's saved changes, warned when opening a sequence someone else has open, and the status bar shows who else is editing the layout or controllers.
-- Autosaves in a shared show folder are kept per computer, and restoring one no longer discards changes someone else saved since.
-- Opening a sequence saved before models were renamed in the layout renames its rows to match instead of asking about missing models.
-- Conflicted copies left by Dropbox, iCloud, OneDrive, Google Drive or Syncthing can be merged back into the layout, controller and preset files.
-- Show files are saved in one step, so a crash or sync client never sees a half-written file.
-- Lyrics: Generate AI Image for Phrase adds a Pictures effect with an AI-generated image for the phrase.
-- Custom Model: drag with the middle mouse button to pan the grid.
-- Layout: Esc exits the active model drawing tool.
-- Controller Visualiser: drag a port's label to move all its models to another port, or back to the model pool.
-- FPP Connect: the upload log shows whether each controller's media was uploaded, already up to date, or not found, and the upload window has a resizable Completed list.
-- ILightThat controllers: upload grouping, zig zag and start/end null pixels.
+- Live collaboration (beta, off by default): host or join a session and edit one sequence together with other Macs, iPads and PCs, on the local network or over SharePlay (FaceTime or Messages). The layout and controllers can be edited during a session too, the host can make people view-only or assign rows to one person, and if the host drops out another participant takes over.
+- New special-effects models (experimental): DMX Fountain, Cold Spark, Flame, CO2 Jet and Smoke Machine, each previewed realistically (water spray, falling sparks, flames and fireballs, vapour jets, drifting smoke and low fog).
+- Fountain and Cold Spark heads can be driven by ordinary pixel effects (Bars, Shimmer, Single Strand...) with the new Per Head render style, and aimed with fixed or moving pan and tilt.
+- Check Sequence checks the special-effects models against hardware limits: valves switched too fast, sparks fired while disarmed, fire outside the safety window, burns and blasts that run too long, and more.
+- Motion Parent: models can follow a moving part of a DMX Servo, Servo 3D or Skull model in the house preview, so pixels on a waving arm or pop-up skull move with it.
+- Exported .xmodel files now carry their images, 3D meshes and face images, so shared props work out of the box. A whole servo prop with its pixels can be shared as one .xmodel.
+- Export a model or model group as an fseq holding only its channels.
+- Check Sequence warns about video and audio formats that won't work on iPad or in upcoming versions.
+- AI assistants (such as Claude, over MCP) and other automation can now edit the open sequence and the layout live, after you allow it: effects, timing tracks and lyrics, layers, song structure, models, groups, submodels and wiring. Each change is one undo step, and a bar in the sequencer shows each assistant's work with buttons to stop it or undo only its changes.
+- Model group editor: a compact settings layout, and the group can be renamed from its Name field.
+- Color preferences for the Import Effects compare previews, for dark mode.
+- Controller discovery updates a controller's IP address when the device comes back on a new one, and controller spreadsheet exports can show start/end null pixels.
 
 Changed
-- Controller Open / Open Proxy buttons stay enabled while outputting to lights.
+- Automation: web pages and other computers must be allowed before they can change anything, and the API only accepts connections from this Mac unless Preferences > Output > API Access From is set to "Other computers too".
 
 Fixed
-- Many Undo fixes: effect settings panel changes are restored exactly, removing a layer brings back its name and effects, Split Effect and Paste as Layers undo in one step, and Undo no longer changes the wrong effect after some edits.
-- Bulk editing a DMX channel slider could clear value curves on other channels.
-- SingleStrand with a 6-colour palette could crash and left out colour 5.
-- Layered Arches with an Inside start rendered Strand effects on the wrong nodes.
-- Moving Head Adv: position zones now apply when the effect is on a group, and the zone indicator sits upright around the yoke again.
-- Shift Effects no longer moves locked effects.
-- Select Effects, Effect Preset previews, AI Lyrics from Audio and AC mode off over a locked effect are fixed.
-- Media: Pictures assist pixel edits to embedded images are saved, Extract All renames SVG, shader and text media, and renaming embedded media works.
-- SubModels: Import Custom Model Overlay honours the chosen position and keeps the outline's shape.
-- Print Layout prints what the preview shows.
-- LOR S5, LMS and HLS import fixes.
-- FPP Connect: playlist, status and discovery fixes, and a crash when an FPP asks for a password.
-- Falcon and HinksPix upload and export fixes.
-- Fixed crashes in bulk editing, Generate Custom Model, layer changes during rendering and starting playback, and a hang when closing on a busy Mac.
+- Sequencer: Ctrl+drag keeps previously selected effect edges, and a possible crash undoing during a Ctrl+drag is fixed.
+- Scrolling row headings on a large show is fast again with Group Effect Indicator on.
+- Average blend fades, one-frame effects with value curves, Morph sweeps and a one-frame flash in some Shader effects render correctly.
+- Scaled Faces and Pictures images keep hard pixel edges again.
+- Rendering no longer stalls on online-only cloud files when the cloud provider is paused or offline.
+- Renaming a submodel no longer loses the effects on its row.
+- Moving Head settings made on the iPad now show on the Mac, and the reverse.
+- DMX Servo fixes: model brightness, 3D pivot offsets and linked meshes, and the Servo effect's position line in the grid.
+- Circle pixels in the House Preview and its video export scale with the preview.
+- FPP Connect: opens much faster with many sequences, no longer waits for cloud-only files while listing, and several sparse fseq channel range fixes.
+- FPP Connect, HinksPix Export and Batch Render fixes, including sequences with a comma in their name.
+- Files saved to a network share are no longer marked hidden.
+- Search for Show Folders finds folders again.
+- macOS 27.2: stem separation no longer hangs, and is faster.
 
 === iPad App Store (limit 4000) ===
-xLights 2026.21 - November 24, 2026
+xLights 2026.22 - December 8, 2026
 
 New
-- Much broader Undo and Redo: timing imports, new timing tracks (including AI lyrics, tempo, chords and onsets), renaming and deleting timing tracks, moving rows, tags, sequence faces, song structure, Import Effects, SuperStar import, Import Lyrics, effect symbols and every Media Manager edit can now be undone, each as one step.
-- Song structure boundaries can be dragged in the waveform strip.
-- Shared show folders: changes someone else saves to the layout, controllers or effect presets are merged with yours instead of overwritten. You only choose where you both changed the same thing, and their changes are brought into the open show once playback or a drag ends (can be turned off in Settings).
-- Shared show folders: you are warned before overwriting someone else's saved changes, warned when opening a sequence someone else has open (open anyway or read-only), and the layout editor shows who else is editing.
-- Autosaves in a shared show folder are kept per device, and restoring one no longer discards changes someone else saved since.
-- Opening a sequence saved before models were renamed in the layout renames its rows to match.
-- Conflicted copies left by iCloud, Dropbox and other sync services can be merged back into the layout, controller and preset files.
-- Show files are saved in one step, so a crash or sync never sees a half-written file.
+- Live collaboration (beta, off by default): host a sequence or join one from the sequence list and edit it together with other iPads, Macs and PCs on the same network. The layout and controllers can be edited during a session too, the host can make people view-only or assign rows to one person, and if the host drops out another participant takes over.
+- New special-effects models (experimental): DMX Fountain, Cold Spark, Flame, CO2 Jet and Smoke Machine, each previewed realistically (water spray, falling sparks, flames and fireballs, vapour jets, drifting smoke and low fog).
+- Fountain and Cold Spark heads can be driven by ordinary pixel effects (Bars, Shimmer, Single Strand...) with the new Per Head render style, and aimed with fixed or moving pan and tilt.
+- The Render Style choice lists the styles each model offers.
+- Motion Parent: models can follow a moving part of a DMX Servo, Servo 3D or Skull model in the preview, so pixels on a waving arm or pop-up skull move with it.
+- Export a model or model group as an fseq holding only its channels.
+- Optional automation (Settings > Automation, off by default): AI assistants such as Claude can edit the open sequence live over MCP after you allow them, and can save, render, and turn output to the lights on and off.
 
 Fixed
-- Dragging an effect setting slider or typing a value is one undo step.
-- Undo of a large step such as pasting many effects now fully reverts it.
-- Undo and Redo after Promote Node Effects, Convert Data to Effects, Breakdown Phrase and Breakdown Word(s) work correctly.
-- A deleted model no longer comes back after saving the layout.
-- SingleStrand with a 6-colour palette could crash.
-- Layered Arches with an Inside start rendered Strand effects on the wrong nodes.
-- Moving Head Adv: position zones now apply when the effect is on a group.
-- Fixed a crash starting playback and a hang when closing on a busy device.
+- A Glediator file or VU Meter SVG chosen on the iPad is used when rendering again; affected sequences are repaired when opened.
+- A background image or settings for the Default preview are kept after reopening the show; affected shows are repaired when opened.
+- Renaming a submodel moves its effects and updates groups that list it.
+- Moving Head settings made on the iPad now show on the desktop, and the reverse.
+- Average blend fades, one-frame effects with value curves, Morph sweeps and a one-frame flash in some Shader effects render correctly.
+- Scaled Faces and Pictures images keep hard pixel edges again.
+- Rendering no longer stalls on online-only cloud files when the cloud provider is paused or offline.
+- DMX Servo fixes: model brightness and 3D pivot offsets and linked meshes.
+- Circle pixels in the preview scale with the preview.
 
 === Windows Store (limit 1500) ===
-xLights 2026.21 - November 24, 2026
+xLights 2026.22 - December 8, 2026
 
 New
-- Much broader Undo: timing tracks, models in the sequence, imports, Shift Effects, effect symbols, tags, song structure and Media Manager edits can be undone in one step.
-- Shared show folders: others' saved layout, controller and preset changes are merged with yours instead of overwritten, with warnings when someone else has a sequence open.
-- Autosaves in shared folders are kept per computer.
-- Sequences follow model renames made in the layout.
-- Sync-service conflicted copies can be merged back in.
-- Lyrics: Generate AI Image for Phrase.
-- Custom Model: middle mouse pans the grid.
+- Live collaboration (beta): host or join a session on the local network and edit one sequence together with PCs, Macs and iPads.
+- New experimental special-effects models: DMX Fountain, Cold Spark, Flame, CO2 Jet and Smoke Machine, with realistic previews, Per Head pixel-effect control and Check Sequence hardware-limit checks.
+- Motion Parent: pixels can follow a moving part of a DMX Servo or Skull prop.
+- Shared .xmodel files carry their images and 3D meshes.
+- AI assistants and other automation can edit the open sequence and layout live, after you allow it.
+
+Changed
+- Automation: other computers and web pages must be allowed before changing anything.
 
 Fixed
-- Many Undo fixes, including effect settings panel changes and Split Effect.
-- Bulk editing a DMX slider could clear value curves on other channels.
-- SingleStrand, Layered Arches and Moving Head position zone fixes.
-- FPP Connect, Falcon and HinksPix upload fixes.
-- Import Custom Model Overlay, Print Layout and LOR S5/LMS/HLS import fixes.
-- Fixed several crashes.
+- Ctrl+drag selection, row heading scrolling with Group Effect Indicator, Average blend fades, one-frame value curves and Morph sweeps.
+- Shader effect crash while editing, and scaled Faces/Pictures blurring.
+- Renaming a submodel no longer loses its effects.
+- FPP Connect, HinksPix Export and Batch Render fixes.

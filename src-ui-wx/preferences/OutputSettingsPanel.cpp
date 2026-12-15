@@ -123,6 +123,17 @@ OutputSettingsPanel::OutputSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWind
     }
     ForceLocalIPChoice->Set(choices);
     ForceLocalIPChoice->SetSelection(sel);
+
+    EnableSFXOutputCheckBox = new wxCheckBox(this, wxID_ANY, _("Enable SFX Output (flame, spark, CO2)"));
+    EnableSFXOutputCheckBox->SetToolTip(_("Off: xLights sends 0 to every flame, cold spark and CO2 model while outputting to lights, "
+                                          "so a sequence can be tested with the machines connected. This only covers what xLights sends; "
+                                          "a sequence played by FPP is not affected."));
+    GridBagSizer1->Add(EnableSFXOutputCheckBox, wxGBPosition(6, 0), wxGBSpan(1, 2), wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
+    EnableSFXOutputCheckBox->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
+            TransferDataFromWindow();
+        }
+    });
     GridBagSizer1->Layout();
     GridBagSizer1->Fit(this);
     GridBagSizer1->SetSizeHints(this);
@@ -139,6 +150,7 @@ bool OutputSettingsPanel::TransferDataFromWindow() {
     frame->SetXFadePort(xFadexScheduleChoice->GetSelection());
     frame->SetAutomationApprovalMode(ApprovalChoice->GetSelection());
     frame->SetE131Sync(FrameSyncCheckBox->IsChecked());
+    frame->SetEnableSFXOutput(EnableSFXOutputCheckBox->IsChecked());
     frame->_outputManager.SetGlobalForceLocalIP(ForceLocalIPChoice->GetStringSelection());
     switch (DuplicateSuppressChoice->GetSelection()) {
         case 3:
@@ -161,6 +173,7 @@ bool OutputSettingsPanel::TransferDataToWindow() {
     ApprovalChoice->SetSelection(frame->AutomationApprovalMode());
     NetworkAccessChoice->SetSelection(frame->AutomationAllowNetwork() ? 1 : 0);
     FrameSyncCheckBox->SetValue(frame->E131Sync());
+    EnableSFXOutputCheckBox->SetValue(frame->GetEnableSFXOutput());
     switch (frame->SuppressDuplicateFrames()) {
         case 40:
             DuplicateSuppressChoice->SetSelection(3);

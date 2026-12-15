@@ -1068,6 +1068,28 @@ xlGraphicsContext* xlVulkanGraphicsContext::drawTriangles(xlVertexColorAccumulat
     }
     return drawPrimitive(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, vac, start, count);
 }
+xlGraphicsContext* xlVulkanGraphicsContext::drawAdditiveTriangles(xlVertexColorAccumulator* vac, int start, int count) {
+    if (vac == nullptr || vac->getCount() == 0) {
+        return this;
+    }
+    if (frameData.renderType != VkRenderTypeNormal) {
+        frameData.renderType = VkRenderTypeNormal;
+        frameDataChanged = true;
+    }
+    const bool wasBlending = blending;
+    blending = true;
+    const bool ok = setPipeline(VulkanPipelineCache::ShaderSet::MultiColorAdditive, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, false);
+    blending = wasBlending;
+    if (!ok || !((xlVulkanVertexColorAccumulator*)vac)->bind(this, cmd)) {
+        return this;
+    }
+    pushFrameData();
+    int ct = drawCount(vac->getCount(), start, count);
+    if (ct > 0) {
+        vkCmdDraw(cmd, ct, 1, start, 0);
+    }
+    return this;
+}
 xlGraphicsContext* xlVulkanGraphicsContext::drawTriangleStrip(xlVertexColorAccumulator* vac, int start, int count) {
     if (frameData.renderType != VkRenderTypeNormal) {
         frameData.renderType = VkRenderTypeNormal;

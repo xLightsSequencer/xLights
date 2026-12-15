@@ -126,6 +126,7 @@ class BaseSerializingVisitor;
 class ShowFileWatcher;
 class DesktopCollab;
 class DesktopAutomationConsent;
+class AutomationAgentBar;
 namespace ShowFileLiveMerge { class Incoming; struct LocalFile; struct Applied; }
 namespace Collab { struct LayoutFiles; struct LayoutApplied; }
 class CopyFormat1;
@@ -383,7 +384,7 @@ class xLightsFrame: public xlFrame, public xLightsShowContext, public UICallback
 {
 public:
 
-    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false);
+    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false);
     virtual ~xLightsFrame();
 
     static bool IsCheckSequenceOptionDisabledS(const std::string& option);
@@ -485,6 +486,10 @@ public:
     ShowFileConflict AskShowFileConflict(const std::vector<std::string>& paths, bool canMerge, wxWindow* parent);
     void ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSaveMerge::SaveReport& report);
     void ReloadMergedLayoutSections(pugi::xml_node root, const std::set<std::string>& sections);
+    // Brings the previews up to the layout settings just reloaded into
+    // _xmlSettings (canvas size, the Default background, and the 2D/3D mode
+    // when it changed). Marks nothing unsaved.
+    void ApplyLayoutSettingsToPreviews(bool modeChanged);
     // Writes the controllers file through SaveShowFiles.
     bool WriteNetworksFile(wxWindow* parent = nullptr);
     bool IsNonInteractiveSave() const;
@@ -673,6 +678,8 @@ public:
     // live-layout session proposes it), and why the layout can't be changed now.
     bool ApplyAutomationLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why);
     std::string AutomationLayoutBusyReason();
+    // Takes back an automation client's newest steps across its sessions (0: all); "" on success, else why not.
+    std::string AutomationUndoClientSteps(const std::string& client, int count);
     bool SaveLayoutForAutomation(std::string& why);
     void PushAutomationLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after);
 
@@ -1295,6 +1302,10 @@ public:
     bool _batchRenderStopRequested = false;
     // Set by the Batch Render menu; scripted and command-line batches get no progress window.
     bool _batchRenderShowProgress = false;
+    // Batch Render dialog's "Check for Missing/Relocated Files" option. Only
+    // cleared for the duration of a menu-started batch; scripted and
+    // command-line renders keep the default and always validate.
+    bool _batchRenderValidateAssets = true;
     bool _snapToTimingMarks = true;
     bool _autoSavePerspecive = true;
     bool _renderBellEnabled = false;
@@ -1338,6 +1349,8 @@ public:
     void EndAutomationRequest();
     [[nodiscard]] bool ProcessHttpRequest(HttpConnection& connection, HttpRequest& request);
     [[nodiscard]] bool ProcessMCPRequest(HttpConnection& connection, HttpRequest& request);
+    bool AutomationSaveSequence(const std::string& path, std::string& why);
+    bool AutomationRenderAll(bool highDefinition, std::string& why);
     [[nodiscard]] bool ProcessAutomation(std::vector<std::string>& paths,
                            std::map<std::string, std::string> &params,
                            const std::function<bool(const std::string &msg,
@@ -1657,13 +1670,22 @@ public:
     std::map<int, wxString> _favoriteMenuPaths;
     void OnMRUSequence(wxCommandEvent& event);
     bool SetDir(const wxString& dirname, bool permanent);
+    // Set only while the startup splash is up, so show-folder loading can name its phase there.
+    std::function<void(const wxString&)> _loadStatusHook;
+    void ReportLoadStatus(const wxString& status) {
+        if (_loadStatusHook) {
+            _loadStatusHook(status);
+        }
+    }
     void SetBaseShowDir(const wxString& baseShowDir);
     void UpdateFromBaseShowFolder(bool prompt);
     bool CanPromoteToBaseShowFolder() const;
     void PromoteToBaseShowFolder(const std::vector<std::string>& controllers, const std::vector<std::string>& models, const std::vector<std::string>& objects);
     void UpdateRecentFilesList(bool reload);
     void AddToMRU(const std::string& filename);
-    bool PromptForShowDirectory(bool permanent, const std::string &defaultDir = "");
+    // What PromptForShowDirectory does with a folder after its pre-check runs.
+    enum class PickedFolderAction { Accept, PickAgain, Abort };
+    bool PromptForShowDirectory(bool permanent, const std::string &defaultDir = "", const std::function<PickedFolderAction(const wxString&)>& preCheck = nullptr);
     bool OfferDefaultShowDirectory(bool permanent);
     bool PromptForDirectorySelection(const std::string &msg, std::string &dir);
     bool SaveNetworksFile();
@@ -1714,6 +1736,7 @@ public:
     // Live collaboration (app-shell/Collaboration.cpp).
     std::unique_ptr<DesktopCollab> _collab;
     std::unique_ptr<DesktopAutomationConsent> _automationConsent;
+    AutomationAgentBar* _agentBar = nullptr; // owned by the sequencer window
     // Menu help texts as built, put back once a session no longer refuses
     // the item (UpdateLayoutLockState shows the refusal in their place).
     std::map<wxMenuItem*, wxString> _unlockedMenuHelp;
@@ -1846,7 +1869,7 @@ public:
     void LogRenderStatus();
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
-    void RenderTimeSlice(int startms, int endms, bool clear);
+    void RenderTimeSlice(int startms, int endms);
 
     void RenderRange(RenderCommandEvent &cmd);
     void RenderDone();
@@ -1882,6 +1905,8 @@ public:
     void ReplaceModelWithModelFixGroups(const std::string& oldModel, const std::string& newModel);
     bool EnsureSequenceElementsAreOrderedCorrectly(const std::string ModelName, std::vector<std::string>& submodelOrder);
     void UpdateSequenceLength();
+    SequenceFile* GetOpenSequenceFile() override { return CurrentSeqXmlFile; }
+    void OnSequenceSettingsChanged(bool duration, bool altTracks) override;
 
     void SetSequenceEnd(int ms);
     void SetFrequency(int frequency);
@@ -1890,7 +1915,7 @@ public:
     void SetXmlSetting(const std::string& settingName, const std::string& value);
     std::string GetXmlSetting(const std::string& settingName, const std::string& defaultValue) const;
     bool NeedsBaseRgbEffectsUpdate() const;
-    void MarkBaseRgbEffectsSynced();
+    void MarkBaseRgbEffectsSynced(bool markDirty = true);
     uint32_t GetMaxNumChannels();
 
     void UpdateSequenceVideoPanel( const wxString& path );

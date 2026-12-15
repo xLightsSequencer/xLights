@@ -117,6 +117,9 @@
     <ClCompile Include="..\src-core\render\RenderBuffer.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\OffscreenPreview.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\sequencer\RenderCommandEvent.cpp" />
     <ClCompile Include="..\src-ui-wx\diagnostics\RenderProgressDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\media\ResizeImageDialog.cpp" />
@@ -209,6 +212,7 @@
     </ClCompile>
     <ClCompile Include="..\src-core\utils\Parallel.cpp" />
     <ClCompile Include="..\src-core\utils\RangeWorkPool.cpp" />
+    <ClCompile Include="..\src-core\utils\BackgroundRelease.cpp" />
     <ClCompile Include="..\src-core\models\ObjectManager.cpp" />
     <ClCompile Include="..\src-core\models\ViewObjectManager.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\ViewObjectPanel.cpp" />
@@ -658,6 +662,24 @@
     <ClCompile Include="..\src-core\models\DMX\DmxColorAbility.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxBeamRenderer.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxChannelRange.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxPrismAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboImages.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxOpticsAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxShutterAbility.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
@@ -774,6 +796,9 @@
     <ClCompile Include="..\src-core\models\DMX\EmitterPhysics.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\ServoMotion.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxEmitter.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
@@ -787,6 +812,15 @@
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxSmoke.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxSnow.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxLightBar.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxBubble.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\app-shell\AboutDialog.cpp" />
@@ -932,6 +966,21 @@
     <ClCompile Include="..\src-core\render\SeqAutomationSongStructure.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationSplice.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAgentCommands.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAgents.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationApp.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAudio.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationMedia.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -950,6 +999,9 @@
     <ClCompile Include="..\src-core\render\SeqAutomationEffectMeta.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationModelMeta.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationLayout.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -960,6 +1012,12 @@
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutWiring.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutSubModels.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp">
@@ -1050,6 +1108,9 @@
     <ClCompile Include="..\src-core\graphics\GLContextManager.cpp">
       <Filter>graphics</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\graphics\xlOffscreenSurface.cpp">
+      <Filter>graphics</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\graphics\xlMesh.cpp">
       <Filter>graphics</Filter>
     </ClCompile>
@@ -1060,6 +1121,9 @@
       <Filter>automation</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\automation\xLightsMCPServer.cpp">
+      <Filter>automation</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\automation\AutomationAgentBar.cpp">
       <Filter>automation</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\automation\AutomationConsent.cpp">
@@ -1259,6 +1323,15 @@
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.cpp">
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxLightBarPropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.cpp">
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
@@ -1360,6 +1433,9 @@
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadAdv.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadComm.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\utils\SpecialOptions.cpp" />
@@ -1725,10 +1801,14 @@
     <ClCompile Include="..\src-core\utils\NodeUtils.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLCanvas.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.cpp" />
+    <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.cpp" />
     <ClCompile Include="..\src-core\graphics\vulkan\VulkanPipelineCache.cpp">
       <Filter>graphics\vulkan</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanGraphicsContext.cpp">
+      <Filter>graphics\vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanOffscreenSurface.cpp">
       <Filter>graphics\vulkan</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\graphics\vulkan\xlVulkanCanvas.cpp">
@@ -1939,6 +2019,9 @@
     <ClInclude Include="..\src-core\render\RenderBuffer.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\OffscreenPreview.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\RenderCommandEvent.h" />
     <ClInclude Include="..\src-ui-wx\diagnostics\RenderProgressDialog.h" />
     <ClInclude Include="..\src-ui-wx\media\ResizeImageDialog.h" />
@@ -1975,6 +2058,7 @@
     <ClInclude Include="..\src-core\media\FFmpegVideoWriter.h" />
     <ClInclude Include="..\src-core\media\VideoFrame.h" />
     <ClInclude Include="..\src-core\media\VideoDecodeSizeRegistry.h" />
+    <ClInclude Include="..\src-core\media\VideoPixelConvert.h" />
     <ClInclude Include="..\src-core\media\VideoReader.h" />
     <ClInclude Include="..\src-core\media\VideoReaderImpl.h" />
     <ClInclude Include="..\src-core\media\VideoWriter.h" />
@@ -2026,6 +2110,7 @@
     </ClInclude>
     <ClInclude Include="..\src-core\utils\Parallel.h" />
     <ClInclude Include="..\src-core\utils\RangeWorkPool.h" />
+    <ClInclude Include="..\src-core\utils\BackgroundRelease.h" />
     <ClInclude Include="..\src-core\models\ObjectManager.h" />
     <ClInclude Include="..\src-core\models\ViewObjectManager.h" />
     <ClInclude Include="..\src-ui-wx\layout\ViewObjectPanel.h" />
@@ -2485,6 +2570,24 @@
     <ClInclude Include="..\src-core\models\DMX\DmxColorAbility.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxBeamRenderer.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelRange.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxPrismAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboImages.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxOpticsAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxShutterAbility.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
@@ -2595,6 +2698,9 @@
     <ClInclude Include="..\src-core\models\DMX\EmitterPhysics.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\ServoMotion.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxEmitter.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
@@ -2608,6 +2714,18 @@
       <Filter>Models\DMX</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxSmoke.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxSnow.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxLightBar.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelNode.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxBubble.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\app-shell\AboutDialog.h" />
@@ -2737,6 +2855,9 @@
     <ClInclude Include="..\src-core\render\SeqAutomationInternal.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationModelMeta.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\AutomationCaller.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -2747,6 +2868,9 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\LayoutRaster.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationAgents.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\SeqAutomationConsent.h">
@@ -2824,6 +2948,9 @@
     <ClInclude Include="..\src-core\graphics\xlGraphicsCapability.h">
       <Filter>graphics</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\graphics\xlOffscreenSurface.h">
+      <Filter>graphics</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\graphics\xlFontInfo.h">
       <Filter>graphics</Filter>
     </ClInclude>
@@ -2840,6 +2967,9 @@
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\AutomationJson.h">
+      <Filter>automation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\AutomationAgentBar.h">
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\AutomationConsent.h">
@@ -3023,6 +3153,15 @@
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxLightBarPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.h">
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.h">
@@ -3591,6 +3730,8 @@
     <ClInclude Include="..\src-core\utils\NodeUtils.h" />
     <ClInclude Include="..\src-core\effects\ispc\CirclesFunctions.ispc.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\IGLCanvas.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.h" />
     <ClInclude Include="..\src-core\graphics\vulkan\IVulkanCanvas.h">
       <Filter>graphics\vulkan</Filter>
     </ClInclude>

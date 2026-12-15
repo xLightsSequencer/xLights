@@ -1,5 +1,8 @@
 #include "test_seq_automation_common.h"
 
+#include <algorithm>
+#include <cctype>
+
 #include "effects/EffectManager.h"
 #include "effects/EffectMetadataKeys.h"
 #include "effects/RenderableEffect.h"
@@ -9,6 +12,8 @@
 #include "render/RenderBuffer.h"
 #include "render/ValueCurve.h"
 #include "utils/FileUtils.h"
+
+#include <catch2/catch_approx.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -377,6 +382,26 @@ TEST_CASE("describeEffect leaves out UI-only rows and lists every saved compound
     CHECK(bu["settings"].dump().find("RotoZoomPreset") == std::string::npos);
 }
 
+TEST_CASE("describeEffect: State and Faces say to leave the unused source key out", "[automation][effectmeta]") {
+    // A key sent as "" is stored as an empty setting rather than dropped, so clients are told to
+    // leave the unused one out.
+    AutoFixture f;
+    for (const auto& [effect, keys] : std::vector<std::pair<std::string, std::vector<std::string>>>{
+             { "State", { "E_CHOICE_State_State", "E_CHOICE_State_TimingTrack" } },
+             { "Faces", { "E_CHOICE_Faces_Phoneme", "E_CHOICE_Faces_TimingTrack" } } }) {
+        json d = Describe(f, effect);
+        for (const auto& k : keys) {
+            INFO(k);
+            const json* s = FindSetting(d, k);
+            REQUIRE(s != nullptr);
+            std::string desc = s->value("description", std::string());
+            std::transform(desc.begin(), desc.end(), desc.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+            CHECK(desc.find("leave") != std::string::npos);
+            CHECK(desc.find("key out") != std::string::npos);
+        }
+    }
+}
+
 TEST_CASE("describeEffect: bad names and rows", "[automation][effectmeta]") {
     AutoFixture f;
     CHECK(f.Run("describeEffect", { { "name", "NoSuchEffect" } }).code == 404);
@@ -567,4 +592,184 @@ TEST_CASE("Effect metadata: every effect and panel has a summary", "[automation]
         INFO(p);
         CHECK(Describe(f, p)["summary"].get<std::string>().size() > 20);
     }
+}
+
+TEST_CASE("describeEffect: every value-curve type has parameters and an example that parses", "[automation][effectmeta][valuecurve]") {
+    AutoFixture f;
+    json b = Describe(f, "Bars");
+    REQUIRE(b["formats"].contains("valueCurveTypes"));
+    const json& types = b["formats"]["valueCurveTypes"];
+
+    const std::set<std::string> expected = { "Flat", "Ramp", "Ramp Up/Down", "Ramp Up/Down Hold", "Saw Tooth", "Square", "Sine", "Decaying Sine",
+                                             "Abs Sine", "Parabolic Up", "Parabolic Down", "Exponential Up", "Exponential Down", "Logarithmic Up",
+                                             "Logarithmic Down", "Random", "Custom", "Music", "Inverted Music", "Music Trigger Fade",
+                                             "Timing Track Toggle", "Timing Track Fade Fixed", "Timing Track Fade Proportional" };
+    std::set<std::string> have;
+    for (auto it = types.begin(); it != types.end(); ++it) have.insert(it.key());
+    CHECK(have == expected);
+
+    auto sample = [](ValueCurve& vc, float at) { return vc.GetValueAt(at, 0, 1000); };
+    for (auto it = types.begin(); it != types.end(); ++it) {
+        INFO(it.key());
+        const std::string text = it.value().get<std::string>();
+        std::smatch m;
+        REQUIRE(std::regex_search(text, m, std::regex("e\\.g\\. \"(Active=TRUE[^\"]*)\"")));
+        ValueCurve vc(m[1].str());
+        CHECK(vc.IsActive());
+        CHECK(vc.GetType() == it.key());
+        CHECK(text.find("P1") != std::string::npos);
+    }
+
+    auto make = [&](const std::string& type) {
+        const std::string text = types[type].get<std::string>();
+        std::smatch m;
+        REQUIRE(std::regex_search(text, m, std::regex("e\\.g\\. \"(Active=TRUE[^\"]*)\"")));
+        return ValueCurve(m[1].str());
+    };
+    {
+        ValueCurve vc = make("Flat");
+        CHECK(sample(vc, 0.3f) == Catch::Approx(0.4f));
+    }
+    {
+        ValueCurve vc = make("Ramp");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.1f));
+        CHECK(sample(vc, 1.0f) == Catch::Approx(0.9f));
+    }
+    {
+        ValueCurve vc = make("Ramp Up/Down");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.5f) == Catch::Approx(1.0f));
+        CHECK(sample(vc, 1.0f) == Catch::Approx(0.0f));
+    }
+    {
+        ValueCurve vc = make("Ramp Up/Down Hold");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.5f) == Catch::Approx(1.0f));
+    }
+    {
+        ValueCurve vc = make("Saw Tooth");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.125f) == Catch::Approx(1.0f).margin(0.01));
+        CHECK(sample(vc, 0.25f) == Catch::Approx(0.0f).margin(0.01));
+    }
+    {
+        ValueCurve vc = make("Square");
+        CHECK(sample(vc, 0.05f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.18f) == Catch::Approx(1.0f));
+    }
+    {
+        // amplitude P2=100 centred by P4=50 spans the whole range
+        ValueCurve vc = make("Sine");
+        float lo = 1.0f, hi = 0.0f;
+        for (int i = 0; i <= 100; i++) {
+            lo = std::min(lo, sample(vc, i / 100.0f));
+            hi = std::max(hi, sample(vc, i / 100.0f));
+        }
+        CHECK(lo == Catch::Approx(0.0f).margin(0.02));
+        CHECK(hi == Catch::Approx(1.0f).margin(0.02));
+        // P3=10 is one cycle: back to the start at the end
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.5f).margin(0.01));
+        CHECK(sample(vc, 0.25f) == Catch::Approx(1.0f).margin(0.03));
+    }
+    {
+        ValueCurve vc = make("Abs Sine");
+        for (int i = 0; i <= 100; i++) CHECK(sample(vc, i / 100.0f) >= -0.001f);
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f).margin(0.01));
+    }
+    {
+        ValueCurve vc = make("Parabolic Down"); // dips to P2 (0) in the middle
+        CHECK(sample(vc, 0.5f) == Catch::Approx(0.0f).margin(0.01));
+        CHECK(sample(vc, 0.0f) > 0.3f);
+    }
+    {
+        ValueCurve vc = make("Parabolic Up"); // humps to P2 (100) in the middle
+        CHECK(sample(vc, 0.5f) == Catch::Approx(1.0f).margin(0.01));
+        CHECK(sample(vc, 0.0f) < 0.7f);
+    }
+    {
+        ValueCurve up = make("Exponential Up");
+        ValueCurve down = make("Exponential Down");
+        CHECK(sample(up, 0.0f) == Catch::Approx(0.0f).margin(0.01));
+        CHECK(sample(up, 1.0f) > sample(up, 0.0f));
+        CHECK(sample(down, 0.0f) > sample(down, 1.0f));
+    }
+    {
+        ValueCurve up = make("Logarithmic Up");
+        ValueCurve down = make("Logarithmic Down");
+        CHECK(sample(up, 1.0f) > sample(up, 0.0f));
+        CHECK(sample(down, 0.0f) > sample(down, 1.0f));
+    }
+    {
+        ValueCurve vc = make("Random");
+        for (int i = 0; i <= 100; i++) {
+            float v = sample(vc, i / 100.0f);
+            CHECK(v >= 0.2f - 0.001f);
+            CHECK(v <= 0.8f + 0.001f);
+        }
+    }
+    {
+        ValueCurve vc = make("Custom");
+        CHECK(sample(vc, 0.0f) == Catch::Approx(0.0f));
+        CHECK(sample(vc, 0.5f) == Catch::Approx(1.0f));
+        CHECK(sample(vc, 1.0f) == Catch::Approx(0.0f));
+    }
+}
+
+TEST_CASE("describeEffect Moving Head: slider keys and units match what the desktop panel saves", "[automation][effectmeta][movinghead]") {
+    AutoFixture f;
+    json b = Describe(f, "Moving Head");
+
+    // MovingHeadPanel saves its divisor-10 sliders (BulkEditSliderF1) as E_SLIDER_ raw integers; the text box
+    // (IDD_TEXTCTRL_) is never saved. The JSON says so with settingPrefix SLIDER.
+    struct Row { const char* id; int min; int max; int def; int divisor; };
+    for (const Row& r : { Row{ "MHPan", -1800, 1800, 0, 10 }, Row{ "MHTilt", -1800, 1800, 0, 10 }, Row{ "MHPanOffset", -1800, 1800, 0, 10 },
+                          Row{ "MHTiltOffset", -1800, 1800, 0, 10 }, Row{ "MHCycles", 0, 100, 1, 10 }, Row{ "MHPathScale", -100, 100, 0, 10 },
+                          Row{ "MHTimeOffset", -1000, 1000, 0, 10 }, Row{ "MHGroupings", 1, 6, 1, 1 } }) {
+        INFO(r.id);
+        const json* s = FindSetting(b, std::string("E_SLIDER_") + r.id);
+        REQUIRE(s != nullptr);
+        CHECK((*s)["min"] == r.min);
+        CHECK((*s)["max"] == r.max);
+        CHECK((*s)["default"] == r.def);
+        CHECK_FALSE((*s).contains("decimal"));
+        if (r.divisor > 1) {
+            CHECK((*s)["divisor"] == r.divisor);
+        } else {
+            CHECK_FALSE((*s).contains("divisor"));
+        }
+        CHECK(FindSetting(b, std::string("E_TEXTCTRL_") + r.id) == nullptr);
+    }
+    const json* pan = FindSetting(b, "E_SLIDER_MHPan");
+    CHECK((*pan)["valueCurve"]["key"] == "E_VALUECURVE_MHPan");
+    CHECK((*pan)["valueCurve"]["min"] == -1800);
+    CHECK((*pan)["valueCurve"]["max"] == 1800);
+    CHECK((*pan)["valueCurve"]["divisor"] == 10);
+
+    // the integer pattern sliders were never affected
+    const json* w = FindSetting(b, "E_SLIDER_MHPatternWidth");
+    REQUIRE(w != nullptr);
+    CHECK((*w)["max"] == 180);
+    CHECK_FALSE((*w).contains("divisor"));
+    CHECK(Keys(b).count("E_TEXTCTRL_MH1_Settings") == 1);
+}
+
+TEST_CASE("Moving Head metadata: the shared key rule gives E_SLIDER_ for the divisor sliders (as the iPad builds them)", "[automation][effectmeta][movinghead]") {
+    AutoFixture f;
+    json b = Describe(f, "Moving Head");
+    CHECK_FALSE(b.contains("rawDivisorSliders"));
+    RenderableEffect* eff = f.ctx.GetEffectManager().GetEffect("Moving Head");
+    REQUIRE(eff != nullptr);
+    const json& meta = eff->GetMetadata();
+    CHECK_FALSE(meta.contains("rawDivisorSliders"));
+    int seen = 0;
+    for (const auto& p : meta["properties"]) {
+        const std::string id = p.value("id", std::string());
+        for (const char* want : { "MHPan", "MHTilt", "MHPanOffset", "MHTiltOffset", "MHCycles", "MHPathScale", "MHTimeOffset" }) {
+            if (id == want) {
+                CHECK(EffectMetadataKeys::SettingKey(std::string("E_"), p) == std::string("E_SLIDER_") + want);
+                seen++;
+            }
+        }
+    }
+    CHECK(seen == 7);
 }

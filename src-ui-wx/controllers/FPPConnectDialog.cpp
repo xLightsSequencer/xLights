@@ -44,6 +44,9 @@
 #include "controllers/Experience.h"
 #include "controllers/PowerDMX.h"
 #include <algorithm>
+#include <chrono>
+#include <future>
+#include <thread>
 #include <iterator>
 #include <memory>
 
@@ -98,7 +101,17 @@ class SequencePathData : public wxClientData {
 public:
     wxString fseq;
     wxString media;
+    // Set while the fseq is a cloud-only placeholder whose header we have not
+    // read yet; it is read (downloaded) only when it is uploaded.
+    bool cloudFseq = false;
+    // Set while the xsq is a cloud-only placeholder whose media we have not
+    // read yet; it is read (downloaded) only when it is uploaded.
+    wxString cloudXsq;
 };
+
+static SequencePathData* GetSequencePathData(wxTreeListCtrl* ctrl, const wxTreeListItem& item) {
+    return dynamic_cast<SequencePathData*>(ctrl->GetItemData(item));
+}
 
 static wxString GetSequencePath(wxTreeListCtrl* ctrl, const wxTreeListItem& item) {
     auto* d = dynamic_cast<SequencePathData*>(ctrl->GetItemData(item));
@@ -259,6 +272,14 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 
     CheckListBoxHolder->Destroy();
 
+    CloudNoticeLabel = new wxStaticText(Panel1, wxID_ANY, wxEmptyString);
+    CloudNoticeLabel->SetToolTip(_("These files are stored only in the cloud (e.g. OneDrive Files On-Demand). "
+                                   "Their details are read, and the files downloaded, only when they are uploaded.\n\n"
+                                   "To avoid the wait, right-click the show folder in Explorer and choose 'Always keep on this device'."));
+    CloudNoticeLabel->Hide();
+    FlexGridSizer2->SetRows(3);
+    FlexGridSizer2->Add(CloudNoticeLabel, 1, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 5);
+
     FlexGridSizer2->Layout();
     FlexGridSizer1->Fit(this);
     FlexGridSizer1->SetSizeHints(this);
@@ -365,16 +386,32 @@ void FPPConnectDialog::UpdateSeqCount()
 {
     uint32_t items = 0;
     uint32_t selected = 0;
+    uint32_t cloudItems = 0;
+    uint32_t cloudSelected = 0;
 
     auto item = CheckListBox_Sequences->GetFirstItem();
     while (item.IsOk()) {
         items++;
-        if (CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED)
+        const bool checked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
+        if (checked)
             selected++;
+        auto* d = GetSequencePathData(CheckListBox_Sequences, item);
+        if (d != nullptr && d->cloudFseq) {
+            cloudItems++;
+            if (checked)
+                cloudSelected++;
+        }
         item = CheckListBox_Sequences->GetNextItem(item);
     }
 
     Selected_Label->SetLabel(wxString::Format("Selected: %u/%u", selected, items));
+    if (CloudNoticeLabel != nullptr) {
+        if (cloudItems > 0) {
+            CloudNoticeLabel->SetLabel(wxString::Format(_("Cloud only: %u sequence(s), %u selected. They are downloaded when uploaded, which may take a while."),
+                                                        cloudItems, cloudSelected));
+        }
+        CloudNoticeLabel->Show(cloudItems > 0);
+    }
     Panel1->Layout();
 }
 
@@ -939,18 +976,13 @@ void FPPConnectDialog::SequenceSelector(const std::string regexKey) {
     if (nullptr == config) {
         return;
     }
-    wxString itcsv;
-    config->Read(regexKey, &itcsv, "");
+    auto const list = config->ReadStringList(regexKey);
 
-    if (!itcsv.IsEmpty()) {
-        auto const& list = wxSplit(itcsv, ',');
+    if (!list.empty()) {
         xLightsFrame* frame = _frame;
         wxString const& showDirectory = frame->GetShowDirectory();
         wxString const& fseqDirectory = frame->GetFseqDirectory();
 
-        if (list.empty()) {
-            return;
-        }
         wxWindowUpdateLocker freezeList(CheckListBox_Sequences);
         auto uitem = CheckListBox_Sequences->GetFirstItem();
         while (uitem.IsOk()) {
@@ -961,7 +993,7 @@ void FPPConnectDialog::SequenceSelector(const std::string regexKey) {
             uitem = CheckListBox_Sequences->GetNextItem(uitem);
         }
         for (auto const& seq : list) {
-            auto const& xsqName = showDirectory + wxFileName::GetPathSeparator() + seq;
+            auto const& xsqName = showDirectory + wxFileName::GetPathSeparator() + wxString::FromUTF8(seq);
             wxFileName fseqFile(xsqName);
             fseqFile.SetExt("fseq");
             
@@ -1014,7 +1046,102 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir) const
     LoadSequencesFromFolder(dir, knownPaths);
 }
 
-void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::string& media, std::set<wxString>& knownPaths) const
+std::string FPPConnectDialog::ResolveSequenceMedia(const std::string& media) const
+{
+    std::string mediaName = media;
+    if (mediaName.empty() || FileUtils::FileExistsNoDownload(mediaName)) {
+        return mediaName;
+    }
+    xLightsFrame* frame = _frame;
+    wxFileName fn(mediaName);
+    for (auto& md : frame->GetMediaFolders()) {
+        wxString tmn = md + GetPathSeparator() + fn.GetFullName();
+        if (FileUtils::FileExistsNoDownload(tmn)) {
+            return ToUTF8(tmn);
+        }
+    }
+    std::string fixedMN = FileUtils::FixFile(ToUTF8(frame->CurrentDir), mediaName);
+    if (!FileUtils::FileExistsNoDownload(fixedMN)) {
+        spdlog::info("Could not find media: {} ", mediaName.c_str());
+        return "";
+    }
+    return fixedMN;
+}
+
+bool FPPConnectDialog::ResolveCloudSequence(FPPUploadProgressDialog* prgs, const wxTreeListItem& item)
+{
+    auto* pathData = GetSequencePathData(CheckListBox_Sequences, item);
+    if (pathData == nullptr || (!pathData->cloudFseq && pathData->cloudXsq.empty())) {
+        return true;
+    }
+    const bool readFseq = pathData->cloudFseq;
+    const std::string fseq = ToUTF8(pathData->fseq);
+    const std::string xsq = ToUTF8(pathData->cloudXsq);
+    prgs->setActionLabel(ToUTF8(wxString::Format(_("Downloading %s from the cloud"), wxFileName(pathData->fseq).GetFullName())));
+    spdlog::info("Downloading cloud only sequence before upload: {}", fseq);
+
+    struct CloudSequenceInfo {
+        bool opened = false;
+        unsigned long long channels = 0;
+        std::string xsqMedia;
+        std::string fseqMedia;
+    };
+    // The first read of a placeholder blocks until the whole file is downloaded;
+    // do it off the UI thread so the progress dialog keeps painting. The thread is
+    // detached so a cancel can stop waiting while the download finishes on its own.
+    std::packaged_task<CloudSequenceInfo()> task([fseq, xsq, readFseq]() {
+        CloudSequenceInfo info;
+        if (!xsq.empty()) {
+            info.xsqMedia = ScanXsqFile(xsq).mediaFile;
+        }
+        if (readFseq) {
+            try {
+                std::unique_ptr<FSEQFile> sf(FSEQFile::openFSEQFile(fseq));
+                if (sf != nullptr) {
+                    info.opened = true;
+                    info.channels = static_cast<unsigned long long>(sf->getChannelCount());
+                    info.fseqMedia = sf->getMediaFilename();
+                }
+            } catch (...) {
+                spdlog::warn("ResolveCloudSequence: exception reading FSEQ file: {}", fseq);
+            }
+        }
+        return info;
+    });
+    std::future<CloudSequenceInfo> pending = task.get_future();
+    std::thread(std::move(task)).detach();
+    while (pending.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) {
+        if (prgs->isCancelled()) {
+            spdlog::info("Upload cancelled while downloading cloud only sequence: {}", fseq);
+            return false;
+        }
+        wxYield();
+    }
+    const CloudSequenceInfo info = pending.get();
+
+    pathData->cloudFseq = false;
+    pathData->cloudXsq.clear();
+    if (readFseq) {
+        CheckListBox_Sequences->SetItemText(item, 3, info.opened ? wxString::Format("%llu", info.channels) : wxString());
+    }
+
+    // As when the xsq is local, its media wins over the one in the fseq header
+    std::string mediaName = ResolveSequenceMedia(info.xsqMedia);
+    if (mediaName.empty() && pathData->media.empty() && !info.fseqMedia.empty() && pathData->fseq.Lower().EndsWith(".fseq")) {
+        std::string m = FileUtils::FixFile(std::string(""), info.fseqMedia);
+        if (FileUtils::FileExistsNoDownload(m)) {
+            mediaName = m;
+        }
+    }
+    if (!mediaName.empty()) {
+        pathData->media = ToWXString(mediaName);
+        CheckListBox_Sequences->SetItemText(item, 2, wxFileName(pathData->media).GetFullName() + "  ");
+    }
+    UpdateSeqCount();
+    return true;
+}
+
+void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::string& media, std::set<wxString>& knownPaths, const wxString& cloudXsq) const
 {
     wxTreeListItem item = CheckListBox_Sequences->AppendItem(CheckListBox_Sequences->GetRootItem(),
                                                              "  " + SequenceDisplayName(fseqPath) + "  ");
@@ -1025,7 +1152,12 @@ void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::
     DisplayDateModified(fseqPath, item);
 
     std::string mediaName = media;
-    if (FileExists(fseqPath)) {
+    if (FileUtils::IsCloudPlaceholder(ToUTF8(fseqPath))) {
+        // Opening it to read the header would download the whole fseq
+        spdlog::debug("FSEQ is cloud only, details deferred to upload: {}", ToUTF8(fseqPath));
+        pathData->cloudFseq = true;
+        CheckListBox_Sequences->SetItemText(item, 3, _("Cloud only") + "  ");
+    } else if (FileExists(fseqPath)) {
         try {
             std::unique_ptr<FSEQFile> sf(FSEQFile::openFSEQFile(ToUTF8(fseqPath)));
             if (sf != nullptr) {
@@ -1035,7 +1167,7 @@ void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::
                     std::string m = sf->getMediaFilename();
                     if (!m.empty()) {
                         m = FileUtils::FixFile(std::string(""), m);
-                        if (FileExists(m)) {
+                        if (FileUtils::FileExistsNoDownload(m)) {
                             mediaName = m;
                         }
                     }
@@ -1045,6 +1177,8 @@ void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::
             spdlog::warn("AddSequenceListItem: exception reading FSEQ file: {}", ToUTF8(fseqPath));
         }
     }
+    // The xsq's media takes priority over the fseq header's, so read it at upload
+    pathData->cloudXsq = cloudXsq;
 
     if (!mediaName.empty()) {
         CheckListBox_Sequences->SetItemText(item, 2, wxFileName(ToWXString(mediaName)).GetFullName() + "  ");
@@ -1083,49 +1217,40 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
             if (file != XLIGHTS_RGBEFFECTS_FILE
                 && file != OutputManager::GetNetworksFileName()
                 && file != XLIGHTS_KEYBINDING_FILE
-                && (file.Lower().EndsWith("xml") || file.Lower().EndsWith("xsq"))
-                && FileExists(filename)) {
-                // Quick scan of first few KB to detect xLights sequence and media file
-                XsqFileInfo info = ScanXsqFile(ToUTF8(filename));
-                bool isSequence = info.isSequence;
-                std::string mediaName = info.mediaFile;
+                && (file.Lower().EndsWith("xml") || file.Lower().EndsWith("xsq"))) {
+                // Reading even the first few KB of a cloud-only xsq downloads all of it.
+                // Skip the scan and let a matching fseq decide that it is a sequence;
+                // a cloud-only .xml is too likely not to be one to assume it is.
+                const bool xsqInCloud = FileUtils::IsCloudPlaceholder(ToUTF8(filename));
+                if (xsqInCloud ? !file.Lower().EndsWith("xsq") : !FileExists(filename)) {
+                    continue;
+                }
+                bool isSequence = true;
+                std::string mediaName;
+                if (!xsqInCloud) {
+                    // Quick scan of first few KB to detect xLights sequence and media file
+                    XsqFileInfo info = ScanXsqFile(ToUTF8(filename));
+                    isSequence = info.isSequence;
+                    mediaName = info.mediaFile;
+                }
 
                 xLightsFrame* frame = _frame;
 
                 // if fpp dir and show dir match then start with the fseq in the current dir ... only if that does not exist take the one from the show dir
                 // this is consistent with the code in SaveSequence
                 wxString fseqName = dir + wxFileName::GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
-                if (frame->GetFseqDirectory() != frame->GetShowDirectory() || !FileExists(fseqName)) {
+                auto fseqExists = [](const wxString& f) { return FileUtils::FileExistsNoDownload(ToUTF8(f)); };
+                if (frame->GetFseqDirectory() != frame->GetShowDirectory() || !fseqExists(fseqName)) {
                     fseqName = frame->GetFseqDirectory() + GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
                 }
                 if (isSequence) {
                     //need to check for existence of fseq
-                    if (!FileExists(fseqName)) {
+                    if (!fseqExists(fseqName)) {
                         isSequence = false;
                     }
                 }
-                if (mediaName != "") {
-                    if (!FileExists(mediaName)) {
-                        wxFileName fn(mediaName);
-                        for (auto &md : frame->GetMediaFolders()) {
-                            wxString tmn = md + GetPathSeparator() + fn.GetFullName();
-                            if (FileExists(tmn)) {
-                                mediaName = ToUTF8(tmn);
-                                break;
-                            }
-                        }
-                        if (!FileExists(mediaName)) {
-                            std::string fixedMN = FileUtils::FixFile(ToUTF8(frame->CurrentDir), mediaName);
-                            if (!FileExists(fixedMN)) {
-                                spdlog::info("Could not find media: {} ", mediaName.c_str());
-                                mediaName = "";
-                            } else {
-                                mediaName = fixedMN;
-                            }
-                        }
-                    }
-                }
-                spdlog::debug("XML:  {}   IsSeq:  {}    FSEQ:  {}   Media:  {}", (const char*)file.c_str(), isSequence, (const char*)fseqName.c_str(), (const char*)mediaName.c_str());
+                mediaName = ResolveSequenceMedia(mediaName);
+                spdlog::debug("XML:  {}   IsSeq:  {}    FSEQ:  {}   Media:  {}   Cloud: {}", (const char*)file.c_str(), isSequence, (const char*)fseqName.c_str(), (const char*)mediaName.c_str(), xsqInCloud);
                 if (isSequence) {
 
                     // where you have show folders within show folders and sequences with the same name
@@ -1133,7 +1258,7 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
                     // we dont already have the fseq file in the list
 
                     if (knownPaths.find(fseqName) == knownPaths.end()) {
-                        AddSequenceListItem(fseqName, mediaName, knownPaths);
+                        AddSequenceListItem(fseqName, mediaName, knownPaths, xsqInCloud ? filename : wxString());
                     }
                 }
             }
@@ -1222,14 +1347,14 @@ void FPPConnectDialog::LoadSequences()
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        const wxString itcsv = wxString(config->Read("FPPConnectSelectedSequences"));
+        auto const saved = config->ReadStringList("FPPConnectSelectedSequences");
 
-        if (!itcsv.IsEmpty()) {
-            wxArrayString savedUploadItems = wxSplit(itcsv, ',');
+        if (!saved.empty()) {
+            std::set<std::string> const savedUploadItems(saved.begin(), saved.end());
 
             wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
             while (item.IsOk()) {
-                if (savedUploadItems.Index(GetSequencePath(CheckListBox_Sequences, item)) != wxNOT_FOUND) {
+                if (savedUploadItems.count(GetSequencePath(CheckListBox_Sequences, item).utf8_string()) != 0) {
                     CheckListBox_Sequences->CheckItem(item);
                 }
                 item = CheckListBox_Sequences->GetNextItem(item);
@@ -1249,9 +1374,9 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        config->Write("FPPConnectFailedList", "");
+        config->WriteStringList("FPPConnectFailedList", {});
+        config->Flush();
     }
-    config->Flush();
     for (const auto& inst : instances) {
 		inst->faileduploads.clear();
 		inst->ClearUploadedSequences();
@@ -1595,6 +1720,11 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
             std::vector<bool> upToDate(instances.size(), false);
             std::vector<bool> uploaded(instances.size(), false);
             int seqUploadTargets = 0;
+            if (!ResolveCloudSequence(prgs, item)) {
+                cancelled = true;
+                prgs->finishSequence(seqIndex, FPPUploadProgressDialog::SequenceState::Cancelled, "", {});
+                break;
+            }
             wxString fseqRaw = GetSequencePath(CheckListBox_Sequences, item);
             std::string fseq = ToUTF8(fseqRaw);
             std::string media = ToUTF8(GetMediaPath(CheckListBox_Sequences, item));
@@ -1745,9 +1875,13 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
 
                     for (const auto &inst : instances) {
                         if (!cancelled && doUpload[row]) {
+                            const size_t failuresBeforeFinalize = inst->faileduploads.size();
                             cancelled |= inst->FinalizeUploadSequence();
 
-                            if (inst->fppType == FPP_TYPE::FALCONV4V5) {
+                            if (inst->faileduploads.size() > failuresBeforeFinalize) {
+                                // The sequence file couldn't be written, so there is nothing to send.
+                                inst->ClearTempFile();
+                            } else if (inst->fppType == FPP_TYPE::FALCONV4V5) {
                                 // a falcon
                                 std::string proxy = "";
                                 auto c = _outputManager->GetControllers(inst->ipAddress);
@@ -1923,7 +2057,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
 
     std::string messages;
     std::vector<FPPUploadProgressDialog::ControllerResult> messageResults;
-    wxString failedUploadsList;
+    std::vector<std::string> failedUploadsList;
     for (const auto& inst : instances) {
         std::string rowStr = std::to_string(row);
         if (inst->fppType == FPP_TYPE::FPP) {
@@ -1953,23 +2087,16 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
             messageResults.push_back(r);
         }
         if (!inst->faileduploads.empty()) {
-            for (auto& m : inst->faileduploads) {
-                if (failedUploadsList.empty()) {
-                    failedUploadsList = m;
-                } else {
-                    failedUploadsList += ",";
-                    failedUploadsList += m;
-                }
-			}
+            failedUploadsList.insert(failedUploadsList.end(), inst->faileduploads.begin(), inst->faileduploads.end());
 		}
         row++;
     }
     if (!failedUploadsList.empty()) {
         auto* config = GetXLightsConfig();
         if (config != nullptr) {
-            config->Write("FPPConnectFailedList", failedUploadsList);
+            config->WriteStringList("FPPConnectFailedList", failedUploadsList);
+            config->Flush();
         }
-        config->Flush();
     };
     xLightsFrame* xlframe = _frame;
     // The results list is only worth keeping on screen when FPP Connect itself stays open.
@@ -2057,20 +2184,17 @@ void FPPConnectDialog::SaveSettings(bool onlyInsts)
 {
     auto* config = GetXLightsConfig();
     if (!onlyInsts) {
-        wxString selected = "";
+        std::vector<std::string> selected;
         wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
         while (item.IsOk()) {
             bool isChecked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
             if (isChecked) {
-                if (selected != "") {
-                    selected += ",";
-                }
-                selected += GetSequencePath(CheckListBox_Sequences, item);
+                selected.push_back(GetSequencePath(CheckListBox_Sequences, item).utf8_string());
             }
             item = CheckListBox_Sequences->GetNextItem(item);
         }
 
-        config->Write("FPPConnectSelectedSequences", selected);
+        config->WriteStringList("FPPConnectSelectedSequences", selected);
         config->Write("FPPConnectFilterSelection", ChoiceFilter->GetSelection());
         config->Write("FPPConnectFolderSelection", ChoiceFolder->GetString(ChoiceFolder->GetSelection()));
         config->Write("FPPConnectLocationSort", locationSortCol);
@@ -2397,7 +2521,7 @@ wxString FPPConnectDialog::SequenceDisplayName(const wxString& filePath) const
 
 void FPPConnectDialog::DisplayDateModified(const wxString& filePath, wxTreeListItem &item) const
 {
-    if (!FileExists(filePath)) {
+    if (!FileUtils::FileExistsNoDownload(ToUTF8(filePath))) {
         return;
     }
     try {

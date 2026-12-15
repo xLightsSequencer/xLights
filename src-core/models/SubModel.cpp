@@ -361,6 +361,9 @@ void SubModel::CalcRangeXYBufferSize()
         int y_size = int(std::ceil(maxy - miny)) + 1;
         SetBufferSize(y_size, x_size);
     }
+
+    //ModelStartChannel is 1 based
+    this->ModelStartChannel = std::to_string(_startChannel + 1);
 }
 
 auto getRange = [](std::string const& a) {
@@ -391,6 +394,10 @@ void SubModel::initRangeXY(std::string const& nodes) {
             }
             start--;
             end--;
+            if (start < 0) {
+                _nodesAllValid = false;
+                start = 0;
+            }
             end = std::min(end, (int)parent->GetNodeCount() - 1);
             for (int i = start; i <= end; i++) {
                 _nodeIdx.insert(i);
@@ -399,9 +406,6 @@ void SubModel::initRangeXY(std::string const& nodes) {
         }
     }
     _nodeIndexes.push_back(-1);
-
-    //ModelStartChannel is 1 based
-    this->ModelStartChannel = std::to_string(_startChannel + 1);
 }
 
 void SubModel::AddDefaultBuffer( std::string const& nodes )

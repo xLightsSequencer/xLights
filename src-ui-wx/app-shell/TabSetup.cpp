@@ -571,6 +571,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     OfferConflictedCopies(ToStdString(CurrentDir));
 
     // load network
+    ReportLoadStatus(_("Loading controllers..."));
     networkFile.AssignDir(CurrentDir);
     networkFile.SetFullName(_(XLIGHTS_NETWORK_FILE));
     if (FileExists(networkFile)) {
@@ -692,6 +693,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     // work that genuinely needs to run after a load is already explicitly
     // re-queued via AddImmediateWork just below, so nothing legitimate is lost.
     _outputModelManager.DisableASAPWork(true);
+    ReportLoadStatus(_("Loading layout..."));
     LoadEffectsFile();
     _outputModelManager.DisableASAPWork(false);
 
@@ -705,6 +707,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 
     if (mBackupOnLaunch && !_renderMode && !CurrentDir.StartsWith(wxFileName::GetTempDir())) {
         spdlog::debug("Backing up show directory before we do anything this session in this folder : {}.", ToStdString(CurrentDir));
+        ReportLoadStatus(_("Backing up show folder..."));
         DoBackup(false, true);
         spdlog::debug("Backup completed.");
     }
@@ -749,7 +752,7 @@ bool xLightsFrame::PromptForDirectorySelection(const std::string &msg, std::stri
 }
 
 
-bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &defaultDir) {
+bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &defaultDir, const std::function<PickedFolderAction(const wxString&)>& preCheck) {
 
     wxDirDialog DirDialog1(this, _("Select Show Directory"), defaultDir, wxDD_DEFAULT_STYLE, wxDefaultPosition, wxDefaultSize, _T("wxDirDialog"));
 
@@ -758,6 +761,16 @@ bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &def
         AbortRender(); // make sure nothing is still rendering
         wxString newdir = DirDialog1.GetPath();
         ObtainAccessToURL(newdir, true);
+        if (preCheck) {
+            PickedFolderAction action = preCheck(newdir);
+            if (action == PickedFolderAction::Abort) {
+                return false;
+            }
+            if (action == PickedFolderAction::PickAgain) {
+                DirDialog1.SetPath(newdir);
+                continue;
+            }
+        }
         if (newdir == CurrentDir) return true;
 
         if (ShowFolderIsInBackup(ToStdString(newdir))) {
@@ -1449,8 +1462,9 @@ void xLightsFrame::DoLayoutWork() {
 #pragma endregion
 
 void xLightsFrame::SetE131Sync(bool b) {
-
-    NetworkChange();
+    if (b == me131Sync) {
+        return;
+    }
     me131Sync = b;
     _outputManager.SetSyncEnabled(me131Sync);
     if (me131Sync) {
@@ -1567,6 +1581,14 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
         }
 
         ControllerEthernet *it = discovered->controller;
+        bool configuredChanged = false;
+        if (discovery.MatchConfiguredController(discovered, &configuredChanged) != nullptr) {
+            found = true;
+            continue;
+        }
+        if (configuredChanged) {
+            found = true;
+        }
         auto c = _outputManager.GetControllers(it->GetIP());
         if (c.size() == 0) {
             bool updated = false;
@@ -1901,6 +1923,14 @@ bool xLightsFrame::UploadInputToController(Controller* controller, wxString &mes
     
     if (controller == nullptr) return res;
 
+    // Several vendor uploaders read GetFirstOutput() unchecked; a "Player Only"
+    // controller has no outputs at all.
+    if (controller->GetFirstOutput() == nullptr) {
+        message = "Controller " + controller->GetName() + " has no outputs to upload. Set its protocol first.";
+        SetStatusText(message);
+        return res;
+    }
+
     auto caps = GetControllerCaps(controller->GetName());
     if (caps != nullptr) {
         SetStatusText("Uploading inputs to controller.");
@@ -1990,6 +2020,14 @@ bool xLightsFrame::UploadOutputToController(Controller* controller, wxString& me
 
     
     if (controller == nullptr) return res;
+
+    // Several vendor uploaders read GetFirstOutput() unchecked; a "Player Only"
+    // controller has no outputs at all.
+    if (controller->GetFirstOutput() == nullptr) {
+        message = "Controller " + controller->GetName() + " has no outputs to upload. Set its protocol first.";
+        SetStatusText(message);
+        return res;
+    }
 
     auto caps = GetControllerCaps(controller->GetName());
     if (caps != nullptr) {

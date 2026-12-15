@@ -60,6 +60,7 @@ file(GLOB_RECURSE SRC_CORE
     ${XL_SRC_ROOT}/src-core/graphics/xlGraphicsAccumulators.cpp
     ${XL_SRC_ROOT}/src-core/graphics/xlGraphicsCapability.cpp
     ${XL_SRC_ROOT}/src-core/graphics/xlMesh.cpp
+    ${XL_SRC_ROOT}/src-core/graphics/xlOffscreenSurface.cpp
     ${XL_SRC_ROOT}/src-core/lyrics/*.cpp
     ${XL_SRC_ROOT}/src-core/media/AudioLoader.cpp
     ${XL_SRC_ROOT}/src-core/media/AIModelStore.cpp
@@ -120,6 +121,7 @@ set(SRC_VULKAN
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanLifeEffect.cpp
     ${XL_SRC_ROOT}/src-core/graphics/vulkan/VulkanPipelineCache.cpp
     ${XL_SRC_ROOT}/src-core/graphics/vulkan/xlVulkanGraphicsContext.cpp
+    ${XL_SRC_ROOT}/src-core/graphics/vulkan/xlVulkanOffscreenSurface.cpp
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanShaderEffect.cpp
 )
 

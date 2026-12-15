@@ -11,6 +11,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <array>
 
 #include "DmxEmitter.h"
 
@@ -52,6 +53,10 @@ public:
     [[nodiscard]] int GetMaxDutyPct() const { return _maxDutyPct; }
     void SetMaxBurnS(float s);
     void SetMaxDutyPct(int pct);
+    // Longest burn (s) with every head firing at once; units with several
+    // outputs often allow much less than one head alone. 0 turns it off.
+    [[nodiscard]] float GetMaxBurnAllS() const { return _maxBurnAllS; }
+    void SetMaxBurnAllS(float s);
     // Check Sequence warns when a model with no safety channel fires.
     [[nodiscard]] bool GetRequireSafety() const { return _requireSafety; }
     void SetRequireSafety(bool b) { _requireSafety = b; }
@@ -70,6 +75,9 @@ public:
     [[nodiscard]] std::string GetHeadLabel() const override { return "Head"; }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Flame"; }
     [[nodiscard]] bool IsBallistic() const override { return false; }
+    [[nodiscard]] bool IsFireMachine() const override { return true; }
+    [[nodiscard]] bool HasArmChannel() const override { return _hasSafety; }
+    [[nodiscard]] std::string GetArmLabel() const override { return "Safety"; }
     [[nodiscard]] uint8_t GetGateOnValue() const override { return (uint8_t)std::clamp(_safetyOn, _safetyMin, _safetyMax); }
 
     // How long a puff of flame lasts (s) for a flame `heightM` tall.
@@ -108,6 +116,24 @@ public:
                                               float burnOffS, float riseSpeed, float ageS);
     // Colour and alpha of flame that has used `lifeFraction` (0..1) of its life.
     static xlColor FlameColor(float lifeFraction);
+    // Quad width (m) for a column of flame `heightM` tall from a nozzle with
+    // a `sprayDeg` cone: the shader's flame fills about two thirds of it at
+    // its widest.
+    static float ColumnWidth(float heightM, float sprayDeg);
+    // Corners (base left, base right, tip right, tip left; metres) of a quad
+    // from `base` along `axis` (unit), `len` long and `width` wide, turned
+    // about its axis to face a camera looking along -`viewFwd`. Looking
+    // straight down the axis, it lies across `viewRight`.
+    static std::array<EmitterPhysics::Vec3, 4> FacingQuad(const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
+                                                          const EmitterPhysics::Vec3& viewFwd, const EmitterPhysics::Vec3& viewRight);
+    // How far the hot gas lifts the tip of a flame fired level, as a
+    // fraction of its length; aimed flames bend up toward their tips.
+    static constexpr float kFlameCurl = 0.35f;
+    // The centre line of a flame aimed along `dir` (unit), `len` long
+    // (metres along the curve), from the nozzle: `segments` + 1 points, and
+    // how far along it (0..1) each is. A flame aimed straight up is straight.
+    static void FlamePath(const EmitterPhysics::Vec3& dir, float len, int segments, std::vector<EmitterPhysics::Vec3>& points,
+                          std::vector<float>& along);
 
 protected:
     [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
@@ -120,17 +146,19 @@ protected:
     }
     void BuildProceduralQuads(const std::vector<HeadNow>& heads, int64_t nowMs, std::vector<ProceduralQuads>& out) const override;
     [[nodiscard]] xlColor GetGuideColor() const override { return xlColor(255, 120, 40, 90); }
-    enum TimingRule { kNoSafety = 0, kLongBurn = 1, kDuty = 2, kNoSafetyChannel = 3 };
+    enum TimingRule { kNoSafety = 0, kLongBurn = 1, kDuty = 2, kNoSafetyChannel = 3, kLongBurnAll = 4 };
     void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
+    void FindModelTimingEvents(const std::vector<std::vector<HeadState>>& states, int frameMs, std::vector<TimingEvent>& out) const override;
     [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
 private:
-    // Quad width (m) for a column of flame `heightM` tall.
-    [[nodiscard]] float ColumnWidth(float heightM, float spreadTan) const;
-    // Two crossed quads from `base` along `axis` (unit), `len` long and
-    // `width` wide, in metres from the head.
-    void AddCrossedQuads(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
-                         xlProceduralKind kind, const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const;
+    // A FacingQuad for `hn`'s camera, in metres from the head.
+    void AddFacingQuad(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& axis, float len, float width,
+                       xlProceduralKind kind, const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const;
+    // A flame column from `base` aimed along `dir`, bending up as FlamePath
+    // does: a strip of camera-facing quads, v running along the curve.
+    void AddFlameColumn(const HeadNow& hn, const EmitterPhysics::Vec3& base, const EmitterPhysics::Vec3& dir, float len, float width,
+                        const xlProceduralParams& params, std::vector<ProceduralQuads>& out) const;
 
     FireMode _fireMode = FireMode::OnOff;
     FlameStyle _style = FlameStyle::Projector;
@@ -138,6 +166,7 @@ private:
     float _riseSpeed = 3.0f;
     float _maxBurnS = 5.0f;
     int _maxDutyPct = 50;
+    float _maxBurnAllS = 0.0f;
     bool _hasSafety = true;
     bool _requireSafety = true;
     int _safetyMin = 102;

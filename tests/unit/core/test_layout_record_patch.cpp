@@ -100,3 +100,50 @@ TEST_CASE("Removing names the file doesn't have changes nothing", "[layout][xml]
     CHECK(LayoutRecordPatch::RemoveNamed(pugi::xml_node(), "model", { "A" }) == 0);
     CHECK(Names(models, "model") == std::vector<std::string>{ "A", "B", "C" });
 }
+
+// The Default preview's background lives in <settings> children, which every
+// reader (desktop, iPad, headless) takes; a layout group's on its element.
+TEST_CASE("WriteBackground writes the Default background as settings children", "[layout][patch]") {
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string("<xrgb><settings><backgroundImage value=\"old.png\"/><previewWidth value=\"1280\"/></settings></xrgb>"));
+    pugi::xml_node root = doc.document_element();
+    LayoutRecordPatch::WriteBackground(root, "Default", { "new.png", 40, 60, true });
+    pugi::xml_node s = root.child("settings");
+    CHECK(std::string(s.child("backgroundImage").attribute("value").as_string()) == "new.png");
+    CHECK(std::string(s.child("backgroundBrightness").attribute("value").as_string()) == "40");
+    CHECK(std::string(s.child("backgroundAlpha").attribute("value").as_string()) == "60");
+    CHECK(std::string(s.child("scaleImage").attribute("value").as_string()) == "1");
+    CHECK_FALSE(s.attribute("backgroundImage"));
+    CHECK(std::string(s.child("previewWidth").attribute("value").as_string()) == "1280");
+    // One child per setting, however often it is written.
+    LayoutRecordPatch::WriteBackground(root, "Default", { "", 100, 100, false });
+    CHECK_FALSE(s.child("backgroundImage"));
+    int n = 0;
+    for (pugi::xml_node c : s.children("backgroundBrightness")) n += c ? 1 : 0;
+    CHECK(n == 1);
+
+    LayoutRecordPatch::WriteBackground(root, "Yard", { "yard.png", 70, 100, false });
+    pugi::xml_node g = root.child("layoutGroups").child("layoutGroup");
+    CHECK(std::string(g.attribute("name").as_string()) == "Yard");
+    CHECK(std::string(g.attribute("backgroundImage").as_string()) == "yard.png");
+    CHECK(std::string(g.attribute("backgroundBrightness").as_string()) == "70");
+    CHECK_FALSE(root.child("settings").child("backgroundImage"));
+}
+
+TEST_CASE("RepairSettingsBackground moves an attribute-form background into the children", "[layout][patch]") {
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string("<xrgb><settings backgroundImage=\"ipad.png\" backgroundBrightness=\"30\" backgroundAlpha=\"100\" scaleImage=\"1\">"
+                            "<backgroundImage value=\"old.png\"/><backgroundBrightness value=\"100\"/></settings></xrgb>"));
+    pugi::xml_node s = doc.document_element().child("settings");
+    CHECK(LayoutRecordPatch::RepairSettingsBackground(s));
+    CHECK(std::string(s.child("backgroundImage").attribute("value").as_string()) == "ipad.png");
+    CHECK(std::string(s.child("backgroundBrightness").attribute("value").as_string()) == "30");
+    CHECK(std::string(s.child("scaleImage").attribute("value").as_string()) == "1");
+    CHECK_FALSE(s.first_attribute());
+    CHECK_FALSE(LayoutRecordPatch::RepairSettingsBackground(s));
+    // A cleared image in the attribute form clears it.
+    REQUIRE(doc.load_string("<xrgb><settings backgroundImage=\"\"><backgroundImage value=\"old.png\"/></settings></xrgb>"));
+    s = doc.document_element().child("settings");
+    CHECK(LayoutRecordPatch::RepairSettingsBackground(s));
+    CHECK_FALSE(s.child("backgroundImage"));
+}

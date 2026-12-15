@@ -218,6 +218,13 @@ TEST_CASE("Floodlight fixed channels hold the shutter open", "[dmx2]") {
     xlColorVector px2(5, xlBLACK);
     fl2->EnableFixedChannels(px2);
     CHECK(px2[4] == xlBLACK);
+
+    // no on value but an Open range: the shutter is held at its start
+    Show s3;
+    auto* fl3 = As<DmxFloodlight>(s3.Add(Dmx("DmxFloodlight", "DmxChannelCount=\"5\" DmxShutterChannel=\"5\" DmxShutterRangeType0=\"Open\" DmxShutterRangeMin0=\"64\" DmxShutterRangeMax0=\"127\"")));
+    xlColorVector px3(5, xlBLACK);
+    fl3->EnableFixedChannels(px3);
+    CHECK(px3[4] == xlColor(64, 64, 64));
 }
 
 TEST_CASE("Floodlight names and PWM outputs include the shutter", "[dmx2]") {

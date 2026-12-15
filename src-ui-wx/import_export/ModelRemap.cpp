@@ -471,7 +471,9 @@ void RemapModelProperties::Remap(RemapModelProperties& original) {
                 "Eyes-Open", "Eyes-Open2", "Eyes-Open3",
                 "FaceOutline", "FaceOutline2",
                 "Mouth-AI", "Mouth-E", "Mouth-FV", "Mouth-L", "Mouth-MBP",
-                "Mouth-O", "Mouth-U", "Mouth-WQ", "Mouth-etc", "Mouth-rest"
+                "Mouth-O", "Mouth-U", "Mouth-WQ", "Mouth-etc", "Mouth-rest",
+                "Mouth-AI2", "Mouth-E2", "Mouth-FV2", "Mouth-L2", "Mouth-MBP2",
+                "Mouth-O2", "Mouth-U2", "Mouth-WQ2", "Mouth-etc2", "Mouth-rest2"
             };
             for (const auto& fa : faceAttrs) {
                 if (!nn.attribute(fa.c_str()).empty()) {

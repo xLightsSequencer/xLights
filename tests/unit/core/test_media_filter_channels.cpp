@@ -1,0 +1,140 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "media/AudioManager.h"
+#include "support/TempDir.h"
+
+// The decoders always hand AudioManager interleaved 16-bit stereo PCM, whatever
+// the source file's channel count. The filtered playback buffers must use the
+// same layout: for a mono file the filtered signal has to cover the whole track
+// on both channels, and a 5.1 file must not write past the end of the buffer.
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+void Put16(std::string& s, uint16_t v) {
+    s.push_back(char(v & 0xFF));
+    s.push_back(char((v >> 8) & 0xFF));
+}
+void Put32(std::string& s, uint32_t v) {
+    for (int i = 0; i < 4; i++) s.push_back(char((v >> (8 * i)) & 0xFF));
+}
+
+std::string MakeWav(int sampleRate, int channels, const std::vector<int16_t>& samples) {
+    std::string s;
+    uint32_t dataBytes = uint32_t(samples.size() * 2);
+    s += "RIFF";
+    Put32(s, 36 + dataBytes);
+    s += "WAVEfmt ";
+    Put32(s, 16);
+    Put16(s, 1);
+    Put16(s, uint16_t(channels));
+    Put32(s, uint32_t(sampleRate));
+    Put32(s, uint32_t(sampleRate * channels * 2));
+    Put16(s, uint16_t(channels * 2));
+    Put16(s, 16);
+    s += "data";
+    Put32(s, dataBytes);
+    for (int16_t v : samples) Put16(s, uint16_t(v));
+    return s;
+}
+
+// `channels` interleaved channels: a 200 Hz tone on channel 0, the same tone at 0.6x on
+// channel 1 (so both the side and centre extractions are non-zero), silence elsewhere.
+std::vector<int16_t> Tone(int sampleRate, int channels, double seconds) {
+    size_t n = size_t(seconds * sampleRate);
+    std::vector<int16_t> v(n * channels, 0);
+    for (size_t i = 0; i < n; i++) {
+        double t = 0.5 * 32767.0 * std::sin(2.0 * kPi * 200.0 * double(i) / sampleRate);
+        v[i * channels] = int16_t(std::lround(t));
+        if (channels > 1) v[i * channels + 1] = int16_t(std::lround(0.6 * t));
+    }
+    return v;
+}
+
+double LeftRms(const int16_t* pcm, long from, long to) {
+    double acc = 0;
+    for (long i = from; i < to; i++) acc += double(pcm[i * 2]) * pcm[i * 2];
+    return std::sqrt(acc / double(to - from));
+}
+
+// MIDI 40..70 is roughly 82..466 Hz, so the 200 Hz tone passes.
+constexpr int kLowNote = 40;
+constexpr int kHighNote = 70;
+
+} // namespace
+
+TEST_CASE("Band filter on a mono file fills both stereo PCM channels for the whole track", "[media]") {
+    TempDir td;
+    std::string f = td.Write("mono.wav", MakeWav(44100, 1, Tone(44100, 1, 1.0)));
+    AudioManager am(f, 50);
+    REQUIRE(am.IsOk());
+    REQUIRE(am.GetChannels() == 1);
+    const long n = am.GetTrackSize();
+    REQUIRE(n > 20000);
+
+    FilteredAudioData* fad = am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
+    REQUIRE(fad != nullptr);
+    REQUIRE(fad->pcmdata != nullptr);
+
+    long lrMismatch = 0;
+    for (long i = 0; i < n; i++) {
+        if (fad->pcmdata[i * 2] != fad->pcmdata[i * 2 + 1]) lrMismatch++;
+    }
+    CHECK(lrMismatch == 0);
+
+    double firstHalf = LeftRms(fad->pcmdata, n / 8, n / 2);
+    double secondHalf = LeftRms(fad->pcmdata, n / 2, n - n / 8);
+    CHECK(firstHalf > 1000.0);
+    CHECK(secondHalf > firstHalf * 0.5);
+}
+
+TEST_CASE("Band filter on a mono file keeps the playback waveform intact after SwitchTo", "[media]") {
+    TempDir td;
+    std::string f = td.Write("mono.wav", MakeWav(44100, 1, Tone(44100, 1, 1.0)));
+    AudioManager am(f, 50);
+    REQUIRE(am.IsOk());
+    REQUIRE(am.GetChannels() == 1);
+    const long n = am.GetTrackSize();
+
+    FilteredAudioData* fad = am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::BASS, kLowNote, kHighNote);
+    REQUIRE(fad != nullptr);
+    REQUIRE(fad->data1 != nullptr);
+    long dataMismatch = 0;
+    for (long i = 0; i < n; i++) {
+        if (std::fabs(fad->data1[i] - fad->data0[i]) > 1e-6f) dataMismatch++;
+    }
+    CHECK(dataMismatch == 0);
+
+    am.SwitchTo(AUDIOSAMPLETYPE::BASS, kLowNote, kHighNote);
+    long shownMismatch = 0;
+    for (long i = 0; i < n; i++) {
+        if (std::fabs(am.GetFilteredLeftData(i) - fad->data0[i]) > 1e-6f) shownMismatch++;
+    }
+    CHECK(shownMismatch == 0);
+}
+
+TEST_CASE("Filters on a 6-channel file stay inside the stereo PCM buffer", "[media]") {
+    TempDir td;
+    std::string f = td.Write("six.wav", MakeWav(44100, 6, Tone(44100, 6, 1.0)));
+    AudioManager am(f, 50);
+    REQUIRE(am.IsOk());
+    REQUIRE(am.GetChannels() == 6);
+    const long n = am.GetTrackSize();
+    REQUIRE(n > 20000);
+
+    for (auto type : { AUDIOSAMPLETYPE::CUSTOM, AUDIOSAMPLETYPE::NONVOCALS, AUDIOSAMPLETYPE::VOCALS }) {
+        INFO("type " << int(type));
+        FilteredAudioData* fad = am.EnsureFilteredAudioData(type, kLowNote, kHighNote);
+        REQUIRE(fad != nullptr);
+        double firstHalf = LeftRms(fad->pcmdata, n / 8, n / 2);
+        double secondHalf = LeftRms(fad->pcmdata, n / 2, n - n / 8);
+        CHECK(firstHalf > 100.0);
+        CHECK(secondHalf > firstHalf * 0.5);
+    }
+}

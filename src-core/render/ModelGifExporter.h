@@ -10,6 +10,8 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <cstdint>
+#include <functional>
 #include <string>
 
 class SequenceData;
@@ -31,5 +33,12 @@ namespace ModelGifExporter {
 bool WriteModelGif(const std::string& filename, SequenceData* dataBuf,
                    unsigned int startFrame, unsigned int endFrame,
                    Model* model, int startAddr, unsigned int frameTime);
+
+// Writes `frameCount` RGBA frames of `width` x `height` as a looping GIF at
+// `filename`. `getFrame(i)` returns a pointer to frame i's pixels (valid until
+// the next call) or nullptr to fail. `delayCs` is the per-frame delay in
+// hundredths of a second (clamped to at least 1). Returns false on failure.
+bool WriteRgbaGif(const std::string& filename, int width, int height, int frameCount, int delayCs,
+                  const std::function<const uint8_t*(int)>& getFrame);
 
 } // namespace ModelGifExporter

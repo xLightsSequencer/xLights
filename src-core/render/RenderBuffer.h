@@ -27,8 +27,6 @@
 
 //added hash_map, queue, vector: -DJ
 #ifdef _MSC_VER
-#define snprintf _snprintf
-#define vsnprintf _vsnprintf
 #define strcasecmp _stricmp
 #define strncasecmp _strnicmp
 #endif
@@ -341,6 +339,10 @@ class /*NCCDLLEXPORT*/ EffectRenderCache {
 public:
 	EffectRenderCache();
 	virtual ~EffectRenderCache();
+    // The layer this cache belongs to no longer runs this effect (it has no
+    // effect, or a different one). Release what only a running effect needs,
+    // such as an open video decoder; keep anything a later effect reuses.
+    virtual void ReleaseWhenIdle() {}
 };
 
 class /*NCCDLLEXPORT*/ RenderBuffer {
@@ -440,6 +442,18 @@ public:
     // which is where all the size is. Used by the render memory governor to
     // price a row (and a clone of it) before allocating more.
     uint64_t GetApproxMemoryBytes() const;
+
+    // A run of buffer pixels no node maps to, all in one row: pixel indexes
+    // start .. start + len - 1 (index = y * BufferWi + x).
+    struct PixelRun {
+        uint32_t start;
+        uint32_t len;
+    };
+    // The pixels no node covers, in ascending order. Built from the node index
+    // on first use and kept until InitBuffer rebuilds the index. Call it on the
+    // thread that owns this buffer, outside any parallel_for over it: the
+    // first call fills the list.
+    const std::vector<PixelRun>& GetUncoveredPixelRuns();
     void SetNodePixel(int nodeNum, const xlColor &color, bool dmx_ignore = false);
 
     void CopyPixel(int srcx, int srcy, int destx, int desty);
@@ -573,6 +587,14 @@ private:
     std::vector<uint32_t> blendBuffer;
     std::vector<uint32_t> indexVector;
     bool allSimpleIndex = true;
+    // Nodes indexVector was built for. Only InitBuffer writes indexVector, and
+    // it also drops uncoveredRuns, so the list always describes the index.
+    uint32_t indexNodeCount = 0;
+    std::vector<PixelRun> uncoveredRuns;
+    bool uncoveredRunsValid = false;
+    // Nodes that turn a pixel's colour into one DMX channel's value (a head
+    // or cell slot), in ascending order.
+    std::vector<uint32_t> channelNodeIndices;
 public:
     uint32_t GetPixelCount() { return pixelVector.size(); }
     xlColor *GetPixels() { return pixels; }
@@ -594,6 +616,15 @@ public:
     void CopyPixelsToTempBuf();
     xlSize GetMaxBuffer(const SettingsMap& SettingsMap) const;
     void EnableFixedDMXChannels(const DmxModel* dmx);
+    // The colour of pixel 0,0 without re-applying the model's fixed channels,
+    // for an effect that applies them itself before its own channel writes.
+    void SetPixelNoFixedChannels(const xlColor& color) {
+        if (dmx_buffer) {
+            SetPixelDMXModel(0, 0, color, false);
+        } else {
+            SetPixel(0, 0, color);
+        }
+    }
 
     PaletteClass palette;
     bool _nodeBuffer = false;
@@ -617,6 +648,14 @@ public:
 
     /* Places to store and data that is needed from one frame to another */
     std::map<int, EffectRenderCache*> infoCache;
+    // ReleaseWhenIdle() on every cached effect state except `keepEffectId`'s.
+    void ReleaseIdleCaches(int keepEffectId) {
+        for (auto& it : infoCache) {
+            if (it.first != keepEffectId && it.second != nullptr) {
+                it.second->ReleaseWhenIdle();
+            }
+        }
+    }
 
     // Tier-2 frame-parallel plumbing (Snapshottable effects), set transiently by
     // the render engine around a single effect render; effects never read
@@ -643,8 +682,41 @@ private:
     PixelBufferClass *parent;
     const Model *model;
     friend class PixelBufferClass;
+    // Node colours are only kept up to date on layer 0 (final blend, possibly
+    // deferred - see PixelBufferClass::DeferNodeColors) and on the model-blend
+    // data layer SetColors fills. A canvas pre-load on any other layer writes
+    // its pixels but not its nodes, so nothing may read node colours there.
     std::vector<NodeBaseClassPtr> Nodes;
     TextDrawingContext *_textDrawingContext = nullptr;
+
+    // PixelBufferClass::SetColors' map of Nodes, in node order, built on first
+    // use. InitBuffer drops it along with indexVector: every rebuild of Nodes
+    // or their Coords is followed by an InitBuffer, which the blends rely on too.
+    struct InputRun {
+        uint32_t node = 0;  // first node
+        uint32_t count = 0;
+        uint32_t chan = 0;  // node k reads chan + 3k
+        uint32_t pixel = 0; // and writes only pixel + k
+        uint32_t curve = 0; // plain runs: the inputCurves entry of their model
+        uint8_t off[3] = { 0, 1, 2 };
+        bool plain = false; // false: these nodes take the node-by-node path
+    };
+    // One per model of the plain runs. `node` (a node of that model) and
+    // `nodes` are part of the map; SetColors sets `table` on every call from
+    // the model's current dimming curve.
+    struct InputCurve {
+        uint32_t node = 0;
+        uint32_t nodes = 0; // how many nodes the plain runs of this model hold
+        uint32_t table = UINT32_MAX; // this call's reversed curve in inputCurveTables, if built
+    };
+    std::vector<InputRun> inputMap;
+    std::vector<InputCurve> inputCurves;
+    std::vector<uint8_t> inputCurveTables; // scratch: r, g, b tables of 256 per built entry
+    bool inputMapBuilt = false;
+    size_t inputMapNodes = 0;
+    int inputMapWi = 0;
+    int inputMapHt = 0;
+    size_t inputMapPixels = 0;
 
     // Deterministic per-buffer RNG state (see rand01()/hashRandom()).
     uint64_t rngModelHash = 0;   // stable hash of cur_model, computed once in ctor
@@ -670,7 +742,7 @@ private:
         }
     }
 
-    void SetPixelDMXModel(int x, int y, const xlColor& color);
+    void SetPixelDMXModel(int x, int y, const xlColor& color, bool fixedChannels = true);
     void Forget();
     
     friend class MetalPixelBufferComputeData;

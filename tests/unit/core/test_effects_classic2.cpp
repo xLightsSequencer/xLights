@@ -1782,6 +1782,13 @@ TEST_CASE("GetValueCurveIntMax returns the curve maximum or the slider", "[effec
     }
 }
 
+TEST_CASE("GetValueCurveIntMax reports a mid-curve peak", "[effects][classic2][vc]") {
+    VCProbe p;
+    SettingsMap s;
+    s["E_VALUECURVE_U"] = "Active=TRUE|Id=ID_VALUECURVE_U|Type=Ramp Up/Down|Min=0.00|Max=100.00|P1=10.00|P2=75.00|P3=20.00|RV=TRUE|";
+    CHECK(p.GetValueCurveIntMax("U", 0, s, 0, 100) == 75);
+}
+
 TEST_CASE("UpgradeValueCurve rescales curves to the current limits", "[effects][classic2][vc]") {
     HeadlessRenderContext ctx;
     EffectManager& em = ctx.effectManager;
@@ -1992,6 +1999,29 @@ TEST_CASE("EffectPresetManager loads presets and groups from XML", "[effects][cl
     noVersion.load_string("<effects/>");
     m.Load(noVersion.child("effects"));
     CHECK(m.GetVersion() == "0000");
+}
+
+// The desktop marks the layout and presets unsaved after migrating presets
+// out of xlights_rgbeffects.xml only when this leaves something in the tree.
+TEST_CASE("EffectPresetManager finds nothing to migrate in a layout without presets", "[effects][classic2][presets]") {
+    EffectPresetManager m;
+    m.Load(pugi::xml_node());
+    CHECK(m.GetRoot().GetChildren().empty());
+
+    pugi::xml_document empty;
+    REQUIRE(empty.load_string(R"(<effects version="0007"/>)"));
+    m.Load(empty.child("effects"));
+    CHECK(m.GetRoot().GetChildren().empty());
+
+    pugi::xml_document invalid;
+    REQUIRE(invalid.load_string(R"(<effects version="0007"><effect name="NoTabs" settings="plain"/></effects>)"));
+    m.Load(invalid.child("effects"));
+    CHECK(m.GetRoot().GetChildren().empty());
+
+    pugi::xml_document presets;
+    REQUIRE(presets.load_string(kPresetXml));
+    m.Load(presets.child("effects"));
+    CHECK(m.GetRoot().GetChildren().size() == 2);
 }
 
 TEST_CASE("EffectPreset counts layers and duration for each copy format", "[effects][classic2][presets]") {

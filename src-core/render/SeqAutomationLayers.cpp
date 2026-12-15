@@ -24,7 +24,7 @@ namespace {
 constexpr int kMaxInsertCount = 1000;
 
 // "row" for one row; "rows" for a list.
-bool ReadRows(ISeqAutomationHost& host, const nlohmann::json& args, std::vector<Element*>& out, SeqAutomationResult& err) {
+bool ReadRows(ISeqAutomationHost& host, const nlohmann::json& args, std::vector<Element*>& out, std::vector<NodeRow>& nodeRows, SeqAutomationResult& err) {
     std::string e;
     std::vector<std::string> names;
     auto list = GetStringList(args, "rows", e);
@@ -36,7 +36,15 @@ bool ReadRows(ISeqAutomationHost& host, const nlohmann::json& args, std::vector<
     if (names.empty()) { err = BadArgs("'row' (or 'rows') is required."); return false; }
     for (const auto& n : names) {
         Element* el = FindRow(host, n);
-        if (el == nullptr) { err = NotFound("No row named '" + n + "'."); return false; }
+        if (el == nullptr) {
+            if (NodeRow nr = FindNodeRow(host, n)) {
+                const bool have = std::any_of(nodeRows.begin(), nodeRows.end(), [&](const NodeRow& o) { return o.layer == nr.layer; });
+                if (!have) nodeRows.push_back(nr);
+                continue;
+            }
+            err = NotFound("No row named '" + n + "'.");
+            return false;
+        }
         if (std::find(out.begin(), out.end(), el) == out.end()) out.push_back(el);
     }
     return true;
@@ -48,6 +56,10 @@ bool ReadSingleRow(ISeqAutomationHost& host, const nlohmann::json& args, Element
     if (!e.empty()) { err = BadArgs(e); return false; }
     if (!n || n->empty()) { err = BadArgs("'row' is required."); return false; }
     row = FindRow(host, *n);
+    if (row == nullptr && FindNodeRow(host, *n)) {
+        err = Refused("'" + *n + "' is a node row; it has one layer that can't be added to or removed. Use editEffects or clearTimeRange on it.");
+        return false;
+    }
     if (row == nullptr) { err = NotFound("No row named '" + *n + "'."); return false; }
     return true;
 }
@@ -246,8 +258,9 @@ bool ReadLayerSelection(const nlohmann::json& args, bool& all, std::vector<int>&
 
 SeqAutomationResult CmdClearTimeRange(ISeqAutomationHost& host, const nlohmann::json& args) {
     std::vector<Element*> rows;
+    std::vector<NodeRow> nodeRows;
     SeqAutomationResult err;
-    if (!ReadRows(host, args, rows, err)) return err;
+    if (!ReadRows(host, args, rows, nodeRows, err)) return err;
     std::string e;
     auto start = GetInt(args, "start", e);
     auto end = GetInt(args, "end", e);
@@ -278,9 +291,21 @@ SeqAutomationResult CmdClearTimeRange(ISeqAutomationHost& host, const nlohmann::
         }
     }
 
+    for (const NodeRow& nr : nodeRows) {
+        for (int i : indexes) {
+            if (i != 0) return NotFound("Node row '" + NodeRowName(nr.strand, nr.node) + "' has only layer 0.");
+        }
+    }
+
     return RunEdit(host, LabelOr(args, "Clear Time Range"), false, [&]() -> SeqAutomationResult {
         ClearStats stats;
         std::string ce;
+        for (const NodeRow& nr : nodeRows) {
+            if (!allLayers && indexes.empty()) continue;
+            if (!ClearLayerWindow(host, nr.layer, s, en, mode, includeLocked, stats, ce)) {
+                return Refused(ce);
+            }
+        }
         for (Element* row : rows) {
             std::vector<int> which = indexes;
             if (allLayers) {

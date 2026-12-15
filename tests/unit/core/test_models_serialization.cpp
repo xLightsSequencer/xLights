@@ -484,7 +484,7 @@ TEST_CASE("Face and state definitions round trip", "[models][serialization]") {
     CHECK(m->GetFaceInfo().at("Face1").at("Eyes-Open") == "1-2");
     REQUIRE(m->GetStateInfo().count("Lit") == 1);
     CHECK(m->GetStateInfo().at("Lit").at("s001") == "1-10");
-    CHECK(m->GetStateInfo().at("Lit").at("s001-Name") == "Half");
+    CHECK(m->GetStateInfo().at("Lit").at("s001-Name") == "half");
 
     std::string first;
     std::string second = RoundTrip(xml, &first);
@@ -803,6 +803,25 @@ TEST_CASE("Floating point values are written without locale or precision noise",
     CHECK(n.attribute("X2").as_float() == 10.125f);
 }
 
+TEST_CASE("SetStateInfo lowercases state names but not the state set name", "[models][serialization]") {
+    ShowFixture a;
+    Model* m = a.Add(R"(<model name="M" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="20"/>)");
+    REQUIRE(m != nullptr);
+    FaceStateData info;
+    info["Shutter"]["Type"] = "NodeRange";
+    info["Shutter"]["s1"] = "1-5";
+    info["Shutter"]["s1-Name"] = "Strobe Slow";
+    info["Shutter"]["s1-Color"] = "#FF0000";
+    info["Shutter"]["s002-Name"] = "OPEN";
+    m->SetStateInfo(info);
+    REQUIRE(m->GetStateInfo().count("Shutter") == 1);
+    const auto& st = m->GetStateInfo().at("Shutter");
+    CHECK(st.at("s1-Name") == "strobe slow");
+    CHECK(st.at("s002-Name") == "open");
+    CHECK(st.at("s1-Color") == "#FF0000");
+    CHECK(st.at("Type") == "NodeRange");
+}
+
 TEST_CASE("DeserializeStateInfo normalises state keys", "[models][serialization]") {
     pugi::xml_document doc;
     REQUIRE(doc.load_string(R"(<stateInfo Name="Lit" Type="NodeRange" CustomColors="1" s1="1-5" s12-Name="Twelve" s3-Color="#00FF00" Empty=""/>)"));
@@ -811,7 +830,7 @@ TEST_CASE("DeserializeStateInfo normalises state keys", "[models][serialization]
     REQUIRE(info.count("Lit") == 1);
     const auto& st = info.at("Lit");
     CHECK(st.at("s001") == "1-5");
-    CHECK(st.at("s012-Name") == "Twelve");
+    CHECK(st.at("s012-Name") == "twelve");
     CHECK(st.at("s003-Color") == "#00FF00");
     CHECK(st.at("Type") == "NodeRange");
     CHECK(st.count("Empty") == 0);

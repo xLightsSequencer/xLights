@@ -18,6 +18,7 @@
 #include <pugixml.hpp>
 
 #include "models/DMX/DmxBeamAbility.h"
+#include "models/DMX/DmxBeamRenderer.h"
 #include "models/DMX/DmxGeneral.h"
 #include "models/DMX/DmxModel.h"
 #include "models/DMX/DmxMovingHead.h"
@@ -29,6 +30,8 @@
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
+#include "render/LayoutRaster.h"
+#include "render/SequenceData.h"
 
 #include "support/TempDir.h"
 #include "test_dmx2_support.h"
@@ -37,6 +40,9 @@ using Catch::Approx;
 using namespace dmx2;
 
 namespace {
+
+// a sharp 3D beam is one triangle per cone segment
+constexpr size_t kConeVerts = DmxBeamRenderer::CONE_SEGMENTS * 3;
 
 
 // The direction of a moving head's 2D beam: the beam fan is the first three
@@ -222,6 +228,47 @@ TEST_CASE("Moving head pan is slew limited between frames", "[dmx2]") {
     CHECK(BeamDirection(p5.TransAcc()) == Approx(90.0f).margin(0.5));
 }
 
+TEST_CASE("Moving head pictures far apart show the pan where playing would", "[dmx2]") {
+    Show s;
+    auto* mh = AddHead(s, "", "<PanMotor ChannelCoarse=\"1\" ChannelFine=\"2\" RangeOfMotion=\"360\" MinLimit=\"-360\" MaxLimit=\"360\" SlewLimit=\"100\"/><TiltMotor ChannelCoarse=\"3\"/>");
+    // Long enough to swing across its whole range at 100 degrees a second.
+    CHECK(mh->GetPreviewMemoryMs() == 3600);
+    SequenceData data;
+    data.init(16, 80, 25); // 2 s
+    for (unsigned int f = 0; f < 80; ++f) {
+        data[f][3] = 255; // red, so the beam shows
+        if (f >= 40) data[f][0] = 64; // pan to 90 degrees from 1 s
+    }
+    auto picture = [&](const std::string& name, int frame, int lastFrame, bool step) {
+        if (step) {
+            StepPreviewFrames(*mh, data, frame, lastFrame, [&](uint32_t ms) {
+                FakePreview q;
+                q.name = name;
+                q.frameTime = ms;
+                mh->AdvancePreviewState(&q);
+            });
+        } else {
+            ModelFrameColours(*mh, data, frame);
+        }
+        FakePreview p;
+        p.name = name;
+        p.frameTime = (uint32_t)frame * 25;
+        DrawEffect(mh, p);
+        return BeamDirection(p.TransAcc());
+    };
+    // A picture at 0 and one 600 ms into the swing: too far apart for the
+    // preview to follow, so on its own the head is already there.
+    picture("jump", 0, -1, false);
+    CHECK(picture("jump", 64, 0, false) == Approx(90.0f).margin(0.5));
+    float played = 0.0f;
+    for (int f = 0; f <= 64; ++f) {
+        played = picture("played", f, f - 1, false);
+    }
+    CHECK(played == Approx(62.5f).margin(0.5));
+    picture("stepped", 0, -1, true);
+    CHECK(picture("stepped", 64, 0, true) == Approx(played).margin(0.01));
+}
+
 TEST_CASE("Moving head slew state is kept per preview", "[dmx2]") {
     Show s;
     auto* mh = AddHead(s, "", "<PanMotor ChannelCoarse=\"1\" ChannelFine=\"2\" RangeOfMotion=\"360\" SlewLimit=\"100\"/><TiltMotor ChannelCoarse=\"3\"/>");
@@ -364,9 +411,9 @@ TEST_CASE("Moving head bar styles draw one bar per channel", "[dmx2]") {
         size_t first = v.size() - 10 * 6;
         auto barLen = [&](int ch) {
             const auto& r = v[first + (ch - 1) * 6];
-            const auto& far = v[first + (ch - 1) * 6 + 2];
+            const auto& tip = v[first + (ch - 1) * 6 + 2];
             REQUIRE(r.x == Approx(0.65f));
-            return far.x - r.x;
+            return tip.x - r.x;
         };
         CHECK(barLen(1) == Approx(0.8f));
         CHECK(barLen(2) == Approx(0.0f));
@@ -390,9 +437,9 @@ TEST_CASE("Moving head 3D style draws a 3D beam and body", "[dmx2]") {
         FakePreview p;
         p.frameTime = 1000;
         DrawEffect(mh, p);
-        // four beam faces
-        REQUIRE(p.TransAcc().v.size() == 12);
-        for (size_t i = 0; i < 12; i += 3) {
+        // one triangle per cone segment, ending at the apex
+        REQUIRE(p.TransAcc().v.size() == kConeVerts);
+        for (size_t i = 0; i < kConeVerts; i += 3) {
             CHECK(p.TransAcc().v[i + 2].x == Approx(0.0f).margin(1e-5));
             CHECK(p.TransAcc().v[i + 2].c.red == 255);
             CHECK(p.TransAcc().v[i].c.alpha == 0);
@@ -517,11 +564,11 @@ TEST_CASE("General DMX draws a bar per channel sized by its value", "[dmx2]") {
     for (int i = 0; i < 5; ++i) {
         INFO(i);
         const auto& a = v[(4 + i) * 6];
-        const auto& far = v[(4 + i) * 6 + 2];
+        const auto& tip = v[(4 + i) * 6 + 2];
         CHECK(a.x == Approx(-0.4f));
-        CHECK(far.x - a.x == Approx(vals[i] / 255.0f * 1.8f));
+        CHECK(tip.x - a.x == Approx(vals[i] / 255.0f * 1.8f));
         CHECK(a.y == Approx(0.825f - i * lineSize));
-        CHECK(far.y == Approx(0.825f - i * lineSize - lineSize * 0.8f));
+        CHECK(tip.y == Approx(0.825f - i * lineSize - lineSize * 0.8f));
     }
     CHECK(v[4 * 6].c.red == 255);
     CHECK(v[4 * 6].c.green == 0);
@@ -600,8 +647,8 @@ TEST_CASE("Advanced moving head draws its three meshes", "[dmx2]") {
     CHECK(p.ctx.solids[0].brightness == 40);
     CHECK(p.ctx.solids[1].brightness == 50);
     CHECK(p.ctx.solids[2].brightness == 80);
-    // the beam is four triangles in the beam colour
-    REQUIRE(p.TransAcc().v.size() == 12);
+    // the beam is a cone of triangles in the beam colour
+    REQUIRE(p.TransAcc().v.size() == kConeVerts);
     CHECK(p.TransAcc().v[2].c.red == 255);
     CHECK(p.TransAcc().v[2].c.green == 0);
 }
@@ -686,7 +733,7 @@ TEST_CASE("Advanced moving head shutter and dimmer shape the beam", "[dmx2]") {
         FakePreview p;
         p.frameTime = 1000;
         DrawEffect(mh, p);
-        REQUIRE(p.TransAcc().v.size() == 12);
+        REQUIRE(p.TransAcc().v.size() == kConeVerts);
         CHECK((int)p.TransAcc().v[2].c.red == Approx(100).margin(1));
     }
     {
@@ -695,7 +742,7 @@ TEST_CASE("Advanced moving head shutter and dimmer shape the beam", "[dmx2]") {
         auto* mh = AddAdv(s, cube);
         FakePreview p;
         DrawLayout(mh, p);
-        REQUIRE(p.TransAcc().v.size() == 12);
+        REQUIRE(p.TransAcc().v.size() == kConeVerts);
         CHECK(p.TransAcc().v[2].c == xlWHITE);
     }
 }
@@ -709,7 +756,7 @@ TEST_CASE("Advanced moving head beam y offset lifts the beam origin", "[dmx2]") 
     FakePreview p;
     p.frameTime = 1000;
     DrawEffect(mh, p);
-    REQUIRE(p.TransAcc().v.size() == 12);
+    REQUIRE(p.TransAcc().v.size() == kConeVerts);
     CHECK(p.TransAcc().v[2].y == Approx(2.5f));
 }
 
@@ -724,7 +771,7 @@ TEST_CASE("Advanced moving head position zone overrides the beam channels", "[dm
     p.frameTime = 1000;
     p.zoneIndicator = true;
     DrawEffect(mh, p);
-    REQUIRE(p.TransAcc().v.size() == 12);
+    REQUIRE(p.TransAcc().v.size() == kConeVerts);
     CHECK(p.TransAcc().v[2].c.red == 0);
     CHECK(p.TransAcc().v[2].c.green == 255);
     // the node itself is restored after the draw

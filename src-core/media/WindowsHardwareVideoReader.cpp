@@ -23,6 +23,7 @@
 #include <objbase.h>
 #include <cassert>
 #include "Parallel.h"
+#include "VideoPixelConvert.h"
 #include <winerror.h>
 #include <d3d11_4.h>
 
@@ -1284,38 +1285,11 @@ bool WindowsHardwareVideoReader::BltFromSample(IMFSample* sample)
                 if (SUCCEEDED(_immediateContext->Map(_staging, 0, D3D11_MAP_READ, 0, &map))) {
                     const uint8_t pb = GetPixelBytes();
                     const bool bgrOut = (_pixelFormat == AV_PIX_FMT_BGRA || _pixelFormat == AV_PIX_FMT_BGR24);
-                    const uint8_t* base = (const uint8_t*)map.pData;
-                    const uint32_t pitch = map.RowPitch;
-                    const uint32_t w = _width;
-                    AVFrame* frame = _frame;
-                    parallel_for(0, (int)_height, [base, pitch, w, pb, bgrOut, frame](int y) {
-                        const uint8_t* src = base + (size_t)y * pitch;
-                        uint8_t* dst = frame->data[0] + (size_t)y * frame->linesize[0];
-                        for (uint32_t x = 0; x < w; ++x) {
-                            uint8_t b = src[x * 4 + 0];
-                            uint8_t g = src[x * 4 + 1];
-                            uint8_t r = src[x * 4 + 2];
-                            // See BitmapFromSample: near-black must land on exact
-                            // zero or TransparentBlack treats it as opaque.
-                            if (r <= 4 && g <= 4 && b <= 4) {
-                                r = 0;
-                                g = 0;
-                                b = 0;
-                            }
-                            if (bgrOut) {
-                                dst[x * pb + 0] = b;
-                                dst[x * pb + 1] = g;
-                                dst[x * pb + 2] = r;
-                            } else {
-                                dst[x * pb + 0] = r;
-                                dst[x * pb + 1] = g;
-                                dst[x * pb + 2] = b;
-                            }
-                            if (pb == 4) {
-                                dst[x * pb + 3] = src[x * 4 + 3];
-                            }
-                        }
-                    });
+                    // See BitmapFromSample: near-black must land on exact
+                    // zero or TransparentBlack treats it as opaque.
+                    VideoPixelConvert::ConvertBGRAImage((const uint8_t*)map.pData, (ptrdiff_t)map.RowPitch,
+                                                        _frame->data[0], _frame->linesize[0],
+                                                        _width, _height, pb, bgrOut);
                     _immediateContext->Unmap(_staging, 0);
                     ok = true;
                 }

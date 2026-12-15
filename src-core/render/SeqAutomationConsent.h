@@ -27,9 +27,12 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "SeqAutomationAgents.h"
 
 struct EditSessionRequest {
     std::string id;
@@ -95,7 +98,14 @@ public:
         Shared    // the caller can't be told apart from other pages (IsSharedAutomationCallerId)
     };
 
-    explicit SeqAutomationSessions(int64_t idleMS = kDefaultIdleMS) : _idleMS(idleMS) {}
+    explicit SeqAutomationSessions(int64_t idleMS = kDefaultIdleMS);
+    ~SeqAutomationSessions();
+    SeqAutomationSessions(const SeqAutomationSessions&) = delete;
+    SeqAutomationSessions& operator=(const SeqAutomationSessions&) = delete;
+
+    // What the sessions' clients have done to the open sequence (presence,
+    // their steps, undoing only theirs). Forgotten when the sequence closes.
+    SeqAutomationAgents& Agents() { return *_agents; }
 
     enum class RequestRefusal { None, TooMany, Declined };
     // A new request; its id, or "" when too many are already waiting (in all,
@@ -139,6 +149,12 @@ public:
     // The live session for `token`, or nullptr; doesn't refresh it.
     EditSession* Find(const std::string& token);
     bool End(const std::string& token);
+    // The agent bars' rows, Stop and Close, by client name: an assistant may
+    // ask for a new session for each task. End ends every live session of the
+    // client; Close takes it off the list and refuses (false) while one is live.
+    std::vector<SeqAutomationAgents::ClientRow> AgentClients();
+    bool EndAgentClient(const std::string& client);
+    bool CloseAgentClient(const std::string& client);
     void EndAll(); // sessions, grants and waiting requests
     // The sequence closed: its sessions and the requests for them end; caller grants stay.
     void EndSequenceSessions();
@@ -166,6 +182,7 @@ private:
     std::map<std::string, EditSession> _sessions;
     std::map<std::string, CallerGrant> _grants;            // by caller id
     std::map<std::string, int64_t> _declinedUntil;         // by caller id
+    std::unique_ptr<SeqAutomationAgents> _agents;
 };
 
 std::string NewSessionSecret(); // 128 random bits as 32 hex digits

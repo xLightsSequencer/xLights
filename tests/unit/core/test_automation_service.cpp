@@ -199,6 +199,10 @@ TEST_CASE("Automation service: CORS and preflights", "[automation][service]") {
     auto preflight = f.Send(pre);
     REQUIRE(preflight.status == 204);
     REQUIRE(HeaderOf(preflight, "Access-Control-Allow-Origin") == "https://a.test");
+    // A browser MCP client sends the 2026-07-28 headers, so the preflight must allow them.
+    for (const char* h : { "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name" }) {
+        CHECK(HeaderOf(preflight, "Access-Control-Allow-Headers").find(h) != std::string::npos);
+    }
 
     REQUIRE(HeaderOf(f.Send(Post("/xlDoAutomation", { { "cmd", "getRows" } }, page)), "Access-Control-Allow-Origin").empty());
     REQUIRE(HeaderOf(f.Send(Post("/xlDoAutomation", { { "cmd", "getVersion" } }, page)), "Access-Control-Allow-Origin") == "https://a.test");
@@ -223,6 +227,7 @@ TEST_CASE("Automation service: MCP", "[automation][service]") {
     auto rpc = [&f](const json& req) { return f.Body(f.Send(Post("/mcp", req))); };
     auto init = rpc({ { "jsonrpc", "2.0" }, { "id", 1 }, { "method", "initialize" } });
     REQUIRE(init["result"]["serverInfo"]["version"] == "9.9");
+    REQUIRE(init["result"]["protocolVersion"] == "2025-11-25");
     auto list = rpc({ { "jsonrpc", "2.0" }, { "id", 2 }, { "method", "tools/list" } });
     bool hasEdit = false;
     for (const auto& t : list["result"]["tools"]) {
@@ -343,4 +348,268 @@ TEST_CASE("Automation service: MCP returns videos as embedded resources", "[auto
     json rest = json::parse(r["content"][1]["text"].get<std::string>());
     REQUIRE_FALSE(rest.contains("video"));
     REQUIRE(rest["frames"] == 10);
+}
+
+TEST_CASE("Automation service: MCP version negotiation and the GET stream", "[automation][service]") {
+    ServiceFixture f;
+    auto init = [&f](const std::string& v) {
+        return f.Body(f.Send(Post("/mcp", { { "jsonrpc", "2.0" }, { "id", 1 }, { "method", "initialize" }, { "params", { { "protocolVersion", v } } } })))["result"]["protocolVersion"].get<std::string>();
+    };
+    // A version this server speaks is echoed; anything else gets the newest.
+    REQUIRE(init("2025-03-26") == "2025-03-26");
+    REQUIRE(init("2025-06-18") == "2025-06-18");
+    REQUIRE(init("2025-11-25") == "2025-11-25");
+    REQUIRE(init("2099-01-01") == "2025-11-25");
+    REQUIRE(NegotiateMcpProtocolVersion("") == "2025-11-25");
+
+    // Bad arguments are a tool error the model can read, not a protocol error.
+    json bad = f.Body(f.Send(Post("/mcp", { { "jsonrpc", "2.0" }, { "id", 2 }, { "method", "tools/call" },
+                                           { "params", { { "name", "getTimingMarks" }, { "arguments", { { "track", 42 } } } } } })));
+    REQUIRE_FALSE(bad.contains("error"));
+    REQUIRE(bad["result"]["isError"] == true);
+
+    // No SSE stream: the GET a Streamable HTTP client opens after initialize
+    // (and a DELETE ending a session) must get 405, not a 200 text reply.
+    for (const char* m : { "GET", "DELETE" }) {
+        AutomationHttpRequest r = Post("/mcp", json::object());
+        r.method = m;
+        r.body.clear();
+        r.headers.emplace_back("Accept", "text/event-stream");
+        AutomationHttpResponse resp = f.Send(r);
+        REQUIRE(resp.status == 405);
+        REQUIRE(HeaderOf(resp, "Allow") == "POST, OPTIONS");
+    }
+}
+
+TEST_CASE("Automation MCP: a host's own tool set", "[automation][service]") {
+    AutomationServiceOptions options;
+    options.appVersion = "1.0";
+    std::vector<std::string> ran;
+    AutomationMcpTools tools;
+    tools.tools.push_back({ "hostTool", "A host-only tool.", json{ { "type", "object" } } });
+    tools.tools.push_back({ "throws", "Reads a badly typed argument.", json{ { "type", "object" } } });
+    tools.run = [&ran](const std::string& name, const json& args) {
+        ran.push_back(name);
+        if (name == "throws") (void)args.at("n").get<int>();
+        return AutomationMcpCallResult{ R"({"res":200,"msg":"ok"})", false };
+    };
+    auto rpc = [&](const json& req) { return json::parse(HandleAutomationMcp("POST", req.dump(), options, tools).body); };
+
+    auto list = rpc({ { "jsonrpc", "2.0" }, { "id", 1 }, { "method", "tools/list" } });
+    REQUIRE(list["result"]["tools"].size() == 2);
+    REQUIRE(list["result"]["tools"][0]["name"] == "hostTool");
+
+    auto ok = rpc({ { "jsonrpc", "2.0" }, { "id", 2 }, { "method", "tools/call" }, { "params", { { "name", "hostTool" } } } });
+    REQUIRE(ok["result"]["isError"] == false);
+    REQUIRE(ran == std::vector<std::string>{ "hostTool" });
+
+    // A tool the host didn't list is never run.
+    auto unknown = rpc({ { "jsonrpc", "2.0" }, { "id", 3 }, { "method", "tools/call" }, { "params", { { "name", "getRows" } } } });
+    REQUIRE(unknown["error"]["code"] == -32602);
+    REQUIRE(ran.size() == 1);
+
+    // A throw while reading arguments is a tool error, not a protocol error or a crash.
+    auto bad = rpc({ { "jsonrpc", "2.0" }, { "id", 4 }, { "method", "tools/call" }, { "params", { { "name", "throws" }, { "arguments", { { "n", "x" } } } } } });
+    REQUIRE_FALSE(bad.contains("error"));
+    REQUIRE(bad["result"]["isError"] == true);
+
+    // A non-string protocolVersion is ignored rather than thrown on.
+    auto init = rpc({ { "jsonrpc", "2.0" }, { "id", 5 }, { "method", "initialize" }, { "params", { { "protocolVersion", 7 } } } });
+    REQUIRE(init["result"]["protocolVersion"] == "2025-11-25");
+    REQUIRE(init["result"]["serverInfo"]["version"] == "1.0");
+
+    REQUIRE(HandleAutomationMcp("GET", "", options, tools).status == 405);
+}
+
+namespace {
+
+const char* const kMeta = "io.modelcontextprotocol/protocolVersion";
+const char* const kMetaCaps = "io.modelcontextprotocol/clientCapabilities";
+
+json ModernMeta(const std::string& version = "2026-07-28") {
+    return { { kMeta, version },
+             { "io.modelcontextprotocol/clientInfo", { { "name", "claude-code" }, { "version", "2.1.337" } } },
+             { kMetaCaps, { { "roots", { { "listChanged", true } } }, { "extensions", { { "io.modelcontextprotocol/tasks", json::object() } } } } } };
+}
+
+json ModernReq(const std::string& method, json params = json::object(), const std::string& version = "2026-07-28") {
+    params["_meta"] = ModernMeta(version);
+    return { { "jsonrpc", "2.0" }, { "id", 0 }, { "method", method }, { "params", params } };
+}
+
+struct ModernFixture {
+    AutomationServiceOptions options;
+    AutomationMcpTools tools;
+    std::vector<std::string> ran;
+    ModernFixture() {
+        options.serverName = "xLights";
+        options.appVersion = "9.9";
+        tools.tools.push_back({ "hostTool", "A host-only tool.", json{ { "type", "object" } } });
+        tools.run = [this](const std::string& name, const json&) {
+            ran.push_back(name);
+            return AutomationMcpCallResult{ R"({"res":200,"msg":"ok"})", false };
+        };
+    }
+    AutomationHttpResponse Send(const json& req, std::map<std::string, std::string> headers) {
+        return HandleAutomationMcp("POST", req.dump(), options, tools, [headers](const std::string& n) {
+            for (const auto& [k, v] : headers) {
+                if (k.size() == n.size() && std::equal(k.begin(), k.end(), n.begin(), [](char a, char b) { return std::tolower(a) == std::tolower(b); })) return v;
+            }
+            return std::string();
+        });
+    }
+    // The headers a conforming client sends for `req`.
+    static std::map<std::string, std::string> Headers(const json& req) {
+        std::map<std::string, std::string> h;
+        h["mcp-protocol-version"] = "2026-07-28";
+        h["mcp-method"] = req["method"].get<std::string>();
+        if (req["method"] == "tools/call") h["mcp-name"] = req["params"]["name"].get<std::string>();
+        return h;
+    }
+};
+
+} // namespace
+
+TEST_CASE("Automation MCP 2026-07-28: server/discover as Claude Code sends it", "[automation][service][mcp2026]") {
+    ModernFixture f;
+    json req = json::parse(R"({"jsonrpc":"2.0","id":0,"method":"server/discover","params":{"_meta":{
+      "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+      "io.modelcontextprotocol/clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.337","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"},
+      "io.modelcontextprotocol/clientCapabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}},"extensions":{"io.modelcontextprotocol/tasks":{}}}}}})");
+    AutomationHttpResponse resp = f.Send(req, { { "mcp-method", "server/discover" }, { "mcp-protocol-version", "2026-07-28" }, { "accept", "application/json, text/event-stream" } });
+    REQUIRE(resp.status == 200);
+    REQUIRE(resp.contentType == "application/json");
+    json j = json::parse(resp.body);
+    REQUIRE(j["jsonrpc"] == "2.0");
+    REQUIRE(j["id"] == 0);
+    const json& r = j["result"];
+    REQUIRE(r["resultType"] == "complete");
+    REQUIRE(r["supportedVersions"].front() == "2026-07-28");
+    REQUIRE(r["supportedVersions"].size() == 4);
+    REQUIRE(r["capabilities"]["tools"].is_object());
+    REQUIRE(r["ttlMs"].is_number());
+    REQUIRE(r["cacheScope"] == "public");
+    REQUIRE(r["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "xLights");
+    REQUIRE(r["_meta"]["io.modelcontextprotocol/serverInfo"]["version"] == "9.9");
+}
+
+TEST_CASE("Automation MCP 2026-07-28: tools/list and tools/call", "[automation][service][mcp2026]") {
+    ModernFixture f;
+    json list = ModernReq("tools/list");
+    json lj = json::parse(f.Send(list, ModernFixture::Headers(list)).body);
+    REQUIRE(lj["result"]["resultType"] == "complete");
+    REQUIRE(lj["result"]["ttlMs"].is_number());
+    REQUIRE(lj["result"]["cacheScope"] == "public");
+    REQUIRE(lj["result"]["tools"].size() == 1);
+    REQUIRE(lj["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "xLights");
+
+    json call = ModernReq("tools/call", { { "name", "hostTool" }, { "arguments", json::object() } });
+    AutomationHttpResponse resp = f.Send(call, ModernFixture::Headers(call));
+    REQUIRE(resp.status == 200);
+    json cj = json::parse(resp.body);
+    REQUIRE(cj["result"]["resultType"] == "complete");
+    REQUIRE(cj["result"]["isError"] == false);
+    REQUIRE(cj["result"]["content"][0]["type"] == "text");
+    REQUIRE(cj["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["version"] == "9.9");
+    REQUIRE(f.ran == std::vector<std::string>{ "hostTool" });
+
+    // An unknown tool is -32602 and never runs.
+    json bad = ModernReq("tools/call", { { "name", "nope" } });
+    REQUIRE(json::parse(f.Send(bad, ModernFixture::Headers(bad)).body)["error"]["code"] == -32602);
+    REQUIRE(f.ran.size() == 1);
+
+    // A base64-sentinel Mcp-Name decodes before the comparison ("hostTool").
+    auto h = ModernFixture::Headers(call);
+    h["mcp-name"] = "=?base64?aG9zdFRvb2w=?=";
+    REQUIRE(f.Send(call, h).status == 200);
+}
+
+TEST_CASE("Automation MCP 2026-07-28: header and _meta validation", "[automation][service][mcp2026]") {
+    ModernFixture f;
+    json call = ModernReq("tools/call", { { "name", "hostTool" } });
+    auto expectError = [&](const AutomationHttpResponse& r, int status, int code) {
+        REQUIRE(r.status == status);
+        json j = json::parse(r.body);
+        REQUIRE(j["error"]["code"] == code);
+        REQUIRE(j["id"] == 0);
+    };
+    const auto good = ModernFixture::Headers(call);
+
+    auto h = good;
+    h.erase("mcp-protocol-version");
+    expectError(f.Send(call, h), 400, -32020);
+    h = good;
+    h["mcp-protocol-version"] = "2025-11-25";
+    expectError(f.Send(call, h), 400, -32020);
+    h = good;
+    h.erase("mcp-method");
+    expectError(f.Send(call, h), 400, -32020);
+    h = good;
+    h["mcp-method"] = "tools/list";
+    expectError(f.Send(call, h), 400, -32020);
+    h = good;
+    h.erase("mcp-name");
+    expectError(f.Send(call, h), 400, -32020);
+    h = good;
+    h["mcp-name"] = "other";
+    expectError(f.Send(call, h), 400, -32020);
+    h["mcp-name"] = "=?base64?!!!?=";
+    expectError(f.Send(call, h), 400, -32020);
+    REQUIRE(f.ran.empty());
+
+    // Missing required _meta: -32602 / 400, whether the header names the version or not.
+    json noMeta = { { "jsonrpc", "2.0" }, { "id", 0 }, { "method", "tools/list" }, { "params", json::object() } };
+    expectError(f.Send(noMeta, { { "mcp-protocol-version", "2026-07-28" }, { "mcp-method", "tools/list" } }), 400, -32602);
+    json noCaps = ModernReq("tools/list");
+    noCaps["params"]["_meta"].erase(kMetaCaps);
+    expectError(f.Send(noCaps, ModernFixture::Headers(noCaps)), 400, -32602);
+    json noVer = ModernReq("tools/list");
+    noVer["params"]["_meta"].erase(kMeta);
+    expectError(f.Send(noVer, ModernFixture::Headers(noVer)), 400, -32602);
+
+    // Unsupported version: -32022 with data.supported / data.requested.
+    json old = ModernReq("tools/list", json::object(), "1900-01-01");
+    auto oh = ModernFixture::Headers(old);
+    oh["mcp-protocol-version"] = "1900-01-01";
+    AutomationHttpResponse ur = f.Send(old, oh);
+    expectError(ur, 400, -32022);
+    json ud = json::parse(ur.body)["error"]["data"];
+    REQUIRE(ud["requested"] == "1900-01-01");
+    REQUIRE(ud["supported"].front() == "2026-07-28");
+
+    // ping and initialize no longer exist: 404 / -32601. Unknown methods too.
+    for (const char* m : { "ping", "initialize", "resources/list" }) {
+        json q = ModernReq(m);
+        expectError(f.Send(q, ModernFixture::Headers(q)), 404, -32601);
+    }
+
+    // No header lookup at all: a modern request can't pass the header check.
+    expectError(HandleAutomationMcp("POST", ModernReq("tools/list").dump(), f.options, f.tools), 400, -32020);
+}
+
+TEST_CASE("Automation MCP 2026-07-28: older clients are unchanged", "[automation][service][mcp2026]") {
+    ModernFixture f;
+    json init = { { "jsonrpc", "2.0" }, { "id", 1 }, { "method", "initialize" }, { "params", { { "protocolVersion", "2025-06-18" } } } };
+    for (auto hdrs : { std::map<std::string, std::string>{}, std::map<std::string, std::string>{ { "mcp-protocol-version", "2025-06-18" } } }) {
+        AutomationHttpResponse r = f.Send(init, hdrs);
+        REQUIRE(r.status == 200);
+        json j = json::parse(r.body);
+        REQUIRE(j["result"]["protocolVersion"] == "2025-06-18");
+        REQUIRE_FALSE(j["result"].contains("resultType"));
+    }
+    json ping = { { "jsonrpc", "2.0" }, { "id", 2 }, { "method", "ping" } };
+    AutomationHttpResponse p = f.Send(ping, { { "mcp-protocol-version", "2025-11-25" } });
+    REQUIRE(p.status == 200);
+    REQUIRE(json::parse(p.body)["result"].empty());
+    json list = { { "jsonrpc", "2.0" }, { "id", 3 }, { "method", "tools/list" } };
+    json lj = json::parse(f.Send(list, { { "mcp-protocol-version", "2025-11-25" } }).body);
+    REQUIRE_FALSE(lj["result"].contains("ttlMs"));
+    REQUIRE_FALSE(lj["result"].contains("resultType"));
+    json unk = { { "jsonrpc", "2.0" }, { "id", 4 }, { "method", "server/discover" } };
+    AutomationHttpResponse u = f.Send(unk, {});
+    REQUIRE(u.status == 200);
+    REQUIRE(json::parse(u.body)["error"]["code"] == -32601);
+    json call = { { "jsonrpc", "2.0" }, { "id", 5 }, { "method", "tools/call" }, { "params", { { "name", "hostTool" } } } };
+    REQUIRE(f.Send(call, {}).status == 200);
+    REQUIRE(f.ran.size() == 1);
 }

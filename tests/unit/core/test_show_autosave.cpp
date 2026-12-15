@@ -306,3 +306,136 @@ TEST_CASE("RemoveIfMine removes only this install's autosave", "[utils][autosave
     CHECK(Exists(legacy));
     ShowAutosave::SetIdentity("", "", "");
 }
+
+// Restore Backup copies older files over the show files (#7390). Each case first
+// shows the offer the reload would make, then that RetireAutosavesOf stops it.
+
+TEST_CASE("Restoring a backup over the layout declines this install's autosave", "[utils][autosave]") {
+    Scenario s;
+    s.dir.Write("xlights_rgbeffects.xml", "<xrgb>from the backup</xrgb>");
+    REQUIRE(ShowAutosave::Check(s.real, s.backup, kMine).offer == AutosaveOffer::OfferConflict);
+
+    CHECK(ShowAutosave::RetireAutosavesOf(s.dir.path.string(), s.real, kMine) == 1);
+    CHECK(ShowAutosave::Check(s.real, s.backup, kMine).offer == AutosaveOffer::None);
+    // The unsaved edits are kept, not deleted, and the restored file is untouched.
+    CHECK(ReadAll(s.backup) == "<xrgb>my unsaved edits</xrgb>");
+    auto info = ShowAutosave::ReadSidecar(s.backup);
+    REQUIRE(info);
+    CHECK(info->declined);
+    CHECK(info->installId == kMine);
+    CHECK(ReadAll(s.real) == "<xrgb>from the backup</xrgb>");
+}
+
+TEST_CASE("Restoring the backup the autosave was built on declines it", "[utils][autosave]") {
+    Scenario s;
+    // The backup holds the file as it was loaded, so the autosave looks like a
+    // plain "unsaved changes" offer.
+    s.dir.Write("xlights_rgbeffects.xml", "<xrgb>original</xrgb>");
+    REQUIRE(ShowAutosave::Check(s.real, s.backup, kMine).offer == AutosaveOffer::Offer);
+
+    CHECK(ShowAutosave::RetireAutosavesOf(s.dir.path.string(), s.real, kMine) == 1);
+    CHECK(ShowAutosave::Check(s.real, s.backup, kMine).offer == AutosaveOffer::None);
+    CHECK(Exists(s.backup));
+}
+
+TEST_CASE("Restoring a backup declines an older version's autosave beside the file", "[utils][autosave]") {
+    TempDir dir;
+    const std::string real = dir.Write("xlights_rgbeffects.xml", "<xrgb>from the backup</xrgb>");
+    const std::string legacy = dir.Write("xlights_rgbeffects.xbkp", "<xrgb>autosaved</xrgb>");
+    // Windows' CopyFile keeps the backup's old modification time.
+    SetAge(real, 3600);
+    REQUIRE(ShowAutosave::Check(real, legacy, kMine).offer == AutosaveOffer::OfferLegacy);
+
+    CHECK(ShowAutosave::RetireAutosavesOf(dir.path.string(), real, kMine) == 1);
+    CHECK(ShowAutosave::Check(real, legacy, kMine).offer == AutosaveOffer::None);
+    CHECK(ReadAll(legacy) == "<xrgb>autosaved</xrgb>");
+}
+
+TEST_CASE("Restoring a backup removes an autosave that already holds the restored file", "[utils][autosave]") {
+    Scenario s;
+    REQUIRE(ShowAutosave::WriteBaseCopy(s.backup, "<xrgb>original</xrgb>"));
+    s.dir.Write("xlights_rgbeffects.xml", "<xrgb>my unsaved edits</xrgb>");
+    REQUIRE(ShowAutosave::Check(s.real, s.backup, kMine).offer == AutosaveOffer::Stale);
+
+    CHECK(ShowAutosave::RetireAutosavesOf(s.dir.path.string(), s.real, kMine) == 1);
+    CHECK_FALSE(Exists(s.backup));
+    CHECK_FALSE(Exists(ShowAutosave::SidecarPath(s.backup)));
+    CHECK_FALSE(Exists(ShowAutosave::BaseCopyPath(s.backup)));
+}
+
+TEST_CASE("Restoring a backup leaves another install's autosave alone", "[utils][autosave]") {
+    Scenario s(kOther);
+    s.dir.Write("xlights_rgbeffects.xml", "<xrgb>from the backup</xrgb>");
+    const std::string sidecarBefore = ReadAll(ShowAutosave::SidecarPath(s.backup));
+
+    CHECK(ShowAutosave::RetireAutosavesOf(s.dir.path.string(), s.real, kMine) == 0);
+    CHECK(ReadAll(ShowAutosave::SidecarPath(s.backup)) == sidecarBefore);
+    CHECK(ShowAutosave::Check(s.real, s.backup, kOther).offer == AutosaveOffer::OfferConflict);
+}
+
+TEST_CASE("Restoring effect presets declines their autosave", "[utils][autosave]") {
+    TempDir dir;
+    ShowFileGuard guard;
+    const std::string real = dir.Write("xlights_effectpresets.json", "{\"presets\":1}");
+    guard.RecordFromDisk(real);
+    std::filesystem::create_directories(dir.path / ".xlights" / "autosave" / kMine);
+    const std::string backup = ShowAutosave::LayoutAutosavePath(dir.path.string(), kMine, "xlights_effectpresets.json");
+    std::ofstream(backup, std::ios::binary) << "{\"presets\":2}";
+    REQUIRE(ShowAutosave::WriteSidecar(backup, ShowAutosave::BaseFor(real, guard), Identity(kMine)));
+    dir.Write("xlights_effectpresets.json", "{\"presets\":0}");
+    REQUIRE(ShowAutosave::Check(real, backup, kMine).offer == AutosaveOffer::OfferConflict);
+
+    CHECK(ShowAutosave::RetireAutosavesOf(dir.path.string(), real, kMine) == 1);
+    CHECK(ShowAutosave::Check(real, backup, kMine).offer == AutosaveOffer::None);
+}
+
+TEST_CASE("Restoring a sequence declines the autosave beside it", "[utils][autosave]") {
+    TempDir dir;
+    std::filesystem::create_directories(dir.path / "sub");
+    ShowFileGuard guard;
+    const std::string real = dir.Write("sub/Song.xsq", "<xsequence>loaded</xsequence>");
+    guard.RecordFromDisk(real);
+    const std::string backup = dir.Write("sub/Song.xbkp", "<xsequence>unsaved</xsequence>");
+    REQUIRE(ShowAutosave::WriteSidecar(backup, ShowAutosave::BaseFor(real, guard), Identity(kMine)));
+    dir.Write("sub/Song.xsq", "<xsequence>from the backup</xsequence>");
+    REQUIRE(ShowAutosave::Check(real, backup, kMine).offer == AutosaveOffer::OfferConflict);
+
+    CHECK(ShowAutosave::RetireAutosavesOf(dir.path.string(), real, kMine) == 1);
+    CHECK(ShowAutosave::Check(real, backup, kMine).offer == AutosaveOffer::None);
+
+    // An older version's autosave beside a sequence in the show folder itself.
+    const std::string top = dir.Write("Top.xsq", "<xsequence>from the backup</xsequence>");
+    const std::string topBackup = dir.Write("Top.xbkp", "<xsequence>autosaved</xsequence>");
+    SetAge(top, 3600);
+    REQUIRE(ShowAutosave::Check(top, topBackup, kMine).offer == AutosaveOffer::OfferLegacy);
+    CHECK(ShowAutosave::RetireAutosavesOf(dir.path.string(), top, kMine) == 1);
+    CHECK(ShowAutosave::Check(top, topBackup, kMine).offer == AutosaveOffer::None);
+}
+
+TEST_CASE("Restoring an old-format .xml sequence leaves the .xsq's autosave offered", "[utils][autosave]") {
+    TempDir dir;
+    ShowFileGuard guard;
+    const std::string xsq = dir.Write("Song.xsq", "<xsequence>loaded</xsequence>");
+    guard.RecordFromDisk(xsq);
+    const std::string backup = dir.Write("Song.xbkp", "<xsequence>unsaved</xsequence>");
+    REQUIRE(ShowAutosave::WriteSidecar(backup, ShowAutosave::BaseFor(xsq, guard), Identity(kMine)));
+    REQUIRE(ShowAutosave::Check(xsq, backup, kMine).offer == AutosaveOffer::Offer);
+
+    // The backup run still holds the sequence from before it was converted.
+    const std::string xml = dir.Write("Song.xml", "<xsequence>old format</xsequence>");
+    CHECK(ShowAutosave::RetireAutosavesOf(dir.path.string(), xml, kMine) == 0);
+    CHECK(ShowAutosave::Check(xsq, backup, kMine).offer == AutosaveOffer::Offer);
+
+    // With no .xsq beside it, the .xml owns the autosave and it is declined.
+    std::filesystem::remove(xsq);
+    REQUIRE(ShowAutosave::Check(xml, backup, kMine).offer == AutosaveOffer::OfferConflict);
+    CHECK(ShowAutosave::RetireAutosavesOf(dir.path.string(), xml, kMine) == 1);
+    CHECK(ShowAutosave::Check(xml, backup, kMine).offer == AutosaveOffer::None);
+}
+
+TEST_CASE("Restoring one show file leaves the other files' autosaves offered", "[utils][autosave]") {
+    Scenario s;
+    const std::string presets = s.dir.Write("xlights_effectpresets.json", "{}");
+    CHECK(ShowAutosave::RetireAutosavesOf(s.dir.path.string(), presets, kMine) == 0);
+    CHECK(ShowAutosave::Check(s.real, s.backup, kMine).offer == AutosaveOffer::Offer);
+}
