@@ -7,8 +7,10 @@
 
 #include <pugixml.hpp>
 
+#include "models/CustomModel.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
+#include "models/MultiPointModel.h"
 #include "models/Node.h"
 #include "outputs/OutputManager.h"
 
@@ -44,6 +46,14 @@ void Run(std::vector<uint32_t>& v, uint32_t start, int count) {
     for (int i = 0; i < count; ++i) {
         v.push_back(start + i * 3);
     }
+}
+
+std::string MultiPointPoints(int count) {
+    std::string data;
+    for (int i = 0; i < count; ++i) {
+        data += (i ? "," : "") + std::to_string(i * 10) + ",0,0";
+    }
+    return "NumPoints=\"" + std::to_string(count) + "\" PointData=\"" + data + "\"";
 }
 
 std::string Icicles(const std::string& name, const std::string& extra) {
@@ -148,22 +158,132 @@ TEST_CASE("MultiPoint strings use their own individual start channels", "[models
     SECTION("start nodes, a string below the first one") {
         Model* m = f.Add(multi(R"(MultiNode1="1" MultiNode2="4" MultiNode3="6" Advanced="1" String1="5001" String2="101" String3="2001")"));
         CHECK(Channels(m) == std::vector<uint32_t>{ 5000, 5003, 5006, 100, 103, 2000 });
+        for (uint32_t k = 0; k < 6; ++k) {
+            CHECK(m->GetNodeNumber((size_t)k) == k + 1);
+        }
     }
 
     SECTION("start nodes out of order") {
         Model* m = f.Add(multi(R"(MultiNode1="3" MultiNode2="1" MultiNode3="5" Advanced="1" String1="1001" String2="1" String3="2001")"));
         CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 1000, 1003, 2000, 2003 });
+        CHECK(m->NodesPerString(0) == 2);
+        CHECK(m->NodesPerString(1) == 2);
+        CHECK(m->NodesPerString(2) == 2);
+    }
+
+    SECTION("start nodes out of order, without individual start channels, still count each string's own nodes") {
+        Model* m = f.Add(multi(R"(MultiNode1="3" MultiNode2="1" MultiNode3="5")"));
+        CHECK(m->NodesPerString(0) == 2);
+        CHECK(m->NodesPerString(1) == 2);
+        CHECK(m->NodesPerString(2) == 2);
     }
 
     SECTION("right to left, each string counts down from its own end") {
         Model* m = f.Add(multi(R"(Dir="R" MultiNode1="1" MultiNode2="4" MultiNode3="6" Advanced="1" String1="1" String2="1001" String3="2001")"));
         CHECK(Channels(m) == std::vector<uint32_t>{ 6, 3, 0, 1003, 1000, 2000 });
+        for (uint32_t k = 0; k < 6; ++k) {
+            CHECK(m->GetNodeNumber((size_t)k) == 6 - k);
+        }
     }
 
     SECTION("without individual start channels the points stay back to back") {
         Model* m = f.Add(multi(R"(MultiNode1="1" MultiNode2="4" MultiNode3="6")"));
         CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 9, 12, 15 });
     }
+}
+
+TEST_CASE("Custom and MultiPoint nodes below the lowest start node join that string", "[models][indivstart]") {
+    ShowFixture f;
+    const std::string custom2 = R"(DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="2")";
+    const std::string multi2 = "DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"2\" " + MultiPointPoints(6);
+
+    SECTION("Custom, first string") {
+        Model* m = f.Add("<model name=\"C\" " + custom2 + R"( NodeStart1="3" NodeStart2="5" Advanced="1" String1="1" String2="1001"/>)");
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 9, 1000, 1003 });
+        CHECK(m->NodesPerString(0) == 4);
+        CHECK(m->NodesPerString(1) == 2);
+        CHECK(m->GetNodePhysicalStringIndex(0) == 0);
+    }
+
+    SECTION("Custom, a later string") {
+        Model* m = f.Add("<model name=\"C\" " + custom2 + R"( NodeStart1="4" NodeStart2="2" Advanced="1" String1="1001" String2="1"/>)");
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 1000, 1003, 1006 });
+        CHECK(m->NodesPerString(0) == 3);
+        CHECK(m->NodesPerString(1) == 3);
+        CHECK(m->GetNodePhysicalStringIndex(0) == 1);
+    }
+
+    SECTION("MultiPoint") {
+        Model* m = f.Add("<model name=\"M\" " + multi2 + R"( MultiNode1="3" MultiNode2="5" Advanced="1" String1="1" String2="1001"/>)");
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 9, 1000, 1003 });
+        CHECK(m->NodesPerString(0) == 4);
+        CHECK(m->NodesPerString(1) == 2);
+    }
+
+    SECTION("MultiPoint right to left") {
+        Model* m = f.Add("<model name=\"M\" " + multi2 + R"( Dir="R" MultiNode1="3" MultiNode2="5" Advanced="1" String1="1" String2="1001"/>)");
+        CHECK(Channels(m) == std::vector<uint32_t>{ 9, 6, 3, 0, 1003, 1000 });
+    }
+
+    SECTION("MultiPoint start node past the last point") {
+        Model* m = f.Add("<model name=\"M\" " + multi2 + R"( MultiNode1="1" MultiNode2="9" Advanced="1" String1="1" String2="1001"/>)");
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 9, 12, 15 });
+        CHECK(m->NodesPerString(0) == 6);
+        CHECK(m->NodesPerString(1) == 0);
+    }
+}
+
+TEST_CASE("Custom strings with tied start nodes", "[models][indivstart][custom]") {
+    ShowFixture f;
+    const std::string custom10 = R"(DisplayAs="Custom" StartChannel="1" CustomWidth="10" CustomHeight="1" CustomModel="1,2,3,4,5,6,7,8,9,10" CustomStrings="3")";
+
+    SECTION("the later string takes the nodes, the other has none") {
+        Model* m = f.Add("<model name=\"C\" " + custom10 + R"( NodeStart1="1" NodeStart2="5" NodeStart3="5" Advanced="1" String1="1" String2="1001" String3="2001"/>)");
+        std::vector<uint32_t> want;
+        Run(want, 0, 4);
+        Run(want, 2000, 6);
+        CHECK(Channels(m) == want);
+        CHECK(m->NodesPerString(0) == 4);
+        CHECK(m->NodesPerString(1) == 0);
+        CHECK(m->NodesPerString(2) == 6);
+    }
+
+    SECTION("start nodes past the last node tie at it") {
+        Model* m = f.Add("<model name=\"C\" " + custom10 + R"( NodeStart1="1" NodeStart2="10" NodeStart3="50" Advanced="1" String1="1" String2="1001" String3="2001"/>)");
+        CHECK(m->NodesPerString(0) == 9);
+        CHECK(m->NodesPerString(1) == 0);
+        CHECK(m->NodesPerString(2) == 1);
+        CHECK(m->GetNode(9)->ActChan == 2000);
+    }
+}
+
+TEST_CASE("Custom string lengths count unused node numbers", "[models][indivstart][custom]") {
+    ShowFixture f;
+    const std::string gaps = R"(DisplayAs="Custom" StartChannel="1" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8,")";
+
+    SECTION("one string") {
+        Model* m = f.Add("<model name=\"C\" " + gaps + R"( CustomStrings="1" Advanced="1" String1="1"/>)");
+        CHECK(m->NodesPerString() == 8);
+        CHECK(m->NodesPerString(0) == 8);
+    }
+
+    SECTION("two strings far apart") {
+        Model* m = f.Add("<model name=\"C\" " + gaps + R"( CustomStrings="2" NodeStart1="1" NodeStart2="5" Advanced="1" String1="1" String2="1001"/>)");
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 9, 1000, 1003, 1009 });
+        CHECK(m->NodesPerString() == 8);
+        CHECK(m->NodesPerString(0) == 4);
+        CHECK(m->NodesPerString(1) == 4);
+    }
+}
+
+TEST_CASE("Custom Check Sequence flags a start node past the last node when strings are far apart", "[models][indivstart][custom]") {
+    ShowFixture f;
+    Model* m = f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="2" NodeStart1="1" NodeStart2="9" Advanced="1" String1="1" String2="10001"/>)");
+    bool flagged = false;
+    for (const auto& msg : m->CheckModelSettings()) {
+        flagged = flagged || msg.find("outside the node count 6") != std::string::npos;
+    }
+    CHECK(flagged);
 }
 
 // Every multi-string model type: turning on individual start channels must move each

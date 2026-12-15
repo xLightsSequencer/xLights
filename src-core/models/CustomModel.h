@@ -112,11 +112,11 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
     protected:
         virtual void InitModel() override;
         virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
+        [[nodiscard]] virtual int StartNodeStringLength(int x) const override;
 
     private:
         [[nodiscard]] int GetCustomMaxChannel() const;
         [[nodiscard]] std::vector<int> GetStringStartNodes() const;
-        [[nodiscard]] static int StringForNode(const std::vector<int>& stringStartNodes, int node);
         void InitCustomMatrix();
 
         long _customWidth = 1;

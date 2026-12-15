@@ -321,6 +321,13 @@ public:
     std::string ComputeStringStartChannel(int x);
     int ComputeStringStartNode(int x) const;
 
+    // Strings cut from one run of nodes at their one-based start nodes (Custom, MultiPoint).
+    // A node belongs to the string with the highest start node at or below it (the later
+    // string on a tie), and the string with the lowest start node also takes the nodes below it.
+    [[nodiscard]] static int StringOwningNode(const std::vector<int>& startNodes, int node);
+    [[nodiscard]] static int StringFirstNode(const std::vector<int>& startNodes, int str);
+    [[nodiscard]] static int StringNodeCount(const std::vector<int>& startNodes, int str, int lastNode);
+
 protected:
     void ApplyTransform(const std::string& transform,
         std::vector<NodeBaseClassPtr>& Nodes,
@@ -339,6 +346,8 @@ protected:
     int FindNodeAtXY(int bufx, int bufy);
     virtual void InitModel() {}
     virtual int CalcChannelsPerString();
+    // Nodes in string x for models whose strings are cut at start nodes; -1 when every string has the same length
+    [[nodiscard]] virtual int StartNodeStringLength(int x) const { return -1; }
     virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString);
     void RecalcStartChannels();
 

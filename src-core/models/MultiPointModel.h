@@ -30,6 +30,11 @@ public:
     virtual void DeleteHandle(int handle) override;
 
     virtual bool IsNodeFirst(int node) const override;
+    using Model::NodesPerString;
+    [[nodiscard]] virtual int NodesPerString(int string) const override;
+    using Model::GetNodeNumber;
+    // Every point is on string 0, so the base formula (offset from String1) fails once strings sit apart
+    [[nodiscard]] uint32_t GetNodeNumber(size_t nodenum) const override;
     
     virtual int GetNumStrings() const override{ return _strings; }
     float GetModelHeight() const { return _height; }
@@ -53,6 +58,8 @@ protected:
     };
 
     void NormalizePointData();
+    [[nodiscard]] virtual int StartNodeStringLength(int x) const override;
+    [[nodiscard]] std::vector<int> GetStringStartNodes() const;
 
     float _height = 1.0f;
     int _strings = 1;

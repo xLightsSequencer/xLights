@@ -814,6 +814,50 @@ std::string Model::ComputeStringStartChannel(int i)
     return std::to_string(startChannel);
 }
 
+static int LowestStartString(const std::vector<int>& startNodes)
+{
+    int lowest = -1;
+    for (int i = 0; i < (int)startNodes.size(); ++i) {
+        if (lowest < 0 || startNodes[i] <= startNodes[lowest]) {
+            lowest = i;
+        }
+    }
+    return lowest;
+}
+
+int Model::StringOwningNode(const std::vector<int>& startNodes, int node)
+{
+    int str = -1;
+    for (int i = 0; i < (int)startNodes.size(); ++i) {
+        if (startNodes[i] <= node && (str < 0 || startNodes[i] >= startNodes[str])) {
+            str = i;
+        }
+    }
+    return str >= 0 ? str : LowestStartString(startNodes);
+}
+
+int Model::StringFirstNode(const std::vector<int>& startNodes, int str)
+{
+    if (str < 0 || str >= (int)startNodes.size()) {
+        return 0;
+    }
+    return str == LowestStartString(startNodes) ? 1 : startNodes[str];
+}
+
+int Model::StringNodeCount(const std::vector<int>& startNodes, int str, int lastNode)
+{
+    if (str < 0 || str >= (int)startNodes.size() || StringOwningNode(startNodes, startNodes[str]) != str) {
+        return 0;
+    }
+    int next = lastNode + 1;
+    for (int s : startNodes) {
+        if (s > startNodes[str] && s < next) {
+            next = s;
+        }
+    }
+    return std::max(next - StringFirstNode(startNodes, str), 0);
+}
+
 bool Model::ModelRenamed(const std::string& oldName, const std::string& newName)
 {
     bool changed = false;
