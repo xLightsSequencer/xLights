@@ -479,3 +479,43 @@ TEST_CASE("A model's new name is never another model's name in the same file", "
         CheckModelsPointAtEachOther(f, f.ImportAsIPad(kCleanTheSame));
     }
 }
+
+namespace {
+
+std::vector<std::string> ChangesSeen(const ModelManager& mm) {
+    std::vector<std::string> seen;
+    for (const auto& c : mm.GetImportedNameChanges()) seen.push_back(c.kind + ":" + c.from + ">" + c.to);
+    return seen;
+}
+
+} // namespace
+
+TEST_CASE("A cleaned model name the show already has is listed under the name the model got", "[import][names]") {
+    SECTION("the same file imported again") {
+        ImportFixture f;
+        const char* xml = R"(<custommodel name="Arch/Left" CustomWidth="2" CustomHeight="1" CustomModel="1,2"/>)";
+        f.mm.ClearImportRecord();
+        Model* first = f.Import(xml);
+        REQUIRE(first->GetName() == "ArchLeft");
+        f.mm.ClearImportRecord();
+        Model* again = f.Import(xml);
+        CHECK(again->GetName() == "ArchLeft-2");
+        CHECK(f.mm.GetModel("ArchLeft") == first);
+        CHECK(ChangesSeen(f.mm) == std::vector<std::string>{ "Model:Arch/Left>" + again->GetName() });
+        CHECK(f.mm.ImportedNameChangesMessage().find("Model 'Arch/Left' is now '" + again->GetName() + "'") != std::string::npos);
+    }
+    SECTION("a group the same import made took the cleaned name first") {
+        MultiModelImport f;
+        auto read = f.ImportAsDesktop(R"(<models>
+            <model name="Arch/Left" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <modelGroup name="ArchRight" models="EXPORTEDMODEL" layout="minimalGrid" GridSize="400"/>
+            </model>
+            <model name="Arch/Right" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+        </models>)");
+        REQUIRE(read.size() == 2);
+        REQUIRE(dynamic_cast<ModelGroup*>(f.mm.GetModel("ArchRight")) != nullptr);
+        CHECK(read[1]->GetName() == "ArchRight-2");
+        CHECK(Has(ChangesSeen(f.mm), "Model:Arch/Right>" + read[1]->GetName()));
+        CHECK_FALSE(Has(ChangesSeen(f.mm), "Model:Arch/Right>ArchRight"));
+    }
+}

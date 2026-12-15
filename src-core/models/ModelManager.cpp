@@ -1787,6 +1787,9 @@ std::string ModelManager::NameImportedModel(const std::string& fileName, const s
 {
     const std::string trimmed = Trim(fileName);
     auto taken = [&](const std::string& n) {
+        if (GetModel(n) != nullptr) {
+            return true;
+        }
         if (n != trimmed && namesInFile.count(n) > 0) {
             return true;
         }
