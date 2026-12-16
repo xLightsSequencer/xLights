@@ -113,7 +113,7 @@ void CustomPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, Out
         p = grid->Append(new wxStringProperty("Start Nodes", "ModelIndividualStartNodes", ""));
         wxPGProperty* psn = grid->AppendIn(p, new wxUIntProperty(nm, nm, _custom.HasIndivStartNodes() ? _custom.GetIndivStartNode(0) : 1));
         psn->SetAttribute("Min", 1);
-        psn->SetAttribute("Max", (int)_custom.GetNodeCount());
+        psn->SetAttribute("Max", _custom.GetCustomMaxChannel());
         psn->SetEditor("SpinCtrl");
 
         if (_custom.HasIndivStartNodes()) {
@@ -122,7 +122,7 @@ void CustomPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, Out
                 nm = _custom.StartNodeAttrName(x);
                 int v = _custom.GetIndivStartNode(x);
                 if (v < 1) v = _custom.ComputeStringStartNode(x);
-                if (v > _custom.NodesPerString()) v = _custom.NodesPerString();
+                if (v > _custom.GetCustomMaxChannel()) v = _custom.GetCustomMaxChannel();
                 if (x == 0) {
                     psn->SetValue(v);
                 } else {
@@ -226,7 +226,7 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
         int string = wxAtoi(s) - 1;
         int value = event.GetValue().GetInteger();
         if (value < 1) value = 1;
-        if (value > _custom.NodesPerString()) value = _custom.NodesPerString();
+        if (value > _custom.GetCustomMaxChannel()) value = _custom.GetCustomMaxChannel();
         _custom.SetIndivStartNode(string, value);
         _custom.IncrementChangeCount();
         _custom.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |

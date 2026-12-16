@@ -108,6 +108,8 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         {
             return std::string("NodeStart") + std::to_string(idx + 1);
         }
+        // The highest node number in the grid; start nodes run up to it, unused numbers included
+        [[nodiscard]] int GetCustomMaxChannel() const;
 
     protected:
         virtual void InitModel() override;
@@ -115,7 +117,6 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         [[nodiscard]] virtual int StartNodeStringLength(int x) const override;
 
     private:
-        [[nodiscard]] int GetCustomMaxChannel() const;
         [[nodiscard]] std::vector<int> GetStringStartNodes() const;
         [[nodiscard]] std::vector<int> GetStringStartNodes(int maxNode) const;
         void InitCustomMatrix();

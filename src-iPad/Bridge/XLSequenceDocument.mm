@@ -10692,7 +10692,8 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                                      @"Start Nodes", indiv)];
         if (indiv) {
             int strings = cm->GetNumStrings();
-            int nodeCount = std::max(1, (int)cm->GetNodeCount());
+            // Start nodes are node numbers, so unused numbers count (as on the desktop and in placement)
+            int nodeCount = std::max(1, cm->GetCustomMaxChannel());
             for (int i = 0; i < strings; ++i) {
                 int v = i < cm->GetIndivStartNodesCount() ? cm->GetIndivStartNode(i) : 0;
                 if (v < 1) v = cm->ComputeStringStartNode(i);
