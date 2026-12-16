@@ -418,6 +418,12 @@ NS_ASSUME_NONNULL_BEGIN
                                           forDocument:(XLSequenceDocument*)doc
     NS_SWIFT_NAME(importXmodel(fromPath:atScreenPoint:viewSize:targetLayoutGroup:for:));
 
+// Names the last importXmodel call had to change because they had
+// characters a name can't have (/ , : @ ...), as a message for the
+// user (core `ModelManager::ImportedNameChangesMessage`, the text
+// desktop shows). nil when nothing was changed.
+@property (nonatomic, readonly, copy, nullable) NSString* lastImportNameChangesMessage;
+
 // GDTF mode picker support. When a .gdtf fixture defines multiple
 // DMX modes the SwiftUI side wants to chooser before placement
 // (desktop prompts via ChooseFromList). This lists the DMX mode
