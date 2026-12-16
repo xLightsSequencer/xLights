@@ -14,6 +14,7 @@
 #include "models/MultiPointModel.h"
 #include "models/Node.h"
 #include "outputs/OutputManager.h"
+#include "xLightsVersion.h"
 
 // Each string of a model with "Indiv Start Chans" must use its own start channel,
 // even when it is nowhere near the previous string (for example on another controller).
@@ -590,7 +591,7 @@ TEST_CASE("A string relative to another model waits for that model's channels", 
 }
 
 TEST_CASE("Models saved before each string used its own start channel keep their channels on load", "[models][indivstart][migrate]") {
-    // Saved by 2026.22. String2..N hold what the old editors filled in, which that version ignored
+    // Saved by 2026.22 unless noted. String2..N hold what the old editors filled in, which those versions ignored
     const std::string pts6 = R"(NumPoints="6" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0")";
     const std::string models =
         R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10" SourceVersion="2026.22"/>)"
@@ -608,8 +609,13 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         R"(<model name="IMoved" DisplayAs="Icicles" StartChannel="1001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22" Advanced="1" String1="1001" String2="31" String3="61"/>)"
         // Icicles filled Ts times too far apart under Smart Remote Ts
         R"(<model name="ITs" DisplayAs="Icicles" StartChannel="2001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22" Advanced="1" String1="2001" String2="2091" String3="2181"><ControllerConnection Port="1" Protocol="ws2811" ts="3"/></model>)"
-        // saved by a version that places each string: left alone
-        R"(<model name="IKept" DisplayAs="Icicles" StartChannel="3001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="3001" String2="5001" String3="7001" SourceVersion="2026.22.1"/>)";
+        // Icicles moved, saved by a 2026.22.1 nightly, which still packed the strings
+        R"(<model name="INightly" DisplayAs="Icicles" StartChannel="4001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22.1" Advanced="1" String1="4001" String2="31" String3="61"/>)"
+        // Icicles moved, saved before models carried a SourceVersion
+        R"(<model name="INone" DisplayAs="Icicles" StartChannel="10001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="10001" String2="31" String3="61"/>)"
+        // saved by versions that place each string: left alone
+        R"(<model name="IKept" DisplayAs="Icicles" StartChannel="3001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="3001" String2="5001" String3="7001" SourceVersion="2026.22.2"/>)"
+        R"(<model name="ILater" DisplayAs="Icicles" StartChannel="8001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="8001" String2="6001" String3="9001" SourceVersion="2026.23"/>)";
 
     auto load = [&](ShowFixture& f) {
         pugi::xml_document doc;
@@ -673,6 +679,57 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         CHECK(IndivStarts(m) == std::vector<std::string>{ "2001", "2031", "2061" });
     }
 
+    SECTION("Icicles saved by a nightly from before the change") {
+        Model* m = model("INightly");
+        Run(want, 4000, 30);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "4001", "4031", "4061" });
+    }
+
+    SECTION("Icicles saved with no SourceVersion") {
+        Model* m = model("INone");
+        Run(want, 10000, 30);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "10001", "10031", "10061" });
+    }
+
+    SECTION("saved and loaded again: the rewritten values stay, and a string set by hand afterwards is kept") {
+        model("INightly")->SetIndividualStartChannel(2, "20001");
+        pugi::xml_document saved;
+        pugi::xml_node out = saved.append_child("xrgb").append_child("models");
+        for (const char* name : { "A", "CWhole", "CRel", "INightly" }) {
+            XmlSerializingVisitor v(out);
+            model(name)->Accept(v);
+        }
+        for (pugi::xml_node n = out.first_child(); n; n = n.next_sibling()) {
+            REQUIRE(std::string(n.name()) == "model");
+            CHECK(std::string(n.attribute("SourceVersion").as_string()) == xlights_version_string);
+        }
+
+        ShowFixture g;
+        g.mm.LoadModels(out, 100, 100);
+        Model* c = g.mm.GetModel("CWhole");
+        REQUIRE(c != nullptr);
+        Run(want, 0, 6);
+        CHECK(Channels(c) == want);
+        CHECK(IndivStarts(c) == std::vector<std::string>{ "1", "7", "13" });
+
+        Model* r = g.mm.GetModel("CRel");
+        REQUIRE(r != nullptr);
+        std::vector<uint32_t> wantRel;
+        Run(wantRel, 30, 6);
+        CHECK(Channels(r) == wantRel);
+        CHECK(IndivStarts(r) == std::vector<std::string>{ ">A:1", ">A:7", ">A:13" });
+
+        Model* i = g.mm.GetModel("INightly");
+        REQUIRE(i != nullptr);
+        std::vector<uint32_t> wantI;
+        Run(wantI, 4000, 20);
+        Run(wantI, 20000, 10);
+        CHECK(Channels(i) == wantI);
+        CHECK(IndivStarts(i) == std::vector<std::string>{ "4001", "4031", "20001" });
+    }
+
     SECTION("a model saved by this version is left alone") {
         Model* m = model("IKept");
         Run(want, 3000, 10);
@@ -682,8 +739,17 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         CHECK(IndivStarts(m) == std::vector<std::string>{ "3001", "5001", "7001" });
     }
 
+    SECTION("a model saved by a later release is left alone") {
+        Model* m = model("ILater");
+        Run(want, 8000, 10);
+        Run(want, 6000, 10);
+        Run(want, 9000, 10);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "8001", "6001", "9001" });
+    }
+
     SECTION("a model already rewritten is left as it is") {
-        for (const char* name : { "CWhole", "CMoved", "CRel", "MNode", "MRtoL", "IMoved", "ITs" }) {
+        for (const char* name : { "CWhole", "CMoved", "CRel", "MNode", "MRtoL", "IMoved", "ITs", "INightly", "INone" }) {
             CAPTURE(name);
             auto before = IndivStarts(model(name));
             CHECK_FALSE(model(name)->MigratePackedIndivStrings());
