@@ -279,6 +279,9 @@ public:
     std::list<std::string> GetShadowedBy() const;
 
     void SetStartChannel(std::string const& startChannel);
+    // The model start channel edit: String1 takes the new value too, and for models that used to pack
+    // their strings, String2..N that followed the previous string move with it
+    void SetStartChannelAndString1(std::string const& startChannel);
     void ReloadModel() override
     {
         GetModelScreenLocation().Reload();
@@ -368,6 +371,9 @@ protected:
     // Nodes placed in string x when that isn't NodesPerString() (strings cut at start nodes, Icicles under
     // Smart Remote Ts); -1 when every string has NodesPerString() nodes
     [[nodiscard]] virtual int PlacedStringLength(int x) const { return -1; }
+    // Before 2026.23 this type ignored String2..N with Indiv Start Chans on and packed every string
+    // from one channel, so nobody kept String2..N up to date when the model moved
+    [[nodiscard]] virtual bool UsedToPackIndivStrings() const { return false; }
     virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString);
     void RecalcStartChannels();
 

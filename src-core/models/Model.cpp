@@ -254,6 +254,19 @@ void Model::SetStartChannel(std::string const& startChannel)
     IncrementChangeCount();
 }
 
+void Model::SetStartChannelAndString1(std::string const& startChannel)
+{
+    bool refill = _hasIndivChans && !_indivStartChannels.empty() && UsedToPackIndivStrings();
+    std::vector<bool> following = refill ? GetStringsFollowingPrevious() : std::vector<bool>();
+    SetStartChannel(startChannel);
+    if (_hasIndivChans && !_indivStartChannels.empty()) {
+        _indivStartChannels[0] = startChannel;
+        if (refill) {
+            RefillStringsFollowingPrevious(following);
+        }
+    }
+}
+
 void Model::ClearIndividualStartChannels()
 {
     _hasIndivChans = false;

@@ -5555,7 +5555,8 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         if (!typeOk) return NO;
         std::string newCh = s.UTF8String;
         if (newCh != m->GetModelStartChannel()) {
-            m->SetStartChannel(newCh);
+            // As on the desktop, String1 takes the new start channel too
+            m->SetStartChannelAndString1(newCh);
             changed = YES;
         }
     } else if (keyStr == "hasIndividualStartChannels") {

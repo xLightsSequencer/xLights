@@ -468,6 +468,33 @@ TEST_CASE("Strings that followed the previous string move with a start node or p
     }
 }
 
+TEST_CASE("Moving the model start channel moves String1 and the strings that followed it", "[models][indivstart][defaults]") {
+    ShowFixture f;
+
+    SECTION("Icicles: following strings move") {
+        Model* m = f.Add(Icicles("I", "Advanced=\"1\" String1=\"1\" String2=\"31\" String3=\"61\""));
+        m->SetStartChannelAndString1("1001");
+        f.mm.RecalcStartChannels();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
+        std::vector<uint32_t> want;
+        Run(want, 1000, 30);
+        CHECK(Channels(m) == want);
+    }
+
+    SECTION("Icicles: a string set by hand stays") {
+        Model* m = f.Add(Icicles("I", "Advanced=\"1\" String1=\"1\" String2=\"31\" String3=\"5001\""));
+        m->SetStartChannelAndString1("1001");
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "5001" });
+    }
+
+    SECTION("other model types keep String2..N as entered") {
+        Model* m = f.Add(R"(<model name="L" DisplayAs="Single Line" StartChannel="1" NumStrings="2" NodesPerString="10" Advanced="1" String1="1" String2="31"/>)");
+        m->SetStartChannelAndString1("1001");
+        CHECK(m->GetModelStartChannel() == "1001");
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "31" });
+    }
+}
+
 TEST_CASE("An empty per-string start channel is placed like a missing one", "[models][indivstart][defaults]") {
     ShowFixture f;
 
