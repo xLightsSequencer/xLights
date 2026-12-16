@@ -15,6 +15,12 @@
 
 #include "nlohmann/json.hpp"
 
+// Plain text as a quoted JSON string. Callers of sendResponse pass text as it is
+// (a file name may hold a quote or a backslash); bytes that aren't UTF-8 are replaced.
+inline std::string AutomationJsonString(const std::string& text) {
+    return nlohmann::json(text).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
 // Builds the "{"res":<code>, ...}" JSON body ProcessAutomation's sendResponse
 // callback describes, shared by every caller of ProcessAutomation (the plain
 // REST endpoints, POST /xlDoAutomation, and the MCP tools/call bridge) so they
@@ -26,7 +32,7 @@ inline std::string BuildAutomationResponseJson(int responseCode, const std::stri
         }
         return "{\"res\":" + std::to_string(responseCode) + ",\"" + jsonKey + "\":" + msg + "}";
     }
-    return "{\"res\":" + std::to_string(responseCode) + ",\"" + jsonKey + "\":\"" + msg + "\"}";
+    return "{\"res\":" + std::to_string(responseCode) + ",\"" + jsonKey + "\":" + AutomationJsonString(msg) + "}";
 }
 
 // Flattens a JSON object's members into the string/string param map consumed by

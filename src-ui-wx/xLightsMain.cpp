@@ -5150,8 +5150,9 @@ void xLightsFrame::AddDebugFilesToReport(wxDebugReport& report)
     // Attached in its own right rather than relied on from the log: the log
     // rotates, and once it has, nothing in the report says what machine it came
     // from.
-    const std::string machineConfig = GetMachineConfigSummary();
+    std::string machineConfig = GetMachineConfigSummary();
     if (!machineConfig.empty()) {
+        machineConfig += "State at this report:\n" + DescribeProcessState();
         report.AddText("machine_config.txt", wxString::FromUTF8(machineConfig),
                        "Machine configuration");
     }
@@ -5707,7 +5708,7 @@ private:
 
 } // namespace
 
-std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
+std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile, std::string* why)
 {
 
     // make sure everything is up to date
@@ -5730,7 +5731,12 @@ std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
     if (writeToFile || displayInEditor) {
         f.Open(filename, wxFile::write);
         if (!f.IsOpened()) {
-            DisplayError("Unable to create results file for Check Sequence. Aborted.", this);
+            if (why != nullptr) {
+                *why = "Unable to create the Check Sequence results file " + filename.ToStdString() + ".";
+                spdlog::error("CheckSequence: {}", *why);
+            } else {
+                DisplayError("Unable to create results file for Check Sequence. Aborted.", this);
+            }
             return "";
         }
     }

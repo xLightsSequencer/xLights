@@ -11,6 +11,14 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (dkulp)                 Automation replies holding a quote or backslash (a file or sequence name, for
+                                 example) were not valid JSON
+    -bug (dkulp)                 Automation closeSequence with force=true that could not close the sequence left
+                                 it marked as saved, so a later close dropped the changes without asking
+    -bug (dkulp)                 Automation batchRender naming a sequence that does not exist left the name out of
+                                 the error and, with highdef=true, left xLights in high definition render
+    -bug (dkulp)                 Automation batchRender discarded unsaved changes in the open sequence without
+                                 asking. It is now refused (409) unless force=true
     -bug (ryanbuzzanca)          Automation exportModel, exportModelWithRender and exportModelsCSV showed a message box
                                  and waited for someone to close it when the file couldn't be written, then reported
                                  success; they now return the error. A failed or canceled model video export no
@@ -289,6 +297,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  single colour string or with more than one light per node
     -bug (dkulp)                 A Shader effect that fails while rendering (out of memory, for example) crashed
                                  xLights; it now logs the failure and renders that frame red
+    -bug (dkulp)                 A serial port whose first model has a DMX channel past its start channel on the
+                                 controller started before the controller's own channels. The controller check
+                                 now reports it, and an FPP upload leaves that port out instead of sending a
+                                 negative start channel and channel range
+    -bug (ryanbuzzanca)          Automation: opening, creating, closing or checking a sequence that fails now returns
+                                 the reason instead of crashing, waiting on a message box or naming the wrong sequence
+    -bug (ryanbuzzanca)          Batch Render of a sequence with unreadable XML showed "Unable to create file" over and
+                                 over and then crashed; it now skips that sequence
 
 2026.22  December 8, 2026
 

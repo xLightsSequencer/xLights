@@ -834,6 +834,13 @@ int32_t UDControllerPort::GetStartChannel() const {
     }
 }
 
+bool UDControllerPort::SerialStartIsOnController(const Controller* c) const {
+    if (_type != "Serial" || _models.empty() || c == nullptr) {
+        return true;
+    }
+    return GetStartChannel() >= c->GetStartChannel();
+}
+
 int32_t UDControllerPort::GetEndChannel() const {
 
     if (_models.size() == 0) {
@@ -1124,6 +1131,11 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
                     success = false;
                 }
             }
+        }
+        if (!SerialStartIsOnController(c)) {
+            auto const* first = GetFirstModel();
+            res += fmt::format("ERR: Serial port {} would start at channel {}, before the controller's first channel {}. Model {} is at DMX channel {} but its start channel is only {}.\n", _port, GetStartChannel(), c->GetStartChannel(), first->GetName(), first->GetDMXChannelOffset(), first->GetStartChannel());
+            success = false;
         }
         if (IsLOREnhancedProtocol(_protocol)) {
             // Each LOR unit ID takes 510 channels of the port, so the port is

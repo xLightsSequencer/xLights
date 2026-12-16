@@ -882,12 +882,19 @@ bool DesktopCollab::LoadXsq(const std::string& xsq) {
     _loading = true;
     // The session replaces the document: changes in the old copy are the
     // session's, never this user's to save.
+    const auto savedChangeCount = _frame->mSavedChangeCount;
     _frame->mSavedChangeCount = _frame->_sequenceElements.GetChangeCount();
     if (_frame->CurrentSeqXmlFile != nullptr && !_frame->CloseSequence()) {
+        // Still open, so it still has whatever was unsaved.
+        _frame->mSavedChangeCount = savedChangeCount;
         _loading = false;
         return false;
     }
-    _frame->OpenSequence(wxString::FromUTF8(path), nullptr);
+    if (!_frame->OpenSequence(wxString::FromUTF8(path), nullptr)) {
+        _frame->CloseHalfOpenedSequence();
+        _loading = false;
+        return false;
+    }
     _loading = false;
     if (_frame->CurrentSeqXmlFile == nullptr) {
         return false;

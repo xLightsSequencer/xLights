@@ -2023,7 +2023,7 @@ void xLightsFrame::UpdateModelsList()
     UpdateLayoutSave();
 }
 
-std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename)
+std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, std::string* why)
 {
     
 
@@ -2037,14 +2037,25 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename)
 
         printf("Processing file %s\n", (const char*)seq.c_str());
         spdlog::debug("Batch Check sequence processing file {}\n", (const char*)seq.c_str());
-        OpenSequence(seq, nullptr);
+        if (!OpenSequence(seq, nullptr, "", false, why) || CurrentSeqXmlFile == nullptr) {
+            // Don't check (or close) whatever the failed open left open instead.
+            CloseHalfOpenedSequence();
+            _checkSequenceMode = false;
+            EnableSequenceControls(true);
+            return file;
+        }
         EnableSequenceControls(false);
 
         // if the fseq directory is not the show directory then ensure the fseq folder is set right
         if (fseqDirectory != showDirectory) {
             if (!ObtainAccessToURL(fseqDirectory)) {
-                wxMessageBox("Could not obtain read/write access to FSEQ directory " + fseqDirectory + ". " + "Try re-selecting the FSEQ directory in Preferences.", "Error",
-                             wxOK | wxICON_ERROR);
+                // The check doesn't need the FSEQ folder; don't hold an automation request on a box.
+                if (why != nullptr) {
+                    spdlog::warn("Check Sequence: could not obtain read/write access to FSEQ directory {}.", fseqDirectory);
+                } else {
+                    wxMessageBox("Could not obtain read/write access to FSEQ directory " + fseqDirectory + ". " + "Try re-selecting the FSEQ directory in Preferences.", "Error",
+                                 wxOK | wxICON_ERROR);
+                }
             }
             wxFileName fn(xlightsFilename);
             fn.SetPath(fseqDirectory);
@@ -2053,7 +2064,7 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename)
 
         SetStatusText(_("Checking sequence ") + xlightsFilename + _("."));
 
-        file = CheckSequence(false, true);
+        file = CheckSequence(false, true, why);
 
         _checkSequenceMode = false;
         EnableSequenceControls(true);
@@ -2238,6 +2249,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
 
     if (!_batchRenderStarted) {
         _batchRenderStarted = true;
+        _batchRenderOpenFailures.clear();
         _batchRenderStopWatch.Start();
         _batchRenderStopRequested = false;
         if (_batchRenderDialog != nullptr) {
@@ -2288,17 +2300,21 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         ProgressBar->SetValue(0);
         _batchRenderDialog->SetRendering(seq);
     }
-    OpenSequence(seq, nullptr, "", true);
+    std::string openFailure;
+    const bool opened = OpenSequence(seq, nullptr, "", true, &openFailure);
 
-    // OpenSequence returns void and has several paths that leave nothing open
-    // (unreadable file, a close the user refused). Everything below here
-    // dereferences CurrentSeqXmlFile, so drop this entry and carry on with the
-    // batch rather than faulting on the whole run.
-    if (CurrentSeqXmlFile == nullptr) {
-        spdlog::error("Batch render: {} could not be opened - skipping.", seq.ToStdString());
+    // A failed open can leave nothing open, the previous sequence (a close that
+    // was refused) or an empty stand-in for a sequence whose XML did not load.
+    // Rendering any of those would write the wrong fseq, so skip this entry and
+    // carry on with the batch.
+    if (!opened || CurrentSeqXmlFile == nullptr) {
+        spdlog::error("Batch render: {} could not be opened - skipping. {}", seq.ToStdString(), openFailure);
+        _batchRenderOpenFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + (openFailure.empty() ? std::string("could not be opened") : openFailure));
         if (_batchRenderDialog != nullptr) {
             _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, _("could not be opened"));
         }
+        // The end of the batch closes with render mode off, which would ask to save the stand-in.
+        CloseHalfOpenedSequence();
         AdvanceBatchRender(fileNames, exitOnDone);
         return;
     }
