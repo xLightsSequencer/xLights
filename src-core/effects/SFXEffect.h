@@ -1,0 +1,46 @@
+#pragma once
+
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "RenderableEffect.h"
+#include "SfxPattern.h"
+
+#include <vector>
+
+class Model;
+
+// Choreographs the heads of special-effect models (fountain nozzles, flame
+// heads, spark machines, jets): one pattern across every head of a model or
+// of a model group, inside each machine's limits.
+class SFXEffect : public RenderableEffect {
+public:
+    SFXEffect(int id);
+    virtual ~SFXEffect();
+
+    virtual bool CanBeRandom() override { return false; }
+    virtual void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) override;
+    virtual FrameParallelism GetFrameParallelism(const SettingsMap& settings) const override { return FrameParallelism::Pure; }
+    virtual bool CanRenderPartialTimeInterval() const override { return true; }
+    virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) override;
+    virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) override;
+    virtual bool BackgroundNeedsPalette() const override { return false; }
+
+    // One head of the models an effect is on, in pattern order.
+    struct Head {
+        const Model* model = nullptr;
+        int head = 0;
+        // The model's place among the buffer's models with heads.
+        int instance = 0;
+    };
+    // The heads of a model, or of every model in a group (and its groups),
+    // in member order.
+    [[nodiscard]] static std::vector<Head> GatherHeads(const Model* model);
+};

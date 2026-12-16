@@ -89,6 +89,7 @@ static const std::string VERT_PER_MODELSTRAND("Vertical Per Model/Strand");
 static const std::string PER_PREVIEW_NO_OFFSET("Per Preview No Offset");
 
 const std::vector<std::string> Model::DEFAULT_BUFFER_STYLES{ DEFAULT, PER_PREVIEW, SINGLE_LINE, AS_PIXEL };
+const std::string Model::SFX_CHANNELS_BUFFER_STYLE = "SFX Channels";
 
 static const std::string EFFECT_PREVIEW_CACHE("ModelPreviewEffectCache");
 static const std::string MODEL_PREVIEW_CACHE_2D("ModelPreviewCache2D");

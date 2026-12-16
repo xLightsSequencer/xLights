@@ -1,0 +1,105 @@
+#pragma once
+
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "../models/SfxHead.h"
+
+// The SFX effect's patterns as pure functions of time: what level (0..1 of a
+// head's full output) each position along a group of heads is asked for.
+// Nothing here knows about models or channels.
+namespace sfx {
+
+enum class Pattern { Steady = 0, Wave, Chase, Shot, Bloom, Dance, Finale };
+enum class Direction { Forward = 0, Reverse, Bounce, FromCenter, FromEdges };
+enum class ShotOrder { All = 0, Alternate, InTurn, Random };
+enum class Nozzles { All = 0, Odd, Even, EveryNth, Range };
+
+[[nodiscard]] Pattern PatternFromName(const std::string& s);
+[[nodiscard]] Direction DirectionFromName(const std::string& s);
+[[nodiscard]] ShotOrder ShotOrderFromName(const std::string& s);
+[[nodiscard]] Nozzles NozzlesFromName(const std::string& s);
+
+struct Params {
+    Pattern pattern = Pattern::Steady;
+    Direction direction = Direction::Forward;
+    // The low and high levels, 0..1.
+    float minLevel = 0.0f;
+    float maxLevel = 1.0f;
+    // Passes over the effect: laps of a wave or chase, swells of Steady,
+    // blooms; for Shot without marks, the number of shots.
+    float cycles = 1.0f;
+    // Wave: whole waves across the positions at once.
+    float waves = 1.0f;
+    // Chase: how much each position's turn runs into the next, 0..0.95.
+    float overlap = 0.0f;
+    // The position a chase, wave or in-turn shot starts from.
+    int startAt = 0;
+    ShotOrder shotOrder = ShotOrder::All;
+    // How long a shot lasts.
+    int shotMs = 300;
+    // Shot and Chase step on these (ms from the effect's start, ascending)
+    // when there are any.
+    std::vector<int> marks;
+    uint32_t seed = 0;
+    // The effect's length.
+    int durationMs = 1000;
+};
+
+// The level position `pos` of `count` is asked for `tMs` after the effect
+// starts. 0 before the effect starts and from its end.
+[[nodiscard]] float LevelAt(const Params& p, int pos, int count, double tMs);
+
+// Which of `count` positions take part, in order.
+[[nodiscard]] std::vector<int> SelectPositions(int count, Nozzles which, int nth, int first, int last);
+
+// The hardware's limits on the runs of an output or a valve.
+using RunLimits = SfxRunLimits;
+struct Run {
+    int startMs = 0;
+    int endMs = 0;
+};
+// Fits the runs a pattern asks for (ascending, not overlapping) inside
+// `limits`: a start too soon after the last start or end is dropped (a held
+// level starts late instead), a short run is held on (never past the longest
+// it may last), a long one cut and, if the pattern still asks for it, started
+// again once the head has rested. A run the duty limit has no room for is
+// dropped, and one it has less room for is cut there.
+// Nothing runs past `durationMs`. `skipped` (optional) counts the starts
+// dropped, `cut` the runs shortened.
+[[nodiscard]] std::vector<Run> FitRuns(const std::vector<Run>& asked, const RunLimits& limits, int durationMs,
+                                       int* skipped = nullptr, int* cut = nullptr);
+// The runs where `on(tMs)` holds, sampled every `stepMs` over the effect.
+template <typename F>
+[[nodiscard]] std::vector<Run> FindRuns(int durationMs, int stepMs, F&& on) {
+    std::vector<Run> runs;
+    bool was = false;
+    for (int t = 0; t < durationMs; t += stepMs) {
+        const bool now = on(t);
+        if (now && !was) {
+            runs.push_back({ t, durationMs });
+        } else if (!now && was) {
+            runs.back().endMs = t;
+        }
+        was = now;
+    }
+    return runs;
+}
+// Is `tMs` inside one of `runs` (ascending)?
+[[nodiscard]] bool InRuns(const std::vector<Run>& runs, int tMs);
+
+// A repeatable value in [0, 1) from three numbers.
+[[nodiscard]] float Hash01(uint32_t a, uint32_t b, uint32_t c);
+
+} // namespace sfx

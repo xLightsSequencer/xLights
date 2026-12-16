@@ -614,6 +614,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\utils\AnimatedImage.cpp" />
     <ClCompile Include="..\src-core\effects\LiquidEffect.cpp" />
     <ClCompile Include="..\src-core\effects\ServoEffect.cpp" />
+    <ClCompile Include="..\src-core\effects\SFXEffect.cpp" />
+    <ClCompile Include="..\src-core\effects\SfxPattern.cpp" />
     <ClCompile Include="..\src-ui-wx\effectpanels\ServoPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\EmailDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\ExportSettings.cpp" />
@@ -1583,6 +1585,9 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\utils\AnimatedImage.h" />
     <ClInclude Include="..\src-core\effects\LiquidEffect.h" />
     <ClInclude Include="..\src-core\effects\ServoEffect.h" />
+    <ClInclude Include="..\src-core\effects\SFXEffect.h" />
+    <ClInclude Include="..\src-core\effects\SfxPattern.h" />
+    <ClInclude Include="..\src-core\models\SfxHead.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\ServoPanel.h" />
     <ClInclude Include="..\src-ui-wx\setup\IPEntryDialog.h" />
     <ClInclude Include="..\src-ui-wx\setup\MultiControllerUploadDialog.h" />

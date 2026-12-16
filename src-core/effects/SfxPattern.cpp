@@ -1,0 +1,334 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include "SfxPattern.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <limits>
+
+namespace sfx {
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+// The share of a Bloom's cycle over which it opens; it holds for the rest.
+constexpr double kBloomOpens = 0.7;
+// How much of the way a Bloom's edge is soft.
+constexpr double kBloomSoft = 0.35;
+// The share of a Finale spent rising.
+constexpr double kFinaleRise = 0.4;
+// Dance moves per cycle.
+constexpr double kDanceMoves = 4.0;
+
+double Frac(double v) {
+    return v - std::floor(v);
+}
+
+double SmoothStep(double x) {
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+
+int Mod(int a, int n) {
+    const int r = a % n;
+    return r < 0 ? r + n : r;
+}
+
+// The position's place in the pattern's order, 0..ranks-1. From the centre
+// or the edges, positions the same distance out share a rank.
+int Rank(const Params& p, int pos, int count, int& ranks) {
+    switch (p.direction) {
+    case Direction::FromCenter:
+    case Direction::FromEdges: {
+        ranks = (count + 1) / 2;
+        const int out = std::abs(2 * pos - (count - 1)) / 2;
+        return p.direction == Direction::FromCenter ? out : ranks - 1 - out;
+    }
+    case Direction::Reverse:
+        ranks = count;
+        return Mod(p.startAt - pos, count);
+    default:
+        ranks = count;
+        return Mod(pos - p.startAt, count);
+    }
+}
+
+// A chase or in-turn shot visits one rank per step. A bounce goes there and
+// back without firing the end ranks twice.
+int StepsPerLap(const Params& p, int ranks) {
+    return p.direction == Direction::Bounce ? std::max(1, 2 * ranks - 2) : ranks;
+}
+
+int RankOfStep(const Params& p, int64_t step, int ranks) {
+    const int steps = StepsPerLap(p, ranks);
+    const int j = (int)(step % steps);
+    return j < ranks ? j : 2 * ranks - 2 - j;
+}
+
+double Span(const Params& p) {
+    return (double)(p.maxLevel - p.minLevel);
+}
+
+// One position's turn in a chase: up and back down.
+double TurnShape(double x) {
+    if (x < 0.0 || x >= 1.0) {
+        return 0.0;
+    }
+    const double s = std::sin(kPi * x);
+    return s * s;
+}
+
+double ChaseLevel(const Params& p, int rank, int ranks, double tMs) {
+    const double stretch = 1.0 / (1.0 - std::clamp((double)p.overlap, 0.0, 0.95));
+    double best = 0.0;
+    if (!p.marks.empty()) {
+        // The last mark at or before t, then back over the turns still running.
+        auto it = std::upper_bound(p.marks.begin(), p.marks.end(), (int)std::floor(tMs));
+        int64_t g = (int64_t)(it - p.marks.begin()) - 1;
+        for (int back = 0; g >= 0 && back < 24; --g, ++back) {
+            const double start = p.marks[g];
+            const double slot = g + 1 < (int64_t)p.marks.size() ? p.marks[g + 1] - start
+                                : g > 0                       ? start - p.marks[g - 1]
+                                                              : p.durationMs - start;
+            if (slot <= 0.0) {
+                continue;
+            }
+            if (RankOfStep(p, g, ranks) == rank) {
+                best = std::max(best, TurnShape((tMs - start) / (slot * stretch)));
+            }
+        }
+        return best;
+    }
+    if (p.cycles <= 0.0f) {
+        return rank == 0 ? 1.0 : 0.0;
+    }
+    const double slot = p.durationMs / ((double)p.cycles * StepsPerLap(p, ranks));
+    const double turn = slot * stretch;
+    const int64_t last = (int64_t)std::floor(tMs / slot);
+    const int64_t first = std::max<int64_t>(0, (int64_t)std::floor((tMs - turn) / slot));
+    for (int64_t g = first; g <= last; ++g) {
+        if (RankOfStep(p, g, ranks) == rank) {
+            best = std::max(best, TurnShape((tMs - g * slot) / turn));
+        }
+    }
+    return best;
+}
+
+bool InShot(const Params& p, int64_t shot, int rank, int ranks) {
+    switch (p.shotOrder) {
+    case ShotOrder::Alternate:
+        return (rank + shot) % 2 == 0;
+    case ShotOrder::InTurn:
+        return RankOfStep(p, shot, ranks) == rank;
+    case ShotOrder::Random:
+        return std::min(ranks - 1, (int)(Hash01(p.seed, (uint32_t)shot, 17) * ranks)) == rank;
+    default:
+        return true;
+    }
+}
+
+double ShotLevel(const Params& p, int rank, int ranks, double tMs) {
+    const double len = std::max(1, p.shotMs);
+    if (!p.marks.empty()) {
+        auto it = std::upper_bound(p.marks.begin(), p.marks.end(), (int)std::floor(tMs));
+        for (int64_t g = (int64_t)(it - p.marks.begin()) - 1; g >= 0 && p.marks[g] + len > tMs; --g) {
+            if (InShot(p, g, rank, ranks)) {
+                return 1.0;
+            }
+        }
+        return 0.0;
+    }
+    const int shots = std::max(1, (int)std::lround(p.cycles));
+    const double gap = (double)p.durationMs / shots;
+    for (int64_t g = std::min<int64_t>(shots - 1, (int64_t)std::floor(tMs / gap)); g >= 0 && g * gap + len > tMs; --g) {
+        if (InShot(p, g, rank, ranks)) {
+            return 1.0;
+        }
+    }
+    return 0.0;
+}
+
+} // namespace
+
+float Hash01(uint32_t a, uint32_t b, uint32_t c) {
+    uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return (float)(h >> 8) / 16777216.0f;
+}
+
+Pattern PatternFromName(const std::string& s) {
+    static const char* const names[] = { "Steady", "Wave", "Chase", "Shot", "Bloom", "Dance", "Finale" };
+    for (int i = 0; i < 7; ++i) {
+        if (s == names[i]) {
+            return (Pattern)i;
+        }
+    }
+    return Pattern::Steady;
+}
+
+Direction DirectionFromName(const std::string& s) {
+    static const char* const names[] = { "Forward", "Reverse", "Bounce", "From Center", "From Edges" };
+    for (int i = 0; i < 5; ++i) {
+        if (s == names[i]) {
+            return (Direction)i;
+        }
+    }
+    return Direction::Forward;
+}
+
+ShotOrder ShotOrderFromName(const std::string& s) {
+    static const char* const names[] = { "All", "Alternate", "In Turn", "Random" };
+    for (int i = 0; i < 4; ++i) {
+        if (s == names[i]) {
+            return (ShotOrder)i;
+        }
+    }
+    return ShotOrder::All;
+}
+
+Nozzles NozzlesFromName(const std::string& s) {
+    static const char* const names[] = { "All", "Odd", "Even", "Every Nth", "Range" };
+    for (int i = 0; i < 5; ++i) {
+        if (s == names[i]) {
+            return (Nozzles)i;
+        }
+    }
+    return Nozzles::All;
+}
+
+float LevelAt(const Params& p, int pos, int count, double tMs) {
+    if (count <= 0 || pos < 0 || pos >= count || p.durationMs <= 0 || tMs < 0.0 || tMs >= p.durationMs) {
+        return 0.0f;
+    }
+    int ranks = 1;
+    const int rank = Rank(p, pos, count, ranks);
+    const double laps = (double)p.cycles * tMs / p.durationMs;
+    const double lo = p.minLevel;
+    double v = 0.0;
+    switch (p.pattern) {
+    case Pattern::Steady:
+        // Swells between the low and high levels; with the low level at 0 it
+        // holds the high one rather than switching off once a cycle.
+        v = p.minLevel > 0.0f ? lo + Span(p) * (0.5 + 0.5 * std::cos(2.0 * kPi * laps)) : p.maxLevel;
+        break;
+    case Pattern::Wave: {
+        // A bounce carries the crest one lap out and back each cycle.
+        const double moved = p.direction == Direction::Bounce ? 1.0 - std::abs(2.0 * Frac(laps) - 1.0) : laps;
+        v = lo + Span(p) * (0.5 + 0.5 * std::cos(2.0 * kPi * (moved - (double)rank / ranks * p.waves)));
+        break;
+    }
+    case Pattern::Chase: {
+        const double c = ChaseLevel(p, rank, ranks, tMs);
+        v = c > 0.0 ? lo + Span(p) * c : 0.0;
+        break;
+    }
+    case Pattern::Shot:
+        v = ShotLevel(p, rank, ranks, tMs) > 0.0 ? p.maxLevel : 0.0;
+        break;
+    case Pattern::Bloom: {
+        const double x = std::min(1.0, Frac(p.cycles <= 0.0f ? 0.0 : laps) / kBloomOpens);
+        const double out = ranks > 1 ? (double)rank / (ranks - 1) : 0.0;
+        v = lo + Span(p) * SmoothStep((x * (1.0 + kBloomSoft) - out) / kBloomSoft);
+        break;
+    }
+    case Pattern::Dance: {
+        const double at = std::max(0.0, laps) * kDanceMoves;
+        const auto knot = (uint32_t)std::floor(at);
+        const double a = Hash01(p.seed, (uint32_t)pos, knot);
+        const double b = Hash01(p.seed, (uint32_t)pos, knot + 1);
+        const double f = 0.5 - 0.5 * std::cos(kPi * Frac(at));
+        v = lo + Span(p) * (a + (b - a) * f);
+        break;
+    }
+    case Pattern::Finale:
+        v = lo + Span(p) * SmoothStep(tMs / (p.durationMs * kFinaleRise));
+        break;
+    }
+    return (float)std::clamp(v, 0.0, 1.0);
+}
+
+std::vector<int> SelectPositions(int count, Nozzles which, int nth, int first, int last) {
+    std::vector<int> r;
+    for (int i = 0; i < count; ++i) {
+        bool in = true;
+        switch (which) {
+        case Nozzles::Odd: in = i % 2 == 0; break; // counted from 1
+        case Nozzles::Even: in = i % 2 == 1; break;
+        case Nozzles::EveryNth: in = i % std::max(1, nth) == 0; break;
+        case Nozzles::Range: in = i + 1 >= first && (last <= 0 || i + 1 <= last); break;
+        default: break;
+        }
+        if (in) {
+            r.push_back(i);
+        }
+    }
+    return r;
+}
+
+std::vector<Run> FitRuns(const std::vector<Run>& asked, const RunLimits& limits, int durationMs, int* skipped, int* cut) {
+    std::vector<Run> out;
+    int nSkipped = 0;
+    int nCut = 0;
+    // The earliest the head may start again.
+    int64_t allowed = std::numeric_limits<int>::min();
+    auto ran = [&](int64_t s, int64_t e) {
+        if (s < durationMs && s < e) {
+            out.push_back({ (int)s, (int)std::min<int64_t>(e, durationMs) });
+        }
+        allowed = std::max(s + limits.minCycleMs, e + limits.minOffMs);
+    };
+    for (const Run& run : asked) {
+        int64_t s = run.startMs;
+        int64_t e = run.endMs;
+        if (s < allowed) {
+            if (e <= allowed) {
+                ++nSkipped;
+                continue;
+            }
+            s = allowed;
+        }
+        e = std::max(e, s + limits.minOnMs);
+        while (limits.maxOnMs > 0 && e - s > limits.maxOnMs) {
+            ++nCut;
+            ran(s, s + limits.maxOnMs);
+            // With no rest set, rest as long as it ran.
+            const int rest = limits.restMs > 0 ? limits.restMs : limits.minOffMs > 0 ? limits.minOffMs : limits.maxOnMs;
+            s = std::max(allowed, s + limits.maxOnMs + rest);
+            if (s >= e) {
+                break;
+            }
+            e = std::max(e, s + limits.minOnMs);
+        }
+        if (s < e) {
+            ran(s, e);
+        }
+    }
+    if (skipped != nullptr) {
+        *skipped = nSkipped;
+    }
+    if (cut != nullptr) {
+        *cut = nCut;
+    }
+    return out;
+}
+
+bool InRuns(const std::vector<Run>& runs, int tMs) {
+    auto it = std::upper_bound(runs.begin(), runs.end(), tMs, [](int t, const Run& r) { return t < r.startMs; });
+    return it != runs.begin() && tMs < std::prev(it)->endMs;
+}
+
+} // namespace sfx

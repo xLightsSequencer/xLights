@@ -254,6 +254,13 @@ public:
                               std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
     [[nodiscard]] int GetGroupHeadCount() const override { return _numHeads; }
 
+    [[nodiscard]] int GetSfxHeadCount() const override { return _numHeads; }
+    [[nodiscard]] SfxHeadInfo GetSfxHeadInfo(int head) const override;
+    void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const override;
+    // The raw height channel value (0..255, or 0..65535 for 16 bit) for a
+    // command of 0..1, through the calibration.
+    [[nodiscard]] int HeightValueForCommand(float command, bool sixteenBit) const;
+
     virtual void DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
                                       xlGraphicsProgram* solidProgram, xlGraphicsProgram* transparentProgram, bool is_3d = false,
                                       const xlColor* color = nullptr, bool allowSelected = false, bool wiring = false,
@@ -367,6 +374,12 @@ protected:
     void AppendFanGroup(std::vector<ChannelGroup>& groups) const;
     // Reads the fan channel of `head` into `hs`.
     void ReadFan(int head, const ChannelSource& value, HeadState& hs) const;
+    // The output channel is only on or off (a valve, an on/off fire channel).
+    [[nodiscard]] virtual bool IsOnOffOutput() const { return false; }
+    // The value that turns an on/off output on.
+    [[nodiscard]] virtual uint8_t GetOutputOnValue() const { return 255; }
+    // The model's limits for the SFX effect; `info` has the common fields.
+    virtual void FillSfxHeadInfo(SfxHeadInfo& info) const {}
     // What breaking `rule` means, for the check message.
     [[nodiscard]] virtual std::string TimingRuleMessage(int rule) const { return {}; }
 

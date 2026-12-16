@@ -3601,6 +3601,19 @@ private:
                     settingsMap["CHOICE_BufferStyle"] = dmxStyle;
                 }
             }
+            // The SFX effect writes each head's channels itself, so it needs
+            // every member's raw channels in one buffer.
+            if (el->GetEffectName() == "SFX" && buffer->GetModel() != nullptr) {
+                const Model* m = buffer->GetModel();
+                if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                    settingsMap["CHOICE_BufferStyle"] = Model::SFX_CHANNELS_BUFFER_STYLE;
+                } else if (m->GetSfxHeadCount() > 0) {
+                    const std::string& dmxStyle = m->GetDmxEffectBufferStyle();
+                    settingsMap["CHOICE_BufferStyle"] = dmxStyle.empty() ? std::string("Default") : dmxStyle;
+                }
+                settingsMap["CHOICE_BufferTransform"] = "None";
+                settingsMap["CUSTOM_SubBuffer"] = "";
+            }
         }
         buffer->SetLayerSettings(layer, settingsMap, layerEnabled);
         if (el != nullptr) {

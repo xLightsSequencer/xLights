@@ -523,6 +523,12 @@
     <ClCompile Include="..\src-core\effects\ServoEffect.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\effects\SFXEffect.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\effects\SfxPattern.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\effects\PlasmaEffect.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
@@ -2435,6 +2441,15 @@
     </ClInclude>
     <ClInclude Include="..\src-core\effects\ServoEffect.h">
       <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\effects\SFXEffect.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\effects\SfxPattern.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\SfxHead.h">
+      <Filter>Models</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\effects\PlasmaEffect.h">
       <Filter>Effects</Filter>

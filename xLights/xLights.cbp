@@ -1036,6 +1036,11 @@
 		<Unit filename="../src-core/effects/RippleEffect.h" />
 		<Unit filename="../src-core/effects/ServoEffect.cpp" />
 		<Unit filename="../src-core/effects/ServoEffect.h" />
+		<Unit filename="../src-core/effects/SFXEffect.cpp" />
+		<Unit filename="../src-core/effects/SFXEffect.h" />
+		<Unit filename="../src-core/effects/SfxPattern.cpp" />
+		<Unit filename="../src-core/effects/SfxPattern.h" />
+		<Unit filename="../src-core/models/SfxHead.h" />
 		<Unit filename="../src-ui-wx/effectpanels/ServoPanel.cpp" />
 		<Unit filename="../src-ui-wx/effectpanels/ServoPanel.h" />
 		<Unit filename="../src-core/effects/ShaderEffect.cpp" />

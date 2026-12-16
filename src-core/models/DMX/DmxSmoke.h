@@ -34,6 +34,7 @@ public:
     [[nodiscard]] int GetOutputFineChannel(int head) const { return GroupChannel(head, 0, 1); }
 
     [[nodiscard]] std::string GetHeadLabel() const override { return "Machine"; }
+    void FillSfxHeadInfo(SfxHeadInfo& info) const override { info.output.maxOnMs = (int)(_maxRunS * 1000.0f); }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Smoke machine"; }
     [[nodiscard]] bool IsBallistic() const override { return false; }
 

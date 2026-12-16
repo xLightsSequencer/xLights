@@ -1,0 +1,298 @@
+{
+  "effectName": "SFX",
+  "summary": "Choreographs special-effect machines (fountain nozzles, flame heads, cold spark machines, CO2 jets, smoke, snow and bubble machines): one pattern across every head of a model or a model group, kept inside each machine's limits.",
+  "clientNotes": "Place it on a special-effect model or a model group of them; it does nothing on pixel models or submodels. It writes the machines' DMX channels itself, so the layer's buffer style, transform and sub-buffer are ignored.",
+  "properties": [
+    {
+      "id": "SFX_Pattern",
+      "label": "Pattern",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Steady",
+        "Wave",
+        "Chase",
+        "Shot",
+        "Bloom",
+        "Dance",
+        "Finale"
+      ],
+      "default": "Steady",
+      "description": "What the heads do together. Steady holds every head at Level (or swells between Low Level and Level); Wave rolls crests along the heads; Chase gives each head a turn; Shot fires short bursts, on the timing marks when a track is chosen; Bloom opens from the middle outwards; Dance moves each head on its own; Finale builds everything to full."
+    },
+    {
+      "id": "SFX_MaxLevel",
+      "label": "Level",
+      "type": "int",
+      "controlType": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "description": "The high level, as a percentage of each head's full output (a fountain's maximum height, a flame's full fire). A machine that is only on or off runs while the pattern is in its upper half.",
+      "valueCurve": true
+    },
+    {
+      "id": "SFX_MinLevel",
+      "label": "Low Level",
+      "type": "int",
+      "controlType": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "description": "The low level the pattern falls back to. Above 0 the heads never fully stop."
+    },
+    {
+      "id": "SFX_Cycles",
+      "label": "Cycles",
+      "type": "float",
+      "controlType": "slider",
+      "default": 1.0,
+      "min": 1,
+      "max": 500,
+      "divisor": 10,
+      "description": "Passes over the effect: laps of a wave or chase, swells of Steady, blooms, or the number of shots when no timing track is chosen."
+    },
+    {
+      "id": "SFX_Waves",
+      "label": "Waves",
+      "type": "float",
+      "controlType": "slider",
+      "default": 1.0,
+      "min": 1,
+      "max": 100,
+      "divisor": 10,
+      "description": "Wave: how many crests lie across the heads at once."
+    },
+    {
+      "id": "SFX_Direction",
+      "label": "Direction",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Forward",
+        "Reverse",
+        "Bounce",
+        "From Center",
+        "From Edges"
+      ],
+      "default": "Forward",
+      "description": "Which way a wave, chase or in-turn shot travels across the heads."
+    },
+    {
+      "id": "SFX_Overlap",
+      "label": "Overlap",
+      "type": "int",
+      "controlType": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 95,
+      "description": "Chase: how far each head's turn runs into the next one's, as a percentage. 0 is one head at a time."
+    },
+    {
+      "id": "SFX_StartAt",
+      "label": "Start At",
+      "type": "int",
+      "controlType": "spin",
+      "default": 1,
+      "min": 1,
+      "max": 512,
+      "description": "The head a chase, wave or in-turn shot starts from, counted along the heads taking part from the end the pattern sets off from (the last head when Direction is Reverse)."
+    },
+    {
+      "id": "SFX_ShotOrder",
+      "label": "Shot Order",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "All",
+        "Alternate",
+        "In Turn",
+        "Random"
+      ],
+      "default": "All",
+      "description": "Shot: which heads fire on each shot. All together, odd then even, one after another, or one picked at random."
+    },
+    {
+      "id": "SFX_ShotMs",
+      "label": "Shot Length (ms)",
+      "type": "int",
+      "controlType": "slider",
+      "default": 300,
+      "min": 50,
+      "max": 5000,
+      "description": "Shot: how long each shot lasts. A machine's own minimum and maximum run times still apply."
+    },
+    {
+      "id": "SFX_TimingTrack",
+      "label": "Timing Track",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [],
+      "default": "",
+      "description": "Shot fires on this track's marks and Chase steps on them, in place of Cycles.",
+      "dynamicOptions": "timingTracks",
+      "lockable": true
+    },
+    {
+      "id": "SFX_HitOnTime",
+      "label": "Hit On Time",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": true,
+      "description": "Sends each command early by the head's own delay (pump rise, ignition) so the output peaks on the beat rather than starting on it."
+    },
+    {
+      "id": "SFX_Heads",
+      "label": "Heads",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "All",
+        "Odd",
+        "Even",
+        "Every Nth",
+        "Range"
+      ],
+      "default": "All",
+      "description": "Which heads take part. The others are left alone for another layer."
+    },
+    {
+      "id": "SFX_HeadsNth",
+      "label": "Every Nth",
+      "type": "int",
+      "controlType": "spin",
+      "default": 2,
+      "min": 2,
+      "max": 64,
+      "description": "Heads = Every Nth: the first head and every Nth after it."
+    },
+    {
+      "id": "SFX_HeadsFirst",
+      "label": "First Head",
+      "type": "int",
+      "controlType": "spin",
+      "default": 1,
+      "min": 1,
+      "max": 512,
+      "description": "Heads = Range: the first head taking part."
+    },
+    {
+      "id": "SFX_HeadsLast",
+      "label": "Last Head",
+      "type": "int",
+      "controlType": "spin",
+      "default": 0,
+      "min": 0,
+      "max": 512,
+      "description": "Heads = Range: the last head taking part. 0 is the last head there is."
+    },
+    {
+      "id": "SFX_Lights",
+      "label": "Lights",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Per Head",
+        "Follow Level",
+        "Flash On Hit",
+        "Off"
+      ],
+      "default": "Per Head",
+      "description": "What heads with lights show. Per Head spreads the palette across the heads; Follow Level dims each head's colour with its output; Flash On Hit lights only near the top; Off leaves the lights for another layer."
+    },
+    {
+      "id": "SFX_RandomFire",
+      "label": "Random Patterns May Fire",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": false,
+      "description": "Flame, cold spark and CO2 machines sit out Dance and random shots unless this is on, so nothing fires at a moment nobody chose."
+    }
+  ],
+  "visibilityRules": [
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Wave"
+        ]
+      },
+      "enable": [
+        "SFX_Waves"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Chase"
+        ]
+      },
+      "enable": [
+        "SFX_Overlap"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Shot"
+        ]
+      },
+      "enable": [
+        "SFX_ShotOrder",
+        "SFX_ShotMs"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Wave",
+          "Chase",
+          "Shot",
+          "Bloom"
+        ]
+      },
+      "enable": [
+        "SFX_Direction",
+        "SFX_StartAt"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Shot",
+          "Chase"
+        ]
+      },
+      "enable": [
+        "SFX_TimingTrack"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Heads",
+        "oneOf": [
+          "Every Nth"
+        ]
+      },
+      "enable": [
+        "SFX_HeadsNth"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Heads",
+        "oneOf": [
+          "Range"
+        ]
+      },
+      "enable": [
+        "SFX_HeadsFirst",
+        "SFX_HeadsLast"
+      ]
+    }
+  ]
+}
