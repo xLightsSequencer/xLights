@@ -324,6 +324,7 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
     }
     const HeadPlan* bar = nullptr;
     float barLevel = 0.0f;
+    float allLevel = 0.0f;
     xlColor barColour = xlWHITE;
     for (const auto& h : cache->heads) {
         if (h.pos < 0) {
@@ -388,9 +389,13 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
             }
             cmd.color = xlColor((uint8_t)std::lround(c.red * bright), (uint8_t)std::lround(c.green * bright), (uint8_t)std::lround(c.blue * bright));
         }
+        // The bar shows the output as it arrives, the head's delay after
+        // the command, so it lines up with the marks the user is hitting.
+        const float shown = sfx::InRuns(h.runs, t - h.leadMs) ? (h.info.variable ? std::max(kOn, cache->Level(h, t)) : 1.0f) : 0.0f;
+        allLevel = std::max(allLevel, shown);
         if (bar == nullptr) {
             bar = &h;
-            barLevel = sfx::InRuns(h.runs, t) ? (h.info.variable ? cmd.level : 1.0f) : 0.0f;
+            barLevel = shown;
             barColour = cmd.lights && (cmd.color.red | cmd.color.green | cmd.color.blue) != 0 ? cmd.color : h.info.fire ? xlColor(255, 140, 20) : xlColor(80, 160, 255);
         }
         h.model->WriteSfxHead(h.head, cmd, [&](int ch, uint8_t v) {
@@ -404,9 +409,13 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
         const int total = buffer.curEffEndPer - buffer.curEffStartPer + 1;
         const int at = buffer.curPeriod - buffer.curEffStartPer;
         if (total > 0 && at >= 0 && at < total) {
-            effect->GetBackgroundDisplayList().resize(total * 6);
-            buffer.SetDisplayListVRect(effect, at * 6, (float)at / (float)total, 1.0f - std::clamp(barLevel, 0.0f, 1.0f),
-                                       (float)(at + 1) / (float)total, 1.0f, barColour, barColour);
+            // The highest any head is, dim, with the first head over it.
+            effect->GetBackgroundDisplayList().resize(total * 12);
+            const float x1 = (float)at / (float)total;
+            const float x2 = (float)(at + 1) / (float)total;
+            const xlColor dim(barColour.red / 3, barColour.green / 3, barColour.blue / 3);
+            buffer.SetDisplayListVRect(effect, at * 12, x1, 1.0f - std::clamp(allLevel, 0.0f, 1.0f), x2, 1.0f, dim, dim);
+            buffer.SetDisplayListVRect(effect, at * 12 + 6, x1, 1.0f - std::clamp(barLevel, 0.0f, 1.0f), x2, 1.0f, barColour, barColour);
         }
     }
 }
