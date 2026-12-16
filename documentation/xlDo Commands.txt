@@ -46,6 +46,8 @@ GET /saveSequence
     
 GET /batchRender
     seq_#=  # starts at 0 and increases, each sequence to render
+    force=true to render even if the open sequence has unsaved changes (they are discarded);
+        without it, that case is refused with 409
    
 GET /getMediaIssues
     lists the media in the open sequence that is not playable on all platforms -
@@ -189,7 +191,10 @@ Response
     {"res":200, "msg": "Sequence Saved."}
 
 Batch Render Named Sequences
-    {"cmd":"batchRender", "seqs":["filename"], "promptIssues":"true|false"}
+    {"cmd":"batchRender", "seqs":["filename"], "promptIssues":"true|false", "force":"true|false"}
+
+    The open sequence is closed first. If it has unsaved changes the command is refused with
+    409 unless force is true, which discards them.
 Response
     {"res":200, "msg": "Sequence batch rendered."}
     

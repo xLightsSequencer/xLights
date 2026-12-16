@@ -597,6 +597,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (_batchRenderStarted) {
             return sendResponse("A batch render is already running.", "msg", 503, false);
         }
+        // The batch closes the open sequence in render mode, which doesn't ask about
+        // unsaved changes, so refuse to throw them away unless the caller says to.
+        if (CurrentSeqXmlFile != nullptr && !ReadBool(params["force"]) && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+            return sendResponse("The open sequence has unsaved changes. Save or close it first, or pass force=true to discard them.", "msg", 409, false);
+        }
         wxArrayString files;
 
         auto ld = _lowDefinitionRender;

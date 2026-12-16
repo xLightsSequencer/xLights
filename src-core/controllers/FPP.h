@@ -20,6 +20,8 @@ class DiscoveryDelegate;
 typedef void CURL;
 class UICallbacks;
 class Discovery;
+class UDControllerPort;
+class Controller;
 
 enum class FPP_TYPE { FPP,
                       FALCONV4V5,
@@ -108,6 +110,8 @@ class FPP : public BaseController
     
     void UpdateChannelRanges();
     void FillRanges(std::map<int, int> &rngs);
+    // false, after telling the user, for a serial port that would start before the controller's channels
+    bool SerialPortUsable(const UDControllerPort* port, const Controller* controller);
     void SetNewRanges(const std::map<int, int> &rngs);
     bool IsDDPInputEnabled();
 
