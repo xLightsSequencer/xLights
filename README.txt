@@ -13,9 +13,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.24  December ??, 2026
 
     -enh (dkulp)                 SFX effect (Experimental): one pattern (Steady, Wave, Chase, Shot, Bloom, Dance,
-                                 Finale) across every head of a fountain, flame, cold spark, CO2, smoke, snow or
-                                 bubble model or a group of them, with shots on a timing track, commands sent early
-                                 so slow heads hit on the beat, and each machine's burn, duty and valve limits kept
+                                 Finale, or a Shape you draw as a value curve) across every head of a fountain,
+                                 flame, cold spark, CO2, smoke, snow or bubble model or a group of them, with shots
+                                 on a timing track, commands sent early so slow heads hit on the beat, lights that
+                                 follow the jets, and each machine's burn, duty and valve limits kept
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected

@@ -75,26 +75,78 @@ int RankOfStep(const Params& p, int64_t step, int ranks) {
     return j < ranks ? j : 2 * ranks - 2 - j;
 }
 
+// Has `rank` had a turn by step `upTo`?
+bool HadTurn(const Params& p, int64_t upTo, int rank, int ranks) {
+    const int64_t steps = std::min<int64_t>(upTo, StepsPerLap(p, ranks) - 1);
+    for (int64_t j = 0; j <= steps; ++j) {
+        if (RankOfStep(p, j, ranks) == rank) {
+            return true;
+        }
+    }
+    return false;
+}
+
 double Span(const Params& p) {
     return (double)(p.maxLevel - p.minLevel);
 }
 
-// One position's turn in a chase: up and back down.
-double TurnShape(double x) {
+// The shape curve at x (0..1).
+double Curve(const Params& p, double x) {
+    if (p.shape.empty()) {
+        return 0.0;
+    }
+    const double at = std::clamp(x, 0.0, 1.0) * (double)(p.shape.size() - 1);
+    const size_t i = std::min((size_t)at, p.shape.size() - 1);
+    const size_t j = std::min(i + 1, p.shape.size() - 1);
+    return p.shape[i] + (p.shape[j] - p.shape[i]) * (at - (double)i);
+}
+
+bool DrawnTurn(const Params& p) {
+    return p.pattern == Pattern::Shape && !p.shape.empty();
+}
+
+// One position's turn: the drawn curve, or up and back down.
+double TurnShape(const Params& p, double x) {
     if (x < 0.0 || x >= 1.0) {
         return 0.0;
+    }
+    if (DrawnTurn(p)) {
+        return Curve(p, x);
     }
     const double s = std::sin(kPi * x);
     return s * s;
 }
 
-double ChaseLevel(const Params& p, int rank, int ranks, double tMs) {
+// The turns of `rank` running at tMs: the highest level among them, and the
+// latest one's progress. A position between turns holds its last turn's end
+// when asked to.
+double ChaseLevel(const Params& p, int rank, int ranks, double tMs, Turn* turn = nullptr) {
     const double stretch = 1.0 / (1.0 - std::clamp((double)p.overlap, 0.0, 0.95));
     double best = 0.0;
+    Turn at;
+    auto run = [&](double x) {
+        if (x >= 0.0 && x < 1.0) {
+            best = std::max(best, TurnShape(p, x));
+            if (!at.in || x < at.progress) {
+                at.progress = (float)x;
+            }
+            at.in = true;
+        }
+    };
+    auto done = [&]() {
+        if (turn != nullptr) {
+            *turn = at;
+        }
+        if (!at.in && at.had && p.holdLevel && DrawnTurn(p)) {
+            return Curve(p, 1.0);
+        }
+        return best;
+    };
     if (!p.marks.empty()) {
         // The last mark at or before t, then back over the turns still running.
         auto it = std::upper_bound(p.marks.begin(), p.marks.end(), (int)std::floor(tMs));
         int64_t g = (int64_t)(it - p.marks.begin()) - 1;
+        at.had = HadTurn(p, g, rank, ranks);
         for (int back = 0; g >= 0 && back < 24; --g, ++back) {
             const double start = p.marks[g];
             const double slot = g + 1 < (int64_t)p.marks.size() ? p.marks[g + 1] - start
@@ -104,24 +156,25 @@ double ChaseLevel(const Params& p, int rank, int ranks, double tMs) {
                 continue;
             }
             if (RankOfStep(p, g, ranks) == rank) {
-                best = std::max(best, TurnShape((tMs - start) / (slot * stretch)));
+                run((tMs - start) / (slot * stretch));
             }
         }
-        return best;
+        return done();
     }
     if (p.cycles <= 0.0f) {
         return rank == 0 ? 1.0 : 0.0;
     }
     const double slot = p.durationMs / ((double)p.cycles * StepsPerLap(p, ranks));
-    const double turn = slot * stretch;
+    const double turnMs = slot * stretch;
     const int64_t last = (int64_t)std::floor(tMs / slot);
-    const int64_t first = std::max<int64_t>(0, (int64_t)std::floor((tMs - turn) / slot));
+    const int64_t first = std::max<int64_t>(0, (int64_t)std::floor((tMs - turnMs) / slot));
+    at.had = HadTurn(p, last, rank, ranks);
     for (int64_t g = first; g <= last; ++g) {
         if (RankOfStep(p, g, ranks) == rank) {
-            best = std::max(best, TurnShape((tMs - g * slot) / turn));
+            run((tMs - g * slot) / turnMs);
         }
     }
-    return best;
+    return done();
 }
 
 bool InShot(const Params& p, int64_t shot, int rank, int ranks) {
@@ -171,8 +224,8 @@ float Hash01(uint32_t a, uint32_t b, uint32_t c) {
 }
 
 Pattern PatternFromName(const std::string& s) {
-    static const char* const names[] = { "Steady", "Wave", "Chase", "Shot", "Bloom", "Dance", "Finale" };
-    for (int i = 0; i < 7; ++i) {
+    static const char* const names[] = { "Steady", "Wave", "Chase", "Shot", "Bloom", "Dance", "Finale", "Shape" };
+    for (int i = 0; i < 8; ++i) {
         if (s == names[i]) {
             return (Pattern)i;
         }
@@ -257,8 +310,35 @@ float LevelAt(const Params& p, int pos, int count, double tMs) {
     case Pattern::Finale:
         v = lo + Span(p) * SmoothStep(tMs / (p.durationMs * kFinaleRise));
         break;
+    case Pattern::Shape:
+        if (p.shapeInTurn) {
+            Turn turn;
+            const double c = ChaseLevel(p, rank, ranks, tMs, &turn);
+            // Off outside a turn, unless it holds where the turn ended.
+            v = turn.in || (turn.had && p.holdLevel) ? lo + Span(p) * c : 0.0;
+        } else {
+            v = lo + Span(p) * Curve(p, Frac(laps));
+        }
+        break;
     }
     return (float)std::clamp(v, 0.0, 1.0);
+}
+
+Turn TurnAt(const Params& p, int pos, int count, double tMs) {
+    Turn turn;
+    if (count <= 0 || pos < 0 || pos >= count || p.durationMs <= 0 || tMs < 0.0 || tMs >= p.durationMs) {
+        return turn;
+    }
+    if (p.pattern == Pattern::Chase || (p.pattern == Pattern::Shape && p.shapeInTurn)) {
+        int ranks = 1;
+        const int rank = Rank(p, pos, count, ranks);
+        ChaseLevel(p, rank, ranks, tMs, &turn);
+        return turn;
+    }
+    turn.in = true;
+    turn.had = true;
+    turn.progress = (float)(p.pattern == Pattern::Shape ? Frac((double)p.cycles * tMs / p.durationMs) : tMs / p.durationMs);
+    return turn;
 }
 
 std::vector<int> SelectPositions(int count, Nozzles which, int nth, int first, int last) {

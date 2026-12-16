@@ -404,3 +404,63 @@ TEST_CASE("SFX runs are fitted inside a head's limits", "[sfx][runs]") {
         }
     }
 }
+
+TEST_CASE("SFX Shape plays a drawn curve, together or in turn", "[sfx][pattern]") {
+    Params p;
+    p.pattern = Pattern::Shape;
+    p.durationMs = 4000;
+    p.cycles = 1.0f;
+    // A straight rise from the low level to the high one.
+    p.shape = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
+
+    SECTION("together: every position follows the curve over each pass") {
+        p.shapeInTurn = false;
+        for (int pos = 0; pos < 4; ++pos) {
+            CHECK(LevelAt(p, pos, 4, 1000) == Catch::Approx(0.25f).margin(0.001));
+            CHECK(LevelAt(p, pos, 4, 3000) == Catch::Approx(0.75f).margin(0.001));
+        }
+        p.cycles = 2.0f;
+        CHECK(LevelAt(p, 0, 4, 1000) == Catch::Approx(0.5f).margin(0.001));
+        CHECK(LevelAt(p, 0, 4, 3000) == Catch::Approx(0.5f).margin(0.001));
+        p.minLevel = 0.2f;
+        p.maxLevel = 0.6f;
+        CHECK(LevelAt(p, 0, 4, 1000) == Catch::Approx(0.4f).margin(0.001));
+        const Turn t = TurnAt(p, 2, 4, 3000);
+        CHECK(t.in);
+        CHECK(t.progress == Catch::Approx(0.5f).margin(0.001));
+    }
+    SECTION("in turn: one position at a time plays it, then stops") {
+        // 4 turns of 1 s.
+        CHECK(LevelAt(p, 1, 4, 1500) == Catch::Approx(0.5f).margin(0.001));
+        CHECK(LevelAt(p, 1, 4, 1900) == Catch::Approx(0.9f).margin(0.001));
+        CHECK(LevelAt(p, 1, 4, 500) == 0.0f);
+        CHECK(LevelAt(p, 1, 4, 2500) == 0.0f);
+        const Turn in = TurnAt(p, 1, 4, 1500);
+        CHECK(in.in);
+        CHECK(in.had);
+        CHECK(in.progress == Catch::Approx(0.5f).margin(0.001));
+        const Turn before = TurnAt(p, 1, 4, 500);
+        CHECK_FALSE(before.in);
+        CHECK_FALSE(before.had);
+        const Turn after = TurnAt(p, 1, 4, 2500);
+        CHECK_FALSE(after.in);
+        CHECK(after.had);
+    }
+    SECTION("in turn, holding: a position stays where its turn ended") {
+        p.holdLevel = true;
+        p.shape = { 0.0f, 1.0f, 0.5f };
+        CHECK(LevelAt(p, 1, 4, 500) == 0.0f); // not yet had a turn
+        CHECK(LevelAt(p, 1, 4, 1500) == Catch::Approx(1.0f).margin(0.001));
+        CHECK(LevelAt(p, 1, 4, 2500) == Catch::Approx(0.5f).margin(0.001));
+        CHECK(LevelAt(p, 1, 4, 3900) == Catch::Approx(0.5f).margin(0.001));
+        // A chase has no drawn end to hold.
+        p.pattern = Pattern::Chase;
+        CHECK(LevelAt(p, 1, 4, 2500) == 0.0f);
+    }
+    SECTION("the name round-trips and an empty curve is silent") {
+        CHECK(PatternFromName("Shape") == Pattern::Shape);
+        p.shape.clear();
+        p.shapeInTurn = false;
+        CHECK(LevelAt(p, 0, 4, 1000) == 0.0f);
+    }
+}

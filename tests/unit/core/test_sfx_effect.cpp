@@ -288,6 +288,82 @@ TEST_CASE("SFX on a group layers with a pixel effect on the same group", "[sfx][
     }
 }
 
+TEST_CASE("SFX Shape plays the value curve over each head's turn", "[sfx][effect][shape]") {
+    // A ramp from the low level to the high one.
+    const std::string ramp = "E_VALUECURVE_SFX_Shape=Active=TRUE|Id=ID_VALUECURVE_SFX_Shape|Type=Ramp|Min=0.00|Max=100.00|P1=0.00|P2=100.00|RV=TRUE|";
+    Rendered r = Render(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shape,E_CHOICE_SFX_Lights=Off," + ramp));
+    REQUIRE(r.rendered);
+    // 4 turns of 250 ms; the second head's runs 250..500.
+    CHECK(r.at(4, 1 * kStride) <= 1);
+    CHECK(r.at(6, 1 * kStride) > 20);
+    CHECK(r.at(9, 1 * kStride) > r.at(7, 1 * kStride));
+    CHECK(r.at(9, 1 * kStride) > 180);
+    CHECK(r.at(11, 1 * kStride) <= 1);
+    CHECK(r.at(9, 0 * kStride) <= 1);
+
+    Rendered hold = Render(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shape,E_CHOICE_SFX_Lights=Off,E_CHOICE_SFX_BetweenTurns=Hold Level," + ramp));
+    REQUIRE(hold.rendered);
+    CHECK(hold.at(4, 1 * kStride) <= 1);    // before its first turn
+    CHECK(hold.at(11, 1 * kStride) == 255); // holding the top of the ramp
+    CHECK(hold.at(19, 1 * kStride) == 255);
+
+    Rendered all = Render(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shape,E_CHOICE_SFX_ShapeMode=Together,E_CHOICE_SFX_Lights=Off," + ramp));
+    REQUIRE(all.rendered);
+    for (int k = 0; k < 4; ++k) {
+        INFO("nozzle " << k);
+        CHECK(all.at(10, k * kStride) > 110);
+        CHECK(all.at(10, k * kStride) < 145);
+        CHECK(all.at(18, k * kStride) > 220);
+    }
+}
+
+TEST_CASE("SFX lights follow the jets", "[sfx][effect][lights]") {
+    const std::string twoColours = "C_BUTTON_Palette1=#FF0000,C_BUTTON_Palette2=#0000FF,C_CHECKBOX_Palette1=1,C_CHECKBOX_Palette2=1";
+    // Per Head: red on the first nozzle, blue on the last, dark while a nozzle is off.
+    Rendered chase = Render(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Chase", twoColours));
+    REQUIRE(chase.rendered);
+    CHECK(chase.at(2, 1) > 200);
+    CHECK(chase.at(2, 3) == 0);
+    CHECK(chase.at(17, 3 * kStride + 3) > 200);
+    CHECK(chase.at(17, 3 * kStride + 1) == 0);
+    CHECK(chase.at(17, 1) == 0);
+    CHECK(chase.at(17, 3) == 0);
+
+    // Follow Level: the first colour at a low jet, the last at the top.
+    Rendered low = Render(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Lights=Follow Level", twoColours));
+    REQUIRE(low.rendered);
+    CHECK(low.at(10, 1) < 10);
+    CHECK(low.at(10, 3) > 245);
+    Rendered wave = Render(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Finale,E_CHOICE_SFX_Lights=Follow Level", twoColours));
+    REQUIRE(wave.rendered);
+    CHECK(wave.at(1, 1) > wave.at(1, 3)); // still low: mostly the first colour
+
+    // Flash On Hit: full as the shot starts, settled later in it.
+    ShowSpec s = Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shot,E_CHOICE_SFX_TimingTrack=T,E_SLIDER_SFX_ShotMs=600,E_CHOICE_SFX_Lights=Flash On Hit");
+    Show show(s, WithMarks(s, { 200 }));
+    REQUIRE(show.result.rendered);
+    CHECK(show.result.at(3, 1) == 0);
+    CHECK(show.result.at(4, 1) == 255);
+    CHECK(show.result.at(14, 1) > 60);
+    CHECK(show.result.at(14, 1) < 100);
+    CHECK(show.result.at(17, 1) == 0);
+
+    // Colour Timeline: each head runs through the palette over its turn,
+    // and Hold Colour keeps the last colour lit after it.
+    Rendered line = Render(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Chase,E_CHOICE_SFX_Lights=Colour Timeline", twoColours));
+    REQUIRE(line.rendered);
+    CHECK(line.at(1, 1) > line.at(1, 3));
+    CHECK(line.at(3, 3) > line.at(3, 1));
+    CHECK(line.at(10, 1) == 0);
+    CHECK(line.at(10, 3) == 0);
+    const std::string ramp = "E_VALUECURVE_SFX_Shape=Active=TRUE|Id=ID_VALUECURVE_SFX_Shape|Type=Ramp|Min=0.00|Max=100.00|P1=0.00|P2=100.00|RV=TRUE|";
+    Rendered held = Render(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shape,E_CHOICE_SFX_Lights=Colour Timeline,E_CHOICE_SFX_BetweenTurns=Hold Colour," + ramp, twoColours));
+    REQUIRE(held.rendered);
+    CHECK(held.at(10, 0) <= 1);  // the jet has stopped
+    CHECK(held.at(10, 3) > 245); // its last colour stays
+    CHECK(held.at(10, 1) < 10);
+}
+
 TEST_CASE("SFX does nothing on a model without heads", "[sfx][effect]") {
     ShowSpec s;
     s.models = SingleLine("M", 1, 10);

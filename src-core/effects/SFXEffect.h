@@ -32,6 +32,9 @@ public:
     virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) override;
     virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) override;
     virtual bool BackgroundNeedsPalette() const override { return false; }
+    // The bar in the sequencer grid: the first head's level over the effect, in its light colour.
+    virtual int DrawEffectBackground(const Effect* e, int x1, int y1, int x2, int y2,
+                                     xlVertexColorAccumulator& backgrounds, xlColor* colorMask, bool ramps) override;
 
     // One head of the models an effect is on, in pattern order.
     struct Head {

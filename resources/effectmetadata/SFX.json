@@ -15,10 +15,11 @@
         "Shot",
         "Bloom",
         "Dance",
-        "Finale"
+        "Finale",
+        "Shape"
       ],
       "default": "Steady",
-      "description": "What the heads do together. Steady holds every head at Level (or swells between Low Level and Level); Wave rolls crests along the heads; Chase gives each head a turn; Shot fires short bursts, on the timing marks when a track is chosen; Bloom opens from the middle outwards; Dance moves each head on its own; Finale builds everything to full."
+      "description": "What the heads do together. Steady holds every head at Level (or swells between Low Level and Level); Wave rolls crests along the heads; Chase gives each head a turn; Shot fires short bursts, on the timing marks when a track is chosen; Bloom opens from the middle outwards; Dance moves each head on its own; Finale builds everything to full. Shape plays a curve you draw: every head in turn, or all together."
     },
     {
       "id": "SFX_MaxLevel",
@@ -123,13 +124,50 @@
       "description": "Shot: how long each shot lasts. A machine's own minimum and maximum run times still apply."
     },
     {
+      "id": "SFX_Shape",
+      "label": "Shape",
+      "type": "int",
+      "controlType": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "valueCurve": true,
+      "description": "Shape: the level over one head's turn (In Turn) or over one pass (Together), drawn as this setting's value curve. 0 is Low Level and 100 is Level. The curve runs over the turn, not over the effect."
+    },
+    {
+      "id": "SFX_ShapeMode",
+      "label": "Shape Plays",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "In Turn",
+        "Together"
+      ],
+      "default": "In Turn",
+      "description": "Shape: each head plays the curve as its turn of a chase (with Overlap the turns run into each other), or every head plays it together once per cycle."
+    },
+    {
+      "id": "SFX_BetweenTurns",
+      "label": "Between Turns",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Off",
+        "Hold Level",
+        "Hold Colour",
+        "Hold Both"
+      ],
+      "default": "Off",
+      "description": "Shape in turn: what a head does after its turn until its next one. Off and dark, hold the level its turn ended on, hold its light colour, or both."
+    },
+    {
       "id": "SFX_TimingTrack",
       "label": "Timing Track",
       "type": "enum",
       "controlType": "choice",
       "options": [],
       "default": "",
-      "description": "Shot fires on this track's marks and Chase steps on them, in place of Cycles.",
+      "description": "Shot fires on this track's marks, and Chase and Shape in turn step on them, in place of Cycles.",
       "dynamicOptions": "timingTracks",
       "lockable": true
     },
@@ -195,10 +233,11 @@
         "Per Head",
         "Follow Level",
         "Flash On Hit",
+        "Colour Timeline",
         "Off"
       ],
       "default": "Per Head",
-      "description": "What heads with lights show. Per Head spreads the palette across the heads; Follow Level dims each head's colour with its output; Flash On Hit lights only near the top; Off leaves the lights for another layer."
+      "description": "What heads with lights show; they go dark with the jet. Per Head spreads the palette across the heads; Follow Level blends from the first palette colour at a low jet to the last at the top; Flash On Hit jumps to full as each jet starts, then settles; Colour Timeline runs through the palette over each head's turn; Off leaves the lights for another layer."
     },
     {
       "id": "SFX_RandomFire",
@@ -225,7 +264,8 @@
       "when": {
         "property": "SFX_Pattern",
         "oneOf": [
-          "Chase"
+          "Chase",
+          "Shape"
         ]
       },
       "enable": [
@@ -251,7 +291,8 @@
           "Wave",
           "Chase",
           "Shot",
-          "Bloom"
+          "Bloom",
+          "Shape"
         ]
       },
       "enable": [
@@ -264,7 +305,8 @@
         "property": "SFX_Pattern",
         "oneOf": [
           "Shot",
-          "Chase"
+          "Chase",
+          "Shape"
         ]
       },
       "enable": [
@@ -292,6 +334,19 @@
       "enable": [
         "SFX_HeadsFirst",
         "SFX_HeadsLast"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Shape"
+        ]
+      },
+      "enable": [
+        "SFX_Shape",
+        "SFX_ShapeMode",
+        "SFX_BetweenTurns"
       ]
     }
   ]

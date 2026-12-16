@@ -37,10 +37,17 @@ constexpr float kOn = 0.001f;
 // What a pump idles at between jets too close together to stop for.
 constexpr float kIdleLevel = 0.004f;
 
-enum class Lights { PerHead, FollowLevel, FlashOnHit, Off };
+// How long a Flash On Hit takes to settle, and what it settles to.
+constexpr float kFlashMs = 400.0f;
+constexpr float kFlashSettled = 0.3f;
+// Samples of the Shape curve.
+constexpr int kShapeSamples = 201;
+
+enum class Lights { PerHead, FollowLevel, FlashOnHit, Timeline, Off };
 Lights LightsFromName(const std::string& s) {
     if (s == "Follow Level") return Lights::FollowLevel;
     if (s == "Flash On Hit") return Lights::FlashOnHit;
+    if (s == "Colour Timeline") return Lights::Timeline;
     if (s == "Off") return Lights::Off;
     return Lights::PerHead;
 }
@@ -69,6 +76,7 @@ public:
     int count = 0;
     int frameMs = 50;
     Lights lights = Lights::PerHead;
+    bool holdColour = false;
 
     [[nodiscard]] float Level(const HeadPlan& h, double tMs) const {
         if (h.pos < 0 || h.blocked || maxLevel.empty() || tMs < 0) {
@@ -170,6 +178,8 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
         cache->heads.clear();
         cache->frameMs = frameMs;
         cache->lights = LightsFromName(settings.Get("CHOICE_SFX_Lights", "Per Head"));
+        const std::string between = settings.Get("CHOICE_SFX_BetweenTurns", "Off");
+        cache->holdColour = between == "Hold Colour" || between == "Hold Both";
 
         sfx::Params& p = cache->params;
         p = sfx::Params();
@@ -182,6 +192,14 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
         p.shotOrder = sfx::ShotOrderFromName(settings.Get("CHOICE_SFX_ShotOrder", "All"));
         p.shotMs = std::max(frameMs, settings.GetInt("SLIDER_SFX_ShotMs", 300));
         p.durationMs = durationMs;
+        p.holdLevel = between == "Hold Level" || between == "Hold Both";
+        if (p.pattern == sfx::Pattern::Shape) {
+            p.shapeInTurn = settings.Get("CHOICE_SFX_ShapeMode", "In Turn") != "Together";
+            p.shape.resize(kShapeSamples);
+            for (int i = 0; i < kShapeSamples; ++i) {
+                p.shape[i] = std::clamp(GetValueCurveInt("SFX_Shape", 100, settings, (float)i / (float)(kShapeSamples - 1), 0, 100, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()), 0, 100) / 100.0f;
+            }
+        }
         p.seed = (uint32_t)startMs * 2654435761u;
 
         const int frames = std::max(1, durationMs / frameMs);
@@ -304,6 +322,9 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
     if (t < 0) {
         return;
     }
+    const HeadPlan* bar = nullptr;
+    float barLevel = 0.0f;
+    xlColor barColour = xlWHITE;
     for (const auto& h : cache->heads) {
         if (h.pos < 0) {
             continue;
@@ -320,21 +341,57 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
         }
         if (h.info.hasLights && cache->lights != Lights::Off) {
             cmd.lights = true;
-            xlColor c = xlWHITE;
-            if (buffer.GetColorCount() > 0) {
-                buffer.GetMultiColorBlend(cache->count > 1 ? (float)h.pos / (float)(cache->count - 1) : 0.0f, false, c);
+            // The lights follow the water, not the command sent ahead of it,
+            // and go dark with the jet so they never light an empty basin.
+            const size_t f = std::min((size_t)(t / frameMs), cache->maxLevel.size() - 1);
+            const float top = std::max(cache->maxLevel[f], kOn);
+            const float level = cache->Level(h, t);
+            const float part = std::clamp(level / top, 0.0f, 1.0f);
+            const sfx::Turn turn = sfx::TurnAt(cache->params, h.pos, cache->count, t);
+            const bool held = cache->holdColour && !turn.in && turn.had;
+            const bool lit = level > kOn && sfx::InRuns(h.runs, t - h.leadMs);
+            float where = cache->count > 1 ? (float)h.pos / (float)(cache->count - 1) : 0.0f;
+            float bright = lit ? std::sqrt(part) : 0.0f;
+            switch (cache->lights) {
+            case Lights::FollowLevel:
+                // From the first colour at a low jet to the last at the top.
+                where = part;
+                bright = lit ? 1.0f : 0.0f;
+                break;
+            case Lights::FlashOnHit: {
+                float since = kFlashMs;
+                for (const auto& r : h.runs) {
+                    const int hit = r.startMs + h.leadMs;
+                    if (hit <= t) {
+                        since = (float)(t - hit);
+                    }
+                }
+                bright = lit ? std::max(kFlashSettled, 1.0f - since / kFlashMs) : 0.0f;
+                break;
             }
-            float bright = 1.0f;
-            if (cache->lights != Lights::PerHead) {
-                // The lights follow the water, not the command sent ahead of it.
-                const size_t f = std::min((size_t)(t / frameMs), cache->maxLevel.size() - 1);
-                const float top = std::max(cache->maxLevel[f], kOn);
-                bright = std::clamp(cache->Level(h, t) / top, 0.0f, 1.0f);
-                if (cache->lights == Lights::FlashOnHit) {
-                    bright = bright * bright * bright * bright;
+            case Lights::Timeline:
+                where = held ? 1.0f : turn.progress;
+                bright = lit ? 1.0f : 0.0f;
+                break;
+            default:
+                break;
+            }
+            if (held) {
+                bright = 1.0f;
+                if (cache->lights == Lights::FollowLevel) {
+                    where = cache->params.shape.empty() ? 0.0f : cache->params.shape.back();
                 }
             }
+            xlColor c = xlWHITE;
+            if (buffer.GetColorCount() > 0) {
+                buffer.GetMultiColorBlend(where, false, c);
+            }
             cmd.color = xlColor((uint8_t)std::lround(c.red * bright), (uint8_t)std::lround(c.green * bright), (uint8_t)std::lround(c.blue * bright));
+        }
+        if (bar == nullptr) {
+            bar = &h;
+            barLevel = sfx::InRuns(h.runs, t) ? (h.info.variable ? cmd.level : 1.0f) : 0.0f;
+            barColour = cmd.lights && (cmd.color.red | cmd.color.green | cmd.color.blue) != 0 ? cmd.color : h.info.fire ? xlColor(255, 140, 20) : xlColor(80, 160, 255);
         }
         h.model->WriteSfxHead(h.head, cmd, [&](int ch, uint8_t v) {
             if (ch >= 0 && ch < (int)h.pixels.size() && h.pixels[ch] >= 0) {
@@ -342,4 +399,23 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
             }
         });
     }
+    if (bar != nullptr && effect->IsBackgroundDisplayListEnabled() && buffer.perModelIndex == 0) {
+        std::unique_lock<std::recursive_mutex> lock(effect->GetBackgroundDisplayList().lock);
+        const int total = buffer.curEffEndPer - buffer.curEffStartPer + 1;
+        const int at = buffer.curPeriod - buffer.curEffStartPer;
+        if (total > 0 && at >= 0 && at < total) {
+            effect->GetBackgroundDisplayList().resize(total * 6);
+            buffer.SetDisplayListVRect(effect, at * 6, (float)at / (float)total, 1.0f - std::clamp(barLevel, 0.0f, 1.0f),
+                                       (float)(at + 1) / (float)total, 1.0f, barColour, barColour);
+        }
+    }
+}
+
+int SFXEffect::DrawEffectBackground(const Effect* e, int x1, int y1, int x2, int y2,
+                                    xlVertexColorAccumulator& backgrounds, xlColor* colorMask, bool ramps) {
+    if (e->HasBackgroundDisplayList()) {
+        e->GetBackgroundDisplayList().addToAccumulator(x1, y1, x2 - x1, y2 - y1, backgrounds);
+        return e->GetBackgroundDisplayList().iconSize;
+    }
+    return 1;
 }

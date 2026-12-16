@@ -21,7 +21,7 @@
 // Nothing here knows about models or channels.
 namespace sfx {
 
-enum class Pattern { Steady = 0, Wave, Chase, Shot, Bloom, Dance, Finale };
+enum class Pattern { Steady = 0, Wave, Chase, Shot, Bloom, Dance, Finale, Shape };
 enum class Direction { Forward = 0, Reverse, Bounce, FromCenter, FromEdges };
 enum class ShotOrder { All = 0, Alternate, InTurn, Random };
 enum class Nozzles { All = 0, Odd, Even, EveryNth, Range };
@@ -52,6 +52,14 @@ struct Params {
     // Shot and Chase step on these (ms from the effect's start, ascending)
     // when there are any.
     std::vector<int> marks;
+    // Shape: the level (0..1 between the low and high levels) over one pass
+    // or one turn, evenly spaced samples. Empty: a turn rises and falls.
+    std::vector<float> shape;
+    // Shape: every position plays the curve as its turn of a chase;
+    // otherwise all play it together, once per cycle.
+    bool shapeInTurn = true;
+    // After its turn a position holds the level the turn ended on.
+    bool holdLevel = false;
     uint32_t seed = 0;
     // The effect's length.
     int durationMs = 1000;
@@ -60,6 +68,17 @@ struct Params {
 // The level position `pos` of `count` is asked for `tMs` after the effect
 // starts. 0 before the effect starts and from its end.
 [[nodiscard]] float LevelAt(const Params& p, int pos, int count, double tMs);
+
+// Where position `pos` is in its turn of a chase or an in-turn shape; for a
+// shape played together, in the pass.
+struct Turn {
+    // In a turn now, and how far through it (0..1).
+    bool in = false;
+    float progress = 0.0f;
+    // Has had (or is in) a turn.
+    bool had = false;
+};
+[[nodiscard]] Turn TurnAt(const Params& p, int pos, int count, double tMs);
 
 // Which of `count` positions take part, in order.
 [[nodiscard]] std::vector<int> SelectPositions(int count, Nozzles which, int nth, int first, int last);
