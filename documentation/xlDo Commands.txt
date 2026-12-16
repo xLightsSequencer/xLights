@@ -1100,7 +1100,8 @@ in a session limited to some rows)
     portSettings {brightness, gamma, colorOrder, startNulls, endNulls, groupCount, reverse, zigZag}
     sets per-port values (null removes one). The reply lists each changed model's resulting channels
     (overlaps as getModelWiring gives them) and warns about start channels that can't be worked out
-    and, in one line with a few examples, about changed models whose channels overlap others'. A model chained with ">model:n" follows that model when it moves.
+    and, in one line with a few examples, about changed models whose channels overlap others'. A
+    model chained with ">model:n" follows that model when it moves.
 
     getModelSets lists the model sets (models that move together when one is dragged).
     setModelSet {name, members, addMembers, removeMembers, rename, delete} creates (when there is no

@@ -152,64 +152,37 @@ bool TakesPartInOverlaps(Model* m) {
 // Which models' channels overlap which (the Check Sequence rule: groups, a
 // model without channels, an "@model" multi-string single line, and a shadow
 // model and the model it shadows don't count). Each model's range is worked
-// out once and the ranges are swept in channel order, so a layout of many
-// models costs about as much as the overlaps it holds: a model's channel
-// helpers walk all its nodes, and checking every pair with them took seconds
-// on a large show. Without `detail` only the count and the first few
-// overlapping models (in model order) are kept per model.
+// out once: a model's channel helpers walk all its nodes, and checking every
+// pair with them took seconds on a large show. For the whole layout the
+// ranges are swept in channel order, so it costs about as much as the
+// overlaps it holds; a few named models are each checked against the layout
+// instead, as sweeping would still visit every overlapping pair (all of them
+// when new models all start at channel 1). Without `detail` only the count
+// and the first few overlapping models (in model order) are kept per model.
 class ChannelOverlaps {
 public:
     static constexpr size_t kShown = 5;
 
-    ChannelOverlaps(ModelManager& mm, bool detail) : _detail(detail) {
+    // `wanted`: the models asked about. With `whole`, every model in the
+    // layout is, and the whole layout is swept.
+    ChannelOverlaps(ModelManager& mm, bool detail, const std::vector<Model*>& wanted, bool whole) : _detail(detail) {
         for (const auto& [key, m] : mm) {
             if (!TakesPartInOverlaps(m)) continue;
             _index[m] = _entries.size();
             _entries.push_back(EntryOf(key, m));
         }
-        _found.resize(_entries.size());
-        std::vector<size_t> order;
-        order.reserve(_entries.size());
-        for (size_t i = 0; i < _entries.size(); ++i) {
-            if (!Inverted(_entries[i])) order.push_back(i);
-        }
-        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-            return _entries[a].first != _entries[b].first ? _entries[a].first < _entries[b].first : a < b;
-        });
-        // Every range still active when `i` starts holds i's first channel.
-        std::vector<size_t> active;
-        for (size_t i : order) {
-            const long long start = _entries[i].first;
-            active.erase(std::remove_if(active.begin(), active.end(), [&](size_t a) { return _entries[a].last < start; }), active.end());
-            for (size_t a : active) Pair(a, i);
-            active.push_back(i);
-        }
-        // A model whose nodes have no channel yet works out to a range that
-        // ends before it starts; it overlaps only a range covering both ends.
-        for (size_t i = 0; i < _entries.size(); ++i) {
-            if (!Inverted(_entries[i])) continue;
-            for (size_t j = 0; j < _entries.size(); ++j) {
-                if (!Inverted(_entries[j]) && Overlap(_entries[i], _entries[j])) Pair(i, j);
-            }
-        }
-        if (_detail) {
-            for (auto& f : _found) std::sort(f.shown.begin(), f.shown.end());
+        if (whole) Sweep();
+        for (Model* m : wanted) {
+            if (!_swept || _index.find(m) == _index.end()) _scanned.emplace(m, Scan(m));
         }
     }
 
     // How many models overlap `m`, and the ones listed (all of them with
     // detail), as {model, firstChannel, lastChannel}.
-    size_t Count(Model* m) const {
-        auto it = _index.find(m);
-        if (it != _index.end()) return _found[it->second].count;
-        return Outside(m).count;
-    }
+    size_t Count(Model* m) const { return Of(m).count; }
     json List(Model* m) const {
-        auto it = _index.find(m);
-        const Found outside = it != _index.end() ? Found() : Outside(m);
-        const Found& f = it != _index.end() ? _found[it->second] : outside;
         json out = json::array();
-        for (size_t i : f.shown) {
+        for (size_t i : Of(m).shown) {
             const Entry& e = _entries[i];
             out.push_back({ { "model", *e.key }, { "firstChannel", e.first }, { "lastChannel", e.last } });
         }
@@ -243,6 +216,47 @@ private:
         return true;
     }
 
+    const Found& Of(Model* m) const {
+        static const Found none;
+        if (auto it = _scanned.find(m); it != _scanned.end()) return it->second;
+        if (_swept) {
+            if (auto it = _index.find(m); it != _index.end()) return _found[it->second];
+        }
+        return none;
+    }
+
+    void Sweep() {
+        _swept = true;
+        _found.resize(_entries.size());
+        std::vector<size_t> order;
+        order.reserve(_entries.size());
+        for (size_t i = 0; i < _entries.size(); ++i) {
+            if (!Inverted(_entries[i])) order.push_back(i);
+        }
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            return _entries[a].first != _entries[b].first ? _entries[a].first < _entries[b].first : a < b;
+        });
+        // Every range still active when `i` starts holds i's first channel.
+        std::vector<size_t> active;
+        for (size_t i : order) {
+            const long long start = _entries[i].first;
+            active.erase(std::remove_if(active.begin(), active.end(), [&](size_t a) { return _entries[a].last < start; }), active.end());
+            for (size_t a : active) Pair(a, i);
+            active.push_back(i);
+        }
+        // A model whose nodes have no channel yet works out to a range that
+        // ends before it starts; it overlaps only a range covering both ends.
+        for (size_t i = 0; i < _entries.size(); ++i) {
+            if (!Inverted(_entries[i])) continue;
+            for (size_t j = 0; j < _entries.size(); ++j) {
+                if (!Inverted(_entries[j]) && Overlap(_entries[i], _entries[j])) Pair(i, j);
+            }
+        }
+        if (_detail) {
+            for (auto& f : _found) std::sort(f.shown.begin(), f.shown.end());
+        }
+    }
+
     void Add(size_t to, size_t other) {
         Found& f = _found[to];
         ++f.count;
@@ -263,15 +277,17 @@ private:
         if (Counts(_entries[b], _entries[a])) Add(b, a);
     }
 
-    // A model the table doesn't hold (a submodel asked for by name).
-    Found Outside(Model* m) const {
+    // One model against every model in the layout, in model order. Also how a
+    // submodel asked for by name is checked: the layout doesn't list it.
+    Found Scan(Model* m) const {
         Found f;
         if (!TakesPartInOverlaps(m)) return f;
+        auto it = _index.find(m);
         static const std::string none;
-        const Entry self = EntryOf(none, m);
+        const Entry self = it != _index.end() ? _entries[it->second] : EntryOf(none, m);
         for (size_t i = 0; i < _entries.size(); ++i) {
             const Entry& e = _entries[i];
-            if (e.model == m || !Counts(self, e) || !Overlap(self, e)) continue;
+            if (e.model == m || !Overlap(self, e) || !Counts(self, e)) continue;
             ++f.count;
             if (_detail || f.shown.size() < kShown) f.shown.push_back(i);
         }
@@ -279,9 +295,11 @@ private:
     }
 
     bool _detail;
+    bool _swept = false;
     std::vector<Entry> _entries; // model order
-    std::vector<Found> _found;
-    std::unordered_map<const Model*, size_t> _index; // this request's models
+    std::vector<Found> _found;   // per entry, once swept
+    std::unordered_map<const Model*, size_t> _index;
+    std::unordered_map<const Model*, Found> _scanned; // wanted models checked one by one
 };
 
 void AddOverlaps(json& j, const ChannelOverlaps& overlaps, Model* m) {
@@ -291,12 +309,6 @@ void AddOverlaps(json& j, const ChannelOverlaps& overlaps, Model* m) {
     j["overlapCount"] = count;
     j["overlapsTruncated"] = list.size() < count;
     j["overlaps"] = std::move(list);
-}
-
-// A wiring problem worth an agent's attention: overlapping channels or a
-// start channel that can't be worked out.
-bool HasProblem(const json& wiring) {
-    return wiring.contains("overlapCount") || !wiring.value("valid", true);
 }
 
 json WiringOf(ISeqAutomationHost& host, Model* m, const ChannelOverlaps& overlaps) {
@@ -369,11 +381,14 @@ SeqAutomationResult CmdGetModelWiring(ISeqAutomationHost& host, const json& args
             if (m != nullptr && m->GetDisplayAs() != DisplayAsType::ModelGroup) wanted.push_back(m);
         }
     }
-    const ChannelOverlaps overlaps(mm, detail);
+    const ChannelOverlaps overlaps(mm, detail, wanted, !names);
     json models = json::array();
     for (Model* m : wanted) {
-        json w = WiringOf(host, m, overlaps);
-        if (!onlyProblems || HasProblem(w)) models.push_back(std::move(w));
+        // A problem: overlapping channels or a start channel that can't be
+        // worked out. Checked first, as the rest of a model's wiring can be
+        // slow to work out (its start channel's chain is walked to the root).
+        if (onlyProblems && overlaps.Count(m) == 0 && m->CouldComputeStartChannel) continue;
+        models.push_back(WiringOf(host, m, overlaps));
     }
     json body;
     body["models"] = models;
@@ -795,7 +810,11 @@ SeqAutomationResult CmdSetModelWiring(ISeqAutomationHost& host, const json& args
     ModelManager& mm = host.Show().AllModels;
     json out = json::array();
     json warnings = r.body.contains("warnings") ? r.body["warnings"] : json::array();
-    const ChannelOverlaps overlaps(mm, false);
+    std::vector<Model*> changed;
+    for (const auto& name : touched) {
+        if (Model* m = mm.GetModel(name); m != nullptr) changed.push_back(m);
+    }
+    const ChannelOverlaps overlaps(mm, false, changed, false);
     auto range = [](const json& j) { return "(" + std::to_string(j["firstChannel"].get<long long>()) + "-" + std::to_string(j["lastChannel"].get<long long>()) + ")"; };
     constexpr size_t kExamples = 3;
     size_t overlapping = 0;

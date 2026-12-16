@@ -615,31 +615,36 @@ TEST_CASE("getModelWiring finds the same overlaps as checking every pair of mode
     odd->GetNode(0)->ActChan = (uint32_t)-1;
     REQUIRE(f.First("M10") > f.Last("M10"));
 
+    // Each listed model's overlaps against a copy of the old per-model check.
+    auto check = [&](const json& w, Model* m, bool detail) {
+        const json old = OldOverlapsOf(mm, m);
+        INFO(w["model"].get<std::string>() << " old " << Names(old) << " new " << Names(w.value("overlaps", json::array())));
+        if (old.empty()) {
+            CHECK_FALSE(w.contains("overlaps"));
+            CHECK_FALSE(w.contains("overlapCount"));
+            CHECK_FALSE(w.contains("overlapsTruncated"));
+            return old;
+        }
+        CHECK(w.value("overlapCount", (size_t)0) == old.size());
+        REQUIRE(w.contains("overlaps"));
+        if (detail) {
+            CHECK(w["overlaps"] == old);
+            CHECK(w.value("overlapsTruncated", true) == false);
+        } else {
+            json first = json::array();
+            for (size_t i = 0; i < std::min<size_t>(5, old.size()); ++i) first.push_back(old[i]);
+            CHECK(w["overlaps"] == first);
+            CHECK(w.value("overlapsTruncated", false) == (old.size() > 5));
+        }
+        return old;
+    };
     auto compare = [&](const json& body, bool detail) {
         size_t models = 0, truncated = 0, total = 0;
         for (const auto& w : body["models"]) {
-            const std::string name = w["model"];
-            const json old = OldOverlapsOf(mm, mm.GetModel(name));
-            INFO(name << " old " << Names(old) << " new " << Names(w.value("overlaps", json::array())));
+            const json old = check(w, mm.GetModel(w["model"].get<std::string>()), detail);
             ++models;
             total += old.size();
-            if (old.empty()) {
-                CHECK_FALSE(w.contains("overlaps"));
-                CHECK_FALSE(w.contains("overlapCount"));
-                continue;
-            }
-            CHECK(w.value("overlapCount", (size_t)0) == old.size());
-            REQUIRE(w.contains("overlaps"));
-            if (detail) {
-                CHECK(w["overlaps"] == old);
-                CHECK(w.value("overlapsTruncated", true) == false);
-            } else {
-                json first = json::array();
-                for (size_t i = 0; i < std::min<size_t>(5, old.size()); ++i) first.push_back(old[i]);
-                CHECK(w["overlaps"] == first);
-                CHECK(w.value("overlapsTruncated", false) == (old.size() > 5));
-                if (old.size() > 5) ++truncated;
-            }
+            if (!detail && old.size() > 5) ++truncated;
         }
         CHECK(models == 85); // every model but the group
         CHECK(total > 200);  // not a vacuous comparison
@@ -647,6 +652,12 @@ TEST_CASE("getModelWiring finds the same overlaps as checking every pair of mode
     };
     compare(f.Run("getModelWiring", { { "overlapsDetail", true }, { "controllers", false } }).body, true);
     compare(f.Run("getModelWiring", { { "controllers", false } }).body, false);
+    // Named models are each checked against the layout instead of swept.
+    const auto listed = f.Run("getModelWiring", { { "controllers", false } });
+    json every = json::array();
+    for (const auto& w : listed.body["models"]) every.push_back(w["model"]);
+    compare(f.Run("getModelWiring", { { "models", every }, { "overlapsDetail", true }, { "controllers", false } }).body, true);
+    compare(f.Run("getModelWiring", { { "models", every }, { "controllers", false } }).body, false);
 
     // The shadow model and its model leave each other out, but still overlap others.
     auto all = f.Run("getModelWiring", { { "overlapsDetail", true } });
@@ -666,11 +677,8 @@ TEST_CASE("getModelWiring finds the same overlaps as checking every pair of mode
             const json& w = r.body["models"][i];
             Model* m = mm.GetModel(asked[i]);
             REQUIRE(m != nullptr);
-            const json old = OldOverlapsOf(mm, m);
-            INFO(w.dump());
-            if (i == 0) CHECK_FALSE(old.empty()); // the submodel shares its model's channels
-            CHECK(w.value("overlapCount", (size_t)0) == old.size());
-            if (detail) CHECK(w.value("overlaps", json::array()) == old);
+            const json old = check(w, m, detail);
+            if (i == 0) CHECK(old.size() > 5); // the submodel shares its model's channels, and the list is capped
         }
     }
 }
