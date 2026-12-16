@@ -12,4 +12,5 @@ set(XL_TEST_CORE_SOURCES
     ${XL_REPO_ROOT}/src-core/lyrics/LRCParser.cpp
     ${XL_REPO_ROOT}/src-core/lyrics/PhonemeDictionary.cpp
     ${XL_REPO_ROOT}/src-core/effects/ShaderSourceTransforms.cpp
+    ${XL_REPO_ROOT}/src-core/render/ExportTimeRange.cpp
 )

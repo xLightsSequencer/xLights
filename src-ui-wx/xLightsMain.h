@@ -583,7 +583,10 @@ public:
     void PopTraceContext();
     void AddTraceMessage(const std::string &msg);
     void ClearTraceMessages();
-    bool ExportVideoPreview(wxString const& path, int desiredWidth = -1, int desiredHeight = -1);
+    // frameCount <= 0 = to the end of the sequence. Given `error`, a failure is
+    // reported there instead of in a message box.
+    bool ExportVideoPreview(wxString const& path, int desiredWidth = -1, int desiredHeight = -1,
+                            int startFrame = 0, int frameCount = -1, std::string* error = nullptr);
 
 	void SetAudioControls();
     // Records the donor sequence into the current sequence's metadata when the
