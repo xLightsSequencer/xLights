@@ -28,7 +28,9 @@ public:
 
     virtual bool CanBeRandom() override { return false; }
     virtual void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) override;
-    virtual FrameParallelism GetFrameParallelism(const SettingsMap& settings) const override { return FrameParallelism::Pure; }
+    // Not Pure, though a frame depends only on its time: the plan for the whole
+    // effect is worked out once and kept, and the engine starts a Pure effect
+    // afresh on every frame it renders in parallel.
     virtual bool CanRenderPartialTimeInterval() const override { return true; }
     virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) override;
     virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) override;
@@ -48,6 +50,8 @@ public:
     // The heads of a model, or of every model in a group (and its groups),
     // in member order.
     [[nodiscard]] static std::vector<Head> GatherHeads(const Model* model);
+    // How many times a render has worked out an effect's plan (diagnostics).
+    [[nodiscard]] static int PlanBuildCount();
 
 private:
     // What every head does over the effect, inside its machine's limits.

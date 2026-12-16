@@ -136,6 +136,16 @@ TEST_CASE("SFX bands follow one part of the spectrum", "[sfx][effect][audio]") {
     CHECK(spectrum.at(30, 0) < 60);
 }
 
+TEST_CASE("SFX Spectrum leaves a head low when its band is nearly silent", "[sfx][effect][audio]") {
+    // Only a high tone: the first nozzle's band holds nothing but a little
+    // spill, which must not be spread over the whole range.
+    const auto sound = Sound([](double t) { return t >= 1.0 ? 3520.0 : 0.0; });
+    AudioShow r(sound, "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Audio=Spectrum,E_SLIDER_SFX_AudioFall=0");
+    CHECK(r.at(30, 3) > 200);
+    CHECK(r.at(30, 0) < 150);
+    CHECK(r.at(10, 3) <= 1);
+}
+
 TEST_CASE("SFX fires shots on the beats it finds", "[sfx][effect][audio]") {
     // 150 ms bursts starting at 250, 750, 1250 and 1750 ms.
     const auto sound = Sound([](double t) { return std::fmod(t + 0.25, 0.5) < 0.15 ? 440.0 : 0.0; });
@@ -155,6 +165,18 @@ TEST_CASE("SFX fires shots on the beats it finds", "[sfx][effect][audio]") {
     AudioShow plain(sound, "E_CHOICE_SFX_Pattern=Shot,E_SLIDER_SFX_ShotMs=100");
     CHECK(plain.at(0, 0) == 255);
     CHECK(plain.at(6, 0) <= 1);
+}
+
+TEST_CASE("SFX spreads the audio between its quiet and loud parts", "[sfx][effect][audio]") {
+    // Never silent: a second at a third of full volume, then a second at full.
+    std::vector<int16_t> sound((size_t)kRate * 2, 0);
+    for (size_t i = 0; i < sound.size(); ++i) {
+        const double t = (double)i / kRate;
+        sound[i] = (int16_t)((t < 1.0 ? 9000.0 : 28000.0) * std::sin(2.0 * 3.14159265358979323846 * 440.0 * t));
+    }
+    AudioShow r(sound, "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Audio=Level,E_SLIDER_SFX_AudioFall=0");
+    CHECK(r.at(10, 0) <= 12);
+    CHECK(r.at(30, 0) == 255);
 }
 
 TEST_CASE("SFX reads the audio ahead by a slow head's delay", "[sfx][effect][audio]") {

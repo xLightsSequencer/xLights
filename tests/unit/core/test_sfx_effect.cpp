@@ -709,6 +709,20 @@ TEST_CASE("SFX runs a pattern across servo props and fountains in one group", "[
     CHECK((r.at(15, 1) << 8 | r.at(15, 2)) > 2500);
 }
 
+TEST_CASE("SFX works out an effect's plan once, not on every frame", "[sfx][effect][plan]") {
+    ShowSpec s;
+    s.models = Fountain(false) + Flame();
+    s.groups = R"(<modelGroup name="G" models="F,L" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "G" };
+    s.durationMs = 20000;
+    s.effects = { Eff("G", 0, "SFX", 0, 20000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Wave") };
+    const int before = SFXEffect::PlanBuildCount();
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    CHECK(r.at(200, 0) > 0);
+    CHECK(SFXEffect::PlanBuildCount() - before <= 2);
+}
+
 TEST_CASE("SFX does nothing on a model without heads", "[sfx][effect]") {
     ShowSpec s;
     s.models = SingleLine("M", 1, 10);

@@ -27,6 +27,9 @@
 #include "render/SequenceElements.h"
 
 #include <algorithm>
+#include <map>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <set>
 
@@ -203,6 +206,14 @@ void SFXEffect::RenameTimingTrack(std::string oldname, std::string newname, Effe
     }
 }
 
+namespace {
+std::atomic<int> planBuilds{ 0 };
+} // namespace
+
+int SFXEffect::PlanBuildCount() {
+    return planBuilds.load();
+}
+
 void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& settings, const Model* model, AudioManager* media, int frameMs, bool forRender) {
     SFXPlan* cache = &out;
     const int startMs = effect->GetStartTimeMS();
@@ -330,22 +341,63 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
             return v;
         };
         if (drive == "Onsets") {
-            // Beats found in the level stand in for a timing track.
+            // Beats stand in for a timing track: where a part of the spectrum
+            // gains energy from one frame to the next. Music that is loud
+            // throughout still has those, where its overall level is flat.
             if (p.marks.empty()) {
-                p.marks = sfx::FindOnsets(band(-1, -1), frameMs, std::clamp(settings.GetInt("SLIDER_SFX_AudioSensitivity", 50), 0, 100) / 100.0f);
+                // Compared in a few broad bands: single notes of the analysis
+                // jitter from frame to frame even in a steady sound.
+                constexpr int kBands = 6;
+                std::vector<float> flux((size_t)frames, 0.0f);
+                std::array<float, kBands> last{};
+                bool any = false;
+                for (int f = 0; f < frames && media != nullptr; ++f) {
+                    const FrameData* fd = media->GetFrameData(first + f, "");
+                    if (fd == nullptr || fd->vu.empty()) {
+                        continue;
+                    }
+                    std::array<float, kBands> now{};
+                    for (int n = kSpanLow; n <= kSpanHigh && n < (int)fd->vu.size(); ++n) {
+                        now[(size_t)((n - kSpanLow) * kBands / (kSpanHigh + 1 - kSpanLow))] += fd->vu[(size_t)n];
+                    }
+                    for (int k = 0; any && k < kBands; ++k) {
+                        flux[(size_t)f] += std::max(0.0f, now[(size_t)k] - last[(size_t)k]);
+                    }
+                    last = now;
+                    any = true;
+                }
+                // A quarter of the largest as well: with only a few beats in
+                // the effect the percentile is the noise between them.
+                const float top = std::max(sfx::Percentile(flux, 0.98f), 0.25f * *std::max_element(flux.begin(), flux.end()));
+                if (top > 1e-4f) {
+                    for (auto& v : flux) {
+                        v = std::min(1.0f, v / top);
+                    }
+                    p.marks = sfx::FindOnsets(flux, frameMs, std::clamp(settings.GetInt("SLIDER_SFX_AudioSensitivity", 50), 0, 100) / 100.0f);
+                }
             }
         } else {
             cache->audioWanted = true;
             if (drive == "Spectrum") {
                 const int n = std::max(1, cache->count);
+                std::vector<std::vector<float>> rows;
+                std::vector<float> all;
                 for (int k = 0; k < n; ++k) {
                     const int lo = kSpanLow + (kSpanHigh + 1 - kSpanLow) * k / n;
                     const int hi = kSpanLow + (kSpanHigh + 1 - kSpanLow) * (k + 1) / n - 1;
-                    cache->audio.push_back(sfx::SmoothLevels(band(lo, std::max(lo, hi)), frameMs, gain, rise, fall));
+                    rows.push_back(band(lo, std::max(lo, hi)));
+                    all.insert(all.end(), rows.back().begin(), rows.back().end());
+                }
+                // Each band over its own range, so the weaker high notes
+                // still move their heads, but a band holding only a trace is
+                // not spread over the whole range.
+                const float floorHi = 0.25f * sfx::Percentile(all, 0.98f);
+                for (const auto& row : rows) {
+                    cache->audio.push_back(sfx::SmoothLevels(sfx::StretchLevels(row, floorHi), frameMs, gain, rise, fall));
                 }
             } else {
                 const std::vector<float> raw = drive == "Low" ? band(0, kLowTop) : drive == "Mid" ? band(kLowTop + 1, kMidTop) : drive == "High" ? band(kMidTop + 1, 127) : band(-1, -1);
-                cache->audio.push_back(sfx::SmoothLevels(raw, frameMs, gain, rise, fall));
+                cache->audio.push_back(sfx::SmoothLevels(sfx::StretchLevels(raw), frameMs, gain, rise, fall));
             }
         }
     }
@@ -502,6 +554,7 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
             rc = new SFXRenderCache();
             buffer.infoCache[id] = rc;
         }
+        ++planBuilds;
         BuildPlan(rc->plan, effect, settings, model, buffer.GetMedia(), frameMs, true);
         // Where each model's channels landed in the buffer, by channel
         // (-1: not in it). A model's nodes come together, each model's after

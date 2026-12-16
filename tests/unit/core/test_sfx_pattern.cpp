@@ -617,3 +617,51 @@ TEST_CASE("SFX finds the beats in an audio level", "[sfx][audio]") {
     CHECK(sfx::FindOnsets(climb, 50, 0.9f).size() == 1);
     CHECK(sfx::FindOnsets({}, 50, 0.5f).empty());
 }
+
+TEST_CASE("SFX audio levels are spread between the quiet and the loud", "[sfx][audio]") {
+    // Music that sits between 0.6 and 0.9 uses the whole range.
+    std::vector<float> raw;
+    for (int i = 0; i < 100; ++i) {
+        raw.push_back(0.6f + 0.3f * (float)(i % 10) / 9.0f);
+    }
+    const auto out = sfx::StretchLevels(raw);
+    CHECK(out[0] == 0.0f);
+    CHECK(out[9] == 1.0f);
+    CHECK(out[5] > 0.3f);
+    CHECK(out[5] < 0.7f);
+    // A floor on the loud level keeps a nearly silent band low.
+    const auto held = sfx::StretchLevels({ 0.0f, 0.0f, 0.0f, 0.0f, 0.02f, 0.04f }, 0.4f);
+    CHECK(held[5] == Catch::Approx(0.1f));
+    // Flat: silence is off, a steady sound is on.
+    CHECK(sfx::StretchLevels({ 0.0f, 0.0f, 0.0f })[1] == 0.0f);
+    CHECK(sfx::StretchLevels({ 0.5f, 0.5f, 0.5f })[1] == 1.0f);
+    CHECK(sfx::StretchLevels({}).empty());
+    // One short sound in a long silence still counts.
+    std::vector<float> sparse(200, 0.0f);
+    sparse[50] = 0.8f;
+    CHECK(sfx::StretchLevels(sparse)[50] == 1.0f);
+    CHECK(sfx::StretchLevels(sparse)[51] == 0.0f);
+
+    CHECK(sfx::Percentile({ 3.0f, 1.0f, 2.0f, 5.0f, 4.0f }, 0.5f) == 3.0f);
+    CHECK(sfx::Percentile({ 3.0f, 1.0f, 2.0f }, 1.0f) == 3.0f);
+    CHECK(sfx::Percentile({}, 0.5f) == 0.0f);
+}
+
+TEST_CASE("SFX onsets pick the peaks out of busy audio", "[sfx][audio]") {
+    // A note every 100 ms, with a louder one every 500 ms.
+    std::vector<float> level(200, 0.0f);
+    for (int f = 0; f < 200; f += 4) {
+        level[(size_t)f] = f % 20 == 0 ? 1.0f : 0.5f;
+    }
+    // At the default the notes between are closer than the gap allows.
+    const auto beats = sfx::FindOnsets(level, 25, 0.5f);
+    REQUIRE(beats.size() >= 9);
+    for (size_t i = 1; i < beats.size(); ++i) {
+        CHECK(beats[i] - beats[i - 1] >= 250);
+    }
+    CHECK(beats[0] == 0);
+    // Full sensitivity follows every note.
+    CHECK(sfx::FindOnsets(level, 25, 1.0f).size() == 50);
+    // The top of a two-frame rise is the onset, not its first frame.
+    CHECK(sfx::FindOnsets({ 0.0f, 0.0f, 0.4f, 1.0f, 0.2f, 0.0f, 0.0f }, 25, 0.5f) == std::vector<int>{ 75 });
+}

@@ -109,9 +109,17 @@ struct AimAtResult {
 // then following it up over about `riseMs` and down over about `fallMs`
 // (0: at once), because a pump cannot jump the way a level meter does.
 [[nodiscard]] std::vector<float> SmoothLevels(const std::vector<float>& raw, int frameMs, float gain, int riseMs, int fallMs);
+// The value a share `q` (0..1) of `v` is at or below; 0 for none.
+[[nodiscard]] float Percentile(std::vector<float> v, float q);
+// Spreads a per-frame audio level over 0..1: its quiet level (the 20th
+// percentile) becomes 0 and its loud level (the 98th, or half the peak or
+// `floorHi` if those are higher) becomes 1. Music sits near the top of the raw scale, and heads
+// driven by that barely move.
+[[nodiscard]] std::vector<float> StretchLevels(const std::vector<float>& raw, float floorHi = 0.0f);
 // Where a per-frame audio level jumps (beats, transients), ms from the first
-// frame, ascending and at least 100 ms apart. `sensitivity` 0..1: higher
-// finds smaller jumps.
+// frame, ascending. Only the peak of a jump counts. `sensitivity` 0..1:
+// higher finds smaller jumps and lets them come closer together (400 ms apart
+// at 0, 100 ms at 1).
 [[nodiscard]] std::vector<int> FindOnsets(const std::vector<float>& level, int frameMs, float sensitivity);
 
 // Which of `count` positions take part, in order.

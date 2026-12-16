@@ -341,12 +341,43 @@ std::vector<float> SmoothLevels(const std::vector<float>& raw, int frameMs, floa
     return out;
 }
 
+float Percentile(std::vector<float> v, float q) {
+    if (v.empty()) {
+        return 0.0f;
+    }
+    const size_t at = std::min(v.size() - 1, (size_t)(std::clamp(q, 0.0f, 1.0f) * (float)(v.size() - 1) + 0.5f));
+    std::nth_element(v.begin(), v.begin() + (std::ptrdiff_t)at, v.end());
+    return v[at];
+}
+
+std::vector<float> StretchLevels(const std::vector<float>& raw, float floorHi) {
+    std::vector<float> out(raw.size(), 0.0f);
+    const float lo = Percentile(raw, 0.2f);
+    // Half the peak as well, or a few short sounds in a long silence (under
+    // 2% of the frames) would leave nothing to measure against.
+    const float peak = raw.empty() ? 0.0f : *std::max_element(raw.begin(), raw.end());
+    const float hi = std::max({ Percentile(raw, 0.98f), 0.5f * peak, floorHi });
+    if (hi - lo < 1e-4f) {
+        // Flat: silence stays off, a steady sound stays on.
+        std::fill(out.begin(), out.end(), hi > 0.01f ? 1.0f : 0.0f);
+        return out;
+    }
+    for (size_t i = 0; i < raw.size(); ++i) {
+        out[i] = std::clamp((raw[i] - lo) / (hi - lo), 0.0f, 1.0f);
+    }
+    return out;
+}
+
 std::vector<int> FindOnsets(const std::vector<float>& level, int frameMs, float sensitivity) {
     std::vector<int> out;
     // A jump over the average of the last few frames.
     constexpr int kBack = 4;
     const float need = 0.5f - 0.48f * std::clamp(sensitivity, 0.0f, 1.0f);
-    const int apart = std::max(1, (100 + frameMs - 1) / std::max(1, frameMs));
+    // Busy music has a note every few frames; the beats are the peaks among
+    // them, and a machine can't follow every note anyway.
+    const int apartMs = 400 - (int)(300.0f * std::clamp(sensitivity, 0.0f, 1.0f));
+    const int apart = std::max(1, (apartMs + frameMs - 1) / std::max(1, frameMs));
+    constexpr int kAhead = 2;
     int last = -apart;
     for (int f = 0; f < (int)level.size(); ++f) {
         float before = 0.0f;
@@ -355,7 +386,10 @@ std::vector<int> FindOnsets(const std::vector<float>& level, int frameMs, float 
             before += level[(size_t)b];
         }
         before = n > 0 ? before / (float)n : 0.0f;
-        const bool rising = f == 0 || level[(size_t)f] > level[(size_t)f - 1];
+        bool rising = f == 0 || level[(size_t)f] > level[(size_t)f - 1];
+        for (int a = f + 1; rising && a <= f + kAhead && a < (int)level.size(); ++a) {
+            rising = level[(size_t)a] <= level[(size_t)f];
+        }
         if (rising && level[(size_t)f] - before > need && f - last >= apart) {
             out.push_back(f * frameMs);
             last = f;

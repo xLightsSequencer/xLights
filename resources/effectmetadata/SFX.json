@@ -195,7 +195,7 @@
         "Onsets"
       ],
       "default": "Off",
-      "description": "Lets the sequence's audio drive the pattern. Level scales every head by the loudness; Low, Mid and High by the loudness of that part of the spectrum only (Low follows a kick drum and ignores vocals); Spectrum gives each head its own band, lows at the first head; Onsets fires Shot, Chase, Leapfrog and Shape on the beats it finds when no timing track is chosen. The audio is read ahead by each head's delay, so the output peaks on the sound."
+      "description": "Lets the sequence's audio drive the pattern. Level scales every head by the loudness; Low, Mid and High by the loudness of that part of the spectrum only (Low follows a kick drum and ignores vocals); Spectrum gives each head its own band, lows at the first head; Onsets fires Shot, Chase, Leapfrog and Shape on the beats it finds when no timing track is chosen. The level is spread between the quiet and loud parts of the effect's stretch of the song. The audio is read ahead by each head's delay, so the output peaks on the sound."
     },
     {
       "id": "SFX_AudioGain",
