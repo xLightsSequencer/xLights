@@ -528,9 +528,16 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             auto oldRenderMode = _renderMode;
             if (!prompt) _renderMode = true;
             _promptBatchRenderIssues = prompt; // off by default
-            OpenSequence(seq, nullptr);
+            std::string why;
+            const bool opened = OpenSequence(seq, nullptr, "", false, &why);
+            if (!opened) {
+                CloseHalfOpenedSequence();
+            }
             _promptBatchRenderIssues = oldPrompt;
             _renderMode = oldRenderMode;
+            if (!opened || CurrentSeqXmlFile == nullptr) {
+                return sendResponse("Sequence not opened: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
+            }
             nlohmann::json j;
             j["seq"] = CurrentSeqXmlFile->GetName();
             j["fullseq"] = CurrentSeqXmlFile->GetFullPath();
@@ -548,6 +555,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
 
         auto force = ReadBool(params["force"]);
+        const auto savedChangeCount = mSavedChangeCount;
         if (mSavedChangeCount != _sequenceElements.GetChangeCount()) {
             if (force) {
                 mSavedChangeCount = _sequenceElements.GetChangeCount();
@@ -557,6 +565,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
 
         AskCloseSequence();
+        if (CurrentSeqXmlFile != nullptr) {
+            // A refused close keeps the sequence, so it keeps its unsaved changes too.
+            mSavedChangeCount = savedChangeCount;
+            return sendResponse("Sequence not closed (see the log).", "msg", 503, false);
+        }
         return sendResponse("Sequence closed.", "msg", 200, false);
     } else if (cmd == "newSequence") {
         if (CurrentSeqXmlFile != nullptr && !ReadBool(params["force"])) {
@@ -574,14 +587,38 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (view == "null")
             view = "";
 
-        NewSequence(media, duration, frameMS, view);
+        if (readOnlyMode) {
+            // NewSequence would show a dialog that blocks this request.
+            return sendResponse("Sequences cannot be created in read only mode.", "msg", 503, false);
+        }
+        std::string why;
+        if (!NewSequence(media, duration, frameMS, view, &why) || CurrentSeqXmlFile == nullptr) {
+            return sendResponse("Sequence not created: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
+        }
         EnableSequenceControls(true);
         return sendResponse("Sequence created.", "msg", 200, false);
     } else if (cmd == "batchRender") {
         if (_batchRenderStarted) {
             return sendResponse("A batch render is already running.", "msg", 503, false);
         }
+        // The batch closes the open sequence in render mode, which doesn't ask about
+        // unsaved changes, so refuse to throw them away unless the caller says to.
+        if (CurrentSeqXmlFile != nullptr && !ReadBool(params["force"]) && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+            return sendResponse("The open sequence has unsaved changes. Save or close it first, or pass force=true to discard them.", "msg", 409, false);
+        }
         wxArrayString files;
+
+        auto seqs = params["seqs_0"];
+        int snum = 0;
+        while (seqs != "") {
+            auto seq = FindSequence(seqs);
+            if (seq.empty()) {
+                return sendResponse("Sequence not found '" + seqs + "'", "msg", 503, false);
+            }
+            files.push_back(seq);
+            snum++;
+            seqs = params["seqs_" + std::to_string(snum)];
+        }
 
         auto ld = _lowDefinitionRender;
         auto highdef = params["highdef"];
@@ -591,23 +628,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::batchRender");
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::batchRender");
         }
-
-        auto seqs = params["seqs_0"];
-        int snum = 0;
-        while (seqs != "") {
-            auto seq = FindSequence(seqs);
-            if (seq.empty()) {
-                return sendResponse("Sequence not found '" + seq + "'", "msg", 503, false);
-            }
-            files.push_back(seq);
-            snum++;
-            seqs = params["seqs_" + std::to_string(snum)];
-        }
         auto oldPrompt = _promptBatchRenderIssues;
         _promptBatchRenderIssues = ReadBool(params["promptIssues"]);
 
         _renderMode = true;
         _saveLowDefinitionRender = _lowDefinitionRender;
+        // Cleared here too: a batch that ends before it starts doesn't clear it.
+        _batchRenderOpenFailures.clear();
         OpenRenderAndSaveSequences(files, false);
 
         while (_renderMode) {
@@ -619,6 +646,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             _lowDefinitionRender = ld;
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::batchRender");
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::batchRender");
+        }
+        if (!_batchRenderOpenFailures.empty()) {
+            std::string failed;
+            for (const auto& f : _batchRenderOpenFailures) {
+                failed += (failed.empty() ? "" : "; ") + f;
+            }
+            return sendResponse(wxString::Format("%d of %d sequences not rendered, they could not be opened: %s",
+                                                 (int)_batchRenderOpenFailures.size(), (int)files.size(), failed),
+                                "msg", 503, false);
         }
         return sendResponse("Sequence batch rendered.", "msg", 200, false);
     } else if (cmd == "uploadController") {
@@ -847,11 +883,19 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!prompt) _renderMode = true;
         _checkSequenceMode = true;
 
-        auto file = OpenAndCheckSequence(seq);
+        std::string why;
+        auto file = OpenAndCheckSequence(seq, &why);
 
         _promptBatchRenderIssues = oldPrompt;
         _renderMode = oldRenderMode;
         _checkSequenceMode = oldCheckSequenceMode;
+
+        if (!why.empty()) {
+            return sendResponse("Sequence not checked: " + why, "msg", 503, false);
+        }
+        if (file.empty()) {
+            return sendResponse("Sequence not checked: no results file was written.", "msg", 503, false);
+        }
 
         std::string response = wxString::Format("{\"msg\":\"Sequence checked.\",\"output\":\"%s\"}", JSONSafe(file));
         return sendResponse(response, "", 200, true);
@@ -902,18 +946,18 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         auto controller = _outputManager.GetControllerWithIP(ip);
 
         if (controller == nullptr) {
-            return "{\"res\":504,\"msg\":\"Controller not found.\"}";
+            return sendResponse("Controller not found.", "msg", 503, false);
         }
 
         auto proxy = controller->GetFPPProxy();
 
         if (proxy.empty()) {
-            return "{\"res\":504,\"msg\":\"Controller has no proxy.\"}";
+            return sendResponse("Controller has no proxy.", "msg", 503, false);
         }
 
         ::wxLaunchDefaultBrowser(proxy);
 
-        return "{\"res\":200,\"msg\":\"Proxy opened.\"}";
+        return sendResponse("Proxy opened.", "msg", 200, false);
 
     } else if (cmd == "exportModelsCSV") {
         auto filename = params["filename"];
@@ -923,7 +967,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             filename = f.GetFullPath();
         }
 
-        ExportModels(filename);
+        ObtainAccessToURL(filename, true);
+        std::string error;
+        if (!ExportModels(filename, &error)) {
+            return sendResponse(JSONSafe(error), "msg", 503, false);
+        }
 
         std::string response = wxString::Format("{\"msg\":\"Models Exported.\",\"output\":\"%s\"}", JSONSafe(filename));
         return sendResponse(response, "", 200, true);
@@ -976,10 +1024,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Unknown format.", "msg", 503, false);
         }
 
-        if (DoExportModel(0, 0, model, filename, format, false)) {
+        if (filename.empty() || filename == "null") {
+            return sendResponse("No filename given.", "msg", 503, false);
+        }
+        ObtainAccessToURL(filename, true);
+        std::string error;
+        if (DoExportModel(0, 0, model, filename, format, false, &error)) {
             return sendResponse("Model exported.", "msg", 200, false);
         } else {
-            return sendResponse("Failed to export.", "msg", 503, false);
+            return sendResponse(JSONSafe("Failed to export: " + error), "msg", 503, false);
         }
     } else if (cmd == "exportModelWithRender") {
         if (CurrentSeqXmlFile == nullptr) {
@@ -992,13 +1045,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
         if (AllModels.GetModel(model) == nullptr) {
             return sendResponse("Unknown model.", "msg", 503, false);
-        }
-
-        if (highdef == "true" && _lowDefinitionRender) {
-            // override definition
-            _lowDefinitionRender = false;
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
         }
 
         auto filename = params["filename"];
@@ -1040,21 +1086,29 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Unknown format.", "msg", 503, false);
         }
 
-        if (DoExportModel(0, 0, model, filename, format, true)) {
-            if (ld != _lowDefinitionRender) {
-                _lowDefinitionRender = ld;
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");  // Restore the models back to prior
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
-            }
-            return sendResponse("Model exported.", "msg", 200, false);
-        } else {
-            if (ld != _lowDefinitionRender) {
-                _lowDefinitionRender = ld;
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::exportModelWithRender");
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
-            }
-            return sendResponse("Failed to export.", "msg", 503, false);
+        if (filename.empty() || filename == "null") {
+            return sendResponse("No filename given.", "msg", 503, false);
         }
+        // After every check that can refuse the request, so nothing is left to restore on those.
+        if (highdef == "true" && _lowDefinitionRender) {
+            // override definition
+            _lowDefinitionRender = false;
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
+        }
+
+        ObtainAccessToURL(filename, true);
+        std::string error;
+        bool exported = DoExportModel(0, 0, model, filename, format, true, &error);
+        if (ld != _lowDefinitionRender) {
+            _lowDefinitionRender = ld;
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender"); // Restore the models back to prior
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
+        }
+        if (exported) {
+            return sendResponse("Model exported.", "msg", 200, false);
+        }
+        return sendResponse(JSONSafe("Failed to export: " + error), "msg", 503, false);
     } else if (cmd == "closexLights") {
         auto force = ReadBool(params["force"]);
         if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
@@ -1218,7 +1272,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             std::string response = "{\"msg\":\"Script Was Successful.\"}";
             return sendResponse(response, "", 200, true);
         }
-        return sendResponse("Script Failed", "msg", 503, true);
+        return sendResponse("Script Failed", "msg", 503, false);
     } else if (cmd == "cloneModelEffects") {
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
@@ -1413,7 +1467,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             controller = _outputManager.GetControllerWithIP(ip);
         }
         if (controller == nullptr) {
-            return "{\"res\":504,\"msg\":\"Controller not found.\"}";
+            return sendResponse("Controller not found.", "msg", 503, false);
         }
         UDController cud(controller, &_outputManager, &AllModels, false);
         auto json = cud.ExportAsJSON();
@@ -1797,7 +1851,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
             std::string err;
             if (!ImportSuperStar(wxFileName(filename), modelName, opt, nullptr, err)) {
-                return sendResponse(err.empty() ? std::string("Import failed.") : JSONSafe(err), "msg", 503, false);
+                return sendResponse(err.empty() ? std::string("Import failed.") : err, "msg", 503, false);
             }
             SequenceFile::LoadEffectFiles(GetSequenceElements(), this);
         }
@@ -1960,7 +2014,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         std::string response = wxString::Format("{\"msg\":\"Set Model Property.\",\"worked\":\"%s\"}", JSONSafe(toStr(m != nullptr)));
         return sendResponse(response, "", 200, true);
     } else if (cmd == "getFseqDirectory") {
-        return sendResponse(JSONSafe(GetFseqDirectory()), "folder", 200, false);
+        return sendResponse(GetFseqDirectory(), "folder", 200, false);
     } else if (cmd == "getMedia") {
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
@@ -2215,7 +2269,8 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
     }
 
     wxString accept = request["Accept"];
-    if (paths[0] == "xlDoAutomation") {
+    const bool xlDoRequest = paths[0] == "xlDoAutomation";
+    if (xlDoRequest) {
         paths.clear();
         params.clear();
         accept = MIME_JSON;
@@ -2266,7 +2321,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
 
     bool answered = false;
     try {
-        return ProcessAutomation(paths, paramMap, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
+        bool processed = ProcessAutomation(paths, paramMap, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
             
             HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)responseCode);
             AddAutomationCors(resp, AutomationCorsOrigin(paramMap, paths.empty() ? std::string() : paths[0]));
@@ -2280,8 +2335,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
                         resp.MakeFromText(json, MIME_JSON);
                     }
                 } else {
-                    wxString json = "{\"" + jsonKey + "\":\"" + msg + "\"}";
-                    resp.MakeFromText(json, MIME_JSON);
+                    resp.MakeFromText(AutomationTextMemberJson(jsonKey, msg), MIME_JSON);
                 }
             } else if (isJson) {
                 resp.MakeFromText(msg, MIME_JSON);
@@ -2300,6 +2354,17 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
             }
             return false;
         });
+        // A POST nobody answers leaves the caller waiting out its whole timeout.
+        if (!answered && xlDoRequest && _automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
+            const std::string cmd = paths.empty() ? std::string() : paths[0];
+            const int code = processed ? 500 : 404;
+            HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)code);
+            AddAutomationCors(resp, AutomationCorsOrigin(paramMap, cmd));
+            resp.MakeFromText(BuildAutomationResponseJson(code, "msg", processed ? "'" + cmd + "' finished without a reply." : "Unknown command: '" + cmd + "'.", false), MIME_JSON);
+            connection.SendResponse(resp);
+            return true;
+        }
+        return processed;
     } catch (const std::exception& ex) {
         // A request must never take the app down; a throw escaping this
         // handler would.
@@ -2400,7 +2465,10 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
             
             if (!processed) {
                 auto cmd = val["cmd"].get<std::string>();
-                return wxString::Format("{\"res\":504,\"msg\":\"Unknown command: '%s'.\"}", cmd);
+                return BuildAutomationResponseJson(404, "msg", "Unknown command: '" + cmd + "'.", false);
+            }
+            if (result.empty()) {
+                return BuildAutomationResponseJson(500, "msg", "'" + paths[0] + "' finished without a reply.", false);
             }
             return result;
         }

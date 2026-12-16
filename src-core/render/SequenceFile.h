@@ -210,6 +210,8 @@ public:
     static void LoadEffectFiles(SequenceElements& elements, RenderContext* ctx);
 
     bool IsOpen() const { return is_open; }
+    // Why the last Open() returned nothing; empty after a successful Open().
+    const std::string& GetLoadError() const { return _loadError; }
     bool HasAudioMedia() const { return audio != nullptr; }
     int GetNumModels() const { return models.size(); }
     bool WasConverted() const { return was_converted; }
@@ -250,6 +252,7 @@ private:
     bool supports_model_blending = false;
     int mLastView = 0;
     bool is_open = false;
+    std::string _loadError;
     bool was_converted = false;
     bool sequence_loaded = false;
     DataLayerSet mDataLayers;

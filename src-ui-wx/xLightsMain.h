@@ -65,6 +65,7 @@
 #include <set>
 #include <source_location>
 #include <functional>
+#include <list>
 #include <string>
 #include <vector>
 
@@ -1300,6 +1301,8 @@ public:
     bool _lowDefinitionRender = false;
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
+    std::vector<std::string> _batchRenderOpenFailures; // "file: reason" for each sequence the running batch could not open
+    SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
     bool _batchRenderStopRequested = false;
@@ -1841,13 +1844,17 @@ private:
     void WriteFalconPiModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
                                 SeqDataType *dataBuf, int startAddr, int modelSize,
                                 bool v2 = false); //Falcon Pi sub sequence .eseq
-    void WriteVideoModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
-        SeqDataType *dataBuf, int startAddr, int modelSize, Model* model, bool compressed, bool highQuality = false, bool forceProRes = false,
-        int exportWidth = 0, int exportHeight = 0);
+    // False when the video wasn't written; `canceled` says the user stopped it.
+    bool WriteVideoModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
+        SeqDataType *dataBuf, int startAddr, int modelSize, Model* model, bool compressed, bool highQuality, bool forceProRes,
+        int exportWidth, int exportHeight, bool& canceled);
     void WriteMinleonNECModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
         SeqDataType *dataBuf, int startAddr, int modelSize, Model* model); //.bin file
-    void WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
+    bool WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
         SeqDataType* dataBuf, int startAddr, int modelSize, Model* model, unsigned int frameTime) const;
+    // While set (an automation export), ConversionError stores its first message here instead of showing it.
+    std::string* _conversionErrorSink = nullptr;
+    bool _conversionFailed = false;
 
     // sequence
     void LoadEffectsFile();
@@ -1943,7 +1950,7 @@ protected:
     void SkipStoppedBatchSequence(const wxArrayString& fileNames, bool exitOnDone);
     void FinishBatchRenderDialog(bool stopped);
     void OpenAndCheckSequence(const wxArrayString& origFilenames, bool exitOnDone);
-    std::string OpenAndCheckSequence(const std::string& origFilenames);
+    std::string OpenAndCheckSequence(const std::string& origFilenames, std::string* why = nullptr);
     void AddAllModelsToSequence();
     void ShowPreviewTime(long ElapsedMSec);
     void TimerOutput(int period);
@@ -1956,8 +1963,13 @@ protected:
 
     bool Grid1HasFocus; //cut/copy/paste handled differently with grid vs. other text controls -DJ
 public:
-    std::vector<Perspective> _perspectives;
+    // A list, not a vector: mCurrentPerpective, the perspectives menu and the
+    // Perspectives panel hold pointers to its entries across adds and deletes.
+    std::list<Perspective> _perspectives;
     std::string _currentPerspectiveName;
+    // Points mCurrentPerpective at the entry named _currentPerspectiveName (or
+    // null) after _perspectives is rebuilt or an entry is removed.
+    void RepointCurrentPerspective();
     wxString _defaultSequencerPerspective;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 
@@ -1965,7 +1977,12 @@ public:
     EffectPresetManager& GetEffectPresetManager() { return _effectPresetManager; }
     // skipFseqData: caller is about to re-render every frame, so don't pay to read
     // the existing fseq. Ignored for canvas-mode sequences, which augment it.
-    void OpenSequence(const wxString &passed_filename, ConvertLogDialog* plog, const wxString &realPath = "", bool skipFseqData = false);
+    // Returns false, with the reason in `why`, unless the requested sequence is now
+    // open with its XML loaded (FSEQ data alone counts only when an .fseq was asked for).
+    bool OpenSequence(const wxString &passed_filename, ConvertLogDialog* plog, const wxString &realPath = "", bool skipFseqData = false, std::string* why = nullptr);
+    // After a failed open: closes what it left behind (a sequence whose XML did not
+    // load), discarding it, so nothing can later save it over the file.
+    void CloseHalfOpenedSequence();
     void OpenSequence(const wxString& passed_filename) {
      OpenSequence(passed_filename, nullptr);
     }
@@ -2004,7 +2021,7 @@ public:
     // Runs fn now if nothing holds a SequenceBusyScope, otherwise once the last one is released.
     void RunWhenSequenceNotBusy(std::function<void()> fn);
 
-    void NewSequence(const std::string& media = "", uint32_t durationMS = 0, uint32_t frameMS = 0, const std::string& defView = "");
+    bool NewSequence(const std::string& media = "", uint32_t durationMS = 0, uint32_t frameMS = 0, const std::string& defView = "", std::string* why = nullptr);
     bool SaveAsSequence();
     bool SaveAsSequence(const std::string& filename);
     bool IsSequenceInShowDir(const wxString& filename) const;
@@ -2278,7 +2295,9 @@ private:
     void SequenceReplaySection(wxCommandEvent& event);
     void TogglePlay(wxCommandEvent& event);
     void ExportModel(wxCommandEvent& event);
-    bool DoExportModel(unsigned int startFrame, unsigned int endFrame, const std::string& model, const std::string& fn, const std::string& fmt, bool doRender);
+    // Given `error`, a failure is reported there instead of in a message box.
+    bool DoExportModel(unsigned int startFrame, unsigned int endFrame, const std::string& model, const std::string& fn, const std::string& fmt, bool doRender,
+                       std::string* error = nullptr);
     void ShowDisplayElements(wxCommandEvent& event);
     void ShowHidePreviewWindow(wxCommandEvent& event);
     void ShowHideAllPreviewWindows(wxCommandEvent& event);
@@ -2304,8 +2323,9 @@ private:
     static void SplitPerspectiveSettings(const wxString& combined, wxString& sequencer, wxString& layout);
     void RestoreLayoutPerspective();
     void CheckForValidModels() override;
-    void ExportModels(wxString const& filename);
-    void ExportEffects(wxString const& filename);
+    // Given `error`, a failure is reported there instead of in a message box.
+    bool ExportModels(wxString const& filename, std::string* error = nullptr);
+    void ExportEffects(wxString const& filename, std::string* error = nullptr);
     int ExportElement(wxFile& f, Element* e, std::map<std::string, int>& effectfrequency, std::map<std::string, int>& effectTotalTime, std::list<std::string>& allfiles);
     int ExportNodes(wxFile& f, StrandElement* e, NodeLayer* nl, int n, std::map<std::string, int>& effectfrequency, std::map<std::string, int>& effectTotalTime, std::list<std::string>& allfiles);
     std::map<int, std::vector<float>> LoadPolyphonicTranscription(AudioManager* audio, int intervalMS);
@@ -2314,7 +2334,8 @@ private:
     std::map<int, std::vector<float>> LoadMusicXMLFile(std::string file, int intervalMS, int speedAdjust, int startAdjustMS, std::string track);
     void CreateNotes(EffectLayer* el, std::map<int, std::vector<float>>& notes, int interval, int frames);
     std::string CreateNotesLabel(const std::vector<float>& notes) const;
-    std::string CheckSequence(bool displayInEditor, bool writeToFile);
+    // With `why`, a failure is reported there instead of in a message box.
+    std::string CheckSequence(bool displayInEditor, bool writeToFile, std::string* why = nullptr);
     void ValidateEffectAssets();
     bool CleanupRGBEffectsFileLocations();
     bool CleanupSequenceFileLocations();

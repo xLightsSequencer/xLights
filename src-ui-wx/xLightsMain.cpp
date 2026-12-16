@@ -3901,7 +3901,8 @@ void xLightsFrame::ShowSequenceSettings()
     // checks GetMaxSize() and won't exceed it, even on Wayland where post-Fit
     // SetSize() calls may be ignored until the window is first mapped.
     {
-        wxRect usable = wxDisplay(wxDisplay::GetFromWindow(this)).GetClientArea();
+        // wxDisplay(window) falls back to the primary display when the frame is on none
+        wxRect usable = wxDisplay(this).GetClientArea();
         // Reserve ~40px each side for window decorations / compositor shadows.
         dialog.SetMaxSize(wxSize(usable.GetWidth() - 40, usable.GetHeight() - 40));
     }
@@ -5135,14 +5136,15 @@ std::string xLightsFrame::PackageDebugFiles(bool showDialog)
 
     // export the models to an easy to read file
     wxString filename = wxFileName::CreateTempFileName("Models") + ".xlsx";
-    ExportModels(filename);
+    std::string exportError; // automation (no dialogs): the package goes without it
+    ExportModels(filename, showDialog ? nullptr : &exportError);
     wxFileName fn(filename);
     report.AddFile(fn.GetFullPath(), "All Models");
 
     // export the effects to an easy to read file
     if (CurrentSeqXmlFile != nullptr) {
         wxString filenamee = wxFileName::CreateTempFileName("Effects") + ".csv";
-        ExportEffects(filenamee);
+        ExportEffects(filenamee, showDialog ? nullptr : &exportError);
         wxFileName fne(filenamee);
         report.AddFile(fne.GetFullPath(), "All Effects");
         wxRemoveFile(filenamee);
@@ -5201,8 +5203,9 @@ void xLightsFrame::AddDebugFilesToReport(wxDebugReport& report)
     // Attached in its own right rather than relied on from the log: the log
     // rotates, and once it has, nothing in the report says what machine it came
     // from.
-    const std::string machineConfig = GetMachineConfigSummary();
+    std::string machineConfig = GetMachineConfigSummary();
     if (!machineConfig.empty()) {
+        machineConfig += "State at this report:\n" + DescribeProcessState();
         report.AddText("machine_config.txt", wxString::FromUTF8(machineConfig),
                        "Machine configuration");
     }
@@ -5758,7 +5761,7 @@ private:
 
 } // namespace
 
-std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
+std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile, std::string* why)
 {
 
     // make sure everything is up to date
@@ -5781,7 +5784,12 @@ std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
     if (writeToFile || displayInEditor) {
         f.Open(filename, wxFile::write);
         if (!f.IsOpened()) {
-            DisplayError("Unable to create results file for Check Sequence. Aborted.", this);
+            if (why != nullptr) {
+                *why = "Unable to create the Check Sequence results file " + filename.ToStdString() + ".";
+                spdlog::error("CheckSequence: {}", *why);
+            } else {
+                DisplayError("Unable to create results file for Check Sequence. Aborted.", this);
+            }
             return "";
         }
     }

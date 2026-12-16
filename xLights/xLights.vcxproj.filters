@@ -2870,6 +2870,9 @@
     <ClInclude Include="..\src-core\render\AutomationHttp.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationReply.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\AutomationService.h">
       <Filter>render</Filter>
     </ClInclude>

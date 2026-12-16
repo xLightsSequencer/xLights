@@ -109,7 +109,10 @@ public:
     SequenceData();
     virtual ~SequenceData();
     
+    // Leaves the object empty (no frames, no channels) when the memory cannot be had.
     void init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4 = true);
+    // 0 = no limit. Caps every block init() gets, to reach its allocation-failure path.
+    static void SetBlockSizeLimitForTesting(size_t limit);
     unsigned int TotalTime() const { return _numFrames * _frameTime; }
     bool OK(unsigned int frame, unsigned int channel) const { return frame < _numFrames && channel < _numChannels; }
     
