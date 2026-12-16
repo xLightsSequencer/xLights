@@ -395,7 +395,16 @@ struct EffectPropertyView: View {
     private var choiceView: some View {
         let options = choiceOptions
         let binding = Binding<String>(
-            get: { rawValue.isEmpty ? defaultValueString : rawValue },
+            get: {
+                let v = rawValue.isEmpty ? defaultValueString : rawValue
+                // Faces "Default" renders as the first face definition and
+                // isn't listed when the model has faces — show that face.
+                if property.id == "Faces_FaceDefinition" && v == "Default",
+                   let first = options.first, !options.contains(v) {
+                    return first
+                }
+                return v
+            },
             set: { writeValue($0) }
         )
         return VStack(alignment: .leading, spacing: 2) {

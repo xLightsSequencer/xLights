@@ -164,6 +164,13 @@ void FacesPanel::ValidateWindow() {
 
 void FacesPanel::SetDefaultParameters() {
     JsonEffectPanel::SetDefaultParameters();
+    // The metadata default "Default" is not listed when the model has faces;
+    // fall back to the first face rather than keeping the previous selection.
+    auto* faceChoice = dynamic_cast<wxChoice*>(
+        wxWindow::FindWindowByName("ID_CHOICE_Faces_FaceDefinition", this));
+    if (faceChoice != nullptr && faceChoice->GetCount() > 0 && faceChoice->FindString("Default") == wxNOT_FOUND) {
+        faceChoice->SetSelection(0);
+    }
     if (_radioPhoneme) _radioPhoneme->SetValue(true);
     if (_radioTiming) _radioTiming->SetValue(false);
     if (_phonemeChoice) _phonemeChoice->SetStringSelection("AI");
@@ -219,12 +226,13 @@ void FacesPanel::SetPanelStatus(Model* cls) {
     // dynamicOptions:"timingTracks" — Faces has none of those.
     JsonEffectPanel::SetPanelStatus(cls);
 
-    // Append the "Default" (and optional "Rendered") special entries to the
-    // face-definition choice, matching legacy panel behavior.
+    // "Default" means "the first face definition", so it is only offered when
+    // there are none; otherwise a new effect gets the first real face.
     auto* faceChoice = dynamic_cast<wxChoice*>(
         wxWindow::FindWindowByName("ID_CHOICE_Faces_FaceDefinition", this));
     if (faceChoice != nullptr) {
         wxString selection = faceChoice->GetStringSelection();
+        bool hasFaces = faceChoice->GetCount() > 0;
 
         // Submodel falls back to its parent model (matches old behavior).
         Model* m = cls;
@@ -255,7 +263,7 @@ void FacesPanel::SetPanelStatus(Model* cls) {
             if (s == "Default") hasDefault = true;
             if (s == "Rendered") hasRendered = true;
         }
-        if (!hasDefault) faceChoice->Append("Default");
+        if (!hasFaces && !hasDefault) faceChoice->Append("Default");
         if (addRender && !hasRendered) faceChoice->Append("Rendered");
 
         if (!selection.empty() && faceChoice->SetStringSelection(selection)) {
