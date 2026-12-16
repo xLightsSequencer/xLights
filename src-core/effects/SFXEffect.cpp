@@ -326,6 +326,7 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
     float barLevel = 0.0f;
     float allLevel = 0.0f;
     xlColor barColour = xlWHITE;
+    xlColor allColour = xlWHITE;
     for (const auto& h : cache->heads) {
         if (h.pos < 0) {
             continue;
@@ -392,11 +393,16 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
         // The bar shows the output as it arrives, the head's delay after
         // the command, so it lines up with the marks the user is hitting.
         const float shown = sfx::InRuns(h.runs, t - h.leadMs) ? (h.info.variable ? std::max(kOn, cache->Level(h, t)) : 1.0f) : 0.0f;
-        allLevel = std::max(allLevel, shown);
+        const xlColor colour = cmd.lights && (cmd.color.red | cmd.color.green | cmd.color.blue) != 0 ? cmd.color : h.info.fire ? xlColor(255, 140, 20) : xlColor(80, 160, 255);
+        if (bar == nullptr || shown > allLevel) {
+            // The dim part takes the colour of the head that is highest.
+            allLevel = std::max(allLevel, shown);
+            allColour = colour;
+        }
         if (bar == nullptr) {
             bar = &h;
             barLevel = shown;
-            barColour = cmd.lights && (cmd.color.red | cmd.color.green | cmd.color.blue) != 0 ? cmd.color : h.info.fire ? xlColor(255, 140, 20) : xlColor(80, 160, 255);
+            barColour = colour;
         }
         h.model->WriteSfxHead(h.head, cmd, [&](int ch, uint8_t v) {
             if (ch >= 0 && ch < (int)h.pixels.size() && h.pixels[ch] >= 0) {
@@ -413,7 +419,7 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
             effect->GetBackgroundDisplayList().resize(total * 12);
             const float x1 = (float)at / (float)total;
             const float x2 = (float)(at + 1) / (float)total;
-            const xlColor dim(barColour.red / 3, barColour.green / 3, barColour.blue / 3);
+            const xlColor dim(allColour.red / 3, allColour.green / 3, allColour.blue / 3);
             buffer.SetDisplayListVRect(effect, at * 12, x1, 1.0f - std::clamp(allLevel, 0.0f, 1.0f), x2, 1.0f, dim, dim);
             buffer.SetDisplayListVRect(effect, at * 12 + 6, x1, 1.0f - std::clamp(barLevel, 0.0f, 1.0f), x2, 1.0f, barColour, barColour);
         }
