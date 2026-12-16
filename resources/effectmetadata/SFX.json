@@ -306,6 +306,24 @@
       "description": "What heads with lights show; they go dark with the jet. Per Head spreads the palette across the heads; Follow Level blends from the first palette colour at a low jet to the last at the top; Flash On Hit jumps to full as each jet starts, then settles; Colour Timeline runs through the palette over each head's turn; Off leaves the lights for another layer."
     },
     {
+      "id": "SFX_Strobe",
+      "label": "Strobe Rate",
+      "type": "int",
+      "controlType": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 30,
+      "description": "Flashes a second for heads with a strobe (a light bar's strobe or shutter channel), while they are on. 0 leaves the strobe open. Rapid flashing can trigger seizures in people with photosensitive epilepsy: 3 a second or fewer is the usual advice for an audience."
+    },
+    {
+      "id": "SFX_StrobeFollows",
+      "label": "Strobe Follows Level",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": false,
+      "description": "The flashes speed up with the level, reaching the Strobe Rate at full."
+    },
+    {
       "id": "SFX_Aim",
       "label": "Aim",
       "type": "enum",

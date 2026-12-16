@@ -185,6 +185,10 @@ public:
     void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
                               std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
     [[nodiscard]] int GetGroupHeadCount() const override { return GetNumCells(); }
+    // SFX effect: each cell is a head, its level the cell's brightness.
+    [[nodiscard]] int GetSfxHeadCount() const override { return GetNumCells(); }
+    [[nodiscard]] SfxHeadInfo GetSfxHeadInfo(int head) const override;
+    void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const override;
     [[nodiscard]] const std::string& GetDmxEffectBufferStyle() const override { return DMX_CHANNELS_BUFFER_STYLE; }
 
     virtual void DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,

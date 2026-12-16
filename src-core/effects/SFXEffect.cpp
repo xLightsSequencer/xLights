@@ -121,6 +121,9 @@ struct SFXPlan {
     // Heads that fire sitting out a random pattern.
     int blocked = 0;
     sfx::AimParams aim;
+    // Flashes a second for heads with a strobe; 0: open.
+    float strobeHz = 0.0f;
+    bool strobeFollows = false;
 
     [[nodiscard]] float Level(const HeadPlan& h, double tMs) const {
         if (h.pos < 0 || h.blocked || maxLevel.empty() || tMs < 0) {
@@ -224,6 +227,8 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
     cache->lights = LightsFromName(settings.Get("CHOICE_SFX_Lights", "Per Head"));
     const std::string between = settings.Get("CHOICE_SFX_BetweenTurns", "Off");
     cache->holdColour = between == "Hold Colour" || between == "Hold Both";
+    cache->strobeHz = (float)std::clamp(settings.GetInt("SLIDER_SFX_Strobe", 0), 0, 30);
+    cache->strobeFollows = settings.GetBool("CHECKBOX_SFX_StrobeFollows", false);
     cache->aim.aim = sfx::AimFromName(settings.Get("CHOICE_SFX_Aim", "Fixed"));
     cache->aim.cycles = std::max(0.1f, settings.GetFloat("TEXTCTRL_SFX_AimCycles", 1.0f));
     cache->aim.range = std::clamp(settings.GetInt("SLIDER_SFX_AimRange", 50), 0, 100) / 100.0f;
@@ -662,6 +667,10 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
             default:
                 break;
             }
+            if (h.info.lightOutput) {
+                // The model dims the colour to the level itself.
+                bright = 1.0f;
+            }
             if (held) {
                 bright = 1.0f;
                 if (cache->lights == Lights::FollowLevel) {
@@ -673,6 +682,10 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
                 buffer.GetMultiColorBlend(where, false, c);
             }
             cmd.color = xlColor((uint8_t)std::lround(c.red * bright), (uint8_t)std::lround(c.green * bright), (uint8_t)std::lround(c.blue * bright));
+        }
+        if (h.info.hasStrobe && cache->strobeHz > 0.0f && cmd.level > 0.0f) {
+            // Following the level, the flashes speed up as it rises.
+            cmd.strobeHz = cache->strobeFollows ? std::max(1.0f, cache->strobeHz * cmd.level) : cache->strobeHz;
         }
         if (h.info.hasPan || h.info.hasTilt) {
             const sfx::AimAtResult aim = sfx::AimAt(cache->aim, h.pos, cache->count, t, h.info.hasPan, h.info.hasTilt);

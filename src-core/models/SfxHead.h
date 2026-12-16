@@ -38,6 +38,11 @@ struct SfxHeadInfo {
     // A valve that switches the output while the level holds (a fountain's).
     bool hasValve = false;
     bool hasLights = false;
+    // The light is the output (a light bar's cell): the colour comes at full
+    // brightness and the model dims it to the level.
+    bool lightOutput = false;
+    // A strobe that takes a rate.
+    bool hasStrobe = false;
     bool hasPan = false;
     bool hasTilt = false;
     // From a command to the output being there (pump rise, ignition), ms.
@@ -78,6 +83,8 @@ struct SfxHeadCommand {
     // 0..1 across the pan / tilt range; 0.5 is the model's fixed aim.
     float pan = 0.5f;
     float tilt = 0.5f;
+    // Flashes a second; 0 leaves the strobe open.
+    float strobeHz = 0.0f;
 };
 
 // Sets 0-based channel `ch` of the model to `value`.
