@@ -267,6 +267,16 @@ void Model::SetStartChannelAndString1(std::string const& startChannel)
     }
 }
 
+// The first version that places each Icicles, Custom and MultiPoint string at its own start channel.
+// Nightlies built before that change already said 2026.22.1 and still packed the strings, so the
+// version was bumped with it: their saves are migrated too.
+static const std::string FIRST_VERSION_PLACING_INDIV_STRINGS = "2026.22.2";
+
+bool Model::SavedBeforeIndivStringsPlaced(const std::string& sourceVersion)
+{
+    return IsVersionOlder(FIRST_VERSION_PLACING_INDIV_STRINGS, sourceVersion);
+}
+
 bool Model::MigratePackedIndivStrings()
 {
     int strings = GetNumStrings();

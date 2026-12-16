@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -895,6 +896,51 @@ TEST_CASE("Moving a Custom or MultiPoint start channel moves the strings that fo
         Model* m = f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"2\" Advanced=\"1\" String1=\"1\" String2=\"5001\" " + MultiPointPoints(6) + "/>");
         m->SetStartChannelAndString1("1001");
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "5001" });
+    }
+}
+
+TEST_CASE("Importing a model saved before the change keeps where its strings were", "[models][indivstart][migrate]") {
+    ShowFixture f;
+    auto import = [&](const std::string& xml) {
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(xml.c_str()));
+        Model* base = f.mm.CreateDefaultModel("Custom", "1");
+        REQUIRE(base != nullptr);
+        bool cancelled = false;
+        std::unique_ptr<Model> m(base->CreateDefaultModelFromSavedModelNode(base, doc.first_child(), f.mm, cancelled));
+        REQUIRE(m != nullptr);
+        CHECK_FALSE(cancelled);
+        return m;
+    };
+    std::vector<uint32_t> want;
+
+    SECTION("an exported model from an older version is packed again") {
+        auto m = import(R"(<iciclemodel name="I" DisplayAs="Icicles" StartChannel="1001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22.1" Advanced="1" String1="1001" String2="31" String3="61"/>)");
+        Run(want, 1000, 30);
+        CHECK(Channels(m.get()) == want);
+        CHECK(IndivStarts(m.get()) == std::vector<std::string>{ "1001", "1031", "1061" });
+    }
+
+    SECTION("an exported model from this version keeps its strings") {
+        auto m = import(R"(<iciclemodel name="I" DisplayAs="Icicles" StartChannel="1001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22.2" Advanced="1" String1="1001" String2="31" String3="61"/>)");
+        Run(want, 1000, 10);
+        Run(want, 30, 10);
+        Run(want, 60, 10);
+        CHECK(Channels(m.get()) == want);
+        CHECK(IndivStarts(m.get()) == std::vector<std::string>{ "1001", "31", "61" });
+    }
+
+    SECTION("a shadow model it brings is packed again too") {
+        auto m = import(R"(<custommodel name="Face" CustomWidth="2" CustomHeight="1" CustomModel="1,2" SourceVersion="2026.22">
+            <shadowmodels>
+              <model name="Spot" DisplayAs="MultiPoint" StartChannel="1" MultiStrings="2" NumPoints="6" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0" SourceVersion="2026.22" Advanced="1" String1="1" String2="4"/>
+            </shadowmodels>
+          </custommodel>)");
+        Model* spot = f.mm.GetModel("Spot");
+        REQUIRE(spot != nullptr);
+        Run(want, 0, 6);
+        CHECK(Channels(spot) == want);
+        CHECK(IndivStarts(spot) == std::vector<std::string>{ "1", "10" });
     }
 }
 

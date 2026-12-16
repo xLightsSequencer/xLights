@@ -283,8 +283,11 @@ public:
     // their strings, String2..N that followed the previous string move with it
     void SetStartChannelAndString1(std::string const& startChannel);
     // For a model saved before 2026.22.2 whose type used to pack its strings: rewrites the string start channels
-    // to where that version placed the strings, so loading doesn't move them. Needs the start channels worked out.
+    // to where that version placed the strings, so loading or importing doesn't move them. Needs the start
+    // channels worked out.
     bool MigratePackedIndivStrings();
+    // Whether a model with this SourceVersion was saved by a version that packed those strings
+    [[nodiscard]] static bool SavedBeforeIndivStringsPlaced(const std::string& sourceVersion);
     void ReloadModel() override
     {
         GetModelScreenLocation().Reload();

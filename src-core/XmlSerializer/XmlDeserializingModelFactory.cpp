@@ -334,6 +334,14 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
         }
     }
 
+    // An imported model keeps the string start channels it was saved with, so one saved by a version
+    // that packed its strings is rewritten as a layout load does (ModelManager::LoadModels)
+    if (model != nullptr && importing &&
+        Model::SavedBeforeIndivStringsPlaced(node.attribute(XmlNodeKeys::xlightsVersionAttr).as_string()) &&
+        model->MigratePackedIndivStrings()) {
+        model->UpdateChannels();
+    }
+
     return model;
 }
 

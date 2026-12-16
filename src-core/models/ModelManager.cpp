@@ -506,11 +506,6 @@ bool ModelManager::IsModelOverlapping(const Model* model) const
     return false;
 }
 
-// The first version that places each Icicles, Custom and MultiPoint string at its own start channel.
-// Nightlies built before that change already said 2026.22.1 and still packed the strings, so the
-// version was bumped with it: their saves are migrated too.
-static const std::string FIRST_VERSION_PLACING_INDIV_STRINGS = "2026.22.2";
-
 void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previewH)
 {
     
@@ -529,7 +524,7 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
             if (!name.empty()) {
                 XmlDeserializingModelFactory::MigrateLegacyModelNode(e);
                 modelsToLoad.push_back(e);
-                if (IsVersionOlder(FIRST_VERSION_PLACING_INDIV_STRINGS, e.attribute("SourceVersion").as_string())) {
+                if (Model::SavedBeforeIndivStringsPlaced(e.attribute("SourceVersion").as_string())) {
                     savedBeforeIndivStrings.push_back(name);
                 }
             }
