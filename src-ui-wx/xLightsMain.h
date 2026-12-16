@@ -65,6 +65,7 @@
 #include <set>
 #include <source_location>
 #include <functional>
+#include <list>
 #include <string>
 #include <vector>
 
@@ -1953,8 +1954,13 @@ protected:
 
     bool Grid1HasFocus; //cut/copy/paste handled differently with grid vs. other text controls -DJ
 public:
-    std::vector<Perspective> _perspectives;
+    // A list, not a vector: mCurrentPerpective, the perspectives menu and the
+    // Perspectives panel hold pointers to its entries across adds and deletes.
+    std::list<Perspective> _perspectives;
     std::string _currentPerspectiveName;
+    // Points mCurrentPerpective at the entry named _currentPerspectiveName (or
+    // null) after _perspectives is rebuilt or an entry is removed.
+    void RepointCurrentPerspective();
     wxString _defaultSequencerPerspective;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 

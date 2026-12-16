@@ -531,6 +531,7 @@ void xLightsFrame::LoadEffectsFile()
 
     // perspectivesNode is used locally to load _perspectives, then discarded
     _perspectives.clear();
+    mCurrentPerpective = nullptr;
     _currentPerspectiveName = "";
     if (perspectivesNode) {
         _currentPerspectiveName = perspectivesNode.attribute("current").as_string();
@@ -1319,6 +1320,7 @@ void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::se
                 _perspectives.push_back(pv);
             }
         }
+        RepointCurrentPerspective();
         perspectivePanel->SetPerspectives(this);
         LoadPerspectivesMenu();
     }
