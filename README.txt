@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (dkulp)                 Automation batchRender discarded unsaved changes in the open sequence without
+                                 asking. It is now refused (409) unless force=true
     -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the State effect, and the
                                  Phoneme / Timing Track options of the Faces effect, switches all selected effects
                                  to that source
