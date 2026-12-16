@@ -336,20 +336,39 @@ TEST_CASE("Turning on Indiv Start Chans fills each string after the previous str
     }
 }
 
+// What CustomPropertyAdapter and the iPad bridge do when the string count changes
+void ChangeCustomStrings(CustomModel* m, int strings) {
+    auto following = m->GetStringsFollowingPrevious();
+    m->SetNumStrings(strings);
+    m->SetIndivStartNodesCount(strings);
+    for (int x = 0; x < strings; ++x) {
+        m->SetIndivStartNode(x, m->ComputeStringStartNode(x));
+    }
+    m->RefillStringsFollowingPrevious(following);
+    m->Setup();
+}
+
+// What MultiPointPropertyAdapter and the iPad bridge do when the string count changes
+void ChangeMultiPointStrings(MultiPointModel* m, int strings) {
+    auto following = m->GetStringsFollowingPrevious();
+    m->SetNumStrings(strings);
+    if (m->HasIndivStartNodes()) {
+        m->SetIndivStartNodesCount(strings);
+        for (int x = 0; x < strings; ++x) {
+            m->SetIndivStartNode(x, m->ComputeStringStartNode(x));
+        }
+    }
+    m->RefillStringsFollowingPrevious(following);
+    m->Setup();
+}
+
 TEST_CASE("Changing the string count re-splits the per-string start channels", "[models][indivstart][defaults]") {
     ShowFixture f;
 
     SECTION("Custom, fewer strings") {
-        auto* m = dynamic_cast<CustomModel*>(f.Add(Custom("C", "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\" Advanced=\"1\" String1=\"1\" String2=\"1001\" String3=\"2001\"")));
+        auto* m = dynamic_cast<CustomModel*>(f.Add(Custom("C", "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\" Advanced=\"1\" String1=\"1\" String2=\"7\" String3=\"13\"")));
         REQUIRE(m != nullptr);
-        // as CustomPropertyAdapter and the iPad bridge do
-        m->SetNumStrings(2);
-        m->SetIndivStartNodesCount(2);
-        for (int x = 0; x < 2; ++x) {
-            m->SetIndivStartNode(x, m->ComputeStringStartNode(x));
-        }
-        m->ResetIndividualStartChannels();
-        m->Setup();
+        ChangeCustomStrings(m, 2);
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "10" });
         CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 9, 12, 15 });
     }
@@ -357,9 +376,7 @@ TEST_CASE("Changing the string count re-splits the per-string start channels", "
     SECTION("MultiPoint, more strings") {
         auto* m = dynamic_cast<MultiPointModel*>(f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"2\" Advanced=\"1\" String1=\"1\" String2=\"46\" " + MultiPointPoints(30) + "/>"));
         REQUIRE(m != nullptr);
-        m->SetNumStrings(3);
-        m->ResetIndividualStartChannels();
-        m->Setup();
+        ChangeMultiPointStrings(m, 3);
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "31", "61" });
         std::vector<uint32_t> want;
         Run(want, 0, 30);
@@ -367,15 +384,9 @@ TEST_CASE("Changing the string count re-splits the per-string start channels", "
     }
 
     SECTION("Custom, a String1 set apart from the model start channel is kept") {
-        auto* m = dynamic_cast<CustomModel*>(f.Add(Custom("C", "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\" Advanced=\"1\" String1=\"5001\" String2=\"1001\" String3=\"2001\"")));
+        auto* m = dynamic_cast<CustomModel*>(f.Add(Custom("C", "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\" Advanced=\"1\" String1=\"5001\" String2=\"5007\" String3=\"5013\"")));
         REQUIRE(m != nullptr);
-        m->SetNumStrings(2);
-        m->SetIndivStartNodesCount(2);
-        for (int x = 0; x < 2; ++x) {
-            m->SetIndivStartNode(x, m->ComputeStringStartNode(x));
-        }
-        m->ResetIndividualStartChannels();
-        m->Setup();
+        ChangeCustomStrings(m, 2);
         CHECK(IndivStarts(m) == std::vector<std::string>{ "5001", "5010" });
         std::vector<uint32_t> want;
         Run(want, 5000, 6);
@@ -385,13 +396,26 @@ TEST_CASE("Changing the string count re-splits the per-string start channels", "
     SECTION("MultiPoint, a String1 set apart from the model start channel is kept") {
         auto* m = dynamic_cast<MultiPointModel*>(f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"2\" Advanced=\"1\" String1=\"5001\" String2=\"5046\" " + MultiPointPoints(30) + "/>"));
         REQUIRE(m != nullptr);
-        m->SetNumStrings(3);
-        m->ResetIndividualStartChannels();
-        m->Setup();
+        ChangeMultiPointStrings(m, 3);
         CHECK(IndivStarts(m) == std::vector<std::string>{ "5001", "5031", "5061" });
         std::vector<uint32_t> want;
         Run(want, 5000, 30);
         CHECK(Channels(m) == want);
+    }
+
+    SECTION("Custom, a string set by hand is kept and the ones after it follow it") {
+        // String2 is on its own; String3 followed it. Four strings start at nodes 1, 2, 4, 5
+        auto* m = dynamic_cast<CustomModel*>(f.Add(Custom("C", "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\" Advanced=\"1\" String1=\"1\" String2=\"1001\" String3=\"1007\"")));
+        REQUIRE(m != nullptr);
+        ChangeCustomStrings(m, 4);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "1001", "1007", "1010" });
+    }
+
+    SECTION("MultiPoint, a string set by hand is kept") {
+        auto* m = dynamic_cast<MultiPointModel*>(f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"2\" Advanced=\"1\" String1=\"1\" String2=\"2001\" " + MultiPointPoints(30) + "/>"));
+        REQUIRE(m != nullptr);
+        ChangeMultiPointStrings(m, 3);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "2001", "2031" });
     }
 
     SECTION("nothing to do without individual start channels") {
@@ -410,6 +434,37 @@ TEST_CASE("Changing the string count re-splits the per-string start channels", "
         // starts 1, 8, 16, 23: the third string has 7 nodes
         CHECK(m->GetStringStartChan(3) == 60 + 7 * 3);
         CHECK(m->ComputeStringStartChannel(3) == "82");
+    }
+}
+
+TEST_CASE("Strings that followed the previous string move with a start node or point count edit", "[models][indivstart][defaults]") {
+    ShowFixture f;
+
+    SECTION("Custom start node: a following string moves") {
+        Model* m = f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="2" NodeStart1="1" NodeStart2="4" Advanced="1" String1="1" String2="10"/>)");
+        auto following = m->GetStringsFollowingPrevious();
+        m->SetIndivStartNode(1, 5);
+        m->RefillStringsFollowingPrevious(following);
+        m->Setup();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "13" });
+        CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 6, 9, 12, 15 });
+    }
+
+    SECTION("Custom start node: a string set by hand stays") {
+        Model* m = f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="2" NodeStart1="1" NodeStart2="4" Advanced="1" String1="1" String2="1001"/>)");
+        auto following = m->GetStringsFollowingPrevious();
+        m->SetIndivStartNode(1, 5);
+        m->RefillStringsFollowingPrevious(following);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "1001" });
+    }
+
+    SECTION("MultiPoint point count") {
+        auto* m = dynamic_cast<MultiPointModel*>(f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"3\" Advanced=\"1\" String1=\"1\" String2=\"31\" String3=\"5001\" " + MultiPointPoints(30) + "/>"));
+        REQUIRE(m != nullptr);
+        auto following = m->GetStringsFollowingPrevious();
+        m->SetNumPoints(60);
+        m->RefillStringsFollowingPrevious(following);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "61", "5001" });
     }
 }
 

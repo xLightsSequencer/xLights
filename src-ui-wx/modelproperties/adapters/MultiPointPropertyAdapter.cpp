@@ -79,7 +79,9 @@ void MultiPointPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
 
 int MultiPointPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event) {
     if ("MultiPointNodes" == event.GetPropertyName()) {
+        auto following = _multiPoint.GetStringsFollowingPrevious();
         _multiPoint.SetNumPoints((int)event.GetPropertyValue().GetLong());
+        _multiPoint.RefillStringsFollowingPrevious(following);
         wxPGProperty* sp = grid->GetPropertyByLabel("# Nodes");
         if (sp == nullptr) {
             sp = grid->GetPropertyByLabel("# Lights");
@@ -94,6 +96,7 @@ int MultiPointPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gri
     } else if ("MultiPointStrings" == event.GetPropertyName()) {
         int old_string_count = _multiPoint.GetNumStrings();
         int new_string_count = event.GetValue().GetInteger();
+        auto following = _multiPoint.GetStringsFollowingPrevious();
         _multiPoint.SetNumStrings(new_string_count);
         if (old_string_count != new_string_count) {
             if (_multiPoint.HasIndivStartNodes()) {
@@ -102,7 +105,7 @@ int MultiPointPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gri
                     _multiPoint.SetIndivStartNode(x, _multiPoint.ComputeStringStartNode(x));
                 }
             }
-            _multiPoint.ResetIndividualStartChannels();
+            _multiPoint.RefillStringsFollowingPrevious(following);
         }
         _multiPoint.IncrementChangeCount();
         _multiPoint.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |

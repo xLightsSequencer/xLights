@@ -326,11 +326,19 @@ public:
     virtual bool SupportsModelScreenLocation() const { return true; }
 
     std::string ComputeStringStartChannel(int x);
+    // Where string x starts when it follows the previous string, whatever its own entry says
+    std::string StartChannelAfterPreviousString(int x);
     // The start channel this many channels after `from`, written in `from`'s form (absolute, #universe, >model, @model, !controller)
     std::string OffsetStartChannel(const std::string& from, int32_t channels);
     int ComputeStringStartNode(int x) const;
-    // Refills String2..N, each following the previous string; for after the strings were re-split
+    // Refills String2..N, each following the previous string; for turning the option on
     void ResetIndividualStartChannels();
+    // Whether each string's start channel is where the fill puts it: empty, or right after the previous
+    // string. Take it before an edit that changes the strings (count, start nodes, points)...
+    [[nodiscard]] std::vector<bool> GetStringsFollowingPrevious();
+    // ...and after it refill those, and any new or empty ones, each after the previous string. Start
+    // channels set by hand stay as they are.
+    void RefillStringsFollowingPrevious(const std::vector<bool>& following);
 
     // Strings cut from one run of nodes at their one-based start nodes (Custom, MultiPoint).
     // A node belongs to the string with the highest start node at or below it (the later

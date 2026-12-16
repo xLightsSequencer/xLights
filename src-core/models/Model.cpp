@@ -750,7 +750,11 @@ std::string Model::ComputeStringStartChannel(int i)
             return existingStartChannelAsString;
         }
     }
+    return StartChannelAfterPreviousString(i);
+}
 
+std::string Model::StartChannelAfterPreviousString(int i)
+{
     std::string priorStringStartChannelAsString = (i - 1 < (int)_indivStartChannels.size()) ? _indivStartChannels[i - 1] : std::string();
     if (priorStringStartChannelAsString.empty()) {
         priorStringStartChannelAsString = ComputeStringStartChannel(i - 1);
@@ -798,18 +802,40 @@ std::string Model::OffsetStartChannel(const std::string& from, int32_t channels)
     return std::to_string(startChannel);
 }
 
-void Model::ResetIndividualStartChannels()
+std::vector<bool> Model::GetStringsFollowingPrevious()
+{
+    std::vector<bool> following;
+    if (!_hasIndivChans) {
+        return following;
+    }
+    following.resize(_indivStartChannels.size(), false);
+    for (size_t i = 1; i < _indivStartChannels.size(); ++i) {
+        following[i] = _indivStartChannels[i].empty() ||
+                       GetNumberFromChannelString(_indivStartChannels[i]) == GetNumberFromChannelString(StartChannelAfterPreviousString((int)i));
+    }
+    return following;
+}
+
+void Model::RefillStringsFollowingPrevious(const std::vector<bool>& following)
 {
     if (!_hasIndivChans) {
         return;
     }
     int strings = std::max(GetNumStrings(), 1);
-    std::string first = _indivStartChannels.empty() ? std::string() : _indivStartChannels[0];
-    _indivStartChannels.assign(strings, std::string());
-    _indivStartChannels[0] = first.empty() ? ComputeStringStartChannel(0) : first;
-    for (int i = 1; i < strings; ++i) {
-        _indivStartChannels[i] = ComputeStringStartChannel(i);
+    _indivStartChannels.resize(strings);
+    if (_indivStartChannels[0].empty()) {
+        _indivStartChannels[0] = ComputeStringStartChannel(0);
     }
+    for (int i = 1; i < strings; ++i) {
+        if (i >= (int)following.size() || following[i] || _indivStartChannels[i].empty()) {
+            _indivStartChannels[i] = StartChannelAfterPreviousString(i);
+        }
+    }
+}
+
+void Model::ResetIndividualStartChannels()
+{
+    RefillStringsFollowingPrevious({});
 }
 
 static int LowestStartString(const std::vector<int>& startNodes)

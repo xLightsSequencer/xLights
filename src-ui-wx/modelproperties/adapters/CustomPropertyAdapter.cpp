@@ -205,6 +205,7 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
     } else if ("CustomModelStrings" == event.GetPropertyName()) {
         int old_string_count = _custom.GetNumStrings();
         int new_string_count = event.GetValue().GetInteger();
+        auto following = _custom.GetStringsFollowingPrevious();
         _custom.SetNumStrings(new_string_count);
         _custom.SetHasIndivStartNodes(new_string_count > 1);
         if (new_string_count != old_string_count && _custom.HasIndivStartNodes()) {
@@ -214,7 +215,7 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
             }
         }
         if (new_string_count != old_string_count) {
-            _custom.ResetIndividualStartChannels();
+            _custom.RefillStringsFollowingPrevious(following);
         }
         _custom.IncrementChangeCount();
         _custom.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
@@ -227,7 +228,9 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
         int value = event.GetValue().GetInteger();
         if (value < 1) value = 1;
         if (value > _custom.GetCustomMaxChannel()) value = _custom.GetCustomMaxChannel();
+        auto following = _custom.GetStringsFollowingPrevious();
         _custom.SetIndivStartNode(string, value);
+        _custom.RefillStringsFollowingPrevious(following);
         _custom.IncrementChangeCount();
         _custom.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
                     OutputModelManager::WORK_RELOAD_MODELLIST |

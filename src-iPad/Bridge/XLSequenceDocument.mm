@@ -11314,6 +11314,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         int v = asInt(&ok); if (!ok) return NO;
         auto* cm = dynamic_cast<CustomModel*>(m);
         if (cm && cm->GetNumStrings() != v) {
+            auto following = cm->GetStringsFollowingPrevious();
             cm->SetNumStrings(v);
             // Desktop mirrors this: forcing indiv-start-nodes on
             // when strings > 1 + populating per-string defaults.
@@ -11324,7 +11325,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                     cm->SetIndivStartNode(x, cm->ComputeStringStartNode(x));
                 }
             }
-            cm->ResetIndividualStartChannels();
+            cm->RefillStringsFollowingPrevious(following);
             changed = YES;
         }
     } else if (k == "CustomBkgImage") {
@@ -11393,7 +11394,10 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
             m->AddIndivStartNode(m->ComputeStringStartNode(m->GetIndivStartNodesCount()));
         }
         if (m->GetIndivStartNode((size_t)idx) != v) {
+            // Strings that followed the previous one move with the new lengths, as on the desktop
+            auto following = m->GetStringsFollowingPrevious();
             m->SetIndivStartNode((int)idx, v);
+            m->RefillStringsFollowingPrevious(following);
             changed = YES;
         }
     }
@@ -11401,11 +11405,17 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     else if (k == "MultiPointNodes") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* mp = dynamic_cast<MultiPointModel*>(m);
-        if (mp && mp->GetNumPoints() != v) { mp->SetNumPoints(v); changed = YES; }
+        if (mp && mp->GetNumPoints() != v) {
+            auto following = mp->GetStringsFollowingPrevious();
+            mp->SetNumPoints(v);
+            mp->RefillStringsFollowingPrevious(following);
+            changed = YES;
+        }
     } else if (k == "MultiPointStrings") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* mp = dynamic_cast<MultiPointModel*>(m);
         if (mp && mp->GetNumStrings() != v) {
+            auto following = mp->GetStringsFollowingPrevious();
             mp->SetNumStrings(v);
             if (mp->HasIndivStartNodes()) {
                 mp->SetIndivStartNodesCount(v);
@@ -11413,7 +11423,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                     mp->SetIndivStartNode(x, mp->ComputeStringStartNode(x));
                 }
             }
-            mp->ResetIndividualStartChannels();
+            mp->RefillStringsFollowingPrevious(following);
             changed = YES;
         }
     }
