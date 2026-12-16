@@ -307,6 +307,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the reason instead of crashing, waiting on a message box or naming the wrong sequence
     -bug (ryanbuzzanca)          Batch Render of a sequence with unreadable XML showed "Unable to create file" over and
                                  over and then crashed; it now skips that sequence
+    -bug (ryanbuzzanca)          xlDo printed only log lines when a command failed or xLights was unreachable; it now
+                                 always prints one JSON reply, quotes -s values, and URL commands print their reply again
+    -bug (ryanbuzzanca)          Automation messages with a path or quote in them were not valid JSON, and an unknown
+                                 xlDoAutomation command got no answer, so xlDo waited 30 minutes
+    -change (ryanbuzzanca)       Lua/Python RunCommand and MCP answer an unknown command with 404 instead of 504
 
 2026.22  December 8, 2026
 
