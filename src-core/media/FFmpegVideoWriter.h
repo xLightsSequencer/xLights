@@ -55,7 +55,10 @@ protected:
     void initializeFrames();
     void initializePackets();
 
-    int pushVideoUntilPacketFilled(int startFrameIndex);
+    // Sends frames from `startFrameIndex` (never reaching `endFrameIndex`) until
+    // the encoder hands back a packet; `gotPacket` says whether one came.
+    // Returns the next frame index.
+    int pushVideoUntilPacketFilled(int startFrameIndex, int endFrameIndex, bool& gotPacket);
     void pushAudioUntilPacketFilled();
 
     void cleanup();

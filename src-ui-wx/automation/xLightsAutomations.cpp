@@ -18,6 +18,7 @@
 #include "render/CommandExecutor.h"
 #include "render/SeqAutomation.h"
 #include "render/SeqAutomationInternal.h"
+#include "render/ExportTimeRange.h"
 #include "../app-shell/Collaboration.h"
 #include "AutomationConsent.h"
 #include "render/SequenceMediaCommands.h"
@@ -1217,14 +1218,48 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (filename == "" || filename == "null") {
             filename = CurrentDir + wxFileName::GetPathSeparator() + CurrentSeqXmlFile->GetName() + ".mp4";
         }
-        int width = params["width"].empty() ? -1 : (int)std::strtol(params["width"].c_str(), nullptr, 10);
-        int height = params["height"].empty() ? -1 : (int)std::strtol(params["height"].c_str(), nullptr, 10);
-        auto const worked = ExportVideoPreview(filename, width, height);
-        if (worked) {
-            std::string response = wxString::Format("{\"msg\":\"Export Video Preview.\",\"output\":\"%s\"}", JSONSafe(filename));
-            return sendResponse(response, "", 200, true);
-        }        
-        return sendResponse("Export Video Preview Failed", "msg", 503, false);
+        ObtainAccessToURL(filename, true);
+        // A path need not be valid UTF-8; dump() would throw on it.
+        auto reply = [&sendResponse](const nlohmann::json& j, int code) {
+            return sendResponse(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "", code, true);
+        };
+        // -1 = not given (the House Preview's current size); 0 = out of the export dialog's range.
+        // A JSON or Lua number can arrive as "1920.000000".
+        auto readSize = [](const std::string& v, long maxSize) {
+            if (v.empty() || v == "null") {
+                return -1;
+            }
+            char* endp = nullptr;
+            const long n = std::strtol(v.c_str(), &endp, 10);
+            const char* rest = endp;
+            if (endp != v.c_str() && *rest == '.') {
+                for (++rest; *rest == '0'; ++rest) {}
+            }
+            return (endp != v.c_str() && *rest == '\0' && n >= 16 && n <= maxSize) ? (int)n : 0;
+        };
+        const int width = readSize(params["width"], 7680);
+        const int height = readSize(params["height"], 4320);
+        if (width == 0 || height == 0 || (width < 0) != (height < 0)) {
+            return reply({ { "msg", "Give both 'width' (16 to 7680) and 'height' (16 to 4320) in whole pixels, as in the export dialog, or neither." } }, 400);
+        }
+        if (_seqData.NumFrames() == 0) {
+            return reply({ { "msg", "The sequence has no frames to export." } }, 503);
+        }
+        std::string error;
+        auto const range = ResolveExportFrameRange(params["start"], params["end"], (int)_seqData.FrameTime(), (int)_seqData.NumFrames(), error);
+        if (!range) {
+            return reply({ { "msg", error } }, 400);
+        }
+        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error)) {
+            const int frameMS = (int)_seqData.FrameTime();
+            nlohmann::json response = { { "msg", "Export Video Preview." },
+                                         { "output", filename },
+                                         { "start", range->startFrame * frameMS },
+                                         { "end", (range->startFrame + range->frameCount) * frameMS },
+                                         { "frames", range->frameCount } };
+            return reply(response, 200);
+        }
+        return reply({ { "msg", "Export Video Preview Failed: " + error } }, 503);
     } else if (cmd == "runScript") {
         auto filename = params["filename"];
         if (filename.empty() || filename == "null" || !FileExists(filename)) {
