@@ -116,6 +116,7 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
         [[nodiscard]] virtual int PlacedStringLength(int x) const override;
         [[nodiscard]] virtual bool UsedToPackIndivStrings() const override { return true; }
+        virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const override;
 
     private:
         [[nodiscard]] std::vector<int> GetStringStartNodes() const;

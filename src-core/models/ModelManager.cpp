@@ -506,6 +506,9 @@ bool ModelManager::IsModelOverlapping(const Model* model) const
     return false;
 }
 
+// The first version that places each Icicles, Custom and MultiPoint string at its own start channel
+static const std::string FIRST_VERSION_PLACING_INDIV_STRINGS = "2026.22.1";
+
 void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previewH)
 {
     
@@ -517,12 +520,16 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
     previewHeight = previewH;
     auto timerStart = std::chrono::steady_clock::now();
     std::vector<pugi::xml_node> modelsToLoad;
+    std::vector<std::string> savedBeforeIndivStrings;
     for (pugi::xml_node e = modelNode.first_child(); e; e = e.next_sibling()) {
         if (std::string_view(e.name()) == "model") {
             std::string name = Trim(e.attribute("name").as_string());
             if (!name.empty()) {
                 XmlDeserializingModelFactory::MigrateLegacyModelNode(e);
                 modelsToLoad.push_back(e);
+                if (IsVersionOlder(FIRST_VERSION_PLACING_INDIV_STRINGS, e.attribute("SourceVersion").as_string())) {
+                    savedBeforeIndivStrings.push_back(name);
+                }
             }
         }
     }
@@ -579,6 +586,22 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
     // RecalcStartChannels resolves chains in topological order now that all
     // models are loaded.
     RecalcStartChannels();
+
+    // Icicles, Custom and MultiPoint models saved before their strings were placed at String2..N packed
+    // every string from one channel, and String2..N could hold anything. Their start channels are rewritten
+    // to where those strings were, so the show's channels don't change. A model saved again carries the
+    // current version; one that isn't is rewritten the same way at the next load.
+    bool migrated = false;
+    for (const auto& name : savedBeforeIndivStrings) {
+        Model* m = GetModel(name);
+        if (m != nullptr && m->MigratePackedIndivStrings()) {
+            spdlog::info("Model '{}' was saved before each string used its own start channel: the start channels now say where its strings were.", name);
+            migrated = true;
+        }
+    }
+    if (migrated) {
+        RecalcStartChannels();
+    }
     AddASAPWorkIfAny(OutputModelManager::WORK_CALCULATE_START_CHANNELS, "ModelManager::LoadModels");
 }
 

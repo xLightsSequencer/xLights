@@ -177,6 +177,29 @@ std::vector<int> MultiPointModel::GetStringStartNodes() const
     return starts;
 }
 
+// Every point was counted on from String1's start channel, or for right to left down from String1's
+// start plus its base node count (see InitLine)
+bool MultiPointModel::GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const
+{
+    if (_strings <= 1 || SingleNode || stringStartChan.empty()) {
+        return false;
+    }
+    int points = screenLocation.num_points;
+    int cpn = GetNodeChannelCount(StringType);
+    int top = Model::NodesPerString(0);
+    std::vector<int> startNodes = GetStringStartNodes();
+    starts.clear();
+    for (int i = 0; i < _strings; ++i) {
+        int count = StringNodeCount(startNodes, i, points);
+        int first = StringFirstNode(startNodes, i);
+        int offset = IsLtoR ? first - 1 : top - first - count + 1;
+        int32_t start = stringStartChan[0] + offset * cpn;
+        starts.push_back(count == 0 || start < 0 ? -1 : start);
+    }
+    fromString = 0;
+    return true;
+}
+
 int MultiPointModel::PlacedStringLength(int x) const
 {
     if (_strings <= 1 || SingleNode) {

@@ -35,6 +35,24 @@ int IciclesModel::NodesPerString() const
     return _lightsPerString * ts;
 }
 
+// Every light was counted on from String1's start channel
+bool IciclesModel::GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const
+{
+    if (Nodes.empty() || stringStartChan.empty()) {
+        return false;
+    }
+    int chanPerNode = GetNodeChannelCount(StringType);
+    starts.assign(_numStrings, -1);
+    for (size_t n = Nodes.size(); n-- > 0;) {
+        int str = (int)Nodes[n]->StringNum;
+        if (str >= 0 && str < _numStrings) {
+            starts[str] = stringStartChan[0] + (int32_t)n * chanPerNode;
+        }
+    }
+    fromString = 0;
+    return true;
+}
+
 void IciclesModel::InitModel()
 {
     int numStrings = _numStrings;

@@ -282,6 +282,9 @@ public:
     // The model start channel edit: String1 takes the new value too, and for models that used to pack
     // their strings, String2..N that followed the previous string move with it
     void SetStartChannelAndString1(std::string const& startChannel);
+    // For a model saved before 2026.23 whose type used to pack its strings: rewrites the string start channels
+    // to where that version placed the strings, so loading doesn't move them. Needs the start channels worked out.
+    bool MigratePackedIndivStrings();
     void ReloadModel() override
     {
         GetModelScreenLocation().Reload();
@@ -374,6 +377,9 @@ protected:
     // Before 2026.23 this type ignored String2..N with Indiv Start Chans on and packed every string
     // from one channel, so nobody kept String2..N up to date when the model moved
     [[nodiscard]] virtual bool UsedToPackIndivStrings() const { return false; }
+    // For those types: the zero-based channel where the packing put each string's lowest channel (-1 for a
+    // string with no nodes), and the string whose start channel it packed from
+    virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const { return false; }
     virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString);
     void RecalcStartChannels();
 

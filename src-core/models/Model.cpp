@@ -267,6 +267,32 @@ void Model::SetStartChannelAndString1(std::string const& startChannel)
     }
 }
 
+bool Model::MigratePackedIndivStrings()
+{
+    int strings = GetNumStrings();
+    if (!_hasIndivChans || strings <= 1 || !UsedToPackIndivStrings() || !CouldComputeStartChannel || (int)stringStartChan.size() < strings) {
+        return false;
+    }
+    std::vector<int32_t> starts;
+    int from = 0;
+    if (!GetPackedStringStarts(starts, from) || (int)starts.size() < strings || from < 0 || from >= strings) {
+        return false;
+    }
+    _indivStartChannels.resize(strings);
+    // written in the form of the string the packing started from, so they follow it as before
+    std::string base = _indivStartChannels[from].empty() ? ComputeStringStartChannel(from) : _indivStartChannels[from];
+    int32_t baseChan = stringStartChan[from];
+    bool changed = false;
+    for (int i = 0; i < strings; ++i) {
+        if (starts[i] < 0 || starts[i] == stringStartChan[i]) {
+            continue;
+        }
+        _indivStartChannels[i] = OffsetStartChannel(base, starts[i] - baseChan);
+        changed = true;
+    }
+    return changed;
+}
+
 void Model::ClearIndividualStartChannels()
 {
     _hasIndivChans = false;

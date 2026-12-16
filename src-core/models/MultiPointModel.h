@@ -60,6 +60,7 @@ protected:
     void NormalizePointData();
     [[nodiscard]] virtual int PlacedStringLength(int x) const override;
     [[nodiscard]] virtual bool UsedToPackIndivStrings() const override { return true; }
+    virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const override;
     [[nodiscard]] std::vector<int> GetStringStartNodes() const;
 
     float _height = 1.0f;

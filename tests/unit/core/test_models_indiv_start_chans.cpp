@@ -589,6 +589,109 @@ TEST_CASE("A string relative to another model waits for that model's channels", 
     CHECK(m->CouldComputeStartChannel);
 }
 
+TEST_CASE("Models saved before each string used its own start channel keep their channels on load", "[models][indivstart][migrate]") {
+    // Saved by 2026.22. String2..N hold what the old editors filled in, which that version ignored
+    const std::string pts6 = R"(NumPoints="6" PointData="0,0,0,10,0,0,20,0,0,30,0,0,40,0,0,50,0,0")";
+    const std::string models =
+        R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10" SourceVersion="2026.22"/>)"
+        // Custom filled one whole model apart (old toggle without start nodes, string-count change, iPad toggle)
+        R"(<model name="CWhole" DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5" SourceVersion="2026.22" Advanced="1" String1="1" String2="19" String3="37"/>)"
+        // Custom moved after the option was on: only String1 followed, and the packing started at the lowest string
+        R"(<model name="CMoved" DisplayAs="Custom" StartChannel="1001" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5" SourceVersion="2026.22" Advanced="1" String1="1001" String2="19" String3="37"/>)"
+        // Custom relative to another model, String2..N stale
+        R"(<model name="CRel" DisplayAs="Custom" StartChannel=">A:1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5" SourceVersion="2026.22" Advanced="1" String1=">A:1" String2="49" String3="67"/>)"
+        // MultiPoint filled one node apart
+        R"(<model name="MNode" DisplayAs="MultiPoint" StartChannel="1" MultiStrings="2" )" + pts6 + R"( SourceVersion="2026.22" Advanced="1" String1="1" String2="4"/>)"
+        // MultiPoint right to left: counted down from String1 plus its base length (start nodes 1 and 4: 3)
+        R"(<model name="MRtoL" DisplayAs="MultiPoint" StartChannel="101" MultiStrings="3" Dir="R" )" + pts6 + R"( MultiNode1="1" MultiNode2="4" MultiNode3="6" SourceVersion="2026.22" Advanced="1" String1="101" String2="104" String3="107"/>)"
+        // Icicles moved after the option was on
+        R"(<model name="IMoved" DisplayAs="Icicles" StartChannel="1001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22" Advanced="1" String1="1001" String2="31" String3="61"/>)"
+        // Icicles filled Ts times too far apart under Smart Remote Ts
+        R"(<model name="ITs" DisplayAs="Icicles" StartChannel="2001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22" Advanced="1" String1="2001" String2="2091" String3="2181"><ControllerConnection Port="1" Protocol="ws2811" ts="3"/></model>)"
+        // saved by a version that places each string: left alone
+        R"(<model name="IKept" DisplayAs="Icicles" StartChannel="3001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="3001" String2="5001" String3="7001" SourceVersion="2026.22.1"/>)";
+
+    auto load = [&](ShowFixture& f) {
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(("<xrgb><models>" + models + "</models></xrgb>").c_str()));
+        f.mm.LoadModels(doc.child("xrgb").child("models"), 100, 100);
+    };
+    ShowFixture f;
+    load(f);
+    auto model = [&](const char* name) {
+        Model* m = f.mm.GetModel(name);
+        REQUIRE(m != nullptr);
+        return m;
+    };
+    std::vector<uint32_t> want;
+
+    SECTION("Custom filled a whole model apart") {
+        Model* m = model("CWhole");
+        Run(want, 0, 6);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "7", "13" });
+    }
+
+    SECTION("Custom moved: packed from its lowest string start") {
+        Model* m = model("CMoved");
+        Run(want, 18, 6);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "19", "25", "31" });
+    }
+
+    SECTION("Custom relative to another model keeps that form") {
+        Model* m = model("CRel");
+        Run(want, 30, 6);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ ">A:1", ">A:7", ">A:13" });
+    }
+
+    SECTION("MultiPoint filled one node apart") {
+        Model* m = model("MNode");
+        Run(want, 0, 6);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "10" });
+    }
+
+    SECTION("MultiPoint right to left") {
+        Model* m = model("MRtoL");
+        CHECK(Channels(m) == std::vector<uint32_t>{ 106, 103, 100, 97, 94, 91 });
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "101", "95", "92" });
+    }
+
+    SECTION("Icicles moved") {
+        Model* m = model("IMoved");
+        Run(want, 1000, 30);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
+    }
+
+    SECTION("Icicles under Smart Remote Ts") {
+        Model* m = model("ITs");
+        Run(want, 2000, 30);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "2001", "2031", "2061" });
+    }
+
+    SECTION("a model saved by this version is left alone") {
+        Model* m = model("IKept");
+        Run(want, 3000, 10);
+        Run(want, 5000, 10);
+        Run(want, 7000, 10);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "3001", "5001", "7001" });
+    }
+
+    SECTION("a model already rewritten is left as it is") {
+        for (const char* name : { "CWhole", "CMoved", "CRel", "MNode", "MRtoL", "IMoved", "ITs" }) {
+            CAPTURE(name);
+            auto before = IndivStarts(model(name));
+            CHECK_FALSE(model(name)->MigratePackedIndivStrings());
+            CHECK(IndivStarts(model(name)) == before);
+        }
+    }
+}
+
 TEST_CASE("Custom and MultiPoint nodes below the lowest start node join that string", "[models][indivstart]") {
     ShowFixture f;
     const std::string custom2 = R"(DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="2")";

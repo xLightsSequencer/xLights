@@ -620,6 +620,32 @@ std::vector<int> CustomModel::GetStringStartNodes(int maxNode) const
     return starts;
 }
 
+// Every node was placed by its number from the lowest string start channel
+bool CustomModel::GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const
+{
+    if (_strings <= 1 || (int)stringStartChan.size() < _strings) {
+        return false;
+    }
+    fromString = 0;
+    for (int i = 1; i < _strings; ++i) {
+        if (stringStartChan[i] < stringStartChan[fromString]) {
+            fromString = i;
+        }
+    }
+    int maxval = GetCustomMaxChannel();
+    std::vector<int> startNodes = GetStringStartNodes(maxval);
+    int cpn = GetChanCountPerNode();
+    starts.clear();
+    for (int i = 0; i < _strings; ++i) {
+        if (StringNodeCount(startNodes, i, maxval) == 0) {
+            starts.push_back(-1);
+        } else {
+            starts.push_back(stringStartChan[fromString] + (StringFirstNode(startNodes, i) - 1) * cpn);
+        }
+    }
+    return true;
+}
+
 int CustomModel::PlacedStringLength(int x) const
 {
     if (_strings <= 1) {
