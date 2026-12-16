@@ -291,6 +291,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  controller started before the controller's own channels. The controller check
                                  now reports it, and an FPP upload leaves that port out instead of sending a
                                  negative start channel and channel range
+    -bug (ryanbuzzanca)          Automation: opening, creating, closing or checking a sequence that fails now returns
+                                 the reason instead of crashing, waiting on a message box or naming the wrong sequence
+    -bug (ryanbuzzanca)          Batch Render of a sequence with unreadable XML showed "Unable to create file" over and
+                                 over and then crashed; it now skips that sequence
 
 2026.22  December 8, 2026
 

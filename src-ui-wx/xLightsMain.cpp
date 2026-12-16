@@ -5707,7 +5707,7 @@ private:
 
 } // namespace
 
-std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
+std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile, std::string* why)
 {
 
     // make sure everything is up to date
@@ -5730,7 +5730,12 @@ std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
     if (writeToFile || displayInEditor) {
         f.Open(filename, wxFile::write);
         if (!f.IsOpened()) {
-            DisplayError("Unable to create results file for Check Sequence. Aborted.", this);
+            if (why != nullptr) {
+                *why = "Unable to create the Check Sequence results file " + filename.ToStdString() + ".";
+                spdlog::error("CheckSequence: {}", *why);
+            } else {
+                DisplayError("Unable to create results file for Check Sequence. Aborted.", this);
+            }
             return "";
         }
     }
