@@ -452,8 +452,28 @@ TEST_CASE("An empty per-string start channel is placed like a missing one", "[mo
         CHECK(m->CouldComputeStartChannel);
     }
 
-    SECTION("strings of equal length still leave an empty start channel for the user to fill") {
-        Model* m = f.Add(Icicles("I", "Advanced=\"1\" String1=\"1\" String2=\"\" String3=\"1001\""));
+    SECTION("Icicles: an empty string follows the previous string") {
+        Model* m = f.Add(Icicles("I", "Advanced=\"1\" String1=\"1001\" String2=\"1031\" String3=\"\""));
+        std::vector<uint32_t> want;
+        Run(want, 1000, 30);
+        CHECK(Channels(m) == want);
+        CHECK(m->CouldComputeStartChannel);
+    }
+
+    SECTION("any model type: an empty string follows the previous string") {
+        Model* m = f.Add(R"(<model name="L" DisplayAs="Single Line" StartChannel="101" NumStrings="3" NodesPerString="10" Advanced="1" String1="101" String2="" String3="2001"/>)");
+        std::vector<uint32_t> want;
+        Run(want, 100, 20);
+        Run(want, 2000, 10);
+        CHECK(Channels(m) == want);
+        CHECK(m->CouldComputeStartChannel);
+    }
+
+    SECTION("a string whose start channel can't be worked out follows the previous string, and is still reported") {
+        Model* m = f.Add(Icicles("I", "Advanced=\"1\" String1=\"1001\" String2=\"1031\" String3=\">Gone:1\""));
+        std::vector<uint32_t> want;
+        Run(want, 1000, 30);
+        CHECK(Channels(m) == want);
         CHECK_FALSE(m->CouldComputeStartChannel);
     }
 

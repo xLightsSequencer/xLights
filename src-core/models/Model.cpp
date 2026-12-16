@@ -1497,20 +1497,25 @@ void Model::SetStringStartChannels(int NumberOfStrings, int StartChannel, int Ch
     stringStartChan.resize(NumberOfStrings);
     int num_indiv_start_channels = _indivStartChannels.size();
     for (int i = 0; i < NumberOfStrings; ++i) {
-        bool hasEntry = _hasIndivChans && i < num_indiv_start_channels;
-        // A string cut at start nodes with no start channel of its own follows the previous string,
-        // whether its entry is missing or empty (how a missing entry is saved)
-        int priorNodes = -1;
-        if (_hasIndivChans && i > 0 && (!hasEntry || _indivStartChannels[i].empty())) {
-            priorNodes = StartNodeStringLength(i - 1);
-        }
-        if (hasEntry && priorNodes < 0) {
+        if (_hasIndivChans && i > 0) {
+            // A string with no start channel of its own (a missing entry is saved empty), or one that
+            // can't be worked out (a deleted model, say), follows the previous string
+            int priorNodes = StartNodeStringLength(i - 1);
+            stringStartChan[i] = stringStartChan[i - 1] + (priorNodes >= 0 ? priorNodes * GetNodeChannelCount(StringType) : ChannelsPerString);
+            if (i < num_indiv_start_channels && !_indivStartChannels[i].empty()) {
+                bool b = false;
+                std::string dependsonmodel;
+                int32_t ch = GetNumberFromChannelString(_indivStartChannels[i], b, dependsonmodel) - 1;
+                CouldComputeStartChannel &= b;
+                if (b) {
+                    stringStartChan[i] = ch;
+                }
+            }
+        } else if (_hasIndivChans && i < num_indiv_start_channels) {
             bool b = false;
             std::string dependsonmodel;
             stringStartChan[i] = GetNumberFromChannelString(_indivStartChannels[i], b, dependsonmodel) - 1;
             CouldComputeStartChannel &= b;
-        } else if (priorNodes >= 0) {
-            stringStartChan[i] = stringStartChan[i - 1] + priorNodes * GetNodeChannelCount(StringType);
         } else if (_hasIndivNodes && i < (int)_indivStartNodes.size()) {
             int node = _indivStartNodes[i];
             if (node < 1) node = 1;
