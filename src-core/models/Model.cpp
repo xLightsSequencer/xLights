@@ -821,8 +821,10 @@ void Model::ResetIndividualStartChannels()
         return;
     }
     int strings = std::max(GetNumStrings(), 1);
+    std::string first = _indivStartChannels.empty() ? std::string() : _indivStartChannels[0];
     _indivStartChannels.assign(strings, std::string());
-    for (int i = 0; i < strings; ++i) {
+    _indivStartChannels[0] = first.empty() ? ComputeStringStartChannel(0) : first;
+    for (int i = 1; i < strings; ++i) {
         _indivStartChannels[i] = ComputeStringStartChannel(i);
     }
 }
