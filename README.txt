@@ -11,6 +11,7 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (derwin12)              A new Faces effect picked "Default" instead of the model's first face definition
     -bug (dkulp)                 Automation replies holding a quote or backslash (a file or sequence name, for
                                  example) were not valid JSON
     -bug (dkulp)                 Automation closeSequence with force=true that could not close the sequence left
