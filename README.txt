@@ -285,6 +285,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  single colour string or with more than one light per node
     -bug (dkulp)                 A Shader effect that fails while rendering (out of memory, for example) crashed
                                  xLights; it now logs the failure and renders that frame red
+    -bug (dkulp)                 A serial port whose first model has a DMX channel past its start channel on the
+                                 controller started before the controller's own channels. The controller check
+                                 now reports it, and an FPP upload leaves that port out instead of sending a
+                                 negative start channel and channel range
 
 2026.22  December 8, 2026
 
