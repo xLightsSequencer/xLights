@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (derwin12)              Curtain Open dropped a column on its first frame and was fully open one step before
+                                 the effect ended
     -bug (derwin12)              A new Faces effect picked "Default" instead of the model's first face definition
     -enh (ryanbuzzanca)          Automation exportVideoPreview takes an optional start and end (ms) to export only
                                  part of the sequence
