@@ -279,6 +279,9 @@ class UDControllerPort
     #pragma region Getters and Setters
     int32_t GetStartChannel() const;
 	int32_t GetEndChannel() const;
+    // false when the first model's DMX channel puts the start of a serial port before the
+    // controller's first channel
+    [[nodiscard]] bool SerialStartIsOnController(const Controller* c) const;
 	int32_t Channels() const;
     int32_t EffectiveChannels(std::string vendor) const;
 

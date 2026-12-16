@@ -387,3 +387,23 @@ TEST_CASE("FSEQFileIO Write appends caller supplied headers", "[sequence][seqdat
     }
     CHECK(found);
 }
+
+TEST_CASE("SequenceData init holds nothing when a block cannot back a frame", "[sequence][seqdata]") {
+    SequenceData sd;
+    SequenceData::SetBlockSizeLimitForTesting(64);
+    sd.init(256, 4, 25);
+    SequenceData::SetBlockSizeLimitForTesting(0);
+
+    CHECK(sd.NumFrames() == 0);
+    CHECK(sd.NumChannels() == 0);
+    CHECK_FALSE(sd.IsValidData());
+    CHECK_FALSE(sd.OK(0, 0));
+    sd[0].Zero();
+    sd[0][0] = 7;
+
+    sd.init(256, 4, 25);
+    CHECK(sd.NumFrames() == 4);
+    CHECK(sd.IsValidData());
+    sd[3][255] = 9;
+    CHECK(sd[3][255] == 9);
+}

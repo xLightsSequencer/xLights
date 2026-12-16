@@ -13610,6 +13610,12 @@ std::string buildXccDocument(const std::string& serialised) {
         // but its radio stays on phoneme so that selection is inert;
         // seeding the track here would instead flip the iPad row into
         // timing-track mode, which is not desktop's default state.
+        // Desktop also selects the first face definition when there is
+        // one ("Default" is only offered when there are none).
+        NSArray<NSString*>* faces = [self facesForRow:rowIndex atIndex:0];
+        if (faces.count > 0) {
+            return [NSString stringWithFormat:@"E_CHOICE_Faces_FaceDefinition=%@,E_CHOICE_Faces_Phoneme=AI", faces.firstObject];
+        }
         return @"E_CHOICE_Faces_Phoneme=AI";
     }
     return @"";

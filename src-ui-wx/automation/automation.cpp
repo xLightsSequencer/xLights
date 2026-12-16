@@ -20,6 +20,7 @@
 #include <wx/sckaddr.h>
 #include "utils/UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
+#include "render/AutomationReply.h"
 
 #include <log.h>
 
@@ -43,20 +44,17 @@ void xlDo_Output(const std::string& script, const std::string& resp, bool verbos
                 nlohmann::json val = nlohmann::json::parse(resp);
 
                     for (const auto& [key, value] : val.items()) {
-                        std::string set = "@set";
-                        #ifndef __WXMSW__
-                            set = "EXPORT";
-                        #endif
-                        wxString c;
-                        if (value.is_string()) {
-                            c = wxString::Format("%s %s=%s\n", set, key, value.get<std::string>());
-                        } else if (value.is_number_integer()) {
-                            c = wxString::Format("%s %s=%ld\n", set, key, value.get<int>());
+#ifdef __WXMSW__
+                        const std::string c = XlDoScriptLine(key, value, true);
+#else
+                        const std::string c = XlDoScriptLine(key, value, false);
+#endif
+                        if (c.empty()) {
+                            continue;
                         }
                         f.Write(c);
                         if (verbose) {
-                            spdlog::info("{}", c.ToStdString());
-                            //fprintf(stderr, "\u001b[36;1m%s\u001b[0m", (const char*)c.c_str());
+                            spdlog::info("{}", c);
                         }
                     }
                 } catch (std::exception&) { 
@@ -75,15 +73,36 @@ void xlDo_Output(const std::string& script, const std::string& resp, bool verbos
     wxPrintf("%s\n", resp.c_str());
 }
 
+// Prints a failure xlDo found itself as the same JSON line an xLights error
+// reply gets, so a caller always has something to read.
+static int xlDo_Fail(const std::string& script, const std::string& msg, bool verbose)
+{
+    spdlog::error("{}", msg);
+    xlDo_Output(script, XlDoErrorJson(msg), verbose, true);
+    return 1;
+}
+
+// True when xLights answers on the port or at least takes the connection. An
+// xLights that is busy takes it and answers late; it must not be taken for one
+// that isn't running, or a second copy gets started.
+static bool xLightsIsListening(const std::string& url)
+{
+    CurlManager::SyncRequestOptions options;
+    options.timeoutSeconds = 5;
+    options.disableSSLVerification = true;
+    bool connected = false;
+    options.connected = &connected;
+    return CurlManager::INSTANCE.doRequest(url, options) != "" || connected;
+}
+
+// cmd is UTF-8.
 int Automation(bool verbose, const std::string& ip, int ab, const std::string& templateFile, const std::string& cmd, const std::vector<wxString>& parameters, const std::string& script)
 {
-    wxString command(cmd);
+    wxString command = wxString::FromUTF8(cmd);
 
     if (templateFile != "") {
         if (!wxFile::Exists(templateFile)) {
-            spdlog::error("Template file {} not found.", templateFile);
-            //fprintf(stderr, "\u001b[31;1mTemplate file %s not found.\u001b[0m\n", (const char*)templateFile.c_str());
-            return 1;
+            return xlDo_Fail(script, "Template file " + templateFile + " not found.", verbose);
         }
 
         wxFile f;
@@ -94,27 +113,34 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
                 //fprintf(stderr, "\u001b[36;1mCommand read from template file: %s.\u001b[0m\n", (const char*)command.c_str());
             }
         } else {
-            spdlog::error("Unable to open template file: {}.", templateFile);
-            //fprintf(stderr, "\u001b[31;1mUnable to open template file %s.\u001b[0m\n", (const char*)templateFile.c_str());
-            return 1;
+            return xlDo_Fail(script, "Unable to open template file " + templateFile + ".", verbose);
         }
     } else if (command == "") {
-        char s[4096];
-        memset(s, 0x00, sizeof(s));
-        if (fgets(s, sizeof(s) - 1, stdin) == nullptr) {
-            s[0] = '\0';
+        // All of it: a piped JSON command may span several lines.
+        std::string in;
+        char buf[4096];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), stdin)) > 0) {
+            in.append(buf, n);
         }
-        command = wxString(s);
+        if (in.rfind("\xEF\xBB\xBF", 0) == 0) {
+            in.erase(0, 3);
+        }
+        command = wxString::FromUTF8(in);
+        if (command.empty() && !in.empty()) {
+            command = wxString(in);
+        }
         if (verbose) {
             spdlog::info("Command read from stdin: {}.", command.ToStdString());
             //fprintf(stderr, "\u001b[36;1mCommand read from stdin: %s.\u001b[0m\n", (const char*)command.c_str());
         }
     }
 
+    // A trailing newline from stdin or leading space in a template would
+    // otherwise turn a JSON command into a URL.
+    command.Trim(true).Trim(false);
     if (command == "") {
-        spdlog::error("No command found to execute.");
-        //fprintf(stderr, "\u001b[31;1mNo command found to execute.\u001b[0m\n");
-        return 1;
+        return xlDo_Fail(script, "No command found to execute.", verbose);
     }
 
     // In a JSON command the parameters land inside JSON strings, so escape them:
@@ -140,7 +166,7 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
 
     {
         try {
-            nlohmann::json val = nlohmann::json::parse(command.ToStdString());
+            nlohmann::json val = nlohmann::json::parse(command.utf8_string());
 
             if (val["cmd"].get<std::string>() == "startxLights") {
                 std::string params = " -a";
@@ -148,10 +174,10 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
                     params = " -b";
 
                 std::string url = "http://" + ip + ":" + std::to_string(::GetxFadePort(ab + 1)) + "/getVersion";
-                if (val["ifNotRunning"].get<std::string>() == "true") {
-                    std::string resp = CurlManager::HTTPSGet(url, command.ToStdString());
-                    if (resp != "") {
-                        xlDo_Output(script, "{\"res\":200,\"msg\":\"xLights was already running.\"}", verbose, false);
+                const nlohmann::json ifNotRunning = val.contains("ifNotRunning") ? val["ifNotRunning"] : nlohmann::json();
+                if ((ifNotRunning.is_boolean() && ifNotRunning.get<bool>()) || (ifNotRunning.is_string() && ifNotRunning.get<std::string>() == "true")) {
+                    if (xLightsIsListening(url)) {
+                        xlDo_Output(script, "{\"res\":200,\"msg\":\"xLights was already running.\"}", verbose, true);
                         return 0;
                     }
                 }
@@ -162,9 +188,7 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
                 wxString cmdline(appPath + wxT("/xLights") + params + " &");
 
                 if (system((const char*)cmdline.c_str()) < 0) {
-                    spdlog::error("Unable to start xLights.");
-                    //fprintf(stderr, "\u001b[31;1mUnable to start xLights.\u001b[0m\n");
-                    return 1;
+                    return xlDo_Fail(script, "Unable to start xLights.", verbose);
                 }
 #elif defined(__WXOSX__)
                 std::string p = ToUTF8(wxStandardPaths::Get().GetExecutablePath());
@@ -176,34 +200,24 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
                 p = p.substr(0, idx);
                 wxString s = "open -a " + p + " --args " + params;
                 if (system(s.c_str()) < 0) {
-                    spdlog::error("Unable to start xLights.");
-                    //fprintf(stderr, "\u001b[31;1mUnable to start xLights.\u001b[0m\n");
-                    return 1;
+                    return xlDo_Fail(script, "Unable to start xLights.", verbose);
                 }
 #else
                 long pid = wxExecute("xLights.exe" + params);
                 if (pid == 0) {
-                    spdlog::error("Unable to start xLights.");
-                    //fprintf(stderr, "\u001b[31;1mUnable to start xLights.\u001b[0m\n");
-                    return 1;
+                    return xlDo_Fail(script, "Unable to start xLights.", verbose);
                 }
 #endif
 
-                int loop = 0;
-                std::string resp = CurlManager::HTTPSGet(url, command.ToStdString());
-                while (resp == "") {
-                    // dont wait more than a minute
-                    if (loop++ > 60)
-                        break;
-
+                // dont wait more than a minute
+                std::string resp = CurlManager::HTTPSGet(url, "", "", 5);
+                for (int loop = 0; resp == "" && loop < 60; loop++) {
                     wxSleep(1);
-                    resp = CurlManager::HTTPSGet(url, command.ToStdString());
+                    resp = CurlManager::HTTPSGet(url, "", "", 5);
                 }
 
-                if (loop > 60) {
-                    spdlog::error("Timeout waiting for xLights to start.");
-                    //fprintf(stderr, "\u001b[31;1mTimeout waiting for xLights to start.\u001b[0m\n");
-                    return 1;
+                if (resp == "") {
+                    return xlDo_Fail(script, "Timeout waiting for xLights to start.", verbose);
                 }
 
                 xlDo_Output(script, "{\"res\":200,\"msg\":\"xLights started.\"}", verbose, true);
@@ -217,7 +231,8 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
         }
     }
     
-    std::string url = "http://" + ip + ":" + std::to_string(::GetxFadePort(ab + 1)) + "/";
+    const std::string where = ip + ":" + std::to_string(::GetxFadePort(ab + 1));
+    std::string url = "http://" + where + "/";
     std::string mime = "text/plain";
     bool isJsonResp = false;
     if (command[0] == '{') {
@@ -230,47 +245,16 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
     }
     //30 minute timeout?  Some of the automations like batchRender may take a LONG time
     int responseCode = 0;
-    std::string resp = command.empty() ? CurlManager::HTTPSGet(url, "", "", 30 * 60, {}, &responseCode)
-        : CurlManager::HTTPSPost(url, command, "", "", mime, 30*60, {}, &responseCode);
+    std::string error;
+    std::string resp = command.empty() ? CurlManager::HTTPSGet(url, "", "", 30 * 60, {}, &responseCode, false, &error)
+        : CurlManager::HTTPSPost(url, command.utf8_string(), "", "", mime, 30*60, {}, &responseCode, &error);
 
-
-    if (command.empty()) {
-        return 1;
-    } 
-    if (isJsonResp) {
-        try {
-            nlohmann::json val = nlohmann::json::parse(resp);
-
-            if (!val.contains("res") && responseCode != 0) {
-                val["res"] = (long)responseCode;
-                resp = "{\"res\":" + std::to_string(responseCode) + "," + resp.substr(1);
-            }
-            if (!val.contains("res")) {
-                spdlog::error("xLights response missing result code: {}.", resp);
-                return 1;
-            }
-            auto res = val["res"].get<int>();
-            if (res != 200) {
-                spdlog::error("xLights response has error code: {}. {}", (int)res, resp);
-                //fprintf(stderr, "\u001b[31;1mxLights response has error code: %d.\u001b[0m %s\n", (int)res, (const char*)resp.c_str());
-                return 2;
-            }
-        } catch (const nlohmann::json::parse_error& e) {
-            spdlog::error("Error parsing xLights response.");
-            spdlog::error("exception id: {}, byte position of error: {}.", e.id, e.byte);
-            spdlog::error( "{}", e.what());
-            // fprintf(stderr, "\u001b[31;1mError parsing xLights response.\u001b[0m\n");
-            return 1;
-        }
-        catch (const std::exception& e) {
-            spdlog::error("Error parsing xLights response.");
-            spdlog::error("{}", e.what());
-            //fprintf(stderr, "\u001b[31;1mError parsing xLights response.\u001b[0m\n");
-            return 1;
-        }
+    XlDoReply reply = XlDoReplyFor(resp, responseCode, isJsonResp, error, where);
+    if (reply.exitCode != 0) {
+        spdlog::error("xLights request failed: {}", reply.text);
     }
-    xlDo_Output(script, resp, verbose, isJsonResp);
-    return 0;
+    xlDo_Output(script, reply.text, verbose, reply.isJson);
+    return reply.exitCode;
 }
 
 static const wxCmdLineEntryDesc cmdLineDesc[] =
@@ -343,10 +327,15 @@ int DoXLDoCommands(int argc, char **argv) {
             if (parser.Found("v")) {
                 verbose = true;
             }
+            if (parser.Found("s", &script)) {
+                if (verbose) {
+                    spdlog::info("Creating script: {}.", script.ToStdString());
+                    //fprintf(stderr, "\u001b[36;1mCreating script: %s.\u001b[0m\n", (const char*)script.c_str());
+                }
+            }
+
             if (parser.Found("A") && parser.Found("B")) {
-                spdlog::error("Cannot specify both -A and -B.");
-                //fprintf(stderr, "\u001b[31;1mCannot specify both -A and -B.\u001b[0m\n");
-                return 1;
+                return xlDo_Fail(script.ToStdString(), "Cannot specify both -A and -B.", verbose);
             }
 
             if (parser.Found("A")) {
@@ -371,16 +360,8 @@ int DoXLDoCommands(int argc, char **argv) {
                 }
             }
 
-            if (parser.Found("s", &script)) {
-                if (verbose) {
-                    spdlog::info("Creating script: {}.", script.ToStdString());
-                    //fprintf(stderr, "\u001b[36;1mCreating script: %s.\u001b[0m\n", (const char*)script.c_str());
-                }
-            }
-
             if (parser.Found("t") && parser.Found("c")) {
-                spdlog::error("Cannot specify both -t and -c.");
-                //fprintf(stderr, "\u001b[31;1mCannot specify both -t and -c.\u001b[0m\n");
+                return xlDo_Fail(script.ToStdString(), "Cannot specify both -t and -c.", verbose);
             }
 
             if (parser.Found("t", &templateFile)) {
@@ -413,8 +394,9 @@ int DoXLDoCommands(int argc, char **argv) {
             break;
 
         default:
-            break;
+            // wx has already printed what was wrong to stderr.
+            return xlDo_Fail("", "Invalid xlDo arguments; run xlDo -h for the options.", verbose);
     }
 
-    return Automation(verbose, ip.ToStdString(), ab, templateFile.ToStdString(), command.ToStdString(), parameters, script.ToStdString());
+    return Automation(verbose, ip.ToStdString(), ab, templateFile.ToStdString(), command.utf8_string(), parameters, script.ToStdString());
 }

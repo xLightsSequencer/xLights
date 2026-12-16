@@ -410,8 +410,12 @@ std::vector<DmxEmitter::ChannelInfo> DmxEmitter::GetChannelInfo() const {
 std::vector<DmxChannelNode::Kind> DmxEmitter::GetSubModelChannelKinds() const {
     using Kind = DmxChannelNode::Kind;
     std::vector<Kind> kinds;
+    // As in Per Head: a pixel effect only reaches a fire machine's output and
+    // arm channels when the model allows it.
+    const bool blocked = IsFireMachine() && !_allowPixelFire;
     for (const auto& ci : GetChannelInfo()) {
-        kinds.push_back(ci.role == ChannelRole::Red ? Kind::Red : ci.role == ChannelRole::Green ? Kind::Green : ci.role == ChannelRole::Blue ? Kind::Blue : Kind::Level);
+        const bool fires = ci.role == ChannelRole::Height || ci.role == ChannelRole::HeightFine || ci.role == ChannelRole::Trigger || ci.role == ChannelRole::Gate;
+        kinds.push_back(ci.role == ChannelRole::Red ? Kind::Red : ci.role == ChannelRole::Green ? Kind::Green : ci.role == ChannelRole::Blue ? Kind::Blue : blocked && fires ? Kind::Zero : Kind::Level);
     }
     return kinds;
 }

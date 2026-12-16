@@ -128,7 +128,9 @@ int PolyLinePropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid,
         if (sp == nullptr) {
             sp = grid->GetPropertyByLabel("# Lights");
         }
-        sp->SetValueFromInt(_polyLine.GetTotalLightCount());
+        if (sp != nullptr) {
+            sp->SetValueFromInt(_polyLine.GetTotalLightCount());
+        }
         _polyLine.SetAutoDistribute(true);
         _polyLine.IncrementChangeCount();
         _polyLine.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |

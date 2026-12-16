@@ -15918,6 +15918,11 @@ struct LayoutEditorWindowRoot: View {
                         CollabLayoutNoticeBanner(notice: notice,
                                                  onDismiss: { viewModel.collab.layoutNotice = nil })
                     }
+                    if let msg = viewModel.layoutImportNotice {
+                        FseqSkippedBanner(message: msg) {
+                            viewModel.layoutImportNotice = nil
+                        }
+                    }
                     LayoutEditorView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
