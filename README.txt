@@ -11,6 +11,10 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (dkulp)                 Importing an .xmodel whose group is named by a layout group's alias adds the model
+                                 to that group instead of making a new group of that name
+    -bug (dkulp)                 Importing an .xmodel with shadow models that carry groups could make those groups twice
+    -bug (dkulp)                 iPad - Importing a damaged or unrecognized .xmodel could crash the app
     -bug (derwin12)              Curtain Open dropped a column on its first frame and was fully open one step before
                                  the effect ended
     -bug (derwin12)              A new Faces effect picked "Default" instead of the model's first face definition

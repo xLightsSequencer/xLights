@@ -2954,10 +2954,19 @@ public:
         Model* baseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
         if (!baseline) return nil;
         bool cancelled = false;
-        imported = baseline->CreateDefaultModelFromSavedModelNode(
-            baseline, root, rctx->GetModelManager(), cancelled);
+        // CreateDefaultModelFromSavedModelNode takes the baseline: it
+        // returns it, or deletes it and returns the model it read (null
+        // when it can't read one), or deletes it and throws on a
+        // malformed file. Never delete the baseline here.
+        try {
+            imported = baseline->CreateDefaultModelFromSavedModelNode(
+                baseline, root, rctx->GetModelManager(), cancelled);
+        } catch (const std::exception& e) {
+            spdlog::error("Unable to load model from '{}': {}", path.UTF8String, e.what());
+            return nil;
+        }
         if (cancelled || !imported) {
-            delete baseline;
+            delete imported;
             return nil;
         }
     }
@@ -3061,10 +3070,16 @@ public:
             Model* extraBaseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
             if (!extraBaseline) continue;
             bool extraCancelled = false;
-            Model* extra = extraBaseline->CreateDefaultModelFromSavedModelNode(
-                extraBaseline, child, rctx->GetModelManager(), extraCancelled);
+            Model* extra = nullptr;
+            try {
+                extra = extraBaseline->CreateDefaultModelFromSavedModelNode(
+                    extraBaseline, child, rctx->GetModelManager(), extraCancelled);
+            } catch (const std::exception& e) {
+                spdlog::error("Unable to load additional model: {}", e.what());
+                continue;
+            }
             if (extraCancelled || !extra) {
-                delete extraBaseline;
+                delete extra;
                 continue;
             }
             const glm::vec3 sibFilePos(

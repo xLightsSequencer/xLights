@@ -814,8 +814,9 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
             mgname = cleaned;
         }
     }
+    // A group known by the file's name only as an alias takes the file's group.
     bool alias { false };
-    if (models.find(mgname) != models.end()) {
+    if (!isGroup(mgname)) {
         for (const auto& [name, mm] : models) {
             if (mm->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 if (mm->IsAlias(mgname, false)) {

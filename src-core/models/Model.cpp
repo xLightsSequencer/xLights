@@ -706,14 +706,12 @@ void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const st
 
     // import the shadow models as well
     for (auto m = n.first_child(); m; m = m.next_sibling()) {
-        bool cancelled = false;
-        Model* model = modelMgr.CreateDefaultModel("Custom", "1"); // start with a custom model
-        // only its cancelled answer is used; the model itself is deserialized again below
-        delete model->CreateDefaultModelFromSavedModelNode(model, m, modelMgr, cancelled);
+        // Read once: a read has side effects (the model's groups, its own
+        // shadow models, the names the import records).
         XmlSerializer serializer;
-        model = serializer.DeserializeModel(m, modelMgr, true);
+        Model* model = serializer.DeserializeModel(m, modelMgr, true);
 
-        if (!cancelled && model != nullptr) {
+        if (model != nullptr) {
             x += 20;
             model->SetLayoutGroup(layoutGroup);
             model->Selected(false);

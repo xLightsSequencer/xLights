@@ -946,3 +946,44 @@ TEST_CASE("References find a model whose name in the file has spaces around it",
     CHECK(read[1]->GetModelStartChannel() == ">" + read[0]->GetName() + ":1");
     CHECK(read[1]->GetMotionParent() == read[0]->GetName());
 }
+
+TEST_CASE("A file's group named by a layout group's alias merges into that group", "[import][groups]") {
+    ShowWithUi show;
+    show.Existing(kOldSpinner);
+    Model* spokes = show.Existing(R"(<modelGroup name="Spokes" models="OldSpinner/Spoke 1" layout="minimalGrid" GridSize="400"/>)");
+    SECTION("the file uses the alias") {
+        REQUIRE(spokes->AddAlias("All Spokes"));
+        show.Import(R"(<custommodel name="NewSpinner" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+            <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
+            <modelGroup name="All Spokes" models="EXPORTEDMODEL/Spoke 1" layout="minimalGrid" GridSize="400"/>
+        </custommodel>)");
+        CHECK(show.AllModels.GetModel("All Spokes") == nullptr);
+        CHECK(show.ui.prompts == 0);
+        CHECK(Members(show.AllModels, "Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", "NewSpinner/Spoke 1" });
+    }
+    SECTION("the file uses a group's own name, which another group has as an alias") {
+        Model* other = show.Existing(R"(<modelGroup name="Other" models="OldSpinner/Spoke/4" layout="minimalGrid" GridSize="400"/>)");
+        REQUIRE(other->AddAlias("Spokes"));
+        show.Import(R"(<custommodel name="NewSpinner" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+            <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
+            <modelGroup name="Spokes" models="EXPORTEDMODEL/Spoke 1" layout="minimalGrid" GridSize="400"/>
+        </custommodel>)");
+        CHECK(Members(show.AllModels, "Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", "NewSpinner/Spoke 1" });
+        CHECK(Members(show.AllModels, "Other") == std::vector<std::string>{ "OldSpinner/Spoke/4" });
+    }
+}
+
+TEST_CASE("A shadow model's group is made once", "[import][groups]") {
+    ImportFixture f;
+    f.mm.ClearImportRecord();
+    f.Import(R"(<model name="Arch" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+        <shadowmodels>
+            <model name="Shadow" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1">
+                <modelGroup name="Shadows" models="EXPORTEDMODEL" layout="minimalGrid" GridSize="400"/>
+            </model>
+        </shadowmodels>
+    </model>)");
+    f.mm.RemapImportedReferences();
+    CHECK(Members(f.mm, "Shadows") == std::vector<std::string>{ "Shadow" });
+    CHECK(f.mm.GetModel("Shadows_1") == nullptr);
+}
