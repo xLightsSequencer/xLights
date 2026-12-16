@@ -55,6 +55,9 @@ struct ExitProbe {
     // one well before the queue's 10 s.
     std::atomic<bool> checkExitWait{ false };
     std::atomic<bool> slowAloneDone{ false };
+    // Opened when exit begins, so the slow task is still running then however
+    // long the tests after its case take.
+    std::shared_ptr<Gate> exitBegun = std::make_shared<Gate>();
     std::chrono::steady_clock::time_point exitStarted{};
     std::shared_ptr<Gate> stuckAlone = std::make_shared<Gate>();
     std::shared_ptr<Gate> stuckAloneEnded = std::make_shared<Gate>();
@@ -235,9 +238,11 @@ TEST_CASE("BackgroundRelease TryPostAlone refuses once exit has taken the worker
 
 TEST_CASE("BackgroundRelease exit gives TryPostAlone tasks a short wait", "[background_release]") {
     // Both still running when the tests end. sExitProbe checks the outcome.
-    REQUIRE(BackgroundRelease::TryPostAlone([]() {
-        std::this_thread::sleep_for(200ms);
-        sExitProbe.slowAloneDone = true;
+    REQUIRE(BackgroundRelease::TryPostAlone([exitBegun = sExitProbe.exitBegun]() {
+        if (exitBegun->WaitFor(60s)) {
+            std::this_thread::sleep_for(200ms);
+            sExitProbe.slowAloneDone = true;
+        }
     }));
     REQUIRE(BackgroundRelease::TryPostAlone([stuck = sExitProbe.stuckAlone, ended = sExitProbe.stuckAloneEnded]() {
         stuck->WaitFor(60s);
@@ -247,7 +252,10 @@ TEST_CASE("BackgroundRelease exit gives TryPostAlone tasks a short wait", "[back
     // Constructed after the worker, so destroyed just before it: the start of
     // the exit wait.
     struct ExitClock {
-        ~ExitClock() { sExitProbe.exitStarted = std::chrono::steady_clock::now(); }
+        ~ExitClock() {
+            sExitProbe.exitStarted = std::chrono::steady_clock::now();
+            sExitProbe.exitBegun->Open();
+        }
     };
     static ExitClock exitClock;
     sExitProbe.checkExitWait = true;

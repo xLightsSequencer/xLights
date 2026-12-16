@@ -855,8 +855,8 @@ void WindowsHardwareVideoReader::DropReadAhead(DWORD waitMS)
 // a seek. The reader is still wanted, so this waits the read deadline, and a
 // read that misses it is a decoder that has stopped responding: returns false
 // with the reader abandoned exactly as for any other missed deadline. A read
-// that failed returns false through HandleDecodeFailure: after an error the
-// source reader must not be called again, so it cannot seek either.
+// that failed returns false with the reader failed: after an error the source
+// reader must not be called again, so it cannot seek either.
 bool WindowsHardwareVideoReader::QuiesceRead(uint32_t timestampMS)
 {
     // The picture rectangle follows the decoder's output type. A change
@@ -874,8 +874,15 @@ bool WindowsHardwareVideoReader::QuiesceRead(uint32_t timestampMS)
         if (SUCCEEDED(status) && (flags & MF_SOURCE_READERF_ERROR) == 0) {
             return false;
         }
-        spdlog::warn("WHVD: the frame read ahead failed in {}: {} ({})", _filename, DecodeMFError(status), DecodeReadFlags(flags));
-        HandleDecodeFailure(timestampMS, "a frame read ahead failed before the seek");
+        // No request asked for this frame, so like a failed seek it retires only
+        // this reader. Whether the file can be decoded at all is left to a frame
+        // a request needs, read by the next reader.
+        if (!_hardwareFailed) {
+            spdlog::error("WHVD: the frame read ahead failed before the seek to {}ms in {}: {} ({}) - falling back to software decode",
+                          timestampMS, _filename, DecodeMFError(status), DecodeReadFlags(flags));
+            NoteHardwareFailure(__mfActiveReaders.load(std::memory_order_acquire), _filename);
+        }
+        _hardwareFailed = true;
         return true;
     };
     if (_held) {
