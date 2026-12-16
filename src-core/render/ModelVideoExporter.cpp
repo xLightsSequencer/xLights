@@ -23,7 +23,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 #include <vector>
 
 namespace ModelVideoExporter {
@@ -243,7 +246,13 @@ bool WriteModelVideo(const std::string& filename, SequenceData* dataBuf,
         });
 
         writer.initialize();
-        writer.exportFrames(static_cast<int>(endFrame - startFrame));
+        if (!writer.exportFrames(static_cast<int>(endFrame - startFrame))) {
+            spdlog::debug("Model video export canceled.");
+            // The partial file would not play. FFmpeg read the name as UTF-8.
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::path(std::u8string(filename.begin(), filename.end())), ec);
+            return false;
+        }
         writer.completeExport();
         spdlog::debug("Model video written successfully (via {}).",
                       writer.usingAVFoundation() ? "AVFoundation" : "FFmpeg");

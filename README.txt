@@ -20,6 +20,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Videos written with FFmpeg (house preview, model video, automation exportClip, media
                                  conversion; all of them on Windows and Linux) had an extra frame at the end, and clips
                                  shorter than about 35 frames were padded to that length
+    -bug (dkulp)                 Converting a video whose file counts frames it never shows (an AVI with DivX packed
+                                 B-frames, for example) added copies of the last frame to the end
     -bug (dkulp)                 Automation replies holding a quote or backslash (a file or sequence name, for
                                  example) were not valid JSON
     -bug (dkulp)                 Automation closeSequence with force=true that could not close the sequence left

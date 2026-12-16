@@ -808,7 +808,7 @@ void FFmpegVideoWriter::initializePackets()
     }
 }
 
-void FFmpegVideoWriter::exportFrames(int videoFrameCount)
+bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
 {
     int progressValueReported = 0;
 
@@ -846,11 +846,11 @@ void FFmpegVideoWriter::exportFrames(int videoFrameCount)
     }
 
     // ... and beyond the inital write_frame() calls...
-    while (endFrameIndex < videoFrameCount) {
+    while (endFrameIndex < videoFrameCount && !_inputEnded) {
         // Some housekeeping for cancel and progress reporting
         if (_queryForCancel != nullptr && _queryForCancel()) {
             ::avio_closep(&_formatContext->pb);
-            return;
+            return false;
         }
         double exportPercentage = double(endFrameIndex) / videoFrameCount;
         int progressAsInt = int(100 * exportPercentage);
@@ -921,6 +921,7 @@ void FFmpegVideoWriter::exportFrames(int videoFrameCount)
 
     if (_progressReporter != nullptr)
         _progressReporter(100);
+    return true;
 }
 
 void FFmpegVideoWriter::completeExport()
@@ -1017,11 +1018,22 @@ int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index, int endIndex, bool&
             }
             // The renderer fills the pool CVPixelBuffer (data[3]) directly.
             vf.nativeSurface = _videoFrames[_curVideoFrame]->data[3];
-            _getVideo(vf, index++);
+            _getVideo(vf, index);
+            if (vf.endOfInput) {
+                _inputEnded = true;
+                break;
+            }
+            ++index;
         } else {
             vf.rgbBuffer = data[0];
             vf.rgbBufferSize = frameSize;
-            if (_getVideo(vf, index++)) {
+            const bool filled = _getVideo(vf, index);
+            if (vf.endOfInput) {
+                _inputEnded = true;
+                break;
+            }
+            ++index;
+            if (filled) {
                 int height = ::sws_scale(_swsContext, data, stride, 0, frameHeight, _videoFrames[_curVideoFrame]->data, _videoFrames[_curVideoFrame]->linesize);
                 if (height != _videoCodecContext->height) {
                     throw std::runtime_error("VideoWriter - color conversion error");

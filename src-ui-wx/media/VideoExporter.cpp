@@ -96,8 +96,8 @@ bool VideoExporter::Export(wxAppProgressIndicator* appIndicator, std::string& er
                      op.width, op.height, ip.width, ip.height,
                      _writer->usingAVFoundation() ? "AVFoundation" : "FFmpeg");
 
-        _writer->exportFrames(_frameCount);
-        canceled = dlg.WasCancelled();
+        // Not dlg.WasCancelled(): a cancel after the last frame stopped nothing.
+        canceled = !_writer->exportFrames(_frameCount);
         if (canceled) {
             spdlog::info("VideoExporter - exporting was canceled");
             error = "The export was canceled.";
