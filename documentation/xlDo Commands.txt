@@ -141,6 +141,42 @@ WARNING:  This is extremely experimental and will likely be replaced with a prop
   API in the not to distant future.   Plan accordingly.
 
 
+xlDo output and exit codes
+    xlDo writes one reply per run to stdout. Its own messages (and -v) go to stderr on
+    Windows; on macOS and Linux, where xlDo runs inside the xLights program, they go to the
+    xLights log file. Without -c or -t, xlDo reads the command from stdin until end of input.
+    For a JSON command the reply is always a JSON object with a "res" code, whether the
+    command worked or not. xlDoAutomation replies carry no "res" of their own, so xlDo
+    adds the HTTP status as "res" in front of xLights's members.
+
+    Worked                  e.g. {"res":200,"msg":"Sequence closed."}
+                            exit code 0
+    xLights refused it      e.g. {"res":503,"msg":"Sequence not open."}
+                                 {"res":409,"msg":"The open sequence has unsaved changes. Save or close it first, ..."}
+                                 {"res":404,"msg":"Unknown command: 'noSuchCommand'."}
+                            A reply that is not JSON is reported as
+                            {"res":<HTTP status>,"msg":"...","reply":"<what came back>"}.
+                            exit code 2
+    No usable reply         {"res":-1,"msg":"..."}: xLights is not running or its automation
+                            port is off ("No reply from xLights at 127.0.0.1:49913 (Failed to
+                            connect to 127.0.0.1:49913 after 0 ms: Could not connect to server).
+                            Is xLights running, ..."), the request timed out or broke off, the
+                            reply could not be read (a "reply" member holds what came back),
+                            a template file is missing, no command was given, or the xlDo
+                            options were invalid.
+                            exit code 1
+
+    A URL-style command (-c getVersion) prints xLights's reply as it came when it worked.
+    When it did not, the text xLights answered becomes "msg": {"res":503,"msg":"..."}.
+
+    -h prints the options to stderr, nothing to stdout, and exits 0.
+
+    With -s the reply's string and integer members are also written to the script file,
+    failures included, so a batch file can test %res% after an errorlevel:
+        Windows   @set "res=503"          (% in a value is doubled, " becomes ')
+        others    export res='503'
+    No script file is written when the xlDo options themselves could not be read.
+
 Start xLights
     {"cmd:"startxLights", "ifNotRunning":"true|false"}
     

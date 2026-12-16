@@ -901,18 +901,18 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         auto controller = _outputManager.GetControllerWithIP(ip);
 
         if (controller == nullptr) {
-            return "{\"res\":504,\"msg\":\"Controller not found.\"}";
+            return sendResponse("Controller not found.", "msg", 503, false);
         }
 
         auto proxy = controller->GetFPPProxy();
 
         if (proxy.empty()) {
-            return "{\"res\":504,\"msg\":\"Controller has no proxy.\"}";
+            return sendResponse("Controller has no proxy.", "msg", 503, false);
         }
 
         ::wxLaunchDefaultBrowser(proxy);
 
-        return "{\"res\":200,\"msg\":\"Proxy opened.\"}";
+        return sendResponse("Proxy opened.", "msg", 200, false);
 
     } else if (cmd == "exportModelsCSV") {
         auto filename = params["filename"];
@@ -1378,7 +1378,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             controller = _outputManager.GetControllerWithIP(ip);
         }
         if (controller == nullptr) {
-            return "{\"res\":504,\"msg\":\"Controller not found.\"}";
+            return sendResponse("Controller not found.", "msg", 503, false);
         }
         UDController cud(controller, &_outputManager, &AllModels, false);
         auto json = cud.ExportAsJSON();
@@ -1762,7 +1762,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
             std::string err;
             if (!ImportSuperStar(wxFileName(filename), modelName, opt, nullptr, err)) {
-                return sendResponse(err.empty() ? std::string("Import failed.") : JSONSafe(err), "msg", 503, false);
+                return sendResponse(err.empty() ? std::string("Import failed.") : err, "msg", 503, false);
             }
             SequenceFile::LoadEffectFiles(GetSequenceElements(), this);
         }
@@ -1925,7 +1925,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         std::string response = wxString::Format("{\"msg\":\"Set Model Property.\",\"worked\":\"%s\"}", JSONSafe(toStr(m != nullptr)));
         return sendResponse(response, "", 200, true);
     } else if (cmd == "getFseqDirectory") {
-        return sendResponse(JSONSafe(GetFseqDirectory()), "folder", 200, false);
+        return sendResponse(GetFseqDirectory(), "folder", 200, false);
     } else if (cmd == "getMedia") {
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
@@ -2180,7 +2180,8 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
     }
 
     wxString accept = request["Accept"];
-    if (paths[0] == "xlDoAutomation") {
+    const bool xlDoRequest = paths[0] == "xlDoAutomation";
+    if (xlDoRequest) {
         paths.clear();
         params.clear();
         accept = MIME_JSON;
@@ -2231,7 +2232,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
 
     bool answered = false;
     try {
-        return ProcessAutomation(paths, paramMap, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
+        bool processed = ProcessAutomation(paths, paramMap, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
             
             HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)responseCode);
             AddAutomationCors(resp, AutomationCorsOrigin(paramMap, paths.empty() ? std::string() : paths[0]));
@@ -2245,8 +2246,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
                         resp.MakeFromText(json, MIME_JSON);
                     }
                 } else {
-                    wxString json = "{\"" + jsonKey + "\":\"" + msg + "\"}";
-                    resp.MakeFromText(json, MIME_JSON);
+                    resp.MakeFromText(AutomationTextMemberJson(jsonKey, msg), MIME_JSON);
                 }
             } else if (isJson) {
                 resp.MakeFromText(msg, MIME_JSON);
@@ -2265,6 +2265,17 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
             }
             return false;
         });
+        // A POST nobody answers leaves the caller waiting out its whole timeout.
+        if (!answered && xlDoRequest && _automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
+            const std::string cmd = paths.empty() ? std::string() : paths[0];
+            const int code = processed ? 500 : 404;
+            HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)code);
+            AddAutomationCors(resp, AutomationCorsOrigin(paramMap, cmd));
+            resp.MakeFromText(BuildAutomationResponseJson(code, "msg", processed ? "'" + cmd + "' finished without a reply." : "Unknown command: '" + cmd + "'.", false), MIME_JSON);
+            connection.SendResponse(resp);
+            return true;
+        }
+        return processed;
     } catch (const std::exception& ex) {
         // A request must never take the app down; a throw escaping this
         // handler would.
@@ -2365,7 +2376,10 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
             
             if (!processed) {
                 auto cmd = val["cmd"].get<std::string>();
-                return wxString::Format("{\"res\":504,\"msg\":\"Unknown command: '%s'.\"}", cmd);
+                return BuildAutomationResponseJson(404, "msg", "Unknown command: '" + cmd + "'.", false);
+            }
+            if (result.empty()) {
+                return BuildAutomationResponseJson(500, "msg", "'" + paths[0] + "' finished without a reply.", false);
             }
             return result;
         }

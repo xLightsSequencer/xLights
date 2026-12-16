@@ -285,6 +285,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  single colour string or with more than one light per node
     -bug (dkulp)                 A Shader effect that fails while rendering (out of memory, for example) crashed
                                  xLights; it now logs the failure and renders that frame red
+    -bug (ryanbuzzanca)          xlDo printed only log lines when a command failed or xLights was unreachable; it now
+                                 always prints one JSON reply, quotes -s values, and URL commands print their reply again
+    -bug (ryanbuzzanca)          Automation messages with a path or quote in them were not valid JSON, and an unknown
+                                 xlDoAutomation command got no answer, so xlDo waited 30 minutes
+    -change (ryanbuzzanca)       Lua/Python RunCommand and MCP answer an unknown command with 404 instead of 504
 
 2026.22  December 8, 2026
 
