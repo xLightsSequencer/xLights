@@ -19,8 +19,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  rate held to the bar's Max Flash Rate), or a group of them, with shots
                                  on a timing track, commands sent early so slow heads hit on the beat, lights that
                                  follow the jets, aim motions (Sweep, Fan, Scissor, Circle) for heads with pan or
-                                 tilt, heights driven by the audio (level, low / mid / high, a spectrum across
-                                 the heads, or shots on the beats it finds), and each machine's burn, duty and valve limits kept; Check
+                                 tilt, heights driven by the audio (level, low / mid / high or a note range, a
+                                 spectrum or the notes of a melody across the heads, or shots on the beats it
+                                 finds), light colour from the pitch, shots held for a timing mark's length, and each machine's burn, duty and valve limits kept; Check
                                  Sequence lists what the limits dropped or cut short
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews

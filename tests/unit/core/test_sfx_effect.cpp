@@ -128,6 +128,36 @@ TEST_CASE("SFX shots fire on a timing track's marks", "[sfx][effect][timing]") {
     CHECK(r.at(17, 0) <= 1);
 }
 
+TEST_CASE("SFX holds a shot for its timing mark's length when asked", "[sfx][effect][timing]") {
+    auto spans = [](const ShowSpec& s) {
+        // Marks at 200-250 ms and 500-900 ms.
+        std::string xsq = WithMarks(s, { 200, 500 });
+        const std::string second = "startTime=\"500\" endTime=\"550\"";
+        REQUIRE(xsq.find(second) != std::string::npos);
+        xsq.replace(xsq.find(second), second.size(), "startTime=\"500\" endTime=\"900\"");
+        return xsq;
+    };
+    {
+        ShowSpec s = Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shot,E_CHOICE_SFX_TimingTrack=T,E_SLIDER_SFX_ShotMs=100,E_CHECKBOX_SFX_MarkHold=1");
+        Show show(s, spans(s));
+        REQUIRE(show.result.rendered);
+        const Rendered& r = show.result;
+        CHECK(r.at(4, 0) == 255);
+        CHECK(r.at(6, 0) <= 1);
+        CHECK(r.at(10, 0) == 255);
+        CHECK(r.at(16, 0) == 255);
+        CHECK(r.at(18, 0) <= 1);
+    }
+    {
+        // Without it every shot is the Shot Length.
+        ShowSpec s = Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shot,E_CHOICE_SFX_TimingTrack=T,E_SLIDER_SFX_ShotMs=100");
+        Show show(s, spans(s));
+        REQUIRE(show.result.rendered);
+        CHECK(show.result.at(10, 0) == 255);
+        CHECK(show.result.at(14, 0) <= 1);
+    }
+}
+
 TEST_CASE("SFX sends a slow head's command early so it hits on the mark", "[sfx][effect][timing]") {
     // 300 ms from the command to full height.
     const std::string slow = Fountain(false, "FountainPumpDelay=\"300\"");
@@ -493,6 +523,9 @@ TEST_CASE("Check Sequence says what the machines' limits took out of an SFX effe
     CHECK(dance.find("2 heads that fire sit it out") != std::string::npos);
     const std::string allowed = CheckSfx(Flame(), "L", "E_CHOICE_SFX_Pattern=Dance,E_CHECKBOX_SFX_RandomFire=1");
     CHECK(allowed.find("sit it out") == std::string::npos);
+    const std::string lost = CheckSfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shot,E_CHECKBOX_SFX_MarkHold=1");
+    CHECK(lost.find("has no timing track") != std::string::npos);
+    CHECK(fine.find("has no timing track") == std::string::npos);
     const std::string track = CheckSfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shot,E_CHOICE_SFX_TimingTrack=Nope");
     CHECK(track.find("does not exist") != std::string::npos);
     ShowSpec p;

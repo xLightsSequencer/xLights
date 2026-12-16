@@ -665,3 +665,100 @@ TEST_CASE("SFX onsets pick the peaks out of busy audio", "[sfx][audio]") {
     // The top of a two-frame rise is the onset, not its first frame.
     CHECK(sfx::FindOnsets({ 0.0f, 0.0f, 0.4f, 1.0f, 0.2f, 0.0f, 0.0f }, 25, 0.5f) == std::vector<int>{ 75 });
 }
+
+TEST_CASE("SFX note rows keep a note's spill out of its neighbours", "[sfx][audio][notes]") {
+    // Position 0 sounds for two frames, then position 2, each spilling a
+    // third of its level into the others; the last frame is near silence.
+    const std::vector<std::vector<float>> raw = {
+        { 0.9f, 0.9f, 0.3f, 0.3f, 0.02f },
+        { 0.3f, 0.3f, 0.3f, 0.3f, 0.02f },
+        { 0.3f, 0.3f, 0.9f, 0.6f, 0.02f },
+    };
+    const auto rows = sfx::NoteRows(raw, false);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0][0] == 1.0f);
+    CHECK(rows[1][0] == 0.0f);
+    CHECK(rows[2][0] == 0.0f);
+    CHECK(rows[0][2] == 0.0f);
+    CHECK(rows[2][2] == 1.0f);
+    // The level comes through.
+    CHECK(rows[2][3] > 0.5f);
+    CHECK(rows[2][3] < 0.8f);
+    // Nothing sounds in near silence.
+    CHECK(rows[0][4] == 0.0f);
+    CHECK(rows[1][4] == 0.0f);
+    CHECK(rows[2][4] == 0.0f);
+
+    // Two notes of nearly the same strength both sound, unless only the
+    // strongest is wanted.
+    const std::vector<std::vector<float>> chord = { { 0.9f }, { 0.8f }, { 0.2f } };
+    const auto both = sfx::NoteRows(chord, false);
+    CHECK(both[0][0] > 0.0f);
+    CHECK(both[1][0] > 0.0f);
+    CHECK(both[2][0] == 0.0f);
+    const auto one = sfx::NoteRows(chord, true);
+    CHECK(one[0][0] > 0.0f);
+    CHECK(one[1][0] == 0.0f);
+    CHECK(sfx::NoteRows({}, false).empty());
+    CHECK(sfx::NoteRows({ { 0.0f, 0.0f } }, false)[0][1] == 0.0f);
+}
+
+TEST_CASE("SFX note rows hear a melody over a louder bass", "[sfx][audio][notes]") {
+    // The bass is the loudest thing in every frame; the melody plays one
+    // frame in five, as loud as it ever gets but still under the bass.
+    std::vector<float> bass(50, 0.9f);
+    std::vector<float> melody(50, 0.1f);
+    for (size_t f = 0; f < melody.size(); f += 5) {
+        melody[f] = 0.7f;
+        bass[f] = 0.8f;
+    }
+    const auto one = sfx::NoteRows({ bass, melody }, true);
+    CHECK(one[1][5] == 1.0f);
+    CHECK(one[0][5] == 0.0f);
+    CHECK(one[0][6] > 0.8f);
+    CHECK(one[1][6] == 0.0f);
+}
+
+TEST_CASE("SFX pitch track places the strongest note in its range", "[sfx][audio][notes]") {
+    // No easing: the place itself.
+    const auto at = sfx::PitchTrack({ 48, 66, 84, 100, 20 }, 48, 84, 50, 0);
+    CHECK(at[0] == 0.0f);
+    CHECK(at[1] == Catch::Approx(0.5f));
+    CHECK(at[2] == 1.0f);
+    CHECK(at[3] == 1.0f);
+    CHECK(at[4] == 0.0f);
+    // No note holds the last one, and the frames before the first take it.
+    const auto held = sfx::PitchTrack({ -1, -1, 84, -1, -1 }, 48, 84, 50, 0);
+    CHECK(held[0] == 1.0f);
+    CHECK(held[4] == 1.0f);
+    // Eased: part of the way each frame.
+    const auto eased = sfx::PitchTrack({ 48, 84, 84, 84, 84, 84, 84, 84 }, 48, 84, 50, 200);
+    CHECK(eased[1] == Catch::Approx(0.25f));
+    CHECK(eased[2] > eased[1]);
+    CHECK(eased[7] > 0.8f);
+    CHECK(sfx::PitchTrack({}, 48, 84, 50).empty());
+    CHECK(sfx::PitchTrack({ -1, -1 }, 48, 84, 50)[1] == 0.0f);
+}
+
+TEST_CASE("SFX shots can last as long as their marks", "[sfx][shot]") {
+    sfx::Params p;
+    p.pattern = sfx::Pattern::Shot;
+    p.durationMs = 2000;
+    p.shotMs = 100;
+    p.marks = { 200, 1000 };
+    auto on = [&](double t) { return sfx::LevelAt(p, 0, 2, t) > 0.0f; };
+    CHECK(on(250));
+    CHECK_FALSE(on(350));
+    p.markLens = { 500, 0 };
+    CHECK(on(250));
+    CHECK(on(650));
+    CHECK_FALSE(on(750));
+    // A mark with no length keeps the shot length.
+    CHECK(on(1050));
+    CHECK_FALSE(on(1150));
+    // A long mark does not hide a later short one, nor run into it.
+    p.markLens = { 900, 50 };
+    CHECK(on(1090));
+    CHECK(on(1020));
+    CHECK_FALSE(on(1150));
+}

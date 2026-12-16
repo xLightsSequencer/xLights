@@ -193,9 +193,18 @@ bool InShot(const Params& p, int64_t shot, int rank, int ranks) {
 double ShotLevel(const Params& p, int rank, int ranks, double tMs) {
     const double len = std::max(1, p.shotMs);
     if (!p.marks.empty()) {
+        auto lenOf = [&](int64_t g) {
+            return g < (int64_t)p.markLens.size() && p.markLens[(size_t)g] > 0 ? (double)p.markLens[(size_t)g] : len;
+        };
+        double longest = std::max(len, (double)p.longestMarkLen);
+        if (p.longestMarkLen <= 0) {
+            for (const int l : p.markLens) {
+                longest = std::max(longest, (double)l);
+            }
+        }
         auto it = std::upper_bound(p.marks.begin(), p.marks.end(), (int)std::floor(tMs));
-        for (int64_t g = (int64_t)(it - p.marks.begin()) - 1; g >= 0 && p.marks[g] + len > tMs; --g) {
-            if (InShot(p, g, rank, ranks)) {
+        for (int64_t g = (int64_t)(it - p.marks.begin()) - 1; g >= 0 && p.marks[g] + longest > tMs; --g) {
+            if (p.marks[g] + lenOf(g) > tMs && InShot(p, g, rank, ranks)) {
                 return 1.0;
             }
         }
@@ -364,6 +373,78 @@ std::vector<float> StretchLevels(const std::vector<float>& raw, float floorHi) {
     }
     for (size_t i = 0; i < raw.size(); ++i) {
         out[i] = std::clamp((raw[i] - lo) / (hi - lo), 0.0f, 1.0f);
+    }
+    return out;
+}
+
+std::vector<std::vector<float>> NoteRows(const std::vector<std::vector<float>>& raw, bool strongestOnly, float keep) {
+    std::vector<std::vector<float>> out(raw.size());
+    std::vector<float> all;
+    size_t frames = 0;
+    for (const auto& row : raw) {
+        all.insert(all.end(), row.begin(), row.end());
+        frames = std::max(frames, row.size());
+    }
+    for (auto& row : out) {
+        row.assign(frames, 0.0f);
+    }
+    const float peak = all.empty() ? 0.0f : *std::max_element(all.begin(), all.end());
+    const float loud = std::max(Percentile(all, 0.98f), 0.5f * peak);
+    if (loud < 1e-4f) {
+        return out;
+    }
+    // Each position against its own loud level: in a full mix the bass is
+    // the loudest part all the time, and would be the only note heard. Not
+    // below most of the overall loud level, though, or a position holding
+    // only another note's spill would count as sounding.
+    constexpr float kOwnFloor = 0.6f;
+    std::vector<float> hi(raw.size(), loud);
+    for (size_t k = 0; k < raw.size(); ++k) {
+        hi[k] = std::max(Percentile(raw[k], 0.98f), kOwnFloor * loud);
+    }
+    // Below this a frame holds no note at all.
+    constexpr float kQuiet = 0.15f;
+    for (size_t f = 0; f < frames; ++f) {
+        float top = 0.0f;
+        size_t best = 0;
+        for (size_t k = 0; k < raw.size(); ++k) {
+            const float v = f < raw[k].size() ? raw[k][f] / hi[k] : 0.0f;
+            if (v > top) {
+                top = v;
+                best = k;
+            }
+        }
+        if (top < kQuiet) {
+            continue;
+        }
+        for (size_t k = 0; k < raw.size(); ++k) {
+            const float v = f < raw[k].size() ? raw[k][f] / hi[k] : 0.0f;
+            if (strongestOnly ? k == best : v >= keep * top) {
+                out[k][f] = std::min(1.0f, v);
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<float> PitchTrack(const std::vector<int>& note, int low, int high, int frameMs, int easeMs) {
+    std::vector<float> out(note.size(), 0.0f);
+    const float span = (float)std::max(1, high - low);
+    const float step = easeMs > 0 ? std::min(1.0f, (float)std::max(1, frameMs) / (float)easeMs) : 1.0f;
+    float at = 0.0f;
+    bool any = false;
+    for (size_t f = 0; f < note.size(); ++f) {
+        if (note[f] >= 0) {
+            const float want = std::clamp((float)(note[f] - low) / span, 0.0f, 1.0f);
+            at = any ? at + (want - at) * step : want;
+            any = true;
+        }
+        out[f] = at;
+    }
+    // Before the first note: where it will be.
+    const auto first = std::find_if(note.begin(), note.end(), [](int n) { return n >= 0; });
+    if (first != note.end()) {
+        std::fill(out.begin(), out.begin() + (first - note.begin()), out[(size_t)(first - note.begin())]);
     }
     return out;
 }

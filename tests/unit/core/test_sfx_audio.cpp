@@ -146,6 +146,74 @@ TEST_CASE("SFX Spectrum leaves a head low when its band is nearly silent", "[sfx
     CHECK(r.at(10, 3) <= 1);
 }
 
+namespace {
+// The frequency of a MIDI note.
+double Hz(int note) {
+    return 440.0 * std::pow(2.0, (note - 69) / 12.0);
+}
+} // namespace
+
+TEST_CASE("SFX plays the notes of a range across the heads", "[sfx][effect][audio][notes]") {
+    // The default range, notes 48 to 84, over four nozzles: 48-56, 57-65,
+    // 66-74, 75-84. A low note for a second, then a high one.
+    const auto sound = Sound([](double t) { return t < 1.0 ? Hz(52) : Hz(80); });
+    const std::string base = "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_AudioFall=0,E_CHOICE_SFX_Audio=";
+    for (const char* mode : { "Notes", "Strongest Note" }) {
+        INFO(mode);
+        AudioShow r(sound, base + mode);
+        CHECK(r.at(10, 0) > 150);
+        CHECK(r.at(10, 1) <= 1);
+        CHECK(r.at(10, 2) <= 1);
+        CHECK(r.at(10, 3) <= 1);
+        CHECK(r.at(30, 3) > 150);
+        CHECK(r.at(30, 0) <= 1);
+        CHECK(r.at(30, 1) <= 1);
+        CHECK(r.at(30, 2) <= 1);
+    }
+    // A narrower range moves the notes to other heads: 48-55 over four
+    // nozzles puts note 52 on the third.
+    AudioShow narrow(sound, base + "Notes,E_SLIDER_SFX_NoteLow=48,E_SLIDER_SFX_NoteHigh=55");
+    CHECK(narrow.at(10, 2) > 150);
+    CHECK(narrow.at(10, 0) <= 1);
+
+    // Note Range: every head follows the loudness of the range alone.
+    AudioShow in(sound, base + "Note Range,E_SLIDER_SFX_NoteLow=48,E_SLIDER_SFX_NoteHigh=56");
+    for (int k = 0; k < 4; ++k) {
+        INFO("nozzle " << k);
+        CHECK(in.at(10, k) > 150);
+        CHECK(in.at(30, k) < in.at(10, k) / 2);
+    }
+}
+
+TEST_CASE("SFX lights can take their colour from the pitch", "[sfx][effect][audio][notes]") {
+    // 4 nozzles; per nozzle: height, R, G, B. Red for low notes, blue for high.
+    const std::string lit = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" "
+                            "EmitterHeads=\"4\" FountainColor=\"1\" EmitterResponse=\"0\"/>";
+    const auto sound = Sound([](double t) { return t < 1.0 ? Hz(50) : Hz(82); });
+    ShowSpec s;
+    s.models = lit;
+    s.modelElements = { "F" };
+    s.durationMs = 2000;
+    s.effects = { Eff("F", 0, "SFX", 0, 2000, Pal("#FF0000", "#0000FF"), "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Lights=Follow Pitch") };
+    TempDir media;
+    std::string xsq = BuildXsq(s);
+    const std::string empty = "<mediaFile></mediaFile>";
+    REQUIRE(xsq.find(empty) != std::string::npos);
+    xsq.replace(xsq.find(empty), empty.size(), "<mediaFile>" + media.Write("a.wav", Wav(sound)) + "</mediaFile>");
+    Show show(s, xsq);
+    REQUIRE(show.result.rendered);
+    const Rendered& r = show.result;
+    for (int k = 0; k < 4; ++k) {
+        INFO("nozzle " << k);
+        // The same colour on every head, unlike Per Head.
+        CHECK(r.at(10, k * 4) == 255);
+        CHECK(r.at(10, k * 4 + 1) > 200);
+        CHECK(r.at(10, k * 4 + 3) < 60);
+        CHECK(r.at(35, k * 4 + 1) < 60);
+        CHECK(r.at(35, k * 4 + 3) > 200);
+    }
+}
+
 TEST_CASE("SFX fires shots on the beats it finds", "[sfx][effect][audio]") {
     // 150 ms bursts starting at 250, 750, 1250 and 1750 ms.
     const auto sound = Sound([](double t) { return std::fmod(t + 0.25, 0.5) < 0.15 ? 440.0 : 0.0; });
@@ -212,4 +280,17 @@ TEST_CASE("Check Sequence warns when an audio-driven SFX effect has no audio", "
         all += line;
     }
     CHECK(all.find("driven by the audio but the sequence has none") != std::string::npos);
+
+    // The same for lights that follow the pitch.
+    ShowSpec p = s;
+    p.effects = { Eff("F", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Lights=Follow Pitch") };
+    Show pitch(p);
+    REQUIRE(pitch.result.rendered);
+    Effect* pe = pitch.ctx->GetSequenceElements().GetElement("F")->GetEffectLayer(0)->GetEffect(0);
+    std::string said;
+    for (const auto& line : pitch.ctx->GetEffectManager().GetEffect("SFX")->CheckEffectSettings(pe->GetSettings(), nullptr, pitch.ctx->AllModels.GetModel("F"), pe, false)) {
+        said += line;
+    }
+    CHECK(said.find("follow the pitch of the audio but the sequence has none") != std::string::npos);
+    CHECK(all.find("follow the pitch") == std::string::npos);
 }

@@ -47,11 +47,12 @@ constexpr float kFlashSettled = 0.3f;
 // Samples of the Shape curve.
 constexpr int kShapeSamples = 201;
 
-enum class Lights { PerHead, FollowLevel, FlashOnHit, Timeline, Off };
+enum class Lights { PerHead, FollowLevel, FlashOnHit, Timeline, FollowPitch, Off };
 Lights LightsFromName(const std::string& s) {
     if (s == "Follow Level") return Lights::FollowLevel;
     if (s == "Flash On Hit") return Lights::FlashOnHit;
     if (s == "Colour Timeline") return Lights::Timeline;
+    if (s == "Follow Pitch") return Lights::FollowPitch;
     if (s == "Off") return Lights::Off;
     return Lights::PerHead;
 }
@@ -108,6 +109,9 @@ struct SFXPlan {
     // every head or (Spectrum) one per position. Empty: not driven.
     std::vector<std::vector<float>> audio;
     bool audioWanted = false;
+    // Follow Pitch: where the strongest note sits in the note range, 0..1,
+    // at each frame.
+    std::vector<float> pitch;
     int count = 0;
     int frameMs = 50;
     Lights lights = Lights::PerHead;
@@ -199,6 +203,11 @@ std::list<std::string> SFXEffect::CheckEffectSettings(const SettingsMap& setting
     }
     if (settings.Get("E_CHOICE_SFX_Audio", "Off") != "Off" && media == nullptr) {
         res.push_back(fmt::format("    WARN: SFX effect is driven by the audio but the sequence has none. It does nothing. Model '{}', Start {}", model != nullptr ? model->GetFullName() : std::string(), FORMATTIME(eff->GetStartTimeMS())));
+    } else if (settings.Get("E_CHOICE_SFX_Lights", "Per Head") == "Follow Pitch" && media == nullptr) {
+        res.push_back(fmt::format("    WARN: SFX effect's lights follow the pitch of the audio but the sequence has none, so they stay on the first colour. Model '{}', Start {}", model != nullptr ? model->GetFullName() : std::string(), FORMATTIME(eff->GetStartTimeMS())));
+    }
+    if (settings.GetBool("E_CHECKBOX_SFX_MarkHold", false) && settings.Get("E_CHOICE_SFX_TimingTrack", "").empty()) {
+        res.push_back(fmt::format("    WARN: SFX effect holds each shot for its timing mark's length but has no timing track, so shots use the Shot Length. Model '{}', Start {}", model != nullptr ? model->GetFullName() : std::string(), FORMATTIME(eff->GetStartTimeMS())));
     }
     const std::string track = settings.Get("E_CHOICE_SFX_TimingTrack", "");
     if (!track.empty()) {
@@ -279,13 +288,23 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
             EffectLayer* marks = GetTiming(track, se);
             if (marks != nullptr) {
                 std::unique_lock<std::recursive_mutex> lock(marks->GetLock());
+                const bool hold = settings.GetBool("CHECKBOX_SFX_MarkHold", false);
+                std::vector<std::pair<int, int>> found;
                 for (int j = 0; j < marks->GetEffectCount(); ++j) {
-                    const int at = marks->GetEffect(j)->GetStartTimeMS() - startMs;
+                    const Effect* m = marks->GetEffect(j);
+                    const int at = m->GetStartTimeMS() - startMs;
                     if (at >= 0 && at < durationMs) {
-                        p.marks.push_back(at);
+                        found.emplace_back(at, m->GetEndTimeMS() - m->GetStartTimeMS());
                     }
                 }
-                std::sort(p.marks.begin(), p.marks.end());
+                std::sort(found.begin(), found.end());
+                for (const auto& [at, len] : found) {
+                    p.marks.push_back(at);
+                    if (hold) {
+                        p.markLens.push_back(len);
+                        p.longestMarkLen = std::max(p.longestMarkLen, len);
+                    }
+                }
             }
         }
     }
@@ -326,6 +345,36 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
         cache->heads.push_back(std::move(plan));
     }
     const std::string drive = settings.Get("CHOICE_SFX_Audio", "Off");
+    int noteLow = std::clamp(settings.GetInt("SLIDER_SFX_NoteLow", 48), 0, 127);
+    int noteHigh = std::clamp(settings.GetInt("SLIDER_SFX_NoteHigh", 84), 0, 127);
+    if (noteHigh < noteLow) {
+        std::swap(noteLow, noteHigh);
+    }
+    if (cache->lights == Lights::FollowPitch && media != nullptr) {
+        std::vector<int> note((size_t)frames, -1);
+        float loudest = 0.0f;
+        std::vector<float> level((size_t)frames, 0.0f);
+        for (int f = 0; f < frames; ++f) {
+            const FrameData* fd = media->GetFrameData(startMs / frameMs + f, "");
+            if (fd == nullptr) {
+                continue;
+            }
+            for (int n = noteLow; n <= noteHigh && n < (int)fd->vu.size(); ++n) {
+                if (fd->vu[(size_t)n] > level[(size_t)f]) {
+                    level[(size_t)f] = fd->vu[(size_t)n];
+                    note[(size_t)f] = n;
+                }
+            }
+            loudest = std::max(loudest, level[(size_t)f]);
+        }
+        // A frame with next to nothing in the range has no note.
+        for (int f = 0; f < frames; ++f) {
+            if (level[(size_t)f] < 0.15f * loudest) {
+                note[(size_t)f] = -1;
+            }
+        }
+        cache->pitch = sfx::PitchTrack(note, noteLow, noteHigh, frameMs);
+    }
     if (drive != "Off") {
         // Sampled at the time a level is asked for, which is already ahead
         // of the output by the head's delay, so the water peaks on the beat.
@@ -393,7 +442,20 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
             }
         } else {
             cache->audioWanted = true;
-            if (drive == "Spectrum") {
+            if (drive == "Notes" || drive == "Strongest Note") {
+                // The note range across the positions, low notes first.
+                const int n = std::max(1, cache->count);
+                const int span = noteHigh + 1 - noteLow;
+                std::vector<std::vector<float>> rows;
+                for (int k = 0; k < n; ++k) {
+                    const int lo = noteLow + span * k / n;
+                    const int hi = noteLow + span * (k + 1) / n - 1;
+                    rows.push_back(band(lo, std::max(lo, hi)));
+                }
+                for (const auto& row : sfx::NoteRows(rows, drive == "Strongest Note")) {
+                    cache->audio.push_back(sfx::SmoothLevels(row, frameMs, gain, rise, fall));
+                }
+            } else if (drive == "Spectrum") {
                 const int n = std::max(1, cache->count);
                 std::vector<std::vector<float>> rows;
                 std::vector<float> all;
@@ -411,7 +473,7 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
                     cache->audio.push_back(sfx::SmoothLevels(sfx::StretchLevels(row, floorHi), frameMs, gain, rise, fall));
                 }
             } else {
-                const std::vector<float> raw = drive == "Low" ? band(0, kLowTop) : drive == "Mid" ? band(kLowTop + 1, kMidTop) : drive == "High" ? band(kMidTop + 1, 127) : band(-1, -1);
+                const std::vector<float> raw = drive == "Low" ? band(0, kLowTop) : drive == "Mid" ? band(kLowTop + 1, kMidTop) : drive == "High" ? band(kMidTop + 1, 127) : drive == "Note Range" ? band(noteLow, noteHigh) : band(-1, -1);
                 cache->audio.push_back(sfx::SmoothLevels(sfx::StretchLevels(raw), frameMs, gain, rise, fall));
             }
         }
@@ -672,6 +734,11 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
             }
             case Lights::Timeline:
                 where = held ? 1.0f : turn.progress;
+                bright = lit ? 1.0f : 0.0f;
+                break;
+            case Lights::FollowPitch:
+                // Low notes the first colour, high notes the last.
+                where = cache->pitch.empty() ? 0.0f : cache->pitch[std::min(f, cache->pitch.size() - 1)];
                 bright = lit ? 1.0f : 0.0f;
                 break;
             default:

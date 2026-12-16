@@ -55,6 +55,10 @@ struct Params {
     // Shot and Chase step on these (ms from the effect's start, ascending)
     // when there are any.
     std::vector<int> marks;
+    // Shot: how long the shot on each mark lasts, ms; empty or 0: shotMs.
+    std::vector<int> markLens;
+    // The longest of markLens; 0: work it out from them.
+    int longestMarkLen = 0;
     // Shape: the level (0..1 between the low and high levels) over one pass
     // or one turn, evenly spaced samples. Empty: a turn rises and falls.
     std::vector<float> shape;
@@ -116,6 +120,17 @@ struct AimAtResult {
 // `floorHi` if those are higher) becomes 1. Music sits near the top of the raw scale, and heads
 // driven by that barely move.
 [[nodiscard]] std::vector<float> StretchLevels(const std::vector<float>& raw, float floorHi = 0.0f);
+// Notes played across the positions. `raw[k][f]` is the level of position
+// k's notes at frame f. A position sounds only while its notes are among the
+// strongest of that frame (within `keep` of the strongest, or the strongest
+// alone for `strongestOnly`), which keeps a note's spill out of its
+// neighbours. Each position is measured against its own loud level, so the
+// bass of a full mix does not drown the rest.
+[[nodiscard]] std::vector<std::vector<float>> NoteRows(const std::vector<std::vector<float>>& raw, bool strongestOnly, float keep = 0.85f);
+// Where the strongest note sits in a range, 0..1, at each frame: `note[f]`
+// is the strongest note there or -1 for none, which holds the last. Eased
+// over `easeMs` so a jittering analysis does not flicker.
+[[nodiscard]] std::vector<float> PitchTrack(const std::vector<int>& note, int low, int high, int frameMs, int easeMs = 150);
 // Where a per-frame audio level jumps (beats, transients), ms from the first
 // frame, ascending. Only the peak of a jump counts. `sensitivity` 0..1:
 // higher finds smaller jumps and lets them come closer together (400 ms apart
