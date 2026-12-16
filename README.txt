@@ -228,7 +228,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  seen from the front) came out as an empty sliver
     -bug (derwin12)              Windows - sequence packages whose folder names end in a space can be imported
     -change (dkulp)              DMX Flame, Cold Spark and CO2 Jet: pixel effects (Per Head, model
-                                 groups) no longer fire them unless the model's new Allow Pixel
+                                 groups, submodels) no longer fire them unless the model's new Allow Pixel
                                  Effects To Fire is on, and the safety / arm channel is held on for
                                  the whole sequence by default (or follows the fire, or is left to the
                                  DMX effect)

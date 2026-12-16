@@ -224,3 +224,37 @@ TEST_CASE("Default submodels follow the cells until they are edited", "[dmx][lig
     CHECK(Lines(lb->GetSubModel("Amber")) == std::vector<std::string>{ "5,11,17,23,29,35" });
     CHECK(warns("Amber"));
 }
+
+TEST_CASE("A pixel effect on a fire machine's submodel only fires it when the model allows", "[dmx][emitter][submodel]") {
+    // 2 heads: fire, safety, fire, safety.
+    auto flame = [](const std::string& attrs) {
+        return "<model name=\"X\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" " + attrs + ">" + Sub("All", "1-4") + "</model>";
+    };
+    SECTION("not allowed: fire stays off, the held safety stays on") {
+        auto show = RenderSubModels(flame(""), "X", "", { { "All", "#FFFFFF" } });
+        REQUIRE(show.result.rendered);
+        CHECK(show.result.at(kFrame, 0) == 0);
+        CHECK(show.result.at(kFrame, 1) == 153);
+        CHECK(show.result.at(kFrame, 2) == 0);
+        CHECK(show.result.at(kFrame, 3) == 153);
+    }
+    SECTION("not allowed, safety not held: nothing is written") {
+        auto show = RenderSubModels(flame("EmitterArmMode=\"2\""), "X", "", { { "All", "#FF0000" } });
+        REQUIRE(show.result.rendered);
+        for (int c = 0; c < 4; ++c) {
+            CHECK(show.result.at(kFrame, c) == 0);
+        }
+    }
+    SECTION("allowed: it fires") {
+        auto show = RenderSubModels(flame("EmitterAllowPixelFire=\"1\""), "X", "", { { "All", "#FFFFFF" } });
+        REQUIRE(show.result.rendered);
+        CHECK(show.result.at(kFrame, 0) == 255);
+        CHECK(show.result.at(kFrame, 2) == 255);
+    }
+    SECTION("a fountain is not a fire machine: its submodel still runs the pump") {
+        const std::string models = "<model name=\"X\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\">" + Sub("All", "1-2") + "</model>";
+        auto show = RenderSubModels(models, "X", "", { { "All", "#FFFFFF" } });
+        REQUIRE(show.result.rendered);
+        CHECK(show.result.at(kFrame, 0) == 255);
+    }
+}
