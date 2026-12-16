@@ -627,6 +627,41 @@ TEST_CASE("SFX Leapfrog picks the height that lands each burst on the next head"
     CHECK(vertical.ctx->AllModels.GetModel("F")->GetSfxLevelForReach(0, gap, none) < 0.0f);
 }
 
+TEST_CASE("SFX Cross leans neighbouring heads at each other", "[sfx][effect][cross]") {
+    // 2 nozzles; per nozzle: height, pan, tilt.
+    const std::string aimed = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" "
+                              "FountainColor=\"0\" EmitterResponse=\"0\" EmitterPanChannel=\"1\" EmitterTiltChannel=\"1\"/>";
+    Rendered r = Render(Sfx(aimed, "F", "E_CHOICE_SFX_Pattern=Cross,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_CrossLean=100,E_SLIDER_SFX_MinLevel=50"));
+    REQUIRE(r.rendered);
+    // The tilts fully apart for the whole effect, the pans still.
+    for (const int f : { 0, 5, 10, 19 }) {
+        INFO("frame " << f);
+        CHECK(r.at(f, 2) == 255);
+        CHECK(r.at(f, 3 + 2) == 0);
+        CHECK(r.at(f, 1) == 128);
+    }
+    // The heights swap over the pulse, neither below the low level.
+    CHECK(r.at(0, 0) == 255);
+    CHECK(r.at(0, 3) == 128);
+    CHECK(r.at(10, 0) == 128);
+    CHECK(r.at(10, 3) == 255);
+
+    // The default lean is half the range; another pattern does not lean.
+    Rendered half = Render(Sfx(aimed, "F", "E_CHOICE_SFX_Pattern=Cross"));
+    REQUIRE(half.rendered);
+    CHECK(half.at(5, 2) == 191);
+    CHECK(half.at(5, 3 + 2) == 64);
+    Rendered steady = Render(Sfx(aimed, "F", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_CrossLean=100"));
+    REQUIRE(steady.rendered);
+    CHECK(steady.at(5, 2) == 128);
+
+    // Check Sequence: heads that cannot aim.
+    const std::string plain = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" FountainColor=\"0\" EmitterResponse=\"0\"/>";
+    CHECK(CheckSfx(plain, "F", "E_CHOICE_SFX_Pattern=Cross").find("nothing crosses") != std::string::npos);
+    CHECK(CheckSfx(aimed, "F", "E_CHOICE_SFX_Pattern=Cross").find("nothing crosses") == std::string::npos);
+    CHECK(CheckSfx(plain, "F", "E_CHOICE_SFX_Pattern=Steady").find("nothing crosses") == std::string::npos);
+}
+
 TEST_CASE("SFX aims the heads that have pan and tilt channels", "[sfx][effect][aim]") {
     // 2 nozzles; per nozzle: height, pan, tilt.
     const std::string aimed = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" "

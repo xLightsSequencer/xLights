@@ -46,6 +46,12 @@ int Mod(int a, int n) {
 
 // The position's place in the pattern's order, 0..ranks-1. From the centre
 // or the edges, positions the same distance out share a rank.
+// Heads that take turns one step at a time (see RankOfStep).
+bool Turns(const Params& p) {
+    return p.pattern == Pattern::Chase || p.pattern == Pattern::Shot || p.pattern == Pattern::Leapfrog ||
+           (p.pattern == Pattern::Shape && p.shapeInTurn);
+}
+
 int Rank(const Params& p, int pos, int count, int& ranks) {
     switch (p.direction) {
     case Direction::FromCenter:
@@ -57,6 +63,15 @@ int Rank(const Params& p, int pos, int count, int& ranks) {
     case Direction::Reverse:
         ranks = count;
         return Mod(p.startAt - pos, count);
+    case Direction::Bounce:
+        ranks = count;
+        // Heads taking turns go out and back over the heads as they are:
+        // Start At is where the bounce begins (see RankOfStep), not a turn
+        // of the order, which would wrap at the ends.
+        if (Turns(p)) {
+            return pos;
+        }
+        return Mod(pos - p.startAt, count);
     default:
         ranks = count;
         return Mod(pos - p.startAt, count);
@@ -71,7 +86,8 @@ int StepsPerLap(const Params& p, int ranks) {
 
 int RankOfStep(const Params& p, int64_t step, int ranks) {
     const int steps = StepsPerLap(p, ranks);
-    const int j = (int)(step % steps);
+    const int first = Turns(p) && p.direction == Direction::Bounce ? Mod(p.startAt, ranks) : 0;
+    const int j = (int)((step + first) % steps);
     return j < ranks ? j : 2 * ranks - 2 - j;
 }
 
@@ -142,6 +158,9 @@ double ChaseLevel(const Params& p, int rank, int ranks, double tMs, Turn* turn =
         }
         return best;
     };
+    if (p.marks.empty() && p.marksWanted) {
+        return done();
+    }
     if (!p.marks.empty()) {
         // The last mark at or before t, then back over the turns still running.
         auto it = std::upper_bound(p.marks.begin(), p.marks.end(), (int)std::floor(tMs));
@@ -179,8 +198,12 @@ double ChaseLevel(const Params& p, int rank, int ranks, double tMs, Turn* turn =
 
 bool InShot(const Params& p, int64_t shot, int rank, int ranks) {
     switch (p.shotOrder) {
-    case ShotOrder::Alternate:
-        return (rank + shot) % 2 == 0;
+    case ShotOrder::Alternate: {
+        // A bounce ranks the heads as they are; Start At still picks which
+        // half goes first.
+        const int from = Turns(p) && p.direction == Direction::Bounce ? p.startAt : 0;
+        return Mod((int)((rank - from + shot) % 2), 2) == 0;
+    }
     case ShotOrder::InTurn:
         return RankOfStep(p, shot, ranks) == rank;
     case ShotOrder::Random:
@@ -192,6 +215,9 @@ bool InShot(const Params& p, int64_t shot, int rank, int ranks) {
 
 double ShotLevel(const Params& p, int rank, int ranks, double tMs) {
     const double len = std::max(1, p.shotMs);
+    if (p.marks.empty() && p.marksWanted) {
+        return 0.0;
+    }
     if (!p.marks.empty()) {
         auto lenOf = [&](int64_t g) {
             return g < (int64_t)p.markLens.size() && p.markLens[(size_t)g] > 0 ? (double)p.markLens[(size_t)g] : len;
@@ -237,6 +263,9 @@ double LeapLevel(const Params& p, int rank, int ranks, double tMs) {
         }
         return false;
     };
+    if (p.marks.empty() && p.marksWanted) {
+        return 0.0;
+    }
     if (!p.marks.empty()) {
         auto it = std::upper_bound(p.marks.begin(), p.marks.end(), (int)std::floor(tMs));
         for (int64_t g = (int64_t)(it - p.marks.begin()) - 1; g >= 0 && p.marks[g] + whole > tMs; --g) {
@@ -269,8 +298,8 @@ float Hash01(uint32_t a, uint32_t b, uint32_t c) {
 }
 
 Pattern PatternFromName(const std::string& s) {
-    static const char* const names[] = { "Steady", "Wave", "Chase", "Shot", "Bloom", "Dance", "Finale", "Shape", "Leapfrog" };
-    for (int i = 0; i < 9; ++i) {
+    static const char* const names[] = { "Steady", "Wave", "Chase", "Shot", "Bloom", "Dance", "Finale", "Shape", "Leapfrog", "Cross" };
+    for (int i = 0; i < 10; ++i) {
         if (s == names[i]) {
             return (Pattern)i;
         }
@@ -300,6 +329,12 @@ Aim AimFromName(const std::string& s) {
 
 AimAtResult AimAt(const AimParams& a, int pos, int count, double tMs, bool hasPan, bool hasTilt) {
     AimAtResult out;
+    if (a.aim == Aim::Fixed && a.crossLean > 0.0f && (hasPan || hasTilt)) {
+        // Along a row every head then leans at one of its neighbours,
+        // whichever way the model counts its tilt.
+        (hasTilt ? out.tilt : out.pan) = 0.5f + (pos % 2 == 0 ? 0.5f : -0.5f) * std::min(a.crossLean, 1.0f);
+        return out;
+    }
     if (a.aim == Aim::Fixed || (!hasPan && !hasTilt) || a.durationMs <= 0 || tMs < 0) {
         return out;
     }
@@ -531,6 +566,10 @@ float LevelAt(const Params& p, int pos, int count, double tMs) {
     case Pattern::Leapfrog:
         v = LeapLevel(p, rank, ranks, tMs) > 0.0 ? p.maxLevel : 0.0;
         break;
+    case Pattern::Cross:
+        // Neighbours pulse in opposite turns; with no cycles they hold.
+        v = p.cycles <= 0.0f ? p.maxLevel : lo + Span(p) * (0.5 + 0.5 * std::cos(2.0 * kPi * (laps - (pos % 2 == 0 ? 0.0 : 0.5))));
+        break;
     case Pattern::Bloom: {
         const double x = std::min(1.0, Frac(p.cycles <= 0.0f ? 0.0 : laps) / kBloomOpens);
         const double out = ranks > 1 ? (double)rank / (ranks - 1) : 0.0;
@@ -648,6 +687,10 @@ std::vector<Run> FitRuns(const std::vector<Run>& asked, const RunLimits& limits,
 bool InRuns(const std::vector<Run>& runs, int tMs) {
     auto it = std::upper_bound(runs.begin(), runs.end(), tMs, [](int t, const Run& r) { return t < r.startMs; });
     return it != runs.begin() && tMs < std::prev(it)->endMs;
+}
+
+bool TakesTurns(const Params& p) {
+    return Turns(p);
 }
 
 } // namespace sfx

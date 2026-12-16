@@ -668,8 +668,8 @@ void DmxEmitter::WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChan
         put(ChannelRole::White, std::min(cmd.color.red, std::min(cmd.color.green, cmd.color.blue)));
     }
     // 128 is the fixed aim, as in Per Head.
-    put(ChannelRole::Pan, cmd.pan == 0.5f ? 128 : (int)std::lround(cmd.pan * 255.0f));
-    put(ChannelRole::Tilt, cmd.tilt == 0.5f ? 128 : (int)std::lround(cmd.tilt * 255.0f));
+    put(ChannelRole::Pan, cmd.aimed ? (int)std::lround(cmd.pan * 255.0f) : 128);
+    put(ChannelRole::Tilt, cmd.aimed ? (int)std::lround(cmd.tilt * 255.0f) : 128);
     if (HasFanChannel() && _fanMode == FanMode::FollowsOutput) {
         put(ChannelRole::Fan, on ? _fanLevel : 0);
     }

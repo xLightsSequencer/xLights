@@ -523,6 +523,48 @@ TEST_CASE("SFX aim motions swing the heads that can be aimed", "[sfx][aim]") {
     CHECK(sfx::AimFromName("nope") == Aim::Fixed);
 }
 
+TEST_CASE("SFX Cross pulses neighbours in opposite turns and leans them at each other", "[sfx][pattern][cross]") {
+    sfx::Params p;
+    p.pattern = sfx::Pattern::Cross;
+    p.durationMs = 1000;
+    p.cycles = 2.0f;
+    p.minLevel = 0.2f;
+    p.maxLevel = 1.0f;
+    // Even positions start at the top, odd ones at the low level; half a
+    // pulse later they have swapped.
+    CHECK(sfx::LevelAt(p, 0, 4, 0.0) == Catch::Approx(1.0f));
+    CHECK(sfx::LevelAt(p, 2, 4, 0.0) == Catch::Approx(1.0f));
+    CHECK(sfx::LevelAt(p, 1, 4, 0.0) == Catch::Approx(0.2f));
+    CHECK(sfx::LevelAt(p, 3, 4, 0.0) == Catch::Approx(0.2f));
+    CHECK(sfx::LevelAt(p, 0, 4, 250.0) == Catch::Approx(0.2f));
+    CHECK(sfx::LevelAt(p, 1, 4, 250.0) == Catch::Approx(1.0f));
+    CHECK(sfx::LevelAt(p, 0, 4, 500.0) == Catch::Approx(1.0f));
+    // Meeting half way.
+    CHECK(sfx::LevelAt(p, 0, 4, 125.0) == Catch::Approx(0.6f));
+    CHECK(sfx::LevelAt(p, 1, 4, 125.0) == Catch::Approx(0.6f));
+    // No cycles: every head holds the level.
+    p.cycles = 0.0f;
+    CHECK(sfx::LevelAt(p, 0, 4, 300.0) == Catch::Approx(1.0f));
+    CHECK(sfx::LevelAt(p, 1, 4, 300.0) == Catch::Approx(1.0f));
+    CHECK(sfx::PatternFromName("Cross") == sfx::Pattern::Cross);
+
+    // The lean: neighbours opposite, on the tilt, or the pan with no tilt.
+    sfx::AimParams a;
+    a.crossLean = 0.5f;
+    CHECK(sfx::AimAt(a, 0, 4, 100.0, true, true).tilt == Catch::Approx(0.75f));
+    CHECK(sfx::AimAt(a, 1, 4, 100.0, true, true).tilt == Catch::Approx(0.25f));
+    CHECK(sfx::AimAt(a, 2, 4, 900.0, true, true).tilt == Catch::Approx(0.75f));
+    CHECK(sfx::AimAt(a, 0, 4, 100.0, true, true).pan == Catch::Approx(0.5f));
+    CHECK(sfx::AimAt(a, 1, 4, 100.0, true, false).pan == Catch::Approx(0.25f));
+    CHECK(sfx::AimAt(a, 1, 4, 100.0, false, false).tilt == Catch::Approx(0.5f));
+    CHECK(sfx::AimAt(a, 1, 4, 100.0, false, false).pan == Catch::Approx(0.5f));
+    // A moving aim replaces it.
+    a.aim = sfx::Aim::Sweep;
+    a.range = 1.0f;
+    CHECK(sfx::AimAt(a, 0, 4, 250.0, true, true).tilt == Catch::Approx(1.0f));
+    CHECK(sfx::AimAt(a, 1, 4, 250.0, true, true).tilt == Catch::Approx(1.0f));
+}
+
 TEST_CASE("SFX Leapfrog hands a burst from each position to the next", "[sfx][pattern][leapfrog]") {
     sfx::Params p;
     p.pattern = sfx::Pattern::Leapfrog;
@@ -761,4 +803,114 @@ TEST_CASE("SFX shots can last as long as their marks", "[sfx][shot]") {
     CHECK(on(1090));
     CHECK(on(1020));
     CHECK_FALSE(on(1150));
+}
+
+TEST_CASE("SFX Bounce from a Start At goes out and back, not round", "[sfx][pattern][bounce]") {
+    Params p;
+    p.pattern = Pattern::Chase;
+    p.direction = Direction::Bounce;
+    p.cycles = 1.0f;
+    p.overlap = 0.0f;
+    p.startAt = 2;
+    p.durationMs = 8000; // 8 steps of a second for 5 heads
+    std::vector<int> order;
+    for (int step = 0; step < 8; ++step) {
+        int best = -1;
+        float top = 0.0f;
+        for (int pos = 0; pos < 5; ++pos) {
+            const float l = LevelAt(p, pos, 5, step * 1000.0 + 500.0);
+            if (l > top) {
+                top = l;
+                best = pos;
+            }
+        }
+        order.push_back(best);
+    }
+    CHECK(order == std::vector<int>{ 2, 3, 4, 3, 2, 1, 0, 1 });
+}
+
+TEST_CASE("SFX patterns that fire on marks do nothing with none", "[sfx][pattern][marks]") {
+    for (const Pattern pattern : { Pattern::Shot, Pattern::Chase, Pattern::Leapfrog }) {
+        Params p;
+        p.pattern = pattern;
+        p.cycles = 4.0f;
+        p.durationMs = 4000;
+        p.shotMs = 200;
+        auto any = [&]() {
+            for (int t = 0; t < 4000; t += 25) {
+                for (int pos = 0; pos < 3; ++pos) {
+                    if (LevelAt(p, pos, 3, t) > 0.0f) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        // By the cycles, when no marks are asked for.
+        CHECK(any());
+        p.marksWanted = true;
+        CHECK_FALSE(any());
+        p.marks = { 1000 };
+        CHECK(any());
+    }
+}
+
+TEST_CASE("SFX Bounce from a Start At counts a head's turn from when it comes", "[sfx][pattern][bounce]") {
+    // 5 heads from the third: steps 2,3,4,3,2,1,0,1 of a second each.
+    Params p;
+    p.pattern = Pattern::Chase;
+    p.direction = Direction::Bounce;
+    p.cycles = 1.0f;
+    p.overlap = 0.0f;
+    p.startAt = 2;
+    p.durationMs = 8000;
+    CHECK_FALSE(TurnAt(p, 0, 5, 500.0).had);
+    CHECK(TurnAt(p, 0, 5, 6500.0).had);
+    CHECK(TurnAt(p, 4, 5, 3500.0).had);
+    CHECK(TurnAt(p, 3, 5, 1500.0).had);
+    CHECK_FALSE(TurnAt(p, 1, 5, 4500.0).had);
+}
+
+TEST_CASE("SFX Shape in turn bounces from a Start At too", "[sfx][pattern][bounce]") {
+    Params p;
+    p.pattern = Pattern::Shape;
+    p.shapeInTurn = true;
+    p.direction = Direction::Bounce;
+    p.cycles = 1.0f;
+    p.overlap = 0.0f;
+    p.startAt = 2;
+    p.durationMs = 8000;
+    std::vector<int> order;
+    for (int step = 0; step < 8; ++step) {
+        int best = -1;
+        float top = 0.0f;
+        for (int pos = 0; pos < 5; ++pos) {
+            const float l = LevelAt(p, pos, 5, step * 1000.0 + 500.0);
+            if (l > top) {
+                top = l;
+                best = pos;
+            }
+        }
+        order.push_back(best);
+    }
+    CHECK(order == std::vector<int>{ 2, 3, 4, 3, 2, 1, 0, 1 });
+}
+
+TEST_CASE("SFX alternate shots bouncing from a Start At start with that head's half", "[sfx][pattern][bounce]") {
+    Params p;
+    p.pattern = Pattern::Shot;
+    p.shotOrder = ShotOrder::Alternate;
+    p.direction = Direction::Bounce;
+    p.cycles = 2.0f;
+    p.shotMs = 200;
+    p.durationMs = 2000;
+    p.startAt = 1;
+    // The first shot: the odd heads, from the second.
+    CHECK(LevelAt(p, 0, 4, 100.0) == 0.0f);
+    CHECK(LevelAt(p, 1, 4, 100.0) > 0.0f);
+    CHECK(LevelAt(p, 2, 4, 100.0) == 0.0f);
+    CHECK(LevelAt(p, 3, 4, 100.0) > 0.0f);
+    // The second: the even ones.
+    CHECK(LevelAt(p, 0, 4, 1100.0) > 0.0f);
+    CHECK(LevelAt(p, 1, 4, 1100.0) == 0.0f);
 }

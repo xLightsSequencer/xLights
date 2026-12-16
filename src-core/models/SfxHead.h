@@ -82,11 +82,15 @@ struct SfxHeadCommand {
     // Write the lights.
     bool lights = false;
     xlColor color = xlBLACK;
-    // 0..1 across the pan / tilt range; 0.5 is the model's fixed aim.
+    // 0..1 across the pan / tilt range. Not aimed: the model's own fixed aim.
+    bool aimed = false;
     float pan = 0.5f;
     float tilt = 0.5f;
     // Flashes a second; 0 leaves the strobe open.
     float strobeHz = 0.0f;
+    // The fastest any head of the model is asked to flash this frame, for a
+    // strobe the heads share.
+    float sharedStrobeHz = 0.0f;
 };
 
 // Sets 0-based channel `ch` of the model to `value`.

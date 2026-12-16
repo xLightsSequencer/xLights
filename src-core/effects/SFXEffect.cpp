@@ -124,6 +124,14 @@ struct SFXPlan {
     int limitedHead = 0;
     // Heads that fire sitting out a random pattern.
     int blocked = 0;
+    // Starts the pattern has sooner after the effect's start than a command
+    // sent early can make them, and the longest such lead.
+    int early = 0;
+    int earlyMs = 0;
+    // The first model whose lights pulse without going dark faster than its
+    // flash-rate limit, and how fast.
+    const Model* pulsed = nullptr;
+    float pulsedHz = 0.0f;
     sfx::AimParams aim;
     // Flashes a second for heads with a strobe; 0: open.
     float strobeHz = 0.0f;
@@ -197,6 +205,20 @@ std::list<std::string> SFXEffect::CheckEffectSettings(const SettingsMap& setting
         if (plan.strobeHeld != nullptr) {
             res.push_back(fmt::format("    WARN: SFX effect asks for a strobe of {} flashes a second, more than the {} that '{}' allows, so it is held to that. Model '{}', Start {}", (int)plan.strobeHz, (int)plan.strobeHeldHz, plan.strobeHeld->GetFullName(), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
         }
+        if (plan.params.pattern == sfx::Pattern::Cross && !plan.heads.empty() &&
+            std::none_of(plan.heads.begin(), plan.heads.end(), [](const HeadPlan& h) { return h.info.hasPan || h.info.hasTilt; })) {
+            res.push_back(fmt::format("    WARN: SFX effect's Cross pattern leans the heads at each other, but none of them has a pan or tilt channel, so nothing crosses unless they are aimed that way already. Model '{}', Start {}", model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+        }
+        if (plan.params.marksWanted && plan.params.marks.empty() &&
+            sfx::TakesTurns(plan.params)) {
+            res.push_back(fmt::format("    WARN: SFX effect fires on timing marks or on beats found in the audio, and there are none inside it, so nothing fires. Model '{}', Start {}", model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+        }
+        if (plan.early > 0) {
+            res.push_back(fmt::format("    WARN: SFX effect sends its commands early so the heads hit on time, and {} starts come sooner after the effect's start than the heads can answer (up to {} ms), so they are not made. Start the effect that much sooner, or turn off Hit On Time. Model '{}', Start {}", plan.early, plan.earlyMs, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+        }
+        if (plan.pulsed != nullptr) {
+            res.push_back(fmt::format("    WARN: SFX effect swings the lights of '{}' about {:.0f} times a second without going dark, more than the flashes a second the model allows. The limit only holds lights that go dark between flashes. Lower Cycles or raise Low Level's swing. Model '{}', Start {}", plan.pulsed->GetFullName(), plan.pulsedHz, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+        }
         if (plan.blocked > 0) {
             res.push_back(fmt::format("    WARN: SFX effect uses a random pattern, so {} heads that fire sit it out. Turn on Random Patterns May Fire to let them. Model '{}', Start {}", plan.blocked, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
         }
@@ -248,6 +270,9 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
     cache->aim.cycles = std::max(0.1f, settings.GetFloat("TEXTCTRL_SFX_AimCycles", 1.0f));
     cache->aim.range = std::clamp(settings.GetInt("SLIDER_SFX_AimRange", 50), 0, 100) / 100.0f;
     cache->aim.durationMs = durationMs;
+    if (settings.Get("CHOICE_SFX_Pattern", "Steady") == "Cross") {
+        cache->aim.crossLean = std::clamp(settings.GetInt("SLIDER_SFX_CrossLean", 50), 0, 100) / 100.0f;
+    }
 
     sfx::Params& p = cache->params;
     p = sfx::Params();
@@ -278,6 +303,7 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
     }
 
     const std::string track = settings.Get("CHOICE_SFX_TimingTrack", "");
+    p.marksWanted = !track.empty() || settings.Get("CHOICE_SFX_Audio", "Off") == "Onsets";
     if (!track.empty()) {
         Element* row = effect->GetParentEffectLayer()->GetParentElement();
         SequenceElements* se = row->GetSequenceElements();
@@ -525,6 +551,49 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
             continue;
         }
         const auto asked = sfx::FindRuns(durationMs, frameMs, [&](int t) { return cache->Active(h, t + h.leadMs); });
+        if (h.leadMs > 0) {
+            // What the pattern has over before a command sent at the
+            // effect's start could be there.
+            const int lead = std::min(h.leadMs, durationMs);
+            for (const auto& r : sfx::FindRuns(lead, frameMs, [&](int t) { return cache->Active(h, t); })) {
+                if (r.endMs < lead) {
+                    ++cache->early;
+                    cache->earlyMs = std::max(cache->earlyMs, h.leadMs);
+                }
+            }
+        }
+        if (h.info.lightOutput && h.info.output.minCycleMs > 0 && cache->pulsed == nullptr) {
+            // A light that swings without going dark is one run, which the
+            // limit between starts does not hold; find how fast it swings.
+            float lo = 1.0f;
+            float hi = 0.0f;
+            for (int t = 0; t < durationMs; t += frameMs) {
+                const float l = cache->Level(h, t);
+                lo = std::min(lo, l);
+                hi = std::max(hi, l);
+            }
+            const float mid = (lo + hi) / 2.0f;
+            int lastUp = -1;
+            int fastest = 0;
+            bool above = false;
+            bool dark = true;
+            for (int t = 0; hi - lo >= 0.25f && t < durationMs; t += frameMs) {
+                const float l = cache->Level(h, t);
+                dark = dark || l <= kOn;
+                if (l > mid && !above) {
+                    if (lastUp >= 0 && !dark && (fastest == 0 || t - lastUp < fastest)) {
+                        fastest = t - lastUp;
+                    }
+                    lastUp = t;
+                    dark = false;
+                }
+                above = l > mid;
+            }
+            if (fastest > 0 && fastest < h.info.output.minCycleMs) {
+                cache->pulsed = h.model;
+                cache->pulsedHz = 1000.0f / (float)fastest;
+            }
+        }
         int skipped = 0;
         int cut = 0;
         h.runs = sfx::FitRuns(asked, h.info.output, durationMs, &skipped, &cut);
@@ -688,11 +757,8 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
     float allLevel = 0.0f;
     xlColor barColour = xlWHITE;
     xlColor allColour = xlWHITE;
-    for (const auto& h : cache->heads) {
-        if (h.pos < 0) {
-            continue;
-        }
-        SfxHeadCommand cmd;
+    // The level (and valve) a head is sent now.
+    auto commandLevel = [&](const HeadPlan& h, SfxHeadCommand& cmd) {
         if (sfx::InRuns(h.runs, t)) {
             cmd.level = h.info.variable ? std::max(kOn, cache->Level(h, t + h.leadMs)) : 1.0f;
             cmd.valve = !h.info.hasValve || sfx::InRuns(h.valveRuns, t);
@@ -702,6 +768,33 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
         } else if (sfx::InRuns(h.idleRuns, t)) {
             cmd.level = kIdleLevel;
         }
+    };
+    // Flashes a second asked of a head now.
+    auto strobeOf = [&](const HeadPlan& h, float level) {
+        if (!h.info.hasStrobe || cache->strobeHz <= 0.0f || level <= 0.0f) {
+            return 0.0f;
+        }
+        // Following the level, the flashes speed up as it rises.
+        return cache->strobeFollows ? std::max(1.0f, cache->strobeHz * level) : cache->strobeHz;
+    };
+    // A strobe the heads of a model share takes the fastest any is asked.
+    std::map<std::pair<const Model*, int>, float> sharedStrobe;
+    for (const auto& h : cache->heads) {
+        if (h.pos >= 0 && h.info.hasStrobe && cache->strobeHz > 0.0f) {
+            SfxHeadCommand now;
+            commandLevel(h, now);
+            float& hz = sharedStrobe[{ h.model, h.instance }];
+            hz = std::max(hz, strobeOf(h, now.level));
+        }
+    }
+    for (const auto& h : cache->heads) {
+        if (h.pos < 0) {
+            continue;
+        }
+        SfxHeadCommand cmd;
+        // A head that fires and sits the pattern out is not armed either.
+        cmd.armed = !h.blocked;
+        commandLevel(h, cmd);
         if (h.info.hasLights && cache->lights != Lights::Off) {
             cmd.lights = true;
             // The lights follow the water, not the command sent ahead of it,
@@ -760,12 +853,13 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
             }
             cmd.color = xlColor((uint8_t)std::lround(c.red * bright), (uint8_t)std::lround(c.green * bright), (uint8_t)std::lround(c.blue * bright));
         }
-        if (h.info.hasStrobe && cache->strobeHz > 0.0f && cmd.level > 0.0f) {
-            // Following the level, the flashes speed up as it rises.
-            cmd.strobeHz = cache->strobeFollows ? std::max(1.0f, cache->strobeHz * cmd.level) : cache->strobeHz;
+        cmd.strobeHz = strobeOf(h, cmd.level);
+        if (const auto shared = sharedStrobe.find({ h.model, h.instance }); shared != sharedStrobe.end()) {
+            cmd.sharedStrobeHz = shared->second;
         }
         if (h.info.hasPan || h.info.hasTilt) {
             const sfx::AimAtResult aim = sfx::AimAt(cache->aim, h.pos, cache->count, t, h.info.hasPan, h.info.hasTilt);
+            cmd.aimed = cache->aim.aim != sfx::Aim::Fixed || cache->aim.crossLean > 0.0f;
             cmd.pan = aim.pan;
             cmd.tilt = aim.tilt;
         }

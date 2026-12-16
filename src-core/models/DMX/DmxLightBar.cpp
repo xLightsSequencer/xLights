@@ -917,7 +917,11 @@ void DmxLightBar::WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxCha
     const int strobe = hz > 0.0f ? shutter_ability->GetStrobeValue(hz) : -1;
     const int shutter = strobe >= 0 ? std::clamp(strobe, 0, 255) : GetPixelShutterValue();
     const bool cellStrobe = CellLetter(Role::CellStrobe) >= 0;
-    const int tilt16 = cmd.tilt == 0.5f ? _tiltHold * 257 : (int)std::lround(std::clamp(cmd.tilt, 0.0f, 1.0f) * 65535.0f);
+    // The shutter the cells share flashes for whichever cell asks.
+    const float sharedHz = _maxFlashRate > 0 ? std::min(cmd.sharedStrobeHz, (float)_maxFlashRate) : cmd.sharedStrobeHz;
+    const int sharedStrobe = sharedHz > 0.0f ? shutter_ability->GetStrobeValue(sharedHz) : -1;
+    const int sharedShutter = sharedStrobe >= 0 ? std::clamp(sharedStrobe, 0, 255) : GetPixelShutterValue();
+    const int tilt16 = cmd.aimed ? (int)std::lround(std::clamp(cmd.tilt, 0.0f, 1.0f) * 65535.0f) : _tiltHold * 257;
     auto put = [&](int ch, int value) {
         if (ch >= 0) {
             set(ch, (uint8_t)std::clamp(value, 0, 255));
@@ -970,7 +974,8 @@ void DmxLightBar::WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxCha
     auto fixture = [&](Role role, int ch) {
         switch (role) {
         case Role::Dimmer: put(ch, _dimmerLevel); break;
-        case Role::Shutter: put(ch, cellStrobe ? GetPixelShutterValue() : shutter); break;
+        case Role::DimmerFine: put(ch, _dimmerLevel == 255 ? 255 : 0); break;
+        case Role::Shutter: put(ch, cellStrobe ? GetPixelShutterValue() : sharedShutter); break;
         case Role::Tilt: put(ch, tilt16 >> 8); break;
         case Role::TiltFine: put(ch, tilt16 & 0xFF); break;
         case Role::Zoom: put(ch, _zoomHold); break;

@@ -21,7 +21,7 @@
 // Nothing here knows about models or channels.
 namespace sfx {
 
-enum class Pattern { Steady = 0, Wave, Chase, Shot, Bloom, Dance, Finale, Shape, Leapfrog };
+enum class Pattern { Steady = 0, Wave, Chase, Shot, Bloom, Dance, Finale, Shape, Leapfrog, Cross };
 enum class Direction { Forward = 0, Reverse, Bounce, FromCenter, FromEdges };
 enum class ShotOrder { All = 0, Alternate, InTurn, Random };
 enum class Nozzles { All = 0, Odd, Even, EveryNth, Range };
@@ -30,6 +30,10 @@ enum class Nozzles { All = 0, Odd, Even, EveryNth, Range };
 [[nodiscard]] Direction DirectionFromName(const std::string& s);
 [[nodiscard]] ShotOrder ShotOrderFromName(const std::string& s);
 [[nodiscard]] Nozzles NozzlesFromName(const std::string& s);
+struct Params;
+// Do the heads take turns one step at a time (Chase, Shot, Leapfrog, Shape
+// in turn)?
+[[nodiscard]] bool TakesTurns(const Params& p);
 
 struct Params {
     Pattern pattern = Pattern::Steady;
@@ -55,6 +59,9 @@ struct Params {
     // Shot and Chase step on these (ms from the effect's start, ascending)
     // when there are any.
     std::vector<int> marks;
+    // The pattern is to fire on marks (a timing track, beats found in the
+    // audio): with none it does nothing, in place of running by `cycles`.
+    bool marksWanted = false;
     // Shot: how long the shot on each mark lasts, ms; empty or 0: shotMs.
     std::vector<int> markLens;
     // The longest of markLens; 0: work it out from them.
@@ -97,6 +104,9 @@ struct AimParams {
     // How much of the head's pan / tilt range a swing covers, 0..1.
     float range = 0.5f;
     int durationMs = 1000;
+    // Cross, with a fixed aim: neighbours lean at each other by this much
+    // of the head's range, 0..1, so their arcs cross.
+    float crossLean = 0.0f;
 };
 // 0..1 across the head's pan and tilt ranges; 0.5 is its fixed aim.
 struct AimAtResult {
