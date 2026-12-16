@@ -50,11 +50,16 @@ void Loggers() {
     }
 }
 
+const char* kModels = "<model name=\"Grid\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"3\" NodesPerString=\"4\" StrandsPerString=\"1\"/>\n"
+                      "<model name=\"Line\" DisplayAs=\"Single Line\" StartChannel=\"100\" NumStrings=\"1\" NodesPerString=\"4\"/>\n"
+                      "<model name=\"Arch\" DisplayAs=\"Single Line\" StartChannel=\"200\" NumStrings=\"1\" NodesPerString=\"2\"/>\n";
+const char* kGroups = "<modelGroup name=\"All\" models=\"Grid,Line\" layout=\"minimalGrid\" GridSize=\"400\" selected=\"0\"/>\n";
+
 struct WiringShow {
     TempDir dir;
     FixFileReset reset;
     VendorCapsFixture caps{ kCaps };
-    WiringShow() {
+    explicit WiringShow(const std::string& models = kModels, const std::string& groups = kGroups) {
         Loggers();
         // Ctl: 1-6000. Fixed (no auto layout): 6001-6510 (universe 10). Auto (auto size): after.
         dir.Write("xlights_networks.xml",
@@ -68,12 +73,8 @@ struct WiringShow {
                   "</Networks>\n");
         dir.Write("Back.png", "not really a png");
         dir.Write("xlights_rgbeffects.xml",
-                  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb>\n<models>\n"
-                  "<model name=\"Grid\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"3\" NodesPerString=\"4\" StrandsPerString=\"1\"/>\n"
-                  "<model name=\"Line\" DisplayAs=\"Single Line\" StartChannel=\"100\" NumStrings=\"1\" NodesPerString=\"4\"/>\n"
-                  "<model name=\"Arch\" DisplayAs=\"Single Line\" StartChannel=\"200\" NumStrings=\"1\" NodesPerString=\"2\"/>\n"
-                  "</models>\n<modelGroups>\n"
-                  "<modelGroup name=\"All\" models=\"Grid,Line\" layout=\"minimalGrid\" GridSize=\"400\" selected=\"0\"/>\n"
+                  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb>\n<models>\n" + models +
+                  "</models>\n<modelGroups>\n" + groups +
                   "</modelGroups>\n"
                   "<settings><previewWidth value=\"1280\"/><previewHeight value=\"720\"/><LayoutMode3D value=\"0\"/></settings>\n"
                   "<layoutGroups><layoutGroup name=\"Yard\" backgroundImage=\"\" backgroundBrightness=\"100\" backgroundAlpha=\"100\" scaleImage=\"0\"/></layoutGroups>\n"
@@ -137,7 +138,7 @@ struct WiringFixture {
     WiringHost host;
     SeqAutomationSessions table;
 
-    WiringFixture() : host(ctx) {
+    explicit WiringFixture(const std::string& models = kModels, const std::string& groups = kGroups) : show(models, groups), host(ctx) {
         REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
         ctx.GetSequenceElements().SetViewsManager(&ctx._sequenceViewManager);
         ctx.GetSequenceElements().SetFrequency(40);
@@ -529,4 +530,217 @@ TEST_CASE("setLayoutAttributes settles port start channels after a wiring or siz
     CHECK(f.M("Grid")->GetModelStartChannel() == "!Ctl:31");
     REQUIRE(f.host.UndoLayout());
     CHECK(f.M("Grid")->GetModelStartChannel() == "!Ctl:13");
+}
+
+namespace {
+
+// The per-model check getModelWiring made before it swept the channel ranges:
+// every other model, through Model's channel helpers. The sweep must find
+// exactly these, in this order.
+bool OldSkipsOverlapCheck(Model* m) {
+    return m->GetModelStartChannel().rfind('@', 0) == 0 && m->GetDisplayAs() == DisplayAsType::SingleLine && m->GetNumStrings() > 1;
+}
+json OldOverlapsOf(ModelManager& mm, Model* m) {
+    json out = json::array();
+    if (m->GetDisplayAs() == DisplayAsType::ModelGroup || OldSkipsOverlapCheck(m) || m->GetChanCount() == 0) return out;
+    const long long s1 = (long long)m->GetFirstChannel() + 1;
+    const long long e1 = (long long)m->GetLastChannel() + 1;
+    for (const auto& [name, other] : mm) {
+        if (other == nullptr || other == m || other->GetDisplayAs() == DisplayAsType::ModelGroup || other->GetChanCount() == 0) continue;
+        if (other->GetShadowModelFor() == m->GetName() || m->GetShadowModelFor() == name || OldSkipsOverlapCheck(other)) continue;
+        const long long s2 = (long long)other->GetFirstChannel() + 1;
+        const long long e2 = (long long)other->GetLastChannel() + 1;
+        if (s2 <= e1 && e2 >= s1) out.push_back({ { "model", name }, { "firstChannel", s2 }, { "lastChannel", e2 } });
+    }
+    return out;
+}
+
+// A layout full of overlaps: absolute, chained (">model:n"), from another
+// model's start ("@model:n") and controller-relative ("!Fixed:n") starts,
+// reversed lines, matrices, a submodel, plus what the rule leaves out: a
+// shadow model on the model it shadows, a multi-string single line placed
+// with "@", a group, and a model with no nodes.
+std::string OverlapModels() {
+    std::string xml;
+    unsigned r = 12345;
+    auto next = [&]() { r = r * 1103515245u + 12345u; return (r >> 8) & 0xFFFF; };
+    for (int i = 0; i < 80; ++i) {
+        char name[8];
+        snprintf(name, sizeof(name), "M%02d", i);
+        std::string start;
+        switch (i == 0 ? 0 : next() % 6) {
+        case 3: start = ">M" + std::string(i - 1 < 10 ? "0" : "") + std::to_string(i - 1) + ":1"; break;
+        case 4: { int t = (int)(next() % i); start = "@M" + std::string(t < 10 ? "0" : "") + std::to_string(t) + ":" + std::to_string(1 + next() % 30); break; }
+        case 5: start = "!Fixed:" + std::to_string(1 + next() % 400); break;
+        default: start = std::to_string(1 + next() % 1500); break;
+        }
+        const bool matrix = next() % 5 == 0;
+        xml += std::string("<model name=\"") + name + "\" DisplayAs=\"" + (matrix ? "Matrix" : "Single Line") + "\" StartChannel=\"" + start + "\" NumStrings=\"" +
+               (matrix ? "3" : "1") + "\" NodesPerString=\"" + std::to_string(1 + next() % 40) + "\"" + (matrix ? " StrandsPerString=\"1\"" : "") +
+               (next() % 3 == 0 ? " Dir=\"R\"" : "") + ">";
+        if (i == 5) xml += "<subModel name=\"Half\" layout=\"horizontal\" type=\"ranges\" line0=\"1-2\"/>";
+        xml += "</model>\n";
+    }
+    xml += "<model name=\"Span\" DisplayAs=\"Single Line\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"3000\"/>\n";
+    xml += "<model name=\"Shadow\" DisplayAs=\"Single Line\" StartChannel=\"@M01:1\" NumStrings=\"1\" NodesPerString=\"60\" ShadowModelFor=\"M01\"/>\n";
+    xml += "<model name=\"Twin\" DisplayAs=\"Single Line\" StartChannel=\"@M02:1\" NumStrings=\"1\" NodesPerString=\"60\" ShadowModelFor=\"M02\"/>\n";
+    xml += "<model name=\"AtMulti\" DisplayAs=\"Single Line\" StartChannel=\"@M00:1\" NumStrings=\"2\" NodesPerString=\"50\"/>\n";
+    xml += "<model name=\"Empty\" DisplayAs=\"Custom\" StartChannel=\"1\" CustomModel=\"\" CustomWidth=\"1\" CustomHeight=\"1\"/>\n";
+    return xml;
+}
+const char* kOverlapGroups = "<modelGroup name=\"Many\" models=\"M00,M01,M02,M03\" layout=\"minimalGrid\" GridSize=\"400\" selected=\"0\"/>\n";
+
+std::string Names(const json& list) {
+    std::string out;
+    for (const auto& o : list) out += o["model"].get<std::string>() + ",";
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("getModelWiring finds the same overlaps as checking every pair of models", "[automation][layout][wiring]") {
+    WiringFixture f(OverlapModels(), kOverlapGroups);
+    ModelManager& mm = f.ctx.AllModels;
+    // The left-out kinds are really there and really share channels.
+    REQUIRE(f.M("Shadow")->GetShadowModelFor() == "M01");
+    REQUIRE(f.First("Shadow") <= f.Last("M01"));
+    REQUIRE(f.Last("Shadow") >= f.First("M01"));
+    REQUIRE(f.M("AtMulti")->GetChanCount() > 0);
+    REQUIRE(f.M("Empty")->GetChanCount() == 0);
+    // A model whose first node has no channel works out to a range that ends
+    // before it starts (GetLastChannel's rule); it overlaps only a model
+    // covering both ends.
+    Model* odd = f.M("M10");
+    REQUIRE(odd->GetNodeCount() > 1);
+    odd->GetNode(0)->ActChan = (uint32_t)-1;
+    REQUIRE(f.First("M10") > f.Last("M10"));
+
+    // Each listed model's overlaps against a copy of the old per-model check.
+    auto check = [&](const json& w, Model* m, bool detail) {
+        const json old = OldOverlapsOf(mm, m);
+        INFO(w["model"].get<std::string>() << " old " << Names(old) << " new " << Names(w.value("overlaps", json::array())));
+        if (old.empty()) {
+            CHECK_FALSE(w.contains("overlaps"));
+            CHECK_FALSE(w.contains("overlapCount"));
+            CHECK_FALSE(w.contains("overlapsTruncated"));
+            return old;
+        }
+        CHECK(w.value("overlapCount", (size_t)0) == old.size());
+        REQUIRE(w.contains("overlaps"));
+        if (detail) {
+            CHECK(w["overlaps"] == old);
+            CHECK(w.value("overlapsTruncated", true) == false);
+        } else {
+            json first = json::array();
+            for (size_t i = 0; i < std::min<size_t>(5, old.size()); ++i) first.push_back(old[i]);
+            CHECK(w["overlaps"] == first);
+            CHECK(w.value("overlapsTruncated", false) == (old.size() > 5));
+        }
+        return old;
+    };
+    auto compare = [&](const json& body, bool detail) {
+        size_t models = 0, truncated = 0, total = 0;
+        for (const auto& w : body["models"]) {
+            const json old = check(w, mm.GetModel(w["model"].get<std::string>()), detail);
+            ++models;
+            total += old.size();
+            if (!detail && old.size() > 5) ++truncated;
+        }
+        CHECK(models == 85); // every model but the group
+        CHECK(total > 200);  // not a vacuous comparison
+        if (!detail) CHECK(truncated > 5);
+    };
+    compare(f.Run("getModelWiring", { { "overlapsDetail", true }, { "controllers", false } }).body, true);
+    compare(f.Run("getModelWiring", { { "controllers", false } }).body, false);
+    // Named models are each checked against the layout instead of swept.
+    const auto listed = f.Run("getModelWiring", { { "controllers", false } });
+    json every = json::array();
+    for (const auto& w : listed.body["models"]) every.push_back(w["model"]);
+    compare(f.Run("getModelWiring", { { "models", every }, { "overlapsDetail", true }, { "controllers", false } }).body, true);
+    compare(f.Run("getModelWiring", { { "models", every }, { "controllers", false } }).body, false);
+
+    // The shadow model and its model leave each other out, but still overlap others.
+    auto all = f.Run("getModelWiring", { { "overlapsDetail", true } });
+    CHECK(Names(ModelOf(all, "Shadow")["overlaps"]).find("M01,") == std::string::npos);
+    CHECK(Names(ModelOf(all, "M01")["overlaps"]).find("Shadow,") == std::string::npos);
+    CHECK(ModelOf(all, "AtMulti").count("overlaps") == 0);
+    CHECK(Names(ModelOf(all, "M00")["overlaps"]).find("AtMulti,") == std::string::npos);
+    CHECK(Names(ModelOf(all, "M10")["overlaps"]) == "Span,"); // only a range covering both ends
+
+    // Asked by name, a submodel is checked against every model too.
+    for (bool detail : { true, false }) {
+        const std::vector<std::string> asked = { "M05/Half", "M10", "Empty" };
+        auto r = f.Run("getModelWiring", { { "models", asked }, { "overlapsDetail", detail } });
+        REQUIRE(r.code == 200);
+        REQUIRE(r.body["models"].size() == asked.size());
+        for (size_t i = 0; i < asked.size(); ++i) {
+            const json& w = r.body["models"][i];
+            Model* m = mm.GetModel(asked[i]);
+            REQUIRE(m != nullptr);
+            const json old = check(w, m, detail);
+            if (i == 0) CHECK(old.size() > 5); // the submodel shares its model's channels, and the list is capped
+        }
+    }
+}
+
+TEST_CASE("getModelWiring onlyProblems lists only models that overlap or have a bad start channel", "[automation][layout][wiring]") {
+    WiringFixture f(std::string(kModels) +
+                        "<model name=\"Over\" DisplayAs=\"Single Line\" StartChannel=\"102\" NumStrings=\"1\" NodesPerString=\"2\"/>\n"
+                        "<model name=\"Lost\" DisplayAs=\"Single Line\" StartChannel=\"&gt;Nobody:1\" NumStrings=\"1\" NodesPerString=\"2\"/>\n"
+                        "<model name=\"Clear\" DisplayAs=\"Single Line\" StartChannel=\"5000\" NumStrings=\"1\" NodesPerString=\"2\"/>\n");
+    REQUIRE_FALSE(f.M("Lost")->CouldComputeStartChannel);
+    auto names = [](const SeqAutomationResult& r) {
+        std::set<std::string> out;
+        for (const auto& w : r.body["models"]) out.insert(w["model"]);
+        return out;
+    };
+    auto r = f.Run("getModelWiring", { { "onlyProblems", true } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    // Lost is placed at channel 1, so it overlaps Grid as well.
+    CHECK(names(r) == std::set<std::string>{ "Grid", "Line", "Over", "Lost" });
+    CHECK(ModelOf(r, "Lost")["valid"] == false);
+    CHECK(ModelOf(r, "Over")["overlapCount"] == 1);
+    CHECK(r.body.contains("controllers"));
+    r = f.Run("getModelWiring", { { "onlyProblems", true }, { "models", json::array({ "Clear", "Line", "Arch" }) } });
+    CHECK(names(r) == std::set<std::string>{ "Line" });
+    CHECK(f.Run("getModelWiring", { { "onlyProblems", "yes" } }).code == 400);
+}
+
+TEST_CASE("getModelWiring stays small when every model starts at channel 1", "[automation][layout][wiring]") {
+    // What addModel leaves: every new model at channel 1, so every pair overlaps.
+    constexpr int kCount = 500;
+    std::string xml;
+    for (int i = 0; i < kCount; ++i) {
+        xml += "<model name=\"New" + std::to_string(i) + "\" DisplayAs=\"Single Line\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"50\"/>\n";
+    }
+    WiringFixture f(xml, "");
+    auto r = f.Run("getModelWiring", { { "controllers", false } });
+    REQUIRE(r.code == 200);
+    REQUIRE(r.body["models"].size() == kCount);
+    for (const auto& w : r.body["models"]) {
+        REQUIRE(w.value("overlapCount", 0) == kCount - 1);
+        REQUIRE(w.value("overlaps", json::array()).size() == 5);
+        REQUIRE(w.value("overlapsTruncated", false) == true);
+    }
+    // Every pair listed was 500 x 499 entries (about 14 MB); now it grows
+    // with the model count only.
+    const size_t bytes = r.body.dump().size();
+    INFO(bytes);
+    CHECK(bytes < 400000);
+
+    // Changing many of them warns once, with a few examples.
+    json changes = json::array();
+    for (int i = 0; i < 10; ++i) changes.push_back({ { "model", "New" + std::to_string(i) }, { "startChannel", "1" } });
+    auto w = f.Wire(changes);
+    INFO(w.body.dump());
+    REQUIRE(w.code == 200);
+    REQUIRE(w.body["warnings"].size() == 1);
+    const std::string msg = w.body["warnings"][0];
+    CHECK(msg.rfind("10 of the changed models overlap", 0) == 0);
+    CHECK(msg.find("'New0' (1-150) overlaps 'New1' (1-150) and 498 other models") != std::string::npos);
+    CHECK(msg.find("and 7 more") != std::string::npos);
+    CHECK(msg.find("overlapsDetail") != std::string::npos);
+    CHECK(msg.size() < 600);
+    CHECK(w.body["models"][0]["overlaps"].size() == 5);
 }

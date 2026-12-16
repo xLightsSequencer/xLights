@@ -85,6 +85,10 @@ public:
     
     int GetNumRanges() const { return _ranges.size(); }
     std::string GetRange(int idx) const { return _ranges[idx]; }
+    // A horizontal ranges submodel with the Default buffer style made of exactly these lines.
+    [[nodiscard]] bool HasDefaultLayout(const std::vector<std::string>& lines) const;
+    // Replaces the lines of a ranges submodel; its nodes follow at the next Setup.
+    void SetRangeLines(const std::vector<std::string>& lines);
     
     void CheckDuplicates();
     void CalcRangeXYBufferSize();

@@ -1531,6 +1531,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 }
                 if let names = importedNames,
                    let primary = names.first {
+                    viewModel.layoutImportNotice = bridge.lastImportNameChangesMessage
                     viewModel.layoutPendingImportPath = nil
                     viewModel.layoutPendingImportTargetGroup = nil
                     viewModel.layoutPendingImportGdtfMode = nil

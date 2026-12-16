@@ -808,19 +808,24 @@ void FFmpegVideoWriter::initializePackets()
     }
 }
 
-void FFmpegVideoWriter::exportFrames(int videoFrameCount)
+bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
 {
     int progressValueReported = 0;
 
-    // Accumulate the initial packet of compressed video (actually 35 video frames)
+    // Accumulate the initial packet of compressed video (actually 35 video frames).
+    // A clip shorter than the encoder's delay produces no packet here; the
+    // flush below writes it.
     _videoFrames[_curVideoFrame]->nb_samples = 0;
-    int endFrameIndex = pushVideoUntilPacketFilled(0);
+    bool gotPacket = false;
+    int endFrameIndex = pushVideoUntilPacketFilled(0, videoFrameCount, gotPacket);
 
-    // Write the first packet of compressed video
-    _videoPacket->stream_index = 0;
-    int status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
-    if (status < 0)
-        throw std::runtime_error("VideoWriter - error writing initial compressed video packet");
+    int status = 0;
+    if (gotPacket) {
+        _videoPacket->stream_index = 0;
+        status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
+        if (status < 0)
+            throw std::runtime_error("VideoWriter - error writing initial compressed video packet");
+    }
 
     // We'll need to push a bunch of audio packets through in order to "catch up" to the video
     if (!_videoOnly) {
@@ -841,11 +846,11 @@ void FFmpegVideoWriter::exportFrames(int videoFrameCount)
     }
 
     // ... and beyond the inital write_frame() calls...
-    while (endFrameIndex <= videoFrameCount) {
+    while (endFrameIndex < videoFrameCount && !_inputEnded) {
         // Some housekeeping for cancel and progress reporting
         if (_queryForCancel != nullptr && _queryForCancel()) {
             ::avio_closep(&_formatContext->pb);
-            return;
+            return false;
         }
         double exportPercentage = double(endFrameIndex) / videoFrameCount;
         int progressAsInt = int(100 * exportPercentage);
@@ -856,13 +861,14 @@ void FFmpegVideoWriter::exportFrames(int videoFrameCount)
         }
 
         _videoFrames[_curVideoFrame]->nb_samples = 0;
-        endFrameIndex = pushVideoUntilPacketFilled(endFrameIndex);
+        endFrameIndex = pushVideoUntilPacketFilled(endFrameIndex, videoFrameCount, gotPacket);
 
-        // Write the packet of compressed video
-        _videoPacket->stream_index = 0;
-        int status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
-        if (status < 0)
-            throw std::runtime_error("VideoWriter - error writing compressed video packet");
+        if (gotPacket) {
+            _videoPacket->stream_index = 0;
+            status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
+            if (status < 0)
+                throw std::runtime_error("VideoWriter - error writing compressed video packet");
+        }
 
         // Process and write some (typically 1 to 3) packets of audio to keep roughly in sync with video
         if (!_videoOnly) {
@@ -915,6 +921,7 @@ void FFmpegVideoWriter::exportFrames(int videoFrameCount)
 
     if (_progressReporter != nullptr)
         _progressReporter(100);
+    return true;
 }
 
 void FFmpegVideoWriter::completeExport()
@@ -977,9 +984,10 @@ void FFmpegVideoWriter::cleanup()
     }
 }
 
-int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index)
+int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index, int endIndex, bool& gotPacket)
 {
     int status = 0;
+    gotPacket = false;
 
     uint8_t* data[] = { nullptr, nullptr, nullptr, nullptr };
     int stride[] = { 0, 0, 0, 0 };
@@ -992,7 +1000,7 @@ int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index)
         frameHeight = _colorConversionFrame->height;
         frameSize = stride[0] * frameHeight;
     }
-    do {
+    while (index < endIndex) {
         VideoWriterFrame vf;
         vf.width = _inParams.width;
         vf.height = _inParams.height;
@@ -1010,11 +1018,22 @@ int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index)
             }
             // The renderer fills the pool CVPixelBuffer (data[3]) directly.
             vf.nativeSurface = _videoFrames[_curVideoFrame]->data[3];
-            _getVideo(vf, index++);
+            _getVideo(vf, index);
+            if (vf.endOfInput) {
+                _inputEnded = true;
+                break;
+            }
+            ++index;
         } else {
             vf.rgbBuffer = data[0];
             vf.rgbBufferSize = frameSize;
-            if (_getVideo(vf, index++)) {
+            const bool filled = _getVideo(vf, index);
+            if (vf.endOfInput) {
+                _inputEnded = true;
+                break;
+            }
+            ++index;
+            if (filled) {
                 int height = ::sws_scale(_swsContext, data, stride, 0, frameHeight, _videoFrames[_curVideoFrame]->data, _videoFrames[_curVideoFrame]->linesize);
                 if (height != _videoCodecContext->height) {
                     throw std::runtime_error("VideoWriter - color conversion error");
@@ -1060,7 +1079,9 @@ int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index)
         if (status < 0) {
             throw std::runtime_error("VideoWriter - error receiving compressed video");
         }
-    } while (status != 0);
+        gotPacket = true;
+        break;
+    }
     return index;
 }
 

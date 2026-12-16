@@ -138,6 +138,9 @@ TEST_CASE("A GDTF pixel bar imports as a light bar", "[models2][gdtf][lightbar]"
     CHECK(lb->GetStartCorner() == DmxLightBar::StartCorner::TopLeft);
     CHECK(lb->GetDmxChannelCount() == 36);
     CHECK(lb->GetNodeCount() == 36);
+    // RGBW cells: a White submodel, made when the cells were set
+    REQUIRE(lb->GetNumSubModels() == 1);
+    CHECK(lb->GetSubModel("White") != nullptr);
     CHECK(lb->GetDescription() == "Mode: Std");
     // The shutter's functions are its ranges.
     const auto& ranges = lb->GetShutterAbility()->GetRanges();

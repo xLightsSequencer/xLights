@@ -699,15 +699,6 @@ std::string Model::SerialiseState() const
     return res;
 }
 
-void Model::AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask)
-{
-    std::string grpModels = n.attribute("models").as_string("");
-    if (grpModels.empty())
-        return;
-
-    const_cast<ModelManager&>(modelManager).AddModelGroups(n, name, merge, ask);
-}
-
 void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const std::string& layoutGroup) {
 
     int x = GetHcenterPos();
@@ -715,14 +706,12 @@ void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const st
 
     // import the shadow models as well
     for (auto m = n.first_child(); m; m = m.next_sibling()) {
-        bool cancelled = false;
-        Model* model = modelMgr.CreateDefaultModel("Custom", "1"); // start with a custom model
-        // only its cancelled answer is used; the model itself is deserialized again below
-        delete model->CreateDefaultModelFromSavedModelNode(model, m, modelMgr, cancelled);
+        // Read once: a read has side effects (the model's groups, its own
+        // shadow models, the names the import records).
         XmlSerializer serializer;
-        model = serializer.DeserializeModel(m, modelMgr, true);
+        Model* model = serializer.DeserializeModel(m, modelMgr, true);
 
-        if (!cancelled && model != nullptr) {
+        if (model != nullptr) {
             x += 20;
             model->SetLayoutGroup(layoutGroup);
             model->Selected(false);
@@ -1255,9 +1244,58 @@ void Model::Setup()
     if (swElapsed > 10) {
         spdlog::debug("{} model {} took {}ms to initialise.", DisplayAsTypeToString(DisplayAs).c_str(), (const char*)name.c_str(), swElapsed);
     }
+    PrepareSubModels();
     for (auto &sm : subModels) {
         sm->Setup();
     }
+}
+
+NodeBaseClass* Model::CreateSubModelNode(size_t idx) const
+{
+    return Nodes[idx]->clone();
+}
+
+static SubModel* NewDefaultSubModel(Model* model, const Model::DefaultSubModel& d)
+{
+    auto* sm = new SubModel(model, d.name, false, true, "Default");
+    model->AddSubmodel(sm);
+    for (const auto& line : d.lines) {
+        sm->AddDefaultBuffer(line);
+    }
+    sm->CheckDuplicates();
+    return sm;
+}
+
+int Model::AddDefaultSubModels()
+{
+    int added = 0;
+    for (const auto& d : GetDefaultSubModels()) {
+        if (GetSubModel(d.name) == nullptr) {
+            NewDefaultSubModel(this, d);
+            ++added;
+        }
+    }
+    return added;
+}
+
+void Model::PrepareSubModels()
+{
+    std::vector<DefaultSubModel> now = GetDefaultSubModels();
+    if (_defaultSubModelsKnown && now != _defaultSubModels) {
+        for (const auto& d : now) {
+            auto was = std::find_if(_defaultSubModels.begin(), _defaultSubModels.end(), [&d](const DefaultSubModel& o) { return o.name == d.name; });
+            auto* sm = dynamic_cast<SubModel*>(GetSubModel(d.name));
+            if (was == _defaultSubModels.end()) {
+                if (sm == nullptr) {
+                    NewDefaultSubModel(this, d);
+                }
+            } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(was->lines)) {
+                sm->SetRangeLines(d.lines);
+            }
+        }
+    }
+    _defaultSubModels = std::move(now);
+    _defaultSubModelsKnown = true;
 }
 
 std::string Model::GetControllerConnectionString() const

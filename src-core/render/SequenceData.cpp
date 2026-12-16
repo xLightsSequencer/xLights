@@ -8,6 +8,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 
@@ -36,6 +37,7 @@ const unsigned char SequenceData::FrameData::_constzero = 0;
 // the VM to find a huge block of space, but still not waste much
 // memory.  Most users sequences will likely fit in this anyway
 static const size_t MAX_BLOCK_SIZE = 1024 * 1024 * 1024;
+static size_t BLOCK_SIZE_LIMIT_FOR_TESTING = 0;
 
 #ifdef USE_MMAP_BLOCKS
 std::list<std::unique_ptr<SequenceData::DataBlock>> SequenceData::HUGE_BLOCK_CACHE;
@@ -128,6 +130,10 @@ bool SequenceData::ShouldUseFileBacked(size_t totalSize) {
 #endif
 }
 
+void SequenceData::SetBlockSizeLimitForTesting(size_t limit) {
+    BLOCK_SIZE_LIMIT_FOR_TESTING = limit;
+}
+
 SequenceData::~SequenceData()
 {
     Cleanup();
@@ -171,6 +177,16 @@ unsigned char* SequenceData::AllocBlock(size_t requested, size_t& szAllocated, B
     unsigned char* data = nullptr;
     size_t sz = requested;
     blockType = BlockType::NORMAL;
+    if (BLOCK_SIZE_LIMIT_FOR_TESTING != 0) {
+        // stands in for the smaller blocks the fallbacks below return under memory pressure
+        szAllocated = std::min(sz, BLOCK_SIZE_LIMIT_FOR_TESTING);
+#ifdef USE_MMAP_BLOCKS
+        data = (unsigned char*)mmap(nullptr, szAllocated, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+        return data == MAP_FAILED ? nullptr : data;
+#else
+        return (unsigned char*)calloc(1, szAllocated);
+#endif
+    }
 #ifdef USE_MMAP_BLOCKS
     if (fileBacked) {
         if (sz > MAX_BLOCK_SIZE) {
@@ -365,6 +381,16 @@ void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsign
             if (blockSize < _bytesPerFrame) {
                 block = checkBlockPtr(AllocBlock(sizeRemaining, blockSize, type, fileBacked), sizeRemaining);
                 _dataBlocks.push_back(std::make_unique<DataBlock>(blockSize, block, type));
+            }
+            if (block == nullptr || blockSize < _bytesPerFrame) {
+                // AllocBlock falls back to smaller blocks under memory pressure, and one
+                // smaller than a frame cannot back it: hold no data rather than short frames.
+                spdlog::critical("Could not allocate the sequence data. Frames={}, Channels={}, Memory={}.", _numFrames, _numChannels, sizeRemaining);
+                Cleanup();
+                _numFrames = 0;
+                _numChannels = 0;
+                _bytesPerFrame = 0;
+                return;
             }
             _frames.push_back(FrameData(_numChannels, block));
             block += _bytesPerFrame;

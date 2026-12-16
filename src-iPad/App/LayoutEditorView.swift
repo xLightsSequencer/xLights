@@ -7540,6 +7540,24 @@ private struct SubModelListSheet: View {
         }
     }
 
+    /// The submodels the model's type offers for its own parts (desktop
+    /// Import > Add Default SubModels). Ones it already has a submodel of
+    /// that name for are left alone, not renamed.
+    private func addDefaultSubModels() {
+        let existing = Set(entries.map { $0.name })
+        let raw = ((viewModel.document.defaultSubmodelDetails(forModel: modelName) as? [[String: Any]]) ?? [])
+            .filter { !existing.contains(($0["name"] as? String) ?? "") }
+        if raw.isEmpty {
+            importErrorMessage = "This model already has its default submodels."
+            return
+        }
+        mergeImported(raw)
+    }
+
+    private var offersDefaultSubModels: Bool {
+        !viewModel.document.defaultSubmodelDetails(forModel: modelName).isEmpty
+    }
+
     private func importFromFile(_ url: URL) {
         let didAccess = url.startAccessingSecurityScopedResource()
         defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
@@ -7605,6 +7623,13 @@ private struct SubModelListSheet: View {
                             importFileVisible = true
                         } label: {
                             Label("From Layout…", systemImage: "rectangle.3.group")
+                        }
+                        if offersDefaultSubModels {
+                            Button {
+                                addDefaultSubModels()
+                            } label: {
+                                Label("Add Default SubModels", systemImage: "square.grid.3x1.below.line.grid.1x2")
+                            }
                         }
                     } label: {
                         Label("Import SubModels…", systemImage: "square.and.arrow.down")
@@ -15892,6 +15917,11 @@ struct LayoutEditorWindowRoot: View {
                     if let notice = viewModel.collab.layoutNotice {
                         CollabLayoutNoticeBanner(notice: notice,
                                                  onDismiss: { viewModel.collab.layoutNotice = nil })
+                    }
+                    if let msg = viewModel.layoutImportNotice {
+                        FseqSkippedBanner(message: msg) {
+                            viewModel.layoutImportNotice = nil
+                        }
                     }
                     LayoutEditorView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

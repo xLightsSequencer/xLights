@@ -81,6 +81,36 @@ void DmxModel::UpdateChannelCount(int num_channels, bool do_work)
     }
 }
 
+std::vector<DmxChannelNode::Kind> DmxModel::GetSubModelChannelKinds() const
+{
+    using Kind = DmxChannelNode::Kind;
+    std::vector<Kind> kinds((size_t)std::max(0, _dmxChannelCount), Kind::Level);
+    if (const auto* rgb = dynamic_cast<const DmxColorAbilityRGB*>(color_ability.get())) {
+        auto set = [&kinds](uint32_t channel, Kind k) {
+            if (channel >= 1 && channel <= kinds.size()) {
+                kinds[channel - 1] = k;
+            }
+        };
+        set(rgb->GetRedChannel(), Kind::Red);
+        set(rgb->GetGreenChannel(), Kind::Green);
+        set(rgb->GetBlueChannel(), Kind::Blue);
+    }
+    return kinds;
+}
+
+void DmxModel::PrepareSubModels()
+{
+    // before the default submodels, which are built with these
+    _subModelKinds = GetSubModelChannelKinds();
+    Model::PrepareSubModels();
+}
+
+NodeBaseClass* DmxModel::CreateSubModelNode(size_t idx) const
+{
+    const auto kind = idx < _subModelKinds.size() ? _subModelKinds[idx] : DmxChannelNode::Kind::Level;
+    return new DmxChannelNode(*Nodes[idx], kind);
+}
+
 void DmxModel::InitModel()
 {
     StringType = "Single Color White";

@@ -136,6 +136,26 @@ private:
     bool _stopped = false;
 };
 
+// The service-name resolves a browser has running (Windows'
+// DnsServiceResolve). A resolve answers some time after it is asked, possibly
+// after the name was withdrawn, and then must not list it again: nothing
+// would remove it. Only the newest resolve of a name still wanted publishes.
+class PendingResolves {
+public:
+    // A resolve of `name` starts: its token, never 0.
+    uint64_t Begin(const std::string& name);
+    bool Running(const std::string& name) const { return _running.count(name) != 0; }
+    // `name` left the network: a resolve of it still running must not list it.
+    void Withdraw(const std::string& name) { _running.erase(name); }
+    // A resolve ended: true if its answer may be listed.
+    bool Finish(const std::string& name, uint64_t token);
+    void Clear() { _running.clear(); }
+
+private:
+    std::map<std::string, uint64_t> _running;
+    uint64_t _next = 0;
+};
+
 // Callback contexts for asynchronous OS calls that may call back after they
 // were cancelled: the OS holds a number, not a pointer, so a late callback
 // finds nothing instead of freed memory.

@@ -8,6 +8,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -722,7 +723,53 @@ void ModelManager::ReplaceIPInStartChannels(const std::string& oldIP, const std:
     }
 }
 
-void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bool& merge, bool& ask) {
+// The entry of `names` that `ref` names, alone or followed by `sep` and more:
+// the longest one, as a name in a model file can hold the '/' or ':' that
+// also separates the parts of a reference.
+static const std::pair<const std::string, std::string>* ImportedNameAtStart(const std::map<std::string, std::string>& names,
+                                                                            const std::string& ref, char sep)
+{
+    const std::pair<const std::string, std::string>* best = nullptr;
+    for (const auto& entry : names) {
+        const std::string& from = entry.first;
+        if (from.empty() || !ref.starts_with(from)) {
+            continue;
+        }
+        if (ref.size() != from.size() && ref[from.size()] != sep) {
+            continue;
+        }
+        if (best == nullptr || from.size() > best->first.size()) {
+            best = &entry;
+        }
+    }
+    return best;
+}
+
+// "Name" / "Name/Submodel" in a model file, by the names the import gave.
+static std::string ImportedMemberName(const std::map<std::string, std::string>& names,
+                                      const std::map<std::string, std::map<std::string, std::string>>& subModelNames,
+                                      const std::string& ref)
+{
+    const auto* m = ImportedNameAtStart(names, ref, '/');
+    if (m == nullptr) {
+        return ref;
+    }
+    if (ref.size() == m->first.size()) {
+        return m->second;
+    }
+    std::string sub = ref.substr(m->first.size() + 1);
+    auto subs = subModelNames.find(m->first);
+    if (subs != subModelNames.end()) {
+        auto s = subs->second.find(sub);
+        if (s != subs->second.end()) {
+            sub = s->second;
+        }
+    }
+    return m->second + "/" + sub;
+}
+
+void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, const std::map<std::string, std::string>& subModelNames,
+                                  bool& merge, bool& ask) {
     // 
     // spdlog::debug("ModelManager adding groups.");
 
@@ -731,10 +778,45 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
     {
         return;
     }
+    // The file's submodels can have been renamed as they were read; point at
+    // them by the names they were given.
+    auto subModelName = [&subModelNames](const std::string& fileName) {
+        auto it = subModelNames.find(fileName);
+        return it == subModelNames.end() ? fileName : it->second;
+    };
+    {
+        static const std::string exported = "EXPORTEDMODEL/";
+        std::string renamed;
+        for (const auto& it : Split(grpModels, ',', true)) {
+            if (!renamed.empty()) renamed += ",";
+            if (it.starts_with(exported)) {
+                renamed += exported + subModelName(it.substr(exported.size()));
+            } else {
+                renamed += it;
+            }
+        }
+        grpModels = renamed;
+    }
 
-    std::string mgname = n.attribute("name").as_string();
+    // Only a group can take the file's group; a model of the same name
+    // leaves it to be made under a free name.
+    auto isGroup = [this](const std::string& name) {
+        auto it = models.find(name);
+        return it != models.end() && it->second->GetDisplayAs() == DisplayAsType::ModelGroup;
+    };
+    // A group already in the layout keeps the name it has, even one a new
+    // group couldn't be given, so look for the file's name as it is first.
+    const std::string fileGroupName = n.attribute("name").as_string();
+    std::string mgname = fileGroupName;
+    if (!isGroup(mgname)) {
+        const std::string cleaned = Model::SafeModelName(mgname);
+        if (isGroup(cleaned)) {
+            mgname = cleaned;
+        }
+    }
+    // A group known by the file's name only as an alias takes the file's group.
     bool alias { false };
-    if (models.find(mgname) != models.end()) {
+    if (!isGroup(mgname)) {
         for (const auto& [name, mm] : models) {
             if (mm->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 if (mm->IsAlias(mgname, false)) {
@@ -746,7 +828,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
         }
     }
 
-    if (models.find(mgname) != models.end()) {
+    if (isGroup(mgname)) {
         if (ask && !alias) {
             if (auto* ui = GetUICallbacks()) {
                 if (ui->PromptYesNo("Model contains Model Group(s) that Already Exist.\n Would you Like to Add this Model to the Existing Groups?",
@@ -756,6 +838,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
             ask = false;
         }
         if (merge || alias) { // merge
+            NoteImportedGroupName(fileGroupName, mgname);
             Model* mg = GetModel(mgname);
             if (mg->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 ModelGroup* mmg = dynamic_cast<ModelGroup*>(mg);
@@ -766,7 +849,9 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
                     auto mmnmn = mmg->ModelNames();
                     if (Contains(it, "/")) { // only add new SubModel if the name matches an old SubModel name, I don't understand why?
                         auto slashPos = it.find('/');
-                        std::string afterSlash = (slashPos != std::string::npos) ? it.substr(slashPos + 1) : it;
+                        // a member added by an earlier import of this file has
+                        // the submodel's name as it is in the file
+                        std::string afterSlash = subModelName((slashPos != std::string::npos) ? it.substr(slashPos + 1) : it);
                         std::string mgmn = mname + "/" + afterSlash;
                         std::string em = "EXPORTEDMODEL/" + afterSlash;
                         if (ContainsBetweenCommas(grpModels, em)) {
@@ -816,7 +901,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
                                             (num < 10 ? "0" : "") + std::to_string(num);
                                     }
                                     auto zpSlashPos = itZeroPad.find('/');
-                                    std::string zpAfterSlash = (zpSlashPos != std::string::npos) ? itZeroPad.substr(zpSlashPos + 1) : itZeroPad;
+                                    std::string zpAfterSlash = subModelName((zpSlashPos != std::string::npos) ? itZeroPad.substr(zpSlashPos + 1) : itZeroPad);
                                     std::string mgmn = mname + "/" + zpAfterSlash;
                                     std::string em = "EXPORTEDMODEL/" + zpAfterSlash;
                                     if (ContainsBetweenCommas(grpModels, em) &&
@@ -845,20 +930,33 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
                 if (!found) {
                     // Add SubModel if not found with keiths way.
                     // I think it makes sense to add the model if the group is in the xmodel file.
-                    const auto& newNames = Split(grpModels, ',');
+                    // Members name the file's models and submodels as the file
+                    // does. They are added by the names given so far, and
+                    // RemapImportedReferences puts the file's member in place
+                    // once every model of the file has its name (a model of a
+                    // <models> file read after this one can be the longer
+                    // match: "Arch/Right" rather than "Arch" + "Right").
+                    const std::map<std::string, std::string> namedSoFar = ImportedNamesByFileName();
+                    const auto& newNames = Split(grpModels, ',', true);
                     for (const auto& it : newNames) {
                         auto& mmnmn = mmg->ModelNames();
                         if (Contains(it, "/")) {
                             std::string mgmn = it;
                             auto expPos = mgmn.find("EXPORTEDMODEL");
-                            if (expPos != std::string::npos) {
+                            const bool exported = expPos != std::string::npos;
+                            if (exported) {
                                 mgmn.replace(expPos, 13, mname);
+                            } else {
+                                mgmn = ImportedMemberName(namedSoFar, _importedSubModelNames, mgmn);
                             }
                             if (std::find(mmnmn.begin(), mmnmn.end(), mgmn) == mmnmn.end() &&
                                 std::find(prevousNames.begin(), prevousNames.end(), mgmn) == prevousNames.end() &&
                                 !mmg->DirectlyContainsModel(mgmn)) {
                                 prevousNames.push_back(mgmn);
                                 mmg->AddModel(mgmn);
+                                if (!exported) {
+                                    _importedGroupMembers.push_back({ mgname, it, mgmn });
+                                }
                             }
                         }
                     }
@@ -869,10 +967,13 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
     }
 
     // create new groups
-    std::string nn = mgname;
+    // A new group can't take a name this import gave a model that isn't in the show yet.
+    auto groupNameTaken = [this](const std::string& name) { return models.find(name) != models.end() || IsNameGivenByImport(name); };
+    const std::string newName = CleanImportedName("Group", fileGroupName, false, groupNameTaken);
+    std::string nn = newName;
     int i = 1;
-    while (models.find(nn) != models.end()) {
-        nn = fmt::format("{}_{}", mgname, i++);
+    while (groupNameTaken(nn)) {
+        nn = fmt::format("{}_{}", newName, i++);
     }
 
     // Create a temporary document with a copy of the node and modified attributes
@@ -884,7 +985,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
     LayoutObjectId::StripFromXml(tempNode);
 
     // Fix model names by replacing EXPORTEDMODEL with the actual model name
-    auto modelsList = Split(std::string(tempNode.attribute("models").as_string()), ',');
+    auto modelsList = Split(grpModels, ',', true);
     std::string fixedModels;
     for (auto& it : modelsList) {
         if (!fixedModels.empty()) fixedModels += ",";
@@ -903,6 +1004,8 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
         if (mg != nullptr) {
             mg->RebuildBuffers();
             AddModel(mg);
+            NoteImportedGroup(nn);
+            NoteImportedGroupName(fileGroupName, nn);
         }
     }
 }
@@ -1702,10 +1805,275 @@ void ModelManager::RemapMotionParents(const std::map<std::string, std::string>& 
     }
 }
 
-std::string ModelManager::GenerateModelName(const std::string& candidateName) const
+std::string ModelManager::GenerateModelName(const std::string& candidateName,
+                                            const std::function<bool(const std::string&)>& alsoTaken) const
 {
-    lastGeneratedModelName = GenerateObjectName(candidateName);
+    lastGeneratedModelName = GenerateObjectName(candidateName, alsoTaken);
     return GetLastGeneratedModelName();
+}
+
+std::string ModelManager::CleanImportedName(const std::string& kind, const std::string& name, bool allowAt,
+                                            const std::function<bool(const std::string&)>& taken) const
+{
+    // Surrounding spaces are trimmed quietly; only removed characters, or a
+    // name that was never there, are worth telling the user about.
+    const std::string trimmed = Trim(name);
+    std::string clean = Model::SafeModelName(trimmed, allowAt);
+    if (clean == trimmed && !clean.empty()) {
+        return clean;
+    }
+    if (clean.empty()) {
+        clean = kind;
+    }
+    if (taken && taken(clean)) {
+        std::string base = clean;
+        for (int i = 2; taken(clean); ++i) {
+            clean = base + "-" + std::to_string(i);
+        }
+    }
+    // A model file can be read more than once for one import (shadow models
+    // are); list each change once.
+    const ImportedNameChange change{ kind, trimmed, clean };
+    if (std::none_of(_importedNameChanges.begin(), _importedNameChanges.end(), [&change](const ImportedNameChange& c) {
+            return c.kind == change.kind && c.from == change.from && c.to == change.to;
+        })) {
+        _importedNameChanges.push_back(change);
+    }
+    return clean;
+}
+
+void ModelManager::ClearImportRecord()
+{
+    _importedNameChanges.clear();
+    _importedModelNames.clear();
+    _importedSubModelNames.clear();
+    _importedGroups.clear();
+    _importedGroupNames.clear();
+    _importedGroupMembers.clear();
+}
+
+std::string ModelManager::NameImportedModel(pugi::xml_node node, const std::string& fileName, const std::set<std::string>& namesInFile)
+{
+    // A model can be read twice (shadow and associated models are), and the
+    // model read the first time is never added.
+    for (const auto& given : _importedModelNames) {
+        if (node && given.node == node && given.fileName == fileName && GetModel(given.name) == nullptr) {
+            return given.name;
+        }
+    }
+    const std::string trimmed = Trim(fileName);
+    auto taken = [&](const std::string& n) {
+        if (GetModel(n) != nullptr) {
+            return true;
+        }
+        if (n != trimmed && namesInFile.count(n) > 0) {
+            return true;
+        }
+        return IsNameGivenByImport(n);
+    };
+    const std::string name = GenerateModelName(CleanImportedName("Model", trimmed, false, taken), taken);
+    _importedModelNames.push_back({ node, fileName, name });
+    return name;
+}
+
+std::map<std::string, std::string> ModelManager::ImportedNamesByFileName() const
+{
+    std::map<std::string, std::string> names;
+    for (const auto& given : _importedModelNames) {
+        // A reference names a model by its trimmed name, as a layout load
+        // trims it.
+        const std::string fileName = Trim(given.fileName);
+        if (!fileName.empty()) {
+            names.emplace(fileName, given.name);
+        }
+    }
+    return names;
+}
+
+bool ModelManager::IsNameGivenByImport(const std::string& name) const
+{
+    for (const auto& given : _importedModelNames) {
+        if (given.name == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ModelManager::NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names)
+{
+    _importedSubModelNames.emplace(Trim(fileModelName), names);
+}
+
+void ModelManager::NoteImportedGroup(const std::string& name)
+{
+    _importedGroups.push_back(name);
+}
+
+void ModelManager::NoteImportedGroupName(const std::string& fileGroupName, const std::string& name)
+{
+    const std::string fileName = Trim(fileGroupName);
+    if (!fileName.empty()) {
+        _importedGroupNames.emplace(fileName, name);
+    }
+}
+
+std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<std::string, std::string>& finalNames)
+{
+    std::map<std::string, std::string> names = ImportedNamesByFileName();
+    std::set<std::string> imported;
+    for (const auto& given : _importedModelNames) {
+        imported.insert(given.name);
+    }
+    for (const auto& [from, to] : finalNames) {
+        imported.insert(to);
+        names[Trim(from)] = to;
+    }
+    // A model with no name in the file is named by nothing that refers to it,
+    // and an empty reference means "none", not that model.
+    names.erase("");
+    std::map<std::string, std::map<std::string, std::string>> subModelNames = std::move(_importedSubModelNames);
+    std::vector<std::string> groups = std::move(_importedGroups);
+    std::map<std::string, std::string> groupNames = std::move(_importedGroupNames);
+    std::vector<ImportedGroupMember> groupMembers = std::move(_importedGroupMembers);
+    _importedModelNames.clear();
+    _importedSubModelNames.clear();
+    _importedGroups.clear();
+    _importedGroupNames.clear();
+    _importedGroupMembers.clear();
+
+    // ">Name:1" / "@Name:1"
+    auto startChannel = [&names](const std::string& sc) {
+        if (sc.size() < 2 || (sc[0] != '>' && sc[0] != '@')) {
+            return sc;
+        }
+        const std::string ref = sc.substr(1);
+        const auto* m = ImportedNameAtStart(names, ref, ':');
+        if (m == nullptr) {
+            return sc;
+        }
+        return sc.substr(0, 1) + m->second + ref.substr(m->first.size());
+    };
+    // "Name" / "Name/Submodel", or another of the file's groups: a group name
+    // can hold a '/' ("Arch/All"), so it is matched whole before a model's
+    // submodel is looked for.
+    auto member = [&names, &subModelNames, &groupNames](const std::string& ref) {
+        if (!names.contains(ref)) {
+            if (auto g = groupNames.find(ref); g != groupNames.end()) {
+                return g->second;
+            }
+        }
+        return ImportedMemberName(names, subModelNames, ref);
+    };
+
+    std::vector<std::string> changed;
+    for (const auto& name : imported) {
+        Model* m = GetModel(name);
+        if (m == nullptr || m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            continue;
+        }
+        bool modelChanged = false;
+        const std::string sc = startChannel(m->GetModelStartChannel());
+        if (sc != m->GetModelStartChannel()) {
+            m->SetStartChannel(sc);
+            modelChanged = true;
+        }
+        for (size_t i = 0; i < m->IndivStartChannelCount(); ++i) {
+            const std::string isc = startChannel(m->GetIndividualStartChannel(i));
+            if (isc != m->GetIndividualStartChannel(i)) {
+                m->SetIndividualStartChannel((int)i, isc);
+                modelChanged = true;
+            }
+        }
+        const std::string chain = m->GetModelChain();
+        if (chain.size() > 1 && chain[0] == '>') {
+            auto it = names.find(chain.substr(1));
+            if (it != names.end() && it->second != chain.substr(1)) {
+                m->SetModelChain(">" + it->second);
+                modelChanged = true;
+            }
+        }
+        if (auto it = names.find(m->GetMotionParent()); it != names.end() && it->second != m->GetMotionParent()) {
+            m->SetMotionParent(it->second, m->GetMotionParentPart());
+            modelChanged = true;
+        }
+        if (auto it = names.find(m->GetShadowModelFor()); it != names.end() && it->second != m->GetShadowModelFor()) {
+            m->SetShadowModelFor(it->second, false);
+            modelChanged = true;
+        }
+        if (modelChanged) {
+            m->IncrementChangeCount();
+            changed.push_back(name);
+        }
+    }
+
+    for (const auto& name : groups) {
+        auto* g = dynamic_cast<ModelGroup*>(GetModel(name));
+        if (g == nullptr) {
+            continue;
+        }
+        const std::vector<std::string> members(g->ModelNames().begin(), g->ModelNames().end());
+        // A member a later model of the file merged in under its given name
+        // is the same member as the file's name for it.
+        std::vector<std::string> remapped;
+        for (const auto& it : members) {
+            std::string to = member(it);
+            if (std::find(remapped.begin(), remapped.end(), to) == remapped.end()) {
+                remapped.push_back(std::move(to));
+            }
+        }
+        if (remapped != members) {
+            g->SetModels(remapped);
+            g->IncrementChangeCount();
+            changed.push_back(name);
+        }
+    }
+
+    // Only the members a merge added; the rest of a layout group is the show's.
+    for (const auto& [name, inFile, added] : groupMembers) {
+        auto* g = dynamic_cast<ModelGroup*>(GetModel(name));
+        if (g == nullptr) {
+            continue;
+        }
+        const std::string to = member(inFile);
+        if (to == added) {
+            continue;
+        }
+        std::vector<std::string> members(g->ModelNames().begin(), g->ModelNames().end());
+        auto it = std::find(members.begin(), members.end(), added);
+        if (it == members.end()) {
+            continue;
+        }
+        if (std::find(members.begin(), members.end(), to) != members.end()) {
+            members.erase(it);
+        } else {
+            *it = to;
+        }
+        g->SetModels(members);
+        g->IncrementChangeCount();
+        if (std::find(changed.begin(), changed.end(), name) == changed.end()) {
+            changed.push_back(name);
+        }
+    }
+    return changed;
+}
+
+std::string ModelManager::ImportedNameChangesMessage() const
+{
+    if (_importedNameChanges.empty()) {
+        return "";
+    }
+    constexpr size_t kMaxListed = 20;
+    std::string msg = "Some names in the imported model file were empty or had characters xLights doesn't "
+                      "allow in names (such as / , : @), and were changed:\n";
+    for (size_t i = 0; i < _importedNameChanges.size() && i < kMaxListed; ++i) {
+        const auto& c = _importedNameChanges[i];
+        msg += "\n" + c.kind + " '" + c.from + "' is now '" + c.to + "'";
+    }
+    if (_importedNameChanges.size() > kMaxListed) {
+        msg += "\n... and " + std::to_string(_importedNameChanges.size() - kMaxListed) + " more";
+    }
+    return msg;
 }
 
 Model* ModelManager::CreateDefaultModel(const std::string& type, const std::string& startChannel) const
@@ -1957,6 +2325,7 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
     model->SetStartChannel(startChannel);
 
     model->Setup();
+    model->AddDefaultSubModels();
 
     return model;
 }

@@ -16,6 +16,7 @@
 #include <log.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
@@ -795,7 +796,12 @@ void RenderCacheItem::AddFrame(RenderBuffer* buffer)
 
     unsigned char* frameBuffer = (unsigned char *)malloc(_frameSize.at(mname));
     if (frameBuffer == nullptr) {
-        spdlog::get("render")->warn("RenderCacheItem::AddFrame failed to allocate frameBuffer.");
+        spdlog::get("render")->warn("RenderCacheItem::AddFrame failed to allocate frameBuffer of {} bytes.", (size_t)_frameSize.at(mname));
+        // Only the first failures: once memory is gone every frame of every row lands here.
+        static std::atomic<int> described{ 0 };
+        if (described.fetch_add(1) < 3) {
+            spdlog::get("render")->warn("Process state at the failed allocation:\n{}", DescribeProcessState());
+        }
         PurgeFrames();
         assert(false);
         return;

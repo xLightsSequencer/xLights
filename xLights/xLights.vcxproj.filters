@@ -951,6 +951,9 @@
     <ClCompile Include="..\src-core\render\AutomationCaller.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\ExportTimeRange.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\AutomationHttp.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -2861,7 +2864,13 @@
     <ClInclude Include="..\src-core\render\AutomationCaller.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\ExportTimeRange.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\AutomationHttp.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationReply.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\AutomationService.h">

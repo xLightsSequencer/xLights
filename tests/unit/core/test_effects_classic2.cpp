@@ -594,6 +594,32 @@ TEST_CASE("Curtain open shrinks and close grows the lit area", "[effects][classi
     CHECK(NoGreen(open));
 }
 
+TEST_CASE("Curtain open lights exactly what close leaves dark on every frame", "[effects][classic2]") {
+    Fx f;
+    Opts o;
+    o.w = 14;
+    o.h = 6;
+    o.periods = Range(0, 19);
+    const std::pair<const char*, const char*> pairs[] = { { "open", "close" }, { "open then close", "close then open" } };
+    for (const auto& [opn, cls] : pairs) {
+        for (const char* edge : { "left", "right", "bottom", "top" }) {
+            INFO(opn << " vs " << cls << ", edge " << edge);
+            const std::string tail = std::string(",E_SLIDER_Curtain_Swag=0,E_CHOICE_Curtain_Edge=") + edge;
+            Frames a = f.Render("Curtain", std::string("E_CHOICE_Curtain_Effect=") + opn + tail, kRed, o);
+            Frames b = f.Render("Curtain", std::string("E_CHOICE_Curtain_Effect=") + cls + tail, kRed, o);
+            for (size_t i = 0; i < a.f.size(); ++i) {
+                INFO("frame " << i);
+                CHECK(a.lit(i) + b.lit(i) == o.w * o.h);
+            }
+        }
+    }
+    // open starts fully lit and is only empty on the final frame
+    Frames open = f.Render("Curtain", "E_CHOICE_Curtain_Effect=open,E_SLIDER_Curtain_Swag=0", kRed, o);
+    CHECK(open.lit(0) == o.w * o.h);
+    CHECK(open.lit(18) > 0);
+    CHECK(open.lit(19) == 0);
+}
+
 TEST_CASE("Curtain edges mirror each other", "[effects][classic2]") {
     Fx f;
     Opts o;
