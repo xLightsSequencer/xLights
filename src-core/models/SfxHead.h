@@ -55,6 +55,9 @@ struct SfxHeadInfo {
     // Without a valve: the shortest time the output should stay off before
     // it starts again, ms (a pump); the effect idles it instead.
     int minRestartMs = 0;
+    // Where the head is in its model, m.
+    float mx = 0.0f;
+    float mz = 0.0f;
     // Where the head is in the layout (world units).
     float x = 0.0f;
     float y = 0.0f;

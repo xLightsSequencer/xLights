@@ -63,6 +63,8 @@ struct HeadPlan {
     int leadMs = 0;
     bool blocked = false;
     int instance = 0;
+    // Leapfrog: the level at which this head's burst lands on the next head; 0: the effect's level.
+    float leapLevel = 0.0f;
     std::vector<sfx::Run> runs;
     std::vector<sfx::Run> valveRuns;
     std::vector<sfx::Run> idleRuns;
@@ -120,7 +122,8 @@ struct SFXPlan {
         const size_t f = std::min((size_t)(tMs / frameMs), maxLevel.size() - 1);
         p.maxLevel = maxLevel[f];
         p.minLevel = std::min(p.minLevel, p.maxLevel);
-        return sfx::LevelAt(p, h.pos, count, tMs);
+        const float l = sfx::LevelAt(p, h.pos, count, tMs);
+        return l > 0.0f && h.leapLevel > 0.0f ? h.leapLevel : l;
     }
     [[nodiscard]] bool Active(const HeadPlan& h, double tMs) const {
         const float l = Level(h, tMs);
@@ -289,13 +292,42 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
         // air, which goes with the square root of the height.
         int64_t flight = 0;
         int flying = 0;
-        for (const auto& h : cache->heads) {
-            if (h.pos >= 0 && h.info.flightMs > 0) {
-                flight += h.info.flightMs;
-                ++flying;
+        if (settings.GetBool("CHECKBOX_SFX_LeapLand", true)) {
+            // Each head at the height that lands its burst on its neighbour
+            // in the same model.
+            for (auto& h : cache->heads) {
+                const HeadPlan* next = nullptr;
+                for (const int want : { h.pos + 1, h.pos - 1 }) {
+                    for (const auto& o : cache->heads) {
+                        // A head sitting out has no place, so -1 is no neighbour.
+                        if (next == nullptr && h.pos >= 0 && want >= 0 && o.pos == want && o.model == h.model && o.instance == h.instance) {
+                            next = &o;
+                        }
+                    }
+                }
+                if (next == nullptr) {
+                    continue;
+                }
+                int ms = 0;
+                const float level = h.model->GetSfxLevelForReach(h.head, std::hypot(next->info.mx - h.info.mx, next->info.mz - h.info.mz), ms);
+                if (level > 0.0f) {
+                    h.leapLevel = level;
+                    flight += ms;
+                    ++flying;
+                }
             }
         }
-        p.stepMs = flying > 0 ? std::max(frameMs, (int)std::lround((double)flight / flying * std::sqrt(std::max(0.0f, cache->maxLevel.front())))) : 0;
+        if (flying > 0) {
+            p.stepMs = std::max(frameMs, (int)std::lround((double)flight / flying));
+        } else {
+            for (const auto& h : cache->heads) {
+                if (h.pos >= 0 && h.info.flightMs > 0) {
+                    flight += h.info.flightMs;
+                    ++flying;
+                }
+            }
+            p.stepMs = flying > 0 ? std::max(frameMs, (int)std::lround((double)flight / flying * std::sqrt(std::max(0.0f, cache->maxLevel.front())))) : 0;
+        }
     }
     for (auto& h : cache->heads) {
         if (h.pos < 0) {

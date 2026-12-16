@@ -271,6 +271,9 @@ public:
     [[nodiscard]] virtual int GetSfxHeadCount() const { return 0; }
     [[nodiscard]] virtual SfxHeadInfo GetSfxHeadInfo(int head) const { return {}; }
     virtual void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const {}
+    // The level at which the head's output lands `metres` away, and how long it is in the air then; -1 when it
+    // cannot land there (aimed straight up, or too far).
+    [[nodiscard]] virtual float GetSfxLevelForReach(int head, float metres, int& flightMs) const { return -1.0f; }
     // Places the nodes from firstNode on in a render buffer of the given
     // style; InitRenderBufferNodes is a copy of the model's nodes followed by
     // this.

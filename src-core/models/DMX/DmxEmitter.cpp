@@ -587,11 +587,40 @@ SfxHeadInfo DmxEmitter::GetSfxHeadInfo(int head) const {
     const EmitterPhysics::Vec3 at = GetHeadPositionMetres(head);
     // Close enough for ordering heads across models; the layout's units are
     // not metres.
+    info.mx = at.x;
+    info.mz = at.z;
     info.x = screenLocation.GetWorldPos_X() + at.x;
     info.y = screenLocation.GetWorldPos_Y();
     info.z = screenLocation.GetWorldPos_Z() + at.z;
     FillSfxHeadInfo(info);
     return info;
+}
+
+float DmxEmitter::GetSfxLevelForReach(int head, float metres, int& flightMs) const {
+    if (head < 0 || head >= _numHeads || metres <= 0.0f || IsOnOffOutput() || IsFireMachine()) {
+        return -1.0f;
+    }
+    const EmitterPhysics::Vec3 dir = GetAimDirection(head, 0.5f, 0.5f);
+    const float full = GetHeadMaxHeight(head);
+    float flight = 0.0f;
+    auto reach = [&](float level) {
+        const float v0 = LaunchSpeedFor(full * level);
+        flight = FlightTimeFor(v0 * dir.y);
+        const EmitterPhysics::Vec3 p = TrajectoryAt({ dir.x * v0, dir.y * v0, dir.z * v0 }, flight);
+        return std::hypot(p.x, p.z);
+    };
+    if (reach(1.0f) < metres) {
+        return -1.0f;
+    }
+    float lo = 0.0f;
+    float hi = 1.0f;
+    for (int i = 0; i < 24; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        (reach(mid) < metres ? lo : hi) = mid;
+    }
+    reach(hi);
+    flightMs = (int)std::lround(flight * 1000.0f);
+    return hi;
 }
 
 void DmxEmitter::WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const {

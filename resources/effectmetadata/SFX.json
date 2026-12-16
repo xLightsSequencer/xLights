@@ -125,6 +125,14 @@
       "description": "Shot: how long each shot lasts. A machine's own minimum and maximum run times still apply."
     },
     {
+      "id": "SFX_LeapLand",
+      "label": "Land On Next Head",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": true,
+      "description": "Leapfrog: each head fires at the height that lands its water on the next head of its model, in place of the level. Heads that cannot reach it (aimed straight up, or too far apart) use the level."
+    },
+    {
       "id": "SFX_Shape",
       "label": "Shape",
       "type": "int",
@@ -412,6 +420,17 @@
       },
       "enable": [
         "SFX_ShotOrder"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Leapfrog"
+        ]
+      },
+      "enable": [
+        "SFX_LeapLand"
       ]
     }
   ]

@@ -257,6 +257,7 @@ public:
     [[nodiscard]] int GetSfxHeadCount() const override { return _numHeads; }
     [[nodiscard]] SfxHeadInfo GetSfxHeadInfo(int head) const override;
     void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const override;
+    [[nodiscard]] float GetSfxLevelForReach(int head, float metres, int& flightMs) const override;
     // The raw height channel value (0..255, or 0..65535 for 16 bit) for a
     // command of 0..1, through the calibration.
     [[nodiscard]] int HeightValueForCommand(float command, bool sixteenBit) const;

@@ -516,7 +516,7 @@ TEST_CASE("SFX Leapfrog steps by the time the water is in the air", "[sfx][effec
         }
         return -1;
     };
-    ShowSpec s = Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Leapfrog,E_SLIDER_SFX_ShotMs=100,E_CHOICE_SFX_Lights=Off");
+    ShowSpec s = Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Leapfrog,E_SLIDER_SFX_ShotMs=100,E_CHOICE_SFX_Lights=Off,E_CHECKBOX_SFX_LeapLand=0");
     s.effects[0].endMs = 8000;
     s.durationMs = 8000;
     Show show(s);
@@ -543,6 +543,55 @@ TEST_CASE("SFX Leapfrog steps by the time the water is in the air", "[sfx][effec
     CHECK(fire.at(3, 2) == 0);
     CHECK(fire.at(4, 2) == 255);
     CHECK(fire.at(4, 0) == 0);
+}
+
+TEST_CASE("SFX Leapfrog picks the height that lands each burst on the next head", "[sfx][effect][leapfrog]") {
+    const std::string leaning = Fountain(false, "EmitterFixedTilt=\"40\"");
+    ShowSpec s = Sfx(leaning, "F", "E_CHOICE_SFX_Pattern=Leapfrog,E_SLIDER_SFX_ShotMs=100,E_CHOICE_SFX_Lights=Off");
+    s.effects[0].endMs = 4000;
+    s.durationMs = 4000;
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const Model* m = show.ctx->AllModels.GetModel("F");
+    const SfxHeadInfo a = m->GetSfxHeadInfo(0);
+    const SfxHeadInfo b = m->GetSfxHeadInfo(1);
+    const float gap = std::hypot(b.mx - a.mx, b.mz - a.mz);
+    REQUIRE(gap > 0.0f);
+    int flight = 0;
+    const float level = m->GetSfxLevelForReach(0, gap, flight);
+    REQUIRE(level > 0.02f);
+    REQUIRE(level < 0.9f);
+    REQUIRE(flight > 100);
+    // Twice as far takes more height and longer in the air.
+    int farFlight = 0;
+    const float farLevel = m->GetSfxLevelForReach(0, gap * 2.0f, farFlight);
+    CHECK(farLevel > level);
+    CHECK(farFlight > flight);
+    CHECK(m->GetSfxLevelForReach(0, 10000.0f, farFlight) < 0.0f);
+
+    CHECK(show.result.at(0, 0) == (int)std::lround(level * 255.0f));
+    auto firstOn = [&](int ch) {
+        for (int f = 0; f < 80; ++f) {
+            if (show.result.at(f, ch) > 1) {
+                return f;
+            }
+        }
+        return -1;
+    };
+    CHECK(firstOn(kStride) == (flight + 49) / 50);
+    CHECK(show.result.at(firstOn(3 * kStride), 3 * kStride) == (int)std::lround(level * 255.0f));
+
+    // Turned off, or aimed straight up, the level is used.
+    s.effects[0].settings += ",E_CHECKBOX_SFX_LeapLand=0";
+    Rendered off = Render(s);
+    REQUIRE(off.rendered);
+    CHECK(off.at(0, 0) == 255);
+    ShowSpec up = Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Leapfrog,E_SLIDER_SFX_ShotMs=100");
+    Show vertical(up);
+    REQUIRE(vertical.result.rendered);
+    CHECK(vertical.result.at(0, 0) == 255);
+    int none = 0;
+    CHECK(vertical.ctx->AllModels.GetModel("F")->GetSfxLevelForReach(0, gap, none) < 0.0f);
 }
 
 TEST_CASE("SFX aims the heads that have pan and tilt channels", "[sfx][effect][aim]") {
