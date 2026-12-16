@@ -15,7 +15,9 @@
 #include <list>
 #include <vector>
 #include <map>
+#include <mutex>
 #include <set>
+#include <utility>
 #include <curl/curl.h>
 
 #include "outputs/ControllerEthernet.h"
@@ -45,6 +47,47 @@ public:
     // Called periodically during discovery to yield to the UI event loop.
     // Note: not named Yield() to avoid conflict with the Windows Yield macro.
     virtual void YieldToUI() {}
+};
+
+// Passes every call through to another delegate, but asks for a password only for hosts
+// allowPrompt accepts. A refused prompt counts as cancelled and the host is remembered,
+// so the caller can discover again once it wants those hosts.
+class PromptFilterDiscoveryDelegate : public DiscoveryDelegate {
+public:
+    PromptFilterDiscoveryDelegate(DiscoveryDelegate* inner, std::function<bool(const std::string& host)>&& allowPrompt) :
+        _inner(inner), _allowPrompt(std::move(allowPrompt)) {}
+
+    bool PromptForPassword(const std::string& host, std::string& username,
+                           std::string& password, bool& savePassword) override {
+        if (_allowPrompt && !_allowPrompt(host)) {
+            std::lock_guard<std::mutex> lock(_refusedLock);
+            _refused.insert(host);
+            return false;
+        }
+        return _inner != nullptr && _inner->PromptForPassword(host, username, password, savePassword);
+    }
+    bool GetStoredPassword(const std::string& service, std::string& user, std::string& pwd) override {
+        return _inner != nullptr && _inner->GetStoredPassword(service, user, pwd);
+    }
+    bool StorePassword(const std::string& service, const std::string& user, const std::string& pwd) override {
+        return _inner != nullptr && _inner->StorePassword(service, user, pwd);
+    }
+    void YieldToUI() override {
+        if (_inner != nullptr) {
+            _inner->YieldToUI();
+        }
+    }
+
+    std::set<std::string> TakeRefusedHosts() {
+        std::lock_guard<std::mutex> lock(_refusedLock);
+        return std::exchange(_refused, {});
+    }
+
+private:
+    DiscoveryDelegate* _inner;
+    std::function<bool(const std::string& host)> _allowPrompt;
+    std::mutex _refusedLock;
+    std::set<std::string> _refused;
 };
 
 class DiscoveredData {

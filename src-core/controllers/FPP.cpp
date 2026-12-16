@@ -5197,6 +5197,52 @@ void FPP::FinishControllerSeeding(Discovery &discovery, const std::list<std::str
     }
     discovery.Discover();
 }
+std::set<std::string> FPP::GetShowHosts(const OutputManager* outputManager, const std::list<std::string>& extraAddresses) {
+    std::set<std::string> hosts;
+    auto add = [&hosts](const std::string& h) {
+        if (!h.empty() && h != "MULTICAST") {
+            hosts.insert(::Lower(h));
+        }
+    };
+    if (outputManager != nullptr) {
+        std::string globalProxy = outputManager->GetGlobalFPPProxy();
+        if (!globalProxy.empty()) {
+            add(globalProxy);
+            add(ip_utils::ResolveIP(globalProxy));
+        }
+        for (const auto& c : outputManager->GetControllers()) {
+            if (auto eth = dynamic_cast<ControllerEthernet*>(c)) {
+                add(eth->GetIP());
+                add(eth->GetResolvedIP());
+            }
+            add(c->GetFPPProxy());
+        }
+    }
+    for (const auto& a : extraAddresses) {
+        add(a);
+    }
+    return hosts;
+}
+
+bool FPP::IsShowHost(const std::set<std::string>& showHosts, const std::string& ipAddress, const std::string& hostName) {
+    if (!ipAddress.empty() && showHosts.count(::Lower(ipAddress)) > 0) {
+        return true;
+    }
+    if (hostName.empty()) {
+        return false;
+    }
+    std::string h = ::Lower(hostName);
+    if (showHosts.count(h) > 0) {
+        return true;
+    }
+    for (const auto& s : showHosts) {
+        if (s.size() > h.size() && s[h.size()] == '.' && s.compare(0, h.size(), h) == 0 && !ip_utils::IsIPValid(s)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool FPP::supportedForFPPConnect() const {
     if (this->IsVersionAtLeast(7, 1)) {
         return true;

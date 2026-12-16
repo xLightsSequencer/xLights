@@ -17,6 +17,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 iPad - Importing a damaged or unrecognized .xmodel could crash the app
     -bug (derwin12)              Curtain Open dropped a column on its first frame and was fully open one step before
                                  the effect ended
+    -enh (alex,heffneil)         FPP Connect: new "Only Show Configured FPPs" option lists only the show's
+                                 controllers, their FPP proxies and the FPPs added by IP. Other FPPs found on
+                                 the network are hidden and are not asked for a password
     -bug (derwin12)              A new Faces effect picked "Default" instead of the model's first face definition
     -enh (ryanbuzzanca)          Automation exportVideoPreview takes an optional start and end (ms) to export only
                                  part of the sequence

@@ -2166,6 +2166,8 @@ public:
     // Discovery helpers — consolidate controller discovery logic
     // Gather start addresses from OutputManager controllers + forced IPs from config
     std::list<std::string> GetDiscoveryAddresses(std::list<std::string>* forcedOut = nullptr) const;
+    // The FPP Connect forced IPs ("Add FPP") from config
+    static std::list<std::string> GetForcedFPPAddresses();
     // FPP-only discovery: discover FPP instances using addresses from GetDiscoveryAddresses
     std::list<FPP*> DiscoverFPPInstances(DiscoveryDelegate* delegate, const std::string& targetIp = "");
     // Full multi-protocol discovery: prepare all protocol handlers on the given Discovery object

@@ -21562,6 +21562,7 @@ NSString* fppTypeString(FPP_TYPE t) {
         if (fpp) fpp->_authDelegate = _fppAuthDelegate.get();
     }
 
+    const std::set<std::string> showHosts = FPP::GetShowHosts(&om, forcedAddresses);
     for (FPP* fpp : _fppInstances) {
         if (!fpp) continue;
         // iPad scope: FPP + ESPixelStick only (both open-source firmware).
@@ -21621,6 +21622,7 @@ NSString* fppTypeString(FPP_TYPE t) {
             // non-empty for FPPs with a real cape attached (e.g.
             // "K8-Pro", "F32-B", "PiHat - 64x32").
             @"capeModel":           [NSString stringWithUTF8String:capeModel.c_str()],
+            @"inShow":              @(FPP::IsShowHost(showHosts, fpp->ipAddress, fpp->hostName)),
         }];
     }
     return out;
