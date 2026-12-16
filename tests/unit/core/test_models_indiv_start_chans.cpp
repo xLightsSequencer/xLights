@@ -541,6 +541,18 @@ TEST_CASE("Custom string lengths count unused node numbers", "[models][indivstar
     }
 }
 
+TEST_CASE("A one-string Custom keeps counting its nodes with Indiv Start Chans left on", "[models][indivstart][custom]") {
+    // The flag stays set after the string count drops to 1, and can't be cleared then
+    ShowFixture f;
+    std::string data;
+    for (int n = 11; n <= 60; ++n) {
+        data += (n > 11 ? "," : "") + std::to_string(n);
+    }
+    Model* m = f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="1" CustomWidth="50" CustomHeight="1" CustomModel=")" + data + R"(" CustomStrings="1" Advanced="1" String1="1"/>)");
+    CHECK(m->NodesPerString() == 50);
+    CHECK(m->NodesPerString(0) == 50);
+}
+
 TEST_CASE("Custom string highlighting matches where the nodes are placed", "[models][indivstart][custom]") {
     ShowFixture f;
     // nodes 1,2,4,5,6,8; loading stores start nodes 1 and 4

@@ -336,7 +336,7 @@ int CustomModel::NodesPerString() const
 {
     int nodes = GetChanCount() / std::max(GetChanCountPerNode(), 1);
     // The channel span includes whatever lies between strings on different controllers
-    if (_hasIndivChans && !SingleNode) {
+    if (_hasIndivChans && _strings > 1 && !SingleNode) {
         nodes = GetCustomMaxChannel();
     }
 
