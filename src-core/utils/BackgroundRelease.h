@@ -17,7 +17,7 @@
 // threads so the caller does not wait for it.
 //
 // Unlike a detached thread, the worker is drained during static destruction:
-// it is created on first use, so it is destroyed before anything that existed
+// it is created on first use, so it is shut down before anything that existed
 // earlier - the logger, Media Foundation's startup object and DLLs, the Apple
 // decoder registry - and a teardown still running at exit finishes while those
 // are alive. A task that is still running after the exit wait is abandoned with

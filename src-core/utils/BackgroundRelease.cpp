@@ -91,12 +91,18 @@ bool WaitIdle(State& s, std::unique_lock<std::mutex>& lk, std::chrono::milliseco
     return s.idle.wait_for(lk, timeout, [&] { return QueueIdle(s); });
 }
 
-// Trivially destructible, so it can still be read after the Worker is gone.
+// Trivially destructible, so it can still be read during static destruction.
+// A fast path only: a caller that read it just before Shutdown set it is
+// refused by `stop`, under the lock.
 std::atomic<bool> sWorkerGone{ false };
 
+// Never destroyed: a Post or TryPostAlone that read sWorkerGone just before exit
+// set it may still reach the Worker after Shutdown has returned, and it must
+// find the Worker intact.
 class Worker {
 public:
-    ~Worker() {
+    // Run once, at exit.
+    void Shutdown() {
         sWorkerGone.store(true, std::memory_order_release);
         bool queueFinished;
         std::list<AloneThread> finishedAlone;
@@ -109,7 +115,8 @@ public:
             state->stop = true;
             state->wake.notify_all();
             // Both lists are taken under the lock: a PostAlone already past the
-            // sWorkerGone check may still reap `alone` once the lock is free.
+            // sWorkerGone check may still reap `alone` once the lock is free,
+            // though it starts nothing now that `stop` is set.
             TakeFinishedAlone(finishedAlone);
             stuckAlone.splice(stuckAlone.end(), alone);
         }
@@ -130,6 +137,9 @@ public:
 
     bool Post(std::function<void()>& task) {
         std::lock_guard<std::mutex> lk(state->lock);
+        if (state->stop) {
+            return false; // exit has taken the worker down; run it inline
+        }
         if (!state->started) {
             try {
                 thread = std::thread(Run, state);
@@ -203,8 +213,14 @@ private:
 };
 
 Worker& GetWorker() {
-    static Worker worker;
-    return worker;
+    static Worker* worker = new Worker();
+    // Created on first use, with the worker, so its destructor runs before the
+    // destructors of anything that existed earlier: see BackgroundRelease.h.
+    static struct ExitHook {
+        Worker* w;
+        ~ExitHook() { w->Shutdown(); }
+    } exitHook{ worker };
+    return *worker;
 }
 
 } // namespace
