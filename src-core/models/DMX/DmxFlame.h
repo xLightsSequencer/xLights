@@ -76,6 +76,7 @@ public:
     [[nodiscard]] bool IsOnOffOutput() const override { return _fireMode == FireMode::OnOff; }
     void FillSfxHeadInfo(SfxHeadInfo& info) const override {
         info.output.maxOnMs = (int)(_maxBurnS * 1000.0f);
+        info.allOnMaxMs = (int)(_maxBurnAllS * 1000.0f);
         // Rest long enough after a full burn to stay inside the duty limit.
         if (_maxDutyPct > 0 && _maxDutyPct < 100) {
             info.output.restMs = std::max(1, info.output.maxOnMs * (100 - _maxDutyPct) / _maxDutyPct);

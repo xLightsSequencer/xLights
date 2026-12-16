@@ -16,6 +16,7 @@
 #include <vector>
 
 class Model;
+struct SFXPlan;
 
 // Choreographs the heads of special-effect models (fountain nozzles, flame
 // heads, spark machines, jets): one pattern across every head of a model or
@@ -47,4 +48,9 @@ public:
     // The heads of a model, or of every model in a group (and its groups),
     // in member order.
     [[nodiscard]] static std::vector<Head> GatherHeads(const Model* model);
+
+private:
+    // What every head does over the effect, inside its machine's limits.
+    // `settings` are the effect's, without their E_ prefix.
+    void BuildPlan(SFXPlan& plan, Effect* effect, const SettingsMap& settings, const Model* model, int frameMs, bool forRender);
 };

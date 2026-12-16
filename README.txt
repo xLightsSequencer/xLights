@@ -16,7 +16,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Finale, or a Shape you draw as a value curve) across every head of a fountain,
                                  flame, cold spark, CO2, smoke, snow or bubble model or a group of them, with shots
                                  on a timing track, commands sent early so slow heads hit on the beat, lights that
-                                 follow the jets, and each machine's burn, duty and valve limits kept
+                                 follow the jets, and each machine's burn, duty and valve limits kept; Check
+                                 Sequence lists what the limits dropped or cut short
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected

@@ -62,40 +62,10 @@ struct HeadPlan {
     int pos = -1;
     int leadMs = 0;
     bool blocked = false;
+    int instance = 0;
     std::vector<sfx::Run> runs;
     std::vector<sfx::Run> valveRuns;
     std::vector<sfx::Run> idleRuns;
-};
-
-class SFXRenderCache : public EffectRenderCache {
-public:
-    sfx::Params params;
-    std::vector<HeadPlan> heads;
-    // The high level at each frame of the effect.
-    std::vector<float> maxLevel;
-    int count = 0;
-    int frameMs = 50;
-    Lights lights = Lights::PerHead;
-    bool holdColour = false;
-
-    [[nodiscard]] float Level(const HeadPlan& h, double tMs) const {
-        if (h.pos < 0 || h.blocked || maxLevel.empty() || tMs < 0) {
-            return 0.0f;
-        }
-        sfx::Params p = params;
-        const size_t f = std::min((size_t)(tMs / frameMs), maxLevel.size() - 1);
-        p.maxLevel = maxLevel[f];
-        p.minLevel = std::min(p.minLevel, p.maxLevel);
-        return sfx::LevelAt(p, h.pos, count, tMs);
-    }
-    [[nodiscard]] bool Active(const HeadPlan& h, double tMs) const {
-        const float l = Level(h, tMs);
-        if (h.info.variable) {
-            return l > kOn;
-        }
-        const size_t f = std::min((size_t)(std::max(0.0, tMs) / frameMs), maxLevel.size() - 1);
-        return l > kOn && l >= 0.5f * (std::min(params.minLevel, maxLevel[f]) + maxLevel[f]);
-    }
 };
 
 void AddHeads(const Model* m, std::vector<SFXEffect::Head>& out, int& instance, std::set<const Model*>& visiting) {
@@ -123,6 +93,51 @@ void AddHeads(const Model* m, std::vector<SFXEffect::Head>& out, int& instance, 
 }
 } // namespace
 
+struct SFXPlan {
+    sfx::Params params;
+    std::vector<HeadPlan> heads;
+    // The high level at each frame of the effect.
+    std::vector<float> maxLevel;
+    int count = 0;
+    int frameMs = 50;
+    Lights lights = Lights::PerHead;
+    bool holdColour = false;
+    // Starts the machines' limits dropped and runs they cut short, and the
+    // first head it happened to.
+    int skipped = 0;
+    int cut = 0;
+    const Model* limited = nullptr;
+    int limitedHead = 0;
+    // Heads that fire sitting out a random pattern.
+    int blocked = 0;
+
+    [[nodiscard]] float Level(const HeadPlan& h, double tMs) const {
+        if (h.pos < 0 || h.blocked || maxLevel.empty() || tMs < 0) {
+            return 0.0f;
+        }
+        sfx::Params p = params;
+        const size_t f = std::min((size_t)(tMs / frameMs), maxLevel.size() - 1);
+        p.maxLevel = maxLevel[f];
+        p.minLevel = std::min(p.minLevel, p.maxLevel);
+        return sfx::LevelAt(p, h.pos, count, tMs);
+    }
+    [[nodiscard]] bool Active(const HeadPlan& h, double tMs) const {
+        const float l = Level(h, tMs);
+        if (h.info.variable) {
+            return l > kOn;
+        }
+        const size_t f = std::min((size_t)(std::max(0.0, tMs) / frameMs), maxLevel.size() - 1);
+        return l > kOn && l >= 0.5f * (std::min(params.minLevel, maxLevel[f]) + maxLevel[f]);
+    }
+};
+
+namespace {
+class SFXRenderCache : public EffectRenderCache {
+public:
+    SFXPlan plan;
+};
+} // namespace
+
 SFXEffect::SFXEffect(int id) :
     RenderableEffect(id, "SFX", sfx_16, sfx_24, sfx_32, sfx_48, sfx_64) {
 }
@@ -143,9 +158,22 @@ std::list<std::string> SFXEffect::CheckEffectSettings(const SettingsMap& setting
     if (model != nullptr && GatherHeads(model).empty()) {
         res.push_back(fmt::format("    WARN: SFX effect on a model with no special-effect heads (fountain, flame, cold spark, CO2, smoke, snow or bubble models, or a group of them). It does nothing. Model '{}', Start {}", model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
     }
+    SequenceElements* se = eff->GetParentEffectLayer()->GetParentElement()->GetSequenceElements();
+    if (model != nullptr && se != nullptr) {
+        SettingsMap stripped;
+        eff->CopySettingsMap(stripped, true);
+        SFXPlan plan;
+        BuildPlan(plan, eff, stripped, model, std::max(1, se->GetFrameMS()), false);
+        if (plan.skipped > 0 || plan.cut > 0) {
+            const std::string where = plan.limited == nullptr ? std::string() : plan.limitedHead < 0 ? fmt::format(" First on '{}', every head at once.", plan.limited->GetFullName()) : fmt::format(" First on '{}' head {}.", plan.limited->GetFullName(), plan.limitedHead + 1);
+            res.push_back(fmt::format("    WARN: SFX effect asks for more than the machines' limits allow, so {} starts are dropped and {} runs cut short.{} Model '{}', Start {}", plan.skipped, plan.cut, where, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+        }
+        if (plan.blocked > 0) {
+            res.push_back(fmt::format("    WARN: SFX effect uses a random pattern, so {} heads that fire sit it out. Turn on Random Patterns May Fire to let them. Model '{}', Start {}", plan.blocked, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+        }
+    }
     const std::string track = settings.Get("E_CHOICE_SFX_TimingTrack", "");
     if (!track.empty()) {
-        SequenceElements* se = eff->GetParentEffectLayer()->GetParentElement()->GetSequenceElements();
         if (se == nullptr || GetTiming(track, se) == nullptr) {
             res.push_back(fmt::format("    ERR: SFX effect uses timing track '{}' which does not exist. Model '{}', Start {}", track, model != nullptr ? model->GetFullName() : std::string(), FORMATTIME(eff->GetStartTimeMS())));
         }
@@ -159,6 +187,194 @@ void SFXEffect::RenameTimingTrack(std::string oldname, std::string newname, Effe
     }
 }
 
+void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& settings, const Model* model, int frameMs, bool forRender) {
+    SFXPlan* cache = &out;
+    const int startMs = effect->GetStartTimeMS();
+    const int durationMs = std::max(frameMs, effect->GetEndTimeMS() - startMs);
+    out = SFXPlan();
+    cache->heads.clear();
+    cache->frameMs = frameMs;
+    cache->lights = LightsFromName(settings.Get("CHOICE_SFX_Lights", "Per Head"));
+    const std::string between = settings.Get("CHOICE_SFX_BetweenTurns", "Off");
+    cache->holdColour = between == "Hold Colour" || between == "Hold Both";
+
+    sfx::Params& p = cache->params;
+    p = sfx::Params();
+    p.pattern = sfx::PatternFromName(settings.Get("CHOICE_SFX_Pattern", "Steady"));
+    p.direction = sfx::DirectionFromName(settings.Get("CHOICE_SFX_Direction", "Forward"));
+    p.minLevel = std::clamp(settings.GetInt("SLIDER_SFX_MinLevel", 0), 0, 100) / 100.0f;
+    p.cycles = std::max(0.1f, settings.GetFloat("TEXTCTRL_SFX_Cycles", 1.0f));
+    p.waves = std::max(0.1f, settings.GetFloat("TEXTCTRL_SFX_Waves", 1.0f));
+    p.overlap = std::clamp(settings.GetInt("SLIDER_SFX_Overlap", 0), 0, 95) / 100.0f;
+    p.shotOrder = sfx::ShotOrderFromName(settings.Get("CHOICE_SFX_ShotOrder", "All"));
+    p.shotMs = std::max(frameMs, settings.GetInt("SLIDER_SFX_ShotMs", 300));
+    p.durationMs = durationMs;
+    p.holdLevel = between == "Hold Level" || between == "Hold Both";
+    if (p.pattern == sfx::Pattern::Shape) {
+        p.shapeInTurn = settings.Get("CHOICE_SFX_ShapeMode", "In Turn") != "Together";
+        p.shape.resize(kShapeSamples);
+        for (int i = 0; i < kShapeSamples; ++i) {
+            p.shape[i] = std::clamp(GetValueCurveInt("SFX_Shape", 100, settings, (float)i / (float)(kShapeSamples - 1), 0, 100, effect->GetStartTimeMS(), effect->GetEndTimeMS()), 0, 100) / 100.0f;
+        }
+    }
+    p.seed = (uint32_t)startMs * 2654435761u;
+
+    const int frames = std::max(1, durationMs / frameMs);
+    cache->maxLevel.resize(frames);
+    for (int f = 0; f < frames; ++f) {
+        const float offset = frames > 1 ? (float)f / (float)(frames - 1) : 0.0f;
+        cache->maxLevel[f] = std::clamp(GetValueCurveInt("SFX_MaxLevel", 100, settings, offset, 0, 100, effect->GetStartTimeMS(), effect->GetEndTimeMS()), 0, 100) / 100.0f;
+    }
+
+    const std::string track = settings.Get("CHOICE_SFX_TimingTrack", "");
+    if (!track.empty()) {
+        Element* row = effect->GetParentEffectLayer()->GetParentElement();
+        SequenceElements* se = row->GetSequenceElements();
+        if (se != nullptr) {
+            if (forRender) {
+                se->AddRenderDependency(track, row->GetModelName());
+            }
+            EffectLayer* marks = GetTiming(track, se);
+            if (marks != nullptr) {
+                std::unique_lock<std::recursive_mutex> lock(marks->GetLock());
+                for (int j = 0; j < marks->GetEffectCount(); ++j) {
+                    const int at = marks->GetEffect(j)->GetStartTimeMS() - startMs;
+                    if (at >= 0 && at < durationMs) {
+                        p.marks.push_back(at);
+                    }
+                }
+                std::sort(p.marks.begin(), p.marks.end());
+            }
+        }
+    }
+
+    const std::vector<Head> heads = GatherHeads(model);
+    const std::vector<int> chosen = sfx::SelectPositions((int)heads.size(),
+                                                         sfx::NozzlesFromName(settings.Get("CHOICE_SFX_Heads", "All")),
+                                                         settings.GetInt("SPINCTRL_SFX_HeadsNth", 2),
+                                                         settings.GetInt("SPINCTRL_SFX_HeadsFirst", 1),
+                                                         settings.GetInt("SPINCTRL_SFX_HeadsLast", 0));
+    cache->count = (int)chosen.size();
+    p.startAt = cache->count > 0 ? std::clamp(settings.GetInt("SPINCTRL_SFX_StartAt", 1) - 1, 0, cache->count - 1) : 0;
+    if (p.direction == sfx::Direction::Reverse && cache->count > 0) {
+        // Counted from the end the pattern sets off from.
+        p.startAt = cache->count - 1 - p.startAt;
+    }
+    const bool hitOnTime = settings.GetBool("CHECKBOX_SFX_HitOnTime", true);
+    const bool randomFire = settings.GetBool("CHECKBOX_SFX_RandomFire", false);
+    const bool random = p.pattern == sfx::Pattern::Dance || (p.pattern == sfx::Pattern::Shot && p.shotOrder == sfx::ShotOrder::Random);
+
+    for (size_t i = 0; i < heads.size(); ++i) {
+        const Head& h = heads[i];
+        HeadPlan plan;
+        plan.model = h.model;
+        plan.head = h.head;
+        plan.info = h.model->GetSfxHeadInfo(h.head);
+        plan.instance = h.instance;
+        const auto it = std::find(chosen.begin(), chosen.end(), (int)i);
+        plan.pos = it == chosen.end() ? -1 : (int)(it - chosen.begin());
+        plan.leadMs = hitOnTime ? std::max(0, plan.info.leadMs) : 0;
+        // A machine that fires takes a random pattern only when asked.
+        plan.blocked = plan.info.fire && random && !randomFire;
+        cache->blocked += plan.blocked && plan.pos >= 0 ? 1 : 0;
+        cache->heads.push_back(std::move(plan));
+    }
+    for (auto& h : cache->heads) {
+        if (h.pos < 0) {
+            continue;
+        }
+        const auto asked = sfx::FindRuns(durationMs, frameMs, [&](int t) { return cache->Active(h, t + h.leadMs); });
+        int skipped = 0;
+        int cut = 0;
+        h.runs = sfx::FitRuns(asked, h.info.output, durationMs, &skipped, &cut);
+        if ((skipped > 0 || cut > 0) && cache->limited == nullptr) {
+            cache->limited = h.model;
+            cache->limitedHead = h.head;
+        }
+        cache->skipped += skipped;
+        cache->cut += cut;
+    }
+
+    // A machine with a limit on every head running at once: when the
+    // pattern has them all on for longer, they all stop there.
+    for (size_t i = 0; i < cache->heads.size();) {
+        size_t j = i;
+        while (j < cache->heads.size() && cache->heads[j].model == cache->heads[i].model && cache->heads[j].instance == cache->heads[i].instance) {
+            ++j;
+        }
+        const int limit = cache->heads[i].info.allOnMaxMs;
+        bool every = limit > 0 && j - i >= 2 && (int)(j - i) == cache->heads[i].model->GetSfxHeadCount();
+        for (size_t k = i; k < j && every; ++k) {
+            every = cache->heads[k].pos >= 0;
+        }
+        if (every) {
+            const auto together = sfx::FindRuns(durationMs, frameMs, [&](int t) {
+                for (size_t k = i; k < j; ++k) {
+                    if (!sfx::InRuns(cache->heads[k].runs, t)) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+            for (const auto& all : together) {
+                if (all.endMs - all.startMs <= limit) {
+                    continue;
+                }
+                const int stop = all.startMs + limit;
+                for (size_t k = i; k < j; ++k) {
+                    auto& h = cache->heads[k];
+                    // A cut like the head's own: it rests after it (as long
+                    // as the run had gone, when no rest is set), and the
+                    // head's other limits still hold.
+                    int ranFrom = -1;
+                    for (auto& r : h.runs) {
+                        if (r.startMs <= stop && r.endMs > stop) {
+                            ranFrom = r.startMs;
+                            r.endMs = stop;
+                        }
+                    }
+                    if (ranFrom < 0) {
+                        continue;
+                    }
+                    const int until = stop + (h.info.output.restMs > 0 ? h.info.output.restMs : stop - ranFrom);
+                    std::vector<sfx::Run> kept;
+                    for (sfx::Run r : h.runs) {
+                        if (r.startMs >= stop && r.startMs < until) {
+                            if (r.endMs <= until) {
+                                ++cache->skipped;
+                                continue;
+                            }
+                            r.startMs = until;
+                        }
+                        kept.push_back(r);
+                    }
+                    h.runs = sfx::FitRuns(kept, h.info.output, durationMs);
+                }
+                ++cache->cut;
+                if (cache->limited == nullptr) {
+                    cache->limited = cache->heads[i].model;
+                    cache->limitedHead = -1;
+                }
+            }
+        }
+        i = j;
+    }
+    for (auto& h : cache->heads) {
+        if (h.pos < 0) {
+            continue;
+        }
+        if (h.info.hasValve) {
+            h.valveRuns = sfx::FitRuns(h.runs, h.info.valve, durationMs);
+        } else if (h.info.minRestartMs > 0 && !h.info.fire && h.info.variable) {
+            for (size_t r = 1; r < h.runs.size(); ++r) {
+                if (h.runs[r].startMs - h.runs[r - 1].endMs < h.info.minRestartMs) {
+                    h.idleRuns.push_back({ h.runs[r - 1].endMs, h.runs[r].startMs });
+                }
+            }
+        }
+    }
+}
+
 void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) {
     const Model* model = buffer.GetModel();
     if (model == nullptr) {
@@ -166,69 +382,15 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
     }
     const int frameMs = std::max(1, buffer.frameTimeInMs);
     const int startMs = effect->GetStartTimeMS();
-    const int durationMs = std::max(frameMs, effect->GetEndTimeMS() - startMs);
 
-    SFXRenderCache* cache = static_cast<SFXRenderCache*>(buffer.infoCache[id]);
-    if (cache == nullptr || buffer.needToInit) {
+    SFXRenderCache* rc = static_cast<SFXRenderCache*>(buffer.infoCache[id]);
+    if (rc == nullptr || buffer.needToInit) {
         buffer.needToInit = false;
-        if (cache == nullptr) {
-            cache = new SFXRenderCache();
-            buffer.infoCache[id] = cache;
+        if (rc == nullptr) {
+            rc = new SFXRenderCache();
+            buffer.infoCache[id] = rc;
         }
-        cache->heads.clear();
-        cache->frameMs = frameMs;
-        cache->lights = LightsFromName(settings.Get("CHOICE_SFX_Lights", "Per Head"));
-        const std::string between = settings.Get("CHOICE_SFX_BetweenTurns", "Off");
-        cache->holdColour = between == "Hold Colour" || between == "Hold Both";
-
-        sfx::Params& p = cache->params;
-        p = sfx::Params();
-        p.pattern = sfx::PatternFromName(settings.Get("CHOICE_SFX_Pattern", "Steady"));
-        p.direction = sfx::DirectionFromName(settings.Get("CHOICE_SFX_Direction", "Forward"));
-        p.minLevel = std::clamp(settings.GetInt("SLIDER_SFX_MinLevel", 0), 0, 100) / 100.0f;
-        p.cycles = std::max(0.1f, settings.GetFloat("TEXTCTRL_SFX_Cycles", 1.0f));
-        p.waves = std::max(0.1f, settings.GetFloat("TEXTCTRL_SFX_Waves", 1.0f));
-        p.overlap = std::clamp(settings.GetInt("SLIDER_SFX_Overlap", 0), 0, 95) / 100.0f;
-        p.shotOrder = sfx::ShotOrderFromName(settings.Get("CHOICE_SFX_ShotOrder", "All"));
-        p.shotMs = std::max(frameMs, settings.GetInt("SLIDER_SFX_ShotMs", 300));
-        p.durationMs = durationMs;
-        p.holdLevel = between == "Hold Level" || between == "Hold Both";
-        if (p.pattern == sfx::Pattern::Shape) {
-            p.shapeInTurn = settings.Get("CHOICE_SFX_ShapeMode", "In Turn") != "Together";
-            p.shape.resize(kShapeSamples);
-            for (int i = 0; i < kShapeSamples; ++i) {
-                p.shape[i] = std::clamp(GetValueCurveInt("SFX_Shape", 100, settings, (float)i / (float)(kShapeSamples - 1), 0, 100, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()), 0, 100) / 100.0f;
-            }
-        }
-        p.seed = (uint32_t)startMs * 2654435761u;
-
-        const int frames = std::max(1, durationMs / frameMs);
-        cache->maxLevel.resize(frames);
-        for (int f = 0; f < frames; ++f) {
-            const float offset = frames > 1 ? (float)f / (float)(frames - 1) : 0.0f;
-            cache->maxLevel[f] = std::clamp(GetValueCurveInt("SFX_MaxLevel", 100, settings, offset, 0, 100, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()), 0, 100) / 100.0f;
-        }
-
-        const std::string track = settings.Get("CHOICE_SFX_TimingTrack", "");
-        if (!track.empty()) {
-            Element* row = effect->GetParentEffectLayer()->GetParentElement();
-            SequenceElements* se = row->GetSequenceElements();
-            if (se != nullptr) {
-                se->AddRenderDependency(track, row->GetModelName());
-                EffectLayer* marks = GetTiming(track, se);
-                if (marks != nullptr) {
-                    std::unique_lock<std::recursive_mutex> lock(marks->GetLock());
-                    for (int j = 0; j < marks->GetEffectCount(); ++j) {
-                        const int at = marks->GetEffect(j)->GetStartTimeMS() - startMs;
-                        if (at >= 0 && at < durationMs) {
-                            p.marks.push_back(at);
-                        }
-                    }
-                    std::sort(p.marks.begin(), p.marks.end());
-                }
-            }
-        }
-
+        BuildPlan(rc->plan, effect, settings, model, frameMs, true);
         // Where each model's channels landed in the buffer, by channel
         // (-1: not in it). A model's nodes come together, each model's after
         // the last one's; in a group a model there twice running gives its
@@ -267,56 +429,13 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
             }
         }
 
-        const std::vector<Head> heads = GatherHeads(model);
-        const std::vector<int> chosen = sfx::SelectPositions((int)heads.size(),
-                                                             sfx::NozzlesFromName(settings.Get("CHOICE_SFX_Heads", "All")),
-                                                             settings.GetInt("SPINCTRL_SFX_HeadsNth", 2),
-                                                             settings.GetInt("SPINCTRL_SFX_HeadsFirst", 1),
-                                                             settings.GetInt("SPINCTRL_SFX_HeadsLast", 0));
-        cache->count = (int)chosen.size();
-        p.startAt = cache->count > 0 ? std::clamp(settings.GetInt("SPINCTRL_SFX_StartAt", 1) - 1, 0, cache->count - 1) : 0;
-        if (p.direction == sfx::Direction::Reverse && cache->count > 0) {
-            // Counted from the end the pattern sets off from.
-            p.startAt = cache->count - 1 - p.startAt;
-        }
-        const bool hitOnTime = settings.GetBool("CHECKBOX_SFX_HitOnTime", true);
-        const bool randomFire = settings.GetBool("CHECKBOX_SFX_RandomFire", false);
-        const bool random = p.pattern == sfx::Pattern::Dance || (p.pattern == sfx::Pattern::Shot && p.shotOrder == sfx::ShotOrder::Random);
-
-        for (size_t i = 0; i < heads.size(); ++i) {
-            const Head& h = heads[i];
-            if (h.instance >= (int)pixels.size()) {
-                continue;
-            }
-            HeadPlan plan;
-            plan.model = h.model;
-            plan.head = h.head;
-            plan.info = h.model->GetSfxHeadInfo(h.head);
-            plan.pixels = pixels[h.instance];
-            const auto it = std::find(chosen.begin(), chosen.end(), (int)i);
-            plan.pos = it == chosen.end() ? -1 : (int)(it - chosen.begin());
-            plan.leadMs = hitOnTime ? std::max(0, plan.info.leadMs) : 0;
-            // A machine that fires takes a random pattern only when asked.
-            plan.blocked = plan.info.fire && random && !randomFire;
-            cache->heads.push_back(std::move(plan));
-        }
-        for (auto& h : cache->heads) {
-            if (h.pos < 0) {
-                continue;
-            }
-            const auto asked = sfx::FindRuns(durationMs, frameMs, [&](int t) { return cache->Active(h, t + h.leadMs); });
-            h.runs = sfx::FitRuns(asked, h.info.output, durationMs);
-            if (h.info.hasValve) {
-                h.valveRuns = sfx::FitRuns(h.runs, h.info.valve, durationMs);
-            } else if (h.info.minRestartMs > 0 && !h.info.fire && h.info.variable) {
-                for (size_t r = 1; r < h.runs.size(); ++r) {
-                    if (h.runs[r].startMs - h.runs[r - 1].endMs < h.info.minRestartMs) {
-                        h.idleRuns.push_back({ h.runs[r - 1].endMs, h.runs[r].startMs });
-                    }
-                }
+        for (auto& h : rc->plan.heads) {
+            if (h.instance < (int)pixels.size()) {
+                h.pixels = pixels[h.instance];
             }
         }
     }
+    SFXPlan* cache = &rc->plan;
 
     const int t = buffer.curPeriod * frameMs - startMs;
     if (t < 0) {

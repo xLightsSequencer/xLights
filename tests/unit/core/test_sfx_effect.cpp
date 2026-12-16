@@ -4,6 +4,10 @@
 
 #include "effects/SFXEffect.h"
 #include "models/Model.h"
+#include "render/Effect.h"
+#include "render/EffectLayer.h"
+#include "render/Element.h"
+#include "render/SequenceElements.h"
 
 #include <string>
 
@@ -362,6 +366,70 @@ TEST_CASE("SFX lights follow the jets", "[sfx][effect][lights]") {
     CHECK(held.at(10, 0) <= 1);  // the jet has stopped
     CHECK(held.at(10, 3) > 245); // its last colour stays
     CHECK(held.at(10, 1) < 10);
+}
+
+TEST_CASE("SFX stops a flame unit whose heads may not all burn together for long", "[sfx][effect][fire]") {
+    // Each head may burn 3 s, but both together only 300 ms.
+    Rendered r = Render(Sfx(Flame("FlameMaxBurn=\"3\" FlameMaxBurnAll=\"0.3\""), "L", "E_CHOICE_SFX_Pattern=Steady"));
+    REQUIRE(r.rendered);
+    for (int head = 0; head < 2; ++head) {
+        INFO("head " << head);
+        CHECK(r.at(0, head * 2) == 255);
+        CHECK(r.at(5, head * 2) == 255);
+        CHECK(r.at(6, head * 2) == 0);
+        CHECK(r.at(15, head * 2) == 0);
+    }
+    // One head at a time never reaches the limit.
+    Rendered one = Render(Sfx(Flame("FlameMaxBurn=\"3\" FlameMaxBurnAll=\"0.3\""), "L", "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Heads=Odd"));
+    REQUIRE(one.rendered);
+    CHECK(one.at(15, 0) == 255);
+    CHECK(one.at(15, 2) == 0);
+}
+
+namespace {
+std::string CheckSfx(const std::string& models, const std::string& model, const std::string& settings) {
+    ShowSpec s = Sfx(models, model, settings);
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    Element* row = show.ctx->GetSequenceElements().GetElement(model);
+    REQUIRE(row != nullptr);
+    Effect* e = row->GetEffectLayer(0)->GetEffect(0);
+    REQUIRE(e != nullptr);
+    RenderableEffect* fx = show.ctx->GetEffectManager().GetEffect("SFX");
+    REQUIRE(fx != nullptr);
+    std::string all;
+    for (const auto& line : fx->CheckEffectSettings(e->GetSettings(), nullptr, show.ctx->AllModels.GetModel(model), e, false)) {
+        all += line + "\n";
+    }
+    return all;
+}
+} // namespace
+
+TEST_CASE("Check Sequence says what the machines' limits took out of an SFX effect", "[sfx][effect][check]") {
+    // A second of fire asked of a head that may burn 200 ms.
+    const std::string cut = CheckSfx(Flame("FlameMaxBurn=\"0.2\""), "L", "E_CHOICE_SFX_Pattern=Steady");
+    CHECK(cut.find("cut short") != std::string::npos);
+    CHECK(cut.find("'L' head 1") != std::string::npos);
+    const std::string all = CheckSfx(Flame("FlameMaxBurn=\"3\" FlameMaxBurnAll=\"0.3\""), "L", "E_CHOICE_SFX_Pattern=Steady");
+    CHECK(all.find("every head at once") != std::string::npos);
+    const std::string fine = CheckSfx(Flame("FlameMaxBurn=\"3\""), "L", "E_CHOICE_SFX_Pattern=Steady");
+    CHECK(fine.find("cut short") == std::string::npos);
+    const std::string dance = CheckSfx(Flame(), "L", "E_CHOICE_SFX_Pattern=Dance");
+    CHECK(dance.find("2 heads that fire sit it out") != std::string::npos);
+    const std::string allowed = CheckSfx(Flame(), "L", "E_CHOICE_SFX_Pattern=Dance,E_CHECKBOX_SFX_RandomFire=1");
+    CHECK(allowed.find("sit it out") == std::string::npos);
+    const std::string track = CheckSfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shot,E_CHOICE_SFX_TimingTrack=Nope");
+    CHECK(track.find("does not exist") != std::string::npos);
+    ShowSpec p;
+    p.models = SingleLine("M", 1, 10);
+    p.effects = { Eff("M", 0, "SFX", 0, 1000, Pal("#FFFFFF"), "") };
+    Show pix(p);
+    Effect* e = pix.ctx->GetSequenceElements().GetElement("M")->GetEffectLayer(0)->GetEffect(0);
+    std::string none;
+    for (const auto& line : pix.ctx->GetEffectManager().GetEffect("SFX")->CheckEffectSettings(e->GetSettings(), nullptr, pix.ctx->AllModels.GetModel("M"), e, false)) {
+        none += line;
+    }
+    CHECK(none.find("no special-effect heads") != std::string::npos);
 }
 
 TEST_CASE("SFX does nothing on a model without heads", "[sfx][effect]") {

@@ -47,6 +47,8 @@ struct SfxHeadInfo {
     // Limits on the output's runs (any level above 0), and on the valve's.
     SfxRunLimits output;
     SfxRunLimits valve;
+    // The longest every head of the model may run at once, ms; 0: no limit.
+    int allOnMaxMs = 0;
     // Without a valve: the shortest time the output should stay off before
     // it starts again, ms (a pump); the effect idles it instead.
     int minRestartMs = 0;
