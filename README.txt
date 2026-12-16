@@ -45,6 +45,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the old choice in place, so the effects kept rendering the old setting
     -bug (kylegrymonprez)        iPad - Update All on State and Faces effects could leave both the state or phoneme
                                  and the timing track set, rendering the state while showing the timing track
+    -enh (ryanbuzzanca)          Automation: getModelWiring answers quickly on large layouts and lists only the first
+                                 few overlapping models per model (onlyProblems and overlapsDetail options), so
+                                 an AI agent gets a usable reply right after adding many models
     -enh (ryanbuzzanca)          Faster layer blending on a discrete graphics card (Windows, Linux and Intel Macs)
     -enh (ryanbuzzanca)          Faster rendering of models with model blending on, mostly large matrices under a
                                  group that writes them first
