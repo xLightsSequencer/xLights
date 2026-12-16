@@ -186,7 +186,7 @@ void ArchesModel::InitModel()
 }
 
 // The string runs along the arch one column at a time, crossing every layer that has a node
-// in that column before it moves on. Zig-Zag Layers reverses the crossing on alternate columns.
+// in that column before it moves on, in the opposite direction to the column before.
 void ArchesModel::InitAcrossLayers(int maxLen)
 {
     int layers = (int)GetLayerSizeCount();
@@ -224,7 +224,7 @@ void ArchesModel::InitAcrossLayers(int maxLen)
             idx++;
             used = true;
         }
-        if (used && _zigzag) outsideFirst = !outsideFirst;
+        if (used) outsideFirst = !outsideFirst;
     }
 }
 

@@ -204,8 +204,8 @@ ModelTypeMeta MakeArches() {
                         Int("Arc", "Arc Degrees", "How much of a circle each arch covers, 1..180 (180 is a half circle).").Range(1, 180).Unit("degrees"),
                         Int("Hollow", "Hollow %", "Layered arches: the inner hollow as a percentage, 0..95.").Range(0, 95).Unit("percent"),
                         Bool("ZigZag", "Zig-Zag Layers", "Layered arches: alternate layers run in alternate directions."),
-                        Bool("AcrossLayers", "Wire Across Layers", "Layered arches: the string crosses all the layers at each position along the arch before moving on, "
-                                                                   "instead of finishing one layer before the next. ZigZag then reverses the crossing at alternate positions.").Opt(),
+                        Bool("AcrossLayers", "Zig-Zag Across Layers", "Layered arches: the string zig-zags across the layers as it runs along the arch (inner, outer, outer, inner...), "
+                                                                      "ending at the far foot, instead of finishing one layer before the next. Overrides ZigZag.").Opt(),
                         Str("LayerSizes", "Layer sizes", "Comma-separated node counts, one per layer, for layered arches. Empty for ordinary arches."),
                         Int("Gap", "Gap Between Arches", "Gap between arches in layout units (0..500).").Range(0, 500).Opt(),
                         Dir("L: numbering starts at the green-square end of the arches (the model's start); R: at the blue-square end. Layered arches also use StartSide: L+T Green Inside, L+B Green Outside, R+T Blue Inside, R+B Blue Outside."),

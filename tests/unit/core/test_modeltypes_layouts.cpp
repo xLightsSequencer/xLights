@@ -570,11 +570,6 @@ TEST_CASE("Layered arches wired across layers cross every layer at each position
     }
     {
         ShowFixture f;
-        Model* m = f.Make("Arches", base + "ZigZag=\"false\" StartSide=\"T\"");
-        CHECK(Cells(m) == std::vector<Pt>{ { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 }, { 2, 0 }, { 2, 1 } });
-    }
-    {
-        ShowFixture f;
         Model* m = f.Make("Arches", base + "ZigZag=\"true\" StartSide=\"T\" Dir=\"R\"");
         CHECK(Cells(m) == std::vector<Pt>{ { 2, 0 }, { 2, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 }, { 0, 1 } });
     }

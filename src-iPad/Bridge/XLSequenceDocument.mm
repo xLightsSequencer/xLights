@@ -8970,10 +8970,9 @@ static void BuildArchesProps(ArchesModel* a, NSMutableArray* out) {
         }];
         [out addObject:MakeIntProp(@"ArchesHollow", @"Hollow %",
                                     a->GetHollow(), 0, 95)];
-        [out addObject:MakeBoolProp(@"ArchesZigZag", @"Zig-Zag Layers",
-                                     a->GetZigZag())];
-        [out addObject:MakeBoolProp(@"ArchesAcrossLayers", @"Wire Across Layers",
-                                     a->GetAcrossLayers())];
+        [out addObject:MakeEnumProp(@"ArchesZigZag", @"Zig-Zag",
+                                     a->GetAcrossLayers() ? 2 : (a->GetZigZag() ? 1 : 0),
+                                     @[@"Off", @"Layers", @"Across Layers"])];
     }
 
     [out addObject:MakeIntProp(@"ArchesLights", @"Lights Per Node",
@@ -11018,13 +11017,13 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         auto* a = dynamic_cast<ArchesModel*>(m);
         if (a && a->GetHollow() != v) { a->SetHollow(v); changed = YES; }
     } else if (k == "ArchesZigZag") {
-        BOOL v = asBool(&ok); if (!ok) return NO;
+        int v = asInt(&ok); if (!ok) return NO;
         auto* a = dynamic_cast<ArchesModel*>(m);
-        if (a && a->GetZigZag() != (v?true:false)) { a->SetZigZag(v); changed = YES; }
-    } else if (k == "ArchesAcrossLayers") {
-        BOOL v = asBool(&ok); if (!ok) return NO;
-        auto* a = dynamic_cast<ArchesModel*>(m);
-        if (a && a->GetAcrossLayers() != (v?true:false)) { a->SetAcrossLayers(v); changed = YES; }
+        if (a && (a->GetZigZag() != (v != 0) || a->GetAcrossLayers() != (v == 2))) {
+            a->SetZigZag(v != 0);
+            a->SetAcrossLayers(v == 2);
+            changed = YES;
+        }
     } else if (k == "ArchesGap") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* a = dynamic_cast<ArchesModel*>(m);

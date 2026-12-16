@@ -31,6 +31,13 @@ static const char* LEFT_RIGHT_INSIDE_OUTSIDE_VALUES[] = {
 };
 static wxPGChoices LEFT_RIGHT_INSIDE_OUTSIDE(wxArrayString(4, LEFT_RIGHT_INSIDE_OUTSIDE_VALUES));
 
+static const char* ZIG_ZAG_VALUES[] = {
+    "Off",
+    "Layers",
+    "Across Layers"
+};
+static wxPGChoices ZIG_ZAG(wxArrayString(3, ZIG_ZAG_VALUES));
+
 ArchesPropertyAdapter::ArchesPropertyAdapter(Model& model)
     : ModelPropertyAdapter(model), _arches(static_cast<ArchesModel&>(model)) {}
 
@@ -61,11 +68,8 @@ void ArchesPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, Out
         p->SetAttribute("Max", 95);
         p->SetEditor("SpinCtrl");
 
-        p = grid->Append(new wxBoolProperty("Zig-Zag Layers", "ZigZag", _arches.GetZigZag()));
-        p->SetEditor("CheckBox");
-
-        p = grid->Append(new wxBoolProperty("Wire Across Layers", "AcrossLayers", _arches.GetAcrossLayers()));
-        p->SetEditor("CheckBox");
+        grid->Append(new wxEnumProperty("Zig-Zag", "ZigZag", ZIG_ZAG,
+            _arches.GetAcrossLayers() ? 2 : (_arches.GetZigZag() ? 1 : 0)));
     }
 
     p = grid->Append(new wxUIntProperty("Lights Per Node", "ArchesLights", _arches.GetLightsPerNode()));
@@ -154,12 +158,10 @@ int ArchesPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
                     OutputModelManager::WORK_RELOAD_PROPERTYGRID, "ArchesPropertyAdapter::HandleLayerSizePropertyChange::LayeredArches");
         return 0;
     } else if ("ZigZag" == event.GetPropertyName()) {
-        _arches.SetZigZag(event.GetPropertyValue().GetBool());
+        int value = event.GetValue().GetLong();
+        _arches.SetZigZag(value != 0);
+        _arches.SetAcrossLayers(value == 2);
         _arches.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "ArchesPropertyAdapter::OnPropertyGridChange::ArchesZigZag");
-        return 0;
-    } else if ("AcrossLayers" == event.GetPropertyName()) {
-        _arches.SetAcrossLayers(event.GetPropertyValue().GetBool());
-        _arches.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "ArchesPropertyAdapter::OnPropertyGridChange::ArchesAcrossLayers");
         return 0;
     } else if ("Hollow" == event.GetPropertyName()) {
         _arches.SetHollow(event.GetPropertyValue().GetLong());
