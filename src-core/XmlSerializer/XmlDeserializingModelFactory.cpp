@@ -651,6 +651,7 @@ Model* XmlDeserializingModelFactory::DeserializeArches(pugi::xml_node node, Mode
     // Pre-2026 files omit ZigZag when never toggled and treated that as on; 2026.04+ omitted it when off
     const char* zigZagDefault = IsPre2026Serializer(node) ? "true" : "false";
     model->SetZigZag(std::string_view(node.attribute(XmlNodeKeys::ZigZagAttribute).as_string(zigZagDefault)) == "true");
+    model->SetAcrossLayers(std::string_view(node.attribute(XmlNodeKeys::AcrossLayersAttribute).as_string("false")) == "true");
     if (!node.attribute(XmlNodeKeys::HollowAttribute).empty()) { model->SetHollow(node.attribute(XmlNodeKeys::HollowAttribute).as_int(0)); }
     if (!node.attribute(XmlNodeKeys::GapAttribute).empty()) { model->SetGap(node.attribute(XmlNodeKeys::GapAttribute).as_int(0)); }
     if (HasAttrOrLegacy(node, XmlNodeKeys::ArcAttribute, XmlNodeKeys::CArcAttribute)) {

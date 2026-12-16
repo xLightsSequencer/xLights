@@ -550,6 +550,17 @@ TEST_CASE("Zig zag default depends on the serializer version", "[models][seriali
     CHECK(std::string(d2.first_child().attribute("ZigZag").as_string("absent")) != "true");
 }
 
+TEST_CASE("Arches across layers wiring is saved only when on", "[models][serialization]") {
+    ShowFixture f;
+    Model* off = f.Add(ModelXml("Off", "Arches", "NumArches=\"1\" NodesPerArch=\"6\" LayerSizes=\"3,3\""));
+    Model* on = f.Add(ModelXml("On", "Arches", "NumArches=\"1\" NodesPerArch=\"6\" LayerSizes=\"3,3\" AcrossLayers=\"true\""));
+    pugi::xml_document d1, d2;
+    REQUIRE(SerializeToDoc(off, d1));
+    REQUIRE(SerializeToDoc(on, d2));
+    CHECK(d1.first_child().attribute("AcrossLayers").empty());
+    CHECK(std::string(d2.first_child().attribute("AcrossLayers").as_string()) == "true");
+}
+
 TEST_CASE("Group node deserialises with defaults", "[models][serialization][group]") {
     ShowFixture f;
     f.Add(ModelXml("A", "Single Line", "NumStrings=\"1\" NodesPerString=\"5\""));

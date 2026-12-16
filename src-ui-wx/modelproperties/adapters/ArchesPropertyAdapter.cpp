@@ -63,6 +63,9 @@ void ArchesPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, Out
 
         p = grid->Append(new wxBoolProperty("Zig-Zag Layers", "ZigZag", _arches.GetZigZag()));
         p->SetEditor("CheckBox");
+
+        p = grid->Append(new wxBoolProperty("Wire Across Layers", "AcrossLayers", _arches.GetAcrossLayers()));
+        p->SetEditor("CheckBox");
     }
 
     p = grid->Append(new wxUIntProperty("Lights Per Node", "ArchesLights", _arches.GetLightsPerNode()));
@@ -153,6 +156,10 @@ int ArchesPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
     } else if ("ZigZag" == event.GetPropertyName()) {
         _arches.SetZigZag(event.GetPropertyValue().GetBool());
         _arches.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "ArchesPropertyAdapter::OnPropertyGridChange::ArchesZigZag");
+        return 0;
+    } else if ("AcrossLayers" == event.GetPropertyName()) {
+        _arches.SetAcrossLayers(event.GetPropertyValue().GetBool());
+        _arches.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE, "ArchesPropertyAdapter::OnPropertyGridChange::ArchesAcrossLayers");
         return 0;
     } else if ("Hollow" == event.GetPropertyName()) {
         _arches.SetHollow(event.GetPropertyValue().GetLong());

@@ -41,6 +41,7 @@ namespace XmlNodeKeys {
     constexpr auto BrightnessAttribute     = "Brightness";
     constexpr auto LayerSizesAttribute     = "LayerSizes";
     constexpr auto ZigZagAttribute         = "ZigZag";
+    constexpr auto AcrossLayersAttribute   = "AcrossLayers";
     constexpr auto CustomColorsAttribute   = "CustomColors";
     constexpr auto TypeAttribute           = "type";
     constexpr auto StateTypeAttribute      = "Type";

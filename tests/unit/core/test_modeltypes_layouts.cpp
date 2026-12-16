@@ -554,6 +554,62 @@ TEST_CASE("Layered arches strands each cover exactly one layer for either start"
     }
 }
 
+TEST_CASE("Layered arches wired across layers cross every layer at each position", "[models2][layouts]") {
+    const std::string base = "NumArches=\"1\" NodesPerArch=\"6\" LayerSizes=\"3,3\" AcrossLayers=\"true\" ";
+    {
+        ShowFixture f;
+        Model* m = f.Make("Arches", base + "ZigZag=\"true\" StartSide=\"T\"");
+        CHECK(m->GetDefaultBufferWi() == 3);
+        CHECK(m->GetDefaultBufferHt() == 2);
+        CHECK(Cells(m) == std::vector<Pt>{ { 0, 0 }, { 0, 1 }, { 1, 1 }, { 1, 0 }, { 2, 0 }, { 2, 1 } });
+    }
+    {
+        ShowFixture f;
+        Model* m = f.Make("Arches", base + "ZigZag=\"true\" StartSide=\"B\"");
+        CHECK(Cells(m) == std::vector<Pt>{ { 0, 1 }, { 0, 0 }, { 1, 0 }, { 1, 1 }, { 2, 1 }, { 2, 0 } });
+    }
+    {
+        ShowFixture f;
+        Model* m = f.Make("Arches", base + "ZigZag=\"false\" StartSide=\"T\"");
+        CHECK(Cells(m) == std::vector<Pt>{ { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 }, { 2, 0 }, { 2, 1 } });
+    }
+    {
+        ShowFixture f;
+        Model* m = f.Make("Arches", base + "ZigZag=\"true\" StartSide=\"T\" Dir=\"R\"");
+        CHECK(Cells(m) == std::vector<Pt>{ { 2, 0 }, { 2, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 }, { 0, 1 } });
+    }
+}
+
+TEST_CASE("Layered arches wired across layers skip positions a shorter layer has no node at", "[models2][layouts]") {
+    ShowFixture f;
+    Model* m = f.Make("Arches", "NumArches=\"1\" NodesPerArch=\"5\" LayerSizes=\"2,3\" AcrossLayers=\"true\" ZigZag=\"true\" StartSide=\"T\"");
+    CHECK(Cells(m) == std::vector<Pt>{ { 0, 0 }, { 0, 1 }, { 1, 1 }, { 2, 0 }, { 2, 1 } });
+}
+
+TEST_CASE("Layered arches wired across layers keep one layer per strand", "[models2][layouts]") {
+    for (const char* side : { "B", "T" }) {
+        INFO("StartSide " << side);
+        ShowFixture f;
+        Model* m = f.Make("Arches", std::string("NumArches=\"1\" NodesPerArch=\"10\" LayerSizes=\"5,3,2\" AcrossLayers=\"true\" ZigZag=\"true\" StartSide=\"") + side + "\"");
+        REQUIRE(m->GetNumStrands() == 3);
+        std::set<int> rows;
+        std::set<int> seen;
+        for (int s = 0; s < m->GetNumStrands(); ++s) {
+            int len = m->GetStrandLength(s);
+            int row = m->GetNode(m->MapToNodeIndex(s, 0))->Coords[0].bufY;
+            for (int n = 0; n < len; ++n) {
+                int idx = m->MapToNodeIndex(s, n);
+                REQUIRE(idx < (int)m->GetNodeCount());
+                CHECK(m->GetNode(idx)->Coords[0].bufY == row);
+                seen.insert(idx);
+            }
+            rows.insert(row);
+        }
+        CHECK(rows.size() == 3);
+        CHECK(seen.size() == 10);
+    }
+}
+
 TEST_CASE("Spinner arms are columns of nodes", "[models2][layouts]") {
     ShowFixture f;
     Model* m = f.Make("Spinner", "NumStrings=\"1\" NodesPerArm=\"3\" ArmsPerString=\"2\"");

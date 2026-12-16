@@ -856,6 +856,9 @@ void BaseSerializingVisitor::Visit(const ArchesModel& model) {
     attrs.Add(XmlNodeKeys::LightsPerNodeAttribute, std::to_string(model.GetLightsPerNode()));
     AddThreePointScreenLocationAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::ZigZagAttribute, model.GetZigZag() ? "true" : "false");
+    if (model.GetAcrossLayers()) {
+        attrs.Add(XmlNodeKeys::AcrossLayersAttribute, "true");
+    }
     attrs.Add(XmlNodeKeys::HollowAttribute, std::to_string(model.GetHollow()));
     if (model.GetGap()) {
         attrs.Add(XmlNodeKeys::GapAttribute, std::to_string(model.GetGap()));

@@ -131,6 +131,13 @@ void ArchesModel::InitModel()
         }
         screenLocation.SetRenderSize(maxLen, 1);
 
+        _layerNodes.clear();
+        if (_acrossLayers) {
+            InitAcrossLayers(maxLen);
+            SetLayerdArchCoord(lcount, maxLen);
+            return;
+        }
+
         int idx = 0;
         bool dir = IsLtoR;
         bool in_out = isBotToTop;
@@ -178,7 +185,57 @@ void ArchesModel::InitModel()
     }
 }
 
+// The string runs along the arch one column at a time, crossing every layer that has a node
+// in that column before it moves on. Zig-Zag Layers reverses the crossing on alternate columns.
+void ArchesModel::InitAcrossLayers(int maxLen)
+{
+    int layers = (int)GetLayerSizeCount();
+    std::vector<std::vector<bool>> hasNode(layers, std::vector<bool>(maxLen, false));
+    for (int yy = 0; yy < layers; yy++) {
+        int it = GetLayerSizes()[yy];
+        if (it == 1) {
+            hasNode[yy][maxLen / 2] = true;
+        } else {
+            float gap = (float)(maxLen - 1) / (float)(it - 1);
+            for (int x = 0; x < it; x++) {
+                hasNode[yy][(int)std::round((float)x * gap)] = true;
+            }
+        }
+    }
+
+    _layerNodes.assign(layers, {});
+    int idx = 0;
+    bool outsideFirst = isBotToTop;
+    for (int col = 0; col < maxLen; col++) {
+        int xx = IsLtoR ? col : maxLen - 1 - col;
+        bool used = false;
+        for (int layer = 0; layer < layers; layer++) {
+            int yy = outsideFirst ? layers - layer - 1 : layer;
+            if (!hasNode[yy][xx] || idx >= (int)Nodes.size()) {
+                continue;
+            }
+            Nodes[idx]->ActChan = stringStartChan[0] + idx * GetNodeChannelCount(StringType);
+            Nodes[idx]->StringNum = 0;
+            for (size_t c = 0; c < GetCoordCount(idx); c++) {
+                Nodes[idx]->Coords[c].bufX = xx;
+                Nodes[idx]->Coords[c].bufY = yy;
+            }
+            _layerNodes[yy].push_back(idx);
+            idx++;
+            used = true;
+        }
+        if (used && _zigzag) outsideFirst = !outsideFirst;
+    }
+}
+
 int ArchesModel::MapToNodeIndex(int strand, int node) const {
+    if (!_layerNodes.empty()) {
+        int layer = isBotToTop ? strand : (int)GetLayerSizeCount() - 1 - strand;
+        if (layer < 0 || layer >= (int)_layerNodes.size() || node < 0 || node >= (int)_layerNodes[layer].size()) {
+            return 0;
+        }
+        return _layerNodes[layer][node];
+    }
     if (GetLayerSizeCount() != 0) {
         int idx = 0;
         for (int x = GetLayerSizeCount() - 1; x > strand; x--) {

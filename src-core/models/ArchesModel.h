@@ -41,11 +41,13 @@ class ArchesModel : public ModelWithScreenLocation<ThreePointScreenLocation>
         void SetLightsPerNode(int val) { _lightsPerNode = val; }
 
         [[nodiscard]] bool GetZigZag() const { return _zigzag; }
+        [[nodiscard]] bool GetAcrossLayers() const { return _acrossLayers; }
         [[nodiscard]] int GetHollow() const { return _hollow; }
         [[nodiscard]] int GetGap() const { return _gap; }
         [[nodiscard]] int GetArc() const { return _arc; }
 
         void SetZigZag(bool zigzag) { _zigzag = zigzag; }
+        void SetAcrossLayers(bool across) { _acrossLayers = across; }
         void SetHollow(int hollow) { _hollow = hollow; }
         void SetGap(int gap) { _gap = gap; }
         void SetArc(int arc) { _arc = arc; }
@@ -64,6 +66,7 @@ class ArchesModel : public ModelWithScreenLocation<ThreePointScreenLocation>
     private:
         void SetLayerdArchCoord(int archcount, int maxLen);
         void SetArchCoord();
+        void InitAcrossLayers(int maxLen);
         int _numArches = 1;
         int _nodesPerArch = 1;
         int _lightsPerNode = 1;
@@ -71,4 +74,7 @@ class ArchesModel : public ModelWithScreenLocation<ThreePointScreenLocation>
         int _gap = 0;
         int _hollow = 70;
         bool _zigzag = true;
+        bool _acrossLayers = false;
+        // Across-layers wiring only: node indexes of each layer, in wiring order.
+        std::vector<std::vector<int>> _layerNodes;
 };
