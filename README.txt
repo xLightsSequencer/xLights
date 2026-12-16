@@ -19,6 +19,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the error and, with highdef=true, left xLights in high definition render
     -bug (dkulp)                 Automation batchRender discarded unsaved changes in the open sequence without
                                  asking. It is now refused (409) unless force=true
+    -bug (ryanbuzzanca)          Automation exportModel, exportModelWithRender and exportModelsCSV showed a message box
+                                 and waited for someone to close it when the file couldn't be written, then reported
+                                 success; they now return the error. A failed or canceled model video export no
+                                 longer reports success
     -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the State effect, and the
                                  Phoneme / Timing Track options of the Faces effect, switches all selected effects
                                  to that source
