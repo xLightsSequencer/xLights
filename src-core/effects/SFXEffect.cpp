@@ -240,6 +240,43 @@ std::list<std::string> SFXEffect::CheckEffectSettings(const SettingsMap& setting
     return res;
 }
 
+std::vector<std::pair<int, int>> SFXEffect::GetTimingCues(Effect* effect, Model* model, AudioManager* media, int frameMs) {
+    std::vector<std::pair<int, int>> cues;
+    if (effect == nullptr || model == nullptr) {
+        return cues;
+    }
+    SettingsMap stripped;
+    effect->CopySettingsMap(stripped, true);
+    SFXPlan plan;
+    BuildPlan(plan, effect, stripped, model, media, std::max(1, frameMs), false);
+    const bool fire = std::any_of(plan.heads.begin(), plan.heads.end(), [](const HeadPlan& h) { return h.info.fire && h.pos >= 0 && !h.blocked; });
+    const int start = effect->GetStartTimeMS();
+    const int end = effect->GetEndTimeMS();
+    for (const auto& h : plan.heads) {
+        if (h.pos < 0 || (fire && !h.info.fire)) {
+            continue;
+        }
+        for (const auto& r : h.runs) {
+            const int a = std::min(end, start + r.startMs + h.leadMs);
+            const int b = std::min(end, start + r.endMs + h.leadMs);
+            if (b > a) {
+                cues.emplace_back(a, b);
+            }
+        }
+    }
+    std::sort(cues.begin(), cues.end());
+    std::vector<std::pair<int, int>> merged;
+    for (const auto& c : cues) {
+        // Two heads' turns that only touch stay two cues.
+        if (!merged.empty() && c.first < merged.back().second) {
+            merged.back().second = std::max(merged.back().second, c.second);
+        } else {
+            merged.push_back(c);
+        }
+    }
+    return merged;
+}
+
 void SFXEffect::RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) {
     if (effect->GetSettings().Get("E_CHOICE_SFX_TimingTrack", "") == oldname) {
         effect->GetSettings()["E_CHOICE_SFX_TimingTrack"] = newname;

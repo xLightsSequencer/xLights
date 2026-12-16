@@ -508,7 +508,109 @@ std::string CheckSfx(const std::string& models, const std::string& model, const 
     }
     return all;
 }
+
+// The marks Create Timing makes from the one SFX effect on `model`.
+std::vector<std::pair<int, int>> Cues(const ShowSpec& s, const std::string& model) {
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    Element* row = show.ctx->GetSequenceElements().GetElement(model);
+    REQUIRE(row != nullptr);
+    Effect* e = row->GetEffectLayer(0)->GetEffect(0);
+    REQUIRE(e != nullptr);
+    RenderableEffect* fx = show.ctx->GetEffectManager().GetEffect("SFX");
+    REQUIRE(fx != nullptr);
+    return fx->GetTimingCues(e, show.ctx->AllModels.GetModel(model), nullptr, 50);
+}
 } // namespace
+
+TEST_CASE("Create Timing gets one mark for each time an SFX effect fires", "[sfx][effect][cues]") {
+    // Four shots in a second that starts 2 s in. The flames take 60 ms to
+    // come, and a command is never sent before the effect starts, so the
+    // first shot comes late and is over when the pattern says; the others
+    // land on the first frame that is not early.
+    ShowSpec s;
+    s.models = Flame("FlameMaxBurn=\"3\"");
+    s.modelElements = { "L" };
+    s.effects = { Eff("L", 0, "SFX", 2000, 3000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Shot,E_TEXTCTRL_SFX_Cycles=4.0,E_SLIDER_SFX_ShotMs=100") };
+    const auto shots = Cues(s, "L");
+    for (const auto& c : shots) {
+        UNSCOPED_INFO("cue " << c.first << " - " << c.second);
+    }
+    REQUIRE(shots.size() == 4);
+    CHECK(shots[0].first == 2060);
+    CHECK(shots[0].second == 2110);
+    for (size_t i = 1; i < shots.size(); ++i) {
+        CHECK(shots[i].first == 2010 + (int)i * 250);
+        CHECK(shots[i].second - shots[i].first == 100);
+    }
+
+    // Each head's turn of a chase is its own mark, though they touch.
+    s.effects = { Eff("L", 0, "SFX", 2000, 3000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0") };
+    const auto chase = Cues(s, "L");
+    for (const auto& c : chase) {
+        UNSCOPED_INFO("chase " << c.first << " - " << c.second);
+    }
+    REQUIRE(chase.size() == 2);
+    CHECK(chase[0].first >= 2000);
+    CHECK(chase[0].second <= 2560);
+    CHECK(chase[1].first >= 2500);
+    CHECK(chase[1].first >= chase[0].second);
+    CHECK(chase[1].second <= 3000);
+
+    // Both heads together are one mark.
+    s.effects = { Eff("L", 0, "SFX", 2000, 3000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Steady") };
+    const auto steady = Cues(s, "L");
+    REQUIRE(steady.size() == 1);
+    CHECK(steady[0].first == 2060);
+    CHECK(steady[0].second == 3000);
+
+    // A head sitting a random pattern out gives none.
+    s.effects = { Eff("L", 0, "SFX", 2000, 3000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Dance") };
+    CHECK(Cues(s, "L").empty());
+}
+
+TEST_CASE("Create Timing marks only the fire when an SFX effect has fire and water", "[sfx][effect][cues]") {
+    ShowSpec s;
+    s.models = Flame() + "<model name=\"W\" DisplayAs=\"DmxFountain\" StartChannel=\"20\" StringType=\"Single Color White\" EmitterHeads=\"2\" FountainColor=\"0\" EmitterResponse=\"0\"/>";
+    s.groups = R"(<modelGroup name="G" models="W,L" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "G" };
+    // The water has the first half of the chase, the flames the second.
+    s.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0") };
+    const auto fire = Cues(s, "G");
+    for (const auto& c : fire) {
+        UNSCOPED_INFO("cue " << c.first << " - " << c.second);
+    }
+    REQUIRE(fire.size() == 2);
+    CHECK(fire[0].first >= 500);
+    CHECK(fire[1].first > fire[0].first);
+    CHECK(fire[1].second <= 1000);
+
+    // Flames sitting a random pattern out leave the water to be marked.
+    s.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Dance") };
+    CHECK_FALSE(Cues(s, "G").empty());
+
+    // Water alone is marked.
+    s.modelElements = { "W" };
+    s.effects = { Eff("W", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0") };
+    const auto water = Cues(s, "W");
+    for (const auto& c : water) {
+        UNSCOPED_INFO("water " << c.first << " - " << c.second);
+    }
+    REQUIRE(water.size() == 2);
+    CHECK(water[0].first < 100);
+    CHECK(water[0].second <= water[1].first);
+    CHECK(water[1].second == 1000);
+
+    // Shots that hand over from one head to the other with no gap touch,
+    // and stay a mark each.
+    s.effects = { Eff("W", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Shot,E_TEXTCTRL_SFX_Cycles=4.0,E_SLIDER_SFX_ShotMs=250,E_CHOICE_SFX_ShotOrder=Alternate") };
+    const auto handed = Cues(s, "W");
+    REQUIRE(handed.size() == 4);
+    for (size_t i = 0; i < handed.size(); ++i) {
+        CHECK(handed[i].first == (int)i * 250);
+        CHECK(handed[i].second == (int)i * 250 + 250);
+    }
+}
 
 TEST_CASE("Check Sequence says what the machines' limits took out of an SFX effect", "[sfx][effect][check]") {
     // A second of fire asked of a head that may burn 200 ms.

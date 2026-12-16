@@ -22,8 +22,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  follow the jets, aim motions (Sweep, Fan, Scissor, Circle) for heads with pan or
                                  tilt, heights driven by the audio (level, low / mid / high or a note range, a
                                  spectrum or the notes of a melody across the heads, or shots on the beats it
-                                 finds), light colour from the pitch, shots held for a timing mark's length, and each machine's burn, duty and valve limits kept; Check
-                                 Sequence lists what the limits dropped or cut short
+                                 finds), light colour from the pitch, shots held for a timing mark's length, and each
+                                 machine's burn, duty and valve limits kept; Check Sequence lists what the limits
+                                 dropped or cut short, and Create Timing on an SFX effect makes a timing mark for
+                                 each time its heads fire
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected

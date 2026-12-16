@@ -14158,6 +14158,23 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     return [NSString stringWithUTF8String:e->GetEffectName().c_str()];
 }
 
+- (NSArray<NSNumber*>*)timingCuesForRow:(int)rowIndex atIndex:(int)effectIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return @[];
+    Effect* e = layer->GetEffect(effectIndex);
+    Element* parent = layer->GetParentElement();
+    if (!e || !parent) return @[];
+    RenderableEffect* fx = _context->GetEffectManager().GetEffect(e->GetEffectName());
+    if (!fx) return @[];
+    NSMutableArray<NSNumber*>* out = [NSMutableArray array];
+    for (const auto& [start, end] : fx->GetTimingCues(e, _context->GetModel(parent->GetFullName()), _context->GetCurrentMediaManager(),
+                                                      _context->GetSequenceElements().GetFrameMS())) {
+        [out addObject:@(start)];
+        [out addObject:@(end)];
+    }
+    return out;
+}
+
 - (NSArray<NSDictionary*>*)copyModelInclSubmodelsAtRow:(int)rowIndex {
     auto& se = _context->GetSequenceElements();
     auto* row = se.GetRowInformation(rowIndex);

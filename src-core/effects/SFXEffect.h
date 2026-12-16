@@ -33,6 +33,9 @@ public:
     // afresh on every frame it renders in parallel.
     virtual bool CanRenderPartialTimeInterval() const override { return true; }
     virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) override;
+    // Each time the heads run, as their output arrives; only the heads that
+    // fire when there are any, so a fire cue is not hidden by the water.
+    virtual std::vector<std::pair<int, int>> GetTimingCues(Effect* effect, Model* model, AudioManager* media, int frameMs) override;
     virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) override;
     virtual bool BackgroundNeedsPalette() const override { return false; }
     // The bar in the sequencer grid: the first head's level over the effect in its light colour, over the
