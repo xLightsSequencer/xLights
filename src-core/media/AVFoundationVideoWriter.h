@@ -38,7 +38,7 @@ public:
     ~AVFoundationVideoWriter() override;
 
     void initialize() override;
-    void exportFrames(int videoFrameCount) override;
+    bool exportFrames(int videoFrameCount) override;
     void completeExport() override;
 
     bool usingAVFoundation() const override { return true; }

@@ -29,7 +29,7 @@ public:
     void setProgressReportCallback(ProgressReportCb fn) { _progressReporter = fn; }
 
     virtual void initialize() = 0;
-    virtual void exportFrames(int videoFrameCount) = 0;
+    virtual bool exportFrames(int videoFrameCount) = 0;
     virtual void completeExport() = 0;
 
     virtual bool usingAVFoundation() const { return false; }

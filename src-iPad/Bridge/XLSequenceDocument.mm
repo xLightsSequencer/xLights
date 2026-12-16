@@ -6942,6 +6942,23 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
     return d;
 }
 
+- (NSArray<NSDictionary*>*)defaultSubmodelDetailsForModel:(NSString*)modelName {
+    NSMutableArray<NSDictionary*>* out = [NSMutableArray array];
+    if (!_context || !_context->HasModelManager() || !modelName) return out;
+    Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
+    if (!m) return out;
+    for (const auto& d : m->GetDefaultSubModels()) {
+        XmlSerialize::SubModelImportData sm;
+        sm.name = d.name;
+        sm.vertical = false;
+        sm.isRanges = true;
+        sm.bufferStyle = "Default";
+        sm.strands = d.lines;
+        [out addObject:SubModelImportDataToDict(sm)];
+    }
+    return out;
+}
+
 - (NSArray<NSDictionary*>*)submodelDetailsFromXmodelFile:(NSString*)path {
     NSMutableArray<NSDictionary*>* out = [NSMutableArray array];
     if (!path || path.length == 0) return out;
@@ -13593,6 +13610,12 @@ std::string buildXccDocument(const std::string& serialised) {
         // but its radio stays on phoneme so that selection is inert;
         // seeding the track here would instead flip the iPad row into
         // timing-track mode, which is not desktop's default state.
+        // Desktop also selects the first face definition when there is
+        // one ("Default" is only offered when there are none).
+        NSArray<NSString*>* faces = [self facesForRow:rowIndex atIndex:0];
+        if (faces.count > 0) {
+            return [NSString stringWithFormat:@"E_CHOICE_Faces_FaceDefinition=%@,E_CHOICE_Faces_Phoneme=AI", faces.firstObject];
+        }
         return @"E_CHOICE_Faces_Phoneme=AI";
     }
     return @"";

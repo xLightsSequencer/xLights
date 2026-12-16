@@ -46,6 +46,8 @@ GET /saveSequence
     
 GET /batchRender
     seq_#=  # starts at 0 and increases, each sequence to render
+    force=true to render even if the open sequence has unsaved changes (they are discarded);
+        without it, that case is refused with 409
    
 GET /getMediaIssues
     lists the media in the open sequence that is not playable on all platforms -
@@ -141,6 +143,42 @@ WARNING:  This is extremely experimental and will likely be replaced with a prop
   API in the not to distant future.   Plan accordingly.
 
 
+xlDo output and exit codes
+    xlDo writes one reply per run to stdout. Its own messages (and -v) go to stderr on
+    Windows; on macOS and Linux, where xlDo runs inside the xLights program, they go to the
+    xLights log file. Without -c or -t, xlDo reads the command from stdin until end of input.
+    For a JSON command the reply is always a JSON object with a "res" code, whether the
+    command worked or not. xlDoAutomation replies carry no "res" of their own, so xlDo
+    adds the HTTP status as "res" in front of xLights's members.
+
+    Worked                  e.g. {"res":200,"msg":"Sequence closed."}
+                            exit code 0
+    xLights refused it      e.g. {"res":503,"msg":"Sequence not open."}
+                                 {"res":409,"msg":"The open sequence has unsaved changes. Save or close it first, ..."}
+                                 {"res":404,"msg":"Unknown command: 'noSuchCommand'."}
+                            A reply that is not JSON is reported as
+                            {"res":<HTTP status>,"msg":"...","reply":"<what came back>"}.
+                            exit code 2
+    No usable reply         {"res":-1,"msg":"..."}: xLights is not running or its automation
+                            port is off ("No reply from xLights at 127.0.0.1:49913 (Failed to
+                            connect to 127.0.0.1:49913 after 0 ms: Could not connect to server).
+                            Is xLights running, ..."), the request timed out or broke off, the
+                            reply could not be read (a "reply" member holds what came back),
+                            a template file is missing, no command was given, or the xlDo
+                            options were invalid.
+                            exit code 1
+
+    A URL-style command (-c getVersion) prints xLights's reply as it came when it worked.
+    When it did not, the text xLights answered becomes "msg": {"res":503,"msg":"..."}.
+
+    -h prints the options to stderr, nothing to stdout, and exits 0.
+
+    With -s the reply's string and integer members are also written to the script file,
+    failures included, so a batch file can test %res% after an errorlevel:
+        Windows   @set "res=503"          (% in a value is doubled, " becomes ')
+        others    export res='503'
+    No script file is written when the xlDo options themselves could not be read.
+
 Start xLights
     {"cmd:"startxLights", "ifNotRunning":"true|false"}
     
@@ -189,7 +227,10 @@ Response
     {"res":200, "msg": "Sequence Saved."}
 
 Batch Render Named Sequences
-    {"cmd":"batchRender", "seqs":["filename"], "promptIssues":"true|false"}
+    {"cmd":"batchRender", "seqs":["filename"], "promptIssues":"true|false", "force":"true|false"}
+
+    The open sequence is closed first. If it has unsaved changes the command is refused with
+    409 unless force is true, which discards them.
 Response
     {"res":200, "msg": "Sequence batch rendered."}
     
@@ -238,9 +279,10 @@ Response
     {"res":200, "version": "2022.3"}
 
 Export Models CSV
-    {"cmd":"exportModels", "filename":"file to create"}
+    {"cmd":"exportModelsCSV", "filename":"file to create"}
 Response
     {"res":200, "msg": "Models Exported.", "output": "C:\FullPath\Models_.csv"}
+    If the file can't be written, res is 503 and "msg" says why; no message box is shown.
 
 Export Model
     {"cmd":"exportModel", "filename":"file to create", "model":"model to export", "format":"lsp|lorclipboard|lorclipboards5|vixenroutine|hls|fseq|eseq|eseqcompressed|avicompressed|mp4compressed|mp4highquality|aviuncompressed|mp4uncompressed|losslessrgb|prores4444|hdprores|minleon|gif"}
@@ -254,12 +296,18 @@ Export Model
         hdprores                        HD ProRes Video 1920x1080 (.mov)
 
     This assumes the rendered model data is up to date
+Response
+    {"res":200, "msg": "Model exported."}
+    If the export fails (e.g. the file can't be written, a LOR export of a sequence whose timing isn't a multiple of
+    10ms, or the video export is canceled), res is 503 and "msg" is "Failed to export: " and the reason; no message
+    box is shown. While the file is written, other automation requests (except getVersion) get res 503 (xLights is busy).
 
 Export Model With Render
     {"cmd":"exportModelWithRender", "filename":"file to create", "model":"model to export", "highdef":"true|false", "format":"lsp|lorclipboard|lorclipboards5|vixenroutine|hls|fseq|eseq|eseqcompressed|avicompressed|mp4compressed|mp4highquality|aviuncompressed|mp4uncompressed|losslessrgb|prores4444|hdprores|minleon|gif"}
     
 Response
     {"res":200, "msg": "Model exported."}
+    Failures are reported as for exportModel.
     
 Lights On
     {"cmd":"lightsOn"}
@@ -312,10 +360,19 @@ Response
     {"res":200, "output": "xLightsProblem.zip"}
 
 Export Video Preview
-    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height"}
-    "width"/"height" are optional; when omitted, the export uses the House Preview pane's current on-screen size.
+    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height", "start":"Optional Start (ms)", "end":"Optional End (ms)"}
+    "width"/"height" are optional, but give both or neither (16-7680 and 16-4320 pixels, as in the export dialog);
+    when omitted, the export uses the House Preview pane's current on-screen size.
+    "start"/"end" are optional times in milliseconds; when omitted, the export starts at the start of the sequence
+    and runs to its end. A fraction of a millisecond rounds the start down and the end up. A range reaching past
+    either end of the sequence is clamped to it (the end of the sequence is the end of its last whole frame). An end
+    at or before the start (compared before rounding), a range entirely outside the sequence, or a value that isn't a
+    number is refused with res 400.
 Response
-    {"res":200, "output": "Filename.mp4"}
+    {"res":200, "msg":"Export Video Preview.", "output":"Filename.mp4", "start":2000, "end":5000, "frames":60}
+    "start"/"end" are the times the video covers, rounded out to whole frames.
+    If the export fails (e.g. the file can't be written) or is canceled, res is 503 and "msg" says why; no message box
+    is shown. While an export runs, other automation requests (except getVersion) get res 503 (xLights is busy).
 
 Run Lua Script
     {"cmd":"runScript", "filename":"Lua File Name"}
@@ -1078,12 +1135,17 @@ in a session limited to some rows)
     while effects in the open sequence use it, unless force is true (those effects then show nothing
     until changed).
 
-    Wiring. getModelWiring {models, controllers} lists each model's controller ("" = use start channel,
-    "No Controller", or a controller name), protocol, port, smartRemote (1 = A), smartRemoteType,
-    chainAfter (the model before it on the port, "" = first on the port), dmxChannel (serial
-    protocols), startChannel as stored, the absolute firstChannel / lastChannel it works out to, valid,
-    portSettings and the models it overlaps; with controllers (default true) it also lists each
-    controller's auto layout flag, channels, protocols, port counts and smart remotes.
+    Wiring. getModelWiring {models, onlyProblems, overlapsDetail, controllers} lists each model's
+    controller ("" = use start channel, "No Controller", or a controller name), protocol, port,
+    smartRemote (1 = A), smartRemoteType, chainAfter (the model before it on the port, "" = first on
+    the port), dmxChannel (serial protocols), startChannel as stored, the absolute firstChannel /
+    lastChannel it works out to, valid and portSettings. A model whose channels overlap others' (the
+    Check Sequence rule) also has overlapCount, overlaps (the first 5 in model order, each {model,
+    firstChannel, lastChannel}) and overlapsTruncated; overlapsDetail true lists every one (new models
+    all start at channel 1, so that can be every pair of them). onlyProblems true lists only models
+    that overlap others or whose start channel can't be worked out (valid false). With controllers
+    (default true) it also lists each controller's auto layout flag, channels, protocols, port counts
+    and smart remotes.
     setModelWiring {changes:[{model, controller, protocol, port, smartRemote, smartRemoteType,
     chainAfter, dmxChannel, startChannel, portSettings}]} changes them as one layout undo step: the
     controller must exist and be set to auto layout, the protocol must be one it takes (matched without
@@ -1094,8 +1156,9 @@ in a session limited to some rows)
     edit (an auto-sized controller grows or shrinks with it, and that is part of the same undo step).
     portSettings {brightness, gamma, colorOrder, startNulls, endNulls, groupCount, reverse, zigZag}
     sets per-port values (null removes one). The reply lists each changed model's resulting channels
-    and warns about overlapping channels (the Check Sequence rule) and start channels that can't be
-    worked out. A model chained with ">model:n" follows that model when it moves.
+    (overlaps as getModelWiring gives them) and warns about start channels that can't be worked out
+    and, in one line with a few examples, about changed models whose channels overlap others'. A
+    model chained with ">model:n" follows that model when it moves.
 
     getModelSets lists the model sets (models that move together when one is dragged).
     setModelSet {name, members, addMembers, removeMembers, rename, delete} creates (when there is no

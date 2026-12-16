@@ -23,7 +23,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 #include <vector>
 
 namespace ModelVideoExporter {
@@ -201,8 +204,7 @@ bool WriteModelVideo(const std::string& filename, SequenceData* dataBuf,
         }
 
         writer.setGetVideoCallback([&](VideoWriterFrame& vf, unsigned frameIndex) {
-            // Clamp tail over-reads: the FFmpeg encoder may pull a few frames
-            // past the requested count while flushing its pipeline.
+            // The writer asks only for indexes below the count; the clamp is a backstop.
             unsigned dataIdx = startFrame + frameIndex;
             if (dataIdx > lastFrame) {
                 dataIdx = lastFrame;
@@ -244,7 +246,13 @@ bool WriteModelVideo(const std::string& filename, SequenceData* dataBuf,
         });
 
         writer.initialize();
-        writer.exportFrames(static_cast<int>(endFrame - startFrame));
+        if (!writer.exportFrames(static_cast<int>(endFrame - startFrame))) {
+            spdlog::debug("Model video export canceled.");
+            // The partial file would not play. FFmpeg read the name as UTF-8.
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::path(std::u8string(filename.begin(), filename.end())), ec);
+            return false;
+        }
         writer.completeExport();
         spdlog::debug("Model video written successfully (via {}).",
                       writer.usingAVFoundation() ? "AVFoundation" : "FFmpeg");

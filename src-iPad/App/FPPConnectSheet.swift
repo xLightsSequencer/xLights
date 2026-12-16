@@ -1404,7 +1404,17 @@ struct FPPConnectSheet: View {
                 List {
                     Section("Failures") {
                         ForEach(failures, id: \.self) { msg in
-                            Text(msg).font(.caption)
+                            Text(msg)
+                                .font(.caption)
+                                .textSelection(.enabled)
+                                .contextMenu {
+                                    Button("Copy", systemImage: "doc.on.doc") {
+                                        UIPasteboard.general.string = msg
+                                    }
+                                    Button("Copy All", systemImage: "doc.on.doc.fill") {
+                                        UIPasteboard.general.string = failures.joined(separator: "\n")
+                                    }
+                                }
                         }
                     }
                 }

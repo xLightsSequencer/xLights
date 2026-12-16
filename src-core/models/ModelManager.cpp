@@ -1957,6 +1957,7 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
     model->SetStartChannel(startChannel);
 
     model->Setup();
+    model->AddDefaultSubModels();
 
     return model;
 }

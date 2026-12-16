@@ -121,9 +121,9 @@ void VideoWriter::initialize()
     _impl->initialize();
 }
 
-void VideoWriter::exportFrames(int videoFrameCount)
+bool VideoWriter::exportFrames(int videoFrameCount)
 {
-    _impl->exportFrames(videoFrameCount);
+    return _impl->exportFrames(videoFrameCount);
 }
 
 void VideoWriter::completeExport()

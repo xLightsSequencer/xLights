@@ -26,6 +26,8 @@
 #include <spdlog/fmt/fmt.h>
 
 #include "../ModelScreenLocation.h"
+#include "../SubModel.h"
+#include "../../utils/NodeUtils.h"
 #include "../../graphics/IModelPreview.h"
 #include "../../graphics/xlGraphicsContext.h"
 #include "../../graphics/xlGraphicsAccumulators.h"
@@ -619,8 +621,64 @@ std::vector<std::string> DmxLightBar::GenerateNodeNames() const {
     return names;
 }
 
+// The cell jobs that get a default submodel.
+static constexpr DmxLightBar::Role kSubModelRoles[] = { DmxLightBar::Role::White, DmxLightBar::Role::Amber, DmxLightBar::Role::UV,
+                                                        DmxLightBar::Role::CellStrobe };
+
+std::vector<Model::DefaultSubModel> DmxLightBar::GetDefaultSubModels() const {
+    std::vector<DefaultSubModel> res;
+    const bool hasColor = _cellChannels.find_first_of("RGB") != std::string::npos;
+    for (Role role : kSubModelRoles) {
+        const int letter = CellLetter(role);
+        if (letter < 0 || (role == Role::White && !hasColor)) {
+            continue;
+        }
+        std::vector<std::vector<int>> rows(_rows, std::vector<int>(_columns, 0));
+        for (int cell = 0; cell < GetNumCells(); ++cell) {
+            int col = 0;
+            int row = 0;
+            GetCellPosition(cell, col, row);
+            rows[row][col] = GetCellChannel(cell, letter) + 1;
+        }
+        DefaultSubModel d{ RoleName(role), {} };
+        for (const auto& r : rows) {
+            std::string line;
+            for (int n : r) {
+                line += (line.empty() ? "" : ",") + std::to_string(n);
+            }
+            d.lines.push_back(NodeUtils::CompressNodes(line));
+        }
+        res.push_back(std::move(d));
+    }
+    return res;
+}
+
+std::vector<DmxChannelNode::Kind> DmxLightBar::GetSubModelChannelKinds() const {
+    using Kind = DmxChannelNode::Kind;
+    std::vector<Kind> kinds;
+    for (const auto& ci : GetChannelInfo()) {
+        kinds.push_back(ci.role == Role::Red ? Kind::Red : ci.role == Role::Green ? Kind::Green : ci.role == Role::Blue ? Kind::Blue : Kind::Level);
+    }
+    return kinds;
+}
+
 std::list<std::string> DmxLightBar::CheckModelSettings() {
     std::list<std::string> res;
+    // A default submodel left behind by a change to the cells drives whatever channels are there now.
+    const auto info = GetChannelInfo();
+    for (Role role : kSubModelRoles) {
+        const auto* sm = dynamic_cast<const SubModel*>(GetSubModel(RoleName(role)));
+        if (sm == nullptr) {
+            continue;
+        }
+        for (const auto& [node, idx] : sm->GetNodeIndexMap()) {
+            if (node >= 0 && node < (int)info.size() && info[node].role != role) {
+                res.push_back(fmt::format("    WARN: Light bar '{}' submodel '{}' holds channel {}, which is not a {} channel. Fix or delete the submodel after changing the cells.",
+                                          GetName(), sm->GetName(), node + 1, RoleName(role)));
+                break;
+            }
+        }
+    }
     if (ComputeChannelCount() > 512) {
         res.push_back(fmt::format("    WARN: Light bar '{}' uses {} channels, more than one DMX universe. Make sure the controller output it is on can carry them all.", GetName(), ComputeChannelCount()));
     }

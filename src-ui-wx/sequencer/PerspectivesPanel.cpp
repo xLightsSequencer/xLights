@@ -166,10 +166,8 @@ void PerspectivesPanel::OnButtonDeletePerspectiveClick(wxCommandEvent& event)
         xLightsFrame::Perspective* p = (xLightsFrame::Perspective*)(ListBoxPerspectives->GetClientData(selection_index));
         if (p != nullptr)
         {
-            // Remove from the vector
-            auto& pv = _frame->_perspectives;
-            pv.erase(std::remove_if(pv.begin(), pv.end(),
-                [&](const xLightsFrame::Perspective& ep) { return &ep == p; }), pv.end());
+            _frame->_perspectives.remove_if([&](const xLightsFrame::Perspective& ep) { return &ep == p; });
+            _frame->RepointCurrentPerspective();
             ListBoxPerspectives->Delete(selection_index);
         }
         wxCommandEvent eventPerspectives(EVT_PERSPECTIVES_CHANGED);

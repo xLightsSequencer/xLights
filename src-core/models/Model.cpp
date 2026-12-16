@@ -1196,9 +1196,58 @@ void Model::Setup()
     if (swElapsed > 10) {
         spdlog::debug("{} model {} took {}ms to initialise.", DisplayAsTypeToString(DisplayAs).c_str(), (const char*)name.c_str(), swElapsed);
     }
+    PrepareSubModels();
     for (auto &sm : subModels) {
         sm->Setup();
     }
+}
+
+NodeBaseClass* Model::CreateSubModelNode(size_t idx) const
+{
+    return Nodes[idx]->clone();
+}
+
+static SubModel* NewDefaultSubModel(Model* model, const Model::DefaultSubModel& d)
+{
+    auto* sm = new SubModel(model, d.name, false, true, "Default");
+    model->AddSubmodel(sm);
+    for (const auto& line : d.lines) {
+        sm->AddDefaultBuffer(line);
+    }
+    sm->CheckDuplicates();
+    return sm;
+}
+
+int Model::AddDefaultSubModels()
+{
+    int added = 0;
+    for (const auto& d : GetDefaultSubModels()) {
+        if (GetSubModel(d.name) == nullptr) {
+            NewDefaultSubModel(this, d);
+            ++added;
+        }
+    }
+    return added;
+}
+
+void Model::PrepareSubModels()
+{
+    std::vector<DefaultSubModel> now = GetDefaultSubModels();
+    if (_defaultSubModelsKnown && now != _defaultSubModels) {
+        for (const auto& d : now) {
+            auto was = std::find_if(_defaultSubModels.begin(), _defaultSubModels.end(), [&d](const DefaultSubModel& o) { return o.name == d.name; });
+            auto* sm = dynamic_cast<SubModel*>(GetSubModel(d.name));
+            if (was == _defaultSubModels.end()) {
+                if (sm == nullptr) {
+                    NewDefaultSubModel(this, d);
+                }
+            } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(was->lines)) {
+                sm->SetRangeLines(d.lines);
+            }
+        }
+    }
+    _defaultSubModels = std::move(now);
+    _defaultSubModelsKnown = true;
 }
 
 std::string Model::GetControllerConnectionString() const
