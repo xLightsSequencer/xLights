@@ -43,9 +43,12 @@
 #include <wx/wfstream.h>
 #include <wx/zipstrm.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
 #include <chrono>
 #include <thread>
 #include <string>
@@ -4082,16 +4085,37 @@ void xLightsFrame::OnMenuItem_File_Export_VideoSelected(wxCommandEvent& event)
     ExportVideoPreview(pExportDlg.GetPath(), optionsDlg.GetExportWidth(), optionsDlg.GetExportHeight());
 }
 
-bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, int desiredHeight)
+bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, int desiredHeight, int startFrame, int frameCount, std::string* error)
 {
-    int frameCount = _seqData.NumFrames();
-
-    if (CurrentSeqXmlFile == nullptr || frameCount == 0) {
+    // With `error` (automation) a failure is reported there; nobody may be
+    // around to close a message box, and the request waits until it closes.
+    auto fail = [this, error](const std::string& msg) {
+        spdlog::error("Exporting house preview video failed: {}", msg);
+        if (error != nullptr) {
+            *error = msg;
+        } else {
+            DisplayError("Exporting house preview video failed.  " + msg, this);
+        }
         return false;
+    };
+    if (error != nullptr) {
+        error->clear();
+    }
+    const int numFrames = (int)_seqData.NumFrames();
+    if (CurrentSeqXmlFile == nullptr || numFrames == 0) {
+        return fail("The sequence has no frames to export.");
+    }
+    if (startFrame < 0 || startFrame >= numFrames) {
+        return fail("The first frame to export is outside the sequence.");
+    }
+    if (frameCount <= 0 || frameCount > numFrames - startFrame) {
+        frameCount = numFrames - startFrame;
     }
 
     // Ensure all pending work is done before we do anything
     DoAllWork();
+    // The progress dialog runs the event loop, where automation requests are served.
+    SequenceBusyScope busy(this, "Export House Preview Video");
 
     wxAuiPaneInfo& pi = m_mgr->GetPane("HousePreview");
     bool visible = pi.IsShown();
@@ -4102,7 +4126,11 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
 
     ModelPreview* housePreview = _housePreviewPanel->GetModelPreview();
     if (housePreview == nullptr) {
-        return false;
+        if (!visible) {
+            m_mgr->GetPane("HousePreview").Hide();
+            m_mgr->Update();
+        }
+        return fail("The House Preview is not available.");
     }
 
     int playStatus = GetPlayStatus();
@@ -4154,26 +4182,37 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         audioSampleRate = audioMgr->GetRate();
         audioChannelCount = audioMgr->GetChannels();
     }
-    int audioFrameIndex = 0;
+    // Audio starts at the same moment as the first exported frame.
+    int audioFrameIndex = (int)((long long)startFrame * _seqData.FrameTime() * audioSampleRate / 1000);
     bool exportStatus = false;
+    bool canceled = false;
     std::string emsg;
     try {
-        VideoExporter videoExporter(this, width, height, contentScaleFactor, _seqData.FrameTime(), _seqData.NumFrames(),
+        VideoExporter videoExporter(this, width, height, contentScaleFactor, _seqData.FrameTime(), frameCount,
                                     audioChannelCount, audioSampleRate, path, _videoExportCodec, _videoExportBitrate);
 
         auto audioLambda = [audioMgr, &audioFrameIndex](float* leftCh, float* rightCh, int frameSize) {
             int trackSize = audioMgr->GetTrackSize();
-            int clampedSize = std::min(frameSize, trackSize - audioFrameIndex);
+            int clampedSize = std::clamp(trackSize - audioFrameIndex, 0, frameSize);
             if (clampedSize > 0) {
                 const float* leftptr = audioMgr->GetRawLeftDataPtr(audioFrameIndex);
                 const float* rightptr = audioMgr->GetRawRightDataPtr(audioFrameIndex);
+                if (rightptr == nullptr) {
+                    rightptr = leftptr; // mono
+                }
 
                 if (leftptr != nullptr) {
                     std::memcpy(leftCh, leftptr, clampedSize * sizeof(float));
                     std::memcpy(rightCh, rightptr, clampedSize * sizeof(float));
-                    audioFrameIndex += frameSize;
+                } else {
+                    clampedSize = 0;
                 }
             }
+            // Past the end of the audio (or before it loads) the encoder's
+            // buffers would otherwise keep the last samples.
+            std::fill(leftCh + clampedSize, leftCh + frameSize, 0.0f);
+            std::fill(rightCh + clampedSize, rightCh + frameSize, 0.0f);
+            audioFrameIndex += frameSize;
             return true;
         };
 
@@ -4181,16 +4220,17 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
             videoExporter.setGetAudioCallback(audioLambda);
         }
         auto videoLambda = [=, this](VideoWriterFrame& frame, unsigned frameIndex) {
-            const SequenceData::FrameData& frameData(this->_seqData[frameIndex]);
+            const unsigned seqFrame = (unsigned)startFrame + frameIndex;
+            const SequenceData::FrameData& frameData(this->_seqData[seqFrame]);
             const uint8_t* data = frameData[0];
             housePreview->captureNextFrame(width * contentScaleFactor, height * contentScaleFactor);
-            housePreview->Render(frameIndex * this->_seqData.FrameTime(), data, false);
+            housePreview->Render(seqFrame * this->_seqData.FrameTime(), data, false);
             return housePreview->getFrameForExport(frame);
         };
         videoExporter.setGetVideoCallback(videoLambda);
 
-        exportStatus = videoExporter.Export(_appProgress.get());
-    } catch (const std::runtime_error& re) {
+        exportStatus = videoExporter.Export(_appProgress.get(), emsg, canceled);
+    } catch (const std::exception& re) {
         emsg = (const char*)re.what();
         spdlog::error("Error exporting video : {}", (const char*)re.what());
         exportStatus = false;
@@ -4214,8 +4254,21 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         spdlog::debug("Finished writing house-preview video.");
         float elapsedTime = sw.Time() / 1000.0; // msec => sec
         SetStatusText(wxString::Format("'%s' exported in %4.3f sec.", path.c_str(), elapsedTime));
+    } else if (canceled) {
+        // The partial file would not play. The writer was given this narrow
+        // string, which FFmpeg reads as UTF-8.
+        try {
+            const std::string narrow = path.ToStdString();
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::path(std::u8string(narrow.begin(), narrow.end())), ec);
+        } catch (const std::exception&) {
+        }
+        SetStatusText("House preview video export canceled.");
+        if (error != nullptr) {
+            *error = emsg;
+        }
     } else {
-        DisplayError("Exporting house preview video failed.  " + emsg, this);
+        return fail(emsg.empty() ? std::string("See the log for details.") : emsg);
     }
     return exportStatus;
 }

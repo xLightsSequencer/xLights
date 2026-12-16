@@ -38,7 +38,8 @@ public:
     void setGetVideoCallback(GetVideoFrameCb fn);
     void setGetAudioCallback(GetAudioFrameCb fn);
 
-    bool Export(wxAppProgressIndicator* appIndicator);
+    // False when the export failed or was canceled; `error` then says which.
+    bool Export(wxAppProgressIndicator* appIndicator, std::string& error, bool& canceled);
 
 private:
     wxWindow* const _parent;

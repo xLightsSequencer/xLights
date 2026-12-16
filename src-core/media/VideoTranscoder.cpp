@@ -225,11 +225,29 @@ std::string VideoTranscoder::Transcode(const std::string& inputPath,
         params.videoCodec = "H.265";
     }
 
+    // The writer encodes exactly this many frames, so it must not fall short:
+    // without a count in the header (Matroska, WebM, raw streams) count the
+    // stream's packets, since an estimate from the duration rounds. A second
+    // demuxer does the counting, so the one decoding needs no rewind.
     long long totalFrames = 0;
     if (inStream->nb_frames > 0) {
         totalFrames = inStream->nb_frames;
-    } else if (c.inCtx->duration > 0 && srcFrameRate.num > 0) {
-        totalFrames = static_cast<long long>(static_cast<double>(c.inCtx->duration) / AV_TIME_BASE * av_q2d(srcFrameRate));
+    } else {
+        AVFormatContext* countCtx = nullptr;
+        AVPacket* countPkt = av_packet_alloc();
+        if (countPkt != nullptr && avformat_open_input(&countCtx, inputPath.c_str(), nullptr, nullptr) >= 0) {
+            while (av_read_frame(countCtx, countPkt) >= 0) {
+                if (countPkt->stream_index == videoStreamIdx) {
+                    ++totalFrames;
+                }
+                av_packet_unref(countPkt);
+            }
+            avformat_close_input(&countCtx);
+        }
+        av_packet_free(&countPkt);
+        if (totalFrames <= 0 && c.inCtx->duration > 0 && srcFrameRate.num > 0) {
+            totalFrames = static_cast<long long>(std::ceil(static_cast<double>(c.inCtx->duration) / AV_TIME_BASE * av_q2d(srcFrameRate)));
+        }
     }
     if (totalFrames <= 0) {
         totalFrames = 1;  // unknown: the writer holds the last decoded frame rather than truncating

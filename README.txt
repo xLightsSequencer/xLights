@@ -12,6 +12,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
     -bug (derwin12)              A new Faces effect picked "Default" instead of the model's first face definition
+    -enh (ryanbuzzanca)          Automation exportVideoPreview takes an optional start and end (ms) to export only
+                                 part of the sequence
+    -bug (ryanbuzzanca)          A failed exportVideoPreview automation request showed a message box and waited for
+                                 someone to close it; it now returns the error. A canceled house preview video
+                                 export no longer reports success
+    -bug (ryanbuzzanca)          Videos written with FFmpeg (house preview, model video, automation exportClip, media
+                                 conversion; all of them on Windows and Linux) had an extra frame at the end, and clips
+                                 shorter than about 35 frames were padded to that length
     -bug (dkulp)                 Automation replies holding a quote or backslash (a file or sequence name, for
                                  example) were not valid JSON
     -bug (dkulp)                 Automation closeSequence with force=true that could not close the sequence left

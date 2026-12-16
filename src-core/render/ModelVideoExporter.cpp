@@ -201,8 +201,7 @@ bool WriteModelVideo(const std::string& filename, SequenceData* dataBuf,
         }
 
         writer.setGetVideoCallback([&](VideoWriterFrame& vf, unsigned frameIndex) {
-            // Clamp tail over-reads: the FFmpeg encoder may pull a few frames
-            // past the requested count while flushing its pipeline.
+            // The writer asks only for indexes below the count; the clamp is a backstop.
             unsigned dataIdx = startFrame + frameIndex;
             if (dataIdx > lastFrame) {
                 dataIdx = lastFrame;

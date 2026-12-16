@@ -1639,6 +1639,8 @@
 		<Unit filename="../src-core/render/SeqAutomationQuery.cpp" />
 		<Unit filename="../src-core/render/AutomationCaller.cpp" />
 		<Unit filename="../src-core/render/AutomationCaller.h" />
+		<Unit filename="../src-core/render/ExportTimeRange.cpp" />
+		<Unit filename="../src-core/render/ExportTimeRange.h" />
 		<Unit filename="../src-core/render/AutomationHttp.cpp" />
 		<Unit filename="../src-core/render/AutomationHttp.h" />
 		<Unit filename="../src-core/render/AutomationService.cpp" />

@@ -360,10 +360,19 @@ Response
     {"res":200, "output": "xLightsProblem.zip"}
 
 Export Video Preview
-    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height"}
-    "width"/"height" are optional; when omitted, the export uses the House Preview pane's current on-screen size.
+    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height", "start":"Optional Start (ms)", "end":"Optional End (ms)"}
+    "width"/"height" are optional, but give both or neither (16-7680 and 16-4320 pixels, as in the export dialog);
+    when omitted, the export uses the House Preview pane's current on-screen size.
+    "start"/"end" are optional times in milliseconds; when omitted, the export starts at the start of the sequence
+    and runs to its end. A fraction of a millisecond rounds the start down and the end up. A range reaching past
+    either end of the sequence is clamped to it (the end of the sequence is the end of its last whole frame). An end
+    at or before the start (compared before rounding), a range entirely outside the sequence, or a value that isn't a
+    number is refused with res 400.
 Response
-    {"res":200, "output": "Filename.mp4"}
+    {"res":200, "msg":"Export Video Preview.", "output":"Filename.mp4", "start":2000, "end":5000, "frames":60}
+    "start"/"end" are the times the video covers, rounded out to whole frames.
+    If the export fails (e.g. the file can't be written) or is canceled, res is 503 and "msg" says why; no message box
+    is shown. While an export runs, other automation requests (except getVersion) get res 503 (xLights is busy).
 
 Run Lua Script
     {"cmd":"runScript", "filename":"Lua File Name"}
