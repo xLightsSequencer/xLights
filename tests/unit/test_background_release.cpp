@@ -238,14 +238,16 @@ TEST_CASE("BackgroundRelease TryPostAlone refuses once exit has taken the worker
 
 TEST_CASE("BackgroundRelease exit gives TryPostAlone tasks a short wait", "[background_release]") {
     // Both still running when the tests end. sExitProbe checks the outcome.
+    // No timeout on either gate: the rest of the suite can run for minutes
+    // before exit, and a task whose gate never opens is detached by the exit
+    // wait, so neither can hang the run.
     REQUIRE(BackgroundRelease::TryPostAlone([exitBegun = sExitProbe.exitBegun]() {
-        if (exitBegun->WaitFor(60s)) {
-            std::this_thread::sleep_for(200ms);
-            sExitProbe.slowAloneDone = true;
-        }
+        exitBegun->Wait();
+        std::this_thread::sleep_for(200ms);
+        sExitProbe.slowAloneDone = true;
     }));
     REQUIRE(BackgroundRelease::TryPostAlone([stuck = sExitProbe.stuckAlone, ended = sExitProbe.stuckAloneEnded]() {
-        stuck->WaitFor(60s);
+        stuck->Wait();
         ended->Open();
     }));
 
