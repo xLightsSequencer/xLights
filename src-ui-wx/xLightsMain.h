@@ -1299,6 +1299,7 @@ public:
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
     std::vector<std::string> _batchRenderOpenFailures; // "file: reason" for each sequence the running batch could not open
+    SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
     bool _batchRenderStopRequested = false;

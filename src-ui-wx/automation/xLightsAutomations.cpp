@@ -624,6 +624,8 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
         _renderMode = true;
         _saveLowDefinitionRender = _lowDefinitionRender;
+        // Cleared here too: a batch that ends before it starts doesn't clear it.
+        _batchRenderOpenFailures.clear();
         OpenRenderAndSaveSequences(files, false);
 
         while (_renderMode) {

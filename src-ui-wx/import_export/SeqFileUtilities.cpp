@@ -323,6 +323,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
     if (why != nullptr) {
         why->clear();
     }
+    _openingSequence = nullptr;
     FileUtils::ClearNonExistentFiles();
     _sequenceElements.GetSequenceMedia().ClearRelocations();
 
@@ -474,6 +475,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
 
         // assign global xml file object
         CurrentSeqXmlFile = new SequenceFile(ToStdString(xml_file.GetFullPath()));
+        _openingSequence = CurrentSeqXmlFile;
         WatchSequenceAudio(CurrentSeqXmlFile);
 
         // open the xml file so we can see if it has media
@@ -720,8 +722,10 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             return fail("The sequence was closed while it was opening.");
         }
         // Only the FSEQ data loaded. That is the open that was asked for when it
-        // is an .fseq, but for a sequence it is an empty stand-in for the real one.
-        if (!loaded_xml && selected_file.GetExt().Lower() != "fseq") {
+        // is an .fseq with no sequence beside it; otherwise it is an empty
+        // stand-in that a save would write over the real sequence.
+        const bool xmlBesideFseq = xml_file.GetExt().Lower() != "fseq" && FileExists(xml_file);
+        if (!loaded_xml && (selected_file.GetExt().Lower() != "fseq" || xmlBesideFseq)) {
             return fail("The sequence could not be loaded, only its FSEQ data: " +
                         (CurrentSeqXmlFile->GetLoadError().empty() ? std::string("see the log.") : CurrentSeqXmlFile->GetLoadError()));
         }
@@ -1025,10 +1029,12 @@ void xLightsFrame::RunWhenSequenceNotBusy(std::function<void()> fn)
 
 void xLightsFrame::CloseHalfOpenedSequence()
 {
-    // A loaded sequence (or the one a refused close kept open) is left alone.
-    if (CurrentSeqXmlFile == nullptr || CurrentSeqXmlFile->GetSequenceLoaded()) {
+    // Only the sequence the failed open created, if it didn't load: a refused
+    // close keeps the previous one open, and that one may be FSEQ-only too.
+    if (CurrentSeqXmlFile == nullptr || CurrentSeqXmlFile != _openingSequence || CurrentSeqXmlFile->GetSequenceLoaded()) {
         return;
     }
+    _openingSequence = nullptr;
     spdlog::info("Closing '{}', which did not load.", CurrentSeqXmlFile->GetFullPath());
     mSavedChangeCount = _sequenceElements.GetChangeCount();
     mLastAutosaveCount = mSavedChangeCount;

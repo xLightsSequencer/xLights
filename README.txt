@@ -285,13 +285,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  single colour string or with more than one light per node
     -bug (dkulp)                 A Shader effect that fails while rendering (out of memory, for example) crashed
                                  xLights; it now logs the failure and renders that frame red
-    -bug (ryanbuzzanca)          Automation openSequence on a sequence that could not be opened (unreadable XML,
-                                 a refused close) could crash xLights or report the wrong sequence as opened; it
-                                 now returns an error with the reason. closeSequence, newSequence, checkSequence
-                                 and batchRender also report when they could not open, create or close a sequence,
-                                 and checkSequence no longer waits on a message box when it can't write its results
-    -bug (ryanbuzzanca)          Batch Render of a sequence whose XML could not be read showed "Unable to create
-                                 file" errors over and over and then crashed; it now skips it as could not be opened
+    -bug (ryanbuzzanca)          Automation: opening, creating, closing or checking a sequence that fails now returns
+                                 the reason instead of crashing, waiting on a message box or naming the wrong sequence
+    -bug (ryanbuzzanca)          Batch Render of a sequence with unreadable XML showed "Unable to create file" over and
+                                 over and then crashed; it now skips that sequence
 
 2026.22  December 8, 2026
 
