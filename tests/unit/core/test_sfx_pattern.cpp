@@ -522,3 +522,60 @@ TEST_CASE("SFX aim motions swing the heads that can be aimed", "[sfx][aim]") {
     CHECK(sfx::AimFromName("Scissor") == Aim::Scissor);
     CHECK(sfx::AimFromName("nope") == Aim::Fixed);
 }
+
+TEST_CASE("SFX Leapfrog hands a burst from each position to the next", "[sfx][pattern][leapfrog]") {
+    sfx::Params p;
+    p.pattern = sfx::Pattern::Leapfrog;
+    p.durationMs = 4000;
+    p.cycles = 1.0f;
+    p.shotMs = 200;
+    p.stepMs = 500;
+    auto on = [&](int pos, double t) { return sfx::LevelAt(p, pos, 4, t) > 0.0f; };
+    for (int k = 0; k < 4; ++k) {
+        INFO("position " << k);
+        CHECK(on(k, k * 500));
+        CHECK(on(k, k * 500 + 199));
+        CHECK_FALSE(on(k, k * 500 + 200));
+        CHECK_FALSE(on(k, k * 500 - 1));
+    }
+    CHECK_FALSE(on(0, 2500));
+
+    // Four leaps, a second apart: the first is two positions on as the
+    // second sets off.
+    p.cycles = 4.0f;
+    CHECK(on(0, 1050));
+    CHECK(on(2, 1050));
+    CHECK_FALSE(on(1, 1050));
+
+    // Back the other way, and out and back.
+    p.cycles = 1.0f;
+    p.direction = sfx::Direction::Reverse;
+    p.startAt = 3;
+    CHECK(on(3, 0));
+    CHECK(on(2, 500));
+    CHECK(on(0, 1500));
+    p.direction = sfx::Direction::Bounce;
+    p.startAt = 0;
+    CHECK(on(3, 1500));
+    CHECK(on(2, 2000));
+    CHECK(on(1, 2500));
+    CHECK_FALSE(on(0, 3000));
+    p.direction = sfx::Direction::Forward;
+
+    // A leap sets off on each mark.
+    p.marks = { 300, 2000 };
+    CHECK_FALSE(on(0, 0));
+    CHECK(on(0, 300));
+    CHECK(on(1, 800));
+    CHECK(on(0, 2000));
+    CHECK(on(3, 1800));
+    p.marks.clear();
+
+    // With no time in the air, each burst follows the last.
+    p.stepMs = 0;
+    CHECK(on(1, 200));
+    CHECK(on(3, 600));
+    CHECK_FALSE(on(1, 500));
+
+    CHECK(sfx::PatternFromName("Leapfrog") == sfx::Pattern::Leapfrog);
+}

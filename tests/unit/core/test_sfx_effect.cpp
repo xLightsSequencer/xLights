@@ -9,6 +9,7 @@
 #include "render/Element.h"
 #include "render/SequenceElements.h"
 
+#include <cmath>
 #include <string>
 
 using namespace renderhelp;
@@ -504,6 +505,44 @@ TEST_CASE("Check Sequence says what the machines' limits took out of an SFX effe
         none += line;
     }
     CHECK(none.find("no special-effect heads") != std::string::npos);
+}
+
+TEST_CASE("SFX Leapfrog steps by the time the water is in the air", "[sfx][effect][leapfrog]") {
+    auto firstOn = [](const Rendered& r, int ch, int frames) {
+        for (int f = 0; f < frames; ++f) {
+            if (r.at(f, ch) > 1) {
+                return f;
+            }
+        }
+        return -1;
+    };
+    ShowSpec s = Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Leapfrog,E_SLIDER_SFX_ShotMs=100,E_CHOICE_SFX_Lights=Off");
+    s.effects[0].endMs = 8000;
+    s.durationMs = 8000;
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const int flight = show.ctx->AllModels.GetModel("F")->GetSfxHeadInfo(0).flightMs;
+    REQUIRE(flight > 300);
+    REQUIRE(flight < 2500);
+    for (int k = 0; k < 4; ++k) {
+        INFO("nozzle " << k);
+        CHECK(firstOn(show.result, k * kStride, 160) == (k * flight + 49) / 50);
+    }
+
+    // A quarter of the height is half the time in the air.
+    s.effects[0].settings += ",E_SLIDER_SFX_MaxLevel=25";
+    Rendered low = Render(s);
+    REQUIRE(low.rendered);
+    const int half = (int)std::lround(flight * 0.5);
+    CHECK(firstOn(low, 3 * kStride, 160) == (3 * half + 49) / 50);
+
+    // Heads whose output does not fly follow one another.
+    Rendered fire = Render(Sfx(Flame(), "L", "E_CHOICE_SFX_Pattern=Leapfrog,E_SLIDER_SFX_ShotMs=200,E_CHECKBOX_SFX_HitOnTime=0"));
+    REQUIRE(fire.rendered);
+    CHECK(fire.at(0, 0) == 255);
+    CHECK(fire.at(3, 2) == 0);
+    CHECK(fire.at(4, 2) == 255);
+    CHECK(fire.at(4, 0) == 0);
 }
 
 TEST_CASE("SFX aims the heads that have pan and tilt channels", "[sfx][effect][aim]") {

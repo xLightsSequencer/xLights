@@ -44,6 +44,9 @@ struct SfxHeadInfo {
     int leadMs = 0;
     // The head's full output, m.
     float maxHeightM = 0.0f;
+    // How long water leaving at full output is in the air, ms; 0 for a head
+    // whose output does not fly.
+    int flightMs = 0;
     // Limits on the output's runs (any level above 0), and on the valve's.
     SfxRunLimits output;
     SfxRunLimits valve;

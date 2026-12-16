@@ -581,6 +581,9 @@ SfxHeadInfo DmxEmitter::GetSfxHeadInfo(int head) const {
     info.hasTilt = GetRoleChannel(head, ChannelRole::Tilt) >= 0;
     info.leadMs = std::max(0, GetIgnitionDelayMs()) + std::max(0, _responseMs);
     info.maxHeightM = GetHeadMaxHeight(head);
+    if (info.variable && !info.fire) {
+        info.flightMs = (int)std::lround(FlightTimeFor(LaunchSpeedFor(info.maxHeightM) * GetAimDirection(head, 0.5f, 0.5f).y) * 1000.0f);
+    }
     const EmitterPhysics::Vec3 at = GetHeadPositionMetres(head);
     // Close enough for ordering heads across models; the layout's units are
     // not metres.

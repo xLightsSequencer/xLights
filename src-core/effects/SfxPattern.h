@@ -21,7 +21,7 @@
 // Nothing here knows about models or channels.
 namespace sfx {
 
-enum class Pattern { Steady = 0, Wave, Chase, Shot, Bloom, Dance, Finale, Shape };
+enum class Pattern { Steady = 0, Wave, Chase, Shot, Bloom, Dance, Finale, Shape, Leapfrog };
 enum class Direction { Forward = 0, Reverse, Bounce, FromCenter, FromEdges };
 enum class ShotOrder { All = 0, Alternate, InTurn, Random };
 enum class Nozzles { All = 0, Odd, Even, EveryNth, Range };
@@ -49,6 +49,9 @@ struct Params {
     ShotOrder shotOrder = ShotOrder::All;
     // How long a shot lasts.
     int shotMs = 300;
+    // Leapfrog: from one position's burst to the next one's, the time the
+    // water is in the air; 0: a burst's length.
+    int stepMs = 0;
     // Shot and Chase step on these (ms from the effect's start, ascending)
     // when there are any.
     std::vector<int> marks;

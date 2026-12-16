@@ -284,6 +284,19 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
         cache->blocked += plan.blocked && plan.pos >= 0 ? 1 : 0;
         cache->heads.push_back(std::move(plan));
     }
+    if (p.pattern == sfx::Pattern::Leapfrog) {
+        // A burst lands as the next head's sets off: the heads' time in the
+        // air, which goes with the square root of the height.
+        int64_t flight = 0;
+        int flying = 0;
+        for (const auto& h : cache->heads) {
+            if (h.pos >= 0 && h.info.flightMs > 0) {
+                flight += h.info.flightMs;
+                ++flying;
+            }
+        }
+        p.stepMs = flying > 0 ? std::max(frameMs, (int)std::lround((double)flight / flying * std::sqrt(std::max(0.0f, cache->maxLevel.front())))) : 0;
+    }
     for (auto& h : cache->heads) {
         if (h.pos < 0) {
             continue;

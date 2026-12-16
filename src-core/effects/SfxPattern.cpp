@@ -211,6 +211,42 @@ double ShotLevel(const Params& p, int rank, int ranks, double tMs) {
     return 0.0;
 }
 
+// Leaps set off on the marks, or `cycles` of them spread over the effect.
+// In a leap each rank fires a burst a step after the one before, so several
+// leaps can be on their way at once.
+double LeapLevel(const Params& p, int rank, int ranks, double tMs) {
+    const double len = std::max(1, p.shotMs);
+    const double step = p.stepMs > 0 ? p.stepMs : len;
+    const int steps = StepsPerLap(p, ranks);
+    const double whole = (steps - 1) * step + len;
+    auto in = [&](double launch) {
+        for (int j = 0; j < steps; ++j) {
+            const double at = launch + j * step;
+            if (tMs >= at && tMs < at + len && RankOfStep(p, j, ranks) == rank) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!p.marks.empty()) {
+        auto it = std::upper_bound(p.marks.begin(), p.marks.end(), (int)std::floor(tMs));
+        for (int64_t g = (int64_t)(it - p.marks.begin()) - 1; g >= 0 && p.marks[g] + whole > tMs; --g) {
+            if (in(p.marks[g])) {
+                return 1.0;
+            }
+        }
+        return 0.0;
+    }
+    const int leaps = std::max(1, (int)std::lround(p.cycles));
+    const double gap = (double)p.durationMs / leaps;
+    for (int64_t g = std::min<int64_t>(leaps - 1, (int64_t)std::floor(tMs / gap)); g >= 0 && g * gap + whole > tMs; --g) {
+        if (in(g * gap)) {
+            return 1.0;
+        }
+    }
+    return 0.0;
+}
+
 } // namespace
 
 float Hash01(uint32_t a, uint32_t b, uint32_t c) {
@@ -224,8 +260,8 @@ float Hash01(uint32_t a, uint32_t b, uint32_t c) {
 }
 
 Pattern PatternFromName(const std::string& s) {
-    static const char* const names[] = { "Steady", "Wave", "Chase", "Shot", "Bloom", "Dance", "Finale", "Shape" };
-    for (int i = 0; i < 8; ++i) {
+    static const char* const names[] = { "Steady", "Wave", "Chase", "Shot", "Bloom", "Dance", "Finale", "Shape", "Leapfrog" };
+    for (int i = 0; i < 9; ++i) {
         if (s == names[i]) {
             return (Pattern)i;
         }
@@ -339,6 +375,9 @@ float LevelAt(const Params& p, int pos, int count, double tMs) {
     }
     case Pattern::Shot:
         v = ShotLevel(p, rank, ranks, tMs) > 0.0 ? p.maxLevel : 0.0;
+        break;
+    case Pattern::Leapfrog:
+        v = LeapLevel(p, rank, ranks, tMs) > 0.0 ? p.maxLevel : 0.0;
         break;
     case Pattern::Bloom: {
         const double x = std::min(1.0, Frac(p.cycles <= 0.0f ? 0.0 : laps) / kBloomOpens);
