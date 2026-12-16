@@ -905,3 +905,44 @@ TEST_CASE("Group members written after a comma and a space find the names the im
         CHECK(Members(show.AllModels, "Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", "Spinner/Spoke4", "ArchRight" });
     }
 }
+
+TEST_CASE("A group of the file listing another of its groups finds it under the name it got", "[import][names]") {
+    ShowWithUi show;
+    SECTION("cleaned") {
+        show.Import(R"(<custommodel name="Arch" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+            <modelGroup name="Arch/All" models="EXPORTEDMODEL" layout="minimalGrid" GridSize="400"/>
+            <modelGroup name="Yard" models="Arch/All" layout="minimalGrid" GridSize="400"/>
+        </custommodel>)");
+        CHECK(Members(show.AllModels, "ArchAll") == std::vector<std::string>{ "Arch" });
+        CHECK(Members(show.AllModels, "Yard") == std::vector<std::string>{ "ArchAll" });
+    }
+    SECTION("numbered past a show model of the same name") {
+        show.Existing(R"(<model name="Arches" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>)");
+        show.Import(R"(<custommodel name="NewArch" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+            <modelGroup name="Yard" models="Arches" layout="minimalGrid" GridSize="400"/>
+            <modelGroup name="Arches" models="EXPORTEDMODEL" layout="minimalGrid" GridSize="400"/>
+        </custommodel>)");
+        CHECK(Members(show.AllModels, "Arches_1") == std::vector<std::string>{ "NewArch" });
+        CHECK(Members(show.AllModels, "Yard") == std::vector<std::string>{ "Arches_1" });
+    }
+}
+
+TEST_CASE("References find a model whose name in the file has spaces around it", "[import][names]") {
+    const char* file = R"(<models>
+        <model name="Arch " DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+        <model name="Partner" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel=">Arch:1" MotionParent="Arch"/>
+    </models>)";
+    ShowWithUi show;
+    show.Existing(R"(<model name="Arch" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>)");
+    std::vector<Model*> read;
+    SECTION("read all at once (desktop)") {
+        read = show.ImportAll(file);
+    }
+    SECTION("added as read (iPad)") {
+        read = show.ImportAllAsIPad(file);
+    }
+    REQUIRE(read.size() == 2);
+    REQUIRE(read[0]->GetName() != "Arch");
+    CHECK(read[1]->GetModelStartChannel() == ">" + read[0]->GetName() + ":1");
+    CHECK(read[1]->GetMotionParent() == read[0]->GetName());
+}

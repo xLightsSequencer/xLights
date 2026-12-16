@@ -837,6 +837,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
             ask = false;
         }
         if (merge || alias) { // merge
+            NoteImportedGroupName(fileGroupName, mgname);
             Model* mg = GetModel(mgname);
             if (mg->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 ModelGroup* mmg = dynamic_cast<ModelGroup*>(mg);
@@ -1003,6 +1004,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
             mg->RebuildBuffers();
             AddModel(mg);
             NoteImportedGroup(nn);
+            NoteImportedGroupName(fileGroupName, nn);
         }
     }
 }
@@ -1845,6 +1847,7 @@ void ModelManager::ClearImportRecord()
     _importedModelNames.clear();
     _importedSubModelNames.clear();
     _importedGroups.clear();
+    _importedGroupNames.clear();
     _importedGroupMembers.clear();
 }
 
@@ -1876,8 +1879,11 @@ std::map<std::string, std::string> ModelManager::ImportedNamesByFileName() const
 {
     std::map<std::string, std::string> names;
     for (const auto& given : _importedModelNames) {
-        if (!Trim(given.fileName).empty()) {
-            names.emplace(given.fileName, given.name);
+        // A reference names a model by its trimmed name, as a layout load
+        // trims it.
+        const std::string fileName = Trim(given.fileName);
+        if (!fileName.empty()) {
+            names.emplace(fileName, given.name);
         }
     }
     return names;
@@ -1895,12 +1901,20 @@ bool ModelManager::IsNameGivenByImport(const std::string& name) const
 
 void ModelManager::NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names)
 {
-    _importedSubModelNames.emplace(fileModelName, names);
+    _importedSubModelNames.emplace(Trim(fileModelName), names);
 }
 
 void ModelManager::NoteImportedGroup(const std::string& name)
 {
     _importedGroups.push_back(name);
+}
+
+void ModelManager::NoteImportedGroupName(const std::string& fileGroupName, const std::string& name)
+{
+    const std::string fileName = Trim(fileGroupName);
+    if (!fileName.empty()) {
+        _importedGroupNames.emplace(fileName, name);
+    }
 }
 
 std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<std::string, std::string>& finalNames)
@@ -1912,17 +1926,19 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
     }
     for (const auto& [from, to] : finalNames) {
         imported.insert(to);
-        names[from] = to;
+        names[Trim(from)] = to;
     }
     // A model with no name in the file is named by nothing that refers to it,
     // and an empty reference means "none", not that model.
-    std::erase_if(names, [](const auto& entry) { return Trim(entry.first).empty(); });
+    names.erase("");
     std::map<std::string, std::map<std::string, std::string>> subModelNames = std::move(_importedSubModelNames);
     std::vector<std::string> groups = std::move(_importedGroups);
+    std::map<std::string, std::string> groupNames = std::move(_importedGroupNames);
     std::vector<ImportedGroupMember> groupMembers = std::move(_importedGroupMembers);
     _importedModelNames.clear();
     _importedSubModelNames.clear();
     _importedGroups.clear();
+    _importedGroupNames.clear();
     _importedGroupMembers.clear();
 
     // ">Name:1" / "@Name:1"
@@ -1937,8 +1953,17 @@ std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<st
         }
         return sc.substr(0, 1) + m->second + ref.substr(m->first.size());
     };
-    // "Name" / "Name/Submodel"
-    auto member = [&names, &subModelNames](const std::string& ref) { return ImportedMemberName(names, subModelNames, ref); };
+    // "Name" / "Name/Submodel", or another of the file's groups: a group name
+    // can hold a '/' ("Arch/All"), so it is matched whole before a model's
+    // submodel is looked for.
+    auto member = [&names, &subModelNames, &groupNames](const std::string& ref) {
+        if (!names.contains(ref)) {
+            if (auto g = groupNames.find(ref); g != groupNames.end()) {
+                return g->second;
+            }
+        }
+        return ImportedMemberName(names, subModelNames, ref);
+    };
 
     std::vector<std::string> changed;
     for (const auto& name : imported) {

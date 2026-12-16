@@ -188,9 +188,15 @@ class ModelManager : public ObjectManager
         std::string NameImportedModel(pugi::xml_node node, const std::string& fileName, const std::set<std::string>& namesInFile);
         // A group the import makes doesn't take these either.
         bool IsNameGivenByImport(const std::string& name) const;
-        // Of two models the file gives one name, references find the first.
+        // The names the model the file calls fileModelName gave its submodels
+        // (submodel's name in the file -> name given); of two models the file
+        // gives one name, the first one's are kept.
         void NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names);
+        // A group the import made, for its members to be remapped.
         void NoteImportedGroup(const std::string& name);
+        // The group of the show a <modelGroup> of the file became, made or
+        // merged into, so the file's other groups that list it find it.
+        void NoteImportedGroupName(const std::string& fileGroupName, const std::string& name);
         // Points the imported models' references to each other (start channels,
         // model chain, motion parent, shadow model, members of the groups the
         // import made, members a merge added to a layout's group) at the names
@@ -280,6 +286,8 @@ class ModelManager : public ObjectManager
     std::map<std::string, std::string> ImportedNamesByFileName() const;
     std::map<std::string, std::map<std::string, std::string>> _importedSubModelNames;
     std::vector<std::string> _importedGroups;
+    // group's name in the file (trimmed) -> the show's group it became
+    std::map<std::string, std::string> _importedGroupNames;
     struct ImportedGroupMember {
         std::string group;
         std::string inFile; // as the file names it

@@ -6853,9 +6853,13 @@ void LayoutPanel::FinalizeModel()
             const std::string renamed = xlights->AllModels.ImportedNameChangesMessage();
             xlights->AllModels.ClearImportRecord();
             if (!renamed.empty()) {
-                if (auto* ui = xlights->GetUICallbacks()) {
-                    ui->ShowMessage(renamed, "Names Changed");
-                }
+                // A message box runs a nested event loop; let the import finish
+                // first so the preview never repaints a half-added model.
+                CallAfter([this, renamed]() {
+                    if (auto* ui = xlights->GetUICallbacks()) {
+                        ui->ShowMessage(renamed, "Names Changed");
+                    }
+                });
             }
         }
 
