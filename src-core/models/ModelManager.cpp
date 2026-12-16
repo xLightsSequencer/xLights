@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <set>
 #include <spdlog/fmt/fmt.h>
 #include <thread>
@@ -1010,6 +1011,44 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
     }
 }
 
+// The models a model's start channels refer to with > or @: its model start channel's, then
+// with individual start channels each later string's
+struct StartChannelDeps {
+    char startKind = 0; // '>' or '@' when the model start channel refers to another model
+    std::string startOn;
+    std::vector<std::string> all;
+};
+
+static StartChannelDeps GetStartChannelDeps(const Model* m)
+{
+    StartChannelDeps d;
+    auto refersTo = [](const std::string& sc, char& kind) {
+        std::string t = Trim(sc);
+        kind = t.empty() ? 0 : t[0];
+        if (kind != '>' && kind != '@') {
+            kind = 0;
+            return std::string();
+        }
+        return Trim(t.substr(1, t.find(':') - 1));
+    };
+    char kind = 0;
+    std::string on = refersTo(m->ModelStartChannel, kind);
+    if (kind != 0) {
+        d.startKind = kind;
+        d.startOn = on;
+        d.all.push_back(on);
+    }
+    if (m->HasIndividualStartChannels()) {
+        for (size_t i = 1; i < m->IndivStartChannelCount(); ++i) {
+            on = refersTo(m->GetIndividualStartChannel(i), kind);
+            if (kind != 0 && on != m->GetName()) {
+                d.all.push_back(on);
+            }
+        }
+    }
+    return d;
+}
+
 bool ModelManager::RecalcStartChannels() const
 {
 
@@ -1019,18 +1058,19 @@ bool ModelManager::RecalcStartChannels() const
     bool changed = false;
     std::set<std::string> modelsDone;
     std::set<std::string> modelsOnNoController;
+    std::map<std::string, StartChannelDeps> deps;
 
     for (const auto& it : models) {
         it.second->CouldComputeStartChannel = false;
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+            deps[it.first] = GetStartChannelDeps(it.second);
+        }
     }
 
     // first go through all models whose start channels are not dependent on other models
     for (const auto& it : models) {
         if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-            char first = '0';
-            if (!Trim(it.second->ModelStartChannel).empty())
-                first = Trim(it.second->ModelStartChannel)[0];
-            if (first != '>' && first != '@') {
+            if (deps[it.first].all.empty()) {
                 modelsDone.emplace(it.first);
                 auto oldsc = it.second->GetFirstChannel();
                 it.second->UpdateChannels();
@@ -1044,25 +1084,24 @@ bool ModelManager::RecalcStartChannels() const
         }
     }
 
-    // now go through all undone models that depend on something
+    // now go through all undone models that depend on something, each once every model it refers to is done
     bool workDone = false;
     do {
         workDone = false;
 
         for (const auto& it : models) {
             if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-                char first = '0';
-                if (!Trim(it.second->ModelStartChannel).empty())
-                    first = Trim(it.second->ModelStartChannel)[0];
-                if ((first == '>' || first == '@') && !it.second->CouldComputeStartChannel) {
-                    std::string dependsOn = Trim(Trim(it.second->ModelStartChannel).substr(1, Trim(it.second->ModelStartChannel).find(':') - 1));
-
-                    if (first == '>' && modelsOnNoController.find(dependsOn) != modelsOnNoController.end()) {
+                const StartChannelDeps& d = deps[it.first];
+                if (!d.all.empty() && !it.second->CouldComputeStartChannel) {
+                    if (d.startKind == '>' && modelsOnNoController.find(d.startOn) != modelsOnNoController.end()) {
                         modelsOnNoController.emplace(it.first);
                     }
 
-                    if (modelsDone.find(dependsOn) != modelsDone.end() && modelsOnNoController.find(dependsOn) == modelsOnNoController.end()) {
-                        // the depends on model is done
+                    bool ready = d.startKind == 0 || modelsOnNoController.find(d.startOn) == modelsOnNoController.end();
+                    for (const auto& on : d.all) {
+                        ready &= modelsDone.find(on) != modelsDone.end();
+                    }
+                    if (ready) {
                         modelsDone.emplace(it.first);
                         auto oldsc = it.second->GetFirstChannel();
                         it.second->UpdateChannels();
@@ -1083,10 +1122,7 @@ bool ModelManager::RecalcStartChannels() const
     int countInvalid = 0;
     for (const auto& it : models) {
         if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-            char first = '0';
-            if (!Trim(it.second->ModelStartChannel).empty())
-                first = Trim(it.second->ModelStartChannel)[0];
-            if ((first == '>' || first == '@') && !it.second->CouldComputeStartChannel) {
+            if (!deps[it.first].all.empty() && !it.second->CouldComputeStartChannel) {
                 modelsDone.emplace(it.first);
                 auto oldsc = it.second->GetFirstChannel();
                 it.second->UpdateChannels();

@@ -492,6 +492,21 @@ TEST_CASE("An empty per-string start channel is placed like a missing one", "[mo
     }
 }
 
+TEST_CASE("A string relative to another model waits for that model's channels", "[models][indivstart]") {
+    // The model start channel is absolute, so only String2 and String3 depend on Garage, which is
+    // worked out after Aaa in name order
+    ShowFixture f;
+    Model* m = f.Add(Icicles("Aaa", "Advanced=\"1\" String1=\"1\" String2=\">Garage:1\" String3=\">Garage:31\""));
+    f.Add(R"(<model name="Garage" DisplayAs="Single Line" StartChannel="501" NumStrings="1" NodesPerString="10"/>)");
+    f.mm.RecalcStartChannels();
+    std::vector<uint32_t> want;
+    Run(want, 0, 10);
+    Run(want, 530, 10);
+    Run(want, 560, 10);
+    CHECK(Channels(m) == want);
+    CHECK(m->CouldComputeStartChannel);
+}
+
 TEST_CASE("Custom and MultiPoint nodes below the lowest start node join that string", "[models][indivstart]") {
     ShowFixture f;
     const std::string custom2 = R"(DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="2")";
