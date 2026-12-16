@@ -272,6 +272,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Models, groups and view objects also refuse names with control characters
     -bug (dkulp)                 Windows: a live collaboration session whose host closed just after it was seen
                                  could stay in the list of sessions to join
+    -bug (derwin12)              Opening a sequence could crash after the layout was reloaded from changes saved
+                                 elsewhere; deleting or adding a perspective could make the Perspectives list
+                                 or menu load the wrong one or crash
 
 2026.22  December 8, 2026
 
