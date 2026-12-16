@@ -34,20 +34,25 @@ ViewObject* XmlDeserializingObjectFactory::Deserialize(pugi::xml_node node, View
         throw std::runtime_error("Object has an empty DisplayAs attribute");
     }
 
+    ViewObject* object = nullptr;
     if (type == XmlNodeKeys::GridlinesType) {
-        return DeserializeGridlines(node, objects, importing);
+        object = DeserializeGridlines(node, objects, importing);
     } else if (type == XmlNodeKeys::ImageType) {
-        return DeserializeImage(node, objects, importing);
+        object = DeserializeImage(node, objects, importing);
     } else if (type == XmlNodeKeys::MeshType) {
-        return DeserializeMesh(node, objects, importing);
+        object = DeserializeMesh(node, objects, importing);
     } else if (type == XmlNodeKeys::TerrainType || type == XmlNodeKeys::TerrianType) {
-        return DeserializeTerrain(node, objects, importing);
+        object = DeserializeTerrain(node, objects, importing);
     } else if (type == XmlNodeKeys::RulerType) {
-        return DeserializeRuler(node, objects, importing);
+        object = DeserializeRuler(node, objects, importing);
     } else if (type == XmlNodeKeys::ControllerObjectType) {
-        return DeserializeController(node, objects, importing);
+        object = DeserializeController(node, objects, importing);
+    } else {
+        throw std::runtime_error("Unknown object type: " + type);
     }
-    throw std::runtime_error("Unknown object type: " + type);
+    // View objects postdate preview-fraction positions; only the version 3 rotation applies.
+    FinishLegacyScreenLocationUpgrade(object, node, 0, 0);
+    return object;
 }
 
 void XmlDeserializingObjectFactory::CommonDeserializeSteps(ViewObject* model, pugi::xml_node node, ViewObjectManager& objects, bool importing) {

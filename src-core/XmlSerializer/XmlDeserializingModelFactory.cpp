@@ -230,6 +230,7 @@ void XmlDeserializingModelFactory::MigrateLegacyModelNode(pugi::xml_node node) {
 
 Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     MigrateLegacyModelNode(node);
+    UpgradeLegacyScreenLocationNode(node, modelManager.GetPreviewWidth(), modelManager.GetPreviewHeight());
     std::string type = node.attribute(XmlNodeKeys::DisplayAsAttribute).as_string("DisplayAs Missing");
 
     if (type.empty()) {
@@ -317,6 +318,8 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
     } else {
         throw std::runtime_error("Unknown model type: " + type);
     }
+
+    FinishLegacyScreenLocationUpgrade(model, node, modelManager.GetPreviewWidth(), modelManager.GetPreviewHeight());
 
     // Apply real-world dimensions after Setup() has initialized RenderWi/RenderHt.
     // This must happen here rather than in DeserializeCommonModelChildElements because
