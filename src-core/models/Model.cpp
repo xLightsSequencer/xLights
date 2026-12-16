@@ -756,7 +756,7 @@ std::string Model::ComputeStringStartChannel(int i)
         priorStringStartChannelAsString = ComputeStringStartChannel(i - 1);
     }
     int priorLength = CalcChannelsPerString();
-    if (int priorNodes = StartNodeStringLength(i - 1); priorNodes >= 0) {
+    if (int priorNodes = PlacedStringLength(i - 1); priorNodes >= 0) {
         priorLength = priorNodes * GetNodeChannelCount(StringType);
     }
     return OffsetStartChannel(priorStringStartChannelAsString, priorLength);
@@ -1500,7 +1500,7 @@ void Model::SetStringStartChannels(int NumberOfStrings, int StartChannel, int Ch
         if (_hasIndivChans && i > 0) {
             // A string with no start channel of its own (a missing entry is saved empty), or one that
             // can't be worked out (a deleted model, say), follows the previous string
-            int priorNodes = StartNodeStringLength(i - 1);
+            int priorNodes = PlacedStringLength(i - 1);
             stringStartChan[i] = stringStartChan[i - 1] + (priorNodes >= 0 ? priorNodes * GetNodeChannelCount(StringType) : ChannelsPerString);
             if (i < num_indiv_start_channels && !_indivStartChannels[i].empty()) {
                 bool b = false;

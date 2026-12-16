@@ -177,7 +177,7 @@ std::vector<int> MultiPointModel::GetStringStartNodes() const
     return starts;
 }
 
-int MultiPointModel::StartNodeStringLength(int x) const
+int MultiPointModel::PlacedStringLength(int x) const
 {
     if (_strings <= 1 || SingleNode) {
         return -1;
@@ -187,7 +187,7 @@ int MultiPointModel::StartNodeStringLength(int x) const
 
 int MultiPointModel::NodesPerString(int string) const
 {
-    int nodes = StartNodeStringLength(string);
+    int nodes = PlacedStringLength(string);
     if (nodes < 0) {
         return Model::NodesPerString(string);
     }

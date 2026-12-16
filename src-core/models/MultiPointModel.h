@@ -58,7 +58,7 @@ protected:
     };
 
     void NormalizePointData();
-    [[nodiscard]] virtual int StartNodeStringLength(int x) const override;
+    [[nodiscard]] virtual int PlacedStringLength(int x) const override;
     [[nodiscard]] std::vector<int> GetStringStartNodes() const;
 
     float _height = 1.0f;

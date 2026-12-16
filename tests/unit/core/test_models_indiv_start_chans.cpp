@@ -267,6 +267,15 @@ TEST_CASE("Turning on Indiv Start Chans fills each string after the previous str
         CHECK(Channels(m) == std::vector<uint32_t>{ 6, 3, 0, 12, 9, 15 });
     }
 
+    SECTION("Icicles under Smart Remote Ts: each string after the previous string's own lights") {
+        Model* m = f.Add(R"(<model name="I" DisplayAs="Icicles" StartChannel="1" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4"><ControllerConnection Port="1" Protocol="ws2811" ts="3"/></model>)");
+        REQUIRE(m->GetSmartTs() == 3);
+        auto off = Channels(m);
+        TurnOnIndivStarts(m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "31", "61" });
+        CHECK(Channels(m) == off);
+    }
+
     SECTION("Custom, start nodes") {
         Model* m = f.Add(Custom("C", "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\""));
         auto off = Channels(m);

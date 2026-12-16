@@ -357,8 +357,9 @@ protected:
     int FindNodeAtXY(int bufx, int bufy);
     virtual void InitModel() {}
     virtual int CalcChannelsPerString();
-    // Nodes in string x for models whose strings are cut at start nodes; -1 when every string has the same length
-    [[nodiscard]] virtual int StartNodeStringLength(int x) const { return -1; }
+    // Nodes placed in string x when that isn't NodesPerString() (strings cut at start nodes, Icicles under
+    // Smart Remote Ts); -1 when every string has NodesPerString() nodes
+    [[nodiscard]] virtual int PlacedStringLength(int x) const { return -1; }
     virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString);
     void RecalcStartChannels();
 

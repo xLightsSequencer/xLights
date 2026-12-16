@@ -620,7 +620,7 @@ std::vector<int> CustomModel::GetStringStartNodes(int maxNode) const
     return starts;
 }
 
-int CustomModel::StartNodeStringLength(int x) const
+int CustomModel::PlacedStringLength(int x) const
 {
     if (_strings <= 1) {
         return -1;
@@ -981,7 +981,7 @@ int CustomModel::NodesPerString(int string) const
 
     // Start channels on different controllers say nothing about a string's length, so count its nodes
     if (_hasIndivChans) {
-        return StartNodeStringLength(string);
+        return PlacedStringLength(string);
     }
 
     int32_t lowestStartChannel = 2000000000;

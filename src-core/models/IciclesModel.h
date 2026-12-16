@@ -38,6 +38,8 @@ public:
 
 protected:
     virtual void InitModel() override;
+    // NodesPerString() spans a Smart Remote Ts group, but each icicle string has its own lights
+    [[nodiscard]] virtual int PlacedStringLength(int x) const override { return _numStrings > 1 ? (SingleNode ? 1 : _lightsPerString) : -1; }
 
 private:
     void SetIciclesCoord();

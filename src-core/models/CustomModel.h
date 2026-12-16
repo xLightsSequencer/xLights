@@ -114,7 +114,7 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
     protected:
         virtual void InitModel() override;
         virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
-        [[nodiscard]] virtual int StartNodeStringLength(int x) const override;
+        [[nodiscard]] virtual int PlacedStringLength(int x) const override;
 
     private:
         [[nodiscard]] std::vector<int> GetStringStartNodes() const;
