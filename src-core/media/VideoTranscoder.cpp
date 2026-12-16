@@ -227,25 +227,24 @@ std::string VideoTranscoder::Transcode(const std::string& inputPath,
 
     // The writer encodes exactly this many frames, so it must not fall short:
     // without a count in the header (Matroska, WebM, raw streams) count the
-    // stream's packets and rewind, since an estimate from the duration rounds.
+    // stream's packets, since an estimate from the duration rounds. A second
+    // demuxer does the counting, so the one decoding needs no rewind.
     long long totalFrames = 0;
     if (inStream->nb_frames > 0) {
         totalFrames = inStream->nb_frames;
     } else {
+        AVFormatContext* countCtx = nullptr;
         AVPacket* countPkt = av_packet_alloc();
-        if (countPkt != nullptr) {
-            while (av_read_frame(c.inCtx, countPkt) >= 0) {
+        if (countPkt != nullptr && avformat_open_input(&countCtx, inputPath.c_str(), nullptr, nullptr) >= 0) {
+            while (av_read_frame(countCtx, countPkt) >= 0) {
                 if (countPkt->stream_index == videoStreamIdx) {
                     ++totalFrames;
                 }
                 av_packet_unref(countPkt);
             }
-            av_packet_free(&countPkt);
+            avformat_close_input(&countCtx);
         }
-        const int64_t start = c.inCtx->start_time != AV_NOPTS_VALUE ? c.inCtx->start_time : 0;
-        if (avformat_seek_file(c.inCtx, -1, INT64_MIN, start, start, AVSEEK_FLAG_BACKWARD) < 0) {
-            return "Could not rewind the input after counting its frames";
-        }
+        av_packet_free(&countPkt);
         if (totalFrames <= 0 && c.inCtx->duration > 0 && srcFrameRate.num > 0) {
             totalFrames = static_cast<long long>(std::ceil(static_cast<double>(c.inCtx->duration) / AV_TIME_BASE * av_q2d(srcFrameRate)));
         }

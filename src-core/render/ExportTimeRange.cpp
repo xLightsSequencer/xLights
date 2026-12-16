@@ -47,10 +47,18 @@ std::optional<ReadTime> ReadMS(const std::string& raw, const char* name, bool ro
     long long frac = 0;
     if (i < s.size() && s[i] == '.') {
         long long scale = 100000000;
+        bool beyond = false; // a nonzero digit finer than 1e-9 ms
         for (++i; i < s.size() && std::isdigit((unsigned char)s[i]); ++i, ++digits) {
             fraction = fraction || s[i] != '0';
-            frac += (s[i] - '0') * scale;
-            scale /= 10;
+            if (scale > 0) {
+                frac += (s[i] - '0') * scale;
+                scale /= 10;
+            } else {
+                beyond = beyond || s[i] != '0';
+            }
+        }
+        if (beyond) {
+            ++frac; // keeps it ordered after the same value cut off at 1e-9 ms
         }
     }
     if (digits == 0 || i != s.size()) {

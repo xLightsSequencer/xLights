@@ -107,6 +107,9 @@ TEST_CASE("Export range: refused ranges", "[export][range]") {
     CHECK_FALSE(Range("2000.5", "2000.50", error));
     CHECK(error == "'end' (2000.50 ms) must be after 'start' (2000.5 ms).");
     CHECK_FALSE(Range("2000.7", "2000.2", error));
+    // Finer than the parser's 1e-9 ms is still after.
+    CHECK(Range("2000", "2000.0000000001", error));
+    CHECK_FALSE(Range("2000.0000000001", "2000", error));
     CHECK_FALSE(Range("-0.5", "-0.25", error));
     CHECK(error.find("before the start of the sequence") != std::string::npos);
     auto r = Range("-0.5", "0.25", error); // clamped to the first frame
