@@ -748,6 +748,9 @@ bool xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans,
     std::atomic<int> pct{ 0 };
     std::atomic<bool> cancel{ false };
     std::atomic<bool> done{ false };
+    // The encoder stops quietly when told to cancel and still reports success, and a
+    // cancel that lands after its last check stops nothing: only this says which happened.
+    std::atomic<bool> stopped{ false };
     bool written = false;
 
     std::thread worker([&]() {
@@ -755,7 +758,13 @@ bool xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans,
                                             compressed, highQuality, forceProRes,
                                             exportWidth, exportHeight,
                                             [&pct](int p) { pct.store(p); },
-                                            [&cancel]() { return cancel.load(); });
+                                            [&cancel, &stopped]() {
+                                                if (!cancel.load()) {
+                                                    return false;
+                                                }
+                                                stopped.store(true);
+                                                return true;
+                                            });
         done.store(true);
     });
 
@@ -770,7 +779,7 @@ bool xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans,
         }
     }
     worker.join();
-    canceled = cancel.load();
+    canceled = stopped.load();
     return written && !canceled;
 }
 

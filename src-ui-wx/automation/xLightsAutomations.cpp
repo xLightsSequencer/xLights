@@ -1098,21 +1098,16 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
         ObtainAccessToURL(filename, true);
         std::string error;
-        if (DoExportModel(0, 0, model, filename, format, true, &error)) {
-            if (ld != _lowDefinitionRender) {
-                _lowDefinitionRender = ld;
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");  // Restore the models back to prior
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
-            }
-            return sendResponse("Model exported.", "msg", 200, false);
-        } else {
-            if (ld != _lowDefinitionRender) {
-                _lowDefinitionRender = ld;
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::exportModelWithRender");
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
-            }
-            return sendResponse(JSONSafe("Failed to export: " + error), "msg", 503, false);
+        bool exported = DoExportModel(0, 0, model, filename, format, true, &error);
+        if (ld != _lowDefinitionRender) {
+            _lowDefinitionRender = ld;
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender"); // Restore the models back to prior
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
         }
+        if (exported) {
+            return sendResponse("Model exported.", "msg", 200, false);
+        }
+        return sendResponse(JSONSafe("Failed to export: " + error), "msg", 503, false);
     } else if (cmd == "closexLights") {
         auto force = ReadBool(params["force"]);
         if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
