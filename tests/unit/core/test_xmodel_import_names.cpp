@@ -864,3 +864,44 @@ TEST_CASE("A group two models of the file list holds each member once", "[import
         CHECK(Members(show.AllModels, "G") == std::vector<std::string>{ b });
     }
 }
+
+TEST_CASE("Group members written after a comma and a space find the names the import gave", "[import][names]") {
+    SECTION("a new group") {
+        ShowWithUi show;
+        Model* m = show.Import(R"(<custommodel name="Arch:X" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+            <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="1"/>
+            <modelGroup name="Arches" models="EXPORTEDMODEL, EXPORTEDMODEL/Spoke/4" layout="minimalGrid" GridSize="400"/>
+        </custommodel>)");
+        REQUIRE(m->GetName() == "ArchX");
+        CHECK(Members(show.AllModels, "Arches") == std::vector<std::string>{ "ArchX", "ArchX/Spoke4" });
+        CHECK(show.AllModels.GetModel("ArchX/Spoke4") == m->GetSubModel("Spoke4"));
+    }
+    SECTION("merged into a layout's group") {
+        ShowWithUi show;
+        show.Existing(kOldSpinner);
+        show.Existing(R"(<modelGroup name="Spokes" models="OldSpinner/Spoke 1,OldSpinner/Spoke/4" layout="minimalGrid" GridSize="400"/>)");
+        show.Import(R"(<custommodel name="NewSpinner" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+            <subModel name="Spoke 1" layout="horizontal" type="ranges" line0="1"/>
+            <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="2"/>
+            <modelGroup name="Spokes" models="EXPORTEDMODEL/Spoke 1, EXPORTEDMODEL/Spoke/4" layout="minimalGrid" GridSize="400"/>
+        </custommodel>)");
+        CHECK(Members(show.AllModels, "Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", "OldSpinner/Spoke/4",
+                                                                            "NewSpinner/Spoke 1", "NewSpinner/Spoke4" });
+    }
+    SECTION("merged, naming another model of the file") {
+        ShowWithUi show;
+        show.Existing(kOldSpinner);
+        show.Existing(R"(<modelGroup name="Spokes" models="OldSpinner/Spoke 1" layout="minimalGrid" GridSize="400"/>)");
+        auto read = show.ImportAll(R"(<models>
+            <model name="Spinner" DisplayAs="Single Line" NumStrings="1" NodesPerString="3" StartChannel="1">
+                <subModel name="Spoke/4" layout="horizontal" type="ranges" line0="2"/>
+                <modelGroup name="Spokes" models="Spinner/Spoke/4, Arch/Right" layout="minimalGrid" GridSize="400"/>
+            </model>
+            <model name="Arch/Right" DisplayAs="Single Line" NumStrings="1" NodesPerString="5" StartChannel="1"/>
+        </models>)");
+        REQUIRE(read.size() == 2);
+        REQUIRE(read[0]->GetName() == "Spinner");
+        REQUIRE(read[1]->GetName() == "ArchRight");
+        CHECK(Members(show.AllModels, "Spokes") == std::vector<std::string>{ "OldSpinner/Spoke 1", "Spinner/Spoke4", "ArchRight" });
+    }
+}

@@ -787,7 +787,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
     {
         static const std::string exported = "EXPORTEDMODEL/";
         std::string renamed;
-        for (const auto& it : Split(grpModels, ',')) {
+        for (const auto& it : Split(grpModels, ',', true)) {
             if (!renamed.empty()) renamed += ",";
             if (it.starts_with(exported)) {
                 renamed += exported + subModelName(it.substr(exported.size()));
@@ -935,7 +935,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
                     // <models> file read after this one can be the longer
                     // match: "Arch/Right" rather than "Arch" + "Right").
                     const std::map<std::string, std::string> namedSoFar = ImportedNamesByFileName();
-                    const auto& newNames = Split(grpModels, ',');
+                    const auto& newNames = Split(grpModels, ',', true);
                     for (const auto& it : newNames) {
                         auto& mmnmn = mmg->ModelNames();
                         if (Contains(it, "/")) {
@@ -983,7 +983,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
     LayoutObjectId::StripFromXml(tempNode);
 
     // Fix model names by replacing EXPORTEDMODEL with the actual model name
-    auto modelsList = Split(grpModels, ',');
+    auto modelsList = Split(grpModels, ',', true);
     std::string fixedModels;
     for (auto& it : modelsList) {
         if (!fixedModels.empty()) fixedModels += ",";

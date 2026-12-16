@@ -80,9 +80,10 @@ class ModelManager : public ObjectManager
         bool Delete(const std::string &name, bool askAboutEffects = true);
         std::string GenerateModelName(const std::string& candidateModelName,
                                       const std::function<bool(const std::string&)>& alsoTaken = nullptr) const;
-        // Models added together under new names (an .xmodel import, a paste, a
-        // duplicate) keep their Motion Parent links to each other. renames maps
-        // each source name to the name the new model was given.
+        // Models added together under new names (a paste, a duplicate, an
+        // import from another show) keep their Motion Parent links to each
+        // other. renames maps each source name to the name the new model was
+        // given. An .xmodel import uses RemapImportedReferences instead.
         void RemapMotionParents(const std::map<std::string, std::string>& renames);
         void ResetModelGroups() const;
         std::string GetLastModelOnPort(const std::string& controllerName, int port, const std::string& excludeModel, const std::string& protocol) const;
