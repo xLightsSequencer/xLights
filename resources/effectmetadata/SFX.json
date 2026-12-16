@@ -313,7 +313,7 @@
       "default": 0,
       "min": 0,
       "max": 30,
-      "description": "Flashes a second for heads with a strobe (a light bar's strobe or shutter channel), while they are on. 0 leaves the strobe open. Rapid flashing can trigger seizures in people with photosensitive epilepsy: 3 a second or fewer is the usual advice for an audience."
+      "description": "Flashes a second for heads with a strobe (a light bar's strobe or shutter channel), while they are on. 0 leaves the strobe open. A light bar's Max Flash Rate holds it down. Rapid flashing can trigger seizures in people with photosensitive epilepsy: 3 a second or fewer is the usual advice for an audience."
     },
     {
       "id": "SFX_StrobeFollows",

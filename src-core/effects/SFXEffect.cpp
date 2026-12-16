@@ -124,6 +124,9 @@ struct SFXPlan {
     // Flashes a second for heads with a strobe; 0: open.
     float strobeHz = 0.0f;
     bool strobeFollows = false;
+    // The first model whose flash-rate limit holds the strobe back.
+    const Model* strobeHeld = nullptr;
+    float strobeHeldHz = 0.0f;
 
     [[nodiscard]] float Level(const HeadPlan& h, double tMs) const {
         if (h.pos < 0 || h.blocked || maxLevel.empty() || tMs < 0) {
@@ -186,6 +189,9 @@ std::list<std::string> SFXEffect::CheckEffectSettings(const SettingsMap& setting
         if (plan.skipped > 0 || plan.cut > 0) {
             const std::string where = plan.limited == nullptr ? std::string() : plan.limitedHead < 0 ? fmt::format(" First on '{}', every head at once.", plan.limited->GetFullName()) : fmt::format(" First on '{}' head {}.", plan.limited->GetFullName(), plan.limitedHead + 1);
             res.push_back(fmt::format("    WARN: SFX effect asks for more than the machines' limits allow, so {} starts are dropped and {} runs cut short.{} Model '{}', Start {}", plan.skipped, plan.cut, where, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+        }
+        if (plan.strobeHeld != nullptr) {
+            res.push_back(fmt::format("    WARN: SFX effect asks for a strobe of {} flashes a second, more than the {} that '{}' allows, so it is held to that. Model '{}', Start {}", (int)plan.strobeHz, (int)plan.strobeHeldHz, plan.strobeHeld->GetFullName(), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
         }
         if (plan.blocked > 0) {
             res.push_back(fmt::format("    WARN: SFX effect uses a random pattern, so {} heads that fire sit it out. Turn on Random Patterns May Fire to let them. Model '{}', Start {}", plan.blocked, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
@@ -313,6 +319,10 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
         // A machine that fires takes a random pattern only when asked.
         plan.blocked = plan.info.fire && random && !randomFire;
         cache->blocked += plan.blocked && plan.pos >= 0 ? 1 : 0;
+        if (plan.pos >= 0 && plan.info.hasStrobe && plan.info.strobeMaxHz > 0.0f && cache->strobeHz > plan.info.strobeMaxHz && cache->strobeHeld == nullptr) {
+            cache->strobeHeld = plan.model;
+            cache->strobeHeldHz = plan.info.strobeMaxHz;
+        }
         cache->heads.push_back(std::move(plan));
     }
     const std::string drive = settings.Get("CHOICE_SFX_Audio", "Off");

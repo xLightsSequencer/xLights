@@ -16,7 +16,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Dance, Finale, or a Shape you draw as a value curve) across every head of a fountain,
                                  flame, cold spark, CO2, smoke, snow or bubble model, every servo or cylinder of a
                                  DMX Servo / Servo 3D model, every cell of a light bar (brightness, with a strobe
-                                 rate), or a group of them, with shots
+                                 rate held to the bar's Max Flash Rate), or a group of them, with shots
                                  on a timing track, commands sent early so slow heads hit on the beat, lights that
                                  follow the jets, aim motions (Sweep, Fan, Scissor, Circle) for heads with pan or
                                  tilt, heights driven by the audio (level, low / mid / high, a spectrum across

@@ -8,9 +8,14 @@
 
 #include "test_render_common.h"
 
+#include "effects/RenderableEffect.h"
 #include "models/DMX/DmxLightBar.h"
 #include "models/Model.h"
 #include "models/SfxHead.h"
+#include "render/Effect.h"
+#include "render/EffectLayer.h"
+#include "render/Element.h"
+#include "render/SequenceElements.h"
 
 using namespace renderhelp;
 
@@ -223,4 +228,65 @@ TEST_CASE("A light bar describes its cells as SFX heads", "[sfx][lightbar]") {
     Show other(plain, BuildXsq(plain));
     REQUIRE(other.ctx->AllModels.GetModel("B") != nullptr);
     CHECK_FALSE(other.ctx->AllModels.GetModel("B")->GetSfxHeadInfo(0).hasStrobe);
+}
+
+TEST_CASE("A light bar's flash-rate limit holds the SFX strobe and its flashes", "[sfx][effect][lightbar][strobe][flashlimit]") {
+    const std::string free = Bar("LightBarCellChannels=\"RGB\" LightBarChannelsBefore=\"S\" " + kShutter);
+    const std::string held = Bar("LightBarCellChannels=\"RGB\" LightBarChannelsBefore=\"S\" LightBarMaxFlashRate=\"3\" " + kShutter);
+    // 20 a second asked for: the limited bar gets what 3 a second asks for.
+    Rendered three = Render(Sfx(free, "B", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_Strobe=3"));
+    Rendered fast = Render(Sfx(free, "B", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_Strobe=20"));
+    Rendered capped = Render(Sfx(held, "B", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_Strobe=20"));
+    REQUIRE(three.rendered);
+    REQUIRE(fast.rendered);
+    REQUIRE(capped.rendered);
+    CHECK(fast.at(10, 0) == 255);
+    CHECK(three.at(10, 0) >= 10);
+    CHECK(three.at(10, 0) < 60);
+    CHECK(capped.at(10, 0) == three.at(10, 0));
+    // Under the limit nothing changes.
+    Rendered under = Render(Sfx(held, "B", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_Strobe=2"));
+    Rendered two = Render(Sfx(free, "B", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_Strobe=2"));
+    REQUIRE(under.rendered);
+    REQUIRE(two.rendered);
+    CHECK(under.at(10, 0) == two.at(10, 0));
+
+    // Cells switched on and off count as flashes: five shots in the second
+    // light a free cell five times and a limited one at most three.
+    auto starts = [](const Rendered& r) {
+        int n = r.at(0, 1) > 0 ? 1 : 0;
+        for (int f = 1; f < 20; ++f) {
+            n += r.at(f, 1) > 0 && r.at(f - 1, 1) == 0 ? 1 : 0;
+        }
+        return n;
+    };
+    const std::string chase = "E_CHOICE_SFX_Pattern=Shot,E_CHOICE_SFX_ShotOrder=All,E_TEXTCTRL_SFX_Cycles=5.0,E_SLIDER_SFX_ShotMs=100";
+    Rendered quick = Render(Sfx(free, "B", chase));
+    Rendered slowed = Render(Sfx(held, "B", chase));
+    REQUIRE(quick.rendered);
+    REQUIRE(slowed.rendered);
+    CHECK(starts(quick) == 5);
+    CHECK(starts(slowed) <= 3);
+    CHECK(starts(slowed) >= 1);
+
+    // The head says so.
+    ShowSpec s;
+    s.models = held;
+    s.modelElements = { "B" };
+    s.effects = { Eff("B", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_Strobe=20") };
+    Show show(s);
+    Model* b = show.ctx->AllModels.GetModel("B");
+    REQUIRE(b != nullptr);
+    CHECK(b->GetSfxHeadInfo(0).strobeMaxHz == 3.0f);
+    CHECK(b->GetSfxHeadInfo(0).output.minCycleMs == 334);
+
+    // And Check Sequence reports the strobe it held back.
+    Effect* e = show.ctx->GetSequenceElements().GetElement("B")->GetEffectLayer(0)->GetEffect(0);
+    REQUIRE(e != nullptr);
+    std::string all;
+    for (const auto& line : show.ctx->GetEffectManager().GetEffect("SFX")->CheckEffectSettings(e->GetSettings(), nullptr, b, e, false)) {
+        all += line + "\n";
+    }
+    INFO(all);
+    CHECK(all.find("20 flashes a second, more than the 3 that 'B' allows") != std::string::npos);
 }

@@ -10526,6 +10526,7 @@ static void BuildDmxLightBarProps(DmxLightBar* lb, NSMutableArray* out) {
         [out addObject:MakeEnumProp(@"LightBarWhiteMode", @"White",
                                      (int)lb->GetWhiteMode(), @[ @"Mix", @"Add", @"RGB Only" ])];
     }
+    [out addObject:MakeIntProp(@"LightBarMaxFlashRate", @"Max Flash Rate (0 = no limit)", lb->GetMaxFlashRate(), 0, DmxLightBar::kMaxFlashRateLimit)];
     if (lb->GetFixtureChannel(DmxLightBar::Role::Dimmer) >= 0) {
         [out addObject:MakeIntProp(@"LightBarDimmerLevel", @"Dimmer Level", lb->GetDimmerLevel(), 0, 255)];
     }
@@ -11799,6 +11800,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "LightBarWhiteMode") {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)lb->GetWhiteMode() != v) { lb->SetWhiteMode((DmxLightBar::WhiteMode)std::clamp(v, 0, 2)); changed = YES; }
+        } else if (k == "LightBarMaxFlashRate") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetMaxFlashRate() != v) { lb->SetMaxFlashRate(v); changed = YES; }
         } else if (k == "LightBarDimmerLevel") {
             int v = asInt(&ok); if (!ok) return NO;
             if (lb->GetDimmerLevel() != v) { lb->SetDimmerLevel(v); changed = YES; }

@@ -1436,6 +1436,7 @@ void BaseSerializingVisitor::Visit(const DmxLightBar& model) {
     attrs.Add(XmlNodeKeys::LightBarZigZagAttribute, model.GetZigZag() ? "1" : "0");
     attrs.Add(XmlNodeKeys::LightBarWhiteModeAttribute, std::to_string(static_cast<int>(model.GetWhiteMode())));
     attrs.Add(XmlNodeKeys::LightBarDimmerLevelAttribute, std::to_string(model.GetDimmerLevel()));
+    attrs.Add(XmlNodeKeys::LightBarMaxFlashRateAttribute, std::to_string(model.GetMaxFlashRate()));
     attrs.Add(XmlNodeKeys::LightBarTiltRangeAttribute, std::to_string(model.GetTiltRange()));
     attrs.Add(XmlNodeKeys::LightBarTiltTravelAttribute, std::to_string(model.GetTiltTravelMs()));
     attrs.Add(XmlNodeKeys::LightBarTiltHoldAttribute, std::to_string(model.GetTiltHold()));

@@ -82,6 +82,12 @@ public:
     [[nodiscard]] WhiteMode GetWhiteMode() const { return _whiteMode; }
     // The master dimmer value pixel effects hold (Default, Per Preview, groups).
     [[nodiscard]] int GetDimmerLevel() const { return _dimmerLevel; }
+    // The most flashes a second the SFX effect may ask for, by the strobe or
+    // by switching a cell on and off; 0: no limit. Other effects are not held
+    // to it.
+    [[nodiscard]] int GetMaxFlashRate() const { return _maxFlashRate; }
+    void SetMaxFlashRate(int hz) { _maxFlashRate = hz < 0 ? 0 : hz > kMaxFlashRateLimit ? kMaxFlashRateLimit : hz; }
+    static constexpr int kMaxFlashRateLimit = 30;
     // Tilt (fixture-wide T or each cell's T): degrees between DMX 0 and full,
     // centred on straight out of the front; the time a full move takes (ms,
     // 0 = instant); and the value pixel effects hold it at.
@@ -230,6 +236,7 @@ private:
     bool _zigZag = false;
     WhiteMode _whiteMode = WhiteMode::Mix;
     int _dimmerLevel = 255;
+    int _maxFlashRate = 0;
     int _tiltRange = 180;
     int _tiltTravelMs = 0;
     int _tiltHold = 128;

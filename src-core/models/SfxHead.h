@@ -43,6 +43,8 @@ struct SfxHeadInfo {
     bool lightOutput = false;
     // A strobe that takes a rate.
     bool hasStrobe = false;
+    // The fastest the strobe may be asked to flash, a second; 0: no limit.
+    float strobeMaxHz = 0.0f;
     bool hasPan = false;
     bool hasTilt = false;
     // From a command to the output being there (pump rise, ignition), ms.

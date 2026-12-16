@@ -888,6 +888,11 @@ SfxHeadInfo DmxLightBar::GetSfxHeadInfo(int head) const {
     info.hasLights = _cellChannels.find_first_of("RGB") != std::string::npos;
     info.hasTilt = HasCellTilt() || HasTilt();
     info.hasStrobe = shutter_ability->HasStrobe() && (CellLetter(Role::CellStrobe) >= 0 || GetFixtureChannel(Role::Shutter) >= 0);
+    if (_maxFlashRate > 0) {
+        info.strobeMaxHz = (float)_maxFlashRate;
+        // A cell switched on and off is a flash too.
+        info.output.minCycleMs = (1000 + _maxFlashRate - 1) / _maxFlashRate;
+    }
     float cx = 0.0f;
     float cy = 0.0f;
     GetCellCenter(head, cx, cy);
@@ -908,7 +913,8 @@ void DmxLightBar::WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxCha
     const bool hasCellDimmer = CellLetter(Role::CellDimmer) >= 0;
     // Without a dimmer of its own the cell's colour carries the level.
     const float dim = hasCellDimmer ? (level > 0.0f ? 1.0f : 0.0f) : level;
-    const int strobe = cmd.strobeHz > 0.0f ? shutter_ability->GetStrobeValue(cmd.strobeHz) : -1;
+    const float hz = _maxFlashRate > 0 ? std::min(cmd.strobeHz, (float)_maxFlashRate) : cmd.strobeHz;
+    const int strobe = hz > 0.0f ? shutter_ability->GetStrobeValue(hz) : -1;
     const int shutter = strobe >= 0 ? std::clamp(strobe, 0, 255) : GetPixelShutterValue();
     const bool cellStrobe = CellLetter(Role::CellStrobe) >= 0;
     const int tilt16 = cmd.tilt == 0.5f ? _tiltHold * 257 : (int)std::lround(std::clamp(cmd.tilt, 0.0f, 1.0f) * 65535.0f);
