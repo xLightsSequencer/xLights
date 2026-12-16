@@ -147,7 +147,8 @@ void MultiPointModel::InitLine() {
             LastStringNum=Nodes[n]->StringNum;
             chan=stringStartChan[LastStringNum];
             if (!IsLtoR) {
-                chan += NodesPerString(LastStringNum) * GetNodeChannelCount(StringType);
+                // The base count, as this has always used, so these channels don't move
+                chan += Model::NodesPerString(LastStringNum) * GetNodeChannelCount(StringType);
                 chan += ChanIncr;
             }
         }
