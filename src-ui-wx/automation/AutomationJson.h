@@ -14,20 +14,7 @@
 #include <string>
 
 #include "nlohmann/json.hpp"
-
-// Builds the "{"res":<code>, ...}" JSON body ProcessAutomation's sendResponse
-// callback describes, shared by every caller of ProcessAutomation (the plain
-// REST endpoints, POST /xlDoAutomation, and the MCP tools/call bridge) so they
-// all render a command's result identically.
-inline std::string BuildAutomationResponseJson(int responseCode, const std::string& jsonKey, const std::string& msg, bool isJson) {
-    if (isJson) {
-        if (jsonKey.empty()) {
-            return "{\"res\":" + std::to_string(responseCode) + "," + msg.substr(1);
-        }
-        return "{\"res\":" + std::to_string(responseCode) + ",\"" + jsonKey + "\":" + msg + "}";
-    }
-    return "{\"res\":" + std::to_string(responseCode) + ",\"" + jsonKey + "\":\"" + msg + "\"}";
-}
+#include "render/AutomationReply.h"
 
 // Flattens a JSON object's members into the string/string param map consumed by
 // xLightsFrame::ProcessAutomation: strings/numbers/bools stringify as-is, arrays

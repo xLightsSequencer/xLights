@@ -12,6 +12,41 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
     -change (derwin12)           Keep Channel Numbers is available again for FPP controllers
+    -bug (derwin12)              Layouts last saved before 2018 opened with every prop stacked in one spot
+    -bug (dkulp)                 Importing an .xmodel whose group is named by a layout group's alias adds the model
+                                 to that group instead of making a new group of that name
+    -bug (dkulp)                 Importing an .xmodel with shadow models that carry groups could make those groups twice
+    -bug (dkulp)                 iPad - Importing a damaged or unrecognized .xmodel could crash the app
+    -bug (derwin12)              Curtain Open dropped a column on its first frame and was fully open one step before
+                                 the effect ended
+    -enh (alex,heffneil)         FPP Connect: new "Only Show Configured FPPs" option lists only the show's
+                                 controllers, their FPP proxies and the FPPs added by IP. Other FPPs found on
+                                 the network are hidden and are not asked for a password
+    -bug (derwin12)              A new Faces effect picked "Default" instead of the model's first face definition
+    -enh (ryanbuzzanca)          Automation exportVideoPreview takes an optional start and end (ms) to export only
+                                 part of the sequence
+    -bug (ryanbuzzanca)          A failed exportVideoPreview automation request showed a message box and waited for
+                                 someone to close it; it now returns the error. A canceled house preview video
+                                 export no longer reports success
+    -bug (ryanbuzzanca)          Videos written with FFmpeg (house preview, model video, automation exportClip, media
+                                 conversion; all of them on Windows and Linux) had an extra frame at the end, and clips
+                                 shorter than about 35 frames were padded to that length
+    -bug (dkulp)                 Converting a video whose file counts frames it never shows (an AVI with DivX packed
+                                 B-frames, for example) added copies of the last frame to the end
+    -bug (dkulp)                 Automation replies holding a quote or backslash (a file or sequence name, for
+                                 example) were not valid JSON
+    -bug (dkulp)                 Automation closeSequence with force=true that could not close the sequence left
+                                 it marked as saved, so a later close dropped the changes without asking
+    -bug (dkulp)                 Automation batchRender naming a sequence that does not exist left the name out of
+                                 the error and, with highdef=true, left xLights in high definition render
+    -bug (dkulp)                 Automation batchRender discarded unsaved changes in the open sequence without
+                                 asking. It is now refused (409) unless force=true
+    -bug (dkulp)                 Automation exportModelWithRender with highdef=true that failed left the models
+                                 loaded in high definition
+    -bug (ryanbuzzanca)          Automation exportModel, exportModelWithRender and exportModelsCSV showed a message box
+                                 and waited for someone to close it when the file couldn't be written, then reported
+                                 success; they now return the error. A failed or canceled model video export no
+                                 longer reports success
     -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the State effect, and the
                                  Phoneme / Timing Track options of the Faces effect, switches all selected effects
                                  to that source
@@ -21,6 +56,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the old choice in place, so the effects kept rendering the old setting
     -bug (kylegrymonprez)        iPad - Update All on State and Faces effects could leave both the state or phoneme
                                  and the timing track set, rendering the state while showing the timing track
+    -enh (ryanbuzzanca)          Video effects on Windows use less CPU while rendering, mostly in video-heavy sequences
+    -enh (ryanbuzzanca)          Automation: getModelWiring answers quickly on large layouts and lists only the first
+                                 few overlapping models per model (onlyProblems and overlapsDetail options), so
+                                 an AI agent gets a usable reply right after adding many models
     -enh (ryanbuzzanca)          Faster layer blending on a discrete graphics card (Windows, Linux and Intel Macs)
     -enh (ryanbuzzanca)          Faster rendering of models with model blending on, mostly large matrices under a
                                  group that writes them first
@@ -58,6 +97,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Exported model GIFs and automation GIF clips could carry stray colors from
                                  leftover memory in frames with few colors, and the same export could
                                  differ from run to run
+    -bug (ryanbuzzanca)          Importing an .xmodel removes characters names can't have (/ , : @ ...), keeps the
+                                 links between the file's models and lists what was renamed (#7398)
     -enh (dkulp)                 DMX moving heads: zoom, iris, focus and frost channels and shutter ranges
                                  (closed, open, strobe, pulse, random). The preview draws a round beam
                                  that zooms, softens and strobes, the Moving Head effect has a Beam tab to
@@ -286,6 +327,23 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  single colour string or with more than one light per node
     -bug (dkulp)                 A Shader effect that fails while rendering (out of memory, for example) crashed
                                  xLights; it now logs the failure and renders that frame red
+    -bug (dkulp)                 A serial port whose first model has a DMX channel past its start channel on the
+                                 controller started before the controller's own channels. The controller check
+                                 now reports it, and an FPP upload leaves that port out instead of sending a
+                                 negative start channel and channel range
+    -bug (ryanbuzzanca)          Automation: opening, creating, closing or checking a sequence that fails now returns
+                                 the reason instead of crashing, waiting on a message box or naming the wrong sequence
+    -bug (ryanbuzzanca)          Batch Render of a sequence with unreadable XML showed "Unable to create file" over and
+                                 over and then crashed; it now skips that sequence
+    -bug (ryanbuzzanca)          xlDo printed only log lines when a command failed or xLights was unreachable; it now
+                                 always prints one JSON reply, quotes -s values, and URL commands print their reply again
+    -bug (ryanbuzzanca)          Automation messages with a path or quote in them were not valid JSON, and an unknown
+                                 xlDoAutomation command got no answer, so xlDo waited 30 minutes
+    -change (ryanbuzzanca)       Lua/Python RunCommand and MCP answer an unknown command with 404 instead of 504
+    -bug (dkulp)                 xlDo on Windows sent accented and other non-ASCII characters in a JSON command in the
+                                 system code page instead of UTF-8, so xLights rejected it or opened the wrong name
+    -bug (dkulp)                 xlDo startxLights with ifNotRunning started a second xLights when the running one was
+                                 too busy to answer in time
 
 2026.22  December 8, 2026
 

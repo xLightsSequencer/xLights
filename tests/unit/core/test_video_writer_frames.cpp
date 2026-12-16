@@ -1,0 +1,445 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include "media/VideoTranscoder.h"
+#include "media/VideoWriter.h"
+#include "../support/TempDir.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+}
+
+// The video writer asks for exactly the frames it was told to write, and the
+// file holds that many: no frame past the end (an export of part of a
+// sequence would show what comes after it), and no padding up to the
+// encoder's delay for a short clip.
+
+namespace {
+
+uint32_t BE32(const std::vector<uint8_t>& b, size_t at) {
+    return (uint32_t(b[at]) << 24) | (uint32_t(b[at + 1]) << 16) | (uint32_t(b[at + 2]) << 8) | uint32_t(b[at + 3]);
+}
+
+struct Box {
+    std::string type;
+    size_t body = 0;
+    size_t end = 0;
+};
+
+std::vector<Box> Children(const std::vector<uint8_t>& b, size_t off, size_t end) {
+    std::vector<Box> out;
+    while (off + 8 <= end) {
+        size_t size = BE32(b, off);
+        size_t hdr = 8;
+        if (size == 1 && off + 16 <= end) {
+            size = (size_t(BE32(b, off + 8)) << 32) | BE32(b, off + 12);
+            hdr = 16;
+        } else if (size == 0) {
+            size = end - off;
+        }
+        if (size < hdr || off + size > end) {
+            break;
+        }
+        out.push_back({ std::string(b.begin() + off + 4, b.begin() + off + 8), off + hdr, off + size });
+        off += size;
+    }
+    return out;
+}
+
+// Sample count of each track of an MP4, keyed by its handler type ("vide", "soun").
+std::map<std::string, uint32_t> TrackSamples(const std::string& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::map<std::string, uint32_t> out;
+    for (const auto& moov : Children(b, 0, b.size())) {
+        if (moov.type != "moov") continue;
+        for (const auto& trak : Children(b, moov.body, moov.end)) {
+            if (trak.type != "trak") continue;
+            for (const auto& mdia : Children(b, trak.body, trak.end)) {
+                if (mdia.type != "mdia") continue;
+                std::string handler;
+                uint32_t samples = 0;
+                for (const auto& m : Children(b, mdia.body, mdia.end)) {
+                    if (m.type == "hdlr" && m.body + 12 <= m.end) {
+                        handler.assign(b.begin() + m.body + 8, b.begin() + m.body + 12);
+                    } else if (m.type == "minf") {
+                        for (const auto& stbl : Children(b, m.body, m.end)) {
+                            if (stbl.type != "stbl") continue;
+                            for (const auto& stsz : Children(b, stbl.body, stbl.end)) {
+                                if (stsz.type == "stsz" && stsz.body + 12 <= stsz.end) {
+                                    samples = BE32(b, stsz.body + 8);
+                                }
+                            }
+                        }
+                    }
+                }
+                out[handler] = samples;
+            }
+        }
+    }
+    return out;
+}
+
+struct ClipOptions {
+    int endAt = -1;                         // the frame callback sets endOfInput at this index
+    std::function<bool()> cancel = nullptr; // the writer's cancel query
+    bool* finished = nullptr;               // what exportFrames returned
+};
+
+// Writes `frames` frames of 64x48 H.264 video to `file`; returns the frame indexes asked for.
+std::vector<unsigned> WriteClip(const std::string& file, int frames, bool withAudio, long long* audioSamples = nullptr, int fps = 20,
+                                const ClipOptions& options = {}) {
+    VideoWriterParams params;
+    params.width = 64;
+    params.height = 48;
+    params.fps = fps;
+    params.audioSampleRate = withAudio ? 48000 : 0;
+    params.inputChannels = 3;
+    params.cpuFrames = true;
+    params.videoCodec = "H.264";
+
+    std::vector<unsigned> asked;
+    VideoWriter writer(file, params, !withAudio);
+    writer.setGetVideoCallback([&](VideoWriterFrame& vf, unsigned index) {
+        asked.push_back(index);
+        if ((int)index == options.endAt) {
+            vf.endOfInput = true;
+            return false;
+        }
+        if (vf.rgbBuffer != nullptr) {
+            for (int i = 0; i < vf.width * vf.height * 3; ++i) {
+                vf.rgbBuffer[i] = (uint8_t)(index * 7 + i);
+            }
+        }
+        return vf.rgbBuffer != nullptr;
+    });
+    if (withAudio) {
+        writer.setGetAudioCallback([audioSamples](float* l, float* r, int n) {
+            for (int i = 0; i < n; ++i) {
+                l[i] = r[i] = 0.0f;
+            }
+            if (audioSamples != nullptr) {
+                *audioSamples += n;
+            }
+            return true;
+        });
+    }
+    if (options.cancel) {
+        writer.setQueryForCancelCallback(options.cancel);
+    }
+    writer.initialize();
+    const bool finished = writer.exportFrames(frames);
+    if (options.finished != nullptr) {
+        *options.finished = finished;
+    }
+    if (finished) {
+        writer.completeExport();
+    }
+    return asked;
+}
+
+// Appends `nbits` bits of `value`, most significant first.
+void PutBits(std::vector<uint8_t>& out, int& used, uint32_t value, int nbits) {
+    for (int i = nbits - 1; i >= 0; --i) {
+        if (used == 0) {
+            out.push_back(0);
+        }
+        out.back() |= (uint8_t)(((value >> i) & 1) << (7 - used));
+        used = (used + 1) % 8;
+    }
+}
+
+// Writes `frames` frames of MPEG-4 Part 2 video with a not-coded VOP (an
+// "N-VOP", as DivX packed bitstream files have) before each frame but the
+// first. Each N-VOP is a packet the decoder shows no picture for, so the file
+// holds 2 * frames - 1 video packets for `frames` frames. Returns the packet count.
+int WriteMpeg4WithNotCodedVops(const std::string& file, const char* format, int frames) {
+    const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_MPEG4);
+    if (codec == nullptr) {
+        return 0;
+    }
+    AVCodecContext* enc = avcodec_alloc_context3(codec);
+    enc->width = 64;
+    enc->height = 48;
+    enc->pix_fmt = AV_PIX_FMT_YUV420P;
+    enc->time_base = AVRational{ 1, 30 };
+    enc->framerate = AVRational{ 30, 1 };
+    enc->gop_size = 10;
+    enc->max_b_frames = 0;
+    enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    // The VOP header's time increment field is as wide as the VOL's resolution (30) needs.
+    int timeIncrementBits = 1;
+    while ((1 << timeIncrementBits) < enc->time_base.den) {
+        ++timeIncrementBits;
+    }
+
+    AVFormatContext* oc = nullptr;
+    AVFrame* frame = av_frame_alloc();
+    AVPacket* pkt = av_packet_alloc();
+    bool ok = avcodec_open2(enc, codec, nullptr) >= 0 && frame != nullptr && pkt != nullptr;
+    ok = ok && avformat_alloc_output_context2(&oc, nullptr, format, file.c_str()) >= 0;
+    AVStream* st = ok ? avformat_new_stream(oc, nullptr) : nullptr;
+    ok = ok && st != nullptr && avcodec_parameters_from_context(st->codecpar, enc) >= 0;
+    // Twice the frame rate, so each N-VOP gets a slot of its own between two frames.
+    const AVRational slot{ 1, 60 };
+    if (ok) {
+        st->time_base = slot;
+    }
+    ok = ok && avio_open(&oc->pb, file.c_str(), AVIO_FLAG_WRITE) >= 0;
+    ok = ok && avformat_write_header(oc, nullptr) >= 0;
+
+    int packets = 0;
+    auto write = [&](AVPacket* p, int64_t at) {
+        p->pts = p->dts = av_rescale_q(at, slot, st->time_base);
+        p->duration = av_rescale_q(1, slot, st->time_base);
+        p->stream_index = 0;
+        ok = av_interleaved_write_frame(oc, p) >= 0 && ok;
+        ++packets;
+    };
+    auto drain = [&]() {
+        while (ok && avcodec_receive_packet(enc, pkt) >= 0) {
+            const int64_t index = pkt->pts; // in frames
+            if (index > 0) {
+                std::vector<uint8_t> vop = { 0x00, 0x00, 0x01, 0xB6 };
+                int used = 0;
+                PutBits(vop, used, 1, 2);                 // vop_coding_type: P
+                PutBits(vop, used, 0, 1);                 // modulo_time_base
+                PutBits(vop, used, 1, 1);                 // marker
+                PutBits(vop, used, (uint32_t)index % 30, timeIncrementBits); // vop_time_increment
+                PutBits(vop, used, 1, 1);                 // marker
+                PutBits(vop, used, 0, 1);                 // vop_coded = 0
+                PutBits(vop, used, 0, 1);                 // stuffing: a 0, then 1s to the byte
+                while (used != 0) {
+                    PutBits(vop, used, 1, 1);
+                }
+                AVPacket* nvop = av_packet_alloc();
+                ok = nvop != nullptr && av_new_packet(nvop, (int)vop.size()) >= 0 && ok;
+                if (ok) {
+                    std::copy(vop.begin(), vop.end(), nvop->data);
+                    write(nvop, 2 * index - 1);
+                }
+                av_packet_free(&nvop);
+            }
+            write(pkt, 2 * index);
+        }
+    };
+    if (ok) {
+        frame->format = enc->pix_fmt;
+        frame->width = enc->width;
+        frame->height = enc->height;
+        ok = av_frame_get_buffer(frame, 0) >= 0;
+    }
+    for (int i = 0; ok && i < frames; ++i) {
+        ok = av_frame_make_writable(frame) >= 0;
+        for (int plane = 0; ok && plane < 3; ++plane) {
+            const int h = plane == 0 ? enc->height : enc->height / 2;
+            for (int y = 0; y < h; ++y) {
+                std::fill_n(frame->data[plane] + y * frame->linesize[plane], frame->linesize[plane], (uint8_t)(i * 5 + plane * 40 + y));
+            }
+        }
+        frame->pts = i;
+        ok = ok && avcodec_send_frame(enc, frame) >= 0;
+        drain();
+    }
+    if (ok) {
+        avcodec_send_frame(enc, nullptr);
+        drain();
+        ok = av_write_trailer(oc) >= 0 && ok;
+    }
+    if (oc != nullptr) {
+        if (oc->pb != nullptr) {
+            avio_closep(&oc->pb);
+        }
+        avformat_free_context(oc);
+    }
+    av_packet_free(&pkt);
+    av_frame_free(&frame);
+    avcodec_free_context(&enc);
+    return ok ? packets : 0;
+}
+
+// Video packets in `file`, and the frame count its header gives (0 when none).
+std::pair<int, long long> VideoPackets(const std::string& file) {
+    AVFormatContext* ic = nullptr;
+    if (avformat_open_input(&ic, file.c_str(), nullptr, nullptr) < 0) {
+        return { 0, 0 };
+    }
+    avformat_find_stream_info(ic, nullptr);
+    int packets = 0;
+    AVPacket* pkt = av_packet_alloc();
+    while (pkt != nullptr && av_read_frame(ic, pkt) >= 0) {
+        if (ic->streams[pkt->stream_index]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+            ++packets;
+        }
+        av_packet_unref(pkt);
+    }
+    av_packet_free(&pkt);
+    const long long header = ic->nb_streams > 0 ? ic->streams[0]->nb_frames : 0;
+    avformat_close_input(&ic);
+    return { packets, header };
+}
+
+// Copies `in`'s streams into a Matroska file, which has no frame count in its header.
+bool RemuxToMatroska(const std::string& in, const std::string& out) {
+    AVFormatContext* ic = nullptr;
+    if (avformat_open_input(&ic, in.c_str(), nullptr, nullptr) < 0) {
+        return false;
+    }
+    bool ok = avformat_find_stream_info(ic, nullptr) >= 0;
+    AVFormatContext* oc = nullptr;
+    ok = ok && avformat_alloc_output_context2(&oc, nullptr, "matroska", out.c_str()) >= 0;
+    for (unsigned i = 0; ok && i < ic->nb_streams; ++i) {
+        AVStream* os = avformat_new_stream(oc, nullptr);
+        ok = os != nullptr && avcodec_parameters_copy(os->codecpar, ic->streams[i]->codecpar) >= 0;
+        if (ok) {
+            os->codecpar->codec_tag = 0;
+            os->time_base = ic->streams[i]->time_base;
+        }
+    }
+    ok = ok && avio_open(&oc->pb, out.c_str(), AVIO_FLAG_WRITE) >= 0;
+    ok = ok && avformat_write_header(oc, nullptr) >= 0;
+    if (ok) {
+        AVPacket* pkt = av_packet_alloc();
+        while (pkt != nullptr && av_read_frame(ic, pkt) >= 0) {
+            av_packet_rescale_ts(pkt, ic->streams[pkt->stream_index]->time_base, oc->streams[pkt->stream_index]->time_base);
+            pkt->pos = -1;
+            ok = av_interleaved_write_frame(oc, pkt) >= 0 && ok;
+        }
+        av_packet_free(&pkt);
+        ok = av_write_trailer(oc) >= 0 && ok;
+    }
+    if (oc != nullptr) {
+        if (oc->pb != nullptr) {
+            avio_closep(&oc->pb);
+        }
+        avformat_free_context(oc);
+    }
+    avformat_close_input(&ic);
+    return ok;
+}
+
+std::vector<unsigned> Indexes(int n) {
+    std::vector<unsigned> v;
+    for (int i = 0; i < n; ++i) {
+        v.push_back((unsigned)i);
+    }
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("Video writer: writes exactly the frames asked for", "[media][video]") {
+    const int frames = GENERATE(1, 3, 40, 100);
+    const bool withAudio = GENERATE(false, true);
+    CAPTURE(frames, withAudio);
+
+    TempDir dir;
+    const std::string file = dir.File("clip.mp4");
+    long long audioSamples = 0;
+    CHECK(WriteClip(file, frames, withAudio, &audioSamples) == Indexes(frames));
+
+    auto tracks = TrackSamples(file);
+    CHECK(tracks["vide"] == (uint32_t)frames);
+    if (withAudio) {
+        CHECK(tracks["soun"] > 0);
+        // Audio follows the video, give or take an encoder frame (AAC: 1024 samples, 2048 to prime).
+        const long long videoSamples = (long long)frames * 48000 / 20;
+        CHECK(audioSamples <= videoSamples + 2048);
+        CHECK(audioSamples >= videoSamples - 2048);
+    }
+}
+
+TEST_CASE("Video transcoder: keeps every frame of a file with no frame count", "[media][video]") {
+    // Matroska has no frame count in its header. At 30 fps its millisecond
+    // timestamps make the duration a little short of frames / fps (36.99 frames
+    // for 37), so a transcoder that wrote an estimate from the duration would
+    // lose the last frame.
+    const int frames = GENERATE(37, 100);
+    CAPTURE(frames);
+    TempDir dir;
+    const std::string clip = dir.File("clip.mp4");
+    const std::string source = dir.File("source.mkv");
+    const std::string output = dir.File("output.mov");
+    WriteClip(clip, frames, false, nullptr, 30);
+    REQUIRE(RemuxToMatroska(clip, source));
+
+    const std::string err = VideoTranscoder::Transcode(source, output, nullptr);
+    INFO(err);
+    REQUIRE(err.empty());
+    CHECK(TrackSamples(output)["vide"] == (uint32_t)frames);
+}
+
+TEST_CASE("Video writer: stops where the source ends", "[media][video]") {
+    // The frame callback sets endOfInput; the count given to exportFrames is then only a bound.
+    const int frames = GENERATE(1, 3, 40);
+    CAPTURE(frames);
+    TempDir dir;
+    const std::string file = dir.File("clip.mp4");
+    bool finished = false;
+    ClipOptions options;
+    options.endAt = frames;
+    options.finished = &finished;
+    CHECK(WriteClip(file, frames + 50, false, nullptr, 20, options) == Indexes(frames + 1));
+    CHECK(finished);
+    CHECK(TrackSamples(file)["vide"] == (uint32_t)frames);
+}
+
+TEST_CASE("Video writer: exportFrames says whether a cancel stopped it", "[media][video]") {
+    TempDir dir;
+    const std::string file = dir.File("clip.mp4");
+    const int frames = 100;
+    std::vector<unsigned> asked;
+
+    SECTION("a cancel during the export stops it") {
+        bool finished = true;
+        ClipOptions options;
+        options.cancel = []() { return true; };
+        options.finished = &finished;
+        asked = WriteClip(file, frames, false, nullptr, 20, options);
+        CHECK_FALSE(finished);
+        CHECK(asked.size() < (size_t)frames);
+    }
+    SECTION("a cancel after the last frame stops nothing") {
+        bool finished = false;
+        ClipOptions options;
+        options.cancel = [&asked]() { return asked.size() >= (size_t)frames; };
+        options.finished = &finished;
+        asked = WriteClip(file, frames, false, nullptr, 20, options);
+        CHECK(finished);
+        CHECK(TrackSamples(file)["vide"] == (uint32_t)frames);
+    }
+}
+
+TEST_CASE("Video transcoder: stops where the decoder runs out", "[media][video]") {
+    // A not-coded VOP is a packet that decodes to no picture. AVI's header counts
+    // it as a frame, and Matroska has no count, so counting packets would too:
+    // a transcoder that writes either count pads the end with copies of the last frame.
+    const char* format = GENERATE("avi", "matroska");
+    CAPTURE(format);
+    const int frames = 30;
+    TempDir dir;
+    const std::string source = dir.File(std::string("source.") + (std::string(format) == "avi" ? "avi" : "mkv"));
+    const std::string output = dir.File("output.mov");
+    REQUIRE(WriteMpeg4WithNotCodedVops(source, format, frames) == 2 * frames - 1);
+    const auto [packets, header] = VideoPackets(source);
+    REQUIRE(packets == 2 * frames - 1);
+    if (std::string(format) == "avi") {
+        REQUIRE(header == 2 * frames - 1);
+    }
+
+    const std::string err = VideoTranscoder::Transcode(source, output, nullptr);
+    INFO(err);
+    REQUIRE(err.empty());
+    CHECK(TrackSamples(output)["vide"] == (uint32_t)frames);
+}

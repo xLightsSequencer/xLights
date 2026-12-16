@@ -66,6 +66,33 @@ class WindowsHardwareVideoReader
     // WaitForSingleObject forever - with enough concurrent readers that is
     // every render thread, and the render never finishes.
     MFReadSampleCallback* _callback = nullptr;
+    // A ReadSample has been issued whose result has not been taken. Set only by
+    // IssueRead, cleared only by taking the result and by abandoning the
+    // reader. Only one read may be outstanding per stream.
+    bool _readPending = false;
+    // A read result taken ahead of need, waiting to be consumed by frame
+    // selection. When it carries a frame and the video processor is in use, it
+    // is "prepared": already processed into _staging, with the GPU work
+    // flushed, so serving it is a Map of work that has usually finished.
+    // Nothing else writes _staging until the held result is consumed or
+    // dropped, because frame selection always takes it first.
+    //
+    // _curPos moves only when frame selection consumes a result, so a read in
+    // flight or held is invisible to frame selection, GetPos and the
+    // end-of-video test: the same samples arrive in the same order and the
+    // same frames are served.
+    bool _held = false;
+    bool _heldPrepared = false;
+    HRESULT _heldStatus = S_OK;
+    DWORD _heldFlags = 0;
+    LONGLONG _heldTimestamp = 0;
+    IMFSample* _heldSample = nullptr;
+    // The last real timestamp requested, and how far it moved forward from the
+    // one before. A step of 0 (no request yet, just after a seek, or a move
+    // backwards) means requests are not playing forward, and nothing is read
+    // ahead.
+    uint32_t _lastRequestMS = 0xFFFFFFFF;
+    uint32_t _requestStepMS = 0;
     // Latched when hardware decode gives up on this file: a read past its
     // deadline, a seek that fails or stops advancing, or a read that errors or
     // yields a frame that cannot be extracted. Media Foundation does these
@@ -113,6 +140,13 @@ class WindowsHardwareVideoReader
             *ppT = nullptr;
         }
     }
+    HRESULT IssueRead();
+    bool TakeRead(DWORD timeoutMS, HRESULT& status, DWORD& flags, LONGLONG& timestamp, IMFSample** sample);
+    void ReadAhead();
+    void DropHeld();
+    void DropReadAhead(DWORD waitMS);
+    bool QuiesceRead(uint32_t timestampMS);
+    void AbandonReader();
     void HandleReadTimeout(uint32_t timestampMS);
     void HandleDecodeFailure(uint32_t timestampMS, const char* what);
     HRESULT SelectVideoStream(bool usenativeresolution, bool keepaspectratio);
@@ -120,6 +154,8 @@ class WindowsHardwareVideoReader
     bool BitmapFromSample(IMFSample* sample, AVFrame* frame);
     bool InitVideoProcessor(DXGI_FORMAT inputFormat);
     bool BltFromSample(IMFSample* sample);
+    bool BltToStaging(IMFSample* sample, bool logFailure);
+    bool ReadStaging();
     void UpdatePictureRect(IMFMediaType* type);
     void ReleaseVideoProcessor();
     uint8_t GetPixelBytes() const;

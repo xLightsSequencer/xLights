@@ -3,6 +3,7 @@
 
 #include <pugixml.hpp>
 
+#include <cstdlib>
 #include <set>
 #include <string>
 #include <vector>
@@ -497,4 +498,18 @@ TEST_CASE("SettingsMap copies are independent", "[utils]") {
     CHECK(b.GetInt("k") == 2);
     SettingsMap c(std::move(b));
     CHECK(c.GetInt("k") == 2);
+}
+
+TEST_CASE("DescribeProcessState reports this process's memory", "[utils][crashreport]") {
+    const std::string state = DescribeProcessState();
+    const std::string key = "  Process memory: ";
+    const size_t at = state.find(key);
+    REQUIRE(at != std::string::npos);
+    CHECK(std::strtol(state.c_str() + at + key.size(), nullptr, 10) > 0);
+    CHECK(state.find("  Available physical memory: ") != std::string::npos);
+    CHECK(state.back() == '\n');
+#ifdef _WIN32
+    CHECK(state.find("  Commit: available ") != std::string::npos);
+    CHECK(state.find("  Handles: ") != std::string::npos);
+#endif
 }

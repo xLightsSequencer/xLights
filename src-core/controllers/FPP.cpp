@@ -2510,10 +2510,31 @@ inline std::string stripInvalidChars(std::string s) {
 // Two sources can claim the same start channel (FPP's saved ranges, the UDP
 // outputs, the ports); keep the longest so neither cuts the other short.
 static void AddRange(std::map<int, int>& rngs, int start, int len) {
+    // a range is 0 based channels of the sequence; nothing exists before channel 0
+    if (start < 0) {
+        len += start;
+        start = 0;
+    }
+    if (len <= 0) {
+        return;
+    }
     auto [it, inserted] = rngs.try_emplace(start, len);
     if (!inserted) {
         it->second = std::max(it->second, len);
     }
+}
+
+bool FPP::SerialPortUsable(const UDControllerPort* port, const Controller* controller) {
+    if (port->SerialStartIsOnController(controller)) {
+        return true;
+    }
+    auto const* first = port->GetFirstModel();
+    std::string const msg = "Serial port " + std::to_string(port->GetPort()) + " on " + ipAddress + " was not uploaded. Model " + first->GetName() + " is at DMX channel " + std::to_string(first->GetDMXChannelOffset()) + " but its start channel is only " + std::to_string(first->GetStartChannel()) + ", so the port would start at channel " + std::to_string(port->GetStartChannel()) + ", before the controller's first channel " + std::to_string(controller->GetStartChannel()) + ". Change the model's start channel or its DMX channel.";
+    spdlog::warn(msg);
+    if (_ui) {
+        _ui->ShowMessage(msg, "Serial Port");
+    }
+    return false;
 }
 
 void FPP::FillRanges(std::map<int, int> &rngs) {
@@ -3548,7 +3569,7 @@ bool FPP::UploadSerialOutputs(ModelManager* allmodels,
     nlohmann::json otherData;
     for (int sp = 1; sp <= rules->GetMaxSerialPort(); sp++) {
         nlohmann::json port;
-        if (cud.HasSerialPort(sp)) {
+        if (cud.HasSerialPort(sp) && SerialPortUsable(cud.GetControllerSerialPort(sp), controller)) {
             UDControllerPort* vport = cud.GetControllerSerialPort(sp);
             int sc = vport->GetStartChannel();
             port["startChannel"] = sc;
@@ -4144,7 +4165,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
     int maxChan = 0;
     bool hasSerial = false;
     for (int sp = 1; sp <= std::min(cud.GetMaxSerialPort(), rules->GetMaxSerialPort()); sp++) {
-        if (cud.HasSerialPort(sp)) {
+        if (cud.HasSerialPort(sp) && cud.GetControllerSerialPort(sp)->SerialStartIsOnController(controller)) {
             UDControllerPort* port = cud.GetControllerSerialPort(sp);
             isDMX &= ((port->GetProtocol() == "DMX") || (port->GetProtocol() == "dmx") || (port->GetProtocol() == "DMX-Open"));
 
@@ -4211,7 +4232,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
         if (portType != "BBBSerial") {
             otherDevices.insert(portType);
         }
-        if (cud.HasSerialPort(sp) && cud.GetControllerSerialPort(sp)->GetModels().size() > 0) {
+        if (cud.HasSerialPort(sp) && cud.GetControllerSerialPort(sp)->GetModels().size() > 0 && SerialPortUsable(cud.GetControllerSerialPort(sp), controller)) {
             UDControllerPort* vport = cud.GetControllerSerialPort(sp);
             //int dmxOffset = 1;
             //UDControllerPortModel* m = vport->GetFirstModel();
@@ -5176,6 +5197,52 @@ void FPP::FinishControllerSeeding(Discovery &discovery, const std::list<std::str
     }
     discovery.Discover();
 }
+std::set<std::string> FPP::GetShowHosts(const OutputManager* outputManager, const std::list<std::string>& extraAddresses) {
+    std::set<std::string> hosts;
+    auto add = [&hosts](const std::string& h) {
+        if (!h.empty() && h != "MULTICAST") {
+            hosts.insert(::Lower(h));
+        }
+    };
+    if (outputManager != nullptr) {
+        std::string globalProxy = outputManager->GetGlobalFPPProxy();
+        if (!globalProxy.empty()) {
+            add(globalProxy);
+            add(ip_utils::ResolveIP(globalProxy));
+        }
+        for (const auto& c : outputManager->GetControllers()) {
+            if (auto eth = dynamic_cast<ControllerEthernet*>(c)) {
+                add(eth->GetIP());
+                add(eth->GetResolvedIP());
+            }
+            add(c->GetFPPProxy());
+        }
+    }
+    for (const auto& a : extraAddresses) {
+        add(a);
+    }
+    return hosts;
+}
+
+bool FPP::IsShowHost(const std::set<std::string>& showHosts, const std::string& ipAddress, const std::string& hostName) {
+    if (!ipAddress.empty() && showHosts.count(::Lower(ipAddress)) > 0) {
+        return true;
+    }
+    if (hostName.empty()) {
+        return false;
+    }
+    std::string h = ::Lower(hostName);
+    if (showHosts.count(h) > 0) {
+        return true;
+    }
+    for (const auto& s : showHosts) {
+        if (s.size() > h.size() && s[h.size()] == '.' && s.compare(0, h.size(), h) == 0 && !ip_utils::IsIPValid(s)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool FPP::supportedForFPPConnect() const {
     if (this->IsVersionAtLeast(7, 1)) {
         return true;

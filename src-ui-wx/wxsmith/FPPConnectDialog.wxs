@@ -113,8 +113,8 @@
 			</object>
 			<object class="sizeritem">
 				<object class="wxFlexGridSizer" variable="FlexGridSizer4" member="no">
-					<cols>6</cols>
-					<growablecols>1</growablecols>
+					<cols>7</cols>
+					<growablecols>3</growablecols>
 					<growablerows>0</growablerows>
 					<object class="sizeritem">
 						<object class="wxButton" name="ID_BUTTON1" variable="AddFPPButton" member="yes">
@@ -128,9 +128,19 @@
 					<object class="sizeritem">
 						<object class="wxButton" name="ID_BUTTON2" variable="ReDiscover" member="yes">
 							<label>Re-Discover</label>
-							<handler function="OnAddFPPButtonClick" entry="EVT_BUTTON" />
+							<handler function="OnFPPReDiscoverClick" entry="EVT_BUTTON" />
 						</object>
 						<flag>wxALL</flag>
+						<border>5</border>
+						<option>1</option>
+					</object>
+					<object class="sizeritem">
+						<object class="wxCheckBox" name="ID_CHECKBOX_ONLYCONFIGURED" variable="CheckBox_OnlyConfigured" member="yes">
+							<label>Only Show Configured FPPs</label>
+							<tooltip>List only the FPPs in this show: the controllers on the Controllers tab, their FPP proxies and the FPPs added with Add FPP. Other FPPs found on the network are hidden and are not asked for a password.</tooltip>
+							<handler function="OnCheckBox_OnlyConfiguredClick" entry="EVT_CHECKBOX" />
+						</object>
+						<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 						<border>5</border>
 						<option>1</option>
 					</object>

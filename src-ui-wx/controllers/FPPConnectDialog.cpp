@@ -63,6 +63,7 @@ const wxWindowID FPPConnectDialog::ID_PANEL1 = wxNewId();
 const wxWindowID FPPConnectDialog::ID_SPLITTERWINDOW1 = wxNewId();
 const wxWindowID FPPConnectDialog::ID_BUTTON1 = wxNewId();
 const wxWindowID FPPConnectDialog::ID_BUTTON2 = wxNewId();
+const wxWindowID FPPConnectDialog::ID_CHECKBOX_ONLYCONFIGURED = wxNewId();
 const wxWindowID FPPConnectDialog::ID_CHECKBOX1 = wxNewId();
 const wxWindowID FPPConnectDialog::ID_BUTTON_Upload = wxNewId();
 //*)
@@ -204,13 +205,17 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	Panel1->SetSizer(FlexGridSizer2);
 	SplitterWindow1->SplitHorizontally(FPPInstanceList, Panel1);
 	FlexGridSizer1->Add(SplitterWindow1, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer4 = new wxFlexGridSizer(0, 6, 0, 0);
-	FlexGridSizer4->AddGrowableCol(1);
+	FlexGridSizer4 = new wxFlexGridSizer(0, 7, 0, 0);
+	FlexGridSizer4->AddGrowableCol(3);
 	FlexGridSizer4->AddGrowableRow(0);
 	AddFPPButton = new wxButton(this, ID_BUTTON1, _("Add FPP"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
 	FlexGridSizer4->Add(AddFPPButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	ReDiscover = new wxButton(this, ID_BUTTON2, _("Re-Discover"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
 	FlexGridSizer4->Add(ReDiscover, 1, wxALL, 5);
+	CheckBox_OnlyConfigured = new wxCheckBox(this, ID_CHECKBOX_ONLYCONFIGURED, _("Only Show Configured FPPs"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_ONLYCONFIGURED"));
+	CheckBox_OnlyConfigured->SetValue(false);
+	CheckBox_OnlyConfigured->SetToolTip(_("List only the FPPs in this show: the controllers on the Controllers tab, their FPP proxies and the FPPs added with Add FPP. Other FPPs found on the network are hidden and are not asked for a password."));
+	FlexGridSizer4->Add(CheckBox_OnlyConfigured, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	StaticText3 = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer4->Add(StaticText3, 1, wxALL|wxEXPAND, 5);
 	KeepWinOpen = new wxCheckBox(this, ID_CHECKBOX1, _("Keep Open"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
@@ -228,6 +233,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	Connect(ID_CHOICE_FOLDER, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&FPPConnectDialog::OnChoiceFolderSelect);
 	Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnAddFPPButtonClick);
 	Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnFPPReDiscoverClick);
+	Connect(ID_CHECKBOX_ONLYCONFIGURED, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnCheckBox_OnlyConfiguredClick);
 	Connect(ID_BUTTON_Upload, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnButton_UploadClick);
 	Connect(wxID_ANY, wxEVT_CLOSE_WINDOW, (wxObjectEventFunction)&FPPConnectDialog::OnClose);
 	Connect(wxID_CANCEL, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnCancelButtonClick);
@@ -290,7 +296,12 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
     prgs.Show();
 
     _discoveryDelegate = std::make_unique<wxDiscoveryDelegate>(this);
-    instances = _frame->DiscoverFPPInstances(_discoveryDelegate.get(), _targetIp);
+    _authFilter = std::make_unique<PromptFilterDiscoveryDelegate>(_discoveryDelegate.get(), [this](const std::string& host) {
+        return AllowPasswordPrompt(host);
+    });
+    CheckBox_OnlyConfigured->SetValue(_targetIp.empty() && config->ReadBool("FPPConnectOnlyConfigured", false));
+    instances = _frame->DiscoverFPPInstances(_authFilter.get(), _targetIp);
+    ApplyConfiguredFilter();
 
     wxPanel *p1 = AddInstanceHeader("Upload", "Enable to Upload Files/Configs to this FPP Device.");
     p1->Connect(wxEVT_CONTEXT_MENU, (wxObjectEventFunction)& FPPConnectDialog::UploadPopupMenu, nullptr, this);
@@ -313,19 +324,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
     if (config != nullptr) {
         config->Read("FPPConnectLocationSort", &locationSortCol);
     }
-    if (locationSortCol == "name") {
-        instances.sort(sortByName);
-    } else {
-        instances.sort([this](const FPP* a, const FPP* b) {
-            std::vector<int> aComponents = SplitIP(a->ipAddress);
-            std::vector<int> bComponents = SplitIP(b->ipAddress);
-            for (size_t i = 0; i < aComponents.size() && i < bComponents.size(); ++i) {
-                if (aComponents[i] != bComponents[i])
-                    return aComponents[i] < bComponents[i];
-            }
-            return aComponents.size() < bComponents.size();
-        });
-    }
+    SortInstances();
     PopulateFPPInstanceList(&prgs);
     prgs.Update(100);
     prgs.Hide();
@@ -379,6 +378,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
     UpdateSeqCount();
     if (!_targetIp.empty()) {
         AddFPPButton->Hide();
+        CheckBox_OnlyConfigured->Hide();
     }
 }
 
@@ -1033,6 +1033,9 @@ FPPConnectDialog::~FPPConnectDialog()
 	//*)
 
     for (const auto& a : instances) {
+        delete a;
+    }
+    for (const auto& a : _hiddenInstances) {
         delete a;
     }
 }
@@ -2348,27 +2351,104 @@ void FPPConnectDialog::SequenceListPopup(wxTreeListEvent& event)
     PopupMenu(&mnu);
 }
 
+bool FPPConnectDialog::OnlyConfigured() const {
+    return _targetIp.empty() && CheckBox_OnlyConfigured->GetValue();
+}
+
+std::set<std::string> FPPConnectDialog::ShowHosts() const {
+    std::list<std::string> extra = xLightsFrame::GetForcedFPPAddresses();
+    if (!_addingHost.empty()) {
+        extra.push_back(_addingHost);
+    }
+    return FPP::GetShowHosts(_outputManager, extra);
+}
+
+bool FPPConnectDialog::AllowPasswordPrompt(const std::string& host) const {
+    if (!OnlyConfigured()) {
+        return true;
+    }
+    auto hosts = ShowHosts();
+    if (FPP::IsShowHost(hosts, host)) {
+        return true;
+    }
+    // The prompt can come by IP for a show host given by name that hasn't resolved yet
+    for (const auto& h : hosts) {
+        if (!ip_utils::IsIPValid(h) && case_insensitive_match(ip_utils::ResolveIP(h), host)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void FPPConnectDialog::ApplyConfiguredFilter() {
+    instances.splice(instances.end(), _hiddenInstances);
+    if (!OnlyConfigured()) {
+        return;
+    }
+    auto hosts = ShowHosts();
+    for (auto it = instances.begin(); it != instances.end();) {
+        auto cur = it++;
+        if (!FPP::IsShowHost(hosts, (*cur)->ipAddress, (*cur)->hostName)) {
+            _hiddenInstances.splice(_hiddenInstances.end(), instances, cur);
+        }
+    }
+}
+
+void FPPConnectDialog::SortInstances() {
+    if (locationSortCol == "name") {
+        instances.sort(sortByName);
+    } else {
+        instances.sort([this](const FPP* a, const FPP* b) {
+            std::vector<int> aComponents = SplitIP(a->ipAddress);
+            std::vector<int> bComponents = SplitIP(b->ipAddress);
+            for (size_t i = 0; i < aComponents.size() && i < bComponents.size(); ++i) {
+                if (aComponents[i] != bComponents[i])
+                    return aComponents[i] < bComponents[i];
+            }
+            return aComponents.size() < bComponents.size();
+        });
+    }
+}
+
+void FPPConnectDialog::OnCheckBox_OnlyConfiguredClick(wxCommandEvent& event) {
+    auto* config = GetXLightsConfig();
+    config->Write("FPPConnectOnlyConfigured", CheckBox_OnlyConfigured->GetValue());
+    config->Flush();
+
+    SaveSettings(true);
+    ApplyConfiguredFilter();
+    SortInstances();
+    PopulateFPPInstanceList();
+
+    // An FPP whose password prompt was skipped while the box was ticked never made it into the list
+    if (!CheckBox_OnlyConfigured->GetValue() && !_authFilter->TakeRefusedHosts().empty()) {
+        Rediscover();
+    }
+}
+
 void FPPConnectDialog::OnFPPReDiscoverClick(wxCommandEvent& event) {
-    int curSize = instances.size();
-    std::list<std::string> add;
-  
+    Rediscover();
+}
+
+void FPPConnectDialog::Rediscover() {
+    instances.splice(instances.end(), _hiddenInstances);
+    size_t curSize = instances.size();
+
     wxProgressDialog prgs("Discovering FPP Instances",
                           "Discovering FPP Instances", 100, this);
     prgs.Pulse("Discovering FPP Instances");
-
-    std::string fppConnectIP = "";
     prgs.Show();
-    std::list<FPP*> newInstances = _frame->DiscoverFPPInstances(_discoveryDelegate.get(), _targetIp);
-    
+    std::list<FPP*> newInstances = _frame->DiscoverFPPInstances(_authFilter.get(), _targetIp);
+
     for (FPP* fpp : newInstances) {
         bool found = false;
-        
+
         for (auto f : instances) {
             if (f->ipAddress == fpp->ipAddress) {
                 found = true;
             }
         }
-        
+
         if (!found) {
             prgs.Pulse("Gathering configuration for " + fpp->hostName + " - " + fpp->ipAddress);
             fpp->AuthenticateAndUpdateVersions();
@@ -2378,25 +2458,10 @@ void FPPConnectDialog::OnFPPReDiscoverClick(wxCommandEvent& event) {
             delete fpp;
         }
     }
-    if ((size_t)curSize < instances.size()) {
-        instances.sort(sortByIP);
-        // it worked, we found some new instances, record this
-        auto* config = GetXLightsConfig();
-        wxString ip;
-        config->Read("FPPConnectForcedIPs", &ip);
-        if (locationSortCol == "name") {
-            instances.sort(sortByName);
-        } else {
-            instances.sort([this](const FPP* a, const FPP* b) {
-                std::vector<int> aComponents = SplitIP(a->ipAddress);
-                std::vector<int> bComponents = SplitIP(b->ipAddress);
-                for (size_t i = 0; i < aComponents.size() && i < bComponents.size(); ++i) {
-                    if (aComponents[i] != bComponents[i])
-                        return aComponents[i] < bComponents[i];
-                }
-                return aComponents.size() < bComponents.size();
-            });
-        }
+    bool added = curSize < instances.size();
+    ApplyConfiguredFilter();
+    if (added) {
+        SortInstances();
         PopulateFPPInstanceList();
     }
     prgs.Hide();
@@ -2407,7 +2472,10 @@ void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
     wxTextEntryDialog dlg(this, "Find FPP Instance", "Enter IP address or hostname for FPP Instance");
     if (dlg.ShowModal() == wxID_OK && ip_utils::IsIPValidOrHostname(ToStdString(dlg.GetValue()))) {
         std::string ipAd = ToStdString(dlg.GetValue());
-        int curSize = instances.size();
+        // MapToFPPInstances only checks `instances` for duplicates, so put the hidden ones back first
+        instances.splice(instances.end(), _hiddenInstances);
+        size_t curSize = instances.size();
+        _addingHost = ipAd;
 
         wxProgressDialog prgs("Gathering configuration for " + ipAd,
                               "Gathering configuration for " + ipAd, 100, this);
@@ -2417,17 +2485,18 @@ void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
         std::list<std::string> add;
         add.push_back(ipAd);
 
-        wxDiscoveryDelegate delegate(this);
-        Discovery discovery(_outputManager, &delegate);
+        Discovery discovery(_outputManager, _authFilter.get());
         FPP::PrepareDiscovery(discovery, add, false);
         FPP::PrepareControllerTypeProbes(discovery, add);
         discovery.Discover();
         FPP::MapToFPPInstances(discovery, instances, _outputManager);
 
-        if ((size_t)curSize < instances.size()) {
-            int cur = 0;
+        bool added = curSize < instances.size();
+        if (added) {
+            size_t cur = 0;
             for (const auto &fpp : instances) {
                 if (cur >= curSize) {
+                    fpp->_authDelegate = _authFilter.get();
                     prgs.Pulse("Gathering configuration for " + fpp->hostName + " - " + fpp->ipAddress);
                     fpp->AuthenticateAndUpdateVersions();
                     fpp->probePixelControllerType();
@@ -2435,7 +2504,6 @@ void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
                 cur++;
             }
 
-            instances.sort(sortByIP);
             //it worked, we found some new instances, record this
             auto* config = GetXLightsConfig();
             wxString ip;
@@ -2448,6 +2516,11 @@ void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
                 config->Write("FPPConnectForcedIPs", ip);
                 config->Flush();
             }
+        }
+        _addingHost.clear();
+        ApplyConfiguredFilter();
+        if (added) {
+            SortInstances();
             PopulateFPPInstanceList();
         }
 

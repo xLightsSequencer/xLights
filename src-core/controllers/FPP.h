@@ -20,6 +20,8 @@ class DiscoveryDelegate;
 typedef void CURL;
 class UICallbacks;
 class Discovery;
+class UDControllerPort;
+class Controller;
 
 enum class FPP_TYPE { FPP,
                       FALCONV4V5,
@@ -108,6 +110,8 @@ class FPP : public BaseController
     
     void UpdateChannelRanges();
     void FillRanges(std::map<int, int> &rngs);
+    // false, after telling the user, for a serial port that would start before the controller's channels
+    bool SerialPortUsable(const UDControllerPort* port, const Controller* controller);
     void SetNewRanges(const std::map<int, int> &rngs);
     bool IsDDPInputEnabled();
 
@@ -192,6 +196,12 @@ class FPP : public BaseController
     static std::list<std::string> StartControllerSeeding(const OutputManager* outputManager);
     static void FinishControllerSeeding(Discovery &discovery, const std::list<std::string> &seeded);
     static void MapToFPPInstances(Discovery &discovery, std::list<FPP*> &instances, OutputManager* outputManager);
+    // The hosts that belong to the show, lower-cased: each ethernet controller's IP or host name and its
+    // resolved IP, every FPP proxy (per controller and global), and extraAddresses (FPP Connect's forced IPs).
+    static std::set<std::string> GetShowHosts(const OutputManager* outputManager, const std::list<std::string>& extraAddresses);
+    // True when ipAddress or hostName is one of showHosts. A bare host name ("fpp1") also matches a show
+    // host given with a domain ("fpp1.local"), as FPP reports its name without one.
+    static bool IsShowHost(const std::set<std::string>& showHosts, const std::string& ipAddress, const std::string& hostName = "");
     static bool ValidateProxy(const std::string& to, const std::string& via);
 
     static void TypeIDtoControllerType(int typeId, FPP* inst);

@@ -46,7 +46,7 @@ struct ShowFixture {
     void ImportGroups(const std::string& groupXml, const std::string& model, bool merge, bool ask = false) {
         pugi::xml_document d;
         REQUIRE(d.load_string(groupXml.c_str()));
-        mm.AddModelGroups(d.first_child(), model, merge, ask);
+        mm.AddModelGroups(d.first_child(), model, {}, merge, ask);
     }
 };
 
