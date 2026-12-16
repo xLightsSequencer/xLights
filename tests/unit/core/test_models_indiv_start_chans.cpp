@@ -13,6 +13,8 @@
 #include "models/ModelManager.h"
 #include "models/MultiPointModel.h"
 #include "models/Node.h"
+#include "outputs/ControllerEthernet.h"
+#include "outputs/Output.h"
 #include "outputs/OutputManager.h"
 #include "xLightsVersion.h"
 
@@ -597,6 +599,8 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10" SourceVersion="2026.22"/>)"
         // Custom filled one whole model apart (old toggle without start nodes, string-count change, iPad toggle)
         R"(<model name="CWhole" DisplayAs="Custom" StartChannel="1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5" SourceVersion="2026.22" Advanced="1" String1="1" String2="19" String3="37"/>)"
+        // Custom filled a whole model apart by the old toggle with no start nodes: the strings split evenly
+        R"(<model name="CNoNodes" DisplayAs="Custom" StartChannel="501" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" SourceVersion="2026.22" Advanced="1" String1="501" String2="519" String3="537"/>)"
         // Custom moved after the option was on: only String1 followed, and the packing started at the lowest string
         R"(<model name="CMoved" DisplayAs="Custom" StartChannel="1001" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5" SourceVersion="2026.22" Advanced="1" String1="1001" String2="19" String3="37"/>)"
         // Custom relative to another model, String2..N stale
@@ -607,6 +611,8 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         R"(<model name="MRtoL" DisplayAs="MultiPoint" StartChannel="101" MultiStrings="3" Dir="R" )" + pts6 + R"( MultiNode1="1" MultiNode2="4" MultiNode3="6" SourceVersion="2026.22" Advanced="1" String1="101" String2="104" String3="107"/>)"
         // Icicles moved after the option was on
         R"(<model name="IMoved" DisplayAs="Icicles" StartChannel="1001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22" Advanced="1" String1="1001" String2="31" String3="61"/>)"
+        // chained after IMoved: starts after the packed block, as before
+        R"(<model name="AfterI" DisplayAs="Single Line" StartChannel=">IMoved:1" NumStrings="1" NodesPerString="10" SourceVersion="2026.22"/>)"
         // Icicles filled Ts times too far apart under Smart Remote Ts
         R"(<model name="ITs" DisplayAs="Icicles" StartChannel="2001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22" Advanced="1" String1="2001" String2="2091" String3="2181"><ControllerConnection Port="1" Protocol="ws2811" ts="3"/></model>)"
         // Icicles moved, saved by a 2026.22.1 nightly, which still packed the strings
@@ -636,6 +642,13 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         Run(want, 0, 6);
         CHECK(Channels(m) == want);
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "7", "13" });
+    }
+
+    SECTION("Custom filled a whole model apart with no start nodes") {
+        Model* m = model("CNoNodes");
+        Run(want, 500, 6);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "501", "507", "513" });
     }
 
     SECTION("Custom moved: packed from its lowest string start") {
@@ -670,6 +683,12 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         Run(want, 1000, 30);
         CHECK(Channels(m) == want);
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
+    }
+
+    SECTION("a model chained after a rewritten one starts where it did") {
+        Model* m = model("AfterI");
+        Run(want, 1090, 10);
+        CHECK(Channels(m) == want);
     }
 
     SECTION("Icicles under Smart Remote Ts") {
@@ -749,12 +768,133 @@ TEST_CASE("Models saved before each string used its own start channel keep their
     }
 
     SECTION("a model already rewritten is left as it is") {
-        for (const char* name : { "CWhole", "CMoved", "CRel", "MNode", "MRtoL", "IMoved", "ITs", "INightly", "INone" }) {
+        for (const char* name : { "CWhole", "CNoNodes", "CMoved", "CRel", "MNode", "MRtoL", "IMoved", "ITs", "INightly", "INone" }) {
             CAPTURE(name);
             auto before = IndivStarts(model(name));
             CHECK_FALSE(model(name)->MigratePackedIndivStrings());
             CHECK(IndivStarts(model(name)) == before);
         }
+    }
+}
+
+namespace {
+// Two E1.31 controllers: 10.0.0.5 universes 1-2 (channels 1-1020) and 10.0.0.6 universe 1 (1021-1530)
+struct ControllerShow : ShowFixture {
+    ControllerShow() {
+        auto* c1 = new ControllerEthernet(&om);
+        c1->SetName("Ctl1");
+        c1->SetIP("10.0.0.5");
+        c1->AddOutput();
+        c1->GetOutputs().back()->SetUniverse(2);
+        om.AddController(c1);
+        auto* c2 = new ControllerEthernet(&om);
+        c2->SetName("Ctl2");
+        c2->SetIP("10.0.0.6");
+        om.AddController(c2);
+        om.SomethingChanged();
+    }
+};
+} // namespace
+
+TEST_CASE("String start channels on a controller universe keep that form", "[models][indivstart][migrate]") {
+    ControllerShow f;
+    std::vector<uint32_t> want;
+
+    SECTION("loading a model saved before the change packs from String1 in its #ip:universe:channel form") {
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(R"(<xrgb><models><model name="I" DisplayAs="Icicles" StartChannel="#10.0.0.5:1:481" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22" Advanced="1" String1="#10.0.0.5:1:481" String2="#10.0.0.6:1:1" String3="#10.0.0.6:1:31"/></models></xrgb>)"));
+        f.mm.LoadModels(doc.child("xrgb").child("models"), 100, 100);
+        Model* m = f.mm.GetModel("I");
+        REQUIRE(m != nullptr);
+        Run(want, 480, 30);
+        CHECK(Channels(m) == want);
+        // String2 runs over into universe 2
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "#10.0.0.5:1:481", "#10.0.0.5:2:1", "#10.0.0.5:2:31" });
+    }
+
+    SECTION("moving the model to another controller moves the strings that followed String1") {
+        Model* m = f.Add(Icicles("I", "Advanced=\"1\" String1=\"#10.0.0.5:1:1\" String2=\"#10.0.0.5:1:31\" String3=\"#10.0.0.5:1:61\""));
+        m->SetStartChannelAndString1("#10.0.0.6:1:1");
+        f.mm.RecalcStartChannels();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "#10.0.0.6:1:1", "#10.0.0.6:1:31", "#10.0.0.6:1:61" });
+        Run(want, 1020, 30);
+        CHECK(Channels(m) == want);
+    }
+}
+
+TEST_CASE("String start channels that refer to each other or with @ are worked out", "[models][indivstart][startchannel]") {
+    ShowFixture f;
+
+    SECTION("a string at the start of a model later in name order") {
+        Model* m = f.Add(Icicles("Aaa", "Advanced=\"1\" String1=\"1\" String2=\"@Garage:1\" String3=\"@Garage:31\""));
+        f.Add(R"(<model name="Garage" DisplayAs="Single Line" StartChannel="501" NumStrings="1" NodesPerString="20"/>)");
+        f.mm.RecalcStartChannels();
+        std::vector<uint32_t> want;
+        Run(want, 0, 10);
+        Run(want, 500, 10);
+        Run(want, 530, 10);
+        CHECK(Channels(m) == want);
+        CHECK(m->CouldComputeStartChannel);
+    }
+
+    SECTION("two models whose strings refer to each other finish and stay put") {
+        Model* a = f.Add(Icicles("A", "StartChannel=\"1\" Advanced=\"1\" String1=\"1\" String2=\">B:1\" String3=\"\""));
+        Model* b = f.Add(Icicles("B", "StartChannel=\"1001\" Advanced=\"1\" String1=\"1001\" String2=\">A:1\" String3=\"\""));
+        f.mm.RecalcStartChannels();
+        auto ca = Channels(a);
+        auto cb = Channels(b);
+        CHECK(ca.front() == 0);
+        CHECK(cb.front() == 1000);
+        f.mm.RecalcStartChannels();
+        f.mm.RecalcStartChannels();
+        CHECK(Channels(a) == ca);
+        CHECK(Channels(b) == cb);
+    }
+}
+
+TEST_CASE("Moving a Custom or MultiPoint start channel moves the strings that followed String1", "[models][indivstart][defaults]") {
+    ShowFixture f;
+    f.Add(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>)");
+    const std::string startNodes = "NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\" ";
+
+    SECTION("Custom: following strings move") {
+        Model* m = f.Add(Custom("C", startNodes + "Advanced=\"1\" String1=\"1\" String2=\"7\" String3=\"13\""));
+        m->SetStartChannelAndString1("1001");
+        f.mm.RecalcStartChannels();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1007", "1013" });
+        std::vector<uint32_t> want;
+        Run(want, 1000, 6);
+        CHECK(Channels(m) == want);
+    }
+
+    SECTION("Custom: a string set by hand stays") {
+        Model* m = f.Add(Custom("C", startNodes + "Advanced=\"1\" String1=\"1\" String2=\"7\" String3=\"5001\""));
+        m->SetStartChannelAndString1("1001");
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1007", "5001" });
+    }
+
+    SECTION("Custom relative to another model: following strings move in the new form") {
+        Model* m = f.Add(Custom("C", "StartChannel=\">A:1\" " + startNodes + "Advanced=\"1\" String1=\">A:1\" String2=\">A:7\" String3=\">A:13\""));
+        m->SetStartChannelAndString1(">A:11");
+        CHECK(IndivStarts(m) == std::vector<std::string>{ ">A:11", ">A:17", ">A:23" });
+        m->SetStartChannelAndString1("2001");
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "2001", "2007", "2013" });
+    }
+
+    SECTION("MultiPoint: following strings move") {
+        Model* m = f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"2\" Advanced=\"1\" String1=\"1\" String2=\"10\" " + MultiPointPoints(6) + "/>");
+        m->SetStartChannelAndString1("1001");
+        f.mm.RecalcStartChannels();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1010" });
+        std::vector<uint32_t> want;
+        Run(want, 1000, 6);
+        CHECK(Channels(m) == want);
+    }
+
+    SECTION("MultiPoint: a string set by hand stays") {
+        Model* m = f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" MultiStrings=\"2\" Advanced=\"1\" String1=\"1\" String2=\"5001\" " + MultiPointPoints(6) + "/>");
+        m->SetStartChannelAndString1("1001");
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "5001" });
     }
 }
 
