@@ -2049,8 +2049,13 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, 
         // if the fseq directory is not the show directory then ensure the fseq folder is set right
         if (fseqDirectory != showDirectory) {
             if (!ObtainAccessToURL(fseqDirectory)) {
-                wxMessageBox("Could not obtain read/write access to FSEQ directory " + fseqDirectory + ". " + "Try re-selecting the FSEQ directory in Preferences.", "Error",
-                             wxOK | wxICON_ERROR);
+                // The check doesn't need the FSEQ folder; don't hold an automation request on a box.
+                if (why != nullptr) {
+                    spdlog::warn("Check Sequence: could not obtain read/write access to FSEQ directory {}.", fseqDirectory);
+                } else {
+                    wxMessageBox("Could not obtain read/write access to FSEQ directory " + fseqDirectory + ". " + "Try re-selecting the FSEQ directory in Preferences.", "Error",
+                                 wxOK | wxICON_ERROR);
+                }
             }
             wxFileName fn(xlightsFilename);
             fn.SetPath(fseqDirectory);
@@ -2059,7 +2064,7 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, 
 
         SetStatusText(_("Checking sequence ") + xlightsFilename + _("."));
 
-        file = CheckSequence(false, true);
+        file = CheckSequence(false, true, why);
 
         _checkSequenceMode = false;
         EnableSequenceControls(true);

@@ -535,7 +535,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             _promptBatchRenderIssues = oldPrompt;
             _renderMode = oldRenderMode;
             if (!opened || CurrentSeqXmlFile == nullptr) {
-                return sendResponse("Sequence not opened: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
+                return sendResponse("Sequence not opened: " + (why.empty() ? std::string("see the log.") : JSONSafe(why)), "msg", 503, false);
             }
             nlohmann::json j;
             j["seq"] = CurrentSeqXmlFile->GetName();
@@ -589,7 +589,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
         std::string why;
         if (!NewSequence(media, duration, frameMS, view, &why) || CurrentSeqXmlFile == nullptr) {
-            return sendResponse("Sequence not created: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
+            return sendResponse("Sequence not created: " + (why.empty() ? std::string("see the log.") : JSONSafe(why)), "msg", 503, false);
         }
         EnableSequenceControls(true);
         return sendResponse("Sequence created.", "msg", 200, false);
@@ -639,7 +639,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!_batchRenderOpenFailures.empty()) {
             std::string failed;
             for (const auto& f : _batchRenderOpenFailures) {
-                failed += (failed.empty() ? "" : "; ") + f;
+                failed += (failed.empty() ? "" : "; ") + JSONSafe(f);
             }
             return sendResponse(wxString::Format("%d of %d sequences not rendered, they could not be opened: %s",
                                                  (int)_batchRenderOpenFailures.size(), (int)files.size(), failed),
@@ -880,7 +880,10 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         _checkSequenceMode = oldCheckSequenceMode;
 
         if (!why.empty()) {
-            return sendResponse("Sequence not checked: " + why, "msg", 503, false);
+            return sendResponse("Sequence not checked: " + JSONSafe(why), "msg", 503, false);
+        }
+        if (file.empty()) {
+            return sendResponse("Sequence not checked: no results file was written.", "msg", 503, false);
         }
 
         std::string response = wxString::Format("{\"msg\":\"Sequence checked.\",\"output\":\"%s\"}", JSONSafe(file));

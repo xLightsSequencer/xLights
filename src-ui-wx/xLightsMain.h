@@ -2323,7 +2323,8 @@ private:
     std::map<int, std::vector<float>> LoadMusicXMLFile(std::string file, int intervalMS, int speedAdjust, int startAdjustMS, std::string track);
     void CreateNotes(EffectLayer* el, std::map<int, std::vector<float>>& notes, int interval, int frames);
     std::string CreateNotesLabel(const std::vector<float>& notes) const;
-    std::string CheckSequence(bool displayInEditor, bool writeToFile);
+    // With `why`, a failure is reported there instead of in a message box.
+    std::string CheckSequence(bool displayInEditor, bool writeToFile, std::string* why = nullptr);
     void ValidateEffectAssets();
     bool CleanupRGBEffectsFileLocations();
     bool CleanupSequenceFileLocations();

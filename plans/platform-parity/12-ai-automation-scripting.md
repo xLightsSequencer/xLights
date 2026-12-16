@@ -78,7 +78,7 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 | 64 | `uploadController` | `:344-368` | 🚫 | Interactive only |
 | 65 | `uploadFPPConfig` | `:369-426` | 🚫 | Interactive only (`FPPConnectSheet.swift`) |
 | 66 | `uploadSequence` | `:427-540` | 🚫 | Interactive only (`FPPConnectSheet.swift`) |
-| 67 | `checkSequence` | `:541-550` | 🚫 | Interactive equivalent: `CheckSequenceSheet.swift` |
+| 67 | `checkSequence` | `:541-550` | 🚫 | Interactive equivalent: `CheckSequenceSheet.swift`. The desktop command answers an error instead of showing a message box when the sequence won't open or the results file can't be written (`xLightsFrame::OpenAndCheckSequence`, `CheckSequence(…, why)`); desktop-only, the iPad sheet has no request to hold open |
 | 68 | `changeShowFolder` | `:551-586` | 🚫 | Interactive: `ShowFolderPicker.swift` / `FolderConfigView.swift` |
 | 69 | `openController` / `openControllerProxy` (open the controller's web UI) | `:587-610` | 🚫 | Interactive only |
 | 70 | `exportModelsCSV` | `:611-622` | 🚫 | Not found on iPad |
