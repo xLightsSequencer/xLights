@@ -751,7 +751,6 @@ std::string Model::ComputeStringStartChannel(int i)
         }
     }
 
-    const std::string& stch = ModelStartChannel;
     std::string priorStringStartChannelAsString = (i - 1 < (int)_indivStartChannels.size()) ? _indivStartChannels[i - 1] : std::string();
     if (priorStringStartChannelAsString.empty()) {
         priorStringStartChannelAsString = ComputeStringStartChannel(i - 1);
@@ -760,47 +759,42 @@ std::string Model::ComputeStringStartChannel(int i)
     if (int priorNodes = StartNodeStringLength(i - 1); priorNodes >= 0) {
         priorLength = priorNodes * GetNodeChannelCount(StringType);
     }
-    int32_t priorStringStartChannel = GetNumberFromChannelString(priorStringStartChannelAsString);
-    int32_t startChannel = priorStringStartChannel + priorLength;
-    if (stch.find(':') != std::string::npos) {
-        // split priorStringStartChannelAsString on ':'
-        std::vector<std::string> comps;
-        std::string::size_type pos = 0, found;
-        while ((found = priorStringStartChannelAsString.find(':', pos)) != std::string::npos) {
-            comps.push_back(priorStringStartChannelAsString.substr(pos, found - pos));
-            pos = found + 1;
-        }
-        comps.push_back(priorStringStartChannelAsString.substr(pos));
+    return OffsetStartChannel(priorStringStartChannelAsString, priorLength);
+}
 
-        if (!comps.empty() && !comps[0].empty() && comps[0][0] == '#') {
-            int32_t ststch;
-            Output* o = modelManager.GetOutputManager()->GetOutput(startChannel, ststch);
-            if (comps.size() == 2) {
-                if (o != nullptr) {
-                    return "#" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
-                } else {
-                    return std::to_string(startChannel);
-                }
-            } else {
-                if (o != nullptr) {
-                    return comps[0] + ":" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
-                } else {
-                    return std::to_string(startChannel);
-                }
-            }
-        } else if (!comps.empty() && !comps[0].empty() &&
-                   (comps[0][0] == '>' || comps[0][0] == '@' || comps[0][0] == '!')) {
-            long offset = 0;
-            if (comps.size() > 1) {
-                char* end = nullptr;
-                offset = std::strtol(comps[1].c_str(), &end, 10);
-            }
-            return comps[0] + ":" + std::to_string(offset + priorLength);
-        } else {
-            // This used to be on:sc but this is no longer supported
+std::string Model::OffsetStartChannel(const std::string& from, int32_t channels)
+{
+    int32_t startChannel = GetNumberFromChannelString(from) + channels;
+    if (from.find(':') == std::string::npos) {
+        return std::to_string(startChannel);
+    }
+    std::vector<std::string> comps;
+    std::string::size_type pos = 0, found;
+    while ((found = from.find(':', pos)) != std::string::npos) {
+        comps.push_back(from.substr(pos, found - pos));
+        pos = found + 1;
+    }
+    comps.push_back(from.substr(pos));
+
+    if (!comps[0].empty() && comps[0][0] == '#') {
+        int32_t ststch;
+        Output* o = modelManager.GetOutputManager()->GetOutput(startChannel, ststch);
+        if (o == nullptr) {
             return std::to_string(startChannel);
         }
+        if (comps.size() == 2) {
+            return "#" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
+        }
+        return comps[0] + ":" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
     }
+    if (!comps[0].empty() && (comps[0][0] == '>' || comps[0][0] == '@' || comps[0][0] == '!')) {
+        long offset = 0;
+        if (comps.size() > 1) {
+            offset = std::strtol(comps[1].c_str(), nullptr, 10);
+        }
+        return comps[0] + ":" + std::to_string(offset + channels);
+    }
+    // This used to be on:sc but this is no longer supported
     return std::to_string(startChannel);
 }
 

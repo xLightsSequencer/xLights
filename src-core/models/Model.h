@@ -326,6 +326,8 @@ public:
     virtual bool SupportsModelScreenLocation() const { return true; }
 
     std::string ComputeStringStartChannel(int x);
+    // The start channel this many channels after `from`, written in `from`'s form (absolute, #universe, >model, @model, !controller)
+    std::string OffsetStartChannel(const std::string& from, int32_t channels);
     int ComputeStringStartNode(int x) const;
     // Refills String2..N, each following the previous string; for after the strings were re-split
     void ResetIndividualStartChannels();

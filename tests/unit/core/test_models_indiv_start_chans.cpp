@@ -301,6 +301,15 @@ TEST_CASE("Turning on Indiv Start Chans fills each string after the previous str
         CHECK(Channels(m) == off);
     }
 
+    SECTION("the filled strings take String1's form, not the model start channel's") {
+        f.Add(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>)");
+        Model* m = f.Add("<model name=\"C\" DisplayAs=\"Custom\" StartChannel=\"31\" CustomWidth=\"6\" CustomHeight=\"1\" CustomModel=\"1,2,3,4,5,6\" CustomStrings=\"3\" NodeStart1=\"1\" NodeStart2=\"3\" NodeStart3=\"5\" Advanced=\"1\" String1=\">A:1\" String2=\"\" String3=\"\"/>");
+        CHECK(m->ComputeStringStartChannel(1) == ">A:7");
+        CHECK(m->ComputeStringStartChannel(2) == ">A:13");
+        m->ResetIndividualStartChannels();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ ">A:1", ">A:7", ">A:13" });
+    }
+
     SECTION("Custom with start nodes out of order: strings follow one another without overlapping") {
         Model* m = f.Add(Custom("C", "NodeStart1=\"4\" NodeStart2=\"1\" NodeStart3=\"6\""));
         TurnOnIndivStarts(m);
