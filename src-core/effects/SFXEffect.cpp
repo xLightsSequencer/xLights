@@ -110,6 +110,7 @@ struct SFXPlan {
     int limitedHead = 0;
     // Heads that fire sitting out a random pattern.
     int blocked = 0;
+    sfx::AimParams aim;
 
     [[nodiscard]] float Level(const HeadPlan& h, double tMs) const {
         if (h.pos < 0 || h.blocked || maxLevel.empty() || tMs < 0) {
@@ -197,6 +198,10 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
     cache->lights = LightsFromName(settings.Get("CHOICE_SFX_Lights", "Per Head"));
     const std::string between = settings.Get("CHOICE_SFX_BetweenTurns", "Off");
     cache->holdColour = between == "Hold Colour" || between == "Hold Both";
+    cache->aim.aim = sfx::AimFromName(settings.Get("CHOICE_SFX_Aim", "Fixed"));
+    cache->aim.cycles = std::max(0.1f, settings.GetFloat("TEXTCTRL_SFX_AimCycles", 1.0f));
+    cache->aim.range = std::clamp(settings.GetInt("SLIDER_SFX_AimRange", 50), 0, 100) / 100.0f;
+    cache->aim.durationMs = durationMs;
 
     sfx::Params& p = cache->params;
     p = sfx::Params();
@@ -508,6 +513,11 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
                 buffer.GetMultiColorBlend(where, false, c);
             }
             cmd.color = xlColor((uint8_t)std::lround(c.red * bright), (uint8_t)std::lround(c.green * bright), (uint8_t)std::lround(c.blue * bright));
+        }
+        if (h.info.hasPan || h.info.hasTilt) {
+            const sfx::AimAtResult aim = sfx::AimAt(cache->aim, h.pos, cache->count, t, h.info.hasPan, h.info.hasTilt);
+            cmd.pan = aim.pan;
+            cmd.tilt = aim.tilt;
         }
         // The bar shows the output as it arrives, the head's delay after
         // the command, so it lines up with the marks the user is hitting.

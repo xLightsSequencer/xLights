@@ -240,6 +240,42 @@
       "description": "What heads with lights show; they go dark with the jet. Per Head spreads the palette across the heads; Follow Level blends from the first palette colour at a low jet to the last at the top; Flash On Hit jumps to full as each jet starts, then settles; Colour Timeline runs through the palette over each head's turn; Off leaves the lights for another layer."
     },
     {
+      "id": "SFX_Aim",
+      "label": "Aim",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Fixed",
+        "Sweep",
+        "Fan",
+        "Scissor",
+        "Circle"
+      ],
+      "default": "Fixed",
+      "description": "Motion of the heads that have pan or tilt channels, on top of the pattern. Fixed leaves them at the model's aim; Sweep swings them all together; Fan spreads them open from the middle and closes them again; Scissor swings neighbours opposite ways; Circle leans every head out and turns its pan round and back. A swing is on the tilt, or on the pan of a head with no tilt."
+    },
+    {
+      "id": "SFX_AimCycles",
+      "label": "Aim Cycles",
+      "type": "float",
+      "controlType": "slider",
+      "default": 1.0,
+      "min": 1,
+      "max": 500,
+      "divisor": 10,
+      "description": "Swings of the aim over the effect."
+    },
+    {
+      "id": "SFX_AimRange",
+      "label": "Aim Range",
+      "type": "int",
+      "controlType": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "How much of each head's pan and tilt range a swing covers, as a percentage."
+    },
+    {
       "id": "SFX_RandomFire",
       "label": "Random Patterns May Fire",
       "type": "bool",
@@ -347,6 +383,21 @@
         "SFX_Shape",
         "SFX_ShapeMode",
         "SFX_BetweenTurns"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Aim",
+        "oneOf": [
+          "Sweep",
+          "Fan",
+          "Scissor",
+          "Circle"
+        ]
+      },
+      "enable": [
+        "SFX_AimCycles",
+        "SFX_AimRange"
       ]
     }
   ]

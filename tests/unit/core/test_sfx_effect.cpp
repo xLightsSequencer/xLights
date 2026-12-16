@@ -506,6 +506,36 @@ TEST_CASE("Check Sequence says what the machines' limits took out of an SFX effe
     CHECK(none.find("no special-effect heads") != std::string::npos);
 }
 
+TEST_CASE("SFX aims the heads that have pan and tilt channels", "[sfx][effect][aim]") {
+    // 2 nozzles; per nozzle: height, pan, tilt.
+    const std::string aimed = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" "
+                              "FountainColor=\"0\" EmitterResponse=\"0\" EmitterPanChannel=\"1\" EmitterTiltChannel=\"1\"/>";
+    Rendered fixed = Render(Sfx(aimed, "F", "E_CHOICE_SFX_Pattern=Steady"));
+    REQUIRE(fixed.rendered);
+    CHECK(fixed.at(5, 0) == 255);
+    CHECK(fixed.at(5, 1) == 128);
+    CHECK(fixed.at(5, 2) == 128);
+
+    // A quarter of the way through one swing: the tilts apart, the pans still.
+    Rendered r = Render(Sfx(aimed, "F", "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Aim=Scissor,E_SLIDER_SFX_AimRange=100"));
+    REQUIRE(r.rendered);
+    CHECK(r.at(5, 0) == 255);
+    CHECK(r.at(5, 1) == 128);
+    CHECK(r.at(5, 2) == 255);
+    CHECK(r.at(5, 3 + 1) == 128);
+    CHECK(r.at(5, 3 + 2) == 0);
+    CHECK(r.at(15, 2) == 0);
+    CHECK(r.at(15, 3 + 2) == 255);
+
+    // Twice round in the effect, half the range.
+    Rendered fast = Render(Sfx(aimed, "F", "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Aim=Sweep,E_TEXTCTRL_SFX_AimCycles=2.0"));
+    REQUIRE(fast.rendered);
+    CHECK(fast.at(2, 2) > 180);
+    CHECK(fast.at(2, 2) < 195);
+    CHECK(fast.at(2, 3 + 2) == fast.at(2, 2));
+    CHECK(fast.at(7, 2) < 75);
+}
+
 namespace {
 // A servo (ch 1, limits 20..220), a cylinder (ch 2) and a double-acting
 // cylinder (extend ch 3, retract ch 4), each 100 ms out and 200 ms back.

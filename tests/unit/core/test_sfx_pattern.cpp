@@ -464,3 +464,61 @@ TEST_CASE("SFX Shape plays a drawn curve, together or in turn", "[sfx][pattern]"
         CHECK(LevelAt(p, 0, 4, 1000) == 0.0f);
     }
 }
+
+TEST_CASE("SFX aim motions swing the heads that can be aimed", "[sfx][aim]") {
+    using sfx::Aim;
+    sfx::AimParams a;
+    a.durationMs = 1000;
+    a.cycles = 1.0f;
+    a.range = 0.5f;
+    auto tilt = [&](int pos, double t) { return sfx::AimAt(a, pos, 5, t, true, true).tilt; };
+    auto pan = [&](int pos, double t) { return sfx::AimAt(a, pos, 5, t, true, true).pan; };
+
+    // Fixed, and a head that can't be aimed, stay at the model's aim.
+    CHECK(tilt(0, 250) == 0.5f);
+    a.aim = Aim::Sweep;
+    CHECK(sfx::AimAt(a, 0, 5, 250, false, false).tilt == 0.5f);
+
+    // Sweep: together, half the range each way, back where it started.
+    CHECK(tilt(0, 250) == Catch::Approx(0.75f));
+    CHECK(tilt(4, 250) == Catch::Approx(0.75f));
+    CHECK(tilt(2, 750) == Catch::Approx(0.25f));
+    CHECK(tilt(2, 0) == Catch::Approx(0.5f));
+    CHECK(pan(2, 250) == 0.5f);
+    // A head with no tilt swings its pan.
+    CHECK(sfx::AimAt(a, 0, 5, 250, true, false).pan == Catch::Approx(0.75f));
+    CHECK(sfx::AimAt(a, 0, 5, 250, true, false).tilt == 0.5f);
+    // Twice as fast, and a smaller swing.
+    a.cycles = 2.0f;
+    a.range = 0.2f;
+    CHECK(tilt(0, 125) == Catch::Approx(0.6f));
+    a.cycles = 1.0f;
+    a.range = 0.5f;
+
+    // Fan: closed at the start and end, open in the middle, the ends opposite
+    // ways and the middle head still.
+    a.aim = Aim::Fan;
+    CHECK(tilt(0, 0) == Catch::Approx(0.5f));
+    CHECK(tilt(0, 500) == Catch::Approx(0.25f));
+    CHECK(tilt(4, 500) == Catch::Approx(0.75f));
+    CHECK(tilt(1, 500) == Catch::Approx(0.375f));
+    CHECK(tilt(2, 500) == Catch::Approx(0.5f));
+
+    // Scissor: neighbours opposite.
+    a.aim = Aim::Scissor;
+    CHECK(tilt(0, 250) == Catch::Approx(0.75f));
+    CHECK(tilt(1, 250) == Catch::Approx(0.25f));
+    CHECK(tilt(2, 250) == Catch::Approx(0.75f));
+
+    // Circle: leaning out all the time, the pan out and back.
+    a.aim = Aim::Circle;
+    CHECK(tilt(0, 100) == Catch::Approx(0.75f));
+    CHECK(tilt(0, 600) == Catch::Approx(0.75f));
+    CHECK(pan(0, 0) == Catch::Approx(0.25f));
+    CHECK(pan(0, 250) == Catch::Approx(0.5f));
+    CHECK(pan(0, 500) == Catch::Approx(0.75f));
+    CHECK(pan(0, 750) == Catch::Approx(0.5f));
+
+    CHECK(sfx::AimFromName("Scissor") == Aim::Scissor);
+    CHECK(sfx::AimFromName("nope") == Aim::Fixed);
+}

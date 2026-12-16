@@ -243,6 +243,54 @@ Direction DirectionFromName(const std::string& s) {
     return Direction::Forward;
 }
 
+Aim AimFromName(const std::string& s) {
+    static const char* const names[] = { "Fixed", "Sweep", "Fan", "Scissor", "Circle" };
+    for (int i = 0; i < 5; ++i) {
+        if (s == names[i]) {
+            return (Aim)i;
+        }
+    }
+    return Aim::Fixed;
+}
+
+AimAtResult AimAt(const AimParams& a, int pos, int count, double tMs, bool hasPan, bool hasTilt) {
+    AimAtResult out;
+    if (a.aim == Aim::Fixed || (!hasPan && !hasTilt) || a.durationMs <= 0 || tMs < 0) {
+        return out;
+    }
+    const double turns = (double)a.cycles * tMs / (double)a.durationMs;
+    const float phase = (float)((turns - std::floor(turns)) * 2.0 * 3.14159265358979323846);
+    const float half = 0.5f * std::clamp(a.range, 0.0f, 1.0f);
+    float swing = 0.0f;
+    switch (a.aim) {
+    case Aim::Sweep:
+        swing = std::sin(phase);
+        break;
+    case Aim::Fan:
+        swing = (count > 1 ? 2.0f * (float)pos / (float)(count - 1) - 1.0f : 0.0f) * 0.5f * (1.0f - std::cos(phase));
+        break;
+    case Aim::Scissor:
+        swing = (pos % 2 == 0 ? 1.0f : -1.0f) * std::sin(phase);
+        break;
+    case Aim::Circle: {
+        // Out and back across the pan range, the tilt held out.
+        const float frac = (float)(turns - std::floor(turns));
+        const float tri = frac < 0.5f ? 4.0f * frac - 1.0f : 3.0f - 4.0f * frac;
+        if (hasPan) {
+            out.pan = 0.5f + half * tri;
+        }
+        if (hasTilt) {
+            out.tilt = 0.5f + half * (hasPan ? 1.0f : std::sin(phase));
+        }
+        return out;
+    }
+    default:
+        break;
+    }
+    (hasTilt ? out.tilt : out.pan) = 0.5f + half * swing;
+    return out;
+}
+
 ShotOrder ShotOrderFromName(const std::string& s) {
     static const char* const names[] = { "All", "Alternate", "In Turn", "Random" };
     for (int i = 0; i < 4; ++i) {

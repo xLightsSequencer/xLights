@@ -17,7 +17,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  flame, cold spark, CO2, smoke, snow or bubble model, every servo or cylinder of a
                                  DMX Servo / Servo 3D model, or a group of them, with shots
                                  on a timing track, commands sent early so slow heads hit on the beat, lights that
-                                 follow the jets, and each machine's burn, duty and valve limits kept; Check
+                                 follow the jets, aim motions (Sweep, Fan, Scissor, Circle) for heads with pan or
+                                 tilt, and each machine's burn, duty and valve limits kept; Check
                                  Sequence lists what the limits dropped or cut short
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews

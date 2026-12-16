@@ -80,6 +80,28 @@ struct Turn {
 };
 [[nodiscard]] Turn TurnAt(const Params& p, int pos, int count, double tMs);
 
+// Motion of the heads that can be aimed, on top of the pattern.
+enum class Aim { Fixed, Sweep, Fan, Scissor, Circle };
+[[nodiscard]] Aim AimFromName(const std::string& s);
+struct AimParams {
+    Aim aim = Aim::Fixed;
+    // Swings over the effect.
+    float cycles = 1.0f;
+    // How much of the head's pan / tilt range a swing covers, 0..1.
+    float range = 0.5f;
+    int durationMs = 1000;
+};
+// 0..1 across the head's pan and tilt ranges; 0.5 is its fixed aim.
+struct AimAtResult {
+    float pan = 0.5f;
+    float tilt = 0.5f;
+};
+// Sweep: every head swings together. Fan: they spread open from the middle
+// and close again. Scissor: neighbours swing opposite ways. Circle: every
+// head leans out and its pan turns round and back. A swing is on the tilt,
+// or on the pan of a head with no tilt.
+[[nodiscard]] AimAtResult AimAt(const AimParams& a, int pos, int count, double tMs, bool hasPan, bool hasTilt);
+
 // Which of `count` positions take part, in order.
 [[nodiscard]] std::vector<int> SelectPositions(int count, Nozzles which, int nth, int first, int last);
 
