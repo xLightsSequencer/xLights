@@ -841,7 +841,7 @@ SeqAutomationResult CmdSetModelWiring(ISeqAutomationHost& host, const json& args
         std::string msg = overlapping == 1 ? "" : std::to_string(overlapping) + " of the changed models overlap other models' channels: ";
         for (size_t i = 0; i < examples.size(); ++i) msg += (i == 0 ? "" : "; ") + examples[i];
         if (overlapping > examples.size()) msg += "; and " + std::to_string(overlapping - examples.size()) + " more";
-        msg += ". getModelWiring with onlyProblems lists them.";
+        msg += ". getModelWiring with onlyProblems lists them (the first 5 overlaps each; overlapsDetail for all).";
         warnings.push_back(msg);
     }
     r.body["models"] = out;

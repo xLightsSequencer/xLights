@@ -740,6 +740,7 @@ TEST_CASE("getModelWiring stays small when every model starts at channel 1", "[a
     CHECK(msg.rfind("10 of the changed models overlap", 0) == 0);
     CHECK(msg.find("'New0' (1-150) overlaps 'New1' (1-150) and 498 other models") != std::string::npos);
     CHECK(msg.find("and 7 more") != std::string::npos);
+    CHECK(msg.find("overlapsDetail") != std::string::npos);
     CHECK(msg.size() < 600);
     CHECK(w.body["models"][0]["overlaps"].size() == 5);
 }
