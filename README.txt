@@ -312,6 +312,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Automation messages with a path or quote in them were not valid JSON, and an unknown
                                  xlDoAutomation command got no answer, so xlDo waited 30 minutes
     -change (ryanbuzzanca)       Lua/Python RunCommand and MCP answer an unknown command with 404 instead of 504
+    -bug (dkulp)                 xlDo on Windows sent accented and other non-ASCII characters in a JSON command in the
+                                 system code page instead of UTF-8, so xLights rejected it or opened the wrong name
+    -bug (dkulp)                 xlDo startxLights with ifNotRunning started a second xLights when the running one was
+                                 too busy to answer in time
 
 2026.22  December 8, 2026
 

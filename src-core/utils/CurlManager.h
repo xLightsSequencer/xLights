@@ -90,6 +90,10 @@ public:
         // (connection refused, timeout, dropped connection ...), even if a
         // status line had arrived; left empty otherwise.
         std::string* error = nullptr;
+        // Set to whether a connection to the server was made, whatever became
+        // of the request after that: a server that is there but too busy to
+        // answer in time connects, a port nothing listens on does not.
+        bool* connected = nullptr;
     };
 
     // Synchronous methods

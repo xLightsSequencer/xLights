@@ -82,9 +82,23 @@ static int xlDo_Fail(const std::string& script, const std::string& msg, bool ver
     return 1;
 }
 
+// True when xLights answers on the port or at least takes the connection. An
+// xLights that is busy takes it and answers late; it must not be taken for one
+// that isn't running, or a second copy gets started.
+static bool xLightsIsListening(const std::string& url)
+{
+    CurlManager::SyncRequestOptions options;
+    options.timeoutSeconds = 5;
+    options.disableSSLVerification = true;
+    bool connected = false;
+    options.connected = &connected;
+    return CurlManager::INSTANCE.doRequest(url, options) != "" || connected;
+}
+
+// cmd is UTF-8.
 int Automation(bool verbose, const std::string& ip, int ab, const std::string& templateFile, const std::string& cmd, const std::vector<wxString>& parameters, const std::string& script)
 {
-    wxString command(cmd);
+    wxString command = wxString::FromUTF8(cmd);
 
     if (templateFile != "") {
         if (!wxFile::Exists(templateFile)) {
@@ -152,7 +166,7 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
 
     {
         try {
-            nlohmann::json val = nlohmann::json::parse(command.ToStdString());
+            nlohmann::json val = nlohmann::json::parse(command.utf8_string());
 
             if (val["cmd"].get<std::string>() == "startxLights") {
                 std::string params = " -a";
@@ -162,8 +176,7 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
                 std::string url = "http://" + ip + ":" + std::to_string(::GetxFadePort(ab + 1)) + "/getVersion";
                 const nlohmann::json ifNotRunning = val.contains("ifNotRunning") ? val["ifNotRunning"] : nlohmann::json();
                 if ((ifNotRunning.is_boolean() && ifNotRunning.get<bool>()) || (ifNotRunning.is_string() && ifNotRunning.get<std::string>() == "true")) {
-                    std::string resp = CurlManager::HTTPSGet(url, "", "", 5);
-                    if (resp != "") {
+                    if (xLightsIsListening(url)) {
                         xlDo_Output(script, "{\"res\":200,\"msg\":\"xLights was already running.\"}", verbose, true);
                         return 0;
                     }
@@ -234,7 +247,7 @@ int Automation(bool verbose, const std::string& ip, int ab, const std::string& t
     int responseCode = 0;
     std::string error;
     std::string resp = command.empty() ? CurlManager::HTTPSGet(url, "", "", 30 * 60, {}, &responseCode, false, &error)
-        : CurlManager::HTTPSPost(url, command, "", "", mime, 30*60, {}, &responseCode, &error);
+        : CurlManager::HTTPSPost(url, command.utf8_string(), "", "", mime, 30*60, {}, &responseCode, &error);
 
     XlDoReply reply = XlDoReplyFor(resp, responseCode, isJsonResp, error, where);
     if (reply.exitCode != 0) {
@@ -385,5 +398,5 @@ int DoXLDoCommands(int argc, char **argv) {
             return xlDo_Fail("", "Invalid xlDo arguments; run xlDo -h for the options.", verbose);
     }
 
-    return Automation(verbose, ip.ToStdString(), ab, templateFile.ToStdString(), command.ToStdString(), parameters, script.ToStdString());
+    return Automation(verbose, ip.ToStdString(), ab, templateFile.ToStdString(), command.utf8_string(), parameters, script.ToStdString());
 }

@@ -347,6 +347,9 @@ std::string CurlManager::doRequest(const std::string& furl, const SyncRequestOpt
     if (options.error != nullptr) {
         options.error->clear();
     }
+    if (options.connected != nullptr) {
+        *options.connected = false;
+    }
     CURL* curl = createCurl(furl);
     if (curl == nullptr) {
         if (options.error != nullptr) {
@@ -408,6 +411,11 @@ std::string CurlManager::doRequest(const std::string& furl, const SyncRequestOpt
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &rc);
     if (options.responseCode != nullptr) {
         *options.responseCode = static_cast<int>(rc);
+    }
+    if (options.connected != nullptr) {
+        // The connect time stays 0 until a connection is established.
+        curl_off_t connectTime = 0;
+        *options.connected = rc != 0 || (curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME_T, &connectTime) == CURLE_OK && connectTime > 0);
     }
 
     std::string resp;

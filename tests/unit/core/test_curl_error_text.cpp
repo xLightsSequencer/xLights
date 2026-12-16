@@ -19,6 +19,9 @@
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include <chrono>
+#include <thread>
+
 namespace {
 void EnsureCurlLogger() {
     if (!spdlog::get("curl")) {
@@ -79,6 +82,45 @@ TEST_CASE("CurlManager returns an error reply's body and leaves the error text e
     CHECK(code == 409);
     CHECK(body == "{\"res\":409,\"msg\":\"Unsaved changes.\"}");
     CHECK(error.empty());
+}
+
+TEST_CASE("CurlManager tells a server that is slow to answer from one that is not there", "[curl]") {
+    EnsureCurlLogger();
+
+    CurlManager::SyncRequestOptions options;
+    options.timeoutSeconds = 1;
+    bool connected = true;
+    std::string error;
+    options.connected = &connected;
+    options.error = &error;
+
+    std::string body = CurlManager::INSTANCE.doRequest("http://127.0.0.1:" + std::to_string(ClosedPort()) + "/getVersion", options);
+    CHECK(body.empty());
+    CHECK_FALSE(error.empty());
+    CHECK_FALSE(connected);
+
+    {
+        FakeHttpServer slow([](const FakeRequest&) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2000));
+            return FakeResponse{};
+        });
+        REQUIRE(slow.ok());
+        body = CurlManager::INSTANCE.doRequest("http://" + slow.Address() + "/getVersion", options);
+        CHECK(body.empty());
+        CHECK_FALSE(error.empty());
+        CHECK(connected);
+    }
+
+    FakeHttpServer quick([](const FakeRequest&) {
+        FakeResponse r;
+        r.body = "{\"version\":\"x\"}";
+        return r;
+    });
+    REQUIRE(quick.ok());
+    connected = false;
+    body = CurlManager::INSTANCE.doRequest("http://" + quick.Address() + "/getVersion", options);
+    CHECK(body == "{\"version\":\"x\"}");
+    CHECK(connected);
 }
 
 #endif
