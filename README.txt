@@ -11,6 +11,10 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (ryanbuzzanca)          Automation exportModel, exportModelWithRender and exportModelsCSV showed a message box
+                                 and waited for someone to close it when the file couldn't be written, then reported
+                                 success; they now return the error. A failed or canceled model video export no
+                                 longer reports success
     -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the State effect, and the
                                  Phoneme / Timing Track options of the Faces effect, switches all selected effects
                                  to that source

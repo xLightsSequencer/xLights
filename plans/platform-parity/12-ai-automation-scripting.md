@@ -81,9 +81,9 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 | 67 | `checkSequence` | `:541-550` | 🚫 | Interactive equivalent: `CheckSequenceSheet.swift` |
 | 68 | `changeShowFolder` | `:551-586` | 🚫 | Interactive: `ShowFolderPicker.swift` / `FolderConfigView.swift` |
 | 69 | `openController` / `openControllerProxy` (open the controller's web UI) | `:587-610` | 🚫 | Interactive only |
-| 70 | `exportModelsCSV` | `:611-622` | 🚫 | Not found on iPad |
-| 71 | `exportModel` | `:623-674` | 🚫 | Not found on iPad |
-| 72 | `exportModelWithRender` | `:675-746` | 🚫 | Not found on iPad |
+| 70 | `exportModelsCSV` | `:917-932`; a failure returns 503 with the reason instead of a message box (`ExportModels(filename, error)` `src-ui-wx/import_export/ExportEffects.cpp:35`) | 🚫 | Not found on iPad |
+| 71 | `exportModel` | `:933-988`; a failure returns 503 with the reason instead of a message box (`DoExportModel(..., error)` `src-ui-wx/render/RenderUI.cpp:547`, writers report through `ConversionError` `src-ui-wx/app-shell/TabConvert.cpp:50`). Desktop-only UI code, nothing to port | 🚫 | Not found on iPad (the iPad exports a model from the row header, interactively) |
+| 72 | `exportModelWithRender` | `:989-1064`; failures as row 71 | 🚫 | Not found on iPad |
 | 73 | `closexLights` | `:747-777` | 🚫 | iOS apps cannot self-terminate as a supported flow |
 | 74 | `lightsOn` / `lightsOff` | `:778-783` | ✅ | Core commands through the host's `SetOutputToLights` hook: iPad `toggleOutput` (`src-iPad/App/Automation.swift`) |
 | 75 | `playJukebox` | `:784-791` | 🚫 | **No interactive equivalent either** — the iPad has no jukebox at all: `grep -rni "jukebox" src-iPad/` returns zero hits across `App/`, `Bridge/`, `Metal/`, `Metadata/`. Desktop panel is `src-ui-wx/media/JukeboxPanel.cpp:86-103`. See theme 10 rows 32-40 |

@@ -5083,14 +5083,15 @@ std::string xLightsFrame::PackageDebugFiles(bool showDialog)
 
     // export the models to an easy to read file
     wxString filename = wxFileName::CreateTempFileName("Models") + ".xlsx";
-    ExportModels(filename);
+    std::string exportError; // automation (no dialogs): the package goes without it
+    ExportModels(filename, showDialog ? nullptr : &exportError);
     wxFileName fn(filename);
     report.AddFile(fn.GetFullPath(), "All Models");
 
     // export the effects to an easy to read file
     if (CurrentSeqXmlFile != nullptr) {
         wxString filenamee = wxFileName::CreateTempFileName("Effects") + ".csv";
-        ExportEffects(filenamee);
+        ExportEffects(filenamee, showDialog ? nullptr : &exportError);
         wxFileName fne(filenamee);
         report.AddFile(fne.GetFullPath(), "All Effects");
         wxRemoveFile(filenamee);

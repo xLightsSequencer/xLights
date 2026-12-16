@@ -238,9 +238,10 @@ Response
     {"res":200, "version": "2022.3"}
 
 Export Models CSV
-    {"cmd":"exportModels", "filename":"file to create"}
+    {"cmd":"exportModelsCSV", "filename":"file to create"}
 Response
     {"res":200, "msg": "Models Exported.", "output": "C:\FullPath\Models_.csv"}
+    If the file can't be written, res is 503 and "msg" says why; no message box is shown.
 
 Export Model
     {"cmd":"exportModel", "filename":"file to create", "model":"model to export", "format":"lsp|lorclipboard|lorclipboards5|vixenroutine|hls|fseq|eseq|eseqcompressed|avicompressed|mp4compressed|mp4highquality|aviuncompressed|mp4uncompressed|losslessrgb|prores4444|hdprores|minleon|gif"}
@@ -254,12 +255,18 @@ Export Model
         hdprores                        HD ProRes Video 1920x1080 (.mov)
 
     This assumes the rendered model data is up to date
+Response
+    {"res":200, "msg": "Model exported."}
+    If the export fails (e.g. the file can't be written, a LOR export of a sequence whose timing isn't a multiple of
+    10ms, or the video export is canceled), res is 503 and "msg" is "Failed to export: " and the reason; no message
+    box is shown. While the file is written, other automation requests (except getVersion) get res 503 (xLights is busy).
 
 Export Model With Render
     {"cmd":"exportModelWithRender", "filename":"file to create", "model":"model to export", "highdef":"true|false", "format":"lsp|lorclipboard|lorclipboards5|vixenroutine|hls|fseq|eseq|eseqcompressed|avicompressed|mp4compressed|mp4highquality|aviuncompressed|mp4uncompressed|losslessrgb|prores4444|hdprores|minleon|gif"}
     
 Response
     {"res":200, "msg": "Model exported."}
+    Failures are reported as for exportModel.
     
 Lights On
     {"cmd":"lightsOn"}

@@ -922,7 +922,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             filename = f.GetFullPath();
         }
 
-        ExportModels(filename);
+        ObtainAccessToURL(filename, true);
+        std::string error;
+        if (!ExportModels(filename, &error)) {
+            return sendResponse(JSONSafe(error), "msg", 503, false);
+        }
 
         std::string response = wxString::Format("{\"msg\":\"Models Exported.\",\"output\":\"%s\"}", JSONSafe(filename));
         return sendResponse(response, "", 200, true);
@@ -975,10 +979,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Unknown format.", "msg", 503, false);
         }
 
-        if (DoExportModel(0, 0, model, filename, format, false)) {
+        if (filename.empty() || filename == "null") {
+            return sendResponse("No filename given.", "msg", 503, false);
+        }
+        ObtainAccessToURL(filename, true);
+        std::string error;
+        if (DoExportModel(0, 0, model, filename, format, false, &error)) {
             return sendResponse("Model exported.", "msg", 200, false);
         } else {
-            return sendResponse("Failed to export.", "msg", 503, false);
+            return sendResponse(JSONSafe("Failed to export: " + error), "msg", 503, false);
         }
     } else if (cmd == "exportModelWithRender") {
         if (CurrentSeqXmlFile == nullptr) {
@@ -991,13 +1000,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
         if (AllModels.GetModel(model) == nullptr) {
             return sendResponse("Unknown model.", "msg", 503, false);
-        }
-
-        if (highdef == "true" && _lowDefinitionRender) {
-            // override definition
-            _lowDefinitionRender = false;
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
         }
 
         auto filename = params["filename"];
@@ -1039,7 +1041,20 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Unknown format.", "msg", 503, false);
         }
 
-        if (DoExportModel(0, 0, model, filename, format, true)) {
+        if (filename.empty() || filename == "null") {
+            return sendResponse("No filename given.", "msg", 503, false);
+        }
+        // After every check that can refuse the request, so nothing is left to restore on those.
+        if (highdef == "true" && _lowDefinitionRender) {
+            // override definition
+            _lowDefinitionRender = false;
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
+        }
+
+        ObtainAccessToURL(filename, true);
+        std::string error;
+        if (DoExportModel(0, 0, model, filename, format, true, &error)) {
             if (ld != _lowDefinitionRender) {
                 _lowDefinitionRender = ld;
                 _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");  // Restore the models back to prior
@@ -1052,7 +1067,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::exportModelWithRender");
                 _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
             }
-            return sendResponse("Failed to export.", "msg", 503, false);
+            return sendResponse(JSONSafe("Failed to export: " + error), "msg", 503, false);
         }
     } else if (cmd == "closexLights") {
         auto force = ReadBool(params["force"]);
