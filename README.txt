@@ -11,6 +11,12 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -bug (dkulp)                 Automation replies holding a quote or backslash (a file or sequence name, for
+                                 example) were not valid JSON
+    -bug (dkulp)                 Automation closeSequence with force=true that could not close the sequence left
+                                 it marked as saved, so a later close dropped the changes without asking
+    -bug (dkulp)                 Automation batchRender naming a sequence that does not exist left the name out of
+                                 the error and, with highdef=true, left xLights in high definition render
     -bug (dkulp)                 Automation batchRender discarded unsaved changes in the open sequence without
                                  asking. It is now refused (409) unless force=true
     -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the State effect, and the

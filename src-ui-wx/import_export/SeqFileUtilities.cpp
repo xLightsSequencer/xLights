@@ -128,8 +128,8 @@ void xLightsFrame::AddAllModelsToSequence()
 
 bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, uint32_t frameMS, const std::string& defView, std::string* why)
 {
-    auto fail = [why](const std::string& reason) {
-        spdlog::warn("Sequence not created: {}", reason);
+    auto fail = [why](const std::string& reason, bool userCancelled = false) {
+        spdlog::log(userCancelled ? spdlog::level::info : spdlog::level::warn, "Sequence not created: {}", reason);
         if (why != nullptr) {
             *why = reason;
         }
@@ -183,7 +183,7 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     if (wizardactive && ret_code == wxID_CANCEL) {
         delete CurrentSeqXmlFile;
         CurrentSeqXmlFile = nullptr;
-        return fail("Cancelled in the new sequence wizard.");
+        return fail("Cancelled in the new sequence wizard.", true);
     } else {
         if (CurrentSeqXmlFile->GetMedia() != nullptr) {
             if (CurrentSeqXmlFile->GetMedia()->GetFrameInterval() < 0) {
@@ -313,8 +313,8 @@ void xLightsFrame::SetPanelSequencerLabel(const std::string& sequence)
 
 bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialog* plog, const wxString &rp, bool skipFseqData, std::string* why)
 {
-    auto fail = [why](const std::string& reason) {
-        spdlog::warn("Sequence not opened: {}", reason);
+    auto fail = [why](const std::string& reason, bool userCancelled = false) {
+        spdlog::log(userCancelled ? spdlog::level::info : spdlog::level::warn, "Sequence not opened: {}", reason);
         if (why != nullptr) {
             *why = reason;
         }
@@ -348,7 +348,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         }
 
         if (!ConfirmOpenSequenceOpenElsewhere(rp.IsEmpty() ? filename : rp)) {
-            return fail("Cancelled: the sequence is open on another install sharing the show folder.");
+            return fail("Cancelled: the sequence is open on another install sharing the show folder.", true);
         }
 
         // close any open sequences
@@ -498,7 +498,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
                     const std::string oldVersion = CurrentSeqXmlFile->GetVersion();
                     delete CurrentSeqXmlFile;
                     CurrentSeqXmlFile = nullptr;
-                    return fail("Cancelled: the sequence was last saved with xLights " + oldVersion + ", which is no longer directly supported.");
+                    return fail("Cancelled: the sequence was last saved with xLights " + oldVersion + ", which is no longer directly supported.", true);
                 }
             }
         }
@@ -731,7 +731,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         }
         return true;
     }
-    return fail("No sequence file was chosen.");
+    return fail("No sequence file was chosen.", true);
 }
 
 seqmedia::VideoConversionResult xLightsFrame::ConvertIncompatibleVideos(const std::vector<MediaCompatibilityIssue>& issues)
