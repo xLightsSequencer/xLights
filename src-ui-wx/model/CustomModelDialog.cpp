@@ -3577,6 +3577,17 @@ void CustomModelDialog::OnButton_ImportFromControllerClick(wxCommandEvent& event
 
                     float multiplierxy = 1.0 / (minDiff < (1.0 / divxy) ? (1.0 / divxy) : minDiff);
                     float multiplierz = 1.0 / (minDiff < (1.0 / divz) ? (1.0 / divz) : minDiff);
+                    // a layout too wide for the grid at that spacing is scaled down to fit it
+                    const float spanXY = std::max(maxX - minX, maxY - minY);
+                    const float spanZ = maxZ - minZ;
+                    const float limitXY = std::min(WidthSpin->GetMax(), HeightSpin->GetMax()) - 1;
+                    const float limitZ = SpinCtrl_Depth->GetMax() - 1;
+                    if (spanXY * multiplierxy > limitXY) {
+                        multiplierxy = limitXY / spanXY;
+                    }
+                    if (spanZ * multiplierz > limitZ) {
+                        multiplierz = limitZ / spanZ;
+                    }
                     maxX = 0;
                     maxY = 0;
                     maxZ = 0;
@@ -3598,15 +3609,17 @@ void CustomModelDialog::OnButton_ImportFromControllerClick(wxCommandEvent& event
 
                 ResizeCustomGrid();
 
-                auto grid = GetLayerGrid(0);
-
                 int i = 1;
                 for (const auto& it : modelData) {
-                    auto x = std::get<0>(it);
-                    auto y = std::get<1>(it);
-                    if (is3D)
-                    {
-                        grid = GetLayerGrid(std::get<2>(it));
+                    int x = std::get<0>(it);
+                    int y = std::get<1>(it);
+                    int layer = is3D ? (int)std::get<2>(it) : 0;
+                    if (layer < 0 || layer >= (int)_grids.size()) {
+                        continue;
+                    }
+                    auto grid = GetLayerGrid(layer);
+                    if (x < 0 || y < 0 || x >= grid->GetNumberCols() || y >= grid->GetNumberRows()) {
+                        continue;
                     }
                     if (grid->GetCellValue(y, x) == "") {
                         grid->SetCellValue(y, x, wxString::Format("%d", i++));

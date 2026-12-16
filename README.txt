@@ -275,6 +275,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (derwin12)              Opening a sequence could crash after the layout was reloaded from changes saved
                                  elsewhere; deleting or adding a perspective could make the Perspectives list
                                  or menu load the wrong one or crash
+    -bug (dkulp)                 Sequence Settings crashed when the xLights window was not on any connected display
+    -bug (dkulp)                 Closing a sequence while holding the house preview time slider could crash on Windows
+    -bug (dkulp)                 Custom model Import from Controller crashed on a Twinkly layout too large for the grid
+    -bug (dkulp)                 A layout whose channel count needs more memory than the computer can provide (a
+                                 mistyped start channel, for example) crashed on render instead of rendering nothing
+    -bug (dkulp)                 Undoing a change to a Poly Line's node count could crash
 
 2026.22  December 8, 2026
 

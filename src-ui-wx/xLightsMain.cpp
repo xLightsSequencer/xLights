@@ -3898,7 +3898,8 @@ void xLightsFrame::ShowSequenceSettings()
     // checks GetMaxSize() and won't exceed it, even on Wayland where post-Fit
     // SetSize() calls may be ignored until the window is first mapped.
     {
-        wxRect usable = wxDisplay(wxDisplay::GetFromWindow(this)).GetClientArea();
+        // wxDisplay(window) falls back to the primary display when the frame is on none
+        wxRect usable = wxDisplay(this).GetClientArea();
         // Reserve ~40px each side for window decorations / compositor shadows.
         dialog.SetMaxSize(wxSize(usable.GetWidth() - 40, usable.GetHeight() - 40));
     }
