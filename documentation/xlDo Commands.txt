@@ -1078,12 +1078,17 @@ in a session limited to some rows)
     while effects in the open sequence use it, unless force is true (those effects then show nothing
     until changed).
 
-    Wiring. getModelWiring {models, controllers} lists each model's controller ("" = use start channel,
-    "No Controller", or a controller name), protocol, port, smartRemote (1 = A), smartRemoteType,
-    chainAfter (the model before it on the port, "" = first on the port), dmxChannel (serial
-    protocols), startChannel as stored, the absolute firstChannel / lastChannel it works out to, valid,
-    portSettings and the models it overlaps; with controllers (default true) it also lists each
-    controller's auto layout flag, channels, protocols, port counts and smart remotes.
+    Wiring. getModelWiring {models, onlyProblems, overlapsDetail, controllers} lists each model's
+    controller ("" = use start channel, "No Controller", or a controller name), protocol, port,
+    smartRemote (1 = A), smartRemoteType, chainAfter (the model before it on the port, "" = first on
+    the port), dmxChannel (serial protocols), startChannel as stored, the absolute firstChannel /
+    lastChannel it works out to, valid and portSettings. A model whose channels overlap others' (the
+    Check Sequence rule) also has overlapCount, overlaps (the first 5 in model order, each {model,
+    firstChannel, lastChannel}) and overlapsTruncated; overlapsDetail true lists every one (new models
+    all start at channel 1, so that can be every pair of them). onlyProblems true lists only models
+    that overlap others or whose start channel can't be worked out (valid false). With controllers
+    (default true) it also lists each controller's auto layout flag, channels, protocols, port counts
+    and smart remotes.
     setModelWiring {changes:[{model, controller, protocol, port, smartRemote, smartRemoteType,
     chainAfter, dmxChannel, startChannel, portSettings}]} changes them as one layout undo step: the
     controller must exist and be set to auto layout, the protocol must be one it takes (matched without
@@ -1094,8 +1099,8 @@ in a session limited to some rows)
     edit (an auto-sized controller grows or shrinks with it, and that is part of the same undo step).
     portSettings {brightness, gamma, colorOrder, startNulls, endNulls, groupCount, reverse, zigZag}
     sets per-port values (null removes one). The reply lists each changed model's resulting channels
-    and warns about overlapping channels (the Check Sequence rule) and start channels that can't be
-    worked out. A model chained with ">model:n" follows that model when it moves.
+    (overlaps as getModelWiring gives them) and warns about start channels that can't be worked out
+    and, in one line with a few examples, about changed models whose channels overlap others'. A model chained with ">model:n" follows that model when it moves.
 
     getModelSets lists the model sets (models that move together when one is dragged).
     setModelSet {name, members, addMembers, removeMembers, rename, delete} creates (when there is no
