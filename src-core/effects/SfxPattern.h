@@ -105,6 +105,15 @@ struct AimAtResult {
 // or on the pan of a head with no tilt.
 [[nodiscard]] AimAtResult AimAt(const AimParams& a, int pos, int count, double tMs, bool hasPan, bool hasTilt);
 
+// A per-frame audio level made fit for hardware: times `gain`, held to 0..1,
+// then following it up over about `riseMs` and down over about `fallMs`
+// (0: at once), because a pump cannot jump the way a level meter does.
+[[nodiscard]] std::vector<float> SmoothLevels(const std::vector<float>& raw, int frameMs, float gain, int riseMs, int fallMs);
+// Where a per-frame audio level jumps (beats, transients), ms from the first
+// frame, ascending and at least 100 ms apart. `sensitivity` 0..1: higher
+// finds smaller jumps.
+[[nodiscard]] std::vector<int> FindOnsets(const std::vector<float>& level, int frameMs, float sensitivity);
+
 // Which of `count` positions take part, in order.
 [[nodiscard]] std::vector<int> SelectPositions(int count, Nozzles which, int nth, int first, int last);
 

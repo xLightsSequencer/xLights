@@ -327,6 +327,43 @@ AimAtResult AimAt(const AimParams& a, int pos, int count, double tMs, bool hasPa
     return out;
 }
 
+std::vector<float> SmoothLevels(const std::vector<float>& raw, int frameMs, float gain, int riseMs, int fallMs) {
+    std::vector<float> out(raw.size());
+    const float step = (float)std::max(1, frameMs);
+    const float up = riseMs > 0 ? 1.0f - std::exp(-step / (float)riseMs) : 1.0f;
+    const float down = fallMs > 0 ? 1.0f - std::exp(-step / (float)fallMs) : 1.0f;
+    float y = 0.0f;
+    for (size_t i = 0; i < raw.size(); ++i) {
+        const float x = std::clamp(raw[i] * gain, 0.0f, 1.0f);
+        y += (x - y) * (x > y ? up : down);
+        out[i] = y;
+    }
+    return out;
+}
+
+std::vector<int> FindOnsets(const std::vector<float>& level, int frameMs, float sensitivity) {
+    std::vector<int> out;
+    // A jump over the average of the last few frames.
+    constexpr int kBack = 4;
+    const float need = 0.5f - 0.48f * std::clamp(sensitivity, 0.0f, 1.0f);
+    const int apart = std::max(1, (100 + frameMs - 1) / std::max(1, frameMs));
+    int last = -apart;
+    for (int f = 0; f < (int)level.size(); ++f) {
+        float before = 0.0f;
+        int n = 0;
+        for (int b = std::max(0, f - kBack); b < f; ++b, ++n) {
+            before += level[(size_t)b];
+        }
+        before = n > 0 ? before / (float)n : 0.0f;
+        const bool rising = f == 0 || level[(size_t)f] > level[(size_t)f - 1];
+        if (rising && level[(size_t)f] - before > need && f - last >= apart) {
+            out.push_back(f * frameMs);
+            last = f;
+        }
+    }
+    return out;
+}
+
 ShotOrder ShotOrderFromName(const std::string& s) {
     static const char* const names[] = { "All", "Alternate", "In Turn", "Random" };
     for (int i = 0; i < 4; ++i) {

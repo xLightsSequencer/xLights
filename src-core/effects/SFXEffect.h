@@ -52,5 +52,5 @@ public:
 private:
     // What every head does over the effect, inside its machine's limits.
     // `settings` are the effect's, without their E_ prefix.
-    void BuildPlan(SFXPlan& plan, Effect* effect, const SettingsMap& settings, const Model* model, int frameMs, bool forRender);
+    void BuildPlan(SFXPlan& plan, Effect* effect, const SettingsMap& settings, const Model* model, AudioManager* media, int frameMs, bool forRender);
 };

@@ -181,6 +181,63 @@
       "lockable": true
     },
     {
+      "id": "SFX_Audio",
+      "label": "Drive By Audio",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Off",
+        "Level",
+        "Low",
+        "Mid",
+        "High",
+        "Spectrum",
+        "Onsets"
+      ],
+      "default": "Off",
+      "description": "Lets the sequence's audio drive the pattern. Level scales every head by the loudness; Low, Mid and High by the loudness of that part of the spectrum only (Low follows a kick drum and ignores vocals); Spectrum gives each head its own band, lows at the first head; Onsets fires Shot, Chase, Leapfrog and Shape on the beats it finds when no timing track is chosen. The audio is read ahead by each head's delay, so the output peaks on the sound."
+    },
+    {
+      "id": "SFX_AudioGain",
+      "label": "Audio Gain (%)",
+      "type": "int",
+      "controlType": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "description": "Scales the audio level before it sets the heads."
+    },
+    {
+      "id": "SFX_AudioRise",
+      "label": "Audio Rise (ms)",
+      "type": "int",
+      "controlType": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 2000,
+      "description": "How quickly the level follows the audio up. 0 is at once."
+    },
+    {
+      "id": "SFX_AudioFall",
+      "label": "Audio Fall (ms)",
+      "type": "int",
+      "controlType": "slider",
+      "default": 300,
+      "min": 0,
+      "max": 5000,
+      "description": "How slowly the level falls after the audio does, so pumps and valves are not asked to chatter."
+    },
+    {
+      "id": "SFX_AudioSensitivity",
+      "label": "Onset Sensitivity",
+      "type": "int",
+      "controlType": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "Onsets: higher finds smaller jumps in the level."
+    },
+    {
       "id": "SFX_HitOnTime",
       "label": "Hit On Time",
       "type": "bool",
@@ -431,6 +488,34 @@
       },
       "enable": [
         "SFX_LeapLand"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Audio",
+        "oneOf": [
+          "Level",
+          "Low",
+          "Mid",
+          "High",
+          "Spectrum"
+        ]
+      },
+      "enable": [
+        "SFX_AudioGain",
+        "SFX_AudioRise",
+        "SFX_AudioFall"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Audio",
+        "oneOf": [
+          "Onsets"
+        ]
+      },
+      "enable": [
+        "SFX_AudioSensitivity"
       ]
     }
   ]

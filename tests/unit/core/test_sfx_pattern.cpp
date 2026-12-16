@@ -579,3 +579,41 @@ TEST_CASE("SFX Leapfrog hands a burst from each position to the next", "[sfx][pa
 
     CHECK(sfx::PatternFromName("Leapfrog") == sfx::Pattern::Leapfrog);
 }
+
+TEST_CASE("SFX audio levels are smoothed for hardware", "[sfx][audio]") {
+    const std::vector<float> raw = { 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+    // No smoothing: the level itself, times the gain, held to 0..1.
+    const auto plain = sfx::SmoothLevels({ 0.0f, 0.25f, 0.8f }, 50, 2.0f, 0, 0);
+    CHECK(plain[0] == 0.0f);
+    CHECK(plain[1] == Catch::Approx(0.5f));
+    CHECK(plain[2] == 1.0f);
+    // Up at once, down slowly.
+    const auto slow = sfx::SmoothLevels(raw, 50, 1.0f, 0, 300);
+    CHECK(slow[1] == 1.0f);
+    CHECK(slow[3] > 0.7f);
+    CHECK(slow[3] < 1.0f);
+    CHECK(slow[4] < slow[3]);
+    CHECK(slow[7] > 0.3f);
+    // Up slowly too.
+    const auto both = sfx::SmoothLevels(raw, 50, 1.0f, 200, 300);
+    CHECK(both[1] > 0.1f);
+    CHECK(both[1] < 0.4f);
+    CHECK(both[2] > both[1]);
+}
+
+TEST_CASE("SFX finds the beats in an audio level", "[sfx][audio]") {
+    std::vector<float> level(40, 0.02f);
+    for (const int f : { 5, 6, 7, 15, 16, 17, 25, 26, 27 }) {
+        level[(size_t)f] = 0.6f;
+    }
+    CHECK(sfx::FindOnsets(level, 50, 0.5f) == std::vector<int>{ 250, 750, 1250 });
+    // A small jump only counts when asked to listen harder.
+    std::vector<float> faint(20, 0.0f);
+    faint[10] = 0.1f;
+    CHECK(sfx::FindOnsets(faint, 50, 0.5f).empty());
+    CHECK(sfx::FindOnsets(faint, 50, 1.0f) == std::vector<int>{ 500 });
+    // Jumps on consecutive frames are one beat.
+    std::vector<float> climb = { 0.0f, 0.5f, 1.0f, 1.0f };
+    CHECK(sfx::FindOnsets(climb, 50, 0.9f).size() == 1);
+    CHECK(sfx::FindOnsets({}, 50, 0.5f).empty());
+}

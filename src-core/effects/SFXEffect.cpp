@@ -17,6 +17,7 @@
 #include "../../include/sfx-64.xpm"
 
 #include "UtilFunctions.h"
+#include "media/AudioManager.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
 #include "render/Effect.h"
@@ -100,6 +101,10 @@ struct SFXPlan {
     std::vector<HeadPlan> heads;
     // The high level at each frame of the effect.
     std::vector<float> maxLevel;
+    // Driven by the audio: the smoothed level at each frame, one row for
+    // every head or (Spectrum) one per position. Empty: not driven.
+    std::vector<std::vector<float>> audio;
+    bool audioWanted = false;
     int count = 0;
     int frameMs = 50;
     Lights lights = Lights::PerHead;
@@ -122,7 +127,11 @@ struct SFXPlan {
         const size_t f = std::min((size_t)(tMs / frameMs), maxLevel.size() - 1);
         p.maxLevel = maxLevel[f];
         p.minLevel = std::min(p.minLevel, p.maxLevel);
-        const float l = sfx::LevelAt(p, h.pos, count, tMs);
+        float l = sfx::LevelAt(p, h.pos, count, tMs);
+        if (audioWanted) {
+            const auto* row = audio.empty() ? nullptr : &audio[std::min((size_t)h.pos, audio.size() - 1)];
+            l *= row == nullptr || row->empty() ? 0.0f : (*row)[std::min(f, row->size() - 1)];
+        }
         return l > 0.0f && h.leapLevel > 0.0f ? h.leapLevel : l;
     }
     [[nodiscard]] bool Active(const HeadPlan& h, double tMs) const {
@@ -160,14 +169,14 @@ std::vector<SFXEffect::Head> SFXEffect::GatherHeads(const Model* model) {
 std::list<std::string> SFXEffect::CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) {
     std::list<std::string> res = RenderableEffect::CheckEffectSettings(settings, media, model, eff, renderCache);
     if (model != nullptr && GatherHeads(model).empty()) {
-        res.push_back(fmt::format("    WARN: SFX effect on a model with no special-effect heads (fountain, flame, cold spark, CO2, smoke, snow or bubble models, or a group of them). It does nothing. Model '{}', Start {}", model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
+        res.push_back(fmt::format("    WARN: SFX effect on a model with no special-effect heads (fountain, flame, cold spark, CO2, smoke, snow, bubble, servo, skull or light bar models, or a group of them). It does nothing. Model '{}', Start {}", model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
     }
     SequenceElements* se = eff->GetParentEffectLayer()->GetParentElement()->GetSequenceElements();
     if (model != nullptr && se != nullptr) {
         SettingsMap stripped;
         eff->CopySettingsMap(stripped, true);
         SFXPlan plan;
-        BuildPlan(plan, eff, stripped, model, std::max(1, se->GetFrameMS()), false);
+        BuildPlan(plan, eff, stripped, model, media, std::max(1, se->GetFrameMS()), false);
         if (plan.skipped > 0 || plan.cut > 0) {
             const std::string where = plan.limited == nullptr ? std::string() : plan.limitedHead < 0 ? fmt::format(" First on '{}', every head at once.", plan.limited->GetFullName()) : fmt::format(" First on '{}' head {}.", plan.limited->GetFullName(), plan.limitedHead + 1);
             res.push_back(fmt::format("    WARN: SFX effect asks for more than the machines' limits allow, so {} starts are dropped and {} runs cut short.{} Model '{}', Start {}", plan.skipped, plan.cut, where, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
@@ -175,6 +184,9 @@ std::list<std::string> SFXEffect::CheckEffectSettings(const SettingsMap& setting
         if (plan.blocked > 0) {
             res.push_back(fmt::format("    WARN: SFX effect uses a random pattern, so {} heads that fire sit it out. Turn on Random Patterns May Fire to let them. Model '{}', Start {}", plan.blocked, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
         }
+    }
+    if (settings.Get("E_CHOICE_SFX_Audio", "Off") != "Off" && media == nullptr) {
+        res.push_back(fmt::format("    WARN: SFX effect is driven by the audio but the sequence has none. It does nothing. Model '{}', Start {}", model != nullptr ? model->GetFullName() : std::string(), FORMATTIME(eff->GetStartTimeMS())));
     }
     const std::string track = settings.Get("E_CHOICE_SFX_TimingTrack", "");
     if (!track.empty()) {
@@ -191,7 +203,7 @@ void SFXEffect::RenameTimingTrack(std::string oldname, std::string newname, Effe
     }
 }
 
-void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& settings, const Model* model, int frameMs, bool forRender) {
+void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& settings, const Model* model, AudioManager* media, int frameMs, bool forRender) {
     SFXPlan* cache = &out;
     const int startMs = effect->GetStartTimeMS();
     const int durationMs = std::max(frameMs, effect->GetEndTimeMS() - startMs);
@@ -286,6 +298,56 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
         plan.blocked = plan.info.fire && random && !randomFire;
         cache->blocked += plan.blocked && plan.pos >= 0 ? 1 : 0;
         cache->heads.push_back(std::move(plan));
+    }
+    const std::string drive = settings.Get("CHOICE_SFX_Audio", "Off");
+    if (drive != "Off") {
+        // Sampled at the time a level is asked for, which is already ahead
+        // of the output by the head's delay, so the water peaks on the beat.
+        const float gain = std::clamp(settings.GetInt("SLIDER_SFX_AudioGain", 100), 0, 400) / 100.0f;
+        const int rise = std::max(0, settings.GetInt("SLIDER_SFX_AudioRise", 0));
+        const int fall = std::max(0, settings.GetInt("SLIDER_SFX_AudioFall", 300));
+        const int first = startMs / frameMs;
+        // Bands of the spectrum, which has one value per MIDI note.
+        constexpr int kLowTop = 59;   // below about 250 Hz
+        constexpr int kMidTop = 95;   // below about 2 kHz
+        constexpr int kSpanLow = 24;  // the notes a Spectrum is spread over
+        constexpr int kSpanHigh = 107;
+        auto band = [&](int lo, int hi) {
+            std::vector<float> v((size_t)frames, 0.0f);
+            for (int f = 0; f < frames && media != nullptr; ++f) {
+                const FrameData* fd = media->GetFrameData(first + f, "");
+                if (fd == nullptr) {
+                    continue;
+                }
+                if (lo < 0) {
+                    v[(size_t)f] = fd->max;
+                    continue;
+                }
+                for (int n = lo; n <= hi && n < (int)fd->vu.size(); ++n) {
+                    v[(size_t)f] = std::max(v[(size_t)f], fd->vu[(size_t)n]);
+                }
+            }
+            return v;
+        };
+        if (drive == "Onsets") {
+            // Beats found in the level stand in for a timing track.
+            if (p.marks.empty()) {
+                p.marks = sfx::FindOnsets(band(-1, -1), frameMs, std::clamp(settings.GetInt("SLIDER_SFX_AudioSensitivity", 50), 0, 100) / 100.0f);
+            }
+        } else {
+            cache->audioWanted = true;
+            if (drive == "Spectrum") {
+                const int n = std::max(1, cache->count);
+                for (int k = 0; k < n; ++k) {
+                    const int lo = kSpanLow + (kSpanHigh + 1 - kSpanLow) * k / n;
+                    const int hi = kSpanLow + (kSpanHigh + 1 - kSpanLow) * (k + 1) / n - 1;
+                    cache->audio.push_back(sfx::SmoothLevels(band(lo, std::max(lo, hi)), frameMs, gain, rise, fall));
+                }
+            } else {
+                const std::vector<float> raw = drive == "Low" ? band(0, kLowTop) : drive == "Mid" ? band(kLowTop + 1, kMidTop) : drive == "High" ? band(kMidTop + 1, 127) : band(-1, -1);
+                cache->audio.push_back(sfx::SmoothLevels(raw, frameMs, gain, rise, fall));
+            }
+        }
     }
     if (p.pattern == sfx::Pattern::Leapfrog) {
         // A burst lands as the next head's sets off: the heads' time in the
@@ -440,7 +502,7 @@ void SFXEffect::Render(Effect* effect, const SettingsMap& settings, RenderBuffer
             rc = new SFXRenderCache();
             buffer.infoCache[id] = rc;
         }
-        BuildPlan(rc->plan, effect, settings, model, frameMs, true);
+        BuildPlan(rc->plan, effect, settings, model, buffer.GetMedia(), frameMs, true);
         // Where each model's channels landed in the buffer, by channel
         // (-1: not in it). A model's nodes come together, each model's after
         // the last one's; in a group a model there twice running gives its
