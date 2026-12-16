@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -change (derwin12)           Keep Channel Numbers is available again for FPP controllers
+    -bug (derwin12)              Layouts last saved before 2018 opened with every prop stacked in one spot
     -bug (ryanbuzzanca)          Right to left MultiPoint models put most of their points on the channels before their
                                  start channel, over the previous model (#7633)
     -bug (dkulp)                 Importing an .xmodel whose group is named by a layout group's alias adds the model
