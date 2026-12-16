@@ -386,6 +386,80 @@ TEST_CASE("SFX stops a flame unit whose heads may not all burn together for long
     CHECK(one.at(15, 2) == 0);
 }
 
+TEST_CASE("A flame unit cut for burning all together rests as for its own cut", "[sfx][effect][fire]") {
+    // Shots at 0 and 500 ms, 450 ms each. Together the heads may burn 300 ms;
+    // at 50% duty a cut head rests as long as its 3 s burn.
+    const std::string shots = "E_CHOICE_SFX_Pattern=Shot,E_TEXTCTRL_SFX_Cycles=2.0,E_SLIDER_SFX_ShotMs=450";
+    Rendered r = Render(Sfx(Flame("FlameMaxBurn=\"3\" FlameMaxBurnAll=\"0.3\" FlameMaxDuty=\"50\""), "L", shots));
+    REQUIRE(r.rendered);
+    for (int head = 0; head < 2; ++head) {
+        INFO("head " << head);
+        CHECK(r.at(2, head * 2) == 255);
+        CHECK(r.at(7, head * 2) == 0);
+        CHECK(r.at(12, head * 2) == 0); // the second shot is in the rest
+    }
+    // Without the all-together limit the second shot fires.
+    Rendered free = Render(Sfx(Flame("FlameMaxBurn=\"3\" FlameMaxDuty=\"50\""), "L", shots));
+    REQUIRE(free.rendered);
+    CHECK(free.at(12, 0) == 255);
+}
+
+TEST_CASE("SFX lights a fountain's white channel as pixel effects do", "[sfx][effect][fountain]") {
+    // One nozzle: height, red, green, blue, white.
+    const std::string rgbw = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"1\" "
+                             "FountainColor=\"2\" EmitterResponse=\"0\"/>";
+    ShowSpec white = Sfx(rgbw, "F", "E_CHOICE_SFX_Pattern=Steady");
+    white.effects[0].palette = Pal("#FFFFFF");
+    Rendered w = Render(white);
+    REQUIRE(w.rendered);
+    CHECK(w.at(5, 4) == 255);
+    Rendered red = Render(Sfx(rgbw, "F", "E_CHOICE_SFX_Pattern=Steady"));
+    REQUIRE(red.rendered);
+    CHECK(red.at(5, 1) == 255);
+    CHECK(red.at(5, 4) == 0);
+}
+
+TEST_CASE("A DMX model with no heads after a fountain in a group leaves the fountain's channels alone", "[sfx][effect][group]") {
+    ShowSpec s;
+    s.models = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"4\" FountainColor=\"1\" EmitterResponse=\"0\"/>"
+               "<model name=\"D\" DisplayAs=\"DmxGeneral\" StartChannel=\"21\" StringType=\"Single Color White\" DmxChannelCount=\"4\"/>";
+    s.groups = R"(<modelGroup name="G" models="F,D" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "G" };
+    s.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0") };
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    // The first head's turn (a chase fades each turn in and out): lit red,
+    // the others dark.
+    CHECK(r.at(3, 0) > 200);
+    CHECK(r.at(3, 1) > 200);
+    CHECK(r.at(3, 2) == 0);
+    CHECK(r.at(3, 3) == 0);
+    for (int head = 1; head < 4; ++head) {
+        INFO("head " << head);
+        CHECK(r.at(3, head * 4) == 0);
+        CHECK(r.at(3, head * 4 + 1) == 0);
+    }
+    // The last head's turn.
+    CHECK(r.at(18, 12) > 200);
+    CHECK(r.at(18, 13) > 200);
+    CHECK(r.at(18, 0) == 0);
+    // After a prop whose two servos share a channel (one pixel for two nodes),
+    // renumbering from the start of the group moved its second node.
+    ShowSpec two;
+    two.models = "<model name=\"P\" DisplayAs=\"DmxServo\" StartChannel=\"1\" StringType=\"Single Color White\" DmxChannelCount=\"2\" NumServos=\"2\" Bits16=\"0\">"
+                 "<Servo1 Channel=\"1\" MinLimit=\"20\" MaxLimit=\"220\"/><Servo2 Channel=\"1\" MinLimit=\"20\" MaxLimit=\"220\"/></model>"
+                 "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"11\" StringType=\"Single Color White\" EmitterHeads=\"2\" FountainColor=\"0\" EmitterResponse=\"0\"/>"
+                 "<model name=\"D\" DisplayAs=\"DmxGeneral\" StartChannel=\"21\" StringType=\"Single Color White\" DmxChannelCount=\"4\"/>";
+    two.groups = R"(<modelGroup name="G" models="P,F,D" layout="minimalGrid" GridSize="400"/>)";
+    two.modelElements = { "G" };
+    two.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Steady") };
+    Rendered t = Render(two);
+    REQUIRE(t.rendered);
+    CHECK(t.at(5, 0) == 220);
+    CHECK(t.at(5, 10) == 255);
+    CHECK(t.at(5, 11) == 255);
+}
+
 namespace {
 std::string CheckSfx(const std::string& models, const std::string& model, const std::string& settings) {
     ShowSpec s = Sfx(models, model, settings);
@@ -430,6 +504,91 @@ TEST_CASE("Check Sequence says what the machines' limits took out of an SFX effe
         none += line;
     }
     CHECK(none.find("no special-effect heads") != std::string::npos);
+}
+
+namespace {
+// A servo (ch 1, limits 20..220), a cylinder (ch 2) and a double-acting
+// cylinder (extend ch 3, retract ch 4), each 100 ms out and 200 ms back.
+const char* kProp =
+    "<model name=\"P\" DisplayAs=\"DmxServo\" StartChannel=\"1\" StringType=\"Single Color White\" DmxChannelCount=\"4\" NumServos=\"3\" Bits16=\"0\">"
+    "<Servo1 Channel=\"1\" MinLimit=\"20\" MaxLimit=\"220\"/>"
+    "<Servo2 Channel=\"2\" Drive=\"Pneumatic\" ExtendTime=\"100\" RetractTime=\"200\"/>"
+    "<Servo3 Channel=\"3\" Drive=\"Pneumatic Double\" RetractChannel=\"4\" ExtendTime=\"100\" RetractTime=\"200\"/></model>";
+} // namespace
+
+TEST_CASE("SFX moves servos between their limits and cylinders out and back", "[sfx][effect][servo]") {
+    Rendered on = Render(Sfx(kProp, "P", "E_CHOICE_SFX_Pattern=Steady"));
+    REQUIRE(on.rendered);
+    CHECK(on.at(10, 0) == 220);
+    CHECK(on.at(10, 1) == 255);
+    CHECK(on.at(10, 2) == 255);
+    CHECK(on.at(10, 3) == 0);
+    Rendered half = Render(Sfx(kProp, "P", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_MaxLevel=50"));
+    REQUIRE(half.rendered);
+    CHECK(half.at(10, 0) == 120);
+
+    // A chase: 3 turns of 333 ms. Out of its turn a servo goes to its min
+    // limit, a cylinder back, and a double-acting one is driven back.
+    Rendered r = Render(Sfx(kProp, "P", "E_CHOICE_SFX_Pattern=Chase,E_CHECKBOX_SFX_HitOnTime=0"));
+    REQUIRE(r.rendered);
+    CHECK(r.at(3, 0) > 150);
+    CHECK(r.at(3, 1) == 0);
+    CHECK(r.at(3, 2) == 0);
+    CHECK(r.at(3, 3) == 255);
+    CHECK(r.at(9, 0) == 20);
+    CHECK(r.at(9, 1) == 255);
+    CHECK(r.at(16, 1) == 0);
+    CHECK(r.at(16, 2) == 255);
+    CHECK(r.at(16, 3) == 0);
+}
+
+TEST_CASE("SFX sends a cylinder early so it is out on time, and lets a stroke finish", "[sfx][effect][servo]") {
+    // The cylinder's 100 ms stroke starts that much before its turn.
+    auto firstOut = [](const Rendered& r) {
+        for (int f = 0; f < 20; ++f) {
+            if (r.at(f, 1) == 255) {
+                return f;
+            }
+        }
+        return -1;
+    };
+    Rendered r = Render(Sfx(kProp, "P", "E_CHOICE_SFX_Pattern=Chase"));
+    Rendered late = Render(Sfx(kProp, "P", "E_CHOICE_SFX_Pattern=Chase,E_CHECKBOX_SFX_HitOnTime=0"));
+    REQUIRE(r.rendered);
+    REQUIRE(late.rendered);
+    REQUIRE(firstOut(late) > 2);
+    CHECK(firstOut(r) == firstOut(late) - 2);
+
+    // 50 ms shots on marks 150 ms apart: each stays out its 100 ms stroke, and
+    // the second waits for the 200 ms stroke back to finish.
+    ShowSpec s = Sfx(kProp, "P", "E_CHOICE_SFX_Pattern=Shot,E_SLIDER_SFX_ShotMs=50,E_CHOICE_SFX_TimingTrack=T,E_CHOICE_SFX_Heads=Range,E_SPINCTRL_SFX_HeadsFirst=2,E_SPINCTRL_SFX_HeadsLast=2,E_CHECKBOX_SFX_HitOnTime=0");
+    Show show(s, WithMarks(s, { 200, 350, 700 }));
+    REQUIRE(show.result.rendered);
+    const Rendered& shots = show.result;
+    CHECK(shots.at(4, 1) == 255);
+    CHECK(shots.at(5, 1) == 255);
+    CHECK(shots.at(6, 1) == 0);
+    CHECK(shots.at(7, 1) == 0);
+    CHECK(shots.at(8, 1) == 0);
+    CHECK(shots.at(14, 1) == 255);
+}
+
+TEST_CASE("SFX runs a pattern across servo props and fountains in one group", "[sfx][effect][servo][group]") {
+    ShowSpec s;
+    s.models = std::string("<model name=\"A\" DisplayAs=\"DmxServo3d\" StartChannel=\"1\" StringType=\"Single Color White\" DmxChannelCount=\"1\" NumServos=\"1\" Bits16=\"0\">"
+                           "<Servo1 Channel=\"1\" Drive=\"Pneumatic\" ExtendTime=\"0\" RetractTime=\"0\"/></model>"
+                           "<model name=\"B\" DisplayAs=\"DmxServo\" StartChannel=\"2\" StringType=\"Single Color White\" DmxChannelCount=\"2\" NumServos=\"1\" Bits16=\"1\">"
+                           "<Servo1 Channel=\"1\" MinLimit=\"1000\" MaxLimit=\"3000\"/></model>");
+    s.groups = R"(<modelGroup name="G" models="A,B" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "G" };
+    s.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Chase,E_SLIDER_SFX_Overlap=0") };
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    // First half: the cylinder is out and the 16 bit servo sits at its min limit.
+    CHECK(r.at(5, 0) == 255);
+    CHECK((r.at(5, 1) << 8 | r.at(5, 2)) == 1000);
+    CHECK(r.at(15, 0) == 0);
+    CHECK((r.at(15, 1) << 8 | r.at(15, 2)) > 2500);
 }
 
 TEST_CASE("SFX does nothing on a model without heads", "[sfx][effect]") {

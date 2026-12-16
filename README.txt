@@ -14,7 +14,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 
     -enh (dkulp)                 SFX effect (Experimental): one pattern (Steady, Wave, Chase, Shot, Bloom, Dance,
                                  Finale, or a Shape you draw as a value curve) across every head of a fountain,
-                                 flame, cold spark, CO2, smoke, snow or bubble model or a group of them, with shots
+                                 flame, cold spark, CO2, smoke, snow or bubble model, every servo or cylinder of a
+                                 DMX Servo / Servo 3D model, or a group of them, with shots
                                  on a timing track, commands sent early so slow heads hit on the beat, lights that
                                  follow the jets, and each machine's burn, duty and valve limits kept; Check
                                  Sequence lists what the limits dropped or cut short
