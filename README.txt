@@ -11,6 +11,7 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -change (derwin12)           Keep Channel Numbers is available again for FPP controllers
     -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the State effect, and the
                                  Phoneme / Timing Track options of the Faces effect, switches all selected effects
                                  to that source

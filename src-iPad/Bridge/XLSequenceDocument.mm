@@ -18680,12 +18680,8 @@ static NSArray<NSString*>* StdListToNSArray(const std::list<std::string>& list) 
             if (ddp) {
                 [out addObject:CtrlIntProp(@"ChannelsPerPacket", @"Channels Per Packet",
                                              ddp->GetChannelsPerPacket(), 1, 1440)];
-                // Desktop hides this for FPP, whose DDP input always
-                // wants channel 1 (OutputPropertyAdapters.cpp:448).
-                if (c->GetVendor() != "FPP") {
-                    [out addObject:CtrlBoolProp(@"KeepChannelNumbers", @"Keep Channel Numbers",
-                                                  ddp->IsKeepChannelNumbers() ? YES : NO)];
-                }
+                [out addObject:CtrlBoolProp(@"KeepChannelNumbers", @"Keep Channel Numbers",
+                                              ddp->IsKeepChannelNumbers() ? YES : NO)];
                 [out addObject:CtrlIntProp(@"Channels", @"Channels",
                                              ddp->GetChannels(), 1,
                                              (int)ddp->GetMaxChannels())];
