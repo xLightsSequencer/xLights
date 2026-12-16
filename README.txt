@@ -12,20 +12,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
-    -enh (dkulp)                 SFX effect (Experimental): one pattern (Steady, Wave, Chase, Shot, Leapfrog, Cross, Bloom,
-                                 Dance, Finale, or a Shape you draw as a value curve) across every head of a fountain,
-                                 flame, cold spark, CO2, smoke, snow or bubble model, every servo or cylinder of a
-                                 DMX Servo / Servo 3D model, a DMX Skull (its jaw, with pan and tilt as its aim and the
-                                 eyes as its lights), every cell of a light bar (brightness, with a strobe
-                                 rate held to the bar's Max Flash Rate), or a group of them, with shots
-                                 on a timing track, commands sent early so slow heads hit on the beat, lights that
-                                 follow the jets, aim motions (Sweep, Fan, Scissor, Circle) for heads with pan or
-                                 tilt, heights driven by the audio (level, low / mid / high or a note range, a
-                                 spectrum or the notes of a melody across the heads, or shots on the beats it
-                                 finds), light colour from the pitch, shots held for a timing mark's length, and each
-                                 machine's burn, duty and valve limits kept; Check Sequence lists what the limits
-                                 dropped or cut short, and Create Timing on an SFX effect makes a timing mark for
-                                 each time its heads fire
+    -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
+                                 across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
+                                 skull and light bar models or a group of them, timed to marks or the audio, with
+                                 each machine's limits kept and reported by Check Sequence
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected

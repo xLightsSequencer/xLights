@@ -373,6 +373,13 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
     }
 
     const std::vector<Head> heads = GatherHeads(model);
+    std::vector<std::array<float, 3>> where;
+    where.reserve(heads.size());
+    for (const auto& h : heads) {
+        const SfxHeadInfo info = h.model->GetSfxHeadInfo(h.head);
+        where.push_back({ info.x, info.y, info.z });
+    }
+    const std::vector<int> place = sfx::OrderPlaces(where, sfx::HeadOrderFromName(settings.Get("CHOICE_SFX_Order", "Group Order")));
     const std::vector<int> chosen = sfx::SelectPositions((int)heads.size(),
                                                          sfx::NozzlesFromName(settings.Get("CHOICE_SFX_Heads", "All")),
                                                          settings.GetInt("SPINCTRL_SFX_HeadsNth", 2),
@@ -395,7 +402,7 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
         plan.head = h.head;
         plan.info = h.model->GetSfxHeadInfo(h.head);
         plan.instance = h.instance;
-        const auto it = std::find(chosen.begin(), chosen.end(), (int)i);
+        const auto it = std::find(chosen.begin(), chosen.end(), place[i]);
         plan.pos = it == chosen.end() ? -1 : (int)(it - chosen.begin());
         plan.leadMs = hitOnTime ? std::max(0, plan.info.leadMs) : 0;
         // A machine that fires takes a random pattern only when asked.

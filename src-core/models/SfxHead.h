@@ -27,6 +27,9 @@ struct SfxRunLimits {
     int minCycleMs = 0; // from one start to the next
     int minOffMs = 0;   // from one end to the next start
     int restMs = 0;     // the rest after a run that was cut; 0: as long as it ran
+    // On for no more than dutyMaxOnMs in any dutyWindowMs; 0: no limit.
+    int dutyWindowMs = 0;
+    int dutyMaxOnMs = 0;
 };
 
 struct SfxHeadInfo {

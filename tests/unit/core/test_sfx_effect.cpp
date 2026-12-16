@@ -764,6 +764,244 @@ TEST_CASE("SFX Cross leans neighbouring heads at each other", "[sfx][effect][cro
     CHECK(CheckSfx(plain, "F", "E_CHOICE_SFX_Pattern=Steady").find("nothing crosses") == std::string::npos);
 }
 
+TEST_CASE("SFX runs a pattern along the layout when asked, not the group's order", "[sfx][effect][order]") {
+    // Three single jets, listed in the group right to left.
+    auto jet = [](const std::string& name, int start, int x) {
+        return "<model name=\"" + name + "\" DisplayAs=\"DmxFountain\" StartChannel=\"" + std::to_string(start) + "\" StringType=\"Single Color White\" EmitterHeads=\"1\" "
+               "FountainColor=\"0\" EmitterResponse=\"0\" WorldPosX=\"" + std::to_string(x) + "\" WorldPosY=\"0\" WorldPosZ=\"0\"/>";
+    };
+    ShowSpec s;
+    s.models = jet("A", 1, 300) + jet("B", 2, 200) + jet("C", 3, 100);
+    s.groups = R"(<modelGroup name="G" models="A,B,C" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "G" };
+    const std::string chase = "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0";
+    // First, middle and last thirds of the second.
+    s.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), chase) };
+    Rendered group = Render(s);
+    REQUIRE(group.rendered);
+    CHECK(group.at(3, 0) > 100);
+    CHECK(group.at(3, 2) == 0);
+    CHECK(group.at(16, 2) > 100);
+    CHECK(group.at(16, 0) == 0);
+
+    s.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), chase + ",E_CHOICE_SFX_Order=Left To Right") };
+    Rendered layout = Render(s);
+    REQUIRE(layout.rendered);
+    CHECK(layout.at(3, 2) > 100);
+    CHECK(layout.at(3, 0) == 0);
+    CHECK(layout.at(10, 1) > 100);
+    CHECK(layout.at(16, 0) > 100);
+    CHECK(layout.at(16, 2) == 0);
+
+    // Heads chosen by number are counted along that order too: the first
+    // of the row is C.
+    s.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Order=Left To Right,E_CHOICE_SFX_Heads=Range,E_SPINCTRL_SFX_HeadsFirst=1,E_SPINCTRL_SFX_HeadsLast=1") };
+    Rendered first = Render(s);
+    REQUIRE(first.rendered);
+    CHECK(first.at(10, 2) == 255);
+    CHECK(first.at(10, 0) == 0);
+    CHECK(first.at(10, 1) == 0);
+}
+
+TEST_CASE("SFX heads are ordered where the model's scale and rotation put them", "[sfx][effect][order]") {
+    // A row of three nozzles 600 wide, and a single jet. Channels: W 1-3, J 4.
+    auto show = [](const std::string& turn, int jetX) {
+        ShowSpec s;
+        s.models = "<model name=\"W\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"3\" FountainColor=\"0\" "
+                   "EmitterResponse=\"0\" WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\" ScaleX=\"600\" ScaleY=\"600\" ScaleZ=\"600\" " + turn + "/>"
+                   "<model name=\"J\" DisplayAs=\"DmxFountain\" StartChannel=\"4\" StringType=\"Single Color White\" EmitterHeads=\"1\" FountainColor=\"0\" "
+                   "EmitterResponse=\"0\" WorldPosX=\"" + std::to_string(jetX) + "\" WorldPosY=\"0\" WorldPosZ=\"0\"/>";
+        s.groups = R"(<modelGroup name="G" models="W,J" layout="minimalGrid" GridSize="400"/>)";
+        s.modelElements = { "G" };
+        return s;
+    };
+    // Which channel is up in each quarter of a one-lap chase.
+    auto turns = [](const ShowSpec& spec) {
+        Rendered r = Render(spec);
+        REQUIRE(r.rendered);
+        std::vector<int> order;
+        for (const int f : { 2, 7, 12, 17 }) {
+            int best = -1;
+            for (int ch = 0; ch < 4; ++ch) {
+                if (r.at(f, ch) > 100 && (best < 0 || r.at(f, ch) > r.at(f, best))) {
+                    best = ch;
+                }
+            }
+            order.push_back(best);
+        }
+        return order;
+    };
+    const std::string chase = "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0,E_CHOICE_SFX_Order=Left To Right";
+    // The jet far to the right: the row, then the jet.
+    ShowSpec far = show("", 5000);
+    far.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), chase) };
+    const std::vector<int> plain = turns(far);
+    INFO("far " << plain[0] << plain[1] << plain[2] << plain[3]);
+    REQUIRE(plain[3] == 3);
+    // The jet a little right of the middle of the row: between its second
+    // and third nozzles.
+    ShowSpec mid = show("", 50);
+    mid.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), chase) };
+    const std::vector<int> split = turns(mid);
+    INFO("mid " << split[0] << split[1] << split[2] << split[3]);
+    CHECK(split[0] == plain[0]);
+    CHECK(split[1] == plain[1]);
+    CHECK(split[2] == 3);
+    CHECK(split[3] == plain[2]);
+    // The row turned half way round: its nozzles the other way.
+    ShowSpec turned = show("RotateY=\"180\"", 5000);
+    turned.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), chase) };
+    const std::vector<int> back = turns(turned);
+    INFO("turned " << back[0] << back[1] << back[2] << back[3]);
+    CHECK(back[0] == plain[2]);
+    CHECK(back[1] == plain[1]);
+    CHECK(back[2] == plain[0]);
+    CHECK(back[3] == 3);
+}
+
+TEST_CASE("A flame sitting a random pattern out is not armed by it", "[sfx][effect][fire]") {
+    // 2 heads; per head: fire, safety. The safety follows the fire.
+    const std::string flame = "<model name=\"L\" DisplayAs=\"DmxFlame\" StartChannel=\"1\" StringType=\"Single Color White\" "
+                              "EmitterHeads=\"2\" FlameSafetyMin=\"100\" FlameSafetyMax=\"200\" EmitterArmMode=\"1\"/>";
+    Rendered out = Render(Sfx(flame, "L", "E_CHOICE_SFX_Pattern=Dance,E_TEXTCTRL_SFX_Cycles=4.0"));
+    REQUIRE(out.rendered);
+    int armed = 0;
+    for (int f = 0; f < 20; ++f) {
+        armed += out.at(f, 1) != 0 || out.at(f, 3) != 0 ? 1 : 0;
+    }
+    CHECK(armed == 0);
+    // Allowed to fire, it is armed for the whole effect.
+    Rendered in = Render(Sfx(flame, "L", "E_CHOICE_SFX_Pattern=Dance,E_TEXTCTRL_SFX_Cycles=4.0,E_CHECKBOX_SFX_RandomFire=1"));
+    REQUIRE(in.rendered);
+    CHECK(in.at(10, 1) == 153);
+    CHECK(in.at(10, 3) == 153);
+}
+
+TEST_CASE("SFX Leapfrog with one head taking part does not land on a head sitting out", "[sfx][effect][leapfrog]") {
+    auto peak = [](const std::string& land) {
+        // Leaning nozzles, so a burst could reach a neighbour.
+        Rendered r = Render(Sfx(Fountain(false, "EmitterFixedTilt=\"40\""), "F", "E_CHOICE_SFX_Pattern=Leapfrog,E_SLIDER_SFX_ShotMs=200,E_SLIDER_SFX_MaxLevel=50,E_CHOICE_SFX_Lights=Off,"
+                                                      "E_CHECKBOX_SFX_HitOnTime=0,E_CHOICE_SFX_Heads=Range,E_SPINCTRL_SFX_HeadsFirst=1,E_SPINCTRL_SFX_HeadsLast=1,"
+                                                      "E_CHECKBOX_SFX_LeapLand=" + land));
+        REQUIRE(r.rendered);
+        int top = 0;
+        for (int f = 0; f < 20; ++f) {
+            top = std::max(top, (int)r.at(f, 0));
+        }
+        return top;
+    };
+    CHECK(peak("0") > 100);
+    CHECK(peak("1") == peak("0"));
+}
+
+TEST_CASE("Check Sequence reports starts a command sent early cannot make", "[sfx][effect][check][lead]") {
+    // Four nozzles whose pump takes 800 ms to answer: in a one second chase
+    // the turns of the first three are over before a command could have
+    // them there.
+    const std::string slow = Fountain(false, "FountainPumpDelay=\"800\"");
+    const std::string chase = "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0";
+    const std::string early = CheckSfx(slow, "F", chase);
+    INFO(early);
+    CHECK(early.find("3 starts come sooner after the effect's start than the heads can answer") != std::string::npos);
+    CHECK(CheckSfx(slow, "F", chase + ",E_CHECKBOX_SFX_HitOnTime=0").find("come sooner") == std::string::npos);
+    CHECK(CheckSfx(Fountain(false), "F", chase).find("come sooner") == std::string::npos);
+}
+
+TEST_CASE("SFX levels are shares of the height through a fountain's height curve", "[sfx][effect][gamma]") {
+    // Height reads back as (value / 255) squared: half the height is 180.
+    const std::string curved = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"1\" "
+                               "FountainColor=\"0\" EmitterResponse=\"0\" EmitterHeightGamma=\"2\"/>";
+    Rendered half = Render(Sfx(curved, "F", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_MaxLevel=50"));
+    REQUIRE(half.rendered);
+    CHECK(half.at(5, 0) == 180);
+    Rendered full = Render(Sfx(curved, "F", "E_CHOICE_SFX_Pattern=Steady"));
+    REQUIRE(full.rendered);
+    CHECK(full.at(5, 0) == 255);
+}
+
+TEST_CASE("A fountain with a height curve below 1 idles above 0 between shots", "[sfx][effect][gamma]") {
+    ShowSpec s = Sfx(Fountain(false, "EmitterHeightGamma=\"0.5\""), "F", "E_CHOICE_SFX_Pattern=Shot,E_CHOICE_SFX_TimingTrack=T,E_SLIDER_SFX_ShotMs=200");
+    Show show(s, WithMarks(s, { 200, 600 }));
+    REQUIRE(show.result.rendered);
+    CHECK(show.result.at(4, 0) == 255);
+    CHECK(show.result.at(9, 0) == 1); // idling between shots, not stopped
+}
+
+TEST_CASE("SFX shots on a timing track with no marks in the effect do not fire", "[sfx][effect][timing]") {
+    ShowSpec s = Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shot,E_CHOICE_SFX_TimingTrack=T,E_SLIDER_SFX_ShotMs=200,E_TEXTCTRL_SFX_Cycles=4.0");
+    Show show(s, WithMarks(s, {}));
+    REQUIRE(show.result.rendered);
+    int fired = 0;
+    for (int f = 0; f < 20; ++f) {
+        for (int head = 0; head < 4; ++head) {
+            fired += show.result.at(f, head * kStride) > 1 ? 1 : 0;
+        }
+    }
+    CHECK(fired == 0);
+    Element* row = show.ctx->GetSequenceElements().GetElement("F");
+    REQUIRE(row != nullptr);
+    Effect* e = row->GetEffectLayer(0)->GetEffect(0);
+    std::string all;
+    for (const auto& line : show.ctx->GetEffectManager().GetEffect("SFX")->CheckEffectSettings(e->GetSettings(), nullptr, show.ctx->AllModels.GetModel("F"), e, false)) {
+        all += line + "\n";
+    }
+    INFO(all);
+    CHECK(all.find("there are none inside it, so nothing fires") != std::string::npos);
+    // Shape in turn the same.
+    ShowSpec shape = Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shape,E_CHOICE_SFX_ShapeMode=In Turn,E_CHOICE_SFX_TimingTrack=T");
+    Show shaped(shape, WithMarks(shape, {}));
+    REQUIRE(shaped.result.rendered);
+    Effect* se = shaped.ctx->GetSequenceElements().GetElement("F")->GetEffectLayer(0)->GetEffect(0);
+    std::string shapeWarn;
+    for (const auto& line : shaped.ctx->GetEffectManager().GetEffect("SFX")->CheckEffectSettings(se->GetSettings(), nullptr, shaped.ctx->AllModels.GetModel("F"), se, false)) {
+        shapeWarn += line + "\n";
+    }
+    CHECK(shapeWarn.find("there are none inside it, so nothing fires") != std::string::npos);
+    // Without a track the shots go by the cycles.
+    Rendered free = Render(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Shot,E_SLIDER_SFX_ShotMs=200,E_TEXTCTRL_SFX_Cycles=4.0"));
+    REQUIRE(free.rendered);
+    CHECK(free.at(1, 0) == 255);
+}
+
+TEST_CASE("Two servos on one channel do not move the next model's heads in a group", "[sfx][effect][servo][group]") {
+    ShowSpec s;
+    s.models = "<model name=\"P\" DisplayAs=\"DmxServo\" StartChannel=\"1\" StringType=\"Single Color White\" DmxChannelCount=\"2\" NumServos=\"2\" Bits16=\"0\">"
+               "<Servo1 Channel=\"1\" MinLimit=\"20\" MaxLimit=\"220\"/><Servo2 Channel=\"1\" MinLimit=\"20\" MaxLimit=\"220\"/></model>"
+               "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"11\" StringType=\"Single Color White\" EmitterHeads=\"2\" FountainColor=\"0\" EmitterResponse=\"0\"/>";
+    s.groups = R"(<modelGroup name="G" models="P,F" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "G" };
+    s.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Steady") };
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    CHECK(r.at(5, 0) == 220);
+    CHECK(r.at(5, 1) == 0);
+    CHECK(r.at(5, 10) == 255);
+    CHECK(r.at(5, 11) == 255);
+}
+
+TEST_CASE("SFX on a group the loader cut out of a loop, or an empty one, renders", "[sfx][effect][group]") {
+    ShowSpec s;
+    s.models = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" FountainColor=\"0\" EmitterResponse=\"0\"/>";
+    s.groups = R"(<modelGroup name="A" models="F,B" layout="minimalGrid" GridSize="400"/><modelGroup name="B" models="A" layout="minimalGrid" GridSize="400"/>)"
+               R"(<modelGroup name="E" models="Gone" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "A", "E" };
+    s.effects = { Eff("A", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Steady"), Eff("E", 0, "SFX", 0, 1000, Pal("#FF0000"), "E_CHOICE_SFX_Pattern=Steady") };
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    CHECK(show.result.at(5, 0) == 255);
+    for (const char* name : { "A", "E" }) {
+        Model* g = show.ctx->AllModels.GetModel(name);
+        REQUIRE(g != nullptr);
+        std::vector<NodeBaseClassPtr> nodes;
+        int w = 0;
+        int h = 0;
+        g->InitRenderBufferNodes(Model::SFX_CHANNELS_BUFFER_STYLE, "2D", "None", nodes, w, h, 0);
+        INFO(name);
+        CHECK(w >= 1);
+        CHECK(h >= 1);
+    }
+}
+
 TEST_CASE("SFX aims the heads that have pan and tilt channels", "[sfx][effect][aim]") {
     // 2 nozzles; per nozzle: height, pan, tilt.
     const std::string aimed = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" "
@@ -942,6 +1180,8 @@ TEST_CASE("Each machine tells the SFX effect its limits", "[sfx][model]") {
     CHECK_FALSE(l.variable);
     CHECK(l.output.maxOnMs == 2000);
     CHECK(l.output.restMs == 6000); // 2 s on in every 8 is 25%
+    CHECK(l.output.dutyWindowMs == 60000);
+    CHECK(l.output.dutyMaxOnMs == 15000);
 
     const SfxHeadInfo c = info("S");
     CHECK(c.fire);

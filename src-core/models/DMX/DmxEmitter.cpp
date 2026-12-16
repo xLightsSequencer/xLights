@@ -585,13 +585,16 @@ SfxHeadInfo DmxEmitter::GetSfxHeadInfo(int head) const {
         info.flightMs = (int)std::lround(FlightTimeFor(LaunchSpeedFor(info.maxHeightM) * GetAimDirection(head, 0.5f, 0.5f).y) * 1000.0f);
     }
     const EmitterPhysics::Vec3 at = GetHeadPositionMetres(head);
-    // Close enough for ordering heads across models; the layout's units are
-    // not metres.
     info.mx = at.x;
     info.mz = at.z;
-    info.x = screenLocation.GetWorldPos_X() + at.x;
-    info.y = screenLocation.GetWorldPos_Y();
-    info.z = screenLocation.GetWorldPos_Z() + at.z;
+    // Where the head is in the layout, as the model is scaled and turned.
+    float hx = 0.0f;
+    float hz = 0.0f;
+    GetHeadPosition(head, hx, hz);
+    const glm::vec3 off = screenLocation.GetRotationQuat() * glm::vec3(hx * screenLocation.GetScaleX(), 0.0f, hz * screenLocation.GetScaleZ());
+    info.x = screenLocation.GetWorldPos_X() + off.x;
+    info.y = screenLocation.GetWorldPos_Y() + off.y;
+    info.z = screenLocation.GetWorldPos_Z() + off.z;
     FillSfxHeadInfo(info);
     return info;
 }

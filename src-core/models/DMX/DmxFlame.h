@@ -80,6 +80,8 @@ public:
         // Rest long enough after a full burn to stay inside the duty limit.
         if (_maxDutyPct > 0 && _maxDutyPct < 100) {
             info.output.restMs = std::max(1, info.output.maxOnMs * (100 - _maxDutyPct) / _maxDutyPct);
+            info.output.dutyWindowMs = kDutyWindowMs;
+            info.output.dutyMaxOnMs = kDutyWindowMs / 100 * _maxDutyPct;
         } else {
             info.output.restMs = 1;
         }

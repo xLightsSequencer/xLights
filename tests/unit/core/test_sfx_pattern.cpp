@@ -339,6 +339,42 @@ TEST_CASE("SFX runs are fitted inside a head's limits", "[sfx][runs]") {
         REQUIRE(r.size() == 1);
         CHECK(r[0].endMs == 300);
     }
+    SECTION("a hold longer than the longest run gives way to it") {
+        RunLimits lim;
+        lim.minOnMs = 1500;
+        lim.maxOnMs = 500;
+        auto r = FitRuns({ { 0, 100 } }, lim, 5000, &skipped, &cut);
+        REQUIRE(r.size() == 1);
+        CHECK(r[0].endMs == 500);
+        r = FitRuns({ { 0, 5000 } }, lim, 5000, &skipped, &cut);
+        REQUIRE(r.size() == 5);
+        for (const Run& run : r) {
+            CHECK(run.endMs - run.startMs <= 500);
+        }
+    }
+    SECTION("the duty limit holds short runs too") {
+        // On for no more than half of any second.
+        RunLimits lim;
+        lim.dutyWindowMs = 1000;
+        lim.dutyMaxOnMs = 500;
+        auto r = FitRuns({ { 0, 300 }, { 400, 700 }, { 800, 1100 }, { 1200, 1500 }, { 1600, 1900 } }, lim, 5000, &skipped, &cut);
+        REQUIRE(r.size() == 4);
+        CHECK(r[1].endMs == 600);
+        CHECK(r[2].startMs == 1200);
+        CHECK(skipped == 1);
+        CHECK(cut == 2);
+        int worst = 0;
+        for (int from = -1000; from < 2000; from += 10) {
+            int on = 0;
+            for (const Run& run : r) {
+                on += std::max(0, std::min(run.endMs, from + 1000) - std::max(run.startMs, from));
+            }
+            worst = std::max(worst, on);
+        }
+        CHECK(worst <= 500);
+        // Without it they all run.
+        CHECK(FitRuns({ { 0, 300 }, { 400, 700 }, { 800, 1100 } }, {}, 5000).size() == 3);
+    }
     SECTION("a long run is cut, rests, and starts again") {
         RunLimits lim;
         lim.maxOnMs = 3000;
@@ -563,6 +599,42 @@ TEST_CASE("SFX Cross pulses neighbours in opposite turns and leans them at each 
     a.range = 1.0f;
     CHECK(sfx::AimAt(a, 0, 4, 250.0, true, true).tilt == Catch::Approx(1.0f));
     CHECK(sfx::AimAt(a, 1, 4, 250.0, true, true).tilt == Catch::Approx(1.0f));
+}
+
+TEST_CASE("SFX heads take their places by where they are in the layout", "[sfx][pattern][order]") {
+    using sfx::HeadOrder;
+    // x, y, z: four heads given right to left, the second one high and the third at the back.
+    const std::vector<std::array<float, 3>> row = { { 30.0f, 0.0f, 0.0f }, { 20.0f, 5.0f, 0.0f }, { 10.0f, 0.0f, -8.0f }, { 0.0f, 0.0f, 0.0f } };
+    CHECK(sfx::OrderPlaces(row, HeadOrder::Group) == std::vector<int>{ 0, 1, 2, 3 });
+    CHECK(sfx::OrderPlaces(row, HeadOrder::LeftToRight) == std::vector<int>{ 3, 2, 1, 0 });
+    // Level heads keep the order they came in.
+    CHECK(sfx::OrderPlaces(row, HeadOrder::BottomToTop) == std::vector<int>{ 0, 3, 1, 2 });
+    CHECK(sfx::OrderPlaces(row, HeadOrder::FrontToBack) == std::vector<int>{ 0, 1, 3, 2 });
+
+    // A ring on the ground given out of order: left, right, back, front.
+    const std::vector<std::array<float, 3>> ring = { { -1.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 1.0f } };
+    // From the left, round by the back, the right and the front.
+    CHECK(sfx::OrderPlaces(ring, HeadOrder::Around) == std::vector<int>{ 0, 2, 1, 3 });
+    // A ring facing the viewer goes over the top.
+    const std::vector<std::array<float, 3>> wheel = { { -1.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } };
+    CHECK(sfx::OrderPlaces(wheel, HeadOrder::Around) == std::vector<int>{ 0, 2, 3, 1 });
+
+    // A jet in the middle of the ring goes first, wherever it is listed.
+    const std::vector<std::array<float, 3>> centred = { { -1.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 1.0f } };
+    CHECK(sfx::OrderPlaces(centred, HeadOrder::Around) == std::vector<int>{ 1, 3, 0, 2, 4 });
+
+    // Outwards from the middle of a line of five.
+    const std::vector<std::array<float, 3>> line = { { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 2.0f, 0.0f, 0.0f }, { 3.0f, 0.0f, 0.0f }, { 4.5f, 0.0f, 0.0f } };
+    const auto out = sfx::OrderPlaces(line, HeadOrder::FromCentre);
+    CHECK(out[2] == 0);
+    CHECK(out[4] == 4);
+    CHECK(out[0] == 3);
+
+    CHECK(sfx::OrderPlaces({}, HeadOrder::Around).empty());
+    CHECK(sfx::OrderPlaces({ { 5.0f, 5.0f, 5.0f } }, HeadOrder::Around) == std::vector<int>{ 0 });
+    CHECK(sfx::HeadOrderFromName("Left To Right") == HeadOrder::LeftToRight);
+    CHECK(sfx::HeadOrderFromName("From Centre") == HeadOrder::FromCentre);
+    CHECK(sfx::HeadOrderFromName("nonsense") == HeadOrder::Group);
 }
 
 TEST_CASE("SFX Leapfrog hands a burst from each position to the next", "[sfx][pattern][leapfrog]") {

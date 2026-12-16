@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -25,6 +26,18 @@ enum class Pattern { Steady = 0, Wave, Chase, Shot, Bloom, Dance, Finale, Shape,
 enum class Direction { Forward = 0, Reverse, Bounce, FromCenter, FromEdges };
 enum class ShotOrder { All = 0, Alternate, InTurn, Random };
 enum class Nozzles { All = 0, Odd, Even, EveryNth, Range };
+
+// The order the heads take their positions in: the order of the group, or
+// by where they are in the layout.
+enum class HeadOrder { Group = 0, LeftToRight, BottomToTop, FrontToBack, Around, FromCentre };
+[[nodiscard]] HeadOrder HeadOrderFromName(const std::string& s);
+// Each head's place in `order`, given where it is (x, y up, z towards the
+// viewer). Heads level with each other keep the order they came in. Around
+// goes round the middle of the heads, in the ground plane when they are
+// spread front to back more than up and down, starting at the left, with a
+// head in the middle first;
+// FromCentre goes outwards from that middle.
+[[nodiscard]] std::vector<int> OrderPlaces(const std::vector<std::array<float, 3>>& at, HeadOrder order);
 
 [[nodiscard]] Pattern PatternFromName(const std::string& s);
 [[nodiscard]] Direction DirectionFromName(const std::string& s);

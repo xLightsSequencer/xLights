@@ -897,9 +897,10 @@ SfxHeadInfo DmxLightBar::GetSfxHeadInfo(int head) const {
     float cy = 0.0f;
     GetCellCenter(head, cx, cy);
     info.mx = cx;
-    info.x = screenLocation.GetWorldPos_X() + cx * screenLocation.GetScaleX();
-    info.y = screenLocation.GetWorldPos_Y() + cy * screenLocation.GetScaleY();
-    info.z = screenLocation.GetWorldPos_Z();
+    const glm::vec3 off = screenLocation.GetRotationQuat() * glm::vec3(cx * screenLocation.GetScaleX(), cy * screenLocation.GetScaleY(), 0.0f);
+    info.x = screenLocation.GetWorldPos_X() + off.x;
+    info.y = screenLocation.GetWorldPos_Y() + off.y;
+    info.z = screenLocation.GetWorldPos_Z() + off.z;
     return info;
 }
 

@@ -288,6 +288,22 @@
       "description": "Sends each command early by the head's own delay (pump rise, ignition) so the output peaks on the beat rather than starting on it."
     },
     {
+      "id": "SFX_Order",
+      "label": "Order",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Group Order",
+        "Left To Right",
+        "Bottom To Top",
+        "Front To Back",
+        "Around",
+        "From Centre"
+      ],
+      "default": "Group Order",
+      "description": "The order the heads take their places in the pattern: the order of the model or group, or by where the heads are in the layout. Around goes round the middle of the heads (a ring, with a centre jet first), From Centre outwards from it. Start At and Direction then count along that order."
+    },
+    {
       "id": "SFX_Heads",
       "label": "Heads",
       "type": "enum",

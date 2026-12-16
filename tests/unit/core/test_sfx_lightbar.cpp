@@ -162,6 +162,99 @@ TEST_CASE("SFX strobes a light bar at the rate asked for", "[sfx][effect][lightb
     CHECK(chase.at(17, 1 + 3) == 0);
 }
 
+TEST_CASE("SFX orders a turned light bar's cells by where they end up", "[sfx][effect][lightbar][order]") {
+    // The cell (0-3) lit in each quarter of a one-lap chase from the bottom up.
+    auto turns = [](const std::string& turn) {
+        Rendered r = Render(Sfx(Bar("LightBarCellChannels=\"RGB\" ScaleX=\"400\" ScaleY=\"40\" ScaleZ=\"40\" " + turn), "B",
+                                "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0,E_CHOICE_SFX_Order=Bottom To Top"));
+        REQUIRE(r.rendered);
+        std::vector<int> order;
+        for (const int f : { 2, 7, 12, 17 }) {
+            int lit = -1;
+            for (int cell = 0; cell < 4; ++cell) {
+                if (r.at(f, cell * 3) > 100) {
+                    lit = cell;
+                }
+            }
+            order.push_back(lit);
+        }
+        return order;
+    };
+    // Lying flat the cells are level, so they keep their own order.
+    CHECK(turns("") == std::vector<int>{ 0, 1, 2, 3 });
+    // Stood on one end or the other, the bottom cell goes first.
+    const std::vector<int> up = turns("RotateZ=\"90\"");
+    const std::vector<int> down = turns("RotateZ=\"-90\"");
+    INFO("up " << up[0] << up[1] << up[2] << up[3] << " down " << down[0] << down[1] << down[2] << down[3]);
+    CHECK(up != down);
+    CHECK(std::vector<int>(up.rbegin(), up.rend()) == down);
+    CHECK((up == std::vector<int>{ 0, 1, 2, 3 } || down == std::vector<int>{ 0, 1, 2, 3 }));
+}
+
+TEST_CASE("SFX with its lights off still shows the level on a light bar", "[sfx][effect][lightbar]") {
+    // The cells have no dimmer: their colour is the level.
+    Rendered r = Render(Sfx(Bar("LightBarCellChannels=\"RGB\""), "B", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_MaxLevel=50,E_CHOICE_SFX_Lights=Off", Pal("#FF0000")));
+    REQUIRE(r.rendered);
+    for (int ch = 0; ch < 12; ++ch) {
+        INFO("channel " << ch + 1);
+        CHECK(std::abs((int)r.at(5, ch) - 128) <= 1);
+    }
+}
+
+TEST_CASE("Check Sequence reports a light bar swung faster than its flash limit", "[sfx][effect][lightbar][check][flashlimit]") {
+    auto check = [](const std::string& settings) {
+        ShowSpec s = Sfx(Bar("LightBarCellChannels=\"RGB\" LightBarMaxFlashRate=\"3\""), "B", settings);
+        Show show(s);
+        REQUIRE(show.result.loaded);
+        Effect* e = show.ctx->GetSequenceElements().GetElement("B")->GetEffectLayer(0)->GetEffect(0);
+        REQUIRE(e != nullptr);
+        std::string all;
+        for (const auto& line : show.ctx->GetEffectManager().GetEffect("SFX")->CheckEffectSettings(e->GetSettings(), nullptr, show.ctx->AllModels.GetModel("B"), e, false)) {
+            all += line + "\n";
+        }
+        return all;
+    };
+    // Ten swings in the second between 5% and full, never dark.
+    const std::string fast = check("E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_MinLevel=5,E_TEXTCTRL_SFX_Cycles=10.0");
+    INFO(fast);
+    CHECK(fast.find("about 10 times a second without going dark") != std::string::npos);
+    CHECK(check("E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_MinLevel=5,E_TEXTCTRL_SFX_Cycles=2.0").find("without going dark") == std::string::npos);
+    CHECK(check("E_CHOICE_SFX_Pattern=Steady").find("without going dark") == std::string::npos);
+}
+
+TEST_CASE("A light bar's shared shutter flashes whichever cell is lit", "[sfx][effect][lightbar][strobe]") {
+    // One shutter before four RGB cells; a chase lights one cell at a time.
+    const std::string bar = Bar("LightBarCellChannels=\"RGB\" LightBarChannelsBefore=\"S\" " + kShutter);
+    Rendered chase = Render(Sfx(bar, "B", "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0,E_SLIDER_SFX_Strobe=20"));
+    REQUIRE(chase.rendered);
+    Rendered steady = Render(Sfx(bar, "B", "E_CHOICE_SFX_Pattern=Steady,E_SLIDER_SFX_Strobe=20"));
+    REQUIRE(steady.rendered);
+    REQUIRE(steady.at(5, 0) >= 10);
+    // The first cell's turn, the last cell dark: still flashing.
+    CHECK(chase.at(2, 1) > 0);
+    CHECK(chase.at(2, 0) == steady.at(5, 0));
+    CHECK(chase.at(17, 0) == steady.at(5, 0));
+}
+
+TEST_CASE("A light bar cell aimed at the middle of its tilt goes there, not to Tilt Hold", "[sfx][effect][lightbar]") {
+    // Five cells, each with a tilt after its colour; Tilt Hold 40.
+    const std::string bar = "<model name=\"B\" DisplayAs=\"DmxLightBar\" StartChannel=\"1\" StringType=\"Single Color White\" LightBarColumns=\"5\" "
+                            "LightBarCellChannels=\"RGBT\" LightBarTiltHold=\"40\"/>";
+    Rendered fan = Render(Sfx(bar, "B", "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Aim=Fan,E_SLIDER_SFX_AimRange=100"));
+    REQUIRE(fan.rendered);
+    // The middle cell of a fan stays at the middle.
+    for (const int f : { 3, 8, 13 }) {
+        CHECK(std::abs((int)fan.at(f, 2 * 4 + 3) - 128) <= 1);
+    }
+    Rendered none = Render(Sfx(bar, "B", "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Aim=Fan,E_SLIDER_SFX_AimRange=0"));
+    REQUIRE(none.rendered);
+    CHECK(std::abs((int)none.at(5, 3) - 128) <= 1);
+    // Not aimed, the cells hold.
+    Rendered fixed = Render(Sfx(bar, "B", "E_CHOICE_SFX_Pattern=Steady"));
+    REQUIRE(fixed.rendered);
+    CHECK(fixed.at(5, 3) == 40);
+}
+
 TEST_CASE("SFX tilts a light bar with the aim", "[sfx][effect][lightbar]") {
     const std::string bar = Bar("LightBarCellChannels=\"RGB\" LightBarChannelsBefore=\"T\"");
     Rendered fixed = Render(Sfx(bar, "B", "E_CHOICE_SFX_Pattern=Steady"));

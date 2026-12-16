@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <iterator>
 #include <limits>
 
@@ -524,6 +525,78 @@ ShotOrder ShotOrderFromName(const std::string& s) {
     return ShotOrder::All;
 }
 
+HeadOrder HeadOrderFromName(const std::string& s) {
+    static const char* const names[] = { "Group Order", "Left To Right", "Bottom To Top", "Front To Back", "Around", "From Centre" };
+    for (int i = 0; i < 6; ++i) {
+        if (s == names[i]) {
+            return (HeadOrder)i;
+        }
+    }
+    return HeadOrder::Group;
+}
+
+std::vector<int> OrderPlaces(const std::vector<std::array<float, 3>>& at, HeadOrder order) {
+    const size_t n = at.size();
+    std::vector<int> place(n);
+    std::iota(place.begin(), place.end(), 0);
+    if (order == HeadOrder::Group || n < 2) {
+        return place;
+    }
+    std::array<float, 3> lo = at[0];
+    std::array<float, 3> hi = at[0];
+    std::array<double, 3> mid = { 0.0, 0.0, 0.0 };
+    for (const auto& a : at) {
+        for (int k = 0; k < 3; ++k) {
+            lo[k] = std::min(lo[k], a[k]);
+            hi[k] = std::max(hi[k], a[k]);
+            mid[k] += a[k] / (double)n;
+        }
+    }
+    // Round the ground plane, or the front view when the heads are spread
+    // up and down more than front to back.
+    const int v = hi[2] - lo[2] > hi[1] - lo[1] ? 2 : 1;
+    std::vector<double> key(n);
+    for (size_t i = 0; i < n; ++i) {
+        switch (order) {
+        case HeadOrder::LeftToRight:
+            key[i] = at[i][0];
+            break;
+        case HeadOrder::BottomToTop:
+            key[i] = at[i][1];
+            break;
+        case HeadOrder::FrontToBack:
+            key[i] = -at[i][2];
+            break;
+        case HeadOrder::Around: {
+            // From the left, over the top (or round by the back; z comes
+            // towards the viewer).
+            const double up = v == 2 ? -(at[i][2] - mid[2]) : at[i][1] - mid[1];
+            const double across = at[i][0] - mid[0];
+            // A head in the middle (a ring's centre jet) has no place round
+            // it, and goes first.
+            const double reach = std::max({ hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] });
+            if (std::hypot(up, across) <= 0.01 * reach) {
+                key[i] = -1.0;
+                break;
+            }
+            const double a = std::atan2(up, -across);
+            key[i] = a < -1e-9 ? a + 2.0 * kPi : std::max(0.0, a);
+            break;
+        }
+        default:
+            key[i] = std::hypot(at[i][0] - mid[0], at[i][1] - mid[1], at[i][2] - mid[2]);
+            break;
+        }
+    }
+    std::vector<int> byKey(n);
+    std::iota(byKey.begin(), byKey.end(), 0);
+    std::stable_sort(byKey.begin(), byKey.end(), [&](int a, int b) { return key[(size_t)a] < key[(size_t)b]; });
+    for (size_t r = 0; r < n; ++r) {
+        place[(size_t)byKey[r]] = (int)r;
+    }
+    return place;
+}
+
 Nozzles NozzlesFromName(const std::string& s) {
     static const char* const names[] = { "All", "Odd", "Even", "Every Nth", "Range" };
     for (int i = 0; i < 5; ++i) {
@@ -642,6 +715,9 @@ std::vector<Run> FitRuns(const std::vector<Run>& asked, const RunLimits& limits,
     std::vector<Run> out;
     int nSkipped = 0;
     int nCut = 0;
+    // A run can't be held on longer than it is allowed to last.
+    const int64_t minOn = limits.maxOnMs > 0 ? std::min(limits.minOnMs, limits.maxOnMs) : limits.minOnMs;
+    const bool duty = limits.dutyWindowMs > 0 && limits.dutyMaxOnMs > 0;
     // The earliest the head may start again.
     int64_t allowed = std::numeric_limits<int>::min();
     auto ran = [&](int64_t s, int64_t e) {
@@ -649,6 +725,16 @@ std::vector<Run> FitRuns(const std::vector<Run>& asked, const RunLimits& limits,
             out.push_back({ (int)s, (int)std::min<int64_t>(e, durationMs) });
         }
         allowed = std::max(s + limits.minCycleMs, e + limits.minOffMs);
+    };
+    // How long a run starting at `s` may last inside the duty limit: what
+    // the window ending there has left. Runs leaving the window while this
+    // one lasts are not counted back in, which only errs towards less.
+    auto left = [&](int64_t s) {
+        int64_t used = 0;
+        for (auto it = out.rbegin(); it != out.rend() && it->endMs > s - limits.dutyWindowMs; ++it) {
+            used += it->endMs - std::max<int64_t>(it->startMs, s - limits.dutyWindowMs);
+        }
+        return (int64_t)limits.dutyMaxOnMs - used;
     };
     for (const Run& run : asked) {
         int64_t s = run.startMs;
@@ -660,20 +746,44 @@ std::vector<Run> FitRuns(const std::vector<Run>& asked, const RunLimits& limits,
             }
             s = allowed;
         }
-        e = std::max(e, s + limits.minOnMs);
-        while (limits.maxOnMs > 0 && e - s > limits.maxOnMs) {
+        e = std::max(e, s + minOn);
+        bool first = true;
+        while (s < e && s < durationMs) {
+            int64_t len = e - s;
+            bool shortened = false;
+            if (limits.maxOnMs > 0 && len > limits.maxOnMs) {
+                len = limits.maxOnMs;
+                shortened = true;
+            }
+            bool spent = false;
+            if (duty) {
+                const int64_t room = left(s);
+                if (room < std::max<int64_t>(1, minOn)) {
+                    nSkipped += first ? 1 : 0;
+                    break;
+                }
+                if (len > room) {
+                    len = room;
+                    shortened = true;
+                    spent = true;
+                }
+            }
+            first = false;
+            ran(s, s + len);
+            if (!shortened) {
+                break;
+            }
             ++nCut;
-            ran(s, s + limits.maxOnMs);
+            if (spent) {
+                break;
+            }
             // With no rest set, rest as long as it ran.
             const int rest = limits.restMs > 0 ? limits.restMs : limits.minOffMs > 0 ? limits.minOffMs : limits.maxOnMs;
-            s = std::max(allowed, s + limits.maxOnMs + rest);
+            s = std::max(allowed, s + len + rest);
             if (s >= e) {
                 break;
             }
-            e = std::max(e, s + limits.minOnMs);
-        }
-        if (s < e) {
-            ran(s, e);
+            e = std::max(e, s + minOn);
         }
     }
     if (skipped != nullptr) {
