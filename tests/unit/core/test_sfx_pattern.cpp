@@ -542,8 +542,8 @@ TEST_CASE("SFX Cross pulses neighbours in opposite turns and leans them at each 
     // Meeting half way.
     CHECK(sfx::LevelAt(p, 0, 4, 125.0) == Catch::Approx(0.6f));
     CHECK(sfx::LevelAt(p, 1, 4, 125.0) == Catch::Approx(0.6f));
-    // No cycles: every head holds the level.
-    p.cycles = 0.0f;
+    // The low level up at the high one: every head holds.
+    p.minLevel = 1.0f;
     CHECK(sfx::LevelAt(p, 0, 4, 300.0) == Catch::Approx(1.0f));
     CHECK(sfx::LevelAt(p, 1, 4, 300.0) == Catch::Approx(1.0f));
     CHECK(sfx::PatternFromName("Cross") == sfx::Pattern::Cross);

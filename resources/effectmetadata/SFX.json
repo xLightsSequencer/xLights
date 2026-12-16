@@ -21,7 +21,7 @@
         "Shape"
       ],
       "default": "Steady",
-      "description": "What the heads do together. Steady holds every head at Level (or swells between Low Level and Level); Wave rolls crests along the heads; Chase gives each head a turn; Shot fires short bursts, on the timing marks when a track is chosen; Bloom opens from the middle outwards; Dance moves each head on its own; Finale builds everything to full. Shape plays a curve you draw: every head in turn, or all together. Leapfrog hands a burst from head to head, each one firing as the last one's water lands; Cycles is the number of leaps, or one sets off on each mark of the timing track. Cross leans neighbouring heads at each other so their arcs cross, and pulses them in opposite turns (Low Level above 0 keeps both arcs up); Cycles is the number of pulses, 0 holds them."
+      "description": "What the heads do together. Steady holds every head at Level (or swells between Low Level and Level); Wave rolls crests along the heads; Chase gives each head a turn; Shot fires short bursts, on the timing marks when a track is chosen; Bloom opens from the middle outwards; Dance moves each head on its own; Finale builds everything to full. Shape plays a curve you draw: every head in turn, or all together. Leapfrog hands a burst from head to head, each one firing as the last one's water lands; Cycles is the number of leaps, or one sets off on each mark of the timing track. Cross leans neighbouring heads at each other so their arcs cross, and pulses them in opposite turns; Cycles is the number of pulses. Low Level above 0 keeps both arcs up, and Low Level equal to Level holds them crossed."
     },
     {
       "id": "SFX_MaxLevel",

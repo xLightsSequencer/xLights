@@ -567,8 +567,9 @@ float LevelAt(const Params& p, int pos, int count, double tMs) {
         v = LeapLevel(p, rank, ranks, tMs) > 0.0 ? p.maxLevel : 0.0;
         break;
     case Pattern::Cross:
-        // Neighbours pulse in opposite turns; with no cycles they hold.
-        v = p.cycles <= 0.0f ? p.maxLevel : lo + Span(p) * (0.5 + 0.5 * std::cos(2.0 * kPi * (laps - (pos % 2 == 0 ? 0.0 : 0.5))));
+        // Neighbours pulse in opposite turns; with the low level up at the
+        // high one they hold.
+        v = lo + Span(p) * (0.5 + 0.5 * std::cos(2.0 * kPi * (laps - (pos % 2 == 0 ? 0.0 : 0.5))));
         break;
     case Pattern::Bloom: {
         const double x = std::min(1.0, Frac(p.cycles <= 0.0f ? 0.0 : laps) / kBloomOpens);
