@@ -527,9 +527,16 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             auto oldRenderMode = _renderMode;
             if (!prompt) _renderMode = true;
             _promptBatchRenderIssues = prompt; // off by default
-            OpenSequence(seq, nullptr);
+            std::string why;
+            const bool opened = OpenSequence(seq, nullptr, "", false, &why);
+            if (!opened) {
+                CloseHalfOpenedSequence();
+            }
             _promptBatchRenderIssues = oldPrompt;
             _renderMode = oldRenderMode;
+            if (!opened || CurrentSeqXmlFile == nullptr) {
+                return sendResponse("Sequence not opened: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
+            }
             nlohmann::json j;
             j["seq"] = CurrentSeqXmlFile->GetName();
             j["fullseq"] = CurrentSeqXmlFile->GetFullPath();
@@ -556,6 +563,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
 
         AskCloseSequence();
+        if (CurrentSeqXmlFile != nullptr) {
+            return sendResponse("Sequence not closed (see the log).", "msg", 503, false);
+        }
         return sendResponse("Sequence closed.", "msg", 200, false);
     } else if (cmd == "newSequence") {
         if (CurrentSeqXmlFile != nullptr && !ReadBool(params["force"])) {
@@ -573,7 +583,14 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (view == "null")
             view = "";
 
-        NewSequence(media, duration, frameMS, view);
+        if (readOnlyMode) {
+            // NewSequence would show a dialog that blocks this request.
+            return sendResponse("Sequences cannot be created in read only mode.", "msg", 503, false);
+        }
+        std::string why;
+        if (!NewSequence(media, duration, frameMS, view, &why) || CurrentSeqXmlFile == nullptr) {
+            return sendResponse("Sequence not created: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
+        }
         EnableSequenceControls(true);
         return sendResponse("Sequence created.", "msg", 200, false);
     } else if (cmd == "batchRender") {
@@ -618,6 +635,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             _lowDefinitionRender = ld;
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::batchRender");
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::batchRender");
+        }
+        if (!_batchRenderOpenFailures.empty()) {
+            std::string failed;
+            for (const auto& f : _batchRenderOpenFailures) {
+                failed += (failed.empty() ? "" : "; ") + f;
+            }
+            return sendResponse(wxString::Format("%d of %d sequences not rendered, they could not be opened: %s",
+                                                 (int)_batchRenderOpenFailures.size(), (int)files.size(), failed),
+                                "msg", 503, false);
         }
         return sendResponse("Sequence batch rendered.", "msg", 200, false);
     } else if (cmd == "uploadController") {
@@ -846,11 +872,16 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!prompt) _renderMode = true;
         _checkSequenceMode = true;
 
-        auto file = OpenAndCheckSequence(seq);
+        std::string why;
+        auto file = OpenAndCheckSequence(seq, &why);
 
         _promptBatchRenderIssues = oldPrompt;
         _renderMode = oldRenderMode;
         _checkSequenceMode = oldCheckSequenceMode;
+
+        if (!why.empty()) {
+            return sendResponse("Sequence not checked: " + why, "msg", 503, false);
+        }
 
         std::string response = wxString::Format("{\"msg\":\"Sequence checked.\",\"output\":\"%s\"}", JSONSafe(file));
         return sendResponse(response, "", 200, true);

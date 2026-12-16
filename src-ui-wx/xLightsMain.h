@@ -1298,6 +1298,7 @@ public:
     bool _lowDefinitionRender = false;
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
+    std::vector<std::string> _batchRenderOpenFailures; // "file: reason" for each sequence the running batch could not open
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
     bool _batchRenderStopRequested = false;
@@ -1941,7 +1942,7 @@ protected:
     void SkipStoppedBatchSequence(const wxArrayString& fileNames, bool exitOnDone);
     void FinishBatchRenderDialog(bool stopped);
     void OpenAndCheckSequence(const wxArrayString& origFilenames, bool exitOnDone);
-    std::string OpenAndCheckSequence(const std::string& origFilenames);
+    std::string OpenAndCheckSequence(const std::string& origFilenames, std::string* why = nullptr);
     void AddAllModelsToSequence();
     void ShowPreviewTime(long ElapsedMSec);
     void TimerOutput(int period);
@@ -1968,7 +1969,12 @@ public:
     EffectPresetManager& GetEffectPresetManager() { return _effectPresetManager; }
     // skipFseqData: caller is about to re-render every frame, so don't pay to read
     // the existing fseq. Ignored for canvas-mode sequences, which augment it.
-    void OpenSequence(const wxString &passed_filename, ConvertLogDialog* plog, const wxString &realPath = "", bool skipFseqData = false);
+    // Returns false, with the reason in `why`, unless the requested sequence is now
+    // open with its XML loaded (FSEQ data alone counts only when an .fseq was asked for).
+    bool OpenSequence(const wxString &passed_filename, ConvertLogDialog* plog, const wxString &realPath = "", bool skipFseqData = false, std::string* why = nullptr);
+    // After a failed open: closes what it left behind (a sequence whose XML did not
+    // load), discarding it, so nothing can later save it over the file.
+    void CloseHalfOpenedSequence();
     void OpenSequence(const wxString& passed_filename) {
      OpenSequence(passed_filename, nullptr);
     }
@@ -2007,7 +2013,7 @@ public:
     // Runs fn now if nothing holds a SequenceBusyScope, otherwise once the last one is released.
     void RunWhenSequenceNotBusy(std::function<void()> fn);
 
-    void NewSequence(const std::string& media = "", uint32_t durationMS = 0, uint32_t frameMS = 0, const std::string& defView = "");
+    bool NewSequence(const std::string& media = "", uint32_t durationMS = 0, uint32_t frameMS = 0, const std::string& defView = "", std::string* why = nullptr);
     bool SaveAsSequence();
     bool SaveAsSequence(const std::string& filename);
     bool IsSequenceInShowDir(const wxString& filename) const;

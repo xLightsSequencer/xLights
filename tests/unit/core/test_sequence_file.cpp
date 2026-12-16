@@ -223,6 +223,34 @@ TEST_CASE("SequenceFile Open fails cleanly for truncated xml", "[sequence][xsq]"
     CHECK_FALSE(doc.has_value());
 }
 
+TEST_CASE("SequenceFile Open says why it failed", "[sequence][xsq]") {
+    TempDir td;
+    SequenceFile missing(td.File("nope.xsq"));
+    CHECK_FALSE(missing.Open(td.path.string(), true, td.File("nope.xsq")).has_value());
+    CHECK(missing.GetLoadError().find("does not exist") != std::string::npos);
+
+    auto junk = td.Write("junk.xsq", "this is not xml at all");
+    SequenceFile notSeq(junk);
+    CHECK_FALSE(notSeq.Open(td.path.string(), true, junk).has_value());
+    CHECK(notSeq.GetLoadError().find("not an xLights sequence") != std::string::npos);
+
+    auto full = FixedPointDoc("<ElementEffects/>");
+    auto broken = td.Write("broken.xsq", full.substr(0, full.size() / 2));
+    SequenceFile bad(broken);
+    CHECK_FALSE(bad.Open(td.path.string(), true, broken).has_value());
+    CHECK(bad.GetLoadError().find("XML is not valid") != std::string::npos);
+    CHECK(bad.GetLoadError().find("at byte") != std::string::npos);
+
+    // A later successful open clears the reason.
+    auto good = td.Write("good.xsq", full);
+    SequenceFile ok(good);
+    REQUIRE(ok.Open(td.path.string(), true, good).has_value());
+    CHECK(ok.GetLoadError().empty());
+    std::filesystem::copy_file(good, broken, std::filesystem::copy_options::overwrite_existing);
+    CHECK(bad.Open(td.path.string(), true, broken).has_value());
+    CHECK(bad.GetLoadError().empty());
+}
+
 TEST_CASE("SequenceFile Open reads the header", "[sequence][xsq]") {
     TempDir td;
     auto p = td.Write("h.xsq", FixedPointDoc("<ElementEffects/>",
