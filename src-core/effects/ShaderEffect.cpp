@@ -105,6 +105,7 @@
 #include "UtilFunctions.h"
 #include "utils/ExternalHooks.h"
 #include "utils/AppCallbacks.h"
+#include "utils/xlExceptionDescribe.h"
 #include "../utils/FileUtils.h"
 #include <nlohmann/json.hpp>
 
@@ -651,7 +652,7 @@ void ShaderEffect::Render(Effect* eff, const SettingsMap& SettingsMap, RenderBuf
     // drivers see a stable single-thread caller); on other platforms
     // the lambda runs directly on this thread.  ExecuteOnGLThread
     // blocks until the lambda returns, so captures by reference are safe.
-    GLContextManager::Instance().ExecuteOnGLThread([&]() {
+    auto render = [&]() {
     // No shader file configured - render red just like video/pictures effect
     if (SettingsMap.Get("0FILEPICKERCTRL_IFS", "").empty()) {
         setRenderBufferAll(buffer, xlRED);
@@ -996,6 +997,22 @@ void ShaderEffect::Render(Effect* eff, const SettingsMap& SettingsMap, RenderBuf
     LOG_GL_ERRORV(glDeleteVertexArrays(1, &vao));
     cache->StoreProgramId();
     UnsetGLContext(cache);
+    };
+    GLContextManager::Instance().ExecuteOnGLThread([&]() {
+        try {
+            render();
+        } catch (...) {
+            // Nothing above the render job catches, so an exception here (running out of
+            // memory is the one seen) took the whole app down with no record of the cause.
+            spdlog::error("ShaderEffect::Render() - exception rendering shader '{}' on model '{}' ({}x{}) at frame {}: {}",
+                          SettingsMap.Get("0FILEPICKERCTRL_IFS", ""), buffer.GetModelName(), buffer.BufferWi, buffer.BufferHt,
+                          buffer.curPeriod, DescribeCurrentException());
+            ShaderRenderCache* cache = (ShaderRenderCache*)buffer.infoCache[id];
+            if (cache != nullptr && cache->contextHandle) {
+                UnsetGLContext(cache);
+            }
+            setRenderBufferAll(buffer, xlRED);
+        }
     });
 }
 

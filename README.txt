@@ -281,6 +281,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 A layout whose channel count needs more memory than the computer can provide (a
                                  mistyped start channel, for example) crashed on render instead of rendering nothing
     -bug (dkulp)                 Undoing a change to a Poly Line's node count could crash
+    -bug (dkulp)                 The Line Segments render buffer of a Poly Line crashed, or placed lights wrongly, on a
+                                 single colour string or with more than one light per node
+    -bug (dkulp)                 A Shader effect that fails while rendering (out of memory, for example) crashed
+                                 xLights; it now logs the failure and renders that frame red
 
 2026.22  December 8, 2026
 

@@ -177,6 +177,50 @@ TEST_CASE("Poly line line segments buffer gives each segment a row", "[modelcore
     CHECK(bh == 1);
 }
 
+TEST_CASE("Poly line line segments buffer walks lights, not nodes", "[modelcore][polyline]") {
+    // one node holding every light
+    ShowFixture f;
+    auto* p = f.Add(kL + " Seg1=\"2\" Seg2=\"3\" StringType=\"Single Color Red\"");
+    REQUIRE(p->GetNodeCount() == 1);
+    std::vector<NodeBaseClassPtr> nodes;
+    int bw = 0, bh = 0;
+    p->InitRenderBufferNodes("Line Segments", "2D", "None", nodes, bw, bh, 0);
+    CHECK(bw == 3);
+    CHECK(bh == 2);
+    REQUIRE(nodes.size() == 1);
+    REQUIRE(nodes[0]->Coords.size() == 5);
+    CHECK(nodes[0]->Coords[0].bufY == 0);
+    CHECK(nodes[0]->Coords[1].bufY == 0);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(nodes[0]->Coords[2 + i].bufY == 1);
+        CHECK(nodes[0]->Coords[2 + i].bufX == i);
+    }
+
+    // several lights per node: more lights than nodes
+    ShowFixture g;
+    auto* q = g.Add(kL + " NodesPerString=\"4\" LightsPerNode=\"3\"");
+    REQUIRE(q->GetNodeCount() == 4);
+    nodes.clear();
+    q->InitRenderBufferNodes("Line Segments", "2D", "None", nodes, bw, bh, 0);
+    CHECK(bh == 2);
+    REQUIRE(nodes.size() == 4);
+    int lights = 0;
+    for (const auto& n : nodes) {
+        REQUIRE(n->Coords.size() == 3);
+        for (const auto& co : n->Coords) {
+            CHECK(co.bufX >= 0);
+            CHECK(co.bufX < bw);
+            CHECK(co.bufY >= 0);
+            CHECK(co.bufY < bh);
+            ++lights;
+        }
+    }
+    CHECK(lights == q->GetPolyLineSize(0) + q->GetPolyLineSize(1));
+    // the first light is on the first segment and the last on the second
+    CHECK(nodes[0]->Coords[0].bufY == 0);
+    CHECK(nodes[3]->Coords[2].bufY == 1);
+}
+
 TEST_CASE("Poly line curved segment bends the lights onto the curve", "[modelcore][polyline]") {
     ShowFixture f;
     // a symmetric arch: control points above the straight line between the ends
