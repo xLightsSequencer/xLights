@@ -82,7 +82,8 @@ TEST_CASE("Version 1 single line ends are converted to world units", "[models][s
     const Model* m = s.mm.GetModel("Roof");
     CheckWorldPos(m, 124.0f, 144.0f);
     const auto& loc = dynamic_cast<const TwoPointScreenLocation&>(m->GetModelScreenLocation());
-    CHECK_THAT(loc.GetX2(), WithinAbs(372.0, 0.01));
+    // the end is relative to the start: (0.5 - 0.1) * 1240, (0.6 - 0.2) * 720
+    CHECK_THAT(loc.GetX2(), WithinAbs(496.0, 0.01));
     CHECK_THAT(loc.GetY2(), WithinAbs(288.0, 0.01));
     CHECK_THAT(loc.GetZ2(), WithinAbs(0.0, 0.01));
 }
