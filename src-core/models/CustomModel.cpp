@@ -313,6 +313,8 @@ static int EvenSplitStartNode(int x, int strings, int maxNode)
 void CustomModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString)
 {
     int maxval = GetCustomMaxChannel();
+    // the base class asks each string's length (PlacedStringLength), which would scan the grid each time
+    _placingMaxNode = maxval;
     // fix NumberOfStrings
     if (SingleNode) {
         NumberOfStrings = maxval;
@@ -340,6 +342,7 @@ void CustomModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, 
             stringStartChan[i] = (StartChannel - 1) + (node - 1) * GetNodeChannelCount(StringType);
         }
     }
+    _placingMaxNode = 0;
 }
 
 int CustomModel::NodesPerString() const
@@ -668,7 +671,8 @@ int CustomModel::PlacedStringLength(int x) const
     if (_strings <= 1) {
         return -1;
     }
-    return StringNodeCount(GetStringStartNodes(), x, GetCustomMaxChannel());
+    int maxval = _placingMaxNode > 0 ? _placingMaxNode : GetCustomMaxChannel();
+    return StringNodeCount(GetStringStartNodes(maxval), x, maxval);
 }
 
 std::string CustomModel::CustomModelToCompressed(const std::string& customModel)

@@ -138,4 +138,5 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         long _lightness = 0;
         std::vector<std::vector<std::vector<int>>> _locations;
         std::vector<int> _stringStartNodes; // as the nodes were last placed
+        int _placingMaxNode = 0;            // the highest node number while SetStringStartChannels runs
 };
