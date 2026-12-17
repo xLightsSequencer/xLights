@@ -163,6 +163,22 @@ void MultiPointModel::InitLine() {
     }
 }
 
+// Every point is on string 0, so without individual start channels the other strings' start channels only say
+// where each string begins (controller upload, visualiser): at its start node, or the even split, as
+// NodesPerString(int) counts them. The base class would put a string with neither one node after the previous.
+void MultiPointModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString)
+{
+    Model::SetStringStartChannels(NumberOfStrings, StartChannel, ChannelsPerString);
+    if (_hasIndivChans || SingleNode || _strings <= 1) {
+        return;
+    }
+    std::vector<int> startNodes = GetStringStartNodes();
+    int cpn = GetNodeChannelCount(StringType);
+    for (int i = 1; i < (int)stringStartChan.size() && i < (int)startNodes.size(); ++i) {
+        stringStartChan[i] = (StartChannel - 1) + (startNodes[i] - 1) * cpn;
+    }
+}
+
 // One-based first node of each string: its start node, or the even split ComputeStringStartNode makes once the points exist
 std::vector<int> MultiPointModel::GetStringStartNodes() const
 {

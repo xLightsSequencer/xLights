@@ -1486,3 +1486,11 @@ TEST_CASE("A string start channel that runs onto the next controller names that 
     Run(want, 990, 30);
     CHECK(Channels(m) == want);
 }
+
+TEST_CASE("MultiPoint strings without start nodes start at the even split", "[models][indivstart][multipoint]") {
+    ShowFixture f;
+    Model* m = f.Add(R"(<model name="M" DisplayAs="MultiPoint" StartChannel="1" MultiStrings="2" )" + MultiPointPoints(6) + "/>");
+    CHECK(m->GetStringStartChan(0) == 0);
+    CHECK(m->GetStringStartChan(1) == 9);
+    CHECK(m->NodesPerString(1) == 3);
+}
