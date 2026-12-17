@@ -174,8 +174,13 @@ void SingleLineModel::InitLine() {
             LastStringNum=Nodes[n]->StringNum;
             chan=stringStartChan[LastStringNum];
             if (!IsLtoR) {
-                chan += NodesPerString(LastStringNum) * GetNodeChannelCount(StringType);
-                chan += ChanIncr;
+                // Count down from this string's own last node. NodesPerString() spans a Smart Ts group,
+                // so it can be longer than the string.
+                size_t last = n;
+                while (last + 1 < NodeCount && Nodes[last + 1]->StringNum == Nodes[n]->StringNum) {
+                    ++last;
+                }
+                chan += (int)(last - n) * GetNodeChannelCount(StringType);
             }
         }
         Nodes[n]->ActChan=chan;
