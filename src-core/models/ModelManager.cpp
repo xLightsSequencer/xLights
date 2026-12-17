@@ -3024,7 +3024,7 @@ bool ModelManager::Delete(const std::string& name, bool askAboutEffects)
                     }
                     // String start channels relative to us take our place the same way: >us:N and <us:N start N-1
                     // channels into it, @us:N stays where it was
-                    if (it3.second->GetDisplayAs() == DisplayAsType::ModelGroup || !it3.second->HasIndividualStartChannels()) {
+                    if (it3.second->GetDisplayAs() == DisplayAsType::ModelGroup || !it3.second->IndivStartChannelsName(model->GetName())) {
                         continue;
                     }
                     for (size_t s = 0; s < it3.second->IndivStartChannelCount(); ++s) {

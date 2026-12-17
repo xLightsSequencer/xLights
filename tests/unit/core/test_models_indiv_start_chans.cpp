@@ -1550,7 +1550,11 @@ TEST_CASE("Deleting a model moves the strings that started relative to it into i
 
     SECTION("strings after it") {
         Model* m = f.Add(Icicles("I", R"(Advanced="1" String1="1" String2=">S:1" String3=">S:31")"));
+        // the iPad marks the models this names as changed, so their records are saved with the delete
+        CHECK(m->IndivStartChannelsName("S"));
+        CHECK_FALSE(m->IndivStartChannelsName("T"));
         REQUIRE(f.mm.Delete("S", false));
+        CHECK_FALSE(m->IndivStartChannelsName("S"));
         f.mm.RecalcStartChannels();
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "1001", "1031" });
         Run(want, 0, 10);

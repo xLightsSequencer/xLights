@@ -814,6 +814,26 @@ std::string Model::ComputeStringStartChannel(int i)
     return StartChannelAfterPreviousString(i);
 }
 
+// The model a start channel is relative to (>, < or @), or empty
+static std::string StartChannelRelativeTo(const std::string& sc)
+{
+    std::string t = Trim(sc);
+    auto colon = t.find(':');
+    if (t.empty() || (t[0] != '>' && t[0] != '<' && t[0] != '@') || colon == std::string::npos) {
+        return std::string();
+    }
+    return Trim(t.substr(1, colon - 1));
+}
+
+bool Model::IndivStartChannelsName(const std::string& modelName) const
+{
+    if (!_hasIndivChans) {
+        return false;
+    }
+    return std::any_of(_indivStartChannels.begin(), _indivStartChannels.end(),
+                       [&](const std::string& sc) { return StartChannelRelativeTo(sc) == modelName; });
+}
+
 std::string Model::StartChannelAfterPreviousString(int i)
 {
     std::string priorStringStartChannelAsString = (i - 1 < (int)_indivStartChannels.size()) ? _indivStartChannels[i - 1] : std::string();

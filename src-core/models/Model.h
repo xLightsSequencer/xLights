@@ -341,6 +341,8 @@ public:
     virtual bool SupportsModelScreenLocation() const { return true; }
 
     std::string ComputeStringStartChannel(int x);
+    // Whether String1..N (with Indiv Start Chans) start relative to that model (>, < or @)
+    [[nodiscard]] bool IndivStartChannelsName(const std::string& modelName) const;
     // Where string x starts when it follows the previous string, whatever its own entry says
     std::string StartChannelAfterPreviousString(int x);
     // The start channel this many channels after `from`, written in `from`'s form (absolute, #universe, >model, @model, !controller)
