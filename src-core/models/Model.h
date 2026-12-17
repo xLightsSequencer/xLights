@@ -290,7 +290,8 @@ public:
     [[nodiscard]] static bool SavedBeforeIndivStringsPlaced(const std::string& sourceVersion);
     // Set on a model read from a layout saved by such a version. Whatever created the model (load, base show
     // folder, paste), the next ModelManager::RecalcStartChannels rewrites its string start channels once every
-    // model's channels are worked out.
+    // model's channels are worked out. Until then its strings are packed as that version packed them, so the
+    // models and strings that refer to it are worked out as they were too.
     void SetSavedBeforeIndivStringsPlaced() { _savedBeforeIndivStringsPlaced = UsedToPackIndivStrings(); }
     [[nodiscard]] bool IsSavedBeforeIndivStringsPlaced() const { return _savedBeforeIndivStringsPlaced; }
     void ReloadModel() override

@@ -126,7 +126,7 @@ void MultiPointModel::InitLine() {
     std::vector<int> stringStartNodes;
     std::vector<int> stringFirstNodes;
     std::vector<int> stringNodeCounts;
-    if (HasIndividualStartChannels() && _strings > 1 && !SingleNode && (int)stringStartChan.size() >= _strings) {
+    if (HasIndividualStartChannels() && _strings > 1 && !SingleNode && !IsSavedBeforeIndivStringsPlaced() && (int)stringStartChan.size() >= _strings) {
         stringStartNodes = GetStringStartNodes();
         for (int i = 0; i < (int)stringStartNodes.size(); i++) {
             stringFirstNodes.push_back(StringFirstNode(stringStartNodes, i));

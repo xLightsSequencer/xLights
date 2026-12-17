@@ -1461,3 +1461,18 @@ TEST_CASE("Poly Line strings with uneven start nodes follow the previous string 
         CHECK(m->GetStringsFollowingPrevious() == std::vector<bool>{ false, true, true });
     }
 }
+
+TEST_CASE("Packed positions are worked out from where every model was before any was rewritten", "[models][indivstart][migrate]") {
+    // Before the change Ice ended at 1090, so Cus's String1 (>Ice:1) was below String2 and the packing started
+    // at String1. Ice's stale String2..N put its end at 5060, above String2.
+    ShowFixture f;
+    LoadOne(f,
+            R"(<model name="Ice" StartChannel="1001" )" + kOldIcicles + R"( String1="1001" String2="5001" String3="5031"/>)"
+            R"(<model name="Cus" DisplayAs="Custom" StartChannel=">Ice:1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5" SourceVersion="2026.22" Advanced="1" String1=">Ice:1" String2="2001" String3="3001"/>)",
+            "Cus");
+    Model* m = f.mm.GetModel("Cus");
+    std::vector<uint32_t> want;
+    Run(want, 1090, 6);
+    CHECK(Channels(m) == want);
+    CHECK(IndivStarts(m) == std::vector<std::string>{ ">Ice:1", ">Ice:7", ">Ice:13" });
+}

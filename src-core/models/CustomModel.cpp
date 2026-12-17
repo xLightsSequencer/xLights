@@ -778,7 +778,7 @@ void CustomModel::InitCustomMatrix() {
     _stringStartNodes = GetStringStartNodes(maxval);
     std::vector<int> stringStartNodes;
     std::vector<int> stringFirstNodes;
-    if (_hasIndivChans && _strings > 1 && (int)stringStartChan.size() >= _strings) {
+    if (_hasIndivChans && _strings > 1 && !IsSavedBeforeIndivStringsPlaced() && (int)stringStartChan.size() >= _strings) {
         stringStartNodes = _stringStartNodes;
         for (int i = 0; i < (int)stringStartNodes.size(); i++) {
             stringFirstNodes.push_back(StringFirstNode(stringStartNodes, i));
