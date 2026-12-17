@@ -300,6 +300,16 @@ void CustomModel::SetNumStrings(int strings)
     _strings = std::max(1, strings);
 }
 
+// The base split, of the highest node number instead of the number of nodes: the same with no unused node numbers
+static int EvenSplitStartNode(int x, int strings, int maxNode)
+{
+    int maxval = std::max(maxNode, 1);
+    if (x <= 0) {
+        return 1;
+    }
+    return std::min((int)(x * ((float)maxval / (float)std::max(strings, 1)) + 1), maxval);
+}
+
 void CustomModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString)
 {
     int maxval = GetCustomMaxChannel();
@@ -324,7 +334,7 @@ void CustomModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, 
         for (int i = 0; i < _strings; i++) {
             int node = (i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
             if (node == 0) {
-                node = ((ChannelsPerString * i) / GetNodeChannelCount(StringType)) + 1;
+                node = EvenSplitStartNode(i, _strings, maxval);
             }
             if (node > maxval) node = maxval;
             stringStartChan[i] = (StartChannel - 1) + (node - 1) * GetNodeChannelCount(StringType);
@@ -597,6 +607,11 @@ int CustomModel::GetCustomMaxChannel() const
     return maxval;
 }
 
+int CustomModel::ComputeStringStartNode(int x) const
+{
+    return EvenSplitStartNode(x, _strings, GetCustomMaxChannel());
+}
+
 // One-based first node of each string: its Start Node, or an even split of the highest node number
 std::vector<int> CustomModel::GetStringStartNodes() const
 {
@@ -607,13 +622,11 @@ std::vector<int> CustomModel::GetStringStartNodes(int maxNode) const
 {
     int strings = std::max(_strings, 1);
     int maxval = std::max(maxNode, 1);
-    int cpn = std::max((int)GetNodeChannelCount(StringType), 1);
-    int chansPerString = maxval * cpn / strings;
     std::vector<int> starts(strings);
     for (int i = 0; i < strings; i++) {
         int node = (i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
         if (node <= 0) {
-            node = ((chansPerString * i) / cpn) + 1;
+            node = EvenSplitStartNode(i, strings, maxval);
         }
         starts[i] = std::min(node, maxval);
     }

@@ -110,6 +110,9 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         }
         // The highest node number in the grid; start nodes run up to it, unused numbers included
         [[nodiscard]] int GetCustomMaxChannel() const;
+        // An even split of the highest node number, as the nodes are placed. The base splits the number of
+        // nodes, which leaves out unused node numbers.
+        [[nodiscard]] virtual int ComputeStringStartNode(int x) const override;
 
     protected:
         virtual void InitModel() override;

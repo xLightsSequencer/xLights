@@ -301,7 +301,8 @@ TEST_CASE("Turning on Indiv Start Chans fills each string after the previous str
         Model* m = f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="1" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8," CustomStrings="2"/>)");
         auto off = Channels(m);
         TurnOnIndivStarts(m);
-        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "10" });
+        // loading sets String2's start node to 5, half of the highest node number
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "13" });
         CHECK(Channels(m) == off);
     }
 
@@ -1048,7 +1049,7 @@ TEST_CASE("A one-string Custom keeps counting its nodes with Indiv Start Chans l
 
 TEST_CASE("Custom string highlighting matches where the nodes are placed", "[models][indivstart][custom]") {
     ShowFixture f;
-    // nodes 1,2,4,5,6,8; loading stores start nodes 1 and 4
+    // nodes 1,2,4,5,6,8; loading stores start nodes 1 and 5
     const std::string gaps = R"(DisplayAs="Custom" StartChannel="1" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8," CustomStrings="2")";
 
     SECTION("a string added without a start node splits the highest node number") {
@@ -1061,9 +1062,9 @@ TEST_CASE("Custom string highlighting matches where the nodes are placed", "[mod
         CHECK(m->GetCustomNodeStringNumber(6) == 3);
         m->Setup();
         REQUIRE(m->GetNodeNumber((size_t)3) == 5);
-        CHECK(m->GetNode(3)->ActChan == 1003);
+        CHECK(m->GetNode(3)->ActChan == 1000);
         CHECK(m->GetNodePhysicalStringIndex(3) == 1);
-        CHECK(m->GetNode(4)->ActChan == 1006);
+        CHECK(m->GetNode(4)->ActChan == 1003);
         CHECK(m->GetNodePhysicalStringIndex(4) == 2);
         CHECK(m->GetCustomNodeStringNumber(5) == 2);
     }
@@ -1556,5 +1557,23 @@ TEST_CASE("Deleting a model moves the strings that started relative to it into i
         REQUIRE(f.mm.Delete("S", false));
         f.mm.RecalcStartChannels();
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "1001", "1031" });
+    }
+}
+
+TEST_CASE("An unset Custom start node is the split the nodes are placed with", "[models][indivstart][custom]") {
+    ShowFixture f;
+    // nodes 1,2,4,5,6,8: the split is of the highest node number, 8
+    const std::string gaps = R"(DisplayAs="Custom" StartChannel="1" CustomWidth="4" CustomHeight="2" CustomModel="1,2,,4;5,6,8," CustomStrings="3")";
+
+    SECTION("shown and filled in") {
+        Model* m = f.Add("<model name=\"C\" " + gaps + "/>");
+        CHECK(m->ComputeStringStartNode(1) == 3);
+        CHECK(m->ComputeStringStartNode(2) == 6);
+    }
+
+    SECTION("loaded without start nodes") {
+        Model* m = f.Add("<model name=\"C\" " + gaps + R"( Advanced="1" String1="1" String2="1001" String3="2001"/>)");
+        CHECK(m->GetIndivStartNode(1) == 3);
+        CHECK(m->GetIndivStartNode(2) == 6);
     }
 }
