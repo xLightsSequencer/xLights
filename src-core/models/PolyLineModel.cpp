@@ -81,24 +81,29 @@ void PolyLineModel::InitRenderBufferNodes(const std::string& tp, const std::stri
             newNodes.push_back(NodeBaseClassPtr(it.get()->clone()));
         }
 
-        // Segment sizes count lights, and a node holds several of them on a single
-        // colour string or with more than one light per node, so walk the lights
-        // through each node's coords instead of taking one node per light.
         size_t node = 0;
         size_t c = 0;
+        size_t drop_index = 0;
         for (int m = 0; m < _numSegments; m++) {
             float scale = (float)BufferWi / (float)_polyLineSizes[m];
             for (int seg_idx = 0; seg_idx < _polyLineSizes[m]; seg_idx++) {
-                while (node < newNodes.size() && c >= newNodes[node]->Coords.size()) {
-                    node++;
-                    c = 0;
+                size_t lights = std::abs(_dropSizes[drop_index]);
+                drop_index = (drop_index + 1) % _dropSizes.size();
+                if (!SingleNode) {
+                    lights = (_autoDistributeLights && _maxH <= 1) ? 1 : lights * _lightsPerNode;
                 }
-                if (node >= newNodes.size()) {
-                    break;
+                for (size_t l = 0; l < lights; l++) {
+                    while (node < newNodes.size() && c >= newNodes[node]->Coords.size()) {
+                        node++;
+                        c = 0;
+                    }
+                    if (node >= newNodes.size()) {
+                        break;
+                    }
+                    newNodes[node]->Coords[c].bufX = seg_idx * scale + scale / 2.0;
+                    newNodes[node]->Coords[c].bufY = m;
+                    c++;
                 }
-                newNodes[node]->Coords[c].bufX = seg_idx * scale + scale / 2.0;
-                newNodes[node]->Coords[c].bufY = m;
-                c++;
             }
         }
         ApplyTransform(transform, newNodes, BufferWi, BufferHi);
