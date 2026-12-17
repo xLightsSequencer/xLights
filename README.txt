@@ -107,12 +107,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Models on No Controller crept to ever higher start channels, until xLights ran out of
                                  memory, when another model had a string start channel relative to one of them (#7561)
     -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent each string after
-                                 the previous one instead of to its own start channel (such as another controller);
-                                 shows saved before keep their channels. Desktop showed MultiPoint start nodes as 1,
-                                 and out-of-order ones gave wrong pixel counts
-    -bug (ryanbuzzanca)          An Indiv Start Chans string with an empty start channel, or one relative to a model
-                                 that was deleted, went to channel 1 instead of following the previous string, and
-                                 one relative to a model whose own start channel came later could not be worked out
+                                 the previous one, not to its own start channel; shows saved before keep their channels
+    -bug (ryanbuzzanca)          Indiv Start Chans strings naming a deleted model, or left empty, went to channel 1, and
+                                 ones written with < or relative to a model later in name order weren't worked out
+    -bug (ryanbuzzanca)          MultiPoint strings: start nodes showed as 1, and pixel counts, string highlighting, the
+                                 wiring view and string starts without start nodes were wrong
     -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
     -bug (ryanbuzzanca)          Exported model GIFs and automation GIF clips could carry stray colors from
                                  leftover memory in frames with few colors, and the same export could
