@@ -275,9 +275,9 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
             }
         }
         for (const auto& [x, y, z, n] : wm.pts) {
-            minX = std::min(minX, x), maxX = std::max(maxX, x);
-            minY = std::min(minY, y), maxY = std::max(maxY, y);
-            minZ = std::min(minZ, z), maxZ = std::max(maxZ, z);
+            minX = std::min(minX, x); maxX = std::max(maxX, x);
+            minY = std::min(minY, y); maxY = std::max(maxY, y);
+            minZ = std::min(minZ, z); maxZ = std::max(maxZ, z);
         }
         world.push_back(std::move(wm));
     }
@@ -285,11 +285,11 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         _error = "The models have no lights to draw.";
         return;
     }
-    _minX = minX, _minY = minY, _maxX = maxX, _maxY = maxY;
+    _minX = minX; _minY = minY; _maxX = maxX; _maxY = maxY;
     for (const glm::vec3& p : extent) {
-        minX = std::min(minX, p.x), maxX = std::max(maxX, p.x);
-        minY = std::min(minY, p.y), maxY = std::max(maxY, p.y);
-        minZ = std::min(minZ, p.z), maxZ = std::max(maxZ, p.z);
+        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
+        minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
     }
 
     // Project.
@@ -329,8 +329,8 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
                 }
             }
             if (s.visible) {
-                rx0 = std::min(rx0, s.x), rx1 = std::max(rx1, s.x);
-                ry0 = std::min(ry0, s.y), ry1 = std::max(ry1, s.y);
+                rx0 = std::min(rx0, s.x); rx1 = std::max(rx1, s.x);
+                ry0 = std::min(ry0, s.y); ry1 = std::max(ry1, s.y);
             }
             raw[i].push_back(s);
         }
@@ -342,11 +342,11 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         }
         const float x = clip.x / clip.w;
         const float y = clip.y / clip.w;
-        rx0 = std::min(rx0, x), rx1 = std::max(rx1, x);
-        ry0 = std::min(ry0, y), ry1 = std::max(ry1, y);
+        rx0 = std::min(rx0, x); rx1 = std::max(rx1, x);
+        ry0 = std::min(ry0, y); ry1 = std::max(ry1, y);
     }
     if (keepFraming) {
-        rx0 = -1, rx1 = 1, ry0 = -1, ry1 = 1;
+        rx0 = -1; rx1 = 1; ry0 = -1; ry1 = 1;
     } else if (rx0 > rx1) {
         _error = "No lights are in view.";
         return;
@@ -579,8 +579,8 @@ xlImage LayoutRasterizer::Draw(const SequenceData* data, int frame, std::vector<
             if (!ms.spots.empty()) {
                 float x0 = kBig, y0 = kBig, x1 = -kBig, y1 = -kBig;
                 for (const Spot& s : ms.spots) {
-                    x0 = std::min(x0, s.x), x1 = std::max(x1, s.x);
-                    y0 = std::min(y0, s.y), y1 = std::max(y1, s.y);
+                    x0 = std::min(x0, s.x); x1 = std::max(x1, s.x);
+                    y0 = std::min(y0, s.y); y1 = std::max(y1, s.y);
                 }
                 info.x = (int)std::floor(x0);
                 info.y = (int)std::floor(y0);

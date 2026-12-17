@@ -68,7 +68,12 @@ void SnowflakesEffect::OnMetadataLoaded()
 // "Black" compares RGB only, matching xlColor::operator==.
 static inline bool isBlack(const xlColor& c) {
     static_assert(sizeof(xlColor) == 4 && offsetof(xlColor, alpha) == 3, "xlColor layout is r,g,b,a bytes");
-    constexpr uint32_t rgbMask = std::endian::native == std::endian::little ? 0x00FFFFFFu : 0xFFFFFF00u;
+    uint32_t rgbMask;
+    if constexpr (std::endian::native == std::endian::little) {
+        rgbMask = 0x00FFFFFFu;
+    } else {
+        rgbMask = 0xFFFFFF00u;
+    }
     uint32_t v;
     std::memcpy(&v, &c, sizeof(v));
     return (v & rgbMask) == 0;

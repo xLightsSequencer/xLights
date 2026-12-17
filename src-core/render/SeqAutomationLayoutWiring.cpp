@@ -1005,7 +1005,10 @@ json LayoutSettingsJson(pugi::xml_node root, const std::string& only) {
     json body;
     int w = IntOrDefault(Setting(root, "previewWidth", "1280"), 1280);
     int h = IntOrDefault(Setting(root, "previewHeight", "720"), 720);
-    if (w <= 0 || h <= 0) w = 1280, h = 720; // what the apps use then
+    if (w <= 0 || h <= 0) { // what the apps use then
+        w = 1280;
+        h = 720;
+    }
     body["width"] = w;
     body["height"] = h;
     body["mode"] = Setting(root, "LayoutMode3D", "0") == "1" ? "3D" : "2D";
@@ -1075,7 +1078,10 @@ SeqAutomationResult CmdSetLayoutSettings(ISeqAutomationHost& host, const json& a
                 // The apps take a zero or missing size as 1280x720.
                 int w = IntOrDefault(Setting(root, "previewWidth", "1280"), 1280);
                 int h = IntOrDefault(Setting(root, "previewHeight", "720"), 720);
-                if (w <= 0 || h <= 0) w = 1280, h = 720;
+                if (w <= 0 || h <= 0) {
+                    w = 1280;
+                    h = 720;
+                }
                 PutSetting(root, "previewWidth", std::to_string(width ? *width : w));
                 PutSetting(root, "previewHeight", std::to_string(height ? *height : h));
             }

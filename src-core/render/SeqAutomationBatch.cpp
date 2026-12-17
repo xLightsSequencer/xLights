@@ -116,10 +116,6 @@ std::string FixedTimingText(const Element* row) {
     return "'" + row->GetFullName() + "' is a fixed-interval timing track; its marks can't be edited.";
 }
 
-int LayerIndex(const EffectLayer* layer) {
-    return layer->GetLayerNumber() - 1;
-}
-
 EffectRef LocOf(Effect* effect) {
     return RefOf(effect);
 }

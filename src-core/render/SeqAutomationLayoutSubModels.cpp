@@ -113,8 +113,13 @@ bool CheckNodeList(const std::string& raw, uint32_t nodeCount, bool allowBlank, 
         }
         const size_t dash = tok.find('-');
         long a = 0, b = 0;
-        const bool ok = dash == std::string::npos ? ParseNodeNumber(tok, a) && (b = a, true)
-                                                  : ParseNodeNumber(tok.substr(0, dash), a) && ParseNodeNumber(tok.substr(dash + 1), b);
+        bool ok;
+        if (dash == std::string::npos) {
+            ok = ParseNodeNumber(tok, a);
+            b = a;
+        } else {
+            ok = ParseNodeNumber(tok.substr(0, dash), a) && ParseNodeNumber(tok.substr(dash + 1), b);
+        }
         if (!ok) {
             why = "'" + tok + "' isn't a node number or a range like 1-10";
             return false;
