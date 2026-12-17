@@ -164,7 +164,7 @@ CurlManager::~CurlManager() {
     }
 }
 
-void CurlManager::addCURL(const std::string& furl, CURL* curl, std::function<void(CURL*)>&& callback, bool autoCleanCurl) {
+void CurlManager::addCURL(const std::string& furl, CURL* curl, std::function<void(CURL*)>&& callback, bool autoCleanCurl, int delayMs) {
     std::unique_lock<std::recursive_mutex> l(lock);
     if (curlMulti == nullptr) {
         curlMulti = curl_multi_init();
@@ -177,7 +177,12 @@ void CurlManager::addCURL(const std::string& furl, CURL* curl, std::function<voi
     i->callback = callback;
     i->curl = curl;
     i->cleanCurl = autoCleanCurl;
-    curl_multi_add_handle(curlMulti, curl);
+    if (delayMs > 0) {
+        i->deferred = true;
+        i->startAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(delayMs);
+    } else {
+        curl_multi_add_handle(curlMulti, curl);
+    }
     numCurls++;
     for (size_t x = 0; x < curls.size(); x++) {
         if (curls[x] == nullptr) {
@@ -1012,13 +1017,29 @@ std::string CurlManager::doPut(const std::string& furl, const std::string& conte
 bool CurlManager::doProcessCurls(int maxWaitMs) {
     int stillRunning = 0;
     std::unique_lock<std::recursive_mutex> l(lock);
+    int deferred = 0;
+    auto now = std::chrono::steady_clock::now();
+    for (auto* ci : curls) {
+        if (ci && ci->deferred) {
+            if (ci->startAt <= now) {
+                ci->deferred = false;
+                curl_multi_add_handle(curlMulti, ci->curl);
+            } else {
+                ++deferred;
+                auto left = std::chrono::duration_cast<std::chrono::milliseconds>(ci->startAt - now).count() + 1;
+                if (left < maxWaitMs) {
+                    maxWaitMs = (int)left;
+                }
+            }
+        }
+    }
     if (maxWaitMs > 0) {
         // Also bounded by curl's own next timeout, which is 0 for a handle that
         // has just been added, so a new transfer starts without waiting.
         curl_multi_poll(curlMulti, nullptr, 0, maxWaitMs, nullptr);
     }
     curl_multi_perform(curlMulti, &stillRunning);
-    if (doCurlCallbacks && stillRunning != numCurls) {
+    if (doCurlCallbacks && stillRunning != numCurls - deferred) {
         CURLMsg* m = nullptr;
         do {
             int msgq = 0;

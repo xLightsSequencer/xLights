@@ -7,6 +7,7 @@
 
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 
@@ -112,6 +113,51 @@ TEST_CASE("FPP 7 upload retries a failed chunk three times then gives up", "[fpp
     REQUIRE(f->faileduploads.size() == 1);
     CHECK(f->faileduploads.front() == "a.fseq");
     CHECK_THAT(f->messages.back(), ContainsSubstring("ERROR Uploading file: a.fseq. Response code: 500"));
+}
+
+// A chunk that gets no answer at all is sent again from the same offset after a wait,
+// not counted against the error retries that start the file over.
+TEST_CASE("FPP 7 upload sends a chunk that got no answer again", "[fpp3][transfer][resilience]") {
+    TempDir dir;
+    dir.Write("a.fseq", "abc");
+    FppServer srv;
+    srv.Drop("PATCH", "/api/file/sequences", 2);
+    auto f = MakeFpp(srv, 10);
+    f->retryDelaysMs = { 150, 150, 150 };
+    auto start = std::chrono::steady_clock::now();
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    auto up = srv.Sent("PATCH", "/api/file/sequences");
+    REQUIRE(up.size() == 3);
+    CHECK(up[2].body == "abc");
+    CHECK_THAT(up[2].headers, ContainsSubstring("Upload-Offset: 0"));
+    CHECK(ms >= 290);
+    CHECK(f->faileduploads.empty());
+    CHECK(f->messages.empty());
+    CHECK_FALSE(f->IsUnreachable());
+}
+
+TEST_CASE("FPP 7 upload to an FPP that stops answering fails once", "[fpp3][transfer][resilience]") {
+    TempDir dir;
+    dir.Write("a.fseq", "abc");
+    dir.Write("b.fseq", "def");
+    FppServer srv;
+    srv.Drop("PATCH", "/api/file/sequences", 100);
+    auto f = MakeFpp(srv, 10);
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+    CHECK(srv.Count("PATCH", "/api/file/sequences") == 4);
+    REQUIRE(f->faileduploads.size() == 1);
+    CHECK(f->IsUnreachable());
+    REQUIRE(f->messages.size() == 1);
+    CHECK_THAT(f->messages.front(), ContainsSubstring("Not responding"));
+    // the next file isn't tried
+    f->uploadFileV7("b.fseq", (dir.path / "b.fseq").string(), "sequences");
+    DrainCurls();
+    CHECK(srv.Count("PATCH", "/api/file/sequences") == 4);
+    CHECK(f->faileduploads.size() == 2);
+    CHECK(f->messages.size() == 1);
 }
 
 // FPP keeps connections open, and the chunks of one upload and later uploads should
@@ -470,6 +516,50 @@ TEST_CASE("Sequence upload uses a prefetched meta answer", "[fpp3][transfer][seq
     g->fppType = FPP_TYPE::GENIUS;
     g->PrefetchSequenceMeta(path);
     CHECK(g->_prefetchedMetaName.empty());
+}
+
+TEST_CASE("Sequence upload asks again when the prefetch got no answer", "[fpp3][transfer][sequence][resilience]") {
+    TempDir dir;
+    TmpDirOverride tmp(dir.path);
+    auto path = WriteSeq(dir.path / "show.fseq");
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    FppServer srv;
+    srv.GetJson("/api/sequence/show.fseq/meta", MetaFor(file.get()));
+    srv.Drop("GET", "/api/sequence/show.fseq/meta", 1);
+    auto f = MakeFpp(srv, 10);
+    f->PrefetchSequenceMeta(path);
+    DrainCurls();
+    CHECK(f->_prefetchedMetaRC == 0);
+    f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, false);
+    CHECK(srv.Count("GET", "/api/sequence/show.fseq/meta") == 2);
+    // the copy there is current, so nothing is sent
+    CHECK_FALSE(f->WillUploadSequence());
+    CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("Sequence upload to an unreachable FPP is not built", "[fpp3][transfer][sequence][resilience]") {
+    TempDir dir;
+    TmpDirOverride tmp(dir.path);
+    auto path = WriteSeq(dir.path / "show.fseq");
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    FppServer srv;
+    auto f = MakeFpp(srv, 10);
+    f->MarkUnreachable("GET http://test/", "Connection timed out");
+    f->PrefetchSequenceMeta(path);
+    CHECK_FALSE(f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, true));
+    CHECK_FALSE(f->WillUploadSequence());
+    REQUIRE(f->faileduploads.size() == 1);
+    CHECK(f->faileduploads.front() == "show.fseq");
+    CHECK(srv.Requests().empty());
+
+    SECTION("nor when the FPP stops answering during the meta check") {
+        auto g = MakeFpp(srv, 10);
+        srv.Drop("GET", "/api/sequence/show.fseq/meta", 100);
+        CHECK_FALSE(g->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, true));
+        CHECK_FALSE(g->WillUploadSequence());
+        CHECK(g->faileduploads.size() == 1);
+        CHECK(g->IsUnreachable());
+    }
 }
 
 TEST_CASE("Sparse sequence upload builds a copy with this controller's channels", "[fpp3][transfer][sequence]") {

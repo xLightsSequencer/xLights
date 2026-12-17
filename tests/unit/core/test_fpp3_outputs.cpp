@@ -952,6 +952,7 @@ TEST_CASE("FPP SetOutputs runs every upload after authenticating", "[fpp3][outpu
     CapeKnown(srv);
     srv.Get("/config.php", "settings['Title'] = \"Falcon Player\";\n");
     srv.Get("/api/system/info", R"({"Version":"8.2","Platform":"BeagleBone Black"})");
+    srv.Get("/api/system/fppd/restart?quick=1", R"({"status":"OK"})");
     auto f = MakeFpp(srv, 0);
     f->sysInfoLoaded = false;
     RecordingUi ui;

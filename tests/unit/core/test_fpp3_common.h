@@ -71,6 +71,12 @@ public:
         _early[method + " " + path] = { status, times };
     }
 
+    // The next `times` requests of that method to that path get no answer: the
+    // connection is closed as soon as their headers are in (HTTP code 0 to the client).
+    void Drop(const std::string& method, const std::string& path, int times = 1) {
+        FailEarly(method, path, -1, times);
+    }
+
     void Get(const std::string& path, const std::string& body, int status = 200) {
         std::lock_guard<std::mutex> l(_m);
         _get[path] = { status, body };
@@ -330,6 +336,9 @@ inline std::unique_ptr<FPP> MakeFpp(const FppServer& srv, uint32_t major = 9, ui
     f->majorVersion = major;
     f->minorVersion = minor;
     f->sysInfoLoaded = true;
+    // the retry and restart waits are timing, not behaviour; keep the tests quick
+    f->retryDelaysMs = { 1, 1, 1 };
+    f->restartWaitMs = 3000;
     return f;
 }
 

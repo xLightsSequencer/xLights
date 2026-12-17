@@ -28,12 +28,8 @@
 #include <algorithm>
 #include <chrono>
 
-std::list<std::string> xLightsFrame::GetDiscoveryAddresses(std::list<std::string>* forcedOut) const {
-    std::list<std::string> addresses;
-    auto gdaStart = std::chrono::steady_clock::now();
-    spdlog::info("FPP Discovery - gathering discovery addresses");
-
-    // Read forced IPs from config
+std::list<std::string> xLightsFrame::GetForcedFPPAddresses() {
+    std::list<std::string> forced;
     auto* config = GetXLightsConfig();
     wxString force;
     config->Read("FPPConnectForcedIPs", &force, "");
@@ -41,15 +37,22 @@ std::list<std::string> xLightsFrame::GetDiscoveryAddresses(std::list<std::string
         // older builds wrote this list back comma-separated
         std::string forceStr = force.ToStdString();
         std::replace(forceStr.begin(), forceStr.end(), ',', '|');
-        auto const ips = Split(forceStr, '|');
-        for (const auto& a : ips) {
+        for (const auto& a : Split(forceStr, '|')) {
             if (!a.empty()) {
-                addresses.push_back(a);
-                if (forcedOut) {
-                    forcedOut->push_back(a);
-                }
+                forced.push_back(a);
             }
         }
+    }
+    return forced;
+}
+
+std::list<std::string> xLightsFrame::GetDiscoveryAddresses(std::list<std::string>* forcedOut) const {
+    auto gdaStart = std::chrono::steady_clock::now();
+    spdlog::info("FPP Discovery - gathering discovery addresses");
+
+    std::list<std::string> addresses = GetForcedFPPAddresses();
+    if (forcedOut) {
+        forcedOut->insert(forcedOut->end(), addresses.begin(), addresses.end());
     }
 
     addresses.splice(addresses.end(), FPP::StartControllerSeeding(&_outputManager));

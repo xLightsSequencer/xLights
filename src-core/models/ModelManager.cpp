@@ -55,6 +55,7 @@
 #include "WreathModel.h"
 #include "XmlSerializer/XmlSerializer.h"
 #include "XmlSerializer/XmlDeserializingModelFactory.h"
+#include "XmlSerializer/XmlSerializeFunctions.h"
 #include "../graphics/IModelPreview.h"
 #include "Pixels.h"
 #include "../controllers/ControllerCaps.h"
@@ -523,6 +524,7 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
             std::string name = Trim(e.attribute("name").as_string());
             if (!name.empty()) {
                 XmlDeserializingModelFactory::MigrateLegacyModelNode(e);
+                XmlSerialize::UpgradeLegacyScreenLocationNode(e, previewW, previewH);
                 modelsToLoad.push_back(e);
                 if (Model::SavedBeforeIndivStringsPlaced(e.attribute("SourceVersion").as_string())) {
                     savedBeforeIndivStrings.push_back(name);

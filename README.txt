@@ -11,12 +11,26 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.23  December ??, 2026
+    -enh (dkulp)                 FPP Connect sends again a request an FPP doesn't answer, and an FPP that stops
+                                 answering is reported once and skipped instead of failing at every step
+    -bug (dkulp)                 FPP Connect: a failed read of an FPP's models no longer removes the models defined
+                                 on the FPP or restarts fppd, and a failed fppd restart leaves FPP's restart flag set
+    -bug (dkulp)                 FPP Connect waits for fppd to finish restarting before reading its channel ranges,
+                                 and no longer restarts fppd on FPP 9+ just to turn on its DDP input
+    -change (derwin12)           Keep Channel Numbers is available again for FPP controllers; turning it on asks
+                                 for confirmation, as it breaks many FPP setups
+    -bug (derwin12)              Layouts last saved before 2018 opened with every prop stacked in one spot
+    -bug (ryanbuzzanca)          Right to left MultiPoint models put most of their points on the channels before their
+                                 start channel, over the previous model (#7633)
     -bug (dkulp)                 Importing an .xmodel whose group is named by a layout group's alias adds the model
                                  to that group instead of making a new group of that name
     -bug (dkulp)                 Importing an .xmodel with shadow models that carry groups could make those groups twice
     -bug (dkulp)                 iPad - Importing a damaged or unrecognized .xmodel could crash the app
     -bug (derwin12)              Curtain Open dropped a column on its first frame and was fully open one step before
                                  the effect ended
+    -enh (alex,heffneil)         FPP Connect: new "Only Show Configured FPPs" option lists only the show's
+                                 controllers, their FPP proxies and the FPPs added by IP. Other FPPs found on
+                                 the network are hidden and are not asked for a password
     -bug (derwin12)              A new Faces effect picked "Default" instead of the model's first face definition
     -enh (ryanbuzzanca)          Automation exportVideoPreview takes an optional start and end (ms) to export only
                                  part of the sequence

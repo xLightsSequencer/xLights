@@ -87,6 +87,12 @@ class WindowsHardwareVideoReader
     DWORD _heldFlags = 0;
     LONGLONG _heldTimestamp = 0;
     IMFSample* _heldSample = nullptr;
+    // The last real timestamp requested, and how far it moved forward from the
+    // one before. A step of 0 (no request yet, just after a seek, or a move
+    // backwards) means requests are not playing forward, and nothing is read
+    // ahead.
+    uint32_t _lastRequestMS = 0xFFFFFFFF;
+    uint32_t _requestStepMS = 0;
     // Latched when hardware decode gives up on this file: a read past its
     // deadline, a seek that fails or stops advancing, or a read that errors or
     // yields a frame that cannot be extracted. Media Foundation does these

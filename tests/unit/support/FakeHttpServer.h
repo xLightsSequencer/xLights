@@ -40,7 +40,8 @@ struct FakeResponse {
 // early handler, if set, sees each request before its body is read; a nonzero status
 // is sent at once and the body is left unread, so on a kept-alive connection it is
 // read as the start of the next request (what a server that answers early and keeps
-// the connection does with it).
+// the connection does with it). A negative status closes the connection with no
+// answer at all, which the client sees as HTTP code 0.
 class FakeHttpServer {
 public:
     using Handler = std::function<FakeResponse(const FakeRequest&)>;
@@ -155,6 +156,9 @@ private:
             {
                 std::lock_guard<std::mutex> l(_m);
                 _requests.push_back(req);
+            }
+            if (status < 0) {
+                return false;
             }
             FakeResponse r;
             r.status = status;

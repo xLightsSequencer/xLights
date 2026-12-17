@@ -18707,12 +18707,8 @@ static NSArray<NSString*>* StdListToNSArray(const std::list<std::string>& list) 
             if (ddp) {
                 [out addObject:CtrlIntProp(@"ChannelsPerPacket", @"Channels Per Packet",
                                              ddp->GetChannelsPerPacket(), 1, 1440)];
-                // Desktop hides this for FPP, whose DDP input always
-                // wants channel 1 (OutputPropertyAdapters.cpp:448).
-                if (c->GetVendor() != "FPP") {
-                    [out addObject:CtrlBoolProp(@"KeepChannelNumbers", @"Keep Channel Numbers",
-                                                  ddp->IsKeepChannelNumbers() ? YES : NO)];
-                }
+                [out addObject:CtrlBoolProp(@"KeepChannelNumbers", @"Keep Channel Numbers",
+                                              ddp->IsKeepChannelNumbers() ? YES : NO)];
                 [out addObject:CtrlIntProp(@"Channels", @"Channels",
                                              ddp->GetChannels(), 1,
                                              (int)ddp->GetMaxChannels())];
@@ -21583,6 +21579,7 @@ NSString* fppTypeString(FPP_TYPE t) {
         if (fpp) fpp->_authDelegate = _fppAuthDelegate.get();
     }
 
+    const std::set<std::string> showHosts = FPP::GetShowHosts(&om, forcedAddresses);
     for (FPP* fpp : _fppInstances) {
         if (!fpp) continue;
         // iPad scope: FPP + ESPixelStick only (both open-source firmware).
@@ -21642,6 +21639,7 @@ NSString* fppTypeString(FPP_TYPE t) {
             // non-empty for FPPs with a real cape attached (e.g.
             // "K8-Pro", "F32-B", "PiHat - 64x32").
             @"capeModel":           [NSString stringWithUTF8String:capeModel.c_str()],
+            @"inShow":              @(FPP::IsShowHost(showHosts, fpp->ipAddress, fpp->hostName)),
         }];
     }
     return out;
@@ -21875,8 +21873,9 @@ NSString* fppTypeString(FPP_TYPE t) {
     // Conditional restart — Restart(true) means "if needed" (only
     // restarts when one of the uploads set the restart flag). Matches
     // the desktop line 1197 pattern.
+    bool restartFailed = false;
     if (!cancelled && !cancelledFlag) {
-        target->Restart(true);
+        restartFailed = target->Restart(true);
     }
 
     target->setProgress({});
@@ -21890,7 +21889,26 @@ NSString* fppTypeString(FPP_TYPE t) {
             : [NSString stringWithUTF8String:target->messages.front().c_str()];
         return @{@"ok": @NO, @"cancelled": @NO, @"message": msg};
     }
+    if (target->IsUnreachable() || restartFailed) {
+        std::string m = FPPFailureMessage(target);
+        if (m.empty()) m = "Configuration upload failed.";
+        return @{@"ok": @NO, @"cancelled": @NO, @"message": [NSString stringWithUTF8String:m.c_str()]};
+    }
     return @{@"ok": @YES, @"cancelled": @NO, @"message": @""};
+}
+
+- (void)resetFPPUnreachable {
+    for (FPP* f : _fppInstances) {
+        if (f) f->ResetUnreachable();
+    }
+}
+
+// The message FPP::MarkUnreachable added, else the newest one.
+static std::string FPPFailureMessage(const FPP* f) {
+    for (const auto& m : f->messages) {
+        if (m.rfind("ERROR - Not responding", 0) == 0) return m;
+    }
+    return f->messages.empty() ? std::string() : f->messages.back();
 }
 
 - (BOOL)updateChannelRangesForFPP:(NSString*)ipAddress {
@@ -22039,6 +22057,7 @@ NSString* fppTypeString(FPP_TYPE t) {
         bool finalized = false;
         bool cancelled = false;
         bool failed = false;
+        size_t failuresBeforeFinalize = 0;
         std::string message;
     };
     std::vector<TargetCtx> ctxs;
@@ -22129,6 +22148,9 @@ NSString* fppTypeString(FPP_TYPE t) {
         if (prepFail) {
             c.failed = true;
             c.message = "PrepareUploadSequence failed.";
+        } else if (c.fpp->IsUnreachable()) {
+            c.failed = true;
+            c.message = FPPFailureMessage(c.fpp);
         } else {
             c.prepared = true;
         }
@@ -22241,6 +22263,7 @@ NSString* fppTypeString(FPP_TYPE t) {
         }
         if (!c.prepared || c.failed) continue;
         const size_t failuresBefore = c.fpp->faileduploads.size();
+        c.failuresBeforeFinalize = failuresBefore;
         bool finFail = c.fpp->FinalizeUploadSequence();
         if (!finFail && c.fpp->faileduploads.size() > failuresBefore) {
             // The sequence file couldn't be written or opened, so nothing was queued.
@@ -22262,6 +22285,16 @@ NSString* fppTypeString(FPP_TYPE t) {
     // any of them complete and the data wouldn't actually land on the
     // FPP.
     pumpCurls();
+
+    // A transfer that failed while being pumped (FPP answered with an error,
+    // or stopped answering) is only recorded in faileduploads.
+    for (TargetCtx& c : ctxs) {
+        if (c.finalized && !c.failed && c.fpp->faileduploads.size() > c.failuresBeforeFinalize) {
+            c.failed = true;
+            c.message = FPPFailureMessage(c.fpp);
+            if (c.message.empty()) c.message = "Upload failed.";
+        }
+    }
 
     // Tear down per-target progress callbacks before returning so any
     // residual curl callbacks don't try to dereference the now-dropped

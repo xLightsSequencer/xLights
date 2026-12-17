@@ -1,6 +1,7 @@
 #pragma once
 
 #include <curl/curl.h>
+#include <chrono>
 #include <functional>
 #include <list>
 #include <map>
@@ -58,7 +59,9 @@ public:
 
     // Raw methods for working directly with the CURL* objects
     CURL* createCurl(const std::string& fullUrl, CurlPrivateData** data = nullptr, bool upload = false);
-    void addCURL(const std::string& furl, CURL* curl, std::function<void(CURL*)>&& callback, bool autoCleanCurl = true);
+    // delayMs > 0 holds the transfer back that long before it starts (a retry's back-off)
+    // without stalling the others; processCurls counts it as pending meanwhile.
+    void addCURL(const std::string& furl, CURL* curl, std::function<void(CURL*)>&& callback, bool autoCleanCurl = true, int delayMs = 0);
 
     // Asynchronous methods for string content
     // ownConnection: open a new connection for this request and close it afterwards.
@@ -153,6 +156,9 @@ private:
         std::string url;
         CURL* curl = nullptr;
         bool cleanCurl = true;
+        // not yet added to the multi handle; it starts at startAt
+        bool deferred = false;
+        std::chrono::steady_clock::time_point startAt;
         std::function<void(CURL*)> callback;
     };
     std::vector<CurlInfo*> curls;
