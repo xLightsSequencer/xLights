@@ -349,7 +349,7 @@ struct LayoutEditorView: View {
     /// Deprecation nag shown when a controller's protocol is set to ZCPP.
     @State private var zcppDeprecatedWarning: String? = nil
     /// Controller awaiting confirmation before Keep Channel Numbers is
-    /// turned on (FPP only).
+    /// turned off (FPP only).
     @State private var pendingKeepChannelNumbersController: String? = nil
 
     /// J-7 (group CRUD) — sheet visibility flags + targets.
@@ -1039,7 +1039,7 @@ struct LayoutEditorView: View {
             keepChannelNumbersController: $pendingKeepChannelNumbersController,
             onConfirmKeepChannelNumbers: { name in
                 commitControllerProperty(name: name, key: "KeepChannelNumbers",
-                                         value: NSNumber(value: true), confirmed: true)
+                                         value: NSNumber(value: false), confirmed: true)
             }))
         .modifier(BasePromotionAlertModifier(
             pending: $pendingBasePromotion,
@@ -3100,7 +3100,7 @@ struct LayoutEditorView: View {
     /// button re-enables.
     private func commitControllerProperty(name: String, key: String, value: Any,
                                           confirmed: Bool = false) {
-        if !confirmed, key == "KeepChannelNumbers", let v = value as? Bool, v,
+        if !confirmed, key == "KeepChannelNumbers", let v = value as? Bool, !v,
            let detail = viewModel.document.controllerDetail(forName: name) as [String: Any]?,
            (detail["vendor"] as? String) == "FPP" {
             pendingKeepChannelNumbersController = name
@@ -12047,12 +12047,12 @@ private struct ControllerWarningAlertsModifier: ViewModifier {
                         get: { keepChannelNumbersController != nil },
                         set: { if !$0 { keepChannelNumbersController = nil } }),
                    presenting: keepChannelNumbersController) { name in
-                Button("Turn On") { onConfirmKeepChannelNumbers(name) }
+                Button("Turn Off", role: .destructive) { onConfirmKeepChannelNumbers(name) }
                 Button("Cancel", role: .cancel) { }
             } message: { _ in
-                Text("Keep Channel Numbers is known to cause problems with many FPP setups and is not recommended.\n\n"
+                Text("Turning off Keep Channel Numbers is known to cause problems with many FPP setups and is not recommended.\n\n"
                      + "For example, sequences uploaded to this controller with FPP Connect will not play correctly.\n\n"
-                     + "Are you sure you want to turn on Keep Channel Numbers?")
+                     + "Are you sure you want to turn off Keep Channel Numbers?")
             }
     }
 }

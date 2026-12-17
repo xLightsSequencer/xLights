@@ -17,7 +17,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  on the FPP or restarts fppd, and a failed fppd restart leaves FPP's restart flag set
     -bug (dkulp)                 FPP Connect waits for fppd to finish restarting before reading its channel ranges,
                                  and no longer restarts fppd on FPP 9+ just to turn on its DDP input
-    -change (derwin12)           Keep Channel Numbers is available again for FPP controllers; turning it on asks
+    -change (derwin12)           Keep Channel Numbers is available again for FPP controllers; turning it off asks
                                  for confirmation, as it breaks many FPP setups
     -bug (derwin12)              Layouts last saved before 2018 opened with every prop stacked in one spot
     -bug (ryanbuzzanca)          Right to left MultiPoint models put most of their points on the channels before their
