@@ -1025,7 +1025,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
 }
 
 // The models a model's start channels refer to with > or @: its model start channel's, then
-// with individual start channels each later string's. A name that is no model of the show (a
+// with individual start channels each string's. A name that is no model of the show (a
 // deleted one, a group) never gets channels, so waiting for it would only hold the model back.
 struct StartChannelDeps {
     char startKind = 0; // '>' or '@' when the model start channel refers to another model
@@ -1059,9 +1059,13 @@ static StartChannelDeps GetStartChannelDeps(const Model* m, const std::map<std::
         d.all.push_back(on);
     }
     if (m->HasIndividualStartChannels()) {
-        // only the strings the model has: an entry left from a higher string count isn't used
+        // only the strings the model has: an entry left from a higher string count isn't used. String1 places
+        // the first string and can differ from the model start channel.
         size_t strings = std::min(m->IndivStartChannelCount(), (size_t)std::max(m->GetNumStrings(), 1));
-        for (size_t i = 1; i < strings; ++i) {
+        for (size_t i = 0; i < strings; ++i) {
+            if (i == 0 && Trim(m->GetIndividualStartChannel(0)) == Trim(m->ModelStartChannel)) {
+                continue;
+            }
             on = refersTo(m->GetIndividualStartChannel(i), kind);
             if (kind != 0 && on != m->GetName()) {
                 d.all.push_back(on);

@@ -1377,3 +1377,14 @@ TEST_CASE("A start channel entry naming a model that isn't there doesn't hold ba
     Run(want, 1090, 10);
     CHECK(Channels(b) == want);
 }
+
+TEST_CASE("String1 relative to another model waits for that model when the model start channel doesn't", "[models][indivstart][startchannel]") {
+    ShowFixture f;
+    Model* m = f.Add(Icicles("Aaa", R"(Advanced="1" String1=">Garage:1" String2="" String3="")"));
+    f.Add(R"(<model name="Garage" DisplayAs="Single Line" StartChannel="501" NumStrings="1" NodesPerString="10"/>)");
+    f.mm.RecalcStartChannels();
+    std::vector<uint32_t> want;
+    Run(want, 530, 30);
+    CHECK(Channels(m) == want);
+    CHECK(m->CouldComputeStartChannel);
+}
