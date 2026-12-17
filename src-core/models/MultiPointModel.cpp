@@ -242,6 +242,17 @@ uint32_t MultiPointModel::GetNodeNumber(size_t nodenum) const
     return IsLtoR ? (uint32_t)nodenum + 1 : (uint32_t)(Nodes.size() - nodenum);
 }
 
+int MultiPointModel::GetNodePhysicalStringIndex(size_t nodenum) const
+{
+    if (nodenum >= Nodes.size()) {
+        return -1;
+    }
+    if (_strings <= 1 || SingleNode) {
+        return 0;
+    }
+    return StringOwningNode(GetStringStartNodes(), (int)nodenum + 1);
+}
+
 int MultiPointModel::GetNumPhysicalStrings() const
 {
     int ts = GetSmartTs();

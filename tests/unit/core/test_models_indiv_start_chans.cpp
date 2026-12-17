@@ -1496,3 +1496,22 @@ TEST_CASE("MultiPoint strings without start nodes start at the even split", "[mo
     CHECK(m->GetStringStartChan(1) == 9);
     CHECK(m->NodesPerString(1) == 3);
 }
+
+TEST_CASE("MultiPoint string highlighting and the wiring view use each point's own string", "[models][indivstart][multipoint]") {
+    ShowFixture f;
+    const std::string mp = R"(<model name="M" DisplayAs="MultiPoint" StartChannel="1" MultiStrings="2" )" + MultiPointPoints(6);
+
+    SECTION("with individual start channels") {
+        Model* m = f.Add(mp + R"( Advanced="1" String1="1" String2="301"/>)");
+        CHECK(m->GetNodePhysicalStringIndex(0) == 0);
+        CHECK(m->GetNodePhysicalStringIndex(2) == 0);
+        CHECK(m->GetNodePhysicalStringIndex(3) == 1);
+        CHECK(m->GetNodePhysicalStringIndex(5) == 1);
+    }
+
+    SECTION("without") {
+        Model* m = f.Add(mp + R"( MultiNode1="1" MultiNode2="5"/>)");
+        CHECK(m->GetNodePhysicalStringIndex(3) == 0);
+        CHECK(m->GetNodePhysicalStringIndex(4) == 1);
+    }
+}

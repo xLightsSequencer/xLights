@@ -35,6 +35,8 @@ public:
     using Model::GetNodeNumber;
     // Every point is on string 0, so the base formula (offset from String1) fails once strings sit apart
     [[nodiscard]] uint32_t GetNodeNumber(size_t nodenum) const override;
+    // Every point is on string 0, so the string comes from the start nodes, as the points are placed
+    [[nodiscard]] int GetNodePhysicalStringIndex(size_t nodenum) const override;
     
     virtual int GetNumStrings() const override{ return _strings; }
     float GetModelHeight() const { return _height; }
