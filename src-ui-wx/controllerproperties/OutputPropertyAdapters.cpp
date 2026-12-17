@@ -15,6 +15,7 @@
 #include <wx/settings.h>
 #include <wx/propgrid/propgrid.h>
 #include <wx/propgrid/advprops.h>
+#include <wx/msgdlg.h>
 
 #include "outputs/Output.h"
 #include "outputs/Controller.h"
@@ -477,7 +478,17 @@ bool DDPOutputPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent& event, O
         outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_CHANGE, "DDPOutput::HandlePropertyEvent::ChannelsPerPacket");
         return true;
     } else if (name == "KeepChannelNumbers") {
-        _ddp.SetKeepChannelNumber(event.GetValue().GetBool());
+        bool const keep = event.GetValue().GetBool();
+        if (keep && c != nullptr && c->GetVendor() == "FPP") {
+            if (wxMessageBox("Keep Channel Numbers is known to cause problems with many FPP setups and is not recommended.\n\n"
+                             "For example, sequences uploaded to this controller with FPP Connect will not play correctly.\n\n"
+                             "Are you sure you want to turn on Keep Channel Numbers?",
+                             "Keep Channel Numbers", wxICON_WARNING | wxYES_NO | wxNO_DEFAULT) != wxYES) {
+                event.GetProperty()->SetValue(wxVariant(false));
+                return true;
+            }
+        }
+        _ddp.SetKeepChannelNumber(keep);
         outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_CHANGE, "DDPOutput::HandlePropertyEvent::KeepChannelNumbers");
         return true;
     } else if (name == "Channels") {

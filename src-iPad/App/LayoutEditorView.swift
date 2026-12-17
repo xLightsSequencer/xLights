@@ -348,6 +348,9 @@ struct LayoutEditorView: View {
 
     /// Deprecation nag shown when a controller's protocol is set to ZCPP.
     @State private var zcppDeprecatedWarning: String? = nil
+    /// Controller awaiting confirmation before Keep Channel Numbers is
+    /// turned on (FPP only).
+    @State private var pendingKeepChannelNumbersController: String? = nil
 
     /// J-7 (group CRUD) — sheet visibility flags + targets.
     @State private var newGroupSheetVisible: Bool = false
@@ -1032,7 +1035,12 @@ struct LayoutEditorView: View {
             message: $pendingControllerActionAlert))
         .modifier(ControllerWarningAlertsModifier(
             autoSizeUniverse: $autoSizeUniverseWarning,
-            zcppDeprecated: $zcppDeprecatedWarning))
+            zcppDeprecated: $zcppDeprecatedWarning,
+            keepChannelNumbersController: $pendingKeepChannelNumbersController,
+            onConfirmKeepChannelNumbers: { name in
+                commitControllerProperty(name: name, key: "KeepChannelNumbers",
+                                         value: NSNumber(value: true), confirmed: true)
+            }))
         .modifier(BasePromotionAlertModifier(
             pending: $pendingBasePromotion,
             onConfirm: { req in runBasePromotion(req) }))
@@ -3090,7 +3098,14 @@ struct LayoutEditorView: View {
     /// validates (unique name, type matches) and returns NO on
     /// rejection; on success it marks the show dirty so the Save
     /// button re-enables.
-    private func commitControllerProperty(name: String, key: String, value: Any) {
+    private func commitControllerProperty(name: String, key: String, value: Any,
+                                          confirmed: Bool = false) {
+        if !confirmed, key == "KeepChannelNumbers", let v = value as? Bool, v,
+           let detail = viewModel.document.controllerDetail(forName: name) as [String: Any]?,
+           (detail["vendor"] as? String) == "FPP" {
+            pendingKeepChannelNumbersController = name
+            return
+        }
         let ok = viewModel.document.setControllerProperty(key,
                                                             onController: name,
                                                             value: value)
@@ -12000,11 +12015,14 @@ private struct ControllerActionAlertModifier: ViewModifier {
 }
 
 /// Controller-property warning alerts: #4123's AutoSize uncommon-universe
-/// warning and the ZCPP deprecation nag. Bundled into one modifier so the
-/// outer body's chain stays within Swift's type-checker budget.
+/// warning, the ZCPP deprecation nag and the FPP Keep Channel Numbers
+/// confirmation. Bundled into one modifier so the outer body's chain stays
+/// within Swift's type-checker budget.
 private struct ControllerWarningAlertsModifier: ViewModifier {
     @Binding var autoSizeUniverse: String?
     @Binding var zcppDeprecated: String?
+    @Binding var keepChannelNumbersController: String?
+    let onConfirmKeepChannelNumbers: (String) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -12023,6 +12041,18 @@ private struct ControllerWarningAlertsModifier: ViewModifier {
                 Button("OK", role: .cancel) { }
             } message: {
                 Text(zcppDeprecated ?? "")
+            }
+            .alert("Keep Channel Numbers",
+                   isPresented: Binding(
+                        get: { keepChannelNumbersController != nil },
+                        set: { if !$0 { keepChannelNumbersController = nil } }),
+                   presenting: keepChannelNumbersController) { name in
+                Button("Turn On") { onConfirmKeepChannelNumbers(name) }
+                Button("Cancel", role: .cancel) { }
+            } message: { _ in
+                Text("Keep Channel Numbers is known to cause problems with many FPP setups and is not recommended.\n\n"
+                     + "For example, sequences uploaded to this controller with FPP Connect will not play correctly.\n\n"
+                     + "Are you sure you want to turn on Keep Channel Numbers?")
             }
     }
 }
