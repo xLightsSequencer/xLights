@@ -64,7 +64,7 @@ public:
         }
     }
     
-    virtual void apply(xlColor &c) const {
+    void apply(xlColor &c) const override {
         switch (channel) {
             case -1:
                 c.green = data[c.green];
@@ -87,7 +87,7 @@ public:
                 break;
         }
     }
-    virtual void reverse(xlColor &c) const {
+    void reverse(xlColor &c) const override {
         switch (channel) {
             case -1:
                 c.green = reverseData[c.green];
@@ -250,7 +250,7 @@ public:
             delete blue;
         }
     }
-    virtual void apply(xlColor &c) const {
+    void apply(xlColor &c) const override {
         if (red != nullptr) {
             red->apply(c);
         }
@@ -289,7 +289,7 @@ public:
         }
         return true;
     }
-    virtual void reverse(xlColor &c) const {
+    void reverse(xlColor &c) const override {
         if (red != nullptr) {
             red->reverse(c);
         }
