@@ -1619,3 +1619,21 @@ TEST_CASE("A model from another show's layout saved before models had a SourceVe
     CHECK(Channels(m) == want);
     CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
 }
+
+TEST_CASE("Filled-in string start channels keep the < form", "[models][indivstart][defaults]") {
+    ShowFixture f;
+    f.Add(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>)");
+    Model* m = f.Add(R"(<model name="C" DisplayAs="Custom" StartChannel="<A:1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5"/>)");
+    TurnOnIndivStarts(m);
+    CHECK(IndivStarts(m) == std::vector<std::string>{ "<A:1", "<A:7", "<A:13" });
+}
+
+TEST_CASE("A #universe:channel start channel on a universe number two controllers use is written as a channel", "[models][indivstart][migrate]") {
+    // universe 1 is on both controllers, so #1:1 would name Ctl1's
+    ControllerShow f;
+    Model* m = LoadOne(f, R"(<model name="I" StartChannel="#2:481" )" + kOldIcicles + R"( String1="#2:481" String2="301" String3="601"/>)", "I");
+    CHECK(IndivStarts(m) == std::vector<std::string>{ "#2:481", "1021", "1051" });
+    std::vector<uint32_t> want;
+    Run(want, 990, 30);
+    CHECK(Channels(m) == want);
+}

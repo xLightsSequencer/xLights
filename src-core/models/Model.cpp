@@ -857,16 +857,20 @@ std::string Model::OffsetStartChannel(const std::string& from, int32_t channels)
         if (o == nullptr) {
             return std::to_string(startChannel);
         }
+        // the channel can be on the next controller, so name the one it is on. A universe number used by more than
+        // one controller (#universe:channel), or an output with no IP, can't say that: then the absolute channel.
+        std::string res;
         if (comps.size() == 2) {
-            return "#" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
+            res = "#" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
+        } else if (!o->GetIP().empty()) {
+            res = "#" + o->GetIP() + ":" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
         }
-        // the channel can be on the next controller, so name the one it is on
-        if (o->GetIP().empty()) {
+        if (res.empty() || GetNumberFromChannelString(res) != startChannel) {
             return std::to_string(startChannel);
         }
-        return "#" + o->GetIP() + ":" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
+        return res;
     }
-    if (!comps[0].empty() && (comps[0][0] == '>' || comps[0][0] == '@' || comps[0][0] == '!')) {
+    if (!comps[0].empty() && (comps[0][0] == '>' || comps[0][0] == '<' || comps[0][0] == '@' || comps[0][0] == '!')) {
         long offset = 0;
         if (comps.size() > 1) {
             offset = std::strtol(comps[1].c_str(), nullptr, 10);
