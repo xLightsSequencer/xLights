@@ -88,28 +88,46 @@ void PolyLineModel::InitRenderBufferNodes(const std::string& tp, const std::stri
         // instead of taking one node per light.
         size_t node = 0;
         size_t c = 0;
-        size_t drop_index = 0;
-        for (int m = 0; m < _numSegments; m++) {
-            float scale = (float)BufferWi / (float)_polyLineSizes[m];
-            for (int seg_idx = 0; seg_idx < _polyLineSizes[m]; seg_idx++) {
-                size_t lights = std::abs(_dropSizes[drop_index]);
-                drop_index = (drop_index + 1) % _dropSizes.size();
-                if (!SingleNode) {
-                    lights = (_autoDistributeLights && _maxH <= 1) ? 1 : lights * _lightsPerNode;
-                }
-                for (size_t l = 0; l < lights; l++) {
-                    while (node < newNodes.size() && c >= newNodes[node]->Coords.size()) {
-                        node++;
-                        c = 0;
+        // Steps to the next light; false once every light has a cell.
+        auto nextLight = [&]() {
+            while (node < newNodes.size() && c >= newNodes[node]->Coords.size()) {
+                node++;
+                c = 0;
+            }
+            return node < newNodes.size();
+        };
+        float lastX = 0;
+        float lastY = 0;
+        [&]() {
+            size_t drop_index = 0;
+            for (int m = 0; m < _numSegments; m++) {
+                float scale = (float)BufferWi / (float)_polyLineSizes[m];
+                for (int seg_idx = 0; seg_idx < _polyLineSizes[m]; seg_idx++) {
+                    size_t lights = std::abs(_dropSizes[drop_index]);
+                    drop_index = (drop_index + 1) % _dropSizes.size();
+                    if (!SingleNode) {
+                        lights = (_autoDistributeLights && _maxH <= 1) ? 1 : lights * _lightsPerNode;
                     }
-                    if (node >= newNodes.size()) {
-                        break;
+                    lastX = seg_idx * scale + scale / 2.0;
+                    lastY = m;
+                    for (size_t l = 0; l < lights; l++) {
+                        if (!nextLight()) {
+                            return;
+                        }
+                        newNodes[node]->Coords[c].bufX = lastX;
+                        newNodes[node]->Coords[c].bufY = lastY;
+                        c++;
                     }
-                    newNodes[node]->Coords[c].bufX = seg_idx * scale + scale / 2.0;
-                    newNodes[node]->Coords[c].bufY = m;
-                    c++;
                 }
             }
+        }();
+        // The segment sizes held fewer lights than the nodes do. The rest still carry
+        // the default buffer's positions, which can lie outside this buffer, so put
+        // them in the last cell.
+        while (nextLight()) {
+            newNodes[node]->Coords[c].bufX = lastX;
+            newNodes[node]->Coords[c].bufY = lastY;
+            c++;
         }
         ApplyTransform(transform, newNodes, BufferWi, BufferHi);
     }
