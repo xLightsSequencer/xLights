@@ -1606,3 +1606,16 @@ TEST_CASE("A base show folder record saved before the change isn't changed by it
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
     }
 }
+
+TEST_CASE("A model from another show's layout saved before models had a SourceVersion is rewritten", "[models][indivstart][migrate]") {
+    ShowFixture f;
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(R"(<model name="I" StartChannel="1001" DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="1001" String2="301" String3="601"/>)"));
+    Model* m = f.mm.createAndAddModelFromFile(doc.first_child(), 100, 100);
+    REQUIRE(m != nullptr);
+    f.mm.RecalcStartChannels();
+    std::vector<uint32_t> want;
+    Run(want, 1000, 30);
+    CHECK(Channels(m) == want);
+    CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
+}

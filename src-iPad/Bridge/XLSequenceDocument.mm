@@ -7158,7 +7158,8 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
             m.append_attribute("LayoutGroup") = lg.c_str();
             // A record of another show: imported here as a new one.
             LayoutObjectId::StripFromXml(m);
-            if (mm.createAndAddModel(m, pw, ph) != nullptr) {
+            // a layout file's record: one with no SourceVersion is rewritten as a load does
+            if (mm.createAndAddModelFromFile(m, pw, ph) != nullptr) {
                 ++modelCount;
                 renamedModels[name] = newName;
                 // There is no created-model set: SaveLayoutChanges

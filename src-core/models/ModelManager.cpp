@@ -518,7 +518,6 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
     previewHeight = previewH;
     auto timerStart = std::chrono::steady_clock::now();
     std::vector<pugi::xml_node> modelsToLoad;
-    std::vector<std::string> savedWithoutVersion;
     for (pugi::xml_node e = modelNode.first_child(); e; e = e.next_sibling()) {
         if (std::string_view(e.name()) == "model") {
             std::string name = Trim(e.attribute("name").as_string());
@@ -526,9 +525,6 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
                 XmlDeserializingModelFactory::MigrateLegacyModelNode(e);
                 XmlSerialize::UpgradeLegacyScreenLocationNode(e, previewW, previewH);
                 modelsToLoad.push_back(e);
-                if (!e.attribute("SourceVersion")) {
-                    savedWithoutVersion.push_back(name);
-                }
             }
         }
     }
@@ -547,7 +543,7 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
             // One unloadable model (e.g. a type this version no longer knows) must not abort
             // the whole show load and leave _modelsLoading set forever.
             try {
-                createAndAddModel(modelsToLoad[idx], previewW, previewH);
+                createAndAddModelFromFile(modelsToLoad[idx], previewW, previewH);
             } catch (const std::exception& e) {
                 spdlog::error("Model '{}' could not be loaded and was skipped: {}",
                               modelsToLoad[idx].attribute("name").as_string(), e.what());
@@ -576,13 +572,6 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
                 // showing model does not exist
                 it.second->SetShadowModelFor("");
             }
-        }
-    }
-
-    // Saved before models carried a SourceVersion, so before 2026.22.2 too (see XmlDeserializingModelFactory::Deserialize)
-    for (const auto& name : savedWithoutVersion) {
-        if (Model* m = GetModel(name); m != nullptr) {
-            m->SetSavedBeforeIndivStringsPlaced();
         }
     }
 
@@ -2494,6 +2483,16 @@ void ModelManager::ReplaceModel(const std::string &name, Model* nm) {
         ResetModelGroups();
         FreeModel(oldm);
     }
+}
+
+Model* ModelManager::createAndAddModelFromFile(pugi::xml_node node, int previewW, int previewH)
+{
+    bool hasVersion = (bool)node.attribute("SourceVersion");
+    Model* model = createAndAddModel(node, previewW, previewH);
+    if (model != nullptr && !hasVersion) {
+        model->SetSavedBeforeIndivStringsPlaced();
+    }
+    return model;
 }
 
 Model* ModelManager::createAndAddModel(pugi::xml_node node, int previewW, int previewH)
