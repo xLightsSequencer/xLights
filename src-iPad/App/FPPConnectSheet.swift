@@ -458,6 +458,8 @@ final class FPPConnectRunner {
             // the FPP is skipped for the rest of this run so we don't
             // pump frames into a half-configured target.
             var skipTargets: Set<String> = []
+            var configuredTargets: [String] = []
+            document.resetFPPUnreachable()
             for (idx, tgt) in targets.enumerated() {
                 if forwarder.isCancelled() { break }
                 let cfg = configs[tgt.uuid] ?? FPPInstanceConfig()
@@ -499,10 +501,17 @@ final class FPPConnectRunner {
                     failures.append("\(tgt.displayName) (config): \(msg)")
                     continue
                 }
-                // Post-restart channel-range refresh. Even a clean run
-                // with no actual restart is safe to call — the FPP just
-                // re-reports its current ranges.
-                _ = document.updateChannelRanges(forFPP: tgt.ipAddress)
+                configuredTargets.append(tgt.ipAddress)
+            }
+            // Post-restart channel-range refresh, once every FPP has been
+            // configured so their fppd restarts overlap (a BeagleBone takes
+            // up to half a minute). Even a clean run with no actual restart
+            // is safe to call — the FPP just re-reports its current ranges.
+            for ip in configuredTargets {
+                if forwarder.isCancelled() { break }
+                _ = await Task.detached(priority: .userInitiated) { [document] in
+                    document.updateChannelRanges(forFPP: ip)
+                }.value
             }
 
             // Phase 2 — sequence upload. For each sequence, fan out to

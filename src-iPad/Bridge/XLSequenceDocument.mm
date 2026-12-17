@@ -21852,8 +21852,9 @@ NSString* fppTypeString(FPP_TYPE t) {
     // Conditional restart — Restart(true) means "if needed" (only
     // restarts when one of the uploads set the restart flag). Matches
     // the desktop line 1197 pattern.
+    bool restartFailed = false;
     if (!cancelled && !cancelledFlag) {
-        target->Restart(true);
+        restartFailed = target->Restart(true);
     }
 
     target->setProgress({});
@@ -21867,7 +21868,26 @@ NSString* fppTypeString(FPP_TYPE t) {
             : [NSString stringWithUTF8String:target->messages.front().c_str()];
         return @{@"ok": @NO, @"cancelled": @NO, @"message": msg};
     }
+    if (target->IsUnreachable() || restartFailed) {
+        std::string m = FPPFailureMessage(target);
+        if (m.empty()) m = "Configuration upload failed.";
+        return @{@"ok": @NO, @"cancelled": @NO, @"message": [NSString stringWithUTF8String:m.c_str()]};
+    }
     return @{@"ok": @YES, @"cancelled": @NO, @"message": @""};
+}
+
+- (void)resetFPPUnreachable {
+    for (FPP* f : _fppInstances) {
+        if (f) f->ResetUnreachable();
+    }
+}
+
+// The message FPP::MarkUnreachable added, else the newest one.
+static std::string FPPFailureMessage(const FPP* f) {
+    for (const auto& m : f->messages) {
+        if (m.rfind("ERROR - Not responding", 0) == 0) return m;
+    }
+    return f->messages.empty() ? std::string() : f->messages.back();
 }
 
 - (BOOL)updateChannelRangesForFPP:(NSString*)ipAddress {
@@ -22016,6 +22036,7 @@ NSString* fppTypeString(FPP_TYPE t) {
         bool finalized = false;
         bool cancelled = false;
         bool failed = false;
+        size_t failuresBeforeFinalize = 0;
         std::string message;
     };
     std::vector<TargetCtx> ctxs;
@@ -22106,6 +22127,9 @@ NSString* fppTypeString(FPP_TYPE t) {
         if (prepFail) {
             c.failed = true;
             c.message = "PrepareUploadSequence failed.";
+        } else if (c.fpp->IsUnreachable()) {
+            c.failed = true;
+            c.message = FPPFailureMessage(c.fpp);
         } else {
             c.prepared = true;
         }
@@ -22218,6 +22242,7 @@ NSString* fppTypeString(FPP_TYPE t) {
         }
         if (!c.prepared || c.failed) continue;
         const size_t failuresBefore = c.fpp->faileduploads.size();
+        c.failuresBeforeFinalize = failuresBefore;
         bool finFail = c.fpp->FinalizeUploadSequence();
         if (!finFail && c.fpp->faileduploads.size() > failuresBefore) {
             // The sequence file couldn't be written or opened, so nothing was queued.
@@ -22239,6 +22264,16 @@ NSString* fppTypeString(FPP_TYPE t) {
     // any of them complete and the data wouldn't actually land on the
     // FPP.
     pumpCurls();
+
+    // A transfer that failed while being pumped (FPP answered with an error,
+    // or stopped answering) is only recorded in faileduploads.
+    for (TargetCtx& c : ctxs) {
+        if (c.finalized && !c.failed && c.fpp->faileduploads.size() > c.failuresBeforeFinalize) {
+            c.failed = true;
+            c.message = FPPFailureMessage(c.fpp);
+            if (c.message.empty()) c.message = "Upload failed.";
+        }
+    }
 
     // Tear down per-target progress callbacks before returning so any
     // residual curl callbacks don't try to dereference the now-dropped

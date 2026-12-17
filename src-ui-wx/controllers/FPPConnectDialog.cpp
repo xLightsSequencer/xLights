@@ -1383,6 +1383,7 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
     for (const auto& inst : instances) {
 		inst->faileduploads.clear();
 		inst->ClearUploadedSequences();
+		inst->ResetUnreachable();
 	}
 
     std::vector<bool> doUpload(instances.size());
@@ -1664,6 +1665,10 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
             }
             if (noConnection) {
                 status = _("Failed: no usable connection");
+                ++settingsFailed;
+            } else if (inst->IsUnreachable()) {
+                status = _("Failed: not responding");
+                noConnection = true;
                 ++settingsFailed;
             } else if (failed) {
                 status = _("Failed") + (status.empty() ? wxString() : " (" + status + ")");

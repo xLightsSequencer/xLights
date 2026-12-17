@@ -4131,6 +4131,11 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 - (BOOL)updateChannelRangesForFPP:(NSString*)ipAddress
     NS_SWIFT_NAME(updateChannelRanges(forFPP:));
 
+// Call at the start of each FPP Connect run: forgets which discovered FPPs
+// stopped answering in an earlier run (FPP::ResetUnreachable), so each is
+// tried again.
+- (void)resetFPPUnreachable NS_SWIFT_NAME(resetFPPUnreachable());
+
 // xLights-generated overlay models on the FPP that no longer match the
 // layout (FPP::FindOutdatedXLightsModels). fppd prefers them over the
 // models it auto-creates from the string outputs, so stale ones drive

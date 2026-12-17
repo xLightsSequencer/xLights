@@ -316,7 +316,20 @@ TEST_CASE("FPP SetInputUniversesBridge", "[fpp3][config][universes]") {
         auto f = MakeFpp(srv, 9);
         f->SetInputUniversesBridge(d.ctl);
         CHECK(srv.Has("POST", "/api/channel/output/universeInputs"));
-        CHECK(f->restartNeeded);
+        // fppd reloads the inputs itself from FPP 9
+        CHECK_FALSE(f->restartNeeded);
+        auto eight = MakeFpp(srv, 8);
+        eight->SetInputUniversesBridge(d.ctl);
+        CHECK(eight->restartNeeded);
+    }
+    SECTION("inputs that can't be read are left alone") {
+        srv.Get("/api/configfile/ci-universes.json", "busy", 503);
+        FppShow d;
+        auto f = MakeFpp(srv, 9);
+        CHECK_FALSE(f->SetInputUniversesBridge(d.ctl));
+        CHECK(srv.Count("GET", "/api/configfile/ci-universes.json") == 4);
+        CHECK_FALSE(srv.Has("POST", "/api/channel/output/universeInputs"));
+        CHECK_FALSE(f->restartNeeded);
     }
     SECTION("with inputs on and a DDP controller nothing is sent") {
         srv.Get("/api/configfile/ci-universes.json", R"({"channelInputs":[{"enabled":1}]})");
@@ -396,6 +409,7 @@ TEST_CASE("FPP ValidateProxy asks the proxy for its list", "[fpp3][config][proxi
 
 TEST_CASE("FPP restart flag, restart and description", "[fpp3][config]") {
     FppServer srv;
+    srv.Get("/api/system/fppd/restart?quick=1", R"({"status":"OK"})");
     auto f = MakeFpp(srv, 9);
     CHECK(f->SetRestartFlag());
     CHECK_FALSE(srv.Has("PUT", "/api/settings/restartFlag"));
