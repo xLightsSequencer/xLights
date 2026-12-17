@@ -10,6 +10,9 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
+2026.24  December ??, 2026
+
+
 2026.23  December 17, 2026
 
     -change (derwin12)           FPP controllers: Keep Channel Numbers is available again; turning
