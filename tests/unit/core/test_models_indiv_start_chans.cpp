@@ -1353,6 +1353,7 @@ TEST_CASE("A base show folder model saved before the change keeps where its stri
         Model* m = f.mm.GetModel("I");
         CHECK(Channels(m) == want);
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
+        CHECK_FALSE(changed);
     }
 
     SECTION("the base model changed") {
@@ -1575,5 +1576,33 @@ TEST_CASE("An unset Custom start node is the split the nodes are placed with", "
         Model* m = f.Add("<model name=\"C\" " + gaps + R"( Advanced="1" String1="1" String2="1001" String3="2001"/>)");
         CHECK(m->GetIndivStartNode(1) == 3);
         CHECK(m->GetIndivStartNode(2) == 6);
+    }
+}
+
+TEST_CASE("A base show folder record saved before the change isn't changed by its stale String2..N", "[models][indivstart][migrate][basemerge]") {
+    // the base folder still has the 2026.22 record; the show's copy was loaded, rewritten and saved by this version
+    const std::string base = R"(<model name="I" StartChannel="1001" )" + kOldIcicles + R"( String1="1001" String2="301" String3="601"/>)";
+    const std::string mine = R"(<model name="I" StartChannel="1001" DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22.2" Advanced="1" String1="1001" String2="1031" String3="1061" FromBase="1"/>)";
+    TempDir dir;
+    dir.Write("xlights_rgbeffects.xml", "<xrgb><models>" + base + "</models><modelGroups/></xrgb>");
+
+    SECTION("merged into the layout file before it is loaded") {
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(("<xrgb><models>" + mine + "</models><modelGroups/></xrgb>").c_str()));
+        pugi::xml_node models = doc.child("xrgb").child("models");
+        bool changed = false;
+        REQUIRE(ModelManager::MergeBaseXml(dir.path.string(), models, doc.child("xrgb").child("modelGroups"), &changed));
+        CHECK_FALSE(changed);
+        CHECK(std::string(models.child("model").attribute("String2").as_string()) == "1031");
+    }
+
+    SECTION("merged into the loaded show: the model is kept, not replaced") {
+        ShowFixture f;
+        Model* m = LoadOne(f, mine, "I");
+        bool accept = false, reject = false, changed = true;
+        REQUIRE(f.mm.MergeFromBase(dir.path.string(), false, accept, reject, &changed));
+        CHECK_FALSE(changed);
+        CHECK(f.mm.GetModel("I") == m);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
     }
 }

@@ -2682,6 +2682,33 @@ std::string ModelManager::GenerateNewStartChannel(const std::string& lastModel) 
 // Shared method: merge base XML into current XML, updating currentModelsNode and currentGroupsNode in-place.
 // Populates changedModels and changedGroups with names of models/groups that were added or updated.
 // Only updates models/groups that are new or have FromBase="1" on the current side.
+// A base record saved before 2026.22.2 by a type that packed its strings (Icicles, Custom, MultiPoint) carries
+// String2..N that version never read, while the show's copy has them rewritten to where its strings were
+// (Model::MigratePackedIndivStrings). They are left out of the comparison, or such a record would count as changed
+// at every merge. Anything that version did place by (String1, the model start channel, the nodes) still counts.
+static bool BaseModelRecordChanged(pugi::xml_node local, pugi::xml_node base)
+{
+    std::string_view type = base.attribute("DisplayAs").as_string();
+    bool packed = (type == "Icicles" || type == "Custom" || type == "MultiPoint") &&
+                  std::string_view(base.attribute("Advanced").as_string()) == "1" &&
+                  Model::SavedBeforeIndivStringsPlaced(base.attribute("SourceVersion").as_string());
+    if (!packed) {
+        return LayoutRecords::BaseRecordChanged(local, base, LayoutRecords::BaseCompare::Model);
+    }
+    pugi::xml_document doc;
+    pugi::xml_node l = doc.append_copy(local);
+    pugi::xml_node b = doc.append_copy(base);
+    for (int i = 1;; ++i) {
+        std::string name = Model::StartChanAttrName(i);
+        bool any = l.remove_attribute(name.c_str());
+        any = b.remove_attribute(name.c_str()) || any;
+        if (!any) {
+            break;
+        }
+    }
+    return LayoutRecords::BaseRecordChanged(l, b, LayoutRecords::BaseCompare::Model);
+}
+
 static bool MergeBaseIntoCurrentXml(pugi::xml_node currentModelsNode, pugi::xml_node currentGroupsNode,
                                     pugi::xml_node baseModelsNode, pugi::xml_node baseGroupsNode,
                                     std::vector<std::string>& changedModels,
@@ -2708,7 +2735,7 @@ static bool MergeBaseIntoCurrentXml(pugi::xml_node currentModelsNode, pugi::xml_
                 spdlog::debug("MergeBase: Adding model from base: '{}'.", name.c_str());
             } else if (std::string_view(local.attribute("FromBase").as_string()) == "1") {
                 // Model exists and came from base -- update if changed
-                if (LayoutRecords::BaseRecordChanged(local, bm, LayoutRecords::BaseCompare::Model)) {
+                if (BaseModelRecordChanged(local, bm)) {
                     pugi::xml_node copy = currentModelsNode.insert_copy_after(bm, local);
                     LayoutRecords::SetAttribute(copy, "FromBase", "1");
                     LayoutRecords::KeepLocalControllerWiring(local, copy);
