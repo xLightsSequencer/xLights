@@ -1476,3 +1476,13 @@ TEST_CASE("Packed positions are worked out from where every model was before any
     CHECK(Channels(m) == want);
     CHECK(IndivStarts(m) == std::vector<std::string>{ ">Ice:1", ">Ice:7", ">Ice:13" });
 }
+
+TEST_CASE("A string start channel that runs onto the next controller names that controller", "[models][indivstart][migrate]") {
+    ControllerShow f;
+    // Ctl1's universe 2 ends at 1020; String2 starts at 1021, Ctl2's first channel
+    Model* m = LoadOne(f, R"(<model name="I" StartChannel="#10.0.0.5:2:481" )" + kOldIcicles + R"( String1="#10.0.0.5:2:481" String2="301" String3="601"/>)", "I");
+    CHECK(IndivStarts(m) == std::vector<std::string>{ "#10.0.0.5:2:481", "#10.0.0.6:1:1", "#10.0.0.6:1:31" });
+    std::vector<uint32_t> want;
+    Run(want, 990, 30);
+    CHECK(Channels(m) == want);
+}

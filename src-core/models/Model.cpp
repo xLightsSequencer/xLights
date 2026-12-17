@@ -860,7 +860,11 @@ std::string Model::OffsetStartChannel(const std::string& from, int32_t channels)
         if (comps.size() == 2) {
             return "#" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
         }
-        return comps[0] + ":" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
+        // the channel can be on the next controller, so name the one it is on
+        if (o->GetIP().empty()) {
+            return std::to_string(startChannel);
+        }
+        return "#" + o->GetIP() + ":" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
     }
     if (!comps[0].empty() && (comps[0][0] == '>' || comps[0][0] == '@' || comps[0][0] == '!')) {
         long offset = 0;
