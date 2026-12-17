@@ -17,6 +17,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  ones written with < or relative to a model later in name order weren't worked out
     -bug (ryanbuzzanca)          MultiPoint strings: start nodes showed as 1, and pixel counts, string highlighting, the
                                  wiring view and string starts without start nodes were wrong
+    -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
     -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
 
 

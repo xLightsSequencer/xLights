@@ -1720,3 +1720,25 @@ TEST_CASE("A base show folder record saved before the change isn't changed by it
         CHECK(f.mm.GetModel("M") == m);
     }
 }
+
+TEST_CASE("MultiPoint start nodes are saved", "[models][indivstart][multipoint][serialization]") {
+    // They decide which points each string takes, so a save that dropped them moved the strings at the next load
+    ShowFixture f;
+    Model* m = LoadOne(f, R"(<model name="M" DisplayAs="MultiPoint" StartChannel="1" MultiStrings="3" )" + MultiPointPoints(6) +
+                              R"( MultiNode1="1" MultiNode2="2" MultiNode3="5" Advanced="1" String1="1" String2="101" String3="201" SourceVersion="2026.23.2"/>)", "M");
+    std::vector<uint32_t> placed = Channels(m);
+    CHECK(placed == std::vector<uint32_t>{ 0, 100, 103, 106, 200, 203 });
+    pugi::xml_document doc;
+    pugi::xml_node out = doc.append_child("models");
+    XmlSerializingVisitor v(out);
+    m->Accept(v);
+    pugi::xml_node saved = out.first_child();
+    CHECK(std::string(saved.attribute("MultiNode1").as_string()) == "1");
+    CHECK(std::string(saved.attribute("MultiNode2").as_string()) == "2");
+    CHECK(std::string(saved.attribute("MultiNode3").as_string()) == "5");
+    ShowFixture g;
+    g.mm.LoadModels(out, 100, 100);
+    Model* again = g.mm.GetModel("M");
+    REQUIRE(again != nullptr);
+    CHECK(Channels(again) == placed);
+}
