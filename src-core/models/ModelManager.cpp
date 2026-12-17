@@ -1025,24 +1025,31 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
 }
 
 // The models a model's start channels refer to with > or @: its model start channel's, then
-// with individual start channels each later string's
+// with individual start channels each later string's. A name that is no model of the show (a
+// deleted one, a group) never gets channels, so waiting for it would only hold the model back.
 struct StartChannelDeps {
     char startKind = 0; // '>' or '@' when the model start channel refers to another model
     std::string startOn;
     std::vector<std::string> all;
 };
 
-static StartChannelDeps GetStartChannelDeps(const Model* m)
+static StartChannelDeps GetStartChannelDeps(const Model* m, const std::map<std::string, Model*>& models)
 {
     StartChannelDeps d;
-    auto refersTo = [](const std::string& sc, char& kind) {
+    auto refersTo = [&models](const std::string& sc, char& kind) {
         std::string t = Trim(sc);
         kind = t.empty() ? 0 : t[0];
         if (kind != '>' && kind != '@') {
             kind = 0;
             return std::string();
         }
-        return Trim(t.substr(1, t.find(':') - 1));
+        std::string on = Trim(t.substr(1, t.find(':') - 1));
+        auto it = models.find(on);
+        if (it == models.end() || it->second->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            kind = 0;
+            return std::string();
+        }
+        return on;
     };
     char kind = 0;
     std::string on = refersTo(m->ModelStartChannel, kind);
@@ -1052,7 +1059,9 @@ static StartChannelDeps GetStartChannelDeps(const Model* m)
         d.all.push_back(on);
     }
     if (m->HasIndividualStartChannels()) {
-        for (size_t i = 1; i < m->IndivStartChannelCount(); ++i) {
+        // only the strings the model has: an entry left from a higher string count isn't used
+        size_t strings = std::min(m->IndivStartChannelCount(), (size_t)std::max(m->GetNumStrings(), 1));
+        for (size_t i = 1; i < strings; ++i) {
             on = refersTo(m->GetIndividualStartChannel(i), kind);
             if (kind != 0 && on != m->GetName()) {
                 d.all.push_back(on);
@@ -1076,7 +1085,7 @@ bool ModelManager::RecalcStartChannels() const
     for (const auto& it : models) {
         it.second->CouldComputeStartChannel = false;
         if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-            deps[it.first] = GetStartChannelDeps(it.second);
+            deps[it.first] = GetStartChannelDeps(it.second, models);
         }
     }
 

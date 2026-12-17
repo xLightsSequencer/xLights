@@ -1362,3 +1362,18 @@ TEST_CASE("A base show folder model saved before the change keeps where its stri
         CHECK(changed);
     }
 }
+
+TEST_CASE("A start channel entry naming a model that isn't there doesn't hold back the models chained after it", "[models][indivstart][startchannel]") {
+    ShowFixture f;
+    // An entry past the string count, left from when the model had four strings, names a deleted model
+    Model* c = f.Add(Icicles("Ccc", R"(Advanced="1" String1="1001" String2="1031" String3="1061")"));
+    c->ResizeIndivStartChannels(4);
+    c->SetIndividualStartChannel(3, ">Gone:1");
+    Model* b = f.Add(R"(<model name="Bbb" DisplayAs="Single Line" StartChannel=">Ccc:1" NumStrings="1" NodesPerString="10"/>)");
+    f.mm.RecalcStartChannels();
+    CHECK(c->CouldComputeStartChannel);
+    CHECK(b->CouldComputeStartChannel);
+    std::vector<uint32_t> want;
+    Run(want, 1090, 10);
+    CHECK(Channels(b) == want);
+}
