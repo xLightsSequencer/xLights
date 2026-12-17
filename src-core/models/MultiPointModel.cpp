@@ -211,30 +211,13 @@ bool MultiPointModel::GetPackedStringStarts(std::vector<int32_t>& starts, int& f
     int points = screenLocation.num_points;
     int cpn = GetNodeChannelCount(StringType);
     std::vector<int> startNodes = GetStringStartNodes();
-    std::vector<int> offsets;
+    starts.clear();
     for (int i = 0; i < _strings; ++i) {
         int count = StringNodeCount(startNodes, i, points);
         int first = StringFirstNode(startNodes, i);
         // right to left a string's lowest channel holds its last point
-        offsets.push_back(count == 0 ? -1 : (IsLtoR ? first - 1 : points - (first + count - 1)));
-    }
-    // The packing counted from String1. Once rewritten, String1 holds its own string, which needn't start at the
-    // packing's first channel (right to left, or start nodes out of order), so strings that already sit where the
-    // packing put them say where it started instead, and a second rewrite changes nothing.
-    int32_t base = stringStartChan[0];
-    if (offsets[0] >= 0 && (int)stringStartChan.size() >= _strings) {
-        int32_t placed = stringStartChan[0] - offsets[0] * cpn;
-        bool asPacked = true;
-        for (int i = 0; i < _strings && asPacked; ++i) {
-            asPacked = offsets[i] < 0 || (StringStartResolved(i) && stringStartChan[i] == placed + offsets[i] * cpn);
-        }
-        if (asPacked) {
-            base = placed;
-        }
-    }
-    starts.clear();
-    for (int i = 0; i < _strings; ++i) {
-        starts.push_back(offsets[i] < 0 ? -1 : base + offsets[i] * cpn);
+        int offset = IsLtoR ? first - 1 : points - (first + count - 1);
+        starts.push_back(count == 0 ? -1 : stringStartChan[0] + offset * cpn);
     }
     fromString = 0;
     return true;

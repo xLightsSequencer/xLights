@@ -1653,3 +1653,29 @@ TEST_CASE("A #universe:channel start channel on a universe number two controller
     Run(want, 990, 30);
     CHECK(Channels(m) == want);
 }
+
+TEST_CASE("A MultiPoint whose hand-set String2..N already follow one another is rewritten to where it was", "[models][indivstart][migrate][multipoint]") {
+    // 2026.23 placed every point from String1 and never read String2..N, so a String2 typed in to follow String1
+    // only looks like the layout this version places
+    ShowFixture f;
+    std::vector<uint32_t> want;
+
+    SECTION("left to right, the strings' start nodes out of order") {
+        Model* m = LoadOne(f, R"(<model name="M" DisplayAs="MultiPoint" StartChannel="110" MultiStrings="2" )" + MultiPointPoints(6) +
+                                  R"( MultiNode1="4" MultiNode2="1" Advanced="1" String1="110" String2="101" SourceVersion="2026.23"/>)", "M");
+        Run(want, 109, 6);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "119", "110" });
+        f.mm.RecalcStartChannels();
+        CHECK(Channels(m) == want);
+    }
+
+    SECTION("right to left") {
+        Model* m = LoadOne(f, R"(<model name="M" DisplayAs="MultiPoint" StartChannel="101" MultiStrings="2" Dir="R" )" + MultiPointPoints(6) +
+                                  R"( MultiNode1="1" MultiNode2="4" Advanced="1" String1="101" String2="92" SourceVersion="2026.23"/>)", "M");
+        CHECK(Channels(m) == std::vector<uint32_t>{ 115, 112, 109, 106, 103, 100 });
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "110", "101" });
+        f.mm.RecalcStartChannels();
+        CHECK(Channels(m) == std::vector<uint32_t>{ 115, 112, 109, 106, 103, 100 });
+    }
+}

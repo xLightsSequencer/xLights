@@ -279,6 +279,11 @@ bool Model::SavedBeforeIndivStringsPlaced(const std::string& sourceVersion)
 
 bool Model::MigratePackedIndivStrings()
 {
+    // Only a model read from such a version: one already rewritten can't tell where the packing started (right to
+    // left, String1 holds the top of the model), and strings typed in to follow one another only look rewritten
+    if (!_savedBeforeIndivStringsPlaced) {
+        return false;
+    }
     _savedBeforeIndivStringsPlaced = false;
     int strings = GetNumStrings();
     if (!_hasIndivChans || strings <= 1 || !UsedToPackIndivStrings() || (int)stringStartChan.size() < strings) {
