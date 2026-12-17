@@ -1388,3 +1388,26 @@ TEST_CASE("String1 relative to another model waits for that model when the model
     CHECK(Channels(m) == want);
     CHECK(m->CouldComputeStartChannel);
 }
+
+TEST_CASE("Start channels written with < wait for the model they name", "[models][indivstart][startchannel]") {
+    ShowFixture f;
+    std::vector<uint32_t> want;
+
+    SECTION("the model start channel") {
+        Model* m = f.Add(R"(<model name="Aaa" DisplayAs="Single Line" StartChannel="<Garage:1" NumStrings="1" NodesPerString="10"/>)");
+        f.Add(R"(<model name="Garage" DisplayAs="Single Line" StartChannel="501" NumStrings="1" NodesPerString="10"/>)");
+        f.mm.RecalcStartChannels();
+        Run(want, 530, 10);
+        CHECK(Channels(m) == want);
+    }
+
+    SECTION("a string") {
+        Model* m = f.Add(Icicles("Aaa", R"(Advanced="1" String1="1" String2="<Garage:1" String3="")"));
+        f.Add(R"(<model name="Garage" DisplayAs="Single Line" StartChannel="501" NumStrings="1" NodesPerString="10"/>)");
+        f.mm.RecalcStartChannels();
+        Run(want, 0, 10);
+        Run(want, 530, 10);
+        Run(want, 560, 10);
+        CHECK(Channels(m) == want);
+    }
+}
