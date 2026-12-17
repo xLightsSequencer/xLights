@@ -1679,3 +1679,40 @@ TEST_CASE("A MultiPoint whose hand-set String2..N already follow one another is 
         CHECK(Channels(m) == std::vector<uint32_t>{ 115, 112, 109, 106, 103, 100 });
     }
 }
+
+TEST_CASE("A base show folder record saved before the change isn't changed by its rewritten String1", "[models][indivstart][migrate][basemerge]") {
+    // The show's copies were loaded, rewritten and saved by this version. The rewrite moved String1 too: Custom
+    // packs from its lowest string, and right to left MultiPoint's String1 holds the top of the model. The points
+    // are written as the serializer writes them, as both files were.
+    const std::string pts6 = R"(NumPoints="6" PointData="0.000000,0.000000,0.000000,10.000000,0.000000,0.000000,20.000000,0.000000,0.000000,30.000000,0.000000,0.000000,40.000000,0.000000,0.000000,50.000000,0.000000,0.000000")";
+    const std::string base =
+        R"(<model name="C" DisplayAs="Custom" StartChannel="1001" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5" SourceVersion="2026.22" Advanced="1" String1="1001" String2="19" String3="37"/>)"
+        R"(<model name="M" DisplayAs="MultiPoint" StartChannel="101" MultiStrings="3" Dir="R" )" + pts6 + R"( MultiNode1="1" MultiNode2="4" MultiNode3="6" SourceVersion="2026.22" Advanced="1" String1="101" String2="104" String3="107"/>)";
+    const std::string mine =
+        R"(<model name="C" DisplayAs="Custom" StartChannel="1001" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5" SourceVersion="2026.23.2" Advanced="1" String1="19" String2="25" String3="31" FromBase="1"/>)"
+        R"(<model name="M" DisplayAs="MultiPoint" StartChannel="101" MultiStrings="3" Dir="R" )" + pts6 + R"( MultiNode1="1" MultiNode2="4" MultiNode3="6" SourceVersion="2026.23.2" Advanced="1" String1="110" String2="104" String3="101" FromBase="1"/>)";
+    TempDir dir;
+    dir.Write("xlights_rgbeffects.xml", "<xrgb><models>" + base + "</models><modelGroups/></xrgb>");
+
+    SECTION("merged into the layout file before it is loaded") {
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(("<xrgb><models>" + mine + "</models><modelGroups/></xrgb>").c_str()));
+        bool changed = false;
+        REQUIRE(ModelManager::MergeBaseXml(dir.path.string(), doc.child("xrgb").child("models"), doc.child("xrgb").child("modelGroups"), &changed));
+        CHECK_FALSE(changed);
+    }
+
+    SECTION("merged into the loaded show") {
+        ShowFixture f;
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(("<xrgb><models>" + mine + "</models></xrgb>").c_str()));
+        f.mm.LoadModels(doc.child("xrgb").child("models"), 100, 100);
+        Model* c = f.mm.GetModel("C");
+        Model* m = f.mm.GetModel("M");
+        bool accept = false, reject = false, changed = true;
+        REQUIRE(f.mm.MergeFromBase(dir.path.string(), false, accept, reject, &changed));
+        CHECK_FALSE(changed);
+        CHECK(f.mm.GetModel("C") == c);
+        CHECK(f.mm.GetModel("M") == m);
+    }
+}

@@ -2681,28 +2681,29 @@ std::string ModelManager::GenerateNewStartChannel(const std::string& lastModel) 
 // Shared method: merge base XML into current XML, updating currentModelsNode and currentGroupsNode in-place.
 // Populates changedModels and changedGroups with names of models/groups that were added or updated.
 // Only updates models/groups that are new or have FromBase="1" on the current side.
-// A base record saved before 2026.23.2 by a type that packed its strings (Icicles, Custom, MultiPoint) carries
-// String2..N that version never read, while the show's copy has them rewritten to where its strings were
-// (Model::MigratePackedIndivStrings). They are left out of the comparison, or such a record would count as changed
-// at every merge. Anything that version did place by (String1, the model start channel, the nodes) still counts.
+// A base record saved before 2026.23.2 by a type that packed its strings (Icicles, Custom, MultiPoint) carries string
+// start channels that the show's copy has rewritten to where its strings were (Model::MigratePackedIndivStrings):
+// String2..N that version never read, and String1 too when the packing didn't start at it (Custom packs from its
+// lowest string; right to left MultiPoint's String1 holds the top of the model). They are left out of the
+// comparison, or such a record would count as changed at every merge. The start channel itself is the show's own
+// (LayoutRecords::IsShowOwnedAttribute); the nodes and everything else still count.
 static bool BaseModelRecordChanged(pugi::xml_node local, pugi::xml_node base)
 {
-    std::string_view type = base.attribute("DisplayAs").as_string();
-    bool packed = (type == "Icicles" || type == "Custom" || type == "MultiPoint") &&
-                  std::string_view(base.attribute("Advanced").as_string()) == "1" &&
-                  Model::SavedBeforeIndivStringsPlaced(base.attribute("SourceVersion").as_string());
-    if (!packed) {
+    if (!LayoutRecords::PacksIndivStrings(base)) {
         return LayoutRecords::BaseRecordChanged(local, base, LayoutRecords::BaseCompare::Model);
     }
     pugi::xml_document doc;
     pugi::xml_node l = doc.append_copy(local);
     pugi::xml_node b = doc.append_copy(base);
-    for (int i = 1;; ++i) {
-        std::string name = Model::StartChanAttrName(i);
-        bool any = l.remove_attribute(name.c_str());
-        any = b.remove_attribute(name.c_str()) || any;
-        if (!any) {
-            break;
+    for (pugi::xml_node n : { l, b }) {
+        std::vector<std::string> strings;
+        for (pugi::xml_attribute a = n.first_attribute(); a; a = a.next_attribute()) {
+            if (LayoutRecords::IsStringStartChannelAttribute(a.name())) {
+                strings.push_back(a.name());
+            }
+        }
+        for (const auto& name : strings) {
+            n.remove_attribute(name.c_str());
         }
     }
     return LayoutRecords::BaseRecordChanged(l, b, LayoutRecords::BaseCompare::Model);
