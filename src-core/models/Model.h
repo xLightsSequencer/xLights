@@ -388,6 +388,8 @@ protected:
     // For those types: the zero-based channel where the packing put each string's lowest channel (-1 for a
     // string with no nodes), and the string whose start channel it packed from
     virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const { return false; }
+    // Whether string x's own start channel resolved when the start channels were last worked out
+    [[nodiscard]] bool StringStartResolved(int x) const { return x < 0 || x >= (int)_stringStartResolved.size() || _stringStartResolved[x]; }
     virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString);
     void RecalcStartChannels();
 
@@ -433,6 +435,7 @@ protected:
     bool _hasIndivNodes = false;
     bool _savedBeforeIndivStringsPlaced = false;
     std::vector<std::string> _indivStartChannels;
+    std::vector<bool> _stringStartResolved;
     std::vector<int> _indivStartNodes;
 
     mutable std::list<std::string> aliases;

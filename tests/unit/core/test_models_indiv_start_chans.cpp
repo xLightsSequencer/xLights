@@ -1411,3 +1411,33 @@ TEST_CASE("Start channels written with < wait for the model they name", "[models
         CHECK(Channels(m) == want);
     }
 }
+
+TEST_CASE("A model saved before the change is rewritten even when some of its start channels don't resolve", "[models][indivstart][migrate]") {
+    std::vector<uint32_t> want;
+
+    SECTION("String2..N naming a deleted model: the version that saved them never read them") {
+        ShowFixture f;
+        Model* m = LoadOne(f, R"(<model name="I" StartChannel="1001" )" + kOldIcicles + R"( String1="1001" String2=">Gone:1" String3="601"/>)", "I");
+        Run(want, 1000, 30);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
+    }
+
+    SECTION("String1 relative to a model that isn't there yet: the strings follow it in that form") {
+        ShowFixture f;
+        Model* m = LoadOne(f, R"(<model name="I" StartChannel=">Gone:1" )" + kOldIcicles + R"( String1=">Gone:1" String2="301" String3="601"/>)", "I");
+        CHECK(IndivStarts(m) == std::vector<std::string>{ ">Gone:1", ">Gone:31", ">Gone:61" });
+        f.Add(R"(<model name="Gone" DisplayAs="Single Line" StartChannel="501" NumStrings="1" NodesPerString="10"/>)");
+        f.mm.RecalcStartChannels();
+        Run(want, 530, 30);
+        CHECK(Channels(m) == want);
+    }
+
+    SECTION("String1 on a controller that isn't in the show: the strings count on in its universe") {
+        ShowFixture f;
+        Model* m = LoadOne(f, R"(<model name="I" StartChannel="#10.0.0.9:1:1" )" + kOldIcicles + R"( String1="#10.0.0.9:1:1" String2="301" String3="601"/>)", "I");
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "#10.0.0.9:1:1", "#10.0.0.9:1:31", "#10.0.0.9:1:61" });
+        Run(want, 0, 30);
+        CHECK(Channels(m) == want);
+    }
+}

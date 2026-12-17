@@ -620,17 +620,21 @@ std::vector<int> CustomModel::GetStringStartNodes(int maxNode) const
     return starts;
 }
 
-// Every node was placed by its number from the lowest string start channel
+// Every node was placed by its number from the lowest string start channel. Only strings whose start channel
+// resolves count: one that doesn't says nothing about where the strings were.
 bool CustomModel::GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const
 {
     if (_strings <= 1 || (int)stringStartChan.size() < _strings) {
         return false;
     }
-    fromString = 0;
-    for (int i = 1; i < _strings; ++i) {
-        if (stringStartChan[i] < stringStartChan[fromString]) {
+    fromString = -1;
+    for (int i = 0; i < _strings; ++i) {
+        if (StringStartResolved(i) && (fromString < 0 || stringStartChan[i] < stringStartChan[fromString])) {
             fromString = i;
         }
+    }
+    if (fromString < 0) {
+        fromString = 0;
     }
     int maxval = GetCustomMaxChannel();
     std::vector<int> startNodes = GetStringStartNodes(maxval);

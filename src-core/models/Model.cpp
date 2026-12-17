@@ -281,7 +281,7 @@ bool Model::MigratePackedIndivStrings()
 {
     _savedBeforeIndivStringsPlaced = false;
     int strings = GetNumStrings();
-    if (!_hasIndivChans || strings <= 1 || !UsedToPackIndivStrings() || !CouldComputeStartChannel || (int)stringStartChan.size() < strings) {
+    if (!_hasIndivChans || strings <= 1 || !UsedToPackIndivStrings() || (int)stringStartChan.size() < strings) {
         return false;
     }
     std::vector<int32_t> starts;
@@ -290,16 +290,26 @@ bool Model::MigratePackedIndivStrings()
         return false;
     }
     _indivStartChannels.resize(strings);
-    // written in the form of the string the packing started from, so they follow it as before
+    // Written in the form of the string the packing started from, so they follow it as before. The offsets come
+    // from the strings' nodes, so they hold even while that string's start channel doesn't resolve. String2..N
+    // that don't resolve are rewritten like the others: the version that saved them never read them.
     std::string base = _indivStartChannels[from].empty() ? ComputeStringStartChannel(from) : _indivStartChannels[from];
     int32_t baseChan = stringStartChan[from];
+    bool fromResolved = StringStartResolved(from);
     bool changed = false;
     for (int i = 0; i < strings; ++i) {
-        if (starts[i] < 0 || starts[i] == stringStartChan[i]) {
+        if (starts[i] < 0) {
             continue;
         }
-        _indivStartChannels[i] = OffsetStartChannel(base, starts[i] - baseChan);
-        changed = true;
+        // a start channel that already resolves to where its string was keeps its own form
+        if (fromResolved && StringStartResolved(i) && !_indivStartChannels[i].empty() && starts[i] == stringStartChan[i]) {
+            continue;
+        }
+        std::string moved = OffsetStartChannel(base, starts[i] - baseChan);
+        if (moved != _indivStartChannels[i]) {
+            _indivStartChannels[i] = moved;
+            changed = true;
+        }
     }
     return changed;
 }
@@ -818,7 +828,9 @@ std::string Model::StartChannelAfterPreviousString(int i)
 
 std::string Model::OffsetStartChannel(const std::string& from, int32_t channels)
 {
-    int32_t startChannel = GetNumberFromChannelString(from) + channels;
+    bool fromValid = false;
+    std::string dependsOn;
+    int32_t startChannel = GetNumberFromChannelString(from, fromValid, dependsOn) + channels;
     if (from.find(':') == std::string::npos) {
         return std::to_string(startChannel);
     }
@@ -831,6 +843,15 @@ std::string Model::OffsetStartChannel(const std::string& from, int32_t channels)
     comps.push_back(from.substr(pos));
 
     if (!comps[0].empty() && comps[0][0] == '#') {
+        if (!fromValid) {
+            // no such universe in this show (yet): count on in it, which is where the channel is once it is there
+            comps.back() = std::to_string(std::strtol(comps.back().c_str(), nullptr, 10) + channels);
+            std::string res = comps[0];
+            for (size_t i = 1; i < comps.size(); ++i) {
+                res += ":" + comps[i];
+            }
+            return res;
+        }
         int32_t ststch;
         Output* o = modelManager.GetOutputManager()->GetOutput(startChannel, ststch);
         if (o == nullptr) {
@@ -1571,6 +1592,7 @@ void Model::SetStringStartChannels(int NumberOfStrings, int StartChannel, int Ch
 {
     stringStartChan.clear();
     stringStartChan.resize(NumberOfStrings);
+    _stringStartResolved.assign(NumberOfStrings, true);
     int num_indiv_start_channels = _indivStartChannels.size();
     for (int i = 0; i < NumberOfStrings; ++i) {
         if (_hasIndivChans && i > 0) {
@@ -1583,6 +1605,7 @@ void Model::SetStringStartChannels(int NumberOfStrings, int StartChannel, int Ch
                 std::string dependsonmodel;
                 int32_t ch = GetNumberFromChannelString(_indivStartChannels[i], b, dependsonmodel) - 1;
                 CouldComputeStartChannel &= b;
+                _stringStartResolved[i] = b;
                 if (b) {
                     stringStartChan[i] = ch;
                 }
@@ -1592,6 +1615,7 @@ void Model::SetStringStartChannels(int NumberOfStrings, int StartChannel, int Ch
             std::string dependsonmodel;
             stringStartChan[i] = GetNumberFromChannelString(_indivStartChannels[i], b, dependsonmodel) - 1;
             CouldComputeStartChannel &= b;
+            _stringStartResolved[i] = b;
         } else if (_hasIndivNodes && i < (int)_indivStartNodes.size()) {
             int node = _indivStartNodes[i];
             if (node < 1) node = 1;
