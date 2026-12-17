@@ -1441,3 +1441,23 @@ TEST_CASE("A model saved before the change is rewritten even when some of its st
         CHECK(Channels(m) == want);
     }
 }
+
+TEST_CASE("Poly Line strings with uneven start nodes follow the previous string by its own length", "[models][indivstart][polyline]") {
+    ShowFixture f;
+    // 60 nodes, strings at nodes 1, 5 and 50
+    const std::string poly = R"(<model name="P" DisplayAs="Poly Line" StartChannel="1" PolyStrings="3" NodesPerString="60" NumPoints="2" PointData="0,0,0,10,0,0" PolyNode1="1" PolyNode2="5" PolyNode3="50" Advanced="1" String1="1")";
+
+    SECTION("strings with no start channel of their own start at their start nodes") {
+        Model* m = f.Add(poly + "/>");
+        REQUIRE(m->GetNodeCount() == 60);
+        CHECK(m->GetStringStartChan(1) == 12);
+        CHECK(m->GetStringStartChan(2) == 147);
+    }
+
+    SECTION("strings at their start nodes count as following the previous string") {
+        Model* m = f.Add(poly + R"( String2="13" String3="148"/>)");
+        CHECK(m->StartChannelAfterPreviousString(1) == "13");
+        CHECK(m->StartChannelAfterPreviousString(2) == "148");
+        CHECK(m->GetStringsFollowingPrevious() == std::vector<bool>{ false, true, true });
+    }
+}
