@@ -610,8 +610,8 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         R"(<model name="CRel" DisplayAs="Custom" StartChannel=">A:1" CustomWidth="6" CustomHeight="1" CustomModel="1,2,3,4,5,6" CustomStrings="3" NodeStart1="1" NodeStart2="3" NodeStart3="5" SourceVersion="2026.22" Advanced="1" String1=">A:1" String2="49" String3="67"/>)"
         // MultiPoint filled one node apart
         R"(<model name="MNode" DisplayAs="MultiPoint" StartChannel="1" MultiStrings="2" )" + pts6 + R"( SourceVersion="2026.22" Advanced="1" String1="1" String2="4"/>)"
-        // MultiPoint right to left: counted down from String1 plus its base length (start nodes 1 and 4: 3), so
-        // String2 and String3 ran below the start channel
+        // MultiPoint right to left: 2026.22 counted down from String1 plus its base length (start nodes 1 and 4: 3), so
+        // String2 and String3 ran below the start channel; 2026.23 (#7635) counts down from the model's highest channel
         R"(<model name="MRtoL" DisplayAs="MultiPoint" StartChannel="101" MultiStrings="3" Dir="R" )" + pts6 + R"( MultiNode1="1" MultiNode2="4" MultiNode3="6" SourceVersion="2026.22" Advanced="1" String1="101" String2="104" String3="107"/>)"
         // Icicles moved after the option was on
         R"(<model name="IMoved" DisplayAs="Icicles" StartChannel="1001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22" Advanced="1" String1="1001" String2="31" String3="61"/>)"
@@ -679,11 +679,12 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "10" });
     }
 
-    SECTION("MultiPoint right to left: String1 stays, the strings below the start channel follow it") {
-        // as turning the option on fills them, and inside the channels #7633 gives the model with the option off
+    SECTION("MultiPoint right to left: where 2026.23 places it") {
+        // 2026.23 shipped #7635, so a show saved by it keeps its channels, and an older one gets what 2026.23 gives it:
+        // the first point on the model's highest channel, the last on its start channel
         Model* m = model("MRtoL");
-        CHECK(Channels(m) == std::vector<uint32_t>{ 106, 103, 100, 112, 109, 115 });
-        CHECK(IndivStarts(m) == std::vector<std::string>{ "101", "110", "116" });
+        CHECK(Channels(m) == std::vector<uint32_t>{ 115, 112, 109, 106, 103, 100 });
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "110", "104", "101" });
     }
 
     SECTION("Icicles moved") {

@@ -200,10 +200,9 @@ std::vector<int> MultiPointModel::GetStringStartNodes() const
     return starts;
 }
 
-// Every point was counted on from String1's start channel. Right to left counted down from String1's start
-// plus its base node count, so every string after String1 ran below the start channel, over the previous model
-// (#7633). Those strings now follow String1, as turning the option on fills them: String1 keeps its channels,
-// and the model takes the channels it has with the option off.
+// Every point was counted on from String1's start channel. Right to left, 2026.23 (#7635) counts down from the
+// model's highest channel: the first point on String1's start plus all but one point, the last on String1's start
+// (2026.22 started lower and ran below the start channel, over the previous model; 2026.23 already moved those).
 bool MultiPointModel::GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const
 {
     if (_strings <= 1 || SingleNode || stringStartChan.empty()) {
@@ -212,13 +211,30 @@ bool MultiPointModel::GetPackedStringStarts(std::vector<int32_t>& starts, int& f
     int points = screenLocation.num_points;
     int cpn = GetNodeChannelCount(StringType);
     std::vector<int> startNodes = GetStringStartNodes();
-    int32_t next = stringStartChan[0];
-    starts.clear();
+    std::vector<int> offsets;
     for (int i = 0; i < _strings; ++i) {
         int count = StringNodeCount(startNodes, i, points);
-        int32_t start = IsLtoR ? stringStartChan[0] + (StringFirstNode(startNodes, i) - 1) * cpn : next;
-        next += count * cpn;
-        starts.push_back(count == 0 ? -1 : start);
+        int first = StringFirstNode(startNodes, i);
+        // right to left a string's lowest channel holds its last point
+        offsets.push_back(count == 0 ? -1 : (IsLtoR ? first - 1 : points - (first + count - 1)));
+    }
+    // The packing counted from String1. Once rewritten, String1 holds its own string, which needn't start at the
+    // packing's first channel (right to left, or start nodes out of order), so strings that already sit where the
+    // packing put them say where it started instead, and a second rewrite changes nothing.
+    int32_t base = stringStartChan[0];
+    if (offsets[0] >= 0 && (int)stringStartChan.size() >= _strings) {
+        int32_t placed = stringStartChan[0] - offsets[0] * cpn;
+        bool asPacked = true;
+        for (int i = 0; i < _strings && asPacked; ++i) {
+            asPacked = offsets[i] < 0 || (StringStartResolved(i) && stringStartChan[i] == placed + offsets[i] * cpn);
+        }
+        if (asPacked) {
+            base = placed;
+        }
+    }
+    starts.clear();
+    for (int i = 0; i < _strings; ++i) {
+        starts.push_back(offsets[i] < 0 ? -1 : base + offsets[i] * cpn);
     }
     fromString = 0;
     return true;
