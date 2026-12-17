@@ -81,6 +81,11 @@ void PolyLineModel::InitRenderBufferNodes(const std::string& tp, const std::stri
             newNodes.push_back(NodeBaseClassPtr(it.get()->clone()));
         }
 
+        // Segment sizes count lights when the lights are auto distributed, but whole
+        // drops (drop size x lights per node) when the sizes are typed in or a drop
+        // pattern is set. A node holds several lights on a single colour string or with
+        // more than one light per node, so walk the lights through each node's coords
+        // instead of taking one node per light.
         size_t node = 0;
         size_t c = 0;
         size_t drop_index = 0;
