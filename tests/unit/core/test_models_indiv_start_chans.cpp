@@ -623,9 +623,12 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         R"(<model name="INightly" DisplayAs="Icicles" StartChannel="4001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22.1" Advanced="1" String1="4001" String2="31" String3="61"/>)"
         // Icicles moved, saved before models carried a SourceVersion
         R"(<model name="INone" DisplayAs="Icicles" StartChannel="10001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="10001" String2="31" String3="61"/>)"
+        // Icicles moved, saved by the 2026.23 release and by a nightly after it, which still packed the strings
+        R"(<model name="IRelease" DisplayAs="Icicles" StartChannel="12001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.23" Advanced="1" String1="12001" String2="31" String3="61"/>)"
+        R"(<model name="INightly23" DisplayAs="Icicles" StartChannel="14001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.23.1" Advanced="1" String1="14001" String2="31" String3="61"/>)"
         // saved by versions that place each string: left alone
-        R"(<model name="IKept" DisplayAs="Icicles" StartChannel="3001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="3001" String2="5001" String3="7001" SourceVersion="2026.22.2"/>)"
-        R"(<model name="ILater" DisplayAs="Icicles" StartChannel="8001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="8001" String2="6001" String3="9001" SourceVersion="2026.23"/>)";
+        R"(<model name="IKept" DisplayAs="Icicles" StartChannel="3001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="3001" String2="5001" String3="7001" SourceVersion="2026.23.2"/>)"
+        R"(<model name="ILater" DisplayAs="Icicles" StartChannel="8001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1="8001" String2="6001" String3="9001" SourceVersion="2026.24"/>)";
 
     auto load = [&](ShowFixture& f) {
         pugi::xml_document doc;
@@ -710,6 +713,18 @@ TEST_CASE("Models saved before each string used its own start channel keep their
         CHECK(IndivStarts(m) == std::vector<std::string>{ "4001", "4031", "4061" });
     }
 
+    SECTION("Icicles saved by the 2026.23 release, and by a nightly after it") {
+        Model* m = model("IRelease");
+        Run(want, 12000, 30);
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "12001", "12031", "12061" });
+        Model* n = model("INightly23");
+        std::vector<uint32_t> wantN;
+        Run(wantN, 14000, 30);
+        CHECK(Channels(n) == wantN);
+        CHECK(IndivStarts(n) == std::vector<std::string>{ "14001", "14031", "14061" });
+    }
+
     SECTION("Icicles saved with no SourceVersion") {
         Model* m = model("INone");
         Run(want, 10000, 30);
@@ -773,7 +788,7 @@ TEST_CASE("Models saved before each string used its own start channel keep their
     }
 
     SECTION("a model already rewritten is left as it is") {
-        for (const char* name : { "CWhole", "CNoNodes", "CMoved", "CRel", "MNode", "MRtoL", "IMoved", "ITs", "INightly", "INone" }) {
+        for (const char* name : { "CWhole", "CNoNodes", "CMoved", "CRel", "MNode", "MRtoL", "IMoved", "ITs", "INightly", "IRelease", "INightly23", "INone" }) {
             CAPTURE(name);
             auto before = IndivStarts(model(name));
             CHECK_FALSE(model(name)->MigratePackedIndivStrings());
@@ -926,7 +941,7 @@ TEST_CASE("Importing a model saved before the change keeps where its strings wer
     }
 
     SECTION("an exported model from this version keeps its strings") {
-        auto m = import(R"(<iciclemodel name="I" DisplayAs="Icicles" StartChannel="1001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22.2" Advanced="1" String1="1001" String2="31" String3="61"/>)");
+        auto m = import(R"(<iciclemodel name="I" DisplayAs="Icicles" StartChannel="1001" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.23.2" Advanced="1" String1="1001" String2="31" String3="61"/>)");
         Run(want, 1000, 10);
         Run(want, 30, 10);
         Run(want, 60, 10);
@@ -1582,7 +1597,7 @@ TEST_CASE("An unset Custom start node is the split the nodes are placed with", "
 TEST_CASE("A base show folder record saved before the change isn't changed by its stale String2..N", "[models][indivstart][migrate][basemerge]") {
     // the base folder still has the 2026.22 record; the show's copy was loaded, rewritten and saved by this version
     const std::string base = R"(<model name="I" StartChannel="1001" )" + kOldIcicles + R"( String1="1001" String2="301" String3="601"/>)";
-    const std::string mine = R"(<model name="I" StartChannel="1001" DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22.2" Advanced="1" String1="1001" String2="1031" String3="1061" FromBase="1"/>)";
+    const std::string mine = R"(<model name="I" StartChannel="1001" DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.23.2" Advanced="1" String1="1001" String2="1031" String3="1061" FromBase="1"/>)";
     TempDir dir;
     dir.Write("xlights_rgbeffects.xml", "<xrgb><models>" + base + "</models><modelGroups/></xrgb>");
 

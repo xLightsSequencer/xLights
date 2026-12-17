@@ -2681,7 +2681,7 @@ std::string ModelManager::GenerateNewStartChannel(const std::string& lastModel) 
 // Shared method: merge base XML into current XML, updating currentModelsNode and currentGroupsNode in-place.
 // Populates changedModels and changedGroups with names of models/groups that were added or updated.
 // Only updates models/groups that are new or have FromBase="1" on the current side.
-// A base record saved before 2026.22.2 by a type that packed its strings (Icicles, Custom, MultiPoint) carries
+// A base record saved before 2026.23.2 by a type that packed its strings (Icicles, Custom, MultiPoint) carries
 // String2..N that version never read, while the show's copy has them rewritten to where its strings were
 // (Model::MigratePackedIndivStrings). They are left out of the comparison, or such a record would count as changed
 // at every merge. Anything that version did place by (String1, the model start channel, the nodes) still counts.

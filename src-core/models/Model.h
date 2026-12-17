@@ -282,7 +282,7 @@ public:
     // The model start channel edit: String1 takes the new value too, and for models that used to pack
     // their strings, String2..N that followed the previous string move with it
     void SetStartChannelAndString1(std::string const& startChannel);
-    // For a model saved before 2026.22.2 whose type used to pack its strings: rewrites the string start channels
+    // For a model saved before 2026.23.2 whose type used to pack its strings: rewrites the string start channels
     // to where that version placed the strings, so loading or importing doesn't move them. Needs the start
     // channels worked out.
     bool MigratePackedIndivStrings();
@@ -384,7 +384,7 @@ protected:
     // Nodes placed in string x when that isn't NodesPerString() (strings cut at start nodes, Icicles under
     // Smart Remote Ts); -1 when every string has NodesPerString() nodes
     [[nodiscard]] virtual int PlacedStringLength(int x) const { return -1; }
-    // Before 2026.22.2 this type ignored String2..N with Indiv Start Chans on and packed every string
+    // Before 2026.23.2 this type ignored String2..N with Indiv Start Chans on and packed every string
     // from one channel, so nobody kept String2..N up to date when the model moved
     [[nodiscard]] virtual bool UsedToPackIndivStrings() const { return false; }
     // For those types: the zero-based channel where the packing put each string's lowest channel (-1 for a

@@ -12766,7 +12766,7 @@ void LayoutPanel::ImportModelsFromRGBEffects()
             xlights->viewpoint_mgr.ImportCameraFromNode(vp->GetModelNode());
         }
 
-        // Places the imported models, and rewrites the string start channels of any saved before 2026.22.2
+        // Places the imported models, and rewrites the string start channels of any saved before 2026.23.2
         // (see ModelManager::createAndAddModelFromFile) before anything can save them
         xlights->AllModels.RecalcStartChannels();
 
