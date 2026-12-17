@@ -479,12 +479,12 @@ bool DDPOutputPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent& event, O
         return true;
     } else if (name == "KeepChannelNumbers") {
         bool const keep = event.GetValue().GetBool();
-        if (keep && c != nullptr && c->GetVendor() == "FPP") {
-            if (wxMessageBox("Keep Channel Numbers is known to cause problems with many FPP setups and is not recommended.\n\n"
+        if (!keep && c != nullptr && c->GetVendor() == "FPP") {
+            if (wxMessageBox("Turning off Keep Channel Numbers is known to cause problems with many FPP setups and is not recommended.\n\n"
                              "For example, sequences uploaded to this controller with FPP Connect will not play correctly.\n\n"
-                             "Are you sure you want to turn on Keep Channel Numbers?",
+                             "Are you sure you want to turn off Keep Channel Numbers?",
                              "Keep Channel Numbers", wxICON_WARNING | wxYES_NO | wxNO_DEFAULT) != wxYES) {
-                event.GetProperty()->SetValue(wxVariant(false));
+                event.GetProperty()->SetValue(wxVariant(true));
                 return true;
             }
         }
