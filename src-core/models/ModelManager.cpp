@@ -2995,6 +2995,22 @@ bool ModelManager::Delete(const std::string& name, bool askAboutEffects)
                     if (it3.second->ModelStartChannel == chainedtous) {
                         it3.second->SetStartChannel(model->ModelStartChannel);
                     }
+                    // String start channels relative to us take our place the same way: >us:N and <us:N start N-1
+                    // channels into it, @us:N stays where it was
+                    if (it3.second->GetDisplayAs() == DisplayAsType::ModelGroup || !it3.second->HasIndividualStartChannels()) {
+                        continue;
+                    }
+                    for (size_t s = 0; s < it3.second->IndivStartChannelCount(); ++s) {
+                        std::string sc = Trim(it3.second->GetIndividualStartChannel(s));
+                        auto colon = sc.find(':');
+                        if (sc.empty() || (sc[0] != '>' && sc[0] != '<' && sc[0] != '@') || colon == std::string::npos ||
+                            Trim(sc.substr(1, colon - 1)) != model->GetName()) {
+                            continue;
+                        }
+                        long n = std::strtol(sc.substr(colon + 1).c_str(), nullptr, 10);
+                        it3.second->SetIndividualStartChannel((int)s, model->OffsetStartChannel(model->ModelStartChannel, (int32_t)n - 1));
+                        it3.second->IncrementChangeCount();
+                    }
                 }
 
                 FreeModel(model);

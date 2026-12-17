@@ -1524,3 +1524,37 @@ TEST_CASE("MultiPoint under Smart Remote Ts splits its points over every string"
     CHECK(m->ComputeStringStartNode(2) == 5);
     CHECK(m->ComputeStringStartNode(3) == 7);
 }
+
+TEST_CASE("Deleting a model moves the strings that started relative to it into its place", "[models][indivstart][startchannel]") {
+    ShowFixture f;
+    f.Add(R"(<model name="S" DisplayAs="Single Line" StartChannel="1001" NumStrings="1" NodesPerString="10"/>)");
+    std::vector<uint32_t> want;
+
+    SECTION("strings after it") {
+        Model* m = f.Add(Icicles("I", R"(Advanced="1" String1="1" String2=">S:1" String3=">S:31")"));
+        REQUIRE(f.mm.Delete("S", false));
+        f.mm.RecalcStartChannels();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "1001", "1031" });
+        Run(want, 0, 10);
+        Run(want, 1000, 20);
+        CHECK(Channels(m) == want);
+        CHECK(m->CouldComputeStartChannel);
+    }
+
+    SECTION("a model chained to it, String1 included") {
+        Model* m = f.Add(R"(<model name="J" DisplayAs="Icicles" StartChannel=">S:1" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1" String1=">S:1" String2=">S:31" String3=">S:61"/>)");
+        REQUIRE(f.mm.Delete("S", false));
+        f.mm.RecalcStartChannels();
+        CHECK(m->ModelStartChannel == "1001");
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
+        Run(want, 1000, 30);
+        CHECK(Channels(m) == want);
+    }
+
+    SECTION("a string at its start") {
+        Model* m = f.Add(Icicles("I", R"(Advanced="1" String1="1" String2="@S:1" String3="@S:31")"));
+        REQUIRE(f.mm.Delete("S", false));
+        f.mm.RecalcStartChannels();
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1", "1001", "1031" });
+    }
+}
