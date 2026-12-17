@@ -1515,3 +1515,12 @@ TEST_CASE("MultiPoint string highlighting and the wiring view use each point's o
         CHECK(m->GetNodePhysicalStringIndex(4) == 1);
     }
 }
+
+TEST_CASE("MultiPoint under Smart Remote Ts splits its points over every string", "[models][indivstart][multipoint]") {
+    ShowFixture f;
+    Model* m = f.Add(R"(<model name="M" DisplayAs="MultiPoint" StartChannel="1" MultiStrings="4" )" + MultiPointPoints(8) +
+                     R"( Advanced="1" String1="1" String2="101" String3="201" String4="301"><ControllerConnection Port="1" Protocol="ws2811" ts="2"/></model>)");
+    CHECK(Channels(m) == std::vector<uint32_t>{ 0, 3, 100, 103, 200, 203, 300, 303 });
+    CHECK(m->ComputeStringStartNode(2) == 5);
+    CHECK(m->ComputeStringStartNode(3) == 7);
+}

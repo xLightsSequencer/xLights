@@ -345,7 +345,8 @@ public:
     std::string StartChannelAfterPreviousString(int x);
     // The start channel this many channels after `from`, written in `from`'s form (absolute, #universe, >model, @model, !controller)
     std::string OffsetStartChannel(const std::string& from, int32_t channels);
-    int ComputeStringStartNode(int x) const;
+    // The start node string x gets when none is set: shown in the property grid, filled in, and placed with
+    virtual int ComputeStringStartNode(int x) const;
     // Refills String2..N, each following the previous string; for turning the option on
     void ResetIndividualStartChannels();
     // Whether each string's start channel is where the fill puts it: empty, or right after the previous

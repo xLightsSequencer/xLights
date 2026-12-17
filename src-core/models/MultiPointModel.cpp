@@ -179,15 +179,23 @@ void MultiPointModel::SetStringStartChannels(int NumberOfStrings, int StartChann
     }
 }
 
-// One-based first node of each string: its start node, or the even split ComputeStringStartNode makes once the points exist
+int MultiPointModel::ComputeStringStartNode(int x) const
+{
+    if (x <= 0) {
+        return 1;
+    }
+    float nodesPerString = (float)screenLocation.num_points / (float)std::max(_strings, 1);
+    return (int)(x * nodesPerString + 1);
+}
+
+// One-based first node of each string: its start node, or the even split
 std::vector<int> MultiPointModel::GetStringStartNodes() const
 {
     int strings = std::max(_strings, 1);
-    float nodesPerString = (float)screenLocation.num_points / (float)std::max(GetNumPhysicalStrings(), 1);
     std::vector<int> starts;
     for (int i = 0; i < strings; i++) {
         int node = (_hasIndivNodes && i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
-        starts.push_back(node > 0 ? node : (int)(i * nodesPerString + 1));
+        starts.push_back(node > 0 ? node : ComputeStringStartNode(i));
     }
     return starts;
 }
