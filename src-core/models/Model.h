@@ -288,6 +288,11 @@ public:
     bool MigratePackedIndivStrings();
     // Whether a model with this SourceVersion was saved by a version that packed those strings
     [[nodiscard]] static bool SavedBeforeIndivStringsPlaced(const std::string& sourceVersion);
+    // Set on a model read from a layout saved by such a version. Whatever created the model (load, base show
+    // folder, paste), the next ModelManager::RecalcStartChannels rewrites its string start channels once every
+    // model's channels are worked out.
+    void SetSavedBeforeIndivStringsPlaced() { _savedBeforeIndivStringsPlaced = UsedToPackIndivStrings(); }
+    [[nodiscard]] bool IsSavedBeforeIndivStringsPlaced() const { return _savedBeforeIndivStringsPlaced; }
     void ReloadModel() override
     {
         GetModelScreenLocation().Reload();
@@ -426,6 +431,7 @@ protected:
 
     bool _hasIndivChans = false;
     bool _hasIndivNodes = false;
+    bool _savedBeforeIndivStringsPlaced = false;
     std::vector<std::string> _indivStartChannels;
     std::vector<int> _indivStartNodes;
 

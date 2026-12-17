@@ -279,6 +279,7 @@ bool Model::SavedBeforeIndivStringsPlaced(const std::string& sourceVersion)
 
 bool Model::MigratePackedIndivStrings()
 {
+    _savedBeforeIndivStringsPlaced = false;
     int strings = GetNumStrings();
     if (!_hasIndivChans || strings <= 1 || !UsedToPackIndivStrings() || !CouldComputeStartChannel || (int)stringStartChan.size() < strings) {
         return false;

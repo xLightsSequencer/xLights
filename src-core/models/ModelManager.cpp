@@ -518,7 +518,7 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
     previewHeight = previewH;
     auto timerStart = std::chrono::steady_clock::now();
     std::vector<pugi::xml_node> modelsToLoad;
-    std::vector<std::string> savedBeforeIndivStrings;
+    std::vector<std::string> savedWithoutVersion;
     for (pugi::xml_node e = modelNode.first_child(); e; e = e.next_sibling()) {
         if (std::string_view(e.name()) == "model") {
             std::string name = Trim(e.attribute("name").as_string());
@@ -526,8 +526,8 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
                 XmlDeserializingModelFactory::MigrateLegacyModelNode(e);
                 XmlSerialize::UpgradeLegacyScreenLocationNode(e, previewW, previewH);
                 modelsToLoad.push_back(e);
-                if (Model::SavedBeforeIndivStringsPlaced(e.attribute("SourceVersion").as_string())) {
-                    savedBeforeIndivStrings.push_back(name);
+                if (!e.attribute("SourceVersion")) {
+                    savedWithoutVersion.push_back(name);
                 }
             }
         }
@@ -579,28 +579,19 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
         }
     }
 
+    // Saved before models carried a SourceVersion, so before 2026.22.2 too (see XmlDeserializingModelFactory::Deserialize)
+    for (const auto& name : savedWithoutVersion) {
+        if (Model* m = GetModel(name); m != nullptr) {
+            m->SetSavedBeforeIndivStringsPlaced();
+        }
+    }
+
     // Must recalculate start channels synchronously after parallel loading.
     // During parallel_for, models with chained start channels (>ModelName:1)
     // cannot resolve correctly because their dependency may not be loaded yet.
     // RecalcStartChannels resolves chains in topological order now that all
     // models are loaded.
     RecalcStartChannels();
-
-    // Icicles, Custom and MultiPoint models saved before their strings were placed at String2..N packed
-    // every string from one channel, and String2..N could hold anything. Their start channels are rewritten
-    // to where those strings were, so the show's channels don't change. A model saved again carries the
-    // current version; one that isn't is rewritten the same way at the next load.
-    bool migrated = false;
-    for (const auto& name : savedBeforeIndivStrings) {
-        Model* m = GetModel(name);
-        if (m != nullptr && m->MigratePackedIndivStrings()) {
-            spdlog::info("Model '{}' was saved before each string used its own start channel: the start channels now say where its strings were.", name);
-            migrated = true;
-        }
-    }
-    if (migrated) {
-        RecalcStartChannels();
-    }
     AddASAPWorkIfAny(OutputModelManager::WORK_CALCULATE_START_CHANNELS, "ModelManager::LoadModels");
 }
 
@@ -1156,6 +1147,23 @@ bool ModelManager::RecalcStartChannels() const
                 countInvalid++;
             }
         }
+    }
+
+    // Icicles, Custom and MultiPoint models saved before their strings were placed at String2..N packed every
+    // string from one channel, and String2..N could hold anything. Now that every model's channels are worked out,
+    // their start channels are rewritten to where those strings were, and the channels worked out again. A model
+    // saved again carries the current version; one that isn't is rewritten the same way at the next load.
+    bool migrated = false;
+    for (const auto& it : models) {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && it.second->IsSavedBeforeIndivStringsPlaced() &&
+            it.second->MigratePackedIndivStrings()) {
+            spdlog::info("Model '{}' was saved before each string used its own start channel: the start channels now say where its strings were.", it.first);
+            migrated = true;
+        }
+    }
+    if (migrated) {
+        lock.unlock();
+        return RecalcStartChannels() || changed;
     }
 
     // Released first: ResetModelGroups takes the group cache locks, which must
@@ -2884,6 +2892,10 @@ bool ModelManager::MergeFromBase(const std::string& baseShowDir, bool prompt, bo
                 ReplaceModel(name, newm);
             } else {
                 createAndAddModel(updatedNode, previewWidth, previewHeight);
+            }
+            // a base record saved before models carried a SourceVersion (see XmlDeserializingModelFactory::Deserialize)
+            if (Model* m = GetModel(name); m != nullptr && !updatedNode.attribute("SourceVersion")) {
+                m->SetSavedBeforeIndivStringsPlaced();
             }
         }
     }

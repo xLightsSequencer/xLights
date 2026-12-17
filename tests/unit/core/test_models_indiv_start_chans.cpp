@@ -17,6 +17,7 @@
 #include "outputs/ControllerEthernet.h"
 #include "outputs/Output.h"
 #include "outputs/OutputManager.h"
+#include "support/TempDir.h"
 #include "xLightsVersion.h"
 
 // Each string of a model with "Indiv Start Chans" must use its own start channel,
@@ -1318,5 +1319,46 @@ TEST_CASE("Turning on individual start channels leaves every model type's channe
         auto off = Channels(m);
         TurnOnIndivStarts(m);
         CHECK(Channels(m) == off);
+    }
+}
+
+namespace {
+Model* LoadOne(ShowFixture& f, const std::string& xml, const char* name) {
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(("<xrgb><models>" + xml + "</models></xrgb>").c_str()));
+    f.mm.LoadModels(doc.child("xrgb").child("models"), 100, 100);
+    Model* m = f.mm.GetModel(name);
+    REQUIRE(m != nullptr);
+    return m;
+}
+
+const std::string kOldIcicles = R"(DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" SourceVersion="2026.22" Advanced="1")";
+} // namespace
+
+TEST_CASE("A base show folder model saved before the change keeps where its strings were", "[models][indivstart][migrate][basemerge]") {
+    const std::string base = R"(<model name="I" StartChannel="1001" )" + kOldIcicles + R"( String1="1001" String2="301" String3="601")";
+    TempDir dir;
+    ShowFixture f;
+    LoadOne(f, base + R"( FromBase="1"/>)", "I");
+    std::vector<uint32_t> want;
+    Run(want, 1000, 30);
+    bool accept = false, reject = false, changed = false;
+
+    SECTION("the base model is the one already loaded") {
+        dir.Write("xlights_rgbeffects.xml", "<xrgb><models>" + base + "/></models></xrgb>");
+        REQUIRE(f.mm.MergeFromBase(dir.path.string(), false, accept, reject, &changed));
+        Model* m = f.mm.GetModel("I");
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
+    }
+
+    SECTION("the base model changed") {
+        dir.Write("xlights_rgbeffects.xml", "<xrgb><models>" + base + R"( Description="v2"/></models></xrgb>)");
+        REQUIRE(f.mm.MergeFromBase(dir.path.string(), false, accept, reject, &changed));
+        Model* m = f.mm.GetModel("I");
+        CHECK(m->GetDescription() == "v2");
+        CHECK(Channels(m) == want);
+        CHECK(IndivStarts(m) == std::vector<std::string>{ "1001", "1031", "1061" });
+        CHECK(changed);
     }
 }
