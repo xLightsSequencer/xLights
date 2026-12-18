@@ -2107,6 +2107,9 @@
     <ClInclude Include="..\src-ui-wx\shared\utils\xlLockButton.h" />
     <ClInclude Include="..\src-ui-wx\model\ViewpointDialog.h" />
     <ClInclude Include="..\src-core\render\ViewpointMgr.h" />
+    <ClInclude Include="..\src-core\render\CameraNavigation.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\LyricUserDictDialog.h" />
     <ClInclude Include="..\src-core\render\RenderCache.h">
       <Filter>render</Filter>
