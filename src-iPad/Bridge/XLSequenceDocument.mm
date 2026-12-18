@@ -5555,7 +5555,8 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         if (!typeOk) return NO;
         std::string newCh = s.UTF8String;
         if (newCh != m->GetModelStartChannel()) {
-            m->SetStartChannel(newCh);
+            // As on the desktop, String1 takes the new start channel too
+            m->SetStartChannelAndString1(newCh);
             changed = YES;
         }
     } else if (keyStr == "hasIndividualStartChannels") {
@@ -7157,7 +7158,8 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
             m.append_attribute("LayoutGroup") = lg.c_str();
             // A record of another show: imported here as a new one.
             LayoutObjectId::StripFromXml(m);
-            if (mm.createAndAddModel(m, pw, ph) != nullptr) {
+            // a layout file's record: one with no SourceVersion is rewritten as a load does
+            if (mm.createAndAddModelFromFile(m, pw, ph) != nullptr) {
                 ++modelCount;
                 renamedModels[name] = newName;
                 // There is no created-model set: SaveLayoutChanges
@@ -9262,9 +9264,8 @@ static void BuildMultiPointProps(MultiPointModel* mp, NSMutableArray* out) {
             int strings = mp->GetNumStrings();
             int nodeCount = std::max(1, (int)mp->GetNodeCount());
             for (int i = 0; i < strings; ++i) {
-                int v = i < mp->GetIndivStartNodesCount() ? mp->GetIndivStartNode(i)
-                                                          : mp->ComputeStringStartNode(i);
-                if (v < 1) v = 1;
+                int v = i < mp->GetIndivStartNodesCount() ? mp->GetIndivStartNode(i) : 0;
+                if (v < 1) v = mp->ComputeStringStartNode(i);
                 if (v > nodeCount) v = nodeCount;
                 NSString* nm = [NSString stringWithUTF8String:mp->StartNodeAttrName(i).c_str()];
                 NSString* key = [NSString stringWithFormat:@"IndivStartNode%d", i];
@@ -10694,11 +10695,11 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                                      @"Start Nodes", indiv)];
         if (indiv) {
             int strings = cm->GetNumStrings();
-            int nodeCount = std::max(1, (int)cm->GetNodeCount());
+            // Start nodes are node numbers, so unused numbers count (as on the desktop and in placement)
+            int nodeCount = std::max(1, cm->GetCustomMaxChannel());
             for (int i = 0; i < strings; ++i) {
-                int v = i < cm->GetIndivStartNodesCount() ? cm->GetIndivStartNode(i)
-                                                          : cm->ComputeStringStartNode(i);
-                if (v < 1) v = 1;
+                int v = i < cm->GetIndivStartNodesCount() ? cm->GetIndivStartNode(i) : 0;
+                if (v < 1) v = cm->ComputeStringStartNode(i);
                 if (v > nodeCount) v = nodeCount;
                 NSString* nm = [NSString stringWithUTF8String:cm->StartNodeAttrName(i).c_str()];
                 NSString* key = [NSString stringWithFormat:@"IndivStartNode%d", i];
@@ -11316,6 +11317,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         int v = asInt(&ok); if (!ok) return NO;
         auto* cm = dynamic_cast<CustomModel*>(m);
         if (cm && cm->GetNumStrings() != v) {
+            auto following = cm->GetStringsFollowingPrevious();
             cm->SetNumStrings(v);
             // Desktop mirrors this: forcing indiv-start-nodes on
             // when strings > 1 + populating per-string defaults.
@@ -11326,6 +11328,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                     cm->SetIndivStartNode(x, cm->ComputeStringStartNode(x));
                 }
             }
+            cm->RefillStringsFollowingPrevious(following);
             changed = YES;
         }
     } else if (k == "CustomBkgImage") {
@@ -11394,7 +11397,10 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
             m->AddIndivStartNode(m->ComputeStringStartNode(m->GetIndivStartNodesCount()));
         }
         if (m->GetIndivStartNode((size_t)idx) != v) {
+            // Strings that followed the previous one move with the new lengths, as on the desktop
+            auto following = m->GetStringsFollowingPrevious();
             m->SetIndivStartNode((int)idx, v);
+            m->RefillStringsFollowingPrevious(following);
             changed = YES;
         }
     }
@@ -11402,11 +11408,27 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     else if (k == "MultiPointNodes") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* mp = dynamic_cast<MultiPointModel*>(m);
-        if (mp && mp->GetNumPoints() != v) { mp->SetNumPoints(v); changed = YES; }
+        if (mp && mp->GetNumPoints() != v) {
+            auto following = mp->GetStringsFollowingPrevious();
+            mp->SetNumPoints(v);
+            mp->RefillStringsFollowingPrevious(following);
+            changed = YES;
+        }
     } else if (k == "MultiPointStrings") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* mp = dynamic_cast<MultiPointModel*>(m);
-        if (mp && mp->GetNumStrings() != v) { mp->SetNumStrings(v); changed = YES; }
+        if (mp && mp->GetNumStrings() != v) {
+            auto following = mp->GetStringsFollowingPrevious();
+            mp->SetNumStrings(v);
+            if (mp->HasIndivStartNodes()) {
+                mp->SetIndivStartNodesCount(v);
+                for (int x = 0; x < v; ++x) {
+                    mp->SetIndivStartNode(x, mp->ComputeStringStartNode(x));
+                }
+            }
+            mp->RefillStringsFollowingPrevious(following);
+            changed = YES;
+        }
     }
     // J-20.2 — PolyLine
     else if (k == "PolyLineNodes") {

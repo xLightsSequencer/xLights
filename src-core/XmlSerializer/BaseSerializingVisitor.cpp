@@ -1086,6 +1086,13 @@ void BaseSerializingVisitor::Visit(const MultiPointModel& model) {
     AddMultiPointScreenLocationAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::MultiStringsAttribute, std::to_string(model.GetNumStrings()));
     attrs.Add(XmlNodeKeys::ModelHeightAttribute,  std::to_string(model.GetModelHeight()));
+    // the start nodes decide which points each string takes
+    if (model.HasIndivStartNodes()) {
+        std::vector<int> nodeSize = model.GetNodeSizes();
+        for (int i = 0; i < (int)nodeSize.size(); i++) {
+            attrs.Add(model.StartNodeAttrName(i), std::to_string(nodeSize[i]));
+        }
+    }
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

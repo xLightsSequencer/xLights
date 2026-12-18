@@ -288,6 +288,21 @@ public:
     std::list<std::string> GetShadowedBy() const;
 
     void SetStartChannel(std::string const& startChannel);
+    // The model start channel edit: String1 takes the new value too, and for models that used to pack
+    // their strings, String2..N that followed the previous string move with it
+    void SetStartChannelAndString1(std::string const& startChannel);
+    // For a model marked as saved before 2026.23.2 (SetSavedBeforeIndivStringsPlaced) whose type used to pack its
+    // strings: rewrites the string start channels to where that version placed the strings, so loading or importing
+    // doesn't move them, and clears the mark. Needs the start channels worked out.
+    bool MigratePackedIndivStrings();
+    // Whether a model with this SourceVersion was saved by a version that packed those strings
+    [[nodiscard]] static bool SavedBeforeIndivStringsPlaced(const std::string& sourceVersion);
+    // Set on a model read from a layout saved by such a version. Whatever created the model (load, base show
+    // folder, paste), the next ModelManager::RecalcStartChannels rewrites its string start channels once every
+    // model's channels are worked out. Until then its strings are packed as that version packed them, so the
+    // models and strings that refer to it are worked out as they were too.
+    void SetSavedBeforeIndivStringsPlaced() { _savedBeforeIndivStringsPlaced = UsedToPackIndivStrings(); }
+    [[nodiscard]] bool IsSavedBeforeIndivStringsPlaced() const { return _savedBeforeIndivStringsPlaced; }
     void ReloadModel() override
     {
         GetModelScreenLocation().Reload();
@@ -338,7 +353,29 @@ public:
     virtual bool SupportsModelScreenLocation() const { return true; }
 
     std::string ComputeStringStartChannel(int x);
-    int ComputeStringStartNode(int x) const;
+    // Whether String1..N (with Indiv Start Chans) start relative to that model (>, < or @)
+    [[nodiscard]] bool IndivStartChannelsName(const std::string& modelName) const;
+    // Where string x starts when it follows the previous string, whatever its own entry says
+    std::string StartChannelAfterPreviousString(int x);
+    // The start channel this many channels after `from`, written in `from`'s form (absolute, #universe, >model, @model, !controller)
+    std::string OffsetStartChannel(const std::string& from, int32_t channels);
+    // The start node string x gets when none is set: shown in the property grid, filled in, and placed with
+    virtual int ComputeStringStartNode(int x) const;
+    // Refills String2..N, each following the previous string; for turning the option on
+    void ResetIndividualStartChannels();
+    // Whether each string's start channel is where the fill puts it: empty, or right after the previous
+    // string. Take it before an edit that changes the strings (count, start nodes, points)...
+    [[nodiscard]] std::vector<bool> GetStringsFollowingPrevious();
+    // ...and after it refill those, and any new or empty ones, each after the previous string. Start
+    // channels set by hand stay as they are.
+    void RefillStringsFollowingPrevious(const std::vector<bool>& following);
+
+    // Strings cut from one run of nodes at their one-based start nodes (Custom, MultiPoint).
+    // A node belongs to the string with the highest start node at or below it (the later
+    // string on a tie), and the string with the lowest start node also takes the nodes below it.
+    [[nodiscard]] static int StringOwningNode(const std::vector<int>& startNodes, int node);
+    [[nodiscard]] static int StringFirstNode(const std::vector<int>& startNodes, int str);
+    [[nodiscard]] static int StringNodeCount(const std::vector<int>& startNodes, int str, int lastNode);
 
 protected:
     void ApplyTransform(const std::string& transform,
@@ -358,6 +395,17 @@ protected:
     int FindNodeAtXY(int bufx, int bufy);
     virtual void InitModel() {}
     virtual int CalcChannelsPerString();
+    // Nodes placed in string x when that isn't NodesPerString() (strings cut at start nodes, Icicles under
+    // Smart Remote Ts); -1 when every string has NodesPerString() nodes
+    [[nodiscard]] virtual int PlacedStringLength(int x) const { return -1; }
+    // Before 2026.23.2 this type ignored String2..N with Indiv Start Chans on and packed every string
+    // from one channel, so nobody kept String2..N up to date when the model moved
+    [[nodiscard]] virtual bool UsedToPackIndivStrings() const { return false; }
+    // For those types: the zero-based channel where the packing put each string's lowest channel (-1 for a
+    // string with no nodes), and the string whose start channel it packed from
+    virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const { return false; }
+    // Whether string x's own start channel resolved when the start channels were last worked out
+    [[nodiscard]] bool StringStartResolved(int x) const { return x < 0 || x >= (int)_stringStartResolved.size() || _stringStartResolved[x]; }
     virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString);
     void RecalcStartChannels();
 
@@ -401,7 +449,9 @@ protected:
 
     bool _hasIndivChans = false;
     bool _hasIndivNodes = false;
+    bool _savedBeforeIndivStringsPlaced = false;
     std::vector<std::string> _indivStartChannels;
+    std::vector<bool> _stringStartResolved;
     std::vector<int> _indivStartNodes;
 
     mutable std::list<std::string> aliases;

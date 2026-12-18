@@ -337,6 +337,18 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
         }
     }
 
+    // A model saved by a version that packed its strings has its string start channels rewritten to where those
+    // strings were: an imported one here, any other once ModelManager::RecalcStartChannels has worked out every
+    // model's channels. A record with no SourceVersion is that old only when it comes from a file, so an import
+    // counts it here and the layout load and base show folder merge mark it themselves.
+    pugi::xml_attribute sourceVersion = node.attribute(XmlNodeKeys::xlightsVersionAttr);
+    if (model != nullptr && (sourceVersion || importing) && Model::SavedBeforeIndivStringsPlaced(sourceVersion.as_string())) {
+        model->SetSavedBeforeIndivStringsPlaced();
+        if (importing && model->MigratePackedIndivStrings()) {
+            model->UpdateChannels();
+        }
+    }
+
     return model;
 }
 

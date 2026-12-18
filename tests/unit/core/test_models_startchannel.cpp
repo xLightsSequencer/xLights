@@ -362,11 +362,14 @@ TEST_CASE("Individual string start channels override the contiguous layout", "[m
     CHECK(m->GetLastChannel() == 629);
 }
 
-TEST_CASE("Individual start channels that are blank make the model uncomputable", "[models][startchannel]") {
+TEST_CASE("Individual start channels that are blank follow the previous string", "[models][startchannel]") {
     ShowFixture f;
-    Model* m = f.Add(R"(<model name="T" DisplayAs="Tree 360" NumStrings="3" NodesPerString="10" StrandsPerString="1" StartChannel="50" Advanced="1" String1="50" String2="" String3="80"/>)");
+    Model* m = f.Add(R"(<model name="T" DisplayAs="Tree 360" NumStrings="3" NodesPerString="10" StrandsPerString="1" StartChannel="50" Advanced="1" String1="50" String2="" String3="1001"/>)");
     f.mm.RecalcStartChannels();
-    CHECK_FALSE(m->CouldComputeStartChannel);
+    CHECK(m->CouldComputeStartChannel);
+    CHECK(m->NodeStartChannel(0) == 49);
+    CHECK(m->NodeStartChannel(10) == 79);
+    CHECK(m->NodeStartChannel(20) == 1000);
 }
 
 TEST_CASE("Individual start channels may use any start channel format", "[models][startchannel]") {
