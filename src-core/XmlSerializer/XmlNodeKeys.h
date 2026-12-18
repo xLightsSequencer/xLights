@@ -270,6 +270,7 @@ namespace XmlNodeKeys {
     constexpr auto LightBarZigZagAttribute        = "LightBarZigZag";
     constexpr auto LightBarWhiteModeAttribute     = "LightBarWhiteMode";
     constexpr auto LightBarDimmerLevelAttribute   = "LightBarDimmerLevel";
+    constexpr auto LightBarMaxFlashRateAttribute  = "LightBarMaxFlashRate";
     constexpr auto LightBarTiltRangeAttribute     = "LightBarTiltRange";
     constexpr auto LightBarTiltTravelAttribute    = "LightBarTiltTravel";
     constexpr auto LightBarTiltHoldAttribute      = "LightBarTiltHold";

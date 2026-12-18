@@ -2575,6 +2575,10 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (NSString*)effectSettingsStringForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (NSString*)effectPaletteStringForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (NSString*)effectNameForRow:(int)rowIndex atIndex:(int)effectIndex;
+// Create Timing: the marks the effect asks for in place of one its own
+// length (an SFX effect's cues), as start, end, start, end... in ms. Empty
+// for every other effect.
+- (NSArray<NSNumber*>*)timingCuesForRow:(int)rowIndex atIndex:(int)effectIndex NS_SWIFT_NAME(timingCues(forRow:at:));
 
 // #5064 / Copy Effects incl SubModels — gather every effect on the
 // model that owns `rowIndex`: the model's own layers followed by

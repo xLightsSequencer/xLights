@@ -337,6 +337,18 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
         }
     }
 
+    // A model saved by a version that packed its strings has its string start channels rewritten to where those
+    // strings were: an imported one here, any other once ModelManager::RecalcStartChannels has worked out every
+    // model's channels. A record with no SourceVersion is that old only when it comes from a file, so an import
+    // counts it here and the layout load and base show folder merge mark it themselves.
+    pugi::xml_attribute sourceVersion = node.attribute(XmlNodeKeys::xlightsVersionAttr);
+    if (model != nullptr && (sourceVersion || importing) && Model::SavedBeforeIndivStringsPlaced(sourceVersion.as_string())) {
+        model->SetSavedBeforeIndivStringsPlaced();
+        if (importing && model->MigratePackedIndivStrings()) {
+            model->UpdateChannels();
+        }
+    }
+
     return model;
 }
 
@@ -1837,6 +1849,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxLightBar(pugi::xml_node node,
     model->SetZigZag(node.attribute(XmlNodeKeys::LightBarZigZagAttribute).as_bool(false));
     model->SetWhiteMode(static_cast<DmxLightBar::WhiteMode>(std::clamp(node.attribute(XmlNodeKeys::LightBarWhiteModeAttribute).as_int(0), 0, 2)));
     model->SetDimmerLevel(node.attribute(XmlNodeKeys::LightBarDimmerLevelAttribute).as_int(model->GetDimmerLevel()));
+    model->SetMaxFlashRate(node.attribute(XmlNodeKeys::LightBarMaxFlashRateAttribute).as_int(model->GetMaxFlashRate()));
     model->SetTiltRange(node.attribute(XmlNodeKeys::LightBarTiltRangeAttribute).as_int(model->GetTiltRange()));
     model->SetTiltTravelMs(node.attribute(XmlNodeKeys::LightBarTiltTravelAttribute).as_int(model->GetTiltTravelMs()));
     model->SetTiltHold(node.attribute(XmlNodeKeys::LightBarTiltHoldAttribute).as_int(model->GetTiltHold()));

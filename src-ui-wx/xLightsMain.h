@@ -1294,6 +1294,7 @@ public:
     bool _autoShowHousePreview = false;
     bool _housePreviewKeepOnTop = false;
     bool _zoomMethodToCursor = true;
+    int _navigation3DStyle = 0;
     bool _hidePresetPreview = false;
     bool _disableKeyAcceleration = false;
     bool _smallWaveform = false;
@@ -1597,6 +1598,9 @@ public:
 
     bool ZoomMethodToCursor() const { return _zoomMethodToCursor;}
     void SetZoomMethodToCursor(bool b);
+
+    int Get3DNavigationStyle() const { return _navigation3DStyle; }
+    void Set3DNavigationStyle(int style);
 
     int EffectAssistMode() const { return mEffectAssistMode;}
     void SetEffectAssistMode(int i);

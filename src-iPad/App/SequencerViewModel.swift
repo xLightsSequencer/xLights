@@ -7913,10 +7913,23 @@ class SequencerViewModel {
         for row in rows {
             let rowName = (document.rowModelName(at: Int32(row.id)) as String?) ?? ""
             if rowName != base { continue }
-            for e in row.effects {
-                let key = "\(e.startTimeMS)-\(e.endTimeMS)"
-                if ranges.insert(key).inserted {
-                    pairs.append((start: e.startTimeMS, end: e.endTimeMS))
+            for (idx, e) in row.effects.enumerated() {
+                // An SFX effect gives a mark for each of its cues.
+                let cues = document.timingCues(forRow: Int32(row.id), at: Int32(idx)).map { $0.intValue }
+                var spans: [(start: Int, end: Int)] = []
+                var c = 0
+                while c + 1 < cues.count {
+                    spans.append((start: cues[c], end: cues[c + 1]))
+                    c += 2
+                }
+                if spans.isEmpty {
+                    spans.append((start: e.startTimeMS, end: e.endTimeMS))
+                }
+                for s in spans {
+                    let key = "\(s.start)-\(s.end)"
+                    if ranges.insert(key).inserted {
+                        pairs.append(s)
+                    }
                 }
             }
         }

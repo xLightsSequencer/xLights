@@ -2,28 +2,28 @@
 
 _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ missing on iPad | 🚫 infeasible/restricted on iPad (reason required) | 🔵 iPad-only._
 
-**Authoritative effect set:** the 56 entries of `EffectManager::RGB_EFFECTS_e`
-(`src-core/effects/EffectManager.h:24-80`, `eff_OFF` … `eff_WAVE`, terminated by
-`eff_LASTEFFECT`), instantiated in `EffectManager.cpp:182-239`. The 58 `*Effect.cpp`
+**Authoritative effect set:** the 57 entries of `EffectManager::RGB_EFFECTS_e`
+(`src-core/effects/EffectManager.h:24-81`, `eff_OFF` … `eff_WAVE`, terminated by
+`eff_LASTEFFECT`), instantiated in `EffectManager.cpp:183-242`. The 59 `*Effect.cpp`
 files in `src-core/effects/` include two non-catalog entries (`RenderableEffect.cpp`
 base class, `SPIRVShaderEffect.cpp` shader backend), so the file count overshoots the
 registered set by two.
 
 **Structural headline:** effect settings panels are driven from **one shared JSON
-schema on both platforms**. `resources/effectmetadata/<Effect>.json` (56 files, one
+schema on both platforms**. `resources/effectmetadata/<Effect>.json` (57 files, one
 per registered effect, plus `shared/{Color,Buffer,Blending}.json` and `_schema.json`)
 is consumed by desktop's `JsonEffectPanel` (`src-ui-wx/effectpanels/JsonEffectPanel.cpp:99`
 `BuildFromJson`) and by iPad's `EffectMetadataPanel` /
 `EffectPropertyView` (`src-iPad/App/EffectSettingsView.swift:563`,
-`src-iPad/App/EffectPropertyView.swift:126`). 55 of 56 desktop panels register through
-that engine (`EffectPanelManager.cpp:104-161`); only Moving Head still uses a
+`src-iPad/App/EffectPropertyView.swift:126`). 56 of 57 desktop panels register through
+that engine (`EffectPanelManager.cpp:104-162`); only Moving Head still uses a
 hand-built wx panel (`EffectPanelManager.cpp:132`). Consequently the per-effect
 parity picture is unusually strong — the interesting gaps are in the desktop
 *subclass* hooks layered on top of the JSON engine, and in three assist/browser
 surfaces.
 
 **Every JSON `custom` row has an iPad implementation.** Cross-checking all 48
-`controlType: "custom"` property ids declared across the 56 effect JSONs plus the
+`controlType: "custom"` property ids declared across the 57 effect JSONs plus the
 three shared panels against the dispatcher at
 `src-iPad/App/EffectPropertyView.swift:164-283` yields zero unhandled ids — no effect
 falls through to the read-only `customPlaceholder` (`EffectPropertyView.swift:482`).
@@ -90,6 +90,7 @@ falls through to the read-only `customPlaceholder` (`EffectPropertyView.swift:48
 | 54 | VU Meter | ✅ — `GetFrameData` (`VUMeterEffect.cpp:1135`), outside the iOS gate | ✅ `VUMeter.json` (16 props); `dynamicOptions: audioTracks` → alt/stem tracks, resolved via `altTrackCount`/`altTrackDisplayName` (`SequencerViewModel.swift:3546-3554`) | `RegisterJsonSubclass<VUMeterPanel>` (`:159`); `SetPanelStatus` (`VUMeterPanel.h:28-29`) | — | Alt-track (stem) *production* is an audio-tools concern (theme 03); the effect-side selector is at parity. |
 | 55 | Warp | ✅ | ✅ `Warp.json` (7) | `RegisterJsonSubclass<WarpPanel>` (`:160`) — `ValidateWindow` only | ISPC + Metal (`:200`) + Vulkan | |
 | 56 | Wave | ✅ | ✅ `Wave.json` (9) | `RegisterJsonSubclass<WavePanel>` (`:161`) — `ValidateWindow` only | ISPC + Metal (`:224`) + Vulkan | |
+| 57 | SFX | ✅ `SFXEffect.cpp`; no platform gate. Pattern engine `SfxPattern.cpp`; the heads come from the models (`Model::GetSfxHeadCount` / `GetSfxHeadInfo` / `WriteSfxHead`: `DmxEmitter.cpp`, servos and cylinders in `ServoMotion.cpp`, light bar cells in `DmxLightBar.cpp`, and a skull as one head in `DmxSkull.cpp`) | ✅ `SFX.json` (37 props; `dynamicOptions: timingTracks`; the Shape curve is an ordinary value-curve slider) | `RegisterJson` (`:162`) | — | Listed last so the rows above keep their numbers (enum order puts it after Servo). Runs on fountain / flame / cold spark / CO2 / smoke / snow / bubble models and groups of them; the render engine gives it a raw-channel buffer on both platforms (`RenderEngine.cpp` `initialize`, `Model::SFX_CHANNELS_BUFFER_STYLE`), so nothing is forced at drop time and there is no desktop-only step. The grid bar (first head's level in its light colour, `SFXEffect::DrawEffectBackground`) is drawn from the shared display list on both platforms. |
 
 **Acceleration summary.** 23 effects have a GPU compute variant, and the Metal and
 Vulkan factories cover an **identical** effect set (Bars, Butterfly, Candle, Circles,
@@ -112,9 +113,9 @@ is no iPad allow-list or per-effect suppression anywhere in the palette path.
 
 | # | Feature | Desktop evidence | iPad status | iPad evidence / gap |
 |---|---|---|---|---|
-| 1 | JSON-driven panel engine | `JsonEffectPanel::BuildFromJson` (`JsonEffectPanel.cpp:99`); 55/56 effects registered through it (`EffectPanelManager.cpp:83-95,104-161`) | ✅ | Same `resources/effectmetadata/*.json` parsed into `EffectMetadata` (`src-iPad/Metadata/EffectMetadata.swift:34-132`) and laid out by `EffectMetadataPanel` (`EffectSettingsView.swift:563-646`). iPad's `layoutItems` explicitly reproduces desktop's "insert group at its first member's index" ordering (`EffectSettingsView.swift:568`). Desktop skips unchanged effect-supplied choice lists and freezes the wx control during rebuilds (`JsonEffectPanel.cpp:1975`). iPad derives picker options from an array (`EffectPropertyView.swift:377`). |
+| 1 | JSON-driven panel engine | `JsonEffectPanel::BuildFromJson` (`JsonEffectPanel.cpp:99`); 56/57 effects registered through it (`EffectPanelManager.cpp:83-95,104-162`) | ✅ | Same `resources/effectmetadata/*.json` parsed into `EffectMetadata` (`src-iPad/Metadata/EffectMetadata.swift:34-132`) and laid out by `EffectMetadataPanel` (`EffectSettingsView.swift:563-646`). iPad's `layoutItems` explicitly reproduces desktop's "insert group at its first member's index" ordering (`EffectSettingsView.swift:568`). Desktop skips unchanged effect-supplied choice lists and freezes the wx control during rebuilds (`JsonEffectPanel.cpp:1975`). iPad derives picker options from an array (`EffectPropertyView.swift:377`). |
 | 2 | Panel subclass hooks (`SetDefaultParameters` on new effect) | 7 panels override it to seed model/sequence-derived defaults: Faces (`FacesPanel.cpp:154`), State (`StatePanel.cpp:114`), DMX (`DMXPanel.cpp:171`), Servo (`ServoPanel.cpp:337`), Shader (`ShaderPanel.cpp:506`), Video (`VideoPanel.cpp:120`), Pictures (`PicturesPanel.cpp:306`). Invoked from `EffectsPanel::SetDefaultEffectValues` (`EffectsPanel.cpp:127`) | ✅ | Fixed 2026-08-06 — `-[XLSequenceDocument seedSettingsForEffect:onRow:]` supplies the list-derived defaults at creation (State: the model's first state, putting the row in state mode; Faces: phoneme source with "AI", desktop's effective default — desktop also preselects a lyric track but its radio stays on phoneme, and seeding the track here would instead flip the iPad row into timing-track mode). `seedsForNewEffect` applies it whenever the new effect wouldn't otherwise inherit settings from a same-type selection. Previously: `addEffectToRow:` takes whatever settings string the caller passes and calls `EffectLayer::AddEffect` directly (`XLSequenceDocument.mm:12102-12115`); `seedsForNewEffect` returns `settings: ""` whenever the new effect's type differs from the current selection (`SequencerViewModel.swift:7085-7096`). Static defaults still resolve at display/render time from the JSON `default`, so **only the list-derived selections are lost** — Faces' first lyric track and State's state[0]/track[0]. |
-| 3 | `custom` control-type rows | `JsonEffectPanel::CreateCustomControl` overridden by 13 panel subclasses | ✅ | All 48 custom ids across the 56 effect JSONs + 3 shared JSONs are dispatched (`EffectPropertyView.swift:164-283`); zero fall through to `customPlaceholder` (`:482`). Verified by diffing the JSON id set against the Swift `case` labels. |
+| 3 | `custom` control-type rows | `JsonEffectPanel::CreateCustomControl` overridden by 13 panel subclasses | ✅ | All 48 custom ids across the 57 effect JSONs + 3 shared JSONs are dispatched (`EffectPropertyView.swift:164-283`); zero fall through to `customPlaceholder` (`:482`). Verified by diffing the JSON id set against the Swift `case` labels. |
 | 4 | Visibility rules (`show`/`hide`) | `JsonEffectPanel.cpp:1685-1705` (parse), `:1736-1769` (evaluate) | ✅ | `isPropertyVisible` (`EffectSettingsView.swift:728-744`) with the same show/hide semantics. |
 | 5 | Enable/disable rules (grey out, stay visible) | `JsonEffectPanel.cpp` `setEnabled` path in `ApplyVisibilityRules` | ✅ | `isPropertyEnabledByRules` (`EffectSettingsView.swift:753-767`) feeds `ruleDisabled` → `effectiveDisabled` on every control branch (`EffectPropertyView.swift:79`). |
 | 6 | Compound conditions (`allOf`, `any`, `oneOf`, `notOneOf`, `greaterThan`, `startsWith`) | `JsonEffectPanel.cpp:1744-1769` | ✅ | `evaluateCondition` recurses through all six forms (`EffectSettingsView.swift:791-835`). |
@@ -228,13 +229,13 @@ theme):
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
   `resources/effectmetadata/*.json`, adding an effect setting on desktop lands on iPad
-  for free. **49 of 56 effects are ✅ on both the render and the settings-UI column, and
+  for free. **50 of 57 effects are ✅ on both the render and the settings-UI column, and
   none is ❌.** The 7 partials — Faces, Moving Head, Piano, Pictures, Shader, Shape,
   State — every one of them fails for a reason *outside* the JSON engine (default
   seeding, a compiled-out audio host, a missing assist canvas, a missing download
   browser, a weaker glyph picker, and — for the one hand-built desktop panel — bespoke
-  sub-panels with no metadata representation at all). Counted per column: 52/56 ✅ on
-  rendering, 50/56 ✅ on settings UI.
+  sub-panels with no metadata representation at all). Counted per column: 53/57 ✅ on
+  rendering, 51/57 ✅ on settings UI.
   Future desktop effect work should stay inside the JSON schema — anything that goes
   into a `CreateCustomControl` override without a matching JSON `custom` id is where
   parity actually breaks.

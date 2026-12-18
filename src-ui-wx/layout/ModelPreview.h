@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -27,10 +28,13 @@
 #include "models/ControllerObject.h"
 
 #include "layout/Mouse3DManager.h"
+#include "render/CameraNavigation.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+
+#include "utils/NodeLabelLayout.h"
 
 // This does not actually fix the pixel size on dialog problem but consolidating this value into one location makes sense
 // This is the default size pixels render in things like submodel, faces etc dialogs
@@ -63,6 +67,19 @@ class ModelPreview : public GRAPHICS_BASE_CLASS, public IModelPreview
     bool _hasClearColor = false;
     xlColor _clearColor = xlBLACK;
     xlTexture* _fontTexture = nullptr;
+    // DrawNodeNumbers result, reused while the model, view and lit set are unchanged (e.g. during a drag-select).
+    struct NodeLabelCache {
+        std::string model;
+        unsigned long changeCount = 0;
+        size_t width = 0, height = 0;
+        glm::mat4 projView{ 0.0f };
+        std::vector<bool> lit;
+        std::shared_ptr<const std::vector<xlnodelabels::NodeLabel>> labels;
+        std::shared_ptr<const std::vector<bool>> isLit;
+        std::shared_ptr<const std::vector<xlnodelabels::NodeLabel>> starts; // node = 1-based string number
+        float labelHeight = 0.0f;
+        float factor = 1.0f;
+    } _nodeLabelCache;
     // Keyed by model name, not Model*: the highlight outlives model list
     // rebuilds, and a recycled allocation would otherwise highlight the wrong
     // model.
@@ -113,6 +130,13 @@ public:
 	void SetCameraPos(int camerax, int cameray, bool latch, bool reset = false);
     void SetZoomDelta(float delta);
     float GetCameraZoomForHandles() const override;
+
+    void ZoomToBounds(const glm::vec3& bmin, const glm::vec3& bmax);
+    CameraNavigation::Style GetNavigationStyle() const;
+    static CameraNavigation::ButtonState ButtonsFromMouseEvent(const wxMouseEvent& event);
+    // panFn overrides the screen-delta-to-pan conversion; returns true if the camera changed.
+    bool ApplyNavigationStep(const CameraNavigation::Step& step, const std::function<void(float, float)>& panFn = {});
+    void EndNavigationAction(CameraNavigation::Action ended);
     int GetHandleScale() const override;
 
     void DrawGroupCentre(float x, float y);
@@ -142,6 +166,9 @@ public:
     double getBackingScaleFactor() const override;
 
     void SetModel(const Model* model, bool wiring = false, bool highlightFirst = false);
+    // Between StartDrawing and EndDrawing: node numbers over the model's dots, lit nodes always labelled,
+    // and S1, S2... under the first node of each string.
+    void DrawNodeNumbers(Model* m, const std::vector<bool>& lit);
     void SetActiveLayoutGroup(const std::string &grp = "Default") {
         currentLayoutGroup = grp;
         Refresh();
@@ -254,7 +281,12 @@ private:
     void mouseMiddleUp(wxMouseEvent& event);
     //void mouseReleased(wxMouseEvent& event);
 	void rightClick(wxMouseEvent& event);
+    void mouseRightUp(wxMouseEvent& event);
+    void ShowContextMenu();
 	void mouseLeftWindow(wxMouseEvent& event);
+    void PanByMouseDelta(float new_x, float new_y);
+    void RefreshAfterCameraChange();
+    void EndNavigation();
     void mouseCaptureLost(wxMouseCaptureLostEvent& event);
 
     void OnZoomGesture(wxZoomGestureEvent& event);
@@ -308,6 +340,8 @@ private:
     bool m_wheel_down = false;
     int m_last_mouse_x = 0;
     int m_last_mouse_y = 0;
+    CameraNavigation::NavigationTracker _navTracker;
+    bool _navRightPending = false;
     
     float last_minx = 0.0f;
     float last_miny = 0.0f;

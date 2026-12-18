@@ -170,6 +170,17 @@ void PolyLineModel::SetStringStartChannels(int NumberOfStrings, int StartChannel
     }
 }
 
+int PolyLineModel::PlacedStringLength(int x) const
+{
+    if (_strings <= 1 || !_hasIndivNodes || x < 0 || x + 1 >= (int)_indivStartNodes.size()) {
+        return -1;
+    }
+    // the first string starts at the model start channel, so it runs from node 1
+    int first = (x == 0) ? 1 : std::max(_indivStartNodes[x], 1);
+    int next = _indivStartNodes[x + 1];
+    return next > first ? next - first : -1;
+}
+
 void PolyLineModel::SetSegmentSize(int idx, int val)
 {
     _polyLineSizes[idx] = val;

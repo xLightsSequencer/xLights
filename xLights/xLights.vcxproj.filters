@@ -523,6 +523,12 @@
     <ClCompile Include="..\src-core\effects\ServoEffect.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\effects\SFXEffect.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\effects\SfxPattern.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\effects\PlasmaEffect.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
@@ -1802,6 +1808,7 @@
     <ClCompile Include="..\src-core\discovery\Discovery.cpp" />
     <ClCompile Include="..\src-core\utils\FileUtils.cpp" />
     <ClCompile Include="..\src-core\utils\NodeUtils.cpp" />
+    <ClCompile Include="..\src-core\utils\NodeLabelLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLCanvas.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.cpp" />
@@ -2107,6 +2114,9 @@
     <ClInclude Include="..\src-ui-wx\shared\utils\xlLockButton.h" />
     <ClInclude Include="..\src-ui-wx\model\ViewpointDialog.h" />
     <ClInclude Include="..\src-core\render\ViewpointMgr.h" />
+    <ClInclude Include="..\src-core\render\CameraNavigation.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\LyricUserDictDialog.h" />
     <ClInclude Include="..\src-core\render\RenderCache.h">
       <Filter>render</Filter>
@@ -2432,6 +2442,15 @@
     </ClInclude>
     <ClInclude Include="..\src-core\effects\ServoEffect.h">
       <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\effects\SFXEffect.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\effects\SfxPattern.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\SfxHead.h">
+      <Filter>Models</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\effects\PlasmaEffect.h">
       <Filter>Effects</Filter>
@@ -3737,6 +3756,7 @@
     </ClInclude>
     <ClInclude Include="..\src-core\utils\FileUtils.h" />
     <ClInclude Include="..\src-core\utils\NodeUtils.h" />
+    <ClInclude Include="..\src-core\utils\NodeLabelLayout.h" />
     <ClInclude Include="..\src-core\effects\ispc\CirclesFunctions.ispc.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\IGLCanvas.h" />
