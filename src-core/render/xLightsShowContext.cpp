@@ -326,7 +326,9 @@ bool xLightsShowContext::IsRenderDone() {
     // Outside the lock: callback() runs host code that can call back in here.
     for (RenderProgressInfo* rpi : finished) {
         rpi->CleanupJobs();
-        if (rpi->callback) rpi->callback(_renderEngine->GetAbortedRenderJobs() > 0);
+        // The batch's own flag: the engine's job count covers every batch, misses
+        // an abort that landed before this one had jobs, and any Render() resets it.
+        if (rpi->callback) rpi->callback(rpi->abortRequested.load());
         delete rpi;
         std::lock_guard<std::mutex> lock(_renderProgressDrainLock);
         --_renderProgressDraining;
@@ -396,6 +398,7 @@ bool xLightsShowContext::ReinitSeqData(unsigned int numChannels, unsigned int nu
         return false;
     }
     _seqData.init(numChannels, numFrames, frameTime);
+    OnSequenceDataReinitialized();
     return true;
 }
 

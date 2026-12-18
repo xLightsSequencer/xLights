@@ -54,6 +54,7 @@ BEGIN_EVENT_TABLE(ModelPreview, GRAPHICS_BASE_CLASS)
 	EVT_LEAVE_WINDOW(ModelPreview::mouseLeftWindow)
 	EVT_MOUSE_CAPTURE_LOST(ModelPreview::mouseCaptureLost)
 	EVT_RIGHT_DOWN(ModelPreview::rightClick)
+	EVT_RIGHT_UP(ModelPreview::mouseRightUp)
 	//EVT_KEY_DOWN(ModelPreview::keyPressed)
 	//EVT_KEY_UP(ModelPreview::keyReleased)
 	EVT_MOUSEWHEEL(ModelPreview::mouseWheelMoved)
@@ -326,8 +327,7 @@ void ModelPreview::OnZoomGesture(wxZoomGestureEvent& event) {
 
 void ModelPreview::OnMotion3DButtonEvent(wxCommandEvent &event) {
     if (event.GetString() == "BUTTON_MENU") {
-        wxMouseEvent mev;
-        rightClick(mev);
+        ShowContextMenu();
     } else if (event.GetString() == "BUTTON_V1"
                || event.GetString() == "BUTTON_V2"
                || event.GetString() == "BUTTON_V3"
@@ -405,7 +405,12 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
         m_mouse_down = false;
         SetCameraView(0, 0, true);
     }
-	if (m_mouse_down) {
+    if (auto style = GetNavigationStyle(); CameraNavigation::UsesNavigationTracker(style)) {
+        auto step = _navTracker.Motion(style, ButtonsFromMouseEvent(event), event.GetX(), event.GetY());
+        if (ApplyNavigationStep(step)) {
+            RefreshAfterCameraChange();
+        }
+    } else if (m_mouse_down) {
 		int delta_x = event.GetPosition().x - m_last_mouse_x;
 		int delta_y = event.GetPosition().y - m_last_mouse_y;
 		SetCameraView(delta_x, delta_y, false);
@@ -427,35 +432,7 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
         if (!is3d) {
             SetPan(new_x / GetZoom(), new_y / GetZoom(), 0.0f);
         } else {
-            // account for grid rotation
-            float angleX = glm::radians(GetCameraRotationX());
-            float angleY = glm::radians(GetCameraRotationY());
-            float delta_x = 0.0f;
-            float delta_y = 0.0f;
-            float delta_z = 0.0f;
-            bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
-            bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
-            bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
-            if (top_view) {
-                delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
-                delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
-            }
-            else if (bottom_view) {
-                delta_x = -new_x * std::sin(angleY) - new_y * std::cos(angleY);
-                delta_z = new_y * std::sin(angleY) - new_x * std::cos(angleY);
-            }
-            else {
-                delta_x = new_x * std::cos(angleY);
-                delta_y = new_y;
-                delta_z = new_x * std::sin(angleY);
-                if (!upside_down_view && is3d) {
-                    delta_y *= -1.0f;
-                }
-            }
-            delta_x *= GetZoom() * 2.0f;
-            delta_y *= GetZoom() * 2.0f;
-            delta_z *= GetZoom() * 2.0f;
-            SetPan(delta_x, delta_y, delta_z);
+            PanByMouseDelta(new_x, new_y);
         }
         m_last_mouse_x = event.GetX();
         m_last_mouse_y = event.GetY();
@@ -497,6 +474,149 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
     event.Skip(); // continue the event
 }
 
+void ModelPreview::PanByMouseDelta(float new_x, float new_y)
+{
+    // account for grid rotation
+    float angleX = glm::radians(GetCameraRotationX());
+    float angleY = glm::radians(GetCameraRotationY());
+    float delta_x = 0.0f;
+    float delta_y = 0.0f;
+    float delta_z = 0.0f;
+    bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
+    bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
+    bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
+    if (top_view) {
+        delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
+        delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
+    }
+    else if (bottom_view) {
+        delta_x = -new_x * std::sin(angleY) - new_y * std::cos(angleY);
+        delta_z = new_y * std::sin(angleY) - new_x * std::cos(angleY);
+    }
+    else {
+        delta_x = new_x * std::cos(angleY);
+        delta_y = new_y;
+        delta_z = new_x * std::sin(angleY);
+        if (!upside_down_view && is3d) {
+            delta_y *= -1.0f;
+        }
+    }
+    delta_x *= GetZoom() * 2.0f;
+    delta_y *= GetZoom() * 2.0f;
+    delta_z *= GetZoom() * 2.0f;
+    SetPan(delta_x, delta_y, delta_z);
+}
+
+void ModelPreview::RefreshAfterCameraChange()
+{
+    if (xlights != nullptr) {
+        if (xlights->GetPlayStatus() == PLAY_TYPE_STOPPED || xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED || currentModel != "&---none---&") {
+            Refresh();
+            Update();
+            if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
+                Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+            }
+        }
+    }
+}
+
+CameraNavigation::Style ModelPreview::GetNavigationStyle() const
+{
+    if (!is3d || xlights == nullptr) {
+        return CameraNavigation::Style::XLIGHTS;
+    }
+    return CameraNavigation::StyleFromInt(xlights->Get3DNavigationStyle());
+}
+
+CameraNavigation::ButtonState ModelPreview::ButtonsFromMouseEvent(const wxMouseEvent& event)
+{
+    CameraNavigation::ButtonState b;
+    b.left = event.LeftIsDown();
+    b.middle = event.MiddleIsDown();
+    b.right = event.RightIsDown();
+    b.shift = event.ShiftDown();
+    b.control = event.ControlDown();
+    b.alt = event.AltDown();
+    return b;
+}
+
+void ModelPreview::EndNavigationAction(CameraNavigation::Action ended)
+{
+    if (ended == CameraNavigation::Action::ORBIT) {
+        SetCameraView(0, 0, true);
+    }
+}
+
+bool ModelPreview::ApplyNavigationStep(const CameraNavigation::Step& step, const std::function<void(float, float)>& panFn)
+{
+    using CameraNavigation::Action;
+    bool changed = false;
+    if (step.ended != Action::NONE) {
+        EndNavigationAction(step.ended);
+        changed = true;
+    }
+    if (step.started) {
+        if (step.action == Action::ORBIT) {
+            SetCameraView(0, 0, false, true);
+        }
+        return changed;
+    }
+    switch (step.action) {
+    case Action::ORBIT:
+        SetCameraView(step.totalDx, step.totalDy, false);
+        return true;
+    case Action::PAN:
+        if (step.stepDx == 0 && step.stepDy == 0) {
+            return changed;
+        }
+        if (panFn) {
+            panFn((float)step.stepDx, (float)step.stepDy);
+        } else {
+            PanByMouseDelta((float)step.stepDx, (float)step.stepDy);
+        }
+        return true;
+    case Action::ZOOM:
+        if (step.stepDy == 0) {
+            return changed;
+        }
+        SetZoomDelta(CameraNavigation::DragZoomDelta(step.stepDy));
+        return true;
+    case Action::NONE:
+    default:
+        break;
+    }
+    return changed;
+}
+
+void ModelPreview::EndNavigation()
+{
+    EndNavigationAction(_navTracker.Stop());
+}
+
+void ModelPreview::ZoomToBounds(const glm::vec3& bmin, const glm::vec3& bmax)
+{
+    if (is3d) {
+        float aspect = mWindowHeight > 0 ? (float)mWindowWidth / (float)mWindowHeight : 1.0f;
+        glm::vec3 pos(camera3d->GetPosX(), camera3d->GetPosY(), camera3d->GetPosZ());
+        auto f = CameraNavigation::FrameBounds3D(bmin, bmax, pos, camera3d->GetDistance(), aspect);
+        camera3d->SetPanX(f.pan.x);
+        camera3d->SetPanY(f.pan.y);
+        camera3d->SetPanZ(f.pan.z);
+        camera3d->SetZoom(f.zoom);
+        SetCameraView(0, 0, false, true);
+    } else {
+        auto f = CameraNavigation::FrameBounds2D(bmin.x, bmin.y, bmax.x, bmax.y,
+                                                 (float)mWindowWidth, (float)mWindowHeight,
+                                                 (float)virtualWidth, (float)virtualHeight, _center2D0);
+        camera2d->SetZoom(f.zoom);
+        camera2d->SetZoomCorrX(f.zoomCorrX);
+        camera2d->SetZoomCorrY(f.zoomCorrY);
+        camera2d->SetPanX(f.panX);
+        camera2d->SetPanY(f.panY);
+    }
+    mWindowResized = true;
+}
+
 void ModelPreview::mouseLeftDown(wxMouseEvent& event) {
     SetFocus();
     if (HitTestPencilIcon(event.GetX(), event.GetY())) {
@@ -531,6 +651,7 @@ void ModelPreview::mouseLeftDClick(wxMouseEvent& event)
 void ModelPreview::mouseLeftUp(wxMouseEvent& event) {
 	m_mouse_down = false;
 	SetCameraView(0, 0, true);
+    EndNavigation();
 
 	event.ResumePropagation(1);
 	event.Skip(); // continue the event
@@ -539,6 +660,8 @@ void ModelPreview::mouseLeftUp(wxMouseEvent& event) {
 void ModelPreview::mouseLeftWindow(wxMouseEvent& event) {
     m_mouse_down = false;
     m_wheel_down = false;
+    EndNavigation();
+    _navRightPending = false;
     event.ResumePropagation(1);
     event.Skip(); // continue the event
 }
@@ -546,6 +669,8 @@ void ModelPreview::mouseLeftWindow(wxMouseEvent& event) {
 void ModelPreview::mouseCaptureLost(wxMouseCaptureLostEvent& event) {
     m_mouse_down = false;
     m_wheel_down = false;
+    EndNavigation();
+    _navRightPending = false;
 }
 
 ModelGroup* ModelPreview::GetSelectedModelGroup()
@@ -759,6 +884,17 @@ void ModelPreview::mouseMiddleDown(wxMouseEvent& event) {
 
 void ModelPreview::mouseMiddleUp(wxMouseEvent& event) {
     m_wheel_down = false;
+    EndNavigation();
+}
+
+void ModelPreview::mouseRightUp(wxMouseEvent& event) {
+    EndNavigation();
+    if (_navRightPending) {
+        _navRightPending = false;
+        if (_navTracker.RightUpIsClick(event.GetX(), event.GetY())) {
+            ShowContextMenu();
+        }
+    }
 }
 
 void ModelPreview::Paint(wxPaintEvent& event)
@@ -1332,6 +1468,19 @@ void ModelPreview::Render(uint32_t frameTime, const unsigned char *data, bool sw
 }
 
 void ModelPreview::rightClick(wxMouseEvent& event) {
+    if (!CameraNavigation::ContextMenuOnRightDown(GetNavigationStyle())) {
+        // the right button also drags in this style, so the menu waits for the release
+        SetFocus();
+        auto buttons = ButtonsFromMouseEvent(event);
+        buttons.right = true;
+        _navTracker.RightDown(buttons, event.GetX(), event.GetY());
+        _navRightPending = true;
+        return;
+    }
+    ShowContextMenu();
+}
+
+void ModelPreview::ShowContextMenu() {
     if (xlights != nullptr) {
         if (currentLayoutGroup != "") {
             wxMenu mnu;

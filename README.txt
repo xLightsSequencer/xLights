@@ -12,6 +12,29 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
+    -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
+                                 mouse controls in the 3D layout and 3D previews
+    -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
+    -enh (ryanbuzzanca)          Shows on a network drive open much faster when the layout
+                                 names pictures or other files that can't be found
+    -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models
+                                 in black when a model group contains their submodels
+    -bug (ryanbuzzanca)          iPad - Opening, creating or closing a sequence, or changing the show
+                                 folder, shows that it is loading instead of leaving the old screen up
+    -bug (dkulp)                 iPad - A sequence opened from Files or AirDrop while another is loading opens
+                                 when that finishes instead of being dropped
+    -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence
+                                 to storage as zeros before it starts rendering
+    -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
+                                 could not be created, and SD root paths no longer show a doubled \
+    -bug (ryanbuzzanca)          iPad - Saving while a render is running no longer writes an unfinished
+                                 .fseq; it is written when the render finishes
+    -bug (ryanbuzzanca)          iPad - The house and model previews update while a render is running and
+                                 when it finishes, without moving the playhead
+    -bug (dkulp)                 iPad - Saving after changing a sequence's length or frame rate no longer
+                                 writes a mostly dark .fseq; it asks for Render All instead
+    -bug (dkulp)                 iPad - The render-complete bell no longer sounds when low memory stops
+                                 a render early
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick that converts compressed FSEQ files is
                                  sent V2 Sparse/zstd, unzipped
     -bug (dkulp)                 ESPixelStick upload: no zip for a controller that reports "zip": false,

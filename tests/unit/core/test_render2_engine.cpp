@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -25,6 +26,7 @@
 #include "render/RenderBuffer.h"
 #include "render/RenderEngine.h"
 #include "render/RenderProgressInfo.h"
+#include "render/SequenceData.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceMutationGuard.h"
 #include "utils/UtilClasses.h"
@@ -165,6 +167,64 @@ TEST_CASE("Full re-render with clear drops output from an effect that was shorte
         CHECK(show.result.rgb(f, 2) == kGreen);
     }
 }
+
+#ifdef USE_MMAP_BLOCKS
+TEST_CASE("Only a full unrestricted clear swaps file-backed data for empty storage", "[render2][engine]") {
+    struct Restore {
+        ~Restore() { SequenceData::SetFileBackedForTesting(false); }
+    } restore;
+    SequenceData::SetFileBackedForTesting(true);
+    // A on channels 1-6, B on 10-15: 7-9 belong to no model, so only the clear
+    // can change them.
+    ShowSpec spec;
+    spec.models = SingleLine("A", 1, 2) + SingleLine("B", 10, 2);
+    spec.modelElements = { "A", "B" };
+    spec.effects.push_back(Eff("A", 0, "On", 0, 1000, Pal("#FF0000")));
+    spec.effects.push_back(Eff("B", 0, "On", 0, 1000, Pal("#00FF00")));
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    REQUIRE(sd.NumFrames() == 20);
+    FillAll(sd, 0x11);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    const auto swaps = SequenceData::fileBackedSwaps.load();
+    const Rgb kOld{ 0x11, 0x11, 0x11 };
+
+    SECTION("whole sequence") {
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, 19, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps + 1);
+        show.Capture();
+        for (unsigned f = 0; f < 20; ++f) {
+            INFO("frame " << f);
+            CHECK(show.result.rgb(f, 0) == kRed);
+            CHECK(show.result.rgb(f, 2) == kBlack);
+            CHECK(show.result.rgb(f, 3) == kGreen);
+        }
+    }
+    SECTION("frame range") {
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, 18, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps);
+        show.Capture();
+        CHECK(show.result.rgb(18, 2) == kBlack);
+        CHECK(show.result.rgb(19, 0) == kOld);
+        CHECK(show.result.rgb(19, 2) == kOld);
+    }
+    SECTION("restricted to a model") {
+        std::list<Model*> restrict{ show.ctx->AllModels["B"] };
+        REQUIRE(restrict.front() != nullptr);
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 19, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps);
+        show.Capture();
+        CHECK(show.result.rgb(4, 0) == kOld);
+        CHECK(show.result.rgb(4, 2) == kOld);
+        CHECK(show.result.rgb(4, 3) == kGreen);
+    }
+}
+#endif
 
 TEST_CASE("Partial render clamps an out of range frame range", "[render2][engine]") {
     Show show(TwoModels());
@@ -467,6 +527,71 @@ TEST_CASE("Aborting a long render stops it and leaves the engine usable", "[rend
         if (c.r || c.g || c.b) lit = true;
     }
     CHECK(lit);
+}
+
+TEST_CASE("A finished batch reports its own abort, not the engine's count", "[render2][engine]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 64, 64);
+    s.durationMs = 100;
+    s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    s.durationMs = 30000;
+    s.effects.clear();
+    s.effects.push_back(Eff("M", 0, "Plasma", 0, 30000, Pal("#FF0000", "#00FF00"), "B_SLIDER_Blur=8"));
+    REQUIRE(show.ctx->OpenSequence(show.dir.Write("long.xsq", BuildXsq(s))));
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->BuildRenderTree(show.ctx->_sequenceElements, show.ctx->modelsChangeCount);
+    std::atomic<int> calls{ 0 };
+    std::atomic<bool> aborted{ false };
+    const bool abort = GENERATE(true, false);
+    const int lastFrame = abort ? (int)show.ctx->_seqData.NumFrames() - 1 : 1;
+    eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0,
+                lastFrame, nullptr, true, [&](bool a) { aborted = a; ++calls; });
+    if (abort) {
+        eng->SignalAbort();
+    }
+    // Let the batch complete without draining it, as happens while the host is busy.
+    bool completed = false;
+    for (int i = 0; i < 6000 && !completed; ++i) {
+        show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { completed = rpi->completed.load(); });
+        if (!completed) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(completed);
+    // What the next Render() does before this batch is drained.
+    eng->ResetAbortedRenderJobs();
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(calls == 1);
+    CHECK(aborted == abort);
+}
+
+namespace {
+struct ReinitCountingContext : HeadlessRenderContext {
+    int reinits = 0;
+    void OnSequenceDataReinitialized() override { ++reinits; }
+};
+}
+
+TEST_CASE("Reallocating the sequence data tells the host its frames are blank", "[render2][engine]") {
+    ShowSpec s;
+    s.durationMs = 1000;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    ReinitCountingContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.xsqPath));
+    const int afterOpen = ctx.reinits;
+    CHECK(afterOpen >= 1);
+    // Same shape: the frames are kept, so nothing is reported.
+    ctx.EnsureSequenceDataSized();
+    CHECK(ctx.reinits == afterOpen);
+    // A longer sequence reallocates and blanks every frame.
+    ctx._sequenceFile->SetSequenceDurationMS(2000);
+    ctx.OnSequenceSettingsChanged(true, false);
+    CHECK(ctx._seqData.NumFrames() == 40);
+    CHECK(ctx.reinits == afterOpen + 1);
 }
 
 TEST_CASE("Show context resolves show and media relative paths", "[render2][engine]") {

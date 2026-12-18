@@ -717,8 +717,10 @@ endif()
 
 # Python scripting. PythonRunner/ScriptsDialog switch on when Python.h is on
 # the include path, so this only has to supply the headers and the library.
-option(XLIGHTS_PYTHON "Embed Python for Tools > Run Script (*.py)" OFF)
-if(XLIGHTS_PYTHON)
+# Windows builds against the Python that fetch_dependencies.ps1 stages (set up
+# with the post-build copies below); other platforms use the system's.
+option(XLIGHTS_PYTHON "Embed Python for Tools > Run Script (*.py)" ON)
+if(XLIGHTS_PYTHON AND NOT WIN32)
     find_package(Python3 REQUIRED COMPONENTS Development.Embed)
     target_link_libraries(xLights PRIVATE Python3::Python)
     message(STATUS "Python scripting: enabled (Python ${Python3_VERSION})")
@@ -937,6 +939,25 @@ if(XLIGHTS_USE_OPENVINO OR XLIGHTS_USE_OPENVINO_GENAI)
     endif()
 endif()
 
+
+if(WIN32 AND XLIGHTS_PYTHON)
+    set(XL_PYTHON_DIR ${XL_BUNDLE}/python)
+    if(NOT EXISTS ${XL_PYTHON_DIR}/include/Python.h OR NOT EXISTS ${CMAKE_SOURCE_DIR}/bin64/python)
+        message(FATAL_ERROR "Python scripting: ${XL_PYTHON_DIR} or bin64/python is missing. "
+                            "Run ci_scripts/fetch_dependencies.ps1, or configure with -DXLIGHTS_PYTHON=OFF.")
+    endif()
+    file(READ ${CMAKE_SOURCE_DIR}/ci_scripts/python_version.txt XL_PYTHON_VERSION)
+    string(STRIP "${XL_PYTHON_VERSION}" XL_PYTHON_VERSION)
+    # pyconfig.h names the import library with #pragma comment(lib), so only
+    # the directory is needed.
+    target_include_directories(xLights PRIVATE ${XL_PYTHON_DIR}/include)
+    target_link_directories(xLights PRIVATE ${XL_PYTHON_DIR}/libs)
+    add_custom_command(TARGET xLights POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/bin64/python"
+            "$<TARGET_FILE_DIR:xLights>/python")
+    message(STATUS "Python scripting: enabled (bundled Python ${XL_PYTHON_VERSION})")
+endif()
 
 # ─── Windows post-build: copy DLLs and resources to output dir ──────────────
 # Mirrors the PostBuildEvent in xLights/xLights.vcxproj.

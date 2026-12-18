@@ -77,6 +77,7 @@
 #include "shared/utils/ExternalHooksUI.h"
 #include "diagnostics/FindDataPanel.h"
 #include "render/SequenceBulkEdits.h"
+#include "render/CameraNavigation.h"
 #include "render/CommandExecutor.h"
 #include "render/SequenceEditCapture.h"
 #include "render/GPURenderUtils.h"
@@ -1739,6 +1740,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("xLightsZoomMethodToCursor", &_zoomMethodToCursor, true);
     spdlog::debug("Zoom Method To Cursor: {}.", toStr(_zoomMethodToCursor));
 
+    config->Read("xLights3DNavigationStyle", &_navigation3DStyle, 0);
+    Set3DNavigationStyle(_navigation3DStyle);
+    spdlog::debug("3D Navigation Style: {}.", _navigation3DStyle);
+
     config->Read("xLightsHidePresetPreview", &_hidePresetPreview, false);
     spdlog::debug("Hide Preset Preview: {}.", toStr(_hidePresetPreview));
 
@@ -2482,6 +2487,7 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsShowBaseFolder", _showBaseShowFolder);
     config->Write("xLightsAutoShowHousePreview", _autoShowHousePreview);
     config->Write("xLightsZoomMethodToCursor", _zoomMethodToCursor);
+    config->Write("xLights3DNavigationStyle", _navigation3DStyle);
     config->Write("xLightsHidePresetPreview", _hidePresetPreview);
     config->Write("xLightsSmallWaveform", _smallWaveform);
     config->Write("xLightsRenderBell", _renderBellEnabled);
@@ -7847,6 +7853,11 @@ void xLightsFrame::SetHousePreviewKeepOnTop(bool b)
 void xLightsFrame::SetZoomMethodToCursor(bool b)
 {
     _zoomMethodToCursor = b;
+}
+
+void xLightsFrame::Set3DNavigationStyle(int style)
+{
+    _navigation3DStyle = static_cast<int>(CameraNavigation::StyleFromInt(style));
 }
 
 void xLightsFrame::SetHidePresetPreview(bool b)

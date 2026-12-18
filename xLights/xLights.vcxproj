@@ -124,36 +124,36 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)\..\src-core;$(SolutionDir)\..\src-ui-wx;$(SolutionDir)\..\src-core\render;$(SolutionDir)\..\src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include;..\include\onnxruntime</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)\..\src-core;$(SolutionDir)\..\src-ui-wx;$(SolutionDir)\..\src-core\render;$(SolutionDir)\..\src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include;..\include\onnxruntime</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;..\dependencies-bundle\python\libs</LibraryPath>
     <EnableClangTidyCodeAnalysis>true</EnableClangTidyCodeAnalysis>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64EC'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;..\dependencies-bundle\python\libs</LibraryPath>
     <EnableClangTidyCodeAnalysis>true</EnableClangTidyCodeAnalysis>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;..\dependencies-bundle\python\libs</LibraryPath>
     <EnableClangTidyCodeAnalysis>true</EnableClangTidyCodeAnalysis>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)\..\src-core;$(SolutionDir)\..\src-ui-wx;$(SolutionDir)\..\src-core\render;$(SolutionDir)\..\src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include;..\include\onnxruntime</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)\..\src-core;$(SolutionDir)\..\src-ui-wx;$(SolutionDir)\..\src-core\render;$(SolutionDir)\..\src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include;..\include\onnxruntime</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;..\dependencies-bundle\python\libs</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64EC'">
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;..\dependencies-bundle\python\libs</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM'">
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;..\dependencies-bundle\python\libs</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Label="Vcpkg">
     <VcpkgEnabled>false</VcpkgEnabled>
@@ -184,6 +184,7 @@
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
 xcopy /Y /S /I "$(SolutionDir)..\resources\effectmetadata\*" "$(TargetDir)effectmetadata\"
@@ -230,6 +231,7 @@ xcopy /Y /I "$(ProjectDir)..\resources\html\*.*" "$(TargetDir)html\"
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 copy "$(SolutionDir)..\bin\xlights.windows.properties" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
@@ -265,6 +267,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 copy "$(SolutionDir)..\bin\xlights.windows.properties" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
@@ -311,6 +314,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
 xcopy /Y /S /I "$(SolutionDir)..\resources\effectmetadata\*" "$(TargetDir)effectmetadata\"
@@ -357,6 +361,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 copy "$(SolutionDir)..\bin\xlights.windows.properties" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
@@ -402,6 +407,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 copy "$(SolutionDir)..\bin\xlights.windows.properties" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
@@ -1826,6 +1832,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\diagnostics\RenderProgressDialog.h" />
     <ClInclude Include="..\src-core\render\RenderUtils.h" />
     <ClInclude Include="..\src-core\render\ViewpointMgr.h" />
+    <ClInclude Include="..\src-core\render\CameraNavigation.h" />
     <ClInclude Include="..\src-ui-wx\media\ResizeImageDialog.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\RestoreBackupDialog.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\SaveChangesDialog.h" />

@@ -39,41 +39,42 @@ struct XLSequencerCommands: Commands {
                 viewModel.closeRequestToken &+= 1
             }
             .keyboardShortcut("w", modifiers: [.command])
-            .disabled(!viewModel.isSequenceLoaded)
+            .disabled(!viewModel.isSequenceLoaded || viewModel.isBusyLoading)
 
             Divider()
 
             Button("Save") { _ = viewModel.saveSequence() }
                 .keyboardShortcut("s", modifiers: [.command])
-                .disabled(!viewModel.isDirty || viewModel.isReadOnly)
+                .disabled(!viewModel.isDirty || viewModel.isReadOnly || viewModel.isBusyLoading)
 
             Button("Save As…") {
                 viewModel.saveAsRequestToken &+= 1
             }
             .keyboardShortcut("s", modifiers: [.command, .shift])
-            .disabled(!viewModel.isSequenceLoaded)
+            .disabled(!viewModel.isSequenceLoaded || viewModel.isBusyLoading)
 
             Button("Revert to Last Saved…") {
                 viewModel.revertRequestToken &+= 1
             }
-            .disabled(!viewModel.isDirty || !viewModel.isSequenceLoaded)
+            .disabled(!viewModel.isDirty || !viewModel.isSequenceLoaded || viewModel.isBusyLoading)
 
             Button("Back Up Show Folder…") {
                 viewModel.showingShowFolderBackupConfirm = true
             }
-            .disabled(!viewModel.isShowFolderLoaded || viewModel.showFolderBackupInProgress)
+            .disabled(!viewModel.isShowFolderLoaded || viewModel.showFolderBackupInProgress
+                       || viewModel.isBusyLoading)
 
             Button("Restore Backup…") {
                 viewModel.showingRestoreBackup = true
             }
-            .disabled(!viewModel.isShowFolderLoaded)
+            .disabled(!viewModel.isShowFolderLoaded || viewModel.isBusyLoading)
 
             Divider()
 
             Button("Sequence Settings…") {
                 viewModel.showingSequenceSettings = true
             }
-            .disabled(!viewModel.isSequenceLoaded)
+            .disabled(!viewModel.isSequenceLoaded || viewModel.isBusyLoading)
         }
 
         // Edit menu — Undo / Redo replace the system defaults;
@@ -605,7 +606,7 @@ struct XLSequencerCommands: Commands {
             // the sequence. ⌘R matches the desktop shortcut.
             // Remains enabled during a render; the view model
             // aborts-then-restarts safely.
-            Button("Render All") { viewModel.startBackgroundRender() }
+            Button("Render All") { viewModel.requestRenderAll() }
                 .keyboardShortcut("r", modifiers: [.command])
                 .disabled(!viewModel.isSequenceLoaded)
 

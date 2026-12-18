@@ -7,6 +7,7 @@
 
 #include <wx/dir.h>
 #include <wx/progdlg.h>
+#include <wx/log.h>
 #include <wx/volume.h>
 #include <wx/wfstream.h>
 #include <wx/artprov.h>
@@ -47,6 +48,14 @@ static const std::string SLAVE2_COL = "ID_SLAVE2_";
 static const std::string DISK_COL = "ID_DISK_";
 static const std::string MEDIA_COL = "ID_MEDIA_";
 static const std::string SEL_DISK = "Select Folder";
+
+// A drive root such as D:\ already ends in a separator
+static wxString DriveFile(wxString const& drive, wxString const& name) {
+    if (!drive.empty() && wxFileName::IsPathSeparator(drive.Last())) {
+        return drive + name;
+    }
+    return drive + wxFileName::GetPathSeparator() + name;
+}
 
 enum class ScheduleColumn : int { PlayList = 0,
                                   StartHour,
@@ -1409,7 +1418,7 @@ void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
                 prgs.Update(++count, "Generating HSEQ File " + shortHseqName);
 
                 if (std::find(filesDone.begin(), filesDone.end(), play.FSEQ) == filesDone.end()) {
-                    worked &= Create_HinksPix_HSEQ_File(play.FSEQ, drive + wxFileName::GetPathSeparator() + shortHseqName, hix, slave1, slave2, errorMsg);
+                    worked &= Create_HinksPix_HSEQ_File(play.FSEQ, DriveFile(drive, shortHseqName).ToStdString(), hix, slave1, slave2, errorMsg);
                     filesDone.push_back(play.FSEQ);
                 }
                 if (worked && !play.Audio.empty() && uploadMedia) {
@@ -1420,7 +1429,7 @@ void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
                         worked &= audioLoader.loadAudioData();
 
                         if (worked) {
-                            worked &= Make_AU_From_ProcessedAudio(audioLoader.processedAudio(), drive + wxFileName::GetPathSeparator() + auName, errorMsg);
+                            worked &= Make_AU_From_ProcessedAudio(audioLoader.processedAudio(), DriveFile(drive, auName).ToStdString(), errorMsg);
                             filesDone.push_back(auName);
                         } else {
                             AudioLoader::State loaderState = audioLoader.state();
@@ -1810,7 +1819,7 @@ void HinksPixExportDialog::moveSequenceItem(int to, int from, bool select) {
 void HinksPixExportDialog::createModeFile(wxString const& drive, int mode) const {
     //0=Master, 1=Slave
     wxFile f;
-    wxString const filename = drive + wxFileName::GetPathSeparator() + "SD_StandAlone.sys";
+    wxString const filename = DriveFile(drive, "SD_StandAlone.sys");
 
     if (mode == 2) //2=Skip, delete file that sets mode
     {
@@ -2006,9 +2015,15 @@ bool HinksPixExportDialog::Make_AU_From_ProcessedAudio(const std::vector<int16_t
     write4ByteUInt(&header[20], 2);     //channels?
 
     wxFile fo;
-    fo.Open(AU_File, wxFile::write);
+    unsigned long sysErr = 0;
+    {
+        wxLogNull noLog; // keep wx logging from resetting the error code
+        if (!fo.Open(AU_File, wxFile::write)) {
+            sysErr = wxSysErrorCode();
+        }
+    }
     if (!fo.IsOpened()) {
-        errorMsg = fmt::format("Error Creating the AU Audio file {}", AU_File);
+        errorMsg = fmt::format("Error Creating the AU Audio file {}\n{} ({})", AU_File, wxSysErrorMsgStr(sysErr).ToStdString(), sysErr);
         spdlog::error(errorMsg);
         return false;
     }
@@ -2147,7 +2162,7 @@ wxPanel* HinksPixExportDialog::AddInstanceHeader(wxString const& h) {
 bool HinksPixExportDialog::createTestFile(wxString const& drive) const {
 #ifdef __WXOSX__
     wxFile f;
-    wxString const filename = drive + wxFileName::GetPathSeparator() + "test.seh";
+    wxString const filename = DriveFile(drive, "test.seh");
 
     f.Open(filename, wxFile::write);
 

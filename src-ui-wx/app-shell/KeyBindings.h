@@ -157,6 +157,7 @@ public:
     void DeleteKey(int id);
 
     std::shared_ptr<const KeyBinding> Find(const wxKeyEvent& event, KBSCOPE scope) const noexcept;
+    bool IsKeyInUse(const KeyBinding& kb) const noexcept;
 
     std::string Dump() const noexcept;
 

@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -27,6 +28,7 @@
 #include "models/ControllerObject.h"
 
 #include "layout/Mouse3DManager.h"
+#include "render/CameraNavigation.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/glm.hpp>
@@ -113,6 +115,13 @@ public:
 	void SetCameraPos(int camerax, int cameray, bool latch, bool reset = false);
     void SetZoomDelta(float delta);
     float GetCameraZoomForHandles() const override;
+
+    void ZoomToBounds(const glm::vec3& bmin, const glm::vec3& bmax);
+    CameraNavigation::Style GetNavigationStyle() const;
+    static CameraNavigation::ButtonState ButtonsFromMouseEvent(const wxMouseEvent& event);
+    // panFn overrides the screen-delta-to-pan conversion; returns true if the camera changed.
+    bool ApplyNavigationStep(const CameraNavigation::Step& step, const std::function<void(float, float)>& panFn = {});
+    void EndNavigationAction(CameraNavigation::Action ended);
     int GetHandleScale() const override;
 
     void DrawGroupCentre(float x, float y);
@@ -254,7 +263,12 @@ private:
     void mouseMiddleUp(wxMouseEvent& event);
     //void mouseReleased(wxMouseEvent& event);
 	void rightClick(wxMouseEvent& event);
+    void mouseRightUp(wxMouseEvent& event);
+    void ShowContextMenu();
 	void mouseLeftWindow(wxMouseEvent& event);
+    void PanByMouseDelta(float new_x, float new_y);
+    void RefreshAfterCameraChange();
+    void EndNavigation();
     void mouseCaptureLost(wxMouseCaptureLostEvent& event);
 
     void OnZoomGesture(wxZoomGestureEvent& event);
@@ -308,6 +322,8 @@ private:
     bool m_wheel_down = false;
     int m_last_mouse_x = 0;
     int m_last_mouse_y = 0;
+    CameraNavigation::NavigationTracker _navTracker;
+    bool _navRightPending = false;
     
     float last_minx = 0.0f;
     float last_miny = 0.0f;
