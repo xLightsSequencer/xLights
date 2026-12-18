@@ -75,6 +75,9 @@ public:
     // this is how the abort gets to it. The setup checks it and completes the
     // batch instead of building jobs - otherwise AbortRender would sit waiting
     // for a render it had already asked to cancel to be built and run in full.
+    // Also set when RenderEffectForModel folds a ranged batch into a new render
+    // that redoes its frames, so for such a batch "aborted" does not mean the
+    // frames were lost.
     std::atomic<bool> abortRequested{ false };
 
     // Stall watchdog state (see RenderEngine::CheckForStalledRender).

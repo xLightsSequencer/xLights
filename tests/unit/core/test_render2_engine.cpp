@@ -566,6 +566,34 @@ TEST_CASE("A finished batch reports its own abort, not the engine's count", "[re
     CHECK(aborted == abort);
 }
 
+namespace {
+struct ReinitCountingContext : HeadlessRenderContext {
+    int reinits = 0;
+    void OnSequenceDataReinitialized() override { ++reinits; }
+};
+}
+
+TEST_CASE("Reallocating the sequence data tells the host its frames are blank", "[render2][engine]") {
+    ShowSpec s;
+    s.durationMs = 1000;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    ReinitCountingContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.xsqPath));
+    const int afterOpen = ctx.reinits;
+    CHECK(afterOpen >= 1);
+    // Same shape: the frames are kept, so nothing is reported.
+    ctx.EnsureSequenceDataSized();
+    CHECK(ctx.reinits == afterOpen);
+    // A longer sequence reallocates and blanks every frame.
+    ctx._sequenceFile->SetSequenceDurationMS(2000);
+    ctx.OnSequenceSettingsChanged(true, false);
+    CHECK(ctx._seqData.NumFrames() == 40);
+    CHECK(ctx.reinits == afterOpen + 1);
+}
+
 TEST_CASE("Show context resolves show and media relative paths", "[render2][engine]") {
     Show show(TwoModels());
     REQUIRE(show.result.loaded);
