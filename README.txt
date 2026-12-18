@@ -30,6 +30,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  when it finishes, without moving the playhead
     -bug (dkulp)                 iPad - Saving after changing a sequence's length or frame rate no longer
                                  writes a mostly dark .fseq; it asks for Render All instead
+    -bug (dkulp)                 iPad - The render-complete bell no longer sounds when low memory stops
+                                 a render early
     -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while a
                                  sequence is rendering
 
