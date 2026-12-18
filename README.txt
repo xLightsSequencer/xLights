@@ -28,6 +28,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  .fseq; it is written when the render finishes
     -bug (ryanbuzzanca)          iPad - The house and model previews update while a render is running and
                                  when it finishes, without moving the playhead
+    -bug (dkulp)                 iPad - Saving after changing a sequence's length or frame rate no longer
+                                 writes a mostly dark .fseq; it asks for Render All instead
     -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
                                  a timing track has been added or edited
 

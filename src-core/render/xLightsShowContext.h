@@ -313,6 +313,11 @@ public:
     // the abort times out it leaves _seqData untouched and returns false.
     bool ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime);
 
+    // Called once ReinitSeqData has reallocated _seqData: every frame is blank
+    // until the next full render. A host tracking whether its frames are complete
+    // (to keep a partly blank .fseq off disk) resets that here.
+    virtual void OnSequenceDataReinitialized() {}
+
     // The only safe way to read the render progress list from a thread that is
     // not the one driving the render. IsRenderDone() erases completed entries
     // and deletes them (and their RenderJobs) under _renderProgressDrainLock

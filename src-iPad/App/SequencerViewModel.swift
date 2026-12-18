@@ -1711,7 +1711,7 @@ class SequencerViewModel {
         stopAutosaveTimer()
         cancelBackgroundRender()
         isSequenceLoaded = false
-        dropPendingFseq()
+        dropPendingFseq(Self.fseqClosedMessage)
         setRows([])
 
         // Heavy: full .xsq XML parse + audio decode in the bridge.
@@ -2142,20 +2142,21 @@ class SequencerViewModel {
                     warningBannerMessage = Self.fseqPendingMessage
                     if !isRendering { trackRenderCompletion() }
                 } else if document.wasRenderAborted() {
-                    // The most recent render was aborted before
-                    // completion (almost always memory pressure —
-                    // see iPadRenderContext::HandleMemoryWarning).
-                    // SequenceData is partly stale, so a fseq written
-                    // from it would play back wrong. Skip the fseq
-                    // write; surface a banner so the user knows to
-                    // re-render and re-save once memory recovers.
-                    print("saveSequence: skipping fseq write — render was aborted before completing")
+                    // No full render has finished since the sequence was
+                    // opened, its frames were reallocated, or the last
+                    // Render All started: it was cancelled (memory
+                    // pressure, another render, going to the background)
+                    // or never ran. SequenceData is partly blank, so a
+                    // fseq written from it would play back wrong. Skip the
+                    // fseq write; the banner says to Render All and save.
+                    print("saveSequence: skipping fseq write — the full render did not finish")
                     warningBannerMessage = Self.fseqAbortedMessage
                 } else {
                     _ = XLSequenceDocument.obtainAccess(toPath: fseqPath,
                                                         enforceWritable: true)
                     if !document.writeFseq(toPath: fseqPath) {
                         print("saveSequence: fseq write to \(fseqPath) failed; .xsq save still succeeded.")
+                        warningBannerMessage = Self.fseqWriteFailedMessage
                     } else {
                         // Success path — clear any stale banner from
                         // a prior aborted save.
@@ -3851,14 +3852,18 @@ class SequencerViewModel {
     private static let fseqPendingMessage =
         "The sequence is saved. Its FSEQ is written when the render finishes."
     private static let fseqAbortedMessage =
-        "FSEQ not written — the render was interrupted (likely low memory). Re-render and save again to regenerate it."
+        "FSEQ not written — the full render didn't finish. Render All and save again to write it."
+    private static let fseqSkippedMessage =
+        "FSEQ not written — the render couldn't start. Render All and save again to write it."
+    private static let fseqWriteFailedMessage =
+        "The sequence is saved, but its FSEQ couldn't be written. Check that the FSEQ folder is still available, then save again."
 
     private static let fseqClosedMessage =
         "The sequence is saved. Its FSEQ was not written because the sequence was closed before the render finished."
     private static let fseqBackgroundMessage =
         "FSEQ not written — the render stopped when xLights went to the background. Render All and save again to write it."
 
-    private func dropPendingFseq(_ message: String? = nil) {
+    private func dropPendingFseq(_ message: String) {
         guard pendingFseqPath != nil else { return }
         pendingFseqPath = nil
         warningBannerMessage = message
@@ -3880,6 +3885,7 @@ class SequencerViewModel {
         _ = XLSequenceDocument.obtainAccess(toPath: fseqPath, enforceWritable: true)
         if !document.writeFseq(toPath: fseqPath) {
             print("writePendingFseq: fseq write to \(fseqPath) failed")
+            warningBannerMessage = Self.fseqWriteFailedMessage
         }
     }
 
@@ -3943,7 +3949,7 @@ class SequencerViewModel {
                     self.isRendering = false
                     self.isRenderDone = false
                     self.renderProgress = 0
-                    self.dropPendingFseq(Self.fseqAbortedMessage)
+                    self.dropPendingFseq(Self.fseqSkippedMessage)
                 }
             }
         }
@@ -4107,7 +4113,7 @@ class SequencerViewModel {
         cancelBackgroundRender()
         clearSelection()
         isSequenceLoaded = false
-        dropPendingFseq()
+        dropPendingFseq(Self.fseqClosedMessage)
         setRows([])
     }
 
