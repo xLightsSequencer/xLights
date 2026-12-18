@@ -82,6 +82,8 @@ class FPP : public BaseController
     std::string controllerVariant;
     bool upload{ false };
     bool canZipUpload = false;
+    // the controller converts FSEQ files compressed with zstd by itself, so they are sent as they are
+    bool canUploadZstdFseq = false;
 
     UICallbacks *_ui = nullptr;
     DiscoveryDelegate *_authDelegate = nullptr;
