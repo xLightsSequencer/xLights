@@ -2736,6 +2736,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // aborted render leaves the data buffer partly stale.
 - (BOOL)wasRenderAborted;
 
+// YES while a house preview video export is reading the rendered frames.
+- (BOOL)isExportInProgress;
+
 // Coarse render-progress fraction (0..1) for the in-flight render of the
 // currently-loaded sequence. Aggregates per-row job frame counters against
 // the sequence's frame range. Returns 1.0 when no render is active.

@@ -55,6 +55,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the row headings near the visible ones are created
     -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while a
                                  sequence is rendering
+    -bug (ryanbuzzanca)          iPad - A render stopped by low memory or by leaving the app starts again by
+                                 itself, instead of leaving props dark until the next Render All
 
 2026.23  December 17, 2026
 
