@@ -73,6 +73,21 @@ namespace FileUtils
 	std::string ToValidUTF8(const std::string& s, LegacyEncoding enc = LegacyEncoding::CP1252);
 
 	void ClearNonExistentFiles();
+
+	// While one of these is alive, FixFile lists each directory it searches once
+	// and only probes names the listing contains. Each probe for a missing file can
+	// be a round trip to a server, as on a network share opened on an iPad. Only for bulk loads
+	// during which nothing adds files to the show or media directories; outside a
+	// scope every lookup sees the disk as it is now. Scopes nest and may overlap
+	// across threads.
+	class BulkLookupScope
+	{
+	public:
+		BulkLookupScope();
+		~BulkLookupScope();
+		BulkLookupScope(const BulkLookupScope&) = delete;
+		BulkLookupScope& operator=(const BulkLookupScope&) = delete;
+	};
 	bool IsFileInShowDir(const std::string& showDir, const std::string& filename);
 	std::string FixEffectFileParameter(const std::string& paramname, const std::string& paramvalue, const std::string& showDir);
 	bool DeleteDirectory(std::string directory);
