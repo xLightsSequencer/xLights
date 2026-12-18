@@ -606,7 +606,7 @@ struct XLSequencerCommands: Commands {
             // the sequence. ⌘R matches the desktop shortcut.
             // Remains enabled during a render; the view model
             // aborts-then-restarts safely.
-            Button("Render All") { viewModel.startBackgroundRender() }
+            Button("Render All") { viewModel.requestRenderAll() }
                 .keyboardShortcut("r", modifiers: [.command])
                 .disabled(!viewModel.isSequenceLoaded)
 
