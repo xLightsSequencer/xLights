@@ -426,6 +426,9 @@ class SequencerViewModel {
     /// the render finishes instead of the user having to scroll or
     /// zoom to force a redraw.
     var renderedBackgroundsRevision: Int = 0
+    /// Bumped once a second while a full render runs, so the previews show
+    /// the frames as they fill in.
+    private(set) var renderingPreviewRevision: Int = 0
     /// Coalesces multiple render kickoffs into one poll. Set while
     /// `trackRenderCompletion()` has an asyncAfter chain in flight.
     @ObservationIgnored private var renderPollInFlight: Bool = false
@@ -2241,7 +2244,9 @@ class SequencerViewModel {
                 // equivalent — skipped while a full render is in flight
                 // so the two don't fight over the same rows.
                 if !self.isRendering {
-                    _ = self.document.renderDependentModels()
+                    if self.document.renderDependentModels() > 0 {
+                        self.trackRenderCompletion()
+                    }
                 }
             }
         }
@@ -3794,6 +3799,7 @@ class SequencerViewModel {
 
         // Poll for completion + progress fraction
         renderPollTimer?.invalidate()
+        var polls = 0
         renderPollTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
             // Timer isn't Sendable, so we can't reference `timer` from
             // inside the assumeIsolated body — invalidate it out here
@@ -3805,6 +3811,7 @@ class SequencerViewModel {
                 if done {
                     self?.renderPollTimer = nil
                     self?.isRendering = false
+                    self?.renderedBackgroundsRevision &+= 1
                     self?.isRenderDone = true
                     self?.renderProgress = 1
                     // Desktop "Bell on Render Completion" pref (default OFF).
@@ -3813,6 +3820,8 @@ class SequencerViewModel {
                     }
                 } else {
                     self?.renderProgress = fraction
+                    polls += 1
+                    if polls % 4 == 0 { self?.renderingPreviewRevision &+= 1 }
                 }
             }
         }

@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
+    -bug (ryanbuzzanca)          iPad - The house and model previews update while a render is running and
+                                 when it finishes, without moving the playhead
 
 2026.23  December 17, 2026
 
