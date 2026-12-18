@@ -20,6 +20,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  folder, shows that it is loading instead of leaving the old screen up
     -bug (dkulp)                 iPad - A sequence opened from Files or AirDrop while another is loading opens
                                  when that finishes instead of being dropped
+    -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
+                                 could not be created, and SD root paths no longer show a doubled \
 
 2026.23  December 17, 2026
 
