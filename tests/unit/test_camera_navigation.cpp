@@ -41,8 +41,16 @@ ButtonState Buttons(bool left, bool middle, bool right, bool shift = false, bool
 TEST_CASE("CameraNavigation StyleFromInt DefaultsToXLights", "[camera_navigation]") {
     CHECK(Style::XLIGHTS == StyleFromInt(0));
     CHECK(Style::CAD == StyleFromInt(1));
+    CHECK(Style::BLENDER == StyleFromInt(2));
+    CHECK(Style::SKETCHUP == StyleFromInt(3));
+    CHECK(Style::FUSION == StyleFromInt(4));
     CHECK(Style::XLIGHTS == StyleFromInt(-1));
+    CHECK(Style::XLIGHTS == StyleFromInt(STYLE_COUNT));
     CHECK(Style::XLIGHTS == StyleFromInt(42));
+    CHECK_FALSE(UsesNavigationTracker(Style::XLIGHTS));
+    for (int i = 1; i < STYLE_COUNT; i++) {
+        CHECK(UsesNavigationTracker(StyleFromInt(i)));
+    }
 }
 
 TEST_CASE("CameraNavigation XLightsStyle KeepsOriginalMapping", "[camera_navigation]") {
@@ -72,6 +80,59 @@ TEST_CASE("CameraNavigation CADStyle FreeCADMapping", "[camera_navigation]") {
     CHECK_FALSE(ContextMenuOnRightDown(Style::CAD));
     CHECK(LeftDownIsNavigation(Style::CAD, Buttons(true, true, false)));
     CHECK_FALSE(LeftDownIsNavigation(Style::CAD, Buttons(true, false, false)));
+}
+
+TEST_CASE("CameraNavigation BlenderStyle Mapping", "[camera_navigation]") {
+    CHECK(Action::ORBIT == GetDragAction(Style::BLENDER, Buttons(false, true, false)));
+    CHECK(Action::PAN == GetDragAction(Style::BLENDER, Buttons(false, true, false, true, false)));
+    CHECK(Action::ZOOM == GetDragAction(Style::BLENDER, Buttons(false, true, false, false, true)));
+    CHECK(Action::ZOOM == GetDragAction(Style::BLENDER, Buttons(false, true, false, true, true)));
+    CHECK(Action::NONE == GetDragAction(Style::BLENDER, Buttons(true, false, false)));
+    CHECK(Action::NONE == GetDragAction(Style::BLENDER, Buttons(false, false, true, true, true)));
+}
+
+TEST_CASE("CameraNavigation SketchUpStyle Mapping", "[camera_navigation]") {
+    CHECK(Action::ORBIT == GetDragAction(Style::SKETCHUP, Buttons(false, true, false)));
+    CHECK(Action::PAN == GetDragAction(Style::SKETCHUP, Buttons(false, true, false, true, false)));
+    CHECK(Action::ORBIT == GetDragAction(Style::SKETCHUP, Buttons(false, true, false, false, true)));
+    CHECK(Action::NONE == GetDragAction(Style::SKETCHUP, Buttons(true, false, false)));
+    CHECK(Action::NONE == GetDragAction(Style::SKETCHUP, Buttons(false, false, true, true, false)));
+}
+
+TEST_CASE("CameraNavigation FusionStyle Mapping", "[camera_navigation]") {
+    CHECK(Action::PAN == GetDragAction(Style::FUSION, Buttons(false, true, false)));
+    CHECK(Action::ORBIT == GetDragAction(Style::FUSION, Buttons(false, true, false, true, false)));
+    CHECK(Action::ZOOM == GetDragAction(Style::FUSION, Buttons(false, true, false, true, true)));
+    CHECK(Action::PAN == GetDragAction(Style::FUSION, Buttons(false, true, false, false, true)));
+    CHECK(Action::NONE == GetDragAction(Style::FUSION, Buttons(true, false, false)));
+    CHECK(Action::NONE == GetDragAction(Style::FUSION, Buttons(false, false, true, true, true)));
+}
+
+TEST_CASE("CameraNavigation DerivedRules FollowEachStylesTable", "[camera_navigation]") {
+    // only CAD drags with the right button, so only CAD defers the menu
+    CHECK(RightButtonDrags(Style::CAD));
+    for (Style s : {Style::XLIGHTS, Style::BLENDER, Style::SKETCHUP, Style::FUSION}) {
+        CHECK_FALSE(RightButtonDrags(s));
+        CHECK(ContextMenuOnRightDown(s));
+    }
+    // a left press while the middle button drags is part of the gesture, never a click
+    for (Style s : {Style::CAD, Style::BLENDER, Style::SKETCHUP, Style::FUSION}) {
+        CHECK(LeftDownIsNavigation(s, Buttons(true, true, false)));
+        CHECK_FALSE(LeftDownIsNavigation(s, Buttons(true, false, false)));
+        CHECK_FALSE(LeftDownIsNavigation(s, Buttons(true, false, false, true, true)));
+    }
+    CHECK_FALSE(LeftDownIsNavigation(Style::XLIGHTS, Buttons(true, true, false)));
+}
+
+TEST_CASE("CameraNavigation Tracker SwitchesActionWhenModifierChanges", "[camera_navigation]") {
+    NavigationTracker t;
+    auto s = t.Motion(Style::BLENDER, Buttons(false, true, false), 10, 10);
+    CHECK(Action::ORBIT == s.action);
+    t.Motion(Style::BLENDER, Buttons(false, true, false), 30, 10);
+    s = t.Motion(Style::BLENDER, Buttons(false, true, false, true, false), 30, 10);
+    CHECK(Action::PAN == s.action);
+    CHECK(Action::ORBIT == s.ended);
+    CHECK(s.started);
 }
 
 TEST_CASE("CameraNavigation DragZoomDelta UpZoomsInAndIsClamped", "[camera_navigation]") {

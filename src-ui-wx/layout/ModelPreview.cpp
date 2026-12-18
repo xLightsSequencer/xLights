@@ -405,8 +405,8 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
         m_mouse_down = false;
         SetCameraView(0, 0, true);
     }
-    if (GetNavigationStyle() == CameraNavigation::Style::CAD) {
-        auto step = _navTracker.Motion(CameraNavigation::Style::CAD, ButtonsFromMouseEvent(event), event.GetX(), event.GetY());
+    if (auto style = GetNavigationStyle(); CameraNavigation::UsesNavigationTracker(style)) {
+        auto step = _navTracker.Motion(style, ButtonsFromMouseEvent(event), event.GetX(), event.GetY());
         if (ApplyNavigationStep(step)) {
             RefreshAfterCameraChange();
         }
@@ -1469,7 +1469,7 @@ void ModelPreview::Render(uint32_t frameTime, const unsigned char *data, bool sw
 
 void ModelPreview::rightClick(wxMouseEvent& event) {
     if (!CameraNavigation::ContextMenuOnRightDown(GetNavigationStyle())) {
-        // the right button also drags in the CAD style, so the menu waits for the release
+        // the right button also drags in this style, so the menu waits for the release
         SetFocus();
         auto buttons = ButtonsFromMouseEvent(event);
         buttons.right = true;

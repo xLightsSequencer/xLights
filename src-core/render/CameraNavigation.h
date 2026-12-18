@@ -12,18 +12,19 @@
 
 // Mouse navigation for the 3D layout view and 3D previews, shared by
 // ModelPreview and LayoutPanel so both views map buttons the same way.
+// Wheel zooms in every style. MMB is the middle button.
 //
-//   xLights (default)        CAD (FreeCAD "CAD Navigation")
-//   Left drag     orbit      Left             select only
-//   Middle drag   pan        Middle drag      pan
-//   Wheel         zoom       Middle+Left/Right drag, Shift+Right drag   orbit
-//   Right press   menu       Ctrl+Right drag  pan
-//                            Ctrl+Shift+Right drag  zoom (up = in)
-//                            Wheel            zoom
-//                            Right click      menu, on release, if nothing moved
+//   Style     Orbit                          Pan                Zoom drag
+//   xLights   Left drag                      MMB drag           -
+//   CAD       MMB+Left/Right, Shift+Right    MMB, Ctrl+Right    Ctrl+Shift+Right
+//   Blender   MMB drag                       Shift+MMB          Ctrl+MMB, Ctrl+Shift+MMB
+//   SketchUp  MMB drag                       Shift+MMB          -
+//   Fusion    Shift+MMB                      MMB drag           Ctrl+Shift+MMB
 //
-// FreeCAD's Shift/Ctrl+Right are "click once, then move" modes; here they are
-// press-and-drag so there is no sticky mode to leave.
+// Every style but xLights leaves a plain left click for selection, and a style
+// that drags with the right button opens the context menu on release instead of
+// on press. FreeCAD's Shift/Ctrl+Right are "click once, then move" modes; here
+// they are press-and-drag so there is no sticky mode to leave.
 
 #include <algorithm>
 #include <cmath>
@@ -35,10 +36,16 @@
 
 namespace CameraNavigation {
 
+// The values are stored in the user's config, so never renumber them.
 enum class Style : int {
     XLIGHTS = 0,
-    CAD = 1
+    CAD = 1,
+    BLENDER = 2,
+    SKETCHUP = 3,
+    FUSION = 4
 };
+
+constexpr int STYLE_COUNT = 5;
 
 enum class Action {
     NONE,
@@ -57,13 +64,18 @@ struct ButtonState {
 };
 
 inline Style StyleFromInt(int i) {
-    return i == static_cast<int>(Style::CAD) ? Style::CAD : Style::XLIGHTS;
+    return (i >= 0 && i < STYLE_COUNT) ? static_cast<Style>(i) : Style::XLIGHTS;
+}
+
+inline bool UsesNavigationTracker(Style style) {
+    return style != Style::XLIGHTS;
 }
 
 // In the xLights style the caller still gives handles and selection priority
 // over the left button, as it always has.
 inline Action GetDragAction(Style style, const ButtonState& b) {
-    if (style == Style::CAD) {
+    switch (style) {
+    case Style::CAD:
         if (b.middle) {
             return (b.left || b.right) ? Action::ORBIT : Action::PAN;
         }
@@ -79,22 +91,68 @@ inline Action GetDragAction(Style style, const ButtonState& b) {
             }
         }
         return Action::NONE;
+    case Style::BLENDER:
+        if (!b.middle) {
+            return Action::NONE;
+        }
+        if (b.control) {
+            return Action::ZOOM;
+        }
+        return b.shift ? Action::PAN : Action::ORBIT;
+    case Style::SKETCHUP:
+        if (!b.middle) {
+            return Action::NONE;
+        }
+        return b.shift ? Action::PAN : Action::ORBIT;
+    case Style::FUSION:
+        if (!b.middle) {
+            return Action::NONE;
+        }
+        if (b.control && b.shift) {
+            return Action::ZOOM;
+        }
+        return b.shift ? Action::ORBIT : Action::PAN;
+    case Style::XLIGHTS:
+    default:
+        if (b.middle) {
+            return Action::PAN;
+        }
+        if (b.left) {
+            return Action::ORBIT;
+        }
+        return Action::NONE;
     }
-    if (b.middle) {
-        return Action::PAN;
+}
+
+// True if the right button alone, with any modifiers, drags the camera in this
+// style; the context menu then has to wait for the release.
+inline bool RightButtonDrags(Style style) {
+    for (int m = 0; m < 8; m++) {
+        ButtonState b;
+        b.right = true;
+        b.shift = (m & 1) != 0;
+        b.control = (m & 2) != 0;
+        b.alt = (m & 4) != 0;
+        if (GetDragAction(style, b) != Action::NONE) {
+            return true;
+        }
     }
-    if (b.left) {
-        return Action::ORBIT;
-    }
-    return Action::NONE;
+    return false;
 }
 
 inline bool ContextMenuOnRightDown(Style style) {
-    return style != Style::CAD;
+    return !RightButtonDrags(style);
 }
 
+// A left press that joins a camera gesture (such as Middle+Left) must not click
+// whatever is under the cursor.
 inline bool LeftDownIsNavigation(Style style, const ButtonState& b) {
-    return style == Style::CAD && b.middle;
+    if (!UsesNavigationTracker(style)) {
+        return false;
+    }
+    ButtonState withLeft = b;
+    withLeft.left = true;
+    return GetDragAction(style, withLeft) != Action::NONE;
 }
 
 constexpr int CLICK_TOLERANCE = 3;

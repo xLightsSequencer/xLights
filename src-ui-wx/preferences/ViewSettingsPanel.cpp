@@ -127,7 +127,10 @@ ViewSettingsPanel::ViewSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWindow
     Choice_Navigation3D = new wxChoice(this, ID_CHOICE_NAVIGATION3D, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_NAVIGATION3D"));
     Choice_Navigation3D->SetSelection( Choice_Navigation3D->Append(_("xLights")) );
     Choice_Navigation3D->Append(_("CAD (FreeCAD style)"));
-    Choice_Navigation3D->SetToolTip(_("Mouse buttons used to orbit, pan and zoom the 3D layout and 3D previews.\nxLights: left drag orbits, middle drag pans, wheel zooms.\nCAD: middle drag pans; middle+left or Shift+right drag orbits; Ctrl+right drag pans; Ctrl+Shift+right drag zooms; wheel zooms; left click only selects."));
+    Choice_Navigation3D->Append(_("Blender"));
+    Choice_Navigation3D->Append(_("SketchUp"));
+    Choice_Navigation3D->Append(_("Fusion 360"));
+    Choice_Navigation3D->SetToolTip(_("Mouse buttons used to orbit, pan and zoom the 3D layout and 3D previews. The wheel zooms in every style.\nxLights: left drag orbits, middle drag pans.\nCAD: middle drag pans; middle+left or Shift+right drag orbits; Ctrl+right drag pans; Ctrl+Shift+right drag zooms.\nBlender: middle drag orbits; Shift+middle pans; Ctrl+middle zooms.\nSketchUp: middle drag orbits; Shift+middle pans.\nFusion 360: middle drag pans; Shift+middle orbits; Ctrl+Shift+middle zooms.\nExcept in xLights, a left click only selects."));
     GridBagSizer1->Add(Choice_Navigation3D, wxGBPosition(12, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
     SetSizer(GridBagSizer1);
     GridBagSizer1->SetSizeHints(this);

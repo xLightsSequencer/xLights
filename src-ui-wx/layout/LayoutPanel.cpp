@@ -5733,7 +5733,7 @@ void LayoutPanel::ProcessLeftMouseClick3D(wxMouseEvent& event)
 void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
 {
     if (CameraNavigation::LeftDownIsNavigation(GetNavigationStyle(), ModelPreview::ButtonsFromMouseEvent(event))) {
-        // middle + left orbits in the CAD style; it must not click whatever is under the cursor
+        // the left button joins a camera gesture here; it must not click whatever is under the cursor
         modelPreview->SetFocus();
         _navLeftDown = true;
         return;
@@ -8187,7 +8187,7 @@ void LayoutPanel::AddResizeOptionsToMenu(wxMenu* mnuResize) {
 void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
 {
     if (!CameraNavigation::ContextMenuOnRightDown(GetNavigationStyle())) {
-        // the right button also drags in the CAD style, so the menu waits for the release
+        // the right button also drags in this style, so the menu waits for the release
         modelPreview->SetFocus();
         auto buttons = ModelPreview::ButtonsFromMouseEvent(event);
         buttons.right = true;
@@ -8217,16 +8217,17 @@ CameraNavigation::Style LayoutPanel::GetNavigationStyle() const
     return CameraNavigation::StyleFromInt(xlights->Get3DNavigationStyle());
 }
 
-// True when this motion was a CAD-style camera gesture, so hover/selection handling is skipped.
+// True when this motion was a camera gesture of the chosen style, so hover/selection handling is skipped.
 bool LayoutPanel::HandleNavigationMotion(wxMouseEvent& event)
 {
-    if (GetNavigationStyle() != CameraNavigation::Style::CAD) {
+    auto style = GetNavigationStyle();
+    if (!CameraNavigation::UsesNavigationTracker(style)) {
         return false;
     }
     if (m_mouse_down && m_moving_handle) {
         return false;
     }
-    auto step = _navTracker.Motion(CameraNavigation::Style::CAD, ModelPreview::ButtonsFromMouseEvent(event), event.GetX(), event.GetY());
+    auto step = _navTracker.Motion(style, ModelPreview::ButtonsFromMouseEvent(event), event.GetX(), event.GetY());
     modelPreview->ApplyNavigationStep(step, [this](float x, float y) { PanCamera3DByMouseDelta(x, y); });
     return step.action != CameraNavigation::Action::NONE;
 }
