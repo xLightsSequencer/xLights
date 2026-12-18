@@ -143,6 +143,11 @@ struct AimAtResult {
 // `floorHi` if those are higher) becomes 1. Music sits near the top of the raw scale, and heads
 // driven by that barely move.
 [[nodiscard]] std::vector<float> StretchLevels(const std::vector<float>& raw, float floorHi = 0.0f);
+// The notes of a spectrum (one level per MIDI note) that stand above the
+// notes on both sides, a run of equal levels counting as one; every other
+// note is 0. A tone between two analysis bins spills into the notes around
+// it, falling away on both sides, so its spill never stands out like that.
+[[nodiscard]] std::vector<float> SpectrumPeaks(const std::vector<float>& vu);
 // Notes played across the positions. `raw[k][f]` is the level of position
 // k's notes at frame f. A position sounds only while its notes are among the
 // strongest of that frame (within `keep` of the strongest, or the strongest

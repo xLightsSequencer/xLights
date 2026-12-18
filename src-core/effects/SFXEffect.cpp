@@ -457,6 +457,8 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
         constexpr int kMidTop = 95;   // below about 2 kHz
         constexpr int kSpanLow = 24;  // the notes a Spectrum is spread over
         constexpr int kSpanHigh = 107;
+        // Notes only where the spectrum peaks, for the drives that tell notes apart
+        const bool peaksOnly = drive == "Notes" || drive == "Strongest Note";
         auto band = [&](int lo, int hi) {
             std::vector<float> v((size_t)frames, 0.0f);
             for (int f = 0; f < frames && media != nullptr; ++f) {
@@ -468,8 +470,10 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
                     v[(size_t)f] = fd->max;
                     continue;
                 }
-                for (int n = lo; n <= hi && n < (int)fd->vu.size(); ++n) {
-                    v[(size_t)f] = std::max(v[(size_t)f], fd->vu[(size_t)n]);
+                const std::vector<float> peaks = peaksOnly ? sfx::SpectrumPeaks(fd->vu) : std::vector<float>();
+                const std::vector<float>& vu = peaksOnly ? peaks : fd->vu;
+                for (int n = lo; n <= hi && n < (int)vu.size(); ++n) {
+                    v[(size_t)f] = std::max(v[(size_t)f], vu[(size_t)n]);
                 }
             }
             return v;

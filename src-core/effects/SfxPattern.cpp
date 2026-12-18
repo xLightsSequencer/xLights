@@ -413,6 +413,21 @@ std::vector<float> StretchLevels(const std::vector<float>& raw, float floorHi) {
     return out;
 }
 
+std::vector<float> SpectrumPeaks(const std::vector<float>& vu) {
+    std::vector<float> out(vu.size(), 0.0f);
+    for (size_t a = 0; a < vu.size();) {
+        size_t b = a;
+        while (b + 1 < vu.size() && vu[b + 1] == vu[a]) {
+            ++b;
+        }
+        if ((a == 0 || vu[a - 1] < vu[a]) && (b + 1 == vu.size() || vu[b + 1] < vu[a])) {
+            std::fill(out.begin() + (std::ptrdiff_t)a, out.begin() + (std::ptrdiff_t)b + 1, vu[a]);
+        }
+        a = b + 1;
+    }
+    return out;
+}
+
 std::vector<std::vector<float>> NoteRows(const std::vector<std::vector<float>>& raw, bool strongestOnly, float keep) {
     std::vector<std::vector<float>> out(raw.size());
     std::vector<float> all;

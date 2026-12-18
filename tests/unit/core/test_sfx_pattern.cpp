@@ -780,6 +780,25 @@ TEST_CASE("SFX onsets pick the peaks out of busy audio", "[sfx][audio]") {
     CHECK(sfx::FindOnsets({ 0.0f, 0.0f, 0.4f, 1.0f, 0.2f, 0.0f, 0.0f }, 25, 0.5f) == std::vector<int>{ 75 });
 }
 
+TEST_CASE("SFX spectrum peaks leave out a tone's spill", "[sfx][audio][notes]") {
+    // A tone between two analysis bins: its notes hold the top level, and
+    // the spill falls away on both sides without standing out anywhere.
+    const std::vector<float> between = { 0.63f, 0.63f, 0.73f, 0.89f, 1.0f, 1.0f, 1.0f, 0.79f, 0.71f, 0.66f, 0.62f, 0.59f };
+    const std::vector<float> peaks = sfx::SpectrumPeaks(between);
+    REQUIRE(peaks.size() == between.size());
+    for (size_t n = 0; n < between.size(); ++n) {
+        INFO("note " << n);
+        CHECK(peaks[n] == (n >= 4 && n <= 6 ? 1.0f : 0.0f));
+    }
+    // Two tones, and a peak at either end.
+    CHECK(sfx::SpectrumPeaks({ 0.5f, 0.2f, 0.4f, 0.9f, 0.3f, 0.6f }) == std::vector<float>{ 0.5f, 0.0f, 0.0f, 0.9f, 0.0f, 0.6f });
+    // A flat spectrum is one run with nothing above it; it stands out too.
+    CHECK(sfx::SpectrumPeaks({ 0.4f, 0.4f, 0.4f }) == std::vector<float>{ 0.4f, 0.4f, 0.4f });
+    // A run that keeps climbing is not a peak.
+    CHECK(sfx::SpectrumPeaks({ 0.2f, 0.5f, 0.5f, 0.8f }) == std::vector<float>{ 0.0f, 0.0f, 0.0f, 0.8f });
+    CHECK(sfx::SpectrumPeaks({}).empty());
+}
+
 TEST_CASE("SFX note rows keep a note's spill out of its neighbours", "[sfx][audio][notes]") {
     // Position 0 sounds for two frames, then position 2, each spilling a
     // third of its level into the others; the last frame is near silence.
