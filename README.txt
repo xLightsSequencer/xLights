@@ -51,6 +51,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
     -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
                                  a timing track has been added or edited
+    -bug (ryanbuzzanca)          iPad - The sequencer uses much less memory on sequences with many rows: only
+                                 the row headings near the visible ones are created
 
 2026.23  December 17, 2026
 
