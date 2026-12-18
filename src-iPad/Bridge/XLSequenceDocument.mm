@@ -14747,6 +14747,10 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     return _context && _context->WasRenderAborted() ? YES : NO;
 }
 
+- (BOOL)isExportInProgress {
+    return _context && _context->IsExportInProgress() ? YES : NO;
+}
+
 - (int)renderDependentModels {
     if (!_context || !_context->IsSequenceLoaded()) return 0;
     return _context->RenderDependentModels();

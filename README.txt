@@ -32,6 +32,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writes a mostly dark .fseq; it asks for Render All instead
     -bug (dkulp)                 iPad - The render-complete bell no longer sounds when low memory stops
                                  a render early
+    -bug (ryanbuzzanca)          iPad - A render stopped by low memory or by leaving the app starts again by
+                                 itself, instead of leaving props dark until the next Render All
 
 2026.23  December 17, 2026
 
