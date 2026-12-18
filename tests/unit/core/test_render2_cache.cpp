@@ -287,6 +287,103 @@ TEST_CASE("Render cache purge without delete keeps the files", "[render2][render
     CHECK(CacheFiles(show.Folder()).size() == 1);
 }
 
+TEST_CASE("Render cache purge while GetItem changes locks doesn't hand out a freed item", "[render2][rendercache]") {
+    ShowSpec at50 = RedOn();
+    CacheShow show(at50);
+    REQUIRE(show.Render());
+    ShowSpec at25 = at50;
+    at25.frameMs = 25;
+    const std::string file = (fs::path(show.Folder()) / "On_M_1_0.cache").string();
+    const std::string stale = (show.dir.path / "On_stale.cache").string();
+    const std::string current = (show.dir.path / "On_current.cache").string();
+    show.ctx->_renderCache.CleanupCache(&show.ctx->_sequenceElements);
+    show.ctx->_renderCache.Purge(&show.ctx->_sequenceElements, false);
+    fs::copy_file(file, stale);
+    show.Reopen(at25);
+    REQUIRE(show.Render());
+    show.ctx->_renderCache.Purge(&show.ctx->_sequenceElements, false);
+    fs::copy_file(file, current);
+    show.Reopen(at25);
+    RenderCache& cache = show.ctx->_renderCache;
+    cache.Purge(nullptr, false);
+    cache.AddCacheItem(new RenderCacheItem(&cache, stale));
+    cache.AddCacheItem(new RenderCacheItem(&cache, current));
+
+    // The stale item is skipped with a log message, while GetItem holds the read
+    // lock. Hold it there until a purge is waiting for the write lock.
+    std::atomic<bool> inGetItem{ false };
+    std::atomic<bool> release{ false };
+    auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>([&](const spdlog::details::log_msg& m) {
+        const std::string_view text(m.payload.data(), m.payload.size());
+        if (text.find("no match because FPS") != std::string_view::npos && !inGetItem.exchange(true)) {
+            for (int i = 0; i < 5000 && !release.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
+    auto logger = spdlog::get("render");
+    logger->sinks().push_back(sink);
+    bool ok = false;
+    std::thread render([&] { ok = show.Render(); });
+    for (int i = 0; i < 5000 && !inGetItem.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::thread purge([&] { cache.Purge(nullptr, false); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    release = true;
+    purge.join();
+    render.join();
+    auto& sinks = logger->sinks();
+    sinks.erase(std::remove(sinks.begin(), sinks.end(), sink), sinks.end());
+
+    REQUIRE(inGetItem.load());
+    REQUIRE(ok);
+    for (unsigned f = 0; f < show.result.frames; ++f) {
+        REQUIRE(show.result.rgb(f, 0) == Rgb{ 255, 0, 0 });
+    }
+}
+
+TEST_CASE("Render cache purge of a sequence doesn't deadlock with a render asking for an item", "[render2][rendercache]") {
+    CacheShow show(RedOn());
+    REQUIRE(show.Render());
+    show.Reopen(RedOn());
+    RenderCache& cache = show.ctx->_renderCache;
+
+    // Hold the purge while it deletes the file until the render is asking for an item.
+    // The sink has no lock of its own, or the render would wait for it when it logs.
+    std::atomic<bool> deleting{ false };
+    std::atomic<bool> release{ false };
+    auto sink = std::make_shared<spdlog::sinks::callback_sink_st>([&](const spdlog::details::log_msg& m) {
+        const std::string_view text(m.payload.data(), m.payload.size());
+        if (text.find("RenderCache removed file") != std::string_view::npos && !deleting.exchange(true)) {
+            for (int i = 0; i < 5000 && !release.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
+    auto logger = spdlog::get("render");
+    logger->sinks().push_back(sink);
+    std::atomic<int> finished{ 0 };
+    std::thread purge([&] {
+        cache.Purge(&show.ctx->_sequenceElements, true);
+        ++finished;
+    });
+    for (int i = 0; i < 5000 && !deleting.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    bool ok = false;
+    std::thread render([&] {
+        ok = show.Render();
+        ++finished;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    release = true;
+    for (int i = 0; i < 30000 && finished.load() < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (finished.load() < 2) {
+        // The threads can't be joined, so end the run here instead of hanging it.
+        std::fprintf(stderr, "Render cache purge and render are deadlocked\n");
+        std::abort();
+    }
+    purge.join();
+    render.join();
+    auto& sinks = logger->sinks();
+    sinks.erase(std::remove(sinks.begin(), sinks.end(), sink), sinks.end());
+    REQUIRE(deleting.load());
+    REQUIRE(ok);
+}
+
 TEST_CASE("Disabling the render cache removes the sequence cache folder", "[render2][rendercache]") {
     CacheShow show(RedOn());
     REQUIRE(show.Render());
