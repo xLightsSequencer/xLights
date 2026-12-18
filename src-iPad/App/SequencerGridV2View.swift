@@ -828,7 +828,7 @@ struct SequencerGridV2View: View {
                                 },
                                 followVOffset: { [timingScroll] in timingScroll.vScrollOffsetPx }
                             ) {
-                                timingHeaders(timingRows)
+                                timingHeaders(timingRows, viewportHeight: timingBandH)
                             }
                             .frame(width: metrics.rowHeaderWidth,
                                    height: timingBandH)
@@ -2421,9 +2421,14 @@ struct SequencerGridV2View: View {
 
     // MARK: - Row 2: timing band
 
-    private func timingHeaders(_ rows: [SequencerViewModel.RowInfo]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(rows) { row in
+    private func timingHeaders(_ rows: [SequencerViewModel.RowInfo],
+                               viewportHeight: CGFloat) -> some View {
+        NearbyRows(rows: rows,
+                   selectedRowId: nil,
+                   rowHeight: metrics.timingRowHeight,
+                   selectedRowHeight: metrics.timingRowHeight,
+                   viewportHeight: viewportHeight,
+                   scroll: timingScroll) { row, _ in
                 TimingRowHeader(
                     row: row,
                     height: metrics.timingRowHeight,
@@ -2508,8 +2513,8 @@ struct SequencerGridV2View: View {
                 .overlay(alignment: .bottom) {
                     CollabAssignedMark(assigned: viewModel.displayOverlay.assigned[row.id], showName: row.layerIndex == 0)
                 }
-            }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: - Row 3: model area

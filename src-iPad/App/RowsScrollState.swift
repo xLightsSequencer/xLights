@@ -8,7 +8,9 @@ import Observation
 final class RowsScrollState {
     var vScrollOffsetPx: CGFloat = 0 {
         didSet {
-            let p = max(0, Int(vScrollOffsetPx / Self.pageHeight))
+            // Int() traps on NaN, infinity and out-of-range values.
+            let q = vScrollOffsetPx / Self.pageHeight
+            let p = q.isFinite ? Int(min(max(q, 0), 1_000_000)) : 0
             if p != page { page = p }
         }
     }
