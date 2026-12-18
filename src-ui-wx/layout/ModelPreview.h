@@ -76,6 +76,7 @@ class ModelPreview : public GRAPHICS_BASE_CLASS, public IModelPreview
         std::vector<bool> lit;
         std::shared_ptr<const std::vector<xlnodelabels::NodeLabel>> labels;
         std::shared_ptr<const std::vector<bool>> isLit;
+        std::shared_ptr<const std::vector<xlnodelabels::NodeLabel>> starts; // node = 1-based string number
         float labelHeight = 0.0f;
         float factor = 1.0f;
     } _nodeLabelCache;
@@ -165,7 +166,8 @@ public:
     double getBackingScaleFactor() const override;
 
     void SetModel(const Model* model, bool wiring = false, bool highlightFirst = false);
-    // Between StartDrawing and EndDrawing: node numbers over the model's dots, lit nodes always labelled.
+    // Between StartDrawing and EndDrawing: node numbers over the model's dots, lit nodes always labelled,
+    // and S1, S2... under the first node of each string.
     void DrawNodeNumbers(Model* m, const std::vector<bool>& lit);
     void SetActiveLayoutGroup(const std::string &grp = "Default") {
         currentLayoutGroup = grp;

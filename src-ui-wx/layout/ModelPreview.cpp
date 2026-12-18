@@ -1383,16 +1383,21 @@ void ModelPreview::DrawNodeNumbers(Model* m, const std::vector<bool>& lit)
         const auto start = std::chrono::steady_clock::now();
         std::vector<std::pair<float, float>> pos;
         m->GetNodePreviewPositions(this, pos);
+        // Node index to Y-up window px; false when it has no position or is off screen.
+        auto toScreen = [&](size_t i, float& sx, float& sy) {
+            if (i >= pos.size() || pos[i].first == Model::NO_PREVIEW_POSITION) return false;
+            glm::vec4 ndc = ProjViewMatrix * glm::vec4(pos[i].first, pos[i].second, 0.0f, 1.0f);
+            if (ndc.w <= 0.0f) return false;
+            ndc /= ndc.w;
+            sx = (ndc.x + 1.0f) * wW * 0.5f;
+            sy = (ndc.y + 1.0f) * wH * 0.5f;
+            return sx >= 0.0f && sx <= wW && sy >= 0.0f && sy <= wH;
+        };
         std::vector<xlnodelabels::NodeLabelInput> in;
         in.reserve(pos.size());
         for (size_t i = 0; i < pos.size(); ++i) {
-            if (pos[i].first == Model::NO_PREVIEW_POSITION) continue;
-            glm::vec4 ndc = ProjViewMatrix * glm::vec4(pos[i].first, pos[i].second, 0.0f, 1.0f);
-            if (ndc.w <= 0.0f) continue;
-            ndc /= ndc.w;
-            const float sx = (ndc.x + 1.0f) * wW * 0.5f;
-            const float sy = (ndc.y + 1.0f) * wH * 0.5f; // Y-up window px
-            if (sx < 0.0f || sx > wW || sy < 0.0f || sy > wH) continue;
+            float sx, sy;
+            if (!toScreen(i, sx, sy)) continue;
             in.push_back({ (int)i + 1, sx, sy, i < lit.size() && lit[i] });
         }
 
@@ -1401,6 +1406,20 @@ void ModelPreview::DrawNodeNumbers(Model* m, const std::vector<bool>& lit)
         const float height = xlnodelabels::LabelHeight(in, pixelScale);
         const float factor = (float)font.getSize() / height;
         const float charRatio = font.widthOf("0", factor) / height;
+        // String starts, marked like the wiring view, sit just below their dot; node numbers sit above it.
+        std::vector<int> stringOf(pos.size());
+        for (size_t i = 0; i < pos.size(); ++i) {
+            stringOf[i] = m->GetNodePhysicalStringIndex(i);
+        }
+        auto starts = std::make_shared<std::vector<xlnodelabels::NodeLabel>>();
+        const std::vector<int> startNodes = xlnodelabels::StringStartNodes(stringOf);
+        for (size_t k = 0; k < startNodes.size(); ++k) {
+            const size_t i = (size_t)startNodes[k] - 1;
+            float sx, sy;
+            if (!toScreen(i, sx, sy)) continue;
+            const int str = stringOf[i] >= 0 ? stringOf[i] + 1 : (int)k + 1;
+            starts->push_back({ str, sx, sy - height / 2.0f - pixelScale });
+        }
         // Sit each label just above its dot so the dot stays visible.
         for (auto& p : in) {
             p.y += height / 2.0f + pixelScale;
@@ -1412,6 +1431,7 @@ void ModelPreview::DrawNodeNumbers(Model* m, const std::vector<bool>& lit)
 
         c.labels = std::make_shared<const std::vector<xlnodelabels::NodeLabel>>(xlnodelabels::PlaceLabels(in, height, charRatio));
         c.isLit = isLit;
+        c.starts = starts;
         c.labelHeight = height;
         c.factor = factor;
         c.model = m->GetName();
@@ -1421,9 +1441,9 @@ void ModelPreview::DrawNodeNumbers(Model* m, const std::vector<bool>& lit)
         c.projView = ProjViewMatrix;
         c.lit = lit;
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-        spdlog::debug("Node numbers for {}: {} nodes, {} labels placed in {:.2f} ms", m->GetName(), pos.size(), c.labels->size(), ms);
+        spdlog::debug("Node numbers for {}: {} nodes, {} labels, {} string starts placed in {:.2f} ms", m->GetName(), pos.size(), c.labels->size(), c.starts->size(), ms);
     }
-    if (c.labels->empty()) return;
+    if (c.labels->empty() && c.starts->empty()) return;
 
     // Same screen-space overlay as DrawModelNames: replace the 2D/3D MVP with a Y-down window-pixel ortho.
     const glm::mat4 target = glm::ortho(0.0f, wW, 0.0f, wH) *
@@ -1431,10 +1451,17 @@ void ModelPreview::DrawNodeNumbers(Model* m, const std::vector<bool>& lit)
                              glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -wH, 0.0f));
     const glm::mat4 screenTransform = glm::inverse(ProjViewMatrix) * target;
     xlTexture* tex = _fontTexture;
-    solidProgram->addStep([labels = c.labels, isLit = c.isLit, height = c.labelHeight, factor = c.factor, wH, screenTransform, tex](xlGraphicsContext* ctx) {
+    solidProgram->addStep([labels = c.labels, isLit = c.isLit, starts = c.starts, height = c.labelHeight, factor = c.factor, wH, screenTransform, tex](xlGraphicsContext* ctx) {
         const xlFontInfo& font = xlFontInfo::FindFont(20);
         xlVertexTextureAccumulator* litAcc = ctx->createVertexTextureAccumulator();
         xlVertexTextureAccumulator* offAcc = ctx->createVertexTextureAccumulator();
+        xlVertexTextureAccumulator* startAcc = ctx->createVertexTextureAccumulator();
+        for (const auto& st : *starts) {
+            const std::string text = "S" + std::to_string(st.node);
+            const float x = st.x - font.widthOf(text, factor) / 2.0f;
+            const float yBase = (wH - st.y) + height / 2.0f;
+            font.populate(*startAcc, x, yBase, text, factor);
+        }
         for (const auto& l : *labels) {
             const std::string text = std::to_string(l.node);
             const float x = l.x - font.widthOf(text, factor) / 2.0f;
@@ -1446,9 +1473,11 @@ void ModelPreview::DrawNodeNumbers(Model* m, const std::vector<bool>& lit)
         ctx->ApplyMatrix(screenTransform);
         if (offAcc->getCount() > 0) ctx->drawTexture(offAcc, tex, xlLIGHT_GREY);
         if (litAcc->getCount() > 0) ctx->drawTexture(litAcc, tex, xlYELLOW);
+        if (startAcc->getCount() > 0) ctx->drawTexture(startAcc, tex, xlGREEN);
         ctx->PopMatrix();
         delete litAcc;
         delete offAcc;
+        delete startAcc;
     });
 }
 

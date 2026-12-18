@@ -109,4 +109,22 @@ std::vector<NodeLabel> PlaceLabels(const std::vector<NodeLabelInput>& in, float 
     return placed;
 }
 
+std::vector<int> StringStartNodes(const std::vector<int>& stringOfNode)
+{
+    std::vector<int> starts;
+    bool havePrev = false;
+    int prev = 0;
+    for (size_t i = 0; i < stringOfNode.size(); ++i) {
+        const int s = stringOfNode[i];
+        if (i == 0 || (s != -1 && havePrev && s != prev)) {
+            starts.push_back((int)i + 1);
+        }
+        if (s != -1) {
+            prev = s;
+            havePrev = true;
+        }
+    }
+    return starts;
+}
+
 } // namespace xlnodelabels

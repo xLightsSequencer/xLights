@@ -83,3 +83,17 @@ TEST_CASE("A dense grid keeps only non-overlapping labels", "[nodelabels]") {
     CHECK(placed.size() < in.size());
     CHECK(placed.front().node == 1);
 }
+
+TEST_CASE("StringStartNodes marks the first node of each string", "[nodelabels]") {
+    CHECK(StringStartNodes({}).empty());
+    CHECK(StringStartNodes({ 0, 0, 0 }) == std::vector<int>{ 1 });
+    CHECK(StringStartNodes({ 0, 0, 1, 1, 2 }) == std::vector<int>{ 1, 3, 5 });
+    // Strings need not run in order (custom models can be wired any way)
+    CHECK(StringStartNodes({ 2, 2, 0, 0, 1 }) == std::vector<int>{ 1, 3, 5 });
+}
+
+TEST_CASE("StringStartNodes ignores nodes with an unknown string", "[nodelabels]") {
+    CHECK(StringStartNodes({ -1, -1 }) == std::vector<int>{ 1 });
+    CHECK(StringStartNodes({ 0, -1, 0, 1 }) == std::vector<int>{ 1, 4 });
+    CHECK(StringStartNodes({ -1, 0, 0, -1, 1 }) == std::vector<int>{ 1, 5 });
+}

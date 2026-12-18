@@ -26,4 +26,8 @@ float LabelHeight(const std::vector<NodeLabelInput>& in, float pixelScale = 1.0f
 // unless it is lit. Box = digits * height * charWidthRatio wide by height tall, centred on the point.
 std::vector<NodeLabel> PlaceLabels(const std::vector<NodeLabelInput>& in, float height, float charWidthRatio);
 
+// 1-based numbers of the nodes that start a string, given each node's string index in node order
+// (Model::GetNodePhysicalStringIndex). The first node always starts one; -1 (unknown) never does.
+std::vector<int> StringStartNodes(const std::vector<int>& stringOfNode);
+
 } // namespace xlnodelabels
