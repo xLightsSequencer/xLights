@@ -97,3 +97,33 @@ TEST_CASE("Right to left MultiPoint stays inside its own channels", "[models][mu
         CHECK(m->GetFirstChannel() > before->GetLastChannel());
     }
 }
+
+TEST_CASE("Right to left MultiPoint string start channels hold each string's own points", "[models][multipoint]") {
+    ShowFixture f;
+    // 10 points over 3 strings: points 1-3, 4-6 and 7-10. Right to left the last string takes the lowest channels.
+    Model* m = f.Add(MultiPoint(10, R"(MultiStrings="3" Dir="R")"));
+    CHECK(Channels(m) == Down(100, 10, 3));
+    CHECK(m->GetStringStartChan(0) == 121);
+    CHECK(m->GetStringStartChan(1) == 112);
+    CHECK(m->GetStringStartChan(2) == 100);
+    CHECK(m->GetFirstChannel() == 100);
+
+    // what controller upload reads: each string's channels from its start, NodesPerString(s) nodes long
+    int node = 0;
+    for (int s = 0; s < 3; ++s) {
+        uint32_t lo = m->GetStringStartChan(s);
+        uint32_t hi = lo + m->NodesPerString(s) * 3;
+        for (int n = 0; n < m->NodesPerString(s); ++n, ++node) {
+            CHECK(m->GetNode(node)->ActChan >= lo);
+            CHECK(m->GetNode(node)->ActChan < hi);
+        }
+    }
+    CHECK(node == 10);
+
+    SECTION("left to right keeps point order") {
+        Model* l = f.Add(MultiPoint(10, R"(MultiStrings="3")", "1"));
+        CHECK(l->GetStringStartChan(0) == 0);
+        CHECK(l->GetStringStartChan(1) == 9);
+        CHECK(l->GetStringStartChan(2) == 18);
+    }
+}

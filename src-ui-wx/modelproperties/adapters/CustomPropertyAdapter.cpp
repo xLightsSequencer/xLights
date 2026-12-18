@@ -113,7 +113,7 @@ void CustomPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, Out
         p = grid->Append(new wxStringProperty("Start Nodes", "ModelIndividualStartNodes", ""));
         wxPGProperty* psn = grid->AppendIn(p, new wxUIntProperty(nm, nm, _custom.HasIndivStartNodes() ? _custom.GetIndivStartNode(0) : 1));
         psn->SetAttribute("Min", 1);
-        psn->SetAttribute("Max", (int)_custom.GetNodeCount());
+        psn->SetAttribute("Max", _custom.GetCustomMaxChannel());
         psn->SetEditor("SpinCtrl");
 
         if (_custom.HasIndivStartNodes()) {
@@ -122,7 +122,7 @@ void CustomPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, Out
                 nm = _custom.StartNodeAttrName(x);
                 int v = _custom.GetIndivStartNode(x);
                 if (v < 1) v = _custom.ComputeStringStartNode(x);
-                if (v > _custom.NodesPerString()) v = _custom.NodesPerString();
+                if (v > _custom.GetCustomMaxChannel()) v = _custom.GetCustomMaxChannel();
                 if (x == 0) {
                     psn->SetValue(v);
                 } else {
@@ -205,6 +205,7 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
     } else if ("CustomModelStrings" == event.GetPropertyName()) {
         int old_string_count = _custom.GetNumStrings();
         int new_string_count = event.GetValue().GetInteger();
+        auto following = _custom.GetStringsFollowingPrevious();
         _custom.SetNumStrings(new_string_count);
         _custom.SetHasIndivStartNodes(new_string_count > 1);
         if (new_string_count != old_string_count && _custom.HasIndivStartNodes()) {
@@ -213,11 +214,8 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
                 _custom.SetIndivStartNode(x, _custom.ComputeStringStartNode(x));
             }
         }
-        if (new_string_count != old_string_count && _custom.HasIndividualStartChannels()) {
-            _custom.SetIndivStartChannelCount(new_string_count);
-            for (int x = 0; x < new_string_count; x++) {
-                _custom.SetIndividualStartChannel(x, _custom.ComputeStringStartChannel(x));
-            }
+        if (new_string_count != old_string_count) {
+            _custom.RefillStringsFollowingPrevious(following);
         }
         _custom.IncrementChangeCount();
         _custom.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
@@ -229,8 +227,10 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
         int string = wxAtoi(s) - 1;
         int value = event.GetValue().GetInteger();
         if (value < 1) value = 1;
-        if (value > _custom.NodesPerString()) value = _custom.NodesPerString();
+        if (value > _custom.GetCustomMaxChannel()) value = _custom.GetCustomMaxChannel();
+        auto following = _custom.GetStringsFollowingPrevious();
         _custom.SetIndivStartNode(string, value);
+        _custom.RefillStringsFollowingPrevious(following);
         _custom.IncrementChangeCount();
         _custom.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
                     OutputModelManager::WORK_RELOAD_MODELLIST |
@@ -239,26 +239,8 @@ int CustomPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, w
     } else if (event.GetPropertyName() == "ModelIndividualStartChannels") {
         bool hasIndivChans = event.GetValue().GetBool();
         _custom.SetHasIndividualStartChannels(hasIndivChans);
-        if (hasIndivChans && _custom.HasIndivStartNodes() && _custom.GetIndivStartNodesCount() > 0) {
-            int c = _custom.GetNumStrings();
-            _custom.SetIndivStartChannelCount(c);
-            int32_t modelStartChannel = _custom.GetNumberFromChannelString(_custom.GetModelStartChannel());
-            int chanPerNode = _custom.GetNodeChannelCount(_custom.GetStringType());
-            for (int x = 0; x < c; ++x) {
-                if (x == 0) {
-                    _custom.SetIndividualStartChannel(x, _custom.GetModelStartChannel());
-                } else {
-                    int node = _custom.GetIndivStartNode(x);
-                    int32_t startChannel = modelStartChannel + (node - 1) * chanPerNode;
-                    _custom.SetIndividualStartChannel(x, std::to_string(startChannel));
-                }
-            }
-        } else if (hasIndivChans) {
-            int c = _custom.GetNumStrings();
-            _custom.SetIndivStartChannelCount(c);
-            for (int x = 0; x < c; ++x) {
-                _custom.SetIndividualStartChannel(x, _custom.ComputeStringStartChannel(x));
-            }
+        if (hasIndivChans) {
+            _custom.ResetIndividualStartChannels();
         } else {
             _custom.SetIndivStartChannelCount(0);
         }

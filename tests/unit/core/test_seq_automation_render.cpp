@@ -200,6 +200,18 @@ TEST_CASE("Render: status reports rows waiting to render", "[automation][render]
     REQUIRE(busy.body["pendingRows"] == json::array({ "Line" }));
 }
 
+TEST_CASE("Render: an edited timing track isn't a row waiting to render", "[automation][render]") {
+    RenderFixture f;
+    f.InitData();
+    f.AddTimingRow("Beats");
+    f.Seed("Beats", 0, "1", 0, 500);
+    auto status = f.Run("getRenderStatus");
+    INFO(status.body.dump());
+    REQUIRE(status.code == 200);
+    REQUIRE(status.body["idle"] == true);
+    REQUIRE(status.body["pendingRows"].empty());
+}
+
 TEST_CASE("Render: only programs on this computer may write files", "[automation][render]") {
     RenderFixture f;
     SeqAutomationSessions table;

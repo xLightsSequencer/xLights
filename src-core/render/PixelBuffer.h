@@ -432,6 +432,18 @@ private:
     int channelBlendLayer = -1;
     // During a CalcOutput: some layer drives only part of the channel nodes.
     bool channelFilter = false;
+    // During a CalcOutput: some layer holds raw channel values (the SFX
+    // buffer style), so the layers' nodes disagree on what a colour means
+    // and every layer's colour becomes a channel value by its own node.
+    bool channelMixed = false;
+    // Which layers hold raw channel values, and the nodes blended in channel
+    // terms (ascending) when channelMixed.
+    std::vector<bool> channelRawLayer;
+    std::vector<uint32_t> channelMixedIdx;
+    [[nodiscard]] bool BlendsChannelValues() const { return channelBlendLayer >= 0 || channelMixed; }
+    [[nodiscard]] const std::vector<uint32_t>& ChannelValueNodes(int saveLayer) const {
+        return channelMixed ? channelMixedIdx : layers[saveLayer]->buffer.channelNodeIndices;
+    }
 
     // Output-map state (see DeferNodeColors).  0 = nodes current, 1 = blended
     // colours deferred, 2 = deferred colours already written to seqData (the

@@ -11,7 +11,19 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
+    -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent each string after
+                                 the previous one, not to its own start channel; shows saved before keep their channels
+    -bug (ryanbuzzanca)          Indiv Start Chans strings naming a deleted model, or left empty, went to channel 1, and
+                                 ones written with < or relative to a model later in name order weren't worked out
+    -bug (ryanbuzzanca)          MultiPoint strings: start nodes showed as 1, and pixel counts, string highlighting, the
+                                 wiring view and string starts without start nodes were wrong
+    -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
+    -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
 
+    -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
+                                 across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
+                                 skull and light bar models or a group of them, timed to marks or the audio, with
+                                 each machine's limits kept and reported by Check Sequence
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
@@ -39,6 +51,18 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  sent V2 Sparse/zstd, unzipped
     -bug (dkulp)                 ESPixelStick upload: no zip for a controller that reports "zip": false,
                                  and the file is sent unzipped if the zip can't be made
+    -enh (heffneil,scott)        Tools > Test: node numbers and string starts (S1, S2...) on the model
+                                 previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
+    -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
+                                 a timing track has been added or edited
+    -bug (ryanbuzzanca)          iPad - The sequencer uses much less memory on sequences with many rows: only
+                                 the row headings near the visible ones are created
+    -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while a
+                                 sequence is rendering
+    -bug (ryanbuzzanca)          iPad - A render stopped by low memory or by leaving the app starts again by
+                                 itself, instead of leaving props dark until the next Render All
+    -enh (ryanbuzzanca)          Less memory used by large shows and while rendering: each copy of a model's
+                                 node takes 64 bytes instead of 80
 
 2026.23  December 17, 2026
 

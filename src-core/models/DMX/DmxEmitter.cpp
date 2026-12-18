@@ -454,6 +454,12 @@ void DmxEmitter::InitRenderBufferNodes(const std::string& type, const std::strin
 void DmxEmitter::InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
                                       std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const {
     const int first = (int)newNodes.size();
+    if (type == SFX_CHANNELS_BUFFER_STYLE) {
+        AppendChannelNodes(newNodes, false);
+        BufferWi = (int)Nodes.size();
+        BufferHi = 1;
+        return;
+    }
     AppendChannelNodes(newNodes, true);
     const std::string style = type.starts_with("Per Model ") ? type.substr(10) : type;
     if (style == "Per Preview" || style == "Per Preview No Offset") {
@@ -547,6 +553,129 @@ float DmxEmitter::ReadHeightCommand(int coarse, int fine, const ChannelSource& v
     }
     const int scale = wide ? 257 : 1;
     return EmitterPhysics::CommandFromValue(raw - _heightStart * scale, (_heightMax - _heightStart) * scale, _heightGamma);
+}
+
+int DmxEmitter::HeightValueForCommand(float command, bool sixteenBit) const {
+    if (command <= 0.0f) {
+        return 0;
+    }
+    // The command is a share of the full height; the value that reads back
+    // as it goes through the height curve the other way.
+    const float share = std::pow(std::min(command, 1.0f), 1.0f / std::max(0.1f, _heightGamma));
+    const float v = (float)_heightStart + (float)(_heightMax - _heightStart) * share;
+    // Anything above 0 keeps the head running, however small the curve makes it.
+    const int scale = sixteenBit ? 257 : 1;
+    return std::max(_heightStart * scale + 1, (int)std::lround(v * (float)scale));
+}
+
+SfxHeadInfo DmxEmitter::GetSfxHeadInfo(int head) const {
+    SfxHeadInfo info;
+    if (head < 0 || head >= _numHeads) {
+        return info;
+    }
+    info.variable = !IsOnOffOutput();
+    info.fire = IsFireMachine();
+    info.hasLights = GetRoleChannel(head, ChannelRole::Red) >= 0 || GetRoleChannel(head, ChannelRole::Green) >= 0 || GetRoleChannel(head, ChannelRole::Blue) >= 0 ||
+                     GetRoleChannel(head, ChannelRole::White) >= 0;
+    info.hasPan = GetRoleChannel(head, ChannelRole::Pan) >= 0;
+    info.hasTilt = GetRoleChannel(head, ChannelRole::Tilt) >= 0;
+    info.leadMs = std::max(0, GetIgnitionDelayMs()) + std::max(0, _responseMs);
+    info.maxHeightM = GetHeadMaxHeight(head);
+    if (info.variable && !info.fire) {
+        info.flightMs = (int)std::lround(FlightTimeFor(LaunchSpeedFor(info.maxHeightM) * GetAimDirection(head, 0.5f, 0.5f).y) * 1000.0f);
+    }
+    const EmitterPhysics::Vec3 at = GetHeadPositionMetres(head);
+    info.mx = at.x;
+    info.mz = at.z;
+    // Where the head is in the layout, as the model is scaled and turned.
+    float hx = 0.0f;
+    float hz = 0.0f;
+    GetHeadPosition(head, hx, hz);
+    const glm::vec3 off = screenLocation.GetRotationQuat() * glm::vec3(hx * screenLocation.GetScaleX(), 0.0f, hz * screenLocation.GetScaleZ());
+    info.x = screenLocation.GetWorldPos_X() + off.x;
+    info.y = screenLocation.GetWorldPos_Y() + off.y;
+    info.z = screenLocation.GetWorldPos_Z() + off.z;
+    FillSfxHeadInfo(info);
+    return info;
+}
+
+float DmxEmitter::GetSfxLevelForReach(int head, float metres, int& flightMs) const {
+    if (head < 0 || head >= _numHeads || metres <= 0.0f || IsOnOffOutput() || IsFireMachine()) {
+        return -1.0f;
+    }
+    const EmitterPhysics::Vec3 dir = GetAimDirection(head, 0.5f, 0.5f);
+    const float full = GetHeadMaxHeight(head);
+    float flight = 0.0f;
+    auto reach = [&](float level) {
+        const float v0 = LaunchSpeedFor(full * level);
+        flight = FlightTimeFor(v0 * dir.y);
+        const EmitterPhysics::Vec3 p = TrajectoryAt({ dir.x * v0, dir.y * v0, dir.z * v0 }, flight);
+        return std::hypot(p.x, p.z);
+    };
+    if (reach(1.0f) < metres) {
+        return -1.0f;
+    }
+    float lo = 0.0f;
+    float hi = 1.0f;
+    for (int i = 0; i < 24; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        (reach(mid) < metres ? lo : hi) = mid;
+    }
+    reach(hi);
+    flightMs = (int)std::lround(flight * 1000.0f);
+    return hi;
+}
+
+void DmxEmitter::WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const {
+    if (head < 0 || head >= _numHeads) {
+        return;
+    }
+    auto put = [&](ChannelRole role, int value) {
+        const int ch = GetRoleChannel(head, role);
+        if (ch >= 0) {
+            set(ch, (uint8_t)std::clamp(value, 0, 255));
+        }
+    };
+    const bool on = cmd.level > 0.0f;
+    const int height = GetRoleChannel(head, ChannelRole::Height);
+    if (IsOnOffOutput()) {
+        const int v = on ? GetOutputOnValue() : 0;
+        put(ChannelRole::Trigger, v);
+        put(ChannelRole::Height, v);
+        put(ChannelRole::HeightFine, 0);
+    } else if (height >= 0) {
+        const bool wide = GetRoleChannel(head, ChannelRole::HeightFine) >= 0;
+        const int raw = HeightValueForCommand(cmd.level, wide);
+        put(ChannelRole::Height, wide ? raw >> 8 : raw);
+        put(ChannelRole::HeightFine, raw & 0xFF);
+    }
+    // The gate is a valve, or a fire machine's arm / safety. The DMX effect
+    // alone drives an arm set to DMX Effect Only; a held one is written into
+    // every frame anyway.
+    if (IsFireMachine() || HasArmChannel()) {
+        if (_armMode != ArmMode::DmxOnly && cmd.armed) {
+            put(ChannelRole::Gate, GetGateOnValue());
+            const int shared = GetSharedArmChannel();
+            if (shared >= 0) {
+                set(shared, GetGateOnValue());
+            }
+        }
+    } else {
+        put(ChannelRole::Gate, cmd.valve ? GetGateOnValue() : 0);
+    }
+    if (cmd.lights) {
+        put(ChannelRole::Red, cmd.color.red);
+        put(ChannelRole::Green, cmd.color.green);
+        put(ChannelRole::Blue, cmd.color.blue);
+        // As a pixel effect sets it: the white common to the three.
+        put(ChannelRole::White, std::min(cmd.color.red, std::min(cmd.color.green, cmd.color.blue)));
+    }
+    // 128 is the fixed aim, as in Per Head.
+    put(ChannelRole::Pan, cmd.aimed ? (int)std::lround(cmd.pan * 255.0f) : 128);
+    put(ChannelRole::Tilt, cmd.aimed ? (int)std::lround(cmd.tilt * 255.0f) : 128);
+    if (HasFanChannel() && _fanMode == FanMode::FollowsOutput) {
+        put(ChannelRole::Fan, on ? _fanLevel : 0);
+    }
 }
 
 int DmxEmitter::HeightValueForLevel(int level, bool sixteenBit) const {

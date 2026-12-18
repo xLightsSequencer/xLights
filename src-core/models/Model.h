@@ -19,6 +19,7 @@
 class BaseSerializingVisitor;
 
 #include "ControllerConnection.h"
+#include "SfxHead.h"
 #include "ModelScreenLocation.h"
 #include "BoxedScreenLocation.h"
 #include "TwoPointScreenLocation.h"
@@ -265,6 +266,14 @@ public:
     // themselves by nodes or strands, count heads instead. Such a member's own
     // Per Model buffer is a pixel buffer, not a DMX one.
     [[nodiscard]] virtual int GetGroupHeadCount() const { return 0; }
+    // The SFX effect's view of the model (see SfxHead.h): how many heads it has, what each can do and its limits,
+    // and one head's command as channel values. A model with no heads is left alone by the effect.
+    [[nodiscard]] virtual int GetSfxHeadCount() const { return 0; }
+    [[nodiscard]] virtual SfxHeadInfo GetSfxHeadInfo(int head) const { return {}; }
+    virtual void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const {}
+    // The level at which the head's output lands `metres` away, and how long it is in the air then; -1 when it
+    // cannot land there (aimed straight up, or too far).
+    [[nodiscard]] virtual float GetSfxLevelForReach(int head, float metres, int& flightMs) const { return -1.0f; }
     // Places the nodes from firstNode on in a render buffer of the given
     // style; InitRenderBufferNodes is a copy of the model's nodes followed by
     // this.
@@ -279,6 +288,21 @@ public:
     std::list<std::string> GetShadowedBy() const;
 
     void SetStartChannel(std::string const& startChannel);
+    // The model start channel edit: String1 takes the new value too, and for models that used to pack
+    // their strings, String2..N that followed the previous string move with it
+    void SetStartChannelAndString1(std::string const& startChannel);
+    // For a model marked as saved before 2026.23.2 (SetSavedBeforeIndivStringsPlaced) whose type used to pack its
+    // strings: rewrites the string start channels to where that version placed the strings, so loading or importing
+    // doesn't move them, and clears the mark. Needs the start channels worked out.
+    bool MigratePackedIndivStrings();
+    // Whether a model with this SourceVersion was saved by a version that packed those strings
+    [[nodiscard]] static bool SavedBeforeIndivStringsPlaced(const std::string& sourceVersion);
+    // Set on a model read from a layout saved by such a version. Whatever created the model (load, base show
+    // folder, paste), the next ModelManager::RecalcStartChannels rewrites its string start channels once every
+    // model's channels are worked out. Until then its strings are packed as that version packed them, so the
+    // models and strings that refer to it are worked out as they were too.
+    void SetSavedBeforeIndivStringsPlaced() { _savedBeforeIndivStringsPlaced = UsedToPackIndivStrings(); }
+    [[nodiscard]] bool IsSavedBeforeIndivStringsPlaced() const { return _savedBeforeIndivStringsPlaced; }
     void ReloadModel() override
     {
         GetModelScreenLocation().Reload();
@@ -286,6 +310,9 @@ public:
     }
 
     static const std::vector<std::string> DEFAULT_BUFFER_STYLES;
+    // Not a style a user picks: the SFX effect's buffer, one pixel per
+    // channel, a group's members one after another.
+    static const std::string SFX_CHANNELS_BUFFER_STYLE;
 
     int GetDefaultBufferWi() const { return BufferWi; }
     int GetDefaultBufferHt() const { return BufferHt; }
@@ -326,7 +353,29 @@ public:
     virtual bool SupportsModelScreenLocation() const { return true; }
 
     std::string ComputeStringStartChannel(int x);
-    int ComputeStringStartNode(int x) const;
+    // Whether String1..N (with Indiv Start Chans) start relative to that model (>, < or @)
+    [[nodiscard]] bool IndivStartChannelsName(const std::string& modelName) const;
+    // Where string x starts when it follows the previous string, whatever its own entry says
+    std::string StartChannelAfterPreviousString(int x);
+    // The start channel this many channels after `from`, written in `from`'s form (absolute, #universe, >model, @model, !controller)
+    std::string OffsetStartChannel(const std::string& from, int32_t channels);
+    // The start node string x gets when none is set: shown in the property grid, filled in, and placed with
+    virtual int ComputeStringStartNode(int x) const;
+    // Refills String2..N, each following the previous string; for turning the option on
+    void ResetIndividualStartChannels();
+    // Whether each string's start channel is where the fill puts it: empty, or right after the previous
+    // string. Take it before an edit that changes the strings (count, start nodes, points)...
+    [[nodiscard]] std::vector<bool> GetStringsFollowingPrevious();
+    // ...and after it refill those, and any new or empty ones, each after the previous string. Start
+    // channels set by hand stay as they are.
+    void RefillStringsFollowingPrevious(const std::vector<bool>& following);
+
+    // Strings cut from one run of nodes at their one-based start nodes (Custom, MultiPoint).
+    // A node belongs to the string with the highest start node at or below it (the later
+    // string on a tie), and the string with the lowest start node also takes the nodes below it.
+    [[nodiscard]] static int StringOwningNode(const std::vector<int>& startNodes, int node);
+    [[nodiscard]] static int StringFirstNode(const std::vector<int>& startNodes, int str);
+    [[nodiscard]] static int StringNodeCount(const std::vector<int>& startNodes, int str, int lastNode);
 
 protected:
     void ApplyTransform(const std::string& transform,
@@ -346,6 +395,17 @@ protected:
     int FindNodeAtXY(int bufx, int bufy);
     virtual void InitModel() {}
     virtual int CalcChannelsPerString();
+    // Nodes placed in string x when that isn't NodesPerString() (strings cut at start nodes, Icicles under
+    // Smart Remote Ts); -1 when every string has NodesPerString() nodes
+    [[nodiscard]] virtual int PlacedStringLength(int x) const { return -1; }
+    // Before 2026.23.2 this type ignored String2..N with Indiv Start Chans on and packed every string
+    // from one channel, so nobody kept String2..N up to date when the model moved
+    [[nodiscard]] virtual bool UsedToPackIndivStrings() const { return false; }
+    // For those types: the zero-based channel where the packing put each string's lowest channel (-1 for a
+    // string with no nodes), and the string whose start channel it packed from
+    virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const { return false; }
+    // Whether string x's own start channel resolved when the start channels were last worked out
+    [[nodiscard]] bool StringStartResolved(int x) const { return x < 0 || x >= (int)_stringStartResolved.size() || _stringStartResolved[x]; }
     virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString);
     void RecalcStartChannels();
 
@@ -389,7 +449,9 @@ protected:
 
     bool _hasIndivChans = false;
     bool _hasIndivNodes = false;
+    bool _savedBeforeIndivStringsPlaced = false;
     std::vector<std::string> _indivStartChannels;
+    std::vector<bool> _stringStartResolved;
     std::vector<int> _indivStartNodes;
 
     mutable std::list<std::string> aliases;
@@ -591,6 +653,10 @@ public:
     float GetPreviewDimScale(IModelPreview* preview, int& w, int& h);
     void GetScreenLocation(float& sx, float& sy, const NodeBaseClass::CoordStruct& it2, int w, int h, float scale);
     bool GetScreenLocations(IModelPreview* preview, std::map<int, std::pair<float, float>>& coords);
+    // One entry per node (index = node - 1): its first coordinate in the space GetNodeNear tests against.
+    // Nodes without coordinates get NO_PREVIEW_POSITION.
+    static constexpr float NO_PREVIEW_POSITION = -1e9f;
+    void GetNodePreviewPositions(IModelPreview* preview, std::vector<std::pair<float, float>>& pts);
     std::string GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip);
     std::vector<int> GetNodesInBoundingBox(IModelPreview* preview, xlPoint start, xlPoint end);
     std::vector<int> GetNodesNearPath(IModelPreview* preview, const std::vector<xlPoint>& path);
@@ -931,6 +997,18 @@ public:
     ControllerConnection& GetCtrlConn() { return _controllerConnection; }
     const ControllerConnection& GetConstCtrlConn() const { return _controllerConnection; }
 private:
+    // Node screen coordinates to preview space, shared by GetNodeNear / GetScreenLocations / GetNodePreviewPositions.
+    struct PreviewXform {
+        bool centerBased = false;
+        float renderWi = 0.0f, renderHt = 0.0f, vScaleFactor = 1.0f;
+        float ml = 0.0f, mb = 0.0f, scale = 1.0f;
+        int w = 0, h = 0;
+        void Apply(float& sx, float& sy) const;
+    };
+    PreviewXform MakePreviewXform(float scale, int w, int h);
+    // Scale and centre DisplayEffectOnWindow uses for models drawn from buffer coords.
+    void BufCoordPreviewFrame(int w, int h, float& scale, float& ml, float& mb) const;
+
     ControllerConnection _controllerConnection;
 
 protected:

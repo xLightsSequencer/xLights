@@ -1163,6 +1163,23 @@ class SequencerViewModel {
     /// True when available memory is below the low-memory threshold.
     /// Drives the low-memory banner in the UI.
     var memoryWarning = false
+    /// Low memory, or the app going to the background, hit a full render.
+    /// Cleared if that render finishes anyway.
+    @ObservationIgnored private var renderInterrupted = false
+    /// The interruption was low memory, which counts toward `maxRenderRestarts`;
+    /// going to the background doesn't.
+    @ObservationIgnored private var interruptedByMemory = false
+    /// A memory warning arrived during the current full render. It only counts
+    /// as an interruption if the render then ends aborted.
+    @ObservationIgnored private var memoryHitRender = false
+    /// Restarts gave up; a waiting fseq is kept for the user's Render All.
+    @ObservationIgnored private var renderGaveUp = false
+    /// Memory restarts since a full render last finished, so a show that
+    /// doesn't fit isn't retried forever.
+    @ObservationIgnored private var renderRestarts = 0
+    private static let maxRenderRestarts = 3
+    private static let renderGaveUpMessage =
+        "The render keeps being interrupted, most likely by low memory, so some props may stay dark. Close other apps, then tap Render All."
 
     /// Non-nil when the most recent save skipped the fseq companion
     /// because the in-flight render had been aborted (typically by
@@ -1746,6 +1763,7 @@ class SequencerViewModel {
         cancelBackgroundRender()
         isSequenceLoaded = false
         dropPendingFseq(Self.fseqClosedMessage)
+        resetRenderInterruption()
         setRows([])
 
         // Heavy: full .xsq XML parse + audio decode in the bridge.
@@ -2168,7 +2186,7 @@ class SequencerViewModel {
             let renderOnSave = UserDefaults.standard.object(forKey: "renderOnSave") == nil
                 || UserDefaults.standard.bool(forKey: "renderOnSave")
             if renderOnSave, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
-                if isRendering || !document.isRenderDone() {
+                if isRendering || renderInterrupted || !document.isRenderDone() {
                     // The frames are still being filled in. An fseq written now
                     // would be newer than the .xsq and load dark next time.
                     print("saveSequence: skipping fseq write — still rendering")
@@ -2778,6 +2796,14 @@ class SequencerViewModel {
             isOutputting = false
         }
         guard isSequenceLoaded else { return }
+        if isRendering, renderPollTimer != nil, renderSetupToken?.isPending != true, document.isRenderDone() {
+            // It finished since the poll last looked: keep the result.
+            renderPollTimer?.invalidate()
+            finishFullRender(aborted: document.wasRenderAborted())
+        }
+        if isRendering && (renderSetupToken?.isPending == true || !document.isRenderDone()) {
+            renderInterrupted = true
+        }
         cancelBackgroundRender()
         if !document.abortRenderAndWait(3.0) {
             // Still unwinding: keep the dirty poll's renders off its rows
@@ -2786,7 +2812,7 @@ class SequencerViewModel {
             pollFullRender()
         }
         renderedBackgroundsRevision &+= 1
-        dropPendingFseq(Self.fseqBackgroundMessage)
+        if !renderInterrupted { dropPendingFseq(Self.fseqBackgroundMessage) }
     }
 
     /// Called on `.inactive` (multitasking switcher, incoming call,
@@ -2857,6 +2883,7 @@ class SequencerViewModel {
         // can reach the document while it is being torn down.
         isSequenceLoaded = false
         dropPendingFseq(Self.fseqClosedMessage)
+        resetRenderInterruption()
         isDirty = false
         isRenderDone = false
         isRendering = false
@@ -2939,6 +2966,7 @@ class SequencerViewModel {
         source.setEventHandler { [weak self, weak source] in
             guard let self, let source else { return }
             let event = source.data
+            if self.isRendering { self.memoryHitRender = true }
             if event.contains(.critical) {
                 self.document.handleMemoryCritical()
             } else if event.contains(.warning) {
@@ -2963,6 +2991,7 @@ class SequencerViewModel {
         ) { [weak self] _ in
             // queue: .main pins the observer block to the main thread.
             MainActor.assumeIsolated {
+                if self?.isRendering == true { self?.memoryHitRender = true }
                 self?.document.handleMemoryWarning()
                 NotificationCenter.default.post(
                     name: NSNotification.Name("XLMemoryWarning"), object: nil)
@@ -2982,6 +3011,7 @@ class SequencerViewModel {
                 } else if mb < Self.memoryWarningThresholdMB {
                     self.memoryWarning = true
                 }
+                self.resumeInterruptedRender()
             }
         }
     }
@@ -3889,6 +3919,8 @@ class SequencerViewModel {
 
     private static let fseqPendingMessage =
         "The sequence is saved. Its FSEQ is written when the render finishes."
+    private static let fseqInterruptedMessage =
+        "The sequence is saved, but the render was interrupted. It starts again when memory allows, or tap Render All. The FSEQ is written when it finishes."
     private static let fseqAbortedMessage =
         "FSEQ not written — the full render didn't finish. Render All and save again to write it."
     private static let fseqSkippedMessage =
@@ -3910,12 +3942,22 @@ class SequencerViewModel {
     /// Write the fseq a save had to skip, now that the render is complete.
     private func writePendingFseq() {
         guard let fseqPath = pendingFseqPath else { return }
+        if renderInterrupted || renderGaveUp {
+            // The render that starts again (or the user's Render All) writes
+            // it. Only the save's own banner is replaced, so a dismissed one
+            // doesn't come back on every edit.
+            if renderInterrupted && warningBannerMessage == Self.fseqPendingMessage {
+                warningBannerMessage = Self.fseqInterruptedMessage
+            }
+            return
+        }
         pendingFseqPath = nil
         if document.wasRenderAborted() {
             warningBannerMessage = Self.fseqAbortedMessage
             return
         }
-        if warningBannerMessage == Self.fseqPendingMessage { warningBannerMessage = nil }
+        if warningBannerMessage == Self.fseqPendingMessage
+            || warningBannerMessage == Self.fseqInterruptedMessage { warningBannerMessage = nil }
         // With edits since that save the frames no longer match the .xsq; the
         // next save writes it.
         guard isSequenceLoaded, !document.isSequenceDirty(),
@@ -3927,8 +3969,40 @@ class SequencerViewModel {
         }
     }
 
+    /// Render again from the start after an interruption. Waits while the frames
+    /// are in use, since a full render blanks them first.
+    private func resumeInterruptedRender() {
+        guard renderInterrupted, isSequenceLoaded, !isRendering, !memoryWarning,
+              !renderSuspended, !isBusyLoading, !layoutEditorOpen,
+              !isPlaying, !isScrubbing, !isOutputting, !document.isExportInProgress(),
+              UIApplication.shared.applicationState == .active else { return }
+        if interruptedByMemory {
+            guard renderRestarts < Self.maxRenderRestarts else {
+                // A waiting fseq stays queued for that Render All.
+                renderInterrupted = false
+                interruptedByMemory = false
+                renderGaveUp = true
+                warningBannerMessage = Self.renderGaveUpMessage
+                return
+            }
+            renderRestarts += 1
+        }
+        beginFreshRender()
+    }
+
+    /// The document changed (opened, closed, replaced): an interruption of the
+    /// previous one's render says nothing about this one.
+    func resetRenderInterruption() {
+        renderInterrupted = false
+        interruptedByMemory = false
+        memoryHitRender = false
+        renderGaveUp = false
+        renderRestarts = 0
+    }
+
     func startBackgroundRender() {
         guard isSequenceLoaded else { return }
+        renderRestarts = 0
         // A setup that hasn't started yet will see everything this request
         // would, so let it stand rather than queue a second full setup.
         if let token = renderSetupToken, token.isQueued { return }
@@ -3952,6 +4026,12 @@ class SequencerViewModel {
         isRendering = true
         isRenderDone = false
         renderProgress = 0
+        let wasInterrupted = renderInterrupted
+        let wasByMemory = interruptedByMemory
+        renderInterrupted = false
+        interruptedByMemory = false
+        memoryHitRender = false
+        renderGaveUp = false
         renderPollTimer?.invalidate()
         renderPollTimer = nil
         renderSetupToken?.cancel()
@@ -3988,7 +4068,13 @@ class SequencerViewModel {
                     self.isRendering = false
                     self.isRenderDone = false
                     self.renderProgress = 0
-                    self.dropPendingFseq(Self.fseqSkippedMessage)
+                    if (wasInterrupted || self.renderInterrupted || self.memoryHitRender) && self.isSequenceLoaded {
+                        self.renderInterrupted = true
+                        self.interruptedByMemory = self.interruptedByMemory || wasByMemory || self.memoryHitRender
+                        self.memoryHitRender = false
+                    } else {
+                        self.dropPendingFseq(Self.fseqSkippedMessage)
+                    }
                 }
             }
         }
@@ -4012,12 +4098,7 @@ class SequencerViewModel {
                     // A memory warning (or a cancel whose abort timed out)
                     // stops the pass early; that isn't a finished render.
                     let aborted = doc.wasRenderAborted()
-                    self.renderPollTimer = nil
-                    self.isRendering = false
-                    self.renderedBackgroundsRevision &+= 1
-                    self.isRenderDone = !aborted
-                    self.renderProgress = aborted ? 0 : 1
-                    self.writePendingFseq()
+                    self.finishFullRender(aborted: aborted)
                     // Desktop "Bell on Render Completion" pref (default OFF).
                     if !aborted && UserDefaults.standard.bool(forKey: "bellOnRenderComplete") {
                         AudioServicesPlaySystemSound(1057)
@@ -4033,6 +4114,31 @@ class SequencerViewModel {
         // is being scrolled or pinched (a scheduledTimer pauses in .tracking).
         RunLoop.main.add(timer, forMode: .common)
         renderPollTimer = timer
+    }
+
+    /// The full render's pass is done: take its result.
+    private func finishFullRender(aborted: Bool) {
+        renderPollTimer = nil
+        isRendering = false
+        renderedBackgroundsRevision &+= 1
+        isRenderDone = !aborted
+        if aborted {
+            // Low memory stopped it: start again once memory recovers.
+            if memoryHitRender && isSequenceLoaded {
+                renderInterrupted = true
+                interruptedByMemory = true
+            }
+        } else {
+            renderInterrupted = false
+            interruptedByMemory = false
+            renderRestarts = 0
+            if warningBannerMessage == Self.renderGaveUpMessage {
+                warningBannerMessage = nil
+            }
+        }
+        memoryHitRender = false
+        renderProgress = aborted ? 0 : 1
+        writePendingFseq()
     }
 
     /// Stop following the full render and drop its state. The caller aborts
@@ -4166,6 +4272,7 @@ class SequencerViewModel {
         clearSelection()
         isSequenceLoaded = false
         dropPendingFseq(Self.fseqClosedMessage)
+        resetRenderInterruption()
         setRows([])
     }
 
@@ -7852,10 +7959,23 @@ class SequencerViewModel {
         for row in rows {
             let rowName = (document.rowModelName(at: Int32(row.id)) as String?) ?? ""
             if rowName != base { continue }
-            for e in row.effects {
-                let key = "\(e.startTimeMS)-\(e.endTimeMS)"
-                if ranges.insert(key).inserted {
-                    pairs.append((start: e.startTimeMS, end: e.endTimeMS))
+            for (idx, e) in row.effects.enumerated() {
+                // An SFX effect gives a mark for each of its cues.
+                let cues = document.timingCues(forRow: Int32(row.id), at: Int32(idx)).map { $0.intValue }
+                var spans: [(start: Int, end: Int)] = []
+                var c = 0
+                while c + 1 < cues.count {
+                    spans.append((start: cues[c], end: cues[c + 1]))
+                    c += 2
+                }
+                if spans.isEmpty {
+                    spans.append((start: e.startTimeMS, end: e.endTimeMS))
+                }
+                for s in spans {
+                    let key = "\(s.start)-\(s.end)"
+                    if ranges.insert(key).inserted {
+                        pairs.append(s)
+                    }
                 }
             }
         }

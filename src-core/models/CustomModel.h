@@ -108,13 +108,22 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         {
             return std::string("NodeStart") + std::to_string(idx + 1);
         }
+        // The highest node number in the grid; start nodes run up to it, unused numbers included
+        [[nodiscard]] int GetCustomMaxChannel() const;
+        // An even split of the highest node number, as the nodes are placed. The base splits the number of
+        // nodes, which leaves out unused node numbers.
+        [[nodiscard]] virtual int ComputeStringStartNode(int x) const override;
 
     protected:
         virtual void InitModel() override;
         virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
+        [[nodiscard]] virtual int PlacedStringLength(int x) const override;
+        [[nodiscard]] virtual bool UsedToPackIndivStrings() const override { return true; }
+        virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const override;
 
     private:
-        [[nodiscard]] int GetCustomMaxChannel() const;
+        [[nodiscard]] std::vector<int> GetStringStartNodes() const;
+        [[nodiscard]] std::vector<int> GetStringStartNodes(int maxNode) const;
         void InitCustomMatrix();
 
         long _customWidth = 1;
@@ -128,4 +137,6 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         int _strings = 1;
         long _lightness = 0;
         std::vector<std::vector<std::vector<int>>> _locations;
+        std::vector<int> _stringStartNodes; // as the nodes were last placed
+        int _placingMaxNode = 0;            // the highest node number while SetStringStartChannels runs
 };

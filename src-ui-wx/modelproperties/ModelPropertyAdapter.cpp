@@ -1876,11 +1876,8 @@ int ModelPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wx
             event.GetProperty()->SetValue(val);
         }
 
-        _model.SetStartChannel(val);
+        _model.SetStartChannelAndString1(val.ToStdString());
         _model.SetControllerName("");
-        if (_model.HasIndividualStartChannels()) {
-            _model.SetIndividualStartChannel(0, val);
-        }
         _model.IncrementChangeCount();
         _model.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                     OutputModelManager::WORK_RELOAD_MODELLIST |

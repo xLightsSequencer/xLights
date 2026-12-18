@@ -362,11 +362,14 @@ TEST_CASE("Individual string start channels override the contiguous layout", "[m
     CHECK(m->GetLastChannel() == 629);
 }
 
-TEST_CASE("Individual start channels that are blank make the model uncomputable", "[models][startchannel]") {
+TEST_CASE("Individual start channels that are blank follow the previous string", "[models][startchannel]") {
     ShowFixture f;
-    Model* m = f.Add(R"(<model name="T" DisplayAs="Tree 360" NumStrings="3" NodesPerString="10" StrandsPerString="1" StartChannel="50" Advanced="1" String1="50" String2="" String3="80"/>)");
+    Model* m = f.Add(R"(<model name="T" DisplayAs="Tree 360" NumStrings="3" NodesPerString="10" StrandsPerString="1" StartChannel="50" Advanced="1" String1="50" String2="" String3="1001"/>)");
     f.mm.RecalcStartChannels();
-    CHECK_FALSE(m->CouldComputeStartChannel);
+    CHECK(m->CouldComputeStartChannel);
+    CHECK(m->NodeStartChannel(0) == 49);
+    CHECK(m->NodeStartChannel(10) == 79);
+    CHECK(m->NodeStartChannel(20) == 1000);
 }
 
 TEST_CASE("Individual start channels may use any start channel format", "[models][startchannel]") {
@@ -528,4 +531,21 @@ TEST_CASE("Chained models report the manager wide last channel", "[models][start
     CHECK(b->GetFirstChannel() == 12);
     CHECK(c->GetFirstChannel() == 24);
     CHECK(f.mm.GetLastChannel() == 35);
+}
+
+TEST_CASE("A start channel on a submodel waits for the submodel's parent", "[models][startchannel]") {
+    ShowFixture f;
+    // "Arch" sorts before "Zeta", so it is looked at first, while Zeta waits on "Base".
+    Model* arch = f.Line("Arch", "@Zeta/Left:1", 5);
+    Model* zeta = f.Add("<model name=\"Zeta\" DisplayAs=\"Single Line\" NumStrings=\"1\" NodesPerString=\"10\" StartChannel=\">Base:1\" StringType=\"RGB Nodes\">"
+                        "<subModel name=\"Left\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-5\"/></model>");
+    Model* base = f.Line("Base", "1", 10);
+    REQUIRE(arch != nullptr);
+    REQUIRE(zeta != nullptr);
+    REQUIRE(base != nullptr);
+    f.mm.RecalcStartChannels();
+    CHECK(base->GetFirstChannel() == 0);
+    CHECK(zeta->GetFirstChannel() == 30);
+    CHECK(arch->CouldComputeStartChannel);
+    CHECK(arch->GetFirstChannel() == f.mm.GetModel("Zeta/Left")->GetFirstChannel());
 }

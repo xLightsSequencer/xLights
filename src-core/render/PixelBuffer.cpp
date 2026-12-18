@@ -3049,7 +3049,7 @@ void PixelBufferClass::InvalidateOutputMap() {
 bool PixelBufferClass::DeferNodeColors(const xlColor* colors, size_t count) {
     // A channel blend leaves channel values, not colours, for its channel
     // nodes (SetFromChannels), which the map can't write.
-    if (channelBlendLayer >= 0 || layers.empty() || layers[0] == nullptr || colors == nullptr ||
+    if (BlendsChannelValues() || layers.empty() || layers[0] == nullptr || colors == nullptr ||
         count != layers[0]->buffer.Nodes.size() || !BuildOutputMap()) {
         deferredState = 0;
         deferredColors = nullptr;
@@ -4249,6 +4249,51 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
                          !layers[saveLayer]->buffer.channelNodeIndices.empty())
                             ? dataLayer
                             : -1;
+    // A layer of raw channel values among layers of colours: the nodes any of
+    // them makes a channel of blend in channel terms too.
+    channelMixed = false;
+    channelRawLayer.assign(layers.size(), false);
+    if (!saveToPixels) {
+        for (size_t l = 0; l < validLayers.size() && l < layers.size(); ++l) {
+            if (validLayers[l] && (int)l != dataLayer && layers[l]->bufferType == Model::SFX_CHANNELS_BUFFER_STYLE) {
+                channelRawLayer[l] = true;
+                channelMixed = true;
+            }
+        }
+    }
+    if (channelMixed) {
+        const size_t count = layers[saveLayer]->buffer.Nodes.size();
+        std::vector<bool> isChannel(count, false);
+        for (size_t l = 0; l < validLayers.size() && l < layers.size(); ++l) {
+            if (!validLayers[l] || (int)l == dataLayer) {
+                continue;
+            }
+            const auto& lb = layers[l]->buffer;
+            for (const uint32_t x : lb.channelNodeIndices) {
+                if (x < count) {
+                    isChannel[x] = true;
+                }
+            }
+            // A raw layer's nodes are channels whatever their class, where
+            // they belong to a model that has heads.
+            const Model* asked = nullptr;
+            bool heads = false;
+            for (size_t x = 0; channelRawLayer[l] && x < count && x < lb.Nodes.size(); ++x) {
+                const Model* m = lb.Nodes[x]->model;
+                if (m != asked) {
+                    asked = m;
+                    heads = m != nullptr && m->GetSfxHeadCount() > 0;
+                }
+                isChannel[x] = isChannel[x] || heads;
+            }
+        }
+        channelMixedIdx.clear();
+        for (size_t x = 0; x < count; ++x) {
+            if (isChannel[x]) {
+                channelMixedIdx.push_back((uint32_t)x);
+            }
+        }
+    }
     // A layer set to drive only the output or only the lights leaves the
     // other channels of channel nodes to the layers below; the CPU blend
     // does that.
@@ -4261,7 +4306,7 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
             }
         }
     }
-    if (noGpuBlend || channelBlendLayer >= 0 || channelFilter || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
+    if (noGpuBlend || BlendsChannelValues() || channelFilter || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
         for (int ii = (numLayers - 1); ii >= 0; --ii) {
             if (!validLayers[ii]) {
                 continue;
@@ -4272,6 +4317,7 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
     }
     channelBlendLayer = -1;
     channelFilter = false;
+    channelMixed = false;
 }
 
 static int DecodeType(const std::string& type) {
