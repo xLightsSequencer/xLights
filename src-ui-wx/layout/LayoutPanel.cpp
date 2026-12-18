@@ -776,6 +776,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     modelPreview->Connect(wxEVT_LEFT_DOWN,(wxObjectEventFunction)&LayoutPanel::OnPreviewLeftDown, nullptr,this);
     modelPreview->Connect(wxEVT_LEFT_UP,(wxObjectEventFunction)&LayoutPanel::OnPreviewLeftUp, nullptr,this);
     modelPreview->Connect(wxEVT_RIGHT_DOWN,(wxObjectEventFunction)&LayoutPanel::OnPreviewRightDown, nullptr,this);
+    modelPreview->Connect(wxEVT_RIGHT_UP,(wxObjectEventFunction)&LayoutPanel::OnPreviewRightUp, nullptr,this);
     modelPreview->Connect(wxEVT_MOTION,(wxObjectEventFunction)&LayoutPanel::OnPreviewMouseMove, nullptr,this);
     modelPreview->Connect(wxEVT_LEAVE_WINDOW,(wxObjectEventFunction)&LayoutPanel::OnPreviewMouseLeave, nullptr, this);
     modelPreview->Connect(wxEVT_LEFT_DCLICK, (wxObjectEventFunction)&LayoutPanel::OnPreviewLeftDClick, nullptr, this);
@@ -5731,6 +5732,12 @@ void LayoutPanel::ProcessLeftMouseClick3D(wxMouseEvent& event)
 
 void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
 {
+    if (CameraNavigation::LeftDownIsNavigation(GetNavigationStyle(), ModelPreview::ButtonsFromMouseEvent(event))) {
+        // the left button joins a camera gesture here; it must not click whatever is under the cursor
+        modelPreview->SetFocus();
+        _navLeftDown = true;
+        return;
+    }
     _dragUndoTaken = false;
     bool clearedHighlight = false;
     for (auto m : modelPreview->GetModels()) {
@@ -6053,6 +6060,12 @@ void LayoutPanel::OnPreviewLeftUp(wxMouseEvent& event)
     if (m_polyline_active) {
         m_mouse_down = false;
         SetMouseStateForModels(m_mouse_down);
+        return;
+    }
+
+    if (_navLeftDown) {
+        _navLeftDown = false;
+        EndNavigation();
         return;
     }
 
@@ -6892,6 +6905,9 @@ void LayoutPanel::OnPreviewMouseLeave(wxMouseEvent& event)
 {
     m_dragging = false;
     m_wheel_down = false;
+    _navLeftDown = false;
+    _navRightPending = false;
+    EndNavigation();
 }
 
 void LayoutPanel::OnPreviewMouseWheelDown(wxMouseEvent& event)
@@ -6904,12 +6920,13 @@ void LayoutPanel::OnPreviewMouseWheelDown(wxMouseEvent& event)
 void LayoutPanel::OnPreviewMouseWheelUp(wxMouseEvent& event)
 {
     m_wheel_down = false;
+    EndNavigation();
 }
 void LayoutPanel::OnPreviewMotion3DButtonEvent(wxCommandEvent &event) {
     
     if (event.GetString() == "BUTTON_MENU") {
         wxMouseEvent evt;
-        OnPreviewRightDown(evt);
+        ShowPreviewContextMenu(evt);
     } else {
         modelPreview->OnMotion3DButtonEvent(event);
         /*
@@ -7255,38 +7272,17 @@ void LayoutPanel::OnPreviewMouseMove3D(wxMouseEvent& event)
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewMouseMove3D");
         return;
     }
+    else if (HandleNavigationMotion(event))
+    {
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewMouseMove3D");
+        return;
+    }
     else if (m_wheel_down)
     {
         xlights->AddTraceMessage("LayoutPanel::OnPreviewMouseMove3D Wheel down");
         float new_x = event.GetX() - m_previous_mouse_x;
         float new_y = event.GetY() - m_previous_mouse_y;
-        // account for grid rotation
-        float angleX = glm::radians(modelPreview->GetCameraRotationX());
-        float angleY = glm::radians(modelPreview->GetCameraRotationY());
-        float delta_x = 0.0f;
-        float delta_y = 0.0f;
-        float delta_z = 0.0f;
-        bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
-        bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
-        bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
-        if( top_view ) {
-            delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
-            delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
-        } else if( bottom_view ) {
-            delta_x = new_x * std::cos(angleY) + new_y * std::sin(angleY);
-            delta_z = -new_y * std::cos(angleY) + new_x * std::sin(angleY);
-        } else {
-            delta_x = new_x * std::cos(angleY);
-            delta_y = new_y;
-            delta_z = new_x * std::sin(angleY);
-            if( !upside_down_view ) {
-                delta_y *= -1.0f;
-            }
-        }
-        delta_x *= modelPreview->GetZoom() * 2.0f;
-        delta_y *= modelPreview->GetZoom() * 2.0f;
-        delta_z *= modelPreview->GetZoom() * 2.0f;
-        modelPreview->SetPan(delta_x, delta_y, delta_z);
+        PanCamera3DByMouseDelta(new_x, new_y);
         m_previous_mouse_x = event.GetX();
         m_previous_mouse_y = event.GetY();
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewMouseMove3D");
@@ -7450,7 +7446,7 @@ void LayoutPanel::OnPreviewMouseMove3D(wxMouseEvent& event)
                 return;
             }
         }
-        else {
+        else if (GetNavigationStyle() == CameraNavigation::Style::XLIGHTS) {
         xlights->AddTraceMessage("LayoutPanel::OnPreviewMouseMove3D Mouse down NOT moving handle");
             int delta_x = event.GetPosition().x - m_last_mouse_x;
             int delta_y = event.GetPosition().y - m_last_mouse_y;
@@ -8189,6 +8185,138 @@ void LayoutPanel::AddResizeOptionsToMenu(wxMenu* mnuResize) {
 }
 
 void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
+{
+    if (!CameraNavigation::ContextMenuOnRightDown(GetNavigationStyle())) {
+        // the right button also drags in this style, so the menu waits for the release
+        modelPreview->SetFocus();
+        auto buttons = ModelPreview::ButtonsFromMouseEvent(event);
+        buttons.right = true;
+        _navTracker.RightDown(buttons, event.GetX(), event.GetY());
+        _navRightPending = true;
+        return;
+    }
+    ShowPreviewContextMenu(event);
+}
+
+void LayoutPanel::OnPreviewRightUp(wxMouseEvent& event)
+{
+    EndNavigation();
+    if (_navRightPending) {
+        _navRightPending = false;
+        if (_navTracker.RightUpIsClick(event.GetX(), event.GetY())) {
+            ShowPreviewContextMenu(event);
+        }
+    }
+}
+
+CameraNavigation::Style LayoutPanel::GetNavigationStyle() const
+{
+    if (!is_3d) {
+        return CameraNavigation::Style::XLIGHTS;
+    }
+    return CameraNavigation::StyleFromInt(xlights->Get3DNavigationStyle());
+}
+
+// True when this motion was a camera gesture of the chosen style, so hover/selection handling is skipped.
+bool LayoutPanel::HandleNavigationMotion(wxMouseEvent& event)
+{
+    auto style = GetNavigationStyle();
+    if (!CameraNavigation::UsesNavigationTracker(style)) {
+        return false;
+    }
+    if (m_mouse_down && m_moving_handle) {
+        return false;
+    }
+    auto step = _navTracker.Motion(style, ModelPreview::ButtonsFromMouseEvent(event), event.GetX(), event.GetY());
+    modelPreview->ApplyNavigationStep(step, [this](float x, float y) { PanCamera3DByMouseDelta(x, y); });
+    return step.action != CameraNavigation::Action::NONE;
+}
+
+void LayoutPanel::EndNavigation()
+{
+    modelPreview->EndNavigationAction(_navTracker.Stop());
+}
+
+void LayoutPanel::PanCamera3DByMouseDelta(float new_x, float new_y)
+{
+    // account for grid rotation
+    float angleX = glm::radians(modelPreview->GetCameraRotationX());
+    float angleY = glm::radians(modelPreview->GetCameraRotationY());
+    float delta_x = 0.0f;
+    float delta_y = 0.0f;
+    float delta_z = 0.0f;
+    bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
+    bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
+    bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
+    if( top_view ) {
+        delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
+        delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
+    } else if( bottom_view ) {
+        delta_x = new_x * std::cos(angleY) + new_y * std::sin(angleY);
+        delta_z = -new_y * std::cos(angleY) + new_x * std::sin(angleY);
+    } else {
+        delta_x = new_x * std::cos(angleY);
+        delta_y = new_y;
+        delta_z = new_x * std::sin(angleY);
+        if( !upside_down_view ) {
+            delta_y *= -1.0f;
+        }
+    }
+    delta_x *= modelPreview->GetZoom() * 2.0f;
+    delta_y *= modelPreview->GetZoom() * 2.0f;
+    delta_z *= modelPreview->GetZoom() * 2.0f;
+    modelPreview->SetPan(delta_x, delta_y, delta_z);
+}
+
+// Frames the selected models (or 3D objects); with nothing selected, everything in the current layout group.
+void LayoutPanel::ZoomToSelection()
+{
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
+    bool any = false;
+    auto add = [&](BaseObject* o) {
+        auto& loc = o->GetBaseObjectScreenLocation();
+        glm::vec3 a(loc.GetLeft(), loc.GetBottom(), loc.GetFront());
+        glm::vec3 b(loc.GetRight(), loc.GetTop(), loc.GetBack());
+        lo = glm::min(lo, glm::min(a, b));
+        hi = glm::max(hi, glm::max(a, b));
+        any = true;
+    };
+
+    if (editing_models) {
+        for (const auto& m : modelPreview->GetModels()) {
+            if (m->Selected() || m->GroupSelected()) {
+                add(m);
+            }
+        }
+    } else {
+        for (const auto& it : xlights->AllObjects) {
+            if (it.second->Selected() || it.second->GroupSelected()) {
+                add(it.second);
+            }
+        }
+    }
+
+    if (!any) {
+        for (const auto& m : modelPreview->GetModels()) {
+            add(m);
+        }
+        if (is_3d) {
+            for (const auto& it : xlights->AllObjects) {
+                add(it.second);
+            }
+        }
+    }
+
+    if (any) {
+        modelPreview->ZoomToBounds(lo, hi);
+    } else {
+        modelPreview->Reset();
+    }
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::ZoomToSelection");
+}
+
+void LayoutPanel::ShowPreviewContextMenu(wxMouseEvent& event)
 {
     modelPreview->SetFocus();
     wxMenu mnu;
@@ -12630,7 +12758,7 @@ std::string LayoutPanel::ImportModelsFromPreview(std::list<impTreeItemData*> mod
             LayoutObjectId::StripFromXml(it2->GetModelNode());
             scaleModelNode(it2->GetModelNode());
             try {
-                xlights->AllModels.createAndAddModel(it2->GetModelNode(), modelPreview->getWidth(), modelPreview->getHeight());
+                xlights->AllModels.createAndAddModelFromFile(it2->GetModelNode(), modelPreview->getWidth(), modelPreview->getHeight());
             } catch (const std::exception& e) {
                 spdlog::error("Model '{}' could not be imported: {}", (const char*)it2->GetName().c_str(), e.what());
                 continue;
@@ -12765,6 +12893,10 @@ void LayoutPanel::ImportModelsFromRGBEffects()
         {
             xlights->viewpoint_mgr.ImportCameraFromNode(vp->GetModelNode());
         }
+
+        // Places the imported models, and rewrites the string start channels of any saved before 2026.23.2
+        // (see ModelManager::createAndAddModelFromFile) before anything can save them
+        xlights->AllModels.RecalcStartChannels();
 
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                                                       OutputModelManager::WORK_RELOAD_ALLMODELS |
@@ -14156,7 +14288,7 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
     if (binding != nullptr) {
         std::string type = binding->GetType();
         const bool viewOnly = type == "WIRING_VIEW" || type == "EXPORT_MODEL_CAD" || type == "EXPORT_LAYOUT_DXF" ||
-                              type == "NODE_LAYOUT" || type == "SELECT_ALL_MODELS";
+                              type == "NODE_LAYOUT" || type == "SELECT_ALL_MODELS" || type == "ZOOM_TO_SELECTION";
         if (!viewOnly && xlights->RefuseIfLayoutLocked(this)) {
             return true;
         }
@@ -14211,6 +14343,8 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
             PreviewModelHDistribute();
         } else if (type == "SELECT_ALL_MODELS") {
             SelectAllModels();
+        } else if (type == "ZOOM_TO_SELECTION") {
+            ZoomToSelection();
         } else if (type == "MODEL_DISTRIBUTE_VERT") {
             PreviewModelVDistribute();
         } else if (type == "MODEL_FLIP_VERT") {

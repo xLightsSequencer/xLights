@@ -166,16 +166,16 @@ bool iPadRenderContext::DeleteModelMarked(const std::string& name) {
     Model* m = AllModels.GetModel(name);
     if (!m) return false;
     const bool isGroup = m->GetDisplayAs() == DisplayAsType::ModelGroup;
-    // The delete also takes the model out of the groups that list it and
-    // moves models chained to it onto its start channel; their records
-    // change with it.
+    // The delete also takes the model out of the groups that list it, moves
+    // models chained to it onto its start channel and rewrites string start
+    // channels relative to it; their records change with it.
     std::vector<std::string> dependents;
     const std::string chainedToIt = ">" + name + ":1";
     for (const auto& [otherName, other] : AllModels.GetModels()) {
         if (!other || otherName == name) continue;
         if (other->GetDisplayAs() == DisplayAsType::ModelGroup) {
             if (static_cast<ModelGroup*>(other)->ListsModelOrSubmodelOf(name)) dependents.push_back(otherName);
-        } else if (other->ModelStartChannel == chainedToIt) {
+        } else if (other->ModelStartChannel == chainedToIt || other->IndivStartChannelsName(name)) {
             dependents.push_back(otherName);
         }
     }

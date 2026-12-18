@@ -25,6 +25,11 @@ public:
     [[nodiscard]] int GetValveChannel(int head) const { return GetRoleChannel(head, ChannelRole::Trigger); }
 
     [[nodiscard]] std::string GetHeadLabel() const override { return "Jet"; }
+    [[nodiscard]] bool IsOnOffOutput() const override { return true; }
+    void FillSfxHeadInfo(SfxHeadInfo& info) const override {
+        info.output.maxOnMs = (int)(_maxBlastS * 1000.0f);
+        info.output.minCycleMs = _minValveCycleMs;
+    }
     [[nodiscard]] std::string GetTypeLabel() const override { return "CO2 jet"; }
     [[nodiscard]] bool IsBallistic() const override { return false; }
     [[nodiscard]] bool IsFireMachine() const override { return true; }

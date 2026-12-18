@@ -51,6 +51,7 @@ class xLightsFrame;
 
 class ModelTestItem;
 class ModelGroupTestItem;
+class Model;
 class ModelPreview;
 
 class PixelTestDialog: public wxDialog
@@ -86,6 +87,12 @@ class PixelTestDialog: public wxDialog
         ChannelTracker _channelTracker;
         std::set<std::string> _uploadedControllers;
         ModelPreview* _modelPreview = nullptr;
+        ModelPreview* _rightPreview = nullptr;
+        wxCheckBox* CheckBox_NodeNumbers = nullptr;
+        bool _showNodeNumbers = true;
+        std::set<std::string> _largeModelsWithNumbers;
+        std::string _rightPreviewModel;
+        bool _previewRefreshPending = false;
 
         // Pattern maths lives in core so the iPad test surface shares it.
         xltest::TestPatternEngine _testEngine;
@@ -328,10 +335,21 @@ class PixelTestDialog: public wxDialog
         void OnPreviewLeftDClick(wxMouseEvent& event);
         void OnPreviewMouseMove(wxMouseEvent& event);
 
-		void RenderModel();
-        void GetMouseLocation(int x, int y, glm::vec3& ray_origin, glm::vec3& ray_direction);
-        void SelectAllInBoundingRect(bool shiftdwn);
-        void UpdateVisualModelFromTracker();
+        void CreateRightPreview();
+        void RenderPreview(ModelPreview* preview);
+        Model* PreviewModel(ModelPreview* preview);
+        bool IsNodeLit(Model* m, int node);
+        void LightModelFromTracker(Model* m);
+        void RefreshVisiblePreview();
+        ModelPreview* VisiblePreview();
+        Model* VisiblePreviewModel();
+        bool ShowNodeNumbersFor(Model* m) const;
+        void SyncNodeNumbersCheckbox();
+        void ChannelsChanged();
+        void SetRightPreviewModel(const std::string& name);
+        void UpdateRightPreviewVisibility();
+        void GetMouseLocation(ModelPreview* preview, int x, int y, glm::vec3& ray_origin, glm::vec3& ray_direction);
+        void SelectAllInBoundingRect(ModelPreview* preview, bool shiftdwn);
 
         bool AreChannelsAvailable(Model* model);
         bool AreChannelsAvailable(ModelGroup* model);
@@ -347,6 +365,7 @@ class PixelTestDialog: public wxDialog
 		void ReleaseDualOwnership(wxTreeListCtrl* tree, const wxTreeListItem& item);
 		void TeardownTree(wxTreeListCtrl* tree);
 		std::list<std::string> GetModelsOnChannels(int start, int end);
+		std::string ModelNameForTreeItem(wxTreeListCtrl* tree, wxTreeListItem item);
 		void Clear(wxTreeListCtrl* tree, wxTreeListItem& item);
 		std::vector<uint32_t> GetCheckedItems();
 		std::vector<uint32_t> GetCheckedItems(char col);

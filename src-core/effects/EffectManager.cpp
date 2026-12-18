@@ -56,6 +56,7 @@
 #include "RenderableEffect.h"
 #include "RippleEffect.h"
 #include "ServoEffect.h"
+#include "SFXEffect.h"
 #include "ShaderEffect.h"
 #include "ShapeEffect.h"
 #include "ShimmerEffect.h"
@@ -136,6 +137,7 @@ EffectManager::EffectManager(std::string metadataDir)
     add(createEffect(eff_PLASMA));
     add(createEffect(eff_RIPPLE));
     add(createEffect(eff_SERVO));
+    add(createEffect(eff_SFX));
     add(createEffect(eff_SHADER));
     add(createEffect(eff_SHAPE));
     add(createEffect(eff_SHIMMER));
@@ -217,6 +219,7 @@ RenderableEffect *EffectManager::createEffect(RGB_EFFECTS_e eff) {
         case eff_PLASMA: return new PlasmaEffect(eff_PLASMA);
         case eff_RIPPLE: return new RippleEffect(eff_RIPPLE);
         case eff_SERVO: return new ServoEffect (eff_SERVO);
+        case eff_SFX: return new SFXEffect(eff_SFX);
         case eff_SHADER: return new ShaderEffect(eff_SHADER);
         case eff_SHAPE: return new ShapeEffect (eff_SHAPE);
         case eff_SHIMMER: return new ShimmerEffect(eff_SHIMMER);

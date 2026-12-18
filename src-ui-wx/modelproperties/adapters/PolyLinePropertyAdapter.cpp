@@ -255,7 +255,10 @@ int PolyLinePropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid,
         int value = event.GetValue().GetInteger();
         if (value < 1) value = 1;
         if (value > (int)_polyLine.GetNodeCount()) value = (int)_polyLine.GetNodeCount();
+        // Strings that followed the previous one move with the new lengths, as for Custom and on the iPad
+        auto following = _polyLine.GetStringsFollowingPrevious();
         _polyLine.SetIndivStartNode(string, value);
+        _polyLine.RefillStringsFollowingPrevious(following);
         _polyLine.IncrementChangeCount();
         _polyLine.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
                     OutputModelManager::WORK_RELOAD_MODELLIST |

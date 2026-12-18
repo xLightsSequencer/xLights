@@ -34,6 +34,8 @@
 #include "media/TempoDetector.h"
 #include "media/ChordDetector.h"
 #include "xLightsMain.h"
+#include "effects/EffectManager.h"
+#include "effects/RenderableEffect.h"
 #include "xLightsApp.h"
 #include "sequencer/NewTimingDialog.h"
 #include "sequencer/VAMPPluginDialog.h"
@@ -2359,8 +2361,24 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
                     }
 
                     if (el != nullptr) {
+                        xLightsFrame* frame = xLightsApp::GetFrame();
+                        int lastEnd = -1;
                         for (const auto& ef : el->GetAllEffects()) {
-                            exec.AddEffect(tl, "", "", "", ef->GetStartTimeMS(), ef->GetEndTimeMS(), EFFECT_NOT_SELECTED, false);
+                            // One mark the length of the effect, or the marks the effect asks for (an SFX effect's cues).
+                            std::vector<std::pair<int, int>> marks;
+                            RenderableEffect* fx = frame->GetEffectManager().GetEffect(ef->GetEffectName());
+                            if (fx != nullptr) {
+                                marks = fx->GetTimingCues(ef, frame->GetModel(element->GetFullName()), xml_file->GetMedia(), mSequenceElements->GetFrameMS());
+                            }
+                            if (marks.empty()) {
+                                marks.emplace_back(ef->GetStartTimeMS(), ef->GetEndTimeMS());
+                            }
+                            for (const auto& [start, end] : marks) {
+                                if (start >= lastEnd) {
+                                    exec.AddEffect(tl, "", "", "", start, end, EFFECT_NOT_SELECTED, false);
+                                    lastEnd = end;
+                                }
+                            }
                         }
                     }
 

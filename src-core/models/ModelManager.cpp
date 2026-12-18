@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <set>
 #include <spdlog/fmt/fmt.h>
 #include <thread>
@@ -544,7 +545,7 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
             // One unloadable model (e.g. a type this version no longer knows) must not abort
             // the whole show load and leave _modelsLoading set forever.
             try {
-                createAndAddModel(modelsToLoad[idx], previewW, previewH);
+                createAndAddModelFromFile(modelsToLoad[idx], previewW, previewH);
             } catch (const std::exception& e) {
                 spdlog::error("Model '{}' could not be loaded and was skipped: {}",
                               modelsToLoad[idx].attribute("name").as_string(), e.what());
@@ -1014,6 +1015,57 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
     }
 }
 
+// The models a model's start channels refer to with >, < or @: its model start channel's, then
+// with individual start channels each string's. A name that is no model of the show (a
+// deleted one, a group) never gets channels, so waiting for it would only hold the model back.
+struct StartChannelDeps {
+    char startKind = 0; // '>', '<' or '@' when the model start channel refers to another model
+    std::string startOn;
+    std::vector<std::string> all;
+};
+
+static StartChannelDeps GetStartChannelDeps(const Model* m, const std::map<std::string, Model*>& models)
+{
+    StartChannelDeps d;
+    auto refersTo = [&models](const std::string& sc, char& kind) {
+        std::string t = Trim(sc);
+        kind = t.empty() ? 0 : t[0];
+        if (kind != '>' && kind != '<' && kind != '@') {
+            kind = 0;
+            return std::string();
+        }
+        std::string on = Trim(t.substr(1, t.find(':') - 1));
+        auto it = models.find(on);
+        if (it == models.end() || it->second->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            kind = 0;
+            return std::string();
+        }
+        return on;
+    };
+    char kind = 0;
+    std::string on = refersTo(m->ModelStartChannel, kind);
+    if (kind != 0) {
+        d.startKind = kind;
+        d.startOn = on;
+        d.all.push_back(on);
+    }
+    if (m->HasIndividualStartChannels()) {
+        // only the strings the model has: an entry left from a higher string count isn't used. String1 places
+        // the first string and can differ from the model start channel.
+        size_t strings = std::min(m->IndivStartChannelCount(), (size_t)std::max(m->GetNumStrings(), 1));
+        for (size_t i = 0; i < strings; ++i) {
+            if (i == 0 && Trim(m->GetIndividualStartChannel(0)) == Trim(m->ModelStartChannel)) {
+                continue;
+            }
+            on = refersTo(m->GetIndividualStartChannel(i), kind);
+            if (kind != 0 && on != m->GetName()) {
+                d.all.push_back(on);
+            }
+        }
+    }
+    return d;
+}
+
 bool ModelManager::RecalcStartChannels() const
 {
 
@@ -1023,18 +1075,19 @@ bool ModelManager::RecalcStartChannels() const
     bool changed = false;
     std::set<std::string> modelsDone;
     std::set<std::string> modelsOnNoController;
+    std::map<std::string, StartChannelDeps> deps;
 
     for (const auto& it : models) {
         it.second->CouldComputeStartChannel = false;
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+            deps[it.first] = GetStartChannelDeps(it.second, models);
+        }
     }
 
     // first go through all models whose start channels are not dependent on other models
     for (const auto& it : models) {
         if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-            char first = '0';
-            if (!Trim(it.second->ModelStartChannel).empty())
-                first = Trim(it.second->ModelStartChannel)[0];
-            if (first != '>' && first != '@') {
+            if (deps[it.first].all.empty()) {
                 modelsDone.emplace(it.first);
                 auto oldsc = it.second->GetFirstChannel();
                 it.second->UpdateChannels();
@@ -1048,25 +1101,24 @@ bool ModelManager::RecalcStartChannels() const
         }
     }
 
-    // now go through all undone models that depend on something
+    // now go through all undone models that depend on something, each once every model it refers to is done
     bool workDone = false;
     do {
         workDone = false;
 
         for (const auto& it : models) {
             if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-                char first = '0';
-                if (!Trim(it.second->ModelStartChannel).empty())
-                    first = Trim(it.second->ModelStartChannel)[0];
-                if ((first == '>' || first == '@') && !it.second->CouldComputeStartChannel) {
-                    std::string dependsOn = Trim(Trim(it.second->ModelStartChannel).substr(1, Trim(it.second->ModelStartChannel).find(':') - 1));
-
-                    if (first == '>' && modelsOnNoController.find(dependsOn) != modelsOnNoController.end()) {
+                const StartChannelDeps& d = deps[it.first];
+                if (!d.all.empty() && !it.second->CouldComputeStartChannel) {
+                    if (d.startKind == '>' && modelsOnNoController.find(d.startOn) != modelsOnNoController.end()) {
                         modelsOnNoController.emplace(it.first);
                     }
 
-                    if (modelsDone.find(dependsOn) != modelsDone.end() && modelsOnNoController.find(dependsOn) == modelsOnNoController.end()) {
-                        // the depends on model is done
+                    bool ready = d.startKind == 0 || modelsOnNoController.find(d.startOn) == modelsOnNoController.end();
+                    for (const auto& on : d.all) {
+                        ready &= modelsDone.find(on) != modelsDone.end();
+                    }
+                    if (ready) {
                         modelsDone.emplace(it.first);
                         auto oldsc = it.second->GetFirstChannel();
                         it.second->UpdateChannels();
@@ -1087,10 +1139,7 @@ bool ModelManager::RecalcStartChannels() const
     int countInvalid = 0;
     for (const auto& it : models) {
         if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-            char first = '0';
-            if (!Trim(it.second->ModelStartChannel).empty())
-                first = Trim(it.second->ModelStartChannel)[0];
-            if ((first == '>' || first == '@') && !it.second->CouldComputeStartChannel) {
+            if (!deps[it.first].all.empty() && !it.second->CouldComputeStartChannel) {
                 modelsDone.emplace(it.first);
                 auto oldsc = it.second->GetFirstChannel();
                 it.second->UpdateChannels();
@@ -1102,6 +1151,23 @@ bool ModelManager::RecalcStartChannels() const
                 countInvalid++;
             }
         }
+    }
+
+    // Icicles, Custom and MultiPoint models saved before their strings were placed at String2..N packed every
+    // string from one channel, and String2..N could hold anything. Now that every model's channels are worked out,
+    // their start channels are rewritten to where those strings were, and the channels worked out again. A model
+    // saved again carries the current version; one that isn't is rewritten the same way at the next load.
+    bool migrated = false;
+    for (const auto& it : models) {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && it.second->IsSavedBeforeIndivStringsPlaced() &&
+            it.second->MigratePackedIndivStrings()) {
+            spdlog::info("Model '{}' was saved before each string used its own start channel: the start channels now say where its strings were.", it.first);
+            migrated = true;
+        }
+    }
+    if (migrated) {
+        lock.unlock();
+        return RecalcStartChannels() || changed;
     }
 
     // Released first: ResetModelGroups takes the group cache locks, which must
@@ -2421,6 +2487,16 @@ void ModelManager::ReplaceModel(const std::string &name, Model* nm) {
     }
 }
 
+Model* ModelManager::createAndAddModelFromFile(pugi::xml_node node, int previewW, int previewH)
+{
+    bool hasVersion = (bool)node.attribute("SourceVersion");
+    Model* model = createAndAddModel(node, previewW, previewH);
+    if (model != nullptr && !hasVersion) {
+        model->SetSavedBeforeIndivStringsPlaced();
+    }
+    return model;
+}
+
 Model* ModelManager::createAndAddModel(pugi::xml_node node, int previewW, int previewH)
 {
     Model* model = CreateModel(node, previewW, previewH);
@@ -2607,6 +2683,34 @@ std::string ModelManager::GenerateNewStartChannel(const std::string& lastModel) 
 // Shared method: merge base XML into current XML, updating currentModelsNode and currentGroupsNode in-place.
 // Populates changedModels and changedGroups with names of models/groups that were added or updated.
 // Only updates models/groups that are new or have FromBase="1" on the current side.
+// A base record saved before 2026.23.2 by a type that packed its strings (Icicles, Custom, MultiPoint) carries string
+// start channels that the show's copy has rewritten to where its strings were (Model::MigratePackedIndivStrings):
+// String2..N that version never read, and String1 too when the packing didn't start at it (Custom packs from its
+// lowest string; right to left MultiPoint's String1 holds the top of the model). They are left out of the
+// comparison, or such a record would count as changed at every merge. The start channel itself is the show's own
+// (LayoutRecords::IsShowOwnedAttribute); the nodes and everything else still count.
+static bool BaseModelRecordChanged(pugi::xml_node local, pugi::xml_node base)
+{
+    if (!LayoutRecords::PacksIndivStrings(base)) {
+        return LayoutRecords::BaseRecordChanged(local, base, LayoutRecords::BaseCompare::Model);
+    }
+    pugi::xml_document doc;
+    pugi::xml_node l = doc.append_copy(local);
+    pugi::xml_node b = doc.append_copy(base);
+    for (pugi::xml_node n : { l, b }) {
+        std::vector<std::string> strings;
+        for (pugi::xml_attribute a = n.first_attribute(); a; a = a.next_attribute()) {
+            if (LayoutRecords::IsStringStartChannelAttribute(a.name())) {
+                strings.push_back(a.name());
+            }
+        }
+        for (const auto& name : strings) {
+            n.remove_attribute(name.c_str());
+        }
+    }
+    return LayoutRecords::BaseRecordChanged(l, b, LayoutRecords::BaseCompare::Model);
+}
+
 static bool MergeBaseIntoCurrentXml(pugi::xml_node currentModelsNode, pugi::xml_node currentGroupsNode,
                                     pugi::xml_node baseModelsNode, pugi::xml_node baseGroupsNode,
                                     std::vector<std::string>& changedModels,
@@ -2633,7 +2737,7 @@ static bool MergeBaseIntoCurrentXml(pugi::xml_node currentModelsNode, pugi::xml_
                 spdlog::debug("MergeBase: Adding model from base: '{}'.", name.c_str());
             } else if (std::string_view(local.attribute("FromBase").as_string()) == "1") {
                 // Model exists and came from base -- update if changed
-                if (LayoutRecords::BaseRecordChanged(local, bm, LayoutRecords::BaseCompare::Model)) {
+                if (BaseModelRecordChanged(local, bm)) {
                     pugi::xml_node copy = currentModelsNode.insert_copy_after(bm, local);
                     LayoutRecords::SetAttribute(copy, "FromBase", "1");
                     LayoutRecords::KeepLocalControllerWiring(local, copy);
@@ -2831,6 +2935,10 @@ bool ModelManager::MergeFromBase(const std::string& baseShowDir, bool prompt, bo
             } else {
                 createAndAddModel(updatedNode, previewWidth, previewHeight);
             }
+            // a base record saved before models carried a SourceVersion (see XmlDeserializingModelFactory::Deserialize)
+            if (Model* m = GetModel(name); m != nullptr && !updatedNode.attribute("SourceVersion")) {
+                m->SetSavedBeforeIndivStringsPlaced();
+            }
         }
     }
     for (const auto& name : changedGroups) {
@@ -2915,6 +3023,22 @@ bool ModelManager::Delete(const std::string& name, bool askAboutEffects)
                 for (auto it3 : models) {
                     if (it3.second->ModelStartChannel == chainedtous) {
                         it3.second->SetStartChannel(model->ModelStartChannel);
+                    }
+                    // String start channels relative to us take our place the same way: >us:N and <us:N start N-1
+                    // channels into it, @us:N stays where it was
+                    if (it3.second->GetDisplayAs() == DisplayAsType::ModelGroup || !it3.second->IndivStartChannelsName(model->GetName())) {
+                        continue;
+                    }
+                    for (size_t s = 0; s < it3.second->IndivStartChannelCount(); ++s) {
+                        std::string sc = Trim(it3.second->GetIndividualStartChannel(s));
+                        auto colon = sc.find(':');
+                        if (sc.empty() || (sc[0] != '>' && sc[0] != '<' && sc[0] != '@') || colon == std::string::npos ||
+                            Trim(sc.substr(1, colon - 1)) != model->GetName()) {
+                            continue;
+                        }
+                        long n = std::strtol(sc.substr(colon + 1).c_str(), nullptr, 10);
+                        it3.second->SetIndividualStartChannel((int)s, model->OffsetStartChannel(model->ModelStartChannel, (int32_t)n - 1));
+                        it3.second->IncrementChangeCount();
                     }
                 }
 
