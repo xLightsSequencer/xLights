@@ -447,6 +447,9 @@ TEST_CASE("Nodes stay small, as a show can hold tens of millions of them", "[mod
     if (sizeof(void*) == 8) {
         CHECK(sizeof(NodeBaseClass) <= 64);
     }
+    // The coordinate pointer is the first member of Coords; keep it really aligned.
+    NodeBaseClass node;
+    CHECK(reinterpret_cast<uintptr_t>(&node.Coords) % alignof(void*) == 0);
 }
 
 TEST_CASE("Node coordinates survive growing, shrinking, copying and moving", "[models][nodes]") {
@@ -507,6 +510,12 @@ TEST_CASE("Node coordinates survive growing, shrinking, copying and moving", "[m
         }
         v.resize(0);
         CHECK(v.empty());
+        v.resize(1);
+        CHECK(same(v, std::vector<Coord>(1)));
+        v.resize(0);
+        v.resize(3);
+        CHECK(same(v, std::vector<Coord>(3)));
+        v.resize(0);
         v.push_back(make(7));
         CHECK(same(v, { make(7) }));
     }

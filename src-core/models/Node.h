@@ -110,6 +110,10 @@ public:
                     first = old[0];
                     free(old);
                 }
+                if (i == 0) {
+                    // Growing from empty reads first, so keep it zeroed.
+                    first = CoordStruct();
+                }
             } else {
                 CoordStruct* n;
                 if (_size <= 1) {
@@ -173,12 +177,14 @@ public:
         const CoordStruct* data() const { return _size > 1 ? heap : &first; }
 
         // Packed to keep the pointer from padding every node: a large show has
-        // tens of millions of them.
-        uint32_t _size = 0;
+        // tens of millions of them. The union comes first so heap sits 8-byte
+        // aligned inside a node, but the pack still types it 4-aligned: never take
+        // &heap or bind a reference to it (no compiler warns for #pragma pack).
         union {
             CoordStruct first = {}; // _size <= 1
             CoordStruct* heap;      // _size > 1
         };
+        uint32_t _size = 0;
     };
 #pragma pack(pop)
 
