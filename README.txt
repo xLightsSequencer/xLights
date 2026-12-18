@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
+    -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence
+                                 to storage as zeros before it starts rendering
 
 2026.23  December 17, 2026
 
