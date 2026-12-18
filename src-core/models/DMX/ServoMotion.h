@@ -137,6 +137,11 @@ public:
     void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
                               std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
     [[nodiscard]] int GetGroupHeadCount() const override { return (int)GetServoList().size(); }
+    // The SFX effect moves each servo and cylinder as a head: a servo's level
+    // is how far it is from its min limit to its max, a cylinder is out or back.
+    [[nodiscard]] int GetSfxHeadCount() const override { return (int)GetServoList().size(); }
+    [[nodiscard]] SfxHeadInfo GetSfxHeadInfo(int head) const override;
+    void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const override;
     // The longest full move of any servo or cylinder.
     [[nodiscard]] int64_t GetPreviewMemoryMs() const override;
     void AdvancePreviewState(IModelPreview* preview) override;

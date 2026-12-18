@@ -57,6 +57,7 @@ public:
         eff_PLASMA,
         eff_RIPPLE,
         eff_SERVO,
+        eff_SFX,
         eff_SHADER,
         eff_SHAPE,
         eff_SHIMMER,

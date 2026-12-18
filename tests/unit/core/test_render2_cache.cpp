@@ -1,13 +1,16 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <atomic>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include <spdlog/sinks/callback_sink.h>
 
@@ -285,6 +288,92 @@ TEST_CASE("Render cache purge without delete keeps the files", "[render2][render
     REQUIRE(show.Render());
     show.ctx->_renderCache.Purge(&show.ctx->_sequenceElements, false);
     CHECK(CacheFiles(show.Folder()).size() == 1);
+}
+
+TEST_CASE("Render cache purge while GetItem changes locks doesn't hand out a freed item", "[render2][rendercache]") {
+    CacheShow show(RedOn());
+    REQUIRE(show.Render());
+    // Record what GetItem reports. Added while nothing is logging; removed once
+    // every thread that could log has finished.
+    std::mutex logMutex;
+    std::vector<std::string> log;
+    auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>([&](const spdlog::details::log_msg& m) {
+        std::lock_guard<std::mutex> lock(logMutex);
+        log.emplace_back(m.payload.data(), m.payload.size());
+    });
+    auto logger = spdlog::get("render");
+    logger->sinks().push_back(sink);
+    show.Reopen(RedOn());
+    RenderCache& cache = show.ctx->_renderCache;
+
+    // Purge exactly where GetItem holds neither lock, after it found a match.
+    std::atomic<int> purges{ 0 };
+    cache._testHook = [&](RenderCache::TestPoint p) {
+        if (p == RenderCache::TestPoint::MatchUnlocked && purges++ == 0) {
+            cache.Purge(nullptr, false);
+        }
+    };
+    const bool ok = show.Render();
+    cache._testHook = nullptr;
+    auto& sinks = logger->sinks();
+    sinks.erase(std::remove(sinks.begin(), sinks.end(), sink), sinks.end());
+
+    REQUIRE(purges.load() >= 1);
+    REQUIRE(ok);
+    auto logged = [&](std::string_view what) {
+        return std::any_of(log.begin(), log.end(), [&](const std::string& l) { return l.find(what) != std::string::npos; });
+    };
+    // The purged item is not handed out; a new one is made.
+    CHECK_FALSE(logged("found an existing render cache item"));
+    CHECK(logged("created a new render cache item"));
+    for (unsigned f = 0; f < show.result.frames; ++f) {
+        REQUIRE(show.result.rgb(f, 0) == Rgb{ 255, 0, 0 });
+    }
+}
+
+TEST_CASE("Render cache purge of a sequence doesn't deadlock with a render asking for an item", "[render2][rendercache]") {
+    CacheShow show(RedOn());
+    REQUIRE(show.Render());
+    show.Reopen(RedOn());
+    RenderCache& cache = show.ctx->_renderCache;
+
+    // Hold the purge, which has the cache's lock, until the render (holding the
+    // effect's lock) is about to ask for it. The old purge then took the effect's
+    // lock while still holding the cache's.
+    std::atomic<bool> deleting{ false };
+    std::atomic<bool> asking{ false };
+    cache._testHook = [&](RenderCache::TestPoint p) {
+        if (p == RenderCache::TestPoint::BeforeCacheLock) {
+            asking = true;
+        } else if (p == RenderCache::TestPoint::PurgeDeleting && !deleting.exchange(true)) {
+            for (int i = 0; i < 10000 && !asking.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            // Let the render reach the lock it is about to wait on.
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    };
+    std::atomic<int> finished{ 0 };
+    std::thread purge([&] {
+        cache.Purge(&show.ctx->_sequenceElements, true);
+        ++finished;
+    });
+    for (int i = 0; i < 10000 && !deleting.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    bool ok = false;
+    std::thread render([&] {
+        ok = show.Render();
+        ++finished;
+    });
+    for (int i = 0; i < 30000 && finished.load() < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (finished.load() < 2) {
+        // The threads can't be joined, so end the run here instead of hanging it.
+        std::fprintf(stderr, "Render cache purge and render are deadlocked\n");
+        std::abort();
+    }
+    purge.join();
+    render.join();
+    cache._testHook = nullptr;
+    REQUIRE(deleting.load());
+    REQUIRE(asking.load());
+    REQUIRE(ok);
 }
 
 TEST_CASE("Disabling the render cache removes the sequence cache folder", "[render2][rendercache]") {

@@ -12758,7 +12758,7 @@ std::string LayoutPanel::ImportModelsFromPreview(std::list<impTreeItemData*> mod
             LayoutObjectId::StripFromXml(it2->GetModelNode());
             scaleModelNode(it2->GetModelNode());
             try {
-                xlights->AllModels.createAndAddModel(it2->GetModelNode(), modelPreview->getWidth(), modelPreview->getHeight());
+                xlights->AllModels.createAndAddModelFromFile(it2->GetModelNode(), modelPreview->getWidth(), modelPreview->getHeight());
             } catch (const std::exception& e) {
                 spdlog::error("Model '{}' could not be imported: {}", (const char*)it2->GetName().c_str(), e.what());
                 continue;
@@ -12893,6 +12893,10 @@ void LayoutPanel::ImportModelsFromRGBEffects()
         {
             xlights->viewpoint_mgr.ImportCameraFromNode(vp->GetModelNode());
         }
+
+        // Places the imported models, and rewrites the string start channels of any saved before 2026.23.2
+        // (see ModelManager::createAndAddModelFromFile) before anything can save them
+        xlights->AllModels.RecalcStartChannels();
 
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                                                       OutputModelManager::WORK_RELOAD_ALLMODELS |

@@ -702,12 +702,42 @@ void MergeFields(Ctx& ctx, pugi::xml_node out, const RecordView& r, const Policy
     // Both versions took this record from the base show folder: what the base
     // owns follows the newer base sync rather than asking.
     const bool baseOwned = nm && nt && IsFromBase(nm) && IsFromBase(nt);
+    // A version that packs a model's strings from String1 (LayoutRecords::PacksIndivStrings) moved it, while the other
+    // side, a newer version, rewrote its String2..N to where the strings were: the field merge would put the moved
+    // String1 beside those, under the newer version, and they would stay apart. The packing side's string start
+    // channels and version are kept instead, so the next load rewrites them from where that version put them.
+    pugi::xml_node packing;
+    if (nb && nm && nt && std::string_view(any.name()) == "model") {
+        auto movedStrings = [&](pugi::xml_node side) {
+            for (pugi::xml_node n : { side, nb }) {
+                for (pugi::xml_attribute a = n.first_attribute(); a; a = a.next_attribute()) {
+                    std::string_view name = a.name();
+                    if ((name == "StartChannel" || LayoutRecords::IsStringStartChannelAttribute(name)) &&
+                        std::string_view(side.attribute(a.name()).as_string()) != std::string_view(nb.attribute(a.name()).as_string())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        for (auto [side, other] : { std::pair{ nt, nm }, std::pair{ nm, nt } }) {
+            if (LayoutRecords::PacksIndivStrings(side) && !LayoutRecords::PacksIndivStrings(other) &&
+                !LayoutRecords::SavedBeforeIndivStringsPlaced(other.attribute("SourceVersion").as_string()) && movedStrings(side)) {
+                packing = side;
+                ctx.notes.push_back({ section, r.Any()->name,
+                                      "moved by a version that packs its strings; kept that version's string start channels, which are placed again on load" });
+                break;
+            }
+        }
+    }
     for (const auto& attr : names) {
         OptStr vb = AttrValue(nb, attr.c_str());
         OptStr vm = AttrValue(nm, attr.c_str());
         OptStr vt = AttrValue(nt, attr.c_str());
         OptStr chosen;
-        if (OptAttrValuesEqual(attr, vm, vb)) {
+        if (packing && (LayoutRecords::IsStringStartChannelAttribute(attr) || attr == "SourceVersion")) {
+            chosen = AttrValue(packing, attr.c_str());
+        } else if (OptAttrValuesEqual(attr, vm, vb)) {
             chosen = vt;
         } else if (OptAttrValuesEqual(attr, vt, vb)) {
             chosen = vm;
@@ -740,6 +770,9 @@ void MergeFields(Ctx& ctx, pugi::xml_node out, const RecordView& r, const Policy
         if (chosen) {
             node.append_attribute(attr.c_str()) = chosen->c_str();
         }
+    }
+    if (packing && !node.attribute("SourceVersion")) {
+        node.append_attribute("SourceVersion") = "";
     }
     std::string id = r.Id();
     if (!id.empty()) {

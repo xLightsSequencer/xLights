@@ -1353,6 +1353,41 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
     BufferWi = 0;
     BufferHt = 0;
 
+    if (type == SFX_CHANNELS_BUFFER_STYLE) {
+        // The nodes in the order every other style makes them, so the layers
+        // line up. A member with heads gives its raw channels. A member group
+        // comes back through here, so a group inside itself is walked once.
+        BufferHt = 1;
+        static thread_local std::set<const ModelGroup*> walking;
+        if (!walking.insert(this).second) {
+            BufferWi = 1;
+            return;
+        }
+        struct Leave {
+            const ModelGroup* g;
+            ~Leave() { walking.erase(g); }
+        } leave{ this };
+        for (const auto& it : modelNames) {
+            Model* m = modelManager[it];
+            if (m == nullptr || !m->IsActive()) {
+                continue;
+            }
+            const int start = (int)Nodes.size();
+            int x = 0;
+            int y = 0;
+            const bool raw = m->GetSfxHeadCount() > 0 || m->GetDisplayAs() == DisplayAsType::ModelGroup;
+            m->InitGroupMemberNodes(raw ? type : "Single Line", "2D", "None", Nodes, x, y, stagger);
+            for (int n = start; n < (int)Nodes.size(); ++n) {
+                for (auto& c : Nodes[n]->Coords) {
+                    c.bufX += BufferWi;
+                    c.bufY = 0;
+                }
+            }
+            BufferWi += std::max(x, 1);
+        }
+        BufferWi = std::max(BufferWi, 1);
+        return;
+    }
     if (type == HORIZ_PER_MODEL) {
         for (const auto& it : modelNames) {
             Model* m = modelManager[it];

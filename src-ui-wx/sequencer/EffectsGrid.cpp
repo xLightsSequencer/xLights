@@ -1099,11 +1099,26 @@ void EffectsGrid::CreateTimingFromSelectedEffects() {
         EffectLayer* el = timing->GetEffectLayer(0);
         if (el != nullptr) {
             mSequenceElements->get_undo_mgr().CreateUndoStep();
-            if (mSelectedEffect != nullptr) {
-                // we only insert a timing mark if none are already there
-                if (el->GetAllEffectsByTime(mSelectedEffect->GetStartTimeMS(), mSelectedEffect->GetEndTimeMS()).size() == 0) {
-                    mSequenceElements->GetCommandExecutor().AddEffect(el, "", "", "", mSelectedEffect->GetStartTimeMS(), mSelectedEffect->GetEndTimeMS(), EFFECT_NOT_SELECTED, false);
+            // One mark the length of the effect, or the marks the effect asks for (an SFX effect's cues).
+            auto addMarks = [&](Effect* ef) {
+                std::vector<std::pair<int, int>> marks;
+                RenderableEffect* fx = xlights->GetEffectManager().GetEffect(ef->GetEffectName());
+                Element* parent = ef->GetParentEffectLayer() != nullptr ? ef->GetParentEffectLayer()->GetParentElement() : nullptr;
+                if (fx != nullptr && parent != nullptr) {
+                    marks = fx->GetTimingCues(ef, xlights->GetModel(parent->GetFullName()), xlights->GetCurrentMediaManager(), mSequenceElements->GetFrameMS());
                 }
+                if (marks.empty()) {
+                    marks.emplace_back(ef->GetStartTimeMS(), ef->GetEndTimeMS());
+                }
+                for (const auto& [start, end] : marks) {
+                    // we only insert a timing mark if none are already there
+                    if (el->GetAllEffectsByTime(start, end).size() == 0) {
+                        mSequenceElements->GetCommandExecutor().AddEffect(el, "", "", "", start, end, EFFECT_NOT_SELECTED, false);
+                    }
+                }
+            };
+            if (mSelectedEffect != nullptr) {
+                addMarks(mSelectedEffect);
             }
             if (MultipleEffectsSelected()) {
                 for (const auto& layer : GetLayersWithSelectedEffects()) {
@@ -1111,9 +1126,7 @@ void EffectsGrid::CreateTimingFromSelectedEffects() {
                         if (ef->GetSelected() == EFFECT_LT_SELECTED ||
                             ef->GetSelected() == EFFECT_RT_SELECTED ||
                             ef->GetSelected() == EFFECT_SELECTED) {
-                            if (el->GetAllEffectsByTime(ef->GetStartTimeMS(), ef->GetEndTimeMS()).size() == 0) {
-                                mSequenceElements->GetCommandExecutor().AddEffect(el, "", "", "", ef->GetStartTimeMS(), ef->GetEndTimeMS(), EFFECT_NOT_SELECTED, false);
-                            }
+                            addMarks(ef);
                         }
                     }
                 }

@@ -828,7 +828,7 @@ struct SequencerGridV2View: View {
                                 },
                                 followVOffset: { [timingScroll] in timingScroll.vScrollOffsetPx }
                             ) {
-                                timingHeaders(timingRows)
+                                timingHeaders(timingRows, viewportHeight: timingBandH)
                             }
                             .frame(width: metrics.rowHeaderWidth,
                                    height: timingBandH)
@@ -2421,9 +2421,14 @@ struct SequencerGridV2View: View {
 
     // MARK: - Row 2: timing band
 
-    private func timingHeaders(_ rows: [SequencerViewModel.RowInfo]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(rows) { row in
+    private func timingHeaders(_ rows: [SequencerViewModel.RowInfo],
+                               viewportHeight: CGFloat) -> some View {
+        NearbyRows(rows: rows,
+                   selectedRowId: nil,
+                   rowHeight: metrics.timingRowHeight,
+                   selectedRowHeight: metrics.timingRowHeight,
+                   viewportHeight: viewportHeight,
+                   scroll: timingScroll) { row, _ in
                 TimingRowHeader(
                     row: row,
                     height: metrics.timingRowHeight,
@@ -2508,8 +2513,8 @@ struct SequencerGridV2View: View {
                 .overlay(alignment: .bottom) {
                     CollabAssignedMark(assigned: viewModel.displayOverlay.assigned[row.id], showName: row.layerIndex == 0)
                 }
-            }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: - Row 3: model area
@@ -2540,7 +2545,7 @@ struct SequencerGridV2View: View {
                 },
                 followVOffset: { [rowsScroll] in rowsScroll.vScrollOffsetPx }
             ) {
-                modelHeaders(modelRows)
+                modelHeaders(modelRows, viewportHeight: max(0, availableModelBandH))
             }
             .frame(width: metrics.rowHeaderWidth,
                    height: min(modelAreaH, max(0, availableModelBandH)))
@@ -2573,9 +2578,10 @@ struct SequencerGridV2View: View {
         }
     }
 
-    private func modelHeaders(_ rows: [SequencerViewModel.RowInfo]) -> some View {
+    private func modelHeaders(_ rows: [SequencerViewModel.RowInfo],
+                              viewportHeight: CGFloat) -> some View {
         let selectedRowId = viewModel.selectedEffect?.rowIndex
-        // Every row is built on each pass, so anything that doesn't vary by row
+        // Many rows are built on each pass, so anything that doesn't vary by row
         // is read once here rather than per row.
         let hasClipboard = viewModel.hasClipboard
         let hasLoopRegion = viewModel.hasLoopRegion
@@ -2583,10 +2589,12 @@ struct SequencerGridV2View: View {
         let collabStripes = viewModel.collab.overlay.stripes
         let displayOverlay = viewModel.displayOverlay
         let collabAssigned = displayOverlay.assigned
-        return VStack(spacing: 0) {
-            ForEach(rows) { row in
-                let h: CGFloat = (row.id == selectedRowId)
-                    ? metrics.selectedRowHeight : metrics.rowHeight
+        return NearbyRows(rows: rows,
+                          selectedRowId: selectedRowId,
+                          rowHeight: metrics.rowHeight,
+                          selectedRowHeight: metrics.selectedRowHeight,
+                          viewportHeight: viewportHeight,
+                          scroll: rowsScroll) { row, h in
                 let requestConfirm = { (kind: RowHeaderConfirmTarget.Kind) in
                     rowHeaderConfirm = RowHeaderConfirmTarget(
                         kind: kind,
@@ -2715,7 +2723,6 @@ struct SequencerGridV2View: View {
                         viewModel.moveTopLevelRow(from: src, toBefore: dest)
                     }
                 ))
-            }
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }
