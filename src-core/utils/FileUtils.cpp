@@ -219,19 +219,37 @@ struct DirListing {
     std::unordered_set<std::string> names;  // FoldName()d
     std::vector<std::string> subdirs;       // full paths, in directory order
 };
-using DirListingMap = std::map<std::string, std::shared_ptr<DirListing>>;
+struct DirListings {
+    std::map<std::string, std::shared_ptr<DirListing>> dirs;
+    std::vector<std::string> roots; // show and media dirs, StripTrailingSeparators()d
+};
+// Lock order: _fixFileMutex before _dirListingMutex
 static std::mutex _dirListingMutex;
 static int _bulkLookupDepth = 0;
-static std::shared_ptr<DirListingMap> _dirListings;
+static std::shared_ptr<DirListings> _dirListings;
 
+static std::string StripTrailingSeparators(std::string dir);
+
+// Caller holds _fixFileMutex, so the roots match the dirs being searched
+static std::shared_ptr<DirListings> NewDirListings() {
+    auto listings = std::make_shared<DirListings>();
+    for (const auto& dir : _fixFileSearchDirs) {
+        if (!dir.empty()) listings->roots.push_back(StripTrailingSeparators(dir));
+    }
+    if (!_fixFileShowDir.empty()) listings->roots.push_back(StripTrailingSeparators(_fixFileShowDir));
+    return listings;
+}
+
+// Caller holds _fixFileMutex
 static void ClearDirListings() {
     std::unique_lock<std::mutex> lock(_dirListingMutex);
-    if (_dirListings) _dirListings = std::make_shared<DirListingMap>();
+    if (_dirListings) _dirListings = NewDirListings();
 }
 
 BulkLookupScope::BulkLookupScope() {
+    std::unique_lock<std::recursive_mutex> fixLock(_fixFileMutex);
     std::unique_lock<std::mutex> lock(_dirListingMutex);
-    if (_bulkLookupDepth++ == 0) _dirListings = std::make_shared<DirListingMap>();
+    if (_bulkLookupDepth++ == 0) _dirListings = NewDirListings();
 }
 
 BulkLookupScope::~BulkLookupScope() {
@@ -246,23 +264,24 @@ static void ClearFixFileCaches() {
     _fixFileMap.clear();
     _fixFileNonExistent.clear();
     _fileExistsMap.clear();
-    ClearDirListings();
 }
 
 void SetFixFileShowDir(const std::string& showDir) {
     std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
     if (_fixFileShowDir != showDir) {
         ClearFixFileCaches();
+        _fixFileShowDir = showDir;
+        ClearDirListings();
     }
-    _fixFileShowDir = showDir;
 }
 
 void SetFixFileDirectories(const std::list<std::string>& dirs) {
     std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
     if (_fixFileSearchDirs != dirs) {
         ClearFixFileCaches();
+        _fixFileSearchDirs = dirs;
+        ClearDirListings();
     }
-    _fixFileSearchDirs = dirs;
 }
 
 void ClearNonExistentFiles() {
@@ -352,6 +371,10 @@ static bool IsBelow(const std::string& dir, const std::string& root) {
     return IsSeparator(root.back()) || (IsSeparator(dir[root.size()]) && dir.size() > root.size() + 1);
 }
 
+// Reading a listing costs about one probe per few hundred entries on a network
+// share, so a directory bigger than this is probed instead.
+static constexpr size_t kMaxListingEntries = 4096;
+
 static void ReadListing(const std::string& dir, DirListing& listing) {
     listing.state = DirListing::State::Unknown;
     try {
@@ -364,6 +387,11 @@ static void ReadListing(const std::string& dir, DirListing& listing) {
             return;
         }
         for (; it != std::filesystem::directory_iterator(); it.increment(ec)) {
+            if (listing.names.size() >= kMaxListingEntries) {
+                listing.names.clear();
+                listing.subdirs.clear();
+                return;
+            }
             listing.names.insert(FoldName(it->path().filename().string()));
             std::error_code dirEc;
             if (it->is_directory(dirEc)) listing.subdirs.push_back(it->path().string());
@@ -378,27 +406,26 @@ static void ReadListing(const std::string& dir, DirListing& listing) {
 // The listing of dir, or null outside a BulkLookupScope. A directory below one of
 // the roots is first looked up in its parent's listing, so the many directories a
 // foreign path suggests that do not exist cost nothing.
-static std::shared_ptr<DirListing> GetListing(const std::shared_ptr<DirListingMap>& listings,
-                                              const std::string& dirPath, const std::list<std::string>& roots) {
+static std::shared_ptr<DirListing> GetListing(DirListings& listings, const std::string& dirPath) {
     const std::string dir = StripTrailingSeparators(dirPath);
     if (dir.empty()) return nullptr;
     std::shared_ptr<DirListing> listing;
     {
         std::unique_lock<std::mutex> lock(_dirListingMutex);
-        auto& slot = (*listings)[dir];
+        auto& slot = listings.dirs[dir];
         if (!slot) slot = std::make_shared<DirListing>();
         listing = slot;
     }
 
-    const bool belowRoot = std::any_of(roots.begin(), roots.end(), [&](const std::string& root) {
-        return IsBelow(dir, StripTrailingSeparators(root));
+    const bool belowRoot = std::any_of(listings.roots.begin(), listings.roots.end(), [&](const std::string& root) {
+        return IsBelow(dir, root);
     });
     bool ruledOut = false;
     if (belowRoot) {
         const std::filesystem::path path(dir);
         const std::string parent = path.parent_path().string();
         if (parent.size() < dir.size()) {
-            auto parentListing = GetListing(listings, parent, roots);
+            auto parentListing = GetListing(listings, parent);
             ruledOut = parentListing && ListingRulesOut(*parentListing, path.filename().string());
         }
     }
@@ -415,19 +442,13 @@ static std::shared_ptr<DirListing> GetListing(const std::shared_ptr<DirListingMa
 }
 
 static std::shared_ptr<DirListing> GetBulkListing(const std::string& dir) {
-    std::shared_ptr<DirListingMap> listings;
+    std::shared_ptr<DirListings> listings;
     {
         std::unique_lock<std::mutex> lock(_dirListingMutex);
         listings = _dirListings;
     }
     if (!listings) return nullptr;
-    std::list<std::string> roots;
-    {
-        std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
-        roots = _fixFileSearchDirs;
-        roots.push_back(_fixFileShowDir);
-    }
-    return GetListing(listings, dir, roots);
+    return GetListing(*listings, dir);
 }
 
 // Check if a file exists in a directory with the given filename
@@ -527,6 +548,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
     std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
     if (showDir != _fixFileShowDir && !showDir.empty() && _fixFileShowDir.empty()) {
         _fixFileShowDir = showDir;
+        ClearDirListings();
     }
 
     std::string sd = showDir.empty() ? _fixFileShowDir : showDir;
