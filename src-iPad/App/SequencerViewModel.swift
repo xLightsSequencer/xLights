@@ -467,6 +467,15 @@ class SequencerViewModel {
     /// the render finishes instead of the user having to scroll or
     /// zoom to force a redraw.
     var renderedBackgroundsRevision: Int = 0
+    /// Bumped once a second while a full render runs, so the previews show
+    /// the frames as they fill in.
+    private(set) var renderingPreviewRevision: Int = 0
+    /// Bumped when a full render starts or is cancelled, so a pass that was
+    /// still being set up doesn't start polling afterwards.
+    @ObservationIgnored private var renderGeneration = 0
+    /// Serial, so a render requested while another is still being set up waits
+    /// for it and replaces it, instead of being refused by the model gate.
+    private static let renderSetupQueue = DispatchQueue(label: "org.xlights.render-setup", qos: .userInitiated)
     /// Coalesces multiple render kickoffs into one poll. Set while
     /// `trackRenderCompletion()` has an asyncAfter chain in flight.
     @ObservationIgnored private var renderPollInFlight: Bool = false
@@ -2329,7 +2338,9 @@ class SequencerViewModel {
                 // equivalent — skipped while a full render is in flight
                 // so the two don't fight over the same rows.
                 if !self.isRendering {
-                    _ = self.document.renderDependentModels()
+                    if self.document.renderDependentModels() > 0 {
+                        self.trackRenderCompletion()
+                    }
                 }
             }
         }
@@ -2732,8 +2743,10 @@ class SequencerViewModel {
         guard isSequenceLoaded else { return }
         cancelBackgroundRender()
         _ = document.abortRenderAndWait(3.0)
-        // The poll that would have cleared this is gone.
+        // No poll is left to clear these.
         isRendering = false
+        renderProgress = 0
+        renderedBackgroundsRevision &+= 1
         dropPendingFseq(Self.fseqBackgroundMessage)
     }
 
@@ -3901,9 +3914,22 @@ class SequencerViewModel {
         isRendering = true
         isRenderDone = false
         renderProgress = 0
+        renderPollTimer?.invalidate()
+        renderGeneration &+= 1
+        let generation = renderGeneration
         let doc = document
-        let thread = Thread { [weak self] in
-            if doc.renderAll() { return }
+        Self.renderSetupQueue.async { [weak self] in
+            if doc.renderAll() {
+                // Until the pass is registered `isRenderDone()` reads true, so
+                // only start polling now. Setup can take seconds on a large show.
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.renderGeneration == generation else { return }
+                        self.pollFullRender()
+                    }
+                }
+                return
+            }
             // No pass was registered (models being rebuilt, previous render
             // still draining, or no valid sequence data). `isRenderDone()`
             // reads true immediately, so the poll below would flip the UI to
@@ -3911,7 +3937,7 @@ class SequencerViewModel {
             print("SequencerViewModel: render pass skipped; nothing was rendered")
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self else { return }
+                    guard let self, self.renderGeneration == generation else { return }
                     self.renderPollTimer?.invalidate()
                     self.renderPollTimer = nil
                     self.isRendering = false
@@ -3921,11 +3947,13 @@ class SequencerViewModel {
                 }
             }
         }
-        thread.qualityOfService = .userInitiated
-        thread.start()
+    }
 
-        // Poll for completion + progress fraction
+    /// Poll for completion + progress fraction
+    private func pollFullRender() {
+        let doc = document
         renderPollTimer?.invalidate()
+        var polls = 0
         renderPollTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
             // Timer isn't Sendable, so we can't reference `timer` from
             // inside the assumeIsolated body — invalidate it out here
@@ -3937,6 +3965,7 @@ class SequencerViewModel {
                 if done {
                     self?.renderPollTimer = nil
                     self?.isRendering = false
+                    self?.renderedBackgroundsRevision &+= 1
                     self?.isRenderDone = true
                     self?.renderProgress = 1
                     self?.writePendingFseq()
@@ -3946,12 +3975,15 @@ class SequencerViewModel {
                     }
                 } else {
                     self?.renderProgress = fraction
+                    polls += 1
+                    if polls % 4 == 0 { self?.renderingPreviewRevision &+= 1 }
                 }
             }
         }
     }
 
     private func cancelBackgroundRender() {
+        renderGeneration &+= 1
         renderPollTimer?.invalidate()
         renderPollTimer = nil
         // The per-model progress sheet polls the batch list on its own
