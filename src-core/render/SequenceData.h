@@ -10,7 +10,9 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <atomic>
 #include <cassert>
+#include <cstdint>
 #include <cstring>
 #include <list>
 #include <memory>
@@ -114,11 +116,17 @@ public:
     // 0 = no limit. Caps every block init() gets, to reach its allocation-failure path.
     static void SetBlockSizeLimitForTesting(size_t limit);
     static void SetFileBackedForTesting(bool force);
+    // How many temporary files ZeroFileBackedBlocks and file-backed init() may open /
+    // map before the next one fails; -1 = never.
+    static void FailTempFilesForTesting(int opensBeforeFailure, int mapsBeforeFailure);
     // Zeroes every frame by swapping each file-backed block for a new sparse file at
     // the same address, so nothing is written and frame pointers stay valid. Returns
     // false, with the contents unspecified, when the caller has to clear the frames
     // itself (blocks that are not file-backed, or no temporary file to be had).
+    // Aborts the process rather than leave a block's address range unmapped.
     bool ZeroFileBackedBlocks();
+    // Successful ZeroFileBackedBlocks calls, process-wide.
+    static std::atomic<uint64_t> fileBackedSwaps;
     unsigned int TotalTime() const { return _numFrames * _frameTime; }
     bool OK(unsigned int frame, unsigned int channel) const { return frame < _numFrames && channel < _numChannels; }
     

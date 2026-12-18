@@ -25,6 +25,7 @@
 #include "render/RenderBuffer.h"
 #include "render/RenderEngine.h"
 #include "render/RenderProgressInfo.h"
+#include "render/SequenceData.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceMutationGuard.h"
 #include "utils/UtilClasses.h"
@@ -165,6 +166,64 @@ TEST_CASE("Full re-render with clear drops output from an effect that was shorte
         CHECK(show.result.rgb(f, 2) == kGreen);
     }
 }
+
+#ifdef USE_MMAP_BLOCKS
+TEST_CASE("Only a full unrestricted clear swaps file-backed data for empty storage", "[render2][engine]") {
+    struct Restore {
+        ~Restore() { SequenceData::SetFileBackedForTesting(false); }
+    } restore;
+    SequenceData::SetFileBackedForTesting(true);
+    // A on channels 1-6, B on 10-15: 7-9 belong to no model, so only the clear
+    // can change them.
+    ShowSpec spec;
+    spec.models = SingleLine("A", 1, 2) + SingleLine("B", 10, 2);
+    spec.modelElements = { "A", "B" };
+    spec.effects.push_back(Eff("A", 0, "On", 0, 1000, Pal("#FF0000")));
+    spec.effects.push_back(Eff("B", 0, "On", 0, 1000, Pal("#00FF00")));
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    REQUIRE(sd.NumFrames() == 20);
+    FillAll(sd, 0x11);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    const auto swaps = SequenceData::fileBackedSwaps.load();
+    const Rgb kOld{ 0x11, 0x11, 0x11 };
+
+    SECTION("whole sequence") {
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, 19, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps + 1);
+        show.Capture();
+        for (unsigned f = 0; f < 20; ++f) {
+            INFO("frame " << f);
+            CHECK(show.result.rgb(f, 0) == kRed);
+            CHECK(show.result.rgb(f, 2) == kBlack);
+            CHECK(show.result.rgb(f, 3) == kGreen);
+        }
+    }
+    SECTION("frame range") {
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, 18, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps);
+        show.Capture();
+        CHECK(show.result.rgb(18, 2) == kBlack);
+        CHECK(show.result.rgb(19, 0) == kOld);
+        CHECK(show.result.rgb(19, 2) == kOld);
+    }
+    SECTION("restricted to a model") {
+        std::list<Model*> restrict{ show.ctx->AllModels["B"] };
+        REQUIRE(restrict.front() != nullptr);
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 19, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps);
+        show.Capture();
+        CHECK(show.result.rgb(4, 0) == kOld);
+        CHECK(show.result.rgb(4, 2) == kOld);
+        CHECK(show.result.rgb(4, 3) == kGreen);
+    }
+}
+#endif
 
 TEST_CASE("Partial render clamps an out of range frame range", "[render2][engine]") {
     Show show(TwoModels());
