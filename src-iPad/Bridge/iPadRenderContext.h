@@ -920,6 +920,10 @@ private:
     // resolve names out of the ModelManager being cleared. Take it through
     // ModelMutationScope to mutate, and via try_lock in every render kickoff.
     std::timed_mutex _modelMutationGate;
+    // No full render has finished, and no fseq was loaded, since the sequence was
+    // opened or the last full render started: frames may be blank. The engine's
+    // aborted job count can't tell, as any later Render() resets it.
+    std::atomic<bool> _fullRenderIncomplete{ false };
     // Edit renders that lost the _modelMutationGate try_lock. Dropping one lost
     // the edit's render outright: nothing marks the element dirty on that path,
     // so SequenceElements::modelsToRender never sees it and the 0.5s

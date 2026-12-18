@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -467,6 +468,43 @@ TEST_CASE("Aborting a long render stops it and leaves the engine usable", "[rend
         if (c.r || c.g || c.b) lit = true;
     }
     CHECK(lit);
+}
+
+TEST_CASE("A finished batch reports its own abort, not the engine's count", "[render2][engine]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 64, 64);
+    s.durationMs = 100;
+    s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    s.durationMs = 30000;
+    s.effects.clear();
+    s.effects.push_back(Eff("M", 0, "Plasma", 0, 30000, Pal("#FF0000", "#00FF00"), "B_SLIDER_Blur=8"));
+    REQUIRE(show.ctx->OpenSequence(show.dir.Write("long.xsq", BuildXsq(s))));
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->BuildRenderTree(show.ctx->_sequenceElements, show.ctx->modelsChangeCount);
+    std::atomic<int> calls{ 0 };
+    std::atomic<bool> aborted{ false };
+    const bool abort = GENERATE(true, false);
+    const int lastFrame = abort ? (int)show.ctx->_seqData.NumFrames() - 1 : 1;
+    eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0,
+                lastFrame, nullptr, true, [&](bool a) { aborted = a; ++calls; });
+    if (abort) {
+        eng->SignalAbort();
+    }
+    // Let the batch complete without draining it, as happens while the host is busy.
+    bool completed = false;
+    for (int i = 0; i < 6000 && !completed; ++i) {
+        show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { completed = rpi->completed.load(); });
+        if (!completed) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(completed);
+    // What the next Render() does before this batch is drained.
+    eng->ResetAbortedRenderJobs();
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(calls == 1);
+    CHECK(aborted == abort);
 }
 
 TEST_CASE("Show context resolves show and media relative paths", "[render2][engine]") {

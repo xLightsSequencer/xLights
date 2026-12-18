@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
+    -bug (ryanbuzzanca)          iPad - Saving while a render is running no longer writes an unfinished
+                                 .fseq; it is written when the render finishes
 
 2026.23  December 17, 2026
 
