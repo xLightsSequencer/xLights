@@ -949,6 +949,46 @@ private struct ExpandableRowTapModifier: ViewModifier {
     }
 }
 
+/// Builds only the rows within a page of the viewport, with blank space standing
+/// in for the rest. A sequence can have thousands of rows and each header, with
+/// its menu, takes a few hundred kilobytes. A `LazyVStack` can't do it here: the
+/// headers sit in a `UIScrollView`, so it doesn't know what is visible.
+struct NearbyRows<Content: View>: View {
+    let rows: [SequencerViewModel.RowInfo]
+    let selectedRowId: Int?
+    let rowHeight: CGFloat
+    let selectedRowHeight: CGFloat
+    let viewportHeight: CGFloat
+    let scroll: RowsScrollState
+    @ViewBuilder let content: (SequencerViewModel.RowInfo, CGFloat) -> Content
+
+    private func height(_ row: SequencerViewModel.RowInfo) -> CGFloat {
+        row.id == selectedRowId ? selectedRowHeight : rowHeight
+    }
+
+    var body: some View {
+        let pageTop = CGFloat(scroll.page) * RowsScrollState.pageHeight
+        let top = pageTop - RowsScrollState.pageHeight
+        let bottom = pageTop + viewportHeight + 2 * RowsScrollState.pageHeight
+        var y: CGFloat = 0
+        var above: CGFloat = 0
+        var first = rows.count
+        var end = rows.count
+        for (i, row) in rows.enumerated() {
+            if y >= bottom { end = i; break }
+            let h = height(row)
+            if first == rows.count && y + h > top { first = i; above = y }
+            y += h
+        }
+        return VStack(spacing: 0) {
+            Color.clear.frame(height: above)
+            ForEach(rows[min(first, end)..<end]) { row in
+                content(row, height(row))
+            }
+        }
+    }
+}
+
 /// #6507 parity — top-level row drag-reorder. Attaches an `.onDrag`
 /// source (long-press-drag, the iPad-native reorder idiom) and an
 /// `.onDrop` destination to a model / group / timing-track header.

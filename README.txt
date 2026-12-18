@@ -32,6 +32,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writes a mostly dark .fseq; it asks for Render All instead
     -bug (dkulp)                 iPad - The render-complete bell no longer sounds when low memory stops
                                  a render early
+    -bug (ryanbuzzanca)          iPad - The sequencer uses much less memory on sequences with many rows: only
+                                 the row headings near the visible ones are created
 
 2026.23  December 17, 2026
 
