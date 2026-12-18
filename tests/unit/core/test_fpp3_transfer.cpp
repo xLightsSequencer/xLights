@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <fstream>
 
 #include "render/FSEQFile.h"
@@ -327,6 +328,169 @@ TEST_CASE("ESPixelStick upload posts without a move", "[fpp3]") {
     CHECK(srv.Count("GET", "/api/file/move/a.fseq") == 0);
 }
 
+TEST_CASE("ESPixelStick upload sets the controller clock once, before the first file", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    dir.Write("b.fseq", "MORE");
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    long long const before = (long long)std::time(nullptr);
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    f->uploadFile("b.fseq", (dir.path / "b.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    std::string const prefix = "/settime?newtime=";
+    int clocks = 0;
+    bool uploadSeen = false;
+    for (auto& r : srv.Requests()) {
+        if (r.method == "GET" && r.path.rfind(prefix, 0) == 0) {
+            clocks++;
+            CHECK_FALSE(uploadSeen);
+            long long const sent = std::stoll(r.path.substr(prefix.size()));
+            CHECK(sent >= before);
+            CHECK(sent <= before + 60);
+        } else if (r.method == "POST") {
+            uploadSeen = true;
+        }
+    }
+    CHECK(clocks == 1);
+    // the controller did not know the route here, and both files went all the same
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 1);
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=b.fseq") == 1);
+    CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("ESPixelStick clock request is sent again when it gets no answer", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    // the request carries the time, so cover the second it is sent in and the next one
+    long long const now = (long long)std::time(nullptr);
+    srv.Drop("GET", "/settime?newtime=" + std::to_string(now));
+    srv.Drop("GET", "/settime?newtime=" + std::to_string(now + 1));
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    int clocks = 0;
+    std::string first;
+    for (auto& r : srv.Requests()) {
+        if (r.method == "GET" && r.path.rfind("/settime?newtime=", 0) == 0) {
+            clocks++;
+            if (first.empty()) {
+                first = r.path;
+            }
+            CHECK(r.path == first); // the same time is sent again
+        }
+    }
+    CHECK(clocks == 2); // dropped once, then answered
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 1);
+    CHECK_FALSE(f->IsUnreachable());
+}
+
+TEST_CASE("ESPixelStick upload goes ahead when the clock request never gets an answer", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    long long const now = (long long)std::time(nullptr);
+    srv.Drop("GET", "/settime?newtime=" + std::to_string(now), 10);
+    srv.Drop("GET", "/settime?newtime=" + std::to_string(now + 1), 10);
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 1);
+    CHECK_FALSE(f->IsUnreachable());
+    CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("ESPixelStick upload is sent again when it gets no answer", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    srv.Drop("POST", "/fpp?path=uploadFile&filename=a.fseq");
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.fseq");
+    REQUIRE(up.size() == 2);
+    CHECK(up[1].body == "DATA");
+    CHECK(f->faileduploads.empty());
+    CHECK(f->messages.empty());
+}
+
+TEST_CASE("ESPixelStick upload that never gets an answer is reported after the retries", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    srv.Drop("POST", "/fpp?path=uploadFile&filename=a.fseq", 20);
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 3);
+    REQUIRE(f->faileduploads.size() == 1);
+    CHECK_THAT(f->messages.back(), ContainsSubstring("ERROR Uploading file"));
+}
+
+TEST_CASE("ESPixelStick zip upload that gets no answer is sent again as the same zip", "[fpp3]") {
+    TempDir dir;
+    std::string payload(4000, 'z');
+    dir.Write("a.fseq", payload);
+    FppServer srv;
+    srv.Drop("POST", "/fpp?path=uploadFile&filename=a.xlz");
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = true;
+    f->retryDelaysMs = { 10, 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.xlz");
+    REQUIRE(up.size() == 2);
+    CHECK(up[1].body.rfind("PK", 0) == 0);
+    CHECK(up[1].body.size() < 1000); // still deflated, not the stored form
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 0);
+    CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("An HTTP error answer to an ESPixelStick upload is not sent again", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    srv.Post("/fpp?path=uploadFile&filename=a.fseq", 500);
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 1);
+    REQUIRE(f->faileduploads.size() == 1);
+}
+
+TEST_CASE("Only an ESPixelStick is sent the clock", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "x");
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::FALCONV4V5;
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    for (auto& r : srv.Requests()) {
+        CHECK(r.path.rfind("/settime", 0) != 0);
+    }
+}
+
 TEST_CASE("ESPixelStick zip upload retries uncompressed after a failure", "[fpp3]") {
     TempDir dir;
     std::string payload(4000, 'z');
@@ -349,6 +513,75 @@ TEST_CASE("ESPixelStick zip upload retries uncompressed after a failure", "[fpp3
     CHECK_THAT(up[1].body, ContainsSubstring(payload));
     CHECK(f->faileduploads.size() == 1);
     CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
+}
+
+TEST_CASE("ESPixelStick that converts compressed FSEQ files is sent a zstd file without a zip", "[fpp3]") {
+    TempDir dir;
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = true;
+    f->canUploadZstdFseq = true;
+
+    SECTION("a zstd file goes as it is") {
+        auto path = WriteSeq(dir.path / "a.fseq", 2, FSEQFile::CompressionType::zstd);
+        std::string payload = ReadAll(path);
+        f->uploadFile("a.fseq", path);
+        DrainCurls();
+        INFO(srv.All());
+        auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.fseq");
+        REQUIRE(up.size() == 1);
+        CHECK(up[0].body == payload);
+        CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.xlz") == 0);
+    }
+    SECTION("any other file is zipped as before") {
+        FSEQFile::CompressionType ct = FSEQFile::CompressionType::zstd;
+        int version = 2;
+        SECTION("V2 uncompressed") { ct = FSEQFile::CompressionType::none; }
+        SECTION("V2 zlib") { ct = FSEQFile::CompressionType::zlib; }
+        SECTION("V1") { version = 1; ct = FSEQFile::CompressionType::none; }
+        auto path = WriteSeq(dir.path / "a.fseq", version, ct);
+        f->uploadFile("a.fseq", path);
+        DrainCurls();
+        INFO(srv.All());
+        auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.xlz");
+        REQUIRE(up.size() == 1);
+        CHECK(up[0].body.rfind("PK", 0) == 0);
+        CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 0);
+    }
+    CHECK(f->faileduploads.empty());
+    CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
+}
+
+TEST_CASE("ESPixelStick upload sends the file unzipped when the zip can't be made", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    // a directory where the zip would go makes zipOpen fail
+    std::filesystem::create_directory(dir.path / "a.fseq.zip");
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = true;
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.xlz") == 0);
+    auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.fseq");
+    REQUIRE(up.size() == 1);
+    CHECK(up[0].body == "DATA");
+    CHECK(f->faileduploads.empty());
+    CHECK(ReadAll(dir.path / "a.fseq") == "DATA");
+    CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
+}
+
+TEST_CASE("A copied FPP keeps what the controller can take", "[fpp3]") {
+    FPP a("192.0.2.1", "", "");
+    a.fppType = FPP_TYPE::ESPIXELSTICK;
+    a.canZipUpload = true;
+    a.canUploadZstdFseq = true;
+    FPP b(a);
+    CHECK(b.canZipUpload);
+    CHECK(b.canUploadZstdFseq);
 }
 
 TEST_CASE("Media already on the FPP at the same size is not uploaded again", "[fpp3][transfer][media]") {
@@ -560,6 +793,45 @@ TEST_CASE("Sequence upload to an unreachable FPP is not built", "[fpp3][transfer
         CHECK(g->faileduploads.size() == 1);
         CHECK(g->IsUnreachable());
     }
+}
+
+TEST_CASE("ESPixelStick that converts compressed FSEQ files gets a sparse zstd sequence", "[fpp3][transfer][sequence]") {
+    TempDir dir;
+    TmpDirOverride tmp(dir.path);
+    auto path = WriteSeq(dir.path / "show.fseq", 2, FSEQFile::CompressionType::zstd, 60, 3);
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->ranges = "10-19,40";
+    f->canZipUpload = true;
+    f->canUploadZstdFseq = true;
+    // what FPP Connect asks for when the controller lists zstd under fseqCompression
+    CHECK_FALSE(f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, true));
+    REQUIRE(f->WillUploadSequence());
+    REQUIRE(f->NeedCustomSequence());
+    CHECK(f->GetUploadCompressionType() == FSEQFile::CompressionType::zstd);
+    CHECK(f->GetUploadSparse());
+    std::vector<uint8_t> frame(60);
+    for (uint32_t fr = 0; fr < 3; fr++) {
+        for (uint32_t c = 0; c < 60; c++) frame[c] = (uint8_t)(fr * 10 + c);
+        f->AddFrameToUpload(fr, frame.data());
+    }
+    f->FinalizeUploadSequence();
+    DrainCurls();
+    INFO(srv.All());
+    // the file itself, not a zip of it
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=show.xlz") == 0);
+    auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=show.fseq");
+    REQUIRE(up.size() == 1);
+    REQUIRE(up[0].body.size() > 32);
+    CHECK(up[0].body.rfind("PSEQ", 0) == 0);
+    // byte 20 of an FSEQ V2 header: the compression type in its low four bits, 1 is zstd
+    CHECK((static_cast<uint8_t>(up[0].body[20]) & 0x0F) == 1);
+    dir.Write("got.fseq", up[0].body);
+    std::unique_ptr<FSEQFile> got(FSEQFile::openFSEQFile((dir.path / "got.fseq").string()));
+    REQUIRE(got);
+    CHECK(got->getNumFrames() == 3);
 }
 
 TEST_CASE("Sparse sequence upload builds a copy with this controller's channels", "[fpp3][transfer][sequence]") {

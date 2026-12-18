@@ -184,6 +184,135 @@ TEST_CASE("FPP discovery of an unconfigured address records its cape", "[fpp3][d
     CHECK(r->controller == nullptr);
 }
 
+TEST_CASE("FPP discovery reads the FSEQ compressions a controller converts itself", "[fpp3][discovery]") {
+    VendorCapsFixture caps(kFppCaps);
+    InitLoggers();
+    FppServer srv;
+    srv.Get("/api/channel/output/co-pixelStrings", R"({"channelOutputs":[]})");
+    OutputManager om;
+    Discovery d(&om);
+    bool expected = false;
+    SECTION("zstd in the list") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","zip":true,"fseqCompression":["zstd","zlib"]})");
+        expected = true;
+    }
+    SECTION("a list without zstd") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","fseqCompression":["zlib"]})");
+    }
+    SECTION("not a list") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","fseqCompression":"zstd"})");
+    }
+    SECTION("no key") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","zip":true})");
+    }
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    auto* r = d.FindByIp(srv.Address());
+    REQUIRE(r != nullptr);
+    CHECK(r->canUploadZstdFseq == expected);
+}
+
+TEST_CASE("Discovery asks a controller that is there for its system info again", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    srv.Drop("GET", "/api/system/info");
+    srv.Get("/api/system/info", R"({"HostName":"esps","HostDescription":"porch","Platform":"ESPixelStick","Variant":"ESPS_V3","Mode":"remote","Version":"4.x-dev","majorVersion":4,"minorVersion":0,"typeId":194,"UUID":"AA:BB","fseqCompression":["zstd","zlib"]})");
+    OutputManager om;
+    Discovery d(&om);
+    StartSingle(d, srv.Address());
+    d.MarkHostAlive(srv.Address()); // as its ping reply does
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 2);
+    auto* r = d.FindByIp(srv.Address());
+    REQUIRE(r != nullptr);
+    CHECK(r->description == "porch");
+    CHECK(r->canUploadZstdFseq);
+}
+
+TEST_CASE("Discovery asks an address that has answered nothing only once", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    srv.Drop("GET", "/api/system/info", 10);
+    srv.Drop("GET", "/", 10);
+    OutputManager om;
+    Discovery d(&om);
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 1);
+}
+
+TEST_CASE("Discovery does not ask a known ESPixelStick for its home page", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    srv.Get("/api/system/info", "not here", 404);
+    OutputManager om;
+    Discovery d(&om);
+    d.FindByIp(srv.Address(), "", true)->typeId = 0xC3; // as its ping reply sets it
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 1);
+    CHECK_FALSE(srv.Has("GET", "/"));
+}
+
+TEST_CASE("Discovery asks an ESPixelStick for none of the FPP routes", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    srv.Get("/api/system/info", R"({"HostName":"esps","HostDescription":"porch","Platform":"ESPixelStick","Variant":"ESPS_V3","Mode":"remote","Version":"4.x-dev","majorVersion":4,"minorVersion":0,"typeId":194,"UUID":"AA:BB","fseqCompression":["zstd","zlib"]})");
+    OutputManager om;
+    Discovery d(&om);
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 1);
+    for (auto& r : srv.Requests()) {
+        CHECK(r.path.rfind("/api/channel/", 0) != 0);
+        CHECK(r.path != "/api/playlists");
+        CHECK(r.path != "/api/cape");
+        CHECK(r.path != "/api/proxies");
+    }
+    auto* r = d.FindByIp(srv.Address());
+    REQUIRE(r != nullptr);
+    CHECK(r->typeId == 0xC2);
+    CHECK(r->canUploadZstdFseq);
+}
+
+TEST_CASE("FPP discovery reads whether a controller can unzip", "[fpp3][discovery]") {
+    VendorCapsFixture caps(kFppCaps);
+    InitLoggers();
+    FppServer srv;
+    srv.Get("/api/channel/output/co-pixelStrings", R"({"channelOutputs":[]})");
+    OutputManager om;
+    Discovery d(&om);
+    bool expected = false;
+    SECTION("true") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","zip":true})");
+        expected = true;
+    }
+    SECTION("false") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","zip":false})");
+    }
+    SECTION("0") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","zip":0})");
+    }
+    SECTION("no key") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9"})");
+    }
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    auto* r = d.FindByIp(srv.Address());
+    REQUIRE(r != nullptr);
+    CHECK(r->canZipUpload == expected);
+}
+
 TEST_CASE("FPP discovery of an address that is not an FPP", "[fpp3][discovery]") {
     InitLoggers();
     FppServer srv;

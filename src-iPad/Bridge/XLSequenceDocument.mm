@@ -22109,14 +22109,16 @@ static std::string FPPFailureMessage(const FPP* f) {
         // Discovery admits only FPP and ESPixelStick (see the fppType
         // filter in the discovery path), so these are the only two
         // cases desktop's picker can present here. ESPixelStick is
-        // fixed at V2 Sparse/Uncompressed; a plain FPP takes desktop's
+        // fixed at V2 Sparse/Uncompressed, or V2 Sparse/zstd when it
+        // converts compressed files itself; a plain FPP takes desktop's
         // default for its mode — V2 zstd for a `master` instance, V2
         // Sparse/zstd for anything else (FPPConnectDialog.cpp:661).
         // Sparse costs a master player the channel ranges it needs to
         // drive its remotes.
         if (match->fppType == FPP_TYPE::ESPIXELSTICK) {
             ctx.fseqVersion = 2;
-            ctx.compressionType = FSEQFile::CompressionType::none;
+            ctx.compressionType = match->canUploadZstdFseq ? FSEQFile::CompressionType::zstd
+                                                           : FSEQFile::CompressionType::none;
             ctx.sparse = true;
         } else {
             ctx.fseqVersion = 2;

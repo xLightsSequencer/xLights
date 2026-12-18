@@ -47,6 +47,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writes a mostly dark .fseq; it asks for Render All instead
     -bug (dkulp)                 iPad - The render-complete bell no longer sounds when low memory stops
                                  a render early
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick that converts compressed FSEQ files is
+                                 sent V2 Sparse/zstd, unzipped
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
+                                 the files on its card get a date
+    -bug (jkriegshauser)         FPP Connect: an ESPixelStick that was busy when the dialog opened is no
+                                 longer listed with nothing known about it (no description, FSEQ sent
+                                 uncompressed), and an upload to one that gets no answer is sent again
+    -bug (dkulp)                 ESPixelStick upload: no zip for a controller that reports "zip": false,
+                                 and the file is sent unzipped if the zip can't be made
     -enh (heffneil,scott)        Tools > Test: node numbers and string starts (S1, S2...) on the model
                                  previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
     -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once

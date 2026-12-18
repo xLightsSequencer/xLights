@@ -23,6 +23,7 @@
 #include <unordered_set>
 #include <cinttypes>
 #include <cmath>
+#include <ctime>
 #include <spdlog/fmt/fmt.h>
 
 #include <curl/curl.h>
@@ -135,7 +136,7 @@ FPP::FPP(const FPP &c)
     : BaseController(c), hostName(c.hostName), description(c.description), ipAddress(c.ipAddress), fullVersion(c.fullVersion), platform(c.platform),
     model(c.model), majorVersion(c.majorVersion), minorVersion(c.minorVersion), patchVersion(c.patchVersion),
     ranges(c.ranges), mode(c.mode), pixelControllerType(c.pixelControllerType), username(c.username), password(c.password),
-    fppType(c.fppType), _ui(nullptr), capeInfo(c.capeInfo), outputFile(nullptr) {
+    fppType(c.fppType), canZipUpload(c.canZipUpload), canUploadZstdFseq(c.canUploadZstdFseq), clockSent(c.clockSent), _ui(nullptr), capeInfo(c.capeInfo), outputFile(nullptr) {
 
 }
 
@@ -828,7 +829,51 @@ bool FPP::updateProgress(int val, bool doYield) {
 }
 
 
-bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bool forceStore) {
+// Byte 20 of an FSEQ V2 header holds the compression type in its low four bits.
+static bool IsZstdFseqFile(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    uint8_t header[21] = {};
+    if (!in.read(reinterpret_cast<char*>(header), sizeof(header))) {
+        return false;
+    }
+    return header[0] == 'P' && header[1] == 'S' && header[2] == 'E' && header[3] == 'Q' && header[7] == 2
+        && (header[20] & 0x0F) == FSEQFile::CompressionType::zstd;
+}
+
+// An ESPixelStick has no clock of its own and forgets the time at every restart. Its web page
+// sets the time while it is open in a browser; without that, uploaded files get no date.
+// Sent once per controller, asked again as retryDelaysMs says when there is no answer, and a
+// controller that does not take it is uploaded to anyway.
+void FPP::SendClockToESPixelStick() {
+    if (fppType != FPP_TYPE::ESPIXELSTICK || clockSent || unreachable) {
+        return;
+    }
+    clockSent = true;
+    // not through MakeFullURL: this is the controller's own route, not one of its FPP routes
+    std::string fullUrl = (ip_utils::IsIPv6(ipAddress) ? "[" + ipAddress + "]" : ipAddress)
+        + "/settime?newtime=" + std::to_string((long long)std::time(nullptr));
+    if (!_fppProxy.empty()) {
+        fullUrl = "http://" + (ip_utils::IsIPv6(_fppProxy) ? "[" + _fppProxy + "]" : _fppProxy) + "/proxy/" + fullUrl;
+    } else {
+        fullUrl = "http://" + fullUrl;
+    }
+    int rc = 0;
+    size_t attempt = 0;
+    while (true) {
+        rc = 0;
+        CurlManager::INSTANCE.doGet(fullUrl, rc);
+        if (!IsRetryableResponse(rc) || attempt >= retryDelaysMs.size()
+            || (_progress.IsCancelled && _progress.IsCancelled())) {
+            break;
+        }
+        PumpFor(retryDelaysMs[attempt++]);
+    }
+    if (rc != 200) {
+        spdlog::warn("FPPConnect {} did not take the time ({} - Response Code: {}); uploaded files will have no date", ipAddress, fullUrl, rc);
+    }
+}
+
+bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bool forceStore, int transportRetry) {
     std::string filename = utfFilename;
 
     updateProgress(0, true);
@@ -845,19 +890,23 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
     bool usingMove = true;
     std::string rawFileForRetry;
     if (fppType == FPP_TYPE::ESPIXELSTICK) {
-        if (this->canZipUpload) {
+        SendClockToESPixelStick();
+        // A controller that converts compressed FSEQ files is sent a zstd file as it is: zipping it
+        // again gains nothing and costs the controller an unzip and a second restart.
+        bool zipped = false;
+        if (this->canZipUpload && !(this->canUploadZstdFseq && IsZstdFseqFile(fullFileName))) {
             // Stash the uncompressed source aside so that, if this attempt fails, the completion
             // callback below can rebuild the zip as STORE (no compression) from the same bytes.
             std::string rawPath = fullFileName + ".raw";
             std::error_code renameEc;
             std::filesystem::rename(fullFileName, rawPath, renameEc);
             if (!renameEc) {
-                rawFileForRetry = rawPath;
                 std::string zipPath = fullFileName + ".zip";
                 std::string entryName = std::filesystem::path(fullFileName).filename().string();
                 int method = forceStore ? 0 : Z_DEFLATED;
                 zipFile zf = zipOpen(zipPath.c_str(), APPEND_STATUS_CREATE);
                 if (zf) {
+                    bool ok = false;
                     zip_fileinfo zi = {};
                     // zip64=0 forced explicitly: the ESPixelStick's on-device unzip (a vendored, pre-Zip64-era
                     // unzip.c) reads sizes as plain 32-bit fields and doesn't understand the Zip64 extra field,
@@ -867,27 +916,45 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
                                                 method, Z_DEFAULT_COMPRESSION,
                                                 0, -MAX_WBITS, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY,
                                                 nullptr, 0, 0, 0, 0) == ZIP_OK) {
+                        ok = true;
                         std::ifstream ifs(rawPath, std::ios::binary);
                         char buf[32768];
-                        while (ifs) {
+                        while (ok && ifs) {
                             ifs.read(buf, sizeof(buf));
-                            if (ifs.gcount() > 0) {
-                                zipWriteInFileInZip(zf, buf, static_cast<unsigned>(ifs.gcount()));
+                            if (ifs.gcount() > 0 && zipWriteInFileInZip(zf, buf, static_cast<unsigned>(ifs.gcount())) != ZIP_OK) {
+                                ok = false;
                             }
                         }
-                        zipCloseFileInZip(zf);
+                        if (zipCloseFileInZip(zf) != ZIP_OK) {
+                            ok = false;
+                        }
                     }
-                    zipClose(zf, nullptr);
+                    if (zipClose(zf, nullptr) != ZIP_OK) {
+                        ok = false;
+                    }
+                    if (ok) {
+                        std::error_code ec;
+                        std::filesystem::rename(zipPath, fullFileName, ec);
+                        zipped = !ec;
+                    }
+                }
+                if (zipped) {
+                    rawFileForRetry = rawPath;
+                } else {
+                    // no zip, so send the file itself
+                    spdlog::warn("Could not zip {} for the ESPixelStick upload; sending it unzipped.", utfFilename);
                     std::error_code ec;
-                    std::filesystem::rename(zipPath, fullFileName, ec);
+                    std::filesystem::remove(zipPath, ec);
+                    std::filesystem::rename(rawPath, fullFileName, ec);
                 }
             }
+        }
+        if (zipped) {
             std::filesystem::path toPath(filename);
             toPath.replace_extension(".xlz");
             fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(toPath.string());
-        }
-        else {
-			fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(filename);
+        } else {
+            fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(filename);
         }
         usingMove = false;
     } else {
@@ -943,7 +1010,10 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
     data->lastDone = lastDone;
 
     
-    CurlManager::INSTANCE.addCURL(fullUrl, curl, [this, chunk, deleteFile, fullFileName, usingMove, filename, utfFilename, data, forceStore, rawFileForRetry] (CURL *curl) {
+    // a retry waits first, so a busy controller has a moment
+    int const delayMs = transportRetry > 0 && !retryDelaysMs.empty()
+        ? retryDelaysMs[std::min((size_t)transportRetry, retryDelaysMs.size()) - 1] : 0;
+    CurlManager::INSTANCE.addCURL(fullUrl, curl, [this, chunk, deleteFile, fullFileName, usingMove, filename, utfFilename, data, forceStore, rawFileForRetry, transportRetry] (CURL *curl) {
         long response_code = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response_code);
 
@@ -957,6 +1027,23 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
                 }
             }
             spdlog::debug(utfFilename + " upload complete to " + this->hostName + " (" + this->ipAddress + "). Bytes sent:" + std::to_string(data->totalWritten) + ".");
+        } else if (response_code == 0 && fppType == FPP_TYPE::ESPIXELSTICK && transportRetry < (int)retryDelaysMs.size()
+                   && !data->cancelled && !(_progress.IsCancelled && _progress.IsCancelled())) {
+            // No answer at all: the connection was refused or dropped, as a busy ESPixelStick
+            // does. The same file is sent again after a pause, built the same way; what the
+            // first attempt left on the card is written over.
+            spdlog::warn("ESPixelStick upload of {} to {} got no answer ({}); trying again in {}ms.", utfFilename, ipAddress,
+                         data->curlError, retryDelaysMs[transportRetry]);
+            data->realFile.close();
+            std::error_code ec;
+            if (!rawFileForRetry.empty()) {
+                // back to the unzipped file, which uploadFile zips again
+                std::filesystem::rename(rawFileForRetry, fullFileName, ec);
+            }
+            if (!ec) {
+                retrying = true;
+                uploadFile(utfFilename, fullFileName, forceStore, transportRetry + 1);
+            }
         } else if (!forceStore && !rawFileForRetry.empty()) {
             // The deflated zip may have been produced by a minizip build whose output this
             // device's minimal on-device unzip can't parse; retry once with an uncompressed
@@ -967,7 +1054,7 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
             std::filesystem::rename(rawFileForRetry, fullFileName, ec);
             if (!ec) {
                 retrying = true;
-                uploadFile(utfFilename, fullFileName, true);
+                uploadFile(utfFilename, fullFileName, true, transportRetry);
             }
         }
         if (!retrying && response_code != 200) {
@@ -993,7 +1080,7 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
             }
             updateProgress(1000, false);
         }
-    }, true);
+    }, true, delayMs);
 
     return false;
 }
@@ -4896,7 +4983,8 @@ static void ProcessFPPSystems(Discovery &discovery, const std::string &systemsSt
                     }
                     return true;
                 });
-            } else if (found->typeId >= 0x80) {
+            } else if (found->typeId >= 0x80 && found->typeId != 0xC2 && found->typeId != 0xC3) {
+                // not an ESPixelStick: its type is known and its home page is costly for it to serve
                 discovery.AddCurl(ipAddr, "/", [&discovery, ipAddr, found](int rc, const std::string &buffer, const std::string &err) {
                     if (rc == 200 && buffer != "") {
                         found->extraData["httpConnected"] = true;
@@ -5062,7 +5150,19 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
     if (inst->typeId == 0 && val.contains("typeId") && val["typeId"].is_number_integer()) {
         inst->typeId = val["typeId"].get<int>();
     }
-    inst->canZipUpload = val.contains("zip");
+    // "zip": false (or 0) says the controller can't unzip
+    inst->canZipUpload = val.contains("zip") && !val["zip"].is_null()
+        && !(val["zip"].is_boolean() && !val["zip"].get<bool>())
+        && !(val["zip"].is_number() && val["zip"].get<double>() == 0);
+    // An ESPixelStick with the FSEQ converter lists the compressions it converts on its SD card.
+    inst->canUploadZstdFseq = false;
+    if (val.contains("fseqCompression") && val["fseqCompression"].is_array()) {
+        for (const auto& c : val["fseqCompression"]) {
+            if (c.is_string() && c.get<std::string>() == "zstd") {
+                inst->canUploadZstdFseq = true;
+            }
+        }
+    }
     if (inst->version != "") {
         inst->majorVersion = (int)strtol(inst->version.c_str(), nullptr, 10);
         if (inst->version[2] == 'x') {
@@ -5098,6 +5198,12 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
     if (inst->proxy != "") {
         baseIp = inst->proxy;
         baseUrl = "/proxy/" + inst->ip;
+    }
+    if (inst->typeId == 0xC2 || inst->typeId == 0xC3) {
+        // An ESPixelStick has none of the FPP routes asked for below and answers 404 to each.
+        // Six more requests at once are a load for it: it refuses connections while it is
+        // busy, and the refused one can be a request that matters.
+        return;
     }
     discovery.AddCurl(baseIp, baseUrl + "/api/channel/output/" + file,
                         [&discovery, host] (int rc, const std::string &buffer, const std::string &err) {
@@ -5158,7 +5264,18 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
 }
 
 
+// The home page tells discovery what kind of controller a web server is. An ESPixelStick is
+// known from its ping reply or its system info, and its home page is a large file that it
+// serves slowly: while that transfer runs it refuses other connections, the system info
+// request among them.
+static bool IsKnownESPixelStick(Discovery &discovery, const std::string &address) {
+    DiscoveredData *dd = discovery.FindByIp(address);
+    return dd != nullptr && (dd->typeId == 0xC2 || dd->typeId == 0xC3);
+}
 static void AddDetectControllerTypeFallback(Discovery &discovery, const std::string &address) {
+    if (IsKnownESPixelStick(discovery, address)) {
+        return;
+    }
     discovery.AddCurl(address, "/", [address, &discovery] (int rc, const std::string &buffer, const std::string &errorBuffer) {
         if (rc == 200) {
             discovery.DetectControllerType(address, "", buffer);
@@ -5166,15 +5283,30 @@ static void AddDetectControllerTypeFallback(Discovery &discovery, const std::str
         return true;
     });
 }
-static void AddSystemInfoCurl(Discovery &discovery, const std::string &address, bool add404Fallback) {
-    discovery.AddCurl(address, "/api/system/info", [&discovery, address, add404Fallback](int rc, const std::string &buffer, const std::string &err) {
+// What a controller can do comes from this request. A small controller such as an ESPixelStick
+// sometimes refuses a connection while it is busy with the other discovery requests, and was
+// then listed with nothing known about it. A host that has answered something else is asked
+// again; one that has not answered anything is left alone, so an address with nothing on it
+// doesn't hold discovery up.
+static const int SYSTEM_INFO_RETRY_DELAYS_MS[] = { 300, 1000 };
+static void AddSystemInfoCurl(Discovery &discovery, const std::string &address, bool add404Fallback, int attempt = 0) {
+    auto handler = [&discovery, address, add404Fallback, attempt](int rc, const std::string &buffer, const std::string &err) {
         if (rc == 200) {
             ProcessFPPSysinfo(discovery, address, "", buffer);
         } else if (rc == 404 && add404Fallback) {
             AddDetectControllerTypeFallback(discovery, address);
+        } else if (rc == 0 && attempt < (int)std::size(SYSTEM_INFO_RETRY_DELAYS_MS) && discovery.IsHostAlive(address)) {
+            spdlog::warn("Discovery - no answer from {} for /api/system/info ({}); asking again in {}ms", address, err,
+                         SYSTEM_INFO_RETRY_DELAYS_MS[attempt]);
+            AddSystemInfoCurl(discovery, address, add404Fallback, attempt + 1);
         }
         return true;
-    });
+    };
+    if (attempt == 0) {
+        discovery.AddCurl(address, "/api/system/info", std::move(handler));
+    } else {
+        discovery.RetryCurl(address, "/api/system/info", SYSTEM_INFO_RETRY_DELAYS_MS[attempt - 1], std::move(handler));
+    }
 }
 static void AddMultiSyncSystemsCurl(Discovery &discovery, const std::string &address, bool add404Fallback) {
     discovery.AddCurl(address, "/api/fppd/multiSyncSystems", [&discovery, address, add404Fallback] (int rc, const std::string &buffer, const std::string &err) {
@@ -5218,6 +5350,7 @@ static void ProcessFPPPingPacket(Discovery &discovery, uint8_t *buffer,int len) 
             //
             //spdlog::info("FPP Discovery - Received Ping response from {}", ip);
             AddTraceMessage("Received UDP result " + ipStr);
+            discovery.MarkHostAlive(ipStr);
 
             //we found a system!!!
             std::string hostname = (char *)&buffer[19];
@@ -5639,6 +5772,7 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
                     activePlayerCount++;
                 };
                 fpp->canZipUpload = res->canZipUpload;
+                fpp->canUploadZstdFseq = res->canUploadZstdFseq;
                 instances.push_back(fpp);
             } else if (!skipit) {
                 fpp->ipAddress = res->ip;
@@ -5673,6 +5807,7 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
                     fpp->capeInfo = res->extraData["cape"];
                 }
                 fpp->canZipUpload = res->canZipUpload;
+                fpp->canUploadZstdFseq = res->canUploadZstdFseq;
             }
         } else {
             spdlog::info("FPP Discovery - {} is not a supported FPP Instance", res->ip.c_str());
