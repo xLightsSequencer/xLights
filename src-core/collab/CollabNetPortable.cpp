@@ -44,6 +44,13 @@
 #include <windns.h>
 #if defined(_MSC_VER) && !defined(XLIGHTS_CMAKE_BUILD)
 #pragma comment(lib, "ws2_32.lib")
+#ifdef XL_MBEDTLS_EXTERNAL
+// The dependency bundle's static Mbed TLS; entropy_poll needs BCryptGenRandom.
+#pragma comment(lib, "mbedtls.lib")
+#pragma comment(lib, "mbedx509.lib")
+#pragma comment(lib, "mbedcrypto.lib")
+#pragma comment(lib, "bcrypt.lib")
+#endif
 #endif
 #else
 #include <arpa/inet.h>

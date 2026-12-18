@@ -770,6 +770,7 @@ ModelTypeMeta MakeLightBar() {
                         Enum("LightBarWhiteMode", "White", "How a pixel colour reaches RGBW cells. Mix: the common part of red, green and blue goes to white and is taken out of them. Add: white gets it and red, green and blue keep it. RGB Only: white stays dark.",
                              { { "0", "Mix" }, { "1", "Add" }, { "2", "RGB Only" } }),
                         Int("LightBarDimmerLevel", "Dimmer Level", "The master dimmer value pixel effects hold.").Range(0, 255),
+                        Int("LightBarMaxFlashRate", "Max Flash Rate", "The most flashes a second the SFX effect may ask of the bar, by its strobe or by switching cells on and off; 0 = no limit.").Range(0, 30),
                         Int("LightBarTiltRange", "Tilt Range", "Degrees a tilt sweeps from DMX 0 to full.").Range(0, 720),
                         Int("LightBarTiltTravel", "Tilt Travel Time", "Milliseconds a full tilt move takes; 0 = instant.").Range(0, 60000),
                         Int("LightBarTiltHold", "Tilt Hold", "The tilt value pixel effects hold.").Range(0, 255),

@@ -388,6 +388,7 @@ TEST_CASE("Light bar settings save and load", "[dmx][lightbar][xml]") {
     lb->SetZigZag(true);
     lb->SetWhiteMode(DmxLightBar::WhiteMode::RGBOnly);
     lb->SetDimmerLevel(150);
+    lb->SetMaxFlashRate(4);
     lb->GetBeamAbility()->SetBeamWidth(40.0f);
     DmxChannelRange open;
     open.type = (int)DmxShutterAbility::RangeType::Open;
@@ -408,6 +409,7 @@ TEST_CASE("Light bar settings save and load", "[dmx][lightbar][xml]") {
     CHECK(back->GetZigZag());
     CHECK(back->GetWhiteMode() == DmxLightBar::WhiteMode::RGBOnly);
     CHECK(back->GetDimmerLevel() == 150);
+    CHECK(back->GetMaxFlashRate() == 4);
     CHECK(back->GetBeamAbility()->GetBeamWidth() == Approx(40.0f));
     CHECK(back->ComputeChannelCount() == 2 + 15 * 6 + 2);
     CHECK(back->GetDmxChannelCount() == 94);

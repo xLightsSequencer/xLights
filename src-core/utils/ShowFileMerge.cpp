@@ -741,6 +741,51 @@ void MergeFields(Ctx& ctx, pugi::xml_node out, const RecordView& r, const Policy
             node.append_attribute(attr.c_str()) = chosen->c_str();
         }
     }
+    // A version that packs a model's strings from String1 (LayoutRecords::PacksIndivStrings) moved it, while the other
+    // side, a newer version, rewrote its String2..N to where the strings were: the field merge would put the moved
+    // String1 beside those, under the newer version, and they would stay apart. The packing side's string start
+    // channels and version are kept instead, so the next load rewrites them from where that version put them.
+    if (nb && nm && nt && std::string_view(any.name()) == "model") {
+        auto movedStrings = [&](pugi::xml_node side) {
+            for (pugi::xml_node n : { side, nb }) {
+                for (pugi::xml_attribute a = n.first_attribute(); a; a = a.next_attribute()) {
+                    std::string_view name = a.name();
+                    if ((name == "StartChannel" || LayoutRecords::IsStringStartChannelAttribute(name)) &&
+                        std::string_view(side.attribute(a.name()).as_string()) != std::string_view(nb.attribute(a.name()).as_string())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        for (auto [packing, other] : { std::pair{ nt, nm }, std::pair{ nm, nt } }) {
+            if (LayoutRecords::PacksIndivStrings(packing) && !LayoutRecords::PacksIndivStrings(other) &&
+                !LayoutRecords::SavedBeforeIndivStringsPlaced(other.attribute("SourceVersion").as_string()) && movedStrings(packing)) {
+                std::vector<std::string> strings;
+                for (pugi::xml_attribute a = node.first_attribute(); a; a = a.next_attribute()) {
+                    if (LayoutRecords::IsStringStartChannelAttribute(a.name())) {
+                        strings.push_back(a.name());
+                    }
+                }
+                for (const auto& name : strings) {
+                    node.remove_attribute(name.c_str());
+                }
+                for (pugi::xml_attribute a = packing.first_attribute(); a; a = a.next_attribute()) {
+                    if (LayoutRecords::IsStringStartChannelAttribute(a.name())) {
+                        node.append_attribute(a.name()) = a.value();
+                    }
+                }
+                pugi::xml_attribute version = node.attribute("SourceVersion");
+                if (!version) {
+                    version = node.append_attribute("SourceVersion");
+                }
+                version.set_value(packing.attribute("SourceVersion").as_string());
+                ctx.notes.push_back({ section, r.Any()->name,
+                                      "moved by a version that packs its strings; kept that version's string start channels, which are placed again on load" });
+                break;
+            }
+        }
+    }
     std::string id = r.Id();
     if (!id.empty()) {
         node.append_attribute(LayoutObjectId::ATTRIBUTE) = id.c_str();

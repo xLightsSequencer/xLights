@@ -90,6 +90,8 @@ public:
     }
 
 protected:
+    // Strings are cut at their start nodes, so a string is as long as the gap to the next one's start node
+    [[nodiscard]] virtual int PlacedStringLength(int x) const override;
     static std::vector<std::string> POLYLINE_BUFFER_STYLES;
     virtual void InitModel() override;
 

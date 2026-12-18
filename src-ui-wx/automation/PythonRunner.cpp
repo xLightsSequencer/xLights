@@ -270,7 +270,7 @@ PYBIND11_EMBEDDED_MODULE(xlights, m)
     m.def(
         "Log", [](py::args const& args) {
             std::string text;
-            for (auto const& arg : args) {
+            for (auto arg : args) {
                 if (!text.empty()) {
                     text += " ";
                 }
@@ -317,12 +317,19 @@ namespace {
 // Where a packaged build ships its own Python, or empty to use the system's.
 // Windows: <exe dir>/python holds the embeddable distribution (stdlib zip and
 // .pyd modules; python3XY.dll itself sits beside the exe so the loader finds it).
+// macOS: the app embeds Python.framework, whose Versions/3.Y is the prefix.
 // Elsewhere: <resources>/python is a standard prefix with lib/python3.Y.
 std::string BundledPythonHome()
 {
 #ifdef __WXMSW__
     std::string const home = (wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath() + "\\python").utf8_string();
     std::string const marker = home + "\\python" + std::to_string(PY_MAJOR_VERSION) + std::to_string(PY_MINOR_VERSION) + ".zip";
+#elif defined(__WXOSX__)
+    wxFileName contents(wxStandardPaths::Get().GetExecutablePath());
+    contents.RemoveLastDir();
+    std::string const version = std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION);
+    std::string const home = (contents.GetPath() + "/Frameworks/Python.framework/Versions/").utf8_string() + version;
+    std::string const marker = home + "/lib/python" + version + "/os.py";
 #else
     std::string const home = (wxStandardPaths::Get().GetResourcesDir() + "/python").utf8_string();
     std::string const marker = home + "/lib/python" + std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION) + "/os.py";
@@ -352,6 +359,11 @@ void StartInterpreter()
         // installed on the machine, which would otherwise mix in a different
         // version's stdlib.
         PyConfig_InitIsolatedConfig(&config);
+#ifdef __WXOSX__
+        // .pyc files written into the signed app bundle would break its
+        // signature, and the bundled stdlib already ships compiled.
+        config.write_bytecode = 0;
+#endif
         std::wstring const whome = wxString::FromUTF8(home).ToStdWstring();
         CheckStatus(PyConfig_SetString(&config, &config.home, whome.c_str()), config);
 #ifdef __WXMSW__

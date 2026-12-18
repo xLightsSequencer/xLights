@@ -853,6 +853,19 @@ void DmxLightBar::InitRenderBufferNodes(const std::string& type, const std::stri
 
 void DmxLightBar::InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
                                        std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const {
+    if (type == SFX_CHANNELS_BUFFER_STYLE) {
+        // The raw channels, one pixel each.
+        BufferWi = (int)GetNodeCount();
+        BufferHi = 1;
+        for (int cur = 0; cur < BufferWi; ++cur) {
+            newNodes.push_back(NodeBaseClassPtr(Nodes[(size_t)cur]->clone()));
+            for (auto& coord : newNodes.back()->Coords) {
+                coord.bufX = cur;
+                coord.bufY = 0;
+            }
+        }
+        return;
+    }
     const int first = (int)newNodes.size();
     if (IsPerPreview(StripPerModel(type))) {
         AppendCellNodes(newNodes, [](int, int& x, int& y) { x = y = 0; }, true);
@@ -863,6 +876,125 @@ void DmxLightBar::InitGroupMemberNodes(const std::string& type, const std::strin
     BufferWi = GetNumCells();
     BufferHi = 1;
     ApplyTransform(transform, newNodes, BufferWi, BufferHi, first);
+}
+
+SfxHeadInfo DmxLightBar::GetSfxHeadInfo(int head) const {
+    SfxHeadInfo info;
+    if (head < 0 || head >= GetNumCells()) {
+        return info;
+    }
+    info.variable = true;
+    info.lightOutput = true;
+    info.hasLights = _cellChannels.find_first_of("RGB") != std::string::npos;
+    info.hasTilt = HasCellTilt() || HasTilt();
+    info.hasStrobe = shutter_ability->HasStrobe() && (CellLetter(Role::CellStrobe) >= 0 || GetFixtureChannel(Role::Shutter) >= 0);
+    if (_maxFlashRate > 0) {
+        info.strobeMaxHz = (float)_maxFlashRate;
+        // A cell switched on and off is a flash too.
+        info.output.minCycleMs = (1000 + _maxFlashRate - 1) / _maxFlashRate;
+    }
+    float cx = 0.0f;
+    float cy = 0.0f;
+    GetCellCenter(head, cx, cy);
+    info.mx = cx;
+    const glm::vec3 off = screenLocation.GetRotationQuat() * glm::vec3(cx * screenLocation.GetScaleX(), cy * screenLocation.GetScaleY(), 0.0f);
+    info.x = screenLocation.GetWorldPos_X() + off.x;
+    info.y = screenLocation.GetWorldPos_Y() + off.y;
+    info.z = screenLocation.GetWorldPos_Z() + off.z;
+    return info;
+}
+
+void DmxLightBar::WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const {
+    if (head < 0 || head >= GetNumCells()) {
+        return;
+    }
+    const float level = std::clamp(cmd.level, 0.0f, 1.0f);
+    const int level16 = (int)std::lround(level * 65535.0f);
+    const bool hasColor = _cellChannels.find_first_of("RGB") != std::string::npos;
+    const bool hasCellDimmer = CellLetter(Role::CellDimmer) >= 0;
+    // Without a dimmer of its own the cell's colour carries the level.
+    const float dim = hasCellDimmer ? (level > 0.0f ? 1.0f : 0.0f) : level;
+    const float hz = _maxFlashRate > 0 ? std::min(cmd.strobeHz, (float)_maxFlashRate) : cmd.strobeHz;
+    const int strobe = hz > 0.0f ? shutter_ability->GetStrobeValue(hz) : -1;
+    const int shutter = strobe >= 0 ? std::clamp(strobe, 0, 255) : GetPixelShutterValue();
+    const bool cellStrobe = CellLetter(Role::CellStrobe) >= 0;
+    // The shutter the cells share flashes for whichever cell asks.
+    const float sharedHz = _maxFlashRate > 0 ? std::min(cmd.sharedStrobeHz, (float)_maxFlashRate) : cmd.sharedStrobeHz;
+    const int sharedStrobe = sharedHz > 0.0f ? shutter_ability->GetStrobeValue(sharedHz) : -1;
+    const int sharedShutter = sharedStrobe >= 0 ? std::clamp(sharedStrobe, 0, 255) : GetPixelShutterValue();
+    const int tilt16 = cmd.aimed ? (int)std::lround(std::clamp(cmd.tilt, 0.0f, 1.0f) * 65535.0f) : _tiltHold * 257;
+    auto put = [&](int ch, int value) {
+        if (ch >= 0) {
+            set(ch, (uint8_t)std::clamp(value, 0, 255));
+        }
+    };
+    auto shade = [&](uint8_t c) { return (int)std::lround((float)c * dim); };
+    // With the lights left to another layer, a cell whose colour is its
+    // level would do nothing: it shows the level in white.
+    const bool lights = cmd.lights || !hasCellDimmer;
+    const xlColor color = cmd.lights ? cmd.color : xlWHITE;
+    for (int k = 0; k < (int)_cellRoles.size(); ++k) {
+        const int ch = GetCellChannel(head, k);
+        switch (_cellRoles[k]) {
+        case Role::Red:
+            if (lights) {
+                put(ch, shade(color.red));
+            }
+            break;
+        case Role::Green:
+            if (lights) {
+                put(ch, shade(color.green));
+            }
+            break;
+        case Role::Blue:
+            if (lights) {
+                put(ch, shade(color.blue));
+            }
+            break;
+        case Role::White:
+        case Role::Amber:
+        case Role::UV:
+            // A cell with no colour of its own is lit by these.
+            if (!hasColor) {
+                put(ch, shade(255));
+            }
+            break;
+        case Role::CellDimmer: put(ch, level16 >> 8); break;
+        case Role::CellDimmerFine: put(ch, level16 & 0xFF); break;
+        case Role::CellStrobe: put(ch, shutter); break;
+        case Role::CellTilt: put(ch, tilt16 >> 8); break;
+        case Role::CellTiltFine: put(ch, tilt16 & 0xFF); break;
+        case Role::CellZoom: put(ch, _zoomHold); break;
+        default: break;
+        }
+    }
+    // The fixture-wide channels, the same from every cell; a tilt there
+    // takes the last cell's.
+    const auto before = (int)_beforeRoles.size();
+    const int afterAt = ComputeChannelCount() - (int)_afterRoles.size();
+    auto fixture = [&](Role role, int ch) {
+        switch (role) {
+        case Role::Dimmer: put(ch, _dimmerLevel); break;
+        case Role::DimmerFine: put(ch, _dimmerLevel == 255 ? 255 : 0); break;
+        case Role::Shutter: put(ch, cellStrobe ? GetPixelShutterValue() : sharedShutter); break;
+        case Role::Tilt: put(ch, tilt16 >> 8); break;
+        case Role::TiltFine: put(ch, tilt16 & 0xFF); break;
+        case Role::Zoom: put(ch, _zoomHold); break;
+        default: break;
+        }
+    };
+    for (int i = 0; i < before; ++i) {
+        fixture(_beforeRoles[(size_t)i], i);
+    }
+    for (int i = 0; i < (int)_afterRoles.size(); ++i) {
+        fixture(_afterRoles[(size_t)i], afterAt + i);
+    }
+    // Fixed values are what the fixture needs to listen at all.
+    for (const auto& p : preset_ability->GetPresetSettings()) {
+        if (p.DMXChannel != 0) {
+            put((int)p.DMXChannel - 1, p.DMXValue);
+        }
+    }
 }
 
 void DmxLightBar::InitModel() {

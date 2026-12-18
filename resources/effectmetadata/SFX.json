@@ -1,0 +1,613 @@
+{
+  "effectName": "SFX",
+  "summary": "Choreographs special-effect machines (fountain nozzles, flame heads, cold spark machines, CO2 jets, smoke, snow and bubble machines): one pattern across every head of a model or a model group, kept inside each machine's limits.",
+  "clientNotes": "Place it on a special-effect model or a model group of them; it does nothing on pixel models or submodels. It writes the machines' DMX channels itself, so the layer's buffer style, transform and sub-buffer are ignored.",
+  "properties": [
+    {
+      "id": "SFX_Pattern",
+      "label": "Pattern",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Steady",
+        "Wave",
+        "Chase",
+        "Shot",
+        "Leapfrog",
+        "Cross",
+        "Bloom",
+        "Dance",
+        "Finale",
+        "Shape"
+      ],
+      "default": "Steady",
+      "description": "What the heads do together. Steady holds every head at Level (or swells between Low Level and Level); Wave rolls crests along the heads; Chase gives each head a turn; Shot fires short bursts, on the timing marks when a track is chosen; Bloom opens from the middle outwards; Dance moves each head on its own; Finale builds everything to full. Shape plays a curve you draw: every head in turn, or all together. Leapfrog hands a burst from head to head, each one firing as the last one's water lands; Cycles is the number of leaps, or one sets off on each mark of the timing track. Cross leans neighbouring heads at each other so their arcs cross, and pulses them in opposite turns; Cycles is the number of pulses. Low Level above 0 keeps both arcs up, and Low Level equal to Level holds them crossed."
+    },
+    {
+      "id": "SFX_MaxLevel",
+      "label": "Level",
+      "type": "int",
+      "controlType": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "description": "The high level, as a percentage of each head's full output (a fountain's maximum height, a flame's full fire). A machine that is only on or off runs while the pattern is in its upper half.",
+      "valueCurve": true
+    },
+    {
+      "id": "SFX_MinLevel",
+      "label": "Low Level",
+      "type": "int",
+      "controlType": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "description": "The low level the pattern falls back to. Above 0 the heads never fully stop."
+    },
+    {
+      "id": "SFX_Cycles",
+      "label": "Cycles",
+      "type": "float",
+      "controlType": "slider",
+      "default": 1.0,
+      "min": 1,
+      "max": 500,
+      "divisor": 10,
+      "description": "Passes over the effect: laps of a wave or chase, swells of Steady, blooms, or the number of shots when no timing track is chosen."
+    },
+    {
+      "id": "SFX_Waves",
+      "label": "Waves",
+      "type": "float",
+      "controlType": "slider",
+      "default": 1.0,
+      "min": 1,
+      "max": 100,
+      "divisor": 10,
+      "description": "Wave: how many crests lie across the heads at once."
+    },
+    {
+      "id": "SFX_Direction",
+      "label": "Direction",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Forward",
+        "Reverse",
+        "Bounce",
+        "From Center",
+        "From Edges"
+      ],
+      "default": "Forward",
+      "description": "Which way a wave, chase or in-turn shot travels across the heads."
+    },
+    {
+      "id": "SFX_Overlap",
+      "label": "Overlap",
+      "type": "int",
+      "controlType": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 95,
+      "description": "Chase: how far each head's turn runs into the next one's, as a percentage. 0 is one head at a time."
+    },
+    {
+      "id": "SFX_StartAt",
+      "label": "Start At",
+      "type": "int",
+      "controlType": "spin",
+      "default": 1,
+      "min": 1,
+      "max": 512,
+      "description": "The head a chase, wave or in-turn shot starts from, counted along the heads taking part from the end the pattern sets off from (the last head when Direction is Reverse)."
+    },
+    {
+      "id": "SFX_ShotOrder",
+      "label": "Shot Order",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "All",
+        "Alternate",
+        "In Turn",
+        "Random"
+      ],
+      "default": "All",
+      "description": "Shot: which heads fire on each shot. All together, odd then even, one after another, or one picked at random."
+    },
+    {
+      "id": "SFX_ShotMs",
+      "label": "Shot Length (ms)",
+      "type": "int",
+      "controlType": "slider",
+      "default": 300,
+      "min": 50,
+      "max": 5000,
+      "description": "Shot: how long each shot lasts. A machine's own minimum and maximum run times still apply."
+    },
+    {
+      "id": "SFX_MarkHold",
+      "label": "Hold For Mark Length",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": false,
+      "description": "Shot on a timing track: each shot lasts as long as its timing mark (a word or phrase) instead of the Shot Length."
+    },
+    {
+      "id": "SFX_LeapLand",
+      "label": "Land On Next Head",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": true,
+      "description": "Leapfrog: each head fires at the height that lands its water on the next head of its model, in place of the level. Heads that cannot reach it (aimed straight up, or too far apart) use the level."
+    },
+    {
+      "id": "SFX_CrossLean",
+      "label": "Cross Lean",
+      "type": "int",
+      "controlType": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "Cross: how far neighbouring heads lean at each other, as a percentage of each head's tilt (or pan) range, when Aim is Fixed. A moving Aim replaces it."
+    },
+    {
+      "id": "SFX_Shape",
+      "label": "Shape",
+      "type": "int",
+      "controlType": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "valueCurve": true,
+      "description": "Shape: the level over one head's turn (In Turn) or over one pass (Together), drawn as this setting's value curve. 0 is Low Level and 100 is Level. The curve runs over the turn, not over the effect."
+    },
+    {
+      "id": "SFX_ShapeMode",
+      "label": "Shape Plays",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "In Turn",
+        "Together"
+      ],
+      "default": "In Turn",
+      "description": "Shape: each head plays the curve as its turn of a chase (with Overlap the turns run into each other), or every head plays it together once per cycle."
+    },
+    {
+      "id": "SFX_BetweenTurns",
+      "label": "Between Turns",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Off",
+        "Hold Level",
+        "Hold Colour",
+        "Hold Both"
+      ],
+      "default": "Off",
+      "description": "Shape in turn: what a head does after its turn until its next one. Off and dark, hold the level its turn ended on, hold its light colour, or both."
+    },
+    {
+      "id": "SFX_TimingTrack",
+      "label": "Timing Track",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [],
+      "default": "",
+      "description": "Shot fires on this track's marks, and Chase and Shape in turn step on them, in place of Cycles.",
+      "dynamicOptions": "timingTracks",
+      "lockable": true
+    },
+    {
+      "id": "SFX_Audio",
+      "label": "Drive By Audio",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Off",
+        "Level",
+        "Low",
+        "Mid",
+        "High",
+        "Note Range",
+        "Spectrum",
+        "Notes",
+        "Strongest Note",
+        "Onsets"
+      ],
+      "default": "Off",
+      "description": "Lets the sequence's audio drive the pattern. Level scales every head by the loudness; Low, Mid and High by the loudness of that part of the spectrum only (Low follows a kick drum and ignores vocals); Note Range by the notes between Lowest Note and Highest Note; Spectrum gives each head its own band, lows at the first head; Notes spreads the note range across the heads and lifts a head only while its notes are among the strongest sounding, so a melody plays across them; Strongest Note lifts only the one head whose notes are strongest; Onsets fires Shot, Chase, Leapfrog and Shape on the beats it finds when no timing track is chosen. The level is spread between the quiet and loud parts of the effect's stretch of the song. The audio is read ahead by each head's delay, so the output peaks on the sound."
+    },
+    {
+      "id": "SFX_AudioGain",
+      "label": "Audio Gain (%)",
+      "type": "int",
+      "controlType": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "description": "Scales the audio level before it sets the heads."
+    },
+    {
+      "id": "SFX_AudioRise",
+      "label": "Audio Rise (ms)",
+      "type": "int",
+      "controlType": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 2000,
+      "description": "How quickly the level follows the audio up. 0 is at once."
+    },
+    {
+      "id": "SFX_AudioFall",
+      "label": "Audio Fall (ms)",
+      "type": "int",
+      "controlType": "slider",
+      "default": 300,
+      "min": 0,
+      "max": 5000,
+      "description": "How slowly the level falls after the audio does, so pumps and valves are not asked to chatter."
+    },
+    {
+      "id": "SFX_AudioSensitivity",
+      "label": "Onset Sensitivity",
+      "type": "int",
+      "controlType": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "Onsets: higher finds smaller jumps in the level."
+    },
+    {
+      "id": "SFX_NoteLow",
+      "label": "Lowest Note",
+      "type": "int",
+      "controlType": "slider",
+      "default": 48,
+      "min": 0,
+      "max": 127,
+      "description": "The bottom of the note range, as a MIDI note number (48 is the C below middle C, 60 middle C). Used by Note Range, Notes, Strongest Note and the Follow Pitch lights."
+    },
+    {
+      "id": "SFX_NoteHigh",
+      "label": "Highest Note",
+      "type": "int",
+      "controlType": "slider",
+      "default": 84,
+      "min": 0,
+      "max": 127,
+      "description": "The top of the note range, as a MIDI note number (84 is two octaves above middle C)."
+    },
+    {
+      "id": "SFX_HitOnTime",
+      "label": "Hit On Time",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": true,
+      "description": "Sends each command early by the head's own delay (pump rise, ignition) so the output peaks on the beat rather than starting on it."
+    },
+    {
+      "id": "SFX_Order",
+      "label": "Order",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Group Order",
+        "Left To Right",
+        "Bottom To Top",
+        "Front To Back",
+        "Around",
+        "From Centre"
+      ],
+      "default": "Group Order",
+      "description": "The order the heads take their places in the pattern: the order of the model or group, or by where the heads are in the layout. Around goes round the middle of the heads (a ring, with a centre jet first), From Centre outwards from it. Start At and Direction then count along that order."
+    },
+    {
+      "id": "SFX_Heads",
+      "label": "Heads",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "All",
+        "Odd",
+        "Even",
+        "Every Nth",
+        "Range"
+      ],
+      "default": "All",
+      "description": "Which heads take part. The others are left alone for another layer."
+    },
+    {
+      "id": "SFX_HeadsNth",
+      "label": "Every Nth",
+      "type": "int",
+      "controlType": "spin",
+      "default": 2,
+      "min": 2,
+      "max": 64,
+      "description": "Heads = Every Nth: the first head and every Nth after it."
+    },
+    {
+      "id": "SFX_HeadsFirst",
+      "label": "First Head",
+      "type": "int",
+      "controlType": "spin",
+      "default": 1,
+      "min": 1,
+      "max": 512,
+      "description": "Heads = Range: the first head taking part."
+    },
+    {
+      "id": "SFX_HeadsLast",
+      "label": "Last Head",
+      "type": "int",
+      "controlType": "spin",
+      "default": 0,
+      "min": 0,
+      "max": 512,
+      "description": "Heads = Range: the last head taking part. 0 is the last head there is."
+    },
+    {
+      "id": "SFX_Lights",
+      "label": "Lights",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Per Head",
+        "Follow Level",
+        "Flash On Hit",
+        "Colour Timeline",
+        "Follow Pitch",
+        "Off"
+      ],
+      "default": "Per Head",
+      "description": "What heads with lights show; they go dark with the jet. Per Head spreads the palette across the heads; Follow Level blends from the first palette colour at a low jet to the last at the top; Flash On Hit jumps to full as each jet starts, then settles; Colour Timeline runs through the palette over each head's turn; Follow Pitch takes the colour from the strongest note in the audio between Lowest Note and Highest Note, low notes the first colour; Off leaves the lights for another layer. A light bar cell with no dimmer of its own then shows the level in white."
+    },
+    {
+      "id": "SFX_Strobe",
+      "label": "Strobe Rate",
+      "type": "int",
+      "controlType": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 30,
+      "description": "Flashes a second for heads with a strobe (a light bar's strobe or shutter channel), while they are on. 0 leaves the strobe open. A light bar's Max Flash Rate holds it down. Rapid flashing can trigger seizures in people with photosensitive epilepsy: 3 a second or fewer is the usual advice for an audience."
+    },
+    {
+      "id": "SFX_StrobeFollows",
+      "label": "Strobe Follows Level",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": false,
+      "description": "The flashes speed up with the level, reaching the Strobe Rate at full."
+    },
+    {
+      "id": "SFX_Aim",
+      "label": "Aim",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Fixed",
+        "Sweep",
+        "Fan",
+        "Scissor",
+        "Circle"
+      ],
+      "default": "Fixed",
+      "description": "Motion of the heads that have pan or tilt channels, on top of the pattern. Fixed leaves them at the model's aim; Sweep swings them all together; Fan spreads them open from the middle and closes them again; Scissor swings neighbours opposite ways; Circle leans every head out and turns its pan round and back. A swing is on the tilt, or on the pan of a head with no tilt."
+    },
+    {
+      "id": "SFX_AimCycles",
+      "label": "Aim Cycles",
+      "type": "float",
+      "controlType": "slider",
+      "default": 1.0,
+      "min": 1,
+      "max": 500,
+      "divisor": 10,
+      "description": "Swings of the aim over the effect."
+    },
+    {
+      "id": "SFX_AimRange",
+      "label": "Aim Range",
+      "type": "int",
+      "controlType": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "How much of each head's pan and tilt range a swing covers, as a percentage."
+    },
+    {
+      "id": "SFX_RandomFire",
+      "label": "Random Patterns May Fire",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": false,
+      "description": "Flame, cold spark and CO2 machines sit out Dance and random shots unless this is on, so nothing fires at a moment nobody chose."
+    }
+  ],
+  "visibilityRules": [
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Wave"
+        ]
+      },
+      "enable": [
+        "SFX_Waves"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Chase",
+          "Shape"
+        ]
+      },
+      "enable": [
+        "SFX_Overlap"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Shot",
+          "Leapfrog"
+        ]
+      },
+      "enable": [
+        "SFX_ShotMs"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Wave",
+          "Chase",
+          "Shot",
+          "Bloom",
+          "Shape",
+          "Leapfrog"
+        ]
+      },
+      "enable": [
+        "SFX_Direction",
+        "SFX_StartAt"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Shot",
+          "Chase",
+          "Shape",
+          "Leapfrog"
+        ]
+      },
+      "enable": [
+        "SFX_TimingTrack"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Heads",
+        "oneOf": [
+          "Every Nth"
+        ]
+      },
+      "enable": [
+        "SFX_HeadsNth"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Heads",
+        "oneOf": [
+          "Range"
+        ]
+      },
+      "enable": [
+        "SFX_HeadsFirst",
+        "SFX_HeadsLast"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Shape"
+        ]
+      },
+      "enable": [
+        "SFX_Shape",
+        "SFX_ShapeMode",
+        "SFX_BetweenTurns"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Aim",
+        "oneOf": [
+          "Sweep",
+          "Fan",
+          "Scissor",
+          "Circle"
+        ]
+      },
+      "enable": [
+        "SFX_AimCycles",
+        "SFX_AimRange"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Shot"
+        ]
+      },
+      "enable": [
+        "SFX_ShotOrder"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Leapfrog"
+        ]
+      },
+      "enable": [
+        "SFX_LeapLand"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Pattern",
+        "oneOf": [
+          "Cross"
+        ]
+      },
+      "enable": [
+        "SFX_CrossLean"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Audio",
+        "oneOf": [
+          "Level",
+          "Low",
+          "Mid",
+          "High",
+          "Note Range",
+          "Spectrum",
+          "Notes",
+          "Strongest Note"
+        ]
+      },
+      "enable": [
+        "SFX_AudioGain",
+        "SFX_AudioRise",
+        "SFX_AudioFall"
+      ]
+    },
+    {
+      "when": {
+        "property": "SFX_Audio",
+        "oneOf": [
+          "Onsets"
+        ]
+      },
+      "enable": [
+        "SFX_AudioSensitivity"
+      ]
+    }
+  ]
+}

@@ -18,6 +18,7 @@
 #include <unordered_map>
 
 #include "LayoutObjectId.h"
+#include "UtilFunctions.h"
 #include "../XmlSerializer/XmlNodeKeys.h"
 
 namespace LayoutRecords {
@@ -68,6 +69,27 @@ bool SetAttribute(pugi::xml_node node, const char* name, const std::string& valu
     }
     a.set_value(value.c_str());
     return true;
+}
+
+// The first version that places each Icicles, Custom and MultiPoint string at its own start channel. 2026.23 shipped
+// without that change, and the nightlies after it said 2026.23.1 and still packed the strings, so the version was
+// bumped with it: their saves are migrated too.
+static const std::string FIRST_VERSION_PLACING_INDIV_STRINGS = "2026.23.2";
+
+bool SavedBeforeIndivStringsPlaced(const std::string& sourceVersion) {
+    return IsVersionOlder(FIRST_VERSION_PLACING_INDIV_STRINGS, sourceVersion);
+}
+
+bool PacksIndivStrings(pugi::xml_node model) {
+    std::string_view type = model.attribute(XmlNodeKeys::DisplayAsAttribute).as_string();
+    return (type == "Icicles" || type == "Custom" || type == "MultiPoint") &&
+           std::string_view(model.attribute(XmlNodeKeys::AdvancedAttribute).as_string()) == "1" &&
+           SavedBeforeIndivStringsPlaced(model.attribute(XmlNodeKeys::xlightsVersionAttr).as_string());
+}
+
+bool IsStringStartChannelAttribute(std::string_view name) {
+    return name.size() > 6 && name.substr(0, 6) == "String" &&
+           std::all_of(name.begin() + 6, name.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
 bool IsBookkeepingAttribute(std::string_view name) {
