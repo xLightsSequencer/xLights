@@ -24,6 +24,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  to storage as zeros before it starts rendering
     -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
                                  could not be created, and SD root paths no longer show a doubled \
+    -bug (ryanbuzzanca)          iPad - Saving while a render is running no longer writes an unfinished
+                                 .fseq; it is written when the render finishes
     -bug (ryanbuzzanca)          iPad - The house and model previews update while a render is running and
                                  when it finishes, without moving the playhead
 

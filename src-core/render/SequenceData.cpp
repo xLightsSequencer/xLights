@@ -9,8 +9,10 @@
  **************************************************************/
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
+#include <cstdlib>
 
 #include <log.h>
 
@@ -37,8 +39,11 @@ const unsigned char SequenceData::FrameData::_constzero = 0;
 // the VM to find a huge block of space, but still not waste much
 // memory.  Most users sequences will likely fit in this anyway
 static const size_t MAX_BLOCK_SIZE = 1024 * 1024 * 1024;
-static size_t BLOCK_SIZE_LIMIT_FOR_TESTING = 0;
-static bool FILE_BACKED_FOR_TESTING = false;
+static std::atomic<size_t> BLOCK_SIZE_LIMIT_FOR_TESTING{ 0 };
+static std::atomic<bool> FILE_BACKED_FOR_TESTING{ false };
+// How many more temporary files may be opened / mapped before each fails; -1 = never fail.
+static std::atomic<int> TEMP_FILE_OPENS_LEFT_FOR_TESTING{ -1 };
+static std::atomic<int> TEMP_FILE_MAPS_LEFT_FOR_TESTING{ -1 };
 
 #ifdef USE_MMAP_BLOCKS
 std::list<std::unique_ptr<SequenceData::DataBlock>> SequenceData::HUGE_BLOCK_CACHE;
@@ -117,9 +122,19 @@ SequenceData::SequenceData() : _invalidFrame()
 }
 
 #ifdef USE_MMAP_BLOCKS
+static bool InjectedFailure(std::atomic<int>& left) {
+    int n = left.load();
+    while (n > 0 && !left.compare_exchange_weak(n, n - 1)) {
+    }
+    return n == 0;
+}
+
 // A new sparse temporary file of sz bytes, already unlinked so it goes with its
 // last mapping. -1 when there is none to be had.
 static int OpenTempFile(size_t sz) {
+    if (InjectedFailure(TEMP_FILE_OPENS_LEFT_FOR_TESTING)) {
+        return -1;
+    }
     std::string tmpPath = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/xlseqXXXXXX";
     int fd = mkstemp(tmpPath.data());
     if (fd < 0) {
@@ -135,6 +150,10 @@ static int OpenTempFile(size_t sz) {
 
 // Maps and closes fd, at `fixed` (replacing what is mapped there) when given.
 static unsigned char* MapTempFile(int fd, size_t sz, unsigned char* fixed) {
+    if (InjectedFailure(TEMP_FILE_MAPS_LEFT_FOR_TESTING)) {
+        close(fd);
+        return nullptr;
+    }
     void* p = mmap(fixed, sz, PROT_READ | PROT_WRITE, MAP_SHARED | (fixed ? MAP_FIXED : 0), fd, 0);
     close(fd);
     if (p == MAP_FAILED) {
@@ -148,6 +167,13 @@ static unsigned char* MapTempFile(int fd, size_t sz, unsigned char* fixed) {
 void SequenceData::SetFileBackedForTesting(bool force) {
     FILE_BACKED_FOR_TESTING = force;
 }
+
+void SequenceData::FailTempFilesForTesting(int opensBeforeFailure, int mapsBeforeFailure) {
+    TEMP_FILE_OPENS_LEFT_FOR_TESTING = opensBeforeFailure;
+    TEMP_FILE_MAPS_LEFT_FOR_TESTING = mapsBeforeFailure;
+}
+
+std::atomic<uint64_t> SequenceData::fileBackedSwaps{ 0 };
 
 bool SequenceData::ZeroFileBackedBlocks() {
 #ifdef USE_MMAP_BLOCKS
@@ -179,11 +205,17 @@ bool SequenceData::ZeroFileBackedBlocks() {
             // leave a hole under live frame pointers.
             ok = false;
             if (mmap(b->data, b->size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_FIXED, -1, 0) == MAP_FAILED) {
-                spdlog::critical("Could not remap {} bytes of sequence data.", b->size);
-            } else {
-                b->type = BlockType::NORMAL;
+                // Render and playback threads hold pointers into this range, so
+                // carrying on would fault at some unrelated later write.
+                spdlog::critical("Could not remap {} bytes of sequence data; the frames have no memory behind them.", b->size);
+                spdlog::default_logger()->flush();
+                std::abort();
             }
+            b->type = BlockType::NORMAL;
         }
+    }
+    if (ok) {
+        ++fileBackedSwaps;
     }
     return ok;
 #else
@@ -256,20 +288,15 @@ unsigned char* SequenceData::AllocBlock(size_t requested, size_t& szAllocated, B
     unsigned char* data = nullptr;
     size_t sz = requested;
     blockType = BlockType::NORMAL;
-    if (BLOCK_SIZE_LIMIT_FOR_TESTING != 0) {
-        // stands in for the smaller blocks the fallbacks below return under memory pressure
-        szAllocated = std::min(sz, BLOCK_SIZE_LIMIT_FOR_TESTING);
-#ifdef USE_MMAP_BLOCKS
-        data = (unsigned char*)mmap(nullptr, szAllocated, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
-        return data == MAP_FAILED ? nullptr : data;
-#else
-        return (unsigned char*)calloc(1, szAllocated);
-#endif
-    }
+    // stands in for the smaller blocks the fallbacks below return under memory pressure
+    const size_t testLimit = BLOCK_SIZE_LIMIT_FOR_TESTING;
 #ifdef USE_MMAP_BLOCKS
     if (fileBacked) {
         if (sz > MAX_BLOCK_SIZE) {
             sz = MAX_BLOCK_SIZE;
+        }
+        if (testLimit != 0) {
+            sz = std::min(sz, testLimit);
         }
         const int fd = OpenTempFile(sz);
         data = fd < 0 ? nullptr : MapTempFile(fd, sz, nullptr);
@@ -281,6 +308,17 @@ unsigned char* SequenceData::AllocBlock(size_t requested, size_t& szAllocated, B
         // file-backed failed — fall through to anonymous mmap
         spdlog::warn("File-backed mmap failed for {} bytes, falling back to anonymous mmap", sz);
     }
+#endif
+    if (testLimit != 0) {
+        szAllocated = std::min(sz, testLimit);
+#ifdef USE_MMAP_BLOCKS
+        data = (unsigned char*)mmap(nullptr, szAllocated, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+        return data == MAP_FAILED ? nullptr : data;
+#else
+        return (unsigned char*)calloc(1, szAllocated);
+#endif
+    }
+#ifdef USE_MMAP_BLOCKS
     if (sz > MAX_BLOCK_SIZE) {
         sz = MAX_BLOCK_SIZE;
     } else {

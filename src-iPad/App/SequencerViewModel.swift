@@ -1143,6 +1143,9 @@ class SequencerViewModel {
     var layoutImportNotice: String?
     private static let memoryWarningThresholdMB: Int64 = 256
     private static let memoryRecoveredThresholdMB: Int64 = 384  // hysteresis
+    /// Where the fseq goes that a save skipped because the frames were
+    /// incomplete. Written when the full render finishes.
+    @ObservationIgnored private var pendingFseqPath: String?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
     private var memoryPollTimer: Timer?
     private var memoryWarningObserver: NSObjectProtocol?
@@ -1708,6 +1711,7 @@ class SequencerViewModel {
         stopAutosaveTimer()
         cancelBackgroundRender()
         isSequenceLoaded = false
+        dropPendingFseq()
         setRows([])
 
         // Heavy: full .xsq XML parse + audio decode in the bridge.
@@ -2130,7 +2134,14 @@ class SequencerViewModel {
             let renderOnSave = UserDefaults.standard.object(forKey: "renderOnSave") == nil
                 || UserDefaults.standard.bool(forKey: "renderOnSave")
             if renderOnSave, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
-                if document.wasRenderAborted() {
+                if isRendering || !document.isRenderDone() {
+                    // The frames are still being filled in. An fseq written now
+                    // would be newer than the .xsq and load dark next time.
+                    print("saveSequence: skipping fseq write — still rendering")
+                    pendingFseqPath = fseqPath
+                    warningBannerMessage = Self.fseqPendingMessage
+                    if !isRendering { trackRenderCompletion() }
+                } else if document.wasRenderAborted() {
                     // The most recent render was aborted before
                     // completion (almost always memory pressure —
                     // see iPadRenderContext::HandleMemoryWarning).
@@ -2139,8 +2150,7 @@ class SequencerViewModel {
                     // write; surface a banner so the user knows to
                     // re-render and re-save once memory recovers.
                     print("saveSequence: skipping fseq write — render was aborted before completing")
-                    warningBannerMessage =
-                        "FSEQ not written — the render was interrupted (likely low memory). Re-render and save again to regenerate it."
+                    warningBannerMessage = Self.fseqAbortedMessage
                 } else {
                     _ = XLSequenceDocument.obtainAccess(toPath: fseqPath,
                                                         enforceWritable: true)
@@ -2737,6 +2747,7 @@ class SequencerViewModel {
         isRendering = false
         renderProgress = 0
         renderedBackgroundsRevision &+= 1
+        dropPendingFseq(Self.fseqBackgroundMessage)
     }
 
     /// Called on `.inactive` (multitasking switcher, incoming call,
@@ -2806,6 +2817,7 @@ class SequencerViewModel {
         // SequencerView out for SequencePickerView, so nothing in the view tree
         // can reach the document while it is being torn down.
         isSequenceLoaded = false
+        dropPendingFseq(Self.fseqClosedMessage)
         isDirty = false
         isRenderDone = false
         isRendering = false
@@ -3836,6 +3848,41 @@ class SequencerViewModel {
         document.purgeDownloadCache()
     }
 
+    private static let fseqPendingMessage =
+        "The sequence is saved. Its FSEQ is written when the render finishes."
+    private static let fseqAbortedMessage =
+        "FSEQ not written — the render was interrupted (likely low memory). Re-render and save again to regenerate it."
+
+    private static let fseqClosedMessage =
+        "The sequence is saved. Its FSEQ was not written because the sequence was closed before the render finished."
+    private static let fseqBackgroundMessage =
+        "FSEQ not written — the render stopped when xLights went to the background. Render All and save again to write it."
+
+    private func dropPendingFseq(_ message: String? = nil) {
+        guard pendingFseqPath != nil else { return }
+        pendingFseqPath = nil
+        warningBannerMessage = message
+    }
+
+    /// Write the fseq a save had to skip, now that the render is complete.
+    private func writePendingFseq() {
+        guard let fseqPath = pendingFseqPath else { return }
+        pendingFseqPath = nil
+        if document.wasRenderAborted() {
+            warningBannerMessage = Self.fseqAbortedMessage
+            return
+        }
+        if warningBannerMessage == Self.fseqPendingMessage { warningBannerMessage = nil }
+        // With edits since that save the frames no longer match the .xsq; the
+        // next save writes it.
+        guard isSequenceLoaded, !document.isSequenceDirty(),
+              FolderConfig.fseqPath(forXsq: document.currentSequencePath()) == fseqPath else { return }
+        _ = XLSequenceDocument.obtainAccess(toPath: fseqPath, enforceWritable: true)
+        if !document.writeFseq(toPath: fseqPath) {
+            print("writePendingFseq: fseq write to \(fseqPath) failed")
+        }
+    }
+
     func startBackgroundRender() {
         guard isSequenceLoaded else { return }
 
@@ -3896,6 +3943,7 @@ class SequencerViewModel {
                     self.isRendering = false
                     self.isRenderDone = false
                     self.renderProgress = 0
+                    self.dropPendingFseq(Self.fseqAbortedMessage)
                 }
             }
         }
@@ -3920,6 +3968,7 @@ class SequencerViewModel {
                     self?.renderedBackgroundsRevision &+= 1
                     self?.isRenderDone = true
                     self?.renderProgress = 1
+                    self?.writePendingFseq()
                     // Desktop "Bell on Render Completion" pref (default OFF).
                     if UserDefaults.standard.bool(forKey: "bellOnRenderComplete") {
                         AudioServicesPlaySystemSound(1057)
@@ -3969,6 +4018,7 @@ class SequencerViewModel {
             if self.document.isRenderDone() {
                 self.renderPollInFlight = false
                 self.renderedBackgroundsRevision &+= 1
+                if !self.isRendering { self.writePendingFseq() }
             } else {
                 self.scheduleRenderPoll()
             }
@@ -4057,6 +4107,7 @@ class SequencerViewModel {
         cancelBackgroundRender()
         clearSelection()
         isSequenceLoaded = false
+        dropPendingFseq()
         setRows([])
     }
 

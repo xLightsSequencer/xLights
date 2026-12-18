@@ -4406,7 +4406,9 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     if (clear && endFrame >= startFrame && !nothingToRender) {
         // A full clear touches every byte of every frame (tens of GB on a large
         // show), so frames are cleared in parallel; each frame is independent.
-        // An aborted render stops clearing: whoever asked is waiting for this setup.
+        // An aborted render stops clearing: whoever asked is waiting for this setup
+        // (the iPad gives up after 5s). Frames it never reaches keep their old data,
+        // which is no less right than the unrendered frames of any aborted render.
         auto zeroFrame = [&](int f) {
             if (pi->abortRequested.load(std::memory_order_relaxed)) {
                 return;
