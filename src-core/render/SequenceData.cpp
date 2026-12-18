@@ -38,6 +38,7 @@ const unsigned char SequenceData::FrameData::_constzero = 0;
 // memory.  Most users sequences will likely fit in this anyway
 static const size_t MAX_BLOCK_SIZE = 1024 * 1024 * 1024;
 static size_t BLOCK_SIZE_LIMIT_FOR_TESTING = 0;
+static bool FILE_BACKED_FOR_TESTING = false;
 
 #ifdef USE_MMAP_BLOCKS
 std::list<std::unique_ptr<SequenceData::DataBlock>> SequenceData::HUGE_BLOCK_CACHE;
@@ -115,7 +116,85 @@ SequenceData::SequenceData() : _invalidFrame()
     _frameTime = 50;
 }
 
+#ifdef USE_MMAP_BLOCKS
+// A new sparse temporary file of sz bytes, already unlinked so it goes with its
+// last mapping. -1 when there is none to be had.
+static int OpenTempFile(size_t sz) {
+    std::string tmpPath = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/xlseqXXXXXX";
+    int fd = mkstemp(tmpPath.data());
+    if (fd < 0) {
+        return -1;
+    }
+    unlink(tmpPath.c_str());
+    if (ftruncate(fd, sz) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+// Maps and closes fd, at `fixed` (replacing what is mapped there) when given.
+static unsigned char* MapTempFile(int fd, size_t sz, unsigned char* fixed) {
+    void* p = mmap(fixed, sz, PROT_READ | PROT_WRITE, MAP_SHARED | (fixed ? MAP_FIXED : 0), fd, 0);
+    close(fd);
+    if (p == MAP_FAILED) {
+        return nullptr;
+    }
+    madvise(p, sz, MADV_SEQUENTIAL);
+    return (unsigned char*)p;
+}
+#endif
+
+void SequenceData::SetFileBackedForTesting(bool force) {
+    FILE_BACKED_FOR_TESTING = force;
+}
+
+bool SequenceData::ZeroFileBackedBlocks() {
+#ifdef USE_MMAP_BLOCKS
+    if (_dataBlocks.empty()) {
+        return false;
+    }
+    for (const auto& b : _dataBlocks) {
+        if (b->type != BlockType::FILE_BACKED) {
+            return false;
+        }
+    }
+    // All the files first: without them every block is left exactly as it was.
+    std::vector<int> fds;
+    for (const auto& b : _dataBlocks) {
+        const int fd = OpenTempFile(b->size);
+        if (fd < 0) {
+            for (int f : fds) {
+                close(f);
+            }
+            return false;
+        }
+        fds.push_back(fd);
+    }
+    bool ok = true;
+    size_t next = 0;
+    for (auto& b : _dataBlocks) {
+        if (MapTempFile(fds[next++], b->size, b->data) == nullptr) {
+            // A failed MAP_FIXED may already have removed the old mapping; never
+            // leave a hole under live frame pointers.
+            ok = false;
+            if (mmap(b->data, b->size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_FIXED, -1, 0) == MAP_FAILED) {
+                spdlog::critical("Could not remap {} bytes of sequence data.", b->size);
+            } else {
+                b->type = BlockType::NORMAL;
+            }
+        }
+    }
+    return ok;
+#else
+    return false;
+#endif
+}
+
 bool SequenceData::ShouldUseFileBacked(size_t totalSize) {
+    if (FILE_BACKED_FOR_TESTING) {
+        return true;
+    }
 #if TARGET_OS_IOS
     return true; // always on iPad — jetsam is the constraint
 #elif defined(__APPLE__)
@@ -192,25 +271,10 @@ unsigned char* SequenceData::AllocBlock(size_t requested, size_t& szAllocated, B
         if (sz > MAX_BLOCK_SIZE) {
             sz = MAX_BLOCK_SIZE;
         }
-        // Create a temporary file, mmap it, then unlink so it auto-cleans on munmap
-        std::string tmpPath = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/xlseqXXXXXX";
-        int fd = mkstemp(tmpPath.data());
-        if (fd >= 0) {
-            unlink(tmpPath.c_str()); // unlink immediately — file disappears when mapping is destroyed
-            if (ftruncate(fd, sz) == 0) {
-                data = (unsigned char*)mmap(nullptr, sz,
-                    PROT_READ | PROT_WRITE,
-                    MAP_SHARED, fd, 0);
-                if (data == MAP_FAILED) {
-                    data = nullptr;
-                } else {
-                    blockType = BlockType::FILE_BACKED;
-                    madvise(data, sz, MADV_SEQUENTIAL);
-                }
-            }
-            close(fd);
-        }
+        const int fd = OpenTempFile(sz);
+        data = fd < 0 ? nullptr : MapTempFile(fd, sz, nullptr);
         if (data) {
+            blockType = BlockType::FILE_BACKED;
             szAllocated = sz;
             return data;
         }

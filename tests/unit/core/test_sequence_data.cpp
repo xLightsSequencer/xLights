@@ -162,6 +162,49 @@ TEST_CASE("SequenceData init with no frames or no channels releases the data", "
     CHECK(sd.TotalTime() == 200);
 }
 
+#ifdef USE_MMAP_BLOCKS
+TEST_CASE("SequenceData swaps file-backed frames for zeroed storage in place", "[sequence][seqdata]") {
+    struct Restore {
+        ~Restore() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetBlockSizeLimitForTesting(0);
+        }
+    } restore;
+    SequenceData sd;
+
+    SECTION("memory-backed frames are left for the caller") {
+        sd.init(16, 6, 50);
+        Fill(sd);
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        CHECK(sd[2][3] == Pat(2, 3));
+    }
+    SECTION("no data") {
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+    }
+    SECTION("file-backed frames read zero at the same address and stay writable") {
+        SequenceData::SetFileBackedForTesting(true);
+        sd.init(5000, 40, 50);
+        Fill(sd);
+        unsigned char* const first = &sd[0][0];
+        unsigned char* const last = &sd[39][4999];
+        REQUIRE(sd.ZeroFileBackedBlocks());
+        CHECK(&sd[0][0] == first);
+        CHECK(&sd[39][4999] == last);
+        bool allZero = true;
+        for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+            for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+                allZero &= sd[f][c] == 0;
+            }
+        }
+        CHECK(allZero);
+        Fill(sd);
+        CHECK(sd[39][4999] == Pat(39, 4999));
+        CHECK(sd.ZeroFileBackedBlocks());
+        CHECK(sd[39][4999] == 0);
+    }
+}
+#endif
+
 TEST_CASE("SequenceData Cleanup invalidates the data", "[sequence][seqdata]") {
     SequenceData sd;
     sd.init(8, 4, 50);
