@@ -44,6 +44,7 @@ namespace Collab { struct LayoutFiles; }
 
 #include "setup/ControllerConnectionDialog.h"
 #include "shared/utils/xlPropertyGrid.h"
+#include "render/CameraNavigation.h"
 #include <wx/aui/aui.h>
 
 #include <algorithm>
@@ -473,6 +474,7 @@ class LayoutPanel: public wxPanel
         void BeginImportModelFromFile(const std::string& xmodelPath);
         void showBackgroundProperties();
         void SelectAllModels();
+        void ZoomToSelection();
         void SetupPropGrid(BaseObject *model);
         void AddPreviewChoice(const std::string &name);
         // A layout group that is gone (someone else deleted it); shows Default when it was current.
@@ -793,6 +795,15 @@ class LayoutPanel: public wxPanel
         BaseObject* last_highlight = nullptr;
         int m_last_mouse_x = 0;
         int m_last_mouse_y = 0;
+        CameraNavigation::NavigationTracker _navTracker;
+        bool _navRightPending = false;
+        bool _navLeftDown = false;
+        CameraNavigation::Style GetNavigationStyle() const;
+        bool HandleNavigationMotion(wxMouseEvent& event);
+        void EndNavigation();
+        void PanCamera3DByMouseDelta(float new_x, float new_y);
+        void ShowPreviewContextMenu(wxMouseEvent& event);
+        void OnPreviewRightUp(wxMouseEvent& event);
         bool mouse_state_set = false;
 
         void OnSelectionChanged(wxTreeListEvent& event);

@@ -117,6 +117,7 @@ static  std::vector<std::pair<std::string, KBSCOPE>> KeyBindingTypes =
     { "MODEL_FACES", KBSCOPE::Layout },
     { "MODEL_STATES", KBSCOPE::Layout },
     { "MODEL_MODELDATA", KBSCOPE::Layout },
+    { "ZOOM_TO_SELECTION", KBSCOPE::Layout },
     { "CANCEL_RENDER", KBSCOPE::Sequence },
     { "TOGGLE_RENDER", KBSCOPE::Sequence },
     { "PRESETS_TOGGLE", KBSCOPE::Sequence },
@@ -272,6 +273,7 @@ static  std::vector<std::pair<std::string, std::string>> keyBindingTips = {
     { "MODEL_FACES", "Edit model faces." },
     { "MODEL_STATES", "Edit model states." },
     { "MODEL_MODELDATA", "Edit custom model data." },
+    { "ZOOM_TO_SELECTION", "Zoom the layout view to fit the selected models, or the whole layout if nothing is selected." },
     { "MODEL_TOGGLE", "Toggle (Enable/Disable) rendering of the selected model in the sequencer" },
     { "MODEL_DISABLE", "Disable rendering of the selected model in the sequencer" },
     { "MODEL_ENABLE", "Enable rendering of the selected model in the sequencer" },
@@ -418,6 +420,7 @@ const std::vector<KeyBinding> DefaultBindings =
     KeyBinding("", true, "MODEL_FACES", true),
     KeyBinding("", true, "MODEL_STATES", true),
     KeyBinding("", true, "MODEL_MODELDATA", true),
+    KeyBinding("f", false, "ZOOM_TO_SELECTION"),
 
     KeyBinding("o", false, "On", "E_TEXTCTRL_Eff_On_End=100,E_TEXTCTRL_Eff_On_Start=100", xlights_version_string),
     KeyBinding("u", false, "On", "E_TEXTCTRL_Eff_On_End=100,E_TEXTCTRL_Eff_On_Start=0", xlights_version_string),
@@ -1012,6 +1015,16 @@ bool KeyBinding::IsDuplicateKey(const KeyBinding& b) const
 #pragma endregion KeyBinding
 
 #pragma region KeyBindingMap
+bool KeyBindingMap::IsKeyInUse(const KeyBinding& kb) const noexcept
+{
+    return std::find_if(begin(_bindings), end(_bindings), [&kb](const KeyBinding& b) {
+        if (b.IsDisabled() || b.GetKey() != kb.GetKey()) return false;
+        if (b.RequiresControl() != kb.RequiresControl() || b.RequiresRawControl() != kb.RequiresRawControl() ||
+            b.RequiresAlt() != kb.RequiresAlt() || b.RequiresShift() != kb.RequiresShift()) return false;
+        return b.GetScope() == kb.GetScope() || b.InScope(KBSCOPE::All) || kb.InScope(KBSCOPE::All);
+    }) != _bindings.end();
+}
+
 void KeyBindingMap::LoadDefaults() noexcept
 {
     spdlog::debug("Loading default keybindings.");
@@ -1094,8 +1107,15 @@ void KeyBindingMap::Load(const wxFileName &fileName) noexcept
                 if (type != "EFFECT" && type != "PRESET" && type != "APPLYSETTING") {
                     bool found = std::find_if(begin(_bindings), end(_bindings), [type](const KeyBinding& b) {return b.GetType() == type; }) != _bindings.end();
                     if (!found) {
-                        spdlog::debug("Adding missing keybinding {}.", (const char*)type.c_str());
-                        _bindings.emplace_back(KeyBinding(WXK_NONE, true, type, false, false, false, false));
+                        // a type added since the file was saved gets its default key unless the user already uses that key
+                        auto def = std::find_if(begin(DefaultBindings), end(DefaultBindings), [type](const KeyBinding& b) {return b.GetType() == type; });
+                        if (def != DefaultBindings.end() && !def->IsDisabled() && !IsKeyInUse(*def)) {
+                            spdlog::debug("Adding missing keybinding {} with its default key.", (const char*)type.c_str());
+                            _bindings.emplace_back(*def);
+                        } else {
+                            spdlog::debug("Adding missing keybinding {}.", (const char*)type.c_str());
+                            _bindings.emplace_back(KeyBinding(WXK_NONE, true, type, false, false, false, false));
+                        }
                     }
                 }
             }

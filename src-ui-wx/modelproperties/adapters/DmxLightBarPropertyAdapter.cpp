@@ -72,6 +72,12 @@ void DmxLightBarPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid
         p->SetHelpString("How a pixel colour reaches the cells. Mix: the part common to red, green and blue goes to white and is taken out of them. "
                          "Add: white gets it and red, green and blue keep it. RGB Only: white stays dark.");
     }
+    p = grid->Append(new wxUIntProperty("Max Flash Rate", "LightBarMaxFlashRate", _bar.GetMaxFlashRate()));
+    p->SetAttribute("Min", 0);
+    p->SetAttribute("Max", DmxLightBar::kMaxFlashRateLimit);
+    p->SetEditor("SpinCtrl");
+    p->SetHelpString("The most flashes a second the SFX effect may ask of this bar, by its strobe or by switching cells on and off. 0 = no limit. "
+                     "For an audience, 3 a second or fewer is the usual advice for photosensitive epilepsy. Other effects are not held to it.");
     if (_bar.GetFixtureChannel(DmxLightBar::Role::Dimmer) >= 0) {
         p = grid->Append(new wxUIntProperty("Dimmer Level", "LightBarDimmerLevel", _bar.GetDimmerLevel()));
         p->SetAttribute("Min", 0);
@@ -197,6 +203,10 @@ int DmxLightBarPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* gr
     } else if (name == "LightBarWhiteMode") {
         _bar.SetWhiteMode(static_cast<DmxLightBar::WhiteMode>(event.GetPropertyValue().GetLong()));
         LookChanged("DmxLightBarPropertyAdapter::LightBarWhiteMode");
+        return 0;
+    } else if (name == "LightBarMaxFlashRate") {
+        _bar.SetMaxFlashRate((int)event.GetPropertyValue().GetLong());
+        LookChanged("DmxLightBarPropertyAdapter::LightBarMaxFlashRate");
         return 0;
     } else if (name == "LightBarDimmerLevel") {
         _bar.SetDimmerLevel((int)event.GetPropertyValue().GetLong());

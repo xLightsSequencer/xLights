@@ -125,6 +125,10 @@ class ModelManager : public ObjectManager
         bool IsLowDefinitionRender() const;
         bool IsValidControllerModelChain(Model* m, std::string& tip) const;
         Model *createAndAddModel(pugi::xml_node node, int previewW, int previewH);
+        // createAndAddModel for a model record read from a layout file (a load, another show's layout): one with no
+        // SourceVersion was saved before models carried one, so before 2026.23.2 too (see
+        // XmlDeserializingModelFactory::Deserialize). RecalcStartChannels must run afterwards.
+        Model* createAndAddModelFromFile(pugi::xml_node node, int previewW, int previewH);
         std::string GetModelsOnChannels(uint32_t start, uint32_t end, int perLine) const;
         std::vector<std::string> GetGroupsContainingModel(const Model* model) const;
         // Reconcile the group memberships of one or more just-replaced models

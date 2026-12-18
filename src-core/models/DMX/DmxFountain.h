@@ -116,6 +116,12 @@ public:
     [[nodiscard]] float GetBoxHeight() const override;
 
     [[nodiscard]] std::string GetHeadLabel() const override { return "Nozzle"; }
+    void FillSfxHeadInfo(SfxHeadInfo& info) const override {
+        info.hasValve = _hasValve;
+        info.valve.minCycleMs = _minValveCycleMs;
+        info.minRestartMs = _hasValve ? 0 : _minPumpRestartS * 1000;
+        info.leadMs = std::max(0, _pumpDelayMs) + (int)((float)std::max(0, _responseMs) * (1.0f - _instantRise));
+    }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Fountain"; }
 
 protected:

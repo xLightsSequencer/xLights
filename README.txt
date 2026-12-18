@@ -11,7 +11,22 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
+    -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent each string after
+                                 the previous one, not to its own start channel; shows saved before keep their channels
+    -bug (ryanbuzzanca)          Indiv Start Chans strings naming a deleted model, or left empty, went to channel 1, and
+                                 ones written with < or relative to a model later in name order weren't worked out
+    -bug (ryanbuzzanca)          MultiPoint strings: start nodes showed as 1, and pixel counts, string highlighting, the
+                                 wiring view and string starts without start nodes were wrong
+    -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
+    -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
 
+    -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
+                                 across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
+                                 skull and light bar models or a group of them, timed to marks or the audio, with
+                                 each machine's limits kept and reported by Check Sequence
+    -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
+                                 mouse controls in the 3D layout and 3D previews
+    -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
     -enh (ryanbuzzanca)          Shows on a network drive open much faster when the layout
                                  names pictures or other files that can't be found
     -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models
@@ -32,6 +47,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writes a mostly dark .fseq; it asks for Render All instead
     -bug (dkulp)                 iPad - The render-complete bell no longer sounds when low memory stops
                                  a render early
+    -enh (heffneil,scott)        Tools > Test: node numbers and string starts (S1, S2...) on the model
+                                 previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
     -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
                                  a timing track has been added or edited
 

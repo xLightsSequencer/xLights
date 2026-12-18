@@ -76,6 +76,12 @@ public:
     [[nodiscard]] int GetArmChannel(int head) const { return GetRoleChannel(head, ChannelRole::Gate); }
 
     [[nodiscard]] std::string GetHeadLabel() const override { return "Head"; }
+    [[nodiscard]] bool IsOnOffOutput() const override { return _fireMode == FireMode::OnOff; }
+    void FillSfxHeadInfo(SfxHeadInfo& info) const override {
+        info.output.maxOnMs = (int)(_maxFireS * 1000.0f);
+        info.output.minOnMs = _minTriggerMs;
+        info.output.minOffMs = (int)(_minGapS * 1000.0f);
+    }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Cold spark"; }
     [[nodiscard]] float GetDrag() const override { return kSparkDrag; }
 

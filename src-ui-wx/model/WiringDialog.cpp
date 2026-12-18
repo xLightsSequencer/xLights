@@ -32,7 +32,6 @@
 
 #include "WiringDialog.h"
 #include "models/Model.h"
-#include "models/CustomModel.h"
 
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
@@ -242,15 +241,14 @@ void WiringDialog::SetData(Model* model)
             stringnode = 1;
             string = model->GetNodeStringNumber(i);
         } else if (model->GetDisplayAs() == DisplayAsType::Custom) {
-            // because a custom mdoel can skip nodes we need to reverse engineer the node number
-            stringnode = 1 + (nodeList[i]->ActChan - nodeList[0]->ActChan) / nodeList[0]->GetChanCount();
-            CustomModel* cm = dynamic_cast<CustomModel*>(model);
-            if(cm) {
-                if (cm->GetCustomNodeStringNumber(stringnode) - 1 != string) {
-                    _points[string] = data;
-                    data.clear();
-                    string = cm->GetCustomNodeStringNumber(stringnode) - 1;
-                }
+            // A custom model can skip node numbers, and with individual start channels its
+            // strings need not be in channel order, so take the node and string from the model
+            stringnode = (int)model->GetNodeNumber((size_t)i);
+            int nodeString = model->GetNodePhysicalStringIndex((size_t)i);
+            if (nodeString >= 0 && nodeString != string) {
+                _points[string] = data;
+                data.clear();
+                string = nodeString;
             }
         }
 
