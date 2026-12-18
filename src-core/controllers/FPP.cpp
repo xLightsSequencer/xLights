@@ -1523,11 +1523,7 @@ bool FPP::PrepareUploadSequence(FSEQFile *file,
             if (currentMeta.contains("CompressionType")) {
                 currentCompression = static_cast<::FSEQFile::CompressionType>(GetJSONIntValue(currentMeta, "CompressionType"));
             }
-            // An ESPixelStick that takes compressed files converts them on its SD card, so the copy it holds
-            // reports no compression although it was sent as zstd. That is the same sequence, not a stale one.
-            bool convertedOnDevice = fppType == FPP_TYPE::ESPIXELSTICK && canUploadZstdFseq
-                && currentCompression == ::FSEQFile::CompressionType::none;
-            if ((ctype == FSEQFile::CompressionType::zstd) && currentCompression != ::FSEQFile::CompressionType::zstd && !convertedOnDevice) {
+            if ((ctype == FSEQFile::CompressionType::zstd) && currentCompression != ::FSEQFile::CompressionType::zstd) {
                 doSeqUpload = true;
             }
             if ((ctype == FSEQFile::CompressionType::none) && currentCompression != ::FSEQFile::CompressionType::none) {
