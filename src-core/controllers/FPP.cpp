@@ -842,7 +842,8 @@ static bool IsZstdFseqFile(const std::string& path) {
 
 // An ESPixelStick has no clock of its own and forgets the time at every restart. Its web page
 // sets the time while it is open in a browser; without that, uploaded files get no date.
-// Sent once per controller, and a controller that does not take it is uploaded to anyway.
+// Sent once per controller, asked again as retryDelaysMs says when there is no answer, and a
+// controller that does not take it is uploaded to anyway.
 void FPP::SendClockToESPixelStick() {
     if (fppType != FPP_TYPE::ESPIXELSTICK || clockSent || unreachable) {
         return;
@@ -857,7 +858,16 @@ void FPP::SendClockToESPixelStick() {
         fullUrl = "http://" + fullUrl;
     }
     int rc = 0;
-    CurlManager::INSTANCE.doGet(fullUrl, rc);
+    size_t attempt = 0;
+    while (true) {
+        rc = 0;
+        CurlManager::INSTANCE.doGet(fullUrl, rc);
+        if (!IsRetryableResponse(rc) || attempt >= retryDelaysMs.size()
+            || (_progress.IsCancelled && _progress.IsCancelled())) {
+            break;
+        }
+        PumpFor(retryDelaysMs[attempt++]);
+    }
     if (rc != 200) {
         spdlog::warn("FPPConnect {} did not take the time ({} - Response Code: {}); uploaded files will have no date", ipAddress, fullUrl, rc);
     }

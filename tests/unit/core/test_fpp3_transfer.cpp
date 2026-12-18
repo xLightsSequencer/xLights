@@ -361,6 +361,54 @@ TEST_CASE("ESPixelStick upload sets the controller clock once, before the first 
     CHECK(f->faileduploads.empty());
 }
 
+TEST_CASE("ESPixelStick clock request is sent again when it gets no answer", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    // the request carries the time, so cover the second it is sent in and the next one
+    long long const now = (long long)std::time(nullptr);
+    srv.Drop("GET", "/settime?newtime=" + std::to_string(now));
+    srv.Drop("GET", "/settime?newtime=" + std::to_string(now + 1));
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    int clocks = 0;
+    std::string first;
+    for (auto& r : srv.Requests()) {
+        if (r.method == "GET" && r.path.rfind("/settime?newtime=", 0) == 0) {
+            clocks++;
+            if (first.empty()) {
+                first = r.path;
+            }
+            CHECK(r.path == first); // the same time is sent again
+        }
+    }
+    CHECK(clocks == 2); // dropped once, then answered
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 1);
+    CHECK_FALSE(f->IsUnreachable());
+}
+
+TEST_CASE("ESPixelStick upload goes ahead when the clock request never gets an answer", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    long long const now = (long long)std::time(nullptr);
+    srv.Drop("GET", "/settime?newtime=" + std::to_string(now), 10);
+    srv.Drop("GET", "/settime?newtime=" + std::to_string(now + 1), 10);
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 1);
+    CHECK_FALSE(f->IsUnreachable());
+    CHECK(f->faileduploads.empty());
+}
+
 TEST_CASE("Only an ESPixelStick is sent the clock", "[fpp3]") {
     TempDir dir;
     dir.Write("a.fseq", "x");
