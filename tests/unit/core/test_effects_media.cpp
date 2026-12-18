@@ -28,6 +28,8 @@
 #include "effects/ServoEffect.h"
 #include "effects/VideoEffect.h"
 #include "media/VideoDecodeSizeRegistry.h"
+#include "media/VideoReader.h"
+#include "media/VideoReaderImpl.h"
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
@@ -2391,4 +2393,105 @@ TEST_CASE("Moving head gobo command names parse", "[effects][media]") {
     CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1 VC", w, vc) == MovingHeadEffect::GOBO_NONE);
     CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1Wobble", w, vc) == MovingHeadEffect::GOBO_NONE);
     CHECK(MovingHeadEffect::ParseGoboCommand("Zoom", w, vc) == MovingHeadEffect::GOBO_NONE);
+}
+
+// ------------------------------------------------- Video: the clip's last frame
+
+namespace {
+
+// A decoder that serves the frame nearest the request, as Media Foundation
+// (Windows) and AVFoundation (macOS) do: frame i (pts i * 40 ms) answers
+// requests in [pts - 20, pts + 20). Ten frames make a 400 ms clip, so a request
+// in (380, 400] is inside the clip but nearest a frame that doesn't exist: the
+// reader returns nothing and, as those readers do, doesn't report the end.
+// Each frame is a solid colour with red = 10 + 20 * i.
+class NearestFrameReader : public VideoReaderImpl {
+public:
+    static constexpr int kFrames = 10;
+    static constexpr int kFrameMS = 40;
+    NearestFrameReader(int w, int h) : _w(std::max(w, 1)), _h(std::max(h, 1)), _pixels((size_t)_w * _h * 4) {}
+    int GetLengthMS() const override { return kFrames * kFrameMS; }
+    void Seek(int, bool) override { _atEnd = false; }
+    VideoFrame* GetNextFrame(int t, int) override {
+        if (t > GetLengthMS()) {
+            _atEnd = true;
+            return nullptr;
+        }
+        int i = (t + kFrameMS / 2) / kFrameMS;
+        if (t < 0 || i >= kFrames) {
+            return nullptr;
+        }
+        for (size_t p = 0; p < _pixels.size(); p += 4) {
+            _pixels[p] = (uint8_t)(10 + 20 * i);
+            _pixels[p + 1] = 0;
+            _pixels[p + 2] = 100;
+            _pixels[p + 3] = 255;
+        }
+        _pos = i * kFrameMS;
+        _frame.data = _pixels.data();
+        _frame.linesize = _w * 4;
+        _frame.width = _w;
+        _frame.height = _h;
+        _frame.format = VideoPixelFormat::RGBA;
+        return &_frame;
+    }
+    bool IsValid() const override { return true; }
+    int GetWidth() const override { return _w; }
+    int GetHeight() const override { return _h; }
+    bool AtEnd() const override { return _atEnd; }
+    int GetPos() override { return _pos; }
+    std::string GetFilename() const override { return "nearest"; }
+    int GetPixelChannels() const override { return 4; }
+
+private:
+    int _w, _h;
+    std::vector<uint8_t> _pixels;
+    VideoFrame _frame;
+    bool _atEnd = false;
+    int _pos = 0;
+};
+
+struct NearestFrameReaderScope {
+    NearestFrameReaderScope() {
+        VideoReader::SetImplFactoryForTests([](const std::string&, int w, int h) { return new NearestFrameReader(w, h); });
+    }
+    ~NearestFrameReaderScope() { VideoReader::SetImplFactoryForTests(nullptr); }
+};
+
+} // namespace
+
+TEST_CASE("Video shows the clip's last frame until the clip ends", "[effects][media]") {
+    NearestFrameReaderScope readers;
+    TempDir d;
+    WriteBytes(d.File("clip.mp4"), "not decoded: the test reader stands in");
+    Fx f(Line("L", 16));
+    const xlColor fill(3, 4, 5);
+    // 50 ms frames: period 7 asks for 350 ms (frame 9, the last), period 8 for
+    // 400 ms (still inside the 400 ms clip), period 9 for 450 ms (past it).
+    const int lastRed = 10 + 20 * (NearestFrameReader::kFrames - 1);
+
+    SECTION("Loop holds the last frame, then restarts") {
+        Effect* e = f.Add("Video", "E_CHOICE_Video_DurationTreatment=Loop", { { "E_FILEPICKERCTRL_Video_Filename", d.File("clip.mp4") } });
+        Frames fr = f.Run(e, 4, 4, Range(0, 11), &fill);
+        CHECK(fr.at(7, 0, 0).red == lastRed);
+        // Was the prefill: the reader had no frame for 400 ms and nothing was drawn.
+        CHECK(fr.at(8, 0, 0).red == lastRed);
+        CHECK(fr.at(8, 0, 0).blue == 100);
+        CHECK(fr.at(9, 0, 0).red == 10);   // looped to frame 0
+        CHECK(fr.at(10, 0, 0).red == 30);  // 50 ms into the second pass: frame 1
+        for (int p = 0; p <= 11; ++p) {
+            INFO("period " << p);
+            CHECK_FALSE(Rgb(fr.at(p, 0, 0), 3, 4, 5));
+        }
+    }
+    SECTION("Normal holds the last frame up to the clip's length, not past it") {
+        Effect* e = f.Add("Video", "E_CHOICE_Video_DurationTreatment=Normal", { { "E_FILEPICKERCTRL_Video_Filename", d.File("clip.mp4") } });
+        Frames fr = f.Run(e, 4, 4, Range(0, 10), &fill);
+        // Was the past-the-end blue a frame early.
+        CHECK(fr.at(8, 0, 0).red == lastRed);
+        CHECK(fr.at(8, 0, 0).blue == 100);
+        // The clip has ended: Normal paints its past-the-end blue.
+        CHECK(Rgb(fr.at(9, 0, 0), 0, 0, 255));
+        CHECK(Rgb(fr.at(10, 0, 0), 0, 0, 255));
+    }
 }
