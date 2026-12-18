@@ -229,20 +229,22 @@ void WiringDialog::SetData(Model* model)
     _cols = maxx - minx + 8;
     _rows = maxy - miny + 4;
 
+    // A custom model can skip node numbers, and with individual start channels its strings need not be
+    // in channel order. A MultiPoint has every point on one node string and splits them by start node.
+    // Both take the node and string from the model.
+    bool nodesFromModel = model->GetDisplayAs() == DisplayAsType::Custom || model->GetDisplayAs() == DisplayAsType::MultiPoint;
     int string = 0;
     int stringnode = 1;
     std::map<int, std::list<WiringPoint>> data;
     for (int i = 0; i < nodes; ++i)
     {
-        if (model->GetNodeStringNumber(i) != string && model->GetDisplayAs() != DisplayAsType::Custom)
+        if (model->GetNodeStringNumber(i) != string && !nodesFromModel)
         {
             _points[string] = data;
             data.clear();
             stringnode = 1;
             string = model->GetNodeStringNumber(i);
-        } else if (model->GetDisplayAs() == DisplayAsType::Custom) {
-            // A custom model can skip node numbers, and with individual start channels its
-            // strings need not be in channel order, so take the node and string from the model
+        } else if (nodesFromModel) {
             stringnode = (int)model->GetNodeNumber((size_t)i);
             int nodeString = model->GetNodePhysicalStringIndex((size_t)i);
             if (nodeString >= 0 && nodeString != string) {

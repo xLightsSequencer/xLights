@@ -61,6 +61,7 @@ protected:
 
     void NormalizePointData();
     virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
+    [[nodiscard]] int PackedStringOffset(int x) const;
     [[nodiscard]] virtual int PlacedStringLength(int x) const override;
     [[nodiscard]] virtual bool UsedToPackIndivStrings() const override { return true; }
     virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const override;

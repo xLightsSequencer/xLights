@@ -532,3 +532,20 @@ TEST_CASE("Chained models report the manager wide last channel", "[models][start
     CHECK(c->GetFirstChannel() == 24);
     CHECK(f.mm.GetLastChannel() == 35);
 }
+
+TEST_CASE("A start channel on a submodel waits for the submodel's parent", "[models][startchannel]") {
+    ShowFixture f;
+    // "Arch" sorts before "Zeta", so it is looked at first, while Zeta waits on "Base".
+    Model* arch = f.Line("Arch", "@Zeta/Left:1", 5);
+    Model* zeta = f.Add("<model name=\"Zeta\" DisplayAs=\"Single Line\" NumStrings=\"1\" NodesPerString=\"10\" StartChannel=\">Base:1\" StringType=\"RGB Nodes\">"
+                        "<subModel name=\"Left\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-5\"/></model>");
+    Model* base = f.Line("Base", "1", 10);
+    REQUIRE(arch != nullptr);
+    REQUIRE(zeta != nullptr);
+    REQUIRE(base != nullptr);
+    f.mm.RecalcStartChannels();
+    CHECK(base->GetFirstChannel() == 0);
+    CHECK(zeta->GetFirstChannel() == 30);
+    CHECK(arch->CouldComputeStartChannel);
+    CHECK(arch->GetFirstChannel() == f.mm.GetModel("Zeta/Left")->GetFirstChannel());
+}

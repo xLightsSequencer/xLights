@@ -1027,3 +1027,20 @@ TEST_CASE("Merge: a model moved by a version that packed its strings is rewritte
     CHECK(Attr(i, "SourceVersion") == "2026.23");
     CHECK(Attr(i, "Brightness") == "50");
 }
+
+TEST_CASE("Merge: no conflict is asked for string start channels a packing version's move replaces", "[merge][showmerge][indivstart]") {
+    // As above, but the colleague on 2026.23 also typed String2 by hand: it differs on all three sides. Their
+    // string start channels are kept whichever side is picked, so there is nothing to ask.
+    const std::string icicles = R"(DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1")";
+    std::string base = Rgb("<model name=\"I\"" + Id(kA) + " " + icicles + R"( StartChannel="1001" String1="1001" String2="31" String3="61" SourceVersion="2026.22"/>)");
+    std::string mine = Rgb("<model name=\"I\"" + Id(kA) + " " + icicles + R"( StartChannel="1001" String1="1001" String2="1031" String3="1061" SourceVersion="2026.23.2"/>)");
+    std::string theirs = Rgb("<model name=\"I\"" + Id(kA) + " " + icicles + R"( StartChannel="2001" String1="2001" String2="500" String3="61" SourceVersion="2026.23"/>)");
+    Merge m = Rgbx(base, mine, theirs);
+    CHECK(m.Conflicts().empty());
+    Doc r = Result(m);
+    pugi::xml_node i = r.M("I");
+    CHECK(Attr(i, "String1") == "2001");
+    CHECK(Attr(i, "String2") == "500");
+    CHECK(Attr(i, "String3") == "61");
+    CHECK(Attr(i, "SourceVersion") == "2026.23");
+}

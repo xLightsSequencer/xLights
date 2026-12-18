@@ -146,6 +146,11 @@ void MultiPointModel::InitLine() {
         if ((int)Nodes[n]->StringNum != LastStringNum) {
             LastStringNum=Nodes[n]->StringNum;
             chan=stringStartChan[LastStringNum];
+            int offset = PackedStringOffset(LastStringNum);
+            if (offset > 0) {
+                // back from where SetStringStartChannels put the string to the model's first channel
+                chan -= offset * GetNodeChannelCount(StringType);
+            }
             if (!IsLtoR) {
                 // Every point is on string 0, so the first point takes the model's highest channel
                 chan += ((int)NodeCount - 1) * GetNodeChannelCount(StringType);
@@ -163,19 +168,34 @@ void MultiPointModel::InitLine() {
     }
 }
 
-// Every point is on string 0, so without individual start channels the other strings' start channels only say
-// where each string begins (controller upload, visualiser): at its start node, or the even split, as
-// NodesPerString(int) counts them. The base class would put a string with neither one node after the previous.
+// Without individual start channels, the nodes from the model start channel to where string x begins, or -1 when
+// the strings aren't split that way. Right to left the first point takes the highest channel, so a string's lowest
+// channel holds its last point.
+int MultiPointModel::PackedStringOffset(int x) const
+{
+    if (_hasIndivChans || SingleNode || _strings <= 1) {
+        return -1;
+    }
+    int points = screenLocation.num_points;
+    std::vector<int> startNodes = GetStringStartNodes();
+    int first = StringFirstNode(startNodes, x);
+    return IsLtoR ? first - 1 : points - (first + StringNodeCount(startNodes, x, points) - 1);
+}
+
+// Every point is on string 0, so without individual start channels the strings' start channels only say where
+// each string begins (controller upload, visualiser): at its start node, or the even split, as NodesPerString(int)
+// counts them. The base class would put a string with neither one node after the previous. The points are counted
+// on from where the base class put String1, as they always were.
 void MultiPointModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString)
 {
     Model::SetStringStartChannels(NumberOfStrings, StartChannel, ChannelsPerString);
-    if (_hasIndivChans || SingleNode || _strings <= 1) {
+    if (stringStartChan.empty() || PackedStringOffset(0) < 0) {
         return;
     }
-    std::vector<int> startNodes = GetStringStartNodes();
+    int first = stringStartChan[0];
     int cpn = GetNodeChannelCount(StringType);
-    for (int i = 1; i < (int)stringStartChan.size() && i < (int)startNodes.size(); ++i) {
-        stringStartChan[i] = (StartChannel - 1) + (startNodes[i] - 1) * cpn;
+    for (int i = 0; i < (int)stringStartChan.size() && i < _strings; ++i) {
+        stringStartChan[i] = first + PackedStringOffset(i) * cpn;
     }
 }
 

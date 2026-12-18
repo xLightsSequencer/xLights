@@ -1016,8 +1016,9 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
 }
 
 // The models a model's start channels refer to with >, < or @: its model start channel's, then
-// with individual start channels each string's. A name that is no model of the show (a
-// deleted one, a group) never gets channels, so waiting for it would only hold the model back.
+// with individual start channels each string's. A submodel's model stands for the submodel. A name
+// that is no model or submodel of the show (a deleted one, a group) never gets channels, so waiting
+// for it would only hold the model back.
 struct StartChannelDeps {
     char startKind = 0; // '>', '<' or '@' when the model start channel refers to another model
     std::string startOn;
@@ -1036,6 +1037,16 @@ static StartChannelDeps GetStartChannelDeps(const Model* m, const std::map<std::
         }
         std::string on = Trim(t.substr(1, t.find(':') - 1));
         auto it = models.find(on);
+        if (it == models.end() && on.find('/') != std::string::npos) {
+            // a submodel gets its channels from its model
+            it = models.find(Trim(on.substr(0, on.find('/'))));
+            if (it != models.end() && it->second->GetSubModel(Trim(on.substr(on.find('/') + 1))) == nullptr) {
+                it = models.end();
+            }
+            if (it != models.end()) {
+                on = it->first;
+            }
+        }
         if (it == models.end() || it->second->GetDisplayAs() == DisplayAsType::ModelGroup) {
             kind = 0;
             return std::string();
