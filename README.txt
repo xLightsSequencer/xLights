@@ -49,6 +49,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a render early
     -enh (heffneil,scott)        Tools > Test: node numbers and string starts (S1, S2...) on the model
                                  previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
+    -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
+                                 a timing track has been added or edited
+    -bug (ryanbuzzanca)          iPad - The sequencer uses much less memory on sequences with many rows: only
+                                 the row headings near the visible ones are created
+    -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while a
+                                 sequence is rendering
     -bug (ryanbuzzanca)          iPad - A render stopped by low memory or by leaving the app starts again by
                                  itself, instead of leaving props dark until the next Render All
 
