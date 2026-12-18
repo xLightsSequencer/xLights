@@ -24,6 +24,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  to storage as zeros before it starts rendering
     -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
                                  could not be created, and SD root paths no longer show a doubled \
+    -bug (ryanbuzzanca)          iPad - Saving while a render is running no longer writes an unfinished
+                                 .fseq; it is written when the render finishes
 
 2026.23  December 17, 2026
 
