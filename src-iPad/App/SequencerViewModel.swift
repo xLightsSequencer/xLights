@@ -140,7 +140,12 @@ class SequencerViewModel {
     /// `LoadViewObjects`. We serialize at the VM layer: a second request
     /// while a load is in flight is coalesced into `pendingLoadRequest`
     /// (latest wins) and fired when the current load terminates.
-    @ObservationIgnored private(set) var loadInFlight = false
+    private(set) var loadInFlight = false
+    /// Until the launch restore has started, a configured folder counts as loading.
+    private var didTryRestore = false
+    var isLoadingFirstShowFolder: Bool {
+        loadInFlight || (!didTryRestore && FolderConfig.showFolder != nil)
+    }
 
     /// Non-nil while a show folder is loaded *temporarily* — i.e. via
     /// "Switch Temporarily", which loads a folder without persisting it
@@ -161,6 +166,30 @@ class SequencerViewModel {
     /// a URL-handler racing the row tap) until the current open finishes
     /// and `applyOpenResult` has applied state on the main actor.
     @ObservationIgnored private(set) var openInFlight = false
+
+    /// What `LoadingOverlay` shows over the main screen. Loads and opens run
+    /// off the main actor, so without it nothing changes after a tap.
+    var loadingMessage: String? {
+        if let path = openingPath ?? preparingPath {
+            let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+            return "Opening \u{201C}\(name)\u{201D}…"
+        }
+        if isExtractingPackage { return "Opening package…" }
+        if isClosingSequence { return "Closing sequence…" }
+        // The first load has its own message, in ShowFolderSetupView.
+        if loadInFlight && isShowFolderLoaded { return "Loading show folder…" }
+        return nil
+    }
+    /// The sequence being checked or downloaded before it is opened.
+    private(set) var preparingPath: String?
+    /// The sequence `performOpenSequence` is opening.
+    private var openingPath: String?
+    private var isClosingSequence = false
+
+    func prepareToOpen(_ path: String) { preparingPath = path }
+    func endPreparing(_ path: String) {
+        if preparingPath == path { preparingPath = nil }
+    }
 
     /// Post-load "missing model" reconciliation prompt. Populated by
     /// `performOpenSequence` after a successful open whenever the
@@ -1442,6 +1471,7 @@ class SequencerViewModel {
     /// with `.onChange` to react to completion.
     @discardableResult
     func restorePersistedShowFolder() -> Bool {
+        defer { didTryRestore = true }
         guard let path = FolderConfig.showFolder else { return false }
         let mediaFolders = FolderConfig.mediaFolders
         loadShowFolder(path: path, mediaFolders: mediaFolders)
@@ -1566,8 +1596,10 @@ class SequencerViewModel {
         // the 0x8BADF00D main-thread watchdog, so run the pre-check off the
         // main actor and branch back on main. Mirrors performOpenSequence's
         // detach.
+        prepareToOpen(path)
         Task { [weak self] in
             guard let self else { return }
+            defer { self.endPreparing(path) }
             let granted = await Task.detached {
                 XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: false)
             }.value
@@ -1578,7 +1610,9 @@ class SequencerViewModel {
                                             pickPath: parent)
                 self.afterAccessQueueEmpty = { [weak self] in
                     guard let self else { return }
+                    self.prepareToOpen(path)
                     Task {
+                        defer { self.endPreparing(path) }
                         let ok = await Task.detached {
                             XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: false)
                         }.value
@@ -1616,6 +1650,7 @@ class SequencerViewModel {
             return
         }
         openInFlight = true
+        openingPath = path
 
         // The bridge's openSequence closes the current sequence first, on the
         // detached thread below — which destroys the Elements and reallocates
@@ -1681,7 +1716,10 @@ class SequencerViewModel {
     }
 
     private func applyOpenResult(opened: Bool, path: String, readOnly: Bool, fseqLoaded: Bool) {
-        defer { openInFlight = false }
+        defer {
+            openInFlight = false
+            openingPath = nil
+        }
         guard opened else { return }
 
         isSequenceLoaded = true
@@ -2667,7 +2705,11 @@ class SequencerViewModel {
             return
         }
         openInFlight = true
-        defer { openInFlight = false }
+        isClosingSequence = true
+        defer {
+            openInFlight = false
+            isClosingSequence = false
+        }
 
         // The document a session edits is going away.
         automationSequenceClosed()
