@@ -238,8 +238,9 @@ struct ContentView: View {
 
     /// G-3 — sequence URL handed to us by the system (Files /
     /// AirDrop / share sheet) before the show folder finished
-    /// loading. Replayed via the
-    /// `viewModel.isShowFolderLoaded` onChange below.
+    /// loading, or while another load or open was in progress.
+    /// Replayed via the `viewModel.isShowFolderLoaded` and
+    /// `viewModel.isBusyLoading` onChanges below.
     @State private var pendingOpenURL: URL? = nil
 
     /// User-facing error when an incoming package (`.xsqz` tapped
@@ -311,6 +312,12 @@ struct ContentView: View {
                     SequencePickerView(showFolderConfig: $showFolderConfig)
                 } else {
                     SequencerView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                if let message = viewModel.loadingMessage {
+                    LoadingOverlay(message: message)
                 }
             }
         }
@@ -610,13 +617,17 @@ struct ContentView: View {
         // G-3 — replay any deferred Open-in-xLights once the show
         // folder finishes loading (typical on cold-launch via Files
         // tap, where the URL arrives before bookmarks restore).
-        // Note: `.xsqz` opens never land here — those go direct in
-        // `handleIncomingSequenceURL` since the package brings its
-        // own show folder. Only `.xsq` taps defer.
+        // `.xsqz` taps only defer while a load or open is in progress,
+        // since the package brings its own show folder.
         .onChange(of: viewModel.isShowFolderLoaded) { _, loaded in
             guard loaded, let url = pendingOpenURL else { return }
             pendingOpenURL = nil
-            viewModel.openSequence(path: url.path)
+            handleIncomingSequenceURL(url)
+        }
+        .onChange(of: viewModel.isBusyLoading) { _, busy in
+            guard !busy, let url = pendingOpenURL else { return }
+            pendingOpenURL = nil
+            handleIncomingSequenceURL(url)
         }
         // F-1 runtime coupling — when the main window is about to
         // close, dismiss the detached preview / inspector scenes
@@ -777,9 +788,9 @@ struct ContentView: View {
     /// Obtains security-scoped access via the bridge so subsequent
     /// reads/writes work after the app relaunches, then routes
     /// into the standard `openSequence` flow. If the show folder
-    /// isn't loaded yet we wait — the open is queued in
-    /// `pendingOpenURL` and re-tried whenever the folder becomes
-    /// available.
+    /// isn't loaded yet, or a load or open is in progress, we wait —
+    /// the open is queued in `pendingOpenURL` and re-tried when that
+    /// ends.
     ///
     /// `.xsqz` (sequence package) taps route to the packaged-open
     /// path instead. Packages carry their own temp show folder, so
@@ -790,6 +801,12 @@ struct ContentView: View {
     private func handleIncomingSequenceURL(_ url: URL) {
         let path = url.path
         guard !path.isEmpty else { return }
+        // A load or open in progress would drop this one (after a package
+        // was already copied into the sandbox for it). Replayed when it ends.
+        if viewModel.isBusyLoading {
+            pendingOpenURL = url
+            return
+        }
 
         if isPackageURL(url) {
             // `.xsqz` on iOS: the URL typically points at
@@ -807,15 +824,23 @@ struct ContentView: View {
             // package back to the original URL (also URL-based, same
             // scope mechanism) so the user's edits land in the
             // original `.xsqz` they tapped.
-            guard let sandboxURL = copyPackageToSandbox(originalURL: url) else {
-                openURLErrorMessage =
-                    "Couldn't open \(url.lastPathComponent). "
-                    + "xLights was unable to read the file from its source — if it lives in iCloud Drive, "
-                    + "make sure the item is downloaded and try again."
-                return
+            // Off the main actor: the copy waits for an iCloud download.
+            viewModel.prepareToOpen(path)
+            Task {
+                defer { viewModel.endPreparing(path) }
+                let sandboxURL = await Task.detached {
+                    copyPackageToSandbox(originalURL: url)
+                }.value
+                guard let sandboxURL else {
+                    openURLErrorMessage =
+                        "Couldn't open \(url.lastPathComponent). "
+                        + "xLights was unable to read the file from its source — if it lives in iCloud Drive, "
+                        + "make sure the item is downloaded and try again."
+                    return
+                }
+                viewModel.openPackagedSequence(sandboxPath: sandboxURL.path,
+                                                originalURL: url)
             }
-            viewModel.openPackagedSequence(sandboxPath: sandboxURL.path,
-                                            originalURL: url)
             return
         }
 
@@ -844,49 +869,6 @@ struct ContentView: View {
         } else {
             pendingOpenURL = url
         }
-    }
-
-    /// Copy a Files-provider `.xsqz` into the app sandbox so the
-    /// bridge's path-based extract APIs work. iCloud Drive items are
-    /// downloaded on demand by NSFileCoordinator; non-iCloud items
-    /// are just byte-copied. Returns the sandboxed URL on success.
-    private func copyPackageToSandbox(originalURL: URL) -> URL? {
-        let scopeStarted = originalURL.startAccessingSecurityScopedResource()
-        defer {
-            if scopeStarted {
-                originalURL.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        // Use a per-open subdirectory so closeSequence can wipe just
-        // this session's copy without disturbing any concurrent open.
-        let sandboxDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("xsqz-incoming", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        do {
-            try FileManager.default.createDirectory(at: sandboxDir,
-                                                     withIntermediateDirectories: true)
-        } catch {
-            return nil
-        }
-        let dest = sandboxDir.appendingPathComponent(originalURL.lastPathComponent)
-
-        var coordErr: NSError?
-        var copyErr: Error?
-        let coordinator = NSFileCoordinator()
-        coordinator.coordinate(readingItemAt: originalURL,
-                                options: [],
-                                error: &coordErr) { readURL in
-            do {
-                try FileManager.default.copyItem(at: readURL, to: dest)
-            } catch {
-                copyErr = error
-            }
-        }
-        if coordErr != nil || copyErr != nil {
-            return nil
-        }
-        return dest
     }
 
     /// True iff the URL's pathExtension marks it as a sequence
@@ -1045,16 +1027,86 @@ struct ReadOnlyBanner: View {
     }
 }
 
+/// Copy a Files-provider `.xsqz` into the app sandbox so the
+/// bridge's path-based extract APIs work. iCloud Drive items are
+/// downloaded on demand by NSFileCoordinator; non-iCloud items
+/// are just byte-copied. Returns the sandboxed URL on success.
+private func copyPackageToSandbox(originalURL: URL) -> URL? {
+    let scopeStarted = originalURL.startAccessingSecurityScopedResource()
+    defer {
+        if scopeStarted {
+            originalURL.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    // Use a per-open subdirectory so closeSequence can wipe just
+    // this session's copy without disturbing any concurrent open.
+    let sandboxDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("xsqz-incoming", isDirectory: true)
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    do {
+        try FileManager.default.createDirectory(at: sandboxDir,
+                                                 withIntermediateDirectories: true)
+    } catch {
+        return nil
+    }
+    let dest = sandboxDir.appendingPathComponent(originalURL.lastPathComponent)
+
+    var coordErr: NSError?
+    var copyErr: Error?
+    let coordinator = NSFileCoordinator()
+    coordinator.coordinate(readingItemAt: originalURL,
+                            options: [],
+                            error: &coordErr) { readURL in
+        do {
+            try FileManager.default.copyItem(at: readURL, to: dest)
+        } catch {
+            copyErr = error
+        }
+    }
+    if coordErr != nil || copyErr != nil {
+        try? FileManager.default.removeItem(at: sandboxDir)
+        return nil
+    }
+    return dest
+}
+
+/// Covers the main screen, and takes its touches, while a show folder or
+/// sequence is loading.
+struct LoadingOverlay: View {
+    let message: String
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .ignoresSafeArea()
+            VStack(spacing: 16) {
+                ProgressView()
+                    .controlSize(.large)
+                Text(message)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
 struct ShowFolderSetupView: View {
+    @Environment(SequencerViewModel.self) private var viewModel
     @Binding var showFolderConfig: Bool
 
-    /// True when a show-folder path is persisted in `FolderConfig`
-    /// but the deferred restore hasn't reported back yet. We show a
+    /// True while the show folder is loading, including before the
+    /// deferred launch restore has started. We show a
     /// "Loading…" affordance instead of the configure prompt so the
     /// user understands the app is materializing their iCloud-backed
     /// folder, not waiting on them to pick one.
     private var isRestoring: Bool {
-        FolderConfig.showFolder != nil
+        viewModel.isLoadingFirstShowFolder
     }
 
     var body: some View {
@@ -1454,16 +1506,33 @@ struct SequencePickerView: View {
     /// open once it's local. For `.downloading` / `.downloaded`
     /// cases we just open immediately.
     private func openWithDownloadIfNeeded(path: String) {
-        // Read fresh rather than trusting the row cache — the cache exists to
-        // keep `body` off the file system, and a stale `.local` here would send
-        // an evicted iCloud file down the "no longer exists" path below.
-        let status = ubiquityStatus(for: URL(fileURLWithPath: path))
+        // The loading overlay covers the picker, so this is a second tap
+        // before it appears, or a keyboard / VoiceOver activation under it.
+        guard !viewModel.isBusyLoading else {
+            AccessibilityNotification.Announcement("Still loading. Try again when it finishes.").post()
+            return
+        }
+        viewModel.prepareToOpen(path)
+        Task {
+            // Read fresh rather than trusting the row cache — the cache exists to
+            // keep `body` off the file system, and a stale `.local` here would send
+            // an evicted iCloud file down the "no longer exists" path below.
+            // Off the main actor: on a network share these can block for seconds.
+            let (status, exists) = await Task.detached {
+                (ubiquityStatus(for: URL(fileURLWithPath: path)),
+                 FileManager.default.fileExists(atPath: path))
+            }.value
+            open(path: path, status: status, exists: exists)
+        }
+    }
+
+    private func open(path: String, status: UbiquityStatus, exists: Bool) {
         // Race guard for files deleted between display and tap
         // (e.g. a recent entry whose source vanished while the
         // picker was on screen). Skip the iCloud branch — those
         // files don't have to be locally present yet.
-        if status != .notDownloaded
-            && !FileManager.default.fileExists(atPath: path) {
+        if status != .notDownloaded && !exists {
+            viewModel.endPreparing(path)
             let name = (path as NSString).lastPathComponent
             openErrorMessage = "\"\(name)\" no longer exists. It has been removed from Recent."
             RecentSequences.remove(path: path, forShowFolder: viewModel.showFolderPath)
