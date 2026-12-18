@@ -354,7 +354,12 @@ RenderCacheItem* RenderCache::GetItem(Effect* effect, const SettingsMap& setting
             
             //grab the write lock
             std::unique_lock<std::shared_mutex> ulock(cache->lock);
-            l.erase(it);
+            // Neither lock was held for a moment, and a purge then deletes the item.
+            auto again = std::find(l.begin(), l.end(), item);
+            if (again == l.end()) {
+                break;
+            }
+            l.erase(again);
             spdlog::get("render")->info("RenderCache GetItem found an existing render cache item for effect {} on model {} on layer {} at start time {}ms.",
                 effect->GetEffectName(),
                 buffer->GetModelName(),
@@ -367,7 +372,9 @@ RenderCacheItem* RenderCache::GetItem(Effect* effect, const SettingsMap& setting
             return item;
         }
     }
-    lock.unlock();
+    if (lock.owns_lock()) {
+        lock.unlock();
+    }
 
     spdlog::get("render")->info("RenderCache GetItem created a new render cache item for effect {} on model {} on layer {} at start time {}ms.",
         effect->GetEffectName(),
@@ -466,6 +473,7 @@ void RenderCache::CleanupCache(SequenceElements* sequenceElements)
     std::unique_lock<std::recursive_mutex> lock(_cacheLock);
     for (auto &l : _cache) {
         if (l.second != nullptr) {
+            std::list<RenderCacheItem*> unused;
             std::unique_lock<std::shared_mutex> ulock(l.second->lock);
             auto it = l.second->cache.begin();
             while (it != l.second->cache.end()) {
@@ -476,20 +484,23 @@ void RenderCache::CleanupCache(SequenceElements* sequenceElements)
                     found = findMatch(em, *it);
                 }
 
+                auto item = it++;
                 if (!found) {
-                    auto todelete = it;
-                    ++it;
-                    ulock.unlock();
-                    (*todelete)->Delete();
-                    ulock.lock();
-                    deleted++;
-                } else {
-                    ++it;
+                    unused.splice(unused.end(), l.second->cache, item);
                 }
+            }
+            // Delete() takes this lock. The items are off the list, so GetItem can't
+            // hand them out meanwhile.
+            ulock.unlock();
+            for (auto* item : unused) {
+                item->Delete();
+                deleted++;
             }
         }
     }
     spdlog::get("render")->debug("    Cleaned up {} items in the cache.", deleted);
+    // A render holds the effect's lock when it asks for this one.
+    lock.unlock();
 
     for (int i = 0; i < (int)sequenceElements->GetElementCount(); ++i) {
         Element* em = sequenceElements->GetElement(i);
@@ -519,13 +530,18 @@ void RenderCache::Purge(SequenceElements* sequenceElements, bool dodelete)
         if (it.second != nullptr) {
             auto& l = it.second;
             std::unique_lock<std::shared_mutex> ulock(l->lock);
-            while (l->cache.size() > 0) {
-                auto frnt = l->cache.front();
-                if (dodelete) {
-                    ulock.unlock();
-                    frnt->Delete();
-                    ulock.lock();
-                } else {
+            if (dodelete) {
+                // Delete() takes this lock. The items are off the list, so GetItem
+                // can't hand them out meanwhile.
+                std::list<RenderCacheItem*> items;
+                items.swap(l->cache);
+                ulock.unlock();
+                for (auto* item : items) {
+                    item->Delete();
+                }
+            } else {
+                while (l->cache.size() > 0) {
+                    auto frnt = l->cache.front();
                     frnt->Save();
                     delete frnt;
                     l->cache.pop_front();
@@ -533,6 +549,8 @@ void RenderCache::Purge(SequenceElements* sequenceElements, bool dodelete)
             }
         }
     }
+    // A render holds the effect's lock when it asks for this one.
+    lock.unlock();
 
     if (sequenceElements) {
         for (int i = 0; i < (int)sequenceElements->GetElementCount(); i++) {

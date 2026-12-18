@@ -53,6 +53,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a timing track has been added or edited
     -bug (ryanbuzzanca)          iPad - The sequencer uses much less memory on sequences with many rows: only
                                  the row headings near the visible ones are created
+    -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while a
+                                 sequence is rendering
 
 2026.23  December 17, 2026
 
