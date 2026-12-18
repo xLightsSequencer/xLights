@@ -23,6 +23,7 @@
 					<Add option="`pkg-config --cflags libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --cflags lua53`" />
+					<Add option="`pkg-config --cflags python3-embed`" />
 					<Add option="`pkg-config --cflags freetype2 harfbuzz fontconfig`" />
 					<Add option="`pkg-config --cflags avahi-compat-libdns_sd`" />
 					<Add option="-Winvalid-pch" />
@@ -51,6 +52,7 @@
 					<Add directory="../dependencies" />
 					<Add directory="../dependencies/pugixml/src" />
 					<Add directory="../dependencies/spdlog/include" />
+					<Add directory="../dependencies/pybind11/include" />
 					<Add directory="../dependencies/midifile/include" />
 					<Add directory="../dependencies/mbedtls/include" />
 					<Add directory="../dependencies/liquidfun/liquidfun/Box2D" />
@@ -64,6 +66,7 @@
 					<Add option="`pkg-config --libs gtk+-3.0`" />
 					<Add option="`pkg-config --libs gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --libs lua53`" />
+					<Add option="`pkg-config --libs python3-embed`" />
 					<Add option="`pkg-config --libs freetype2 harfbuzz fontconfig`" />
 					<Add option="`pkg-config --libs avahi-compat-libdns_sd`" />
 					<Add option="-lexpat" />
@@ -103,6 +106,7 @@
 					<Add option="`pkg-config --cflags gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --cflags libavformat libavcodec libavutil libavfilter libswresample libswscale`" />
 					<Add option="`pkg-config --cflags lua53`" />
+					<Add option="`pkg-config --cflags python3-embed`" />
 					<Add option="`pkg-config --cflags freetype2 harfbuzz fontconfig`" />
 					<Add option="`pkg-config --cflags avahi-compat-libdns_sd`" />
 					<Add option="-Winvalid-pch" />
@@ -131,6 +135,7 @@
 					<Add directory="../dependencies" />
 					<Add directory="../dependencies/pugixml/src" />
 					<Add directory="../dependencies/spdlog/include" />
+					<Add directory="../dependencies/pybind11/include" />
 					<Add directory="../dependencies/midifile/include" />
 					<Add directory="../dependencies/mbedtls/include" />
 					<Add directory="../dependencies/liquidfun/liquidfun/Box2D" />
@@ -144,6 +149,7 @@
 					<Add option="`pkg-config --libs gtk+-3.0`" />
 					<Add option="`pkg-config --libs gstreamer-1.0 gstreamer-video-1.0`" />
 					<Add option="`pkg-config --libs lua53`" />
+					<Add option="`pkg-config --libs python3-embed`" />
 					<Add option="`pkg-config --libs freetype2 harfbuzz fontconfig`" />
 					<Add option="`pkg-config --libs avahi-compat-libdns_sd`" />
 					<Add option="-lexpat" />
@@ -609,6 +615,7 @@
 		<Unit filename="../src-core/render/xLightsShowContext.h" />
 		<Unit filename="../src-core/render/ViewpointMgr.cpp" />
 		<Unit filename="../src-core/render/ViewpointMgr.h" />
+		<Unit filename="../src-core/render/CameraNavigation.h" />
 		<Unit filename="../src-ui-wx/render/RenderUI.cpp" />
 		<Unit filename="../src-core/render/ModelGifExporter.cpp" />
 		<Unit filename="../src-core/render/ModelGifExporter.h" />
@@ -1029,6 +1036,11 @@
 		<Unit filename="../src-core/effects/RippleEffect.h" />
 		<Unit filename="../src-core/effects/ServoEffect.cpp" />
 		<Unit filename="../src-core/effects/ServoEffect.h" />
+		<Unit filename="../src-core/effects/SFXEffect.cpp" />
+		<Unit filename="../src-core/effects/SFXEffect.h" />
+		<Unit filename="../src-core/effects/SfxPattern.cpp" />
+		<Unit filename="../src-core/effects/SfxPattern.h" />
+		<Unit filename="../src-core/models/SfxHead.h" />
 		<Unit filename="../src-ui-wx/effectpanels/ServoPanel.cpp" />
 		<Unit filename="../src-ui-wx/effectpanels/ServoPanel.h" />
 		<Unit filename="../src-core/effects/ShaderEffect.cpp" />

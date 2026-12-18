@@ -274,11 +274,13 @@ public:
         return true;
     }
 
-    // True when the most recent render had at least one job aborted
-    // (via SignalAbort — typically from HandleMemoryWarning or an
-    // explicit AbortRender). Counter resets at every Render() start
-    // (`_abortedRenderJobs = 0` in RenderEngine::Render).
+    // True when the frames may be partly blank: no full render has finished
+    // (and no fseq was loaded) since the sequence was opened, its frames were
+    // reallocated, or the last RenderAll started — or the most recent render
+    // had a job aborted (via SignalAbort; that counter resets at every
+    // Render() start).
     bool WasRenderAborted() const;
+    void OnSequenceDataReinitialized() override { _fullRenderIncomplete = true; }
 
     // Coarse fraction (0..1) of the in-flight Render() call's frame work
     // that has completed. Walks every active RenderProgressInfo's per-row
@@ -920,6 +922,11 @@ private:
     // resolve names out of the ModelManager being cleared. Take it through
     // ModelMutationScope to mutate, and via try_lock in every render kickoff.
     std::timed_mutex _modelMutationGate;
+    // No full render has finished, and no fseq was loaded, since the sequence was
+    // opened, its frames were reallocated, or the last full render started:
+    // frames may be blank. The engine's
+    // aborted job count can't tell, as any later Render() resets it.
+    std::atomic<bool> _fullRenderIncomplete{ false };
     // Edit renders that lost the _modelMutationGate try_lock. Dropping one lost
     // the edit's render outright: nothing marks the element dirty on that path,
     // so SequenceElements::modelsToRender never sees it and the 0.5s

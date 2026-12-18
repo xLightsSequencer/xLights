@@ -33,6 +33,7 @@ class ViewSettingsPanel: public wxPanel
 		wxCheckBox* CheckBox_ZoomMethod;
 		wxCheckBox* HousePreviewCheckBox;
 		wxCheckBox* PlayControlsCheckBox;
+		wxChoice* Choice_Navigation3D;
 		wxChoice* Choice_PaletteSize;
 		wxChoice* Choice_TimelineZooming;
 		wxChoice* CrosshairSizeChoice;
@@ -59,6 +60,7 @@ class ViewSettingsPanel: public wxPanel
 		static const wxWindowID ID_CHECKBOX_ZoomMethod;
 		static const wxWindowID ID_CHOICE_CROSSHAIRSIZE;
 		static const wxWindowID ID_CHOICE_PALETTE_SIZE;
+		static const wxWindowID ID_CHOICE_NAVIGATION3D;
 		//*)
 
 	private:
@@ -79,6 +81,7 @@ class ViewSettingsPanel: public wxPanel
 		void OnCheckBox_DisableKeyAccelerationClick(wxCommandEvent& event);
 		void OnCrosshairSizeChoiceSelect(wxCommandEvent& event);
 		void OnChoice_PaletteSizeSelect(wxCommandEvent& event);
+		void OnChoice_Navigation3DSelect(wxCommandEvent& event);
 		//*)
 
 		DECLARE_EVENT_TABLE()

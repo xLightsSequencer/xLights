@@ -270,7 +270,7 @@ PYBIND11_EMBEDDED_MODULE(xlights, m)
     m.def(
         "Log", [](py::args const& args) {
             std::string text;
-            for (auto const& arg : args) {
+            for (auto arg : args) {
                 if (!text.empty()) {
                     text += " ";
                 }
@@ -313,6 +313,71 @@ PYBIND11_EMBEDDED_MODULE(xlights, m)
 }
 
 namespace {
+
+// Where a packaged build ships its own Python, or empty to use the system's.
+// Windows: <exe dir>/python holds the embeddable distribution (stdlib zip and
+// .pyd modules; python3XY.dll itself sits beside the exe so the loader finds it).
+// macOS: the app embeds Python.framework, whose Versions/3.Y is the prefix.
+// Elsewhere: <resources>/python is a standard prefix with lib/python3.Y.
+std::string BundledPythonHome()
+{
+#ifdef __WXMSW__
+    std::string const home = (wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath() + "\\python").utf8_string();
+    std::string const marker = home + "\\python" + std::to_string(PY_MAJOR_VERSION) + std::to_string(PY_MINOR_VERSION) + ".zip";
+#elif defined(__WXOSX__)
+    wxFileName contents(wxStandardPaths::Get().GetExecutablePath());
+    contents.RemoveLastDir();
+    std::string const version = std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION);
+    std::string const home = (contents.GetPath() + "/Frameworks/Python.framework/Versions/").utf8_string() + version;
+    std::string const marker = home + "/lib/python" + version + "/os.py";
+#else
+    std::string const home = (wxStandardPaths::Get().GetResourcesDir() + "/python").utf8_string();
+    std::string const marker = home + "/lib/python" + std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION) + "/os.py";
+#endif
+    return FileExists(marker, false) ? home : std::string();
+}
+
+void CheckStatus(PyStatus const& status, PyConfig& config)
+{
+    if (PyStatus_Exception(status)) {
+        PyConfig_Clear(&config);
+        throw std::runtime_error(std::string("Could not configure Python: ") + (status.err_msg ? status.err_msg : "unknown error"));
+    }
+}
+
+void StartInterpreter()
+{
+    PyConfig config;
+    std::string const home = BundledPythonHome();
+    if (home.empty()) {
+        // System Python: keep the user's site-packages and environment.
+        PyConfig_InitPythonConfig(&config);
+        config.install_signal_handlers = 0;
+        config.parse_argv = 0;
+    } else {
+        // Bundled Python: ignore PYTHONHOME/PYTHONPATH and any other Python
+        // installed on the machine, which would otherwise mix in a different
+        // version's stdlib.
+        PyConfig_InitIsolatedConfig(&config);
+#ifdef __WXOSX__
+        // .pyc files written into the signed app bundle would break its
+        // signature, and the bundled stdlib already ships compiled.
+        config.write_bytecode = 0;
+#endif
+        std::wstring const whome = wxString::FromUTF8(home).ToStdWstring();
+        CheckStatus(PyConfig_SetString(&config, &config.home, whome.c_str()), config);
+#ifdef __WXMSW__
+        std::wstring const zip = whome + L"\\python" + std::to_wstring(PY_MAJOR_VERSION) + std::to_wstring(PY_MINOR_VERSION) + L".zip";
+        std::wstring const sitePackages = whome + L"\\Lib\\site-packages";
+        config.module_search_paths_set = 1;
+        CheckStatus(PyWideStringList_Append(&config.module_search_paths, zip.c_str()), config);
+        CheckStatus(PyWideStringList_Append(&config.module_search_paths, whome.c_str()), config);
+        CheckStatus(PyWideStringList_Append(&config.module_search_paths, sitePackages.c_str()), config);
+#endif
+    }
+    spdlog::info("PythonRunner: starting Python {} ({}).", PY_VERSION, home.empty() ? "system" : home);
+    py::initialize_interpreter(&config, 0, nullptr, false);
+}
 
 // Names from the original Python API, kept so existing scripts still run.
 void AddLegacyNames(py::dict& globals, py::module_& xl)
@@ -406,13 +471,12 @@ bool PythonRunner::Run_Script(std::string const& filepath, std::function<void(st
     // The interpreter is started once and kept for the life of the app:
     // restarting it per script breaks extension modules such as numpy.
     // The main thread keeps the GIL, and scripts only run on the main thread.
-    if (!Py_IsInitialized()) {
-        py::initialize_interpreter();
-    }
-
     s_activeRunner = this;
     bool ok = true;
     try {
+        if (!Py_IsInitialized()) {
+            StartInterpreter();
+        }
         auto sys = py::module_::import("sys");
         auto xl = py::module_::import("xlights");
         xl.attr("ShowFolder") = GetShowFolder();

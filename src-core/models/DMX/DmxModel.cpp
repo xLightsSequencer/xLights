@@ -61,11 +61,13 @@ void DmxModel::InitRenderBufferNodes(const std::string& type, const std::string&
     BufferHi = 1;
     BufferWi = GetNodeCount();
 
+    // newNodes may already hold other models' nodes (a group's).
+    const size_t first = newNodes.size();
     for (int cur = 0; cur < BufferWi; cur++) {
         newNodes.push_back(NodeBaseClassPtr(Nodes[cur]->clone()));
-        for (size_t c = 0; c < newNodes[cur]->Coords.size(); c++) {
-            newNodes[cur]->Coords[c].bufX = cur;
-            newNodes[cur]->Coords[c].bufY = 0;
+        for (auto& c : newNodes[first + cur]->Coords) {
+            c.bufX = cur;
+            c.bufY = 0;
         }
     }
 }

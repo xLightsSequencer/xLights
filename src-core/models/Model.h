@@ -19,6 +19,7 @@
 class BaseSerializingVisitor;
 
 #include "ControllerConnection.h"
+#include "SfxHead.h"
 #include "ModelScreenLocation.h"
 #include "BoxedScreenLocation.h"
 #include "TwoPointScreenLocation.h"
@@ -265,6 +266,14 @@ public:
     // themselves by nodes or strands, count heads instead. Such a member's own
     // Per Model buffer is a pixel buffer, not a DMX one.
     [[nodiscard]] virtual int GetGroupHeadCount() const { return 0; }
+    // The SFX effect's view of the model (see SfxHead.h): how many heads it has, what each can do and its limits,
+    // and one head's command as channel values. A model with no heads is left alone by the effect.
+    [[nodiscard]] virtual int GetSfxHeadCount() const { return 0; }
+    [[nodiscard]] virtual SfxHeadInfo GetSfxHeadInfo(int head) const { return {}; }
+    virtual void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const {}
+    // The level at which the head's output lands `metres` away, and how long it is in the air then; -1 when it
+    // cannot land there (aimed straight up, or too far).
+    [[nodiscard]] virtual float GetSfxLevelForReach(int head, float metres, int& flightMs) const { return -1.0f; }
     // Places the nodes from firstNode on in a render buffer of the given
     // style; InitRenderBufferNodes is a copy of the model's nodes followed by
     // this.
@@ -301,6 +310,9 @@ public:
     }
 
     static const std::vector<std::string> DEFAULT_BUFFER_STYLES;
+    // Not a style a user picks: the SFX effect's buffer, one pixel per
+    // channel, a group's members one after another.
+    static const std::string SFX_CHANNELS_BUFFER_STYLE;
 
     int GetDefaultBufferWi() const { return BufferWi; }
     int GetDefaultBufferHt() const { return BufferHt; }

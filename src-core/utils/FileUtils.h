@@ -76,10 +76,12 @@ namespace FileUtils
 
 	// While one of these is alive, FixFile lists each directory it searches once
 	// and only probes names the listing contains. Each probe for a missing file can
-	// be a round trip to a server, as on a network share opened on an iPad. Only for bulk loads
-	// during which nothing adds files to the show or media directories; outside a
-	// scope every lookup sees the disk as it is now. Scopes nest and may overlap
-	// across threads.
+	// be a round trip to a server, as on a network share opened on an iPad. The
+	// listings are shared by every thread, not only the one that opened the scope,
+	// so a parallel load's workers use them too. Only for bulk loads during which
+	// nothing adds files to the show or media directories; while no scope is open,
+	// every lookup sees the disk as it is now. Scopes nest and may overlap across
+	// threads.
 	class BulkLookupScope
 	{
 	public:

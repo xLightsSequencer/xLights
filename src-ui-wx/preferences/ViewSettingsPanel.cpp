@@ -36,6 +36,7 @@ const wxWindowID ViewSettingsPanel::ID_CHECKBOX4 = wxNewId();
 const wxWindowID ViewSettingsPanel::ID_CHECKBOX_ZoomMethod = wxNewId();
 const wxWindowID ViewSettingsPanel::ID_CHOICE_CROSSHAIRSIZE = wxNewId();
 const wxWindowID ViewSettingsPanel::ID_CHOICE_PALETTE_SIZE = wxNewId();
+const wxWindowID ViewSettingsPanel::ID_CHOICE_NAVIGATION3D = wxNewId();
 //*)
 
 BEGIN_EVENT_TABLE(ViewSettingsPanel, wxPanel)
@@ -54,6 +55,7 @@ ViewSettingsPanel::ViewSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWindow
     wxStaticText* StaticText4;
     wxStaticText* StaticText5;
     wxStaticText* StaticText6;
+    wxStaticText* StaticText7;
 
     Create(parent, id, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("id"));
     GridBagSizer1 = new wxGridBagSizer(0, 0);
@@ -120,6 +122,16 @@ ViewSettingsPanel::ViewSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWindow
     Choice_PaletteSize->SetSelection( Choice_PaletteSize->Append(_("Normal")) );
     Choice_PaletteSize->Append(_("Large"));
     GridBagSizer1->Add(Choice_PaletteSize, wxGBPosition(11, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+    StaticText7 = new wxStaticText(this, wxID_ANY, _("3D Navigation Style"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+    GridBagSizer1->Add(StaticText7, wxGBPosition(12, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+    Choice_Navigation3D = new wxChoice(this, ID_CHOICE_NAVIGATION3D, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_NAVIGATION3D"));
+    Choice_Navigation3D->SetSelection( Choice_Navigation3D->Append(_("xLights")) );
+    Choice_Navigation3D->Append(_("CAD (FreeCAD style)"));
+    Choice_Navigation3D->Append(_("Blender"));
+    Choice_Navigation3D->Append(_("SketchUp"));
+    Choice_Navigation3D->Append(_("Fusion 360"));
+    Choice_Navigation3D->SetToolTip(_("Mouse buttons used to orbit, pan and zoom the 3D layout and 3D previews. The wheel zooms in every style.\nxLights: left drag orbits, middle drag pans.\nCAD: middle drag pans; middle+left or Shift+right drag orbits; Ctrl+right drag pans; Ctrl+Shift+right drag zooms.\nBlender: middle drag orbits; Shift+middle pans; Ctrl+middle zooms.\nSketchUp: middle drag orbits; Shift+middle pans.\nFusion 360: middle drag pans; Shift+middle orbits; Ctrl+Shift+middle zooms.\nExcept in xLights, a left click only selects."));
+    GridBagSizer1->Add(Choice_Navigation3D, wxGBPosition(12, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
     SetSizer(GridBagSizer1);
     GridBagSizer1->SetSizeHints(this);
 
@@ -134,6 +146,7 @@ ViewSettingsPanel::ViewSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWindow
     Connect(ID_CHECKBOX_ZoomMethod, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&ViewSettingsPanel::OnCheckBox_ZoomMethodClick);
     Connect(ID_CHOICE_CROSSHAIRSIZE, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&ViewSettingsPanel::OnCrosshairSizeChoiceSelect);
     Connect(ID_CHOICE_PALETTE_SIZE, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&ViewSettingsPanel::OnChoice_PaletteSizeSelect);
+    Connect(ID_CHOICE_NAVIGATION3D, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&ViewSettingsPanel::OnChoice_Navigation3DSelect);
     //*)
 
 #ifdef _MSC_VER
@@ -159,6 +172,7 @@ bool ViewSettingsPanel::TransferDataToWindow()
     EffectAssistChoice->SetSelection(i);
     ModelHandleSizeChoice->SetSelection(frame->GetModelHandleSize());
     CrosshairSizeChoice->SetSelection(frame->GetCrosshairSize());
+    Choice_Navigation3D->SetSelection(frame->Get3DNavigationStyle());
     int ts = frame->ToolIconSize();
     switch (ts) {
     case 48:
@@ -187,6 +201,7 @@ bool ViewSettingsPanel::TransferDataFromWindow()
 {
     frame->SetModelHandleSize(ModelHandleSizeChoice->GetSelection());
     frame->SetCrosshairSize(CrosshairSizeChoice->GetSelection());
+    frame->Set3DNavigationStyle(Choice_Navigation3D->GetSelection());
     frame->SetEffectAssistMode(EffectAssistChoice->GetSelection());
     frame->SetPlayControlsOnPreview(PlayControlsCheckBox->IsChecked());
     frame->SetAutoShowHousePreview(HousePreviewCheckBox->IsChecked());
@@ -308,6 +323,13 @@ void ViewSettingsPanel::OnCrosshairSizeChoiceSelect(wxCommandEvent& event)
 }
 
 void ViewSettingsPanel::OnChoice_PaletteSizeSelect(wxCommandEvent& event)
+{
+    if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
+        TransferDataFromWindow();
+    }
+}
+
+void ViewSettingsPanel::OnChoice_Navigation3DSelect(wxCommandEvent& event)
 {
     if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
         TransferDataFromWindow();

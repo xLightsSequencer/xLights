@@ -141,3 +141,31 @@ TEST_CASE("Bulk lookup scopes overlap across threads", "[fixfile]") {
     for (auto& th : threads) th.join();
     for (int b : bad) CHECK(b == 0);
 }
+
+// The listings are shared with threads the scope's owner starts, as a parallel
+// model load's workers are.
+TEST_CASE("A bulk lookup scope's listings are used on other threads", "[fixfile]") {
+    TempShow t;
+    TempShow::Touch(t.show / "Faces" / "first.png");
+    FileUtils::BulkLookupScope scope;
+    CHECK(fs::path(FileUtils::FixFile("", "/elsewhere/first.png")) == t.show / "Faces" / "first.png");
+    TempShow::Touch(t.show / "Faces" / "second.png");
+    std::string result;
+    std::thread([&result] { result = FileUtils::FixFile("", "/elsewhere/second.png"); }).join();
+    CHECK(result == "/elsewhere/second.png");
+}
+
+// A directory past FileUtils.cpp's kMaxListingEntries (4096) is probed rather
+// than listed, so a file added to it during the scope is still found.
+TEST_CASE("A bulk lookup scope probes a directory too big to list", "[fixfile]") {
+    TempShow t;
+    const fs::path big = t.show / "Faces";
+    fs::create_directories(big);
+    for (int i = 0; i < 4200; ++i) {
+        std::ofstream(big / ("f" + std::to_string(i) + ".png"));
+    }
+    FileUtils::BulkLookupScope scope;
+    CHECK(fs::path(FileUtils::FixFile("", "/elsewhere/f7.png")) == big / "f7.png");
+    TempShow::Touch(big / "second.png");
+    CHECK(fs::path(FileUtils::FixFile("", "/elsewhere/second.png")) == big / "second.png");
+}

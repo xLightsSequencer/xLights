@@ -375,7 +375,9 @@ void xLightsFrame::UpdateRenderStatus()
             _appProgress->SetValue(0);
             _appProgress->Reset();
             RenderDone();
-            rpi->callback(_renderEngine->GetAbortedRenderJobs() > 0);
+            // The batch's own flag: the engine's count covers every batch and
+            // any Render() resets it (see xLightsShowContext::IsRenderDone).
+            rpi->callback(rpi->abortRequested.load());
             delete rpi;
             rpi = nullptr;
             it = _renderEngine->GetRenderProgressInfo().erase(it);

@@ -287,6 +287,8 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
         if (!xlightsNode) {
             spdlog::error("iPadRenderContext: No <xrgb> or <xlights> root element in {}", rgbPath);
         } else {
+            // Covers the background images and view objects as well as the models
+            FileUtils::BulkLookupScope bulkLookup;
             _showGuid.clear();
             // Preview canvas size lives in the <settings> node as
             // <previewWidth value="..."/> / <previewHeight value="..."/>.
@@ -2406,6 +2408,7 @@ bool iPadRenderContext::OpenSequence(const std::string& path) {
         spdlog::warn("iPadRenderContext::OpenSequence: refusing to open '{}' - the previous sequence is still rendering", path);
         return false;
     }
+    _fullRenderIncomplete = true;
 
     if (!ObtainAccessToURL(path, false)) {
         spdlog::warn("iPadRenderContext::OpenSequence: ObtainAccessToURL failed for '{}' — bookmark likely stale", path);
@@ -2811,7 +2814,7 @@ int iPadRenderContext::ReadFseqCompressionLevel() const {
 }
 
 bool iPadRenderContext::WasRenderAborted() const {
-    return _renderEngine && _renderEngine->GetAbortedRenderJobs() > 0;
+    return _fullRenderIncomplete.load() || (_renderEngine && _renderEngine->GetAbortedRenderJobs() > 0);
 }
 
 void iPadRenderContext::RenderEffectForModel(const std::string& model,
@@ -2971,6 +2974,8 @@ bool iPadRenderContext::RenderAll() {
         return false;
     }
 
+    _fullRenderIncomplete = true;
+
     // SequenceData is normally allocated in OpenSequence and reused
     // across every render pass — avoids the allocation churn (and
     // the concurrent-render OOB crash) that came from re-`init()`
@@ -2999,7 +3004,7 @@ bool iPadRenderContext::RenderAll() {
                            models, empty,
                            0, (int)numFrames - 1,
                            nullptr, true,
-                           [](bool) {});
+                           [this](bool aborted) { _fullRenderIncomplete = aborted; });
 
     spdlog::info("iPadRenderContext: RenderAll started for {} frames, {} channels",
                  numFrames, numChannels);
@@ -3650,6 +3655,7 @@ bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,
         }
     }
 
+    _fullRenderIncomplete = false;
     spdlog::info("TryLoadFseq: loaded {} frames over {} sparse range(s) from {}",
                  fileFrames, expectedRanges.size(), fseqPath);
     return true;

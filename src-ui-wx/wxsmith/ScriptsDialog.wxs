@@ -24,7 +24,7 @@
 							<growablerows>1</growablerows>
 							<object class="sizeritem">
 								<object class="wxStaticText" name="ID_STATICTEXT1" variable="StaticText1" member="yes">
-									<label>Select the Lua Script to Run.</label>
+									<label>Select the Lua/Python Script to Run.</label>
 								</object>
 								<flag>wxALL|wxEXPAND</flag>
 								<border>5</border>

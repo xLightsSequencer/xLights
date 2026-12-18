@@ -10527,6 +10527,7 @@ static void BuildDmxLightBarProps(DmxLightBar* lb, NSMutableArray* out) {
         [out addObject:MakeEnumProp(@"LightBarWhiteMode", @"White",
                                      (int)lb->GetWhiteMode(), @[ @"Mix", @"Add", @"RGB Only" ])];
     }
+    [out addObject:MakeIntProp(@"LightBarMaxFlashRate", @"Max Flash Rate (0 = no limit)", lb->GetMaxFlashRate(), 0, DmxLightBar::kMaxFlashRateLimit)];
     if (lb->GetFixtureChannel(DmxLightBar::Role::Dimmer) >= 0) {
         [out addObject:MakeIntProp(@"LightBarDimmerLevel", @"Dimmer Level", lb->GetDimmerLevel(), 0, 255)];
     }
@@ -11821,6 +11822,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         } else if (k == "LightBarWhiteMode") {
             int v = asInt(&ok); if (!ok) return NO;
             if ((int)lb->GetWhiteMode() != v) { lb->SetWhiteMode((DmxLightBar::WhiteMode)std::clamp(v, 0, 2)); changed = YES; }
+        } else if (k == "LightBarMaxFlashRate") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetMaxFlashRate() != v) { lb->SetMaxFlashRate(v); changed = YES; }
         } else if (k == "LightBarDimmerLevel") {
             int v = asInt(&ok); if (!ok) return NO;
             if (lb->GetDimmerLevel() != v) { lb->SetDimmerLevel(v); changed = YES; }
@@ -14174,6 +14178,23 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     Effect* e = layer->GetEffect(effectIndex);
     if (!e) return @"";
     return [NSString stringWithUTF8String:e->GetEffectName().c_str()];
+}
+
+- (NSArray<NSNumber*>*)timingCuesForRow:(int)rowIndex atIndex:(int)effectIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return @[];
+    Effect* e = layer->GetEffect(effectIndex);
+    Element* parent = layer->GetParentElement();
+    if (!e || !parent) return @[];
+    RenderableEffect* fx = _context->GetEffectManager().GetEffect(e->GetEffectName());
+    if (!fx) return @[];
+    NSMutableArray<NSNumber*>* out = [NSMutableArray array];
+    for (const auto& [start, end] : fx->GetTimingCues(e, _context->GetModel(parent->GetFullName()), _context->GetCurrentMediaManager(),
+                                                      _context->GetSequenceElements().GetFrameMS())) {
+        [out addObject:@(start)];
+        [out addObject:@(end)];
+    }
+    return out;
 }
 
 - (NSArray<NSDictionary*>*)copyModelInclSubmodelsAtRow:(int)rowIndex {
