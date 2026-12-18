@@ -117,6 +117,8 @@ parts:
       # Lua (xLights scripting; Ubuntu pkg-config name is lua5.3 / lua5.4)
       - liblua5.3-dev
       - liblua5.4-dev
+      # Python (Tools > Run Script *.py; python3-embed.pc)
+      - python3-dev
       - libavahi-compat-libdnssd-dev
 
     override-build: |
@@ -129,6 +131,11 @@ parts:
       make install DESTDIR="$CRAFT_PART_INSTALL" SUDO= PREFIX=/usr
 
     stage-packages:
+      # Python runtime for *.py scripts. Python finds the stdlib relative to
+      # libpython, so both must be staged into the snap.
+      - libpython3.12t64
+      - libpython3.12-minimal
+      - libpython3.12-stdlib
       # GTK3 runtime
       - libgtk-3-0t64
       - libgtk-3-common

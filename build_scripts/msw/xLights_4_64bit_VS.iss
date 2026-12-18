@@ -117,6 +117,11 @@ Source: "../../bin64/onnxruntime.dll"; DestDir: "{app}";  Flags: "ignoreversion"
 ; FetchKLightMapper target stages klightmapper.dll into bin64 at build time.
 Source: "../../bin64/klightmapper.dll"; DestDir: "{app}";  Flags: "ignoreversion"
 
+; Python for Tools > Run Script - python3XY.dll beside the exe, stdlib and
+; extension modules in python\ (both staged by ci_scripts\fetch_dependencies.ps1).
+Source: "../../bin64/python3*.dll"; DestDir: "{app}";  Flags: "ignoreversion"
+Source: "../../bin64/python/*"; DestDir: "{app}/python"; Excludes: ".python_version"; Flags: "ignoreversion recursesubdirs createallsubdirs"
+
 ; Scripts
 ;Source: "../../scripts/*.*"; DestDir: "{app}/scripts"   ; Flags: ignoreversion recursesubdirs
 #endif
