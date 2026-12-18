@@ -34,6 +34,7 @@ struct NewSequenceWizardView: View {
     @State private var saveDoc: XLSequenceExportDoc? = nil
     @State private var defaultSaveName: String = "New Sequence.xsq"
     @State private var errorMessage: String? = nil
+    @State private var isCreating = false
 
     // Picked-but-unresolved media URL passed through MediaRelocation
     @State private var pickedMediaURL: URL? = nil
@@ -87,11 +88,19 @@ struct NewSequenceWizardView: View {
                 Divider()
                 bottomBar
             }
+            .disabled(isCreating)
+            .overlay {
+                if isCreating {
+                    LoadingOverlay(message: "Creating sequence…")
+                }
+            }
+            .interactiveDismissDisabled(isCreating)
             .navigationTitle("New Sequence")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(isCreating)
                 }
             }
             .alert("Couldn't Create Sequence",
@@ -380,16 +389,21 @@ struct NewSequenceWizardView: View {
         case .animation, .effect:
             durationMS = Int(durationSeconds * 1000)
         }
+        isCreating = true
         Task { @MainActor in
-            let ok = await viewModel.newSequence(
+            defer { isCreating = false }
+            let outcome = await viewModel.newSequence(
                 type: type.bridgeString,
                 mediaPath: mediaPath,
                 durationMS: durationMS,
                 frameMS: frameMS,
                 savePath: path)
-            if ok {
+            switch outcome {
+            case .created:
                 dismiss()
-            } else {
+            case .busy:
+                errorMessage = "Another sequence or the show folder is still loading. Try again when it finishes."
+            case .failed:
                 errorMessage = "The sequence couldn't be created at the selected location. Check file permissions and try again."
             }
             saveDoc = nil

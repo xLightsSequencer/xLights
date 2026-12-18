@@ -20,6 +20,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
     -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
 
+    -enh (ryanbuzzanca)          iPad - Shows on a network drive open much faster when the
+                                 layout names pictures or other files that can't be found
+    -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models
+                                 in black when a model group contains their submodels
+    -bug (ryanbuzzanca)          iPad - Opening, creating or closing a sequence, or changing the show
+                                 folder, shows that it is loading instead of leaving the old screen up
+    -bug (dkulp)                 iPad - A sequence opened from Files or AirDrop while another is loading opens
+                                 when that finishes instead of being dropped
 
 2026.23  December 17, 2026
 

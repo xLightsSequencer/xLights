@@ -30,6 +30,7 @@
 #include "CustomModel.h"
 #include "utils/AutoReleasePool.h"
 #include "utils/ExternalHooks.h"
+#include "utils/FileUtils.h"
 #include "IciclesModel.h"
 #include "ImageModel.h"
 #include "LabelModel.h"
@@ -516,6 +517,7 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
     clear();
     previewWidth = previewW;
     previewHeight = previewH;
+    FileUtils::BulkLookupScope bulkLookup;
     auto timerStart = std::chrono::steady_clock::now();
     std::vector<pugi::xml_node> modelsToLoad;
     for (pugi::xml_node e = modelNode.first_child(); e; e = e.next_sibling()) {
