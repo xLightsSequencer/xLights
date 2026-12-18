@@ -206,7 +206,7 @@ enum CommandPaletteRegistry {
         }
         add("Stop", "Playback", "stop.fill", "", loaded) { vm.stop() }
         add("Render All", "Playback", "arrow.triangle.2.circlepath", "⌘R", loaded) {
-            vm.startBackgroundRender()
+            vm.requestRenderAll()
         }
         add(vm.renderSuspended ? "Resume Background Render" : "Suspend Background Render",
             "Playback", "pause.rectangle", "⇧⌘R", loaded) {

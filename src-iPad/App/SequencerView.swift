@@ -628,10 +628,10 @@ struct SequencerView: View {
             // restart path. Shows a spinner while rendering, the
             // `paintpalette` icon when idle (mirrors desktop).
             // Tapping during a render aborts the current pass and
-            // starts a fresh one — `startBackgroundRender` handles
-            // the abort-then-restart chaining safely.
+            // starts a fresh one; a tap while it is still being set
+            // up is ignored (`requestRenderAll`).
             Button(action: {
-                viewModel.startBackgroundRender()
+                viewModel.requestRenderAll()
             }) {
                 if viewModel.isRendering {
                     // Determinate overall-progress gauge with percent.
