@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
+    -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models
+                                 in black when a model group contains their submodels
     -bug (ryanbuzzanca)          iPad - Opening, creating or closing a sequence, or changing the show
                                  folder, shows that it is loading instead of leaving the old screen up
 

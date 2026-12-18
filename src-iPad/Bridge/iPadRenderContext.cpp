@@ -2371,7 +2371,9 @@ std::vector<Model*> iPadRenderContext::GetModelsForActivePreview() const {
                 if (!m) continue;
                 if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
                     expand(static_cast<ModelGroup*>(m));
-                } else {
+                } else if (m->GetDisplayAs() != DisplayAsType::SubModel) {
+                    // SetModelColors only colours whole models, so a submodel drawn
+                    // here would cover its parent in black.
                     addModelIfAbsent(m);
                 }
             }
