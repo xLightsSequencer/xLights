@@ -4406,13 +4406,22 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     if (clear && endFrame >= startFrame && !nothingToRender) {
         // A full clear touches every byte of every frame (tens of GB on a large
         // show), so frames are cleared in parallel; each frame is independent.
+        // An aborted render stops clearing: whoever asked is waiting for this setup.
         auto zeroFrame = [&](int f) {
+            if (pi->abortRequested.load(std::memory_order_relaxed)) {
+                return;
+            }
             for (const auto& it : ranges) {
                 seqData[f].Zero(it.start, it.end - it.start + 1);
             }
         };
         const int numClearFrames = endFrame - startFrame + 1;
-        if (numClearFrames >= 64) {
+        // Writing zeros through a file-backed sequence (iPad) costs as much as
+        // the render and fills memory with dirty pages, so swap the storage.
+        const bool wholeSequence = restrictToModels.empty() && startFrame == 0 && endFrame == (int)seqData.NumFrames() - 1;
+        if (wholeSequence && seqData.ZeroFileBackedBlocks()) {
+            logger_render->debug("Sequence data replaced with empty storage.");
+        } else if (numClearFrames >= 64) {
             parallel_for(startFrame, endFrame + 1, zeroFrame, 16);
         } else {
             for (int f = startFrame; f <= endFrame; f++) {

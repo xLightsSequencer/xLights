@@ -287,6 +287,8 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
         if (!xlightsNode) {
             spdlog::error("iPadRenderContext: No <xrgb> or <xlights> root element in {}", rgbPath);
         } else {
+            // Covers the background images and view objects as well as the models
+            FileUtils::BulkLookupScope bulkLookup;
             _showGuid.clear();
             // Preview canvas size lives in the <settings> node as
             // <previewWidth value="..."/> / <previewHeight value="..."/>.

@@ -12,14 +12,18 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
-    -enh (ryanbuzzanca)          iPad - Shows on a network drive open much faster when the
-                                 layout names pictures or other files that can't be found
+    -enh (ryanbuzzanca)          Shows on a network drive open much faster when the layout
+                                 names pictures or other files that can't be found
     -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models
                                  in black when a model group contains their submodels
     -bug (ryanbuzzanca)          iPad - Opening, creating or closing a sequence, or changing the show
                                  folder, shows that it is loading instead of leaving the old screen up
     -bug (dkulp)                 iPad - A sequence opened from Files or AirDrop while another is loading opens
                                  when that finishes instead of being dropped
+    -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence
+                                 to storage as zeros before it starts rendering
+    -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
+                                 could not be created, and SD root paths no longer show a doubled \
     -bug (ryanbuzzanca)          iPad - Saving while a render is running no longer writes an unfinished
                                  .fseq; it is written when the render finishes
 

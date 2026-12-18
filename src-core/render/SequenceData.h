@@ -113,6 +113,12 @@ public:
     void init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4 = true);
     // 0 = no limit. Caps every block init() gets, to reach its allocation-failure path.
     static void SetBlockSizeLimitForTesting(size_t limit);
+    static void SetFileBackedForTesting(bool force);
+    // Zeroes every frame by swapping each file-backed block for a new sparse file at
+    // the same address, so nothing is written and frame pointers stay valid. Returns
+    // false, with the contents unspecified, when the caller has to clear the frames
+    // itself (blocks that are not file-backed, or no temporary file to be had).
+    bool ZeroFileBackedBlocks();
     unsigned int TotalTime() const { return _numFrames * _frameTime; }
     bool OK(unsigned int frame, unsigned int channel) const { return frame < _numFrames && channel < _numChannels; }
     
