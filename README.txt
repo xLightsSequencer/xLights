@@ -49,6 +49,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a render early
     -enh (heffneil,scott)        Tools > Test: node numbers and string starts (S1, S2...) on the model
                                  previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
+    -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
+                                 a timing track has been added or edited
 
 2026.23  December 17, 2026
 

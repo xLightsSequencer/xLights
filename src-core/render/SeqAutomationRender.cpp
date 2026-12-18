@@ -56,6 +56,9 @@ std::vector<std::string> DirtyRows(ISeqAutomationHost& host, size_t limit) {
     };
     for (size_t i = 0; i < se.GetElementCount(); ++i) {
         Element* el = se.GetElement(i);
+        // Timing rows don't render. Models that depend on one are marked dirty
+        // themselves, and without any, nothing clears its range.
+        if (el != nullptr && el->GetType() == ElementType::ELEMENT_TYPE_TIMING) continue;
         check(el);
         if (ModelElement* me = dynamic_cast<ModelElement*>(el)) {
             for (int s = 0; s < me->GetSubModelAndStrandCount(); ++s) check(me->GetSubModel(s));
