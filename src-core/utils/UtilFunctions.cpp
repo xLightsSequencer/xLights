@@ -974,6 +974,30 @@ std::string GetMachineConfigText() {
     return _machineConfigText;
 }
 
+std::string DescribeProcessState() {
+    std::string out = fmt::format("  Process memory: {} MB\n  Available physical memory: {} MB\n", GetProcessMemoryUsageMB(), GetFreeMemorySizeMB());
+#if defined(_WIN32)
+    constexpr uint64_t MB = 1024 * 1024;
+    PROCESS_MEMORY_COUNTERS_EX mc;
+    mc.cb = sizeof(mc);
+    if (::GetProcessMemoryInfo(::GetCurrentProcess(), (PPROCESS_MEMORY_COUNTERS)&mc, sizeof(mc)) != 0) {
+        out += fmt::format("  Process peak memory: {} MB | working set: {} MB\n", (uint64_t)mc.PeakPagefileUsage / MB, (uint64_t)mc.WorkingSetSize / MB);
+    }
+    // malloc fails on the commit limit (RAM + page file), not on physical
+    // memory, so free RAM alone cannot say whether an allocation could succeed.
+    MEMORYSTATUSEX ms;
+    ms.dwLength = sizeof(ms);
+    if (::GlobalMemoryStatusEx(&ms)) {
+        out += fmt::format("  Commit: available {} MB of limit {} MB | memory load {}%\n", (uint64_t)ms.ullAvailPageFile / MB, (uint64_t)ms.ullTotalPageFile / MB, (unsigned)ms.dwMemoryLoad);
+    }
+    DWORD handles = 0;
+    ::GetProcessHandleCount(::GetCurrentProcess(), &handles);
+    out += fmt::format("  Handles: {} | GDI objects: {} | USER objects: {}\n", (unsigned)handles,
+                       (unsigned)::GetGuiResources(::GetCurrentProcess(), GR_GDIOBJECTS), (unsigned)::GetGuiResources(::GetCurrentProcess(), GR_USEROBJECTS));
+#endif
+    return out;
+}
+
 void CheckMemoryUsage(const std::string& reason, bool onchangeOnly) {
 #if defined(TURN_THIS_OFF) && defined(_WIN32)
 

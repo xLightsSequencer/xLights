@@ -33,6 +33,16 @@ void DeserializeThreePointScreenLocationAttributes(BaseObject* object, pugi::xml
 // default floor of one point.
 void DeserializePolyPointScreenLocationAttributes(BaseObject* object, pugi::xml_node node, int minPoints = 1);
 
+// Layouts saved before world positioning (versionNumber 1/2, before 2018) stored positions as
+// fractions of the preview. This rewrites such a node into world units for the preview size,
+// leaving offsetXpct/PreviewScaleX/PreviewScaleY in place for FinishLegacyScreenLocationUpgrade.
+// It writes the node only when it holds the old form, so a second call is read-only; it must run
+// before models are loaded in parallel, because pugixml cannot be written from several threads.
+void UpgradeLegacyScreenLocationNode(pugi::xml_node node, int previewW, int previewH);
+// The part of the upgrade that needs the loaded object: a boxed scale depends on the render size
+// set by Setup(), and versionNumber 3 boxed rotations had X and Y with the opposite sign.
+void FinishLegacyScreenLocationUpgrade(BaseObject* object, pugi::xml_node node, int previewW, int previewH);
+
 void SerializeModelGroupsForModel(const Model* object, pugi::xml_node docNode, const std::vector<const Model*>& exportedModels);
 void AddDimensions(pugi::xml_node node, const Model* m);
 

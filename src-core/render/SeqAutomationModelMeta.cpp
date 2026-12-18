@@ -184,13 +184,6 @@ const char* const kBoxNote =
     "A boxed location: center is the middle of the model's box, the point it rotates about; size is the box in world units "
     "(scale is world units per light-grid step). getModelInfo bounds gives the extent the lights actually cover.";
 
-List StringsAttrs(const char* strings, const char* nodes, const char* stringsDesc, const char* nodesDesc) {
-    List l;
-    Add(l, { Int(strings, "# Strings", stringsDesc).Range(1, 100),
-             Int(nodes, "Nodes/String", nodesDesc).Range(1, 10000) });
-    return l;
-}
-
 ModelTypeMeta MakeArches() {
     ModelTypeMeta t{ "Arches", "threePoint",
                      "A three-point location: start and end are the two feet of the arches on the ground line; the arches rise above the line between them "

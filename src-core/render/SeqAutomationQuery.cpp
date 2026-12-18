@@ -115,10 +115,6 @@ SeqAutomationResult CmdGetRows(ISeqAutomationHost& host, const nlohmann::json& a
     return Ok(body);
 }
 
-bool Overlaps(const Effect* e, long long start, long long end) {
-    return e->GetEndTimeMS() > start && e->GetStartTimeMS() < end;
-}
-
 SeqAutomationResult CmdFindEffects(ISeqAutomationHost& host, const nlohmann::json& args) {
     std::string err;
     auto rowNames = GetStringList(args, "rows", err);

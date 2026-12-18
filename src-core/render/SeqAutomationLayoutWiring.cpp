@@ -23,6 +23,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 
 #include <nlohmann/json.hpp>
 
@@ -144,24 +145,173 @@ bool SkipsOverlapCheck(Model* m) {
     return m->GetModelStartChannel().rfind('@', 0) == 0 && m->GetDisplayAs() == DisplayAsType::SingleLine && m->GetNumStrings() > 1;
 }
 
-// The models whose channels overlap `m`'s (the Check Sequence rule: groups
-// and a shadow model and the model it shadows don't count).
-json OverlapsOf(ModelManager& mm, Model* m) {
-    json out = json::array();
-    if (m->GetDisplayAs() == DisplayAsType::ModelGroup || SkipsOverlapCheck(m) || m->GetChanCount() == 0) return out;
-    const long long s1 = (long long)m->GetFirstChannel() + 1;
-    const long long e1 = (long long)m->GetLastChannel() + 1;
-    for (const auto& [name, other] : mm) {
-        if (other == nullptr || other == m || other->GetDisplayAs() == DisplayAsType::ModelGroup || other->GetChanCount() == 0) continue;
-        if (other->GetShadowModelFor() == m->GetName() || m->GetShadowModelFor() == name || SkipsOverlapCheck(other)) continue;
-        const long long s2 = (long long)other->GetFirstChannel() + 1;
-        const long long e2 = (long long)other->GetLastChannel() + 1;
-        if (s2 <= e1 && e2 >= s1) out.push_back({ { "model", name }, { "firstChannel", s2 }, { "lastChannel", e2 } });
-    }
-    return out;
+bool TakesPartInOverlaps(Model* m) {
+    return m != nullptr && m->GetDisplayAs() != DisplayAsType::ModelGroup && !SkipsOverlapCheck(m) && m->GetChanCount() != 0;
 }
 
-json WiringOf(ISeqAutomationHost& host, Model* m) {
+// Which models' channels overlap which (the Check Sequence rule: groups, a
+// model without channels, an "@model" multi-string single line, and a shadow
+// model and the model it shadows don't count). Each model's range is worked
+// out once: a model's channel helpers walk all its nodes, and checking every
+// pair with them took seconds on a large show. For the whole layout the
+// ranges are swept in channel order, so it costs about as much as the
+// overlaps it holds; a few named models are each checked against the layout
+// instead, as sweeping would still visit every overlapping pair (all of them
+// when new models all start at channel 1). Without `detail` only the count
+// and the first few overlapping models (in model order) are kept per model.
+class ChannelOverlaps {
+public:
+    static constexpr size_t kShown = 5;
+
+    // `wanted`: the models asked about. With `whole`, every model in the
+    // layout is, and the whole layout is swept.
+    ChannelOverlaps(ModelManager& mm, bool detail, const std::vector<Model*>& wanted, bool whole) : _detail(detail) {
+        for (const auto& [key, m] : mm) {
+            if (!TakesPartInOverlaps(m)) continue;
+            _index[m] = _entries.size();
+            _entries.push_back(EntryOf(key, m));
+        }
+        if (whole) Sweep();
+        for (Model* m : wanted) {
+            if (!_swept || _index.find(m) == _index.end()) _scanned.emplace(m, Scan(m));
+        }
+    }
+
+    // How many models overlap `m`, and the ones listed (all of them with
+    // detail), as {model, firstChannel, lastChannel}.
+    size_t Count(Model* m) const { return Of(m).count; }
+    json List(Model* m) const {
+        json out = json::array();
+        for (size_t i : Of(m).shown) {
+            const Entry& e = _entries[i];
+            out.push_back({ { "model", *e.key }, { "firstChannel", e.first }, { "lastChannel", e.last } });
+        }
+        return out;
+    }
+
+private:
+    struct Entry {
+        const std::string* key; // the model manager's name for it
+        Model* model;
+        std::string name;
+        std::string shadowFor;
+        long long first;
+        long long last;
+    };
+    struct Found {
+        size_t count = 0;
+        std::vector<size_t> shown; // entry indices: model order
+    };
+
+    static Entry EntryOf(const std::string& key, Model* m) {
+        return { &key, m, m->GetName(), m->GetShadowModelFor(), (long long)m->GetFirstChannel() + 1, (long long)m->GetLastChannel() + 1 };
+    }
+    static bool Inverted(const Entry& e) { return e.first > e.last; }
+    static bool Overlap(const Entry& a, const Entry& b) { return b.first <= a.last && b.last >= a.first; }
+    // Whether `other` counts against `of` (a shadow model and the model it
+    // shadows don't), as the per-model check read it.
+    static bool Counts(const Entry& of, const Entry& other) {
+        if (!other.shadowFor.empty() && other.shadowFor == of.name) return false;
+        if (!of.shadowFor.empty() && of.shadowFor == *other.key) return false;
+        return true;
+    }
+
+    const Found& Of(Model* m) const {
+        static const Found none;
+        if (auto it = _scanned.find(m); it != _scanned.end()) return it->second;
+        if (_swept) {
+            if (auto it = _index.find(m); it != _index.end()) return _found[it->second];
+        }
+        return none;
+    }
+
+    void Sweep() {
+        _swept = true;
+        _found.resize(_entries.size());
+        std::vector<size_t> order;
+        order.reserve(_entries.size());
+        for (size_t i = 0; i < _entries.size(); ++i) {
+            if (!Inverted(_entries[i])) order.push_back(i);
+        }
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            return _entries[a].first != _entries[b].first ? _entries[a].first < _entries[b].first : a < b;
+        });
+        // Every range still active when `i` starts holds i's first channel.
+        std::vector<size_t> active;
+        for (size_t i : order) {
+            const long long start = _entries[i].first;
+            active.erase(std::remove_if(active.begin(), active.end(), [&](size_t a) { return _entries[a].last < start; }), active.end());
+            for (size_t a : active) Pair(a, i);
+            active.push_back(i);
+        }
+        // A model whose nodes have no channel yet works out to a range that
+        // ends before it starts; it overlaps only a range covering both ends.
+        for (size_t i = 0; i < _entries.size(); ++i) {
+            if (!Inverted(_entries[i])) continue;
+            for (size_t j = 0; j < _entries.size(); ++j) {
+                if (!Inverted(_entries[j]) && Overlap(_entries[i], _entries[j])) Pair(i, j);
+            }
+        }
+        if (_detail) {
+            for (auto& f : _found) std::sort(f.shown.begin(), f.shown.end());
+        }
+    }
+
+    void Add(size_t to, size_t other) {
+        Found& f = _found[to];
+        ++f.count;
+        if (_detail) {
+            f.shown.push_back(other);
+            return;
+        }
+        auto at = std::lower_bound(f.shown.begin(), f.shown.end(), other);
+        if (f.shown.size() < kShown) {
+            f.shown.insert(at, other);
+        } else if (at != f.shown.end()) {
+            f.shown.insert(at, other);
+            f.shown.pop_back();
+        }
+    }
+    void Pair(size_t a, size_t b) {
+        if (Counts(_entries[a], _entries[b])) Add(a, b);
+        if (Counts(_entries[b], _entries[a])) Add(b, a);
+    }
+
+    // One model against every model in the layout, in model order. Also how a
+    // submodel asked for by name is checked: the layout doesn't list it.
+    Found Scan(Model* m) const {
+        Found f;
+        if (!TakesPartInOverlaps(m)) return f;
+        auto it = _index.find(m);
+        static const std::string none;
+        const Entry self = it != _index.end() ? _entries[it->second] : EntryOf(none, m);
+        for (size_t i = 0; i < _entries.size(); ++i) {
+            const Entry& e = _entries[i];
+            if (e.model == m || !Overlap(self, e) || !Counts(self, e)) continue;
+            ++f.count;
+            if (_detail || f.shown.size() < kShown) f.shown.push_back(i);
+        }
+        return f;
+    }
+
+    bool _detail;
+    bool _swept = false;
+    std::vector<Entry> _entries; // model order
+    std::vector<Found> _found;   // per entry, once swept
+    std::unordered_map<const Model*, size_t> _index;
+    std::unordered_map<const Model*, Found> _scanned; // wanted models checked one by one
+};
+
+void AddOverlaps(json& j, const ChannelOverlaps& overlaps, Model* m) {
+    const size_t count = overlaps.Count(m);
+    if (count == 0) return;
+    json list = overlaps.List(m);
+    j["overlapCount"] = count;
+    j["overlapsTruncated"] = list.size() < count;
+    j["overlaps"] = std::move(list);
+}
+
+json WiringOf(ISeqAutomationHost& host, Model* m, const ChannelOverlaps& overlaps) {
     json j = json::object();
     j["model"] = m->GetName();
     j["controller"] = m->GetControllerName();
@@ -183,8 +333,7 @@ json WiringOf(ISeqAutomationHost& host, Model* m) {
     j["controllerStart"] = m->GetFirstChannelInStartChannelFormat(&Outputs(host));
     json ps = PortSettings(m);
     if (!ps.empty()) j["portSettings"] = ps;
-    json ov = OverlapsOf(host.Show().AllModels, m);
-    if (!ov.empty()) j["overlaps"] = ov;
+    AddOverlaps(j, overlaps, m);
     return j;
 }
 
@@ -215,20 +364,31 @@ SeqAutomationResult CmdGetModelWiring(ISeqAutomationHost& host, const json& args
     std::string err;
     auto names = GetStringList(args, "models", err);
     const bool controllers = BoolOr(args, "controllers", true, err);
+    const bool detail = BoolOr(args, "overlapsDetail", false, err);
+    const bool onlyProblems = BoolOr(args, "onlyProblems", false, err);
     if (!err.empty()) return BadArgs(err);
     ModelManager& mm = host.Show().AllModels;
-    json models = json::array();
+    std::vector<Model*> wanted;
     if (names) {
         for (const auto& n : *names) {
             Model* m = mm.GetModel(n);
             if (m == nullptr) return NotFound("No model named '" + n + "'.");
             if (m->GetDisplayAs() == DisplayAsType::ModelGroup) return BadArgs("'" + n + "' is a group; only models are wired to controllers.");
-            models.push_back(WiringOf(host, m));
+            wanted.push_back(m);
         }
     } else {
         for (const auto& [name, m] : mm) {
-            if (m != nullptr && m->GetDisplayAs() != DisplayAsType::ModelGroup) models.push_back(WiringOf(host, m));
+            if (m != nullptr && m->GetDisplayAs() != DisplayAsType::ModelGroup) wanted.push_back(m);
         }
+    }
+    const ChannelOverlaps overlaps(mm, detail, wanted, !names);
+    json models = json::array();
+    for (Model* m : wanted) {
+        // A problem: overlapping channels or a start channel that can't be
+        // worked out. Checked first, as the rest of a model's wiring can be
+        // slow to work out (its start channel's chain is walked to the root).
+        if (onlyProblems && overlaps.Count(m) == 0 && m->CouldComputeStartChannel) continue;
+        models.push_back(WiringOf(host, m, overlaps));
     }
     json body;
     body["models"] = models;
@@ -650,16 +810,39 @@ SeqAutomationResult CmdSetModelWiring(ISeqAutomationHost& host, const json& args
     ModelManager& mm = host.Show().AllModels;
     json out = json::array();
     json warnings = r.body.contains("warnings") ? r.body["warnings"] : json::array();
+    std::vector<Model*> changed;
+    for (const auto& name : touched) {
+        if (Model* m = mm.GetModel(name); m != nullptr) changed.push_back(m);
+    }
+    const ChannelOverlaps overlaps(mm, false, changed, false);
+    auto range = [](const json& j) { return "(" + std::to_string(j["firstChannel"].get<long long>()) + "-" + std::to_string(j["lastChannel"].get<long long>()) + ")"; };
+    constexpr size_t kExamples = 3;
+    size_t overlapping = 0;
+    std::vector<std::string> examples;
     for (const auto& name : touched) {
         Model* m = mm.GetModel(name);
         if (m == nullptr) continue;
-        json w = WiringOf(host, m);
+        json w = WiringOf(host, m, overlaps);
         if (!m->CouldComputeStartChannel) warnings.push_back("The start channel of '" + name + "' can't be worked out (" + m->GetModelStartChannel() + "); it is placed at channel 1.");
-        for (const auto& o : w.value("overlaps", json::array())) {
-            warnings.push_back("'" + name + "' (" + std::to_string(w["firstChannel"].get<long long>()) + "-" + std::to_string(w["lastChannel"].get<long long>()) + ") overlaps '" +
-                               o["model"].get<std::string>() + "' (" + std::to_string(o["firstChannel"].get<long long>()) + "-" + std::to_string(o["lastChannel"].get<long long>()) + ").");
+        if (w.contains("overlapCount")) {
+            ++overlapping;
+            if (examples.size() < kExamples) {
+                const json& o = w["overlaps"][0];
+                const size_t more = w["overlapCount"].get<size_t>() - 1;
+                examples.push_back("'" + name + "' " + range(w) + " overlaps '" + o["model"].get<std::string>() + "' " + range(o) +
+                                   (more == 0 ? "" : " and " + std::to_string(more) + (more == 1 ? " other model" : " other models")));
+            }
         }
-        out.push_back(w);
+        out.push_back(std::move(w));
+    }
+    // One line however many overlap: right after models are added they all
+    // start at channel 1, and a line per overlap would be thousands.
+    if (overlapping > 0) {
+        std::string msg = overlapping == 1 ? "" : std::to_string(overlapping) + " of the changed models overlap other models' channels: ";
+        for (size_t i = 0; i < examples.size(); ++i) msg += (i == 0 ? "" : "; ") + examples[i];
+        if (overlapping > examples.size()) msg += "; and " + std::to_string(overlapping - examples.size()) + " more";
+        msg += ". getModelWiring with onlyProblems lists them (the first 5 overlaps each; overlapsDetail for all).";
+        warnings.push_back(msg);
     }
     r.body["models"] = out;
     if (!warnings.empty()) r.body["warnings"] = warnings;
@@ -822,7 +1005,10 @@ json LayoutSettingsJson(pugi::xml_node root, const std::string& only) {
     json body;
     int w = IntOrDefault(Setting(root, "previewWidth", "1280"), 1280);
     int h = IntOrDefault(Setting(root, "previewHeight", "720"), 720);
-    if (w <= 0 || h <= 0) w = 1280, h = 720; // what the apps use then
+    if (w <= 0 || h <= 0) { // what the apps use then
+        w = 1280;
+        h = 720;
+    }
     body["width"] = w;
     body["height"] = h;
     body["mode"] = Setting(root, "LayoutMode3D", "0") == "1" ? "3D" : "2D";
@@ -892,7 +1078,10 @@ SeqAutomationResult CmdSetLayoutSettings(ISeqAutomationHost& host, const json& a
                 // The apps take a zero or missing size as 1280x720.
                 int w = IntOrDefault(Setting(root, "previewWidth", "1280"), 1280);
                 int h = IntOrDefault(Setting(root, "previewHeight", "720"), 720);
-                if (w <= 0 || h <= 0) w = 1280, h = 720;
+                if (w <= 0 || h <= 0) {
+                    w = 1280;
+                    h = 720;
+                }
                 PutSetting(root, "previewWidth", std::to_string(width ? *width : w));
                 PutSetting(root, "previewHeight", std::to_string(height ? *height : h));
             }
@@ -923,10 +1112,15 @@ void RegisterLayoutWiringCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getModelWiring",
                     "How models are wired: controller (\"\" = use start channel, \"No Controller\", or a controller), protocol, port, "
                     "smart remote, chainAfter (the model before it on the port, \"\" = first), DMX channel, the start channel as "
-                    "stored, the absolute first/last channel it works out to, port settings and any models it overlaps. With "
-                    "controllers (default true) also lists the controllers with the protocols, ports and smart remotes each takes.",
+                    "stored, the absolute first/last channel it works out to, port settings and the models whose channels it "
+                    "overlaps: overlapCount, the first 5 in overlaps and overlapsTruncated (overlapsDetail lists them all). "
+                    "onlyProblems lists only models with overlaps or a start channel that can't be worked out (valid false). "
+                    "With controllers (default true) also lists the controllers with the protocols, ports and smart remotes "
+                    "each takes.",
                     nlohmann::json::parse(R"({"type":"object","properties":{
                         "models":{"type":"array","items":{"type":"string"},"description":"Only these models (default all)."},
+                        "onlyProblems":{"type":"boolean","description":"Only models that overlap others or whose start channel can't be worked out (default false)."},
+                        "overlapsDetail":{"type":"boolean","description":"List every overlapping model, not just the first 5 (default false). New models all start at channel 1, so this can be large."},
                         "controllers":{"type":"boolean","description":"Include the controller list (default true)."}}})"),
                     &CmdGetModelWiring, false, false, false });
     SeqAutomationCommand set{ "setModelWiring",
@@ -935,7 +1129,7 @@ void RegisterLayoutWiringCommands(std::vector<SeqAutomationCommand>& out) {
                               "(only with controller \"\": \"1\", \"!controller:1\", \">model:1\", \"@model:1\", \"#universe:1\") and "
                               "portSettings {brightness, gamma, colorOrder, startNulls, endNulls, groupCount, reverse, zigZag; null "
                               "removes}. A model on a controller port gets its start channel from the port and chain, as in the "
-                              "app. Replies with each model's resulting channels and warns about overlaps. Needs an edit session asked "
+                              "app. Replies with each model's resulting channels (overlaps as getModelWiring gives them) and one warning that sums up any overlaps. Needs an edit session asked "
                               "for with \"layout\": true.",
                               nlohmann::json::parse(R"({"type":"object","properties":{
                         "changes":{"type":"array","items":{"type":"object","properties":{

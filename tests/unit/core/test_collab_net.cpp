@@ -183,6 +183,44 @@ TEST_CASE("Collab a service registration is freed once and never while its owner
     }
 }
 
+TEST_CASE("Collab a resolve that answers after its name left does not list it", "[collab][net]") {
+    Wire::PendingResolves p;
+    SECTION("answered while still wanted") {
+        uint64_t t = p.Begin("a");
+        CHECK(t != 0);
+        CHECK(p.Running("a"));
+        CHECK(p.Finish("a", t));
+        CHECK_FALSE(p.Running("a"));
+    }
+    SECTION("withdrawn before it answers") {
+        uint64_t t = p.Begin("a");
+        p.Withdraw("a");
+        CHECK_FALSE(p.Running("a"));
+        CHECK_FALSE(p.Finish("a", t));
+    }
+    SECTION("withdrawn and announced again: only the newer resolve lists it") {
+        uint64_t old = p.Begin("a");
+        p.Withdraw("a");
+        uint64_t now = p.Begin("a");
+        CHECK(now != old);
+        CHECK_FALSE(p.Finish("a", old));
+        CHECK(p.Running("a"));
+        CHECK(p.Finish("a", now));
+    }
+    SECTION("names are independent") {
+        uint64_t a = p.Begin("a");
+        uint64_t b = p.Begin("b");
+        p.Withdraw("a");
+        CHECK_FALSE(p.Finish("a", a));
+        CHECK(p.Finish("b", b));
+    }
+    SECTION("a stopped browse lists nothing it was resolving") {
+        uint64_t t = p.Begin("a");
+        p.Clear();
+        CHECK_FALSE(p.Finish("a", t));
+    }
+}
+
 TEST_CASE("Collab callback contexts are found by number until removed", "[collab][net]") {
     Wire::CallbackRegistry<int> reg;
     uint64_t a = reg.Add(std::make_shared<int>(1));

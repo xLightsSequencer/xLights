@@ -30,6 +30,7 @@ set(SRC_FILES
     ../src-ui-wx/automation/automation.h
 	../src-core/utils/CurlManager.cpp
     ../src-core/utils/CurlManager.h
+    ../src-core/render/AutomationReply.h
     )
 
 add_executable(${PROJECT_NAME} ${SRC_FILES} )

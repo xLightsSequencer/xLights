@@ -214,15 +214,21 @@ bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& re
         std::string msgOut, jsonKeyOut;
         int codeOut = 200;
         bool isJsonOut = false;
+        bool answered = false;
         bool processed = ProcessAutomation(autoPaths, autoParams, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
+            answered = true;
             msgOut = msg;
             jsonKeyOut = jsonKey;
             codeOut = responseCode;
             isJsonOut = isJson;
             return true;
         });
-        std::string text = processed ? BuildAutomationResponseJson(codeOut, jsonKeyOut, msgOut, isJsonOut)
-                                     : ("{\"res\":504,\"msg\":\"Unknown command: '" + autoPaths[0] + "'.\"}");
+        if (processed && !answered) {
+            codeOut = 500;
+        }
+        std::string text = !processed ? BuildAutomationResponseJson(404, "msg", "Unknown command: '" + autoPaths[0] + "'.", false)
+                           : !answered ? BuildAutomationResponseJson(500, "msg", "'" + autoPaths[0] + "' finished without a reply.", false)
+                                       : BuildAutomationResponseJson(codeOut, jsonKeyOut, msgOut, isJsonOut);
         return AutomationMcpCallResult{ text, !processed || codeOut >= 400 };
     };
 

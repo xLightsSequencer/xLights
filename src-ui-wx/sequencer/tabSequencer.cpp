@@ -404,10 +404,16 @@ void xLightsFrame::CheckForAndCreateDefaultPerpective()
         UnsavedRgbEffectsChanges = { true, "default perspective created" };
         UpdateLayoutSave();
     } else {
-        for (auto& p : _perspectives) {
-            if (!p.name.empty() && p.name == _currentPerspectiveName) {
-                mCurrentPerpective = &p;
-            }
+        RepointCurrentPerspective();
+    }
+}
+
+void xLightsFrame::RepointCurrentPerspective()
+{
+    mCurrentPerpective = nullptr;
+    for (auto& p : _perspectives) {
+        if (!p.name.empty() && p.name == _currentPerspectiveName) {
+            mCurrentPerpective = &p;
         }
     }
 }

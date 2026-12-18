@@ -15,6 +15,7 @@
 #include <wx/settings.h>
 #include <wx/propgrid/propgrid.h>
 #include <wx/propgrid/advprops.h>
+#include <wx/msgdlg.h>
 
 #include "outputs/Output.h"
 #include "outputs/Controller.h"
@@ -460,11 +461,9 @@ void DDPOutputPropertyAdapter::AddProperties(wxPropertyGrid* propertyGrid, wxPGP
     p->SetEditor("SpinCtrl");
     p->SetHelpString("It would be very rare that you would ever want to change this from the default.");
 
-    if (c == nullptr || c->GetVendor() != "FPP") {
-        p = propertyGrid->Insert(before, new wxBoolProperty("Keep Channel Numbers", "KeepChannelNumbers", _ddp.IsKeepChannelNumbers()));
-        p->SetEditor("CheckBox");
-        p->SetHelpString("When not selected DDP data arrives at each controller looking like it starts at channel 1. When selected it arrives with the xLights channel number.");
-    }
+    p = propertyGrid->Insert(before, new wxBoolProperty("Keep Channel Numbers", "KeepChannelNumbers", _ddp.IsKeepChannelNumbers()));
+    p->SetEditor("CheckBox");
+    p->SetHelpString("When not selected DDP data arrives at each controller looking like it starts at channel 1. When selected it arrives with the xLights channel number.");
 
     p = propertyGrid->Insert(before, new wxUIntProperty("Channels", "Channels", _ddp.GetChannels()));
     p->SetAttribute("Min", 1);
@@ -479,7 +478,17 @@ bool DDPOutputPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent& event, O
         outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_CHANGE, "DDPOutput::HandlePropertyEvent::ChannelsPerPacket");
         return true;
     } else if (name == "KeepChannelNumbers") {
-        _ddp.SetKeepChannelNumber(event.GetValue().GetBool());
+        bool const keep = event.GetValue().GetBool();
+        if (!keep && c != nullptr && c->GetVendor() == "FPP") {
+            if (wxMessageBox("Turning off Keep Channel Numbers is known to cause problems with many FPP setups and is not recommended.\n\n"
+                             "For example, sequences uploaded to this controller with FPP Connect will not play correctly.\n\n"
+                             "Are you sure you want to turn off Keep Channel Numbers?",
+                             "Keep Channel Numbers", wxICON_WARNING | wxYES_NO | wxNO_DEFAULT) != wxYES) {
+                event.GetProperty()->SetValue(wxVariant(true));
+                return true;
+            }
+        }
+        _ddp.SetKeepChannelNumber(keep);
         outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_CHANGE, "DDPOutput::HandlePropertyEvent::KeepChannelNumbers");
         return true;
     } else if (name == "Channels") {

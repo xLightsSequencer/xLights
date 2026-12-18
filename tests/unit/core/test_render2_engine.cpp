@@ -1507,9 +1507,18 @@ public:
         std::unique_lock<std::mutex> l(lock);
         return buffers.size();
     }
+    // A buffer other than the row's own blended a frame, so frames ran on
+    // frame-parallel clones. The row's buffer is the first one set up after
+    // Reset: the render builds it with the row's job, before any clone.
+    bool CloneBlended() {
+        std::unique_lock<std::mutex> l(lock);
+        return cloneBlended;
+    }
     void Reset() {
         std::unique_lock<std::mutex> l(lock);
         buffers.clear();
+        rowBuffer = nullptr;
+        cloneBlended = false;
     }
 
 protected:
@@ -1517,7 +1526,12 @@ protected:
     void enable(bool) override {}
     void doCleanUp(PixelBufferClass*) override {}
     void doCleanUp(RenderBuffer*) override {}
-    void doSetupRenderBuffer(PixelBufferClass*, RenderBuffer*, int) override {}
+    void doSetupRenderBuffer(PixelBufferClass* pb, RenderBuffer*, int) override {
+        std::unique_lock<std::mutex> l(lock);
+        if (rowBuffer == nullptr) {
+            rowBuffer = pb;
+        }
+    }
     void doCommitRenderBuffer(RenderBuffer*) override {}
     void doWaitForRenderCompletion(RenderBuffer*) override {}
     bool doBlur(RenderBuffer*, int) override { return false; }
@@ -1526,6 +1540,7 @@ protected:
     bool doBlendLayers(PixelBufferClass* pb, int, const std::vector<bool>&, int, bool) override {
         std::unique_lock<std::mutex> l(lock);
         buffers.insert(pb);
+        cloneBlended |= pb != rowBuffer;
         return false;
     }
     void setPrioritizeGraphics(bool) override {}
@@ -1533,6 +1548,8 @@ protected:
 private:
     std::mutex lock;
     std::set<const PixelBufferClass*> buffers;
+    const PixelBufferClass* rowBuffer = nullptr;
+    bool cloneBlended = false;
 };
 
 void CheckBlendOverExistingData(const std::string& models, unsigned channels, int durationMs, const std::function<bool(unsigned)>& lit,
@@ -1569,8 +1586,9 @@ void CheckBlendOverExistingData(const std::string& models, unsigned channels, in
     RenderRange(show, 0, (int)frames - 1, false);
     CHECK(ZeroSkips() > before);
     INFO("blending buffers " << gpu.Buffers());
-    // One buffer for the row; more means frames ran on frame-parallel clones.
-    CHECK((gpu.Buffers() > 1) == expectClones);
+    // Not a count of buffers: when no worker joins a window (a busy machine),
+    // its owner draws every frame on one clone and the row's buffer blends none.
+    CHECK(gpu.CloneBlended() == expectClones);
     for (unsigned f = 0; f < frames; ++f) {
         INFO("frame " << f);
         CHECK((FrameBytes(show, f, channels) == (lit(f) ? overData : overZero)));

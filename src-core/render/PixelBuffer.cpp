@@ -2989,7 +2989,8 @@ bool PixelBufferClass::BuildOutputMap() {
             lastSlot = it->second;
         }
         const uint8_t* off = n->GetChannelOffsets();
-        const std::type_info& ti = typeid(*n);
+        const NodeBaseClass& node = *n;
+        const std::type_info& ti = typeid(node);
         if (!((&ti == &baseTI || ti == baseTI) && n->GetChanCount() == 3 && off[0] < 3 && off[1] < 3 && off[2] < 3)) {
             OutMapSeg& sg = outMapSegs.emplace_back();
             sg.count = 1;

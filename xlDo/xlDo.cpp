@@ -33,10 +33,12 @@ int main(int argc, char **argv)
 {
     wxApp::CheckBuildOptions(WX_BUILD_OPTIONS_SIGNATURE, "program");
 
-    auto stdout_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
+    // Messages go to stderr: stdout carries only xLights's reply, so a script
+    // can read it as one JSON line.
+    auto stderr_sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
 
-    auto console_logger = std::make_shared<spdlog::logger>("xldo", stdout_sink);
-    auto curl_logger = std::make_shared<spdlog::logger>("curl", stdout_sink);
+    auto console_logger = std::make_shared<spdlog::logger>("xldo", stderr_sink);
+    auto curl_logger = std::make_shared<spdlog::logger>("curl", stderr_sink);
 
     spdlog::register_logger(curl_logger);
     spdlog::initialize_logger(console_logger);
@@ -48,7 +50,7 @@ int main(int argc, char **argv)
         // Turn on coloured console handling. When the output is redirected (a
         // script reading xlDo's output) there is no console mode to set: run
         // without colours instead of failing.
-        HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+        HANDLE hOut = GetStdHandle(STD_ERROR_HANDLE);
         DWORD dwMode = 0;
         if (hOut != INVALID_HANDLE_VALUE && GetConsoleMode(hOut, &dwMode)) {
             SetConsoleMode(hOut, dwMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);

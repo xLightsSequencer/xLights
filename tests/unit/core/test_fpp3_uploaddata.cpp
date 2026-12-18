@@ -677,6 +677,26 @@ TEST_CASE("UDController Check reports ports, sizes and per model limits", "[fpp3
     CHECK(res.find("ERR: DDP is not a protocol this controller supports.") == std::string::npos);
 }
 
+TEST_CASE("UDController Check rejects a serial port that starts before the controller", "[fpp3][uploaddata][check]") {
+    FppShow s;
+    // DMX channel 64, but only on the controller's first channel: the port would start at -62
+    s.OnPort("Early", "dmx", 1, 2, "!Ctl:1", "channel=\"64\"");
+    // DMX channel 64 on the controller's channel 264: the port starts at 201
+    s.OnPort("Fits", "dmx", 2, 2, "!Ctl:264", "channel=\"64\"");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    CHECK(cud.GetControllerSerialPort(1)->GetStartChannel() == -62);
+    CHECK_FALSE(cud.GetControllerSerialPort(1)->SerialStartIsOnController(s.ctl));
+    CHECK(cud.GetControllerSerialPort(2)->GetStartChannel() == 201);
+    CHECK(cud.GetControllerSerialPort(2)->SerialStartIsOnController(s.ctl));
+    bool ok = true;
+    auto res = CheckText(cud, s.Caps(), &ok);
+    INFO(res);
+    CHECK_FALSE(ok);
+    CHECK_THAT(res, ContainsSubstring("ERR: Serial port 1 would start at channel -62, before the controller's first channel 1. Model Early is at DMX channel 64 but its start channel is only 1."));
+    CHECK(res.find("Serial port 2 would start") == std::string::npos);
+}
+
 TEST_CASE("UDController Check reports protocol mismatches", "[fpp3][uploaddata][check]") {
     RuleShow s("Strict");
     s.OnPort("A", "ws2811", 1, 2, "!Ctl:1");

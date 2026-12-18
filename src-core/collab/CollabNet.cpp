@@ -320,6 +320,21 @@ RegistrationLifetime::Action RegistrationLifetime::DeregisterFailed() {
     return Action::Free;
 }
 
+uint64_t PendingResolves::Begin(const std::string& name) {
+    uint64_t token = ++_next;
+    _running[name] = token;
+    return token;
+}
+
+bool PendingResolves::Finish(const std::string& name, uint64_t token) {
+    auto it = _running.find(name);
+    if (it == _running.end() || it->second != token) {
+        return false;
+    }
+    _running.erase(it);
+    return true;
+}
+
 bool SplitHostPort(std::string_view text, std::string& host, std::string& port) {
     size_t colon = text.rfind(':');
     if (colon == std::string_view::npos || colon == 0 || colon + 1 >= text.size()) {

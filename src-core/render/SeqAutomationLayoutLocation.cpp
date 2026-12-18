@@ -307,9 +307,9 @@ void AddBounds(json& j, Model* m, const ModelScreenLocation& loc) {
         m->GetNode3DScreenCoords((int)n, pts);
         for (auto [sx, sy, sz] : pts) {
             loc.TranslatePoint(sx, sy, sz);
-            x0 = std::min(x0, sx), x1 = std::max(x1, sx);
-            y0 = std::min(y0, sy), y1 = std::max(y1, sy);
-            z0 = std::min(z0, sz), z1 = std::max(z1, sz);
+            x0 = std::min(x0, sx); x1 = std::max(x1, sx);
+            y0 = std::min(y0, sy); y1 = std::max(y1, sy);
+            z0 = std::min(z0, sz); z1 = std::max(z1, sz);
         }
     }
     if (x0 <= x1) {

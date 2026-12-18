@@ -170,6 +170,10 @@ public:
     [[nodiscard]] std::vector<std::string> GenerateNodeNames() const override;
     std::list<std::string> CheckModelSettings() override;
 
+    // White (when the cells also have red, green or blue), Amber, UV and Strobe: each cell's channel with that job,
+    // one line per row of cells (bottom row first), left to right, so pixel effects run across the bar.
+    [[nodiscard]] std::vector<DefaultSubModel> GetDefaultSubModels() const override;
+
     [[nodiscard]] const std::vector<std::string>& GetBufferStyles() const override;
     [[nodiscard]] bool IsDmxBufferStyle(const std::string& style) const override;
     void GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform,
@@ -192,6 +196,7 @@ public:
 
 protected:
     void InitModel() override;
+    [[nodiscard]] std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const override;
     bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
     // Out of the front, and across the tilt range when it tilts.
     void AppendPreviewReach(std::vector<glm::vec3>& local) const override;

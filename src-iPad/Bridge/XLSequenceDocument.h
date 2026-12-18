@@ -1922,6 +1922,13 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (NSArray<NSDictionary*>*)submodelDetailsFromXmodelFile:(NSString*)path
     NS_SWIFT_NAME(submodelDetails(fromXmodelFile:));
 
+// The submodels the model's type offers for its own parts (a light bar's
+// White / Amber / UV / Strobe cells; Model::GetDefaultSubModels). Same
+// dictionary shape; empty when the type offers none. Desktop: Import >
+// Add Default SubModels.
+- (NSArray<NSDictionary*>*)defaultSubmodelDetailsForModel:(NSString*)modelName
+    NS_SWIFT_NAME(defaultSubmodelDetails(forModel:));
+
 // From another model already in this show — copies its submodel
 // defs. Returns an empty array if the source has none / missing.
 - (NSArray<NSDictionary*>*)submodelDetailsFromModel:(NSString*)sourceModel
@@ -4046,6 +4053,9 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 //                         Empty when the FPP has no cape worth
 //                         configuring — the iPad sheet hides the Pixel
 //                         Hat/Cape toggle in that case.
+//   @"inShow"           — NSNumber (BOOL) true when the instance is one of
+//                         the show's controllers, an FPP proxy, or a forced
+//                         address (FPP::IsShowHost)
 - (NSArray<NSDictionary*>*)discoverFPPInstances;
 // CTL-5 — discovery seeded with user-entered forced IPs/hostnames (broadcast
 // discovery still runs alongside). Empty array == plain broadcast discovery.
@@ -4120,6 +4130,11 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 // changed (the FPP just re-reports its current ranges).
 - (BOOL)updateChannelRangesForFPP:(NSString*)ipAddress
     NS_SWIFT_NAME(updateChannelRanges(forFPP:));
+
+// Call at the start of each FPP Connect run: forgets which discovered FPPs
+// stopped answering in an earlier run (FPP::ResetUnreachable), so each is
+// tried again.
+- (void)resetFPPUnreachable NS_SWIFT_NAME(resetFPPUnreachable());
 
 // xLights-generated overlay models on the FPP that no longer match the
 // layout (FPP::FindOutdatedXLightsModels). fppd prefers them over the

@@ -245,6 +245,7 @@ private:
     static const long SUBMODEL_DIALOG_IMPORT_FILE;
     static const long SUBMODEL_DIALOG_IMPORT_CUSTOM;
     static const long SUBMODEL_DIALOG_IMPORT_CSV;
+    static const long SUBMODEL_DIALOG_ADD_DEFAULTS;
     static const long SUBMODEL_DIALOG_IMPORT_LAYOUT;
     static const long SUBMODEL_DIALOG_IMPORT_DOWNLOAD;
     static const long SUBMODEL_DIALOG_EXPORT_CSV;
