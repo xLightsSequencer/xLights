@@ -33,6 +33,7 @@
 #include "xLightsMain.h"
 #include "app-shell/Collaboration.h"
 #include "collab/CollabManifest.h"
+#include "utils/FileUtils.h"
 #include "media/JukeboxPanel.h"
 #include "sequencer/SeqSettingsDialog.h"
 #include "sequencer/BatchRenderProgressDialog.h"
@@ -1841,11 +1842,14 @@ void xLightsFrame::LoadModels(pugi::xml_node modelsNode,
 
     playModel = nullptr;
     PreviewModels.clear();
-    AllModels.LoadModels(modelsNode,
-        modelPreview->GetVirtualCanvasWidth(),
-        modelPreview->GetVirtualCanvasHeight());
+    {
+        FileUtils::BulkLookupScope bulkLookup;
+        AllModels.LoadModels(modelsNode,
+            modelPreview->GetVirtualCanvasWidth(),
+            modelPreview->GetVirtualCanvasHeight());
 
-    AllObjects.LoadViewObjects(viewObjectsNode);
+        AllObjects.LoadViewObjects(viewObjectsNode);
+    }
 
     std::vector<std::string> current;
     for (const auto& it : AllModels) {
