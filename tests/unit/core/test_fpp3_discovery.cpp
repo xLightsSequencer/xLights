@@ -246,6 +246,21 @@ TEST_CASE("Discovery asks an address that has answered nothing only once", "[fpp
     CHECK(srv.Count("GET", "/api/system/info") == 1);
 }
 
+TEST_CASE("Discovery does not ask a known ESPixelStick for its home page", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    srv.Get("/api/system/info", "not here", 404);
+    OutputManager om;
+    Discovery d(&om);
+    d.FindByIp(srv.Address(), "", true)->typeId = 0xC3; // as its ping reply sets it
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 1);
+    CHECK_FALSE(srv.Has("GET", "/"));
+}
+
 TEST_CASE("Discovery asks an ESPixelStick for none of the FPP routes", "[fpp3][discovery]") {
     InitLoggers();
     FppServer srv;

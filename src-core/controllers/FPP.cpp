@@ -4983,7 +4983,8 @@ static void ProcessFPPSystems(Discovery &discovery, const std::string &systemsSt
                     }
                     return true;
                 });
-            } else if (found->typeId >= 0x80) {
+            } else if (found->typeId >= 0x80 && found->typeId != 0xC2 && found->typeId != 0xC3) {
+                // not an ESPixelStick: its type is known and its home page is costly for it to serve
                 discovery.AddCurl(ipAddr, "/", [&discovery, ipAddr, found](int rc, const std::string &buffer, const std::string &err) {
                     if (rc == 200 && buffer != "") {
                         found->extraData["httpConnected"] = true;
@@ -5263,7 +5264,18 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
 }
 
 
+// The home page tells discovery what kind of controller a web server is. An ESPixelStick is
+// known from its ping reply or its system info, and its home page is a large file that it
+// serves slowly: while that transfer runs it refuses other connections, the system info
+// request among them.
+static bool IsKnownESPixelStick(Discovery &discovery, const std::string &address) {
+    DiscoveredData *dd = discovery.FindByIp(address);
+    return dd != nullptr && (dd->typeId == 0xC2 || dd->typeId == 0xC3);
+}
 static void AddDetectControllerTypeFallback(Discovery &discovery, const std::string &address) {
+    if (IsKnownESPixelStick(discovery, address)) {
+        return;
+    }
     discovery.AddCurl(address, "/", [address, &discovery] (int rc, const std::string &buffer, const std::string &errorBuffer) {
         if (rc == 200) {
             discovery.DetectControllerType(address, "", buffer);
