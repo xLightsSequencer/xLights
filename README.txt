@@ -26,6 +26,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  could not be created, and SD root paths no longer show a doubled \
     -bug (ryanbuzzanca)          iPad - Saving while a render is running no longer writes an unfinished
                                  .fseq; it is written when the render finishes
+    -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
+                                 a timing track has been added or edited
 
 2026.23  December 17, 2026
 
