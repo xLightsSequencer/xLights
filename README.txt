@@ -37,6 +37,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a render early
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick that converts compressed FSEQ files is
                                  sent V2 Sparse/zstd, unzipped
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
+                                 the files on its card get a date
     -bug (dkulp)                 ESPixelStick upload: no zip for a controller that reports "zip": false,
                                  and the file is sent unzipped if the zip can't be made
 

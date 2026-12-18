@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <fstream>
 
 #include "render/FSEQFile.h"
@@ -325,6 +326,52 @@ TEST_CASE("ESPixelStick upload posts without a move", "[fpp3]") {
     REQUIRE(up.size() == 1);
     CHECK(up[0].body == "DATA");
     CHECK(srv.Count("GET", "/api/file/move/a.fseq") == 0);
+}
+
+TEST_CASE("ESPixelStick upload sets the controller clock once, before the first file", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    dir.Write("b.fseq", "MORE");
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    long long const before = (long long)std::time(nullptr);
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    f->uploadFile("b.fseq", (dir.path / "b.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    std::string const prefix = "/settime?newtime=";
+    int clocks = 0;
+    bool uploadSeen = false;
+    for (auto& r : srv.Requests()) {
+        if (r.method == "GET" && r.path.rfind(prefix, 0) == 0) {
+            clocks++;
+            CHECK_FALSE(uploadSeen);
+            long long const sent = std::stoll(r.path.substr(prefix.size()));
+            CHECK(sent >= before);
+            CHECK(sent <= before + 60);
+        } else if (r.method == "POST") {
+            uploadSeen = true;
+        }
+    }
+    CHECK(clocks == 1);
+    // the controller did not know the route here, and both files went all the same
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 1);
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=b.fseq") == 1);
+    CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("Only an ESPixelStick is sent the clock", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "x");
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::FALCONV4V5;
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    for (auto& r : srv.Requests()) {
+        CHECK(r.path.rfind("/settime", 0) != 0);
+    }
 }
 
 TEST_CASE("ESPixelStick zip upload retries uncompressed after a failure", "[fpp3]") {

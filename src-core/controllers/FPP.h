@@ -84,6 +84,8 @@ class FPP : public BaseController
     bool canZipUpload = false;
     // the controller converts FSEQ files compressed with zstd by itself, so they are sent as they are
     bool canUploadZstdFseq = false;
+    // an ESPixelStick has been given the time during this upload run
+    bool clockSent = false;
 
     UICallbacks *_ui = nullptr;
     DiscoveryDelegate *_authDelegate = nullptr;
@@ -295,6 +297,7 @@ private:
     bool uploadFile(const std::string &filename,
                     const std::string &file,
                     bool forceStore = false);
+    void SendClockToESPixelStick();
     bool uploadFileV7(const std::string &filename,
                       const std::string &file,
                       const std::string &dir);

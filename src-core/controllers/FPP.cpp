@@ -23,6 +23,7 @@
 #include <unordered_set>
 #include <cinttypes>
 #include <cmath>
+#include <ctime>
 #include <spdlog/fmt/fmt.h>
 
 #include <curl/curl.h>
@@ -135,7 +136,7 @@ FPP::FPP(const FPP &c)
     : BaseController(c), hostName(c.hostName), description(c.description), ipAddress(c.ipAddress), fullVersion(c.fullVersion), platform(c.platform),
     model(c.model), majorVersion(c.majorVersion), minorVersion(c.minorVersion), patchVersion(c.patchVersion),
     ranges(c.ranges), mode(c.mode), pixelControllerType(c.pixelControllerType), username(c.username), password(c.password),
-    fppType(c.fppType), canZipUpload(c.canZipUpload), canUploadZstdFseq(c.canUploadZstdFseq), _ui(nullptr), capeInfo(c.capeInfo), outputFile(nullptr) {
+    fppType(c.fppType), canZipUpload(c.canZipUpload), canUploadZstdFseq(c.canUploadZstdFseq), clockSent(c.clockSent), _ui(nullptr), capeInfo(c.capeInfo), outputFile(nullptr) {
 
 }
 
@@ -839,6 +840,29 @@ static bool IsZstdFseqFile(const std::string& path) {
         && (header[20] & 0x0F) == FSEQFile::CompressionType::zstd;
 }
 
+// An ESPixelStick has no clock of its own and forgets the time at every restart. Its web page
+// sets the time while it is open in a browser; without that, uploaded files get no date.
+// Sent once per controller, and a controller that does not take it is uploaded to anyway.
+void FPP::SendClockToESPixelStick() {
+    if (fppType != FPP_TYPE::ESPIXELSTICK || clockSent || unreachable) {
+        return;
+    }
+    clockSent = true;
+    // not through MakeFullURL: this is the controller's own route, not one of its FPP routes
+    std::string fullUrl = (ip_utils::IsIPv6(ipAddress) ? "[" + ipAddress + "]" : ipAddress)
+        + "/settime?newtime=" + std::to_string((long long)std::time(nullptr));
+    if (!_fppProxy.empty()) {
+        fullUrl = "http://" + (ip_utils::IsIPv6(_fppProxy) ? "[" + _fppProxy + "]" : _fppProxy) + "/proxy/" + fullUrl;
+    } else {
+        fullUrl = "http://" + fullUrl;
+    }
+    int rc = 0;
+    CurlManager::INSTANCE.doGet(fullUrl, rc);
+    if (rc != 200) {
+        spdlog::warn("FPPConnect {} did not take the time ({} - Response Code: {}); uploaded files will have no date", ipAddress, fullUrl, rc);
+    }
+}
+
 bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bool forceStore) {
     std::string filename = utfFilename;
 
@@ -856,6 +880,7 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
     bool usingMove = true;
     std::string rawFileForRetry;
     if (fppType == FPP_TYPE::ESPIXELSTICK) {
+        SendClockToESPixelStick();
         // A controller that converts compressed FSEQ files is sent a zstd file as it is: zipping it
         // again gains nothing and costs the controller an unzip and a second restart.
         bool zipped = false;
