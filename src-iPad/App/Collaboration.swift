@@ -745,6 +745,7 @@ extension SequencerViewModel {
         reloadPresets()
         loadAvailableEffects()
         loadWaveform(startMS: 0, endMS: sequenceDurationMS)
+        resetRenderInterruption()
         startBackgroundRender()
         startCollabDirtyPolling()
         refreshCollabOverlay()
