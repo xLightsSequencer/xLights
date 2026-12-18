@@ -351,6 +351,25 @@ TEST_CASE("ESPixelStick zip upload retries uncompressed after a failure", "[fpp3
     CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
 }
 
+TEST_CASE("ESPixelStick that converts compressed FSEQ files is sent the file without a zip", "[fpp3]") {
+    TempDir dir;
+    std::string payload(4000, 'z');
+    dir.Write("a.fseq", payload);
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = true;
+    f->canUploadZstdFseq = true;
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.fseq");
+    REQUIRE(up.size() == 1);
+    CHECK(up[0].body == payload);
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.xlz") == 0);
+    CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
+}
+
 TEST_CASE("Media already on the FPP at the same size is not uploaded again", "[fpp3][transfer][media]") {
     TempDir dir;
     dir.Write("song.mp3", "0123456789");
@@ -489,6 +508,38 @@ TEST_CASE("Sequence upload is skipped when the FPP already has it", "[fpp3][tran
         auto m = MetaFor(file.get());
         m["Ranges"] = R"([{"Start":0,"Length":30}])"_json;
         srv.GetJson("/api/sequence/show.fseq/meta", m);
+        f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, false);
+        CHECK(f->WillUploadSequence());
+    }
+}
+
+TEST_CASE("A sequence an ESPixelStick has converted is not uploaded again", "[fpp3][transfer][sequence]") {
+    TempDir dir;
+    TmpDirOverride tmp(dir.path);
+    auto path = WriteSeq(dir.path / "show.fseq");
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    FppServer srv;
+    // the controller holds the sequence uncompressed: it converted the zstd file it was sent
+    auto meta = MetaFor(file.get(), 0);
+    srv.GetJson("/api/sequence/show.fseq/meta", meta);
+    srv.GetJson("/fpp?path=/api/sequence/show.fseq/meta", meta);
+    auto f = MakeFpp(srv, 10);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+
+    SECTION("a controller that converts keeps its copy") {
+        f->canUploadZstdFseq = true;
+        f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, false);
+        CHECK_FALSE(f->WillUploadSequence());
+    }
+    SECTION("a new render is still uploaded") {
+        f->canUploadZstdFseq = true;
+        meta["ID"] = "1";
+        srv.GetJson("/api/sequence/show.fseq/meta", meta);
+        srv.GetJson("/fpp?path=/api/sequence/show.fseq/meta", meta);
+        f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, false);
+        CHECK(f->WillUploadSequence());
+    }
+    SECTION("a controller that does not convert gets the file again") {
         f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, false);
         CHECK(f->WillUploadSequence());
     }

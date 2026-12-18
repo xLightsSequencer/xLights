@@ -845,7 +845,9 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
     bool usingMove = true;
     std::string rawFileForRetry;
     if (fppType == FPP_TYPE::ESPIXELSTICK) {
-        if (this->canZipUpload) {
+        // A controller that converts compressed FSEQ files is sent the compressed file as it is: zipping it
+        // again gains nothing and costs the controller an unzip and a second restart.
+        if (this->canZipUpload && !this->canUploadZstdFseq) {
             // Stash the uncompressed source aside so that, if this attempt fails, the completion
             // callback below can rebuild the zip as STORE (no compression) from the same bytes.
             std::string rawPath = fullFileName + ".raw";
@@ -1521,7 +1523,11 @@ bool FPP::PrepareUploadSequence(FSEQFile *file,
             if (currentMeta.contains("CompressionType")) {
                 currentCompression = static_cast<::FSEQFile::CompressionType>(GetJSONIntValue(currentMeta, "CompressionType"));
             }
-            if ((ctype == FSEQFile::CompressionType::zstd) && currentCompression != ::FSEQFile::CompressionType::zstd) {
+            // An ESPixelStick that takes compressed files converts them on its SD card, so the copy it holds
+            // reports no compression although it was sent as zstd. That is the same sequence, not a stale one.
+            bool convertedOnDevice = fppType == FPP_TYPE::ESPIXELSTICK && canUploadZstdFseq
+                && currentCompression == ::FSEQFile::CompressionType::none;
+            if ((ctype == FSEQFile::CompressionType::zstd) && currentCompression != ::FSEQFile::CompressionType::zstd && !convertedOnDevice) {
                 doSeqUpload = true;
             }
             if ((ctype == FSEQFile::CompressionType::none) && currentCompression != ::FSEQFile::CompressionType::none) {
@@ -5063,6 +5069,15 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
         inst->typeId = val["typeId"].get<int>();
     }
     inst->canZipUpload = val.contains("zip");
+    // An ESPixelStick with the FSEQ converter lists the compressions it converts on its SD card.
+    inst->canUploadZstdFseq = false;
+    if (val.contains("fseqCompression") && val["fseqCompression"].is_array()) {
+        for (const auto& c : val["fseqCompression"]) {
+            if (c.is_string() && c.get<std::string>() == "zstd") {
+                inst->canUploadZstdFseq = true;
+            }
+        }
+    }
     if (inst->version != "") {
         inst->majorVersion = (int)strtol(inst->version.c_str(), nullptr, 10);
         if (inst->version[2] == 'x') {
@@ -5639,6 +5654,7 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
                     activePlayerCount++;
                 };
                 fpp->canZipUpload = res->canZipUpload;
+                fpp->canUploadZstdFseq = res->canUploadZstdFseq;
                 instances.push_back(fpp);
             } else if (!skipit) {
                 fpp->ipAddress = res->ip;
@@ -5673,6 +5689,7 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
                     fpp->capeInfo = res->extraData["cape"];
                 }
                 fpp->canZipUpload = res->canZipUpload;
+                fpp->canUploadZstdFseq = res->canUploadZstdFseq;
             }
         } else {
             spdlog::info("FPP Discovery - {} is not a supported FPP Instance", res->ip.c_str());

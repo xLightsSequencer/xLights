@@ -731,7 +731,8 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
             fseqWidget = Choice1;
             fseqBorder = 0;
         } else if (inst->fppType == FPP_TYPE::ESPIXELSTICK ) {
-            fseqWidget = new wxStaticText(FPPInstanceList, wxID_ANY, "V2 Sparse/Uncompressed", wxDefaultPosition, wxDefaultSize, 0, "ID_STATIC_TEXT_FS_" + rowStr);
+            // a controller that converts compressed files by itself gets the smaller file
+            fseqWidget = new wxStaticText(FPPInstanceList, wxID_ANY, inst->canUploadZstdFseq ? "V2 Sparse/zstd" : "V2 Sparse/Uncompressed", wxDefaultPosition, wxDefaultSize, 0, "ID_STATIC_TEXT_FS_" + rowStr);
         } else if (inst->fppType == FPP_TYPE::GENIUS) {
             wxChoice* Choice1 = new wxChoice(FPPInstanceList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, FSEQ_COL + rowStr);
             wxFont font = Choice1->GetFont();
@@ -1780,6 +1781,9 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                         } else {
                             fseqversion = 2;
                             sparse = true;
+                            if (inst->fppType == FPP_TYPE::ESPIXELSTICK && inst->canUploadZstdFseq) {
+                                cType = FSEQFile::CompressionType::zstd;
+                            }
                         }
                         if (inst->PrepareUploadSequence(seq, fseq, m2, fseqversion, cType, sparse)) {
                             sendFailed[row] = true;
