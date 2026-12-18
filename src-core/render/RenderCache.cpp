@@ -108,6 +108,11 @@ RenderCache::RenderCache()
 RenderCache::~RenderCache()
 {
     Close();
+    // Close() keeps these: a render in GetItem may still be using one.
+    for (auto& a : _cache) {
+        delete a.second;
+    }
+    _cache.clear();
 
     EnforceMaximumSize();
 }
@@ -343,22 +348,25 @@ RenderCacheItem* RenderCache::GetItem(Effect* effect, const SettingsMap& setting
         std::unique_lock<std::mutex> lock(_loadMutex);
     }
 
+    if (_testHook) _testHook(TestPoint::BeforeCacheLock);
     PerEffectCache *cache = GetPerEffectCache(effect->GetEffectName());
     std::shared_lock<std::shared_mutex> lock(cache->lock);
     auto &l = cache->cache;
     for (auto it = l.begin(); it != l.end(); ++it) {
         if ((*it)->IsMatch(effect, buffer)) {
-            RenderCacheItem *item = *it;
             //release the readlock
             lock.unlock();
-            
+            if (_testHook) _testHook(TestPoint::MatchUnlocked);
+
             //grab the write lock
             std::unique_lock<std::shared_mutex> ulock(cache->lock);
-            // Neither lock was held for a moment, and a purge then deletes the item.
-            auto again = std::find(l.begin(), l.end(), item);
+            // Neither lock was held for a moment: a purge may have deleted the
+            // match, and a new item may sit at its address. Match again.
+            auto again = std::find_if(l.begin(), l.end(), [&](RenderCacheItem* i) { return i->IsMatch(effect, buffer); });
             if (again == l.end()) {
                 break;
             }
+            RenderCacheItem* item = *again;
             l.erase(again);
             spdlog::get("render")->info("RenderCache GetItem found an existing render cache item for effect {} on model {} on layer {} at start time {}ms.",
                 effect->GetEffectName(),
@@ -400,13 +408,8 @@ void RenderCache::Close()
 
     Purge(nullptr, false);
     _cacheFolder = "";
-
-    std::unique_lock<std::recursive_mutex> lock(_cacheLock);
-    for (auto &a : _cache) {
-        delete a.second;
-        a.second = nullptr;
-    }
-    _cache.clear();
+    // The now-empty per-effect caches stay until the destructor: GetItem uses
+    // one after GetPerEffectCache has released _cacheLock.
     spdlog::get("render")->debug("    Closed.");
 }
 
@@ -456,6 +459,13 @@ static void purgeCache(Element *em, bool del) {
 
 static bool findMatch(Element *em, RenderCacheItem* item) {
     return doOnEffects(em, [item] (Effect* e) {
+        // IsMatch reads the effect's settings. A render holds this lock while it
+        // waits for the cache's, which our caller holds, so don't wait for it:
+        // keep the item when the effect is busy.
+        auto settingsLock = e->TryLockSettings();
+        if (!settingsLock.owns_lock()) {
+            return true;
+        }
         return item->IsMatch(e, nullptr);
     });
 }
@@ -537,6 +547,7 @@ void RenderCache::Purge(SequenceElements* sequenceElements, bool dodelete)
                 items.swap(l->cache);
                 ulock.unlock();
                 for (auto* item : items) {
+                    if (_testHook) _testHook(TestPoint::PurgeDeleting);
                     item->Delete();
                 }
             } else {
