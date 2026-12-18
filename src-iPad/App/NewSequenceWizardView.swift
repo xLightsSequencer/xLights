@@ -392,15 +392,18 @@ struct NewSequenceWizardView: View {
         isCreating = true
         Task { @MainActor in
             defer { isCreating = false }
-            let ok = await viewModel.newSequence(
+            let outcome = await viewModel.newSequence(
                 type: type.bridgeString,
                 mediaPath: mediaPath,
                 durationMS: durationMS,
                 frameMS: frameMS,
                 savePath: path)
-            if ok {
+            switch outcome {
+            case .created:
                 dismiss()
-            } else {
+            case .busy:
+                errorMessage = "Another sequence or the show folder is still loading. Try again when it finishes."
+            case .failed:
                 errorMessage = "The sequence couldn't be created at the selected location. Check file permissions and try again."
             }
             saveDoc = nil

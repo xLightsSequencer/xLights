@@ -47,7 +47,9 @@ class SequencerViewModel {
     /// off the main queue. UI shells can show a progress overlay
     /// on this; extraction of a multi-MB package with embedded
     /// media takes long enough (seconds) to warrant a spinner.
-    var isExtractingPackage = false
+    var isExtractingPackage = false {
+        didSet { if oldValue && !isExtractingPackage { runPendingLoadIfIdle() } }
+    }
     /// For iOS packages opened from iCloud Drive / external Files
     /// providers: the original URL the user tapped. We copy the
     /// package into the app sandbox before extract (path-based ops
@@ -143,8 +145,11 @@ class SequencerViewModel {
     private(set) var loadInFlight = false
     /// Until the launch restore has started, a configured folder counts as loading.
     private var didTryRestore = false
+    /// A load stopped to ask the user to re-grant access to its folders; it
+    /// resumes once the re-prompt queue drains.
+    private var awaitingShowFolderAccess = false
     var isLoadingFirstShowFolder: Bool {
-        loadInFlight || (!didTryRestore && FolderConfig.showFolder != nil)
+        loadInFlight || awaitingShowFolderAccess || (!didTryRestore && FolderConfig.showFolder != nil)
     }
 
     /// Non-nil while a show folder is loaded *temporarily* — i.e. via
@@ -165,7 +170,14 @@ class SequencerViewModel {
     /// task in flight. Blocks re-entrant opens (e.g. a stray double-tap or
     /// a URL-handler racing the row tap) until the current open finishes
     /// and `applyOpenResult` has applied state on the main actor.
-    @ObservationIgnored private(set) var openInFlight = false
+    private(set) var openInFlight = false {
+        didSet { if oldValue && !openInFlight { runPendingLoadIfIdle() } }
+    }
+
+    /// A load, open, create, close or package extract is using the document.
+    var isBusyLoading: Bool {
+        loadInFlight || openInFlight || isExtractingPackage || loadingMessage != nil
+    }
 
     /// What `LoadingOverlay` shows over the main screen. Loads and opens run
     /// off the main actor, so without it nothing changes after a tap.
@@ -177,7 +189,7 @@ class SequencerViewModel {
         if isExtractingPackage { return "Opening package…" }
         if isClosingSequence { return "Closing sequence…" }
         // The first load has its own message, in ShowFolderSetupView.
-        if loadInFlight && isShowFolderLoaded { return "Loading show folder…" }
+        if (loadInFlight || awaitingShowFolderAccess) && isShowFolderLoaded { return "Loading show folder…" }
         return nil
     }
     /// The sequence being checked or downloaded before it is opened.
@@ -1280,8 +1292,10 @@ class SequencerViewModel {
     /// load runs, then we hop back to apply state. The method returns
     /// immediately; observers should watch `isShowFolderLoaded`.
     func loadShowFolder(path: String, mediaFolders: [String]) {
-        if loadInFlight {
-            print("loadShowFolder: deferring concurrent request for \(path) until current load completes")
+        // An open, close or package extract also rebuilds what a load does
+        // (the context's models, the open sequence), so wait for those too.
+        if loadInFlight || openInFlight || isExtractingPackage {
+            print("loadShowFolder: deferring request for \(path) until the current load or open completes")
             pendingLoadRequest = (path, mediaFolders)
             return
         }
@@ -1419,10 +1433,16 @@ class SequencerViewModel {
         if isSequenceLoaded {
             startDirtyPolling()
         }
-        if let pending = pendingLoadRequest {
-            pendingLoadRequest = nil
-            loadShowFolder(path: pending.path, mediaFolders: pending.mediaFolders)
-        }
+        runPendingLoadIfIdle()
+    }
+
+    /// Fire the coalesced `pendingLoadRequest` once no load, open or package
+    /// extract holds the document.
+    private func runPendingLoadIfIdle() {
+        guard !loadInFlight, !openInFlight, !isExtractingPackage,
+              let pending = pendingLoadRequest else { return }
+        pendingLoadRequest = nil
+        loadShowFolder(path: pending.path, mediaFolders: pending.mediaFolders)
     }
 
     /// MainActor-side handler for the stale-bookmark branch: surfaces the
@@ -1437,6 +1457,7 @@ class SequencerViewModel {
         for entry in stale {
             enqueueAccessReprompt(label: entry.label, originalPath: entry.path, pickPath: entry.path)
         }
+        awaitingShowFolderAccess = true
         afterAccessQueueEmpty = { [weak self] in
             guard let self else { return }
             // After the re-grant pass: if the show folder is still not
@@ -1493,6 +1514,9 @@ class SequencerViewModel {
             accessRepromptQueue.removeFirst()
             accessReprompt = next
         } else {
+            // Cleared here rather than in the load's callback, which a
+            // sequence-file re-prompt can replace.
+            awaitingShowFolderAccess = false
             let cb = afterAccessQueueEmpty
             afterAccessQueueEmpty = nil
             cb?()
@@ -1530,6 +1554,13 @@ class SequencerViewModel {
 
     // MARK: - Sequence
 
+    enum NewSequenceOutcome {
+        case created
+        /// Another load, open or close holds the document; nothing was written.
+        case busy
+        case failed
+    }
+
     /// Create a fresh sequence on disk and load it as the active
     /// document (E-2). Matches the desktop New wizard's output —
     /// `type` is one of "Media" / "Animation" / "Effect";
@@ -1539,10 +1570,10 @@ class SequencerViewModel {
                       mediaPath: String,
                       durationMS: Int,
                       frameMS: Int,
-                      savePath: String) async -> Bool {
-        if openInFlight {
-            print("newSequence: ignoring concurrent create of \(savePath)")
-            return false
+                      savePath: String) async -> NewSequenceOutcome {
+        if isBusyLoading {
+            print("newSequence: ignoring create of \(savePath) while the document is busy")
+            return .busy
         }
         openInFlight = true
         defer { openInFlight = false }
@@ -1579,7 +1610,7 @@ class SequencerViewModel {
             scheduleBrokenMediaScan()
             RecentSequences.record(path: savePath, forShowFolder: showFolderPath)
         }
-        return ok
+        return ok ? .created : .failed
     }
 
     /// `checkPresence: false` for reopening the sequence that was just
@@ -1848,7 +1879,16 @@ class SequencerViewModel {
     /// access is denied without special entitlements. Pass nil when
     /// the package already lives inside the sandbox.
     func openPackagedSequence(sandboxPath: String, originalURL: URL?) {
-        guard !isExtractingPackage else { return }
+        guard !isExtractingPackage, !openInFlight else {
+            print("openPackagedSequence: ignoring \(sandboxPath) while the document is busy")
+            // An incoming copy made for this open is ours to remove; a
+            // package already in the sandbox (originalURL nil) is not.
+            if originalURL != nil {
+                try? FileManager.default.removeItem(
+                    at: URL(fileURLWithPath: sandboxPath).deletingLastPathComponent())
+            }
+            return
+        }
         isExtractingPackage = true
 
         // Remember the book-ending info so `saveSequence` can copy
