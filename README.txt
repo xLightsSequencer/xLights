@@ -12,9 +12,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
-    -enh (jkriegshauser)         FPP Connect: an ESPixelStick whose firmware converts compressed FSEQ
-                                 files is sent V2 Sparse/zstd as it is, in place of an uncompressed
-                                 file or a zip
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick that converts compressed FSEQ files is
+                                 sent V2 Sparse/zstd, unzipped
+    -bug (dkulp)                 ESPixelStick upload: no zip for a controller that reports "zip": false,
+                                 and the file is sent unzipped if the zip can't be made
 
 2026.23  December 17, 2026
 

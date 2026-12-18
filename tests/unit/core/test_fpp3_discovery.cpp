@@ -213,6 +213,35 @@ TEST_CASE("FPP discovery reads the FSEQ compressions a controller converts itsel
     CHECK(r->canUploadZstdFseq == expected);
 }
 
+TEST_CASE("FPP discovery reads whether a controller can unzip", "[fpp3][discovery]") {
+    VendorCapsFixture caps(kFppCaps);
+    InitLoggers();
+    FppServer srv;
+    srv.Get("/api/channel/output/co-pixelStrings", R"({"channelOutputs":[]})");
+    OutputManager om;
+    Discovery d(&om);
+    bool expected = false;
+    SECTION("true") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","zip":true})");
+        expected = true;
+    }
+    SECTION("false") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","zip":false})");
+    }
+    SECTION("0") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9","zip":0})");
+    }
+    SECTION("no key") {
+        srv.Get("/api/system/info", R"({"Platform":"Raspberry Pi","Version":"9.0","HostName":"x","uuid":"U-9"})");
+    }
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    auto* r = d.FindByIp(srv.Address());
+    REQUIRE(r != nullptr);
+    CHECK(r->canZipUpload == expected);
+}
+
 TEST_CASE("FPP discovery of an address that is not an FPP", "[fpp3][discovery]") {
     InitLoggers();
     FppServer srv;

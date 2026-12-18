@@ -135,7 +135,7 @@ FPP::FPP(const FPP &c)
     : BaseController(c), hostName(c.hostName), description(c.description), ipAddress(c.ipAddress), fullVersion(c.fullVersion), platform(c.platform),
     model(c.model), majorVersion(c.majorVersion), minorVersion(c.minorVersion), patchVersion(c.patchVersion),
     ranges(c.ranges), mode(c.mode), pixelControllerType(c.pixelControllerType), username(c.username), password(c.password),
-    fppType(c.fppType), _ui(nullptr), capeInfo(c.capeInfo), outputFile(nullptr) {
+    fppType(c.fppType), canZipUpload(c.canZipUpload), canUploadZstdFseq(c.canUploadZstdFseq), _ui(nullptr), capeInfo(c.capeInfo), outputFile(nullptr) {
 
 }
 
@@ -828,6 +828,17 @@ bool FPP::updateProgress(int val, bool doYield) {
 }
 
 
+// Byte 20 of an FSEQ V2 header holds the compression type in its low four bits.
+static bool IsZstdFseqFile(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    uint8_t header[21] = {};
+    if (!in.read(reinterpret_cast<char*>(header), sizeof(header))) {
+        return false;
+    }
+    return header[0] == 'P' && header[1] == 'S' && header[2] == 'E' && header[3] == 'Q' && header[7] == 2
+        && (header[20] & 0x0F) == FSEQFile::CompressionType::zstd;
+}
+
 bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bool forceStore) {
     std::string filename = utfFilename;
 
@@ -845,21 +856,22 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
     bool usingMove = true;
     std::string rawFileForRetry;
     if (fppType == FPP_TYPE::ESPIXELSTICK) {
-        // A controller that converts compressed FSEQ files is sent the compressed file as it is: zipping it
+        // A controller that converts compressed FSEQ files is sent a zstd file as it is: zipping it
         // again gains nothing and costs the controller an unzip and a second restart.
-        if (this->canZipUpload && !this->canUploadZstdFseq) {
+        bool zipped = false;
+        if (this->canZipUpload && !(this->canUploadZstdFseq && IsZstdFseqFile(fullFileName))) {
             // Stash the uncompressed source aside so that, if this attempt fails, the completion
             // callback below can rebuild the zip as STORE (no compression) from the same bytes.
             std::string rawPath = fullFileName + ".raw";
             std::error_code renameEc;
             std::filesystem::rename(fullFileName, rawPath, renameEc);
             if (!renameEc) {
-                rawFileForRetry = rawPath;
                 std::string zipPath = fullFileName + ".zip";
                 std::string entryName = std::filesystem::path(fullFileName).filename().string();
                 int method = forceStore ? 0 : Z_DEFLATED;
                 zipFile zf = zipOpen(zipPath.c_str(), APPEND_STATUS_CREATE);
                 if (zf) {
+                    bool ok = false;
                     zip_fileinfo zi = {};
                     // zip64=0 forced explicitly: the ESPixelStick's on-device unzip (a vendored, pre-Zip64-era
                     // unzip.c) reads sizes as plain 32-bit fields and doesn't understand the Zip64 extra field,
@@ -869,27 +881,45 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
                                                 method, Z_DEFAULT_COMPRESSION,
                                                 0, -MAX_WBITS, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY,
                                                 nullptr, 0, 0, 0, 0) == ZIP_OK) {
+                        ok = true;
                         std::ifstream ifs(rawPath, std::ios::binary);
                         char buf[32768];
-                        while (ifs) {
+                        while (ok && ifs) {
                             ifs.read(buf, sizeof(buf));
-                            if (ifs.gcount() > 0) {
-                                zipWriteInFileInZip(zf, buf, static_cast<unsigned>(ifs.gcount()));
+                            if (ifs.gcount() > 0 && zipWriteInFileInZip(zf, buf, static_cast<unsigned>(ifs.gcount())) != ZIP_OK) {
+                                ok = false;
                             }
                         }
-                        zipCloseFileInZip(zf);
+                        if (zipCloseFileInZip(zf) != ZIP_OK) {
+                            ok = false;
+                        }
                     }
-                    zipClose(zf, nullptr);
+                    if (zipClose(zf, nullptr) != ZIP_OK) {
+                        ok = false;
+                    }
+                    if (ok) {
+                        std::error_code ec;
+                        std::filesystem::rename(zipPath, fullFileName, ec);
+                        zipped = !ec;
+                    }
+                }
+                if (zipped) {
+                    rawFileForRetry = rawPath;
+                } else {
+                    // no zip, so send the file itself
+                    spdlog::warn("Could not zip {} for the ESPixelStick upload; sending it unzipped.", utfFilename);
                     std::error_code ec;
-                    std::filesystem::rename(zipPath, fullFileName, ec);
+                    std::filesystem::remove(zipPath, ec);
+                    std::filesystem::rename(rawPath, fullFileName, ec);
                 }
             }
+        }
+        if (zipped) {
             std::filesystem::path toPath(filename);
             toPath.replace_extension(".xlz");
             fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(toPath.string());
-        }
-        else {
-			fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(filename);
+        } else {
+            fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(filename);
         }
         usingMove = false;
     } else {
@@ -5064,7 +5094,10 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
     if (inst->typeId == 0 && val.contains("typeId") && val["typeId"].is_number_integer()) {
         inst->typeId = val["typeId"].get<int>();
     }
-    inst->canZipUpload = val.contains("zip");
+    // "zip": false (or 0) says the controller can't unzip
+    inst->canZipUpload = val.contains("zip") && !val["zip"].is_null()
+        && !(val["zip"].is_boolean() && !val["zip"].get<bool>())
+        && !(val["zip"].is_number() && val["zip"].get<double>() == 0);
     // An ESPixelStick with the FSEQ converter lists the compressions it converts on its SD card.
     inst->canUploadZstdFseq = false;
     if (val.contains("fseqCompression") && val["fseqCompression"].is_array()) {
