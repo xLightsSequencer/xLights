@@ -486,7 +486,20 @@ void Discovery::Close(bool wait) {
 Discovery::CurlData::~CurlData() {
 }
 
-void Discovery::AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback) {
+void Discovery::RetryCurl(const std::string &host, const std::string &url, int delayMs, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback) {
+    auto it = https.find(host);
+    if (it != https.end() && it->second != nullptr) {
+        it->second->urls.erase("http://" + host + url);
+    }
+    // the delay, a connection and the answer
+    uint64_t const until = GetCurrentTimeMillis() + delayMs + 4000;
+    if (until > discoveryFinishTime) {
+        discoveryFinishTime = until;
+    }
+    AddCurl(host, url, std::move(callback), delayMs);
+}
+
+void Discovery::AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback, int delayMs) {
     auto logger = spdlog::get("curl");
     std::string furl = "http://" + host + url;
     Discovery::CurlData *data = https[host];
@@ -516,6 +529,9 @@ void Discovery::AddCurl(const std::string &host, const std::string &url, std::fu
         long rc = 0;
         curl_easy_getinfo(c, CURLINFO_PRIVATE, &cpd);
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &rc);
+        if (rc != 0) {
+            aliveHosts.insert(host);
+        }
 
         logger->info("    Discovery CURL Callback - URL: {}  Host: {}  RC: {}    Size: {}", furl.c_str(), hostDesc.c_str(), rc, cpd ? cpd->resp.size() : -1);
         if (rc == 401) {
@@ -531,7 +547,7 @@ void Discovery::AddCurl(const std::string &host, const std::string &url, std::fu
             std::string resp(reinterpret_cast<char*>(cpd->resp.data()), cpd->resp.size());
             callback(rc, resp, cpd->errorResp);
         }
-    });
+    }, true, delayMs);
 }
 
 bool Discovery::HandleAuth(const std::string &host, CURL* curl, int origAuthStatus) {

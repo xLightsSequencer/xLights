@@ -409,6 +409,75 @@ TEST_CASE("ESPixelStick upload goes ahead when the clock request never gets an a
     CHECK(f->faileduploads.empty());
 }
 
+TEST_CASE("ESPixelStick upload is sent again when it gets no answer", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    srv.Drop("POST", "/fpp?path=uploadFile&filename=a.fseq");
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.fseq");
+    REQUIRE(up.size() == 2);
+    CHECK(up[1].body == "DATA");
+    CHECK(f->faileduploads.empty());
+    CHECK(f->messages.empty());
+}
+
+TEST_CASE("ESPixelStick upload that never gets an answer is reported after the retries", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    srv.Drop("POST", "/fpp?path=uploadFile&filename=a.fseq", 20);
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 3);
+    REQUIRE(f->faileduploads.size() == 1);
+    CHECK_THAT(f->messages.back(), ContainsSubstring("ERROR Uploading file"));
+}
+
+TEST_CASE("ESPixelStick zip upload that gets no answer is sent again as the same zip", "[fpp3]") {
+    TempDir dir;
+    std::string payload(4000, 'z');
+    dir.Write("a.fseq", payload);
+    FppServer srv;
+    srv.Drop("POST", "/fpp?path=uploadFile&filename=a.xlz");
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = true;
+    f->retryDelaysMs = { 10, 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.xlz");
+    REQUIRE(up.size() == 2);
+    CHECK(up[1].body.rfind("PK", 0) == 0);
+    CHECK(up[1].body.size() < 1000); // still deflated, not the stored form
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 0);
+    CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("An HTTP error answer to an ESPixelStick upload is not sent again", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    srv.Post("/fpp?path=uploadFile&filename=a.fseq", 500);
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->retryDelaysMs = { 10, 10, 10 };
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 1);
+    REQUIRE(f->faileduploads.size() == 1);
+}
+
 TEST_CASE("Only an ESPixelStick is sent the clock", "[fpp3]") {
     TempDir dir;
     dir.Write("a.fseq", "x");

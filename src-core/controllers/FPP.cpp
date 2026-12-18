@@ -873,7 +873,7 @@ void FPP::SendClockToESPixelStick() {
     }
 }
 
-bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bool forceStore) {
+bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bool forceStore, int transportRetry) {
     std::string filename = utfFilename;
 
     updateProgress(0, true);
@@ -1010,7 +1010,10 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
     data->lastDone = lastDone;
 
     
-    CurlManager::INSTANCE.addCURL(fullUrl, curl, [this, chunk, deleteFile, fullFileName, usingMove, filename, utfFilename, data, forceStore, rawFileForRetry] (CURL *curl) {
+    // a retry waits first, so a busy controller has a moment
+    int const delayMs = transportRetry > 0 && !retryDelaysMs.empty()
+        ? retryDelaysMs[std::min((size_t)transportRetry, retryDelaysMs.size()) - 1] : 0;
+    CurlManager::INSTANCE.addCURL(fullUrl, curl, [this, chunk, deleteFile, fullFileName, usingMove, filename, utfFilename, data, forceStore, rawFileForRetry, transportRetry] (CURL *curl) {
         long response_code = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response_code);
 
@@ -1024,6 +1027,23 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
                 }
             }
             spdlog::debug(utfFilename + " upload complete to " + this->hostName + " (" + this->ipAddress + "). Bytes sent:" + std::to_string(data->totalWritten) + ".");
+        } else if (response_code == 0 && fppType == FPP_TYPE::ESPIXELSTICK && transportRetry < (int)retryDelaysMs.size()
+                   && !data->cancelled && !(_progress.IsCancelled && _progress.IsCancelled())) {
+            // No answer at all: the connection was refused or dropped, as a busy ESPixelStick
+            // does. The same file is sent again after a pause, built the same way; what the
+            // first attempt left on the card is written over.
+            spdlog::warn("ESPixelStick upload of {} to {} got no answer ({}); trying again in {}ms.", utfFilename, ipAddress,
+                         data->curlError, retryDelaysMs[transportRetry]);
+            data->realFile.close();
+            std::error_code ec;
+            if (!rawFileForRetry.empty()) {
+                // back to the unzipped file, which uploadFile zips again
+                std::filesystem::rename(rawFileForRetry, fullFileName, ec);
+            }
+            if (!ec) {
+                retrying = true;
+                uploadFile(utfFilename, fullFileName, forceStore, transportRetry + 1);
+            }
         } else if (!forceStore && !rawFileForRetry.empty()) {
             // The deflated zip may have been produced by a minizip build whose output this
             // device's minimal on-device unzip can't parse; retry once with an uncompressed
@@ -1034,7 +1054,7 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
             std::filesystem::rename(rawFileForRetry, fullFileName, ec);
             if (!ec) {
                 retrying = true;
-                uploadFile(utfFilename, fullFileName, true);
+                uploadFile(utfFilename, fullFileName, true, transportRetry);
             }
         }
         if (!retrying && response_code != 200) {
@@ -1060,7 +1080,7 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
             }
             updateProgress(1000, false);
         }
-    }, true);
+    }, true, delayMs);
 
     return false;
 }
@@ -5178,6 +5198,12 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
         baseIp = inst->proxy;
         baseUrl = "/proxy/" + inst->ip;
     }
+    if (inst->typeId == 0xC2 || inst->typeId == 0xC3) {
+        // An ESPixelStick has none of the FPP routes asked for below and answers 404 to each.
+        // Six more requests at once are a load for it: it refuses connections while it is
+        // busy, and the refused one can be a request that matters.
+        return;
+    }
     discovery.AddCurl(baseIp, baseUrl + "/api/channel/output/" + file,
                         [&discovery, host] (int rc, const std::string &buffer, const std::string &err) {
         if (rc == 200) {
@@ -5245,15 +5271,30 @@ static void AddDetectControllerTypeFallback(Discovery &discovery, const std::str
         return true;
     });
 }
-static void AddSystemInfoCurl(Discovery &discovery, const std::string &address, bool add404Fallback) {
-    discovery.AddCurl(address, "/api/system/info", [&discovery, address, add404Fallback](int rc, const std::string &buffer, const std::string &err) {
+// What a controller can do comes from this request. A small controller such as an ESPixelStick
+// sometimes refuses a connection while it is busy with the other discovery requests, and was
+// then listed with nothing known about it. A host that has answered something else is asked
+// again; one that has not answered anything is left alone, so an address with nothing on it
+// doesn't hold discovery up.
+static const int SYSTEM_INFO_RETRY_DELAYS_MS[] = { 300, 1000 };
+static void AddSystemInfoCurl(Discovery &discovery, const std::string &address, bool add404Fallback, int attempt = 0) {
+    auto handler = [&discovery, address, add404Fallback, attempt](int rc, const std::string &buffer, const std::string &err) {
         if (rc == 200) {
             ProcessFPPSysinfo(discovery, address, "", buffer);
         } else if (rc == 404 && add404Fallback) {
             AddDetectControllerTypeFallback(discovery, address);
+        } else if (rc == 0 && attempt < (int)std::size(SYSTEM_INFO_RETRY_DELAYS_MS) && discovery.IsHostAlive(address)) {
+            spdlog::warn("Discovery - no answer from {} for /api/system/info ({}); asking again in {}ms", address, err,
+                         SYSTEM_INFO_RETRY_DELAYS_MS[attempt]);
+            AddSystemInfoCurl(discovery, address, add404Fallback, attempt + 1);
         }
         return true;
-    });
+    };
+    if (attempt == 0) {
+        discovery.AddCurl(address, "/api/system/info", std::move(handler));
+    } else {
+        discovery.RetryCurl(address, "/api/system/info", SYSTEM_INFO_RETRY_DELAYS_MS[attempt - 1], std::move(handler));
+    }
 }
 static void AddMultiSyncSystemsCurl(Discovery &discovery, const std::string &address, bool add404Fallback) {
     discovery.AddCurl(address, "/api/fppd/multiSyncSystems", [&discovery, address, add404Fallback] (int rc, const std::string &buffer, const std::string &err) {
@@ -5297,6 +5338,7 @@ static void ProcessFPPPingPacket(Discovery &discovery, uint8_t *buffer,int len) 
             //
             //spdlog::info("FPP Discovery - Received Ping response from {}", ip);
             AddTraceMessage("Received UDP result " + ipStr);
+            discovery.MarkHostAlive(ipStr);
 
             //we found a system!!!
             std::string hostname = (char *)&buffer[19];

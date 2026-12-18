@@ -142,8 +142,15 @@ public:
     virtual ~Discovery();
     void Close(bool wait);
 
-    // parallel HTTP requests
-    void AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback);
+    // parallel HTTP requests; delayMs holds the request back that long before it starts
+    void AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback, int delayMs = 0);
+    // Sends a request that got no answer once more, delayMs from now, and keeps discovery
+    // going long enough for its answer.
+    void RetryCurl(const std::string &host, const std::string &url, int delayMs, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback);
+    // A host that has answered something during this discovery, an HTTP request or a ping, is
+    // there: a request to it that got no answer is worth sending again.
+    void MarkHostAlive(const std::string &host) { aliveHosts.insert(host); }
+    bool IsHostAlive(const std::string &host) const { return aliveHosts.count(host) != 0; }
 
     // various protocols that use broadcast or multicast requests
     void AddBroadcast(int port, std::function<void(uint8_t *buffer, int len, const std::string &fromIP)>&& callback);
@@ -212,6 +219,7 @@ private:
     DiscoveryDelegate *_delegate;
 
     std::map<std::string, CurlData*> https;
+    std::set<std::string> aliveHosts;
     std::list<DatagramData *> datagrams;
     std::list<BonjourData *> bonjours;
     std::vector<DiscoveredData*> results;

@@ -294,9 +294,11 @@ private:
     bool uploadOrCopyFile(const std::string &filename,
                           const std::string &file,
                           const std::string &dir);
+    // transportRetry counts the attempts of an ESPixelStick upload that got no answer
     bool uploadFile(const std::string &filename,
                     const std::string &file,
-                    bool forceStore = false);
+                    bool forceStore = false,
+                    int transportRetry = 0);
     void SendClockToESPixelStick();
     bool uploadFileV7(const std::string &filename,
                       const std::string &file,

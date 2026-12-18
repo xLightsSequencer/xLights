@@ -51,6 +51,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  sent V2 Sparse/zstd, unzipped
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
+    -bug (jkriegshauser)         FPP Connect: an ESPixelStick that was busy when the dialog opened is no
+                                 longer listed with nothing known about it (no description, FSEQ sent
+                                 uncompressed), and an upload to one that gets no answer is sent again
     -bug (dkulp)                 ESPixelStick upload: no zip for a controller that reports "zip": false,
                                  and the file is sent unzipped if the zip can't be made
     -enh (heffneil,scott)        Tools > Test: node numbers and string starts (S1, S2...) on the model
