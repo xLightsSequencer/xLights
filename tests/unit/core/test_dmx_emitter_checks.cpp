@@ -186,8 +186,10 @@ TEST_CASE("Cold spark: firing before warm-up or while disarmed is reported", "[d
     issues = c.Check(s);
     INFO(All(issues));
     CHECK(issues.size() == 1);
-    // No arm channel: nothing to hold it to.
+    // No arm channel: nothing to hold it to. (The channels shift down, so
+    // head 2's output now reads the 6 minute arm level; skip the fire limit.)
     s->SetHasArm(false);
+    s->SetMaxFireS(0.0f);
     CHECK(c.Check(s).empty());
 }
 

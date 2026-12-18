@@ -14,6 +14,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Posted (main queue) when the layout lock turns on or off or changes its reason.
 extern NSString* const XLLayoutLockChangedNotification;
+// Posted (main queue) when a command changed the sequence duration or the
+// alternate audio tracks (an edit, its undo/redo, or a collaborator's).
+extern NSString* const XLSequenceSettingsChangedNotification;
 
 // FPP Connect upload progress callback. Single protocol used by both
 // the per-FPP config / finalize phases (where there's only one
@@ -1400,6 +1403,17 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // unresolvable model.
 - (NSArray<NSString*>*)statesForRow:(int)rowIndex atIndex:(int)effectIndex;
 
+// Gobo slot names of wheel `wheel` (0 or 1) across the moving heads in the
+// row's model or group (MovingHeadEffect::GoboSlotNames), for the Moving
+// Head Beam tab's gobo choice.
+- (NSArray<NSString*>*)goboSlotNamesForRow:(int)rowIndex wheel:(int)wheel
+    NS_SWIFT_NAME(goboSlotNames(forRow:wheel:));
+
+// Prism slot names across the moving heads in the row's model or group
+// (MovingHeadEffect::PrismSlotNames), for the Beam tab's prism choice.
+- (NSArray<NSString*>*)prismSlotNamesForRow:(int)rowIndex
+    NS_SWIFT_NAME(prismSlotNames(forRow:));
+
 // Render styles the row's own model (or submodel / group) offers, from
 // Model::GetBufferStyles — the same list desktop's BufferPanel shows
 // (BufferPanel::UpdateBufferStyles). Empty on unresolvable model.
@@ -1654,8 +1668,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (nullable NSString*)saveLayoutAutosaveAsCopy;
 // Keep it but stop offering it.
 - (void)declineLayoutAutosave;
-// Remove this device's layout autosave.
-- (void)discardLayoutAutosave;
+// After Restore Backup replaced these files (full paths): stop offering
+// the autosaves made from what they held before.
+- (void)retireAutosavesOfRestoredFiles:(NSArray<NSString*>*)paths NS_SWIFT_NAME(retireAutosaves(ofRestoredFiles:));
 
 // Phase J-2 (touch UX) — read / write the `axis_tool` member on
 // the named model's screen location. Drives which descriptor
@@ -1906,6 +1921,13 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // ImportSubModelXML). Returns an empty array on parse failure.
 - (NSArray<NSDictionary*>*)submodelDetailsFromXmodelFile:(NSString*)path
     NS_SWIFT_NAME(submodelDetails(fromXmodelFile:));
+
+// The submodels the model's type offers for its own parts (a light bar's
+// White / Amber / UV / Strobe cells; Model::GetDefaultSubModels). Same
+// dictionary shape; empty when the type offers none. Desktop: Import >
+// Add Default SubModels.
+- (NSArray<NSDictionary*>*)defaultSubmodelDetailsForModel:(NSString*)modelName
+    NS_SWIFT_NAME(defaultSubmodelDetails(forModel:));
 
 // From another model already in this show — copies its submodel
 // defs. Returns an empty array if the source has none / missing.
@@ -2402,6 +2424,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // the stack was empty or the model has since been removed.
 - (BOOL)undoLastLayoutChange;
 
+// Why the last undoLastLayoutChange did not apply, or nil.
+- (nullable NSString*)layoutUndoMessage;
+
 // YES iff there's at least one layout-undo snapshot pending.
 - (BOOL)canUndoLayoutChange;
 
@@ -2429,6 +2454,11 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
               toStartMS:(int)newStartMS
                 toEndMS:(int)newEndMS;
 - (NSArray<NSString*>*)availableEffectNames;
+
+// An effect's id, which survives edits that move it to another index (0: none).
+- (uint64_t)effectUidForRow:(int)rowIndex atIndex:(int)effectIndex NS_SWIFT_NAME(effectUid(forRow:at:));
+// Where the effect with that id is now, as @[row, index], or nil when it is gone.
+- (nullable NSArray<NSNumber*>*)locationOfEffectUid:(uint64_t)uid NS_SWIFT_NAME(location(ofEffectUid:));
 
 // Effect settings for selected effect
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex;
@@ -3343,6 +3373,14 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
                              atIndex:(int)effectIndex
     NS_SWIFT_NAME(syncMovingHeadShutter(forRow:atIndex:));
 
+/// Re-fan the Beam tab (`E_CHECKBOX_MH<feature>Enable`, `E_SLIDER_MH<feature>`,
+/// `E_VALUECURVE_MH<feature>` for Zoom / Iris / Focus / Frost / Strobe) into
+/// every active fixture's command string, matching desktop's Beam tab.
+/// Returns YES on change.
+- (BOOL)syncMovingHeadBeamForRow:(int)rowIndex
+                          atIndex:(int)effectIndex
+    NS_SWIFT_NAME(syncMovingHeadBeam(forRow:atIndex:));
+
 /// Snap every active head's end position to where the next Moving Head
 /// effect on this layer starts, forcing the Dimmer to 0 so the head
 /// travels dark — desktop's Link tab (`MovingHeadPanel::SyncLinkToNext`).
@@ -4015,6 +4053,9 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 //                         Empty when the FPP has no cape worth
 //                         configuring — the iPad sheet hides the Pixel
 //                         Hat/Cape toggle in that case.
+//   @"inShow"           — NSNumber (BOOL) true when the instance is one of
+//                         the show's controllers, an FPP proxy, or a forced
+//                         address (FPP::IsShowHost)
 - (NSArray<NSDictionary*>*)discoverFPPInstances;
 // CTL-5 — discovery seeded with user-entered forced IPs/hostnames (broadcast
 // discovery still runs alongside). Empty array == plain broadcast discovery.
@@ -4089,6 +4130,11 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 // changed (the FPP just re-reports its current ranges).
 - (BOOL)updateChannelRangesForFPP:(NSString*)ipAddress
     NS_SWIFT_NAME(updateChannelRanges(forFPP:));
+
+// Call at the start of each FPP Connect run: forgets which discovered FPPs
+// stopped answering in an earlier run (FPP::ResetUnreachable), so each is
+// tried again.
+- (void)resetFPPUnreachable NS_SWIFT_NAME(resetFPPUnreachable());
 
 // xLights-generated overlay models on the FPP that no longer match the
 // layout (FPP::FindOutdatedXLightsModels). fppd prefers them over the

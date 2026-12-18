@@ -11,7 +11,10 @@
  **************************************************************/
 
 #include "XmlNodeKeys.h"
+#include <map>
 #include <pugixml.hpp>
+#include <set>
+#include <string>
 
 class DmxModel;
 class DmxMovingHeadComm;;
@@ -40,7 +43,10 @@ private:
     void DeserializeBaseObjectAttributes(Model* model, pugi::xml_node node, ModelManager& modelManager, bool importing);
     void DeserializeCommonModelAttributes(Model* model, pugi::xml_node node, ModelManager& modelManager, bool importing);
     void DeserializeCommonModelChildElements(Model* model, pugi::xml_node node, ModelManager& modelManager, bool importing);
-    void DeserializeSubModel(Model* model, pugi::xml_node node, bool importing);
+    // importing: fileSubModelNames are the names of every submodel in the file;
+    // the name this one is given is added to subModelNames.
+    void DeserializeSubModel(Model* model, pugi::xml_node node, bool importing, const std::set<std::string>& fileSubModelNames,
+                             std::map<std::string, std::string>& subModelNames);
     void DeserializeAliases(Model* model, pugi::xml_node node);
     void DeserializeSuperStrings(Model* model, pugi::xml_node node);
     void DeserializeDimmingCurve(Model* model, pugi::xml_node node);
@@ -81,6 +87,9 @@ private:
     void DeserializeColorAbilityCMYAttributes(DmxColorAbilityCMY* ability, pugi::xml_node node);
     void DeserializeShutterAbility(DmxModel* model, pugi::xml_node node);
     void DeserializeDimmerAbility(DmxModel* model, pugi::xml_node node);
+    void DeserializeOpticsAbility(DmxModel* model, pugi::xml_node node);
+    void DeserializeGoboAbility(DmxModel* model, pugi::xml_node node);
+    void DeserializePrismAbility(DmxModel* model, pugi::xml_node node);
     void DeserializeDmxImage(DmxImage* img, pugi::xml_node node);
     void DeserializeDmxMotor(DmxMotor* motor, pugi::xml_node node);
     void DeserializeMesh(Mesh* mesh, pugi::xml_node node);
@@ -92,6 +101,9 @@ private:
     Model* DeserializeDmxFlame(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxCO2(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxSmoke(pugi::xml_node node, ModelManager& modelManager, bool importing);
+    Model* DeserializeDmxSnow(pugi::xml_node node, ModelManager& modelManager, bool importing);
+    Model* DeserializeDmxBubble(pugi::xml_node node, ModelManager& modelManager, bool importing);
+    Model* DeserializeDmxLightBar(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxGeneral(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxFloodArea(pugi::xml_node node, ModelManager& modelManager, bool importing);
     Model* DeserializeDmxFloodlight(pugi::xml_node node, ModelManager& modelManager, bool importing);

@@ -882,12 +882,19 @@ bool DesktopCollab::LoadXsq(const std::string& xsq) {
     _loading = true;
     // The session replaces the document: changes in the old copy are the
     // session's, never this user's to save.
+    const auto savedChangeCount = _frame->mSavedChangeCount;
     _frame->mSavedChangeCount = _frame->_sequenceElements.GetChangeCount();
     if (_frame->CurrentSeqXmlFile != nullptr && !_frame->CloseSequence()) {
+        // Still open, so it still has whatever was unsaved.
+        _frame->mSavedChangeCount = savedChangeCount;
         _loading = false;
         return false;
     }
-    _frame->OpenSequence(wxString::FromUTF8(path), nullptr);
+    if (!_frame->OpenSequence(wxString::FromUTF8(path), nullptr)) {
+        _frame->CloseHalfOpenedSequence();
+        _loading = false;
+        return false;
+    }
     _loading = false;
     if (_frame->CurrentSeqXmlFile == nullptr) {
         return false;
@@ -1052,12 +1059,7 @@ void DesktopCollab::OnSequenceChanged(const Collab::SequenceChange& c) {
         return;
     }
     // The effect open in the settings panel may be one the change removed.
-    if (Effect* sel = _frame->selectedEffect) {
-        bool touched = c.everything || c.rowsRemoved || std::find(c.effects.begin(), c.effects.end(), sel->GetUid()) != c.effects.end();
-        if (touched && FindEffect(_frame->_sequenceElements, LocatorOf(sel)) != sel) {
-            _frame->ClearEffectSelectionForDocumentChange();
-        }
-    }
+    _frame->ClearEffectSelectionIfRemoved();
     if (c.rowsAdded || c.rowsRemoved || c.rowsReordered || c.rowsRenamed || c.everything) {
         wxCommandEvent rows(EVT_ROW_HEADINGS_CHANGED);
         wxPostEvent(_frame, rows);

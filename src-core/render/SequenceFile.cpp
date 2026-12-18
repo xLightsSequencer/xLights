@@ -302,6 +302,37 @@ void SequenceFile::SetAltTrackShortname(int idx, const std::string& name)
     }
 }
 
+void SequenceFile::SetAltTracks(const std::string& ShowDir, const std::vector<AlternateAudioTrack>& tracks)
+{
+    std::vector<AlternateAudioTrack> old = std::move(alt_tracks);
+    alt_tracks.clear();
+    for (const auto& want : tracks) {
+        AlternateAudioTrack t;
+        t.shortname = want.shortname;
+        t.path = FileUtils::FixFile(ShowDir, want.path);
+        for (auto& o : old) {
+            if (o.audio != nullptr && o.path == t.path) {
+                t.audio = o.audio;
+                o.audio = nullptr;
+                break;
+            }
+        }
+        if (t.audio == nullptr && ::FileExists(t.path)) {
+            ObtainAccessToURL(t.path);
+            t.audio = new AudioManager(t.path, GetFrameMS());
+        }
+        alt_tracks.push_back(std::move(t));
+    }
+    // Drop the stale names before releasing, so nothing looks a freed track up.
+    ValueCurve::ClearAltAudio();
+    for (auto& o : old) {
+        DisposeAudio(o.audio);
+    }
+    for (int i = 0; i < (int)alt_tracks.size(); i++) {
+        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio);
+    }
+}
+
 std::string SequenceFile::GetAltTrackDisplayName(int idx) const
 {
     if (idx < 0 || idx >= (int)alt_tracks.size()) return "";
@@ -393,17 +424,26 @@ void SequenceFile::CreateNew()
 
 std::optional<pugi::xml_document> SequenceFile::Open(const std::string& ShowDir, bool ignore_audio, const std::string& realFilePath)
 {
-    if (!FileExists())
+    _loadError.clear();
+    if (!FileExists()) {
+        _loadError = "The sequence file does not exist.";
         return std::nullopt;
+    }
 
     sequence_loaded = false;
     if (IsV3Sequence()) {
-        DisplayError("Loading of xLights v3 Sequences is no longer supported.");
+        _loadError = "Loading of xLights v3 Sequences is no longer supported.";
+        DisplayError(_loadError);
         return std::nullopt;
     }
     else if (IsXmlSequence(mFilePath)) {
-        return LoadSequence(ShowDir, ignore_audio, realFilePath);
+        auto doc = LoadSequence(ShowDir, ignore_audio, realFilePath);
+        if (!doc.has_value() && _loadError.empty()) {
+            _loadError = "The sequence could not be loaded.";
+        }
+        return doc;
     }
+    _loadError = "The file is not an xLights sequence (no <xsequence> element).";
     return std::nullopt;
 }
 
@@ -452,6 +492,7 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
     auto result = loadDoc.load_file(realFilePath.c_str());
     if (!result) {
         spdlog::error("LoadSequence: XML file load failed: {}", result.description());
+        _loadError = fmt::format("The sequence XML is not valid: {} (at byte {}).", result.description(), (long long)result.offset);
         return std::nullopt;
     }
     is_open = true;

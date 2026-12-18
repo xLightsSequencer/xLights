@@ -249,6 +249,15 @@ void GlediatorEffect::adjustSettings(const std::string &version, Effect *effect,
 void GlediatorEffect::loadFiles(Effect* effect)
 {
     SettingsMap& settings = effect->GetSettings();
+    // Older iPad builds saved the file under E_FILEPICKER_ (the desktop and
+    // the render use E_FILEPICKERCTRL_).
+    if (settings.Contains("E_FILEPICKER_Glediator_Filename")) {
+        const std::string misnamed = settings.Get("E_FILEPICKER_Glediator_Filename", "");
+        settings.erase("E_FILEPICKER_Glediator_Filename");
+        if (!misnamed.empty() && settings.Get("E_FILEPICKERCTRL_Glediator_Filename", "").empty()) {
+            settings["E_FILEPICKERCTRL_Glediator_Filename"] = misnamed;
+        }
+    }
     std::string file = settings["E_FILEPICKERCTRL_Glediator_Filename"];
     if (!file.empty()) {
         auto& media = effect->GetParentEffectLayer()->GetParentElement()->GetSequenceElements()->GetSequenceMedia();

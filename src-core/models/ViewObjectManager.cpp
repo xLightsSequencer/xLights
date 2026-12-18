@@ -113,6 +113,9 @@ void ViewObjectManager::AddViewObject(ViewObject *view_object) {
             it->second = nullptr;
         }
         view_objects[view_object->name] = view_object;
+        if (auto* ruler = dynamic_cast<RulerObject*>(view_object)) {
+            ruler->MakeShowRuler();
+        }
     }
 }
 

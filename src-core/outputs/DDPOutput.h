@@ -1,5 +1,8 @@
 #pragma once
 
+#include <set>
+#include <string>
+
 /***************************************************************
  * This source files comes from the xLights project
  * https://www.xlights.org
@@ -59,10 +62,19 @@ class DDPOutput : public IPOutput
 
     // These are used for DDP sync
     static bool __initialised;
+    static bool __syncReady;
+    // The local address and netmask the sync broadcast leaves from; the broadcast reaches only
+    // that network. __syncGeneration changes whenever they are set, so outputs recheck.
+    static std::string __syncSourceIP;
+    static std::string __syncSourceMask;
+    static uint32_t __syncGeneration;
+    uint32_t _directSyncGeneration = 0;
+    bool _directSync = false;
     #pragma  endregion
 
     #pragma region Private Functions
     void OpenDatagram();
+    static void FillSyncPacket(uint8_t* packet);
     #pragma  endregion
 
 public:
@@ -115,6 +127,9 @@ public:
     #pragma region Frame Handling
     virtual void StartFrame(long msec) override;
     virtual void EndFrame(int suppressFrames) override;
+    // Sends this output's controller (or its FPP proxy) the sync packet itself when the sync
+    // broadcast can't reach it, once per address in sentTo.
+    void SendDirectSync(std::set<std::string>& sentTo);
     #pragma endregion
 
     #pragma region Data Setting

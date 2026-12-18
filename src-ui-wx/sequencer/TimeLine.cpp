@@ -1731,10 +1731,18 @@ void TimeLine::DrawCollabBands(wxDC& dc, int w)
     // Where each other participant of a live session is looking: one strip
     // per participant along the top edge, in their colour.
     CollabOverlay* o = CollabOverlay::Current();
-    if (o == nullptr) return;
+    AgentPresence* ap = AgentPresence::Current();
+    if (o == nullptr && ap == nullptr) return;
     const int strip = FromDIP(3);
     int k = 0;
-    for (const auto& b : o->bands) {
+    std::vector<CollabOverlay::Band> bands;
+    if (o != nullptr) bands = o->bands;
+    if (ap != nullptr) {
+        for (const auto& a : ap->agents) {
+            if (a.startMS >= 0 && a.endMS > a.startMS) bands.push_back({ a.startMS, a.endMS, a.colour });
+        }
+    }
+    for (const auto& b : bands) {
         int x1 = std::max(0, GetPositionFromTimeMS(b.startMS));
         int x2 = std::min(w, GetPositionFromTimeMS(b.endMS));
         if (x2 > x1) {

@@ -9,6 +9,8 @@
  **************************************************************/
 
 #include "Servo.h"
+
+#include <algorithm>
 #include "../BaseObject.h"
 #include "../ModelScreenLocation.h"
 #include <glm/mat4x4.hpp>
@@ -135,4 +137,75 @@ void Servo::GetPWMOutputs(std::map<uint32_t, PWMOutput> &channels) const {
         channels[channel] = PWMOutput(channel, PWMOutput::Type::SERVO, _16bit ? 2 : 1, base_name, controller_min, controller_max,
                                       controller_reverse, controller_zero, controller_dataType);
     }
+}
+
+Servo::Drive Servo::DriveFromString(const std::string& s) {
+    if (s == "Pneumatic") {
+        return Drive::Pneumatic;
+    }
+    if (s == "Pneumatic Double") {
+        return Drive::PneumaticDouble;
+    }
+    return Drive::Proportional;
+}
+
+const std::string& Servo::DriveToString(Drive d) {
+    static const std::string names[] = { "Proportional", "Pneumatic", "Pneumatic Double" };
+    switch (d) {
+    case Drive::Pneumatic: return names[1];
+    case Drive::PneumaticDouble: return names[2];
+    default: return names[0];
+    }
+}
+
+void Servo::SetTravelMs(int ms) {
+    travel_ms = std::clamp(ms, 0, 60000);
+}
+
+void Servo::SetExtendMs(int ms) {
+    extend_ms = std::clamp(ms, 0, 60000);
+}
+
+void Servo::SetRetractMs(int ms) {
+    retract_ms = std::clamp(ms, 0, 60000);
+}
+
+float Servo::GetRiseRate() const {
+    const int ms = IsPneumatic() ? extend_ms : travel_ms;
+    return ms > 0 ? 1.0f / (float)ms : 0.0f;
+}
+
+float Servo::GetFallRate() const {
+    const int ms = IsPneumatic() ? retract_ms : travel_ms;
+    return ms > 0 ? 1.0f / (float)ms : 0.0f;
+}
+
+float Servo::TargetFraction(const std::function<int(int ch)>& value, float previous) const {
+    if (channel <= 0) {
+        return previous;
+    }
+    switch (drive) {
+    case Drive::Pneumatic:
+        return value(channel) >= 128 ? 1.0f : 0.0f;
+    case Drive::PneumaticDouble: {
+        const bool out = value(channel) >= 128;
+        const bool back = retract_channel > 0 && value(retract_channel) >= 128;
+        if (out != back) {
+            return out ? 1.0f : 0.0f;
+        }
+        return previous;
+    }
+    default:
+        break;
+    }
+    const int raw = _16bit ? (value(channel) << 8) | value(channel + 1) : value(channel);
+    if (raw == 0 || max_limit <= min_limit) {
+        return previous;
+    }
+    const int v = std::clamp(raw, min_limit, max_limit);
+    return (float)(v - min_limit) / (float)(max_limit - min_limit);
+}
+
+float Servo::PositionForFraction(float f) const {
+    return -std::clamp(f, 0.0f, 1.0f) * range_of_motion;
 }

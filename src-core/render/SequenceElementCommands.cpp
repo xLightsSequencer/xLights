@@ -26,6 +26,7 @@
 #include "EffectSymbolManager.h"
 #include "SequenceElements.h"
 #include "SequenceFaces.h"
+#include "SequenceFile.h"
 #include "SongStructureManager.h"
 #include "UndoManager.h"
 #include "../effects/EffectManager.h"
@@ -753,6 +754,7 @@ std::unique_ptr<SequenceCommand> RenameTimingTrackCommand::ApplyImpl(SequenceEle
         rc->AbortRender();
     }
     el->SetName(_name);
+    seq.IncrementChangeCount(nullptr);
 
     // Inverse: put the name back without touching references, then restore
     // exactly the settings this rename rewrote.
@@ -828,6 +830,7 @@ std::unique_ptr<SequenceCommand> SetTimingFixedCommand::ApplyImpl(SequenceElemen
     auto* te = dynamic_cast<TimingElement*>(TopLevelElement(seq, _element));
     int prior = te->GetFixedTiming();
     te->SetFixedTiming(_fixed);
+    seq.IncrementChangeCount(te);
     return Succeeded(result, std::make_unique<SetTimingFixedCommand>(_element, prior));
 }
 
@@ -864,6 +867,7 @@ std::unique_ptr<SequenceCommand> SetTagCommand::ApplyImpl(SequenceElements& seq,
     }
     int prior = seq.GetTagPosition(_tag);
     seq.SetTagPosition(_tag, _position);
+    seq.IncrementChangeCount(nullptr);
     return Succeeded(result, std::make_unique<SetTagCommand>(_tag, prior));
 }
 
@@ -912,6 +916,7 @@ std::unique_ptr<SequenceCommand> SetSequenceFaceCommand::ApplyImpl(SequenceEleme
     } else {
         faces.RemoveFace(_name);
     }
+    seq.IncrementChangeCount(nullptr);
     return Succeeded(result, std::make_unique<SetSequenceFaceCommand>(_name, std::move(prior)));
 }
 
@@ -936,8 +941,8 @@ std::unique_ptr<SequenceCommand> SetSequenceFaceCommand::Clone() const {
 // SetSongStructure
 // ---------------------------------------------------------------------------
 
-SetSongStructureCommand::SetSongStructureCommand(std::vector<SongStructureView> views) :
-    _views(std::move(views)) {
+SetSongStructureCommand::SetSongStructureCommand(std::vector<SongStructureView> views, std::optional<int> activeView) :
+    _views(std::move(views)), _activeView(activeView) {
 }
 
 CommandResult SetSongStructureCommand::Validate(const SequenceElements&, ApplyMode) const {
@@ -957,8 +962,13 @@ std::unique_ptr<SequenceCommand> SetSongStructureCommand::ApplyImpl(SequenceElem
         return Failed(result, r);
     }
     SongStructureManager& ssm = seq.GetSongStructureManager();
-    auto inverse = std::make_unique<SetSongStructureCommand>(ssm.GetViews());
+    auto inverse = std::make_unique<SetSongStructureCommand>(
+        ssm.GetViews(), _activeView ? std::optional<int>(ssm.GetActiveViewIndex()) : std::nullopt);
     ssm.ReplaceViews(_views);
+    if (_activeView) {
+        ssm.SetActiveView(*_activeView);
+    }
+    seq.IncrementChangeCount(nullptr);
     return Succeeded(result, std::move(inverse));
 }
 
@@ -968,6 +978,86 @@ void SetSongStructureCommand::Serialize(json& out) const {
 
 std::unique_ptr<SequenceCommand> SetSongStructureCommand::Clone() const {
     return std::make_unique<SetSongStructureCommand>(*this);
+}
+
+// ---------------------------------------------------------------------------
+// SetSequenceSettings
+// ---------------------------------------------------------------------------
+
+SetSequenceSettingsCommand::SetSequenceSettingsCommand(std::optional<int> durationMS, std::optional<std::vector<AltTrackSetting>> altTracks) :
+    _durationMS(durationMS), _altTracks(std::move(altTracks)) {
+}
+
+CommandResult SetSequenceSettingsCommand::Validate(const SequenceElements& seq, ApplyMode) const {
+    if (_durationMS && *_durationMS <= 0) {
+        return CommandResult::Fail(CommandStatus::Invalid, "the duration must be positive");
+    }
+    RenderContext* rc = seq.GetRenderContext();
+    if (rc == nullptr || rc->GetOpenSequenceFile() == nullptr) {
+        return CommandResult::Fail(CommandStatus::TargetMissing, "no sequence file is open");
+    }
+    return CommandResult::Success();
+}
+
+std::unique_ptr<SequenceCommand> SetSequenceSettingsCommand::ApplyImpl(SequenceElements& seq, ApplyMode mode, CommandResult* result) {
+    CommandResult r = Validate(seq, mode);
+    if (!r.Ok()) {
+        return Failed(result, r);
+    }
+    RenderContext* rc = seq.GetRenderContext();
+    SequenceFile* sf = rc->GetOpenSequenceFile();
+    std::optional<int> priorDuration;
+    std::optional<std::vector<AltTrackSetting>> priorTracks;
+    bool durationChanged = false;
+    bool tracksChanged = false;
+    if (_durationMS) {
+        priorDuration = sf->GetSequenceDurationMS();
+        if (*priorDuration != *_durationMS) {
+            sf->SetSequenceDurationMS(*_durationMS);
+            durationChanged = true;
+        }
+    }
+    if (_altTracks) {
+        std::vector<AltTrackSetting> now;
+        std::vector<AlternateAudioTrack> want;
+        for (int i = 0; i < sf->GetAltTrackCount(); ++i) {
+            now.push_back({ sf->GetAltTrack(i).path, sf->GetAltTrack(i).shortname });
+        }
+        for (const auto& t : *_altTracks) {
+            AlternateAudioTrack a;
+            a.path = t.path;
+            a.shortname = t.shortname;
+            want.push_back(std::move(a));
+        }
+        priorTracks = now;
+        if (now != *_altTracks) {
+            sf->SetAltTracks(rc->GetShowDirectory(), want);
+            tracksChanged = true;
+        }
+    }
+    if (durationChanged || tracksChanged) {
+        seq.IncrementChangeCount(nullptr);
+        rc->OnSequenceSettingsChanged(durationChanged, tracksChanged);
+    }
+    return Succeeded(result, std::make_unique<SetSequenceSettingsCommand>(priorDuration, std::move(priorTracks)));
+}
+
+void SetSequenceSettingsCommand::Serialize(json& out) const {
+    out = json{ { "type", CommandTypeName(Type()) } };
+    if (_durationMS) {
+        out["duration"] = *_durationMS;
+    }
+    if (_altTracks) {
+        json a = json::array();
+        for (const auto& t : *_altTracks) {
+            a.push_back(json{ { "path", t.path }, { "name", t.shortname } });
+        }
+        out["altTracks"] = std::move(a);
+    }
+}
+
+std::unique_ptr<SequenceCommand> SetSequenceSettingsCommand::Clone() const {
+    return std::make_unique<SetSequenceSettingsCommand>(*this);
 }
 
 // ---------------------------------------------------------------------------
@@ -1199,6 +1289,7 @@ const char* ElementCommandTypeName(CommandType t) {
     case CommandType::RenameModelElement: return "RenameModelElement";
     case CommandType::SetEffectSymbol: return "SetEffectSymbol";
     case CommandType::SetEffectSymbolLink: return "SetEffectSymbolLink";
+    case CommandType::SetSequenceSettings: return "SetSequenceSettings";
     default: return "";
     }
 }
@@ -1217,6 +1308,7 @@ const char* ElementCommandUndoLabel(CommandType t) {
     case CommandType::RenameModelElement: return "Model Renamed";
     case CommandType::SetEffectSymbol: return "Symbol Changed";
     case CommandType::SetEffectSymbolLink: return "Symbol Link Changed";
+    case CommandType::SetSequenceSettings: return "Sequence Settings Changed";
     default: return "";
     }
 }
@@ -1341,6 +1433,33 @@ std::unique_ptr<SequenceCommand> DeserializeElementCommand(const json& in) {
             return nullptr;
         }
         return std::make_unique<SetEffectSymbolLinkCommand>(t, std::move(symbol));
+    }
+    if (type == "SetSequenceSettings") {
+        std::optional<int> duration;
+        std::optional<std::vector<AltTrackSetting>> tracks;
+        if (in.contains("duration")) {
+            int d = 0;
+            if (!ReadInt(in, "duration", d)) {
+                return nullptr;
+            }
+            duration = d;
+        }
+        if (in.contains("altTracks")) {
+            const json* a = ReadArray(in, "altTracks");
+            if (a == nullptr) {
+                return nullptr;
+            }
+            std::vector<AltTrackSetting> list;
+            for (const auto& t : *a) {
+                AltTrackSetting s;
+                if (!t.is_object() || !ReadString(t, "path", s.path) || !ReadString(t, "name", s.shortname)) {
+                    return nullptr;
+                }
+                list.push_back(std::move(s));
+            }
+            tracks = std::move(list);
+        }
+        return std::make_unique<SetSequenceSettingsCommand>(duration, std::move(tracks));
     }
     if (type == "SetSongStructure") {
         std::vector<SongStructureView> views;
@@ -1625,21 +1744,34 @@ bool EditSequenceFaces(SequenceElements& seq, const std::function<void(SequenceF
         }
     }
     exec.EndBatch();
+    if (changed) {
+        seq.IncrementChangeCount(nullptr);
+    }
     return changed;
 }
 
-bool EditSongStructure(SequenceElements& seq, const std::function<void(SongStructureManager&)>& edit, bool recordUndo) {
+bool EditSongStructure(SequenceElements& seq, const std::function<void(SongStructureManager&)>& edit, bool recordUndo,
+                       bool includeActiveView) {
     SongStructureManager& ssm = seq.GetSongStructureManager();
     std::vector<SongStructureView> before = ssm.GetViews();
+    const int activeBefore = ssm.GetActiveViewIndex();
     {
         SeqMutationGuard::Scope recorded;
         edit(ssm);
     }
-    if (SameViews(before, ssm.GetViews())) {
+    const bool activeChanged = includeActiveView && ssm.GetActiveViewIndex() != activeBefore;
+    if (SameViews(before, ssm.GetViews()) && !activeChanged) {
         return false;
     }
-    seq.GetCommandExecutor().RecordExternal(std::make_unique<SetSongStructureCommand>(ssm.GetViews()),
-                                            std::make_unique<SetSongStructureCommand>(std::move(before)), recordUndo);
+    seq.IncrementChangeCount(nullptr);
+    std::optional<int> activeAfter;
+    std::optional<int> priorActive;
+    if (includeActiveView) {
+        activeAfter = ssm.GetActiveViewIndex();
+        priorActive = activeBefore;
+    }
+    seq.GetCommandExecutor().RecordExternal(std::make_unique<SetSongStructureCommand>(ssm.GetViews(), activeAfter),
+                                            std::make_unique<SetSongStructureCommand>(std::move(before), priorActive), recordUndo);
     return true;
 }
 
@@ -1656,6 +1788,49 @@ bool SetRenderDisabled(SequenceElements& seq, Element* element, bool disabled, b
         return false;
     }
     return seq.GetCommandExecutor().ExecuteInStep(std::make_unique<SetElementRenderDisabledCommand>(element->GetUid(), disabled), recordUndo).Ok();
+}
+
+std::vector<std::pair<std::string, std::string>> RenameSubModelRows(SequenceElements& seq, const std::string& model,
+                                                                    const std::vector<std::pair<std::string, std::string>>& renames) {
+    std::vector<std::pair<std::string, std::string>> done;
+    if (renames.empty()) return done;
+    auto* me = dynamic_cast<ModelElement*>(seq.GetElement(model));
+    if (me == nullptr) return done;
+    auto rowNamed = [&](const std::string& name) -> SubModelElement* {
+        for (int i = 0; i < me->GetSubModelCount(); ++i) {
+            SubModelElement* s = me->GetSubModel(i);
+            if (s != nullptr && s->GetName() == name) return s;
+        }
+        return nullptr;
+    };
+    std::vector<std::pair<SubModelElement*, std::string>> todo;
+    for (const auto& [from, to] : renames) {
+        if (from == to) continue;
+        if (SubModelElement* row = rowNamed(from)) todo.emplace_back(row, to);
+    }
+    if (todo.empty()) return done;
+    auto renamed = [&](const SubModelElement* s) {
+        return std::any_of(todo.begin(), todo.end(), [&](const auto& t) { return t.first == s; });
+    };
+    // Render threads look rows up by name.
+    if (RenderContext* rc = seq.GetRenderContext()) {
+        rc->AbortRender();
+    }
+    SeqMutationGuard::Scope followsLayout;
+    for (const auto& [row, to] : todo) {
+        SubModelElement* other = rowNamed(to);
+        if (other != nullptr && other != row && !renamed(other)) {
+            if (other->HasEffects()) {
+                spdlog::warn("RenameSubModelRows: cannot rename the row '{}/{}' to '{}': a row with effects has that name", model, row->GetName(), to);
+                continue;
+            }
+            me->RemoveSubModel(to);
+        }
+        done.emplace_back(row->GetName(), to);
+        row->SetName(to);
+    }
+    if (!done.empty()) seq.PopulateRowInformation();
+    return done;
 }
 
 bool RenameModel(SequenceElements& seq, const std::string& oldName, const std::string& newName, bool recordUndo) {

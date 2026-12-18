@@ -183,6 +183,44 @@ TEST_CASE("Collab a service registration is freed once and never while its owner
     }
 }
 
+TEST_CASE("Collab a resolve that answers after its name left does not list it", "[collab][net]") {
+    Wire::PendingResolves p;
+    SECTION("answered while still wanted") {
+        uint64_t t = p.Begin("a");
+        CHECK(t != 0);
+        CHECK(p.Running("a"));
+        CHECK(p.Finish("a", t));
+        CHECK_FALSE(p.Running("a"));
+    }
+    SECTION("withdrawn before it answers") {
+        uint64_t t = p.Begin("a");
+        p.Withdraw("a");
+        CHECK_FALSE(p.Running("a"));
+        CHECK_FALSE(p.Finish("a", t));
+    }
+    SECTION("withdrawn and announced again: only the newer resolve lists it") {
+        uint64_t old = p.Begin("a");
+        p.Withdraw("a");
+        uint64_t now = p.Begin("a");
+        CHECK(now != old);
+        CHECK_FALSE(p.Finish("a", old));
+        CHECK(p.Running("a"));
+        CHECK(p.Finish("a", now));
+    }
+    SECTION("names are independent") {
+        uint64_t a = p.Begin("a");
+        uint64_t b = p.Begin("b");
+        p.Withdraw("a");
+        CHECK_FALSE(p.Finish("a", a));
+        CHECK(p.Finish("b", b));
+    }
+    SECTION("a stopped browse lists nothing it was resolving") {
+        uint64_t t = p.Begin("a");
+        p.Clear();
+        CHECK_FALSE(p.Finish("a", t));
+    }
+}
+
 TEST_CASE("Collab callback contexts are found by number until removed", "[collab][net]") {
     Wire::CallbackRegistry<int> reg;
     uint64_t a = reg.Add(std::make_shared<int>(1));
@@ -961,6 +999,33 @@ TEST_CASE("Collab LAN drops a peer that sends something malformed", "[collab][ne
     Lan::SendRaw(*h.t, p, hugeLength);
     REQUIRE(loop.Until([&] { return !c.states.empty() && c.states.back().first == NetState::Failed; }));
     CHECK(c.Has(kLanHostPeer, PeerEvent::Lost));
+}
+
+TEST_CASE("Collab LAN a file still being copied when Close runs is removed", "[collab][net]") {
+    TempDir dir;
+    std::string path = dir.Write("blob.bin", RandomBytes(1u << 20, 4));
+    TestLoop loop;
+    Peer h(loop, 0);
+    Host(h);
+    std::atomic<bool> release{ false };
+    Files::Test::beforeCopy = [&] {
+        for (int i = 0; i < 1000 && !release.load(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    struct Unhook {
+        ~Unhook() { Files::Test::beforeCopy = nullptr; }
+    } unhook;
+    h.t->SendBlob(kLanHostPeer + 1, 1, path);
+    std::string folder = Lan::BlobFolder(*h.t);
+    REQUIRE_FALSE(folder.empty());
+    h.Close();
+    // Let the transport's own thread finish before the copy does.
+    loop.For_ms(200);
+    release = true;
+    REQUIRE(loop.Until([] { return Files::Test::CopiesInFlight() == 0; }, 10000));
+    CHECK(FilesIn(folder) == 0);
+    CHECK(h.callbacksAfterClose == 0);
 }
 
 TEST_CASE("Collab LAN Close with traffic in flight", "[collab][net]") {

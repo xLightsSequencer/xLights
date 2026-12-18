@@ -54,6 +54,9 @@ struct FPPInstance: Identifiable, Hashable, Sendable {
     /// behavior. Non-empty values include the panel size suffix when
     /// the FPP reports one.
     let capeModel: String
+    /// True when the FPP is one of the show's controllers, an FPP proxy,
+    /// or a forced address ("Add FPP by IP").
+    let inShow: Bool
 
     /// True when the FPP has a real cape / hat the user can configure.
     /// Drives whether the Pixel Hat/Cape toggle row even renders.
@@ -103,6 +106,7 @@ struct FPPInstance: Identifiable, Hashable, Sendable {
         self.supportedForFPPConnect = (dict["supportedForFPPConnect"] as? NSNumber)?.boolValue ?? false
         self.playlists = (dict["playlists"] as? [String]) ?? []
         self.capeModel = (dict["capeModel"] as? String) ?? ""
+        self.inShow = (dict["inShow"] as? NSNumber)?.boolValue ?? true
     }
 }
 
@@ -327,9 +331,21 @@ final class FPPConnectRunner {
     private(set) var forcedIPs: [String] = []
     private static let forcedIPsKey = "FPPConnectForcedIPs"
 
+    /// Hide FPPs found on the network that aren't in the show.
+    var onlyShowConfigured: Bool {
+        didSet { UserDefaults.standard.set(onlyShowConfigured, forKey: Self.onlyShowConfiguredKey) }
+    }
+    private static let onlyShowConfiguredKey = "FPPConnectOnlyConfigured"
+
+    /// The instances the list shows and uploads go to.
+    var visibleInstances: [FPPInstance] {
+        onlyShowConfigured ? instances.filter(\.inShow) : instances
+    }
+
     init(document: XLSequenceDocument) {
         self.document = document
         self.forcedIPs = UserDefaults.standard.stringArray(forKey: Self.forcedIPsKey) ?? []
+        self.onlyShowConfigured = UserDefaults.standard.bool(forKey: Self.onlyShowConfiguredKey)
     }
 
     /// CTL-5 — append a forced IP (deduped), persist, and re-run discovery.
@@ -442,6 +458,8 @@ final class FPPConnectRunner {
             // the FPP is skipped for the rest of this run so we don't
             // pump frames into a half-configured target.
             var skipTargets: Set<String> = []
+            var configuredTargets: [String] = []
+            document.resetFPPUnreachable()
             for (idx, tgt) in targets.enumerated() {
                 if forwarder.isCancelled() { break }
                 let cfg = configs[tgt.uuid] ?? FPPInstanceConfig()
@@ -483,10 +501,17 @@ final class FPPConnectRunner {
                     failures.append("\(tgt.displayName) (config): \(msg)")
                     continue
                 }
-                // Post-restart channel-range refresh. Even a clean run
-                // with no actual restart is safe to call — the FPP just
-                // re-reports its current ranges.
-                _ = document.updateChannelRanges(forFPP: tgt.ipAddress)
+                configuredTargets.append(tgt.ipAddress)
+            }
+            // Post-restart channel-range refresh, once every FPP has been
+            // configured so their fppd restarts overlap (a BeagleBone takes
+            // up to half a minute). Even a clean run with no actual restart
+            // is safe to call — the FPP just re-reports its current ranges.
+            for ip in configuredTargets {
+                if forwarder.isCancelled() { break }
+                _ = await Task.detached(priority: .userInitiated) { [document] in
+                    document.updateChannelRanges(forFPP: ip)
+                }.value
             }
 
             // Phase 2 — sequence upload. For each sequence, fan out to
@@ -798,6 +823,7 @@ struct FPPConnectSheet: View {
                 } label: {
                     Label("Re-Discover", systemImage: "arrow.clockwise")
                 }
+                Toggle("Only Show Configured FPPs", isOn: Bindable(runner).onlyShowConfigured)
                 Button {
                     addFPPIPText = ""
                     showingAddFPPByIP = true
@@ -817,15 +843,21 @@ struct FPPConnectSheet: View {
                     }
                 }
             } footer: {
-                Text("Add an FPP / ESPixelStick that isn't auto-discovered (e.g. on a different subnet). Broadcast discovery still runs.")
+                Text("Add an FPP / ESPixelStick that isn't auto-discovered (e.g. on a different subnet). Broadcast discovery still runs. Only Show Configured FPPs hides FPPs that aren't the show's controllers, their FPP proxies or added here.")
             }
             Section("FPP Instances") {
-                if runner.instances.isEmpty {
-                    ContentUnavailableView("No FPP instances found",
-                                            systemImage: "antenna.radiowaves.left.and.right",
-                                            description: Text("Make sure your iPad and your FPP devices are on the same network."))
+                if runner.visibleInstances.isEmpty {
+                    if runner.instances.isEmpty {
+                        ContentUnavailableView("No FPP instances found",
+                                                systemImage: "antenna.radiowaves.left.and.right",
+                                                description: Text("Make sure your iPad and your FPP devices are on the same network."))
+                    } else {
+                        ContentUnavailableView("No configured FPP instances found",
+                                                systemImage: "antenna.radiowaves.left.and.right",
+                                                description: Text("Turn off Only Show Configured FPPs to list the other FPPs found on the network."))
+                    }
                 } else {
-                    ForEach(runner.instances) { inst in
+                    ForEach(runner.visibleInstances) { inst in
                         VStack(alignment: .leading, spacing: 0) {
                             instanceRowHeader(inst)
                             if expandedUUIDs.contains(inst.uuid) {
@@ -879,7 +911,7 @@ struct FPPConnectSheet: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            let targets = runner.instances.filter {
+            let targets = runner.visibleInstances.filter {
                 selectedInstanceUUIDs.contains($0.uuid) && $0.supportedForFPPConnect
             }
             let toUpload = sequences.filter {
@@ -1404,7 +1436,17 @@ struct FPPConnectSheet: View {
                 List {
                     Section("Failures") {
                         ForEach(failures, id: \.self) { msg in
-                            Text(msg).font(.caption)
+                            Text(msg)
+                                .font(.caption)
+                                .textSelection(.enabled)
+                                .contextMenu {
+                                    Button("Copy", systemImage: "doc.on.doc") {
+                                        UIPasteboard.general.string = msg
+                                    }
+                                    Button("Copy All", systemImage: "doc.on.doc.fill") {
+                                        UIPasteboard.general.string = failures.joined(separator: "\n")
+                                    }
+                                }
                         }
                     }
                 }

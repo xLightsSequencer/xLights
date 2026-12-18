@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include "DmxBeamRenderer.h"
 #include "DmxMovingHeadComm.h"
 #include "DmxMotor.h"
 #include "Mesh.h"
@@ -18,6 +19,7 @@
 #include <vector>
 
 class MhFeature;
+struct DmxGoboProjection;
 
 struct PositionZone {
     std::string label;
@@ -69,10 +71,12 @@ class DmxMovingHeadAdv : public DmxMovingHeadComm
 
     protected:
         virtual void InitModel() override;
+        // The beam can point anywhere: its length every way.
+        void AppendPreviewReach(std::vector<glm::vec3>& local) const override;
 
         void DrawModel(IModelPreview* preview, xlGraphicsContext *ctx, xlGraphicsProgram *sprogram, xlGraphicsProgram *tprogram, bool active, const xlColor *c);
 
-        void Draw3DBeam(xlVertexColorAccumulator *vac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, bool shutter_open, float beam_offset);
+        void Draw3DBeam(xlVertexColorAccumulator* tvac, xlColor beam_color, float beam_length_displayed, float pan_angle_raw, float tilt_angle, float beam_angle, float softness, float beam_offset, const DmxBeamRenderer::BeamLook& look);
 
         virtual float GetDefaultBeamWidth() const { return 1.5f; }
 
@@ -97,7 +101,7 @@ class DmxMovingHeadAdv : public DmxMovingHeadComm
 
         std::string obj_path;
         std::vector<std::unique_ptr<MhFeature>> features;
-        std::map<std::string, PanTiltState> panTiltStates;
         std::vector<PositionZone> position_zones;
+        void TargetPanTilt(float& pan, float& tilt) const override;
 };
 

@@ -1,5 +1,6 @@
 {
     "effectName": "On",
+    "summary": "Lights the whole model in the palette colour at a set intensity, optionally ramping between a start and end intensity, repeating, or shimmering.",
     "properties": [
         {
             "id": "Eff_On_Start",

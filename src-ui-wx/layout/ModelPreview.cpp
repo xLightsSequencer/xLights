@@ -1642,6 +1642,14 @@ double ModelPreview::calcPixelSize(double i) {
     return d;
 }
 
+double ModelPreview::calcWorldPixelSize(double i) {
+    double d = calcPixelSize(i);
+    if (currentPixelScaleFactor > 0.0) {
+        d /= currentPixelScaleFactor;
+    }
+    return d;
+}
+
 double ModelPreview::getViewScale() const {
     // Return 1.0 so GL_POINTS pixel sizes match the pre-zoom-scaling baseline.
     // DrawModelNames uses this for font scaling and gets natural world-space text

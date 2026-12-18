@@ -12,6 +12,8 @@
 #include "models/DMX/DmxFlame.h"
 #include "models/DMX/DmxFountain.h"
 #include "models/DMX/EmitterPhysics.h"
+#include "render/LayoutRaster.h"
+#include "render/SequenceData.h"
 #include "test_dmx2_support.h"
 
 using Catch::Approx;
@@ -29,10 +31,25 @@ DmxFountain* LeapingJet(Show& s, const std::string& stream, bool splash = false)
     return f;
 }
 
-// Height (m) of the ideal 45 degree jet at horizontal distance x (m) for a
-// 1 m vertical jet: y = x tan a - g x^2 / (2 v0^2 cos^2 a) = x - x^2 / 2.
-float IdealHeight(float x) {
-    return x - x * x / 2.0f;
+// The 45 degree jet's launch speeds along each axis, for a pump that
+// would throw water 1 m straight up through the stream's air drag.
+std::pair<float, float> JetSpeeds(float drag) {
+    const float v0 = EmitterPhysics::QuadLaunchSpeed(1.0f, drag);
+    return { v0 * std::sin(0.25f * 3.14159265f), v0 * std::cos(0.25f * 3.14159265f) };
+}
+
+// Height (m) of the 45 degree jet at horizontal distance x (m), from the
+// closed forms: x = ln(1 + k vx t) / k gives the time, then the height.
+float IdealHeight(float x, float drag) {
+    const auto [vx, vy] = JetSpeeds(drag);
+    const float t = std::expm1(drag * x) / (drag * vx);
+    return EmitterPhysics::QuadHeightAt(vy, drag, t);
+}
+
+// Where the jet lands (m out).
+float LandingX(float drag) {
+    const auto [vx, vy] = JetSpeeds(drag);
+    return EmitterPhysics::QuadDistanceAt(vx, drag, EmitterPhysics::QuadFlightTime(vy, drag));
 }
 
 } // namespace
@@ -55,7 +72,7 @@ TEST_CASE("A laminar jet is a dense line on the ideal arc", "[dmx][emitter][prev
     float worst = 0.0f;
     for (const auto& [x, y] : pts) {
         CHECK(y >= 0.0f);
-        worst = std::max(worst, std::abs(y - IdealHeight(x)));
+        worst = std::max(worst, std::abs(y - IdealHeight(x, f->GetWaterDrag())));
     }
     CHECK(worst < 1e-3f);
 
@@ -66,9 +83,10 @@ TEST_CASE("A laminar jet is a dense line on the ideal arc", "[dmx][emitter][prev
         maxGap = std::max(maxGap, std::hypot(pts[i].first - pts[i - 1].first, pts[i].second - pts[i - 1].second));
     }
     CHECK(maxGap < 0.02f);
-    // The arc lands about 2 m out (twice the vertical height at 45 degrees).
-    CHECK(pts.back().first > 1.9f);
-    CHECK(pts.back().first < 2.01f);
+    // The arc lands where the drag-slowed jet comes down, a little short of
+    // the 2 m a drag-free 45 degree jet would reach.
+    CHECK(pts.back().first > LandingX(f->GetWaterDrag()) - 0.1f);
+    CHECK(pts.back().first < LandingX(f->GetWaterDrag()) + 0.01f);
 }
 
 TEST_CASE("A spray jet scatters drops off the ideal arc", "[dmx][emitter][preview]") {
@@ -80,7 +98,7 @@ TEST_CASE("A spray jet scatters drops off the ideal arc", "[dmx][emitter][previe
     REQUIRE(!p.TransAcc().v.empty());
     float worst = 0.0f;
     for (const auto& v : p.TransAcc().v) {
-        worst = std::max(worst, std::abs((v.y + 0.47f) - IdealHeight(v.x)));
+        worst = std::max(worst, std::abs((v.y + 0.47f) - IdealHeight(v.x, f->GetWaterDrag())));
     }
     CHECK(worst > 0.01f);
 }
@@ -131,8 +149,12 @@ TEST_CASE("A landed drop splashes back up and out, then is gone", "[dmx][fountai
 }
 
 TEST_CASE("A jet splashes where it lands, and not when splash is off", "[dmx][fountain][splash][preview]") {
-    // Unit-box x and y are metres here; the 45 degree, 1 m jet lands 2 m out.
+    // Unit-box x and y are metres here; the 45 degree, 1 m jet lands a
+    // little short of 2 m out (air drag).
     auto beyond = [](DmxFountain* f) {
+        const float land = LandingX(f->GetWaterDrag());
+        CHECK(land < 2.0f);
+        CHECK(land > 1.0f);
         FakePreview p;
         p.frameTime = 5000;
         DrawEffect(f, p);
@@ -145,7 +167,7 @@ TEST_CASE("A jet splashes where it lands, and not when splash is off", "[dmx][fo
         } seen;
         for (const auto& v : p.TransAcc().v) {
             const float y = v.y + 0.47f;
-            if (v.x > 2.01f) {
+            if (v.x > land + 0.01f) {
                 // Low over the water, never below it.
                 CHECK(y >= -1e-4f);
                 CHECK(y < 0.3f);
@@ -349,7 +371,10 @@ TEST_CASE("With a flame program each burning head is one flame on its nozzle", "
         const auto& d = p.ctx.procs[k];
         INFO("draw " << k);
         CHECK(d.kind == xlProceduralKind::Flame);
-        CHECK(d.verts.size() == 12);
+        // One card facing the camera (crossed cards showed a bright line
+        // where one was seen edge-on): two triangles, all at the head's depth.
+        CHECK(d.verts.size() == 6);
+        for (const auto& v : d.verts) CHECK(v.z == Approx(d.verts[0].z).margin(1e-6));
         CHECK(d.params.time == Approx(2.0f));
         CHECK(d.params.intensity == Approx(1.0f));
         CHECK(d.params.aspect > 1.0f);
@@ -429,13 +454,71 @@ TEST_CASE("No flame without the safety, and an aimed flame leans", "[dmx][flame]
             tips.push_back(v);
         }
     }
-    REQUIRE(tips.size() == 4);
+    REQUIRE(tips.size() == 2);
     float tipX = 0.0f, tipY = 0.0f;
     for (const auto& t : tips) {
-        tipX += t.x / 4.0f;
-        tipY += t.y / 4.0f;
+        tipX += t.x / 2.0f;
+        tipY += t.y / 2.0f;
     }
-    CHECK(tipX / (tipY + 0.47f) == Approx(std::tan(30.0f * 3.14159265f / 180.0f)).epsilon(1e-3));
+    // The tip leans toward +x, but the hot gas has bent it up from the aim:
+    // it is where the flame's path puts it.
+    const float a = 30.0f * 3.14159265f / 180.0f;
+    std::vector<EmitterPhysics::Vec3> path;
+    std::vector<float> along;
+    DmxFlame::FlamePath({ std::sin(a), std::cos(a), 0.0f }, 1.0f, 8, path, along);
+    CHECK(tipX > 0.0f);
+    CHECK(tipX / (tipY + 0.47f) == Approx(path.back().x / path.back().y).epsilon(1e-3));
+    CHECK(tipX / (tipY + 0.47f) < std::tan(a) - 0.1f);
+    // It leaves the nozzle along the aim: the first stretch of the strip
+    // runs at the aimed angle.
+    std::vector<RecTexVertex> firsts;
+    for (const auto& v : p2.ctx.procs[0].verts) {
+        if (v.v == along[1]) firsts.push_back(v);
+    }
+    REQUIRE(!firsts.empty());
+    float fx = 0.0f, fy = 0.0f;
+    for (const auto& v : firsts) {
+        fx += v.x / (float)firsts.size();
+        fy += v.y / (float)firsts.size();
+    }
+    CHECK(std::atan2(fx, fy + 0.47f) == Approx(a).margin(0.05f));
+}
+
+TEST_CASE("An aimed flame bends up toward its tip, and keeps its length", "[dmx][flame][preview]") {
+    using EmitterPhysics::Vec3;
+    std::vector<Vec3> path;
+    std::vector<float> along;
+    auto arc = [&]() {
+        float l = 0.0f;
+        for (size_t i = 1; i < path.size(); ++i) {
+            l += std::hypot(std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y), path[i].z - path[i - 1].z);
+        }
+        return l;
+    };
+    // Fired level: the tip rises by the curl over the distance out.
+    DmxFlame::FlamePath({ 0.0f, 0.0f, 1.0f }, 2.0f, 16, path, along);
+    REQUIRE(path.size() == 17);
+    CHECK(path.front().x == 0.0f);
+    CHECK(path.front().y == 0.0f);
+    CHECK(path.front().z == 0.0f);
+    CHECK(arc() == Approx(2.0f).epsilon(1e-4));
+    CHECK(along.front() == 0.0f);
+    CHECK(along.back() == Approx(1.0f));
+    CHECK(path.back().x == Approx(0.0f).margin(1e-6));
+    CHECK(path.back().y / path.back().z == Approx(DmxFlame::kFlameCurl).epsilon(1e-4));
+    for (size_t i = 1; i < path.size(); ++i) {
+        CHECK(path[i].y >= path[i - 1].y); // only ever up
+        CHECK(along[i] > along[i - 1]);
+    }
+    // Straight up stays straight; straight down falls straight (no sideways part of "up").
+    for (float y : { 1.0f, -1.0f }) {
+        DmxFlame::FlamePath({ 0.0f, y, 0.0f }, 2.0f, 8, path, along);
+        for (const auto& p : path) {
+            CHECK(p.x == Approx(0.0f).margin(1e-6));
+            CHECK(p.z == Approx(0.0f).margin(1e-6));
+        }
+        CHECK(path.back().y == Approx(2.0f * y).epsilon(1e-5));
+    }
 }
 
 TEST_CASE("Quick poofs leave a train of rising fireballs", "[dmx][flame][poofer][preview]") {
@@ -510,6 +593,70 @@ TEST_CASE("A poofer's column pulls together into its fireball when the fire stop
     const float ballHeight = MaxY(ball[0]) - MinY(ball[0]);
     CHECK(ballHeight < pullHeight);
     CHECK(MinY(ball[0]) > MinY(pulling[0]));
+}
+
+TEST_CASE("Pictures far apart step the preview through the frames between", "[dmx][flame][preview][export]") {
+    Show s;
+    // A flame that takes 100 ms to come up to height.
+    auto* f = As<DmxFlame>(s.Add(Dmx("DmxFlame", "EmitterHeads=\"1\" FlameSafety=\"0\" EmitterMaxHeight=\"2\" EmitterResponse=\"100\"")));
+    REQUIRE(f->GetPreviewMemoryMs() > 0);
+    constexpr int kFrameMs = 25;
+    SequenceData data;
+    data.init(8, 80, kFrameMs); // 2 s
+    for (unsigned int fr = 36; fr < 44; ++fr) { // fire 900 to 1100 ms
+        data[fr][0] = 255;
+    }
+    // Draws pictures of `frames` in one preview the way an export does,
+    // stepping through the frames in between or not, and returns the last
+    // picture's draws.
+    auto pictures = [&](const std::string& name, const std::vector<int>& frames, bool step) {
+        std::vector<ProcDraw> last;
+        int lastFrame = -1;
+        for (int fr : frames) {
+            if (step) {
+                StepPreviewFrames(*f, data, fr, lastFrame, [&](uint32_t ms) {
+                    FakePreview q;
+                    q.name = name;
+                    q.frameTime = ms;
+                    f->AdvancePreviewState(&q);
+                });
+            } else {
+                ModelFrameColours(*f, data, fr);
+            }
+            FakePreview p;
+            p.name = name;
+            p.ctx.procedural = true;
+            p.frameTime = (uint32_t)(fr * kFrameMs);
+            DrawEffect(f, p);
+            last = p.ctx.procs;
+            lastFrame = fr;
+        }
+        return last;
+    };
+    // Pictures 200 ms apart, the last 100 ms into the shot. The preview
+    // only sees the fire start at that picture, so without the frames in
+    // between the flame hasn't started to grow.
+    const std::vector<int> sparse{ 0, 8, 16, 24, 32, 40 };
+    CHECK(pictures("sparse", sparse, false).empty());
+    auto stepped = pictures("stepped", sparse, true);
+    REQUIRE(stepped.size() == 1);
+    CHECK(stepped[0].kind == xlProceduralKind::Flame);
+    // The same picture as playing every frame.
+    std::vector<int> every;
+    for (int fr = 0; fr <= 40; ++fr) every.push_back(fr);
+    auto played = pictures("played", every, false);
+    REQUIRE(played.size() == 1);
+    REQUIRE(played[0].verts.size() == stepped[0].verts.size());
+    for (size_t v = 0; v < played[0].verts.size(); ++v) {
+        CHECK(stepped[0].verts[v].y == Approx(played[0].verts[v].y).margin(1e-5));
+    }
+
+    // Consecutive frames need no steps; a model that remembers nothing never does.
+    CHECK(StepPreviewFrames(*f, data, 41, 40, [](uint32_t) {}) == 0);
+    CHECK(StepPreviewFrames(*f, data, 60, 40, [](uint32_t) {}) == 19);
+    auto* plain = s.Add(Dmx("DmxGeneral", "DmxChannelCount=\"3\""));
+    REQUIRE(plain->GetPreviewMemoryMs() == 0);
+    CHECK(StepPreviewFrames(*plain, data, 60, 10, [](uint32_t) {}) == 0);
 }
 
 TEST_CASE("A context without the fireball program falls back to points", "[dmx][flame][poofer][preview]") {

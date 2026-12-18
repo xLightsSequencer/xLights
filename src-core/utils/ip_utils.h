@@ -85,5 +85,10 @@ namespace ip_utils
 	std::list<std::string> GetLocalIPs();
     bool IsValidLocalIP(const std::string& ip);
     bool IsInSameSubnet(const std::string& ip1, const std::string& ip2, const std::string& mask = "255.255.255.0");
+    // The netmask of a local IPv4 address ("" if no interface has that address).
+    std::string GetLocalIPv4Netmask(const std::string& ip);
+    // The local IPv4 address a 255.255.255.255 broadcast is sent from by a socket not bound
+    // to an address: the OS sends a limited broadcast out of one interface only ("" if unknown).
+    std::string GetBroadcastSourceIP();
 
 };

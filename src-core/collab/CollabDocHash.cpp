@@ -283,6 +283,7 @@ void DocHasher::Invalidate(const SequenceElements& seq, const SequenceCommand& c
     case CommandType::SetTag:
     case CommandType::SetSequenceFace:
     case CommandType::SetSongStructure:
+    case CommandType::SetSequenceSettings:
     case CommandType::PutMedia:
     case CommandType::RemoveMedia:
     case CommandType::RenameMedia:

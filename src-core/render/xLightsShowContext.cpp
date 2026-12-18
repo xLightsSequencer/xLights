@@ -19,6 +19,7 @@
 #include "render/SequenceMutationGuard.h"
 #include "render/SequenceElementCommands.h"
 #include "models/Model.h"
+#include "models/DMX/DmxEmitter.h"
 #include "models/DisplayAsType.h"
 #include "models/ViewObject.h"
 #include "utils/FileUtils.h"
@@ -95,15 +96,15 @@ xLightsShowContext::MissingModelScan xLightsShowContext::ScanForMissingModels() 
         if (element && ElementType::ELEMENT_TYPE_MODEL == element->GetType()) {
             const std::string name = element->GetModelName();
             if (AllModels[name] == nullptr && element->GetEffectCount() > 0) {
-                // Not present under its own name — see whether some model claims
-                // it as an alias (an old-name alias remaps later; a current-name
-                // alias means it's genuinely missing and worth reporting).
+                bool renamed = false;
                 for (const auto& it : AllModels) {
-                    if (it.second->IsAlias(name, true)) {
-                        // will map to an alias later, skip it
-                    } else if (it.second->IsAlias(name, false)) {
-                        scan.missing.push_back(name + "(" + std::to_string(element->GetEffectCount()) + ")");
+                    if (it.second != nullptr && it.second->IsAlias(name, true)) {
+                        renamed = true; // an "oldname:" alias maps it later
+                        break;
                     }
+                }
+                if (!renamed) {
+                    scan.missing.push_back(name + "(" + std::to_string(element->GetEffectCount()) + ")");
                 }
             }
             // Drop the models the sequence uses so what remains is the pool of
@@ -382,6 +383,13 @@ void xLightsShowContext::EnsureSequenceDataSized() {
     ReinitSeqData(numChannels, numFrames, frameTime);
 }
 
+void xLightsShowContext::OnSequenceSettingsChanged(bool duration, bool /*altTracks*/) {
+    if (duration && _sequenceFile) {
+        _sequenceElements.SetSequenceEnd(_sequenceFile->GetSequenceDurationMS());
+        EnsureSequenceDataSized();
+    }
+}
+
 bool xLightsShowContext::ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime) {
     if (!AbortRender()) {
         spdlog::error("xLightsShowContext: could not abort in-flight render; skipping the seqData reallocation");
@@ -516,4 +524,22 @@ bool xLightsShowContext::RemoteRendersIdle(uint64_t nowMs) {
 
 void xLightsShowContext::FlushRemoteRenders() {
     _remoteRenders.Flush();
+}
+
+OutputManager::ChannelRanges xLightsShowContext::SFXOutputBlockedChannels() const {
+    OutputManager::ChannelRanges ranges;
+    if (_enableSFXOutput) {
+        return ranges;
+    }
+    for (const auto& [name, m] : AllModels) {
+        const auto* e = dynamic_cast<const DmxEmitter*>(m);
+        if (e != nullptr && e->IsFireMachine()) {
+            ranges.emplace_back((int32_t)e->GetFirstChannel(), (int32_t)e->ComputeChannelCount());
+            // An arm channel at its own address is outside the model's range.
+            if (const int arm = e->GetArmAddressChannel(); arm >= 0) {
+                ranges.emplace_back((int32_t)arm, 1);
+            }
+        }
+    }
+    return ranges;
 }

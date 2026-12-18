@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <iterator>
 #include <list>
 #include <memory>
@@ -181,6 +182,31 @@ bool Drew(const std::string& s) {
     return std::find(d.begin(), d.end(), s) != d.end();
 }
 
+bool ValidUtf8(const std::string& s) {
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = (unsigned char)s[i];
+        size_t len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+        if (len == 0 || i + len > s.size()) return false;
+        for (size_t k = 1; k < len; ++k) {
+            if (((unsigned char)s[i + k] & 0xC0) != 0x80) return false;
+        }
+        i += len;
+    }
+    return true;
+}
+bool DrewOnlyValidUtf8() {
+    for (const auto& s : Log().drawn) {
+        if (!ValidUtf8(s)) return false;
+    }
+    return true;
+}
+
+const std::string kEnye = "\xC3\x91";      // U+00D1, two UTF-8 bytes
+const std::string kEuro = "\xE2\x82\xAC";  // U+20AC, three UTF-8 bytes
+const std::string kThumbsMedium = "\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD"; // U+1F44D + skin tone U+1F3FD
+const std::string kFlagUS = "\xF0\x9F\x87\xBA\xF0\x9F\x87\xB8";       // regional indicators U+1F1FA U+1F1F8
+const std::string kEAcuteDecomposed = "E\xCC\x81";                       // E + combining U+0301
+
 TextFontInfo ParseFakeFont(const std::string& s) {
     TextFontInfo f;
     f.faceName = s;
@@ -238,12 +264,12 @@ public:
         *width = longest * GW();
         *height = msg.empty() ? 0 : lines * GH();
     }
+    // One cumulative width per code point, as every backend reports it.
     void GetTextExtents(const std::string& msg, std::vector<double>& extents) override {
         extents.clear();
         int n = 0;
         for (unsigned char c : msg) {
-            if ((c & 0xC0) != 0x80) ++n;
-            extents.push_back(n * GW());
+            if ((c & 0xC0) != 0x80) extents.push_back(++n * GW());
         }
     }
     void SetOverlayMode(bool) override {}
@@ -755,6 +781,52 @@ TEST_CASE("Text OS font draws letters or words in successive palette colours", "
     CHECK(words.allLit(0, [mid](const xlColor& c, int x, int) { return x < mid ? PureRed(c, x, 0) : PureBlue(c, x, 0); }));
 }
 
+TEST_CASE("Text OS font colours a non-ASCII letter as one letter, not byte by byte", "[effects][drawing]") {
+    Fixture f;
+    Frames fr = f.Render("Text", OS("A" + kEnye + "B" + kEuro, "os-utf8 4"), kRedBlue, 24, 8, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    CHECK(Drew(kEnye));
+    CHECK(Drew(kEuro));
+    // four glyphs, 1 column x 4 rows each, 2 columns apart, alternating red and blue
+    CHECK(fr.lit(0) == 16);
+    Box b = fr.box(0);
+    CHECK(b.width() == 7);
+    CHECK(PureRed(fr.at(0, b.minX, b.minY), 0, 0));
+    CHECK(PureBlue(fr.at(0, b.minX + 2, b.minY), 0, 0));
+    CHECK(PureRed(fr.at(0, b.minX + 4, b.minY), 0, 0));
+    CHECK(PureBlue(fr.at(0, b.minX + 6, b.minY), 0, 0));
+
+    Log() = TextLog();
+    Frames words = f.Render("Text", OS(kEnye + "A " + kEuro + "B", "os-utf8-words 4", { { "E_CHECKBOX_Text_Color_PerWord", "1" } }), kRedBlue, 24, 8, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    CHECK(Drew(kEnye));
+    CHECK(Drew(kEuro));
+    CHECK(words.lit(0) == 16);
+    Box wb = words.box(0);
+    int mid = (wb.minX + wb.maxX) / 2;
+    CHECK(words.allLit(0, [mid](const xlColor& c, int x, int) { return x < mid ? PureRed(c, x, 0) : PureBlue(c, x, 0); }));
+}
+
+TEST_CASE("Text OS font colours an emoji sequence or accented letter as one letter", "[effects][drawing]") {
+    Fixture f;
+    Frames fr = f.Render("Text", OS("A" + kThumbsMedium + kFlagUS + kEAcuteDecomposed, "os-cluster 4"), kRedBlue, 24, 8, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    CHECK(Log().drawn.size() == 4);
+    CHECK(Drew(kThumbsMedium));
+    CHECK(Drew(kFlagUS));
+    CHECK(Drew(kEAcuteDecomposed));
+    // the fake backend draws one 1x4 block per code point, 2 columns apart:
+    // A | thumb, tone | flag halves | E, accent -> red, blue, red, blue
+    CHECK(fr.lit(0) == 28);
+    Box b = fr.box(0);
+    CHECK(b.width() == 13);
+    const std::vector<bool> red = { true, false, false, true, true, false, false };
+    for (size_t k = 0; k < red.size(); ++k) {
+        const xlColor& c = fr.at(0, b.minX + 2 * (int)k, b.minY);
+        CHECK((red[k] ? PureRed(c, 0, 0) : PureBlue(c, 0, 0)));
+    }
+}
+
 TEST_CASE("Text OS font countdown formats", "[effects][drawing]") {
     Fixture f;
     RenderOpts o;
@@ -817,6 +889,60 @@ TEST_CASE("Text OS font countdown formats", "[effects][drawing]") {
         CHECK(Drew("invalid format"));
         f.Render("Text", OS("!x", "os-cd-p4 4", { { "E_CHOICE_Text_Count", "!to date!%fmt" } }), kRed, 40, 8, { 0 }, o);
         CHECK(Drew("invalid date"));
+    }
+}
+
+// An RFC 822 date the given number of seconds from now, in UTC.
+static std::string DateFromNow(long secs) {
+    const std::time_t t = std::time(nullptr) + secs;
+    std::tm tmv{};
+#ifdef _WIN32
+    gmtime_s(&tmv, &t);
+#else
+    gmtime_r(&t, &tmv);
+#endif
+    char buf[64];
+    std::strftime(buf, sizeof(buf), "%a, %d %b %Y %H:%M:%S +0000", &tmv);
+    return buf;
+}
+
+TEST_CASE("Text OS font to-date countdowns count whole days", "[effects][drawing]") {
+    // Targets sit half a minute past a whole minute, so a few seconds of
+    // render time can't move the minutes shown.
+    Fixture f;
+    RenderOpts o;
+    o.endMs = 4000;
+    const long day = 24 * 60 * 60;
+    auto shown = [&](long secs, const char* count, const char* font) {
+        Log() = TextLog();
+        f.Render("Text", OS(DateFromNow(secs), font, { { "E_CHOICE_Text_Count", count } }), kRed, 80, 8, { 0 }, o);
+        REQUIRE(!Log().drawn.empty());
+        return Log().drawn.back();
+    };
+    auto number = [](const std::string& s) { return std::strtol(s.c_str(), nullptr, 10); };
+
+    SECTION("'m' or 's' shows minutes, days included") {
+        CHECK(shown(2 * day + 3 * 60 + 30, "to date 'm' or 's'", "os-cd-days1 4") == "2883 m");
+        CHECK(shown(5 * 60 + 30, "to date 'm' or 's'", "os-cd-days2 4") == "5 m");
+    }
+    SECTION("'m' or 's' shows seconds only under five minutes") {
+        const std::string s = shown(3 * 60 + 30, "to date 'm' or 's'", "os-cd-days3 4");
+        CHECK(std::regex_match(s, std::regex("^[0-9]+$")));
+        CHECK(number(s) > 3 * 60);
+        CHECK(number(s) <= 3 * 60 + 30);
+        // a day and three minutes away is not under five minutes
+        CHECK(shown(day + 3 * 60 + 30, "to date 'm' or 's'", "os-cd-days4 4") == "1443 m");
+    }
+    SECTION("'s' counts every second, days included") {
+        const std::string s = shown(2 * day + 3 * 60 + 30, "to date 's'", "os-cd-days5 4");
+        CHECK(number(s) > 2 * day + 3 * 60);
+        CHECK(number(s) <= 2 * day + 3 * 60 + 30);
+    }
+    SECTION("'h:m:s' counts days into the hours") {
+        CHECK(std::regex_match(shown(2 * day + 5 * 3600 + 3 * 60 + 30, "to date 'h:m:s'", "os-cd-days6 4"), std::regex("^53 : 3 : [0-9]+$")));
+    }
+    SECTION("'d h m s' still splits out the days") {
+        CHECK(std::regex_match(shown(2 * day + 5 * 3600 + 3 * 60 + 30, "to date 'd h m s'", "os-cd-days7 4"), std::regex("^2d 5h 3m [0-9]+s$")));
     }
 }
 
@@ -883,6 +1009,37 @@ TEST_CASE("Text OS font vertical text draws one letter per line", "[effects][dra
     CHECK(Log().drawn[1] == "B");
     CHECK(fr.box(0).height() == 8);
     CHECK(fr.box(0).width() == 1);
+}
+
+TEST_CASE("Text OS font vertical text keeps non-ASCII letters whole", "[effects][drawing]") {
+    Fixture f;
+    Frames up = f.Render("Text", OS("A" + kEnye + kEuro, "os-vup-utf8 4", { { "E_CHOICE_Text_Effect", "vert text up" } }), kRed, 12, 20, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    REQUIRE(Log().drawn.size() >= 3);
+    CHECK(Log().drawn[0] == kEuro);
+    CHECK(Log().drawn[1] == kEnye);
+    CHECK(Log().drawn[2] == "A");
+    CHECK(up.box(0).height() == 12);
+
+    Log() = TextLog();
+    Frames down = f.Render("Text", OS("A" + kEnye + kEuro, "os-vdown-utf8 4", { { "E_CHOICE_Text_Effect", "vert text down" } }), kRedBlue, 12, 20, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    REQUIRE(Log().drawn.size() >= 3);
+    CHECK(Log().drawn[0] == "A");
+    CHECK(Log().drawn[1] == kEnye);
+    CHECK(Log().drawn[2] == kEuro);
+    CHECK(down.box(0).height() == 12);
+    CHECK(down.box(0).width() == 1);
+}
+
+TEST_CASE("Text OS font vertical text keeps emoji sequences whole", "[effects][drawing]") {
+    Fixture f;
+    f.Render("Text", OS("A" + kThumbsMedium + kFlagUS, "os-vup-cluster 4", { { "E_CHOICE_Text_Effect", "vert text up" } }), kRed, 12, 20, { 0 });
+    CHECK(DrewOnlyValidUtf8());
+    REQUIRE(Log().drawn.size() >= 3);
+    CHECK(Log().drawn[0] == kFlagUS);
+    CHECK(Log().drawn[1] == kThumbsMedium);
+    CHECK(Log().drawn[2] == "A");
 }
 
 TEST_CASE("Text OS font rotated text passes the rotation to the context for every direction", "[effects][drawing]") {

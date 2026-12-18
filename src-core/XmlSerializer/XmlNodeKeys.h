@@ -208,6 +208,8 @@ namespace XmlNodeKeys {
     constexpr auto EmitterHeight16BitAttribute    = "EmitterHeight16Bit";
     constexpr auto EmitterChannelLayoutAttribute  = "EmitterChannelLayout";
     constexpr auto EmitterArrangementAttribute    = "EmitterArrangement";
+    constexpr auto EmitterReverseNumberingAttribute = "EmitterReverseNumbering";
+    constexpr auto EmitterPoolAttribute           = "EmitterPool";
     constexpr auto EmitterMaxHeightAttribute      = "EmitterMaxHeight";
     constexpr auto EmitterHeightGammaAttribute    = "EmitterHeightGamma";
     constexpr auto EmitterHeightStartAttribute    = "EmitterHeightStart";
@@ -222,20 +224,61 @@ namespace XmlNodeKeys {
     constexpr auto EmitterPanRangeAttribute       = "EmitterPanRange";
     constexpr auto EmitterTiltRangeAttribute      = "EmitterTiltRange";
     constexpr auto EmitterMotionResponseAttribute = "EmitterMotionResponse";
+    constexpr auto EmitterAllowPixelFireAttribute = "EmitterAllowPixelFire";
+    constexpr auto EmitterArmModeAttribute        = "EmitterArmMode";
+    constexpr auto EmitterArmLayoutAttribute      = "EmitterArmLayout";
+    constexpr auto EmitterArmAddressAttribute     = "EmitterArmAddress";
+    constexpr auto EmitterFanAttribute            = "EmitterFan";
+    constexpr auto EmitterFanModeAttribute        = "EmitterFanMode";
+    constexpr auto EmitterFanLevelAttribute       = "EmitterFanLevel";
+    constexpr auto EmitterFanMinAttribute         = "EmitterFanMin";
+    constexpr auto EmitterDropHeightAttribute     = "EmitterDropHeight";
     constexpr auto FountainValveAttribute         = "FountainValve";
     constexpr auto FountainMinValveCycleAttribute = "FountainMinValveCycle";
     constexpr auto FountainMinPumpRestartAttribute = "FountainMinPumpRestart";
     constexpr auto FountainColorAttribute         = "FountainColor";
     constexpr auto FountainStreamAttribute        = "FountainStream";
     constexpr auto FountainSplashAttribute        = "FountainSplash";
+    constexpr auto FountainFallResponseAttribute  = "FountainFallResponse";
+    constexpr auto FountainInstantRiseAttribute   = "FountainInstantRise";
+    constexpr auto FountainPumpDelayAttribute     = "FountainPumpDelay";
+    constexpr auto FountainCenterHeightAttribute  = "FountainCenterHeight";
     constexpr auto ColdSparkArmAttribute          = "ColdSparkArm";
     constexpr auto ColdSparkBurnTimeAttribute     = "ColdSparkBurnTime";
     constexpr auto ColdSparkWarmUpAttribute       = "ColdSparkWarmUp";
     constexpr auto ColdSparkArmMinAttribute       = "ColdSparkArmMin";
     constexpr auto ColdSparkArmMaxAttribute       = "ColdSparkArmMax";
     constexpr auto ColdSparkArmOnAttribute        = "ColdSparkArmOn";
+    constexpr auto ColdSparkFireModeAttribute     = "ColdSparkFireMode";
+    constexpr auto ColdSparkMinTriggerAttribute   = "ColdSparkMinTrigger";
+    constexpr auto ColdSparkMaxFireAttribute      = "ColdSparkMaxFire";
+    constexpr auto ColdSparkMinGapAttribute       = "ColdSparkMinGap";
+    constexpr auto ColdSparkIgnitionAttribute     = "ColdSparkIgnition";
     constexpr auto SmokeStyleAttribute            = "SmokeStyle";
     constexpr auto SmokeMaxRunAttribute           = "SmokeMaxRun";
+    constexpr auto SnowMaxRunAttribute            = "SnowMaxRun";
+    constexpr auto BubbleLightsAttribute          = "BubbleLights";
+    constexpr auto BubbleSizeAttribute            = "BubbleSize";
+    constexpr auto BubbleMaxRunAttribute          = "BubbleMaxRun";
+    constexpr auto LightBarColumnsAttribute       = "LightBarColumns";
+    constexpr auto LightBarRowsAttribute          = "LightBarRows";
+    constexpr auto LightBarCellChannelsAttribute  = "LightBarCellChannels";
+    constexpr auto LightBarBeforeAttribute        = "LightBarChannelsBefore";
+    constexpr auto LightBarAfterAttribute         = "LightBarChannelsAfter";
+    constexpr auto LightBarCellLayoutAttribute    = "LightBarCellLayout";
+    constexpr auto LightBarStartCornerAttribute   = "LightBarStartCorner";
+    constexpr auto LightBarZigZagAttribute        = "LightBarZigZag";
+    constexpr auto LightBarWhiteModeAttribute     = "LightBarWhiteMode";
+    constexpr auto LightBarDimmerLevelAttribute   = "LightBarDimmerLevel";
+    constexpr auto LightBarTiltRangeAttribute     = "LightBarTiltRange";
+    constexpr auto LightBarTiltTravelAttribute    = "LightBarTiltTravel";
+    constexpr auto LightBarTiltHoldAttribute      = "LightBarTiltHold";
+    constexpr auto LightBarZoomAt0Attribute       = "LightBarZoomAt0";
+    constexpr auto LightBarZoomAt255Attribute     = "LightBarZoomAt255";
+    constexpr auto LightBarZoomHoldAttribute      = "LightBarZoomHold";
+    constexpr auto BubbleHazeAttribute            = "BubbleHaze";
+    constexpr auto BubbleHazePixelsAttribute      = "BubbleHazePixels";
+    constexpr auto BubbleHazeWarmUpAttribute      = "BubbleHazeWarmUp";
     constexpr auto CO2MinValveCycleAttribute      = "CO2MinValveCycle";
     constexpr auto CO2MaxBlastAttribute           = "CO2MaxBlast";
     constexpr auto FlameFireModeAttribute         = "FlameFireMode";
@@ -249,6 +292,7 @@ namespace XmlNodeKeys {
     constexpr auto FlameMaxBurnAttribute          = "FlameMaxBurn";
     constexpr auto FlameMaxDutyAttribute          = "FlameMaxDuty";
     constexpr auto FlameRequireSafetyAttribute    = "FlameRequireSafety";
+    constexpr auto FlameMaxBurnAllAttribute       = "FlameMaxBurnAll";
 
     // DmxColorAbilityRGB Attributes
     constexpr auto DmxRedChannelAttribute   = "DmxRedChannel";
@@ -272,6 +316,49 @@ namespace XmlNodeKeys {
     constexpr auto DmxShutterChannelAttribute = "DmxShutterChannel";
     constexpr auto DmxShutterOpenAttribute    = "DmxShutterOpen";
     constexpr auto DmxShutterOnValueAttribute = "DmxShutterOnValue";
+    // indexed 0..: DmxShutterRangeType0, DmxShutterRangeMin0, ...
+    constexpr auto DmxShutterRangeTypeAttribute = "DmxShutterRangeType";
+    constexpr auto DmxShutterRangeMinAttribute  = "DmxShutterRangeMin";
+    constexpr auto DmxShutterRangeMaxAttribute  = "DmxShutterRangeMax";
+    constexpr auto DmxShutterRangeFromAttribute = "DmxShutterRangeFrom";
+    constexpr auto DmxShutterRangeToAttribute   = "DmxShutterRangeTo";
+
+    // DmxOpticsAbility Attributes: "Dmx" + Zoom/Iris/Focus/Frost + one of these
+    constexpr auto DmxOpticsChannelSuffix     = "Channel";
+    constexpr auto DmxOpticsFineChannelSuffix = "FineChannel";
+    constexpr auto DmxOpticsDmxMinSuffix      = "DmxMin";
+    constexpr auto DmxOpticsDmxMaxSuffix      = "DmxMax";
+    constexpr auto DmxOpticsFromSuffix        = "From";
+    constexpr auto DmxOpticsToSuffix          = "To";
+    constexpr auto DmxFocusSharpAttribute     = "DmxFocusSharp";
+
+    // DmxGoboAbility Attributes: "DmxGobo1"/"DmxGobo2" + one of these. Slot,
+    // shake and rotation entries are indexed 0..: DmxGobo1Slot0Name, ...
+    constexpr auto DmxGoboChannelSuffix         = "Channel";
+    constexpr auto DmxGoboRotationChannelSuffix = "RotationChannel";
+    constexpr auto DmxGoboRotationFineSuffix    = "RotationFineChannel";
+    constexpr auto DmxGoboSlotPart              = "Slot";
+    constexpr auto DmxGoboShakePart             = "Shake";
+    constexpr auto DmxGoboRotationPart          = "Rotation";
+    constexpr auto DmxGoboNameSuffix            = "Name";
+    constexpr auto DmxGoboImageSuffix           = "Image";
+    constexpr auto DmxGoboMinSuffix             = "Min";
+    constexpr auto DmxGoboMaxSuffix             = "Max";
+    constexpr auto DmxGoboFromSuffix            = "From";
+    constexpr auto DmxGoboToSuffix              = "To";
+    constexpr auto DmxGoboTypeSuffix            = "Type";
+    constexpr auto DmxGoboShakeSlotSuffix       = "Slot"; // 1-based slot number
+
+    // DmxPrismAbility Attributes: "DmxPrism" + the gobo suffixes above (Channel,
+    // RotationChannel, Slot<i>Name/Min/Max, Rotation<i>Type/...) plus these.
+    constexpr auto DmxPrismPrefix               = "DmxPrism";
+    constexpr auto DmxPrismFacetsSuffix         = "Facets";
+    constexpr auto DmxPrismLinearSuffix         = "Linear";
+
+    // DmxColorAbilityWheel split colours and scroll ranges
+    // (DmxColorWheelScroll<i>Min/Max/From/To, From/To in wheel turns per minute)
+    constexpr auto DmxColorWheelSplitAttribute  = "DmxColorWheelSplit";
+    constexpr auto DmxColorWheelScrollPart      = "DmxColorWheelScroll";
 
     // DmxDimmerAbility Attributes
     constexpr auto MhDimmerChannelAttribute = "MhDimmerChannel";
@@ -510,6 +597,9 @@ namespace XmlNodeKeys {
     constexpr auto DmxFlameType         = "DmxFlame";
     constexpr auto DmxCO2Type           = "DmxCO2";
     constexpr auto DmxSmokeType         = "DmxSmoke";
+    constexpr auto DmxSnowType          = "DmxSnow";
+    constexpr auto DmxBubbleType        = "DmxBubble";
+    constexpr auto DmxLightBarType      = "DmxLightBar";
     constexpr auto DmxGeneralType       = "DmxGeneral";
     constexpr auto DmxServoType         = "DmxServo";
     constexpr auto DmxServo3dType       = "DmxServo3d";

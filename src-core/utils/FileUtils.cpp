@@ -21,8 +21,51 @@
 #include <chrono>
 #include <ctime>
 #include <cstdlib>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 namespace FileUtils
 {
+
+bool IsCloudPlaceholder(const std::string& path)
+{
+#ifdef _WIN32
+    if (path.empty()) {
+        return false;
+    }
+    try {
+        DWORD attrs = ::GetFileAttributesW(std::filesystem::path(path).c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+            return false;
+        }
+        // Older SDKs lack the recall flags
+        constexpr DWORD recallOnOpen = 0x00040000;       // FILE_ATTRIBUTE_RECALL_ON_OPEN
+        constexpr DWORD recallOnDataAccess = 0x00400000; // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+        return (attrs & (recallOnOpen | recallOnDataAccess | FILE_ATTRIBUTE_OFFLINE)) != 0;
+    } catch (const std::exception&) {
+        return false;
+    }
+#elif defined(__APPLE__)
+    // Unlike FileExists, this never starts a download
+    return !path.empty() && !FileIsLocal(path);
+#else
+    (void)path;
+    return false;
+#endif
+}
+
+bool FileExistsNoDownload(const std::string& path)
+{
+    return IsCloudPlaceholder(path) || ::FileExists(path, false);
+}
 
 std::optional<long long> GetFileModTimeTicks(const std::string& path)
 {
@@ -251,6 +294,10 @@ static std::list<std::string> SnapshotSearchDirs() {
 static std::string SnapshotShowDir() {
     std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
     return _fixFileShowDir;
+}
+
+std::string GetFixFileShowDir() {
+    return SnapshotShowDir();
 }
 
 // Search dir + append, then all search directories
@@ -498,6 +545,8 @@ std::string MakeRelativeFile(const std::string& file) {
     std::replace(f.begin(), f.end(), '\\', '/');
 
     auto stripPrefix = [&](std::string base) -> std::string {
+        // No folder set is not a folder every path is under.
+        if (base.empty()) return {};
         std::replace(base.begin(), base.end(), '\\', '/');
         std::string baseCmp = base;
         std::string fCmp = f;

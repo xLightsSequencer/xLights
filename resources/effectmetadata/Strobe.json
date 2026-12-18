@@ -1,5 +1,6 @@
 {
     "effectName": "Strobe",
+    "summary": "Random short strobe flashes in the palette colours across the model; can react to the music.",
     "properties": [
         {
             "id": "Number_Strobes",

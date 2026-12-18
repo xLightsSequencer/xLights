@@ -49,6 +49,14 @@
 
 void xLightsFrame::ConversionError(const wxString& msg)
 {
+    _conversionFailed = true;
+    spdlog::error("Conversion error: {}", msg.ToStdString());
+    if (_conversionErrorSink != nullptr) {
+        if (_conversionErrorSink->empty()) {
+            *_conversionErrorSink = msg.ToStdString();
+        }
+        return;
+    }
     DisplayError(msg.ToStdString());
 }
 
@@ -425,7 +433,7 @@ void xLightsFrame::WriteLcbFile(const wxString& filename, long numChans, unsigne
 {
     int interval = _seqData.FrameTime() / 10; // in centiseconds
     if ((unsigned int)(interval * 10) != _seqData.FrameTime()) {
-        DisplayError("Cannot export to LOR unless the sequence timing is evenly divisible by 10ms");
+        ConversionError("Cannot export to LOR unless the sequence timing is evenly divisible by 10ms");
         return;
     }
 
@@ -622,11 +630,14 @@ void xLightsFrame::WriteFalconPiModelFile(const wxString& filename, long numChan
             file->addFrame(x - startFrame, &(*dataBuf)[x][0]);
         }
         file->finalize();
+        if (file->writeFailed()) {
+            ConversionError("Unable to write " + filename + ".");
+        }
         delete file;
     } else {
         static const int V1ESEQ_STEP_TIME = 50; // 50ms step time
         if (dataBuf->FrameTime() != V1ESEQ_STEP_TIME) {
-            DisplayError("Cannot export to ESEQ unless the sequence timing is 50ms, Use newer Compressed Format instead");
+            ConversionError("Cannot export to ESEQ unless the sequence timing is 50ms, Use newer Compressed Format instead");
             return;
         }
         wxUint32 stepSize = roundTo4(numChans);
@@ -723,9 +734,9 @@ std::vector<std::shared_ptr<xlImage>> xLightsFrame::RenderEffectToFrames(
 }
 
 
-void xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans, unsigned int startFrame, unsigned int endFrame,
+bool xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans, unsigned int startFrame, unsigned int endFrame,
                                        SeqDataType* dataBuf, int startAddr, int modelSize, Model* model, bool compressed, bool highQuality, bool forceProRes,
-                                       int exportWidth, int exportHeight)
+                                       int exportWidth, int exportHeight, bool& canceled)
 {
     // The encode itself is wx-free core (src-core/render/ModelVideoExporter).
     // Run it on a worker thread and drive a wxProgressDialog on the main thread
@@ -737,13 +748,23 @@ void xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans,
     std::atomic<int> pct{ 0 };
     std::atomic<bool> cancel{ false };
     std::atomic<bool> done{ false };
+    // The encoder stops quietly when told to cancel and still reports success, and a
+    // cancel that lands after its last check stops nothing: only this says which happened.
+    std::atomic<bool> stopped{ false };
+    bool written = false;
 
     std::thread worker([&]() {
-        ModelVideoExporter::WriteModelVideo(fn, dataBuf, startFrame, endFrame, model, startAddr,
+        written = ModelVideoExporter::WriteModelVideo(fn, dataBuf, startFrame, endFrame, model, startAddr,
                                             compressed, highQuality, forceProRes,
                                             exportWidth, exportHeight,
                                             [&pct](int p) { pct.store(p); },
-                                            [&cancel]() { return cancel.load(); });
+                                            [&cancel, &stopped]() {
+                                                if (!cancel.load()) {
+                                                    return false;
+                                                }
+                                                stopped.store(true);
+                                                return true;
+                                            });
         done.store(true);
     });
 
@@ -758,6 +779,8 @@ void xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans,
         }
     }
     worker.join();
+    canceled = stopped.load();
+    return written && !canceled;
 }
 
 std::string xLightsFrame::GetPresetIconFilename(const std::string& preset) const
@@ -910,13 +933,13 @@ void xLightsFrame::WriteGIFForPreset(const std::string& preset, EffectPresetMana
     }
 }
 
-void xLightsFrame::WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
+bool xLightsFrame::WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
                                      SeqDataType* dataBuf, int startAddr, int modelSize, Model* model, unsigned int frameTime) const
 {
     // The actual encoding lives in the wx-free core (ModelGifExporter) so the
     // iPad app shares it; it reuses ModelVideoExporter's frame builder and the
     // vendored gif-h encoder instead of wxQuantize + wxGIFHandler.
-    ModelGifExporter::WriteModelGif(filename.ToStdString(), dataBuf, startFrame, endFrame, model, startAddr, frameTime);
+    return ModelGifExporter::WriteModelGif(filename.ToStdString(), dataBuf, startFrame, endFrame, model, startAddr, frameTime);
 }
 
 void xLightsFrame::WriteMinleonNECModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,

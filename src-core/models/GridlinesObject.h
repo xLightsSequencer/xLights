@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 /***************************************************************
  * This source files comes from the xLights project
  * https://www.xlights.org
@@ -27,9 +29,9 @@ public:
 
     virtual bool Draw(IModelPreview* preview, xlGraphicsContext *ctx, xlGraphicsProgram *solid, xlGraphicsProgram *transparent, bool allowSelected = false) override;
 
-    void SetGridLineSpacing(int val) { line_spacing = val; }
-    void SetGridWidth(int val) { width = val; }
-    void SetGridHeight(int val) { height = val; }
+    void SetGridLineSpacing(int val) { line_spacing = val < 1 ? 1 : val; }
+    void SetGridWidth(int val) { width = std::clamp(val, 1, 100000); }
+    void SetGridHeight(int val) { height = std::clamp(val, 1, 100000); }
     void SetGridColor(const std::string& color) { gridColor.SetFromString(color); }
     void SetGridColor(const xlColor& color) { gridColor = color; }
     void SetHasAxis(bool val) { hasAxis = val; }

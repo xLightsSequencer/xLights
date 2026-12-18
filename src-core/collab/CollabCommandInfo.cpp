@@ -222,6 +222,9 @@ void Touched(std::set<std::string>& out, const SequenceElements& seq, const Sequ
     case CommandType::SetSongStructure:
         out.insert("g.song");
         break;
+    case CommandType::SetSequenceSettings:
+        out.insert("g.settings");
+        break;
     case CommandType::SetEffectSymbol:
         out.insert("g.sym." + static_cast<const SetEffectSymbolCommand&>(a).GetId());
         break;
@@ -351,6 +354,7 @@ void Conflicts(std::set<std::string>& out, const SequenceElements& seq, const Se
     case CommandType::SetTag:
     case CommandType::SetSequenceFace:
     case CommandType::SetSongStructure:
+    case CommandType::SetSequenceSettings:
     case CommandType::SetEffectSymbol:
     case CommandType::PutMedia:
     case CommandType::RemoveMedia:

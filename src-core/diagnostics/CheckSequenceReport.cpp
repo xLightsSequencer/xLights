@@ -3191,6 +3191,27 @@ std::string CheckSequenceReport::RenderSequenceIssues(const std::vector<ReportIs
 
     }
 
+    // DMX effects machines' timing and servo, cylinder and tilt travel.
+    html += RenderSectionStart("DMX Effects Machines and Moving Parts", " mt-4");
+    bool hasSfx = false;
+    for (const auto& issue : issues) {
+        if (issue.category != "sfx") {
+            continue;
+        }
+        hasSfx = true;
+        if (issue.type == ReportIssue::CRITICAL || issue.type == ReportIssue::WARNING) {
+            html += RenderIssueBox(issue);
+        } else {
+            html += R"(
+                    <p>)" +
+                    EscapeHTML(CleanMessage(issue.message)) + R"(</p>)";
+        }
+    }
+    if (!hasSfx) {
+        html += RenderNoIssuesFound("DMX effects machine or moving part issues");
+    }
+    html += RenderSectionEnd();
+
     html += RenderSectionStart("General Notes", " mt-4");
     bool hasGeneralNotes = false;
     for (const auto& issue : issues) {

@@ -1,5 +1,6 @@
 {
     "effectName": "Music",
+    "summary": "Bars across the model that respond to notes in the audio between a start and end note, in styles such as morph, bounce and collide.",
     "properties": [
         {
             "id": "Music_Bars",

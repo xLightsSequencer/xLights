@@ -265,6 +265,10 @@ void HousePreviewPanel::SetPositionFrames(int frames)
 
 void HousePreviewPanel::OnSliderPositionCmdSliderUpdated(wxScrollEvent& event)
 {
+    // Windows sends a scroll event when the slider is disabled as the sequence closes
+    if (_xLights->CurrentSeqXmlFile == nullptr) {
+        return;
+    }
     int pos = event.GetPosition() * _xLights->CurrentSeqXmlFile->GetFrameMS();
     wxCommandEvent seekToEvent(EVT_SEQUENCE_SEEKTO);
     seekToEvent.SetInt(pos);

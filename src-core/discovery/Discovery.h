@@ -15,7 +15,9 @@
 #include <list>
 #include <vector>
 #include <map>
+#include <mutex>
 #include <set>
+#include <utility>
 #include <curl/curl.h>
 
 #include "outputs/ControllerEthernet.h"
@@ -45,6 +47,47 @@ public:
     // Called periodically during discovery to yield to the UI event loop.
     // Note: not named Yield() to avoid conflict with the Windows Yield macro.
     virtual void YieldToUI() {}
+};
+
+// Passes every call through to another delegate, but asks for a password only for hosts
+// allowPrompt accepts. A refused prompt counts as cancelled and the host is remembered,
+// so the caller can discover again once it wants those hosts.
+class PromptFilterDiscoveryDelegate : public DiscoveryDelegate {
+public:
+    PromptFilterDiscoveryDelegate(DiscoveryDelegate* inner, std::function<bool(const std::string& host)>&& allowPrompt) :
+        _inner(inner), _allowPrompt(std::move(allowPrompt)) {}
+
+    bool PromptForPassword(const std::string& host, std::string& username,
+                           std::string& password, bool& savePassword) override {
+        if (_allowPrompt && !_allowPrompt(host)) {
+            std::lock_guard<std::mutex> lock(_refusedLock);
+            _refused.insert(host);
+            return false;
+        }
+        return _inner != nullptr && _inner->PromptForPassword(host, username, password, savePassword);
+    }
+    bool GetStoredPassword(const std::string& service, std::string& user, std::string& pwd) override {
+        return _inner != nullptr && _inner->GetStoredPassword(service, user, pwd);
+    }
+    bool StorePassword(const std::string& service, const std::string& user, const std::string& pwd) override {
+        return _inner != nullptr && _inner->StorePassword(service, user, pwd);
+    }
+    void YieldToUI() override {
+        if (_inner != nullptr) {
+            _inner->YieldToUI();
+        }
+    }
+
+    std::set<std::string> TakeRefusedHosts() {
+        std::lock_guard<std::mutex> lock(_refusedLock);
+        return std::exchange(_refused, {});
+    }
+
+private:
+    DiscoveryDelegate* _inner;
+    std::function<bool(const std::string& host)> _allowPrompt;
+    std::mutex _refusedLock;
+    std::set<std::string> _refused;
 };
 
 class DiscoveredData {
@@ -124,6 +167,19 @@ public:
     DiscoveredData *FindByIp(const std::string &ip, const std::string &hostname = "", bool create = false);
     std::string DescribeHost(const std::string &host);
     DiscoveredData *FindByUUID(const std::string &uuid, const std::string &ip);
+
+    // uuid with surrounding spaces removed, or "" when it does not identify a
+    // device (empty, or the "Unknown" FPP reports when it has no id).
+    static std::string UsableUUID(const std::string &uuid);
+
+    // Gives the discovered controller its device's uuid and records it on the
+    // configured controller at the same IP when that one has none yet. When the
+    // uuid belongs to a configured controller at another IP, that is the same
+    // device on a new address (DHCP): its IP is updated, unless it is set by
+    // hostname, and it is returned so the caller does not add the device again.
+    // Returns nullptr otherwise, or when the device answers on several IPs.
+    // configuredChanged is set when a configured controller was changed.
+    ControllerEthernet *MatchConfiguredController(DiscoveredData *discovered, bool *configuredChanged = nullptr);
 private:
     bool HandleAuth(const std::string &host, CURL* curl, int authStatus);
 

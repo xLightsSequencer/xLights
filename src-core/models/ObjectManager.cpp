@@ -24,10 +24,12 @@ ObjectManager::~ObjectManager()
 }
 
 // generate the next similar object name to the candidateName we are given
-std::string ObjectManager::GenerateObjectName(const std::string& candidateName) const
+std::string ObjectManager::GenerateObjectName(const std::string& candidateName,
+                                              const std::function<bool(const std::string&)>& alsoTaken) const
 {
+    auto taken = [&](const std::string& name) { return GetObject(name) != nullptr || (alsoTaken && alsoTaken(name)); };
     // if it is already unique return it
-    if (GetObject(candidateName) == nullptr) return candidateName;
+    if (!taken(candidateName)) return candidateName;
 
     std::string base = candidateName;
     char sep = '-';
@@ -63,6 +65,6 @@ std::string ObjectManager::GenerateObjectName(const std::string& candidateName) 
             tryName += sep + std::to_string(seq++);
         }
 
-        if (GetObject(tryName) == nullptr) return tryName;
+        if (!taken(tryName)) return tryName;
     }
 }

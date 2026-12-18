@@ -12,6 +12,8 @@
 #include <wx/textdlg.h>
 #include <wx/numdlg.h>
 #include <wx/choicdlg.h>
+#include <wx/menu.h>
+#include <wx/radiobut.h>
 
 #include "shared/controls/BulkEditControls.h"
 #include "effectpanels/EffectPanelUtils.h"
@@ -27,6 +29,7 @@
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
 #include "render/SequenceMedia.h"
+#include "render/Effect.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceMediaCommands.h"
 
@@ -549,6 +552,21 @@ void BulkEditSlider::BulkEdit()
 }
 
 #pragma region Do the bulk edit
+static wxString FormatSliderValueForText(BESLIDERTYPE type, int sliderValue)
+{
+    switch (type) {
+    case BESLIDERTYPE::BE_FLOAT1:
+        return wxString::Format("%.1f", (float)sliderValue / 10.0);
+    case BESLIDERTYPE::BE_FLOAT2:
+        return wxString::Format("%.2f", (float)sliderValue / 100.0);
+    case BESLIDERTYPE::BE_FLOAT360:
+        return wxString::Format("%.2f", (float)sliderValue / 360.0);
+    case BESLIDERTYPE::BE_INT:
+    default:
+        return wxString::Format("%d", sliderValue);
+    }
+}
+
 void BulkEditSlider::OnSliderPopup(wxCommandEvent &event)
 {
     if (event.GetId() == ID_SLIDER_BULKEDIT)
@@ -577,6 +595,13 @@ void BulkEditSlider::OnSliderPopup(wxCommandEvent &event)
             if (t != nullptr)
             {
                 t->SetValue(dlg.TextCtrl_BulkEdit->GetValue());
+                // Store the text the panel itself would write (formatted from the clamped
+                // slider), not the raw typed text: "1.5" must save as "1.50" or effects that
+                // look identical end up with different settings strings.
+                wxString canonical = FormatSliderValueForText(_type, GetValue());
+                if (t->GetValue() != canonical) {
+                    t->ChangeValue(canonical);
+                }
             }
             else
             {
@@ -1078,11 +1103,14 @@ void BulkEditChoice::OnChoicePopup(wxCommandEvent& event)
         {
             SetSelection(dlg.GetSelection());
 
-            std::string id = GetName().ToStdString();
+            std::string rawId = GetName().ToStdString();
             std::string value = GetString(dlg.GetSelection());
-            id = FixIdForPanel(GetPanelName(GetParent()), id);
+            std::string id = FixIdForPanel(GetPanelName(GetParent()), rawId);
 
-            if (GetPanelName(GetParent()) == "Effect") {
+            xlEffectPanel* owningPanel = GetOwningEffectPanel(GetParent());
+            if (owningPanel != nullptr && owningPanel->BulkEditApplySetting(rawId, value, nullptr, "")) {
+                // panel took care of applying this to the other selected effects
+            } else if (GetPanelName(GetParent()) == "Effect") {
                 std::string effect = ((EffectsPanel*)GetPanel(GetParent()))->EffectChoicebook->GetChoiceCtrl()->GetStringSelection().ToStdString();
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected(effect, id, value, nullptr, "");
             } else {
@@ -1347,6 +1375,45 @@ void BulkEditTextCtrl::TextUpdate(bool force)
 
 #pragma region Bulk edit helper functions
 // Convert a control ID into the appropriate setting id
+void BulkEditSetExclusiveSetting(const std::string& effectName, const std::string& key, const std::string& value, const std::string& clearKey)
+{
+    xLightsApp::GetFrame()->GetMainSequencer()->ApplyCallbackToSelected(effectName, [key, value, clearKey](Effect* e) -> bool {
+        SettingsMap& settings = e->GetSettings();
+        bool changed = false;
+        if (!settings.Contains(key) || settings.Get(key, "") != value) {
+            settings[key] = value;
+            changed = true;
+        }
+        if (settings.Contains(clearKey)) {
+            settings.erase(clearKey);
+            changed = true;
+        }
+        if (changed) {
+            e->IncrementChangeCount();
+        }
+        return changed;
+    });
+}
+
+void ShowExclusiveSourceBulkEditMenu(wxWindow* panel, wxRadioButton* radio, wxChoice* choice, const std::string& effectName,
+                                     const std::string& key, const std::string& clearKey, const std::function<void()>& onSwitched)
+{
+    if (panel == nullptr || radio == nullptr || choice == nullptr) return;
+    if (!IsBulkEditAvailable(panel, false)) return;
+
+    std::string value = choice->GetStringSelection().ToStdString();
+    wxMenu mnu;
+    wxMenuItem* item = mnu.Append(wxID_ANY, "Bulk Edit");
+    // An empty dropdown (e.g. no usable timing tracks) leaves nothing to switch to.
+    item->Enable(!value.empty());
+    mnu.Bind(wxEVT_MENU, [radio, effectName, key, value, clearKey, onSwitched](wxCommandEvent&) {
+        radio->SetValue(true);
+        if (onSwitched) onSwitched();
+        BulkEditSetExclusiveSetting(effectName, key, value, clearKey);
+    }, item->GetId());
+    radio->PopupMenu(&mnu);
+}
+
 std::string FixIdForPanel(std::string panel, std::string id)
 {
     wxString i = id;

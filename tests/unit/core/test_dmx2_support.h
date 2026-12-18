@@ -174,6 +174,13 @@ struct FakeContext : xlGraphicsContext {
     xlGraphicsContext* drawLines(xlVertexColorAccumulator* a, int s, int c) override { lines.push_back({ a, s, c, lastApplied }); return this; }
     xlGraphicsContext* drawLineStrip(xlVertexColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawTriangles(xlVertexColorAccumulator* a, int s, int c) override { triangles.push_back({ a, s, c }); return this; }
+    // Additive draws are also listed in triangles, so tests that only count geometry see them.
+    std::vector<RangeDraw> additive;
+    xlGraphicsContext* drawAdditiveTriangles(xlVertexColorAccumulator* a, int s, int c) override {
+        additive.push_back({ a, s, c });
+        triangles.push_back({ a, s, c });
+        return this;
+    }
     xlGraphicsContext* drawTriangleStrip(xlVertexColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawPoints(xlVertexColorAccumulator*, float, bool, int, int) override {
         ++pointDraws;

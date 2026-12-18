@@ -128,8 +128,8 @@ void MultiPointModel::InitLine() {
             LastStringNum=Nodes[n]->StringNum;
             chan=stringStartChan[LastStringNum];
             if (!IsLtoR) {
-                chan += NodesPerString(LastStringNum) * GetNodeChannelCount(StringType);
-                chan += ChanIncr;
+                // Every point is on string 0, so the first point takes the model's highest channel
+                chan += ((int)NodeCount - 1) * GetNodeChannelCount(StringType);
             }
         }
         Nodes[n]->ActChan=chan;

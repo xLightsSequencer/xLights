@@ -1,5 +1,6 @@
 {
     "effectName": "Shape",
+    "summary": "Spawns shapes (circles, stars, hearts, snowflakes and other objects, emoji or an SVG) that grow, move and fade; can fire with the music or on timing marks.",
     "groups": [
         {
             "type": "tabs",
@@ -93,7 +94,17 @@
             "type": "font",
             "controlType": "custom",
             "default": "",
-            "description": "Font used for rendering emoji characters when Object to Draw is set to Emoji."
+            "description": "Font used for rendering emoji characters when Object to Draw is set to Emoji.",
+            "serializedSettings": [
+                {
+                    "key": "E_FONTPICKER_Shape_Font",
+                    "label": "Character font",
+                    "type": "font",
+                    "control": "fontpicker",
+                    "default": "",
+                    "description": "Font for E_SPINCTRL_Shape_Char when E_CHOICE_Shape_ObjectToDraw is Emoji."
+                }
+            ]
         },
         {
             "id": "Shape_Char",
@@ -103,7 +114,19 @@
             "default": 127876,
             "min": 32,
             "max": 917631,
-            "description": "Unicode code point of the emoji or character to display when Object to Draw is set to Emoji."
+            "description": "Unicode code point of the emoji or character to display when Object to Draw is set to Emoji.",
+            "serializedSettings": [
+                {
+                    "key": "E_SPINCTRL_Shape_Char",
+                    "label": "Character Code",
+                    "type": "int",
+                    "control": "spin",
+                    "min": 32,
+                    "max": 917631,
+                    "default": 127876,
+                    "description": "Unicode code point drawn when E_CHOICE_Shape_ObjectToDraw is Emoji (127876 = Christmas tree)."
+                }
+            ]
         },
         {
             "id": "Shape_SkinTone",
@@ -119,7 +142,25 @@
                 "Dark"
             ],
             "default": "Default",
-            "description": "Skin tone modifier applied to emoji characters that support it. Only affects emoji rendering."
+            "description": "Skin tone modifier applied to emoji characters that support it. Only affects emoji rendering.",
+            "serializedSettings": [
+                {
+                    "key": "E_CHOICE_Shape_SkinTone",
+                    "label": "Skin Tone",
+                    "type": "enum",
+                    "control": "choice",
+                    "default": "Default",
+                    "options": [
+                        "Default",
+                        "Light",
+                        "Medium Light",
+                        "Medium",
+                        "Medium Dark",
+                        "Dark"
+                    ],
+                    "description": "Skin tone for emoji that have them."
+                }
+            ]
         },
         {
             "id": "SVG",
@@ -128,7 +169,17 @@
             "controlType": "custom",
             "default": "",
             "fileFilter": "*.svg",
-            "description": "Path to an SVG file to use as the shape when Object to Draw is set to SVG."
+            "description": "Path to an SVG file to use as the shape when Object to Draw is set to SVG.",
+            "serializedSettings": [
+                {
+                    "key": "E_FILEPICKERCTRL_SVG",
+                    "label": "SVG File",
+                    "type": "file",
+                    "control": "filepicker",
+                    "default": "",
+                    "description": "An .svg drawn as the shape when E_CHOICE_Shape_ObjectToDraw is SVG."
+                }
+            ]
         },
         {
             "id": "Shape_Thickness",

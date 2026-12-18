@@ -26,6 +26,7 @@
 #include <wx/display.h>
 #include <wx/regex.h>
 #include <wx/stdpaths.h>
+#include <wx/filename.h>
 
 #include "xLightsImportChannelMapDialog.h"
 #include "import_export/AutoMapper.h"
@@ -1891,6 +1892,8 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         else
             evt.Skip();
     });
+    ListCtrl_Available->Bind(wxEVT_MOTION, &xLightsImportChannelMapDialog::OnAvailableMotion, this);
+    ListCtrl_Available->Bind(wxEVT_LEAVE_WINDOW, &xLightsImportChannelMapDialog::OnAvailableLeave, this);
 
     // Defer sash positioning until the dialog is fully laid out so column
     // widths and panel sizes reflect the actual rendered dimensions.
@@ -2228,6 +2231,43 @@ void xLightsImportChannelMapDialog::PopulateAvailable(bool ccr)
 
     ListCtrl_Available->Thaw();
     ListCtrl_Available->Update();
+}
+
+void xLightsImportChannelMapDialog::OnAvailableMotion(wxMouseEvent& event)
+{
+    event.Skip();
+    wxString tip;
+    int flags = 0;
+    long const item = ListCtrl_Available->HitTest(event.GetPosition(), flags);
+    if (item != wxNOT_FOUND && !_availIsCCR && ListCtrl_Available->GetColumnCount() > 2 && _timelineCol != 2) {
+        wxRect rect;
+        if (ListCtrl_Available->GetSubItemRect(item, 2, rect) && rect.Contains(event.GetPosition())) {
+            auto const* ch = reinterpret_cast<ImportChannel const*>(ListCtrl_Available->GetItemData(item));
+            if (ch != nullptr && !ch->effectTypeCounts.empty()) {
+                std::vector<std::pair<std::string, int>> counts(ch->effectTypeCounts.begin(), ch->effectTypeCounts.end());
+                std::sort(counts.begin(), counts.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
+                for (auto const& [type, count] : counts) {
+                    if (!tip.IsEmpty()) tip += "\n";
+                    tip += wxString::Format("%s: %d", wxString(type), count);
+                }
+            }
+        }
+    }
+    if (tip != _availEffectsTip) {
+        _availEffectsTip = tip;
+        if (tip.IsEmpty()) {
+            ListCtrl_Available->UnsetToolTip();
+        } else {
+            ListCtrl_Available->SetToolTip(tip);
+        }
+    }
+}
+
+void xLightsImportChannelMapDialog::OnAvailableLeave(wxMouseEvent& event)
+{
+    event.Skip();
+    _availEffectsTip.Clear();
+    ListCtrl_Available->UnsetToolTip();
 }
 
 void xLightsImportChannelMapDialog::AddModel(Model *m, int &ms) {
@@ -2979,8 +3019,14 @@ bool xLightsImportChannelMapDialog::ShouldRecordDonor() const
 
 void xLightsImportChannelMapDialog::SaveMapping(wxCommandEvent& event)
 {
-    wxFileDialog dlg(this, "Save mapping", wxEmptyString, _mappingFile, "Text Maping (*.xmap)|*.xmap|JSON Mapping Files (*.xjmap)|*.xjmap|xMapHint (*.xmaphint)|*.xmaphint", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    // _mappingFile holds a full path once a mapping has been loaded or saved; the macOS
+    // save panel shows a path passed as the default file name verbatim in its name field.
+    wxFileName fn(_mappingFile);
+    wxString ext = fn.GetExt().Lower();
+    wxFileDialog dlg(this, "Save mapping", fn.GetPath(), fn.GetFullName(), "Text Maping (*.xmap)|*.xmap|JSON Mapping Files (*.xjmap)|*.xjmap|xMapHint (*.xmaphint)|*.xmaphint", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    dlg.SetFilterIndex(ext == "xjmap" ? 1 : (ext == "xmaphint" ? 2 : 0));
     if (dlg.ShowModal() == wxID_OK) {
+        _mappingFile = dlg.GetPath();
         if (dlg.GetPath().Lower().EndsWith(".xmaphint")) {
             generateMapHintsFile(dlg.GetPath());
             return;
@@ -5550,10 +5596,12 @@ void xLightsImportChannelMapDialog::SortChannels()
 }
 
 void xLightsImportChannelMapDialog::AddChannel(std::string const& name, int effectCount, bool isNode,
-                                               std::vector<std::pair<int,int>> intervals)
+                                               std::vector<std::pair<int,int>> intervals,
+                                               std::map<std::string, int> effectTypeCounts)
 {
     auto ch = new ImportChannel(name, effectCount, isNode);
     ch->effectIntervals = std::move(intervals);
+    ch->effectTypeCounts = std::move(effectTypeCounts);
     ch->masterOrder = (int)importChannels.size();
     importChannels.emplace_back(ch);
 }

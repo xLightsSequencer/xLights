@@ -30,10 +30,10 @@ effect_color_wash.fseq  frames=40 channels=2310 step=50  963a55edcb6590cd
   model Line  3dbd1dad7f0ab20e
   model Matrix  ca76f3e78521b1c8
   model Tree  212e31f17dd28db8
-effect_curtain.fseq  frames=40 channels=2310 step=50  83a032269e68c6d2
-  model Line  d2ae0d844977a81c
-  model Matrix  8d14ce416118768b
-  model Tree  ef84d0a1f7f768ec
+effect_curtain.fseq  frames=40 channels=2310 step=50  9c150ab045aefce7
+  model Line  717021e9de6b952f
+  model Matrix  946b94b605a54709
+  model Tree  1a2ad6e237b0b030
 effect_fan.fseq  frames=40 channels=2310 step=50  2c102b67c10f585f
   model Line  ba82dfea0d0c8248
   model Matrix  03bbadd645a43dfb

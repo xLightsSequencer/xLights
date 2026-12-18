@@ -1343,12 +1343,12 @@ void MainSequencer::DoRedo(wxCommandEvent& event) {
     UndoOrRedo(true);
 }
 
-void MainSequencer::UndoOrRedo(bool redo) {
-    if (PanelEffectGrid == nullptr || mSequenceElements == nullptr) return;
+bool MainSequencer::UndoOrRedo(bool redo) {
+    if (PanelEffectGrid == nullptr || mSequenceElements == nullptr) return false;
     UndoManager& undo = mSequenceElements->get_undo_mgr();
     // Re-entered from the event loop while the render stop below waits.
     static bool inUndoOrRedo = false;
-    if (inUndoOrRedo || undo.IsReplaying() || !(redo ? undo.CanRedo() : undo.CanUndo())) return;
+    if (inUndoOrRedo || undo.IsReplaying() || !(redo ? undo.CanRedo() : undo.CanUndo())) return false;
     inUndoOrRedo = true;
     struct Reset {
         ~Reset() { inUndoOrRedo = false; }
@@ -1356,8 +1356,8 @@ void MainSequencer::UndoOrRedo(bool redo) {
 
     // Stop the render here, before the replay, where waiting may run the
     // event loop; inside the replay it can only block.
-    if (undo.NextStepNeedsRenderStopped(redo) && !xLightsApp::GetFrame()->AbortRender()) return;
-    if (!(redo ? undo.CanRedo() : undo.CanUndo())) return;
+    if (undo.NextStepNeedsRenderStopped(redo) && !xLightsApp::GetFrame()->AbortRender()) return false;
+    if (!(redo ? undo.CanRedo() : undo.CanUndo())) return false;
 
     // The step may delete rows or effects the frame, the effect panel or the
     // grid still point at.
@@ -1365,12 +1365,13 @@ void MainSequencer::UndoOrRedo(bool redo) {
     mSequenceElements->UnSelectAllEffects();
     PanelEffectGrid->ClearSelection();
     const bool replayed = redo ? undo.RedoLastStep() : undo.UndoLastStep();
-    if (!replayed) return;
+    if (!replayed) return false;
     PanelEffectGrid->Draw();
     PanelEffectGrid->sendRenderDirtyEvent();
     // Undo can add, remove or reorder rows.
     wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
     wxPostEvent(GetParent(), eventRowHeaderChanged);
+    return true;
 }
 
 void MainSequencer::SetLargeWaveform()

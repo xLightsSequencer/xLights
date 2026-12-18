@@ -446,6 +446,9 @@ void ColorCurve::LoadXCC(const std::string& filename)
             SetActive(true);
         }
     }
+    if (_values.empty()) {
+        _values.push_back(ccSortableColorPoint(0.5, xlBLACK));
+    }
     _id = oldid;
 }
 

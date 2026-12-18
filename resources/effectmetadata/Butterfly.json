@@ -1,5 +1,6 @@
 {
     "effectName": "Butterfly",
+    "summary": "Animated mathematical colour patterns that fill the whole model: butterfly-like geometric styles or plasma-like styles, in rainbow or palette colours.",
     "properties": [
         {
             "id": "Butterfly_Colors",

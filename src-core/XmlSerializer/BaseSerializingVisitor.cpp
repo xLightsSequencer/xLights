@@ -58,8 +58,12 @@
 #include "../models/DMX/DmxColorAbilityCMY.h"
 #include "../models/DMX/DmxColorAbilityRGB.h"
 #include "../models/DMX/DmxColorAbilityWheel.h"
+#include "../models/DMX/DmxPrismAbility.h"
 #include "../models/DMX/DmxPresetAbility.h"
 #include "../models/DMX/DmxDimmerAbility.h"
+#include "../models/DMX/DmxOpticsAbility.h"
+#include "../models/DMX/DmxGoboAbility.h"
+#include "../models/DMX/DmxGoboImages.h"
 #include "../models/DMX/DmxFloodArea.h"
 #include "../models/DMX/DmxFloodlight.h"
 #include "../models/DMX/DmxFountain.h"
@@ -67,6 +71,9 @@
 #include "../models/DMX/DmxFlame.h"
 #include "../models/DMX/DmxCO2.h"
 #include "../models/DMX/DmxSmoke.h"
+#include "../models/DMX/DmxSnow.h"
+#include "../models/DMX/DmxBubble.h"
+#include "../models/DMX/DmxLightBar.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxShutterAbility.h"
@@ -338,6 +345,18 @@ void BaseSerializingVisitor::AddColorWheelAttributes(const DmxColorAbilityWheel*
         attrs.Add(XmlNodeKeys::DmxColorWheelDMXAttribute   + std::to_string(index), std::to_string(it.dmxValue));
         ++index;
     }
+    namespace K = XmlNodeKeys;
+    if (colors->IsSplit()) {
+        attrs.Add(K::DmxColorWheelSplitAttribute, "1");
+    }
+    const auto& scrolls = colors->GetScrolls();
+    for (size_t i = 0; i < scrolls.size(); ++i) {
+        const std::string b = K::DmxColorWheelScrollPart + std::to_string(i);
+        attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(scrolls[i].dmx_min));
+        attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(scrolls[i].dmx_max));
+        attrs.Add(b + K::DmxGoboFromSuffix, FloatToString(scrolls[i].phys_from));
+        attrs.Add(b + K::DmxGoboToSuffix, FloatToString(scrolls[i].phys_to));
+    }
 }
 
 void BaseSerializingVisitor::AddColorAbilityCMYAttributes(const DmxColorAbilityCMY* colors, AttrCollector& attrs) {
@@ -388,6 +407,125 @@ void BaseSerializingVisitor::AddShutterAbilityAttributes(const DmxShutterAbility
     attrs.Add(XmlNodeKeys::DmxShutterChannelAttribute, std::to_string(shutter->GetShutterChannel()));
     attrs.Add(XmlNodeKeys::DmxShutterOpenAttribute,    std::to_string(shutter->GetShutterThreshold()));
     attrs.Add(XmlNodeKeys::DmxShutterOnValueAttribute, std::to_string(shutter->GetShutterOnValue()));
+    int index = 0;
+    for (const auto& r : shutter->GetRanges()) {
+        std::string i = std::to_string(index++);
+        attrs.Add(XmlNodeKeys::DmxShutterRangeTypeAttribute + i, DmxShutterAbility::RangeTypeName((DmxShutterAbility::RangeType)r.type));
+        attrs.Add(XmlNodeKeys::DmxShutterRangeMinAttribute + i, std::to_string(r.dmx_min));
+        attrs.Add(XmlNodeKeys::DmxShutterRangeMaxAttribute + i, std::to_string(r.dmx_max));
+        if (DmxShutterAbility::RangeTypeHasRate((DmxShutterAbility::RangeType)r.type)) {
+            attrs.Add(XmlNodeKeys::DmxShutterRangeFromAttribute + i, FloatToString(r.phys_from));
+            attrs.Add(XmlNodeKeys::DmxShutterRangeToAttribute + i, FloatToString(r.phys_to));
+        }
+    }
+}
+
+void BaseSerializingVisitor::AddOpticsAbilityAttributes(const DmxOpticsAbility* optics, AttrCollector& attrs) {
+    for (int f = 0; f < DmxOpticsAbility::FEATURE_COUNT; ++f) {
+        const auto feature = (DmxOpticsAbility::Feature)f;
+        const DmxLinearChannel& c = optics->Get(feature);
+        if (!c.IsSet()) {
+            continue;
+        }
+        const std::string base = std::string("Dmx") + DmxOpticsAbility::FeatureName(feature);
+        attrs.Add(base + XmlNodeKeys::DmxOpticsChannelSuffix, std::to_string(c.coarse));
+        if (c.fine > 0) {
+            attrs.Add(base + XmlNodeKeys::DmxOpticsFineChannelSuffix, std::to_string(c.fine));
+        }
+        attrs.Add(base + XmlNodeKeys::DmxOpticsDmxMinSuffix, std::to_string(c.dmx_min));
+        attrs.Add(base + XmlNodeKeys::DmxOpticsDmxMaxSuffix, std::to_string(c.dmx_max));
+        if (feature != DmxOpticsAbility::Feature::Focus) {
+            attrs.Add(base + XmlNodeKeys::DmxOpticsFromSuffix, FloatToString(c.phys_from));
+            attrs.Add(base + XmlNodeKeys::DmxOpticsToSuffix, FloatToString(c.phys_to));
+        }
+    }
+    if (optics->Get(DmxOpticsAbility::Feature::Focus).IsSet()) {
+        attrs.Add(XmlNodeKeys::DmxFocusSharpAttribute, FloatToString(optics->GetFocusSharp()));
+    }
+}
+
+void BaseSerializingVisitor::AddGoboAbilityAttributes(const DmxGoboAbility* gobo, AttrCollector& attrs) {
+    namespace K = XmlNodeKeys;
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        const DmxGoboWheel& wheel = gobo->GetWheel(w);
+        if (!wheel.IsSet() && wheel.slots.empty()) {
+            continue;
+        }
+        const std::string p = DmxGoboAbility::AttrPrefix(w);
+        attrs.Add(p + K::DmxGoboChannelSuffix, std::to_string(wheel.channel));
+        for (size_t i = 0; i < wheel.slots.size(); ++i) {
+            const auto& s = wheel.slots[i];
+            const std::string b = p + K::DmxGoboSlotPart + std::to_string(i);
+            attrs.Add(b + K::DmxGoboNameSuffix, s.name);
+            attrs.Add(b + K::DmxGoboImageSuffix, DmxGoboImages::BuiltinName(s.image).empty() ? FilePathToWrite(s.image) : s.image);
+            attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(s.dmx_min));
+            attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(s.dmx_max));
+        }
+        for (size_t i = 0; i < wheel.shakes.size(); ++i) {
+            const auto& r = wheel.shakes[i];
+            const std::string b = p + K::DmxGoboShakePart + std::to_string(i);
+            attrs.Add(b + K::DmxGoboShakeSlotSuffix, std::to_string(r.index + 1));
+            attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(r.dmx_min));
+            attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(r.dmx_max));
+            attrs.Add(b + K::DmxGoboFromSuffix, FloatToString(r.phys_from));
+            attrs.Add(b + K::DmxGoboToSuffix, FloatToString(r.phys_to));
+        }
+        if (wheel.rotation_channel > 0) {
+            attrs.Add(p + K::DmxGoboRotationChannelSuffix, std::to_string(wheel.rotation_channel));
+        }
+        if (wheel.rotation_fine > 0) {
+            attrs.Add(p + K::DmxGoboRotationFineSuffix, std::to_string(wheel.rotation_fine));
+        }
+        for (size_t i = 0; i < wheel.rotations.size(); ++i) {
+            const auto& r = wheel.rotations[i];
+            const std::string b = p + K::DmxGoboRotationPart + std::to_string(i);
+            attrs.Add(b + K::DmxGoboTypeSuffix, DmxGoboAbility::RotationTypeName((DmxGoboWheel::RotationType)r.type));
+            attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(r.dmx_min));
+            attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(r.dmx_max));
+            if (r.type != (int)DmxGoboWheel::RotationType::Stop) {
+                attrs.Add(b + K::DmxGoboFromSuffix, FloatToString(r.phys_from));
+                attrs.Add(b + K::DmxGoboToSuffix, FloatToString(r.phys_to));
+            }
+        }
+    }
+}
+
+void BaseSerializingVisitor::AddPrismAbilityAttributes(const DmxPrismAbility* prism_ability, AttrCollector& attrs) {
+    namespace K = XmlNodeKeys;
+    const DmxPrism& prism = prism_ability->Get();
+    if (!prism.IsSet() && prism.slots.empty()) {
+        return;
+    }
+    const std::string p = K::DmxPrismPrefix;
+    attrs.Add(p + K::DmxGoboChannelSuffix, std::to_string(prism.channel));
+    for (size_t i = 0; i < prism.slots.size(); ++i) {
+        const auto& s = prism.slots[i];
+        const std::string b = p + K::DmxGoboSlotPart + std::to_string(i);
+        attrs.Add(b + K::DmxGoboNameSuffix, s.name);
+        attrs.Add(b + K::DmxPrismFacetsSuffix, std::to_string(s.facets));
+        if (s.linear) {
+            attrs.Add(b + K::DmxPrismLinearSuffix, "1");
+        }
+        attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(s.dmx_min));
+        attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(s.dmx_max));
+    }
+    if (prism.rotation_channel > 0) {
+        attrs.Add(p + K::DmxGoboRotationChannelSuffix, std::to_string(prism.rotation_channel));
+    }
+    if (prism.rotation_fine > 0) {
+        attrs.Add(p + K::DmxGoboRotationFineSuffix, std::to_string(prism.rotation_fine));
+    }
+    for (size_t i = 0; i < prism.rotations.size(); ++i) {
+        const auto& r = prism.rotations[i];
+        const std::string b = p + K::DmxGoboRotationPart + std::to_string(i);
+        attrs.Add(b + K::DmxGoboTypeSuffix, DmxRotationTypeName((DmxRotationType)r.type));
+        attrs.Add(b + K::DmxGoboMinSuffix, std::to_string(r.dmx_min));
+        attrs.Add(b + K::DmxGoboMaxSuffix, std::to_string(r.dmx_max));
+        if (r.type != (int)DmxRotationType::Stop) {
+            attrs.Add(b + K::DmxGoboFromSuffix, FloatToString(r.phys_from));
+            attrs.Add(b + K::DmxGoboToSuffix, FloatToString(r.phys_to));
+        }
+    }
 }
 
 void BaseSerializingVisitor::AddDimmerAbilityAttributes(const DmxDimmerAbility* dimmer, AttrCollector& attrs) {
@@ -410,6 +548,15 @@ void BaseSerializingVisitor::AddDmxModelAttributes(const DmxModel& dmx_model, At
     }
     if (dmx_model.HasDimmerAbility()) {
         AddDimmerAbilityAttributes(dmx_model.GetDimmerAbility(), attrs);
+    }
+    if (dmx_model.HasOpticsAbility()) {
+        AddOpticsAbilityAttributes(dmx_model.GetOpticsAbility(), attrs);
+    }
+    if (dmx_model.HasGoboAbility()) {
+        AddGoboAbilityAttributes(dmx_model.GetGoboAbility(), attrs);
+    }
+    if (dmx_model.HasPrismAbility()) {
+        AddPrismAbilityAttributes(dmx_model.GetPrismAbility(), attrs);
     }
     AddBoxedScreenLocationAttributes(dmx_model, attrs);
 }
@@ -479,6 +626,23 @@ void BaseSerializingVisitor::WriteServoElement(const Servo* servo) {
     attrs.Add("ControllerReverse",   servo->GetControllerReverse() ? "1" : "0");
     attrs.Add("ControllerZeroBehavior", servo->GetControllerZero());
     attrs.Add("ControllerDataType",  servo->GetControllerDataType());
+    if (servo->GetDrive() != Servo::Drive::Proportional) {
+        attrs.Add("Drive",               Servo::DriveToString(servo->GetDrive()));
+        attrs.Add("ExtendTime",          std::to_string(servo->GetExtendMs()));
+        attrs.Add("RetractTime",         std::to_string(servo->GetRetractMs()));
+    }
+    if (servo->GetRetractChannel() > 0) {
+        attrs.Add("RetractChannel",      std::to_string(servo->GetRetractChannel()));
+    }
+    if (servo->GetTravelMs() > 0) {
+        attrs.Add("TravelTime",          std::to_string(servo->GetTravelMs()));
+    }
+    if (!servo->GetAirSupply().empty()) {
+        attrs.Add("AirSupply",           servo->GetAirSupply());
+    }
+    if (servo->GetAirMax() > 0) {
+        attrs.Add("AirMax",              std::to_string(servo->GetAirMax()));
+    }
     WriteOpenTag(servo->GetName(), attrs, true);
 }
 
@@ -1100,6 +1264,8 @@ void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, At
     attrs.Add(XmlNodeKeys::EmitterHeight16BitAttribute, model.IsHeight16Bit() ? "1" : "0");
     attrs.Add(XmlNodeKeys::EmitterChannelLayoutAttribute, std::to_string(static_cast<int>(model.GetChannelLayout())));
     attrs.Add(XmlNodeKeys::EmitterArrangementAttribute, std::to_string(static_cast<int>(model.GetArrangement())));
+    attrs.Add(XmlNodeKeys::EmitterReverseNumberingAttribute, model.GetReverseNumbering() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::EmitterPoolAttribute, model.GetDrawPool() ? "1" : "0");
     attrs.Add(XmlNodeKeys::EmitterMaxHeightAttribute, FloatToString(model.GetMaxHeight()));
     attrs.Add(XmlNodeKeys::EmitterHeightGammaAttribute, FloatToString(model.GetHeightGamma()));
     attrs.Add(XmlNodeKeys::EmitterHeightStartAttribute, std::to_string(model.GetHeightStart()));
@@ -1114,6 +1280,23 @@ void BaseSerializingVisitor::AddDmxEmitterAttributes(const DmxEmitter& model, At
     attrs.Add(XmlNodeKeys::EmitterPanRangeAttribute, FloatToString(model.GetPanRange()));
     attrs.Add(XmlNodeKeys::EmitterTiltRangeAttribute, FloatToString(model.GetTiltRange()));
     attrs.Add(XmlNodeKeys::EmitterMotionResponseAttribute, std::to_string(model.GetMotionResponseMs()));
+    if (model.IsFireMachine()) {
+        attrs.Add(XmlNodeKeys::EmitterAllowPixelFireAttribute, model.GetAllowPixelFire() ? "1" : "0");
+        attrs.Add(XmlNodeKeys::EmitterArmModeAttribute, std::to_string(static_cast<int>(model.GetArmMode())));
+        attrs.Add(XmlNodeKeys::EmitterArmLayoutAttribute, std::to_string(static_cast<int>(model.GetArmLayout())));
+        if (!model.GetArmAddress().empty()) {
+            attrs.Add(XmlNodeKeys::EmitterArmAddressAttribute, model.GetArmAddress());
+        }
+    }
+    if (model.SupportsFan()) {
+        attrs.Add(XmlNodeKeys::EmitterFanAttribute, model.GetHasFanSetting() ? "1" : "0");
+        attrs.Add(XmlNodeKeys::EmitterFanModeAttribute, std::to_string(static_cast<int>(model.GetFanMode())));
+        attrs.Add(XmlNodeKeys::EmitterFanLevelAttribute, std::to_string(model.GetFanLevel()));
+        attrs.Add(XmlNodeKeys::EmitterFanMinAttribute, std::to_string(model.GetFanMin()));
+    }
+    if (model.UsesDropHeight()) {
+        attrs.Add(XmlNodeKeys::EmitterDropHeightAttribute, FloatToString(model.GetDropHeight()));
+    }
 }
 
 void BaseSerializingVisitor::Visit(const DmxFountain& model) {
@@ -1127,6 +1310,10 @@ void BaseSerializingVisitor::Visit(const DmxFountain& model) {
     attrs.Add(XmlNodeKeys::FountainColorAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
     attrs.Add(XmlNodeKeys::FountainStreamAttribute, std::to_string(static_cast<int>(model.GetStreamStyle())));
     attrs.Add(XmlNodeKeys::FountainSplashAttribute, model.HasSplash() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FountainFallResponseAttribute, std::to_string(model.GetFallResponseMs()));
+    attrs.Add(XmlNodeKeys::FountainInstantRiseAttribute, FloatToString(model.GetInstantRise()));
+    attrs.Add(XmlNodeKeys::FountainPumpDelayAttribute, std::to_string(model.GetPumpDelayMs()));
+    attrs.Add(XmlNodeKeys::FountainCenterHeightAttribute, FloatToString(model.GetCenterMaxHeight()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));
@@ -1144,6 +1331,11 @@ void BaseSerializingVisitor::Visit(const DmxColdSpark& model) {
     attrs.Add(XmlNodeKeys::ColdSparkArmMinAttribute, std::to_string(model.GetArmMin()));
     attrs.Add(XmlNodeKeys::ColdSparkArmMaxAttribute, std::to_string(model.GetArmMax()));
     attrs.Add(XmlNodeKeys::ColdSparkArmOnAttribute, std::to_string(model.GetArmOn()));
+    attrs.Add(XmlNodeKeys::ColdSparkFireModeAttribute, std::to_string(static_cast<int>(model.GetFireMode())));
+    attrs.Add(XmlNodeKeys::ColdSparkMinTriggerAttribute, std::to_string(model.GetMinTriggerMs()));
+    attrs.Add(XmlNodeKeys::ColdSparkMaxFireAttribute, FloatToString(model.GetMaxFireS()));
+    attrs.Add(XmlNodeKeys::ColdSparkMinGapAttribute, FloatToString(model.GetMinGapS()));
+    attrs.Add(XmlNodeKeys::ColdSparkIgnitionAttribute, std::to_string(model.GetIgnitionDelayMs()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));
@@ -1166,6 +1358,7 @@ void BaseSerializingVisitor::Visit(const DmxFlame& model) {
     attrs.Add(XmlNodeKeys::FlameMaxBurnAttribute, FloatToString(model.GetMaxBurnS()));
     attrs.Add(XmlNodeKeys::FlameMaxDutyAttribute, std::to_string(model.GetMaxDutyPct()));
     attrs.Add(XmlNodeKeys::FlameRequireSafetyAttribute, model.GetRequireSafety() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::FlameMaxBurnAllAttribute, FloatToString(model.GetMaxBurnAllS()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));
@@ -1192,6 +1385,63 @@ void BaseSerializingVisitor::Visit(const DmxSmoke& model) {
     AddDmxEmitterAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::SmokeStyleAttribute, std::to_string(static_cast<int>(model.GetSmokeStyle())));
     attrs.Add(XmlNodeKeys::SmokeMaxRunAttribute, FloatToString(model.GetMaxRunS()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxSnow& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::SnowMaxRunAttribute, FloatToString(model.GetMaxRunS()));
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxBubble& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    AddDmxEmitterAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::BubbleLightsAttribute, std::to_string(static_cast<int>(model.GetColorMode())));
+    attrs.Add(XmlNodeKeys::BubbleSizeAttribute, FloatToString(model.GetBubbleSizeCm()));
+    attrs.Add(XmlNodeKeys::BubbleMaxRunAttribute, FloatToString(model.GetMaxRunS()));
+    if (model.HasHaze()) {
+        attrs.Add(XmlNodeKeys::BubbleHazeAttribute, "1");
+        attrs.Add(XmlNodeKeys::BubbleHazePixelsAttribute, model.GetHazeFromPixels() ? "1" : "0");
+        attrs.Add(XmlNodeKeys::BubbleHazeWarmUpAttribute, std::to_string(model.GetHazeWarmUpS()));
+    }
+    SortAttributes(attrs);
+    WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
+    WriteOtherElements(dynamic_cast<const Model*>(&model));
+    WriteCloseTag();
+}
+
+void BaseSerializingVisitor::Visit(const DmxLightBar& model) {
+    AttrCollector attrs;
+    CommonVisitSteps(model, attrs);
+    AddDmxModelAttributes(model, attrs);
+    attrs.Add(XmlNodeKeys::LightBarColumnsAttribute, std::to_string(model.GetColumns()));
+    attrs.Add(XmlNodeKeys::LightBarRowsAttribute, std::to_string(model.GetRows()));
+    attrs.Add(XmlNodeKeys::LightBarCellChannelsAttribute, model.GetCellChannels());
+    attrs.Add(XmlNodeKeys::LightBarBeforeAttribute, model.GetChannelsBefore());
+    attrs.Add(XmlNodeKeys::LightBarAfterAttribute, model.GetChannelsAfter());
+    attrs.Add(XmlNodeKeys::LightBarCellLayoutAttribute, std::to_string(static_cast<int>(model.GetCellLayout())));
+    attrs.Add(XmlNodeKeys::LightBarStartCornerAttribute, std::to_string(static_cast<int>(model.GetStartCorner())));
+    attrs.Add(XmlNodeKeys::LightBarZigZagAttribute, model.GetZigZag() ? "1" : "0");
+    attrs.Add(XmlNodeKeys::LightBarWhiteModeAttribute, std::to_string(static_cast<int>(model.GetWhiteMode())));
+    attrs.Add(XmlNodeKeys::LightBarDimmerLevelAttribute, std::to_string(model.GetDimmerLevel()));
+    attrs.Add(XmlNodeKeys::LightBarTiltRangeAttribute, std::to_string(model.GetTiltRange()));
+    attrs.Add(XmlNodeKeys::LightBarTiltTravelAttribute, std::to_string(model.GetTiltTravelMs()));
+    attrs.Add(XmlNodeKeys::LightBarTiltHoldAttribute, std::to_string(model.GetTiltHold()));
+    attrs.Add(XmlNodeKeys::LightBarZoomAt0Attribute, std::to_string(model.GetZoomAt0()));
+    attrs.Add(XmlNodeKeys::LightBarZoomAt255Attribute, std::to_string(model.GetZoomAt255()));
+    attrs.Add(XmlNodeKeys::LightBarZoomHoldAttribute, std::to_string(model.GetZoomHold()));
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));

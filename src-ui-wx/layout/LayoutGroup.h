@@ -40,6 +40,8 @@ class LayoutGroup : public wxObject
 
         void SetBackgroundScaled(bool scaled);
         bool GetBackgroundScaled() const {return mScaleBackgroundImage;}
+        // Shows the background SetFromXml read in this group's own preview window.
+        void RefreshPreviewBackground();
 
         void SetBackgroundBrightness(int i, int a);
         int GetBackgroundBrightness() const {return mBackgroundBrightness;}

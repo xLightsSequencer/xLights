@@ -36,7 +36,7 @@ extern "C" {
 }
 
 #include "../utils/SpecialOptions.h"
-#include "Parallel.h"
+#include "VideoPixelConvert.h"
 #include <log.h>
 
 #ifdef __APPLE__
@@ -409,19 +409,10 @@ static void SnapNearBlack(AVFrame* frame, int width, int height, int channels)
     if (frame == nullptr || frame->data[0] == nullptr) {
         return;
     }
-    uint8_t* base = frame->data[0];
-    const int stride = frame->linesize[0];
-    parallel_for(0, height, [base, stride, width, channels](int y) {
-        uint8_t* row = base + (size_t)y * stride;
-        for (int x = 0; x < width; ++x) {
-            uint8_t* p = row + (size_t)x * channels;
-            if (p[0] <= 4 && p[1] <= 4 && p[2] <= 4) {
-                p[0] = 0;
-                p[1] = 0;
-                p[2] = 0;
-            }
-        }
-    });
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    VideoPixelConvert::SnapNearBlackImage(frame->data[0], frame->linesize[0], (uint32_t)width, (uint32_t)height, channels);
 }
 
 

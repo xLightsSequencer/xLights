@@ -18,6 +18,8 @@
 class wxGauge;
 class wxSplitterWindow;
 class wxTreeCtrl;
+class wxTreeEvent;
+class wxTreeItemId;
 
 class FPPUploadProgressDialog: public wxDialog
 {
@@ -70,6 +72,13 @@ class FPPUploadProgressDialog: public wxDialog
     void updateOverall();
     void addCompleted(const wxString& text, const wxColour& colour, const std::vector<ControllerResult>& controllers, bool expand);
     void OnClose(wxCloseEvent& event);
+    void AppendItemText(const wxTreeItemId& item, int depth, wxString& text) const;
+    void CopyItems(const wxTreeItemId& item);
+    wxString BuildReportText() const;
+    void CopyAll();
+    void ShowAsText();
+    void OnTreeContextMenu(wxTreeEvent& event);
+    void OnTreeKeyDown(wxTreeEvent& event);
 
     wxSplitterWindow* _splitter = nullptr;
     bool _sashMoved = false;

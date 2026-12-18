@@ -28,7 +28,17 @@ public:
 
     id<MTLBuffer> sparkleBuffer;
     size_t sparkleBufferCount = 0;
+    // The blend accumulator.  With privateBlendScratch it is GPU-private and
+    // each blend ends with a blit of it into blendReadback, the shared array
+    // the CPU reads (node SetColor loop, DeferNodeColors); otherwise the CPU
+    // reads it directly and blendReadback stays nil.  Either stays valid until
+    // the next blend on this pixel buffer.
     id<MTLBuffer> tmpBufferBlend;
+    id<MTLBuffer> blendReadback;
+    // A blend with no valid input layers publishes the accumulator unwritten,
+    // so a new one must read as zero.  A private one cannot be memset: the next
+    // blend encodes a fill, and the flag clears once that blend has completed.
+    bool blendAccumNeedsZero = false;
 };
 
 class MetalRenderBufferComputeData {
@@ -84,7 +94,10 @@ public:
     // to waitForCompletion.  Used to decide whether a small-node blend is still
     // worth doing on the GPU (the sync is unavoidable, so append instead).
     bool hasQueuedGpuWork() { return commandBuffer != nil; }
-    void waitForCompletion();
+    // Commits any encoded work and waits for it.  False when that work ended
+    // in an error (a GPU fault or timeout): nothing it was meant to write can
+    // be trusted.  True when it completed, or when there was nothing to run.
+    bool waitForCompletion();
 
     void setDataLocation(CurrentDataLocation dl) { currentDataLocation = dl; }
     bool blur(int radius);
@@ -178,6 +191,10 @@ public:
     id<MTLCommandQueue> commandQueue;
     NSUInteger maxTextureSize = 16384;
     NSUInteger metalBufferSizeThreshold = 2048;
+    // Keep the layer blend scratch and accumulator in GPU-private memory.  On
+    // a GPU without unified memory (an Intel Mac's Radeon, an eGPU) a shared
+    // buffer lives in system memory, and every blend pass over it crosses PCIe.
+    bool privateBlendScratch = false;
 
     id<MTLComputePipelineState> xrotateFunction;
     id<MTLComputePipelineState> yrotateFunction;

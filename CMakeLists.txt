@@ -402,6 +402,7 @@ file(GLOB_RECURSE SRC_UI
     src-ui-wx/effectpanels/*.cpp
     src-ui-wx/effects/*.cpp
     src-ui-wx/graphics/opengl/xlGLCanvas.cpp
+    src-ui-wx/graphics/opengl/xlGLOffscreenSurface.cpp
     src-ui-wx/graphics/opengl/xlOGL3GraphicsContext.cpp
     src-ui-wx/graphics/wxTextDrawingContext.cpp
     src-ui-wx/import_export/*.cpp
@@ -712,6 +713,15 @@ else()
             message(WARNING "libwebp or libwebpdemux not found — WebP image support may fail to link")
         endif()
     endif()
+endif()
+
+# Python scripting. PythonRunner/ScriptsDialog switch on when Python.h is on
+# the include path, so this only has to supply the headers and the library.
+option(XLIGHTS_PYTHON "Embed Python for Tools > Run Script (*.py)" OFF)
+if(XLIGHTS_PYTHON)
+    find_package(Python3 REQUIRED COMPONENTS Development.Embed)
+    target_link_libraries(xLights PRIVATE Python3::Python)
+    message(STATUS "Python scripting: enabled (Python ${Python3_VERSION})")
 endif()
 
 # OpenGL backend — native desktop GL.

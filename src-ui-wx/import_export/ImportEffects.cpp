@@ -413,6 +413,27 @@ static std::vector<std::pair<int,int>> BuildMergedIntervals(Element* el)
     return out;
 }
 
+static std::map<std::string, int> BuildEffectTypeCounts(Element* el)
+{
+    std::map<std::string, int> counts;
+    for (size_t l = 0; l < el->GetEffectLayerCount(); ++l) {
+        EffectLayer* layer = el->GetEffectLayer(l);
+        for (int e = 0; e < layer->GetEffectCount(); ++e) {
+            counts[layer->GetEffect(e)->GetEffectName()]++;
+        }
+    }
+    return counts;
+}
+
+static std::map<std::string, int> BuildEffectTypeCounts(NodeLayer* nl)
+{
+    std::map<std::string, int> counts;
+    for (int e = 0; e < nl->GetEffectCount(); ++e) {
+        counts[nl->GetEffect(e)->GetEffectName()]++;
+    }
+    return counts;
+}
+
 bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element*>& elements, SequencePackage& xsqPkg,
                                  bool modelBlending, bool showModelBlending, bool allowAllModels, bool clearSrc, std::string const& mapFile, int sequenceDurationMS, bool autoMap, bool importMedia,
                                  ImportXLightsAutomation* automation)
@@ -453,7 +474,8 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
             }
             if (hasEffects) {
                 dlg.AddChannel(el->GetName(), el->GetModelEffectCount(), false,
-                               sequenceDurationMS > 0 ? BuildMergedIntervals(el) : std::vector<std::pair<int,int>>{});
+                               sequenceDurationMS > 0 ? BuildMergedIntervals(el) : std::vector<std::pair<int,int>>{},
+                               BuildEffectTypeCounts(el));
             }
             elementMap[el->GetName()] = el;
             int s = 0;
@@ -471,7 +493,8 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
                 if (sme->HasEffects()) {
                     elementMap[el->GetName() + "/" + smName] = sme;
                     dlg.AddChannel(el->GetName() + "/" + smName, sme->GetEffectCount(), false,
-                                   sequenceDurationMS > 0 ? BuildMergedIntervals(sme) : std::vector<std::pair<int,int>>{});
+                                   sequenceDurationMS > 0 ? BuildMergedIntervals(sme) : std::vector<std::pair<int,int>>{},
+                                   BuildEffectTypeCounts(sme));
                 }
                 if (ste != nullptr) {
                     for (int n = 0; n < ste->GetNodeLayerCount(); ++n) {
@@ -489,7 +512,7 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
                                 }
                             }
                             dlg.AddChannel(el->GetName() + "/" + smName + "/" + nodeName, nl->GetEffectCount(), true,
-                                           std::move(nodeIntervals));
+                                           std::move(nodeIntervals), BuildEffectTypeCounts(nl));
                             layerMap[el->GetName() + "/" + smName + "/" + nodeName] = nl;
                         }
                     }
@@ -3366,7 +3389,15 @@ AT THIS POINT IT JUST BRINGS IN THE EFFECTS. WE MAKE NO EFFORT TO GET THE SETTIN
         if (effects.front().type == "Data") {
             dlg.timingTracks.push_back(model);
         } else {
-            dlg.AddChannel(model, numEff);
+            std::map<std::string, int> typeCounts;
+            for (auto const& eff : effects) {
+                std::string type = eff.type;
+                if (EndsWith(type, "Data")) {
+                    type = type.substr(0, type.size() - 4);
+                }
+                typeCounts[type]++;
+            }
+            dlg.AddChannel(model, numEff, false, {}, std::move(typeCounts));
         }
     }
     dlg.SortChannels();

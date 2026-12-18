@@ -14,8 +14,11 @@
 #include "EmitterPhysics.h"
 #include "../../graphics/xlGraphicsContext.h"
 
+#include <algorithm>
+#include <array>
 #include <functional>
 #include <list>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -32,15 +35,37 @@ class xlVertexColorAccumulator;
 class DmxEmitter : public DmxModel {
 public:
     enum class ChannelLayout { PerHead = 0, Grouped = 1 };
-    enum class Arrangement { Line = 0, Ring = 1 };
+    // RingCenter: a ring with one more head in the middle (the last one).
+    // Square: round the edge of a square, starting at the middle of the
+    // front edge. Grid: rows from front to back, left to right, with a short
+    // last row centred.
+    enum class Arrangement { Line = 0, Ring = 1, RingCenter = 2, Square = 3, Grid = 4 };
+    static constexpr int kArrangementCount = 5;
     // What a channel does, which decides how a pixel colour drives it in the
     // "Per Head" buffer style.
     // Trigger: an on/off output channel (e.g. a flame unit's fire channel);
-    // in Per Head any lit pixel turns it fully on.
-    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White, Pan, Tilt, Trigger };
+    // in Per Head any lit pixel turns it fully on. Fan: a snow or bubble
+    // machine's fan speed, driven by the model's Fan Mode in Per Head.
+    enum class ChannelRole { Height, HeightFine, Gate, Red, Green, Blue, White, Pan, Tilt, Trigger, Fan, Haze };
     // How each head's fixed pan is chosen: all the same way, away from or
     // toward the middle of the line/ring, or alternating (crossing jets).
     enum class AimPattern { Same = 0, Outward = 1, Inward = 2, Alternate = 3 };
+    // How a machine that fires (flame, cold spark) drives its arm / safety
+    // channel. Held: on for the whole sequence, written into every rendered
+    // frame (machines that lose pressure or heat when it drops between
+    // shots). FollowsFire: on while a pixel effect fires the head (needs
+    // Allow pixel effects to fire). DmxOnly: only the DMX effect sets it.
+    enum class ArmMode { Held = 0, FollowsFire = 1, DmxOnly = 2 };
+    // Where the arm / safety channel is: one per head, or one channel for the
+    // whole model before or after the heads' channels (units with several
+    // fire outputs and a single safety channel).
+    // AtAddress: one channel shared by every head, at its own address
+    // (anywhere on any controller) rather than among the model's channels.
+    enum class ArmLayout { PerHead = 0, SharedFirst = 1, SharedLast = 2, AtAddress = 3 };
+    // How pixel effects (Per Head and groups) drive a fan channel. Held: at
+    // Fan Level in every frame of every sequence. FollowsOutput: at Fan Level
+    // while the head's output is on. DmxOnly: only the DMX effect sets it.
+    enum class FanMode { Held = 0, FollowsOutput = 1, DmxOnly = 2 };
 
     // Buffer style where each buffer pixel is one head: its brightness is the
     // height, its colour the lights, and any lit pixel opens the valve / arms
@@ -81,7 +106,16 @@ public:
     void SetNumHeads(int n);
     void SetHeight16Bit(bool b);
     void SetChannelLayout(ChannelLayout l);
-    void SetArrangement(Arrangement a) { _arrangement = a; }
+    void SetArrangement(Arrangement a);
+    // Rings and squares number clockwise seen from above, lines and grids
+    // left to right; reversed numbers the other way.
+    [[nodiscard]] bool GetReverseNumbering() const { return _reverseNumbering; }
+    void SetReverseNumbering(bool b) { _reverseNumbering = b; }
+    // Draw the basin the heads stand in.
+    [[nodiscard]] bool GetDrawPool() const { return _drawPool; }
+    void SetDrawPool(bool b) { _drawPool = b; }
+    // The middle head of a Ring With Center arrangement.
+    [[nodiscard]] bool IsCenterHead(int head) const;
     void SetMaxHeight(float m);
     void SetHeightGamma(float g);
     void SetHeightStart(int v);
@@ -102,16 +136,77 @@ public:
     // Loading a saved model must keep its saved node names.
     void SetUpdateNodeNames(bool b) { _updateNodeNames = b; }
 
+    // Flame, cold spark and CO2 machines: pixel effects (Per Head and model
+    // groups) only fire them when Allow pixel effects to fire is on; the DMX
+    // effect always can.
+    [[nodiscard]] virtual bool IsFireMachine() const { return false; }
+    // The machine has an arm / safety channel (the Gate role).
+    [[nodiscard]] virtual bool HasArmChannel() const { return false; }
+    [[nodiscard]] bool GetAllowPixelFire() const { return _allowPixelFire; }
+    void SetAllowPixelFire(bool b) { _allowPixelFire = b; }
+    [[nodiscard]] ArmMode GetArmMode() const { return _armMode; }
+    void SetArmMode(ArmMode m);
+    [[nodiscard]] ArmLayout GetArmLayout() const { return _armLayout; }
+    void SetArmLayout(ArmLayout l);
+    // The arm channel is shared by every head.
+    [[nodiscard]] bool IsArmShared() const { return HasArmChannel() && _armLayout != ArmLayout::PerHead; }
+    // Each head has its own arm channel.
+    [[nodiscard]] bool IsArmPerHead() const { return HasArmChannel() && _armLayout == ArmLayout::PerHead; }
+    // 0-based channel of the shared arm channel within the model; -1 when
+    // per head, at its own address, or none.
+    [[nodiscard]] int GetSharedArmChannel() const;
+    // The shared arm channel is at its own address.
+    [[nodiscard]] bool IsArmAtAddress() const { return HasArmChannel() && _armLayout == ArmLayout::AtAddress; }
+    // Its address, in start channel form ("1201", "#2:17", ">Controller:5",
+    // "@Model:1"), and the 0-based absolute channel that comes to (-1 when
+    // it doesn't resolve).
+    [[nodiscard]] const std::string& GetArmAddress() const { return _armAddress; }
+    void SetArmAddress(const std::string& a) { _armAddress = a; }
+    [[nodiscard]] int GetArmAddressChannel() const;
+    // The arm is held on for the whole sequence. A shared arm channel can't
+    // follow one head's fire, so Follows fire holds it too.
+    [[nodiscard]] bool IsArmHeld() const;
+    // "Safety", "Arm": names the shared channel.
+    [[nodiscard]] virtual std::string GetArmLabel() const { return "Arm"; }
+    // Channels written with a fixed value into every rendered frame (0-based
+    // absolute channel, value): the held arm and fan channels.
+    void GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const override;
+
+    // Snow and bubble machines can have a fan channel per head.
+    [[nodiscard]] virtual bool SupportsFan() const { return false; }
+    [[nodiscard]] bool HasFanChannel() const { return SupportsFan() && _hasFan; }
+    [[nodiscard]] bool GetHasFanSetting() const { return _hasFan; }
+    void SetHasFanChannel(bool b);
+    [[nodiscard]] FanMode GetFanMode() const { return _fanMode; }
+    void SetFanMode(FanMode m);
+    // The value pixel effects write to the fan (Held, Follows Output).
+    [[nodiscard]] int GetFanLevel() const { return _fanLevel; }
+    void SetFanLevel(int v) { _fanLevel = std::clamp(v, 0, 255); }
+    // Check Sequence warns when the output runs with the fan below this.
+    [[nodiscard]] int GetFanMin() const { return _fanMin; }
+    void SetFanMin(int v) { _fanMin = std::clamp(v, 0, 255); }
+    // Snow and bubbles fall below the machine: how far down the ground is (m).
+    [[nodiscard]] virtual bool UsesDropHeight() const { return false; }
+    [[nodiscard]] float GetDropHeight() const { return _dropM; }
+    void SetDropHeight(float m) { _dropM = std::clamp(m, 0.0f, 100.0f); }
+
     // "Nozzle", "Head", ...: used in channel names.
     [[nodiscard]] virtual std::string GetHeadLabel() const = 0;
     // "Fountain", "Cold spark", ...: used in check-sequence messages.
     [[nodiscard]] virtual std::string GetTypeLabel() const = 0;
 
     [[nodiscard]] int GetChannelsPerHead() const;
-    [[nodiscard]] int ComputeChannelCount() const { return _numHeads * GetChannelsPerHead(); }
+    [[nodiscard]] int ComputeChannelCount() const { return _numHeads * GetChannelsPerHead() + (IsArmShared() && !IsArmAtAddress() ? 1 : 0); }
 
     // Head base position in the model's unit box (x, z), base at y = -0.5.
     void GetHeadPosition(int head, float& x, float& z) const;
+    // The same in metres from the model's centre, as the preview draws the
+    // water (the box's proportions kept physical).
+    [[nodiscard]] EmitterPhysics::Vec3 GetHeadPositionMetres(int head) const;
+    // Full-output height of one head (m), and the height the model's box
+    // stands for (the tallest head).
+    [[nodiscard]] virtual float GetHeadMaxHeight(int head) const { return _maxHeightM; }
+    [[nodiscard]] virtual float GetBoxHeight() const { return _maxHeightM; }
     // The head's fixed pan (degrees) from the aim pattern, before Fixed Pan.
     [[nodiscard]] float GetHeadPatternPan(int head) const;
     // Launch direction of `head` with its pan and tilt channels at pan01 and
@@ -119,8 +214,15 @@ public:
     [[nodiscard]] EmitterPhysics::Vec3 GetAimDirection(int head, float pan01, float tilt01) const;
     // 0-based channel with `role` on `head`, -1 when the head has none.
     [[nodiscard]] int GetRoleChannel(int head, ChannelRole role) const;
-    // Air drag on the particles (1/s); 0 for water.
+    // Linear air drag on the particles (1/s); 0 for none.
     [[nodiscard]] virtual float GetDrag() const { return 0.0f; }
+    // The path a particle launched at `velocity` follows (m from the head),
+    // the vertical launch speed that reaches heightM, and the time a particle
+    // launched upward at vy takes to come back to the head's height. Linear
+    // drag (GetDrag) unless an emitter flies differently (water).
+    [[nodiscard]] virtual EmitterPhysics::Vec3 TrajectoryAt(const EmitterPhysics::Vec3& velocity, float ageS) const;
+    [[nodiscard]] virtual float LaunchSpeedFor(float heightM) const;
+    [[nodiscard]] virtual float FlightTimeFor(float vy) const;
     // False for emitters whose particles do not fly ballistically (flames).
     [[nodiscard]] virtual bool IsBallistic() const { return true; }
     // Value a lit pixel writes to the valve / arm / safety channel in the
@@ -158,6 +260,8 @@ public:
                                       bool highlightFirst = false, int highlightpixel = 0,
                                       float* boundingBox = nullptr) override;
     virtual void DisplayEffectOnWindow(IModelPreview* preview, double pointSize) override;
+    [[nodiscard]] int64_t GetPreviewMemoryMs() const override;
+    void AdvancePreviewState(IModelPreview* preview) override;
 
     // Reads 0-based channel `ch` of this model (0..255).
     using ChannelSource = std::function<int(int ch)>;
@@ -195,6 +299,7 @@ public:
     static void VaporPuffFrame(const EmitterPhysics::Vec3& axis, EmitterPhysics::Vec3& side, EmitterPhysics::Vec3& up);
 
 protected:
+    [[nodiscard]] std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const override;
     // The render nodes for every channel: pixel kinds (gates, centred aim)
     // when `perHead`, raw levels otherwise. bufX is the head (perHead) or the
     // channel.
@@ -224,10 +329,16 @@ protected:
         bool running = false;
         bool enabled = true;
         xlColor color = xlWHITE;
+        float fan = 1.0f;  // [0,1] fan speed
+        int fanRaw = -1;   // the fan channel's value; -1 without one
+        float aux = 0.0f;  // [0,1] a second output (a bubble machine's haze)
     };
     [[nodiscard]] virtual HeadState ReadHeadState(int head, const ChannelSource& ch) const = 0;
     // From the model's current channel values.
     [[nodiscard]] HeadState ReadCurrentHeadState(int head) const;
+    // Head `head`'s arm / safety channel value; an arm at its own address is
+    // held by xLights, so it reads as on.
+    [[nodiscard]] int ArmValue(int head, const ChannelSource& value) const;
 
     // One rule broken by one head at one time, found by FindTimingEvents.
     struct TimingEvent {
@@ -237,6 +348,25 @@ protected:
     };
     // Rule breaks in one head's states, one per frame, `frameMs` apart.
     virtual void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const {}
+    // Rule breaks that need every head at once; `states[head][frame]`.
+    // Reported against head 0.
+    virtual void FindModelTimingEvents(const std::vector<std::vector<HeadState>>& states, int frameMs, std::vector<TimingEvent>& out) const {}
+    // How long after its output channel comes on a head really starts
+    // emitting (ms); the preview draws it that late.
+    [[nodiscard]] virtual int GetIgnitionDelayMs() const { return 0; }
+    // In "Per Head", a lit pixel turns the second output (haze) fully on;
+    // otherwise only the DMX effect drives it.
+    [[nodiscard]] virtual bool AuxFollowsPixels() const { return false; }
+    // Rule `rule` at each start of a run of `states` that is longer than
+    // `maxRunMs` (0 = no limit).
+    static void FindLongRuns(int head, const std::vector<HeadState>& states, int frameMs, int maxRunMs, int rule, std::vector<TimingEvent>& out);
+    // Rule `rule` where the output starts, or the fan drops, with the fan
+    // below Fan Min; once per run.
+    void FindLowFan(int head, const std::vector<HeadState>& states, int frameMs, int rule, std::vector<TimingEvent>& out) const;
+    // The fan group, when the model has a fan channel.
+    void AppendFanGroup(std::vector<ChannelGroup>& groups) const;
+    // Reads the fan channel of `head` into `hs`.
+    void ReadFan(int head, const ChannelSource& value, HeadState& hs) const;
     // What breaking `rule` means, for the check message.
     [[nodiscard]] virtual std::string TimingRuleMessage(int rule) const { return {}; }
 
@@ -244,6 +374,15 @@ protected:
     [[nodiscard]] virtual int64_t GetMaxParticleLifeMs() const = 0;
 
     // One emission instant of one head that is still worth drawing.
+    // Fountains: where an emission's water met another jet's, and what the
+    // merged water does from there.
+    struct JetMeet {
+        float tS = 0.0f;           // seconds after leaving the nozzle
+        EmitterPhysics::Vec3 at;   // metres from this head's nozzle
+        EmitterPhysics::Vec3 vel;  // the merged water's velocity
+        float closing = 0.0f;      // how hard they met, m/s
+        EmitterPhysics::Vec3 axis{ 1.0f, 0.0f, 0.0f }; // the line they met along (unit)
+    };
     struct Emission {
         int head = 0;
         int64_t index = 0;  // emission number, for the particle hash
@@ -255,7 +394,9 @@ protected:
         float aspectX = 1.0f; // horizontal metres -> unit box, per axis, relative to height
         float aspectZ = 1.0f;
         int particles = 1;  // particles to draw for this emission
+        float fan = 1.0f;   // fan speed it left with, 0..1
         EmitterPhysics::Vec3 dir{ 0.0f, 1.0f, 0.0f }; // launch direction
+        const JetMeet* meet = nullptr; // where its water met another jet's
     };
     // Adds the particles of one emission to `tvac` as points.
     virtual void EmitParticles(const Emission& e, xlVertexColorAccumulator* tvac) const = 0;
@@ -272,7 +413,7 @@ protected:
     struct HeadNow {
         Emission at;                 // head position and box aspect (age/command unused)
         const EmitterHistory* history = nullptr;
-        EmitterAxes responses{};
+        EmitterSlew responses{};
         // The camera's right, up and toward-the-viewer directions in the
         // head's metre space; the flat front view unless drawn in 3D.
         EmitterPhysics::Vec3 viewRight{ 1.0f, 0.0f, 0.0f };
@@ -291,6 +432,10 @@ protected:
     // Adds `puff` to a Vapor quad set as one quad facing the camera, sized to
     // the puff's outline from there. `seed` (0..999) varies its pattern.
     void AddVaporPuff(const HeadNow& hn, const VaporPuff& puff, int seed, std::vector<float>& verts) const;
+    // Emitters drawn as camera-facing shapes in the transparent program
+    // (bubbles) add their triangles here; heads as for BuildProceduralQuads.
+    [[nodiscard]] virtual bool DrawsShapes() const { return false; }
+    virtual void BuildShapes(const std::vector<HeadNow>& heads, int64_t nowMs, xlVertexColorAccumulator* tvac) const {}
     [[nodiscard]] virtual float GetPointScale() const { return 1.0f; }
     [[nodiscard]] virtual xlColor GetGuideColor() const { return xlColor(120, 170, 255, 80); }
 
@@ -309,6 +454,8 @@ protected:
     bool _height16Bit = false;
     ChannelLayout _channelLayout = ChannelLayout::PerHead;
     Arrangement _arrangement = Arrangement::Line;
+    bool _reverseNumbering = false;
+    bool _drawPool = false;
     float _maxHeightM = 3.0f;
     float _heightGamma = 1.0f;
     int _heightStart = 0;
@@ -323,11 +470,57 @@ protected:
     float _panRange = 180.0f;
     float _tiltRange = 60.0f;
     int _motionResponseMs = 1000;
+    bool _allowPixelFire = false;
+    ArmMode _armMode = ArmMode::Held;
+    ArmLayout _armLayout = ArmLayout::PerHead;
+    std::string _armAddress;
+    bool _hasFan = false;
+    FanMode _fanMode = FanMode::FollowsOutput;
+    int _fanLevel = 255;
+    int _fanMin = 64;
+    float _dropM = 3.0f;
     bool _updateNodeNames = false;
 
-private:
+protected:
+    // A burst of spray where falling water met a rising jet (fountains).
+    struct HeadBurst {
+        JetCollisions::Burst burst;
+        xlColor color;
+        EmitterPhysics::Vec3 dir{ 0.0f, 1.0f, 0.0f }; // the jet's aim when it burst
+    };
     struct PreviewState {
         std::vector<EmitterHistory> heads;
+        // Fountains: each jet's collision tracker, the bursts still in the
+        // air, and the last emission index stepped into the trackers.
+        std::vector<JetCollisions> collisions;
+        std::vector<std::vector<HeadBurst>> bursts;
+        int64_t collisionsTo = std::numeric_limits<int64_t>::min();
+        // Fountains: water from two jets meeting. A head's emission whose
+        // path crosses other jets waits in `pendingMeets` until its water
+        // gets there, then is settled into `meets` (by emission index) if
+        // the other jet was really firing; `crossings` caches the path
+        // geometry for repeated commands.
+        struct PendingMeet {
+            int64_t index = 0;
+            EmitterPhysics::Vec3 vel; // this emission's launch velocity
+            std::vector<EmitterPhysics::MeetCandidate> candidates; // earliest first
+        };
+        std::vector<std::map<int64_t, JetMeet>> meets;
+        std::vector<std::vector<PendingMeet>> pendingMeets;
+        std::map<std::array<int32_t, 8>, std::optional<EmitterPhysics::JetMeeting>> crossings;
     };
+    // Called after each frame is fed into the histories; `reset` when any
+    // head's history was rebuilt (a seek).
+    virtual void AfterHistoriesAdvanced(PreviewState& st, int64_t now, bool reset) {}
+    // Draws anything a head adds beyond its emissions (fountain bursts);
+    // `base` has the head's position and box aspect.
+    virtual void EmitHeadExtras(const PreviewState& st, const Emission& base, int64_t now, xlVertexColorAccumulator* tvac) const {}
+    // How each head's axes follow their targets in the preview.
+    [[nodiscard]] virtual EmitterSlew HistoryResponses() const;
+
+private:
+    // Feeds the current channel values into `preview`'s head histories at
+    // its current frame time.
+    PreviewState& AdvanceHistories(IModelPreview* preview);
     std::map<std::string, PreviewState> _previewStates;
 };

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 /***************************************************************
  * This source files comes from the xLights project
  * https://www.xlights.org
@@ -35,9 +37,9 @@ public:
     void SetImageFileDirect(const std::string& file) { _imageFile = file; }
     void SetTransparency(int val) { transparency = val; }
     void SetBrightness(float val) { brightness = val; }
-    void SetSpacing(int val) { spacing = val; }
-    void SetWidth(int val) { width = val; }
-    void SetDepth(int val) { depth = val; }
+    void SetSpacing(int val) { spacing = val < 1 ? 1 : val; }
+    void SetWidth(int val) { width = std::clamp(val, 1, 100000); }
+    void SetDepth(int val) { depth = std::clamp(val, 1, 100000); }
     void SetHideGrid(bool val) { hide_grid = val; }
     void SetHideImage(bool val) { hide_image = val; }
     void SetBrushSize(int val) { brush_size = val; }

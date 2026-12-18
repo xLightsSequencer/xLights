@@ -16,6 +16,7 @@
  //*)
 
 #include <wx/artprov.h>
+#include <wx/scrolwin.h>
 #include <wx/time.h>
 #include <cmath>
 #include <regex>
@@ -95,6 +96,7 @@ const wxWindowID ModelGroupPanel::ID_CHOICE1 = wxNewId();
 const wxWindowID ModelGroupPanel::ID_STATICTEXT12 = wxNewId();
 const wxWindowID ModelGroupPanel::ID_CHOICE2 = wxNewId();
 const wxWindowID ModelGroupPanel::ID_STATICTEXT4 = wxNewId();
+const wxWindowID ModelGroupPanel::ID_COLLAPSIBLEPANESETTINGS = wxNewId();
 const wxWindowID ModelGroupPanel::ID_SPINCTRL1 = wxNewId();
 const wxWindowID ModelGroupPanel::ID_CHOICE_PREVIEWS = wxNewId();
 const wxWindowID ModelGroupPanel::ID_STATICTEXT7 = wxNewId();
@@ -147,6 +149,7 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
 	wxFlexGridSizer* FlexGridSizer6;
 	wxFlexGridSizer* FlexGridSizer7;
 	wxFlexGridSizer* FlexGridSizer8;
+	wxFlexGridSizer* FlexGridSizer13;
 	wxStaticText* StaticText4;
 	wxStaticText* StaticText6;
 
@@ -173,11 +176,14 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
 	FlexGridSizer5->Add(ButtonAliases, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer7->Add(FlexGridSizer5, 1, wxEXPAND, 0);
 	FlexGridSizer6->Add(FlexGridSizer7, 1, wxALL|wxEXPAND, 0);
+	CollapsiblePaneSettings = new wxCollapsiblePane(this, ID_COLLAPSIBLEPANESETTINGS, _("More Settings"), wxDefaultPosition, wxDefaultSize, wxCP_DEFAULT_STYLE, wxDefaultValidator, _T("ID_COLLAPSIBLEPANESETTINGS"));
+	CollapsiblePaneSettings->Collapse(false);
+	wxWindow* CollapsiblePaneSettingsPane = CollapsiblePaneSettings->GetPane();
 	FlexGridSizer8 = new wxFlexGridSizer(0, 2, 0, 0);
 	FlexGridSizer8->AddGrowableCol(1);
-	StaticText4 = new wxStaticText(this, wxID_ANY, _("Default Layout Mode:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	StaticText4 = new wxStaticText(CollapsiblePaneSettingsPane, wxID_ANY, _("Default Layout Mode:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer8->Add(StaticText4, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	ChoiceModelLayoutType = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
+	ChoiceModelLayoutType = new wxChoice(CollapsiblePaneSettingsPane, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
 	ChoiceModelLayoutType->SetSelection( ChoiceModelLayoutType->Append(_("Grid as per preview")) );
 	ChoiceModelLayoutType->Append(_("Minimal Grid"));
 	ChoiceModelLayoutType->Append(_("Horizontal Stack"));
@@ -195,46 +201,50 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
 	ChoiceModelLayoutType->Append(_("Default Model As A Pixel"));
 	ChoiceModelLayoutType->Append(_("Per Model Default"));
 	FlexGridSizer8->Add(ChoiceModelLayoutType, 1, wxALL|wxEXPAND, 2);
-	StaticText12 = new wxStaticText(this, ID_STATICTEXT12, _("Default Camera:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT12"));
+	StaticText12 = new wxStaticText(CollapsiblePaneSettingsPane, ID_STATICTEXT12, _("Default Camera:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT12"));
 	FlexGridSizer8->Add(StaticText12, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	Choice_DefaultCamera = new wxChoice(this, ID_CHOICE2, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE2"));
+	Choice_DefaultCamera = new wxChoice(CollapsiblePaneSettingsPane, ID_CHOICE2, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE2"));
 	FlexGridSizer8->Add(Choice_DefaultCamera, 1, wxALL|wxEXPAND, 5);
-	GridSizeLabel = new wxStaticText(this, ID_STATICTEXT4, _("Max Grid Size:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
+	GridSizeLabel = new wxStaticText(CollapsiblePaneSettingsPane, ID_STATICTEXT4, _("Max Grid Size:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
 	FlexGridSizer8->Add(GridSizeLabel, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	SizeSpinCtrl = new wxSpinCtrl(this, ID_SPINCTRL1, _T("400"), wxDefaultPosition, wxDefaultSize, 0, 10, 4000, 400, _T("ID_SPINCTRL1"));
+	SizeSpinCtrl = new wxSpinCtrl(CollapsiblePaneSettingsPane, ID_SPINCTRL1, _T("400"), wxDefaultPosition, wxDefaultSize, 0, 10, 4000, 400, _T("ID_SPINCTRL1"));
 	SizeSpinCtrl->SetValue(_T("400"));
 	FlexGridSizer8->Add(SizeSpinCtrl, 1, wxALL|wxEXPAND, 2);
-	StaticText6 = new wxStaticText(this, wxID_ANY, _("Preview:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	StaticText6 = new wxStaticText(CollapsiblePaneSettingsPane, wxID_ANY, _("Preview:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer8->Add(StaticText6, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	ChoicePreviews = new wxChoice(this, ID_CHOICE_PREVIEWS, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_PREVIEWS"));
+	ChoicePreviews = new wxChoice(CollapsiblePaneSettingsPane, ID_CHOICE_PREVIEWS, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_PREVIEWS"));
 	FlexGridSizer8->Add(ChoicePreviews, 1, wxALL|wxEXPAND, 2);
-	StaticText7 = new wxStaticText(this, ID_STATICTEXT7, _("Center Offset:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT7"));
+	StaticText7 = new wxStaticText(CollapsiblePaneSettingsPane, ID_STATICTEXT7, _("Center Offset:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT7"));
 	FlexGridSizer8->Add(StaticText7, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 2);
 	FlexGridSizer4 = new wxFlexGridSizer(0, 4, 0, 0);
-	StaticText10 = new wxStaticText(this, ID_STATICTEXT10, _("X"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT10"));
+	StaticText10 = new wxStaticText(CollapsiblePaneSettingsPane, ID_STATICTEXT10, _("X"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT10"));
 	FlexGridSizer4->Add(StaticText10, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SpinCtrl_XCentreOffset = new wxSpinCtrl(this, ID_SPINCTRL2, _T("0"), wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER, -5000, 5000, 0, _T("ID_SPINCTRL2"));
+	SpinCtrl_XCentreOffset = new wxSpinCtrl(CollapsiblePaneSettingsPane, ID_SPINCTRL2, _T("0"), wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER, -5000, 5000, 0, _T("ID_SPINCTRL2"));
 	SpinCtrl_XCentreOffset->SetValue(_T("0"));
 	FlexGridSizer4->Add(SpinCtrl_XCentreOffset, 1, wxALL|wxEXPAND, 2);
-	StaticText11 = new wxStaticText(this, ID_STATICTEXT11, _("Y"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT11"));
+	StaticText11 = new wxStaticText(CollapsiblePaneSettingsPane, ID_STATICTEXT11, _("Y"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT11"));
 	FlexGridSizer4->Add(StaticText11, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SpinCtrl_YCentreOffset = new wxSpinCtrl(this, ID_SPINCTRL3, _T("0"), wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER, -5000, 5000, 0, _T("ID_SPINCTRL3"));
+	SpinCtrl_YCentreOffset = new wxSpinCtrl(CollapsiblePaneSettingsPane, ID_SPINCTRL3, _T("0"), wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER, -5000, 5000, 0, _T("ID_SPINCTRL3"));
 	SpinCtrl_YCentreOffset->SetValue(_T("0"));
 	FlexGridSizer4->Add(SpinCtrl_YCentreOffset, 1, wxALL|wxEXPAND, 2);
 	FlexGridSizer8->Add(FlexGridSizer4, 1, wxALL|wxEXPAND, 5);
+	CollapsiblePaneSettingsPane->SetSizer(FlexGridSizer8);
+	FlexGridSizer8->SetSizeHints(CollapsiblePaneSettingsPane);
+	FlexGridSizer6->Add(CollapsiblePaneSettings, 1, wxALL|wxEXPAND, 0);
+	FlexGridSizer13 = new wxFlexGridSizer(0, 2, 0, 0);
 	CheckBox_ShowSubmodels = new wxCheckBox(this, ID_CHECKBOX1, _("Show SubModels to Add"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
 	CheckBox_ShowSubmodels->SetValue(true);
-	FlexGridSizer8->Add(CheckBox_ShowSubmodels, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer13->Add(CheckBox_ShowSubmodels, 1, wxALL|wxEXPAND, 2);
 	CheckBox_ShowInactiveModels = new wxCheckBox(this, ID_CHECKBOX3, _("Show Inactive Models to Add"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
 	CheckBox_ShowInactiveModels->SetValue(false);
-	FlexGridSizer8->Add(CheckBox_ShowInactiveModels, 1, wxALL|wxEXPAND, 5);
+	FlexGridSizer13->Add(CheckBox_ShowInactiveModels, 1, wxALL|wxEXPAND, 5);
 	CheckBox_ShowModelGroups = new wxCheckBox(this, ID_CHECKBOX2, _("Show Model Groups to Add"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
 	CheckBox_ShowModelGroups->SetValue(true);
-	FlexGridSizer8->Add(CheckBox_ShowModelGroups, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer13->Add(CheckBox_ShowModelGroups, 1, wxALL|wxEXPAND, 2);
 	CheckBox_ShowOnlyModelsInCurrentView = new wxCheckBox(this, ID_CHECKBOX4, _("Show Only Models In Current View"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX4"));
 	CheckBox_ShowOnlyModelsInCurrentView->SetValue(true);
-	FlexGridSizer8->Add(CheckBox_ShowOnlyModelsInCurrentView, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer6->Add(FlexGridSizer8, 1, wxALL|wxEXPAND, 0);
+	FlexGridSizer13->Add(CheckBox_ShowOnlyModelsInCurrentView, 1, wxALL|wxEXPAND, 5);
+	FlexGridSizer6->Add(FlexGridSizer13, 1, wxALL|wxEXPAND, 0);
 	FlexGridSizer3->Add(FlexGridSizer6, 1, wxALL|wxEXPAND, 0);
 	FlexGridSizer12 = new wxFlexGridSizer(0, 3, 0, 0);
 	FlexGridSizer12->AddGrowableCol(0);
@@ -292,6 +302,7 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
 	Connect(ID_COLOURPICKERCTRL_MG_TAGCOLOUR, wxEVT_COMMAND_COLOURPICKER_CHANGED, (wxObjectEventFunction)&ModelGroupPanel::OnColourPickerCtrl_ModelGroupTagColourColourChanged);
 	Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ModelGroupPanel::OnButtonAliasesClick);
 	Connect(ID_TEXTCTRL_GROUPNAME, wxEVT_COMMAND_TEXT_ENTER, (wxObjectEventFunction)&ModelGroupPanel::OnTextCtrl_ModelGroupNameEnter);
+	Connect(ID_COLLAPSIBLEPANESETTINGS, wxEVT_COLLAPSIBLEPANE_CHANGED, (wxObjectEventFunction)&ModelGroupPanel::OnCollapsiblePaneSettingsChanged);
 	Connect(ID_CHECKBOX1, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&ModelGroupPanel::OnCheckBox_ShowSubmodelsClick);
 	Connect(ID_CHECKBOX3, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&ModelGroupPanel::OnCheckBox_ShowInactiveModelsClick);
 	Connect(ID_CHECKBOX2, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&ModelGroupPanel::OnCheckBox_ShowModelGroupsClick);
@@ -311,6 +322,10 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
 	Connect(ID_LISTCTRL2, wxEVT_COMMAND_LIST_ITEM_DESELECTED, (wxObjectEventFunction)&ModelGroupPanel::OnListBoxModelsInGroupItemDeselect);
 	Connect(ID_LISTCTRL2, wxEVT_COMMAND_LIST_ITEM_ACTIVATED, (wxObjectEventFunction)&ModelGroupPanel::OnListBoxModelsInGroupItemActivated);
 	//*)
+
+    // Overrides the wxSmith-generated Collapse(false) above with the user's
+    // last-chosen state, remembered across sessions.
+    CollapsiblePaneSettings->Collapse(!GetXLightsConfig()->ReadBool("ModelGroupSettingsPaneExpanded", true));
 
     Connect(ID_LISTCTRL2, wxEVT_CONTEXT_MENU, (wxObjectEventFunction)&ModelGroupPanel::OnListBoxModelsInGroupItemRClick);
 
@@ -1653,4 +1668,31 @@ void ModelGroupPanel::CommitModelGroupNameEdit()
     }
 
     UpdatePanel(newName);
+}
+
+void ModelGroupPanel::OnCollapsiblePaneSettingsChanged(wxCollapsiblePaneEvent& event)
+{
+    // Expanding/collapsing resizes this panel, which otherwise flashes the
+    // hosting wxScrolledWindow blank for the same reason described in
+    // SaveGroupChanges()'s freeze block above: freezing `this` alone doesn't
+    // stop that ancestor repainting its whole client area on a child resize.
+    std::vector<wxWindow*> toFreeze;
+    for (wxWindow* w = this; w != nullptr && !w->IsTopLevel() && toFreeze.size() < 3; w = w->GetParent()) {
+        toFreeze.push_back(w);
+    }
+    for (auto* w : toFreeze) w->Freeze();
+
+    Layout();
+    wxWindow* parent = GetParent();
+    if (parent != nullptr) {
+        parent->Layout();
+        wxScrolledWindow* sw = dynamic_cast<wxScrolledWindow*>(parent);
+        if (sw != nullptr) {
+            sw->FitInside();
+        }
+    }
+
+    for (auto* w : toFreeze) w->Thaw();
+
+    GetXLightsConfig()->Write("ModelGroupSettingsPaneExpanded", !CollapsiblePaneSettings->IsCollapsed());
 }

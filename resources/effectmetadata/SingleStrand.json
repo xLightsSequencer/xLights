@@ -1,5 +1,9 @@
 {
     "effectName": "SingleStrand",
+    "summary": "Chase, skips and WLED-style FX patterns that run along a string of lights, in palette or rainbow colours; chases can follow a timing track.",
+    "clientNotes": [
+        "E_NOTEBOOK_SSEFFECT_TYPE selects the mode: Chase, Skips or FX; settings of the other tabs are ignored."
+    ],
     "properties": [
         {
             "id": "SingleStrand_Colors",

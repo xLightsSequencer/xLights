@@ -1,5 +1,6 @@
 {
     "effectName": "Spirals",
+    "summary": "Palette-coloured spiral stripes that wrap around the model and rotate, with optional blend and 3D shading; suits trees and poles.",
     "properties": [
         {
             "id": "Spirals_Count",

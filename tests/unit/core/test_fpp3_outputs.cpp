@@ -422,7 +422,67 @@ TEST_CASE("FPP pixel upload writes the cape's serial ports as BBBSerial", "[fpp3
     CHECK(ser["outputs"][1]["outputNumber"] == 1);
     CHECK(ser["outputs"][1]["startChannel"] == 101);
     CHECK(ser["outputs"][1]["outputType"] == "DMX");
-    CHECK(f->ranges == "0-5,101-116");
+    // startChannel is 1-based, the sparse ranges 0-based
+    CHECK(f->ranges == "0-5,100-115");
+}
+
+TEST_CASE("FPP pixel upload keeps the gaps between DMX devices on a serial port", "[fpp3][outputs][serial]") {
+    FppShow s("TestHat");
+    // three devices at DMX channels 64, 128 and 150, the only things on the controller
+    s.OnPort("A", "dmx", 1, 5, "!Ctl:64", "channel=\"64\"");
+    s.OnPort("B", "dmx", 1, 4, "!Ctl:128", "channel=\"128\"");
+    s.OnPort("C", "dmx", 1, 5, "!Ctl:150", "channel=\"150\"");
+    s.Recalc();
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->UploadPixelOutputs(&s.mm, &s.om, s.ctl);
+    auto o = srv.LastJson("POST", kOther)["channelOutputs"];
+    REQUIRE(o.size() == 1);
+    // DMX slot N is the controller's channel N, unused slots included
+    CHECK(o[0]["startChannel"] == 1);
+    CHECK(o[0]["channelCount"] == 164);
+    CHECK(f->ranges == "0-163");
+}
+
+TEST_CASE("FPP pixel upload leaves out a serial port that starts before the controller", "[fpp3][outputs][serial]") {
+    SECTION("an adapter or uart port") {
+        FppShow s("TestHat");
+        s.OnPort("A", "ws2811", 2, 10, "!Ctl:101");
+        s.OnPort("D", "dmx", 1, 2, "!Ctl:1", "channel=\"64\"");
+        s.Recalc();
+        FppServer srv;
+        RecordingUi ui;
+        auto f = MakeFpp(srv, 9);
+        f->_ui = &ui;
+        f->UploadPixelOutputs(&s.mm, &s.om, s.ctl);
+        REQUIRE(ui.messages.size() == 1);
+        CHECK_THAT(ui.messages[0], ContainsSubstring("Model D is at DMX channel 64 but its start channel is only 1"));
+        if (srv.Count("POST", kOther) > 0) {
+            CHECK(srv.LastJson("POST", kOther)["channelOutputs"].empty());
+        }
+        // only the pixels: nothing before channel 0
+        CHECK(f->ranges == "100-129");
+    }
+    SECTION("the cape's own serial port") {
+        FppShow s;
+        s.OnPort("A", "ws2811", 1, 10, "!Ctl:101");
+        s.OnPort("D", "dmx", 2, 2, "!Ctl:1", "channel=\"64\"");
+        s.Recalc();
+        FppServer srv;
+        CapeKnown(srv);
+        RecordingUi ui;
+        auto f = MakeFpp(srv, 9);
+        f->_ui = &ui;
+        f->UploadPixelOutputs(&s.mm, &s.om, s.ctl);
+        REQUIRE(ui.messages.size() == 1);
+        auto root = srv.LastJson("POST", kStrings);
+        CHECK(root["channelOutputs"][0]["serialInUse"] == false);
+        auto ser = root["channelOutputs"][1];
+        CHECK(ser["enabled"] == 0);
+        CHECK(ser["outputs"][1]["startChannel"] == 0);
+        CHECK(ser["outputs"][1]["channelCount"] == 0);
+        CHECK(f->ranges == "100-129");
+    }
 }
 
 TEST_CASE("FPP pixel upload pixelnet on the cape's serial port", "[fpp3][outputs][serial]") {
@@ -762,6 +822,8 @@ TEST_CASE("FPP virtual matrix upload adds an HDMI output per model", "[fpp3][out
     CHECK(v1["yoff"] == 0);
     CHECK(j[2]["yoff"] == 8);
     CHECK(j[2]["channelCount"] == 18);
+    // startChannel is 1-based, the sparse ranges 0-based
+    CHECK(f->ranges == "0-95,199-216");
     CHECK(srv.Count("PUT", "/api/settings/restartFlag") == 1);
 }
 
@@ -792,6 +854,7 @@ TEST_CASE("FPP virtual matrix upload updates a matching output in place", "[fpp3
     // another matrix on the same framebuffer would fight it, so it is turned off
     CHECK(j[1]["enabled"] == 0);
     CHECK(j[0]["startChannel"] == 11);
+    CHECK(f->ranges == "10-105");
     CHECK(j[0]["width"] == 4);
     CHECK(j[0]["yoff"] == 0);
     CHECK(j[0]["scaling"] == "Hardware");
@@ -889,6 +952,7 @@ TEST_CASE("FPP SetOutputs runs every upload after authenticating", "[fpp3][outpu
     CapeKnown(srv);
     srv.Get("/config.php", "settings['Title'] = \"Falcon Player\";\n");
     srv.Get("/api/system/info", R"({"Version":"8.2","Platform":"BeagleBone Black"})");
+    srv.Get("/api/system/fppd/restart?quick=1", R"({"status":"OK"})");
     auto f = MakeFpp(srv, 0);
     f->sysInfoLoaded = false;
     RecordingUi ui;

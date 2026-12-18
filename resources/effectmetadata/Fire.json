@@ -1,5 +1,6 @@
 {
     "effectName": "Fire",
+    "summary": "Flames rising from an edge of the model, with adjustable height, colour shift and growth; can grow with the music.",
     "properties": [
         {
             "id": "Fire_Height",

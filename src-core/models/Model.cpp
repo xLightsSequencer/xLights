@@ -596,6 +596,20 @@ void Model::UpdateFaceInfoNodes()
     }
 }
 
+void Model::SetStateInfo(FaceStateData const& info)
+{
+    stateInfo = info;
+    // The State effect lowercases its tokens before matching, so stored state names must be lowercase too
+    for (auto& [setName, entries] : stateInfo) {
+        for (auto& [key, value] : entries) {
+            if (EndsWith(key, "-Name")) {
+                value = Lower(value);
+            }
+        }
+    }
+    UpdateStateInfoNodes();
+}
+
 void Model::UpdateStateInfoNodes()
 {
     stateInfoNodes = ComputeStateInfoNodes(stateInfo);
@@ -685,15 +699,6 @@ std::string Model::SerialiseState() const
     return res;
 }
 
-void Model::AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask)
-{
-    std::string grpModels = n.attribute("models").as_string("");
-    if (grpModels.empty())
-        return;
-
-    const_cast<ModelManager&>(modelManager).AddModelGroups(n, name, merge, ask);
-}
-
 void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const std::string& layoutGroup) {
 
     int x = GetHcenterPos();
@@ -701,14 +706,12 @@ void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const st
 
     // import the shadow models as well
     for (auto m = n.first_child(); m; m = m.next_sibling()) {
-        bool cancelled = false;
-        Model* model = modelMgr.CreateDefaultModel("Custom", "1"); // start with a custom model
-        // only its cancelled answer is used; the model itself is deserialized again below
-        delete model->CreateDefaultModelFromSavedModelNode(model, m, modelMgr, cancelled);
+        // Read once: a read has side effects (the model's groups, its own
+        // shadow models, the names the import records).
         XmlSerializer serializer;
-        model = serializer.DeserializeModel(m, modelMgr, true);
+        Model* model = serializer.DeserializeModel(m, modelMgr, true);
 
-        if (!cancelled && model != nullptr) {
+        if (model != nullptr) {
             x += 20;
             model->SetLayoutGroup(layoutGroup);
             model->Selected(false);
@@ -1182,9 +1185,58 @@ void Model::Setup()
     if (swElapsed > 10) {
         spdlog::debug("{} model {} took {}ms to initialise.", DisplayAsTypeToString(DisplayAs).c_str(), (const char*)name.c_str(), swElapsed);
     }
+    PrepareSubModels();
     for (auto &sm : subModels) {
         sm->Setup();
     }
+}
+
+NodeBaseClass* Model::CreateSubModelNode(size_t idx) const
+{
+    return Nodes[idx]->clone();
+}
+
+static SubModel* NewDefaultSubModel(Model* model, const Model::DefaultSubModel& d)
+{
+    auto* sm = new SubModel(model, d.name, false, true, "Default");
+    model->AddSubmodel(sm);
+    for (const auto& line : d.lines) {
+        sm->AddDefaultBuffer(line);
+    }
+    sm->CheckDuplicates();
+    return sm;
+}
+
+int Model::AddDefaultSubModels()
+{
+    int added = 0;
+    for (const auto& d : GetDefaultSubModels()) {
+        if (GetSubModel(d.name) == nullptr) {
+            NewDefaultSubModel(this, d);
+            ++added;
+        }
+    }
+    return added;
+}
+
+void Model::PrepareSubModels()
+{
+    std::vector<DefaultSubModel> now = GetDefaultSubModels();
+    if (_defaultSubModelsKnown && now != _defaultSubModels) {
+        for (const auto& d : now) {
+            auto was = std::find_if(_defaultSubModels.begin(), _defaultSubModels.end(), [&d](const DefaultSubModel& o) { return o.name == d.name; });
+            auto* sm = dynamic_cast<SubModel*>(GetSubModel(d.name));
+            if (was == _defaultSubModels.end()) {
+                if (sm == nullptr) {
+                    NewDefaultSubModel(this, d);
+                }
+            } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(was->lines)) {
+                sm->SetRangeLines(d.lines);
+            }
+        }
+    }
+    _defaultSubModels = std::move(now);
+    _defaultSubModelsKnown = true;
 }
 
 std::string Model::GetControllerConnectionString() const
@@ -1346,6 +1398,20 @@ Model* Model::GetSubModel(const std::string& name) const
         return it->second;
     }
     return nullptr;
+}
+
+bool Model::RenameSubModel(const std::string& from, const std::string& to)
+{
+    auto it = sortedSubModels.find(from);
+    if (it == sortedSubModels.end() || to.empty() || sortedSubModels.count(to) != 0) {
+        return false;
+    }
+    Model* sm = it->second;
+    sortedSubModels.erase(it);
+    sm->name = to;
+    sortedSubModels[to] = sm;
+    IncrementChangeCount();
+    return true;
 }
 
 std::string Model::GenerateUniqueSubmodelName(const std::string suggested) const
@@ -1921,6 +1987,11 @@ void Model::ApplyTransform(const std::string& type,
 
 bool Model::IsDmxBufferStyle(const std::string& style) const {
     return IsDmxDisplayType(DisplayAs);
+}
+
+const std::string& Model::GetDmxEffectBufferStyle() const {
+    static const std::string none;
+    return none;
 }
 
 const std::string Model::AdjustBufferStyle(const std::string &style) const {
@@ -2545,7 +2616,8 @@ uint32_t Model::GetNodeNumber(size_t nodenum) const
     if (nodenum >= Nodes.size())
         return 0;
     int sn = Nodes[nodenum]->StringNum;
-    return (Nodes[nodenum]->ActChan - stringStartChan[sn]) / 3 + sn * NodesPerString() + 1;
+    int chanPerNode = std::max(1, (int)Nodes[nodenum]->GetChanCount());
+    return (Nodes[nodenum]->ActChan - stringStartChan[sn]) / chanPerNode + sn * NodesPerString() + 1;
 }
 
 uint32_t Model::GetNodeNumber(int bufY, int bufX) const
@@ -3163,22 +3235,32 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
 
     ModelScreenLocation& screenLocation = GetModelScreenLocation();
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
 
-    const std::string& cacheKey = allowSelected
-                                      ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
-                                      : (is_3d ? MODEL_PREVIEW_CACHE_3D : MODEL_PREVIEW_CACHE_2D);
+    const std::string& cacheFamily = allowSelected
+                                         ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
+                                         : (is_3d ? MODEL_PREVIEW_CACHE_3D : MODEL_PREVIEW_CACHE_2D);
+    // One cache per preview: circle geometry is built at the size its preview draws
+    // it, so previews of different sizes sharing one entry would rebuild it every frame.
+    // A freed preview's address being reused is harmless; the size check below still applies.
+    const std::string cacheKey = cacheFamily + "@" + std::to_string(reinterpret_cast<uintptr_t>(preview));
     if (uiObjectsInvalid) {
         deleteUIObjects();
     }
     bool created = false;
-    auto cache = uiCaches[cacheKey];
-    // Circle styles bake getBackingScaleFactor() into the geometry; rebuild if it changed.
-    if (cache != nullptr &&
-        (_pixelStyle == PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE || _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE) &&
-        cache->backingScaleFactor != (float)preview->getBackingScaleFactor()) {
+    PreviewGraphicsCacheInfo* cache = nullptr;
+    if (auto it = uiCaches.find(cacheKey); it != uiCaches.end()) {
+        cache = it->second;
+    }
+    // Circle styles bake their size into the geometry. It is in world units, so the view
+    // transform scales it with the window, but it follows the preview's size while the
+    // 1-pixel minimum applies (and its backing scale); rebuild when it changes.
+    const bool circleStyle = _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE || _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE;
+    const float circlePixelSize = circleStyle ? (float)preview->calcWorldPixelSize(pixelSize) : 0.0f;
+    if (cache != nullptr && circleStyle &&
+        (cache->backingScaleFactor != (float)preview->getBackingScaleFactor() || cache->circlePixelSize != circlePixelSize)) {
         delete cache;
-        uiCaches[cacheKey] = nullptr;
+        uiCaches.erase(cacheKey);
         cache = nullptr;
     }
 
@@ -3201,14 +3283,18 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
                            glm::normalize(currentSortAxis));
         if (d < 0.97f) {
             delete cache;
-            uiCaches[cacheKey] = nullptr;
+            uiCaches.erase(cacheKey);
             cache = nullptr;
         }
     }
-    if (cache == nullptr) {
+    if (cache != nullptr) {
+        cache->lastUsed = ++uiCacheUseCounter;
+    } else {
         screenLocation.UpdateBoundingBox(Nodes);
         cache = new PreviewGraphicsCacheInfo();
+        cache->lastUsed = ++uiCacheUseCounter;
         uiCaches[cacheKey] = cache;
+        TrimPreviewCaches(cacheFamily + "@");
         created = true;
 
         size_t vcount = 0;
@@ -3237,6 +3323,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
         }
         cache->isTransparent = needTransparent;
         cache->backingScaleFactor = (float)preview->getBackingScaleFactor();
+        cache->circlePixelSize = circlePixelSize;
         cache->program = ctx->createGraphicsProgram();
         cache->vica = ctx->createVertexIndexedColorAccumulator();
         cache->vica->SetName(GetName() + (is_3d ? " - 3DPreview" : " - 2DPreview"));
@@ -3246,7 +3333,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
         float modelPixelSize = pixelSize;
         // pixelSize is in world coordinate sizes, not model size.  Thus, we need to reverse the matrices to
         // get the size to use for the pixelStyle 3/4 that use triangles.       
-        if (_pixelStyle == PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE || _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE) {
+        if (circleStyle) {
             float x1 = -1, y1 = -1, z1 = -1;
             float x2 = 1, y2 = 1, z2 = 1;
             GetModelScreenLocation().TranslatePoint(x1, y1, z1);
@@ -3254,7 +3341,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
 
             glm::vec3 a = glm::vec3(x2, y2, z2) - glm::vec3(x1, y1, z1);
             float length = std::max(std::max(std::abs(a.x), std::abs(a.y)), std::abs(a.z));
-            modelPixelSize = 2.0f * (float)preview->calcPixelSize(pixelSize) / std::abs(length);
+            modelPixelSize = 2.0f * circlePixelSize / std::abs(length);
         }
 
         int nodeRenderOrder = NodeRenderOrder();
@@ -4726,7 +4813,7 @@ void Model::SetMotionParent(const std::string& model, const std::string& part)
     _motionParentPart = model.empty() ? std::string() : part;
 }
 
-bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
+bool Model::GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion, int depth) const
 {
     // a skull on an arm on a body is three levels; the cap also stops cycles
     static constexpr int MAX_MOTION_DEPTH = 8;
@@ -4738,12 +4825,12 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
         return false;
     }
     glm::mat4 partMotion(1.0f);
-    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, partMotion);
+    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, preview, partMotion);
     if (!moved) {
         partMotion = glm::mat4(1.0f);
     }
     glm::mat4 ancestors;
-    if (parent->GetMotionTransform(is_3d, ancestors, depth + 1)) {
+    if (parent->GetMotionTransform(is_3d, preview, ancestors, depth + 1)) {
         partMotion = ancestors * partMotion;
         moved = true;
     }
@@ -4753,7 +4840,7 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
     return moved;
 }
 
-void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
+void Model::PreparePreviewMotion(bool is_3d, bool allowSelected, const IModelPreview* preview)
 {
     // A submodel shares its parent's screen location, so it has to follow
     // the parent's motion rather than clear it.
@@ -4762,7 +4849,7 @@ void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
         owner = static_cast<const SubModel*>(this)->GetParent();
     }
     glm::mat4 motion;
-    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, motion)) {
+    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, preview != nullptr ? preview->getName() : std::string(), motion)) {
         GetModelScreenLocation().SetPreviewMotion(motion);
     } else {
         GetModelScreenLocation().ClearPreviewMotion();
@@ -4994,6 +5081,28 @@ void Model::deleteUIObjects()
     uiObjectsInvalid = false;
 }
 
+void Model::TrimPreviewCaches(const std::string& prefix)
+{
+    // Nothing tells a model when a preview (a dialog's, a closed preview window's) goes
+    // away, so cap the per-preview caches and drop the least recently drawn.
+    static constexpr size_t MAX_PREVIEW_CACHES = 4;
+    while (true) {
+        size_t count = 0;
+        auto oldest = uiCaches.end();
+        for (auto it = uiCaches.lower_bound(prefix); it != uiCaches.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
+            ++count;
+            if (oldest == uiCaches.end() || it->second->lastUsed < oldest->second->lastUsed) {
+                oldest = it;
+            }
+        }
+        if (count <= MAX_PREVIEW_CACHES) {
+            return;
+        }
+        delete oldest->second;
+        uiCaches.erase(oldest);
+    }
+}
+
 // wxDropPatternProperty::ValidateValue moved to ui/modelproperties/PropertyGridHelpers.cpp
 
 std::string Model::GetAttributesAsJSON() const
@@ -5084,6 +5193,18 @@ std::string Model::DetermineClass(const std::string& displayAs, bool isSingingFa
 
     if (displayAs == "DmxSmoke") {
         return "Smoke Machine";
+    }
+
+    if (displayAs == "DmxSnow") {
+        return "Snow Machine";
+    }
+
+    if (displayAs == "DmxBubble") {
+        return "Bubble Machine";
+    }
+
+    if (displayAs == "DmxLightBar") {
+        return "Light Bar";
     }
 
     if (displayAs == "DmxGeneral" || displayAs == "DmxServo" || displayAs == "DmxSkull") {

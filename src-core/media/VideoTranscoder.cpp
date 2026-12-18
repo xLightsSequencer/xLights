@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
@@ -225,14 +226,14 @@ std::string VideoTranscoder::Transcode(const std::string& inputPath,
         params.videoCodec = "H.265";
     }
 
+    // For progress only. The writer runs until the decoder runs out, so neither
+    // a header count nor an estimate from the duration can cut the video short
+    // or pad it. Packets are no count either: a DivX N-VOP is a packet with no picture.
     long long totalFrames = 0;
     if (inStream->nb_frames > 0) {
         totalFrames = inStream->nb_frames;
     } else if (c.inCtx->duration > 0 && srcFrameRate.num > 0) {
-        totalFrames = static_cast<long long>(static_cast<double>(c.inCtx->duration) / AV_TIME_BASE * av_q2d(srcFrameRate));
-    }
-    if (totalFrames <= 0) {
-        totalFrames = 1;  // unknown: the writer holds the last decoded frame rather than truncating
+        totalFrames = static_cast<long long>(std::ceil(static_cast<double>(c.inCtx->duration) / AV_TIME_BASE * av_q2d(srcFrameRate)));
     }
 
     // Decode plumbing (the encode half is now VideoWriter's job).
@@ -294,7 +295,8 @@ std::string VideoTranscoder::Transcode(const std::string& inputPath,
         writer.setQueryForCancelCallback([&]() { return cancelled; });
         writer.setGetVideoCallback([&](VideoWriterFrame& vf, unsigned) {
             if (!decodeNext()) {
-                return false;  // EOF / error: hold the previous frame
+                vf.endOfInput = true;  // EOF or error: the video ends here
+                return false;
             }
             if (swsSrcFmt == AV_PIX_FMT_NONE) {
                 swsSrcFmt = static_cast<AVPixelFormat>(c.decFrame->format);
@@ -308,16 +310,16 @@ std::string VideoTranscoder::Transcode(const std::string& inputPath,
             }
             av_frame_unref(c.decFrame);
             ++framesEmitted;
-            if (progress && !progress(framesEmitted, static_cast<int>(totalFrames))) {
+            if (progress && !progress(framesEmitted, static_cast<int>(std::max<long long>(totalFrames, framesEmitted)))) {
                 cancelled = true;
             }
             return true;
         });
 
         writer.initialize();
-        writer.exportFrames(static_cast<int>(totalFrames));
-
-        if (cancelled) {
+        // A cancel that lands after the last frame stopped nothing, so the
+        // writer's answer decides, not `cancelled`.
+        if (!writer.exportFrames(std::numeric_limits<int>::max())) {
             std::error_code ec;
             std::filesystem::remove(outputPath, ec);
             return "Cancelled";
@@ -327,7 +329,12 @@ std::string VideoTranscoder::Transcode(const std::string& inputPath,
         return std::string("Transcode failed: ") + e.what();
     }
 
+    if (runtimeError.empty() && framesEmitted == 0) {
+        runtimeError = "No video frames could be decoded";
+    }
     if (!runtimeError.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(outputPath, ec);
         return runtimeError;
     }
 

@@ -92,7 +92,7 @@ void AVFoundationVideoWriter::initialize()
     }
 }
 
-void AVFoundationVideoWriter::exportFrames(int videoFrameCount)
+bool AVFoundationVideoWriter::exportFrames(int videoFrameCount)
 {
     const int fps = _outParams.fps > 0 ? _outParams.fps : 1;
     const int sampleRate = _outParams.audioSampleRate;
@@ -120,7 +120,7 @@ void AVFoundationVideoWriter::exportFrames(int videoFrameCount)
     for (int idx = 0; idx < videoFrameCount; ++idx) {
         if (_queryForCancel != nullptr && _queryForCancel()) {
             (void)Bridge::Finish(_bridge, true);  // cancel: result not meaningful
-            return;
+            return false;
         }
 
         VideoWriterFrame vf;
@@ -134,6 +134,9 @@ void AVFoundationVideoWriter::exportFrames(int videoFrameCount)
             vf.rgbBuffer = _cpuBuf.data();
             vf.rgbBufferSize = static_cast<int>(_cpuBuf.size());
             _getVideo(vf, static_cast<unsigned>(idx));
+            if (vf.endOfInput) {
+                break;
+            }
 
             void* pb = Bridge::RequestPixelBuffer(_bridge);
             if (pb == nullptr) {
@@ -169,6 +172,7 @@ void AVFoundationVideoWriter::exportFrames(int videoFrameCount)
     if (_progressReporter != nullptr) {
         _progressReporter(100);
     }
+    return true;
 }
 
 void AVFoundationVideoWriter::completeExport()

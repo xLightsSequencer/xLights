@@ -1035,10 +1035,13 @@ public:
         Files::FileCopier::Job job;
         job.src = src;
         job.dest = copy;
-        job.done = [w, to, id, copy](bool ok, uint64_t size) {
+        job.done = [w, alive = _alive, to, id, copy](bool ok, uint64_t size) {
             auto self = w.lock();
             std::error_code ec;
-            if (!self) {
+            // Close's sweep of the folder misses a copy still being written
+            // (Windows can't delete an open file), and once the loop thread has
+            // ended a Post is dropped, so after Close the copy is ours to remove.
+            if (!self || !alive->load()) {
                 fs::remove(copy, ec);
                 return;
             }
@@ -2693,7 +2696,7 @@ private:
         }
         // Resolves still running are dropped by the generation check: a
         // name left here would never be resolved again.
-        _winPending.clear();
+        _winPending.Clear();
 #endif
         _found.clear();
         _interfaces.clear();
@@ -2855,22 +2858,23 @@ private:
             }
             if (!present) {
                 changed |= _found.erase(name) > 0;
-                _winPending.erase(name);
+                _winPending.Withdraw(name);
                 continue;
             }
-            if (_found.count(name) != 0 || _winPending.count(name) != 0) {
+            if (_found.count(name) != 0 || _winPending.Running(name)) {
                 continue;
             }
-            _winPending.insert(name);
+            uint64_t resolveToken = _winPending.Begin(name);
             struct RCtx {
                 std::shared_ptr<WinCtx> ctx;
                 uint64_t gen;
+                uint64_t token;
                 std::string name;
                 std::wstring full;
                 DNS_SERVICE_CANCEL cancel{};
                 DNS_SERVICE_RESOLVE_REQUEST req{};
             };
-            auto* rc = new RCtx{ ctx, gen, name, FullServiceName(name) };
+            auto* rc = new RCtx{ ctx, gen, resolveToken, name, FullServiceName(name) };
             DNS_SERVICE_RESOLVE_REQUEST& req = rc->req;
             req.Version = DNS_QUERY_REQUEST_VERSION1;
             req.QueryName = const_cast<PWSTR>(rc->full.c_str());
@@ -2906,14 +2910,14 @@ private:
                 std::weak_ptr<BrowserImpl> w = self;
                 auto c = r->ctx;
                 uint64_t g = r->gen;
+                uint64_t token = r->token;
                 std::string name = r->name;
-                self->Post([w, c, g, name, a, ok] {
+                self->Post([w, c, g, token, name, a, ok] {
                     auto s = w.lock();
                     if (!s || c->generation.load() != g) {
                         return;
                     }
-                    s->_winPending.erase(name);
-                    if (ok) {
+                    if (s->_winPending.Finish(name, token) && ok) {
                         s->_found[name] = a;
                         s->Changed();
                     }
@@ -2921,7 +2925,7 @@ private:
             };
             if (Dns().resolve(&rc->req, &rc->cancel) != DNS_REQUEST_PENDING) {
                 delete rc;
-                _winPending.erase(name);
+                _winPending.Withdraw(name);
             }
         }
         if (changed) {
@@ -2962,7 +2966,7 @@ private:
 #ifdef _WIN32
     std::shared_ptr<WinCtx> _winCtx;
     uint64_t _generation = 0;
-    std::set<std::string> _winPending;
+    Wire::PendingResolves _winPending;
 #endif
 };
 

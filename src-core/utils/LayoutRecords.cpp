@@ -53,12 +53,21 @@ bool SameName(pugi::xml_node a, pugi::xml_node b) {
     return true;
 }
 
-void SetAttribute(pugi::xml_node node, const char* name, const std::string& value) {
+bool IsValidAttributeName(std::string_view name) {
+    if (name.empty()) return false;
+    auto alpha = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'; };
+    if (!alpha(name.front())) return false;
+    return std::all_of(name.begin(), name.end(), [&](char c) { return alpha(c) || (c >= '0' && c <= '9') || c == '.' || c == '-'; });
+}
+
+bool SetAttribute(pugi::xml_node node, const char* name, const std::string& value) {
+    if (name == nullptr || !IsValidAttributeName(name)) return false;
     pugi::xml_attribute a = node.attribute(name);
     if (!a) {
         a = node.append_attribute(name);
     }
     a.set_value(value.c_str());
+    return true;
 }
 
 bool IsBookkeepingAttribute(std::string_view name) {

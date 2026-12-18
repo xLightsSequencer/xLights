@@ -2784,6 +2784,31 @@ static bool LoadGdtfDescriptionXml(NSString* path, pugi::xml_document& outDoc) {
     return ok;
 }
 
+// The wheel images (gobos...) under wheels/ in a GDTF archive, by file name.
+static std::map<std::string, std::vector<uint8_t>> LoadGdtfWheelFiles(NSString* path) {
+    std::map<std::string, std::vector<uint8_t>> files;
+    unzFile uf = unzOpen([path UTF8String]);
+    if (!uf) return files;
+    for (int rc = unzGoToFirstFile(uf); rc == UNZ_OK; rc = unzGoToNextFile(uf)) {
+        char name[512] = {};
+        unz_file_info info;
+        if (unzGetCurrentFileInfo(uf, &info, name, sizeof(name) - 1, nullptr, 0, nullptr, 0) != UNZ_OK) continue;
+        std::string entry(name);
+        if (entry.rfind("wheels/", 0) != 0 || entry.size() <= 7 || entry.back() == '/') continue;
+        if (unzOpenCurrentFile(uf) != UNZ_OK) continue;
+        std::vector<uint8_t> bytes;
+        std::vector<char> chunk(64 * 1024);
+        int n;
+        while ((n = unzReadCurrentFile(uf, chunk.data(), (unsigned)chunk.size())) > 0) {
+            bytes.insert(bytes.end(), chunk.data(), chunk.data() + n);
+        }
+        unzCloseCurrentFile(uf);
+        files[entry.substr(7)] = std::move(bytes);
+    }
+    unzClose(uf);
+    return files;
+}
+
 // Enumerate the DMX mode names declared in a GDTF description.xml.
 // Mirrors the mode-walk in ParseGdtfDescriptionXml so the iPad can
 // present a mode picker before placement. Returns sorted names.
@@ -2868,10 +2893,12 @@ public:
                                              viewSize:(CGSize)viewSize
                                     targetLayoutGroup:(nullable NSString*)targetLayoutGroup
                                           forDocument:(XLSequenceDocument*)doc {
+    _lastImportNameChangesMessage = nil;
     if ([doc refusesLayoutEdit]) return nil;
     if (!_preview || !doc || !path || path.length == 0) return nil;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return nil;
+    rctx->GetModelManager().ClearImportRecord();
 
     const bool isGdtf = [[path.pathExtension lowercaseString] isEqualToString:@"gdtf"];
 
@@ -2899,6 +2926,8 @@ public:
                                                    gdtfCb, cancelled, gdtfData) || cancelled) {
             return nil;
         }
+        // gobo images go to the show folder so the model can point at them
+        XmlSerialize::ExtractGdtfWheelMedia(gdtfData, LoadGdtfWheelFiles(path), rctx->GetShowDirectory());
         // CreateDmxModelFromGdtfData consumes (deletes) its baseline
         // and returns a fresh DMX model; it requires a non-null one.
         Model* baseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
@@ -2925,10 +2954,19 @@ public:
         Model* baseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
         if (!baseline) return nil;
         bool cancelled = false;
-        imported = baseline->CreateDefaultModelFromSavedModelNode(
-            baseline, root, rctx->GetModelManager(), cancelled);
+        // CreateDefaultModelFromSavedModelNode takes the baseline: it
+        // returns it, or deletes it and returns the model it read (null
+        // when it can't read one), or deletes it and throws on a
+        // malformed file. Never delete the baseline here.
+        try {
+            imported = baseline->CreateDefaultModelFromSavedModelNode(
+                baseline, root, rctx->GetModelManager(), cancelled);
+        } catch (const std::exception& e) {
+            spdlog::error("Unable to load model from '{}': {}", path.UTF8String, e.what());
+            return nil;
+        }
         if (cancelled || !imported) {
-            delete baseline;
+            delete imported;
             return nil;
         }
     }
@@ -3008,11 +3046,11 @@ public:
     // anchor; here the primary is the anchor since we already pinned
     // it to the touch point above. The primary occupies index 0;
     // siblings follow it in document order.
+    std::map<std::string, std::string> renames;
     if (std::string_view(root.name()) == "models") {
         pugi::xml_node primaryNode = root.first_child();
         while (primaryNode && primaryNode.type() != pugi::node_element)
             primaryNode = primaryNode.next_sibling();
-        std::map<std::string, std::string> renames;
         if (primaryNode) {
             renames[primaryNode.attribute("name").as_string()] = imported->GetName();
         }
@@ -3032,10 +3070,16 @@ public:
             Model* extraBaseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
             if (!extraBaseline) continue;
             bool extraCancelled = false;
-            Model* extra = extraBaseline->CreateDefaultModelFromSavedModelNode(
-                extraBaseline, child, rctx->GetModelManager(), extraCancelled);
+            Model* extra = nullptr;
+            try {
+                extra = extraBaseline->CreateDefaultModelFromSavedModelNode(
+                    extraBaseline, child, rctx->GetModelManager(), extraCancelled);
+            } catch (const std::exception& e) {
+                spdlog::error("Unable to load additional model: {}", e.what());
+                continue;
+            }
             if (extraCancelled || !extra) {
-                delete extraBaseline;
+                delete extra;
                 continue;
             }
             const glm::vec3 sibFilePos(
@@ -3061,13 +3105,20 @@ public:
             rctx->MarkLayoutModelDirty(extra->GetName());
             [names addObject:[NSString stringWithUTF8String:extra->GetName().c_str()]];
         }
-        rctx->GetModelManager().RemapMotionParents(renames);
         for (const auto& [from, to] : renames) {
             rctx->MarkLayoutModelDirty(to);
         }
     }
+    for (const auto& changed : rctx->GetModelManager().RemapImportedReferences(renames)) {
+        rctx->MarkLayoutModelDirty(changed);
+    }
 
     rctx->GetModelManager().RecalcStartChannels();
+    const std::string renamed = rctx->GetModelManager().ImportedNameChangesMessage();
+    rctx->GetModelManager().ClearImportRecord();
+    if (!renamed.empty()) {
+        _lastImportNameChangesMessage = [NSString stringWithUTF8String:renamed.c_str()];
+    }
     return names;
 }
 

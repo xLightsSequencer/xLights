@@ -524,15 +524,15 @@ TEST_CASE("Emitter types keep their own defaults when attributes are missing", "
 
 TEST_CASE("Aim direction follows tilt from vertical and pan around it", "[dmx][emitter][aim]") {
     using namespace EmitterPhysics;
-    auto near = [](const Vec3& v, float x, float y, float z) {
+    auto nearly = [](const Vec3& v, float x, float y, float z) {
         return std::abs(v.x - x) < 1e-4f && std::abs(v.y - y) < 1e-4f && std::abs(v.z - z) < 1e-4f;
     };
-    CHECK(near(AimDirection(0.0f, 123.0f), 0.0f, 1.0f, 0.0f));
-    CHECK(near(AimDirection(90.0f, 0.0f), 1.0f, 0.0f, 0.0f));
-    CHECK(near(AimDirection(90.0f, 90.0f), 0.0f, 0.0f, 1.0f));
-    CHECK(near(AimDirection(-30.0f, 0.0f), AimDirection(30.0f, 180.0f).x, AimDirection(30.0f, 180.0f).y, AimDirection(30.0f, 180.0f).z));
+    CHECK(nearly(AimDirection(0.0f, 123.0f), 0.0f, 1.0f, 0.0f));
+    CHECK(nearly(AimDirection(90.0f, 0.0f), 1.0f, 0.0f, 0.0f));
+    CHECK(nearly(AimDirection(90.0f, 90.0f), 0.0f, 0.0f, 1.0f));
+    CHECK(nearly(AimDirection(-30.0f, 0.0f), AimDirection(30.0f, 180.0f).x, AimDirection(30.0f, 180.0f).y, AimDirection(30.0f, 180.0f).z));
     const float r = std::sqrt(0.5f);
-    CHECK(near(AimDirection(45.0f, 90.0f), 0.0f, r, r));
+    CHECK(nearly(AimDirection(45.0f, 90.0f), 0.0f, r, r));
 }
 
 TEST_CASE("A spray cone keeps the speed and leans by the cone angle", "[dmx][emitter][aim]") {
@@ -614,28 +614,28 @@ TEST_CASE("Pan and tilt channels join each head's block", "[dmx][emitter][aim]")
 }
 
 TEST_CASE("Fixed aim and aim patterns point each head", "[dmx][emitter][aim]") {
-    auto near = [](const EmitterPhysics::Vec3& a, const EmitterPhysics::Vec3& b) {
+    auto nearly = [](const EmitterPhysics::Vec3& a, const EmitterPhysics::Vec3& b) {
         return std::abs(a.x - b.x) < 1e-4f && std::abs(a.y - b.y) < 1e-4f && std::abs(a.z - b.z) < 1e-4f;
     };
     using EmitterPhysics::AimDirection;
     ShowFixture f;
     auto* fn = AsFountain(f.Add(Fountain("EmitterHeads=\"4\" EmitterFixedTilt=\"45\"")));
     for (int i = 0; i < 4; ++i) {
-        CHECK(near(fn->GetAimDirection(i, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+        CHECK(nearly(fn->GetAimDirection(i, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
     }
     // Without the channels, pan/tilt positions are ignored.
-    CHECK(near(fn->GetAimDirection(0, 1.0f, 0.0f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(fn->GetAimDirection(0, 1.0f, 0.0f), AimDirection(45.0f, 0.0f)));
 
     fn->SetAimPattern(DmxEmitter::AimPattern::Outward);
-    CHECK(near(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
-    CHECK(near(fn->GetAimDirection(1, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
-    CHECK(near(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(fn->GetAimDirection(1, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
     fn->SetAimPattern(DmxEmitter::AimPattern::Inward);
-    CHECK(near(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
-    CHECK(near(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(fn->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
     fn->SetAimPattern(DmxEmitter::AimPattern::Alternate);
-    CHECK(near(fn->GetAimDirection(2, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
-    CHECK(near(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(fn->GetAimDirection(2, 0.5f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(fn->GetAimDirection(3, 0.5f, 0.5f), AimDirection(45.0f, 180.0f)));
 
     // A ring aimed inward leans every jet toward the middle.
     fn->SetArrangement(DmxEmitter::Arrangement::Ring);
@@ -652,11 +652,11 @@ TEST_CASE("Fixed aim and aim patterns point each head", "[dmx][emitter][aim]") {
     ShowFixture f2;
     auto* m = AsFountain(f2.Add(Fountain("EmitterHeads=\"1\" EmitterFixedTilt=\"45\" EmitterFixedPan=\"90\" "
                                          "EmitterTiltChannel=\"1\" EmitterTiltRange=\"60\" EmitterPanChannel=\"1\" EmitterPanRange=\"180\"")));
-    CHECK(near(m->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 90.0f)));
-    CHECK(near(m->GetAimDirection(0, 0.5f, 1.0f), AimDirection(75.0f, 90.0f)));
-    CHECK(near(m->GetAimDirection(0, 0.5f, 0.0f), AimDirection(15.0f, 90.0f)));
-    CHECK(near(m->GetAimDirection(0, 1.0f, 0.5f), AimDirection(45.0f, 180.0f)));
-    CHECK(near(m->GetAimDirection(0, 0.0f, 0.5f), AimDirection(45.0f, 0.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 0.5f, 0.5f), AimDirection(45.0f, 90.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 0.5f, 1.0f), AimDirection(75.0f, 90.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 0.5f, 0.0f), AimDirection(15.0f, 90.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 1.0f, 0.5f), AimDirection(45.0f, 180.0f)));
+    CHECK(nearly(m->GetAimDirection(0, 0.0f, 0.5f), AimDirection(45.0f, 0.0f)));
 }
 
 TEST_CASE("Aim and motion settings survive a save and load", "[dmx][emitter][aim]") {
@@ -950,4 +950,59 @@ TEST_CASE("Height calibration maps pixels between the start and max values", "[d
     back->SetHeightMax(0);
     CHECK(back->GetHeightMax() == 1);
     CHECK(back->GetHeightStart() == 0);
+}
+
+TEST_CASE("Flame quads turn about their axis to face the camera", "[dmx][emitter]") {
+    using EmitterPhysics::Vec3;
+    auto sub = [](const Vec3& a, const Vec3& b) { return Vec3{ a.x - b.x, a.y - b.y, a.z - b.z }; };
+    auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    auto len = [&](const Vec3& a) { return std::sqrt(dot(a, a)); };
+    const Vec3 base{ 0.1f, 0.2f, 0.3f };
+    const float L = 3.0f, W = 0.8f;
+
+    struct Cam { Vec3 fwd, right; };
+    const Cam cams[] = {
+        { { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 0.0f } },   // front view
+        { { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, -1.0f } },  // from the side
+        { { 0.6f, 0.48f, 0.64f }, { 0.73f, 0.0f, -0.69f } },
+    };
+    const Vec3 axes[] = { { 0.0f, 1.0f, 0.0f }, EmitterPhysics::AimDirection(35.0f, 0.0f), EmitterPhysics::AimDirection(-40.0f, 60.0f) };
+    for (const auto& cam : cams) {
+        for (const auto& axis : axes) {
+            auto q = DmxFlame::FacingQuad(base, axis, L, W, cam.fwd, cam.right);
+            const Vec3 across = sub(q[1], q[0]);
+            const Vec3 along = sub(q[3], q[0]);
+            // Full width across, full length along the axis, from the base.
+            CHECK(len(across) == Approx(W).margin(1e-4));
+            CHECK(along.x == Approx(axis.x * L).margin(1e-4));
+            CHECK(along.y == Approx(axis.y * L).margin(1e-4));
+            CHECK(along.z == Approx(axis.z * L).margin(1e-4));
+            CHECK((q[0].x + q[1].x) * 0.5f == Approx(base.x).margin(1e-4));
+            CHECK((q[0].y + q[1].y) * 0.5f == Approx(base.y).margin(1e-4));
+            // Its width lies across the camera's view, never toward it, so
+            // the card is never seen edge-on.
+            CHECK(dot(across, cam.fwd) == Approx(0.0f).margin(1e-4));
+            CHECK(dot(across, axis) == Approx(0.0f).margin(1e-4));
+        }
+    }
+    // A flame aimed straight at the camera lies across the view.
+    auto q = DmxFlame::FacingQuad(base, { 0.0f, 0.0f, 1.0f }, L, W, { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 0.0f });
+    CHECK(q[1].x - q[0].x == Approx(W));
+    CHECK(q[1].y - q[0].y == Approx(0.0f).margin(1e-6));
+}
+
+TEST_CASE("Flame column width follows the spray angle", "[dmx][emitter]") {
+    // The flame fills about two thirds of the quad at its widest; that width
+    // is the spray cone's at the column's length (1.25 x the height).
+    for (float spray : { 10.0f, 20.0f, 30.0f }) {
+        INFO(spray);
+        const float h = 2.5f;
+        const float widest = 0.67f * DmxFlame::ColumnWidth(h, spray);
+        CHECK(widest == Approx(2.0f * 1.25f * h * std::tan(spray * 0.5f * 3.14159265f / 180.0f)).epsilon(1e-3));
+        // Scales with the flame: a shorter flame is narrower in proportion.
+        CHECK(DmxFlame::ColumnWidth(1.0f, spray) == Approx(DmxFlame::ColumnWidth(2.0f, spray) * 0.5f).epsilon(1e-4));
+    }
+    CHECK(DmxFlame::ColumnWidth(2.0f, 10.0f) < DmxFlame::ColumnWidth(2.0f, 20.0f));
+    // A pencil-thin cone still draws a flame a tenth as wide as it is long.
+    CHECK(0.67f * DmxFlame::ColumnWidth(2.0f, 0.5f) == Approx(0.1f * 1.25f * 2.0f).epsilon(1e-3));
 }

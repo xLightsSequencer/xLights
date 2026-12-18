@@ -26,7 +26,8 @@ namespace ExportSettings {
         SETTINGS_MODEL_UNIADDRESS = 0x0080,
         SETTINGS_MODEL_CHANNELS = 0x0100,
         SETTINGS_MODEL_PIXELS = 0x0200,
-        SETTINGS_MODEL_CURRENT = 0x0400
+        SETTINGS_MODEL_CURRENT = 0x0400,
+        SETTINGS_MODEL_NULLS = 0x0800
     };
     inline SETTINGS operator|(SETTINGS const a, SETTINGS const b) {
         return static_cast<SETTINGS>(static_cast<int>(a) | static_cast<int>(b));

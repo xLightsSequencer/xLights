@@ -217,6 +217,11 @@ std::vector<std::string> GetGPUDescriptions();
 void AppendMachineConfig(const std::string& line);
 std::string GetMachineConfigText();
 
+// Memory and handle use right now, as indented "  Key: value" lines for a crash
+// report or a log line. The banner above is taken at startup, so on its own it
+// says nothing about the state a long session crashed in.
+std::string DescribeProcessState();
+
 bool IsxLights();
 void SetIsxLights(bool val);
 std::string ReverseCSV(const std::string& csv);

@@ -19,6 +19,7 @@
 
 #include "wx/glcanvas.h"
 #include "graphics/xlGraphicsContext.h"
+#include "IGLCanvas.h"
 
 #include <log.h>
 
@@ -27,7 +28,7 @@ class wxImage;
 struct VideoWriterFrame;
 
 class xlGLCanvas
-    : public wxGLCanvas
+    : public wxGLCanvas, public IGLCanvas
 {
     public:
         xlGLCanvas(wxWindow* parent,
@@ -43,6 +44,9 @@ class xlGLCanvas
         virtual ~xlGLCanvas();
 
         void SetCurrentGLContext();
+        // As SetCurrentGLContext; false when the context couldn't be made current
+        // (the window isn't shown yet, or has no context).
+        bool MakeGLContextCurrent();
 
         const std::string &getName() const { return _name; }
     
@@ -63,8 +67,9 @@ class xlGLCanvas
 
         virtual void render() {};
     
-        int GetZDepth() const { return m_zDepth;}
-        bool IsCoreProfile() const { return isCoreProfile;}
+        int GetZDepth() const override { return m_zDepth;}
+        bool IsCoreProfile() const override { return isCoreProfile;}
+        double GetGLContentScaleFactor() const override { return GetContentScaleFactor(); }
         static wxGLContext *GetSharedContext() { return m_sharedContext; }
 
         virtual xlColor ClearBackgroundColor() const { return xlBLACK; }
@@ -77,10 +82,10 @@ class xlGLCanvas
         virtual void FinishDrawing(xlGraphicsContext* ctx, bool display = true);
         void Resized(wxSizeEvent& evt);
 
-        virtual bool RequiresDepthBuffer() const { return false; }
+        virtual bool RequiresDepthBuffer() const override { return false; }
 
     
-        bool bindVertexArrayID(GLuint pid);
+        bool bindVertexArrayID(uint32_t pid) override;
     protected:
       	DECLARE_EVENT_TABLE()
 

@@ -12,11 +12,13 @@
 
 #include <list>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
 #include <mutex>
 #include <atomic>
+#include <functional>
 
 #include "ObjectManager.h"
 #include "ModelSetManager.h"
@@ -76,19 +78,25 @@ class ModelManager : public ObjectManager
         // askAboutEffects false: the open sequence's effects on the model go
         // with it without asking (the model is gone from the layout either way).
         bool Delete(const std::string &name, bool askAboutEffects = true);
-        std::string GenerateModelName(const std::string& candidateModelName) const;
-        // Models added together under new names (an .xmodel import, a paste, a
-        // duplicate) keep their Motion Parent links to each other. renames maps
-        // each source name to the name the new model was given.
+        std::string GenerateModelName(const std::string& candidateModelName,
+                                      const std::function<bool(const std::string&)>& alsoTaken = nullptr) const;
+        // Models added together under new names (a paste, a duplicate, an
+        // import from another show) keep their Motion Parent links to each
+        // other. renames maps each source name to the name the new model was
+        // given. An .xmodel import uses RemapImportedReferences instead.
         void RemapMotionParents(const std::map<std::string, std::string>& renames);
         void ResetModelGroups() const;
         std::string GetLastModelOnPort(const std::string& controllerName, int port, const std::string& excludeModel, const std::string& protocol) const;
         std::string GetLastModelOnPort(const std::string& controllerName, int port, const std::string& excludeModel, const std::string& protocol, int smartReceiver) const;
         void ReplaceIPInStartChannels(const std::string& oldIP, const std::string& newIP);
-        void AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask);
+        // Adds or merges a <modelGroup> from a model file imported as `name`.
+        // subModelNames maps each of the file's submodel names to the name it
+        // was given, so EXPORTEDMODEL/<submodel> finds the right one.
+        void AddModelGroups(pugi::xml_node n, const std::string& name, const std::map<std::string, std::string>& subModelNames,
+                            bool& merge, bool& ask);
         void LoadModels(pugi::xml_node modelNode, int previewW, int previewH);
         bool LoadGroups(pugi::xml_node groupNode, int previewW, int previewH);
-        bool ModelHasNoDependencyOnNoController(Model* m, std::list<std::string>& visited) const;
+        bool ModelHasNoDependencyOnNoController(Model* m, std::map<std::string, bool>& known, std::unordered_set<std::string>& walking) const;
 
         bool RenameController(const std::string& oldName, const std::string& newName);
         bool DeleteController(const std::string& name);
@@ -142,6 +150,62 @@ class ModelManager : public ObjectManager
         void ClearUsedRuler() { _usedRuler = false; }
         void SetUsedRuler() { _usedRuler = true; }
         bool UsedRuler() const { return _usedRuler; }
+
+        // A model file being imported can carry names with characters a name
+        // can't have (vendor files, hand edits). The import cleans each one with
+        // Model::SafeModelName and notes the change here. The caller clears the
+        // record before the import (ClearImportRecord), calls
+        // RemapImportedReferences once each file's models are in the show, and
+        // shows ImportedNameChangesMessage() at the end.
+        struct ImportedNameChange {
+            std::string kind;
+            std::string from;
+            std::string to;
+        };
+        // `name` cleaned, noting the change when characters were removed. A name
+        // that needs no cleaning is returned as it is. An empty name, or one with
+        // nothing left, becomes `kind`; `taken` says when the cleaned name would clash, and the
+        // result gets -2, -3... `taken` must also count every clean name the file
+        // itself uses in the same place, so a cleaned name never takes one of them.
+        std::string CleanImportedName(const std::string& kind, const std::string& name, bool allowAt,
+                                      const std::function<bool(const std::string&)>& taken = nullptr) const;
+        const std::vector<ImportedNameChange>& GetImportedNameChanges() const { return _importedNameChanges; }
+        void ClearImportRecord();
+        // Empty when nothing was changed.
+        std::string ImportedNameChangesMessage() const;
+        // Recorded while a model file is read: the name each of its models
+        // (including shadow and associated models) and submodels was given, and
+        // the groups the import made.
+        //
+        // The name for the model `node` (which the file calls fileName),
+        // recorded: cleaned, and taken by no model in the show, no other name in
+        // namesInFile (every model name the file uses, shadow and associated
+        // models included) and no name this import gave another of its models.
+        // So a name the import gave is never a different model's name in the
+        // file, and a reference holding either kind of name finds its model.
+        // The same node read again gets the name it got the first time; two
+        // models the file gives one name (or none) get a name each.
+        std::string NameImportedModel(pugi::xml_node node, const std::string& fileName, const std::set<std::string>& namesInFile);
+        // A group the import makes doesn't take these either.
+        bool IsNameGivenByImport(const std::string& name) const;
+        // The names the model the file calls fileModelName gave its submodels
+        // (submodel's name in the file -> name given); of two models the file
+        // gives one name, the first one's are kept.
+        void NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names);
+        // A group the import made, for its members to be remapped.
+        void NoteImportedGroup(const std::string& name);
+        // The group of the show a <modelGroup> of the file became, made or
+        // merged into, so the file's other groups that list it find it.
+        void NoteImportedGroupName(const std::string& fileGroupName, const std::string& name);
+        // Points the imported models' references to each other (start channels,
+        // model chain, motion parent, shadow model, members of the groups the
+        // import made, members a merge added to a layout's group) at the names
+        // the models were given. finalNames maps a
+        // model's name in the file to its name in the show when the caller
+        // renamed it after it was read. Call once per imported file, after its
+        // models are in the show; it forgets that file's names (but not the
+        // changes ImportedNameChangesMessage lists). Returns the models changed.
+        std::vector<std::string> RemapImportedReferences(const std::map<std::string, std::string>& finalNames = {});
 
         std::map<std::string, Model *> GetModels() const { return models; }
 
@@ -210,6 +274,26 @@ class ModelManager : public ObjectManager
     std::atomic<bool> _modelsLoading;
     mutable std::atomic<unsigned int> _modelGeneration{ 0 };
     mutable std::string lastGeneratedModelName = "";
+    mutable std::vector<ImportedNameChange> _importedNameChanges;
+    struct ImportedModelName {
+        pugi::xml_node node;
+        std::string fileName;
+        std::string name;
+    };
+    std::vector<ImportedModelName> _importedModelNames;
+    // name in the file -> name given, for references: the first model of a
+    // repeated name, and none for a model with no name
+    std::map<std::string, std::string> ImportedNamesByFileName() const;
+    std::map<std::string, std::map<std::string, std::string>> _importedSubModelNames;
+    std::vector<std::string> _importedGroups;
+    // group's name in the file (trimmed) -> the show's group it became
+    std::map<std::string, std::string> _importedGroupNames;
+    struct ImportedGroupMember {
+        std::string group;
+        std::string inFile; // as the file names it
+        std::string added;  // as the merge added it, by the names given so far
+    };
+    std::vector<ImportedGroupMember> _importedGroupMembers;
     std::vector<Model*> _parkedModels;
     mutable std::mutex _parkedModelMutex;
     // Set by the destructor: nothing can be rendering any more, and the

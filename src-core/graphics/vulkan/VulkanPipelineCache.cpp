@@ -352,6 +352,10 @@ VkPipeline VulkanPipelineCache::getPipeline(ShaderSet set, VkPrimitiveTopology t
         vertMod = MOD_MULTI_COLOR_VERT;
         fragMod = smoothPoints ? MOD_POINT_SMOOTH_FRAG : MOD_COLOR_FRAG;
         break;
+    case ShaderSet::MultiColorAdditive:
+        vertMod = MOD_MULTI_COLOR_VERT;
+        fragMod = MOD_COLOR_FRAG;
+        break;
     case ShaderSet::IndexedColor:
         vertMod = MOD_INDEXED_COLOR_VERT;
         fragMod = smoothPoints ? MOD_POINT_SMOOTH_FRAG : MOD_COLOR_FRAG;
@@ -416,6 +420,7 @@ VkPipeline VulkanPipelineCache::getPipeline(ShaderSet set, VkPrimitiveTopology t
         attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 });
         break;
     case ShaderSet::MultiColor:
+    case ShaderSet::MultiColorAdditive:
         bindings.push_back({ 0, 12, VK_VERTEX_INPUT_RATE_VERTEX });
         bindings.push_back({ 1, 4, VK_VERTEX_INPUT_RATE_VERTEX });
         attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 });
@@ -480,9 +485,9 @@ VkPipeline VulkanPipelineCache::getPipeline(ShaderSet set, VkPrimitiveTopology t
     VkPipelineDepthStencilStateCreateInfo ds = {};
     ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     ds.depthTestEnable = depthTest ? VK_TRUE : VK_FALSE;
-    // Procedural effects are translucent and overlap themselves: depth-test
-    // them against solid geometry but never let them write depth.
-    ds.depthWriteEnable = (depthTest && !isProceduralSet(set)) ? VK_TRUE : VK_FALSE;
+    // Procedural effects and light are translucent and overlap themselves:
+    // depth-test them against solid geometry but never let them write depth.
+    ds.depthWriteEnable = (depthTest && !isNoDepthWriteSet(set)) ? VK_TRUE : VK_FALSE;
     ds.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
 
     VkPipelineColorBlendAttachmentState blend = {};
@@ -492,7 +497,7 @@ VkPipeline VulkanPipelineCache::getPipeline(ShaderSet set, VkPrimitiveTopology t
         blend.blendEnable = VK_TRUE;
         // Procedural shaders output premultiplied light.
         blend.srcColorBlendFactor = isProceduralSet(set) ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
-        blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        blend.dstColorBlendFactor = set == ShaderSet::MultiColorAdditive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
         blend.colorBlendOp = VK_BLEND_OP_ADD;
         blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
         blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;

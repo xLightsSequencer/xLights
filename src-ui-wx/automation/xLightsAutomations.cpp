@@ -9,18 +9,25 @@
  **************************************************************/
 
 #include "../xLightsMain.h"
+#include <wx/modalhook.h>
 #include "xLightsVersion.h"
 
 #include "nlohmann/json.hpp"
 
 #include "render/SequenceEditCapture.h"
 #include "render/CommandExecutor.h"
+#include "render/SeqAutomation.h"
+#include "render/SeqAutomationInternal.h"
+#include "render/ExportTimeRange.h"
+#include "../app-shell/Collaboration.h"
+#include "AutomationConsent.h"
 #include "render/SequenceMediaCommands.h"
 #include "render/FSEQFile.h"
 #include "render/SeqMediaMigration.h"
 #include "media/MediaCompatibility.h"
 #include "outputs/Controller.h"
 #include "outputs/ControllerEthernet.h"
+#include "collab/CollabLayout.h"
 #include "layout/LayoutPanel.h"
 #include "layout/ViewsModelsPanel.h"
 #include "controllers/ControllerCaps.h"
@@ -39,6 +46,7 @@
 #include "../sequencer/RenderCommandEvent.h"
 #include "../layout/ModelPreview.h"
 #include "AutomationJson.h"
+#include "AutomationRequestCaller.h"
 #include <wx/uri.h>
 
 #include "LuaRunner.h"
@@ -59,9 +67,171 @@ std::string xLightsFrame::FindSequence(const std::string& seq)
 
     return "";
 }
+namespace {
+// Requests are serviced by the event loop of whatever modal dialog is open,
+// and a dialog may hold raw pointers into the document (a timing track
+// being edited, an effect). Counts the open modal dialogs, wxMessageBox included.
+class OpenModalDialogs : public wxModalDialogHook {
+public:
+    OpenModalDialogs() { Register(); }
+    ~OpenModalDialogs() override { Unregister(); }
+    int Depth() const { return _depth; }
+
+protected:
+    int Enter(wxDialog*) override {
+        ++_depth;
+        return wxID_NONE;
+    }
+    void Exit(wxDialog*) override {
+        if (_depth > 0) {
+            --_depth;
+        }
+    }
+
+private:
+    int _depth = 0;
+};
+
+OpenModalDialogs& ModalDialogs() {
+    static OpenModalDialogs hook;
+    return hook;
+}
+
+// Serves the core sequence-editing automation commands (SeqAutomation.h)
+// from the desktop frame.
+class FrameSeqAutomationHost : public ISeqAutomationHost {
+public:
+    // requireConsent: edits need an approved session (the request came over
+    // the network, not from a script the user runs inside xLights, and the
+    // approval preference isn't Off).
+    explicit FrameSeqAutomationHost(xLightsFrame& f, AutomationCaller caller = {}, bool requireConsent = false) :
+        _f(f), _requireConsent(requireConsent) {
+        SetCaller(std::move(caller));
+    }
+    xLightsShowContext& Show() override { return _f; }
+    bool HasOpenSequence() const override { return _f.CurrentSeqXmlFile != nullptr; }
+    int SequenceDurationMS() const override {
+        return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetSequenceDurationMS() : 0;
+    }
+    std::string SequenceName() const override {
+        return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetName() : std::string();
+    }
+    std::string SequenceFile() const override {
+        return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetFullPath() : std::string();
+    }
+    std::string SequenceMedia() const override {
+        return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetMediaFile() : std::string();
+    }
+    bool SaveSequence(const std::string& path, std::string& why) override {
+        return _f.AutomationSaveSequence(path, why);
+    }
+    bool RenderAll(bool highDefinition, bool& finished, std::string& why) override {
+        finished = true;
+        return _f.AutomationRenderAll(highDefinition, why);
+    }
+    bool SetOutputToLights(bool on, std::string& why) override {
+        (void)why;
+        if (on) {
+            _f.EnableOutputs(true);
+        } else {
+            _f.DisableOutputs();
+        }
+        return true;
+    }
+    void AfterEdit(bool rowsChanged) override {
+        _f.ClearEffectSelectionIfRemoved();
+        _f.ReloadSelectedEffectPanels();
+        if (_f.GetMainSequencer() == nullptr || _f.GetMainSequencer()->PanelEffectGrid == nullptr) {
+            return;
+        }
+        if (rowsChanged) {
+            wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
+            wxPostEvent(&_f, eventRowHeaderChanged);
+        }
+        _f.GetMainSequencer()->PanelEffectGrid->Draw();
+        _f.GetMainSequencer()->PanelEffectGrid->sendRenderDirtyEvent();
+    }
+    bool UndoRedo(bool redo) override {
+        if (_f.GetMainSequencer() == nullptr) {
+            return ISeqAutomationHost::UndoRedo(redo);
+        }
+        return _f.GetMainSequencer()->UndoOrRedo(redo);
+    }
+    PhonemeDictionary* Phonemes() override { return &_f.dictionary; }
+    bool IsCollabClient() const override {
+        DesktopCollab* c = _f.GetCollab();
+        return c != nullptr && c->Controller().GetRole() == Collab::CollabController::Role::Client;
+    }
+    bool RequiresConsent() const override { return _requireConsent; }
+    SeqAutomationSessions* Sessions() override {
+        DesktopAutomationConsent* c = _f.GetAutomationConsent();
+        return c != nullptr ? &c->Sessions() : nullptr;
+    }
+    bool PromptForConsent(const EditSessionRequest& request) override {
+        DesktopAutomationConsent* c = _f.GetAutomationConsent();
+        return c != nullptr && c->Prompt(request);
+    }
+    int64_t NowMS() const override { return DesktopAutomationConsent::NowMS(); }
+
+    bool SerializeLayout(Collab::LayoutFiles& out) override {
+        if (_f.CurrentDir.empty() || LayoutPanel::IsFinalizingModel()) {
+            return false;
+        }
+        _f.SerializeLayoutFiles(&out.rgbEffects, &out.networks);
+        return !out.rgbEffects.empty();
+    }
+    bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
+        return _f.ApplyAutomationLayout(current, target, why);
+    }
+    void PushLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) override {
+        _f.PushAutomationLayoutUndo(label, before, after);
+    }
+    std::string LayoutBusyReason() const override { return _f.AutomationLayoutBusyReason(); }
+    bool SaveLayout(std::string& why) override { return _f.SaveLayoutForAutomation(why); }
+
+private:
+    xLightsFrame& _f;
+    bool _requireConsent;
+};
+
+// The arguments of a request as one JSON object: the untouched object the
+// JSON transports stored in "_JSON", else the flat string params of a
+// path-style request.
+nlohmann::json AutomationArgs(const std::map<std::string, std::string>& params) {
+    auto it = params.find("_JSON");
+    if (it != params.end() && !it->second.empty()) {
+        try {
+            nlohmann::json j = nlohmann::json::parse(it->second);
+            if (j.is_object()) {
+                j.erase("cmd");
+                return j;
+            }
+        } catch (const std::exception&) {
+        }
+    }
+    nlohmann::json j = nlohmann::json::object();
+    for (const auto& [k, v] : params) {
+        if (!k.empty() && k[0] == '_') {
+            continue;
+        }
+        j[k] = v;
+    }
+    return j;
+}
+} // namespace
+
 static const char HTTP_ERROR_PAGE[] = "Could not process xLights Automation";
 static bool HttpRequestFunction(HttpConnection &connection, HttpRequest &request) {
-    return xLightsApp::__frame->ProcessHttpRequest(connection, request);
+    xLightsFrame* frame = xLightsApp::__frame;
+    // A command can run a nested event loop (opening a sequence) in which the
+    // user changes the listener settings; the server and this connection must
+    // outlive the request, so a restart waits for it to finish.
+    frame->BeginAutomationRequest();
+    struct Done {
+        xLightsFrame* f;
+        ~Done() { f->EndAutomationRequest(); }
+    } done{ frame };
+    return frame->ProcessHttpRequest(connection, request);
 }
 
 static wxString MIME_JSON = "application/json";
@@ -84,6 +254,9 @@ static std::map<std::string, std::string> ParseParams(const wxString &params) {
         if (idx != std::string::npos) {
             value = np2.substr(idx + 1);
             np2 = np2.substr(0, idx);
+        }
+        if (!np2.empty() && np2[0] == '_') {
+            continue; // reserved for xLights' own markers (_METHOD, _DATA, _JSON, _INPROCESS)
         }
         p[np2] = wxURI::Unescape(value);
     }
@@ -140,6 +313,70 @@ static std::shared_ptr<MediaCacheEntry> LookupMediaEntry(SequenceMedia& media, c
 }
 
 
+// The desktop side of the core saveSequence command (SeqAutomationApp.cpp).
+// `path` is empty (save under the current name) or absolute.
+bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& why) {
+    if (CurrentSeqXmlFile == nullptr) {
+        why = "No sequence open.";
+        return false;
+    }
+    if (!path.empty()) {
+        // Ask first: SaveAsSequence() would answer a refusal with a modal
+        // dialog that blocks this request.
+        if (std::string refusal = SequenceSaveRefusal(wxString(path)); !refusal.empty()) {
+            std::replace(refusal.begin(), refusal.end(), '\n', ' ');
+            spdlog::warn("Automation saveSequence '{}' refused: {}", path, refusal);
+            why = refusal;
+            return false;
+        }
+        if (!SaveAsSequence(path)) {
+            why = "Sequence not saved, see the log.";
+            return false;
+        }
+        return true;
+    }
+    if (xlightsFilename.IsEmpty()) {
+        why = "Saving unnamed sequence needs a name to be sent.";
+        return false;
+    }
+    if (std::string refusal = SequenceSaveRefusal(CurrentSeqXmlFile->GetFullPath()); !refusal.empty()) {
+        std::replace(refusal.begin(), refusal.end(), '\n', ' ');
+        spdlog::warn("Automation saveSequence refused: {}", refusal);
+        why = refusal;
+        return false;
+    }
+    if (!SaveSequence()) {
+        why = "Sequence not saved, see the log.";
+        return false;
+    }
+    return true;
+}
+
+// The desktop side of the core renderAll command: renders and waits.
+bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
+    if (CurrentSeqXmlFile == nullptr) {
+        why = "No sequence open.";
+        return false;
+    }
+    auto ld = _lowDefinitionRender;
+    if (highDefinition && _lowDefinitionRender) {
+        // override definition
+        _lowDefinitionRender = false;
+        _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
+        _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
+    }
+    RenderAll();
+    while (mRendering) {
+        wxYield();
+    }
+    if (ld != _lowDefinitionRender) {
+        _lowDefinitionRender = ld;
+        _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
+        _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
+    }
+    return true;
+}
+
 bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                                      std::map<std::string, std::string> &params,
                                      const std::function<bool(const std::string &msg,
@@ -163,15 +400,66 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     if (IsSequenceBusy() && cmd != "getVersion") {
         return sendResponse("xLights is busy (" + SequenceBusyReason() + "); try again when it has finished.", "msg", 503, false);
     }
+    const AutomationCaller caller = AutomationCallerFromParams(params);
+    const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
+    if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
+        if ((found->edits || found->layout) && caller.kind != AutomationCaller::Kind::InProcess && ModalDialogs().Depth() > 0) {
+            return sendResponse("{\"worked\":false,\"msg\":\"A dialog is open in xLights; close it, or try again when it has closed.\"}", "", 503, true);
+        }
+        const bool needsSession = approval != AutomationApproval::Off && caller.kind != AutomationCaller::Kind::InProcess;
+        FrameSeqAutomationHost host(*this, caller, needsSession);
+        auto r = RunSeqAutomation(host, cmd, AutomationArgs(params));
+        if (r) {
+            return sendResponse(AutomationJsonText(r->body), "", r->code, true);
+        }
+    }
+    // The old-style commands carry no session token, so a caller that isn't
+    // trusted needs the user to allow it as a whole before any of them that
+    // does more than report state.
+    // A page that rebound its own domain to loopback is same-origin with the
+    // replies, so reads need the user's allowance too.
+    if ((!caller.Trusted(approval) && !IsAutomationReadOnlyCommand(cmd)) ||
+        AutomationNeedsGrantForForeignHost(caller, approval != AutomationApproval::Off, cmd)) {
+        DesktopAutomationConsent* consent = GetAutomationConsent();
+        if (consent == nullptr) {
+            return sendResponse("'" + cmd + "' needs the user's approval, and xLights can't ask for it.", "msg", 403, false);
+        }
+        std::string requestId;
+        auto access = consent->Sessions().CheckCaller(caller.id, caller.description, DesktopAutomationConsent::NowMS(), requestId);
+        switch (access) {
+        case SeqAutomationSessions::CallerAccess::Allowed:
+            break;
+        case SeqAutomationSessions::CallerAccess::Asked:
+            if (const EditSessionRequest* req = consent->Sessions().FindRequest(requestId)) {
+                consent->Prompt(*req);
+            }
+            return sendResponse("'" + cmd + "' needs the user's approval. xLights is asking them to allow changes from this caller (" +
+                                    caller.description + "); try again after they allow it.",
+                                "msg", 403, false);
+        case SeqAutomationSessions::CallerAccess::Waiting:
+            return sendResponse("'" + cmd + "' needs the user's approval; xLights is still waiting for them to answer. Try again after they allow it.",
+                                "msg", 403, false);
+        case SeqAutomationSessions::CallerAccess::Declined:
+            return sendResponse("The user declined changes from this caller (" + caller.description + "). xLights won't ask again for 10 minutes.",
+                                "msg", 403, false);
+        case SeqAutomationSessions::CallerAccess::TooMany:
+            return sendResponse("'" + cmd + "' needs the user's approval, and too many requests are already waiting for them.", "msg", 403, false);
+        case SeqAutomationSessions::CallerAccess::Shared:
+            return sendResponse("'" + cmd + "' needs the user's approval, and this caller (" + caller.description +
+                                    ") can't be told apart from other web pages, so xLights won't ask. Serve the page from its own address.",
+                                "msg", 403, false);
+        }
+    }
     if (cmd == "getVersion") {
         return sendResponse(GetDisplayVersionString(), "version", 200, false);
-    } else if (cmd == "openSequence" || cmd == "getOpenSequence" || cmd == "loadSequence") {
+    } else if (cmd == "openSequence" || cmd == "loadSequence") {
         wxString fname = "";
         if (paths.size() > 1) {
             fname = wxURI::Unescape(paths[1]);
         }
         bool force = false;
         bool prompt = false;
+        bool reload = ReadBool(params["reload"]);
         
         if (params["_METHOD"] == "POST" && !params["_DATA"].empty()) {
             wxString data = params["_DATA"];
@@ -182,10 +470,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 {
                     fname = val["seq"].get<std::string>();
                     if (val.contains("promptIssues")) {
-                        prompt = ReadBool(params["promptIssues"]);
+                        prompt = ReadBool(val["promptIssues"]);
                     }
                     if (val.contains("force")) {
-                        force = ReadBool(params["force"]);
+                        force = ReadBool(val["force"]);
+                    }
+                    if (val.contains("reload")) {
+                        reload = ReadBool(val["reload"]);
                     }
                 }
             } catch (const std::exception& e) {
@@ -215,16 +506,38 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             if (seq.empty()) {
                 return sendResponse("Sequence not found.", "msg", 503, false);
             }
-            if (CurrentSeqXmlFile != nullptr && force) {
-                return sendResponse("Sequence already open.", "msg", 503, false);
+            const bool alreadyOpen = CurrentSeqXmlFile != nullptr &&
+                                     wxFileName(CurrentSeqXmlFile->GetFullPath()).SameAs(wxFileName(seq));
+            if (alreadyOpen && !reload) {
+                nlohmann::json j;
+                j["seq"] = CurrentSeqXmlFile->GetName();
+                j["fullseq"] = CurrentSeqXmlFile->GetFullPath();
+                j["media"] = CurrentSeqXmlFile->GetMediaFile();
+                j["len"] = CurrentSeqXmlFile->GetSequenceDurationMS();
+                j["framems"] = CurrentSeqXmlFile->GetFrameMS();
+                j["alreadyOpen"] = true;
+                return sendResponse(j.dump(), "", 200, true);
+            }
+            // Without promptIssues the open runs in render mode, where closing the
+            // current sequence doesn't ask about unsaved changes, so refuse to throw
+            // them away unless the caller says to.
+            if (CurrentSeqXmlFile != nullptr && !force && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+                return sendResponse("The open sequence has unsaved changes. Save or close it first, or pass force=true to discard them.", "msg", 409, false);
             }
             auto oldPrompt = _promptBatchRenderIssues;
             auto oldRenderMode = _renderMode;
             if (!prompt) _renderMode = true;
             _promptBatchRenderIssues = prompt; // off by default
-            OpenSequence(seq, nullptr);
+            std::string why;
+            const bool opened = OpenSequence(seq, nullptr, "", false, &why);
+            if (!opened) {
+                CloseHalfOpenedSequence();
+            }
             _promptBatchRenderIssues = oldPrompt;
             _renderMode = oldRenderMode;
+            if (!opened || CurrentSeqXmlFile == nullptr) {
+                return sendResponse("Sequence not opened: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
+            }
             nlohmann::json j;
             j["seq"] = CurrentSeqXmlFile->GetName();
             j["fullseq"] = CurrentSeqXmlFile->GetFullPath();
@@ -242,6 +555,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
 
         auto force = ReadBool(params["force"]);
+        const auto savedChangeCount = mSavedChangeCount;
         if (mSavedChangeCount != _sequenceElements.GetChangeCount()) {
             if (force) {
                 mSavedChangeCount = _sequenceElements.GetChangeCount();
@@ -251,18 +565,12 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
 
         AskCloseSequence();
+        if (CurrentSeqXmlFile != nullptr) {
+            // A refused close keeps the sequence, so it keeps its unsaved changes too.
+            mSavedChangeCount = savedChangeCount;
+            return sendResponse("Sequence not closed (see the log).", "msg", 503, false);
+        }
         return sendResponse("Sequence closed.", "msg", 200, false);
-    } else if (cmd == "saveLayout") {
-        if (!layoutPanel->SaveEffects()) {
-            return sendResponse("Failed to save layout.", "msg", 503, false);
-        }
-
-        if (!SaveNetworksFile()) {
-            return sendResponse("Failed to controller tab.", "msg", 503, false);
-        }
-
-        return sendResponse("Layout and controller tab saved.", "msg", 200, false);
-
     } else if (cmd == "newSequence") {
         if (CurrentSeqXmlFile != nullptr && !ReadBool(params["force"])) {
             return sendResponse("Sequence already open.", "msg", 503, false);
@@ -279,75 +587,38 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (view == "null")
             view = "";
 
-        NewSequence(media, duration, frameMS, view);
+        if (readOnlyMode) {
+            // NewSequence would show a dialog that blocks this request.
+            return sendResponse("Sequences cannot be created in read only mode.", "msg", 503, false);
+        }
+        std::string why;
+        if (!NewSequence(media, duration, frameMS, view, &why) || CurrentSeqXmlFile == nullptr) {
+            return sendResponse("Sequence not created: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
+        }
         EnableSequenceControls(true);
         return sendResponse("Sequence created.", "msg", 200, false);
-    } else if (cmd == "saveSequence") {
-        if (CurrentSeqXmlFile == nullptr) {
-            return sendResponse("No sequence open.", "msg", 503, false);
-        }
-        auto seq = params["seq"];
-
-        if (seq != "" && seq != "null") {
-            // A bare filename (no directory) is meant to land in the show
-            // folder, matching how FindSequence() resolves one for opening -
-            // but SaveAsSequence() builds a wxFileName straight from what
-            // it's given, which resolves relative to the process's working
-            // directory instead, silently saving outside the show folder.
-            if (!std::filesystem::path(seq).is_absolute()) {
-                seq = (std::filesystem::path(CurrentDir.ToStdString()) / seq).string();
-            }
-            // Ask first: SaveAsSequence() would answer a refusal with a modal
-            // dialog that blocks this request.
-            if (std::string refusal = SequenceSaveRefusal(wxString(seq)); !refusal.empty()) {
-                std::replace(refusal.begin(), refusal.end(), '\n', ' ');
-                spdlog::warn("Automation saveSequence '{}' refused: {}", seq, refusal);
-                return sendResponse(JSONSafe(refusal), "msg", 503, false);
-            }
-            if (!SaveAsSequence(seq)) {
-                return sendResponse("Sequence not saved, see the log.", "msg", 503, false);
-            }
-        } else {
-            if (xlightsFilename.IsEmpty()) {
-                return sendResponse("Saving unnamed sequence needs a name to be sent.", "msg", 503, false);
-            }
-            if (std::string refusal = SequenceSaveRefusal(CurrentSeqXmlFile->GetFullPath()); !refusal.empty()) {
-                std::replace(refusal.begin(), refusal.end(), '\n', ' ');
-                spdlog::warn("Automation saveSequence refused: {}", refusal);
-                return sendResponse(JSONSafe(refusal), "msg", 503, false);
-            }
-            if (!SaveSequence()) {
-                return sendResponse("Sequence not saved, see the log.", "msg", 503, false);
-            }
-        }
-        return sendResponse("Sequence Saved.", "msg", 200, false);
-    } else if (cmd == "renderAll") {
-        if (CurrentSeqXmlFile == nullptr) {
-            return sendResponse("No sequence open.", "msg", 503, false);
-        }
-        auto ld = _lowDefinitionRender;
-        auto highdef = params["highdef"];
-        if (highdef == "true" && _lowDefinitionRender) {
-            // override definition
-            _lowDefinitionRender = false;
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
-        }
-        RenderAll();
-        while (mRendering) {
-            wxYield();
-        }
-        if (ld != _lowDefinitionRender) {
-            _lowDefinitionRender = ld;
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
-        }
-        return sendResponse("Rendered.", "msg", 200, false);
     } else if (cmd == "batchRender") {
         if (_batchRenderStarted) {
             return sendResponse("A batch render is already running.", "msg", 503, false);
         }
+        // The batch closes the open sequence in render mode, which doesn't ask about
+        // unsaved changes, so refuse to throw them away unless the caller says to.
+        if (CurrentSeqXmlFile != nullptr && !ReadBool(params["force"]) && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+            return sendResponse("The open sequence has unsaved changes. Save or close it first, or pass force=true to discard them.", "msg", 409, false);
+        }
         wxArrayString files;
+
+        auto seqs = params["seqs_0"];
+        int snum = 0;
+        while (seqs != "") {
+            auto seq = FindSequence(seqs);
+            if (seq.empty()) {
+                return sendResponse("Sequence not found '" + seqs + "'", "msg", 503, false);
+            }
+            files.push_back(seq);
+            snum++;
+            seqs = params["seqs_" + std::to_string(snum)];
+        }
 
         auto ld = _lowDefinitionRender;
         auto highdef = params["highdef"];
@@ -357,23 +628,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::batchRender");
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::batchRender");
         }
-
-        auto seqs = params["seqs_0"];
-        int snum = 0;
-        while (seqs != "") {
-            auto seq = FindSequence(seqs);
-            if (seq.empty()) {
-                return sendResponse("Sequence not found '" + seq + "'", "msg", 503, false);
-            }
-            files.push_back(seq);
-            snum++;
-            seqs = params["seqs_" + std::to_string(snum)];
-        }
         auto oldPrompt = _promptBatchRenderIssues;
         _promptBatchRenderIssues = ReadBool(params["promptIssues"]);
 
         _renderMode = true;
         _saveLowDefinitionRender = _lowDefinitionRender;
+        // Cleared here too: a batch that ends before it starts doesn't clear it.
+        _batchRenderOpenFailures.clear();
         OpenRenderAndSaveSequences(files, false);
 
         while (_renderMode) {
@@ -385,6 +646,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             _lowDefinitionRender = ld;
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::batchRender");
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::batchRender");
+        }
+        if (!_batchRenderOpenFailures.empty()) {
+            std::string failed;
+            for (const auto& f : _batchRenderOpenFailures) {
+                failed += (failed.empty() ? "" : "; ") + f;
+            }
+            return sendResponse(wxString::Format("%d of %d sequences not rendered, they could not be opened: %s",
+                                                 (int)_batchRenderOpenFailures.size(), (int)files.size(), failed),
+                                "msg", 503, false);
         }
         return sendResponse("Sequence batch rendered.", "msg", 200, false);
     } else if (cmd == "uploadController") {
@@ -568,9 +838,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                     fpp->AddFrameToUpload(startFrame + x, &frames[x][0]);
                 }
             }
+            const size_t failuresBeforeFinalize = fpp->faileduploads.size();
             fpp->FinalizeUploadSequence();
 
-            if (fpp->fppType == FPP_TYPE::FALCONV4V5) {
+            if (fpp->faileduploads.size() > failuresBeforeFinalize) {
+                // The sequence file couldn't be written, so there is nothing to send.
+                res = false;
+            } else if (fpp->fppType == FPP_TYPE::FALCONV4V5) {
                 // a falcon
                 std::string proxy = "";
                 auto c = _outputManager.GetControllers(fpp->ipAddress);
@@ -609,11 +883,19 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!prompt) _renderMode = true;
         _checkSequenceMode = true;
 
-        auto file = OpenAndCheckSequence(seq);
+        std::string why;
+        auto file = OpenAndCheckSequence(seq, &why);
 
         _promptBatchRenderIssues = oldPrompt;
         _renderMode = oldRenderMode;
         _checkSequenceMode = oldCheckSequenceMode;
+
+        if (!why.empty()) {
+            return sendResponse("Sequence not checked: " + why, "msg", 503, false);
+        }
+        if (file.empty()) {
+            return sendResponse("Sequence not checked: no results file was written.", "msg", 503, false);
+        }
 
         std::string response = wxString::Format("{\"msg\":\"Sequence checked.\",\"output\":\"%s\"}", JSONSafe(file));
         return sendResponse(response, "", 200, true);
@@ -664,18 +946,18 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         auto controller = _outputManager.GetControllerWithIP(ip);
 
         if (controller == nullptr) {
-            return "{\"res\":504,\"msg\":\"Controller not found.\"}";
+            return sendResponse("Controller not found.", "msg", 503, false);
         }
 
         auto proxy = controller->GetFPPProxy();
 
         if (proxy.empty()) {
-            return "{\"res\":504,\"msg\":\"Controller has no proxy.\"}";
+            return sendResponse("Controller has no proxy.", "msg", 503, false);
         }
 
         ::wxLaunchDefaultBrowser(proxy);
 
-        return "{\"res\":200,\"msg\":\"Proxy opened.\"}";
+        return sendResponse("Proxy opened.", "msg", 200, false);
 
     } else if (cmd == "exportModelsCSV") {
         auto filename = params["filename"];
@@ -685,7 +967,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             filename = f.GetFullPath();
         }
 
-        ExportModels(filename);
+        ObtainAccessToURL(filename, true);
+        std::string error;
+        if (!ExportModels(filename, &error)) {
+            return sendResponse(JSONSafe(error), "msg", 503, false);
+        }
 
         std::string response = wxString::Format("{\"msg\":\"Models Exported.\",\"output\":\"%s\"}", JSONSafe(filename));
         return sendResponse(response, "", 200, true);
@@ -738,10 +1024,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Unknown format.", "msg", 503, false);
         }
 
-        if (DoExportModel(0, 0, model, filename, format, false)) {
+        if (filename.empty() || filename == "null") {
+            return sendResponse("No filename given.", "msg", 503, false);
+        }
+        ObtainAccessToURL(filename, true);
+        std::string error;
+        if (DoExportModel(0, 0, model, filename, format, false, &error)) {
             return sendResponse("Model exported.", "msg", 200, false);
         } else {
-            return sendResponse("Failed to export.", "msg", 503, false);
+            return sendResponse(JSONSafe("Failed to export: " + error), "msg", 503, false);
         }
     } else if (cmd == "exportModelWithRender") {
         if (CurrentSeqXmlFile == nullptr) {
@@ -754,13 +1045,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
         if (AllModels.GetModel(model) == nullptr) {
             return sendResponse("Unknown model.", "msg", 503, false);
-        }
-
-        if (highdef == "true" && _lowDefinitionRender) {
-            // override definition
-            _lowDefinitionRender = false;
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");
-            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
         }
 
         auto filename = params["filename"];
@@ -802,21 +1086,29 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Unknown format.", "msg", 503, false);
         }
 
-        if (DoExportModel(0, 0, model, filename, format, true)) {
-            if (ld != _lowDefinitionRender) {
-                _lowDefinitionRender = ld;
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");  // Restore the models back to prior
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
-            }
-            return sendResponse("Model exported.", "msg", 200, false);
-        } else {
-            if (ld != _lowDefinitionRender) {
-                _lowDefinitionRender = ld;
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::exportModelWithRender");
-                _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
-            }
-            return sendResponse("Failed to export.", "msg", 503, false);
+        if (filename.empty() || filename == "null") {
+            return sendResponse("No filename given.", "msg", 503, false);
         }
+        // After every check that can refuse the request, so nothing is left to restore on those.
+        if (highdef == "true" && _lowDefinitionRender) {
+            // override definition
+            _lowDefinitionRender = false;
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender");
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
+        }
+
+        ObtainAccessToURL(filename, true);
+        std::string error;
+        bool exported = DoExportModel(0, 0, model, filename, format, true, &error);
+        if (ld != _lowDefinitionRender) {
+            _lowDefinitionRender = ld;
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Automation::exportModelWithRender"); // Restore the models back to prior
+            _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::exportModelWithRender");
+        }
+        if (exported) {
+            return sendResponse("Model exported.", "msg", 200, false);
+        }
+        return sendResponse(JSONSafe("Failed to export: " + error), "msg", 503, false);
     } else if (cmd == "closexLights") {
         auto force = ReadBool(params["force"]);
         if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
@@ -856,12 +1148,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         wxPostEvent(this, evt);
 
         return sendResponse("xLights closed.", "msg", 200, false);
-    } else if (cmd == "lightsOn") {
-        EnableOutputs(true);
-        return sendResponse("Lights on.", "msg", 200, false);
-    } else if (cmd == "lightsOff") {
-        DisableOutputs();
-        return sendResponse("Lights off.", "msg", 200, false);
     } else if (cmd == "playJukebox") {
         int button = wxAtoi(params["button"]);
         if (CurrentSeqXmlFile != nullptr) {
@@ -932,14 +1218,48 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (filename == "" || filename == "null") {
             filename = CurrentDir + wxFileName::GetPathSeparator() + CurrentSeqXmlFile->GetName() + ".mp4";
         }
-        int width = params["width"].empty() ? -1 : (int)std::strtol(params["width"].c_str(), nullptr, 10);
-        int height = params["height"].empty() ? -1 : (int)std::strtol(params["height"].c_str(), nullptr, 10);
-        auto const worked = ExportVideoPreview(filename, width, height);
-        if (worked) {
-            std::string response = wxString::Format("{\"msg\":\"Export Video Preview.\",\"output\":\"%s\"}", JSONSafe(filename));
-            return sendResponse(response, "", 200, true);
-        }        
-        return sendResponse("Export Video Preview Failed", "msg", 503, true);
+        ObtainAccessToURL(filename, true);
+        // A path need not be valid UTF-8; dump() would throw on it.
+        auto reply = [&sendResponse](const nlohmann::json& j, int code) {
+            return sendResponse(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "", code, true);
+        };
+        // -1 = not given (the House Preview's current size); 0 = out of the export dialog's range.
+        // A JSON or Lua number can arrive as "1920.000000".
+        auto readSize = [](const std::string& v, long maxSize) {
+            if (v.empty() || v == "null") {
+                return -1;
+            }
+            char* endp = nullptr;
+            const long n = std::strtol(v.c_str(), &endp, 10);
+            const char* rest = endp;
+            if (endp != v.c_str() && *rest == '.') {
+                for (++rest; *rest == '0'; ++rest) {}
+            }
+            return (endp != v.c_str() && *rest == '\0' && n >= 16 && n <= maxSize) ? (int)n : 0;
+        };
+        const int width = readSize(params["width"], 7680);
+        const int height = readSize(params["height"], 4320);
+        if (width == 0 || height == 0 || (width < 0) != (height < 0)) {
+            return reply({ { "msg", "Give both 'width' (16 to 7680) and 'height' (16 to 4320) in whole pixels, as in the export dialog, or neither." } }, 400);
+        }
+        if (_seqData.NumFrames() == 0) {
+            return reply({ { "msg", "The sequence has no frames to export." } }, 503);
+        }
+        std::string error;
+        auto const range = ResolveExportFrameRange(params["start"], params["end"], (int)_seqData.FrameTime(), (int)_seqData.NumFrames(), error);
+        if (!range) {
+            return reply({ { "msg", error } }, 400);
+        }
+        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error)) {
+            const int frameMS = (int)_seqData.FrameTime();
+            nlohmann::json response = { { "msg", "Export Video Preview." },
+                                         { "output", filename },
+                                         { "start", range->startFrame * frameMS },
+                                         { "end", (range->startFrame + range->frameCount) * frameMS },
+                                         { "frames", range->frameCount } };
+            return reply(response, 200);
+        }
+        return reply({ { "msg", "Export Video Preview Failed: " + error } }, 503);
     } else if (cmd == "runScript") {
         auto filename = params["filename"];
         if (filename.empty() || filename == "null" || !FileExists(filename)) {
@@ -952,7 +1272,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             std::string response = "{\"msg\":\"Script Was Successful.\"}";
             return sendResponse(response, "", 200, true);
         }
-        return sendResponse("Script Failed", "msg", 503, true);
+        return sendResponse("Script Failed", "msg", 503, false);
     } else if (cmd == "cloneModelEffects") {
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
@@ -1033,8 +1353,19 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             }, false);
         }
         mainSequencer->PanelEffectGrid->Refresh();
-        std::string response = wxString::Format("{\"msg\":\"Added Effects.\",\"worked\":\"%s\"}", JSONSafe(toStr(valid != nullptr)));
-        return sendResponse(response, "", 200, true);
+        nlohmann::json res;
+        res["msg"] = "Added Effects.";
+        res["worked"] = toStr(valid != nullptr);
+        if (valid != nullptr) {
+            res["uid"] = SeqAuto::UidString(valid->GetUid());
+            res["row"] = to->GetFullName();
+            res["layer"] = layer;
+            res["start"] = valid->GetStartTimeMS();
+            res["end"] = valid->GetEndTimeMS();
+            RenderCommandEvent event(to->GetModelName(), valid->GetStartTimeMS(), valid->GetEndTimeMS(), true, true);
+            wxPostEvent(this, event);
+        }
+        return sendResponse(res.dump(), "", 200, true);
     } else if (cmd == "getModels") {
         std::string models;
         bool includeModels {true};
@@ -1113,17 +1444,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         auto json = m->GetAttributesAsJSON();
         return sendResponse(json, "model", 200, true);
         
-    } else if (cmd == "getControllers") {
-        std::string controllers;
-        for (const auto& it : _outputManager.GetControllers()) {
-            std::string json = it->GetJSONData() + ",";
-            controllers += json;
-        }
-        if (!controllers.empty()) {
-            controllers.pop_back();//remove last comma
-        }
-        controllers = "[" + controllers + "]";
-        return sendResponse(controllers, "controllers", 200, true);
     } else if (cmd == "getControllerIPs") {
         std::string ipAddresses;
         for (const auto& it : _outputManager.GetControllers()) {
@@ -1147,7 +1467,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             controller = _outputManager.GetControllerWithIP(ip);
         }
         if (controller == nullptr) {
-            return "{\"res\":504,\"msg\":\"Controller not found.\"}";
+            return sendResponse("Controller not found.", "msg", 503, false);
         }
         UDController cud(controller, &_outputManager, &AllModels, false);
         auto json = cud.ExportAsJSON();
@@ -1161,23 +1481,24 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (ele == nullptr) {
             return sendResponse("target element doesn't exists.", "msg", 503, false);
         }
-        std::string layers = "[";
+        // "effects" holds position ids (valid until the layer changes);
+        // "uids" the same effects' stable uids.
+        nlohmann::json ids = nlohmann::json::array();
+        nlohmann::json uids = nlohmann::json::array();
         for (size_t i = 0; i < ele->GetEffectLayerCount(); ++i) {
-            std::string ids;
-            auto effects = ele->GetEffectLayer(i)->GetAllEffects();
-            for (auto* eff : effects) {
-                ids += "\"" + std::to_string(eff->GetID()) + "\",";
+            nlohmann::json layerIds = nlohmann::json::array();
+            nlohmann::json layerUids = nlohmann::json::array();
+            for (auto* eff : ele->GetEffectLayer(i)->GetAllEffects()) {
+                layerIds.push_back(std::to_string(eff->GetID()));
+                layerUids.push_back(SeqAuto::UidString(eff->GetUid()));
             }
-            if (!ids.empty()) {
-                ids.pop_back(); // remove last comma
-            }
-            ids.insert(0, "[");
-            ids.append("],");
-            layers.append(ids);
+            ids.push_back(layerIds);
+            uids.push_back(layerUids);
         }
-        layers.pop_back(); // remove last comma
-        layers += "]";
-        return sendResponse(layers, "effects", 200, true);
+        nlohmann::json res;
+        res["effects"] = ids;
+        res["uids"] = uids;
+        return sendResponse(res.dump(), "", 200, true);
     } else if (cmd == "cleanupFileLocations") {
 
         bool res = CleanupRGBEffectsFileLocations();
@@ -1199,25 +1520,39 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
         }
-        int id = 0;
-        int layer = 0;
+        Element* ele = nullptr;
+        Effect* eff = nullptr;
+        if (!params["uid"].empty()) {
+            // Stable uid (see getEffectIDs "uids"); model/layer/id is a position.
+            FrameSeqAutomationHost host(*this);
+            auto uid = SeqAuto::ParseUid(nlohmann::json(params["uid"]));
+            SeqAuto::EffectRef ref = uid ? SeqAuto::FindEffect(host, *uid) : SeqAuto::EffectRef{};
+            if (!ref) {
+                return sendResponse("target effect doesn't exists.", "msg", 503, false);
+            }
+            ele = ref.row;
+            eff = ref.effect;
+        } else {
+            int id = 0;
+            int layer = 0;
 
-        if (!params["id"].empty()) {
-            id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            if (!params["id"].empty()) {
+                id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            }
+            if (!params["layer"].empty()) {
+                layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
+            }
+            auto const& model = params["model"];
+            ele = _sequenceElements.GetElement(model);
+            if (ele == nullptr) {
+                return sendResponse("target element doesn't exists.", "msg", 503, false);
+            }
+            auto* lay = ele->GetEffectLayer(layer);
+            if (lay == nullptr) {
+                return sendResponse("target layer doesn't exists.", "msg", 503, false);
+            }
+            eff = lay->GetEffectFromID(id);
         }
-        if (!params["layer"].empty()) {
-            layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
-        }
-        auto const& model = params["model"];
-        Element* ele = _sequenceElements.GetElement(model);
-        if (ele == nullptr) {
-            return sendResponse("target element doesn't exists.", "msg", 503, false);
-        }
-        auto* lay = ele->GetEffectLayer(layer);
-        if (lay == nullptr) {
-            return sendResponse("target layer doesn't exists.", "msg", 503, false);
-        }
-        auto* eff = lay->GetEffectFromID(id);
         if (eff != nullptr) {
 
             std::string json = "{\"name\":\"" + eff->GetEffectName() + "\"" +
@@ -1225,7 +1560,8 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                                ",\"palette\":" + eff->GetPaletteAsJSON() +
                                ",\"startTime\":" + std::to_string(eff->GetStartTimeMS()) +
                                ",\"endTime\":" + std::to_string(eff->GetEndTimeMS()) +
-                                ",\"selected\":" + std::to_string(eff->GetSelected()) + "}";
+                                ",\"selected\":" + std::to_string(eff->GetSelected()) +
+                               ",\"uid\":\"" + SeqAuto::UidString(eff->GetUid()) + "\"}";
             return sendResponse(json, "", 200, true);
         }
         return sendResponse("target effect doesn't exists.", "msg", 503, false);
@@ -1233,25 +1569,39 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
         }
-        int id = 0;
-        int layer = 0;
+        Element* ele = nullptr;
+        Effect* eff = nullptr;
+        if (!params["uid"].empty()) {
+            // Stable uid (see getEffectIDs "uids"); model/layer/id is a position.
+            FrameSeqAutomationHost host(*this);
+            auto uid = SeqAuto::ParseUid(nlohmann::json(params["uid"]));
+            SeqAuto::EffectRef ref = uid ? SeqAuto::FindEffect(host, *uid) : SeqAuto::EffectRef{};
+            if (!ref) {
+                return sendResponse("target effect doesn't exists.", "msg", 503, false);
+            }
+            ele = ref.row;
+            eff = ref.effect;
+        } else {
+            int id = 0;
+            int layer = 0;
 
-        if (!params["id"].empty()) {
-            id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            if (!params["id"].empty()) {
+                id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            }
+            if (!params["layer"].empty()) {
+                layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
+            }
+            auto const& model = params["model"];
+            ele = _sequenceElements.GetElement(model);
+            if (ele == nullptr) {
+                return sendResponse("target element doesn't exists.", "msg", 503, false);
+            }
+            auto* lay = ele->GetEffectLayer(layer);
+            if (lay == nullptr) {
+                return sendResponse("target layer doesn't exists.", "msg", 503, false);
+            }
+            eff = lay->GetEffectFromID(id);
         }
-        if (!params["layer"].empty()) {
-            layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
-        }
-        auto const& model = params["model"];
-        Element* ele = _sequenceElements.GetElement(model);
-        if (ele == nullptr) {
-            return sendResponse("target element doesn't exists.", "msg", 503, false);
-        }
-        auto* lay = ele->GetEffectLayer(layer);
-        if (lay == nullptr) {
-            return sendResponse("target layer doesn't exists.", "msg", 503, false);
-        }
-        auto* eff = lay->GetEffectFromID(id);
         if (eff != nullptr) {
 
             int origStart = eff->GetStartTimeMS();
@@ -1288,25 +1638,39 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
         }
-        int id = 0;
-        int layer = 0;
+        Element* ele = nullptr;
+        Effect* eff = nullptr;
+        if (!params["uid"].empty()) {
+            // Stable uid (see getEffectIDs "uids"); model/layer/id is a position.
+            FrameSeqAutomationHost host(*this);
+            auto uid = SeqAuto::ParseUid(nlohmann::json(params["uid"]));
+            SeqAuto::EffectRef ref = uid ? SeqAuto::FindEffect(host, *uid) : SeqAuto::EffectRef{};
+            if (!ref) {
+                return sendResponse("target effect doesn't exists.", "msg", 503, false);
+            }
+            ele = ref.row;
+            eff = ref.effect;
+        } else {
+            int id = 0;
+            int layer = 0;
 
-        if (!params["id"].empty()) {
-            id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            if (!params["id"].empty()) {
+                id = (int)std::strtol(params["id"].c_str(), nullptr, 10);
+            }
+            if (!params["layer"].empty()) {
+                layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
+            }
+            auto const& model = params["model"];
+            ele = _sequenceElements.GetElement(model);
+            if (ele == nullptr) {
+                return sendResponse("target element doesn't exists.", "msg", 503, false);
+            }
+            auto* lay = ele->GetEffectLayer(layer);
+            if (lay == nullptr) {
+                return sendResponse("target layer doesn't exists.", "msg", 503, false);
+            }
+            eff = lay->GetEffectFromID(id);
         }
-        if (!params["layer"].empty()) {
-            layer = (int)std::strtol(params["layer"].c_str(), nullptr, 10);
-        }
-        auto const& model = params["model"];
-        Element* ele = _sequenceElements.GetElement(model);
-        if (ele == nullptr) {
-            return sendResponse("target element doesn't exists.", "msg", 503, false);
-        }
-        auto* lay = ele->GetEffectLayer(layer);
-        if (lay == nullptr) {
-            return sendResponse("target layer doesn't exists.", "msg", 503, false);
-        }
-        auto* eff = lay->GetEffectFromID(id);
         if (eff == nullptr) {
             return sendResponse("target effect doesn't exists.", "msg", 503, false);
         }
@@ -1487,7 +1851,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
             std::string err;
             if (!ImportSuperStar(wxFileName(filename), modelName, opt, nullptr, err)) {
-                return sendResponse(err.empty() ? std::string("Import failed.") : JSONSafe(err), "msg", 503, false);
+                return sendResponse(err.empty() ? std::string("Import failed.") : err, "msg", 503, false);
             }
             SequenceFile::LoadEffectFiles(GetSequenceElements(), this);
         }
@@ -1533,8 +1897,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
         std::string response = "{\"msg\":\"Removed Unused Media.\",\"worked\":\"true\",\"removed\":" + std::to_string(removed) + "}";
         return sendResponse(response, "", 200, true);
-    } else if (cmd == "getShowFolder") {
-        return sendResponse(JSONSafe(showDirectory), "folder", 200, false);
     } else if (cmd == "listSequences") {
         auto folder = params["folder"];
         if (folder.empty() || !wxDir::Exists(folder)) {
@@ -1652,7 +2014,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         std::string response = wxString::Format("{\"msg\":\"Set Model Property.\",\"worked\":\"%s\"}", JSONSafe(toStr(m != nullptr)));
         return sendResponse(response, "", 200, true);
     } else if (cmd == "getFseqDirectory") {
-        return sendResponse(JSONSafe(GetFseqDirectory()), "folder", 200, false);
+        return sendResponse(GetFseqDirectory(), "folder", 200, false);
     } else if (cmd == "getMedia") {
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
@@ -1837,6 +2199,32 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 }
 
 
+static void AddAutomationCors(HttpResponse& resp, const std::string& origin) {
+    if (!origin.empty()) {
+        resp.AddHeader("access-control-allow-origin", origin);
+        resp.AddHeader("vary", "Origin");
+    }
+}
+
+std::string xLightsFrame::AutomationCorsOrigin(const std::map<std::string, std::string>& params, const std::string& cmd) {
+    if (AutomationApprovalFromInt(_automationApproval) == AutomationApproval::Off) {
+        return "*";
+    }
+    const AutomationCaller caller = AutomationCallerFromParams(params);
+    if (caller.origin.empty()) {
+        return {}; // not a browser: CORS doesn't apply
+    }
+    // Answering these leaks nothing, and a page must read them to ask for approval.
+    if (cmd == "OPTIONS" || cmd == "getVersion" || cmd == "requestEditSession" || cmd == "getEditSession") {
+        return caller.origin;
+    }
+    DesktopAutomationConsent* consent = GetAutomationConsent();
+    if (consent != nullptr && consent->Sessions().CallerHasAccess(caller.id, DesktopAutomationConsent::NowMS())) {
+        return caller.origin;
+    }
+    return {};
+}
+
 bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& request)
 {
     wxString uri = request.URI();
@@ -1859,21 +2247,39 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
     }
     paths.push_back(wxURI::Unescape(uri));
 
+    MarkAutomationCaller(paramMap, AutomationCallerOf(connection, request));
+
+    if (request.Method() == "OPTIONS") {
+        // A CORS preflight: it only asks whether the browser may send the
+        // request, which is then judged on its own. Never run it as a command.
+        HttpResponse resp(connection, request, HttpStatus::NoContent);
+        const std::string origin = AutomationCorsOrigin(paramMap, "OPTIONS");
+        if (!origin.empty()) {
+            resp.AddHeader("access-control-allow-origin", origin);
+        }
+        resp.AddHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+        resp.AddHeader("access-control-allow-headers", "Content-Type, MCP-Protocol-Version, Mcp-Method, Mcp-Name");
+        resp.AddHeader("vary", "Origin");
+        resp.MakeFromText("", MIME_TEXT);
+        connection.SendResponse(resp);
+        return true;
+    }
     if (paths[0] == "mcp") {
         return ProcessMCPRequest(connection, request);
     }
 
     wxString accept = request["Accept"];
-    if (paths[0] == "xlDoAutomation") {
+    const bool xlDoRequest = paths[0] == "xlDoAutomation";
+    if (xlDoRequest) {
         paths.clear();
         params.clear();
         accept = MIME_JSON;
 
         try {
-            nlohmann::json val = nlohmann::json::parse(request.Data().ToStdString());
+            nlohmann::json val = nlohmann::json::parse(std::string(request.Data().utf8_str()));
             if (!val.contains("cmd")) {
                 HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)503);
-                resp.AddHeader("access-control-allow-origin", "*");
+                AddAutomationCors(resp, AutomationCorsOrigin(paramMap, ""));
                 resp.MakeFromText("{\"res\":503,\"msg\":\"Missing cmd.\"}", MIME_JSON);
                 connection.SendResponse(resp);
                 return true;
@@ -1886,6 +2292,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
                 } else {
                     paramMap["_METHOD"] = "POST";
                 }
+                paramMap["_JSON"] = val.dump();
             }
         } catch (const std::exception& ex) {
             // Answer here: falling through with no command made this look like
@@ -1900,7 +2307,7 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
             }
             err["msg"] = msg;
             HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)503);
-            resp.AddHeader("access-control-allow-origin", "*");
+            AddAutomationCors(resp, AutomationCorsOrigin(paramMap, ""));
             resp.MakeFromText(err.dump(), MIME_JSON);
             connection.SendResponse(resp);
             return true;
@@ -1912,44 +2319,88 @@ bool xLightsFrame::ProcessHttpRequest(HttpConnection& connection, HttpRequest& r
         }
     }
 
-    return ProcessAutomation(paths, paramMap, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
-        
-        HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)responseCode);
-        resp.AddHeader("access-control-allow-origin", "*");
-
-        if (accept == MIME_JSON) {
-            if (isJson) {
-                if (jsonKey == "") {
-                    resp.MakeFromText(msg, MIME_JSON);
+    bool answered = false;
+    try {
+        bool processed = ProcessAutomation(paths, paramMap, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
+            
+            HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)responseCode);
+            AddAutomationCors(resp, AutomationCorsOrigin(paramMap, paths.empty() ? std::string() : paths[0]));
+    
+            if (accept == MIME_JSON) {
+                if (isJson) {
+                    if (jsonKey == "") {
+                        resp.MakeFromText(msg, MIME_JSON);
+                    } else {
+                        wxString json = "{\"" + jsonKey + "\":" + msg + "}";
+                        resp.MakeFromText(json, MIME_JSON);
+                    }
                 } else {
-                    wxString json = "{\"" + jsonKey + "\":" + msg + "}";
-                    resp.MakeFromText(json, MIME_JSON);
+                    resp.MakeFromText(AutomationTextMemberJson(jsonKey, msg), MIME_JSON);
                 }
+            } else if (isJson) {
+                resp.MakeFromText(msg, MIME_JSON);
             } else {
-                wxString json = "{\"" + jsonKey + "\":\"" + msg + "\"}";
-                resp.MakeFromText(json, MIME_JSON);
+                resp.MakeFromText(msg, MIME_TEXT);
             }
-        } else if (isJson) {
-            resp.MakeFromText(msg, MIME_JSON);
-        } else {
-            resp.MakeFromText(msg, MIME_TEXT);
-        }
-        // The problem here is the connection may no longer be valid ... but i am not sure how to safely detect this
-        // This means if the client suddenly disconnects then xLights crashes on the SendResponse call as connection and request objects have all been destroyed from under us with no way to know it has happened
-        // adding this check helps but it still has a race condition
-        if (_automationServer->IsConnectionValid(&connection)) {
+            // The problem here is the connection may no longer be valid ... but i am not sure how to safely detect this
+            // This means if the client suddenly disconnects then xLights crashes on the SendResponse call as connection and request objects have all been destroyed from under us with no way to know it has happened
+            // adding this check helps but it still has a race condition
+            answered = true;
+            if (_automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
+                connection.SendResponse(resp);
+                return true;
+            } else {
+                spdlog::warn("Automation did not send result because connection lost.");
+            }
+            return false;
+        });
+        // A POST nobody answers leaves the caller waiting out its whole timeout.
+        if (!answered && xlDoRequest && _automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
+            const std::string cmd = paths.empty() ? std::string() : paths[0];
+            const int code = processed ? 500 : 404;
+            HttpResponse resp(connection, request, (HttpStatus::HttpStatusCode)code);
+            AddAutomationCors(resp, AutomationCorsOrigin(paramMap, cmd));
+            resp.MakeFromText(BuildAutomationResponseJson(code, "msg", processed ? "'" + cmd + "' finished without a reply." : "Unknown command: '" + cmd + "'.", false), MIME_JSON);
             connection.SendResponse(resp);
             return true;
-        } else {
-            spdlog::warn("Automation did not send result because connection lost.");
         }
-        return false;
-    });
+        return processed;
+    } catch (const std::exception& ex) {
+        // A request must never take the app down; a throw escaping this
+        // handler would.
+        spdlog::error("Automation request '{}' threw: {}", paths.empty() ? std::string() : paths[0], ex.what());
+        if (answered || _automationServer == nullptr || !_automationServer->IsConnectionValid(&connection)) return true;
+        nlohmann::json err;
+        err["res"] = 500;
+        err["msg"] = std::string("The request failed: ") + ex.what();
+        HttpResponse resp(connection, request, HttpStatus::InternalServerError);
+        AddAutomationCors(resp, AutomationCorsOrigin(paramMap, paths.empty() ? std::string() : paths[0]));
+        resp.MakeFromText(AutomationJsonText(err), MIME_JSON);
+        connection.SendResponse(resp);
+        return true;
+    }
+}
+
+void xLightsFrame::BeginAutomationRequest()
+{
+    ++_automationRequestsInFlight;
+}
+
+void xLightsFrame::EndAutomationRequest()
+{
+    if (--_automationRequestsInFlight == 0 && _automationRestartPending) {
+        CallAfter([this]() { StartAutomationListener(); });
+    }
 }
 
 void xLightsFrame::StartAutomationListener()
 {
-    
+    ModalDialogs(); // counting starts before any request can arrive
+    if (_automationRequestsInFlight > 0) {
+        _automationRestartPending = true;
+        return;
+    }
+    _automationRestartPending = false;
 
     if (_automationServer != nullptr) {
         _automationServer->Stop();
@@ -1963,6 +2414,7 @@ void xLightsFrame::StartAutomationListener()
     HttpServer *server = new HttpServer();
     HttpContext ctx;
     ctx.Port = ::GetxFadePort(_xFadePort);
+    ctx.LocalOnly = !_automationAllowNetwork;
 
     ctx.RequestHandler = HttpRequestFunction;
     ctx.MessageHandler = nullptr;
@@ -1999,6 +2451,8 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
             } else {
                 paramMap["_METHOD"] = "POST";
             }
+            paramMap["_JSON"] = val.dump();
+            paramMap["_INPROCESS"] = "1";
 
             std::string result;
             bool processed = ProcessAutomation(paths, paramMap, [&](const std::string &msg,
@@ -2011,7 +2465,10 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
             
             if (!processed) {
                 auto cmd = val["cmd"].get<std::string>();
-                return wxString::Format("{\"res\":504,\"msg\":\"Unknown command: '%s'.\"}", cmd);
+                return BuildAutomationResponseJson(404, "msg", "Unknown command: '" + cmd + "'.", false);
+            }
+            if (result.empty()) {
+                return BuildAutomationResponseJson(500, "msg", "'" + paths[0] + "' finished without a reply.", false);
             }
             return result;
         }
@@ -2123,3 +2580,18 @@ std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)
     }
 }
 */
+
+std::string xLightsFrame::AutomationUndoClientSteps(const std::string& client, int count) {
+    FrameSeqAutomationHost host(*this);
+    SeqAutomationResult r = UndoClientSteps(host, client, count);
+    if (r.code == 200) {
+        if (r.body.contains("stoppedAt") && r.body["stoppedAt"].is_string()) {
+            return r.body["stoppedAt"].get<std::string>();
+        }
+        return std::string();
+    }
+    if (r.body.contains("msg") && r.body["msg"].is_string()) {
+        return r.body["msg"].get<std::string>();
+    }
+    return "Those steps can't be undone.";
+}

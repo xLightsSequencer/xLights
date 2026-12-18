@@ -76,6 +76,7 @@
 #include "sequencer/MainSequencer.h"
 #include "layout/HousePreviewPanel.h"
 #include "utils/ExternalHooks.h"
+#include "XmlSerializer/LayoutRecordPatch.h"
 #include "XmlSerializer/XmlNodeKeys.h"
 #include "XmlSerializer/XmlSerializer.h"
 #include "XmlSerializer/StringSerializingVisitor.h"
@@ -276,6 +277,8 @@ void xLightsFrame::LoadEffectsFile()
     pugi::xml_node perspectivesNode = root.child("perspectives");
     pugi::xml_node settingsNode = root.child("settings");
     if (settingsNode) {
+        // An iPad save from an earlier build put the background on <settings> itself.
+        LayoutRecordPatch::RepairSettingsBackground(settingsNode);
         for (pugi::xml_node s = settingsNode.first_child(); s; s = s.next_sibling()) {
             _xmlSettings[s.name()] = s.attribute("value").as_string();
         }
@@ -335,6 +338,7 @@ void xLightsFrame::LoadEffectsFile()
     }
 
     // Load presets: try separate JSON file first, fall back to XML for migration
+    ReportLoadStatus(_("Loading effect presets..."));
     {
         wxFileName presetsFile;
         presetsFile.AssignDir(CurrentDir);
@@ -353,9 +357,11 @@ void xLightsFrame::LoadEffectsFile()
         } else {
             // Migrate from XML effects node
             _effectPresetManager.Load(effectsNode);
-            spdlog::info("Migrated effect presets from xlights_rgbeffects.xml to JSON");
-            UnsavedRgbEffectsChanges = { true, "effect presets migrated to new file format" }; // trigger save to create the new JSON file
-            UnsavedPresetChanges = true;
+            if (!_effectPresetManager.GetRoot().GetChildren().empty()) {
+                spdlog::info("Migrated effect presets from xlights_rgbeffects.xml to JSON");
+                UnsavedRgbEffectsChanges = { true, "effect presets migrated to new file format" }; // trigger save to create the new JSON file
+                UnsavedPresetChanges = { true, "effect presets migrated to new file format" };
+            }
         }
     }
     if (_effectPresetManager.GetVersion().empty()) {
@@ -525,6 +531,7 @@ void xLightsFrame::LoadEffectsFile()
 
     // perspectivesNode is used locally to load _perspectives, then discarded
     _perspectives.clear();
+    mCurrentPerpective = nullptr;
     _currentPerspectiveName = "";
     if (perspectivesNode) {
         _currentPerspectiveName = perspectivesNode.attribute("current").as_string();
@@ -559,7 +566,8 @@ void xLightsFrame::LoadEffectsFile()
     }
     SetPreviewSize(previewWidth, previewHeight);
 
-    mBackgroundImage = FileUtils::FixFile(GetShowDirectory(), GetXmlSetting("backgroundImage", ""));
+    const std::string storedBackgroundImage = GetXmlSetting("backgroundImage", "");
+    mBackgroundImage = FileUtils::FixFile(GetShowDirectory(), storedBackgroundImage);
     ObtainAccessToURL(mBackgroundImage);
     if (!mBackgroundImage.empty() && (!FileExists(mBackgroundImage) || !wxIsReadable(mBackgroundImage))) {
         //image doesn't exist there, lets look for it in media directories
@@ -582,8 +590,17 @@ void xLightsFrame::LoadEffectsFile()
         }
     }
     SetPreviewBackgroundImage(mBackgroundImage);
-    if (mBackgroundImage != GetXmlSetting("backgroundImage", "")) {
-        SetXmlSetting("backgroundImage", mBackgroundImage);
+    // A stored path that already names the file, as given or relative to the
+    // show or a media folder, is kept as is. Only a path that had to be found
+    // somewhere else is a repair worth saving, and it is saved relative so the
+    // show stays portable.
+    if (!mBackgroundImage.empty() && mBackgroundImage != storedBackgroundImage && FileExists(mBackgroundImage, false)) {
+        const std::string repaired = FileUtils::MakeRelativeFileOrOriginal(mBackgroundImage);
+        std::string stored = storedBackgroundImage;
+        std::replace(stored.begin(), stored.end(), '\\', '/');
+        if (repaired != stored) {
+            SetXmlSetting("backgroundImage", repaired);
+        }
     }
 
     SetDisplay2DBoundingBox(GetXmlSetting("Display2DBoundingBox", "0") == "1");
@@ -708,10 +725,11 @@ void xLightsFrame::LoadEffectsFile()
             // Only record the checkpoint if the base file actually loaded; a failed
             // load leaves it unset so the merge is retried on the next open.
             if (loadedOk) {
-                MarkBaseRgbEffectsSynced();
+                MarkBaseRgbEffectsSynced(changed);
             }
         }
     }
+    ReportLoadStatus(_("Loading models..."));
     LoadModels(modelsNode, modelGroupsNode, viewObjectsNode);
 
     mSequencerInitialize = false;
@@ -1275,10 +1293,13 @@ void xLightsFrame::ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSav
 void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::set<std::string>& sections)
 {
     if (sections.count("settings")) {
+        const std::string mode = GetXmlSetting("LayoutMode3D", "");
+        LayoutRecordPatch::RepairSettingsBackground(root.child("settings"));
         _xmlSettings.clear();
         for (pugi::xml_node s = root.child("settings").first_child(); s; s = s.next_sibling()) {
             _xmlSettings[s.name()] = s.attribute("value").as_string();
         }
+        ApplyLayoutSettingsToPreviews(mode != GetXmlSetting("LayoutMode3D", ""));
     }
     if (sections.count("colors") && root.child("colors")) {
         color_mgr.Load(root.child("colors"));
@@ -1299,6 +1320,7 @@ void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::se
                 _perspectives.push_back(pv);
             }
         }
+        RepointCurrentPerspective();
         perspectivePanel->SetPerspectives(this);
         LoadPerspectivesMenu();
     }
@@ -1312,6 +1334,7 @@ void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::se
             auto it = LayoutGroups.find(name);
             if (it != LayoutGroups.end()) {
                 it->second->SetFromXml(e);
+                it->second->RefreshPreviewBackground();
                 continue;
             }
             auto grp = std::make_unique<LayoutGroup>(name, this);
@@ -1330,8 +1353,45 @@ void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::se
             it = LayoutGroups.erase(it);
             layoutPanel->RemovePreviewChoice(name);
         }
+        layoutPanel->ReloadPreviewBackground();
         _outputModelManager.AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "SaveShowFiles-merge");
     }
+}
+
+void xLightsFrame::ApplyLayoutSettingsToPreviews(bool modeChanged)
+{
+    int w = (int)std::strtol(GetXmlSetting("previewWidth", "1280").c_str(), nullptr, 10);
+    int h = (int)std::strtol(GetXmlSetting("previewHeight", "720").c_str(), nullptr, 10);
+    if (w <= 0 || h <= 0) {
+        w = 1280;
+        h = 720;
+    }
+    modelPreview->SetCanvasSize(w, h);
+    _housePreviewPanel->GetModelPreview()->SetVirtualCanvasSize(w, h);
+
+    std::string image = GetXmlSetting("backgroundImage", "");
+    if (!image.empty()) {
+        image = FileUtils::FixFile(GetShowDirectory(), image);
+        ObtainAccessToURL(image);
+    }
+    mBackgroundImage = image;
+    mBackgroundBrightness = (int)std::strtol(GetXmlSetting("backgroundBrightness", "100").c_str(), nullptr, 10);
+    mBackgroundAlpha = (int)std::strtol(GetXmlSetting("backgroundAlpha", "100").c_str(), nullptr, 10);
+    mScaleBackgroundImage = std::strtol(GetXmlSetting("scaleImage", "0").c_str(), nullptr, 10) > 0;
+    ModelPreview* house = _housePreviewPanel->GetModelPreview();
+    house->SetbackgroundImage(mBackgroundImage);
+    house->SetBackgroundBrightness(mBackgroundBrightness, mBackgroundAlpha);
+    house->SetScaleBackgroundImage(mScaleBackgroundImage);
+
+    if (modeChanged) {
+        const bool is3d = GetXmlSetting("LayoutMode3D", "0") == "1";
+        modelPreview->Set3D(is3d);
+        _housePreviewPanel->Set3d(is3d);
+        layoutPanel->Set3d(is3d);
+    }
+    layoutPanel->ReloadPreviewBackground();
+    modelPreview->Refresh();
+    _housePreviewPanel->Refresh();
 }
 
 bool xLightsFrame::OfferAutosaveRecovery(const std::string& realPath, const std::string& backupPath,
@@ -1963,7 +2023,7 @@ void xLightsFrame::UpdateModelsList()
     UpdateLayoutSave();
 }
 
-std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename)
+std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, std::string* why)
 {
     
 
@@ -1977,14 +2037,25 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename)
 
         printf("Processing file %s\n", (const char*)seq.c_str());
         spdlog::debug("Batch Check sequence processing file {}\n", (const char*)seq.c_str());
-        OpenSequence(seq, nullptr);
+        if (!OpenSequence(seq, nullptr, "", false, why) || CurrentSeqXmlFile == nullptr) {
+            // Don't check (or close) whatever the failed open left open instead.
+            CloseHalfOpenedSequence();
+            _checkSequenceMode = false;
+            EnableSequenceControls(true);
+            return file;
+        }
         EnableSequenceControls(false);
 
         // if the fseq directory is not the show directory then ensure the fseq folder is set right
         if (fseqDirectory != showDirectory) {
             if (!ObtainAccessToURL(fseqDirectory)) {
-                wxMessageBox("Could not obtain read/write access to FSEQ directory " + fseqDirectory + ". " + "Try re-selecting the FSEQ directory in Preferences.", "Error",
-                             wxOK | wxICON_ERROR);
+                // The check doesn't need the FSEQ folder; don't hold an automation request on a box.
+                if (why != nullptr) {
+                    spdlog::warn("Check Sequence: could not obtain read/write access to FSEQ directory {}.", fseqDirectory);
+                } else {
+                    wxMessageBox("Could not obtain read/write access to FSEQ directory " + fseqDirectory + ". " + "Try re-selecting the FSEQ directory in Preferences.", "Error",
+                                 wxOK | wxICON_ERROR);
+                }
             }
             wxFileName fn(xlightsFilename);
             fn.SetPath(fseqDirectory);
@@ -1993,7 +2064,7 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename)
 
         SetStatusText(_("Checking sequence ") + xlightsFilename + _("."));
 
-        file = CheckSequence(false, true);
+        file = CheckSequence(false, true, why);
 
         _checkSequenceMode = false;
         EnableSequenceControls(true);
@@ -2105,6 +2176,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     if (origFilenames.IsEmpty()) {
         _lowDefinitionRender = _saveLowDefinitionRender;
         _renderMode = false;
+        _batchRenderValidateAssets = true;
         EnableSequenceControls(true);
         spdlog::debug("Batch render done.");
         _batchRenderShowProgress = false;
@@ -2142,6 +2214,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         spdlog::debug("Batch render cancelled.");
         _lowDefinitionRender = _saveLowDefinitionRender;
         _renderMode = false;
+        _batchRenderValidateAssets = true;
         EnableSequenceControls(true);
         if (_batchRenderStarted) {
             FinishBatchRenderDialog(true);
@@ -2176,6 +2249,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
 
     if (!_batchRenderStarted) {
         _batchRenderStarted = true;
+        _batchRenderOpenFailures.clear();
         _batchRenderStopWatch.Start();
         _batchRenderStopRequested = false;
         if (_batchRenderDialog != nullptr) {
@@ -2226,17 +2300,21 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         ProgressBar->SetValue(0);
         _batchRenderDialog->SetRendering(seq);
     }
-    OpenSequence(seq, nullptr, "", true);
+    std::string openFailure;
+    const bool opened = OpenSequence(seq, nullptr, "", true, &openFailure);
 
-    // OpenSequence returns void and has several paths that leave nothing open
-    // (unreadable file, a close the user refused). Everything below here
-    // dereferences CurrentSeqXmlFile, so drop this entry and carry on with the
-    // batch rather than faulting on the whole run.
-    if (CurrentSeqXmlFile == nullptr) {
-        spdlog::error("Batch render: {} could not be opened - skipping.", seq.ToStdString());
+    // A failed open can leave nothing open, the previous sequence (a close that
+    // was refused) or an empty stand-in for a sequence whose XML did not load.
+    // Rendering any of those would write the wrong fseq, so skip this entry and
+    // carry on with the batch.
+    if (!opened || CurrentSeqXmlFile == nullptr) {
+        spdlog::error("Batch render: {} could not be opened - skipping. {}", seq.ToStdString(), openFailure);
+        _batchRenderOpenFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + (openFailure.empty() ? std::string("could not be opened") : openFailure));
         if (_batchRenderDialog != nullptr) {
             _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, _("could not be opened"));
         }
+        // The end of the batch closes with render mode off, which would ask to save the stand-in.
+        CloseHalfOpenedSequence();
         AdvanceBatchRender(fileNames, exitOnDone);
         return;
     }

@@ -43,9 +43,12 @@
 #include <wx/wfstream.h>
 #include <wx/zipstrm.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
 #include <chrono>
 #include <thread>
 #include <string>
@@ -60,6 +63,7 @@
 #ifndef __APPLE__
 #include "effectpanels/ShaderPanel.h"
 #include "graphics/opengl/xlGLCanvas.h"
+#include "graphics/opengl/xlGLOffscreenSurface.h"
 #endif
 #include "color/ColourReplaceDialog.h"
 #include "color/ColoursPanel.h"
@@ -119,6 +123,8 @@
 #include "utils/ShowPresence.h"
 #include "utils/ShowFileWatcher.h"
 #include "app-shell/Collaboration.h"
+#include "automation/AutomationConsent.h"
+#include "automation/AutomationAgentBar.h"
 #include "render/ShowFileLiveMerge.h"
 #include "utils/ShowFileGuard.h"
 #include "utils/ShowGuid.h"
@@ -126,6 +132,7 @@
 #include "app-shell/SplashDialog.h"
 #include "diagnostics/SequenceChecker.h"
 #include "diagnostics/ShowFolderSearchDialog.h"
+#include "media/MediaCompatibility.h"
 #include "sequencer/TopEffectsPanel.h"
 #include "utils/TraceLog.h"
 #include "app-shell/UpdaterDialog.h"
@@ -658,7 +665,11 @@ wxBEGIN_EVENT_TABLE(xlMacDockIcon, wxTaskBarIcon)
         wxEND_EVENT_TABLE()
 #endif
 
-            struct SplashScreenShow {
+// Matches the FileExists cloud wait: a download gets 10 s to start and 60 s in all.
+static constexpr int CLOUD_SHOW_FOLDER_START_MS = 10000;
+static constexpr int CLOUD_SHOW_FOLDER_MAX_WAIT_MS = 60000;
+
+struct SplashScreenShow {
     SplashScreenShow(bool suppress)
     {
         if (!suppress) {
@@ -692,14 +703,52 @@ wxBEGIN_EVENT_TABLE(xlMacDockIcon, wxTaskBarIcon)
             splash->Update();
     }
 
+    void SetStatus(const wxString& status)
+    {
+        if (splash)
+            splash->SetStatus(status);
+    }
+
     SplashDialog* splash = nullptr;
 };
+
+enum class CloudShowFolderAnswer { Ready, Wait, ChooseOther, Quit };
+
+// Gives an online-only show folder's key files a few seconds to download, and
+// asks what to do if they don't. Ready means they are local; no prompt shown.
+static CloudShowFolderAnswer CheckShowFolderDownloaded(const wxString& dir, SplashScreenShow& splash)
+{
+    ObtainAccessToURL(ToStdString(dir));
+    const std::string base = ToStdString(dir) + GetPathSeparator();
+    if (WaitForCloudDownloads({ base + XLIGHTS_NETWORK_FILE, base + XLIGHTS_RGBEFFECTS_FILE }, CLOUD_SHOW_FOLDER_START_MS, CLOUD_SHOW_FOLDER_MAX_WAIT_MS)) {
+        return CloudShowFolderAnswer::Ready;
+    }
+    spdlog::warn("Show folder files are online-only and their download stalled: {}", ToStdString(dir));
+    splash.Hide();
+    wxMessageDialog dlg(nullptr,
+                        wxString::Format(_("The show folder\n\n%s\n\nis stored in the cloud and its files have not finished downloading. "
+                                           "Loading it can take a long time if iCloud, Dropbox or another sync app is paused or offline."),
+                                         dir),
+                        _("Show Folder Not Downloaded"), wxYES_NO | wxCANCEL | wxICON_WARNING);
+    dlg.SetYesNoCancelLabels(_("Wait"), _("Choose a Different Show Folder..."), _("Quit"));
+    switch (dlg.ShowModal()) {
+    case wxID_CANCEL:
+        spdlog::info("Show folder not downloaded: user chose to quit.");
+        return CloudShowFolderAnswer::Quit;
+    case wxID_NO:
+        spdlog::info("Show folder not downloaded: user chose to pick a different folder.");
+        return CloudShowFolderAnswer::ChooseOther;
+    default:
+        spdlog::info("Show folder not downloaded: user chose to wait.");
+        return CloudShowFolderAnswer::Wait;
+    }
+}
 
 xLightsFrame *xLightsFrame::GetFrame() {
     return xLightsApp::__frame;
 }
 
-xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode) :
+xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode, bool unattended) :
     _presetSequenceElements(this),
     _renderMode(renderOnlyMode),
     color_mgr(this)
@@ -775,6 +824,16 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         // No callbacks needed.
 #endif
         GLContextManager::Instance().Initialize(glParams);
+#ifndef __APPLE__
+        // Automation pictures borrow a preview's GL context (see xlGLOffscreenSurface.h).
+        RegisterGLOffscreenSurface([this]() {
+            std::vector<xlGLCanvas*> canvases;
+            if (_housePreviewPanel != nullptr) canvases.push_back(_housePreviewPanel->GetModelPreview());
+            canvases.push_back(modelPreview);
+            canvases.push_back(_modelPreviewPanel);
+            return canvases;
+        });
+#endif
     }
 
     _renderEngine = std::make_unique<RenderEngine>(*this, jobPool, _renderCache);
@@ -789,6 +848,17 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     splash.Show();
     splash.Update();
     wxYield();
+    // Loading brings back a splash a startup prompt hid, but only once it starts,
+    // so the splash stays out of the way of the folder picker and its warnings.
+    _loadStatusHook = [&splash](const wxString& status) {
+        splash.SetStatus(status);
+        splash.Show();
+        splash.Update();
+    };
+    struct ClearLoadStatusHook {
+        std::function<void(const wxString&)>& hook;
+        ~ClearLoadStatusHook() { hook = nullptr; }
+    } clearLoadStatusHook{ _loadStatusHook };
 
     mCurrentPerpective = nullptr;
     MenuItemPreviews = nullptr;
@@ -1617,6 +1687,11 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     CreateShowFileBanner();
     _collab = std::make_unique<DesktopCollab>(this);
     _collab->CreateUI(MenuFile, MenuItem_File_Close_Sequence);
+    _automationConsent = std::make_unique<DesktopAutomationConsent>(this);
+    _automationConsent->CreateUI(Menu1);
+    if (_agentBar != nullptr) {
+        _agentBar->Hook();
+    }
     StatusBarSizer->AddGrowableCol(1, 2);
     StatusBarSizer->AddGrowableCol(3, 1);
     ProgressBar->Connect(wxEVT_LEFT_DOWN, (wxObjectEventFunction)&xLightsFrame::OnProgressBarDoubleClick, nullptr, this);
@@ -1855,6 +1930,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("xLightsPurgeDownloadCacheOnStart", &_purgeDownloadCacheOnStart, false);
     spdlog::debug("Purge download cache on start: {}.", toStr(_purgeDownloadCacheOnStart));
     config->Read("xLightsEnablePositionZones", &_enablePositionZones, true);
+    SetEnableSFXOutput(config->ReadBool("xLightsEnableSFXOutput", false));
     config->Read("xLightsShowZoneIndicator", &_showZoneIndicator, false);
 
     // Read before the initial SetDir() call below so the preference is honored on the first show folder load.
@@ -1975,6 +2051,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
 
     config->Read("xFadePort", &_xFadePort, 0);
+    config->Read("AutomationEditApproval", &_automationApproval, 0);
+    config->Read("AutomationAllowNetwork", &_automationAllowNetwork, false);
 
     // overide ab setting from command line
     if (ab != 0) {
@@ -2057,12 +2135,35 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     ResetEffectsXml();
     EnableSequenceControls(true);
     if (ok && !dir.IsEmpty()) {
-        if (!SetDir(dir, !showDirFromCommandLine)) {
+        ReportLoadStatus(wxString::Format(_("Loading show folder %s..."), dir));
+        CloudShowFolderAnswer answer = (renderOnlyMode || unattended) ? CloudShowFolderAnswer::Ready : CheckShowFolderDownloaded(dir, splash);
+        if (answer == CloudShowFolderAnswer::Quit) {
             CurrentDir = "";
-            if (!PromptForShowDirectory(true, dir)) {
+            wxExit();
+            return;
+        }
+        // A folder picked instead of this one gets the same check before
+        // PromptForShowDirectory's own FileExists waits on its files.
+        bool quitRequested = false;
+        auto checkPickedFolder = [&](const wxString& picked) {
+            switch (CheckShowFolderDownloaded(picked, splash)) {
+            case CloudShowFolderAnswer::ChooseOther:
+                return PickedFolderAction::PickAgain;
+            case CloudShowFolderAnswer::Quit:
+                quitRequested = true;
+                return PickedFolderAction::Abort;
+            default:
+                return PickedFolderAction::Accept;
+            }
+        };
+        if (answer == CloudShowFolderAnswer::ChooseOther || !SetDir(dir, !showDirFromCommandLine)) {
+            CurrentDir = "";
+            if (!PromptForShowDirectory(true, dir, checkPickedFolder)) {
                 CurrentDir = "";
                 splash.Hide();
-                wxMessageBox("Exiting as setting a show folder is not optional.");
+                if (!quitRequested) {
+                    wxMessageBox("Exiting as setting a show folder is not optional.");
+                }
                 wxExit();
                 return;
             }
@@ -2085,6 +2186,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
             return;
         }
     }
+    ReportLoadStatus(_("Finishing startup..."));
 
     // This is for keith ... I like my debug version to be distinctive so I can tell it apart from the prior version
 #ifndef NDEBUG
@@ -2373,6 +2475,7 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsControllerPingInterval", _controllerPingInterval);
     config->Write("xLightsPurgeDownloadCacheOnStart", _purgeDownloadCacheOnStart);
     config->Write("xLightsEnablePositionZones", _enablePositionZones);
+    config->Write("xLightsEnableSFXOutput", GetEnableSFXOutput());
     config->Write("xLightsShowZoneIndicator", _showZoneIndicator);
     config->Write("xLightsExcludeAudioPkgSeq", _excludeAudioFromPackagedSequences);
     config->Write("xLightsShowACRamps", _showACRamps);
@@ -2402,6 +2505,8 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsEffectAssistMode", mEffectAssistMode);
     config->Write("xLightsAltBackupDir", mAltBackupDir);
     config->Write("xFadePort", _xFadePort);
+    config->Write("AutomationEditApproval", _automationApproval);
+    config->Write("AutomationAllowNetwork", _automationAllowNetwork);
     config->Write("xLightsModelHandleSize", _modelHandleSize);
     config->Write("xLightsCrosshairSize", _crosshairSize);
     config->Write("xLightsPlayVolume", playVolume);
@@ -3750,7 +3855,7 @@ bool xLightsFrame::NeedsBaseRgbEffectsUpdate() const
     return FileUtils::NeedsBaseFileUpdate(baseFile, GetXmlSetting("BaseRgbEffectsSyncedTime", ""), "model/view-object merge");
 }
 
-void xLightsFrame::MarkBaseRgbEffectsSynced()
+void xLightsFrame::MarkBaseRgbEffectsSynced(bool markDirty)
 {
     std::string baseDir = _outputManager.GetBaseShowDir();
     if (baseDir.empty()) return;
@@ -3758,7 +3863,12 @@ void xLightsFrame::MarkBaseRgbEffectsSynced()
     std::string baseFile = baseDir + GetPathSeparator() + XLIGHTS_RGBEFFECTS_FILE;
     auto baseTicks = FileUtils::GetFileModTimeTicks(baseFile);
     if (baseTicks) {
-        SetXmlSetting("BaseRgbEffectsSyncedTime", std::to_string(*baseTicks));
+        if (markDirty) {
+            SetXmlSetting("BaseRgbEffectsSyncedTime", std::to_string(*baseTicks));
+        } else {
+            // Nothing was merged: the checkpoint rides along with the next real save.
+            _xmlSettings["BaseRgbEffectsSyncedTime"] = std::to_string(*baseTicks);
+        }
     }
 }
 
@@ -3794,7 +3904,8 @@ void xLightsFrame::ShowSequenceSettings()
     // checks GetMaxSize() and won't exceed it, even on Wayland where post-Fit
     // SetSize() calls may be ignored until the window is first mapped.
     {
-        wxRect usable = wxDisplay(wxDisplay::GetFromWindow(this)).GetClientArea();
+        // wxDisplay(window) falls back to the primary display when the frame is on none
+        wxRect usable = wxDisplay(this).GetClientArea();
         // Reserve ~40px each side for window decorations / compositor shadows.
         dialog.SetMaxSize(wxSize(usable.GetWidth() - 40, usable.GetHeight() - 40));
     }
@@ -3977,16 +4088,37 @@ void xLightsFrame::OnMenuItem_File_Export_VideoSelected(wxCommandEvent& event)
     ExportVideoPreview(pExportDlg.GetPath(), optionsDlg.GetExportWidth(), optionsDlg.GetExportHeight());
 }
 
-bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, int desiredHeight)
+bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, int desiredHeight, int startFrame, int frameCount, std::string* error)
 {
-    int frameCount = _seqData.NumFrames();
-
-    if (CurrentSeqXmlFile == nullptr || frameCount == 0) {
+    // With `error` (automation) a failure is reported there; nobody may be
+    // around to close a message box, and the request waits until it closes.
+    auto fail = [this, error](const std::string& msg) {
+        spdlog::error("Exporting house preview video failed: {}", msg);
+        if (error != nullptr) {
+            *error = msg;
+        } else {
+            DisplayError("Exporting house preview video failed.  " + msg, this);
+        }
         return false;
+    };
+    if (error != nullptr) {
+        error->clear();
+    }
+    const int numFrames = (int)_seqData.NumFrames();
+    if (CurrentSeqXmlFile == nullptr || numFrames == 0) {
+        return fail("The sequence has no frames to export.");
+    }
+    if (startFrame < 0 || startFrame >= numFrames) {
+        return fail("The first frame to export is outside the sequence.");
+    }
+    if (frameCount <= 0 || frameCount > numFrames - startFrame) {
+        frameCount = numFrames - startFrame;
     }
 
     // Ensure all pending work is done before we do anything
     DoAllWork();
+    // The progress dialog runs the event loop, where automation requests are served.
+    SequenceBusyScope busy(this, "Export House Preview Video");
 
     wxAuiPaneInfo& pi = m_mgr->GetPane("HousePreview");
     bool visible = pi.IsShown();
@@ -3997,7 +4129,11 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
 
     ModelPreview* housePreview = _housePreviewPanel->GetModelPreview();
     if (housePreview == nullptr) {
-        return false;
+        if (!visible) {
+            m_mgr->GetPane("HousePreview").Hide();
+            m_mgr->Update();
+        }
+        return fail("The House Preview is not available.");
     }
 
     int playStatus = GetPlayStatus();
@@ -4049,26 +4185,37 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         audioSampleRate = audioMgr->GetRate();
         audioChannelCount = audioMgr->GetChannels();
     }
-    int audioFrameIndex = 0;
+    // Audio starts at the same moment as the first exported frame.
+    int audioFrameIndex = (int)((long long)startFrame * _seqData.FrameTime() * audioSampleRate / 1000);
     bool exportStatus = false;
+    bool canceled = false;
     std::string emsg;
     try {
-        VideoExporter videoExporter(this, width, height, contentScaleFactor, _seqData.FrameTime(), _seqData.NumFrames(),
+        VideoExporter videoExporter(this, width, height, contentScaleFactor, _seqData.FrameTime(), frameCount,
                                     audioChannelCount, audioSampleRate, path, _videoExportCodec, _videoExportBitrate);
 
         auto audioLambda = [audioMgr, &audioFrameIndex](float* leftCh, float* rightCh, int frameSize) {
             int trackSize = audioMgr->GetTrackSize();
-            int clampedSize = std::min(frameSize, trackSize - audioFrameIndex);
+            int clampedSize = std::clamp(trackSize - audioFrameIndex, 0, frameSize);
             if (clampedSize > 0) {
                 const float* leftptr = audioMgr->GetRawLeftDataPtr(audioFrameIndex);
                 const float* rightptr = audioMgr->GetRawRightDataPtr(audioFrameIndex);
+                if (rightptr == nullptr) {
+                    rightptr = leftptr; // mono
+                }
 
                 if (leftptr != nullptr) {
                     std::memcpy(leftCh, leftptr, clampedSize * sizeof(float));
                     std::memcpy(rightCh, rightptr, clampedSize * sizeof(float));
-                    audioFrameIndex += frameSize;
+                } else {
+                    clampedSize = 0;
                 }
             }
+            // Past the end of the audio (or before it loads) the encoder's
+            // buffers would otherwise keep the last samples.
+            std::fill(leftCh + clampedSize, leftCh + frameSize, 0.0f);
+            std::fill(rightCh + clampedSize, rightCh + frameSize, 0.0f);
+            audioFrameIndex += frameSize;
             return true;
         };
 
@@ -4076,16 +4223,17 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
             videoExporter.setGetAudioCallback(audioLambda);
         }
         auto videoLambda = [=, this](VideoWriterFrame& frame, unsigned frameIndex) {
-            const SequenceData::FrameData& frameData(this->_seqData[frameIndex]);
+            const unsigned seqFrame = (unsigned)startFrame + frameIndex;
+            const SequenceData::FrameData& frameData(this->_seqData[seqFrame]);
             const uint8_t* data = frameData[0];
             housePreview->captureNextFrame(width * contentScaleFactor, height * contentScaleFactor);
-            housePreview->Render(frameIndex * this->_seqData.FrameTime(), data, false);
+            housePreview->Render(seqFrame * this->_seqData.FrameTime(), data, false);
             return housePreview->getFrameForExport(frame);
         };
         videoExporter.setGetVideoCallback(videoLambda);
 
-        exportStatus = videoExporter.Export(_appProgress.get());
-    } catch (const std::runtime_error& re) {
+        exportStatus = videoExporter.Export(_appProgress.get(), emsg, canceled);
+    } catch (const std::exception& re) {
         emsg = (const char*)re.what();
         spdlog::error("Error exporting video : {}", (const char*)re.what());
         exportStatus = false;
@@ -4109,8 +4257,21 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         spdlog::debug("Finished writing house-preview video.");
         float elapsedTime = sw.Time() / 1000.0; // msec => sec
         SetStatusText(wxString::Format("'%s' exported in %4.3f sec.", path.c_str(), elapsedTime));
+    } else if (canceled) {
+        // The partial file would not play. The writer was given this narrow
+        // string, which FFmpeg reads as UTF-8.
+        try {
+            const std::string narrow = path.ToStdString();
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::path(std::u8string(narrow.begin(), narrow.end())), ec);
+        } catch (const std::exception&) {
+        }
+        SetStatusText("House preview video export canceled.");
+        if (error != nullptr) {
+            *error = emsg;
+        }
     } else {
-        DisplayError("Exporting house preview video failed.  " + emsg, this);
+        return fail(emsg.empty() ? std::string("See the log for details.") : emsg);
     }
     return exportStatus;
 }
@@ -4287,9 +4448,12 @@ void xLightsFrame::SetRenderOnSave(bool b)
 
 void xLightsFrame::SetSaveFseqOnSave(bool b)
 {
+    bool const turnedOff = mSaveFseqOnSave && !b;
     mSaveFseqOnSave = b;
     if (!mSaveFseqOnSave) {
         mRenderOnSave = false;
+    }
+    if (turnedOff) {
         DisplayWarning("Turning off save of the FSEQ is really not recommended. This will often require you to re-render a sequence every time you load it ... all to save yourself a couple of seconds save time.", this);
     }
 }
@@ -4465,6 +4629,31 @@ void xLightsFrame::UpdateSequenceLength()
         mainSequencer->PanelWaveForm->SetZoomLevel(maxZoom);
         mainSequencer->PanelTimeLine->RaiseChangeTimeline();
         mainSequencer->PanelWaveForm->UpdatePlayMarker();
+    }
+}
+
+// A command (automation, undo/redo, a collaborator) changed the duration or
+// the alternate audio tracks.
+void xLightsFrame::OnSequenceSettingsChanged(bool duration, bool altTracks)
+{
+    if (CurrentSeqXmlFile == nullptr || mainSequencer == nullptr) {
+        return;
+    }
+    if (duration) {
+        UpdateSequenceLength();
+        SetSequenceEnd(CurrentSeqXmlFile->GetSequenceDurationMS());
+    }
+    if (altTracks) {
+        Waveform* waveform = mainSequencer->PanelWaveForm;
+        if (waveform->GetActiveAudioTrackIndex() > CurrentSeqXmlFile->GetAltTrackCount()) {
+            waveform->SetActiveAudioTrackIndex(0);
+        }
+        if (waveform->GetMedia() == nullptr) {
+            if (AudioManager* playback = GetPlaybackAudio(); playback != nullptr) {
+                wxString error;
+                waveform->OpenfileMedia(playback, error);
+            }
+        }
     }
 }
 
@@ -4927,6 +5116,10 @@ std::string xLightsFrame::PackageDebugFiles(bool showDialog)
             type = "Float";
             value = wxString::Format("%f", config->ReadDouble(key, 0.0)).ToStdString();
             break;
+        case XLightsConfigAdapter::EntryType::StringList:
+            type = "StringList";
+            value = nlohmann::json(config->ReadStringList(key)).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+            break;
         case XLightsConfigAdapter::EntryType::Unknown:
             type = "Unknown";
             break;
@@ -4946,14 +5139,15 @@ std::string xLightsFrame::PackageDebugFiles(bool showDialog)
 
     // export the models to an easy to read file
     wxString filename = wxFileName::CreateTempFileName("Models") + ".xlsx";
-    ExportModels(filename);
+    std::string exportError; // automation (no dialogs): the package goes without it
+    ExportModels(filename, showDialog ? nullptr : &exportError);
     wxFileName fn(filename);
     report.AddFile(fn.GetFullPath(), "All Models");
 
     // export the effects to an easy to read file
     if (CurrentSeqXmlFile != nullptr) {
         wxString filenamee = wxFileName::CreateTempFileName("Effects") + ".csv";
-        ExportEffects(filenamee);
+        ExportEffects(filenamee, showDialog ? nullptr : &exportError);
         wxFileName fne(filenamee);
         report.AddFile(fne.GetFullPath(), "All Effects");
         wxRemoveFile(filenamee);
@@ -5012,8 +5206,9 @@ void xLightsFrame::AddDebugFilesToReport(wxDebugReport& report)
     // Attached in its own right rather than relied on from the log: the log
     // rotates, and once it has, nothing in the report says what machine it came
     // from.
-    const std::string machineConfig = GetMachineConfigSummary();
+    std::string machineConfig = GetMachineConfigSummary();
     if (!machineConfig.empty()) {
+        machineConfig += "State at this report:\n" + DescribeProcessState();
         report.AddText("machine_config.txt", wxString::FromUTF8(machineConfig),
                        "Machine configuration");
     }
@@ -5528,8 +5723,9 @@ void LogAndTrackInfo(CheckSequenceReport& report,
 //  - Reads per-check disable toggles from xLightsFrame's static accessor.
 //  - Returns the desktop's render-cache preference string.
 //  - Drives the wxProgressDialog the wx wrapper opened.
-//  - FFmpeg desktop builds decode every video format, so the codec
-//    compatibility probe always reports OK.
+//  - Probes media with MediaCompatibility, the same check behind the
+//    "Media compatibility warning" shown when a sequence is opened, so the
+//    report and that dialog agree on every platform.
 class DesktopCheckCallbacks : public SequenceCheckerCallbacks {
 public:
     DesktopCheckCallbacks(xLightsFrame* frame, wxProgressDialog* prog) : _frame(frame), _prog(prog) {}
@@ -5542,8 +5738,12 @@ public:
         return _frame->EnableRenderCache().ToStdString();
     }
 
-    std::string CheckVideoCompatibility(const std::string& /*path*/) override {
-        return "";
+    std::string CheckVideoCompatibility(const std::string& path) override {
+        return MediaCompatibility::CheckVideoFile(path);
+    }
+
+    std::string CheckAudioCompatibility(const std::string& path) override {
+        return MediaCompatibility::CheckAudioFile(path);
     }
 
     void OnProgress(int percent, const std::string& step) override {
@@ -5564,7 +5764,7 @@ private:
 
 } // namespace
 
-std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
+std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile, std::string* why)
 {
 
     // make sure everything is up to date
@@ -5587,7 +5787,12 @@ std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
     if (writeToFile || displayInEditor) {
         f.Open(filename, wxFile::write);
         if (!f.IsOpened()) {
-            DisplayError("Unable to create results file for Check Sequence. Aborted.", this);
+            if (why != nullptr) {
+                *why = "Unable to create the Check Sequence results file " + filename.ToStdString() + ".";
+                spdlog::error("CheckSequence: {}", *why);
+            } else {
+                DisplayError("Unable to create results file for Check Sequence. Aborted.", this);
+            }
             return "";
         }
     }
@@ -5979,6 +6184,8 @@ void ShowScrollableMessage(wxWindow* parent, const std::string& message, const s
 
 void xLightsFrame::ValidateEffectAssets()
 {
+    // One entry per problem, for the batch render progress window's Issues column.
+    std::vector<std::string> issues;
     std::string missing;
     // GetAllReferencedFiles hands back embedded media exactly as stored, so the
     // embed test lands before anything touches the filesystem. Probing an
@@ -5991,6 +6198,7 @@ void xLightsFrame::ValidateEffectAssets()
         ObtainAccessToURL(it);
         if (!FileExists(it, false)) {
             missing += it + "\n";
+            issues.push_back("Missing: " + it);
         }
     }
 
@@ -6001,12 +6209,19 @@ void xLightsFrame::ValidateEffectAssets()
         int shown = 0;
         for (const auto& [orig, resolved] : relocations) {
             if (shown >= MAX_RELOC_DISPLAY) {
-                relocated += "... and " + std::to_string((int)relocations.size() - MAX_RELOC_DISPLAY) + " more (not shown)\n";
+                const std::string more = std::to_string((int)relocations.size() - MAX_RELOC_DISPLAY) + " more";
+                relocated += "... and " + more + " (not shown)\n";
+                issues.push_back("Relocated: ... and " + more);
                 break;
             }
             relocated += orig + " -> " + resolved + "\n";
+            issues.push_back("Relocated: " + orig + " -> " + resolved);
             ++shown;
         }
+    }
+
+    if (_renderMode && _batchRenderDialog != nullptr) {
+        _batchRenderDialog->SetIssues(issues);
     }
 
     if ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) {
@@ -6878,6 +7093,7 @@ void xLightsFrame::OnMenuItem_CleanupFileLocationsSelected(wxCommandEvent& event
 void xLightsFrame::TimerOutput(int period)
 {
     if (CheckBoxLightOutput->IsChecked()) {
+        RefreshSFXOutputBlockIfModelsChanged();
         _outputManager.SetManyChannels(0, &_seqData[period][0], _seqData.NumChannels());
     }
 }
@@ -7580,6 +7796,9 @@ int xLightsFrame::SuppressDuplicateFrames() const
 
 void xLightsFrame::SetSuppressDuplicateFrames(int i)
 {
+    if (i == _outputManager.GetSuppressFrames()) {
+        return;
+    }
     _outputManager.SetSuppressFrames(i);
     NetworkChange();
 }
@@ -7833,10 +8052,12 @@ void xLightsFrame::OnMenuItemBatchRenderSelected(wxCommandEvent& event)
                 _lowDefinitionRender = false;
             }
             _batchRenderShowProgress = true;
+            _batchRenderValidateAssets = dlg.CheckBox_ValidateAssets->IsChecked();
             OpenRenderAndSaveSequences(filesToRender, false);
             if (filesToRender.size() == 0) {
                 _lowDefinitionRender = _saveLowDefinitionRender;
                 _renderMode = false;
+                _batchRenderValidateAssets = true;
             }
         } else {
             spdlog::info("BatchRender: No Sequences Selected.");
@@ -8388,6 +8609,22 @@ void xLightsFrame::SetXFadePort(int i)
     if (_automationServer == nullptr) {
         // Give up
         _xFadePort = 0;
+    }
+}
+
+void xLightsFrame::SetAutomationApprovalMode(int mode)
+{
+    _automationApproval = (mode >= 0 && mode <= 2) ? mode : 0;
+}
+
+void xLightsFrame::SetAutomationAllowNetwork(bool allow)
+{
+    if (allow == _automationAllowNetwork) {
+        return;
+    }
+    _automationAllowNetwork = allow;
+    if (_automationServer != nullptr) {
+        StartAutomationListener();
     }
 }
 
@@ -9209,9 +9446,11 @@ void xLightsFrame::SetDefaultSeqView(const wxString& view)
     //     return;
     // }
 
+    if (view.ToStdString() == _defaultSeqView) {
+        return;
+    }
     _defaultSeqView = view;
     SetXmlSetting("defaultSeqView", view);
-    UnsavedRgbEffectsChanges = true;
     UpdateLayoutSave();
 }
 
@@ -9607,11 +9846,18 @@ void xLightsFrame::OnMenuItemRestoreBackupSelected(wxCommandEvent& event)
                 }
                 continue;
             }
-            bool success = wxCopyFile(restoreFolder + GetPathSeparator() + file,
-                                      showDirectory + GetPathSeparator() + file);
+            const wxString target = showDirectory + GetPathSeparator() + file;
+            bool success = wxCopyFile(restoreFolder + GetPathSeparator() + file, target);
             if (!success) {
                 errors += "Unable to copy file \"" + file + "\"\n";
+                continue;
             }
+            if (file == XLIGHTS_PRESETS_FILE) {
+                // Otherwise the reload asks to save the old in-memory presets over the restored file.
+                UnsavedPresetChanges = false;
+            }
+            // An autosave made before the restore would be offered back over the restored file.
+            ShowAutosave::RetireAutosavesOf(showDirectory, target.ToStdString());
         }
 
         if (!errors.empty()) {

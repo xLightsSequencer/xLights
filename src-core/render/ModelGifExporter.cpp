@@ -97,4 +97,28 @@ bool WriteModelGif(const std::string& filename, SequenceData* dataBuf,
     return ok;
 }
 
+bool WriteRgbaGif(const std::string& filename, int width, int height, int frameCount, int delayCs,
+                  const std::function<const uint8_t*(int)>& getFrame)
+{
+    if (width <= 0 || height <= 0 || frameCount <= 0) {
+        return false;
+    }
+    if (delayCs < 1) {
+        delayCs = 1;
+    }
+    GifWriter g{};
+    if (!GifBegin(&g, filename.c_str(), (uint32_t)width, (uint32_t)height, (uint32_t)delayCs)) {
+        return false;
+    }
+    bool ok = true;
+    for (int f = 0; f < frameCount && ok; ++f) {
+        const uint8_t* rgba = getFrame(f);
+        ok = rgba != nullptr && GifWriteFrame(&g, rgba, (uint32_t)width, (uint32_t)height, (uint32_t)delayCs);
+    }
+    if (!GifEnd(&g)) {
+        ok = false;
+    }
+    return ok;
+}
+
 } // namespace ModelGifExporter
