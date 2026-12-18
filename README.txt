@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
+    -bug (ryanbuzzanca)          iPad - Opening, creating or closing a sequence, or changing the show
+                                 folder, shows that it is loading instead of leaving the old screen up
 
 2026.23  December 17, 2026
 
