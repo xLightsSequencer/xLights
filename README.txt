@@ -12,6 +12,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
 
+    -enh (ryanbuzzanca)          iPad - Shows on a network drive open much faster when the
+                                 layout names pictures or other files that can't be found
+
 
 2026.23  December 17, 2026
 
