@@ -770,11 +770,7 @@ void ControllerListPanel::OnItemActivated(wxTreeListEvent& event) {
     auto controller = _frame->GetOutputManager()->GetController(name);
     if (wxGetKeyState(WXK_CONTROL) || wxGetKeyState(WXK_SHIFT)) {
         if (controller != nullptr && controller->GetIP() != "") {
-            if (controller->GetFPPProxy() != "" && controller->GetFPPProxy() != controller->GetIP()) {
-                ::wxLaunchDefaultBrowser("http://" + controller->GetFPPProxy() + "/proxy/" + controller->GetIP() + "/");
-            } else {
-                ::wxLaunchDefaultBrowser("http://" + controller->GetIP());
-            }
+            ::wxLaunchDefaultBrowser(controller->GetWebURL());
         }
     } else {
         if (!NetworkChangesAllowed()) {
@@ -1276,19 +1272,15 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
     _btnOpen->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         auto controller = GetFirstSelectedController();
         if (controller != nullptr && controller->GetIP() != "") {
-            if (controller->GetFPPProxy() != "" && controller->GetFPPProxy() != controller->GetIP()) {
-                ::wxLaunchDefaultBrowser("http://" + controller->GetFPPProxy() + "/proxy/" + controller->GetIP() + "/");
-            } else {
-                ::wxLaunchDefaultBrowser("http://" + controller->GetIP());
-            }
+            ::wxLaunchDefaultBrowser(controller->GetWebURL());
         }
     });
     _btnOpenProxy->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         auto controller = GetFirstSelectedController();
         if (controller != nullptr && controller->GetFPPProxy() != "") {
-            ::wxLaunchDefaultBrowser("http://" + controller->GetFPPProxy());
+            ::wxLaunchDefaultBrowser("http://" + ip_utils::WebHost(controller->GetFPPProxy()));
         } else if (_frame->GetOutputManager()->GetGlobalFPPProxy() != "") {
-            ::wxLaunchDefaultBrowser("http://" + _frame->GetOutputManager()->GetGlobalFPPProxy());
+            ::wxLaunchDefaultBrowser("http://" + ip_utils::WebHost(_frame->GetOutputManager()->GetGlobalFPPProxy()));
         }
     });
     _btnFPPConnect->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) {

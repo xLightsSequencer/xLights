@@ -91,4 +91,15 @@ namespace ip_utils
     // to an address: the OS sends a limited broadcast out of one interface only ("" if unknown).
     std::string GetBroadcastSourceIP();
 
+    // The TCP port a device's web UI is on.  FPP announces it when it is not 80
+    // (MultiSync ping v5, "port" in /api/fppd/multiSyncSystems), as a desktop
+    // install may have to use another.  Keyed by the address the device was heard
+    // at; anything not recorded is on 80.  SetWebPort returns true if it changed
+    // what is recorded.
+    bool SetWebPort(const std::string& host, int port);
+    int GetWebPort(const std::string& host);
+    // The host part of a URL to host: an IPv6 literal bracketed, and ":port"
+    // added when its web UI is not on 80.
+    std::string WebHost(const std::string& host);
+    std::string WebHost(const std::string& host, int port);
 };
