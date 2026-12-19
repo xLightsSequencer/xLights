@@ -1178,6 +1178,9 @@ class SequencerViewModel {
     /// doesn't fit isn't retried forever.
     @ObservationIgnored private var renderRestarts = 0
     private static let maxRenderRestarts = 3
+    /// The banner saying the sequence doesn't fit the free storage, to take
+    /// down once it renders.
+    @ObservationIgnored private var storageBannerMessage: String?
     private static let renderGaveUpMessage =
         "The render keeps being interrupted, most likely by low memory, so some props may stay dark. Close other apps, then tap Render All."
 
@@ -2202,7 +2205,9 @@ class SequencerViewModel {
                     // fseq written from it would play back wrong. Skip the
                     // fseq write; the banner says to Render All and save.
                     print("saveSequence: skipping fseq write — the full render did not finish")
-                    warningBannerMessage = Self.fseqAbortedMessage
+                    if !showStorageProblem(fseqNotWritten: true) {
+                        warningBannerMessage = Self.fseqAbortedMessage
+                    }
                 } else {
                     _ = XLSequenceDocument.obtainAccess(toPath: fseqPath,
                                                         enforceWritable: true)
@@ -3054,6 +3059,7 @@ class SequencerViewModel {
         reloadTagPositions()
         reloadSongStructure()
         loadWaveform(startMS: 0, endMS: sequenceDurationMS)
+        showStorageProblem()
     }
 
     func refreshLayoutLock() {
@@ -3998,6 +4004,24 @@ class SequencerViewModel {
         memoryHitRender = false
         renderGaveUp = false
         renderRestarts = 0
+        dropStorageBanner()
+    }
+
+    /// Say so when the sequence doesn't fit the free storage, so can't render.
+    @discardableResult
+    func showStorageProblem(fseqNotWritten: Bool = false) -> Bool {
+        guard var problem = document.renderStorageProblem else { return false }
+        if fseqNotWritten { problem += " Save again after that to write the FSEQ." }
+        warningBannerMessage = problem
+        storageBannerMessage = problem
+        return true
+    }
+
+    private func dropStorageBanner() {
+        if storageBannerMessage != nil && warningBannerMessage == storageBannerMessage {
+            warningBannerMessage = nil
+        }
+        storageBannerMessage = nil
     }
 
     func startBackgroundRender() {
@@ -4068,6 +4092,12 @@ class SequencerViewModel {
                     self.isRendering = false
                     self.isRenderDone = false
                     self.renderProgress = 0
+                    if self.showStorageProblem(fseqNotWritten: self.pendingFseqPath != nil) {
+                        // Trying again by itself wouldn't help.
+                        self.memoryHitRender = false
+                        self.pendingFseqPath = nil
+                        return
+                    }
                     if (wasInterrupted || self.renderInterrupted || self.memoryHitRender) && self.isSequenceLoaded {
                         self.renderInterrupted = true
                         self.interruptedByMemory = self.interruptedByMemory || wasByMemory || self.memoryHitRender
@@ -4135,6 +4165,7 @@ class SequencerViewModel {
             if warningBannerMessage == Self.renderGaveUpMessage {
                 warningBannerMessage = nil
             }
+            dropStorageBanner()
         }
         memoryHitRender = false
         renderProgress = aborted ? 0 : 1
@@ -10613,5 +10644,17 @@ enum SequenceScanner {
             return file.lastPathComponent
         }
         return fileComps.dropFirst(rootComps.count).joined(separator: "/")
+    }
+}
+
+extension XLSequenceDocument {
+    /// Why the last render couldn't start, when the iPad is short of storage.
+    var renderStorageProblem: String? {
+        let needed = renderStorageNeeded()
+        guard needed > 0 else { return nil }
+        let size = { (bytes: UInt64) in
+            ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+        }
+        return "Not enough free storage to render this sequence. It needs \(size(needed)) and this iPad has \(size(renderStorageAvailable())) free. Free up space in Settings > General > iPad Storage, then tap Render All."
     }
 }

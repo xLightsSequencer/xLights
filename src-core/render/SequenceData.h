@@ -103,7 +103,11 @@ public:
     SequenceData(const SequenceData&) = delete;  //make sure we cannot "copy" these
     SequenceData &operator=(const SequenceData& rgb) = delete;
 
+    uint64_t _storageNeeded = 0;
+    uint64_t _storageAvailable = 0;
+
     void Cleanup();
+    bool StorageHasRoomFor(uint64_t totalSize);
     unsigned char *checkBlockPtr(unsigned char *block, size_t sizeRemaining);
     static unsigned char *AllocBlock(size_t requested, size_t &szAllocated, BlockType &bt, bool fileBacked = false);
     static bool ShouldUseFileBacked(size_t totalSize);
@@ -111,11 +115,14 @@ public:
     SequenceData();
     virtual ~SequenceData();
     
-    // Leaves the object empty (no frames, no channels) when the memory cannot be had.
+    // Leaves the object empty (no frames, no channels) when the memory cannot be had,
+    // or on iPad when the temporary files could outgrow the free storage.
     void init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4 = true);
     // 0 = no limit. Caps every block init() gets, to reach its allocation-failure path.
     static void SetBlockSizeLimitForTesting(size_t limit);
     static void SetFileBackedForTesting(bool force);
+    // Free storage init() is told there is, checked on every platform; -1 = ask the system.
+    static void SetFreeStorageForTesting(int64_t bytes);
     // How many temporary files ZeroFileBackedBlocks and file-backed init() may open /
     // map before the next one fails; -1 = never.
     static void FailTempFilesForTesting(int opensBeforeFailure, int mapsBeforeFailure);
@@ -127,6 +134,9 @@ public:
     bool ZeroFileBackedBlocks();
     // Successful ZeroFileBackedBlocks calls, process-wide.
     static std::atomic<uint64_t> fileBackedSwaps;
+    // What the last init() needed and found when storage was too short; otherwise 0.
+    [[nodiscard]] uint64_t StorageNeeded() const { return _storageNeeded; }
+    [[nodiscard]] uint64_t StorageAvailable() const { return _storageAvailable; }
     unsigned int TotalTime() const { return _numFrames * _frameTime; }
     bool OK(unsigned int frame, unsigned int channel) const { return frame < _numFrames && channel < _numChannels; }
     
