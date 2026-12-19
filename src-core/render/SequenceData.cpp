@@ -13,6 +13,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 
 #include <log.h>
 
@@ -41,6 +42,7 @@ const unsigned char SequenceData::FrameData::_constzero = 0;
 static const size_t MAX_BLOCK_SIZE = 1024 * 1024 * 1024;
 static std::atomic<size_t> BLOCK_SIZE_LIMIT_FOR_TESTING{ 0 };
 static std::atomic<bool> FILE_BACKED_FOR_TESTING{ false };
+static std::atomic<int64_t> FREE_STORAGE_FOR_TESTING{ -1 };
 // How many more temporary files may be opened / mapped before each fails; -1 = never fail.
 static std::atomic<int> TEMP_FILE_OPENS_LEFT_FOR_TESTING{ -1 };
 static std::atomic<int> TEMP_FILE_MAPS_LEFT_FOR_TESTING{ -1 };
@@ -129,13 +131,18 @@ static bool InjectedFailure(std::atomic<int>& left) {
     return n == 0;
 }
 
+static std::string TempFolder() {
+    const char* tmp = std::getenv("TMPDIR");
+    return tmp ? tmp : "/tmp";
+}
+
 // A new sparse temporary file of sz bytes, already unlinked so it goes with its
 // last mapping. -1 when there is none to be had.
 static int OpenTempFile(size_t sz) {
     if (InjectedFailure(TEMP_FILE_OPENS_LEFT_FOR_TESTING)) {
         return -1;
     }
-    std::string tmpPath = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/xlseqXXXXXX";
+    std::string tmpPath = TempFolder() + "/xlseqXXXXXX";
     int fd = mkstemp(tmpPath.data());
     if (fd < 0) {
         return -1;
@@ -238,6 +245,53 @@ bool SequenceData::ShouldUseFileBacked(size_t totalSize) {
     return physMem > 0 && totalSize > (physMem / 2);
 #else
     return false; // Linux/Windows: keep current behavior
+#endif
+}
+
+void SequenceData::SetFreeStorageForTesting(int64_t bytes) {
+    FREE_STORAGE_FOR_TESTING = bytes;
+}
+
+// iPadOS panics, restarting the iPad, when dirty pages of a mapped file have no
+// storage to be written to.
+bool SequenceData::StorageHasRoomFor(uint64_t totalSize) {
+#ifdef USE_MMAP_BLOCKS
+    const int64_t injected = FREE_STORAGE_FOR_TESTING;
+#if !TARGET_OS_IOS
+    if (injected < 0) {
+        return true;
+    }
+#endif
+    // Room for what else a render writes: the render cache and the fseq.
+    const uint64_t needed = totalSize + std::min<uint64_t>(totalSize / 4, 1024 * 1024 * 1024);
+    uint64_t available = 0;
+    // The space of files just unmapped can take a moment to come back.
+    for (int tries = 0; tries < 10; ++tries) {
+        if (injected >= 0) {
+            available = (uint64_t)injected;
+        } else {
+            std::error_code ec;
+            const auto space = std::filesystem::space(TempFolder(), ec);
+            if (ec) {
+                spdlog::warn("Could not read the free storage: {}", ec.message());
+                return true;
+            }
+            available = space.available;
+        }
+        if (available >= needed) {
+            return true;
+        }
+        if (injected >= 0) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    _storageNeeded = needed;
+    _storageAvailable = available;
+    spdlog::error("Not enough free storage for the sequence data: {} MB needed, {} MB available.", needed / (1024 * 1024), available / (1024 * 1024));
+    return false;
+#else
+    return true;
 #endif
 }
 
@@ -455,21 +509,29 @@ void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsign
 {
     
     Cleanup();
-    if (roundto4) {
-        _numChannels = roundTo4(numChannels);
-    }
-    else {
-        _numChannels = numChannels;
-    }
-    _numFrames = numFrames;
+    // Nothing until the storage check, which can wait, has passed: other threads
+    // go by these counts.
+    _numFrames = 0;
+    _numChannels = 0;
+    _bytesPerFrame = 0;
+    _storageNeeded = 0;
+    _storageAvailable = 0;
     _frameTime = frameTime;
-    _bytesPerFrame = roundTo4(numChannels);
+
+    const unsigned int bytesPerFrame = roundTo4(numChannels);
+    size_t sizeRemaining = (size_t)bytesPerFrame * (size_t)numFrames;
+    const bool fileBacked = sizeRemaining > 0 && ShouldUseFileBacked(sizeRemaining);
+    if (fileBacked && !StorageHasRoomFor(sizeRemaining)) {
+        return;
+    }
+
+    _numChannels = roundto4 ? bytesPerFrame : numChannels;
+    _numFrames = numFrames;
+    _bytesPerFrame = bytesPerFrame;
 
     if (numFrames > 0 && numChannels > 0) {
         _frames.reserve(numFrames);
-        size_t sizeRemaining = (size_t)_bytesPerFrame * (size_t)_numFrames;
         size_t blockSize = 0;
-        bool fileBacked = ShouldUseFileBacked(sizeRemaining);
         if (fileBacked) {
             spdlog::debug("SequenceData using file-backed mmap for {} bytes ({} frames, {} channels)",
                          sizeRemaining, _numFrames, _numChannels);
