@@ -67,6 +67,10 @@ public:
         // Stop handing out indices.  In-flight work still completes.
         void Close();
 
+        // Change the concurrency cap.  Safe while the item is executing, fn
+        // included; indices already running over a lowered cap just finish.
+        void SetConcurrency(int concurrency);
+
         // Claim and run this item's unclaimed indices on the CALLING thread
         // until none are left, blocking while the concurrency cap is reached
         // (the owner counts against it like any worker).  Returns as soon as the
@@ -88,10 +92,10 @@ public:
 
         RangeWorkPool* const pool;
         std::function<void(int)> fn;
-        const int maxConcurrent;
         // All guarded by pool->mtx.
         int next;
         int maxIdx;
+        int maxConcurrent;
         int inFlight = 0;
         bool open = true;
         // Per ITEM, not per pool.  A retiring index has to signal whoever is

@@ -326,6 +326,10 @@ public:
     // the lock held: it must not call back into IsRenderDone()/AbortRender().
     void ForEachRenderProgress(const std::function<void(RenderProgressInfo*)>& fn) const;
 
+    // RenderEngine::HandleMemoryWarning, safe while another thread drains the
+    // render. True when it stopped the render.
+    bool HandleRenderMemoryWarning();
+
     // ---- Edits from other participants in a shared session ----
     // Re-render rows another participant changed (SequenceChange::rows /
     // startMS / endMS; -1 / -1 for the whole sequence). Rows in or near the

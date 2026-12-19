@@ -14830,8 +14830,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     return _context->AbortRender((int)(budget * 1000.0)) ? YES : NO;
 }
 
-- (void)handleMemoryWarning {
-    _context->HandleMemoryWarning();
+- (BOOL)handleMemoryWarning {
+    return _context->HandleMemoryWarning() ? YES : NO;
 }
 
 - (void)handleMemoryCritical {

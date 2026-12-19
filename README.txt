@@ -35,6 +35,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  folder, shows that it is loading instead of leaving the old screen up
     -bug (dkulp)                 iPad - A sequence opened from Files or AirDrop while another is loading opens
                                  when that finishes instead of being dropped
+    -bug (ryanbuzzanca)          iPad - A low memory warning slows a render down instead of starting it again
+                                 from the beginning, unless xLights itself uses too much
     -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence
                                  to storage as zeros before it starts rendering
     -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
