@@ -340,7 +340,7 @@ public:
     // Memory-pressure response. Called from Swift when the system signals
     // memory warning / critical. Aborts any in-flight render and purges the
     // render cache so we don't hold onto frame buffers we no longer need.
-    void HandleMemoryWarning();
+    bool HandleMemoryWarning(); // true when it stopped the render
     void HandleMemoryCritical();
 
     // Accessors
