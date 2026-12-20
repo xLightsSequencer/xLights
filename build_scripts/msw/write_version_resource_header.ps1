@@ -41,6 +41,9 @@ $content = @"
 #define XL_RC_FILE_VERSION_STR "$version"
 #define XL_RC_PRODUCT_VERSION_STR "$product"
 "@
+# rc.exe fails with RC1004 (unexpected end of file) if an included header's last
+# line has no line ending, so keep the trailing CRLF.
+$content += "`r`n"
 
 $dir = Split-Path -Parent $OutFile
 if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
