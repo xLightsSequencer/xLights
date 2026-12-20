@@ -438,7 +438,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
        version is still bumped in one place.  The output dir has no trailing backslash on
        purpose - rc.exe /I "dir\" would swallow the closing quote. -->
   <Target Name="GenerateVersionResourceHeader" BeforeTargets="ResourceCompile">
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\build_scripts\msw\write_version_resource_header.ps1&quot; -OutFile &quot;$(IntDir)rcgen\xlights_rc_version.h&quot;" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\build_scripts\msw\write_version_resource_header.ps1&quot; -VersionHeader &quot;$(MSBuildProjectDirectory)\..\src-core\xLightsVersion.h&quot; -OutFile &quot;$(IntDir)rcgen\xlights_rc_version.h&quot;" />
   </Target>
   <ItemDefinitionGroup>
     <ResourceCompile>

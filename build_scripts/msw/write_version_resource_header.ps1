@@ -13,10 +13,17 @@ before ResourceCompile; CMakeLists.txt does the same parse natively.
 Diff-guarded so an unchanged version causes no write (and no resource rebuild).
 #>
 param(
-    [string]$VersionHeader = (Join-Path $PSScriptRoot '..\..\src-core\xLightsVersion.h'),
+    [string]$VersionHeader,
     [Parameter(Mandatory = $true)] [string]$OutFile
 )
 $ErrorActionPreference = 'Stop'
+
+# Windows PowerShell 5.1 (powershell.exe, what msbuild runs) leaves $PSScriptRoot
+# empty inside param() defaults, so resolve the default here instead.
+if (-not $VersionHeader) {
+    $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+    $VersionHeader = Join-Path $scriptDir '..\..\src-core\xLightsVersion.h'
+}
 
 $text = Get-Content -Raw -LiteralPath $VersionHeader
 
