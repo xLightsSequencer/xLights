@@ -3281,6 +3281,44 @@ public:
         return FrameResult::Continue;
     }
 
+    // No more frames will render, but the job itself lives until its whole batch
+    // is done.  The submodel infos stay: status strings read their elements.
+    void ReleaseRowBuffers() {
+        auto finishWork = [](PixelBufferClass* buffer) {
+            if (buffer == nullptr) {
+                return;
+            }
+            for (int l = 0; l < buffer->GetLayerCount(); ++l) {
+                GPURenderUtils::waitForRenderCompletion(&buffer->BufferForLayer(l, -1));
+                for (int m = 0; m < (int)buffer->BufferCountForLayer(l); ++m) {
+                    GPURenderUtils::waitForRenderCompletion(&buffer->BufferForLayer(l, m));
+                }
+                // Closes video decoders in the background.
+                buffer->ReleaseIdleLayerResources(l, -1);
+            }
+        };
+        finishWork(mainBuffer);
+        delete mainBuffer;
+        mainBuffer = nullptr;
+        for (const auto& smi : subModelInfos) {
+            finishWork(smi->buffer.get());
+            smi->buffer.reset();
+        }
+        for (const auto& nb : nodeBuffers) {
+            finishWork(nb.second.get());
+        }
+        nodeBuffers.clear();
+        std::unique_lock<std::mutex> lock(parSlotLock);
+        for (const auto& slot : parSlots) {
+            finishWork(slot->buffer.get());
+            for (const auto& si : slot->subs) {
+                finishWork(si->buffer.get());
+            }
+        }
+        parFreeSlots.clear();
+        parSlots.clear();
+    }
+
     // May suspend awaiting the upstream END_OF_RENDER_FRAME; re-entered on
     // requeue.  Ends at CompleteJob() on every path.
     void FinishRender() {
@@ -3403,6 +3441,7 @@ public:
                 // re-render and go straight to the END handshake so downstream
                 // renderers converge; never take row ownership.
                 rowToRender->SetDirtyRange(startFrame * seqData->FrameTime(), endFrame * seqData->FrameTime());
+                ReleaseRowBuffers();
                 currentFrame = END_OF_RENDER_FRAME;
                 schedPhase = SchedPhase::Finish;
                 FinishRender();
@@ -3439,6 +3478,7 @@ public:
             if (rowToRender->HasParkedRenderJobs() && !HasNext()) {
                 // newer jobs for this model are parked, bail fast and let them handle this
                 m_logger->debug("Rendering thread exiting early.");
+                ReleaseRowBuffers();
                 currentFrame = END_OF_RENDER_FRAME; // this is needed otherwise the job does not look done
                 CompleteJob();
                 return;
@@ -3563,6 +3603,7 @@ public:
         }
 
         if (schedPhase == SchedPhase::Finish) {
+            ReleaseRowBuffers();
             FinishRender();
         }
     }
@@ -3685,6 +3726,18 @@ public:
         for (const auto& smi : subModelInfos) {
             if (smi->buffer) {
                 b += smi->buffer->GetApproxMemoryBytes();
+            }
+        }
+        return b;
+    }
+    uint64_t GetBufferMemoryBytes() const override {
+        uint64_t b = GetRowBufferMemoryBytes() + GetNodeBufferMemoryBytes();
+        for (const auto& slot : parSlots) {
+            b += slot->buffer->GetApproxMemoryBytes();
+            for (const auto& si : slot->subs) {
+                if (si->buffer) {
+                    b += si->buffer->GetApproxMemoryBytes();
+                }
             }
         }
         return b;
@@ -4383,7 +4436,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
             if (jobs[r] == nullptr) {
                 continue;
             }
-            uint64_t b = jobs[r]->GetRowBufferMemoryBytes() + jobs[r]->GetNodeBufferMemoryBytes();
+            uint64_t b = jobs[r]->GetBufferMemoryBytes();
             total += b;
             rowCost.emplace_back(b, jobs[r]->GetName());
         }
