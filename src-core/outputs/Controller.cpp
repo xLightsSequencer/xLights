@@ -20,6 +20,8 @@
 #include "ControllerSerial.h"
 #include "DDPOutput.h"
 #include "../models/Model.h"
+#include "../utils/LayoutObjectId.h"
+#include "../utils/ip_utils.h"
 
 #include <numeric>
 
@@ -109,6 +111,7 @@ Controller::Controller(OutputManager* om, pugi::xml_node node, const std::string
     }
 
     _id = node.attribute("Id").as_int(64001);
+    _objectId = LayoutObjectId::Read(node);
     std::string defaultName = om->UniqueName(std::string(node.name()) + "_");
     _name = Trim(node.attribute("Name").as_string(defaultName.c_str()));
     _description = Trim(node.attribute("Description").as_string(""));
@@ -141,6 +144,8 @@ Controller::Controller(OutputManager* om, const Controller& from) :
 {
     _dirty = true;
     _id = from._id;
+    // _objectId is deliberately not copied: a copy is a new record, and
+    // OutputManager::AddController gives it an id.
     _name = from._name;
     _description = from._description;
     SetVendor(from.GetVendor());
@@ -171,6 +176,9 @@ pugi::xml_node Controller::Save(pugi::xml_node parent) {
 
     pugi::xml_node node = parent.append_child("Controller");
     node.append_attribute("Id") = _id;
+    if (!_objectId.empty()) {
+        node.append_attribute(LayoutObjectId::ATTRIBUTE) = _objectId;
+    }
     node.append_attribute("Name") = _name;
     node.append_attribute("Description") = _description;
     node.append_attribute("Type") = GetType();
@@ -338,6 +346,24 @@ std::string Controller::DecodeActiveState(Controller::ACTIVESTATE state)
 // to the matching property-grid entries.
 static bool ShowsFullControlDefaults(const Controller* c) {
     return c->SupportsFullxLightsControl() && c->IsFullxLightsControl();
+}
+
+std::string Controller::GetWebURL(bool viaProxy) const {
+    std::string const ip = GetIP();
+    if (ip.empty()) {
+        return "";
+    }
+    // ports are recorded by the address a device was heard at
+    int port = ip_utils::GetWebPort(ip);
+    if (port == 80) {
+        port = ip_utils::GetWebPort(GetResolvedIP());
+    }
+    std::string const host = ip_utils::WebHost(ip, port);
+    std::string const proxy = viaProxy ? GetFPPProxy() : std::string();
+    if (!proxy.empty() && proxy != ip) {
+        return "http://" + ip_utils::WebHost(proxy) + "/proxy/" + host + "/";
+    }
+    return "http://" + host + "/";
 }
 
 std::string Controller::GetColumn13Label() const {
@@ -508,6 +534,17 @@ void Controller::ClearDirty() {
     for (auto& it : _outputs) {
         it->ClearDirty();
     }
+}
+
+void Controller::SetName(const std::string& name) {
+    if (_name == name) {
+        return;
+    }
+    if (_outputManager != nullptr && _outputManager->HoldsController(this)) {
+        _outputManager->GetRenameLog().Record(_name, name, _objectId);
+    }
+    _name = name;
+    _dirty = true;
 }
 
 void Controller::EnsureUniqueId() {

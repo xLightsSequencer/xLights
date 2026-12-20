@@ -93,6 +93,9 @@ void SetHeadlessNoDock(); // ExternalHooksMacOSUI.mm — demote to background (n
 #endif
 
 #if defined(_MSC_VER) && !defined(XLIGHTS_CMAKE_BUILD)
+// Taken from wx/version.h, as wx's own MSVC auto-link does, so the library
+// names follow whichever wxWidgets the dependency bundle ships.
+#define WXWIDGETS_VERSION wxSTRINGIZE(wxMAJOR_VERSION) wxSTRINGIZE(wxMINOR_VERSION)
 #ifdef _DEBUG
     #pragma comment(lib, "wxbase" WXWIDGETS_VERSION "ud.lib")
     #pragma comment(lib, "wxbase" WXWIDGETS_VERSION "ud_net.lib")
@@ -2096,13 +2099,16 @@ bool xLightsApp::OnInit()
         std::exit(allOk ? 0 : 1);
     }
 
+    // Launches from scripts or at show time have nobody to answer a startup prompt.
+    const bool unattended = parser.Found("cs") || parser.Found("o") || parser.Found("q");
+
     //(*AppInitialize
     bool wxsOK = true;
     wxInitAllImageHandlers();
     BitmapCache::SetupArtProvider();
     if (wxsOK)
     {
-    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode);
+    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode, unattended);
         if (Frame->CurrentDir == "") {
             spdlog::info("Show directory not set");
         }

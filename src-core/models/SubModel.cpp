@@ -343,7 +343,7 @@ void SubModel::CalcRangeXYBufferSize()
     for (auto const& idx : _nodeIdx) {
         // ignore nodes indexes if they are out of range
         if (idx < (int)parent->Nodes.size()) {
-            NodeBaseClass* node = parent->Nodes[idx]->clone();
+            NodeBaseClass* node = parent->CreateSubModelNode(idx);
             _startChannel = (std::min)(_startChannel, node->ActChan);
             _nodeIndexMap[idx] = static_cast<int>(Nodes.size());
             Nodes.push_back(NodeBaseClassPtr(node));
@@ -361,6 +361,9 @@ void SubModel::CalcRangeXYBufferSize()
         int y_size = int(std::ceil(maxy - miny)) + 1;
         SetBufferSize(y_size, x_size);
     }
+
+    //ModelStartChannel is 1 based
+    this->ModelStartChannel = std::to_string(_startChannel + 1);
 }
 
 auto getRange = [](std::string const& a) {
@@ -391,6 +394,10 @@ void SubModel::initRangeXY(std::string const& nodes) {
             }
             start--;
             end--;
+            if (start < 0) {
+                _nodesAllValid = false;
+                start = 0;
+            }
             end = std::min(end, (int)parent->GetNodeCount() - 1);
             for (int i = start; i <= end; i++) {
                 _nodeIdx.insert(i);
@@ -399,9 +406,23 @@ void SubModel::initRangeXY(std::string const& nodes) {
         }
     }
     _nodeIndexes.push_back(-1);
+}
 
-    //ModelStartChannel is 1 based
-    this->ModelStartChannel = std::to_string(_startChannel + 1);
+bool SubModel::HasDefaultLayout(const std::vector<std::string>& lines) const
+{
+    return _isRanges && !_vert && _bufferStyle == DEFAULT && _ranges == lines;
+}
+
+void SubModel::SetRangeLines(const std::vector<std::string>& lines)
+{
+    _ranges = lines;
+    _propertyGridDisplay.clear();
+    for (const auto& l : lines) {
+        if (!_propertyGridDisplay.empty()) {
+            _propertyGridDisplay += ",";
+        }
+        _propertyGridDisplay += l;
+    }
 }
 
 void SubModel::AddDefaultBuffer( std::string const& nodes )
@@ -434,7 +455,7 @@ void SubModel::initDefaultBuffer(const std::string &nodes) {
                     _nodeIndexes.push_back(nn);
                     NodeBaseClass* node;
                     if (_nodeIndexMap.find(nn) == _nodeIndexMap.end()) {
-                        node = parent->Nodes[nn]->clone();
+                        node = parent->CreateSubModelNode(nn);
                         _startChannel = (std::min)(_startChannel, node->ActChan);
                         _nodeIndexMap[nn] = static_cast<int>(Nodes.size());
                         Nodes.push_back(NodeBaseClassPtr(node));
@@ -553,7 +574,7 @@ void SubModel::initSubbufferRange(std::string const& range) {
     
     for (int m = 0; m < nn; m++) {
         if (parent->IsNodeInBufferRange(m, x1, y1, x2, y2)) {
-            NodeBaseClass* node = parent->Nodes[m]->clone();
+            NodeBaseClass* node = parent->CreateSubModelNode(m);
             _startChannel = (std::min)(_startChannel, node->ActChan);
             _nodeIndexMap[m] = static_cast<int>(Nodes.size());
             Nodes.push_back(NodeBaseClassPtr(node));

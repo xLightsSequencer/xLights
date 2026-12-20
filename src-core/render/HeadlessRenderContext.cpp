@@ -101,6 +101,8 @@ bool HeadlessRenderContext::LoadShowFolder(const std::string& showDir,
         }
     }
 
+    _renameHints.Load(root.child(LayoutRenameHints::SECTION));
+
     auto modelsNode = root.child("models");
     if (!modelsNode) {
         spdlog::error("HeadlessRenderContext: no <models> element in {}", rgbPath);
@@ -112,6 +114,7 @@ bool HeadlessRenderContext::LoadShowFolder(const std::string& showDir,
         spdlog::error("HeadlessRenderContext: render would not drain; not loading models");
         return false;
     }
+    FileUtils::BulkLookupScope bulkLookup;
     AllModels.LoadModels(modelsNode, _previewWidth, _previewHeight);
 
     if (auto groupsNode = root.child("modelGroups")) {

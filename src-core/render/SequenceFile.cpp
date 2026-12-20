@@ -27,6 +27,7 @@
 
 #include "SequenceFile.h"
 #include "SequenceElements.h"
+#include "SequenceElementCommands.h"
 #include "RenderContext.h"
 #include "UICallbacks.h"
 #include "media/AudioManager.h"
@@ -38,6 +39,7 @@
 #include "../utils/AppCallbacks.h"
 #include "../utils/string_utils.h"
 #include "../utils/FileUtils.h"
+#include "../utils/ShowFileGuard.h"
 #include "RenderUtils.h"
 #include "utils/ExternalHooks.h"
 
@@ -157,11 +159,6 @@ void SequenceFile::SetSequenceType(const std::string& type)
     seq_type = type;
     if (type == "Animation" || type == "Effect") {
         SetMediaFile("", "", false);
-        if (audio != nullptr) {
-            ValueCurve::SetAudio(nullptr);
-            delete audio;
-            audio = nullptr;
-        }
     }
 }
 
@@ -186,11 +183,7 @@ void SequenceFile::SetMediaFile(const std::string& ShowDir, const std::string& f
 {
     media_file = FileUtils::FixFile(ShowDir, filename);
 
-    if (audio != nullptr) {
-        ValueCurve::SetAudio(nullptr);
-        delete audio;
-        audio = nullptr;
-    }
+    DisposeAudio(audio);
 
     ObtainAccessToURL(filename);
     std::error_code ec;
@@ -214,13 +207,24 @@ void SequenceFile::SetMediaFile(const std::string& ShowDir, const std::string& f
     }
 }
 
+void SequenceFile::DisposeAudio(AudioManager*& a)
+{
+    if (a == nullptr) {
+        return;
+    }
+    if (_onAudioReleasing) {
+        _onAudioReleasing(a);
+    }
+    if (a == audio) {
+        ValueCurve::SetAudio(nullptr);
+    }
+    delete a;
+    a = nullptr;
+}
+
 void SequenceFile::ClearMediaFile()
 {
-    if (audio != nullptr) {
-        ValueCurve::SetAudio(nullptr);
-        delete audio;
-        audio = nullptr;
-    }
+    DisposeAudio(audio);
 
     media_file = "";
     SetHeaderInfo(HEADER_INFO_TYPES::SONG, "");
@@ -246,7 +250,7 @@ void SequenceFile::RemoveAltTrack(int idx)
 {
     if (idx < 0 || idx >= (int)alt_tracks.size()) return;
     std::string displayName = GetAltTrackDisplayName(idx);
-    delete alt_tracks[idx].audio;
+    DisposeAudio(alt_tracks[idx].audio);
     alt_tracks.erase(alt_tracks.begin() + idx);
     // Rebuild alt audio map in ValueCurve
     ValueCurve::ClearAltAudio();
@@ -258,8 +262,7 @@ void SequenceFile::RemoveAltTrack(int idx)
 void SequenceFile::SetAltTrackPath(const std::string& ShowDir, int idx, const std::string& path)
 {
     if (idx < 0 || idx >= (int)alt_tracks.size()) return;
-    delete alt_tracks[idx].audio;
-    alt_tracks[idx].audio = nullptr;
+    DisposeAudio(alt_tracks[idx].audio);
     alt_tracks[idx].path = FileUtils::FixFile(ShowDir, path);
     if (::FileExists(alt_tracks[idx].path)) {
         ObtainAccessToURL(alt_tracks[idx].path);
@@ -294,6 +297,37 @@ void SequenceFile::SetAltTrackShortname(int idx, const std::string& name)
     alt_tracks[idx].shortname = candidate;
     // Rebuild alt audio map since display name may have changed
     ValueCurve::ClearAltAudio();
+    for (int i = 0; i < (int)alt_tracks.size(); i++) {
+        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio);
+    }
+}
+
+void SequenceFile::SetAltTracks(const std::string& ShowDir, const std::vector<AlternateAudioTrack>& tracks)
+{
+    std::vector<AlternateAudioTrack> old = std::move(alt_tracks);
+    alt_tracks.clear();
+    for (const auto& want : tracks) {
+        AlternateAudioTrack t;
+        t.shortname = want.shortname;
+        t.path = FileUtils::FixFile(ShowDir, want.path);
+        for (auto& o : old) {
+            if (o.audio != nullptr && o.path == t.path) {
+                t.audio = o.audio;
+                o.audio = nullptr;
+                break;
+            }
+        }
+        if (t.audio == nullptr && ::FileExists(t.path)) {
+            ObtainAccessToURL(t.path);
+            t.audio = new AudioManager(t.path, GetFrameMS());
+        }
+        alt_tracks.push_back(std::move(t));
+    }
+    // Drop the stale names before releasing, so nothing looks a freed track up.
+    ValueCurve::ClearAltAudio();
+    for (auto& o : old) {
+        DisposeAudio(o.audio);
+    }
     for (int i = 0; i < (int)alt_tracks.size(); i++) {
         ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio);
     }
@@ -390,23 +424,51 @@ void SequenceFile::CreateNew()
 
 std::optional<pugi::xml_document> SequenceFile::Open(const std::string& ShowDir, bool ignore_audio, const std::string& realFilePath)
 {
-    if (!FileExists())
+    _loadError.clear();
+    if (!FileExists()) {
+        _loadError = "The sequence file does not exist.";
         return std::nullopt;
+    }
 
     sequence_loaded = false;
     if (IsV3Sequence()) {
-        DisplayError("Loading of xLights v3 Sequences is no longer supported.");
+        _loadError = "Loading of xLights v3 Sequences is no longer supported.";
+        DisplayError(_loadError);
         return std::nullopt;
     }
     else if (IsXmlSequence(mFilePath)) {
-        return LoadSequence(ShowDir, ignore_audio, realFilePath);
+        auto doc = LoadSequence(ShowDir, ignore_audio, realFilePath);
+        if (!doc.has_value() && _loadError.empty()) {
+            _loadError = "The sequence could not be loaded.";
+        }
+        return doc;
     }
+    _loadError = "The file is not an xLights sequence (no <xsequence> element).";
     return std::nullopt;
 }
 
 // ConvertToFixedPointTiming removed — conversion now done inline during pugixml LoadSequence
 
 // UpdateMediaFileInXML removed - XML is now only built at save time
+
+// Last-resort for a data layer file FixFile couldn't find beside the xsq or in
+// the show dir root - walks the whole show dir tree for an exact filename
+// match, for sequences nested more than one folder deep.
+static std::string FindFileUnderDirRecursive(const std::string& rootDir, const std::string& filename)
+{
+    if (filename.empty() || rootDir.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    std::filesystem::recursive_directory_iterator it(rootDir, std::filesystem::directory_options::skip_permission_denied, ec);
+    std::filesystem::recursive_directory_iterator end;
+    for (; !ec && it != end; it.increment(ec)) {
+        if (it->is_regular_file(ec) && it->path().filename() == filename) {
+            return it->path().string();
+        }
+    }
+    return {};
+}
 
 std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& ShowDir, bool ignore_audio, const std::string& realFilePath)
 {
@@ -416,11 +478,21 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
         spdlog::info("LoadSequence: Loading sequence {}", mFilePath);
     }
 
+    // Taken before parsing so a write that lands mid-load reads as a conflict
+    // at the next save. When the contents come from an autosave backup, this
+    // is still the file the next save would replace.
+    ShowFileGuard::Instance().RecordFromDisk(mFilePath);
+    // Sequences can live in subfolders the show-folder sweep doesn't reach.
+    if (auto slash = mFilePath.find_last_of("/\\"); slash != std::string::npos && slash > 0) {
+        ShowFileGuard::RemoveStaleTempFiles(mFilePath.substr(0, slash));
+    }
+
     // Load with pugixml
     pugi::xml_document loadDoc;
     auto result = loadDoc.load_file(realFilePath.c_str());
     if (!result) {
         spdlog::error("LoadSequence: XML file load failed: {}", result.description());
+        _loadError = fmt::format("The sequence XML is not valid: {} (at byte {}).", result.description(), (long long)result.offset);
         return std::nullopt;
     }
     is_open = true;
@@ -512,9 +584,7 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
                         }
                         if (audio != nullptr) {
                             spdlog::debug("LoadSequence: removing prior audio.");
-                            ValueCurve::SetAudio(nullptr);
-                            delete audio;
-                            audio = nullptr;
+                            DisposeAudio(audio);
                         }
                         if (::FileExists(media_file)) {
                             std::error_code ec2;
@@ -576,6 +646,28 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
                 }
             }
         } else if (ename == "DataLayers") {
+            // Rendered data layers (.iseq/.fseq) are written beside the .xsq that
+            // references them (see SeqSettingsDialog::ImportDataLayer), and are
+            // stored as a bare filename with no directory at all - FixFile's
+            // show/media-dir search can't reach them when the sequence lives in
+            // a per-sequence subfolder nested below the show dir. Try beside the
+            // xsq first (where they're actually written), then the show dir root
+            // for any older sequence that has them there instead, then finally
+            // walk the whole show dir tree in case it's nested deeper still.
+            const std::string dataLayerDir = std::filesystem::path(realFilePath).parent_path().string();
+            auto fixDataLayerFile = [&](const std::string& raw) {
+                std::string fixed = FileUtils::FixFile(dataLayerDir, raw);
+                if (fixed == raw && dataLayerDir != showDir) {
+                    fixed = FileUtils::FixFile(showDir, raw);
+                }
+                if (fixed == raw && !showDir.empty()) {
+                    std::string found = FindFileUnderDirRecursive(showDir, FileUtils::GetFilenameFromPath(raw));
+                    if (!found.empty()) {
+                        fixed = found;
+                    }
+                }
+                return fixed;
+            };
             for (auto element : e.children("DataLayer")) {
                 std::string name = element.attribute("name").as_string("");
                 std::string source = element.attribute("source").as_string("");
@@ -586,10 +678,10 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
                 std::string lor_params_s = element.attribute("lor_params").as_string("0");
 
                 if (!data.empty() && data[0] != '<') {
-                    data = FileUtils::FixFile("", data);
+                    data = fixDataLayerFile(data);
                 }
                 if (source != "<auto-generated>") {
-                    source = FileUtils::FixFile("", source);
+                    source = fixDataLayerFile(source);
                 }
                 if (name == "Nutcracker") {
                     mDataLayers.RemoveDataLayer(0);
@@ -696,6 +788,7 @@ void SequenceFile::UpdateVersion(const std::string& version)
 
 void SequenceFile::ProcessAudacityTimingFiles(const std::vector<std::string>& filenames, RenderContext* xLightsParent)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Import Timing");
     for (size_t i = 0; i < filenames.size(); ++i) {
         std::filesystem::path next_file(filenames[i]);
 
@@ -788,6 +881,7 @@ void SequenceFile::ProcessAudacityTimingFiles(const std::vector<std::string>& fi
 
 void SequenceFile::ProcessLorTiming(const std::vector<std::string>& filenames, RenderContext* xLightsParent)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Import Timing");
     for (size_t i = 0; i < filenames.size(); ++i )
     {
         std::filesystem::path next_file(filenames[i]);
@@ -916,6 +1010,7 @@ std::string SequenceFile::UniqueTimingName(RenderContext* xLightsParent, std::st
 
 void SequenceFile::ProcessXTiming(const pugi::xml_node& node, RenderContext* xLightsParent)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Import Timing");
     std::string name = node.attribute("name").as_string("");
     //std::string v = node.attribute("SourceVersion").as_string("");
     std::string st = node.attribute("subType").as_string("");
@@ -967,6 +1062,7 @@ void SequenceFile::ProcessXTiming(const pugi::xml_node& node, RenderContext* xLi
 
 void SequenceFile::ProcessXTiming(const std::vector<std::string>& filenames, RenderContext* xLightsParent)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Import Timing");
     for (size_t i = 0; i < filenames.size(); ++i)
     {
         const std::string& filepath = filenames[i];
@@ -1025,6 +1121,7 @@ static bool IsAllDigits(const std::string& s) {
 
 void SequenceFile::ProcessPapagayo(const std::vector<std::string>& filenames, RenderContext* xLightsParent)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Import Timing");
     for (size_t i = 0; i < filenames.size(); ++i)
     {
         int linenum = 1;
@@ -1284,6 +1381,7 @@ static std::string ReadSRTLine(const std::vector<std::string>& lines, size_t& id
 
 void SequenceFile::ProcessSRT(const std::vector<std::string>& filenames, RenderContext* xLightsParent)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Import Timing");
     for (size_t i = 0; i < filenames.size(); ++i)
     {
         const std::string& filepath = filenames[i];
@@ -1613,7 +1711,8 @@ bool SequenceFile::Save(SequenceElements& seq_elements)
         return false;
     }
 
-    if (!doc.save_file(mFilePath.c_str(), "  ")) {
+    auto writer = [&doc](const std::string& writePath) { return doc.save_file(writePath.c_str(), "  "); };
+    if (!ShowFileGuard::Instance().SaveFile(mFilePath, ShowFileGuard::Writer(writer))) {
         return false;
     }
 
@@ -1655,6 +1754,7 @@ bool SequenceFile::TimingMatchesModelName(const std::string& section, RenderCont
 void SequenceFile::AddNewTimingSection(const std::string& filename, RenderContext* xLightsParent,
                                          std::vector<int>& starts, std::vector<int>& ends, std::vector<std::string>& labels)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Add Timing Track");
     if (!sequence_loaded) {
         PendingTiming pt;
         pt.name = filename;
@@ -1758,6 +1858,7 @@ void SequenceFile::AddNewTimingSection(const std::string& filename, RenderContex
 
 void SequenceFile::AddNewTimingSection(const std::string & interval_name, RenderContext* xLightsParent, const std::string& subType)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Add Timing Track");
     if (sequence_loaded) {
         xLightsParent->AddTimingElement(interval_name, subType);
     } else {
@@ -1771,6 +1872,7 @@ void SequenceFile::AddNewTimingSection(const std::string & interval_name, Render
 
 void SequenceFile::AddFixedTimingSection(const std::string& interval_name, RenderContext* xLightsParent)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Add Timing Track");
     if (sequence_loaded) {
         if (interval_name == "Empty" || (interval_name != "25ms" && interval_name != "50ms" && interval_name != "100ms" && !EndsWith(interval_name, "ms Metronome"))) {
             xLightsParent->AddTimingElement(interval_name);
@@ -1803,6 +1905,7 @@ void SequenceFile::AddFixedTimingSection(const std::string& interval_name, Rende
 
 void SequenceFile::AddFixedTimingSection(const std::string& interval_name, int interval, RenderContext* xLightsParent)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Add Timing Track");
     if (sequence_loaded) {
         TimingElement* element = xLightsParent->AddTimingElement(interval_name);
         element->SetFixedTiming(interval);
@@ -1827,6 +1930,7 @@ void SequenceFile::AddFixedTimingSection(const std::string& interval_name, int i
 }
 
 void SequenceFile::AddMetronomeLabelTimingSection(const std::string& interval_name, int _interval, const std::vector<std::string>& tags, RenderContext* xLightsParent, int minForRandomRange, bool randomLabels) {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Add Timing Track");
     if (!sequence_loaded) {
         PendingTiming pt;
         pt.name = interval_name;
@@ -1879,6 +1983,7 @@ void SequenceFile::AddMetronomeLabelTimingSection(const std::string& interval_na
 
 void SequenceFile::ApplyPendingTimings(RenderContext* xLightsParent)
 {
+    NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Add Timing Track");
     if (mPendingTimings.empty()) return;
 
     for (auto& pt : mPendingTimings) {

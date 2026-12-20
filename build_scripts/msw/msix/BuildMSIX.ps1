@@ -223,6 +223,9 @@ if ($Layout -eq 'VS') {
         'SDL2.dll','libcurl.dll','hidapi.dll','onnxruntime.dll','klightmapper.dll'
     )
     foreach ($d in $bin64dlls) { Add-File "bin64/$d" $d }
+    # Python for Tools > Run Script (staged by ci_scripts\fetch_dependencies.ps1).
+    Add-Glob 'bin64/python3*.dll' ''
+    Add-Dir  'bin64/python'       'python'
     # Vamp plugins are intentionally NOT bundled. The Vamp Plugin Pack is
     # GPL/AGPL; rather than redistribute it, xLights directs the user to install
     # the official pack on their own machine (DownloadVamp in wxUtilities.cpp) and

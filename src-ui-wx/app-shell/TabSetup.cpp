@@ -15,6 +15,8 @@
 
 #include <wx/time.h>
 #include <wx/stopwatch.h>
+#include <wx/filename.h>
+#include <wx/msgdlg.h>
 #include <wx/settings.h>
 #include <wx/stdpaths.h>
 #include "settings/XLightsConfigAdapter.h"
@@ -48,6 +50,11 @@
 #include "setup/ControllerModelDialog.h"
 #include "setup/ShowDirectoriesDialog.h"
 #include "utils/ExternalHooks.h"
+#include "utils/ShowAutosave.h"
+#include "utils/ShowConflictedCopies.h"
+#include "utils/ShowFileGuard.h"
+#include "app-shell/ShowFileMergeDialog.h"
+#include "utils/ShowSaveMerge.h"
 #include "utils/ip_utils.h"
 
 #include "controllers/FPP.h"
@@ -265,6 +272,92 @@ void xLightsFrame::UpdateRecentFilesList(bool reload) {
     MenuFile->FindItem(ID_MENUITEM_OPENRECENTSEQUENCE)->Enable(cnt != 0);
 }
 
+void xLightsFrame::OfferConflictedCopies(const std::string& showDir)
+{
+    namespace CC = ShowConflictedCopies;
+    if (IsNonInteractiveSave() || readOnlyMode) {
+        return;
+    }
+    const std::string installId = ShowAutosave::InstallId();
+    const auto found = CC::Find(showDir, installId);
+    if (found.empty()) {
+        return;
+    }
+    const std::string backupRoot = CC::BackupRootFor(showDir);
+    for (const auto& copy : found) {
+        const wxString realName = wxFileName(wxString::FromUTF8(copy.realPath)).GetFullName();
+        const wxString copyName = wxFileName(wxString::FromUTF8(copy.copyPath)).GetFullName();
+        wxString msg = wxString::Format("%s left a conflicted copy of %s:\n\n%s\n\n"
+                                        "It holds the changes of a save that happened at the same time as another one, which the sync "
+                                        "could not combine. Merge them into %s?\n\n"
+                                        "After merging, the copy is moved to the backup folder.",
+                                        wxString::FromUTF8(copy.client), realName, copyName, realName);
+        if (copy.sameAsCurrent) {
+            msg += "\n\nIt holds the same as the current file, so merging only moves it out of the way.";
+        }
+        wxMessageDialog ask(this, msg, "Conflicted Copy Found", wxYES_NO | wxCANCEL | wxICON_QUESTION);
+        ask.SetYesNoCancelLabels("Merge", "Ignore", "Not Now");
+        const int answer = ask.ShowModal();
+        if (answer == wxID_NO) {
+            if (!CC::Ignore(showDir, installId, copy)) {
+                spdlog::warn("Could not remember to ignore {}", copy.copyPath);
+            }
+            continue;
+        }
+        if (answer != wxID_YES) {
+            continue;
+        }
+        const CC::BaseChoice base = CC::ChooseBase(copy, showDir, installId, backupRoot);
+        spdlog::info("Merging conflicted copy {} into {} ({})", copy.copyPath, copy.realPath,
+                     base.source == CC::BaseSource::None ? std::string("no common version found: two-way") : "from " + base.path);
+        std::string error;
+        auto plan = CC::PrepareMerge(copy, base, &error);
+        if (!plan || !plan->CanMerge()) {
+            DisplayError("Unable to merge " + copy.copyPath + (error.empty() ? std::string() : ": " + error), this);
+            continue;
+        }
+        ShowFileMergeDialog::Labels labels;
+        labels.intro = "The conflicted copy and the current file both changed these. Choose which version to keep for each one.\n";
+        labels.intro += base.source == CC::BaseSource::None
+                            ? "No earlier version of the file was found to compare them with, so every difference is listed."
+                            : "Everything else either of them changed is merged.";
+        labels.mine = "Copy";
+        labels.theirs = "Current";
+        labels.mineColumn = "The conflicted copy";
+        labels.theirsColumn = "The current file";
+        for (int attempt = 0;; ++attempt) {
+            if (!plan->AllResolved()) {
+                ShowFileMergeDialog dlg(this, *plan, labels);
+                if (dlg.ShowModal() != wxID_OK || !plan->AllResolved()) {
+                    spdlog::info("Merging {} cancelled; nothing was changed.", copy.copyPath);
+                    break;
+                }
+            }
+            auto done = CC::Finish(*plan, copy, backupRoot, ShowFileGuard::Instance());
+            if (done.writeResult == ShowSaveMerge::WriteResult::ChangedAgain && attempt < 3) {
+                auto again = CC::PrepareMerge(copy, base, &error);
+                if (!again || !again->CanMerge()) {
+                    DisplayError("Unable to merge " + copy.copyPath + (error.empty() ? std::string() : ": " + error), this);
+                    break;
+                }
+                again->AdoptResolutions(*plan);
+                plan = std::move(again);
+                continue;
+            }
+            if (!done.written) {
+                DisplayError("Unable to merge " + copy.copyPath + ": " + done.error, this);
+            } else if (!done.error.empty()) {
+                DisplayWarning(done.error, this);
+            } else {
+                wxMessageBox(wxString::Format("%s was merged into %s.\n\nThe copy was moved to:\n%s\n\nThe file as it was before the merge was kept as:\n%s",
+                                              copyName, realName, wxString::FromUTF8(done.movedCopy), wxString::FromUTF8(done.keptCurrent)),
+                             "Conflicted Copy Merged", wxOK | wxICON_INFORMATION, this);
+            }
+            break;
+        }
+    }
+}
+
 bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 {
     if (readOnlyMode) {
@@ -474,7 +567,11 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     EnableNetworkChanges();
     DisplayXlightsFilename(wxEmptyString);
 
+    ShowFileGuard::RemoveStaleTempFiles(ToStdString(CurrentDir));
+    OfferConflictedCopies(ToStdString(CurrentDir));
+
     // load network
+    ReportLoadStatus(_("Loading controllers..."));
     networkFile.AssignDir(CurrentDir);
     networkFile.SetFullName(_(XLIGHTS_NETWORK_FILE));
     if (FileExists(networkFile)) {
@@ -596,6 +693,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     // work that genuinely needs to run after a load is already explicitly
     // re-queued via AddImmediateWork just below, so nothing legitimate is lost.
     _outputModelManager.DisableASAPWork(true);
+    ReportLoadStatus(_("Loading layout..."));
     LoadEffectsFile();
     _outputModelManager.DisableASAPWork(false);
 
@@ -609,6 +707,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 
     if (mBackupOnLaunch && !_renderMode && !CurrentDir.StartsWith(wxFileName::GetTempDir())) {
         spdlog::debug("Backing up show directory before we do anything this session in this folder : {}.", ToStdString(CurrentDir));
+        ReportLoadStatus(_("Backing up show folder..."));
         DoBackup(false, true);
         spdlog::debug("Backup completed.");
     }
@@ -631,6 +730,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     AllModels.RecalcStartChannels();
     _outputModelManager.RemoveWork("ASAP", OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS);
     _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODELLIST, "SetDir-post-rework");
+    UpdateLayoutLockState();
 
     return true;
 }
@@ -652,7 +752,7 @@ bool xLightsFrame::PromptForDirectorySelection(const std::string &msg, std::stri
 }
 
 
-bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &defaultDir) {
+bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &defaultDir, const std::function<PickedFolderAction(const wxString&)>& preCheck) {
 
     wxDirDialog DirDialog1(this, _("Select Show Directory"), defaultDir, wxDD_DEFAULT_STYLE, wxDefaultPosition, wxDefaultSize, _T("wxDirDialog"));
 
@@ -661,6 +761,16 @@ bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &def
         AbortRender(); // make sure nothing is still rendering
         wxString newdir = DirDialog1.GetPath();
         ObtainAccessToURL(newdir, true);
+        if (preCheck) {
+            PickedFolderAction action = preCheck(newdir);
+            if (action == PickedFolderAction::Abort) {
+                return false;
+            }
+            if (action == PickedFolderAction::PickAgain) {
+                DirDialog1.SetPath(newdir);
+                continue;
+            }
+        }
         if (newdir == CurrentDir) return true;
 
         if (ShowFolderIsInBackup(ToStdString(newdir))) {
@@ -867,14 +977,35 @@ bool xLightsFrame::SaveNetworksFile() {
         }
     }
 
-    if (_outputManager.Save()) {
-        UnsavedNetworkChanges = false;
-        UpdateLayoutSave();
+    const std::string networksPath = _outputManager.GetNetworksFilePath();
+    // Saving the layout always rewrites the controllers too. With no
+    // controller edits here, rewriting a file someone else changed would only
+    // undo theirs.
+    if (!UnsavedNetworkChanges && !_outputManager.IsDirty() && ShowFileGuard::Instance().HasChangedOnDisk(networksPath)) {
+        spdlog::info("Not rewriting {}: it was changed by someone else and there are no controller changes here to save.", networksPath);
         return true;
-    } else {
-        DisplayError(_("Unable to save network definition file"), this);
+    }
+    if (!WriteNetworksFile(this)) {
         return false;
     }
+    UnsavedNetworkChanges = false;
+    UpdateLayoutSave();
+    return true;
+}
+
+bool xLightsFrame::WriteNetworksFile(wxWindow* parent)
+{
+    const std::string networksPath = _outputManager.GetNetworksFilePath();
+    auto result = SaveShowFiles({ { ShowSaveMerge::FileKind::Networks, networksPath, _outputManager.SaveToString(), true } },
+                                nullptr, parent);
+    if (result != ShowSaveResult::Saved) {
+        if (result == ShowSaveResult::Failed) {
+            DisplayError(_("Unable to save network definition file"), parent ? parent : this);
+        }
+        return false;
+    }
+    _outputManager.MarkSaved();
+    return true;
 }
 
 static const char* DescribeWorkSource(const std::string& from)
@@ -1331,8 +1462,9 @@ void xLightsFrame::DoLayoutWork() {
 #pragma endregion
 
 void xLightsFrame::SetE131Sync(bool b) {
-
-    NetworkChange();
+    if (b == me131Sync) {
+        return;
+    }
     me131Sync = b;
     _outputManager.SetSyncEnabled(me131Sync);
     if (me131Sync) {
@@ -1353,6 +1485,9 @@ void xLightsFrame::EnableNetworkChanges() {
 // "Add Controller" button menu (LayoutPanel::OnAddControllerButtonClicked) and
 // from ControllerListPanel's own "Discover" action.
 void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
+    if (RefuseIfLayoutLocked()) {
+        return;
+    }
 
 
     spdlog::debug("[Discovery] Running controller discovery.");
@@ -1446,6 +1581,14 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
         }
 
         ControllerEthernet *it = discovered->controller;
+        bool configuredChanged = false;
+        if (discovery.MatchConfiguredController(discovered, &configuredChanged) != nullptr) {
+            found = true;
+            continue;
+        }
+        if (configuredChanged) {
+            found = true;
+        }
         auto c = _outputManager.GetControllers(it->GetIP());
         if (c.size() == 0) {
             bool updated = false;
@@ -1580,6 +1723,9 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
 }
 
 void xLightsFrame::OnButtonAddControllerSerialClick(wxCommandEvent& event) {
+    if (RefuseIfLayoutLocked()) {
+        return;
+    }
 
     auto c = new ControllerSerial(&_outputManager);
     _outputManager.AddController(c, -1);
@@ -1590,6 +1736,9 @@ void xLightsFrame::OnButtonAddControllerSerialClick(wxCommandEvent& event) {
 }
 
 void xLightsFrame::OnButtonAddControllerEthernetClick(wxCommandEvent& event) {
+    if (RefuseIfLayoutLocked()) {
+        return;
+    }
 
     auto c = new ControllerEthernet(&_outputManager);
     _outputManager.AddController(c, -1);
@@ -1600,6 +1749,9 @@ void xLightsFrame::OnButtonAddControllerEthernetClick(wxCommandEvent& event) {
 }
 
 void xLightsFrame::OnButtonAddControllerNullClick(wxCommandEvent& event) {
+    if (RefuseIfLayoutLocked()) {
+        return;
+    }
 
     auto c = new ControllerNull(&_outputManager);
     _outputManager.AddController(c, -1);
@@ -1628,11 +1780,34 @@ void xLightsFrame::PingActiveControllers() {
     }
 }
 
+// Pings one controller in the background, e.g. the one whose status LED is
+// on screen. Skipped while a ping round is in flight; that round refreshes
+// the LED when it completes.
+void xLightsFrame::PingControllerAsync(Controller* controller) {
+    if (controller == nullptr || !controller->IsActive() || ControllerPingThread::hasOutstandingPings()) {
+        return;
+    }
+    ControllerPingThread* thread = new ControllerPingThread(this, controller);
+    thread->Run();
+}
+
+// With no ping interval set, the selected controller's LED is still kept
+// current. The user's interval only controls the tree's status column.
+static constexpr int SELECTED_CONTROLLER_PING_SECS = 10;
+
+void xLightsFrame::RestartPingTimer() {
+    _pingTimer->Start((_controllerPingInterval > 0 ? _controllerPingInterval : SELECTED_CONTROLLER_PING_SECS) * 1000);
+}
+
 void xLightsFrame::OnPingTimer(wxTimerEvent& event) {
     if (!IsControllerListVisible()) {
         return;
     }
-    PingActiveControllers();
+    if (_controllerPingInterval > 0) {
+        PingActiveControllers();
+    } else {
+        PingControllerAsync(layoutPanel->GetControllerListPanel()->GetFirstSelectedController());
+    }
 }
 
 // Called on a ping worker thread. Results arriving together collapse into a
@@ -1663,12 +1838,7 @@ void xLightsFrame::RefreshControllerStatusNow() {
     // show the last known state now; fresh results arrive via OnControllerPingComplete
     RefreshControllerStatusColumn();
     PingActiveControllers();
-
-    if (_controllerPingInterval > 0) {
-        _pingTimer->Start(_controllerPingInterval * 1000);
-    } else {
-        _pingTimer->Stop();
-    }
+    RestartPingTimer();
 }
 
 ControllerCaps* xLightsFrame::GetControllerCaps(const std::string& name) {
@@ -1742,11 +1912,24 @@ void xLightsFrame::UploadControllerOutput(Controller* controller) {
 bool xLightsFrame::UploadInputToController(Controller* controller, wxString &message) {
     message.clear();
     bool res = false;
+    if (std::string why = CollabHostOnlyReason("upload to controllers"); !why.empty()) {
+        message = wxString::FromUTF8(why);
+        SetStatusText(message);
+        return res;
+    }
 
     SetStatusText(message);
 
     
     if (controller == nullptr) return res;
+
+    // Several vendor uploaders read GetFirstOutput() unchecked; a "Player Only"
+    // controller has no outputs at all.
+    if (controller->GetFirstOutput() == nullptr) {
+        message = "Controller " + controller->GetName() + " has no outputs to upload. Set its protocol first.";
+        SetStatusText(message);
+        return res;
+    }
 
     auto caps = GetControllerCaps(controller->GetName());
     if (caps != nullptr) {
@@ -1827,11 +2010,24 @@ xLightsFrame::ControllerUploadScope::~ControllerUploadScope() {
 bool xLightsFrame::UploadOutputToController(Controller* controller, wxString& message) {
     message.clear();
     bool res = false;
+    if (std::string why = CollabHostOnlyReason("upload to controllers"); !why.empty()) {
+        message = wxString::FromUTF8(why);
+        SetStatusText(message);
+        return res;
+    }
 
     SetStatusText(message);
 
     
     if (controller == nullptr) return res;
+
+    // Several vendor uploaders read GetFirstOutput() unchecked; a "Player Only"
+    // controller has no outputs at all.
+    if (controller->GetFirstOutput() == nullptr) {
+        message = "Controller " + controller->GetName() + " has no outputs to upload. Set its protocol first.";
+        SetStatusText(message);
+        return res;
+    }
 
     auto caps = GetControllerCaps(controller->GetName());
     if (caps != nullptr) {

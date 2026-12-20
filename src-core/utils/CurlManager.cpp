@@ -32,7 +32,7 @@ static std::string resolveContentType(const std::string& type)
 }
 
 
-std::string CurlManager::HTTPSPost(const std::string& url, const std::string& body, const std::string& user, const std::string& password, const std::string& contentType, int timeout, const std::vector<std::pair<std::string, std::string>>& customHeaders, int* responseCode)
+std::string CurlManager::HTTPSPost(const std::string& url, const std::string& body, const std::string& user, const std::string& password, const std::string& contentType, int timeout, const std::vector<std::pair<std::string, std::string>>& customHeaders, int* responseCode, std::string* error)
 {
     SyncRequestOptions options;
     options.method = "POST";
@@ -43,6 +43,7 @@ std::string CurlManager::HTTPSPost(const std::string& url, const std::string& bo
     options.timeoutSeconds = timeout;
     options.disableSSLVerification = true;
     options.responseCode = responseCode;
+    options.error = error;
     for (const auto& it : customHeaders) {
         options.headers.push_back(it.first + ": " + it.second);
     }
@@ -124,7 +125,7 @@ std::string CurlManager::HTTPSDelete(const std::string& url, const std::string& 
     return INSTANCE.doRequest(url, options);
 }
 
-std::string CurlManager::HTTPSGet(const std::string& s, const std::string& user, const std::string& password, int timeout, const std::vector<std::pair<std::string, std::string>>& customHeaders, int* responseCode, bool quiet)
+std::string CurlManager::HTTPSGet(const std::string& s, const std::string& user, const std::string& password, int timeout, const std::vector<std::pair<std::string, std::string>>& customHeaders, int* responseCode, bool quiet, std::string* error)
 {
     SyncRequestOptions options;
     options.method = "GET";
@@ -134,6 +135,7 @@ std::string CurlManager::HTTPSGet(const std::string& s, const std::string& user,
     options.disableSSLVerification = true;
     options.responseCode = responseCode;
     options.quiet = quiet;
+    options.error = error;
     for (const auto& it : customHeaders) {
         options.headers.push_back(it.first + ": " + it.second);
     }
@@ -162,7 +164,7 @@ CurlManager::~CurlManager() {
     }
 }
 
-void CurlManager::addCURL(const std::string& furl, CURL* curl, std::function<void(CURL*)>&& callback, bool autoCleanCurl) {
+void CurlManager::addCURL(const std::string& furl, CURL* curl, std::function<void(CURL*)>&& callback, bool autoCleanCurl, int delayMs) {
     std::unique_lock<std::recursive_mutex> l(lock);
     if (curlMulti == nullptr) {
         curlMulti = curl_multi_init();
@@ -175,7 +177,12 @@ void CurlManager::addCURL(const std::string& furl, CURL* curl, std::function<voi
     i->callback = callback;
     i->curl = curl;
     i->cleanCurl = autoCleanCurl;
-    curl_multi_add_handle(curlMulti, curl);
+    if (delayMs > 0) {
+        i->deferred = true;
+        i->startAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(delayMs);
+    } else {
+        curl_multi_add_handle(curlMulti, curl);
+    }
     numCurls++;
     for (size_t x = 0; x < curls.size(); x++) {
         if (curls[x] == nullptr) {
@@ -266,11 +273,16 @@ CURL* CurlManager::createCurl(const std::string& fullUrl, CurlPrivateData** cpd,
 
 void CurlManager::add(const std::string& furl, const std::string& method, const std::string& data,
                       const std::list<std::string>& extraHeaders,
-                      std::function<void(int rc, const std::string& resp)>&& callback) {
+                      std::function<void(int rc, const std::string& resp)>&& callback,
+                      bool ownConnection) {
     auto logger_curl = spdlog::get("curl");
     logger_curl->info("Adding CURL - URL: {}    Method: {}", furl.c_str(), method.c_str());
     
     CURL* curl = createCurl(furl);
+    if (ownConnection) {
+        curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+        curl_easy_setopt(curl, CURLOPT_FORBID_REUSE, 1L);
+    }
 
     if (method == "POST") {
         curl_easy_setopt(curl, CURLOPT_POST, 1);
@@ -317,8 +329,8 @@ void CurlManager::add(const std::string& furl, const std::string& method, const 
         callback(rc, resp);
     });
 }
-void CurlManager::addGet(const std::string& url, std::function<void(int rc, const std::string& resp)>&& callback) {
-    add(url, "GET", "", {}, [callback](int rc, const std::string& resp) { callback(rc, resp); });
+void CurlManager::addGet(const std::string& url, std::function<void(int rc, const std::string& resp)>&& callback, bool ownConnection) {
+    add(url, "GET", "", {}, [callback](int rc, const std::string& resp) { callback(rc, resp); }, ownConnection);
 }
 
 void CurlManager::addPost(const std::string& url, const std::string& data, const std::string& contentType, std::function<void(int rc, const std::string& resp)>&& callback) {
@@ -337,8 +349,17 @@ std::string CurlManager::doRequest(const std::string& furl, const SyncRequestOpt
         logger_curl->info("Adding Synchronous CURL - URL: {}    Method: {}", furl.c_str(), options.method.c_str());
     }
 
+    if (options.error != nullptr) {
+        options.error->clear();
+    }
+    if (options.connected != nullptr) {
+        *options.connected = false;
+    }
     CURL* curl = createCurl(furl);
     if (curl == nullptr) {
+        if (options.error != nullptr) {
+            *options.error = "Unable to create the request";
+        }
         return "";
     }
 
@@ -396,6 +417,11 @@ std::string CurlManager::doRequest(const std::string& furl, const SyncRequestOpt
     if (options.responseCode != nullptr) {
         *options.responseCode = static_cast<int>(rc);
     }
+    if (options.connected != nullptr) {
+        // The connect time stays 0 until a connection is established.
+        curl_off_t connectTime = 0;
+        *options.connected = rc != 0 || (curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME_T, &connectTime) == CURLE_OK && connectTime > 0);
+    }
 
     std::string resp;
     if (res == CURLE_OK && data != nullptr) {
@@ -403,6 +429,13 @@ std::string CurlManager::doRequest(const std::string& furl, const SyncRequestOpt
     } else {
         const char* err = curl_easy_strerror(res);
         logger_curl->error("Curl request failed: {} {}    URL: {}", static_cast<int>(res), (err ? err : ""), furl.c_str());
+        if (options.error != nullptr) {
+            if (data != nullptr && data->errorResp[0] != '\0') {
+                *options.error = data->errorResp;
+            } else {
+                *options.error = err ? err : "Request failed";
+            }
+        }
     }
 
     if (headerlist != nullptr) {
@@ -984,13 +1017,29 @@ std::string CurlManager::doPut(const std::string& furl, const std::string& conte
 bool CurlManager::doProcessCurls(int maxWaitMs) {
     int stillRunning = 0;
     std::unique_lock<std::recursive_mutex> l(lock);
+    int deferred = 0;
+    auto now = std::chrono::steady_clock::now();
+    for (auto* ci : curls) {
+        if (ci && ci->deferred) {
+            if (ci->startAt <= now) {
+                ci->deferred = false;
+                curl_multi_add_handle(curlMulti, ci->curl);
+            } else {
+                ++deferred;
+                auto left = std::chrono::duration_cast<std::chrono::milliseconds>(ci->startAt - now).count() + 1;
+                if (left < maxWaitMs) {
+                    maxWaitMs = (int)left;
+                }
+            }
+        }
+    }
     if (maxWaitMs > 0) {
         // Also bounded by curl's own next timeout, which is 0 for a handle that
         // has just been added, so a new transfer starts without waiting.
         curl_multi_poll(curlMulti, nullptr, 0, maxWaitMs, nullptr);
     }
     curl_multi_perform(curlMulti, &stillRunning);
-    if (doCurlCallbacks && stillRunning != numCurls) {
+    if (doCurlCallbacks && stillRunning != numCurls - deferred) {
         CURLMsg* m = nullptr;
         do {
             int msgq = 0;

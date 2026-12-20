@@ -475,6 +475,7 @@ struct ImportChannel
     std::vector<std::string> subModelNames;
     std::vector<std::string> aliases;
     std::vector<std::pair<int,int>> effectIntervals; // merged [startMS, endMS] active ranges
+    std::map<std::string, int> effectTypeCounts; // effect type name -> count, for the "# Effects" tooltip
 
     //ImportChannel(std::string name_, std::string type_):
     //    name(std::move(name_)), type(std::move(type_))
@@ -578,7 +579,8 @@ private:
         [[nodiscard]] ImportChannel* GetImportChannel(std::string const& name) const;
         void SortChannels();
         void AddChannel(std::string const& name, int effectCount = 0, bool isNode = false,
-                        std::vector<std::pair<int,int>> intervals = {});
+                        std::vector<std::pair<int,int>> intervals = {},
+                        std::map<std::string, int> effectTypeCounts = {});
         void SetSequenceDuration(int durationMS) { _sequenceDurationMS = durationMS; }
         void LoadMappingFile(wxString const& filepath, bool hideWarnings = false);
         void AutoMap();
@@ -886,6 +888,11 @@ protected:
         std::vector<wxCheckBox*> _timingCheckboxes;
         int _timelineCol {-1};
         std::map<ImportChannel*, int> _channelImageMap;
+        // Last tooltip text shown over the "# Effects" column, so hovering the
+        // same cell repeatedly doesn't keep resetting the tooltip's fade timer.
+        wxString _availEffectsTip;
+        void OnAvailableMotion(wxMouseEvent& event);
+        void OnAvailableLeave(wxMouseEvent& event);
 
         std::vector<std::unique_ptr<ImportChannel>> importChannels;
         std::map<std::string, pugi::xml_node> _vendorModelNodes;

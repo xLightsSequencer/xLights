@@ -24,6 +24,8 @@
  #include <wx/treelist.h>
  #include <wx/progdlg.h>
 
+ #include <string>
+
 class wxMouseEvent;
 class wxCommandEvent;
 class OutputManager;
@@ -41,6 +43,7 @@ class BatchRenderDialog: public wxDialog
 		wxButton* Button_Cancel;
 		wxButton* Button_Ok;
 		wxCheckBox* CheckBox_ForceHighDefinition;
+		wxCheckBox* CheckBox_ValidateAssets;
 		wxChoice* FilterChoice;
 		wxChoice* FolderChoice;
 		wxPanel* CheckListBoxHolder;
@@ -53,12 +56,11 @@ class BatchRenderDialog: public wxDialog
         [[nodiscard]] bool Prepare(const wxString& dir);
         void SequenceListPopup(wxTreeListEvent& event);
         void OnPopupCommand(wxCommandEvent &event);
-    
+
         [[nodiscard]] wxArrayString GetFileList() const;
         void GetSeqList(const wxString& folder, SeqScanProgress* prgs = nullptr);
         void GetFolderList(const wxString& folder) const;
         [[nodiscard]] bool isFileInFolder(const wxString& file) const;
-
 
 protected:
         wxArrayString allFiles;
@@ -72,6 +74,7 @@ protected:
 		static const wxWindowID ID_STATICTEXT1;
 		static const wxWindowID ID_TEXTCTRL1;
 		static const wxWindowID ID_CHECKBOX1;
+		static const wxWindowID ID_CHECKBOX_VALIDATE_ASSETS;
 		static const wxWindowID ID_PANEL_HOLDER;
 		static const wxWindowID ID_BUTTON1;
 		static const wxWindowID ID_BUTTON2;
@@ -82,6 +85,9 @@ protected:
         static const long ID_MNU_SELECTHIGH;
         static const long ID_MNU_DESELECTHIGH;
         static const long ID_MNU_SELECTFPP;
+        static const long ID_MNU_SELECTFOLDER;
+
+        wxString m_contextMenuFolder;
 
 	public:
 

@@ -375,6 +375,12 @@ else()
         endforeach()
         set_source_files_properties(${ISPC_OBJECTS}
             PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+        # The unit tests (tests/unit, another directory) link these objects too;
+        # a custom command's outputs only get a build rule through a target in
+        # the directory that defines them.
+        if(XL_BUILD_TESTS)
+            add_custom_target(xl_ispc_objects DEPENDS ${ISPC_OBJECTS})
+        endif()
     else()
         message(WARNING "ispc not found — SIMD kernels disabled (install ISPC and add to PATH)")
     endif()
@@ -396,6 +402,7 @@ file(GLOB_RECURSE SRC_UI
     src-ui-wx/effectpanels/*.cpp
     src-ui-wx/effects/*.cpp
     src-ui-wx/graphics/opengl/xlGLCanvas.cpp
+    src-ui-wx/graphics/opengl/xlGLOffscreenSurface.cpp
     src-ui-wx/graphics/opengl/xlOGL3GraphicsContext.cpp
     src-ui-wx/graphics/wxTextDrawingContext.cpp
     src-ui-wx/import_export/*.cpp
@@ -491,6 +498,9 @@ add_executable(xLights WIN32 MACOSX_BUNDLE
 # Add ISPC-generated object files to the link step.
 if(ISPC_OBJECTS)
     target_sources(xLights PRIVATE ${ISPC_OBJECTS})
+    if(TARGET xl_ispc_objects)
+        add_dependencies(xLights xl_ispc_objects)
+    endif()
 endif()
 
 # ─── IDE source grouping (Visual Studio Solution Explorer) ──────────────────
@@ -511,6 +521,7 @@ target_include_directories(xLights PRIVATE
     ${XL_DEPS}/spdlog/include
     ${XL_DEPS}/pugixml/src
     ${XL_DEPS}/midifile/include
+    ${XL_MBEDTLS_INC}
     # Windows takes Box2D from the bundle include added below; Linux builds
     # liquidfun itself and still needs the submodule headers.
     $<$<NOT:$<BOOL:${WIN32}>>:${XL_DEPS}/liquidfun/liquidfun/Box2D>
@@ -704,6 +715,17 @@ else()
     endif()
 endif()
 
+# Python scripting. PythonRunner/ScriptsDialog switch on when Python.h is on
+# the include path, so this only has to supply the headers and the library.
+# Windows builds against the Python that fetch_dependencies.ps1 stages (set up
+# with the post-build copies below); other platforms use the system's.
+option(XLIGHTS_PYTHON "Embed Python for Tools > Run Script (*.py)" ON)
+if(XLIGHTS_PYTHON AND NOT WIN32)
+    find_package(Python3 REQUIRED COMPONENTS Development.Embed)
+    target_link_libraries(xLights PRIVATE Python3::Python)
+    message(STATUS "Python scripting: enabled (Python ${Python3_VERSION})")
+endif()
+
 # OpenGL backend — native desktop GL.
 target_link_libraries(xLights PRIVATE OpenGL::GL)
 if(WIN32)
@@ -797,11 +819,16 @@ if(XLIGHTS_USE_VCPKG)
     target_link_libraries(xLights PRIVATE hidapi::hidapi)
 endif()
 
+if(XL_MBEDTLS_LIBS)
+    target_compile_definitions(xLights PRIVATE ${XL_MBEDTLS_DEFS})
+    target_link_libraries(xLights PRIVATE ${XL_MBEDTLS_LIBS})
+endif()
+
 # Platform link extras
 if(WIN32)
     target_link_libraries(xLights PRIVATE ws2_32 winmm comctl32 rpcrt4
                                           mfuuid propsys wmcodecdspuuid
-                                          iphlpapi)
+                                          iphlpapi bcrypt)
     if(NOT XLIGHTS_USE_VCPKG)
         # bundle import libraries named by #pragma comment(lib, ...)
         target_link_directories(xLights PRIVATE ${XL_WIN_LIB_HINTS})
@@ -912,6 +939,25 @@ if(XLIGHTS_USE_OPENVINO OR XLIGHTS_USE_OPENVINO_GENAI)
     endif()
 endif()
 
+
+if(WIN32 AND XLIGHTS_PYTHON)
+    set(XL_PYTHON_DIR ${XL_BUNDLE}/python)
+    if(NOT EXISTS ${XL_PYTHON_DIR}/include/Python.h OR NOT EXISTS ${CMAKE_SOURCE_DIR}/bin64/python)
+        message(FATAL_ERROR "Python scripting: ${XL_PYTHON_DIR} or bin64/python is missing. "
+                            "Run ci_scripts/fetch_dependencies.ps1, or configure with -DXLIGHTS_PYTHON=OFF.")
+    endif()
+    file(READ ${CMAKE_SOURCE_DIR}/ci_scripts/python_version.txt XL_PYTHON_VERSION)
+    string(STRIP "${XL_PYTHON_VERSION}" XL_PYTHON_VERSION)
+    # pyconfig.h names the import library with #pragma comment(lib), so only
+    # the directory is needed.
+    target_include_directories(xLights PRIVATE ${XL_PYTHON_DIR}/include)
+    target_link_directories(xLights PRIVATE ${XL_PYTHON_DIR}/libs)
+    add_custom_command(TARGET xLights POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/bin64/python"
+            "$<TARGET_FILE_DIR:xLights>/python")
+    message(STATUS "Python scripting: enabled (bundled Python ${XL_PYTHON_VERSION})")
+endif()
 
 # ─── Windows post-build: copy DLLs and resources to output dir ──────────────
 # Mirrors the PostBuildEvent in xLights/xLights.vcxproj.

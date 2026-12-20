@@ -1,9 +1,15 @@
 #include "FPPUploadProgressDialog.h"
 
+#include <wx/clipbrd.h>
 #include <wx/gauge.h>
+#include <wx/menu.h>
+#include <wx/panel.h>
 #include <wx/settings.h>
+#include <wx/splitter.h>
+#include <wx/textctrl.h>
 #include <wx/treectrl.h>
 
+#include "settings/XLightsConfigAdapter.h"
 #include "shared/utils/wxUtilities.h"
 
 #include <algorithm>
@@ -63,6 +69,10 @@ FPPUploadProgressDialog::FPPUploadProgressDialog(wxWindow* parent,wxWindowID id)
 FPPUploadProgressDialog::~FPPUploadProgressDialog()
 {
     _elapsedTimer.Stop();
+    // Only remember a divider the user dragged; the default depends on the controller count.
+    if (_splitter != nullptr && _sashMoved && _splitter->IsSplit()) {
+        GetXLightsConfig()->Write("FPPUploadProgressSashPosition", (long)ToDIP(_splitter->GetSashPosition()));
+    }
     //(*Destroy(FPPUploadProgressDialog)
     //*)
 }
@@ -124,23 +134,60 @@ void FPPUploadProgressDialog::setSequences(const std::vector<std::string>& names
 
     _sequenceHeader = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_MIDDLE);
     _sequenceHeader->SetFont(_sequenceHeader->GetFont().Bold().Larger());
-    _completedLabel = new wxStaticText(this, wxID_ANY, wxEmptyString);
-    _completedTree = new wxTreeCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(520, 160)),
+    // Gauges above, completed list below, with a draggable divider; extra height goes to the list.
+    auto* splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_3DSASH | wxSP_LIVE_UPDATE);
+    _splitter = splitter;
+    splitter->SetMinimumPaneSize(FromDIP(40));
+    splitter->SetSashGravity(0.0);
+    splitter->Bind(wxEVT_SPLITTER_SASH_POS_CHANGED, [this](wxSplitterEvent& event) {
+        _sashMoved = true;
+        event.Skip();
+    });
+    sizer->Replace(scrolledWindow, splitter);
+    scrolledWindow->Reparent(splitter);
+
+    auto* completedPanel = new wxPanel(splitter, wxID_ANY);
+    _completedLabel = new wxStaticText(completedPanel, wxID_ANY, wxEmptyString);
+    _completedTree = new wxTreeCtrl(completedPanel, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                     wxTR_DEFAULT_STYLE | wxTR_HIDE_ROOT | wxTR_SINGLE);
+    _completedTree->SetMinSize(FromDIP(wxSize(520, 80)));
     _completedTree->AddRoot(wxEmptyString);
+    _completedTree->Bind(wxEVT_TREE_ITEM_MENU, &FPPUploadProgressDialog::OnTreeContextMenu, this);
+    _completedTree->Bind(wxEVT_TREE_KEY_DOWN, &FPPUploadProgressDialog::OnTreeKeyDown, this);
+    auto* completedSizer = new wxBoxSizer(wxVERTICAL);
+    completedSizer->Add(_completedLabel, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, 5);
+    completedSizer->Add(_completedTree, 1, wxALL | wxEXPAND, 5);
+    completedPanel->SetSizer(completedSizer);
+    // Show as Text on the left, Close/Cancel pushed to the bottom-right corner.
+    if (auto* buttonSizer = dynamic_cast<wxFlexGridSizer*>(CancelButton->GetContainingSizer())) {
+        auto* showTextButton = new wxButton(this, wxID_ANY, _("Show as Text"));
+        showTextButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ShowAsText(); });
+        buttonSizer->Insert(0, showTextButton, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
+        buttonSizer->Insert(1, 0, 0, 1);
+        buttonSizer->AddGrowableCol(1, 1);
+    }
     _overallLabel = new wxStaticText(this, wxID_ANY, wxEmptyString);
 
-    // Rows: header, action, controller gauges, completed label, completed tree, overall, buttons.
+    // Size the gauge pane from the real row height (up to 6 rows, then it scrolls),
+    // or the divider the user last dragged, but never taller than the gauges need.
+    const int gaugeCount = std::max(1, (int)scrolledWindowSizer->GetItemCount() / 2);
+    const int contentHeight = std::max(scrolledWindowSizer->GetMinSize().GetHeight(), FromDIP(28));
+    int gaugeHeight = (contentHeight / gaugeCount) * std::min(gaugeCount, 6);
+    const long savedSash = GetXLightsConfig()->ReadLong("FPPUploadProgressSashPosition", 0);
+    if (savedSash > 0) {
+        gaugeHeight = std::min(FromDIP((int)savedSash), contentHeight);
+    }
+    gaugeHeight = std::max(gaugeHeight, FromDIP(40));
+    scrolledWindow->SetMinSize(wxSize(scrolledWindow->GetMinSize().GetWidth(), FromDIP(40)));
+    splitter->SetMinSize(wxSize(-1, gaugeHeight + FromDIP(200)));
+    splitter->SplitHorizontally(scrolledWindow, completedPanel, gaugeHeight);
+
+    // Rows: header, action, gauges/completed splitter, overall, buttons.
     sizer->SetRows(0);
     sizer->RemoveGrowableRow(1);
     sizer->Insert(0, _sequenceHeader, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, 5);
-    sizer->Insert(3, _completedLabel, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, 5);
-    sizer->Insert(4, _completedTree, 1, wxALL | wxEXPAND, 5);
-    sizer->Insert(5, _overallLabel, 0, wxLEFT | wxRIGHT | wxEXPAND, 5);
+    sizer->Insert(3, _overallLabel, 0, wxLEFT | wxRIGHT | wxEXPAND, 5);
     sizer->AddGrowableRow(2, 1);
-    sizer->AddGrowableRow(4, 1);
-    const int gaugeRows = std::clamp((int)scrolledWindowSizer->GetItemCount() / 2, 1, 6);
-    scrolledWindow->SetMinSize(wxSize(scrolledWindow->GetMinSize().GetWidth(), gaugeRows * FromDIP(28)));
 
     _totalTime.Start();
     _elapsedTimer.Start(1000);
@@ -183,6 +230,11 @@ void FPPUploadProgressDialog::finishSequence(size_t index, SequenceState state, 
         status = _("Already up to date");
         colour = OkColour();
         ++_upToDateCount;
+        break;
+    case SequenceState::Skipped:
+        status = detail.empty() ? _("Skipped") : wxString::Format(_("Skipped - %s"), wxString::FromUTF8(detail));
+        colour = WarningColour();
+        ++_skippedCount;
         break;
     case SequenceState::Failed:
         status = detail.empty() ? _("Failed") : wxString::Format(_("Failed: %s"), wxString::FromUTF8(detail));
@@ -283,6 +335,9 @@ void FPPUploadProgressDialog::finish(bool wasCancelled, int returnCode, bool sta
         summary = wxString::Format(_("Total time %s"), FormatDuration(_totalTime.Time()));
     } else {
         summary = wxString::Format(_("%d uploaded, %d already up to date, %d failed"), _uploadedCount, _upToDateCount, _failedCount);
+        if (_skippedCount > 0) {
+            summary += wxString::Format(_(", %d skipped"), _skippedCount);
+        }
         if (_cancelledCount + notStarted > 0) {
             summary += wxString::Format(_(", %d not uploaded"), _cancelledCount + notStarted);
         }
@@ -327,4 +382,94 @@ wxGauge *FPPUploadProgressDialog::addGauge(const std::string &name) {
     scrolledWindowSizer->Add(g, 1, wxALL |wxEXPAND,3);
     g->SetRange(1000);
     return g;
+}
+
+void FPPUploadProgressDialog::AppendItemText(const wxTreeItemId& item, int depth, wxString& text) const
+{
+    text += wxString(' ', depth * 4) + _completedTree->GetItemText(item) + "\n";
+    wxTreeItemIdValue cookie;
+    for (wxTreeItemId child = _completedTree->GetFirstChild(item, cookie); child.IsOk(); child = _completedTree->GetNextChild(item, cookie)) {
+        AppendItemText(child, depth + 1, text);
+    }
+}
+
+static void SetClipboardText(const wxString& text)
+{
+    if (!text.IsEmpty() && wxTheClipboard->Open()) {
+        wxTheClipboard->SetData(new wxTextDataObject(text));
+        wxTheClipboard->Close();
+    }
+}
+
+void FPPUploadProgressDialog::CopyItems(const wxTreeItemId& item)
+{
+    if (_completedTree == nullptr || !item.IsOk()) return;
+    wxString text;
+    AppendItemText(item, 0, text);
+    SetClipboardText(text);
+}
+
+wxString FPPUploadProgressDialog::BuildReportText() const
+{
+    wxString text;
+    if (_completedTree == nullptr) return text;
+    if (_sequenceHeader != nullptr && !_sequenceHeader->GetLabel().IsEmpty()) {
+        text += _sequenceHeader->GetLabel() + "\n";
+    }
+    const wxTreeItemId root = _completedTree->GetRootItem();
+    wxTreeItemIdValue cookie;
+    for (wxTreeItemId child = _completedTree->GetFirstChild(root, cookie); child.IsOk(); child = _completedTree->GetNextChild(root, cookie)) {
+        AppendItemText(child, 0, text);
+    }
+    if (_overallLabel != nullptr && !_overallLabel->GetLabel().IsEmpty()) {
+        text += _overallLabel->GetLabel() + "\n";
+    }
+    return text;
+}
+
+void FPPUploadProgressDialog::CopyAll()
+{
+    SetClipboardText(BuildReportText());
+}
+
+void FPPUploadProgressDialog::ShowAsText()
+{
+    wxDialog dlg(this, wxID_ANY, _("Upload Results"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    auto* text = new wxTextCtrl(&dlg, wxID_ANY, BuildReportText(), wxDefaultPosition, dlg.FromDIP(wxSize(640, 400)),
+                                wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(text, 1, wxALL | wxEXPAND, 5);
+    sizer->Add(dlg.CreateStdDialogButtonSizer(wxCLOSE), 0, wxALL | wxEXPAND, 5);
+    dlg.SetSizerAndFit(sizer);
+    dlg.SetEscapeId(wxID_CLOSE);
+    dlg.Bind(wxEVT_BUTTON, [&dlg](wxCommandEvent&) { dlg.EndModal(wxID_CLOSE); }, wxID_CLOSE);
+    dlg.ShowModal();
+}
+
+void FPPUploadProgressDialog::OnTreeContextMenu(wxTreeEvent& event)
+{
+    const wxTreeItemId item = event.GetItem();
+    if (item.IsOk()) {
+        _completedTree->SelectItem(item);
+    }
+    wxMenu menu;
+    static const int copyAllId = wxWindow::NewControlId();
+    menu.Append(wxID_COPY, _("Copy"))->Enable(item.IsOk());
+    menu.Append(copyAllId, _("Copy All"));
+    const int chosen = _completedTree->GetPopupMenuSelectionFromUser(menu);
+    if (chosen == wxID_COPY) {
+        CopyItems(item);
+    } else if (chosen == copyAllId) {
+        CopyAll();
+    }
+}
+
+void FPPUploadProgressDialog::OnTreeKeyDown(wxTreeEvent& event)
+{
+    const wxKeyEvent& key = event.GetKeyEvent();
+    if (key.GetKeyCode() == 'C' && key.GetModifiers() == wxMOD_CONTROL) {
+        CopyItems(_completedTree->GetSelection());
+        return;
+    }
+    event.Skip();
 }

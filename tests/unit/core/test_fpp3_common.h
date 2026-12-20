@@ -57,10 +57,25 @@ inline void InitLoggers() {
 
 // A loopback FPP.  GET (and any method on a path registered with Any) answers from the
 // route table, everything else gets 200 with an empty body; an unknown GET is a 404.
+// With keepAlive its connections stay open between requests, as a real FPP's do.
 class FppServer {
 public:
-    FppServer() :
-        _srv([this](const FakeRequest& r) { return Handle(r); }) {}
+    explicit FppServer(bool keepAlive = false) :
+        _srv([this](const FakeRequest& r) { return Handle(r); }, keepAlive,
+             [this](const FakeRequest& r) { return Early(r); }) {}
+
+    // The next `times` requests of that method to that path get `status` as soon as their
+    // headers are in, with the body left unread.
+    void FailEarly(const std::string& method, const std::string& path, int status, int times = 1) {
+        std::lock_guard<std::mutex> l(_m);
+        _early[method + " " + path] = { status, times };
+    }
+
+    // The next `times` requests of that method to that path get no answer: the
+    // connection is closed as soon as their headers are in (HTTP code 0 to the client).
+    void Drop(const std::string& method, const std::string& path, int times = 1) {
+        FailEarly(method, path, -1, times);
+    }
 
     void Get(const std::string& path, const std::string& body, int status = 200) {
         std::lock_guard<std::mutex> l(_m);
@@ -99,12 +114,22 @@ public:
     std::string All() const {
         std::string out;
         for (auto& r : _srv.Requests()) {
-            out += r.method + " " + r.path + " (" + std::to_string(r.body.size()) + ")\n";
+            out += r.method.substr(0, 40) + " " + r.path + " (" + std::to_string(r.body.size()) + ") conn " + std::to_string(r.connection) +
+                   (r.answeredEarly ? " early" : "") + "\n";
         }
         return out;
     }
 
 private:
+    int Early(const FakeRequest& r) {
+        std::lock_guard<std::mutex> l(_m);
+        auto it = _early.find(r.method + " " + r.path);
+        if (it == _early.end() || it->second.second <= 0) {
+            return 0;
+        }
+        --it->second.second;
+        return it->second.first;
+    }
     FakeResponse Handle(const FakeRequest& r) {
         std::lock_guard<std::mutex> l(_m);
         FakeResponse resp;
@@ -129,6 +154,7 @@ private:
     std::mutex _m;
     std::map<std::string, std::pair<int, std::string>> _get;
     std::map<std::string, std::pair<int, std::string>> _post;
+    std::map<std::string, std::pair<int, int>> _early;
     FakeHttpServer _srv;
 };
 
@@ -310,6 +336,9 @@ inline std::unique_ptr<FPP> MakeFpp(const FppServer& srv, uint32_t major = 9, ui
     f->majorVersion = major;
     f->minorVersion = minor;
     f->sysInfoLoaded = true;
+    // the retry and restart waits are timing, not behaviour; keep the tests quick
+    f->retryDelaysMs = { 1, 1, 1 };
+    f->restartWaitMs = 3000;
     return f;
 }
 

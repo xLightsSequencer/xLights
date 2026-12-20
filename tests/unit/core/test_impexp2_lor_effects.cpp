@@ -312,14 +312,12 @@ LOR_CASE("garland no fill", "garland", "9,500,repeat_at_speed,12,", HAS(c, "Garl
 LOR_CASE("garland spacing ramp", "garland", "3,R10R90,repeat_at_speed,12,bottom_to_top", HAS(c, "E_VALUECURVE_Garlands_Spacing=Active=TRUE");)
 LOR_CASE("garland speed ramp", "garland", "3,34,repeat_at_speed,R0R50,bottom_to_top", HAS(c, "E_VALUECURVE_Garlands_Cycles=Active=TRUE");)
 
-LOR_CASE("marquee", "marquee", "4,1,1,0,12",
+LOR_CASE("marquee", "marquee", "4,1,1,12,TTTT,False",
          CHECK(c.name == "Marquee"); HAS(c, "E_SLIDER_Marquee_Skip_Size=4"); HAS(c, "E_SLIDER_Marquee_Band_Size=1"); HAS(c, "E_SLIDER_Marquee_Thickness=1");
          HAS(c, "E_SLIDER_Marquee_Speed=12");)
 LOR_CASE("marquee four params", "marquee", "4,1,1,12", CHECK(c.name == "Marquee"); HAS(c, "E_SLIDER_Marquee_Skip_Size=4");)
 
-TEST_CASE("LOR marquee four parameter form takes its speed from the fourth field", "[impexp2][lor][effects][!mayfail]") {
-    // SUSPECT: the source comment documents "spacing,filled space,size,speed" but the code reads parms[4] for speed, so the
-    // fourth field is ignored. Needs a real marquee sample to confirm which is right.
+TEST_CASE("LOR marquee four parameter form takes its speed from the fourth field", "[impexp2][lor][effects]") {
     auto c = Convert(Settings(Layer("marquee", "4,1,1,12")));
     REQUIRE(c.ok);
     HAS(c, "E_SLIDER_Marquee_Speed=12");
@@ -492,6 +490,9 @@ LOR_CASE("ripple", "ripple", "circle,21,47,46,50,0,0,37,False,50",
          CHECK(c.name == "Ripple"); HAS(c, "E_CHOICE_Ripple_Object_To_Draw=Circle"); HAS(c, "E_CHOICE_Ripple_Movement=Explode"); HAS(c, "E_SLIDER_Ripple_Thickness=47");
          HAS(c, "E_TEXTCTRL_Ripple_Cycles=");)
 LOR_CASE("ripple implode", "ripple", "square,1,5,1,1,-50,50,0,True,0", HAS(c, "Ripple_Object_To_Draw=Square"); HAS(c, "Ripple_Movement=Implode"); HAS(c, "Ripple_Cycles=1");)
+// LOR's repeat count 1-20 becomes 1-30 real cycles (E_TEXTCTRL_Ripple_Cycles is not the slider's x10 raw value)
+LOR_CASE("ripple repeat count maps to real cycles", "ripple", "circle,20,13,20,0,0,0,60,False,50",
+         HAS(c, "E_TEXTCTRL_Ripple_Cycles=30.0,"); HASNOT(c, "Ripple_Cycles=300");)
 LOR_CASE("ripple short params", "ripple", "circle", HAS(c, "Ripple_Thickness=0"); HAS(c, "Ripple_Movement=Explode");)
 LOR_CASE("ripple two word object", "ripple", "star shape,1,1,1,1,0,0,0,False,0", HAS(c, "Ripple_Object_To_Draw=Star Shape");)
 

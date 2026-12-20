@@ -8,8 +8,19 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include "support/TempDir.h"
 #include "utils/AppCallbacks.h"
+#include "utils/FileUtils.h"
 #include "utils/ShowGuid.h"
 #include "utils/SpecialOptions.h"
 #include "utils/TempFileManager.h"
@@ -76,10 +87,16 @@ TEST_CASE("DescribeCurrentException extracts both paths from filesystem errors",
 
 TEST_CASE("DescribeCurrentException describes non standard types", "[misc][utils][exception]") {
     auto d = Describe([] { throw 42; });
+    struct Custom {};
+#if defined(__GNUC__) || defined(__clang__)
     CHECK(d.find("non-standard type") != std::string::npos);
     CHECK(d.find("int") != std::string::npos);
-    struct Custom {};
     CHECK(Describe([] { throw Custom(); }).find("non-standard type") != std::string::npos);
+#else
+    // MSVC has no __cxa_current_exception_type, so the type can't be named.
+    CHECK(d == "An unknown exception occurred.");
+    CHECK(Describe([] { throw Custom(); }) == "An unknown exception occurred.");
+#endif
 }
 
 TEST_CASE("TraceLog records messages in order for this thread", "[misc][utils][tracelog]") {
@@ -386,3 +403,32 @@ TEST_CASE("SpecialOptions with no file anywhere returns the default", "[misc][ut
     SpecialOptions::StashExeDir(prevExe.empty() ? "unused_exe_dir" : prevExe);
     SpecialOptions::GetOption("");
 }
+
+TEST_CASE("IsCloudPlaceholder is false for local files, folders and missing paths", "[misc][utils][cloud]") {
+    TempDir dir;
+    CHECK_FALSE(FileUtils::IsCloudPlaceholder(dir.Write("local.fseq", "PSEQ")));
+    CHECK_FALSE(FileUtils::IsCloudPlaceholder(dir.path.string()));
+    CHECK_FALSE(FileUtils::IsCloudPlaceholder(dir.File("missing.fseq")));
+    CHECK_FALSE(FileUtils::IsCloudPlaceholder(""));
+}
+
+TEST_CASE("FileExistsNoDownload finds local files and rejects missing ones", "[misc][utils][cloud]") {
+    TempDir dir;
+    CHECK(FileUtils::FileExistsNoDownload(dir.Write("local.mp3", "ID3")));
+    CHECK_FALSE(FileUtils::FileExistsNoDownload(dir.File("missing.mp3")));
+    CHECK_FALSE(FileUtils::FileExistsNoDownload(""));
+}
+
+#ifdef _WIN32
+TEST_CASE("IsCloudPlaceholder detects a file whose data is offline", "[misc][utils][cloud]") {
+    // The recall attributes OneDrive sets cannot be set by an app, but OFFLINE can
+    TempDir dir;
+    const std::string f = dir.Write("offline.fseq", "PSEQ");
+    const std::wstring wf = std::filesystem::path(f).wstring();
+    REQUIRE(::SetFileAttributesW(wf.c_str(), FILE_ATTRIBUTE_OFFLINE));
+    CHECK(FileUtils::IsCloudPlaceholder(f));
+    CHECK(FileUtils::FileExistsNoDownload(f));
+    ::SetFileAttributesW(wf.c_str(), FILE_ATTRIBUTE_NORMAL);
+    CHECK_FALSE(FileUtils::IsCloudPlaceholder(f));
+}
+#endif

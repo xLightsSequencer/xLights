@@ -44,6 +44,8 @@
 #include "import_export/VsaImportDialog.h"
 #include "import_export/xLightsImportChannelMapDialog.h"
 #include "render/SequenceMedia.h"
+#include "render/SequenceElementCommands.h"
+#include "automation/AutomationConsent.h"
 #include "render/SeqMediaMigration.h"
 #include "media/MediaCompatibility.h"
 #include "media/VideoTranscoder.h"
@@ -56,6 +58,7 @@
 #include <wx/progdlg.h>
 #include <wx/filename.h>
 #include "xLightsVersion.h"
+#include "utils/ShowAutosave.h"
 #include "models/DMX/DmxModel.h"
 #include "models/ModelGroup.h"
 #include "sequencer/MainSequencer.h"
@@ -74,6 +77,7 @@
 
 #include "xLightsApp.h"
 #include "xLightsMain.h"
+#include "app-shell/Collaboration.h"
 #include "shared/utils/wxUtilities.h"
 
 #include <log.h>
@@ -122,16 +126,23 @@ void xLightsFrame::AddAllModelsToSequence()
     _sequenceElements.AddMissingModelsToSequence(models_to_add);
 }
 
-void xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, uint32_t frameMS, const std::string& defView)
+bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, uint32_t frameMS, const std::string& defView, std::string* why)
 {
+    auto fail = [why](const std::string& reason, bool userCancelled = false) {
+        spdlog::log(userCancelled ? spdlog::level::info : spdlog::level::warn, "Sequence not created: {}", reason);
+        if (why != nullptr) {
+            *why = reason;
+        }
+        return false;
+    };
     if (readOnlyMode) {
         DisplayError("Sequences cannot be created in read only mode!", this);
-        return;
+        return fail("Sequences cannot be created in read only mode.");
     }
 
     // close any open sequences
     if (!CloseSequence()) {
-        return;
+        return fail("The sequence that is open could not be closed (see the log).");
     }
 
     bool wizardactive;
@@ -143,6 +154,7 @@ void xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
 
     // assign global xml file object
     CurrentSeqXmlFile = new SequenceFile(ToStdString(CurrentDir), frameMS);
+    WatchSequenceAudio(CurrentSeqXmlFile);
 
     if (_modelBlendDefaultOff) {
         CurrentSeqXmlFile->setSupportsModelBlending(false);
@@ -171,7 +183,7 @@ void xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     if (wizardactive && ret_code == wxID_CANCEL) {
         delete CurrentSeqXmlFile;
         CurrentSeqXmlFile = nullptr;
-        return;
+        return fail("Cancelled in the new sequence wizard.", true);
     } else {
         if (CurrentSeqXmlFile->GetMedia() != nullptr) {
             if (CurrentSeqXmlFile->GetMedia()->GetFrameInterval() < 0) {
@@ -202,12 +214,17 @@ void xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
 
     LoadSequencer(*CurrentSeqXmlFile, emptyDoc);
     CurrentSeqXmlFile->SetSequenceLoaded(true);
-    CurrentSeqXmlFile->ApplyPendingTimings(this);
-    if (_sequenceElements.GetNumberOfTimingElements() == 0) {
-        std::string new_timing = "New Timing";
-        CurrentSeqXmlFile->AddNewTimingSection(new_timing, this);
-        _sequenceElements.AddTimingToAllViews(new_timing);
-    } else {
+    {
+        // Part of creating the document, not an edit to undo.
+        NewElementsRecorder recorder(_sequenceElements, "New Sequence", false);
+        CurrentSeqXmlFile->ApplyPendingTimings(this);
+        if (_sequenceElements.GetNumberOfTimingElements() == 0) {
+            std::string new_timing = "New Timing";
+            CurrentSeqXmlFile->AddNewTimingSection(new_timing, this);
+            _sequenceElements.AddTimingToAllViews(new_timing);
+        }
+    }
+    if (_sequenceElements.GetNumberOfTimingElements() > 0) {
         _sequenceElements.GetTimingElement(0)->SetActive(true);
     }
     MenuItem_File_Save->Enable(true);
@@ -270,6 +287,7 @@ void xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
         wxCommandEvent evt;
         ShowDisplayElements(evt);
     }
+    return true;
 }
 
 static wxFileName mapFileName(const wxFileName& orig)
@@ -293,8 +311,19 @@ void xLightsFrame::SetPanelSequencerLabel(const std::string& sequence)
     PanelSequencer->SetLabel("XLIGHTS_SEQUENCER_TAB:" + sequence);
 }
 
-void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialog* plog, const wxString &rp, bool skipFseqData)
+bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialog* plog, const wxString &rp, bool skipFseqData, std::string* why)
 {
+    auto fail = [why](const std::string& reason, bool userCancelled = false) {
+        spdlog::log(userCancelled ? spdlog::level::info : spdlog::level::warn, "Sequence not opened: {}", reason);
+        if (why != nullptr) {
+            *why = reason;
+        }
+        return false;
+    };
+    if (why != nullptr) {
+        why->clear();
+    }
+    _openingSequence = nullptr;
     FileUtils::ClearNonExistentFiles();
     _sequenceElements.GetSequenceMedia().ClearRelocations();
 
@@ -312,13 +341,19 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
     spdlog::debug("Opening File: {}", ToStdString(filename));
     if (!filename.empty()) {
         if (filename.Contains(XLIGHTS_RGBEFFECTS_FILE) || filename.Contains(XLIGHTS_NETWORK_FILE) || filename.Contains(XLIGHTS_KEYBINDING_FILE)) {
-            wxMessageBox("the 'xlights_rgbeffects.xml', 'xlights_networks.xml' or 'xlights_keybindings.xml' files are not valid sequence files", "Error");
-            return;
+            if ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) {
+                wxMessageBox("the 'xlights_rgbeffects.xml', 'xlights_networks.xml' or 'xlights_keybindings.xml' files are not valid sequence files", "Error");
+            }
+            return fail("The 'xlights_rgbeffects.xml', 'xlights_networks.xml' or 'xlights_keybindings.xml' files are not sequence files.");
+        }
+
+        if (!ConfirmOpenSequenceOpenElsewhere(rp.IsEmpty() ? filename : rp)) {
+            return fail("Cancelled: the sequence is open on another install sharing the show folder.", true);
         }
 
         // close any open sequences
         if (!CloseSequence()) {
-            return;
+            return fail("The sequence that is open could not be closed (see the log).");
         }
 
         if (wxFileName(filename).GetExt().Lower() == "xbkp") {
@@ -328,37 +363,9 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         if (rp.IsEmpty()) {
             // check if there is a autosave backup file which is newer than the file we have been asked to open
             if (!_renderMode && !_checkSequenceMode && wxFileName(filename).GetExt().Lower() != "xbkp" && wxFileName(filename).GetExt().Lower() != "fseq") {
-                wxFileName fn(filename);
-                wxFileName xx = fn;
+                wxFileName xx(filename);
                 xx.SetExt("xbkp");
-                wxString asfile = xx.GetLongPath();
-                
-                if (FileExists(asfile)) {
-                    // the autosave file exists
-                    wxDateTime xmltime = fn.GetModificationTime();
-                    wxFileName asfn(asfile);
-                    wxDateTime xbkptime = asfn.GetModificationTime();
-                    
-                    if (xbkptime.IsValid() && xmltime.IsValid() && (xbkptime > xmltime)) {
-                        // autosave file is newer
-                        if (wxMessageBox("Autosaved file found which seems to be newer than your sequence file ... would you like to open that instead and replace your xsq file?", "Newer file found", wxYES_NO) == wxYES) {
-                            // run a backup ... equivalent of a F10
-                            DoBackup(false, false, true);
-                            
-                            // delete the old xml file
-                            wxRemoveFile(filename);
-                            
-                            // rename the autosave file
-                            wxRenameFile(asfile, filename);
-                        } else {
-                            if (FileExists(fn)) {
-                                // set the backup to be older than the XML files to avoid re-promting
-                                xmltime -= wxTimeSpan(0, 0, 3, 0); // subtract 2 seconds as FAT time resulution is 2 seconds
-                                asfn.SetTimes(&xmltime, &xmltime, &xmltime);
-                            }
-                        }
-                    }
-                }
+                OfferAutosaveRecovery(filename.ToStdString(), xx.GetLongPath().ToStdString(), "this sequence", true);
             }
         }
         wxStopWatch sw; // start a stopwatch timer
@@ -468,6 +475,8 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
 
         // assign global xml file object
         CurrentSeqXmlFile = new SequenceFile(ToStdString(xml_file.GetFullPath()));
+        _openingSequence = CurrentSeqXmlFile;
+        WatchSequenceAudio(CurrentSeqXmlFile);
 
         // open the xml file so we can see if it has media
         auto loadDoc = CurrentSeqXmlFile->Open(GetShowDirectory(), false, ToStdString(realPath.GetFullPath()));
@@ -486,9 +495,10 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
                                      CurrentSeqXmlFile->GetVersion()),
                     "Old Sequence Version",
                     wxYES_NO | wxNO_DEFAULT | wxICON_WARNING) == wxNO) {
+                    const std::string oldVersion = CurrentSeqXmlFile->GetVersion();
                     delete CurrentSeqXmlFile;
                     CurrentSeqXmlFile = nullptr;
-                    return;
+                    return fail("Cancelled: the sequence was last saved with xLights " + oldVersion + ", which is no longer directly supported.", true);
                 }
             }
         }
@@ -642,8 +652,8 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
                 } else {
                     if ((CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
                         spdlog::warn("Fseq file had {} frames but sequence has {} frames so dumping the fseq data.",
-                                     CurrentSeqXmlFile->GetSequenceDurationMS() / ms,
-                                     _seqData.NumFrames());
+                                     _seqData.NumFrames(),
+                                     CurrentSeqXmlFile->GetSequenceDurationMS() / ms);
                     }
                 }
             }
@@ -659,6 +669,7 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         if (!CurrentSeqXmlFile->IsOpen()) {
             // SeqLoadXlightsFile/LoadSequencer was never called, so _viewsManager may not be set
             _sequenceElements.SetViewsManager(GetViewsManager());
+            NewElementsRecorder recorder(_sequenceElements, "New Sequence", false);
             std::string new_timing = "New Timing";
             CurrentSeqXmlFile->AddNewTimingSection(new_timing, this);
             _sequenceElements.AddTimingToAllViews(new_timing);
@@ -672,7 +683,7 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::HandleLayoutKey::OpenSequence");
         } else if (!loaded_xml) {
             SetStatusText(wxString::Format("Failed to load: '%s'.", filename));
-            return;
+            return fail(CurrentSeqXmlFile->GetLoadError().empty() ? std::string("The sequence could not be loaded (see the log).") : CurrentSeqXmlFile->GetLoadError());
         }
 
         float elapsedTime = sw.Time() / 1000.0; // msec => sec
@@ -698,6 +709,7 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
 
         AddToMRU(filename);
         UpdateRecentFilesList(false);
+        UpdatePresence();
 
         if (!_renderMode && !_checkSequenceMode && CurrentSeqXmlFile != nullptr) {
             if (!IsSequenceInShowDir(CurrentSeqXmlFile->GetFullPath())) {
@@ -705,7 +717,21 @@ void xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
                              _("Sequence Outside Show Directory"), wxOK | wxICON_INFORMATION, this);
             }
         }
+
+        if (CurrentSeqXmlFile == nullptr) {
+            return fail("The sequence was closed while it was opening.");
+        }
+        // Only the FSEQ data loaded. That is the open that was asked for when it
+        // is an .fseq with no sequence beside it; otherwise it is an empty
+        // stand-in that a save would write over the real sequence.
+        const bool xmlBesideFseq = xml_file.GetExt().Lower() != "fseq" && FileExists(xml_file);
+        if (!loaded_xml && (selected_file.GetExt().Lower() != "fseq" || xmlBesideFseq)) {
+            return fail("The sequence could not be loaded, only its FSEQ data: " +
+                        (CurrentSeqXmlFile->GetLoadError().empty() ? std::string("see the log.") : CurrentSeqXmlFile->GetLoadError()));
+        }
+        return true;
     }
+    return fail("No sequence file was chosen.", true);
 }
 
 seqmedia::VideoConversionResult xLightsFrame::ConvertIncompatibleVideos(const std::vector<MediaCompatibilityIssue>& issues)
@@ -1001,6 +1027,20 @@ void xLightsFrame::RunWhenSequenceNotBusy(std::function<void()> fn)
     fn();
 }
 
+void xLightsFrame::CloseHalfOpenedSequence()
+{
+    // Only the sequence the failed open created, if it didn't load: a refused
+    // close keeps the previous one open, and that one may be FSEQ-only too.
+    if (CurrentSeqXmlFile == nullptr || CurrentSeqXmlFile != _openingSequence || CurrentSeqXmlFile->GetSequenceLoaded()) {
+        return;
+    }
+    _openingSequence = nullptr;
+    spdlog::info("Closing '{}', which did not load.", CurrentSeqXmlFile->GetFullPath());
+    mSavedChangeCount = _sequenceElements.GetChangeCount();
+    mLastAutosaveCount = mSavedChangeCount;
+    AskCloseSequence();
+}
+
 bool xLightsFrame::CloseSequence()
 {
     spdlog::debug("Closing sequence.");
@@ -1029,6 +1069,12 @@ bool xLightsFrame::CloseSequence()
         return false;
     }
 
+    // In a live session closing ends it (host) or leaves it (client): ask now,
+    // end it once nothing below can keep the sequence open.
+    if (_collab && !_collab->AllowCloseSequence()) {
+        return false;
+    }
+
     if (_autoSavePerspecive && CurrentSeqXmlFile != nullptr && m_mgr != nullptr) {
         // save perspective on this machine so we can restore it next time
         auto* config = GetXLightsConfig();
@@ -1044,7 +1090,12 @@ bool xLightsFrame::CloseSequence()
             return false;
         }
         if (dlg->GetSaveChanges()) {
-            SaveSequence();
+            // A refused or cancelled save (the file changed on disk, no name
+            // chosen, a write error) keeps the sequence open rather than
+            // dropping the changes.
+            if (!SaveSequence()) {
+                return false;
+            }
             // must wait for the rendering to complete
             while (!_renderEngine->IsRenderDone()) {
                 wxMilliSleep(10);
@@ -1052,26 +1103,19 @@ bool xLightsFrame::CloseSequence()
             }
         } else {
             if (CurrentSeqXmlFile != nullptr) {
-                // We discarded the sequence so make sure the sequence file is newer than the backup
-                wxFileName fn(CurrentSeqXmlFile->GetFullPath());
-                wxFileName xx = fn;
+                // The changes were discarded, so their autosave is not offered back.
+                wxFileName xx(CurrentSeqXmlFile->GetFullPath());
                 xx.SetExt("xbkp");
-                wxString asfile = xx.GetLongPath();
-
-                if (FileExists(asfile)) {
-                    // the autosave file exists
-                    wxDateTime xmltime = fn.GetModificationTime();
-                    wxFileName asfn(asfile);
-                    wxDateTime xbkptime = asfn.GetModificationTime();
-
-                    if (xmltime.IsValid() && xbkptime.IsValid() && xbkptime > xmltime) {
-                        // set the backup to be older than the XML files to avoid re-promting
-                        xmltime -= wxTimeSpan(0, 0, 0, 2); // subtract 2 seconds as FAT time resulution is 2 seconds
-                        asfn.SetTimes(&xmltime, &xmltime, &xmltime);
-                    }
-                }
+                ShowAutosave::RemoveIfMine(xx.GetLongPath().ToStdString());
             }
         }
+    }
+
+    if (_collab) {
+        _collab->EndForClose();
+    }
+    if (_automationConsent) {
+        _automationConsent->SequenceClosed();
     }
 
     // just in case there is still rendering going on
@@ -1147,6 +1191,10 @@ bool xLightsFrame::CloseSequence()
         _housePreviewPanel->Refresh();
 
     SetTitle(xlights_base_name + xlights_qualifier + " (Ver " + GetDisplayVersionString() + ") " + xlights_build_date);
+    UpdatePresence();
+    if (_collab) {
+        _collab->AfterSequenceClosed();
+    }
     return true;
 }
 
@@ -1154,6 +1202,7 @@ bool xLightsFrame::SeqLoadXlightsFile(const wxString& filename, bool ChooseModel
 {
     delete xLightsFrame::CurrentSeqXmlFile;
     xLightsFrame::CurrentSeqXmlFile = new SequenceFile(filename.ToStdString());
+    WatchSequenceAudio(xLightsFrame::CurrentSeqXmlFile);
     auto loadDoc = CurrentSeqXmlFile->Open(GetShowDirectory(), false, filename.ToStdString());
     if (!loadDoc) return false;
     return SeqLoadXlightsFile(*xLightsFrame::CurrentSeqXmlFile, *loadDoc, ChooseModels);

@@ -30,6 +30,10 @@ public:
 
     virtual void InitModel() override;
 
+    // Only a ruler that belongs to a manager is the show's ruler; a temporary
+    // built to inspect a record must not take the role over or clear it.
+    void MakeShowRuler() { __rulerObject = this; }
+
     void Accept(BaseObjectVisitor& visitor) const override { return visitor.Visit(*this); }
 
     [[nodiscard]] virtual bool Draw(IModelPreview* preview, xlGraphicsContext* ctx, xlGraphicsProgram* solid, xlGraphicsProgram* transparent, bool allowSelected = false) override;

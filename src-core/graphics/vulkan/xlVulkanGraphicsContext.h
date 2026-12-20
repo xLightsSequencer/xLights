@@ -76,6 +76,7 @@ public:
     virtual xlGraphicsContext* drawLineStrip(xlVertexColorAccumulator* vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTriangles(xlVertexColorAccumulator* vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTriangleStrip(xlVertexColorAccumulator* vac, int start = 0, int count = -1) override;
+    virtual xlGraphicsContext* drawAdditiveTriangles(xlVertexColorAccumulator* vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawPoints(xlVertexColorAccumulator* vac, float pointSize, bool smoothPoints, int start = 0, int count = -1) override;
 
     virtual xlGraphicsContext* drawLines(xlVertexIndexedColorAccumulator* vac, int start = 0, int count = -1) override;
@@ -91,6 +92,8 @@ public:
                                            int brightness = 100, int alpha = 255) override;
     virtual xlGraphicsContext* drawTexture(xlVertexTextureAccumulator* vac, xlTexture* texture, const xlColor& c, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTexture(xlVertexTextureAccumulator* vac, xlTexture* texture, int brightness, uint8_t alpha, int start, int count) override;
+    virtual bool supportsProcedural(xlProceduralKind kind) const override;
+    virtual xlGraphicsContext* drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator* vac, const xlProceduralParams& params, int start = 0, int count = -1) override;
 
     // Mesh drawing lands with the milestone-2 depth/mesh pipelines.
     virtual xlGraphicsContext* drawMeshSolids(xlMesh* mesh, int brightness, bool useViewMatrix) override;

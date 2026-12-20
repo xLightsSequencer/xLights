@@ -13,6 +13,7 @@
 #include <wx/propgrid/editors.h>
 #include <wx/msgdlg.h>
 
+#include "app-shell/Collaboration.h"
 #include "DmxServo3dPropertyAdapter.h"
 #include "../helpers/DmxAbilityPropertyHelpers.h"
 #include "../helpers/DmxComponentPropertyHelpers.h"
@@ -35,6 +36,10 @@ public:
     virtual bool DoShowDialog(wxPropertyGrid* propGrid,
                               wxPGProperty* WXUNUSED(property)) override
     {
+        CollabLayoutEditLock collabLock(m_model, "DMX setup", propGrid);
+        if (!collabLock.Granted()) {
+            return false;
+        }
         ServoConfigDialog dlg(propGrid);
 
         dlg.CheckBox_16bits->SetValue(m_model->Is16Bit());
@@ -143,7 +148,7 @@ void DmxServo3dPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
 
     for (int i = 0; i < num_servos; ++i) {
         ControllerCaps* caps = _servo3d.GetControllerCaps();
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_servo3d.GetServo(i), _servo3d.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM());
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_servo3d.GetServo(i), _servo3d.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM(), true);
     }
 
     for (int i = 0; i < _servo3d.GetNumStatic(); ++i) {

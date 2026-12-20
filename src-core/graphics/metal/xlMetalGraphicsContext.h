@@ -47,6 +47,7 @@ public:
     virtual xlGraphicsContext* drawLineStrip(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTriangles(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTriangleStrip(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
+    virtual xlGraphicsContext* drawAdditiveTriangles(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawPoints(xlVertexColorAccumulator *vac, float pointSize, bool smoothPoints, int start = 0, int count = -1) override;
 
     virtual xlGraphicsContext* drawLines(xlVertexIndexedColorAccumulator *vac, int start = 0, int count = -1) override;
@@ -64,6 +65,8 @@ public:
                                            int brightness = 100, int alpha = 255) override;
     virtual xlGraphicsContext* drawTexture(xlVertexTextureAccumulator *vac, xlTexture *texture, const xlColor &c, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTexture(xlVertexTextureAccumulator *vac, xlTexture *texture, int brightness, uint8_t alpha, int start, int count) override;
+    virtual bool supportsProcedural(xlProceduralKind kind) const override;
+    virtual xlGraphicsContext* drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawMeshSolids(xlMesh *mesh, int brightness, bool useViewMatrix) override;
     virtual xlGraphicsContext* drawMeshTransparents(xlMesh *mesh, int brightness) override;
     virtual xlGraphicsContext* drawMeshWireframe(xlMesh *mesh, int brightness) override;
@@ -104,6 +107,7 @@ protected:
     xlTexture *createTexture(const xlImage &image, bool pvt, const std::string &n);
     void setPointSize(float ps, bool smoothPoints);
 
+    // False only when the pipeline could not be built (the draw must be skipped).
     bool setPipelineState(const std::string &name, const char *vShader, const char *fShader);
 
     bool blending = false;

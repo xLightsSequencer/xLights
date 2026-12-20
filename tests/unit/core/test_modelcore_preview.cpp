@@ -218,6 +218,86 @@ TEST_CASE("Model preview circle pixel styles draw triangles", "[modelcore][previ
     CHECK(Draw(m, p2) != nullptr);
 }
 
+namespace {
+// width of the triangles drawn for one node of a solid-circle model
+float CircleWidth(const RecIVA* v, uint32_t node) {
+    float minX = 1e9f, maxX = -1e9f;
+    for (auto& e : v->v) {
+        if (e.idx == node) {
+            minX = std::min(minX, e.x);
+            maxX = std::max(maxX, e.x);
+        }
+    }
+    return maxX - minX;
+}
+} // namespace
+
+TEST_CASE("Model preview circles are sized in world units", "[modelcore][preview]") {
+    // The view transform scales circle geometry with the window, so a resize (or a video
+    // export at another size) needs no rebuild. A house preview first drawn small used to
+    // keep the tiny circles it was built with.
+    ShowFixture f;
+    Model* m = f.Matrix();
+    m->SetPixelStyle(Model::PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE);
+    m->SetPixelSize(4);
+    FakePreview p(1000, 1000, false);
+    p.pixelScale = 0.5;
+    RecIVA* v = Draw(m, p);
+    REQUIRE(v != nullptr);
+    float width = CircleWidth(v, 0);
+    REQUIRE(width > 0.0f);
+    p.pixelScale = 1.0;
+    CHECK(Draw(m, p) == nullptr);
+    p.pixelScale = 0.3;
+    CHECK(Draw(m, p) == nullptr);
+
+    // below one pixel on screen the circles grow in world units to stay one pixel across,
+    // and go back once the preview is big enough again
+    p.pixelScale = 0.1;
+    RecIVA* tiny = Draw(m, p);
+    REQUIRE(tiny != nullptr);
+    CHECK(CircleWidth(tiny, 0) == Approx(width * 10.0f / 4.0f).epsilon(0.01));
+    p.pixelScale = 1.0;
+    RecIVA* back = Draw(m, p);
+    REQUIRE(back != nullptr);
+    CHECK(CircleWidth(back, 0) == Approx(width).epsilon(0.01));
+}
+
+TEST_CASE("Model previews of different sizes keep their own circle caches", "[modelcore][preview]") {
+    ShowFixture f;
+    Model* m = f.Matrix();
+    m->SetPixelStyle(Model::PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE);
+    m->SetPixelSize(4);
+    FakePreview house(1000, 1000, false);
+    FakePreview thumbnail(1000, 1000, false);
+    thumbnail.pixelScale = 0.1; // small enough for the 1-pixel minimum
+
+    RecIVA* h = Draw(m, house);
+    REQUIRE(h != nullptr);
+    RecIVA* t = Draw(m, thumbnail);
+    REQUIRE(t != nullptr);
+    CHECK(CircleWidth(t, 0) == Approx(CircleWidth(h, 0) * 10.0f / 4.0f).epsilon(0.01));
+    // drawing them alternately (as playback does) rebuilds neither
+    for (int i = 0; i < 3; ++i) {
+        CHECK(Draw(m, house) == nullptr);
+        CHECK(Draw(m, thumbnail) == nullptr);
+    }
+}
+
+TEST_CASE("Model keeps a bounded number of preview caches", "[modelcore][preview]") {
+    ShowFixture f;
+    Model* m = f.Matrix();
+    std::vector<std::unique_ptr<FakePreview>> previews;
+    for (int i = 0; i < 6; ++i) {
+        previews.push_back(std::make_unique<FakePreview>(1000, 1000, false));
+        REQUIRE(Draw(m, *previews.back()) != nullptr);
+    }
+    // the most recently drawn previews still have theirs, the oldest were dropped
+    CHECK(Draw(m, *previews[5]) == nullptr);
+    CHECK(Draw(m, *previews[2]) == nullptr);
+    CHECK(Draw(m, *previews[0]) != nullptr);
+}
+
 TEST_CASE("Model 3D preview sorts nodes back to front", "[modelcore][preview]") {
     ShowFixture f;
     Model* m = f.Add(R"(<model name="C" DisplayAs="Cube" StartChannel="1" CubeWidth="2" CubeHeight="2" CubeDepth="3" Style="Horizontal Left/Right" Start="Front Bottom Left" WorldPosX="500" WorldPosY="500"/>)");

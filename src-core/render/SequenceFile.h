@@ -15,6 +15,7 @@
 #include "pugixml.hpp"
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -122,6 +123,11 @@ public:
     const std::string& GetMediaFile() const { return media_file; }
     void SetMediaFile(const std::string& ShowDir, const std::string& filename, bool overwrite_tags);
     void ClearMediaFile();
+    // Called with each AudioManager just before it is deleted while this file
+    // stays open (media, sequence type or alt-track change), so the host can drop
+    // raw pointers to it and stop renders and playback that use it. Not called
+    // from the destructor: the owner tears its views down before deleting the file.
+    void SetAudioReleasingCallback(std::function<void(AudioManager*)> cb) { _onAudioReleasing = std::move(cb); }
 
     // Alternate audio tracks (stems)
     int GetAltTrackCount() const { return (int)alt_tracks.size(); }
@@ -131,6 +137,11 @@ public:
     void SetAltTrackPath(const std::string& ShowDir, int idx, const std::string& path);
     void SetAltTrackShortname(int idx, const std::string& name);
     std::string GetAltTrackDisplayName(int idx) const;
+    // Replaces every alternate track with `tracks` (path, shortname; audio
+    // ignored), in order. A track whose resolved path is already loaded keeps
+    // its AudioManager; the rest are released or loaded. Shortnames are taken
+    // as given (no collision suffixes).
+    void SetAltTracks(const std::string& ShowDir, const std::vector<AlternateAudioTrack>& tracks);
     AudioManager* GetAltTrackMedia(int idx) const
     {
         if (idx < 0 || static_cast<std::size_t>(idx) >= alt_tracks.size()) {
@@ -199,6 +210,8 @@ public:
     static void LoadEffectFiles(SequenceElements& elements, RenderContext* ctx);
 
     bool IsOpen() const { return is_open; }
+    // Why the last Open() returned nothing; empty after a successful Open().
+    const std::string& GetLoadError() const { return _loadError; }
     bool HasAudioMedia() const { return audio != nullptr; }
     int GetNumModels() const { return models.size(); }
     bool WasConverted() const { return was_converted; }
@@ -239,14 +252,17 @@ private:
     bool supports_model_blending = false;
     int mLastView = 0;
     bool is_open = false;
+    std::string _loadError;
     bool was_converted = false;
     bool sequence_loaded = false;
     DataLayerSet mDataLayers;
     AudioManager* audio = nullptr;
     std::vector<AlternateAudioTrack> alt_tracks;
+    std::function<void(AudioManager*)> _onAudioReleasing;
     JukeboxButtonMap _jukeboxButtons;
 
     void CreateNew();
+    void DisposeAudio(AudioManager*& a);
     std::optional<pugi::xml_document> LoadSequence(const std::string& ShowDir, bool ignore_audio, const std::string& realFilePath);
     bool SaveCopy() const;
 

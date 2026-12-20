@@ -83,6 +83,21 @@
 						<border>5</border>
 						<option>1</option>
 					</object>
+					<object class="spacer">
+						<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
+						<border>5</border>
+						<option>1</option>
+					</object>
+					<object class="sizeritem">
+						<object class="wxCheckBox" name="ID_CHECKBOX_VALIDATE_ASSETS" variable="CheckBox_ValidateAssets" member="yes">
+							<label>Check for Missing/Relocated Files</label>
+							<checked>1</checked>
+							<tooltip>Check each sequence for missing or relocated referenced files as it renders and list them in the Issues column of the render progress window</tooltip>
+						</object>
+						<flag>wxALL|wxEXPAND</flag>
+						<border>5</border>
+						<option>1</option>
+					</object>
 				</object>
 				<flag>wxALL|wxEXPAND</flag>
 				<border>5</border>

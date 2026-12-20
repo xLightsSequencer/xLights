@@ -15,11 +15,13 @@
 #include <set>
 
 #include "render/SequencePackage.h"
+#include "render/SequenceEditCapture.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
 #include "render/SequenceMedia.h"
 #include "models/ModelManager.h"
 #include "models/Model.h"
+#include "models/SubModel.h"
 #include "models/ViewObjectManager.h"
 #include "models/ViewObject.h"
 #include "utils/ExternalHooks.h"
@@ -282,6 +284,7 @@ void SequencePackage::Extract()
         }
 
         std::filesystem::path fnEntry = _tempDir / entryNameStr;
+        fnEntry.make_preferred();
 
         if (fnEntry.string().find("__MACOSX") != std::string::npos) {
             spdlog::debug("   skipping MACOS Folder {}.", fnEntry.string());
@@ -568,7 +571,7 @@ std::string SequencePackage::FixAndImportMedia(Effect* mappedEffect, EffectLayer
             // copy is done in MapXLightsEffects (covers plain .xsq too), so skip
             // the legacy model->layout import here. ImportFaceInfo is Matrix-only,
             // so node/Coro faces are unaffected either way.
-            if (!_importFacesToSequence && !faceName.empty()) {
+            if (!ImportsFacesToSequence(target) && !faceName.empty()) {
                 ImportFaceInfo(mappedEffect, target, faceName);
             }
         }
@@ -629,14 +632,45 @@ std::string SequencePackage::FixAndImportMedia(Effect* mappedEffect, EffectLayer
     return settings.AsString();
 }
 
+bool SequencePackage::IsTargetFromBase(EffectLayer* target) const
+{
+    if (_modelManager == nullptr || target == nullptr) {
+        return false;
+    }
+    Model* m = (*_modelManager)[target->GetParentElement()->GetModelName()];
+    if (auto* sm = dynamic_cast<SubModel*>(m)) {
+        m = sm->GetParent();
+    }
+    return m != nullptr && m->IsFromBase();
+}
+
+bool SequencePackage::ImportsFacesToSequence(EffectLayer* target) const
+{
+    return _importFacesToSequence || IsTargetFromBase(target);
+}
+
 void SequencePackage::ImportFaceInfo(Effect* mappedEffect, EffectLayer* target, const std::string& faceName)
 {
     if (_modelManager == nullptr)
         return;
+    if (!_importFacesToLayout && !IsTargetFromBase(target))
+        return;
+
+    // A base show folder model is replaced by the base copy on the next
+    // load, so a face added to it here would be silently lost.
+    if (IsTargetFromBase(target)) {
+        spdlog::info("SequencePackage::ImportFaceInfo: '{}' is from the base show folder, importing face '{}' into the sequence instead.",
+                     target->GetParentElement()->GetModelName(), faceName);
+        ImportModelFaceToSequence(mappedEffect, target, faceName);
+        return;
+    }
 
     auto targetModelName = target->GetParentElement()->GetModelName();
     auto srcModelName = mappedEffect->GetParentEffectLayer()->GetParentElement()->GetModelName();
     Model* targetModel = (*_modelManager)[targetModelName];
+    if (targetModel == nullptr) {
+        return;
+    }
 
     const auto& faceInfo = targetModel->GetFaceInfo().find(faceName);
     if (faceInfo != targetModel->GetFaceInfo().end()) {
@@ -2023,6 +2057,9 @@ bool SequencePackage::Pack(const std::filesystem::path& outputXsqz,
     // walk below would silently leave their files out. Register every
     // effect's media first, the same pass a sequence open runs.
     if (RenderContext* ctx = seqElements.GetRenderContext(); ctx != nullptr) {
+        // A setting it resolves is a document change; packaging is not an
+        // undoable edit, so it is reported without an undo step.
+        SequenceEditCapture capture(seqElements, "Resolve Media", false);
         SequenceFile::LoadEffectFiles(seqElements, ctx);
     }
 

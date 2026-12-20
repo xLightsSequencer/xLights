@@ -1,5 +1,6 @@
 {
     "effectName": "Circles",
+    "summary": "Circles that move and bounce around the model, or metaball 'plasma' blobs, or rings radiating out from a centre point.",
     "properties": [
         {
             "id": "Circles_Count",

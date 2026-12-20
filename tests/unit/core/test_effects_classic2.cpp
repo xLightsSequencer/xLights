@@ -594,6 +594,32 @@ TEST_CASE("Curtain open shrinks and close grows the lit area", "[effects][classi
     CHECK(NoGreen(open));
 }
 
+TEST_CASE("Curtain open lights exactly what close leaves dark on every frame", "[effects][classic2]") {
+    Fx f;
+    Opts o;
+    o.w = 14;
+    o.h = 6;
+    o.periods = Range(0, 19);
+    const std::pair<const char*, const char*> pairs[] = { { "open", "close" }, { "open then close", "close then open" } };
+    for (const auto& [opn, cls] : pairs) {
+        for (const char* edge : { "left", "right", "bottom", "top" }) {
+            INFO(opn << " vs " << cls << ", edge " << edge);
+            const std::string tail = std::string(",E_SLIDER_Curtain_Swag=0,E_CHOICE_Curtain_Edge=") + edge;
+            Frames a = f.Render("Curtain", std::string("E_CHOICE_Curtain_Effect=") + opn + tail, kRed, o);
+            Frames b = f.Render("Curtain", std::string("E_CHOICE_Curtain_Effect=") + cls + tail, kRed, o);
+            for (size_t i = 0; i < a.f.size(); ++i) {
+                INFO("frame " << i);
+                CHECK(a.lit(i) + b.lit(i) == o.w * o.h);
+            }
+        }
+    }
+    // open starts fully lit and is only empty on the final frame
+    Frames open = f.Render("Curtain", "E_CHOICE_Curtain_Effect=open,E_SLIDER_Curtain_Swag=0", kRed, o);
+    CHECK(open.lit(0) == o.w * o.h);
+    CHECK(open.lit(18) > 0);
+    CHECK(open.lit(19) == 0);
+}
+
 TEST_CASE("Curtain edges mirror each other", "[effects][classic2]") {
     Fx f;
     Opts o;
@@ -1782,6 +1808,13 @@ TEST_CASE("GetValueCurveIntMax returns the curve maximum or the slider", "[effec
     }
 }
 
+TEST_CASE("GetValueCurveIntMax reports a mid-curve peak", "[effects][classic2][vc]") {
+    VCProbe p;
+    SettingsMap s;
+    s["E_VALUECURVE_U"] = "Active=TRUE|Id=ID_VALUECURVE_U|Type=Ramp Up/Down|Min=0.00|Max=100.00|P1=10.00|P2=75.00|P3=20.00|RV=TRUE|";
+    CHECK(p.GetValueCurveIntMax("U", 0, s, 0, 100) == 75);
+}
+
 TEST_CASE("UpgradeValueCurve rescales curves to the current limits", "[effects][classic2][vc]") {
     HeadlessRenderContext ctx;
     EffectManager& em = ctx.effectManager;
@@ -1992,6 +2025,29 @@ TEST_CASE("EffectPresetManager loads presets and groups from XML", "[effects][cl
     noVersion.load_string("<effects/>");
     m.Load(noVersion.child("effects"));
     CHECK(m.GetVersion() == "0000");
+}
+
+// The desktop marks the layout and presets unsaved after migrating presets
+// out of xlights_rgbeffects.xml only when this leaves something in the tree.
+TEST_CASE("EffectPresetManager finds nothing to migrate in a layout without presets", "[effects][classic2][presets]") {
+    EffectPresetManager m;
+    m.Load(pugi::xml_node());
+    CHECK(m.GetRoot().GetChildren().empty());
+
+    pugi::xml_document empty;
+    REQUIRE(empty.load_string(R"(<effects version="0007"/>)"));
+    m.Load(empty.child("effects"));
+    CHECK(m.GetRoot().GetChildren().empty());
+
+    pugi::xml_document invalid;
+    REQUIRE(invalid.load_string(R"(<effects version="0007"><effect name="NoTabs" settings="plain"/></effects>)"));
+    m.Load(invalid.child("effects"));
+    CHECK(m.GetRoot().GetChildren().empty());
+
+    pugi::xml_document presets;
+    REQUIRE(presets.load_string(kPresetXml));
+    m.Load(presets.child("effects"));
+    CHECK(m.GetRoot().GetChildren().size() == 2);
 }
 
 TEST_CASE("EffectPreset counts layers and duration for each copy format", "[effects][classic2][presets]") {

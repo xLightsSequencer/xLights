@@ -218,6 +218,13 @@ TEST_CASE("Floodlight fixed channels hold the shutter open", "[dmx2]") {
     xlColorVector px2(5, xlBLACK);
     fl2->EnableFixedChannels(px2);
     CHECK(px2[4] == xlBLACK);
+
+    // no on value but an Open range: the shutter is held at its start
+    Show s3;
+    auto* fl3 = As<DmxFloodlight>(s3.Add(Dmx("DmxFloodlight", "DmxChannelCount=\"5\" DmxShutterChannel=\"5\" DmxShutterRangeType0=\"Open\" DmxShutterRangeMin0=\"64\" DmxShutterRangeMax0=\"127\"")));
+    xlColorVector px3(5, xlBLACK);
+    fl3->EnableFixedChannels(px3);
+    CHECK(px3[4] == xlColor(64, 64, 64));
 }
 
 TEST_CASE("Floodlight names and PWM outputs include the shutter", "[dmx2]") {
@@ -460,6 +467,18 @@ glm::vec3 Apply(const glm::mat4& m, glm::vec3 p) {
     return glm::vec3(m * glm::vec4(p, 1.0f));
 }
 } // namespace
+
+TEST_CASE("Servo model images are drawn at the model brightness", "[dmx2]") {
+    ImageFiles img;
+    Show s;
+    auto* m = As<DmxServo>(s.Add(Dmx("DmxServo", "DmxChannelCount=\"1\" NumServos=\"1\" Bits16=\"0\" Brightness=\"40\"",
+        "<Servo1 Channel=\"1\" MinLimit=\"0\" MaxLimit=\"255\" RangeOfMotion=\"100\" ServoStyle=\"Translate X\"/>" + img.Img("StaticImage1") + img.Img("MotionImage1"))));
+    FakePreview p;
+    DrawEffect(m, p);
+    REQUIRE(p.ctx.textures.size() == 2);
+    CHECK(p.ctx.textures[0].brightness == 40);
+    CHECK(p.ctx.textures[1].brightness == 40);
+}
 
 TEST_CASE("Servo model translates its motion image by the servo value", "[dmx2]") {
     ImageFiles img;

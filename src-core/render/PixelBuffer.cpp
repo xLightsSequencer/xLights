@@ -8,6 +8,8 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
+#include <unordered_map>
 #include <typeinfo>
 
 #include "media/AudioManager.h"
@@ -28,6 +30,7 @@
 #include "GPURenderUtils.h"
 #include "effects/ispc/ISPCComputeUtilities.h"
 #include "Parallel.h"
+#include "RenderProfile.h"
 #include "UtilFunctions.h"
 #include <cmath>
 #include <random>
@@ -38,6 +41,17 @@
 #endif
 
 namespace {
+    // A one-frame effect starts and ends on the same period; its progress is 0, not 0/0.
+    float EffectProgress(const RenderBuffer& buffer, int EffectPeriod, int& effStartPer) {
+        int effEndPer;
+        buffer.GetEffectPeriods(effStartPer, effEndPer);
+        float offset = 0.0f;
+        if (effEndPer != effStartPer) {
+            offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
+        }
+        return std::min(offset, 1.0f);
+    }
+
     template<class T>
     T CLAMP(const T& lo, const T& val, const T& hi) {
         return std::min(hi, std::max(lo, val));
@@ -938,6 +952,7 @@ PixelBufferClass::~PixelBufferClass() {
 static const bool xldbgValidateNodeModels = (getenv("XL_VALIDATE_NODES") != nullptr);
 
 void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
+    InvalidateOutputMap();
     // Callers are required to AbortRender before changing/deleting the
     // model this buffer points at, so model should always be non-null
     // here. Crash reports show otherwise (top mac/iPad crash); guard
@@ -977,6 +992,10 @@ void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
             model->InitRenderBufferNodes("Default", "2D", "None", layers[x]->buffer.Nodes, layers[x]->BufferWi, layers[x]->BufferHt, layers[x]->stagger);
             layers[x]->bufferType = "Default";
         }
+        // A DMX model's Default buffer need not be its raw channels (a light
+        // bar's is its cells), so ask the model rather than keep the
+        // constructor's guess from the display type.
+        layers[x]->buffer.dmx_buffer = model->IsDmxBufferStyle(layers[x]->bufferType);
         layers[x]->camera = "2D";
         layers[x]->renderingDisabled = false;
         layers[x]->bufferTransform = "None";
@@ -1050,7 +1069,10 @@ void PixelBufferClass::InitPerModelBuffers(const ModelGroup& model, int layer, i
         RenderBuffer* buf = new RenderBuffer(renderContext, this, m);
         buf->SetLayerIndex(layer);
         buf->SetFrameTimeInMs(timing);
-        m->InitRenderBufferNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        m->InitGroupMemberNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        if (m->GetGroupHeadCount() > 0) {
+            buf->dmx_buffer = false;
+        }
         buf->InitBuffer(buf->BufferHt, buf->BufferWi, "None");
         GPURenderUtils::setupRenderBuffer(this, buf, layer);
         buf->perModelIndex = layers[layer]->shallowModelBuffers.size();
@@ -1069,7 +1091,10 @@ void PixelBufferClass::InitPerModelBuffersDeep(const ModelGroup& model, int laye
         RenderBuffer* buf = new RenderBuffer(renderContext, this, m);
         buf->SetLayerIndex(layer);
         buf->SetFrameTimeInMs(timing);
-        m->InitRenderBufferNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        m->InitGroupMemberNodes("Default", "2D", "None", buf->Nodes, buf->BufferWi, buf->BufferHt, 0);
+        if (m->GetGroupHeadCount() > 0) {
+            buf->dmx_buffer = false;
+        }
         buf->InitBuffer(buf->BufferHt, buf->BufferWi, "None");
         GPURenderUtils::setupRenderBuffer(this, buf, layer);
         buf->perModelIndex = layers[layer]->deepModelBuffers.size();
@@ -1103,6 +1128,18 @@ void PixelBufferClass::InitNodeBuffer(const Model& pbc, int strand, int node, in
     reset(2, timing, true);
 }
 
+void PixelBufferClass::ReleaseIdleLayerResources(int layer, int keepEffectId) {
+    if (layer < 0 || layer >= (int)layers.size() || layers[layer] == nullptr) {
+        return;
+    }
+    layers[layer]->buffer.ReleaseIdleCaches(keepEffectId);
+    if (layers[layer]->modelBuffers != nullptr) {
+        for (auto& mb : *layers[layer]->modelBuffers) {
+            mb->ReleaseIdleCaches(keepEffectId);
+        }
+    }
+}
+
 void PixelBufferClass::Clear(int which) {
     if (which != -1) {
         layers[which]->clear(); // just clear this one
@@ -1114,12 +1151,16 @@ void PixelBufferClass::Clear(int which) {
 }
 
 void PixelBufferClass::GetNodeChannelValues(size_t nodenum, unsigned char* buf) {
+    FlushDeferredNodeColors();
     layers[0]->buffer.Nodes[nodenum]->GetForChannels(buf);
 }
 void PixelBufferClass::SetNodeChannelValues(size_t nodenum, const unsigned char* buf) {
+    FlushDeferredNodeColors();
+    layers[0]->markNodesWritten();
     layers[0]->buffer.Nodes[nodenum]->SetFromChannels(buf);
 }
 xlColor PixelBufferClass::GetNodeColor(size_t nodenum) const {
+    FlushDeferredNodeColors();
     xlColor color;
     layers[0]->buffer.Nodes[nodenum]->GetColor(color);
     return color;
@@ -1203,6 +1244,7 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
     static const int n = 0; // increase to change the curve of the crossfade
 
     LayerInfo* layer = layers[layerNum];
+    const xlColor unfaded = fg; // Average fades the layer's weight, not its colour
     if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0) {
         // need to fade the first here as we're not mixing anything
         HSVValue hsv0 = fg.asHSV();
@@ -1359,8 +1401,15 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
         // only average when both colors are non-black
         if (bg == xlBLACK || bg.alpha == 0) {
             bg = fg;
-        } else if (fg != xlBLACK && fg.alpha != 0) {
-            bg.Set((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2, (fg.Blue() + bg.Blue()) / 2, (fg.alpha + bg.alpha) / 2);
+        } else if (unfaded != xlBLACK && unfaded.alpha != 0) {
+            // a layer drawn with its own alpha channel is not faded
+            if (layer->buffer.allowAlpha || layer->fadeFactor == 1.0) {
+                bg.Set((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2, (fg.Blue() + bg.Blue()) / 2, (fg.alpha + bg.alpha) / 2);
+            } else {
+                const float w = 0.5f * (float)layer->fadeFactor;
+                auto mix = [w](int f, int b) { return (uint8_t)(b + (f - b) * w + 0.5f); };
+                bg.Set(mix(unfaded.red, bg.red), mix(unfaded.green, bg.green), mix(unfaded.blue, bg.blue), mix(unfaded.alpha, bg.alpha));
+            }
         }
         break;
     case MixTypes::Mix_BottomTop:
@@ -1463,6 +1512,37 @@ void PixelBufferClass::PrepareMixedColorParams(const std::vector<bool>& validLay
             layers[layer]->mixedColorAdjustPeriod = EffectPeriod;
         }
     }
+}
+
+void PixelBufferClass::FillCanvasGaps(int layer, const std::vector<bool>& validLayers, int EffectPeriod) {
+    layers[layer]->markWritten();
+    RenderBuffer& rb = layers[layer]->buffer;
+    PrepareMixedColorParams(validLayers, EffectPeriod);
+    const auto& runs = rb.GetUncoveredPixelRuns();
+    if (runs.empty()) {
+        return;
+    }
+    size_t gapPixels = 0;
+    for (const auto& r : runs) {
+        gapPixels += r.len;
+    }
+    // at least ~256 pixels per task, so a few scattered gaps stay on this thread
+    const int minStep = (int)std::max((size_t)1, (runs.size() * 256 + gapPixels - 1) / gapPixels);
+    const int w = rb.BufferWi;
+    parallel_for(0, (int)runs.size(), [&](int i) {
+        const RenderBuffer::PixelRun& r = runs[i];
+        const int y = (int)(r.start / w);
+        const int x0 = (int)(r.start % w);
+        xlColor c;
+        for (int x = x0; x < x0 + (int)r.len; ++x) {
+            GetMixedColor(x, y, c, validLayers, EffectPeriod);
+            rb.SetPixel(x, y, c);
+        }
+    }, minStep);
+}
+
+bool PixelBufferClass::CanvasPreloadWritesWholeLayer(int layer) const {
+    return !layers[layer]->buffer.dmx_buffer && layers[layer]->modelBuffers == nullptr;
 }
 
 void PixelBufferClass::GetMixedColor(int lx, int ly, xlColor& c, const std::vector<bool>& validLayers, int EffectPeriod) {
@@ -1901,6 +1981,48 @@ void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
         }
         GPURenderUtils::waitForRenderCompletion(&layer->buffer);
         layer->buffer.SnapshotTransformScratch();
+        RenderBuffer& rb = layer->buffer;
+        const int W = layer->BufferWi;
+        const int H = layer->BufferHt;
+        if (!rb.dmx_buffer && W > 0 && H > 0 && rb.BufferWi == W && rb.BufferHt == H &&
+            rb.transformScratch.size() >= (size_t)W * (size_t)H && rb.pixelVector.size() >= (size_t)W * (size_t)H) {
+            // Same window, same integer sums and same writes as the loop below,
+            // walked row by row over the snapshot instead of column by column
+            // through GetTransformScratchPixel/SetPixel. Reads come only from
+            // the snapshot, so the visiting order cannot change any result. On
+            // a wide group buffer the column-major walk touched a new row (and
+            // cache line) for every tap.
+            const xlColor* src = rb.transformScratch.data();
+            xlColor* dst = rb.pixels;
+            for (int y = 0; y < H; ++y) {
+                const int j0 = std::max(0, y - d);
+                const int j1 = std::min(H - 1, y + u);
+                for (int x = 0; x < W; ++x) {
+                    const int i0 = std::max(0, x - d);
+                    const int i1 = std::min(W - 1, x + u);
+                    int r = 0;
+                    int g = 0;
+                    int b2 = 0;
+                    int a = 0;
+                    for (int j = j0; j <= j1; ++j) {
+                        const xlColor* row = src + (size_t)j * W;
+                        for (int i = i0; i <= i1; ++i) {
+                            const xlColor& c = row[i];
+                            r += c.red;
+                            g += c.green;
+                            b2 += c.blue;
+                            a += c.alpha;
+                        }
+                    }
+                    int sm = (i1 - i0 + 1) * (j1 - j0 + 1);
+                    if (sm <= 0) {
+                        sm = 1;
+                    }
+                    dst[(size_t)y * W + x] = xlColor(r / sm, g / sm, b2 / sm, a / sm);
+                }
+            }
+            return;
+        }
         for (int x = 0; x < layer->BufferWi; x++) {
             for (int y = 0; y < layer->BufferHt; y++) {
                 int r = 0;
@@ -1945,6 +2067,7 @@ static const std::string CHOICE_LayerMethod("CHOICE_LayerMethod");
 static const std::string SLIDER_EffectLayerMix("SLIDER_EffectLayerMix");
 static const std::string CHECKBOX_LayerMorph("CHECKBOX_LayerMorph");
 static const std::string CHECKBOX_Canvas("CHECKBOX_Canvas");
+static const std::string CHOICE_DMXChannels("CHOICE_DMXChannels");
 static const std::string TEXTCTRL_Fadein("TEXTCTRL_Fadein");
 static const std::string TEXTCTRL_Fadeout("TEXTCTRL_Fadeout");
 static const std::string SLIDER_Blur("SLIDER_Blur");
@@ -2150,6 +2273,7 @@ namespace {
 
 void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMap, bool layerEnabled) {
     LayerInfo* inf = layers[layer];
+    inf->markWritten(); // can rebuild the nodes and reallocate the pixels
 
     // Any settings change can rebuild the layer's nodes (and re-apply the
     // sub-buffer at progress 0), so the variable sub-buffer cache no longer
@@ -2208,6 +2332,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
     inf->effectMixThreshold = (float)settingsMap.GetInt(SLIDER_EffectLayerMix, 0) / 100.0;
     inf->effectMixVaries = settingsMap.GetBool(CHECKBOX_LayerMorph);
     inf->canvas = settingsMap.GetBool(CHECKBOX_Canvas, false);
+    {
+        const std::string& channels = settingsMap.Get(CHOICE_DMXChannels, STR_EMPTY);
+        inf->dmxChannels = channels == "Output Only" ? 1 : channels == "Lights Only" ? 2 : 0;
+    }
     inf->mixedColorAdjustPeriod = -1;
 
     inf->type = settingsMap.Get(CHOICE_BufferStyle, STR_DEFAULT);
@@ -2276,6 +2404,9 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
         //}
 
         int origNodeCount = inf->buffer.Nodes.size();
+        if (layer == 0) {
+            InvalidateOutputMap();
+        }
         inf->buffer.Nodes.clear();
 
         // If we are a 'Per Model Default' render buffer then we need to ensure we create a full set of pixels
@@ -2308,6 +2439,7 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
             inf->buffer.Nodes.clear();
             model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
         }
+        inf->buffer.dmx_buffer = model->IsDmxBufferStyle(tt);
 
         ComputeSubBuffer(subBuffer, inf->buffer.Nodes,
                          inf->BufferWi, inf->BufferHt,
@@ -2365,7 +2497,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
                         std::string ntype = "Default"; // type.substr(10, type.length() - 10);
                         int bw, bh;
                         it->Nodes.clear();
-                        (*it_m)->InitRenderBufferNodes(ntype, camera, transform, it->Nodes, bw, bh, 0);
+                        (*it_m)->InitGroupMemberNodes(ntype, camera, transform, it->Nodes, bw, bh, 0);
+                        if ((*it_m)->GetGroupHeadCount() > 0) {
+                            it->dmx_buffer = false;
+                        }
                         if (bw == 0)
                             bw = 1; // zero sized buffers are a problem
                         if (bh == 0)
@@ -2387,7 +2522,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
                         if ((size_t)cnt < gp->ActiveModels().size()) {
                             Model *m = gp->ActiveModels()[cnt];
                             if (m) {
-                                m->InitRenderBufferNodes(type, camera, transform, it->Nodes, bw, bh, 0);
+                                m->InitGroupMemberNodes(type, camera, transform, it->Nodes, bw, bh, 0);
+                                if (m->GetGroupHeadCount() > 0) {
+                                    it->dmx_buffer = false;
+                                }
                             }
                         }
                         if (bw == 0)
@@ -2567,6 +2705,7 @@ void PixelBufferClass::UnMergeBuffersForLayer(int layer) {
     if (inf->modelBuffers == nullptr) {
         return;
     }
+    inf->markWritten();
 
     GPURenderUtils::waitForRenderCompletion(&inf->buffer);
 
@@ -2612,6 +2751,7 @@ void PixelBufferClass::MergeBuffersForLayer(int layer) {
     if (inf->modelBuffers == nullptr) {
         return;
     }
+    inf->markWritten();
 
     auto& modelBuffers = *(inf->modelBuffers);
     for (auto& modelBuffer : modelBuffers) {
@@ -2651,6 +2791,7 @@ void PixelBufferClass::MergeBuffersForLayer(int layer) {
 void PixelBufferClass::UnMergeBuffersForLayerScalar(int layer) {
 
     if (layers[layer]->modelBuffers) {
+        layers[layer]->markWritten();
         // get all the data
         xlColor color;
         int nc = 0;
@@ -2687,6 +2828,7 @@ void PixelBufferClass::UnMergeBuffersForLayerScalar(int layer) {
 void PixelBufferClass::MergeBuffersForLayerScalar(int layer) {
 
     if (layers[layer]->modelBuffers) {
+        layers[layer]->markWritten();
         // get all the data
         xlColor color;
         int nc = 0;
@@ -2771,6 +2913,362 @@ static void ReadClampedNode(NodeBaseClass& n, const unsigned char* fdata, size_t
     n.SetFromChannels(tmp);
 }
 
+static std::atomic<uint64_t> s_nextRestrictionId{ 1 };
+
+ChannelRestriction::ChannelRestriction(std::vector<bool> bits) :
+    _bits(std::move(bits)), _id(_bits.empty() ? 0 : s_nextRestrictionId.fetch_add(1, std::memory_order_relaxed)) {
+}
+
+ChannelRestriction::ChannelRestriction(ChannelRestriction&& o) noexcept :
+    _bits(std::move(o._bits)), _id(o._id) {
+    o._bits.clear();
+    o._id = 0;
+}
+
+ChannelRestriction& ChannelRestriction::operator=(ChannelRestriction&& o) noexcept {
+    if (this != &o) {
+        _bits = std::move(o._bits);
+        _id = o._id;
+        o._bits.clear();
+        o._id = 0;
+    }
+    return *this;
+}
+
+// Output map (see DeferNodeColors in PixelBuffer.h), built once per node
+// vector.  Every node keeps its place in node order, so the output is written
+// in exactly the order the node-by-node path wrote it.
+bool PixelBufferClass::BuildOutputMap() {
+    const auto& nodes = layers[0]->buffer.Nodes;
+    if (outMapBuilt) {
+        if (outMapNodes == nodes.size()) {
+            return outMapOk;
+        }
+        // Every site that rebuilds the nodes should have dropped the map; one
+        // that didn't is caught here when the count changed, rather than
+        // writing the new nodes through the old map.
+        InvalidateOutputMap();
+    }
+    outMapBuilt = true;
+    outMapOk = false;
+    // Recorded even when the build fails, so a failed map is not rebuilt on every call.
+    outMapNodes = nodes.size();
+    outMapRangeValid = false;
+    outMapSegs.clear();
+    outMapCurves.clear();
+    outMapSegInRange.clear();
+    std::unordered_map<const Model*, uint16_t> curveIndex;
+    const std::type_info& baseTI = typeid(NodeBaseClass);
+    const Model* lastModel = nullptr;
+    uint16_t lastSlot = 0;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto& n = nodes[i];
+        if (n == nullptr) {
+            if (!outMapSegs.empty() && outMapSegs.back().kind == 2 && outMapSegs.back().count < UINT32_MAX) {
+                ++outMapSegs.back().count;
+            } else {
+                OutMapSeg& sg = outMapSegs.emplace_back();
+                sg.count = 1;
+                sg.kind = 2;
+            }
+            continue;
+        }
+        if (n->model != lastModel || outMapCurves.empty()) {
+            auto it = curveIndex.find(n->model);
+            if (it == curveIndex.end()) {
+                if (outMapCurves.size() >= 0xFFFF) {
+                    outMapSegs.clear();
+                    outMapCurves.clear();
+                    return false;
+                }
+                it = curveIndex.emplace(n->model, (uint16_t)outMapCurves.size()).first;
+                outMapCurves.emplace_back();
+                outMapCurves.back().model = n->model;
+            }
+            lastModel = n->model;
+            lastSlot = it->second;
+        }
+        const uint8_t* off = n->GetChannelOffsets();
+        const NodeBaseClass& node = *n;
+        const std::type_info& ti = typeid(node);
+        if (!((&ti == &baseTI || ti == baseTI) && n->GetChanCount() == 3 && off[0] < 3 && off[1] < 3 && off[2] < 3)) {
+            OutMapSeg& sg = outMapSegs.emplace_back();
+            sg.count = 1;
+            sg.chan = n->ActChan;
+            sg.curve = lastSlot;
+            sg.kind = 1;
+            continue;
+        }
+        // A node extends the previous run only when its three channels follow
+        // straight on (above the run's last node, or below it for a run going
+        // down) and the offsets are a permutation: then every node of the run
+        // writes its own three channels and nothing else, so the run can be
+        // written in one pass.
+        const bool permutation = off[0] != off[1] && off[0] != off[2] && off[1] != off[2];
+        if (permutation && !outMapSegs.empty()) {
+            OutMapSeg& prev = outMapSegs.back();
+            if (prev.kind == 0 && prev.curve == lastSlot && prev.count < UINT32_MAX / 3 &&
+                prev.off[0] == off[0] && prev.off[1] == off[1] && prev.off[2] == off[2]) {
+                const uint64_t span = 3 * (uint64_t)prev.count;
+                const bool up = (prev.count == 1 || !prev.rev) && (uint64_t)prev.chan + span == n->ActChan;
+                const bool down = (prev.count == 1 || prev.rev) && (uint64_t)n->ActChan + span == prev.chan;
+                if (up || down) {
+                    prev.rev = down ? 1 : 0;
+                    ++prev.count;
+                    continue;
+                }
+            }
+        }
+        OutMapSeg& sg = outMapSegs.emplace_back();
+        sg.count = 1;
+        sg.chan = n->ActChan;
+        sg.curve = lastSlot;
+        sg.off[0] = off[0];
+        sg.off[1] = off[1];
+        sg.off[2] = off[2];
+        sg.kind = 0;
+    }
+    outMapOk = true;
+    return true;
+}
+
+void PixelBufferClass::InvalidateOutputMap() {
+    outMapBuilt = false;
+    outMapOk = false;
+    outMapNodes = 0;
+    outMapSegs.clear();
+    outMapCurves.clear();
+    outMapRangeValid = false;
+    outMapRangeId = 0;
+    outMapSegInRange.clear();
+    deferredState = 0;
+    deferredColors = nullptr;
+    deferredCount = 0;
+}
+
+bool PixelBufferClass::DeferNodeColors(const xlColor* colors, size_t count) {
+    // A channel blend leaves channel values, not colours, for its channel
+    // nodes (SetFromChannels), which the map can't write.
+    if (BlendsChannelValues() || layers.empty() || layers[0] == nullptr || colors == nullptr ||
+        count != layers[0]->buffer.Nodes.size() || !BuildOutputMap()) {
+        deferredState = 0;
+        deferredColors = nullptr;
+        deferredCount = 0;
+        return false;
+    }
+    deferredColors = colors;
+    deferredCount = count;
+    deferredState = 1;
+    return true;
+}
+
+// The dimming step GetColors' node-by-node path applies to a node, in place.
+void PixelBufferClass::ApplyNodeDimmingCurve(NodeBaseClass& n) const {
+    if (!anyDimmingCurve || n.model == nullptr) {
+        return;
+    }
+    DimmingCurve* curve = n.model->GetDimmingCurve();
+    if (curve == nullptr) {
+        return;
+    }
+    if (n.GetChanCount() == 1) {
+        uint8_t buf[3] = { 0, 0, 0 };
+        n.GetForChannels(buf);
+        xlColor color(buf[0], buf[0], buf[0]);
+        curve->apply(color);
+        n.SetColor(color);
+    } else {
+        xlColor color;
+        n.GetColor(color);
+        curve->apply(color);
+        n.SetColor(color);
+    }
+}
+
+// Bring the layer-0 nodes to the state the node-by-node path left them in.
+void PixelBufferClass::FlushDeferredNodeColors() const {
+    if (deferredState == 0) {
+        return;
+    }
+    layers[0]->markNodesWritten();
+    const auto& nodes = layers[0]->buffer.Nodes;
+    const size_t n = std::min({ nodes.size(), deferredCount, outMapNodes });
+    for (size_t i = 0; i < n; ++i) {
+        if (nodes[i] == nullptr) {
+            continue;
+        }
+        nodes[i]->SetColor(deferredColors[i]);
+        // GetColors dimmed only the nodes it wrote: inside the frame and in range.
+        const uint32_t start = nodes[i]->ActChan;
+        if (deferredState == 2 && start < deferredNumChannels &&
+            (deferredRestrict == nullptr || IsInRange(*deferredRestrict, start))) {
+            ApplyNodeDimmingCurve(*nodes[i]);
+        }
+    }
+    deferredState = 0;
+    deferredColors = nullptr;
+    deferredCount = 0;
+}
+
+void PixelBufferClass::SyncDeferredNodeColorsForDebug() const {
+    if (deferredState != 1) {
+        FlushDeferredNodeColors();
+        return;
+    }
+    // Undimmed, as the old path left the nodes between the blend and GetColors.
+    layers[0]->markNodesWritten();
+    const auto& nodes = layers[0]->buffer.Nodes;
+    const size_t n = std::min(nodes.size(), deferredCount);
+    for (size_t i = 0; i < n; ++i) {
+        if (nodes[i] != nullptr) {
+            nodes[i]->SetColor(deferredColors[i]);
+        }
+    }
+}
+
+// A run of plain RGB nodes whose channels all lie inside the frame and the
+// restriction: node k's three channels are d[Step * k + o0/o1/o2].
+template <int Curve, int Step>
+static inline void WriteOutputRun(unsigned char* __restrict d, const xlColor* colors, uint32_t count, uint8_t o0, uint8_t o1, uint8_t o2,
+                                  const uint8_t* lr, const uint8_t* lg, const uint8_t* lb, const DimmingCurve* curve) {
+    for (uint32_t k = 0; k < count; ++k, d += Step) {
+        xlColor c = colors[k];
+        if constexpr (Curve == 1) {
+            c.red = lr[c.red];
+            c.green = lg[c.green];
+            c.blue = lb[c.blue];
+        } else if constexpr (Curve == 2) {
+            curve->apply(c);
+        }
+        d[o0] = c.red;
+        d[o1] = c.green;
+        d[o2] = c.blue;
+    }
+}
+
+// The start channel of node k of a kind-0 segment.
+static inline size_t OutMapNodeChan(uint32_t chan, bool rev, uint32_t k) {
+    return rev ? (size_t)chan - 3 * (size_t)k : (size_t)chan + 3 * (size_t)k;
+}
+
+void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels) {
+    const auto& nodes = layers[0]->buffer.Nodes;
+    const std::vector<bool>& restrictRange = restriction.bits();
+    if (!outMapRangeValid || outMapRangeId != restriction.id()) {
+        outMapRangeValid = true;
+        outMapRangeId = restriction.id();
+        // Every node's own start channel decides whether it is written, so a
+        // segment is in range only if all of them are.
+        outMapSegInRange.assign(outMapSegs.size(), 1);
+        for (size_t s = 0; s < outMapSegs.size(); ++s) {
+            const OutMapSeg& sg = outMapSegs[s];
+            if (sg.kind == 2) {
+                continue;
+            }
+            for (uint32_t k = 0; k < sg.count; ++k) {
+                if (!IsInRange(restrictRange, OutMapNodeChan(sg.chan, sg.rev, k))) {
+                    outMapSegInRange[s] = 0;
+                    break;
+                }
+            }
+        }
+    }
+    // Each model's curve tables, rebuilt every call: a few hundred bytes per
+    // model, and an edited curve can come back at the address of the old one,
+    // so the curve pointer can't tell whether cached tables are still right.
+    for (auto& mc : outMapCurves) {
+        const DimmingCurve* curve = (anyDimmingCurve && mc.model != nullptr) ? mc.model->GetDimmingCurve() : nullptr;
+        mc.curve = curve;
+        mc.tables = curve != nullptr && curve->GetChannelTables(mc.r, mc.g, mc.b);
+    }
+    const xlColor* colors = deferredColors;
+    // The output frame never overlaps the colour array, the map or the
+    // tables; saying so lets the compiler keep them in registers.
+    unsigned char* __restrict fd = fdata;
+    const OutMapSeg* segs = outMapSegs.data();
+    const uint8_t* segInRange = outMapSegInRange.data();
+    const OutMapCurve* curves = outMapCurves.data();
+    const size_t n = std::min({ outMapNodes, deferredCount, nodes.size() });
+    size_t i = 0;
+    for (size_t s = 0; s < outMapSegs.size() && i < n; ++s) {
+        const OutMapSeg& sg = segs[s];
+        const uint32_t count = (uint32_t)std::min((size_t)sg.count, n - i);
+        if (sg.kind == 2) {
+            i += count;
+            continue;
+        }
+        if (sg.kind == 1) {
+            // Not a plain RGB node: its own conversions, exactly as before.
+            NodeBaseClass& node = *nodes[i];
+            node.SetColor(colors[i]);
+            const size_t start = node.ActChan;
+            ++i;
+            if (start >= numChannels || !(segInRange[s] || IsInRange(restrictRange, start))) {
+                continue;
+            }
+            ApplyNodeDimmingCurve(node);
+            if (start + node.GetChanCount() > numChannels) {
+                WriteClampedNode(node, fd, start, numChannels);
+            } else {
+                node.GetForChannels(&fd[start]);
+            }
+            continue;
+        }
+        const OutMapCurve& mc = curves[sg.curve];
+        const int curveKind = mc.tables ? 1 : (mc.curve != nullptr ? 2 : 0);
+        // A run going down ends highest at its first node.
+        const size_t top = sg.rev ? (size_t)sg.chan + 3 : (size_t)sg.chan + 3 * (size_t)count;
+        if (segInRange[s] && top <= numChannels) {
+            unsigned char* d = fd + sg.chan;
+            if (sg.rev) {
+                if (curveKind == 1) {
+                    WriteOutputRun<1, -3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], mc.r, mc.g, mc.b, nullptr);
+                } else if (curveKind == 2) {
+                    WriteOutputRun<2, -3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, mc.curve);
+                } else {
+                    WriteOutputRun<0, -3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, nullptr);
+                }
+            } else if (curveKind == 1) {
+                WriteOutputRun<1, 3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], mc.r, mc.g, mc.b, nullptr);
+            } else if (curveKind == 2) {
+                WriteOutputRun<2, 3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, mc.curve);
+            } else {
+                WriteOutputRun<0, 3>(d, colors + i, count, sg.off[0], sg.off[1], sg.off[2], nullptr, nullptr, nullptr, nullptr);
+            }
+            i += count;
+            continue;
+        }
+        // Part of the run is outside the restriction or the frame: node by node.
+        for (uint32_t k = 0; k < count; ++k, ++i) {
+            const size_t start = OutMapNodeChan(sg.chan, sg.rev, k);
+            if (start >= numChannels || !(segInRange[s] || IsInRange(restrictRange, start))) {
+                continue;
+            }
+            xlColor c = colors[i];
+            if (curveKind == 1) {
+                c.red = mc.r[c.red];
+                c.green = mc.g[c.green];
+                c.blue = mc.b[c.blue];
+            } else if (curveKind == 2) {
+                mc.curve->apply(c);
+            }
+            if (start + 3 > numChannels) {
+                // Same clamp as the node path (WriteClampedNode): never spill into the next frame.
+                nodes[i]->SetColor(c);
+                WriteClampedNode(*nodes[i], fd, start, numChannels);
+                continue;
+            }
+            unsigned char* d = fd + start;
+            d[sg.off[0]] = c.red;
+            d[sg.off[1]] = c.green;
+            d[sg.off[2]] = c.blue;
+        }
+    }
+    deferredNumChannels = numChannels;
+    deferredRestrict = restrictRange.empty() ? nullptr : &restrictRange;
+    deferredState = 2;
+}
+
 // Deliberately serial, like the post-blend node write-back in
 // MetalComputeUtilities.  Fanning the per-node copy out to the parallel pool
 // looks like it should pay on a big model, but it does not: the copy is a
@@ -2780,11 +3278,19 @@ static void ReadClampedNode(NodeBaseClass& n, const unsigned char* fdata, size_t
 // pool.  Measured on a 65-sequence show: the fan-out was 76% of the whole
 // output stage (369s -> 88s) and 41% of the process's system time.  A threshold
 // sweep was monotonic all the way to "never parallelise" - no model size beat
-// serial.  Being serial also makes the dupActChans case (two nodes sharing an
-// output channel) correct by construction - last node wins, rather than
+// serial.  Being serial also makes the duplicated-channel case (two nodes
+// sharing an output channel, e.g. a group listing a nested group plus that
+// group's members) correct by construction - last node wins, rather than
 // whichever thread got there last.
-void PixelBufferClass::GetColors(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
+void PixelBufferClass::GetColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels) {
+    const std::vector<bool>& restrictRange = restriction.bits();
     if (layers[0] != nullptr) { // I dont like this ... it should never be null
+        layers[0]->markNodesWritten(); // the dimming curve is applied to the nodes in place
+        if (deferredState == 1) {
+            WriteDeferredColors(fdata, restriction, numChannels);
+            return;
+        }
+        FlushDeferredNodeColors();
         if (!anyDimmingCurve) {
             // Fast path: no model on this buffer has a dimming curve, so
             // skip the per-node GetDimmingCurve()/apply() block entirely.
@@ -2851,95 +3357,447 @@ void PixelBufferClass::GetColors(unsigned char* fdata, const std::vector<bool>& 
     }
 }
 
-// Serial for the same reason as GetColors above.
-void PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned int numChannels) {
-    if ((size_t)layer >= layers.size())
-        return;
+// Every byte of fdata over the [start, end) runs is zero. ORs 256-byte blocks
+// so a run that is not zero stops early.
+static bool ChannelRangesAllZero(const unsigned char* fdata, const std::vector<std::pair<uint32_t, uint32_t>>& ranges) {
+    for (const auto& r : ranges) {
+        const unsigned char* p = fdata + r.first;
+        size_t len = r.second - r.first;
+        while (len >= 256) {
+            uint64_t acc = 0;
+            for (int i = 0; i < 32; ++i) {
+                uint64_t w;
+                memcpy(&w, p + i * 8, sizeof(w));
+                acc |= w;
+            }
+            if (acc != 0) {
+                return false;
+            }
+            p += 256;
+            len -= 256;
+        }
+        unsigned char acc = 0;
+        for (size_t i = 0; i < len; ++i) {
+            acc |= p[i];
+        }
+        if (acc != 0) {
+            return false;
+        }
+    }
+    return true;
+}
 
-    xlColor color;
+// A zero load gives each node black every time; on a buffer with dimming
+// curves the pixel is black after its model's curve. One entry per model of
+// the input map's plain runs, and one per run of other nodes of one model (a
+// model can repeat; checking it twice is harmless), so recording costs nothing
+// per node. Interleaved models give too many runs to re-check cheaply: such a
+// load is not marked.
+static constexpr size_t MAX_ZERO_LOAD_CURVES = 4096;
+
+// The curves give what they gave at the zero load: re-runs each model's
+// current curve on the recorded colours. A replaced or edited curve that maps
+// them differently forces a full load.
+template <typename Curves>
+static bool ZeroLoadCurvesUnchanged(const Curves& curves) {
+    for (const auto& c : curves) {
+        xlColor v = c.in;
+        DimmingCurve* curve = c.model->GetDimmingCurve();
+        if (curve != nullptr) {
+            curve->reverse(v);
+        }
+        if (v.red != c.out.red || v.green != c.out.green || v.blue != c.out.blue || v.alpha != c.out.alpha) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void SortAndMergeRanges(std::vector<std::pair<uint32_t, uint32_t>>& ranges) {
+    std::sort(ranges.begin(), ranges.end());
+    size_t out = 0;
+    for (size_t i = 1; i < ranges.size(); ++i) {
+        if (ranges[i].first <= ranges[out].second) {
+            ranges[out].second = std::max(ranges[out].second, ranges[i].second);
+        } else {
+            ranges[++out] = ranges[i];
+        }
+    }
+    if (!ranges.empty()) {
+        ranges.resize(out + 1);
+    }
+}
+
+// SetColors for one node, as the node-by-node path does it. False if the node
+// starts past the frame and loads nothing. Otherwise `in` is the colour of the
+// node's channels, which the node keeps, and `color` what its pixels got: with
+// `curves`, `in` through the node's model's dimming curve reversed.
+static inline bool LoadInputNode(NodeBaseClass& node, const unsigned char* fdata, unsigned int numChannels, RenderBuffer& rb,
+                                 xlColor* px, int wi, int ht, size_t pixCnt, bool dmx, const std::type_info& baseTI, bool curves,
+                                 xlColor& in, xlColor& color) {
+    size_t start = node.ActChan;
+    if (start >= numChannels) return false;
+
+    if (start + node.GetChanCount() > numChannels) {
+        // Reading past the frame would pull the NEXT frame's leading
+        // channels into this node (see WriteClampedNode).
+        ReadClampedNode(node, fdata, start, numChannels);
+        node.GetColor(in);
+    } else if (typeid(node) == baseTI) {
+        node.SetFromChannelsBase(&fdata[start]);
+        node.GetColorBase(in);
+    } else {
+        node.SetFromChannels(&fdata[start]);
+        node.GetColor(in);
+    }
+    color = in;
+    if (curves && node.model != nullptr) {
+        const DimmingCurve* curve = node.model->GetDimmingCurve();
+        if (curve != nullptr) {
+            curve->reverse(color);
+        }
+    }
+
+    if (!dmx) {
+        for (const auto& a : node.Coords) {
+            if (a.bufX >= 0 && a.bufX < wi && a.bufY >= 0 && a.bufY < ht && (size_t)(a.bufY * wi + a.bufX) < pixCnt) {
+                px[a.bufY * wi + a.bufX] = color;
+            }
+        }
+    } else {
+        for (const auto& a : node.Coords) {
+            rb.SetPixel(a.bufX, a.bufY, color, false, false, true);
+        }
+    }
+    return true;
+}
+
+// Runs of plain RGB nodes (exact NodeBaseClass, three channels, every colour
+// read from one of them, so nothing of the node's old colour survives a load)
+// whose channels and pixels both advance in step, as a matrix's do on the
+// Single Line blend layer. Every other node gets a run of its own kind. A plain
+// run holds nodes of one model, so it has at most one dimming curve.
+void PixelBufferClass::BuildInputMap(RenderBuffer& rb) {
+    auto& map = rb.inputMap;
+    map.clear();
+    rb.inputCurves.clear();
+    std::unordered_map<const Model*, uint32_t> curveIndex;
+    const Model* lastModel = nullptr;
+    uint32_t lastCurve = 0;
+    const auto& nodes = rb.Nodes;
+    const int wi = rb.BufferWi;
+    const int ht = rb.BufferHt;
+    const size_t pixCnt = rb.GetPixelCount();
+    const std::type_info& baseTI = typeid(NodeBaseClass);
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        NodeBaseClass* n = nodes[i].get();
+        const uint8_t* off = nullptr;
+        size_t pixel = 0;
+        bool plain = false;
+        if (n != nullptr && typeid(*n) == baseTI && n->GetChanCount() == 3) {
+            off = n->GetChannelOffsets();
+            if (off[0] < 3 && off[1] < 3 && off[2] < 3) {
+                // Several coords are fine as long as they all land on one
+                // pixel: the node path writes the same colour there each time.
+                bool any = false;
+                plain = true;
+                for (const auto& a : n->Coords) {
+                    if (a.bufX >= 0 && a.bufX < wi && a.bufY >= 0 && a.bufY < ht && (size_t)(a.bufY * wi + a.bufX) < pixCnt) {
+                        const size_t p = (size_t)(a.bufY * wi + a.bufX);
+                        if (any && p != pixel) {
+                            plain = false;
+                            break;
+                        }
+                        pixel = p;
+                        any = true;
+                    }
+                }
+                plain = plain && any;
+            }
+        }
+        if (plain) {
+            if (rb.inputCurves.empty() || n->model != lastModel) {
+                auto it = curveIndex.find(n->model);
+                if (it == curveIndex.end()) {
+                    it = curveIndex.emplace(n->model, (uint32_t)rb.inputCurves.size()).first;
+                    rb.inputCurves.emplace_back();
+                    rb.inputCurves.back().node = (uint32_t)i;
+                }
+                lastModel = n->model;
+                lastCurve = it->second;
+            }
+            ++rb.inputCurves[lastCurve].nodes;
+            if (!map.empty()) {
+                auto& r = map.back();
+                if (r.plain && r.curve == lastCurve && (uint64_t)r.chan + 3ull * r.count == n->ActChan && (uint64_t)r.pixel + r.count == pixel &&
+                    r.off[0] == off[0] && r.off[1] == off[1] && r.off[2] == off[2]) {
+                    ++r.count;
+                    continue;
+                }
+            }
+            RenderBuffer::InputRun r;
+            r.node = (uint32_t)i;
+            r.count = 1;
+            r.chan = n->ActChan;
+            r.pixel = (uint32_t)pixel;
+            r.curve = lastCurve;
+            r.off[0] = off[0];
+            r.off[1] = off[1];
+            r.off[2] = off[2];
+            r.plain = true;
+            map.push_back(r);
+        } else {
+            if (!map.empty() && !map.back().plain) {
+                ++map.back().count;
+                continue;
+            }
+            RenderBuffer::InputRun r;
+            r.node = (uint32_t)i;
+            r.count = 1;
+            map.push_back(r);
+        }
+    }
+    rb.inputMapBuilt = true;
+    rb.inputMapNodes = nodes.size();
+    rb.inputMapWi = wi;
+    rb.inputMapHt = ht;
+    rb.inputMapPixels = pixCnt;
+}
+
+// Serial for the same reason as GetColors above.
+//
+// A load is a pure overwrite: each node in the frame takes its channel bytes
+// and writes the colour they give to its own pixels, in node order. Loading
+// the same bytes into a layer that still holds the previous load (nothing has
+// written it since; see LayerInfo::Content) writes identical values, so when
+// the last load and this one both read all zeros the reload is skipped. Only
+// the channels the nodes read are checked: a group's span also covers gap
+// channels other rows own, which this row is not ordered against.
+bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned int numChannels) {
+    if ((size_t)layer >= layers.size())
+        return false;
+    // Set on both paths: the next CalcOutput blends channel nodes against it.
+    channelDataLayer = layer;
+    LayerInfo* inf = layers[layer];
+    if (inf->content == LayerInfo::Content::ZeroLoad && inf->zeroLoadNumChannels == numChannels &&
+        ChannelRangesAllZero(fdata, inf->zeroLoadRanges) && ZeroLoadCurvesUnchanged(inf->zeroLoadCurves)) {
+        setColorsZeroSkips.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+    inf->markWritten();
+
+    RenderBuffer& rb = inf->buffer;
+    // GPU work still in flight on this layer (an effect rendered into it on a
+    // frame where it was not the blend layer) must land before the load, not
+    // after it: a later skip would otherwise keep those pixels. Nothing but an
+    // effect render, which drops the mark, queues GPU work on it after this.
+    GPURenderUtils::waitForRenderCompletion(&rb);
     // Hoisted per-coord store: SetPixel(x, y, color, wrap=false, useAlpha=false,
     // dmx_ignore=true) reduces to exactly this bounds-checked assignment, so
     // inline it and skip the call + dead branches per coord.
-    RenderBuffer& rb = layers[layer]->buffer;
     xlColor* px = rb.GetPixels();
     const int wi = rb.BufferWi;
     const int ht = rb.BufferHt;
     const size_t pixCnt = rb.GetPixelCount();
     const bool dmx = rb.IsDmxBuffer();
     const std::type_info& baseTI = typeid(NodeBaseClass);
-    if (!anyDimmingCurve) {
-        // Fast path: no model on this buffer has a dimming curve, so
-        // skip the per-node GetDimmingCurve()/reverse() block entirely.
-        for (const auto& n : rb.Nodes) {
-            if (n == nullptr) continue;
-            size_t start = n->ActChan;
-            if (start >= numChannels) continue;
+    // Whether any model of the buffer has a dimming curve, so the per-node
+    // GetDimmingCurve() lookups can be skipped when none does.
+    const bool curves = anyDimmingCurve;
+    const auto& nodes = rb.Nodes;
 
-            auto& node = *n;
-            if (start + n->GetChanCount() > numChannels) {
-                // Reading past the frame would pull the NEXT frame's leading
-                // channels into this node (see WriteClampedNode).
-                ReadClampedNode(*n, fdata, start, numChannels);
-                n->GetColor(color);
-            } else if (typeid(node) == baseTI) {
-                n->SetFromChannelsBase(&fdata[start]);
-                n->GetColorBase(color);
-            } else {
-                n->SetFromChannels(&fdata[start]);
-                n->GetColor(color);
+    // What a zero-load mark needs, recorded as the load goes: the channels
+    // the nodes read and, with curves, what each model's curve made of them.
+    auto& ranges = inf->zeroLoadRanges;
+    auto& zeroCurves = inf->zeroLoadCurves;
+    ranges.clear();
+    zeroCurves.clear();
+    bool sorted = true;
+    // Cleared by a node colour a zero load cannot give: still load, never mark.
+    bool curvesOk = true;
+    const Model* lastCurveModel = nullptr;
+    auto addRange = [&](uint32_t start, uint32_t end) {
+        if (!ranges.empty() && start >= ranges.back().first && start <= ranges.back().second) {
+            if (end > ranges.back().second) {
+                ranges.back().second = end;
             }
-
-            if (!dmx) {
-                for (const auto& a : n->Coords) {
-                    if (a.bufX >= 0 && a.bufX < wi && a.bufY >= 0 && a.bufY < ht && (size_t)(a.bufY * wi + a.bufX) < pixCnt) {
-                        px[a.bufY * wi + a.bufX] = color;
-                    }
+        } else if (!ranges.empty() && start < ranges.back().first && end >= ranges.back().first) {
+            // Nodes in descending channel order (a reversed submodel) grow
+            // the run downward rather than adding one range per node.
+            ranges.back().first = (uint32_t)start;
+            if (end > ranges.back().second) {
+                ranges.back().second = end;
+            }
+            if (ranges.size() > 1 && start <= ranges[ranges.size() - 2].second) {
+                sorted = false;
+            }
+        } else {
+            if (!ranges.empty() && start < ranges.back().first) {
+                sorted = false;
+            }
+            ranges.emplace_back(start, end);
+        }
+    };
+    auto loadNode = [&](NodeBaseClass& n) {
+        xlColor in;
+        xlColor color;
+        if (!LoadInputNode(n, fdata, numChannels, rb, px, wi, ht, pixCnt, dmx, baseTI, curves, in, color)) {
+            return;
+        }
+        addRange((uint32_t)n.ActChan, (uint32_t)std::min<size_t>((size_t)n.ActChan + n.GetChanCount(), numChannels));
+        // Zero channels give black on every node type, so a colour that is
+        // not black means this load cannot be marked: stop recording.
+        if (curves && curvesOk && n.model != nullptr) {
+            if (in.red != 0 || in.green != 0 || in.blue != 0) {
+                curvesOk = false;
+            } else if (n.model != lastCurveModel) {
+                lastCurveModel = n.model;
+                if (zeroCurves.size() < MAX_ZERO_LOAD_CURVES) {
+                    zeroCurves.push_back({ n.model, in, color });
+                } else {
+                    curvesOk = false;
                 }
-            } else {
-                for (const auto& a : n->Coords) {
-                    rb.SetPixel(a.bufX, a.bufY, color, false, false, true);
+            }
+        }
+    };
+
+    // Layer 0 is the output layer; a load into it (an inherited Duplicate on a
+    // one-layer row) keeps the node path.
+    const bool mapped = layer != 0 && !dmx;
+    if (mapped) {
+        // The map only holds values derived from the nodes, so anything
+        // that no longer matches it rebuilds it, and each run is checked
+        // against the buffer before it is written.
+        if (!rb.inputMapBuilt || rb.inputMapNodes != nodes.size() || rb.inputMapWi != wi || rb.inputMapHt != ht || rb.inputMapPixels != pixCnt) {
+            BuildInputMap(rb);
+        }
+        // Each model's reversed curve as tables, rebuilt every call: an edited
+        // curve can come back at the address of the old one, so nothing about
+        // the curve may be kept from one call to the next. A table set costs
+        // up to ~0.5 us (a composite curve) and saves ~3 ns a node over
+        // reverse(), so a model with fewer plain nodes than this reverses
+        // node by node instead; both give the same bytes.
+        constexpr uint32_t minTableNodes = 128;
+        size_t tableCount = 0;
+        for (auto& ic : rb.inputCurves) {
+            ic.table = UINT32_MAX;
+            if (!curves || ic.nodes < minTableNodes || ic.node >= nodes.size()) {
+                continue;
+            }
+            const NodeBaseClass* n = nodes[ic.node].get();
+            const DimmingCurve* curve = (n != nullptr && n->model != nullptr) ? n->model->GetDimmingCurve() : nullptr;
+            if (curve == nullptr) {
+                continue;
+            }
+            if (rb.inputCurveTables.size() < (tableCount + 1) * 768) {
+                rb.inputCurveTables.resize((tableCount + 1) * 768);
+            }
+            uint8_t* t = rb.inputCurveTables.data() + tableCount * 768;
+            if (curve->GetReverseChannelTables(t, t + 256, t + 512)) {
+                ic.table = (uint32_t)tableCount++;
+            }
+        }
+        const size_t curveCount = rb.inputCurves.size();
+        for (const auto& r : rb.inputMap) {
+            const size_t first = std::min((size_t)r.node, nodes.size());
+            const size_t end = std::min((size_t)r.node + r.count, nodes.size());
+            if (r.plain && end == (size_t)r.node + r.count && (size_t)r.pixel + r.count <= pixCnt) {
+                if (r.chan >= numChannels) {
+                    continue;
+                }
+                if ((size_t)r.chan + 3 * (size_t)r.count <= numChannels) {
+                    // The nodes still get the colour the node path leaves in
+                    // them; only the pixel gets it through the model's curve.
+                    const unsigned char* s = fdata + r.chan;
+                    xlColor* p = px + r.pixel;
+                    const NodeBaseClassPtr* np = nodes.data() + r.node;
+                    const uint8_t o0 = r.off[0];
+                    const uint8_t o1 = r.off[1];
+                    const uint8_t o2 = r.off[2];
+                    const uint32_t table = r.curve < curveCount ? rb.inputCurves[r.curve].table : UINT32_MAX;
+                    // A run holds nodes of one model, so its first node's model has its curve.
+                    const NodeBaseClass* n0 = np[0].get();
+                    const DimmingCurve* curve = (table == UINT32_MAX && curves && n0 != nullptr && n0->model != nullptr) ? n0->model->GetDimmingCurve() : nullptr;
+                    if (table != UINT32_MAX) {
+                        const uint8_t* lr = rb.inputCurveTables.data() + (size_t)table * 768;
+                        const uint8_t* lg = lr + 256;
+                        const uint8_t* lb = lr + 512;
+                        for (uint32_t k = 0; k < r.count; ++k, s += 3) {
+                            const xlColor c(s[o0], s[o1], s[o2]);
+                            p[k] = xlColor(lr[c.red], lg[c.green], lb[c.blue]);
+                            if (np[k] != nullptr) {
+                                np[k]->NodeBaseClass::SetColor(c);
+                            }
+                        }
+                    } else if (curve != nullptr) {
+                        for (uint32_t k = 0; k < r.count; ++k, s += 3) {
+                            const xlColor c(s[o0], s[o1], s[o2]);
+                            xlColor color = c;
+                            curve->reverse(color);
+                            p[k] = color;
+                            if (np[k] != nullptr) {
+                                np[k]->NodeBaseClass::SetColor(c);
+                            }
+                        }
+                    } else {
+                        for (uint32_t k = 0; k < r.count; ++k, s += 3) {
+                            const xlColor c(s[o0], s[o1], s[o2]);
+                            p[k] = c;
+                            if (np[k] != nullptr) {
+                                np[k]->NodeBaseClass::SetColor(c);
+                            }
+                        }
+                    }
+                    // Node k read chan + 3k to chan + 3k + 2: one range for the run.
+                    addRange(r.chan, r.chan + 3 * r.count);
+                    continue;
+                }
+            }
+            // Not plain, or the frame ends inside the run.
+            for (size_t i = first; i < end; ++i) {
+                if (nodes[i] != nullptr) {
+                    loadNode(*nodes[i]);
                 }
             }
         }
     } else {
-        for (const auto& n : rb.Nodes) {
+        for (const auto& n : nodes) {
             if (n == nullptr) continue;
-            size_t start = n->ActChan;
-            if (start >= numChannels) continue;
-
-            auto& node = *n;
-            if (start + n->GetChanCount() > numChannels) {
-                // Reading past the frame would pull the NEXT frame's leading
-                // channels into this node (see WriteClampedNode).
-                ReadClampedNode(*n, fdata, start, numChannels);
-                n->GetColor(color);
-            } else if (typeid(node) == baseTI) {
-                n->SetFromChannelsBase(&fdata[start]);
-                n->GetColorBase(color);
-            } else {
-                n->SetFromChannels(&fdata[start]);
-                n->GetColor(color);
-            }
-
-            if (n->model != nullptr) {
-                DimmingCurve* curve = n->model->GetDimmingCurve();
-                if (curve != nullptr) {
-                    curve->reverse(color);
-                }
-            }
-            if (!dmx) {
-                for (const auto& a : n->Coords) {
-                    if (a.bufX >= 0 && a.bufX < wi && a.bufY >= 0 && a.bufY < ht && (size_t)(a.bufY * wi + a.bufX) < pixCnt) {
-                        px[a.bufY * wi + a.bufX] = color;
-                    }
-                }
-            } else {
-                for (const auto& a : n->Coords) {
-                    rb.SetPixel(a.bufX, a.bufY, color, false, false, true);
-                }
-            }
+            loadNode(*n);
         }
     }
+
+    if (!curvesOk || !ChannelRangesAllZero(fdata, ranges)) {
+        return false;
+    }
+    if (mapped && curves) {
+        // The plain runs' nodes read only their three channels, now known to
+        // be zero, so each gave black; their models' entries come from the
+        // map, here rather than in the run loops, so a load that is not
+        // marked spends nothing on them.
+        const xlColor black(0, 0, 0);
+        for (const auto& ic : rb.inputCurves) {
+            const NodeBaseClass* n = ic.node < nodes.size() ? nodes[ic.node].get() : nullptr;
+            if (n == nullptr || n->model == nullptr) {
+                continue;
+            }
+            if (zeroCurves.size() >= MAX_ZERO_LOAD_CURVES) {
+                return false;
+            }
+            xlColor out = black;
+            const DimmingCurve* curve = n->model->GetDimmingCurve();
+            if (curve != nullptr) {
+                curve->reverse(out);
+            }
+            zeroCurves.push_back({ n->model, black, out });
+        }
+    }
+    if (!sorted) {
+        SortAndMergeRanges(ranges);
+    }
+    inf->zeroLoadNumChannels = numChannels;
+    inf->content = LayerInfo::Content::ZeroLoad;
+    return false;
 }
 
 // The values the rotations derive from the settings for one buffer size. The
@@ -3172,13 +4030,8 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
 
     LayerInfo* inf = layers[layer];
 
-    int effStartPer, effEndPer;
-    inf->buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = 0.0;
-    if (effEndPer != effStartPer) {
-        offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
-    }
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(inf->buffer, EffectPeriod, effStartPer);
 
     if (!inf->subBufferSpec.IsParsed()) {
         inf->subBufferSpec.Parse(inf->subBuffer);
@@ -3192,13 +4045,31 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
         return;
     }
 
+    // Only a rebuild writes the layer: the cached-rect return above leaves
+    // its nodes and pixels as they were, so an idle layer keeps its mark.
+    inf->markWritten();
+
+    RenderJobProfile* prof = tlsRenderProfile;
+    if (prof != nullptr) {
+        prof->subBufRebuilds++;
+    }
     const std::string& type = inf->type;
     const std::string& camera = inf->camera;
     const std::string& transform = inf->transform;
-    inf->buffer.Nodes.clear();
-    inf->BufferOffsetX = 0;
-    inf->BufferOffsetY = 0;
-    model->InitRenderBufferNodes(type, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger);
+    if (layer == 0) {
+        InvalidateOutputMap();
+    }
+    {
+        StageTimer st(prof != nullptr ? &prof->subBufNodesNs : nullptr);
+        inf->buffer.Nodes.clear();
+        inf->BufferOffsetX = 0;
+        inf->BufferOffsetY = 0;
+        // the same nodes SetLayerSettings built: a Per Model group's buffer is
+        // its members' own nodes on a single line
+        const bool perModel = StartsWith(type, "Per Model");
+        model->InitRenderBufferNodes(perModel ? std::string("Single Line") : type, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger,
+                                     perModel && EndsWith(type, "Deep"));
+    }
 
     inf->fullBufferWi = inf->BufferWi;
     inf->fullBufferHt = inf->BufferHt;
@@ -3215,21 +4086,21 @@ void PixelBufferClass::PrepareVariableSubBuffer(int EffectPeriod, int layer) {
     if (inf->buffer.BufferHt == 0)
         inf->buffer.BufferHt = 1;
 
-    inf->buffer.InitBuffer(inf->BufferHt, inf->BufferWi, transform);
+    {
+        StageTimer st(prof != nullptr ? &prof->subBufInitNs : nullptr);
+        inf->buffer.InitBuffer(inf->BufferHt, inf->BufferWi, transform);
+    }
+    StageTimer st(prof != nullptr ? &prof->subBufGpuNs : nullptr);
     GPURenderUtils::setupRenderBuffer(this, &inf->buffer, layer);
 }
 
 void PixelBufferClass::HandleLayerBlurZoom(int EffectPeriod, int layer) {
+    layers[layer]->markWritten();
     if (IsRenderingDisabled(layer)) {
         return;
     }
-    int effStartPer, effEndPer;
-    layers[layer]->buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = 0.0f;
-    if (effEndPer != effStartPer) {
-        offset = ((float)EffectPeriod - (float)effStartPer) / ((float)effEndPer - (float)effStartPer);
-    }
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(layers[layer]->buffer, EffectPeriod, effStartPer);
 
     if (layers[layer]->freezeAfterFrame > EffectPeriod - effStartPer) {
         // do gausian blur
@@ -3239,7 +4110,8 @@ void PixelBufferClass::HandleLayerBlurZoom(int EffectPeriod, int layer) {
         RotoZoom(layers[layer], offset);
     }
 }
-void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
+void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii, int effectLayers) {
+    layers[ii]->markWritten();
     if (layers[ii]->use_music_sparkle_count &&
         layers[ii]->buffer.GetMedia() != nullptr) {
         float f = 0.0;
@@ -3288,9 +4160,11 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
             layers[ii]->outMaskFactor = fadeOutFactor;
         }
         // this is where it gets tricky, since calculateMask() handles both in and out transitions...
+        // The layer below, if it is one of this frame's effect layers. The
+        // layer past them is the model-blending input, which OutputFrame
+        // loads after this runs; a submodel's buffer can hold more layers.
         RenderBuffer* prevRB = nullptr;
-        int fakeLayerIndex = numLayers - 1;
-        if (fakeLayerIndex - ii > 1) {
+        if (ii + 1 < effectLayers && ii + 1 < numLayers) {
             prevRB = &layers[ii + 1]->buffer;
         }
         if (!GPURenderUtils::Transitions(this, ii, prevRB)) {
@@ -3310,6 +4184,21 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii) {
 }
 
 void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels ) {
+    if (saveToPixels) {
+        layers[saveLayer]->markWritten();
+    } else {
+        layers[saveLayer]->markNodesWritten();
+    }
+    if (saveLayer == 0 && !saveToPixels) {
+        // This blend rewrites every layer-0 node (or defers again), so the
+        // previous frame's deferred colours are superseded, not needed.
+        deferredState = 0;
+        deferredColors = nullptr;
+    } else {
+        // Deferred layer-0 colours point into the backend's blend scratch,
+        // which this blend overwrites: settle them into the nodes first.
+        FlushDeferredNodeColors();
+    }
 
     // layer calculation and map to output
     int countValid = 0;
@@ -3349,7 +4238,75 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
     // XL_NO_GPU_BLEND=1 forces the ISPC layer-blend path (Metal effects still
     // run) — determinism diagnostic to isolate the GPU blend chain.
     static const bool noGpuBlend = (getenv("XL_NO_GPU_BLEND") != nullptr);
-    if (noGpuBlend || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
+    // A layer holding the model's existing channel values (model blending)
+    // can't share a pixel among a head's channels, so channel nodes blend in
+    // channel terms: each layer's colour is turned into the channel's value
+    // first and the result is written to the channel as is. Only the CPU
+    // blend does that.
+    const int dataLayer = channelDataLayer;
+    channelDataLayer = -1;
+    channelBlendLayer = (!saveToPixels && dataLayer >= 0 && (size_t)dataLayer < validLayers.size() && validLayers[dataLayer] &&
+                         !layers[saveLayer]->buffer.channelNodeIndices.empty())
+                            ? dataLayer
+                            : -1;
+    // A layer of raw channel values among layers of colours: the nodes any of
+    // them makes a channel of blend in channel terms too.
+    channelMixed = false;
+    channelRawLayer.assign(layers.size(), false);
+    if (!saveToPixels) {
+        for (size_t l = 0; l < validLayers.size() && l < layers.size(); ++l) {
+            if (validLayers[l] && (int)l != dataLayer && layers[l]->bufferType == Model::SFX_CHANNELS_BUFFER_STYLE) {
+                channelRawLayer[l] = true;
+                channelMixed = true;
+            }
+        }
+    }
+    if (channelMixed) {
+        const size_t count = layers[saveLayer]->buffer.Nodes.size();
+        std::vector<bool> isChannel(count, false);
+        for (size_t l = 0; l < validLayers.size() && l < layers.size(); ++l) {
+            if (!validLayers[l] || (int)l == dataLayer) {
+                continue;
+            }
+            const auto& lb = layers[l]->buffer;
+            for (const uint32_t x : lb.channelNodeIndices) {
+                if (x < count) {
+                    isChannel[x] = true;
+                }
+            }
+            // A raw layer's nodes are channels whatever their class, where
+            // they belong to a model that has heads.
+            const Model* asked = nullptr;
+            bool heads = false;
+            for (size_t x = 0; channelRawLayer[l] && x < count && x < lb.Nodes.size(); ++x) {
+                const Model* m = lb.Nodes[x]->model;
+                if (m != asked) {
+                    asked = m;
+                    heads = m != nullptr && m->GetSfxHeadCount() > 0;
+                }
+                isChannel[x] = isChannel[x] || heads;
+            }
+        }
+        channelMixedIdx.clear();
+        for (size_t x = 0; x < count; ++x) {
+            if (isChannel[x]) {
+                channelMixedIdx.push_back((uint32_t)x);
+            }
+        }
+    }
+    // A layer set to drive only the output or only the lights leaves the
+    // other channels of channel nodes to the layers below; the CPU blend
+    // does that.
+    channelFilter = false;
+    if (!layers[saveLayer]->buffer.channelNodeIndices.empty()) {
+        for (size_t l = 0; l < validLayers.size() && l < layers.size(); ++l) {
+            if (validLayers[l] && (int)l != dataLayer && layers[l]->dmxChannels != 0) {
+                channelFilter = true;
+                break;
+            }
+        }
+    }
+    if (noGpuBlend || BlendsChannelValues() || channelFilter || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
         for (int ii = (numLayers - 1); ii >= 0; --ii) {
             if (!validLayers[ii]) {
                 continue;
@@ -3358,6 +4315,9 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
         }
         ISPCComputeUtilities::INSTANCE.blendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels);
     }
+    channelBlendLayer = -1;
+    channelFilter = false;
+    channelMixed = false;
 }
 
 static int DecodeType(const std::string& type) {
@@ -3384,6 +4344,7 @@ static int DecodeType(const std::string& type) {
     return 0;
 }
 void PixelBufferClass::LayerInfo::clear() {
+    markWritten();
     buffer.Clear();
     if (modelBuffers) {
         for (auto it = modelBuffers->begin(); it != modelBuffers->end(); ++it) {
@@ -4124,10 +5085,8 @@ void PixelBufferClass::LayerInfo::calculateMask(const std::string& type, bool mo
 }
 
 void PixelBufferClass::LayerInfo::calculateColorAdjust(int EffectPeriod, ColorAdjust& adjust) {
-    int effStartPer, effEndPer;
-    buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = ((float)(EffectPeriod - effStartPer)) / ((float)(effEndPer - effStartPer));
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(buffer, EffectPeriod, effStartPer);
 
     if (HueAdjustValueCurve.IsActive()) {
         adjust.hueAdjust = HueAdjustValueCurve.GetOutputValueAt(offset, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()) / 100.0;
@@ -4156,10 +5115,8 @@ void PixelBufferClass::LayerInfo::calculateColorAdjust(int EffectPeriod, ColorAd
 }
 
 void PixelBufferClass::LayerInfo::calculateNodeOutputParams(int EffectPeriod) {
-    int effStartPer, effEndPer;
-    buffer.GetEffectPeriods(effStartPer, effEndPer);
-    float offset = ((float)(EffectPeriod - effStartPer)) / ((float)(effEndPer - effStartPer));
-    offset = std::min(offset, 1.0f);
+    int effStartPer;
+    float offset = EffectProgress(buffer, EffectPeriod, effStartPer);
 
     ColorAdjust adjust;
     calculateColorAdjust(EffectPeriod, adjust);
@@ -4213,5 +5170,8 @@ uint64_t PixelBufferClass::GetApproxMemoryBytes() const {
             b += m->GetApproxMemoryBytes();
         }
     }
+    b += (uint64_t)outMapSegs.capacity() * sizeof(OutMapSeg)
+         + (uint64_t)outMapCurves.capacity() * sizeof(OutMapCurve)
+         + (uint64_t)outMapSegInRange.capacity();
     return b;
 }

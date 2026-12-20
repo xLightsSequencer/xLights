@@ -245,6 +245,7 @@ private:
     static const long SUBMODEL_DIALOG_IMPORT_FILE;
     static const long SUBMODEL_DIALOG_IMPORT_CUSTOM;
     static const long SUBMODEL_DIALOG_IMPORT_CSV;
+    static const long SUBMODEL_DIALOG_ADD_DEFAULTS;
     static const long SUBMODEL_DIALOG_IMPORT_LAYOUT;
     static const long SUBMODEL_DIALOG_IMPORT_DOWNLOAD;
     static const long SUBMODEL_DIALOG_EXPORT_CSV;
@@ -302,7 +303,6 @@ private:
     void CreateSubmodel(const std::string& name, const std::list<std::string>& nodes);
     void FixNodes(pugi::xml_node n, const std::string& attribute, std::map<int, int>& nodeMap);
 
-    int CalculateAlignmentOffset(int alignment, int targetSize, int sourceSize);
     SubModelInfo* CreateSubModelFromCustomModelData(
         const struct XmlSerialize::CustomModelImportData& customModel,
         const wxString& name,

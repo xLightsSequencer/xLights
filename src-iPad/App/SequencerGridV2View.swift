@@ -12,6 +12,7 @@ let kXTimingFileType: UTType = UTType(filenameExtension: "xtiming") ?? .xml
 /// the exporter still presents a picker on devices that don't
 /// know the file type.
 let kESEQFileType: UTType = UTType(filenameExtension: "eseq") ?? .data
+let kFSEQFileType: UTType = UTType(filenameExtension: "fseq") ?? .data
 
 
 /// File document wrapper for the Save / Export timing-track flow.
@@ -444,8 +445,8 @@ private struct SongRegionExportModifier: ViewModifier {
 /// B49 — Falcon Player sub-sequence export document. Same
 /// temp-path → `.fileExporter` pattern as `XTimingExportDoc`.
 struct FSEQExportDoc: FileDocument {
-    static var readableContentTypes: [UTType] { [kESEQFileType] }
-    static var writableContentTypes: [UTType] { [kESEQFileType] }
+    static var readableContentTypes: [UTType] { [kESEQFileType, kFSEQFileType] }
+    static var writableContentTypes: [UTType] { [kESEQFileType, kFSEQFileType] }
     let sourcePath: String
     init(sourcePath: String) { self.sourcePath = sourcePath }
     init(configuration: ReadConfiguration) throws { sourcePath = "" }
@@ -471,6 +472,7 @@ private struct ExportFileExportersModifier: ViewModifier {
     @Binding var showingFSEQExporter: Bool
     @Binding var fseqExportDoc: FSEQExportDoc?
     let fseqDefaultName: String
+    let fseqContentType: UTType
     /// Non-nil while a model media export (video or GIF) is encoding; the
     /// string is shown under the spinner.
     let exportInProgressMessage: String?
@@ -486,7 +488,7 @@ private struct ExportFileExportersModifier: ViewModifier {
             .fileExporter(
                 isPresented: $showingFSEQExporter,
                 document: fseqExportDoc,
-                contentType: kESEQFileType,
+                contentType: fseqContentType,
                 defaultFilename: fseqDefaultName
             ) { _ in fseqExportDoc = nil }
             .overlay {
@@ -751,6 +753,7 @@ struct SequencerGridV2View: View {
     @State private var fseqExportDoc: FSEQExportDoc? = nil
     @State private var showingFSEQExporter: Bool = false
     @State private var fseqDefaultName: String = "Model.eseq"
+    @State private var fseqContentType: UTType = kESEQFileType
 
     /// Export-model-as-video state. The submenu fires with the codec
     /// flags + extension; the bridge encodes to a temp file, then
@@ -825,7 +828,7 @@ struct SequencerGridV2View: View {
                                 },
                                 followVOffset: { [timingScroll] in timingScroll.vScrollOffsetPx }
                             ) {
-                                timingHeaders(timingRows)
+                                timingHeaders(timingRows, viewportHeight: timingBandH)
                             }
                             .frame(width: metrics.rowHeaderWidth,
                                    height: timingBandH)
@@ -855,7 +858,8 @@ struct SequencerGridV2View: View {
                                 onDoubleTapMark: { rowId, markIdx in
                                     viewModel.playLoopForTimingMark(rowIndex: rowId,
                                                                       markIndex: markIdx)
-                                }
+                                },
+                                collabOverlay: viewModel.displayOverlay
                             )
                             .frame(height: timingBandH)
                         }
@@ -917,6 +921,13 @@ struct SequencerGridV2View: View {
                     timeline: timeline,
                     availableContentWidth: max(0, geo.size.width - metrics.rowHeaderWidth)
                 )
+
+                if viewModel.collab.isVisible {
+                    CollabVisibleRangeReporter(
+                        timeline: timeline,
+                        availableContentWidth: max(0, geo.size.width - metrics.rowHeaderWidth)
+                    )
+                }
             }
             .onAppear {
                 fitIfNeeded(durationMS: durationMS, availableWidth: geo.size.width)
@@ -1343,6 +1354,7 @@ struct SequencerGridV2View: View {
             showingFSEQExporter: $showingFSEQExporter,
             fseqExportDoc: $fseqExportDoc,
             fseqDefaultName: fseqDefaultName,
+            fseqContentType: fseqContentType,
             exportInProgressMessage: videoExportInProgress ? "Exporting video…"
                                    : (gifExportInProgress ? "Exporting GIF…" : nil)))
         // B41 waveform filter picker.
@@ -1816,50 +1828,43 @@ struct SequencerGridV2View: View {
     }
 
     /// B49: write the rendered channel data for the row's model to a
-    /// temp `.eseq` file and hand that path off to SwiftUI's
-    /// `.fileExporter`. When `useLoopRegion` is true and a loop is
-    /// active, only the loop range is exported; otherwise the full
-    /// sequence is written.
-    private func startFSEQExport(rowIndex: Int, useLoopRegion: Bool) {
-        let modelName = (viewModel.document.rowModelName(at: Int32(rowIndex)) as String?) ?? "Model"
-        let safeName = modelName.isEmpty ? "Model" : modelName
-        let tempDir = FileManager.default.temporaryDirectory
-        let tempPath = tempDir.appendingPathComponent(
-            "\(safeName)-\(UUID().uuidString).eseq").path
-        let startMS: Int?
-        let endMS: Int?
+    /// temp file — a `.fseq` sparse to the model's (or group's)
+    /// channels, or a `.eseq` sub-sequence — and hand that path off to
+    /// SwiftUI's `.fileExporter`. When `useLoopRegion` is true and a
+    /// loop is active, only the loop range is exported; otherwise the
+    /// full sequence is written.
+    private func startFSEQExport(rowIndex: Int, useLoopRegion: Bool, sparse: Bool) {
         if useLoopRegion, viewModel.hasLoopRegion {
-            startMS = viewModel.loopStartMS
-            endMS = viewModel.loopEndMS
+            writeModelDataExport(rowIndex: rowIndex, sparse: sparse,
+                                 startMS: viewModel.loopStartMS, endMS: viewModel.loopEndMS)
         } else {
-            startMS = nil
-            endMS = nil
+            writeModelDataExport(rowIndex: rowIndex, sparse: sparse, startMS: nil, endMS: nil)
         }
-        guard viewModel.exportModelAsFSEQ(rowIndex: rowIndex, path: tempPath,
-                                           startMS: startMS, endMS: endMS) else {
-            return
-        }
-        fseqExportDoc = FSEQExportDoc(sourcePath: tempPath)
-        fseqDefaultName = "\(safeName).eseq"
-        showingFSEQExporter = true
     }
 
     /// Export only the selected effects' time span on the row's model
     /// (desktop "Export Selected Model Effects"). Falls back silently
     /// when no selected effect belongs to this model.
-    private func startSelectedFSEQExport(rowIndex: Int) {
+    private func startSelectedFSEQExport(rowIndex: Int, sparse: Bool) {
         guard let span = viewModel.selectedEffectsSpanForModel(rowIndex: rowIndex) else { return }
+        writeModelDataExport(rowIndex: rowIndex, sparse: sparse, startMS: span.start, endMS: span.end)
+    }
+
+    private func writeModelDataExport(rowIndex: Int, sparse: Bool, startMS: Int?, endMS: Int?) {
         let modelName = (viewModel.document.rowModelName(at: Int32(rowIndex)) as String?) ?? "Model"
         let safeName = modelName.isEmpty ? "Model" : modelName
-        let tempDir = FileManager.default.temporaryDirectory
-        let tempPath = tempDir.appendingPathComponent(
-            "\(safeName)-\(UUID().uuidString).eseq").path
-        guard viewModel.exportModelAsFSEQ(rowIndex: rowIndex, path: tempPath,
-                                           startMS: span.start, endMS: span.end) else {
-            return
-        }
+        let ext = sparse ? "fseq" : "eseq"
+        let tempPath = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "\(safeName)-\(UUID().uuidString).\(ext)").path
+        let ok = sparse
+            ? viewModel.exportModelAsSparseFSEQ(rowIndex: rowIndex, path: tempPath,
+                                                startMS: startMS, endMS: endMS)
+            : viewModel.exportModelAsFSEQ(rowIndex: rowIndex, path: tempPath,
+                                          startMS: startMS, endMS: endMS)
+        guard ok else { return }
         fseqExportDoc = FSEQExportDoc(sourcePath: tempPath)
-        fseqDefaultName = "\(safeName).eseq"
+        fseqDefaultName = "\(safeName).\(ext)"
+        fseqContentType = sparse ? kFSEQFileType : kESEQFileType
         showingFSEQExporter = true
     }
 
@@ -2225,7 +2230,12 @@ struct SequencerGridV2View: View {
             songRegionNames: viewModel.songRegions.map { $0.name },
             songRegionRevision: viewModel.songStructureRevision,
             onRegionMenu: { ms in songRegionMenuMS = ms },
-            alternateTimingFormat: alternateTimingFormat
+            onBoundaryDragBegin: { ms, tol in viewModel.beginSongBoundaryDrag(nearMS: ms, toleranceMS: tol) },
+            onBoundaryDragMove: { ms in viewModel.updateSongBoundaryDrag(toMS: ms) },
+            onBoundaryDragEnd: { viewModel.endSongBoundaryDrag() },
+            onBoundaryDragCancel: { viewModel.cancelSongBoundaryDrag() },
+            alternateTimingFormat: alternateTimingFormat,
+            collabBands: viewModel.displayOverlay.bands
         )
         .id(viewModel.songStructureRevision)
     }
@@ -2411,14 +2421,21 @@ struct SequencerGridV2View: View {
 
     // MARK: - Row 2: timing band
 
-    private func timingHeaders(_ rows: [SequencerViewModel.RowInfo]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(rows) { row in
+    private func timingHeaders(_ rows: [SequencerViewModel.RowInfo],
+                               viewportHeight: CGFloat) -> some View {
+        NearbyRows(rows: rows,
+                   selectedRowId: nil,
+                   rowHeight: metrics.timingRowHeight,
+                   selectedRowHeight: metrics.timingRowHeight,
+                   viewportHeight: viewportHeight,
+                   scroll: timingScroll) { row, _ in
                 TimingRowHeader(
                     row: row,
                     height: metrics.timingRowHeight,
                     document: viewModel.document,
                     onRowsChanged: { viewModel.reloadRows() },
+                    onRename: { _ = viewModel.renameTimingTrack(rowIndex: row.id, to: $0) },
+                    onDelete: { _ = viewModel.deleteTimingTrack(rowIndex: row.id) },
                     canBreakdownPhrases: viewModel.canBreakdownPhrases(rowIndex: row.id),
                     onBreakdownPhrases: {
                         _ = viewModel.breakdownPhrases(rowIndex: row.id)
@@ -2487,10 +2504,17 @@ struct SequencerGridV2View: View {
                     },
                     onCreateSongRegions: row.layerIndex == 0 && !row.effects.isEmpty ? {
                         viewModel.createSongRegionsFromTimingRow(row.id)
-                    } : nil
+                    } : nil,
+                    collabMenu: viewModel.collabRowMenu(rowIndex: row.id)
                 )
-            }
+                .overlay(alignment: .leading) {
+                    CollabRowStripe(colors: viewModel.collab.overlay.stripes[row.id] ?? [])
+                }
+                .overlay(alignment: .bottom) {
+                    CollabAssignedMark(assigned: viewModel.displayOverlay.assigned[row.id], showName: row.layerIndex == 0)
+                }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: - Row 3: model area
@@ -2521,7 +2545,7 @@ struct SequencerGridV2View: View {
                 },
                 followVOffset: { [rowsScroll] in rowsScroll.vScrollOffsetPx }
             ) {
-                modelHeaders(modelRows)
+                modelHeaders(modelRows, viewportHeight: max(0, availableModelBandH))
             }
             .frame(width: metrics.rowHeaderWidth,
                    height: min(modelAreaH, max(0, availableModelBandH)))
@@ -2554,17 +2578,23 @@ struct SequencerGridV2View: View {
         }
     }
 
-    private func modelHeaders(_ rows: [SequencerViewModel.RowInfo]) -> some View {
+    private func modelHeaders(_ rows: [SequencerViewModel.RowInfo],
+                              viewportHeight: CGFloat) -> some View {
         let selectedRowId = viewModel.selectedEffect?.rowIndex
-        // Every row is built on each pass, so anything that doesn't vary by row
+        // Many rows are built on each pass, so anything that doesn't vary by row
         // is read once here rather than per row.
         let hasClipboard = viewModel.hasClipboard
         let hasLoopRegion = viewModel.hasLoopRegion
         let modelsWithSelection = viewModel.modelsWithSelectedEffects()
-        return VStack(spacing: 0) {
-            ForEach(rows) { row in
-                let h: CGFloat = (row.id == selectedRowId)
-                    ? metrics.selectedRowHeight : metrics.rowHeight
+        let collabStripes = viewModel.collab.overlay.stripes
+        let displayOverlay = viewModel.displayOverlay
+        let collabAssigned = displayOverlay.assigned
+        return NearbyRows(rows: rows,
+                          selectedRowId: selectedRowId,
+                          rowHeight: metrics.rowHeight,
+                          selectedRowHeight: metrics.selectedRowHeight,
+                          viewportHeight: viewportHeight,
+                          scroll: rowsScroll) { row, h in
                 let requestConfirm = { (kind: RowHeaderConfirmTarget.Kind) in
                     rowHeaderConfirm = RowHeaderConfirmTarget(
                         kind: kind,
@@ -2622,8 +2652,8 @@ struct SequencerGridV2View: View {
                     hasClipboard: hasClipboard,
                     onFindSourceEffects: { viewModel.findSourceEffects(rowIndex: row.id) },
                     hasLoopRegion: hasLoopRegion,
-                    onExportModelFSEQ: { useLoop in
-                        startFSEQExport(rowIndex: row.id, useLoopRegion: useLoop)
+                    onExportModelFSEQ: { useLoop, sparse in
+                        startFSEQExport(rowIndex: row.id, useLoopRegion: useLoop, sparse: sparse)
                     },
                     onExportModelVideo: { compressed, highQuality, forceProRes, ext, label, expW, expH in
                         startVideoExport(rowIndex: row.id, compressed: compressed,
@@ -2652,8 +2682,8 @@ struct SequencerGridV2View: View {
                     },
                     hasSelectedEffectsOnModel: !modelsWithSelection.isEmpty
                         && modelsWithSelection.contains(viewModel.document.rowModelName(at: Int32(row.id))),
-                    onExportSelectedModelFSEQ: {
-                        startSelectedFSEQExport(rowIndex: row.id)
+                    onExportSelectedModelFSEQ: { sparse in
+                        startSelectedFSEQExport(rowIndex: row.id, sparse: sparse)
                     },
                     unusedLayerCount: Int(viewModel.document.unusedLayerCount(atRow: Int32(row.id))),
                     onDeleteUnusedLayers: {
@@ -2667,8 +2697,15 @@ struct SequencerGridV2View: View {
                         deleteLayersCountText = "2"
                         deleteLayersTargetRow = row.id
                     },
-                    isSelected: row.id == selectedRowId
+                    isSelected: row.id == selectedRowId,
+                    collabMenu: viewModel.collabRowMenu(rowIndex: row.id)
                 )
+                .overlay(alignment: .leading) {
+                    CollabRowStripe(colors: collabStripes[row.id] ?? [])
+                }
+                .overlay(alignment: .bottom) {
+                    CollabAssignedMark(assigned: collabAssigned[row.id], showName: row.layerIndex == 0 && row.nodeIndex < 0)
+                }
                 .overlay(alignment: .top) {
                     if isTopLevelRow(row), rowDropTargetId == row.id,
                        rowDragSourceId != nil, rowDragSourceId != row.id {
@@ -2686,7 +2723,6 @@ struct SequencerGridV2View: View {
                         viewModel.moveTopLevelRow(from: src, toBefore: dest)
                     }
                 ))
-            }
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }
@@ -2793,6 +2829,7 @@ struct SequencerGridV2View: View {
             inspectorRevision: viewModel.inspectorRevision,
             showEffectBackgrounds: showEffectBackgrounds,
             showTransitionMarks: showTransitionMarks,
+            collabOverlay: viewModel.displayOverlay,
             scrollOffsetX: Binding(
                 get: { timeline.hScrollOffsetPx },
                 set: { timeline.hScrollOffsetPx = $0 }),
@@ -2923,6 +2960,50 @@ private struct TimeDisplayLabel: View {
 /// before the playhead yanks the viewport back. Suppressed outright
 /// during effect-scrub (`isScrubbing`) so the scrub loop doesn't
 /// reel the viewport around its narrow range.
+/// Tells the collaboration session which time range this grid shows.
+/// Its own zero-sized view so scroll ticks only invalidate it.
+private struct CollabVisibleRangeReporter: View {
+    @Environment(SequencerViewModel.self) var viewModel
+    let timeline: TimelineState
+    let availableContentWidth: CGFloat
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .onAppear { report() }
+            .onChange(of: timeline.hScrollOffsetPx) { _, _ in report() }
+            .onChange(of: timeline.pixelsPerMS) { _, _ in report() }
+            .onChange(of: availableContentWidth) { _, _ in report() }
+            .onChange(of: viewModel.collab.state) { _, _ in report() }
+    }
+
+    private func report() {
+        guard timeline.pixelsPerMS > 0 else { return }
+        let start = Int(max(0, timeline.hScrollOffsetPx) / timeline.pixelsPerMS)
+        let end = Int((max(0, timeline.hScrollOffsetPx) + availableContentWidth) / timeline.pixelsPerMS)
+        viewModel.collabVisibleRangeChanged(startMS: start, endMS: end)
+    }
+}
+
+/// Coloured stripes on a row header for the others focused on that row.
+private struct CollabRowStripe: View {
+    let colors: [UInt32]
+
+    var body: some View {
+        if !colors.isEmpty {
+            HStack(spacing: 1) {
+                ForEach(Array(colors.prefix(4).enumerated()), id: \.offset) { _, c in
+                    Rectangle()
+                        .fill(CollabOverlay.color(c))
+                        .frame(width: 3)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
 private struct AutoFollowPlayhead: View {
     @Environment(SequencerViewModel.self) var viewModel
     let timeline: TimelineState

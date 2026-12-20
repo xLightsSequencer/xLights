@@ -8,10 +8,12 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <set>
 #include <spdlog/fmt/fmt.h>
 #include <thread>
@@ -28,6 +30,7 @@
 #include "CustomModel.h"
 #include "utils/AutoReleasePool.h"
 #include "utils/ExternalHooks.h"
+#include "utils/FileUtils.h"
 #include "IciclesModel.h"
 #include "ImageModel.h"
 #include "LabelModel.h"
@@ -47,19 +50,31 @@
 #include "UtilFunctions.h"
 #include "../utils/AppCallbacks.h"
 #include "../utils/string_utils.h"
+#include "../utils/LayoutObjectId.h"
+#include "../utils/LayoutRecords.h"
 #include "WindowFrameModel.h"
 #include "WreathModel.h"
 #include "XmlSerializer/XmlSerializer.h"
 #include "XmlSerializer/XmlDeserializingModelFactory.h"
+#include "XmlSerializer/XmlSerializeFunctions.h"
 #include "../graphics/IModelPreview.h"
 #include "Pixels.h"
 #include "../controllers/ControllerCaps.h"
 #include "../render/Element.h"
 #include "../render/RenderContext.h"
 #include "../render/SequenceElements.h"
+#include "../render/SequenceElementCommands.h"
 #include "../outputs/OutputManager.h"
 #include "DMX/DmxFloodArea.h"
 #include "DMX/DmxFloodlight.h"
+#include "DMX/DmxFountain.h"
+#include "DMX/DmxColdSpark.h"
+#include "DMX/DmxFlame.h"
+#include "DMX/DmxCO2.h"
+#include "DMX/DmxSmoke.h"
+#include "DMX/DmxSnow.h"
+#include "DMX/DmxBubble.h"
+#include "DMX/DmxLightBar.h"
 #include "DMX/DmxGeneral.h"
 #include "DMX/DmxMovingHead.h"
 #include "DMX/DmxMovingHeadAdv.h"
@@ -197,6 +212,7 @@ void ModelManager::clear()
     }
     models.clear();
     _setManager.Clear();
+    _renameLog.Reset();
     _modelGeneration++;
 }
 
@@ -281,8 +297,109 @@ Model* ModelManager::operator[](const std::string& name) const
     return GetModel(name);
 }
 
+Model* ModelManager::GetModelByObjectId(const std::string& id) const
+{
+    if (id.empty()) {
+        return nullptr;
+    }
+    std::lock_guard<std::recursive_mutex> lock(_modelMutex);
+    for (const auto& it : models) {
+        if (it.second->GetObjectId() == id) {
+            return it.second;
+        }
+        for (Model* sm : it.second->GetSubModels()) {
+            if (sm->GetObjectId() == id) {
+                return sm;
+            }
+        }
+    }
+    return nullptr;
+}
+
+void ModelManager::AssignObjectIds(Model* model, const Model* replaced)
+{
+    if (model == nullptr) {
+        return;
+    }
+    if (replaced != nullptr && replaced != model && model->GetObjectId().empty()) {
+        model->SetObjectId(replaced->GetObjectId());
+    }
+
+    // Unique within the model first: the parent and its submodels.
+    std::unordered_set<std::string> mine;
+    std::string id = model->GetObjectId();
+    LayoutObjectId::Claim(id, mine);
+    model->SetObjectId(id);
+    for (Model* sm : model->GetSubModels()) {
+        std::string sid = sm->GetObjectId();
+        if (LayoutObjectId::Claim(sid, mine)) {
+            sm->SetObjectId(sid);
+        }
+    }
+
+    // Then against every other record in the file.
+    std::unordered_set<std::string> taken;
+    for (const auto& it : models) {
+        const Model* other = it.second;
+        if (other == model || other == replaced || other == nullptr) {
+            continue;
+        }
+        if (mine.count(other->GetObjectId()) != 0) {
+            taken.insert(other->GetObjectId());
+        }
+        for (const Model* sm : other->GetSubModels()) {
+            if (mine.count(sm->GetObjectId()) != 0) {
+                taken.insert(sm->GetObjectId());
+            }
+        }
+    }
+    if (taken.empty()) {
+        return;
+    }
+    std::unordered_set<std::string> used = mine;
+    used.insert(taken.begin(), taken.end());
+    if (taken.count(model->GetObjectId()) != 0) {
+        std::string fresh;
+        LayoutObjectId::Claim(fresh, used);
+        model->SetObjectId(fresh);
+    }
+    for (Model* sm : model->GetSubModels()) {
+        if (taken.count(sm->GetObjectId()) != 0) {
+            std::string fresh;
+            LayoutObjectId::Claim(fresh, used);
+            sm->SetObjectId(fresh);
+        }
+    }
+}
+
+void ModelManager::ClaimObjectIdsInFileOrder(pugi::xml_node parent, const char* childName, std::unordered_set<std::string>& used)
+{
+    std::lock_guard<std::recursive_mutex> lock(_modelMutex);
+    std::set<Model*> visited;
+    for (pugi::xml_node e = parent.child(childName); e; e = e.next_sibling(childName)) {
+        auto it = models.find(Trim(e.attribute("name").as_string()));
+        if (it == models.end() || !visited.insert(it->second).second) {
+            continue;
+        }
+        Model* m = it->second;
+        std::string id = m->GetObjectId();
+        if (LayoutObjectId::Claim(id, used)) {
+            m->SetObjectId(id);
+        }
+        for (Model* sm : m->GetSubModels()) {
+            std::string sid = sm->GetObjectId();
+            if (LayoutObjectId::Claim(sid, used)) {
+                sm->SetObjectId(sid);
+            }
+        }
+    }
+}
+
 bool ModelManager::Rename(const std::string& oldName, const std::string& newName)
 {
+    if (LayoutLock::Refuses(_layoutLock, "renaming a model")) {
+        return false;
+    }
     auto on = Trim(oldName);
     auto nn = Trim(newName);
     Model* model = GetModel(on);
@@ -292,6 +409,7 @@ bool ModelManager::Rename(const std::string& oldName, const std::string& newName
     model->Rename(nn);
     model->name = nn;
     if (dynamic_cast<SubModel*>(model) == nullptr) {
+        _renameLog.Record(on, nn, model->GetObjectId());
         std::unique_lock<std::recursive_mutex> lock(_modelMutex);
         bool changed = false;
         std::vector<ModelGroup*> groups;
@@ -326,6 +444,9 @@ bool ModelManager::Rename(const std::string& oldName, const std::string& newName
 
 bool ModelManager::RenameSubModel(const std::string& oldName, const std::string& newName)
 {
+    if (LayoutLock::Refuses(_layoutLock, "renaming a submodel")) {
+        return false;
+    }
     bool changed = false;
 
     auto on = Trim(oldName);
@@ -336,6 +457,14 @@ bool ModelManager::RenameSubModel(const std::string& oldName, const std::string&
             ModelGroup* mg = dynamic_cast<ModelGroup*>(m.second);
             changed |= mg->SubModelRenamed(on, nn);
         }
+    }
+
+    // The submodel's sequence row follows, or its effects stay on a row no
+    // submodel has (and the editors drop rows they don't recognise).
+    const size_t so = on.find('/');
+    const size_t sn = nn.find('/');
+    if (_renderContext != nullptr && so != std::string::npos && sn != std::string::npos && on.substr(0, so) == nn.substr(0, sn)) {
+        ElementEdits::RenameSubModelRows(_renderContext->GetSequenceElements(), on.substr(0, so), { { on.substr(so + 1), nn.substr(sn + 1) } });
     }
 
     return changed;
@@ -388,6 +517,7 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
     clear();
     previewWidth = previewW;
     previewHeight = previewH;
+    FileUtils::BulkLookupScope bulkLookup;
     auto timerStart = std::chrono::steady_clock::now();
     std::vector<pugi::xml_node> modelsToLoad;
     for (pugi::xml_node e = modelNode.first_child(); e; e = e.next_sibling()) {
@@ -395,6 +525,7 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
             std::string name = Trim(e.attribute("name").as_string());
             if (!name.empty()) {
                 XmlDeserializingModelFactory::MigrateLegacyModelNode(e);
+                XmlSerialize::UpgradeLegacyScreenLocationNode(e, previewW, previewH);
                 modelsToLoad.push_back(e);
             }
         }
@@ -414,7 +545,7 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
             // One unloadable model (e.g. a type this version no longer knows) must not abort
             // the whole show load and leave _modelsLoading set forever.
             try {
-                createAndAddModel(modelsToLoad[idx], previewW, previewH);
+                createAndAddModelFromFile(modelsToLoad[idx], previewW, previewH);
             } catch (const std::exception& e) {
                 spdlog::error("Model '{}' could not be loaded and was skipped: {}",
                               modelsToLoad[idx].attribute("name").as_string(), e.what());
@@ -423,6 +554,12 @@ void ModelManager::LoadModels(pugi::xml_node modelNode, int previewW, int previe
         if (omm != nullptr) {
             omm->DisableASAPWork(asapWasDisabled);
         }
+    }
+    // Models load in parallel, so ids are settled afterwards, in file order:
+    // the later of two records sharing an id is the one that gets a new one.
+    {
+        std::unordered_set<std::string> usedIds;
+        ClaimObjectIdsInFileOrder(modelNode, "model", usedIds);
     }
     // printf("%d Models loaded in %ldms", (int)modelsToLoad.size(), timer.Time());
     auto timerElapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - timerStart).count();
@@ -591,7 +728,53 @@ void ModelManager::ReplaceIPInStartChannels(const std::string& oldIP, const std:
     }
 }
 
-void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bool& merge, bool& ask) {
+// The entry of `names` that `ref` names, alone or followed by `sep` and more:
+// the longest one, as a name in a model file can hold the '/' or ':' that
+// also separates the parts of a reference.
+static const std::pair<const std::string, std::string>* ImportedNameAtStart(const std::map<std::string, std::string>& names,
+                                                                            const std::string& ref, char sep)
+{
+    const std::pair<const std::string, std::string>* best = nullptr;
+    for (const auto& entry : names) {
+        const std::string& from = entry.first;
+        if (from.empty() || !ref.starts_with(from)) {
+            continue;
+        }
+        if (ref.size() != from.size() && ref[from.size()] != sep) {
+            continue;
+        }
+        if (best == nullptr || from.size() > best->first.size()) {
+            best = &entry;
+        }
+    }
+    return best;
+}
+
+// "Name" / "Name/Submodel" in a model file, by the names the import gave.
+static std::string ImportedMemberName(const std::map<std::string, std::string>& names,
+                                      const std::map<std::string, std::map<std::string, std::string>>& subModelNames,
+                                      const std::string& ref)
+{
+    const auto* m = ImportedNameAtStart(names, ref, '/');
+    if (m == nullptr) {
+        return ref;
+    }
+    if (ref.size() == m->first.size()) {
+        return m->second;
+    }
+    std::string sub = ref.substr(m->first.size() + 1);
+    auto subs = subModelNames.find(m->first);
+    if (subs != subModelNames.end()) {
+        auto s = subs->second.find(sub);
+        if (s != subs->second.end()) {
+            sub = s->second;
+        }
+    }
+    return m->second + "/" + sub;
+}
+
+void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, const std::map<std::string, std::string>& subModelNames,
+                                  bool& merge, bool& ask) {
     // 
     // spdlog::debug("ModelManager adding groups.");
 
@@ -600,10 +783,45 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
     {
         return;
     }
+    // The file's submodels can have been renamed as they were read; point at
+    // them by the names they were given.
+    auto subModelName = [&subModelNames](const std::string& fileName) {
+        auto it = subModelNames.find(fileName);
+        return it == subModelNames.end() ? fileName : it->second;
+    };
+    {
+        static const std::string exported = "EXPORTEDMODEL/";
+        std::string renamed;
+        for (const auto& it : Split(grpModels, ',', true)) {
+            if (!renamed.empty()) renamed += ",";
+            if (it.starts_with(exported)) {
+                renamed += exported + subModelName(it.substr(exported.size()));
+            } else {
+                renamed += it;
+            }
+        }
+        grpModels = renamed;
+    }
 
-    std::string mgname = n.attribute("name").as_string();
+    // Only a group can take the file's group; a model of the same name
+    // leaves it to be made under a free name.
+    auto isGroup = [this](const std::string& name) {
+        auto it = models.find(name);
+        return it != models.end() && it->second->GetDisplayAs() == DisplayAsType::ModelGroup;
+    };
+    // A group already in the layout keeps the name it has, even one a new
+    // group couldn't be given, so look for the file's name as it is first.
+    const std::string fileGroupName = n.attribute("name").as_string();
+    std::string mgname = fileGroupName;
+    if (!isGroup(mgname)) {
+        const std::string cleaned = Model::SafeModelName(mgname);
+        if (isGroup(cleaned)) {
+            mgname = cleaned;
+        }
+    }
+    // A group known by the file's name only as an alias takes the file's group.
     bool alias { false };
-    if (models.find(mgname) != models.end()) {
+    if (!isGroup(mgname)) {
         for (const auto& [name, mm] : models) {
             if (mm->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 if (mm->IsAlias(mgname, false)) {
@@ -615,7 +833,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
         }
     }
 
-    if (models.find(mgname) != models.end()) {
+    if (isGroup(mgname)) {
         if (ask && !alias) {
             if (auto* ui = GetUICallbacks()) {
                 if (ui->PromptYesNo("Model contains Model Group(s) that Already Exist.\n Would you Like to Add this Model to the Existing Groups?",
@@ -625,6 +843,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
             ask = false;
         }
         if (merge || alias) { // merge
+            NoteImportedGroupName(fileGroupName, mgname);
             Model* mg = GetModel(mgname);
             if (mg->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 ModelGroup* mmg = dynamic_cast<ModelGroup*>(mg);
@@ -635,7 +854,9 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
                     auto mmnmn = mmg->ModelNames();
                     if (Contains(it, "/")) { // only add new SubModel if the name matches an old SubModel name, I don't understand why?
                         auto slashPos = it.find('/');
-                        std::string afterSlash = (slashPos != std::string::npos) ? it.substr(slashPos + 1) : it;
+                        // a member added by an earlier import of this file has
+                        // the submodel's name as it is in the file
+                        std::string afterSlash = subModelName((slashPos != std::string::npos) ? it.substr(slashPos + 1) : it);
                         std::string mgmn = mname + "/" + afterSlash;
                         std::string em = "EXPORTEDMODEL/" + afterSlash;
                         if (ContainsBetweenCommas(grpModels, em)) {
@@ -685,7 +906,7 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
                                             (num < 10 ? "0" : "") + std::to_string(num);
                                     }
                                     auto zpSlashPos = itZeroPad.find('/');
-                                    std::string zpAfterSlash = (zpSlashPos != std::string::npos) ? itZeroPad.substr(zpSlashPos + 1) : itZeroPad;
+                                    std::string zpAfterSlash = subModelName((zpSlashPos != std::string::npos) ? itZeroPad.substr(zpSlashPos + 1) : itZeroPad);
                                     std::string mgmn = mname + "/" + zpAfterSlash;
                                     std::string em = "EXPORTEDMODEL/" + zpAfterSlash;
                                     if (ContainsBetweenCommas(grpModels, em) &&
@@ -714,20 +935,33 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
                 if (!found) {
                     // Add SubModel if not found with keiths way.
                     // I think it makes sense to add the model if the group is in the xmodel file.
-                    const auto& newNames = Split(grpModels, ',');
+                    // Members name the file's models and submodels as the file
+                    // does. They are added by the names given so far, and
+                    // RemapImportedReferences puts the file's member in place
+                    // once every model of the file has its name (a model of a
+                    // <models> file read after this one can be the longer
+                    // match: "Arch/Right" rather than "Arch" + "Right").
+                    const std::map<std::string, std::string> namedSoFar = ImportedNamesByFileName();
+                    const auto& newNames = Split(grpModels, ',', true);
                     for (const auto& it : newNames) {
                         auto& mmnmn = mmg->ModelNames();
                         if (Contains(it, "/")) {
                             std::string mgmn = it;
                             auto expPos = mgmn.find("EXPORTEDMODEL");
-                            if (expPos != std::string::npos) {
+                            const bool exported = expPos != std::string::npos;
+                            if (exported) {
                                 mgmn.replace(expPos, 13, mname);
+                            } else {
+                                mgmn = ImportedMemberName(namedSoFar, _importedSubModelNames, mgmn);
                             }
                             if (std::find(mmnmn.begin(), mmnmn.end(), mgmn) == mmnmn.end() &&
                                 std::find(prevousNames.begin(), prevousNames.end(), mgmn) == prevousNames.end() &&
                                 !mmg->DirectlyContainsModel(mgmn)) {
                                 prevousNames.push_back(mgmn);
                                 mmg->AddModel(mgmn);
+                                if (!exported) {
+                                    _importedGroupMembers.push_back({ mgname, it, mgmn });
+                                }
                             }
                         }
                     }
@@ -738,10 +972,13 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
     }
 
     // create new groups
-    std::string nn = mgname;
+    // A new group can't take a name this import gave a model that isn't in the show yet.
+    auto groupNameTaken = [this](const std::string& name) { return models.find(name) != models.end() || IsNameGivenByImport(name); };
+    const std::string newName = CleanImportedName("Group", fileGroupName, false, groupNameTaken);
+    std::string nn = newName;
     int i = 1;
-    while (models.find(nn) != models.end()) {
-        nn = fmt::format("{}_{}", mgname, i++);
+    while (groupNameTaken(nn)) {
+        nn = fmt::format("{}_{}", newName, i++);
     }
 
     // Create a temporary document with a copy of the node and modified attributes
@@ -749,9 +986,11 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
     tempDoc.append_copy(n);
     pugi::xml_node tempNode = tempDoc.first_child();
     tempNode.attribute("name").set_value(nn);
+    // An imported group is a new record of this show.
+    LayoutObjectId::StripFromXml(tempNode);
 
     // Fix model names by replacing EXPORTEDMODEL with the actual model name
-    auto modelsList = Split(std::string(tempNode.attribute("models").as_string()), ',');
+    auto modelsList = Split(grpModels, ',', true);
     std::string fixedModels;
     for (auto& it : modelsList) {
         if (!fixedModels.empty()) fixedModels += ",";
@@ -770,8 +1009,72 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, bo
         if (mg != nullptr) {
             mg->RebuildBuffers();
             AddModel(mg);
+            NoteImportedGroup(nn);
+            NoteImportedGroupName(fileGroupName, nn);
         }
     }
+}
+
+// The models a model's start channels refer to with >, < or @: its model start channel's, then
+// with individual start channels each string's. A submodel's model stands for the submodel. A name
+// that is no model or submodel of the show (a deleted one, a group) never gets channels, so waiting
+// for it would only hold the model back.
+struct StartChannelDeps {
+    char startKind = 0; // '>', '<' or '@' when the model start channel refers to another model
+    std::string startOn;
+    std::vector<std::string> all;
+};
+
+static StartChannelDeps GetStartChannelDeps(const Model* m, const std::map<std::string, Model*>& models)
+{
+    StartChannelDeps d;
+    auto refersTo = [&models](const std::string& sc, char& kind) {
+        std::string t = Trim(sc);
+        kind = t.empty() ? 0 : t[0];
+        if (kind != '>' && kind != '<' && kind != '@') {
+            kind = 0;
+            return std::string();
+        }
+        std::string on = Trim(t.substr(1, t.find(':') - 1));
+        auto it = models.find(on);
+        if (it == models.end() && on.find('/') != std::string::npos) {
+            // a submodel gets its channels from its model
+            it = models.find(Trim(on.substr(0, on.find('/'))));
+            if (it != models.end() && it->second->GetSubModel(Trim(on.substr(on.find('/') + 1))) == nullptr) {
+                it = models.end();
+            }
+            if (it != models.end()) {
+                on = it->first;
+            }
+        }
+        if (it == models.end() || it->second->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            kind = 0;
+            return std::string();
+        }
+        return on;
+    };
+    char kind = 0;
+    std::string on = refersTo(m->ModelStartChannel, kind);
+    if (kind != 0) {
+        d.startKind = kind;
+        d.startOn = on;
+        d.all.push_back(on);
+    }
+    if (m->HasIndividualStartChannels()) {
+        // only the strings the model has: an entry left from a higher string count isn't used. String1 places
+        // the first string and can differ from the model start channel.
+        size_t strings = std::min(m->IndivStartChannelCount(), (size_t)std::max(m->GetNumStrings(), 1));
+        for (size_t i = 0; i < strings; ++i) {
+            if (i == 0 && Trim(m->GetIndividualStartChannel(0)) == Trim(m->ModelStartChannel)) {
+                continue;
+            }
+            on = refersTo(m->GetIndividualStartChannel(i), kind);
+            if (kind != 0 && on != m->GetName()) {
+                d.all.push_back(on);
+            }
+        }
+    }
+    return d;
 }
 
 bool ModelManager::RecalcStartChannels() const
@@ -783,18 +1086,19 @@ bool ModelManager::RecalcStartChannels() const
     bool changed = false;
     std::set<std::string> modelsDone;
     std::set<std::string> modelsOnNoController;
+    std::map<std::string, StartChannelDeps> deps;
 
     for (const auto& it : models) {
         it.second->CouldComputeStartChannel = false;
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+            deps[it.first] = GetStartChannelDeps(it.second, models);
+        }
     }
 
     // first go through all models whose start channels are not dependent on other models
     for (const auto& it : models) {
         if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-            char first = '0';
-            if (!Trim(it.second->ModelStartChannel).empty())
-                first = Trim(it.second->ModelStartChannel)[0];
-            if (first != '>' && first != '@') {
+            if (deps[it.first].all.empty()) {
                 modelsDone.emplace(it.first);
                 auto oldsc = it.second->GetFirstChannel();
                 it.second->UpdateChannels();
@@ -808,25 +1112,24 @@ bool ModelManager::RecalcStartChannels() const
         }
     }
 
-    // now go through all undone models that depend on something
+    // now go through all undone models that depend on something, each once every model it refers to is done
     bool workDone = false;
     do {
         workDone = false;
 
         for (const auto& it : models) {
             if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-                char first = '0';
-                if (!Trim(it.second->ModelStartChannel).empty())
-                    first = Trim(it.second->ModelStartChannel)[0];
-                if ((first == '>' || first == '@') && !it.second->CouldComputeStartChannel) {
-                    std::string dependsOn = Trim(Trim(it.second->ModelStartChannel).substr(1, Trim(it.second->ModelStartChannel).find(':') - 1));
-
-                    if (first == '>' && modelsOnNoController.find(dependsOn) != modelsOnNoController.end()) {
+                const StartChannelDeps& d = deps[it.first];
+                if (!d.all.empty() && !it.second->CouldComputeStartChannel) {
+                    if (d.startKind == '>' && modelsOnNoController.find(d.startOn) != modelsOnNoController.end()) {
                         modelsOnNoController.emplace(it.first);
                     }
 
-                    if (modelsDone.find(dependsOn) != modelsDone.end() && modelsOnNoController.find(dependsOn) == modelsOnNoController.end()) {
-                        // the depends on model is done
+                    bool ready = d.startKind == 0 || modelsOnNoController.find(d.startOn) == modelsOnNoController.end();
+                    for (const auto& on : d.all) {
+                        ready &= modelsDone.find(on) != modelsDone.end();
+                    }
+                    if (ready) {
                         modelsDone.emplace(it.first);
                         auto oldsc = it.second->GetFirstChannel();
                         it.second->UpdateChannels();
@@ -847,10 +1150,7 @@ bool ModelManager::RecalcStartChannels() const
     int countInvalid = 0;
     for (const auto& it : models) {
         if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-            char first = '0';
-            if (!Trim(it.second->ModelStartChannel).empty())
-                first = Trim(it.second->ModelStartChannel)[0];
-            if ((first == '>' || first == '@') && !it.second->CouldComputeStartChannel) {
+            if (!deps[it.first].all.empty() && !it.second->CouldComputeStartChannel) {
                 modelsDone.emplace(it.first);
                 auto oldsc = it.second->GetFirstChannel();
                 it.second->UpdateChannels();
@@ -862,6 +1162,23 @@ bool ModelManager::RecalcStartChannels() const
                 countInvalid++;
             }
         }
+    }
+
+    // Icicles, Custom and MultiPoint models saved before their strings were placed at String2..N packed every
+    // string from one channel, and String2..N could hold anything. Now that every model's channels are worked out,
+    // their start channels are rewritten to where those strings were, and the channels worked out again. A model
+    // saved again carries the current version; one that isn't is rewritten the same way at the next load.
+    bool migrated = false;
+    for (const auto& it : models) {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && it.second->IsSavedBeforeIndivStringsPlaced() &&
+            it.second->MigratePackedIndivStrings()) {
+            spdlog::info("Model '{}' was saved before each string used its own start channel: the start channels now say where its strings were.", it.first);
+            migrated = true;
+        }
+    }
+    if (migrated) {
+        lock.unlock();
+        return RecalcStartChannels() || changed;
     }
 
     // Released first: ResetModelGroups takes the group cache locks, which must
@@ -1289,9 +1606,10 @@ bool ModelManager::ReworkStartChannel() const
     std::list<std::string> modelsToSet;
     {
         std::lock_guard<std::recursive_mutex> lock(_modelMutex);
+        std::map<std::string, bool> known;
+        std::unordered_set<std::string> walking;
         for (auto itm : models) {
-            std::list<std::string> visited;
-            if (ModelHasNoDependencyOnNoController(itm.second, visited) || itm.second->GetControllerName() == NO_CONTROLLER) {
+            if (ModelHasNoDependencyOnNoController(itm.second, known, walking) || itm.second->GetControllerName() == NO_CONTROLLER) {
                 if (itm.second->GetControllerName() != NO_CONTROLLER) {
                     lastChannel = std::max(lastChannel, itm.second->GetLastChannel() + 1);
                 } else {
@@ -1327,28 +1645,52 @@ bool ModelManager::ReworkStartChannel() const
     return outputsChanged;
 }
 
-bool ModelManager::ModelHasNoDependencyOnNoController(Model* m, std::list<std::string>& visited) const
+// known caches each model's answer for the pass, so a model many strings refer to
+// is walked once. walking holds the models on the current walk; meeting one again
+// is a reference loop, which counts as a dependency (as does any model reaching it).
+bool ModelManager::ModelHasNoDependencyOnNoController(Model* m, std::map<std::string, bool>& known, std::unordered_set<std::string>& walking) const
 {
-    if (std::find(visited.begin(), visited.end(), m->GetName()) != visited.end())
+    const std::string name = m->GetName();
+    if (auto it = known.find(name); it != known.end())
+        return it->second;
+    if (!walking.insert(name).second)
         return false;
 
-    visited.push_back(m->GetName());
+    // A string start channel counts too: if one sits relative to a No Controller
+    // model, counting this model's channels would place that model after itself,
+    // pushing it further out on every pass.
+    auto dependsOnNoController = [&](const std::string& start) {
+        std::string sc = Trim(start);
+        // The same prefixes Model::GetNumberFromChannelString resolves.
+        if (sc.empty() || (sc[0] != '>' && sc[0] != '@' && sc[0] != '<'))
+            return false;
+        Model* mm = GetModel(BeforeFirst(sc.substr(1), ':'));
+        if (mm == nullptr)
+            return false;
+        // A submodel's channels are its parent's, and it carries no controller of its own.
+        if (mm->GetDisplayAs() == DisplayAsType::SubModel)
+            mm = static_cast<SubModel*>(mm)->GetParent();
+        // A string placed on its own model follows the main start channel, checked separately.
+        if (mm == m)
+            return false;
+        if (mm->GetControllerName() == NO_CONTROLLER)
+            return true;
+        return !ModelHasNoDependencyOnNoController(mm, known, walking);
+    };
 
-    if (!m->CouldComputeStartChannel) // this should stop this looping forever due to chain loops
-        return false;
-
-    std::string sc = m->ModelStartChannel;
-    if (sc != "" && (sc[0] == '>' || sc[0] == '@')) {
-        std::string dependson = BeforeFirst(sc.substr(1), ':');
-        Model* mm = GetModel(dependson);
-        if (mm != nullptr) {
-            if (mm->GetControllerName() == NO_CONTROLLER)
-                return false;
-            return ModelHasNoDependencyOnNoController(mm, visited);
+    bool independent = m->CouldComputeStartChannel && !dependsOnNoController(m->ModelStartChannel);
+    if (independent && m->HasIndividualStartChannels()) {
+        for (size_t i = 0; i < m->IndivStartChannelCount(); ++i) {
+            if (dependsOnNoController(m->GetIndividualStartChannel(i))) {
+                independent = false;
+                break;
+            }
         }
     }
 
-    return true;
+    walking.erase(name);
+    known[name] = independent;
+    return independent;
 }
 
 bool ModelManager::LoadGroups(pugi::xml_node groupNode, int previewW, int previewH)
@@ -1485,6 +1827,25 @@ bool ModelManager::LoadGroups(pugi::xml_node groupNode, int previewW, int previe
         }
     }
 
+    // Groups share the id space of the models and submodels already loaded.
+    {
+        std::unordered_set<std::string> usedIds;
+        {
+            std::lock_guard<std::recursive_mutex> lock(_modelMutex);
+            for (const auto& it : models) {
+                if (it.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                    continue;
+                }
+                usedIds.insert(it.second->GetObjectId());
+                for (const Model* sm : it.second->GetSubModels()) {
+                    usedIds.insert(sm->GetObjectId());
+                }
+            }
+        }
+        usedIds.erase(std::string());
+        ClaimObjectIdsInFileOrder(groupNode, "modelGroup", usedIds);
+    }
+
     return changed;
 }
 
@@ -1511,10 +1872,289 @@ bool ModelManager::DeleteController(const std::string& name)
 }
 
 // generate the next similar model name to the candidateName we are given
-std::string ModelManager::GenerateModelName(const std::string& candidateName) const
+void ModelManager::RemapMotionParents(const std::map<std::string, std::string>& renames) {
+    for (const auto& [from, to] : renames) {
+        Model* m = GetModel(to);
+        if (m == nullptr) {
+            continue;
+        }
+        auto it = renames.find(m->GetMotionParent());
+        if (it != renames.end() && it->second != m->GetMotionParent()) {
+            m->SetMotionParent(it->second, m->GetMotionParentPart());
+            m->IncrementChangeCount();
+        }
+    }
+}
+
+std::string ModelManager::GenerateModelName(const std::string& candidateName,
+                                            const std::function<bool(const std::string&)>& alsoTaken) const
 {
-    lastGeneratedModelName = GenerateObjectName(candidateName);
+    lastGeneratedModelName = GenerateObjectName(candidateName, alsoTaken);
     return GetLastGeneratedModelName();
+}
+
+std::string ModelManager::CleanImportedName(const std::string& kind, const std::string& name, bool allowAt,
+                                            const std::function<bool(const std::string&)>& taken) const
+{
+    // Surrounding spaces are trimmed quietly; only removed characters, or a
+    // name that was never there, are worth telling the user about.
+    const std::string trimmed = Trim(name);
+    std::string clean = Model::SafeModelName(trimmed, allowAt);
+    if (clean == trimmed && !clean.empty()) {
+        return clean;
+    }
+    if (clean.empty()) {
+        clean = kind;
+    }
+    if (taken && taken(clean)) {
+        std::string base = clean;
+        for (int i = 2; taken(clean); ++i) {
+            clean = base + "-" + std::to_string(i);
+        }
+    }
+    // A model file can be read more than once for one import (shadow models
+    // are); list each change once.
+    const ImportedNameChange change{ kind, trimmed, clean };
+    if (std::none_of(_importedNameChanges.begin(), _importedNameChanges.end(), [&change](const ImportedNameChange& c) {
+            return c.kind == change.kind && c.from == change.from && c.to == change.to;
+        })) {
+        _importedNameChanges.push_back(change);
+    }
+    return clean;
+}
+
+void ModelManager::ClearImportRecord()
+{
+    _importedNameChanges.clear();
+    _importedModelNames.clear();
+    _importedSubModelNames.clear();
+    _importedGroups.clear();
+    _importedGroupNames.clear();
+    _importedGroupMembers.clear();
+}
+
+std::string ModelManager::NameImportedModel(pugi::xml_node node, const std::string& fileName, const std::set<std::string>& namesInFile)
+{
+    // A model can be read twice (shadow and associated models are), and the
+    // model read the first time is never added.
+    for (const auto& given : _importedModelNames) {
+        if (node && given.node == node && given.fileName == fileName && GetModel(given.name) == nullptr) {
+            return given.name;
+        }
+    }
+    const std::string trimmed = Trim(fileName);
+    auto taken = [&](const std::string& n) {
+        if (GetModel(n) != nullptr) {
+            return true;
+        }
+        if (n != trimmed && namesInFile.count(n) > 0) {
+            return true;
+        }
+        return IsNameGivenByImport(n);
+    };
+    const std::string name = GenerateModelName(CleanImportedName("Model", trimmed, false, taken), taken);
+    _importedModelNames.push_back({ node, fileName, name });
+    return name;
+}
+
+std::map<std::string, std::string> ModelManager::ImportedNamesByFileName() const
+{
+    std::map<std::string, std::string> names;
+    for (const auto& given : _importedModelNames) {
+        // A reference names a model by its trimmed name, as a layout load
+        // trims it.
+        const std::string fileName = Trim(given.fileName);
+        if (!fileName.empty()) {
+            names.emplace(fileName, given.name);
+        }
+    }
+    return names;
+}
+
+bool ModelManager::IsNameGivenByImport(const std::string& name) const
+{
+    for (const auto& given : _importedModelNames) {
+        if (given.name == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ModelManager::NoteImportedSubModelNames(const std::string& fileModelName, const std::map<std::string, std::string>& names)
+{
+    _importedSubModelNames.emplace(Trim(fileModelName), names);
+}
+
+void ModelManager::NoteImportedGroup(const std::string& name)
+{
+    _importedGroups.push_back(name);
+}
+
+void ModelManager::NoteImportedGroupName(const std::string& fileGroupName, const std::string& name)
+{
+    const std::string fileName = Trim(fileGroupName);
+    if (!fileName.empty()) {
+        _importedGroupNames.emplace(fileName, name);
+    }
+}
+
+std::vector<std::string> ModelManager::RemapImportedReferences(const std::map<std::string, std::string>& finalNames)
+{
+    std::map<std::string, std::string> names = ImportedNamesByFileName();
+    std::set<std::string> imported;
+    for (const auto& given : _importedModelNames) {
+        imported.insert(given.name);
+    }
+    for (const auto& [from, to] : finalNames) {
+        imported.insert(to);
+        names[Trim(from)] = to;
+    }
+    // A model with no name in the file is named by nothing that refers to it,
+    // and an empty reference means "none", not that model.
+    names.erase("");
+    std::map<std::string, std::map<std::string, std::string>> subModelNames = std::move(_importedSubModelNames);
+    std::vector<std::string> groups = std::move(_importedGroups);
+    std::map<std::string, std::string> groupNames = std::move(_importedGroupNames);
+    std::vector<ImportedGroupMember> groupMembers = std::move(_importedGroupMembers);
+    _importedModelNames.clear();
+    _importedSubModelNames.clear();
+    _importedGroups.clear();
+    _importedGroupNames.clear();
+    _importedGroupMembers.clear();
+
+    // ">Name:1" / "@Name:1"
+    auto startChannel = [&names](const std::string& sc) {
+        if (sc.size() < 2 || (sc[0] != '>' && sc[0] != '@')) {
+            return sc;
+        }
+        const std::string ref = sc.substr(1);
+        const auto* m = ImportedNameAtStart(names, ref, ':');
+        if (m == nullptr) {
+            return sc;
+        }
+        return sc.substr(0, 1) + m->second + ref.substr(m->first.size());
+    };
+    // "Name" / "Name/Submodel", or another of the file's groups: a group name
+    // can hold a '/' ("Arch/All"), so it is matched whole before a model's
+    // submodel is looked for.
+    auto member = [&names, &subModelNames, &groupNames](const std::string& ref) {
+        if (!names.contains(ref)) {
+            if (auto g = groupNames.find(ref); g != groupNames.end()) {
+                return g->second;
+            }
+        }
+        return ImportedMemberName(names, subModelNames, ref);
+    };
+
+    std::vector<std::string> changed;
+    for (const auto& name : imported) {
+        Model* m = GetModel(name);
+        if (m == nullptr || m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            continue;
+        }
+        bool modelChanged = false;
+        const std::string sc = startChannel(m->GetModelStartChannel());
+        if (sc != m->GetModelStartChannel()) {
+            m->SetStartChannel(sc);
+            modelChanged = true;
+        }
+        for (size_t i = 0; i < m->IndivStartChannelCount(); ++i) {
+            const std::string isc = startChannel(m->GetIndividualStartChannel(i));
+            if (isc != m->GetIndividualStartChannel(i)) {
+                m->SetIndividualStartChannel((int)i, isc);
+                modelChanged = true;
+            }
+        }
+        const std::string chain = m->GetModelChain();
+        if (chain.size() > 1 && chain[0] == '>') {
+            auto it = names.find(chain.substr(1));
+            if (it != names.end() && it->second != chain.substr(1)) {
+                m->SetModelChain(">" + it->second);
+                modelChanged = true;
+            }
+        }
+        if (auto it = names.find(m->GetMotionParent()); it != names.end() && it->second != m->GetMotionParent()) {
+            m->SetMotionParent(it->second, m->GetMotionParentPart());
+            modelChanged = true;
+        }
+        if (auto it = names.find(m->GetShadowModelFor()); it != names.end() && it->second != m->GetShadowModelFor()) {
+            m->SetShadowModelFor(it->second, false);
+            modelChanged = true;
+        }
+        if (modelChanged) {
+            m->IncrementChangeCount();
+            changed.push_back(name);
+        }
+    }
+
+    for (const auto& name : groups) {
+        auto* g = dynamic_cast<ModelGroup*>(GetModel(name));
+        if (g == nullptr) {
+            continue;
+        }
+        const std::vector<std::string> members(g->ModelNames().begin(), g->ModelNames().end());
+        // A member a later model of the file merged in under its given name
+        // is the same member as the file's name for it.
+        std::vector<std::string> remapped;
+        for (const auto& it : members) {
+            std::string to = member(it);
+            if (std::find(remapped.begin(), remapped.end(), to) == remapped.end()) {
+                remapped.push_back(std::move(to));
+            }
+        }
+        if (remapped != members) {
+            g->SetModels(remapped);
+            g->IncrementChangeCount();
+            changed.push_back(name);
+        }
+    }
+
+    // Only the members a merge added; the rest of a layout group is the show's.
+    for (const auto& [name, inFile, added] : groupMembers) {
+        auto* g = dynamic_cast<ModelGroup*>(GetModel(name));
+        if (g == nullptr) {
+            continue;
+        }
+        const std::string to = member(inFile);
+        if (to == added) {
+            continue;
+        }
+        std::vector<std::string> members(g->ModelNames().begin(), g->ModelNames().end());
+        auto it = std::find(members.begin(), members.end(), added);
+        if (it == members.end()) {
+            continue;
+        }
+        if (std::find(members.begin(), members.end(), to) != members.end()) {
+            members.erase(it);
+        } else {
+            *it = to;
+        }
+        g->SetModels(members);
+        g->IncrementChangeCount();
+        if (std::find(changed.begin(), changed.end(), name) == changed.end()) {
+            changed.push_back(name);
+        }
+    }
+    return changed;
+}
+
+std::string ModelManager::ImportedNameChangesMessage() const
+{
+    if (_importedNameChanges.empty()) {
+        return "";
+    }
+    constexpr size_t kMaxListed = 20;
+    std::string msg = "Some names in the imported model file were empty or had characters xLights doesn't "
+                      "allow in names (such as / , : @), and were changed:\n";
+    for (size_t i = 0; i < _importedNameChanges.size() && i < kMaxListed; ++i) {
+        const auto& c = _importedNameChanges[i];
+        msg += "\n" + c.kind + " '" + c.from + "' is now '" + c.to + "'";
+    }
+    if (_importedNameChanges.size() > kMaxListed) {
+        msg += "\n... and " + std::to_string(_importedNameChanges.size() - kMaxListed) + " more";
+    }
+    return msg;
 }
 
 Model* ModelManager::CreateDefaultModel(const std::string& type, const std::string& startChannel) const
@@ -1560,6 +2200,70 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
         protocol = xlEMPTY_STRING;
         m->SetDmxChannelCount(8);
         m->SetDmxStyle("Moving Head Top");
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxFountain") {
+        auto* m = new DmxFountain(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(5);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxColdSpark") {
+        auto* m = new DmxColdSpark(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(2);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxFlame") {
+        auto* m = new DmxFlame(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(2);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxCO2") {
+        auto* m = new DmxCO2(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetNumHeads(2);
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxSmoke") {
+        auto* m = new DmxSmoke(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxSnow") {
+        auto* m = new DmxSnow(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxBubble") {
+        auto* m = new DmxBubble(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetStringType("Single Color White");
+        model = m;
+    } else if (type == "DmxLightBar" || type == "DmxBlinder" || type == "DmxStrobeBar" || type == "DmxMovingBar") {
+        // One model type; the Add menus offer it set up as the usual fixtures.
+        auto* m = new DmxLightBar(*this);
+        protocol = xlEMPTY_STRING;
+        m->SetChannelsBefore("DS");
+        if (type == "DmxBlinder") {
+            m->SetColumns(2);
+            m->SetRows(2);
+            m->SetCellChannels("W");
+        } else if (type == "DmxStrobeBar") {
+            m->SetColumns(8);
+            m->SetCellChannels("W");
+        } else if (type == "DmxMovingBar") {
+            // a tilting pixel bar: 16 bit tilt, dimmer and strobe, RGBW cells
+            m->SetColumns(8);
+            m->SetCellChannels("RGBW");
+            m->SetChannelsBefore("TFDS");
+            m->SetTiltRange(180);
+            m->SetTiltTravelMs(1500);
+        } else {
+            m->SetColumns(8);
+            m->SetCellChannels("RGB");
+        }
         m->SetStringType("Single Color White");
         model = m;
     } else if (type == "DmxGeneral") {
@@ -1702,6 +2406,7 @@ Model* ModelManager::CreateDefaultModel(const std::string& type, const std::stri
     model->SetStartChannel(startChannel);
 
     model->Setup();
+    model->AddDefaultSubModels();
 
     return model;
 }
@@ -1738,6 +2443,10 @@ void ModelManager::AddModel(Model* model)
             if (it != models.end()) {
                 oldm = it->second;
             }
+            // A parallel show load settles ids afterwards, in file order.
+            if (!_modelsLoading) {
+                AssignObjectIds(model, oldm);
+            }
             // Publish the replacement before resetting the groups, then free the old
             // model. Resetting while the map still held the old (or a null) entry
             // left every group that names this model pointing at the model we are
@@ -1770,6 +2479,9 @@ void ModelManager::ReplaceModel(const std::string &name, Model* nm) {
             auto it = models.find(name);
             if (it != models.end()) {
                 oldm = it->second;
+            }
+            AssignObjectIds(nm, oldm);
+            if (it != models.end()) {
                 if (nm->name != name) {
                     // Renamed. The old key has to go or it keeps handing out the
                     // model freed below - to the groups reset here and to every
@@ -1784,6 +2496,16 @@ void ModelManager::ReplaceModel(const std::string &name, Model* nm) {
         ResetModelGroups();
         FreeModel(oldm);
     }
+}
+
+Model* ModelManager::createAndAddModelFromFile(pugi::xml_node node, int previewW, int previewH)
+{
+    bool hasVersion = (bool)node.attribute("SourceVersion");
+    Model* model = createAndAddModel(node, previewW, previewH);
+    if (model != nullptr && !hasVersion) {
+        model->SetSavedBeforeIndivStringsPlaced();
+    }
+    return model;
 }
 
 Model* ModelManager::createAndAddModel(pugi::xml_node node, int previewW, int previewH)
@@ -1969,233 +2691,37 @@ std::string ModelManager::GenerateNewStartChannel(const std::string& lastModel) 
     return startChannel;
 }
 
-std::string MergeModels(const std::string& ml1, const std::string& ml2)
-{
-    std::string res = "";
-
-    std::list<std::string> models;
-
-    std::istringstream lineStream(ml1);
-    std::string cell;
-    while (std::getline(lineStream, cell, ',')) {
-        if (std::find(begin(models), end(models), cell) == end(models))
-            models.push_back(cell);
-    }
-
-    lineStream = std::istringstream(ml2);
-    while (std::getline(lineStream, cell, ',')) {
-        if (std::find(begin(models), end(models), cell) == end(models))
-            models.push_back(cell);
-    }
-
-    for (const auto& it : models) {
-        if (res != "")
-            res += ",";
-        res += it;
-    }
-
-    return res;
-}
-
-// Helper: find a child XML node with a given tag name and "name" attribute value
-static pugi::xml_node FindChildByNameAttr(pugi::xml_node parent, const std::string& childTag, const std::string& name)
-{
-    for (pugi::xml_node n = parent.first_child(); n; n = n.next_sibling()) {
-        if (std::string_view(n.name()) == childTag && std::string_view(n.attribute("name").as_string()) == name) {
-            return n;
-        }
-    }
-    return pugi::xml_node();
-}
-
-// Helper: set an attribute on a node (update or add)
-static void SetXmlAttribute(pugi::xml_node node, const std::string& attr, const std::string& value)
-{
-    pugi::xml_attribute a = node.attribute(attr);
-    if (a) {
-        a.set_value(value);
-    } else {
-        node.append_attribute(attr) = value;
-    }
-}
-
-// Helper: compare name attributes on child nodes for XML comparison
-static bool CheckNameAttrs(pugi::xml_node nn, pugi::xml_node cc)
-{
-    if (!nn.attribute("name").empty()) {
-        return std::string_view(cc.attribute("name").as_string()) == std::string_view(nn.attribute("name").as_string());
-    } else if (!nn.attribute("Name").empty()) {
-        return std::string_view(cc.attribute("Name").as_string()) == std::string_view(nn.attribute("Name").as_string());
-    }
-    return true;
-}
-
-
-static std::set<std::string> FLOAT_ATTRIBUTES = {
-    XmlNodeKeys::WorldPosXAttribute,
-    XmlNodeKeys::WorldPosYAttribute,
-    XmlNodeKeys::WorldPosZAttribute,
-    XmlNodeKeys::RotateXAttribute,
-    XmlNodeKeys::RotateYAttribute,
-    XmlNodeKeys::RotateZAttribute,
-    XmlNodeKeys::ScaleXAttribute,
-    XmlNodeKeys::ScaleYAttribute,
-    XmlNodeKeys::ScaleZAttribute,
-    XmlNodeKeys::LengthAttribute,
-    XmlNodeKeys::X2Attribute,
-    XmlNodeKeys::Y2Attribute,
-    XmlNodeKeys::Z2Attribute,
-};
-
-#ifdef DEBUG_MERGEFROMBASE
-static std::set<std::string> IGNORE_ATTRIBUTES = {
-    "ModelBrightness",
-    "RotateX",
-    "CustomModel"
-};
-#endif
-static std::set<std::string> BASE_EMPTY = {
-    "StrandNames",
-    "NodeNames",
-    "PixelSpacing",
-    "PixelCount",
-    "PixelType"
-};
-
-// Helper: compare two XML nodes to detect changes (standalone version operating on raw nodes)
-static bool IsXmlNodeChanged(pugi::xml_node local, pugi::xml_node base)
-{
-    // Check if base has attributes that differ from local
-    bool changed = false;
-    for (pugi::xml_attribute a : base.attributes()) {
-        std::string_view aName = a.name();
-        std::string_view aValue = a.value();
-        pugi::xml_attribute localAttr = local.attribute(a.name());
-        if (localAttr.empty() || std::string_view(localAttr.as_string()) != aValue) {
-            // SourceVersion is just the xLights version that last saved the model — not a real change
-            if (aName == "SourceVersion") continue;
-            // Controller is locally managed in the show folder.
-            if (aName == "Controller") {
-                auto isNoCtrl = [](std::string_view v) { return v.empty() || v == NO_CONTROLLER; };
-                if (isNoCtrl(aValue) && !isNoCtrl(localAttr.as_string(""))) continue;
-            }
-            if (aName != "StartChannel" || local.attribute("Controller").empty()) {
-                // For float attributes, compare rounded to 4 decimal places as older versions of xLights only output to 4 decimals
-                if (FLOAT_ATTRIBUTES.count(std::string(aName)) > 0 && !localAttr.empty()) {
-                    double baseVal = a.as_double(0.0);
-                    double localVal = localAttr.as_double(0.0);
-                    if (std::round(baseVal * 10000.0) == std::round(localVal * 10000.0)) {
-                        continue;
-                    }
-                }
-                // In some cases, old versions of xLights would put an empty attribute but the new version will not put the attribute at all.
-                if (!(BASE_EMPTY.contains(std::string(aName)) && aValue.empty() && localAttr.empty())) {
-#ifdef DEBUG_MERGEFROMBASE
-                    if (!changed) {
-                        printf("%s\n", local.attribute("name").as_string());
-                    }
-                    printf("  %s:  %s\n", a.name(), a.value());
-                    printf("          %s\n", localAttr.as_string());
-                    changed = true;
-#else
-                    return true;
-#endif
-                }
-            }
-        }
-    }
-    if (changed) {
-        return true;
-    }
-
-    // Check child nodes (base → local): all base children must exist in local with same content
-    for (pugi::xml_node nn = base.first_child(); nn; nn = nn.next_sibling()) {
-        bool found = false;
-        for (pugi::xml_node cc = local.first_child(); cc; cc = cc.next_sibling()) {
-            if (std::string_view(cc.name()) == std::string_view(nn.name()) && CheckNameAttrs(nn, cc)) {
-                found = true;
-                if (IsXmlNodeChanged(cc, nn)) {
-                    return true;
-                }
-                break;
-            }
-        }
-        if (!found) {
-            return true;
-        }
-    }
-    // Check child nodes (local → base): detect children removed from base (e.g. dimmingCurve reset to default)
-    for (pugi::xml_node cc = local.first_child(); cc; cc = cc.next_sibling()) {
-        if (std::string_view(cc.name()) == "ControllerConnection") continue;
-        bool found = false;
-        for (pugi::xml_node nn = base.first_child(); nn; nn = nn.next_sibling()) {
-            if (std::string_view(cc.name()) == std::string_view(nn.name()) && CheckNameAttrs(nn, cc)) {
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// Helper: copy preserved local controller attributes onto a new node replacing a FromBase model
-static void PreserveLocalControllerAttrs(pugi::xml_node localNode, pugi::xml_node newNode)
-{
-    // Find the local port from ControllerConnection child
-    std::string port;
-    for (pugi::xml_node p = localNode.first_child(); p; p = p.next_sibling()) {
-        if (std::string_view(p.name()) == "ControllerConnection") {
-            port = p.attribute("Port").as_string();
-        }
-    }
-
-    if (!port.empty()) {
-        // Preserve ModelChain if local has one
-        std::string modelChain = localNode.attribute("ModelChain").as_string();
-        if (!modelChain.empty()) {
-            SetXmlAttribute(newNode, "ModelChain", modelChain);
-        }
-        SetXmlAttribute(newNode, "StartChannel", localNode.attribute("StartChannel").as_string());
-        SetXmlAttribute(newNode, "Controller", localNode.attribute("Controller").as_string());
-    }
-}
-
-// Helper: preserve the local ControllerConnection onto the new node.
-static void PreserveLocalControllerPort(pugi::xml_node localNode, pugi::xml_node newNode)
-{
-    pugi::xml_node localCC;
-    std::string port;
-    for (pugi::xml_node p = localNode.first_child(); p; p = p.next_sibling()) {
-        if (std::string_view(p.name()) == "ControllerConnection") {
-            localCC = p;
-            port = p.attribute("Port").as_string();
-        }
-    }
-    if (port.empty() || !localCC) return;
-
-    for (pugi::xml_node bp = newNode.first_child(); bp; bp = bp.next_sibling()) {
-        if (std::string_view(bp.name()) == "ControllerConnection") {
-            if (bp.attribute("Port").empty()) {
-                bp.append_attribute("Port") = port.c_str();
-            }
-            return;
-        }
-    }
-    newNode.append_copy(localCC);
-}
-static void RemoveControllerConnection(pugi::xml_node node) {
-    pugi::xml_node cc = node.child("ControllerConnection");
-    if (cc) {
-        node.remove_child(cc);
-    }
-}
-
 // Shared method: merge base XML into current XML, updating currentModelsNode and currentGroupsNode in-place.
 // Populates changedModels and changedGroups with names of models/groups that were added or updated.
 // Only updates models/groups that are new or have FromBase="1" on the current side.
+// A base record saved before 2026.23.2 by a type that packed its strings (Icicles, Custom, MultiPoint) carries string
+// start channels that the show's copy has rewritten to where its strings were (Model::MigratePackedIndivStrings):
+// String2..N that version never read, and String1 too when the packing didn't start at it (Custom packs from its
+// lowest string; right to left MultiPoint's String1 holds the top of the model). They are left out of the
+// comparison, or such a record would count as changed at every merge. The start channel itself is the show's own
+// (LayoutRecords::IsShowOwnedAttribute); the nodes and everything else still count.
+static bool BaseModelRecordChanged(pugi::xml_node local, pugi::xml_node base)
+{
+    if (!LayoutRecords::PacksIndivStrings(base)) {
+        return LayoutRecords::BaseRecordChanged(local, base, LayoutRecords::BaseCompare::Model);
+    }
+    pugi::xml_document doc;
+    pugi::xml_node l = doc.append_copy(local);
+    pugi::xml_node b = doc.append_copy(base);
+    for (pugi::xml_node n : { l, b }) {
+        std::vector<std::string> strings;
+        for (pugi::xml_attribute a = n.first_attribute(); a; a = a.next_attribute()) {
+            if (LayoutRecords::IsStringStartChannelAttribute(a.name())) {
+                strings.push_back(a.name());
+            }
+        }
+        for (const auto& name : strings) {
+            n.remove_attribute(name.c_str());
+        }
+    }
+    return LayoutRecords::BaseRecordChanged(l, b, LayoutRecords::BaseCompare::Model);
+}
+
 static bool MergeBaseIntoCurrentXml(pugi::xml_node currentModelsNode, pugi::xml_node currentGroupsNode,
                                     pugi::xml_node baseModelsNode, pugi::xml_node baseGroupsNode,
                                     std::vector<std::string>& changedModels,
@@ -2210,22 +2736,23 @@ static bool MergeBaseIntoCurrentXml(pugi::xml_node currentModelsNode, pugi::xml_
             std::string name = bm.attribute("name").as_string();
             if (name.empty()) continue;
 
-            pugi::xml_node local = FindChildByNameAttr(currentModelsNode, "model", name);
+            pugi::xml_node local = LayoutRecords::FindByName(currentModelsNode, "model", name);
 
             if (!local) {
-                // Model does not exist locally -- add it
+                // Model does not exist locally -- add it, as a new record of this show
                 pugi::xml_node copy = currentModelsNode.append_copy(bm);
-                SetXmlAttribute(copy, "FromBase", "1");
+                LayoutRecords::SetAttribute(copy, "FromBase", "1");
+                LayoutObjectId::StripFromXml(copy);
                 changedModels.push_back(name);
                 changed = true;
                 spdlog::debug("MergeBase: Adding model from base: '{}'.", name.c_str());
             } else if (std::string_view(local.attribute("FromBase").as_string()) == "1") {
                 // Model exists and came from base -- update if changed
-                if (IsXmlNodeChanged(local, bm)) {
+                if (BaseModelRecordChanged(local, bm)) {
                     pugi::xml_node copy = currentModelsNode.insert_copy_after(bm, local);
-                    SetXmlAttribute(copy, "FromBase", "1");
-                    PreserveLocalControllerAttrs(local, copy);
-                    PreserveLocalControllerPort(local, copy);
+                    LayoutRecords::SetAttribute(copy, "FromBase", "1");
+                    LayoutRecords::KeepLocalControllerWiring(local, copy);
+                    LayoutObjectId::CopyLocalIds(local, copy, "subModel");
 
                     currentModelsNode.remove_child(local);
                     changedModels.push_back(name);
@@ -2243,12 +2770,13 @@ static bool MergeBaseIntoCurrentXml(pugi::xml_node currentModelsNode, pugi::xml_
             std::string name = bg.attribute("name").as_string();
             if (name.empty()) continue;
 
-            pugi::xml_node local = FindChildByNameAttr(currentGroupsNode, "modelGroup", name);
+            pugi::xml_node local = LayoutRecords::FindByName(currentGroupsNode, "modelGroup", name);
 
             if (!local) {
-                // Group does not exist locally -- add it
+                // Group does not exist locally -- add it, as a new record of this show
                 pugi::xml_node copy = currentGroupsNode.append_copy(bg);
-                SetXmlAttribute(copy, "FromBase", "1");
+                LayoutRecords::SetAttribute(copy, "FromBase", "1");
+                LayoutObjectId::StripFromXml(copy);
                 changedGroups.push_back(name);
                 changed = true;
                 spdlog::debug("MergeBase: Adding model group from base: '{}'.", name.c_str());
@@ -2256,30 +2784,27 @@ static bool MergeBaseIntoCurrentXml(pugi::xml_node currentModelsNode, pugi::xml_
                 // Group exists and came from base -- merge model lists and update if changed
                 std::string baseModelList = bg.attribute("models").as_string();
                 std::string localModelList = local.attribute("models").as_string();
-                std::string mergedList = MergeModels(baseModelList, localModelList);
+                std::string mergedList = LayoutRecords::UnionMembers(baseModelList, localModelList);
 
                 // Create a temp doc with copy of bg to modify for comparison
                 pugi::xml_document tempDoc;
                 pugi::xml_node copy = tempDoc.append_copy(bg);
-                SetXmlAttribute(copy, "models", mergedList);
-                SetXmlAttribute(copy, "FromBase", "1");
+                LayoutRecords::SetAttribute(copy, "models", mergedList);
+                LayoutRecords::SetAttribute(copy, "FromBase", "1");
                 copy.remove_attribute("selected");
                 copy.remove_attribute("BaseModels");
 
-                RemoveControllerConnection(copy);
+                LayoutRecords::RemoveControllerConnection(copy);
 
                 // Make a local copy for comparison purposes (without ControllerConnection)
                 pugi::xml_document localCopyDoc;
                 pugi::xml_node localCopy = localCopyDoc.append_copy(local);
-                RemoveControllerConnection(localCopy);
+                LayoutRecords::RemoveControllerConnection(localCopy);
 
-                if (IsXmlNodeChanged(localCopy, copy)) {
-                    SetXmlAttribute(copy, "BaseModels", baseModelList);
-                    // Preserve local X/Y centre offsets
-                    std::string xOffset = local.attribute("GridCentreX").as_string();
-                    std::string yOffset = local.attribute("GridCentreY").as_string();
-                    if (!xOffset.empty()) SetXmlAttribute(copy, "GridCentreX", xOffset);
-                    if (!yOffset.empty()) SetXmlAttribute(copy, "GridCentreY", yOffset);
+                if (LayoutRecords::BaseRecordChanged(localCopy, copy, LayoutRecords::BaseCompare::Model)) {
+                    LayoutRecords::SetAttribute(copy, "BaseModels", baseModelList);
+                    LayoutRecords::KeepLocalGroupSettings(local, copy);
+                    LayoutObjectId::CopyLocalIds(local, copy, "subModel");
 
                     currentGroupsNode.insert_copy_after(copy, local);
                     currentGroupsNode.remove_child(local);
@@ -2412,7 +2937,7 @@ bool ModelManager::MergeFromBase(const std::string& baseShowDir, bool prompt, bo
 
     // Apply changes: replace changed models with new ones created from the updated XML
     for (const auto& name : changedModels) {
-        pugi::xml_node updatedNode = FindChildByNameAttr(currentModelsNode, "model", name);
+        pugi::xml_node updatedNode = LayoutRecords::FindByName(currentModelsNode, "model", name);
         if (updatedNode) {
             auto curr = GetModel(name);
             if (curr != nullptr) {
@@ -2421,10 +2946,14 @@ bool ModelManager::MergeFromBase(const std::string& baseShowDir, bool prompt, bo
             } else {
                 createAndAddModel(updatedNode, previewWidth, previewHeight);
             }
+            // a base record saved before models carried a SourceVersion (see XmlDeserializingModelFactory::Deserialize)
+            if (Model* m = GetModel(name); m != nullptr && !updatedNode.attribute("SourceVersion")) {
+                m->SetSavedBeforeIndivStringsPlaced();
+            }
         }
     }
     for (const auto& name : changedGroups) {
-        pugi::xml_node updatedNode = FindChildByNameAttr(currentGroupsNode, "modelGroup", name);
+        pugi::xml_node updatedNode = LayoutRecords::FindByName(currentGroupsNode, "modelGroup", name);
         if (updatedNode) {
             auto curr = GetModel(name);
             if (curr != nullptr) {
@@ -2444,8 +2973,11 @@ bool ModelManager::MergeFromBase(const std::string& baseShowDir, bool prompt, bo
     return true;
 }
 
-bool ModelManager::Delete(const std::string& name)
+bool ModelManager::Delete(const std::string& name, bool askAboutEffects)
 {
+    if (LayoutLock::Refuses(_layoutLock, "deleting a model")) {
+        return false;
+    }
     DrainParkedModels();
 
     // some layouts end up with illegal names
@@ -2463,15 +2995,16 @@ bool ModelManager::Delete(const std::string& name)
                 }
             }
 
-            if (effects_exist) {
+            if (effects_exist && askAboutEffects) {
                 if (auto* ui = GetUICallbacks()) {
                     if (!ui->PromptYesNo("Model '" + name + "' exists in the currently open sequence and has effects on it. Delete all effects and layers on this model?", "Confirm Delete?"))
                         return false;
                 }
             }
 
-            // Delete the model from the sequencer grid and views
-            _renderContext->GetSequenceElements().DeleteElement(mn);
+            // Delete the model from the sequencer grid and views. Follows
+            // the layout change, so it isn't a sequence undo step.
+            ElementEdits::DeleteElement(_renderContext->GetSequenceElements(), mn, false);
         }
     }
 
@@ -2486,6 +3019,10 @@ bool ModelManager::Delete(const std::string& name)
                         ModelGroup* group = (ModelGroup*)it2.second;
                         group->ModelRemoved(mn);
                     }
+                    if (it2.second->GetMotionParent() == mn) {
+                        it2.second->SetMotionParent("", "");
+                        it2.second->IncrementChangeCount();
+                    }
                 }
                 _setManager.OnModelDeleted(mn);
                 models.erase(it);
@@ -2497,6 +3034,22 @@ bool ModelManager::Delete(const std::string& name)
                 for (auto it3 : models) {
                     if (it3.second->ModelStartChannel == chainedtous) {
                         it3.second->SetStartChannel(model->ModelStartChannel);
+                    }
+                    // String start channels relative to us take our place the same way: >us:N and <us:N start N-1
+                    // channels into it, @us:N stays where it was
+                    if (it3.second->GetDisplayAs() == DisplayAsType::ModelGroup || !it3.second->IndivStartChannelsName(model->GetName())) {
+                        continue;
+                    }
+                    for (size_t s = 0; s < it3.second->IndivStartChannelCount(); ++s) {
+                        std::string sc = Trim(it3.second->GetIndividualStartChannel(s));
+                        auto colon = sc.find(':');
+                        if (sc.empty() || (sc[0] != '>' && sc[0] != '<' && sc[0] != '@') || colon == std::string::npos ||
+                            Trim(sc.substr(1, colon - 1)) != model->GetName()) {
+                            continue;
+                        }
+                        long n = std::strtol(sc.substr(colon + 1).c_str(), nullptr, 10);
+                        it3.second->SetIndividualStartChannel((int)s, model->OffsetStartChannel(model->ModelStartChannel, (int32_t)n - 1));
+                        it3.second->IncrementChangeCount();
                     }
                 }
 

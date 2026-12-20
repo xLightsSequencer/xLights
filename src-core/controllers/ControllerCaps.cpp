@@ -868,6 +868,22 @@ std::string ControllerCaps::GetVariantName() const {
 std::string ControllerCaps::GetID() const {
     return _config.attribute("ID").as_string();
 }
+std::string ControllerCaps::GetDisplayName() const {
+    std::string dn = _config.attribute("DisplayName").as_string();
+    if (!dn.empty()) {
+        return dn;
+    }
+    return MakeDisplayName(_model, GetVariantName());
+}
+std::string ControllerCaps::MakeDisplayName(const std::string& model, const std::string& variant) {
+    if (variant.empty()) {
+        return model;
+    }
+    if (model.empty() || Lower(variant).find(Lower(model)) != std::string::npos) {
+        return variant;
+    }
+    return model + " (" + variant + ")";
+}
 
 std::string ControllerCaps::GetPreferredInputProtocol() const
 {

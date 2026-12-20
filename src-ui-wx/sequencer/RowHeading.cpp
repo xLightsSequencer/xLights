@@ -14,6 +14,8 @@
 #include <wx/confbase.h>
 
 #include "RowHeading.h"
+#include "CollabOverlay.h"
+#include "app-shell/Collaboration.h"
 #include "xLightsVersion.h"
 #include "shared/utils/BitmapCache.h"
 #include "settings/XLightsConfigAdapter.h"
@@ -24,12 +26,16 @@
 #include "EffectsGrid.h"
 #include "color/ColorManager.h"
 #include "render/SequenceElements.h"
+#include "render/CommandExecutor.h"
+#include "render/SequenceElementCommands.h"
 #include "render/SongStructureManager.h"
 #include "media/AudioManager.h"
 #include "media/OnsetDetector.h"
 #include "media/TempoDetector.h"
 #include "media/ChordDetector.h"
 #include "xLightsMain.h"
+#include "effects/EffectManager.h"
+#include "effects/RenderableEffect.h"
 #include "xLightsApp.h"
 #include "sequencer/NewTimingDialog.h"
 #include "sequencer/VAMPPluginDialog.h"
@@ -45,6 +51,9 @@
 #include "TimeLine.h"
 
 #include <sstream>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 
 #define ICON_SPACE FromDIP(25)
 
@@ -440,7 +449,7 @@ void RowHeading::mouseLeftUp(wxMouseEvent& event)
             int view = mSequenceElements->GetCurrentView();
             int dest = _rowDragTargetBefore;
             mSequenceElements->get_undo_mgr().CreateUndoStep();
-            mSequenceElements->MoveSequenceElement(_rowDragSourceIdx, dest, view);
+            ElementEdits::MoveElement(*mSequenceElements, _rowDragSourceIdx, dest, view);
             wxCommandEvent evt(EVT_ROW_HEADINGS_CHANGED);
             wxPostEvent(GetParent(), evt);
         }
@@ -747,10 +756,10 @@ void RowHeading::rightClick( wxMouseEvent& event)
                 } 
 
                 modelMenu->Append(ID_ROW_MNU_PLAY_MODEL, "Play");
-                modelMenu->Append(ID_ROW_MNU_EXPORT_MODEL, "Export")->Enable(m != nullptr && m->GetDisplayAs() != DisplayAsType::ModelGroup);
-                modelMenu->Append(ID_ROW_MNU_EXPORT_RENDERED_MODEL, "Render and Export")->Enable(m != nullptr && m->GetDisplayAs() != DisplayAsType::ModelGroup);
-                modelMenu->Append(ID_ROW_MNU_EXPORT_MODEL_SELECTED_EFFECTS, "Export Selected Model Effects")->Enable(m != nullptr && m->GetDisplayAs() != DisplayAsType::ModelGroup && element->GetSelectedEffectCount() > 0);
-                modelMenu->Append(ID_ROW_MNU_EXPORT_RENDERED_MODEL_SELECTED_EFFECTS, "Render and Export Selected Model Effects")->Enable(m != nullptr && m->GetDisplayAs() != DisplayAsType::ModelGroup && element->GetSelectedEffectCount() > 0);
+                modelMenu->Append(ID_ROW_MNU_EXPORT_MODEL, "Export")->Enable(m != nullptr);
+                modelMenu->Append(ID_ROW_MNU_EXPORT_RENDERED_MODEL, "Render and Export")->Enable(m != nullptr);
+                modelMenu->Append(ID_ROW_MNU_EXPORT_MODEL_SELECTED_EFFECTS, "Export Selected Model Effects")->Enable(m != nullptr && element->GetSelectedEffectCount() > 0);
+                modelMenu->Append(ID_ROW_MNU_EXPORT_RENDERED_MODEL_SELECTED_EFFECTS, "Render and Export Selected Model Effects")->Enable(m != nullptr && element->GetSelectedEffectCount() > 0);
                 rowMenu->Append(ID_ROW_MNU_SELECT_ROW_EFFECTS, "Select Effects");
                 modelMenu->Append(ID_ROW_MNU_SELECT_MODEL_EFFECTS, "Select Effects");
                 modelMenu->Append(ID_ROW_MNU_SELECT_MODEL_EFFECTS_INCL_SUBMODELS, "Select Effects incl SubModels");
@@ -839,6 +848,11 @@ void RowHeading::rightClick( wxMouseEvent& event)
             }
         }
 
+        if (DesktopCollab* collab = xLightsApp::GetFrame()->GetCollab(); collab != nullptr && element != nullptr && ri->nodeIndex < 0) {
+            if (wxMenu* sub = collab->AppendRowMenu(mnuLayer, element)) {
+                sub->Connect(wxEVT_MENU, (wxObjectEventFunction)&RowHeading::OnLayerPopup, nullptr, this);
+            }
+        }
         mnuLayer.AppendSeparator();
         mnuLayer.Append(ID_ROW_MNU_EDIT_DISPLAY_ELEMENTS, "Edit Display Elements");
         mnuLayer.Connect(wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&RowHeading::OnLayerPopup, nullptr, this);
@@ -886,14 +900,16 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
             return;
         }
 
-        element->SetFixedTiming(0);
-        // remove all existing layers from timing track
+        ElementEdits::SetTimingFixed(*seqElements, element, 0);
+        // remove all existing layers from timing track, adding the new one
+        // first because the last layer of an element can't be removed
+        CommandExecutor& exec = seqElements->GetCommandExecutor();
         int num_layers = element->GetEffectLayerCount();
+        EffectLayer* phrase_layer = exec.InsertLayer(element, num_layers);
         for( int k = num_layers-1; k >= 0; k-- )
         {
-            element->RemoveEffectLayer(k);
+            exec.RemoveLayer(element, k);
         }
-        EffectLayer* phrase_layer = element->AddEffectLayer();
 
         int start_time = std::strtod(dlgLyrics->TextCtrl_Lyric_StartTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
         int end_time = std::strtod(dlgLyrics->TextCtrl_Lyric_EndTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
@@ -927,8 +943,7 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
             if (!line.empty()) {
                 PhonemeDictionary::InsertSpacesAfterPunctuation(line);
                 end_time = TimeLine::RoundToMultipleOfPeriod(start_time+interval_ms, seqElements->GetFrequency());
-                Effect* ef = phrase_layer->AddEffect(0,line,"","",start_time,end_time,EFFECT_NOT_SELECTED,false);
-                seqElements->get_undo_mgr().CaptureAddedEffect(element->GetName(), phrase_layer->GetIndex(), ef->GetID());
+                exec.AddEffect(phrase_layer, line, "", "", start_time, end_time, EFFECT_NOT_SELECTED, false);
                 start_time = end_time;
             }
         }
@@ -953,12 +968,14 @@ static void ImportSyncedLyrics(SequenceElements* seqElements, TimingElement* ele
 
     seqElements->get_undo_mgr().CreateUndoStep();
 
-    element->SetFixedTiming(0);
+    ElementEdits::SetTimingFixed(*seqElements, element, 0);
+    // Add the new layer first: the last layer of an element can't be removed.
+    CommandExecutor& exec = seqElements->GetCommandExecutor();
     int num_layers = element->GetEffectLayerCount();
+    EffectLayer* phrase_layer = exec.InsertLayer(element, num_layers);
     for (int k = num_layers - 1; k >= 0; k--) {
-        element->RemoveEffectLayer(k);
+        exec.RemoveLayer(element, k);
     }
-    EffectLayer* phrase_layer = element->AddEffectLayer();
 
     if (dlg.HasSyncedLyrics()) {
         auto lines = ParseLRC(dlg.GetSelectedSyncedLyrics());
@@ -1004,9 +1021,7 @@ static void ImportSyncedLyrics(SequenceElements* seqElements, TimingElement* ele
             if (!text.Trim().IsEmpty()) {
                 std::string s = text.ToStdString();
                 PhonemeDictionary::InsertSpacesAfterPunctuation(s);
-                Effect* ef = phrase_layer->AddEffect(0, s, "", "",
-                    startMS, endMS, EFFECT_NOT_SELECTED, false);
-                seqElements->get_undo_mgr().CaptureAddedEffect(element->GetName(), phrase_layer->GetIndex(), ef->GetID());
+                exec.AddEffect(phrase_layer, s, "", "", startMS, endMS, EFFECT_NOT_SELECTED, false);
             }
         }
     } else {
@@ -1043,9 +1058,7 @@ static void ImportSyncedLyrics(SequenceElements* seqElements, TimingElement* ele
 
             std::string s = phrases[i];
             PhonemeDictionary::InsertSpacesAfterPunctuation(s);
-            Effect* ef = phrase_layer->AddEffect(0, s, "", "",
-                start_time, end_time, EFFECT_NOT_SELECTED, false);
-            seqElements->get_undo_mgr().CaptureAddedEffect(element->GetName(), phrase_layer->GetIndex(), ef->GetID());
+            exec.AddEffect(phrase_layer, s, "", "", start_time, end_time, EFFECT_NOT_SELECTED, false);
             start_time = end_time;
         }
     }
@@ -1057,6 +1070,10 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
     if (id == ID_ROW_MNU_EDIT_DISPLAY_ELEMENTS) {
         wxCommandEvent displayElementEvent(EVT_SHOW_DISPLAY_ELEMENTS);
         wxPostEvent(GetParent(), displayElementEvent);
+        return;
+    }
+    if (DesktopCollab* collab = xLightsApp::GetFrame()->GetCollab(); collab != nullptr && collab->HandleRowMenu(id)) {
+        Refresh(false);
         return;
     }
 
@@ -1075,16 +1092,13 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
         return;
 
     int layer_index = ri->layerIndex;
+    CommandExecutor& exec = mSequenceElements->GetCommandExecutor();
     if (id == ID_ROW_MNU_INSERT_LAYER_ABOVE) {
-        element->InsertEffectLayer(layer_index);
+        exec.InsertLayer(element, layer_index, false);
         wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
         wxPostEvent(GetParent(), eventRowHeaderChanged);
     } else if (id == ID_ROW_MNU_INSERT_LAYER_BELOW) {
-        if (layer_index < (int)element->GetEffectLayerCount() - 1) {
-            element->InsertEffectLayer(layer_index + 1);
-        } else {
-            element->AddEffectLayer();
-        }
+        exec.InsertLayer(element, layer_index + 1, false);
         wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
         wxPostEvent(GetParent(), eventRowHeaderChanged);
     } else if (id == ID_ROW_MNU_INSERT_LAYERS_BELOW) {
@@ -1093,11 +1107,11 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
         if (numtoinsert > 0) {
             if (layer_index < (int)element->GetEffectLayerCount() - 1) {
                 for (int i = 0; i < numtoinsert; i++) {
-                    element->InsertEffectLayer(layer_index + 1);
+                    exec.InsertLayer(element, layer_index + 1, false);
                 }
             } else {
                 for (int i = 0; i < numtoinsert; i++) {
-                    element->AddEffectLayer();
+                    exec.InsertLayer(element, (int)element->GetEffectLayerCount(), false);
                 }
             }
             wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
@@ -1121,7 +1135,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
 
             if (answer == wxYES) {
                 xLightsApp::GetFrame()->AbortRender();
-                element->RemoveEffectLayer(layerIndex);
+                exec.RemoveLayer(element, layerIndex, false);
                 wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
                 wxPostEvent(GetParent(), eventRowHeaderChanged);
             }
@@ -1158,13 +1172,15 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
                 }
                 if (deleteLayers == true) {
                     xLightsApp::GetFrame()->AbortRender();
-                    for (int deleteLayer = startDeleteLayer; deleteLayer >= layerIndex; deleteLayer--) {
-                        element->RemoveEffectLayer(deleteLayer);
-                    }
-
-                    // Add a new layer if the topmost layer was removed
+                    // Add a new layer if the topmost layer is removed. It goes
+                    // in first because the last layer of an element can't be
+                    // removed; appending leaves the indices below unchanged.
                     if (layerIndex == 0)
-                        element->AddEffectLayer();
+                        exec.InsertLayer(element, (int)element->GetEffectLayerCount(), false);
+
+                    for (int deleteLayer = startDeleteLayer; deleteLayer >= layerIndex; deleteLayer--) {
+                        exec.RemoveLayer(element, deleteLayer, false);
+                    }
 
                     wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
                     wxPostEvent(GetParent(), eventRowHeaderChanged);
@@ -1178,7 +1194,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
             for (int i = 0; i < (int)elem->GetEffectLayerCount(); ++i) {
                 if (elem->GetEffectLayer(i)->GetEffectCount() == 0 && elem->GetEffectLayerCount() > 1) {
                     xLightsApp::GetFrame()->AbortRender();
-                    elem->RemoveEffectLayer(i);
+                    exec.RemoveLayer(elem, i, false);
                     --i;
                     deleted = true;
                 }
@@ -1201,7 +1217,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
             std::string name = wxGetTextFromUser("What is the new name of the layer?", "Layer Name", layerName).ToStdString();
             name = RemoveUnsafeXmlChars(name);
             if (name != layerName) {
-                element->GetEffectLayer(mSequenceElements->GetVisibleRowInformation(mSelectedRow)->layerIndex)->SetLayerName(name);
+                exec.SetLayerName(element->GetEffectLayer(mSequenceElements->GetVisibleRowInformation(mSelectedRow)->layerIndex), name, false);
                 wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
                 wxPostEvent(GetParent(), eventRowHeaderChanged);
             }
@@ -1529,7 +1545,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
             return;
         }
 
-        mSequenceElements->get_undo_mgr().CreateUndoStep();
+        ScopedCommandBatch batch(*mSequenceElements, "Generate Subdivided Timing Tracks");
 
         for (size_t i = 0; i < divisors.size(); i++) {
             int divisor = divisors[i];
@@ -1572,7 +1588,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
                         long newEnd = (k == divisor - 1) ? endTime : startTime + (long)(subdivisionDuration * (k + 1));
 
                         if (newStart < newEnd) {
-                            newLayer->AddEffect(0, "", "", "", newStart, newEnd, EFFECT_NOT_SELECTED, false);
+                            exec.AddEffect(newLayer, "", "", "", newStart, newEnd, EFFECT_NOT_SELECTED, false, false);
                         }
                     }
                 } else {
@@ -1587,7 +1603,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
                             nextEndTime = sourceLayer->GetEffect(j + m)->GetEndTimeMS();
                         }
 
-                        newLayer->AddEffect(0, "", "", "", startTime, nextEndTime, EFFECT_NOT_SELECTED, false);
+                        exec.AddEffect(newLayer, "", "", "", startTime, nextEndTime, EFFECT_NOT_SELECTED, false, false);
                     }
                 }
             }
@@ -1638,7 +1654,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
             long start = onsets[i];
             long end = (i + 1 < onsets.size()) ? onsets[i + 1] : lengthMS;
             if (end <= start) continue;
-            layer->AddEffect(0, "", "", "", start, end, EFFECT_NOT_SELECTED, false);
+            exec.AddEffect(layer, "", "", "", start, end, EFFECT_NOT_SELECTED, false, false);
         }
 
         wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
@@ -1702,7 +1718,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
             long s = std::max(long(seg.startMS), prevEnd);
             long e = std::min(long(seg.endMS), lengthMS);
             if (e <= s) continue;
-            layer->AddEffect(0, seg.name, "", "", s, e, EFFECT_NOT_SELECTED, false);
+            exec.AddEffect(layer, seg.name, "", "", s, e, EFFECT_NOT_SELECTED, false, false);
             prevEnd = e;
         }
 
@@ -1758,7 +1774,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
                 ? tempo.beatMS[i + 1]
                 : lengthMS;
             if (end <= start) continue;
-            layer->AddEffect(0, "", "", "", start, end, EFFECT_NOT_SELECTED, false);
+            exec.AddEffect(layer, "", "", "", start, end, EFFECT_NOT_SELECTED, false, false);
         }
 
         wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
@@ -1770,13 +1786,14 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
         int answer = wxMessageBox(prompt, caption, wxYES_NO);
         if (answer == wxYES) {
             xLightsApp::GetFrame()->AbortRender(); // stop rendering in case there is an effect referring to the timing track we are about to delete
-            mSequenceElements->DeleteElement(element->GetModelName());
+            mSequenceElements->get_undo_mgr().CreateUndoStep();
+            ElementEdits::DeleteElement(*mSequenceElements, element->GetModelName());
             wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
             wxPostEvent(GetParent(), eventRowHeaderChanged);
         }
     } else if (id == ID_ROW_MNU_UNFIX_TIMING_TRACK) {
-        TimingElement* te = dynamic_cast<TimingElement*>(element);
-        te->Unfix();
+        mSequenceElements->get_undo_mgr().CreateUndoStep();
+        ElementEdits::SetTimingFixed(*mSequenceElements, dynamic_cast<TimingElement*>(element), 0);
     } else if (id == ID_ROW_MNU_EXPORT_TIMING_TRACK) {
         wxLogNull logNo; // kludge: avoid "error 0" message from wxWidgets after new file is written
         wxString filetypes;
@@ -1878,12 +1895,14 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
     } else if (id == ID_ROW_MNU_REMOVE_TIMING_WORDS) {
         auto te = dynamic_cast<TimingElement*>(element);
         if (te != nullptr) {
-            te->RemoveEffectLayer(1);
+            mSequenceElements->get_undo_mgr().CreateUndoStep();
+            exec.RemoveLayer(te, 1);
         }
     } else if (id == ID_ROW_MNU_REMOVE_TIMING_PHONEMES) {
         auto te = dynamic_cast<TimingElement*>(element);
         if (te != nullptr) {
-            te->RemoveEffectLayer(2);
+            mSequenceElements->get_undo_mgr().CreateUndoStep();
+            exec.RemoveLayer(te, 2);
         }
     } else if (id == ID_ROW_MNU_HIDEALLTIMING) {
         mSequenceElements->HideAllTimingTracks(true);
@@ -1906,8 +1925,9 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
     } else if (id == ID_ROW_MNU_REMOVE_TIMING_WORDS_PHONEMES) {
         auto te = dynamic_cast<TimingElement*>(element);
         if (te != nullptr) {
-            te->RemoveEffectLayer(2);
-            te->RemoveEffectLayer(1);
+            mSequenceElements->get_undo_mgr().CreateUndoStep();
+            exec.RemoveLayer(te, 2);
+            exec.RemoveLayer(te, 1);
         }
     } else if (id == ID_ROW_MNU_CREATE_SONG_REGIONS) {
         TimingElement* te = dynamic_cast<TimingElement*>(element);
@@ -1923,11 +1943,7 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
                     if (result != wxYES) {
                         return;
                     }
-                    ssm.Clear();
                 }
-
-                int viewIdx = ssm.AddView("Default");
-                ssm.SetActiveView(viewIdx);
 
                 int seqEndMS = mSequenceElements->GetSequenceEnd();
                 int regionId = 1;
@@ -1961,7 +1977,12 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
                     regions.emplace_back(regionId++, lastEndMS, seqEndMS, "", 0x40808080);
                 }
 
-                ssm.SetRegions(regions);
+                mSequenceElements->get_undo_mgr().CreateUndoStep();
+                ElementEdits::EditSongStructure(*mSequenceElements, [&](SongStructureManager& m) {
+                    m.Clear();
+                    m.SetActiveView(m.AddView("Default"));
+                    m.SetRegions(regions);
+                });
 
                 wxCommandEvent eventSequenceChanged(EVT_SEQUENCE_CHANGED);
                 wxPostEvent(GetParent(), eventSequenceChanged);
@@ -1983,18 +2004,19 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
         playEvent.SetString(element->GetModelName());
         wxPostEvent(GetParent(), playEvent);
     } else if (id == ID_ROW_MNU_RENDERDISABLE_MODEL) {
-        element->SetRenderDisabled(true);
+        // Like an effect's render-disable, not an undo step.
+        ElementEdits::SetRenderDisabled(*mSequenceElements, element, true, false);
         wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
         wxPostEvent(GetParent(), eventForceRefresh);
     } else if (id == ID_ROW_MNU_RENDERENABLE_MODEL) {
-        element->SetRenderDisabled(false);
+        ElementEdits::SetRenderDisabled(*mSequenceElements, element, false, false);
         wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
         wxPostEvent(GetParent(), eventForceRefresh);
     } else if (id == ID_ROW_MNU_RENDERENABLE_ALL) {
         for (int i = 0; i < (int)mSequenceElements->GetElementCount(); ++i) {
             auto e = mSequenceElements->GetElement(i);
             if (e->IsRenderDisabled()) {
-                e->SetRenderDisabled(false);
+                ElementEdits::SetRenderDisabled(*mSequenceElements, e, false, false);
             }
         }
         wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
@@ -2320,13 +2342,13 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
         while (xml_file->TimingAlreadyExists(selectedTiming, xLightsApp::GetFrame())) {
             selectedTiming = wxString::Format("%s_%d", base, suffix++);
         }
+        ScopedCommandBatch batch(*mSequenceElements, "Create Timing From Effects");
         xml_file->AddFixedTimingSection(selectedTiming, xLightsApp::GetFrame());
         auto te = mSequenceElements->GetTimingElement(selectedTiming);
         if (te != nullptr) {
             auto tl = te->GetEffectLayer(0);
 
             if (tl != nullptr) {
-                mSequenceElements->get_undo_mgr().CreateUndoStep();
                 if (layer_index < (int)element->GetEffectLayerCount()) {
                     EffectLayer* el = nullptr;
                     if (ri->nodeIndex == -1) {
@@ -2339,9 +2361,24 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
                     }
 
                     if (el != nullptr) {
+                        xLightsFrame* frame = xLightsApp::GetFrame();
+                        int lastEnd = -1;
                         for (const auto& ef : el->GetAllEffects()) {
-                            Effect* e = tl->AddEffect(0, "", "", "", ef->GetStartTimeMS(), ef->GetEndTimeMS(), EFFECT_NOT_SELECTED, false);
-                            mSequenceElements->get_undo_mgr().CaptureAddedEffect(te->GetName(), tl->GetIndex(), e->GetID());
+                            // One mark the length of the effect, or the marks the effect asks for (an SFX effect's cues).
+                            std::vector<std::pair<int, int>> marks;
+                            RenderableEffect* fx = frame->GetEffectManager().GetEffect(ef->GetEffectName());
+                            if (fx != nullptr) {
+                                marks = fx->GetTimingCues(ef, frame->GetModel(element->GetFullName()), xml_file->GetMedia(), mSequenceElements->GetFrameMS());
+                            }
+                            if (marks.empty()) {
+                                marks.emplace_back(ef->GetStartTimeMS(), ef->GetEndTimeMS());
+                            }
+                            for (const auto& [start, end] : marks) {
+                                if (start >= lastEnd) {
+                                    exec.AddEffect(tl, "", "", "", start, end, EFFECT_NOT_SELECTED, false);
+                                    lastEnd = end;
+                                }
+                            }
                         }
                     }
 
@@ -2441,6 +2478,33 @@ bool RowHeading::ExpandElementIfEffects(Element* e)
     return hasEffects;
 }
 
+// O(1) replacements for GetElement(name) and ModelInView() in the group effect
+// indicator: calling those per group member made scrolling a large show slow.
+// The keys point into the elements' names, so only use them within one paint.
+static void BuildGroupEffectLookups(const SequenceElements* sequenceElements,
+                                    std::unordered_map<std::string_view, Element*>& masterByName,
+                                    std::unordered_set<std::string_view>& visibleInView)
+{
+    const size_t masterCount = sequenceElements->GetElementCount(MASTER_VIEW);
+    masterByName.reserve(masterCount);
+    for (size_t j = 0; j < masterCount; ++j) {
+        Element* e = sequenceElements->GetElement(j, MASTER_VIEW);
+        if (e != nullptr) {
+            masterByName.try_emplace(e->GetName(), e);
+        }
+    }
+
+    const int view = sequenceElements->GetCurrentView();
+    const size_t viewCount = sequenceElements->GetElementCount(view);
+    visibleInView.reserve(viewCount);
+    for (size_t j = 0; j < viewCount; ++j) {
+        Element* e = sequenceElements->GetElement(j, view);
+        if (e != nullptr && e->GetVisible()) {
+            visibleInView.insert(e->GetName());
+        }
+    }
+}
+
 bool RowHeading::ModelInView(const std::string& model, int view) const
 {
     for (int j = 0; j < (int)mSequenceElements->GetElementCount(view); ++j) {
@@ -2474,7 +2538,6 @@ void RowHeading::RefreshSelectedEffectPanelIfOnElement(Element* element) const
 
 void RowHeading::BreakdownTimingPhrases(TimingElement* element)
 {
-    element->SetFixedTiming(0);
     EffectLayer* layer = element->GetEffectLayer(0);
     if (element->GetEffectLayerCount() > 1) {
         for (int k = (int)element->GetEffectLayerCount() - 1; k > 0; --k) {
@@ -2494,13 +2557,15 @@ void RowHeading::BreakdownTimingPhrases(TimingElement* element)
     }
 
     // No locked elements in the way now
+    mSequenceElements->get_undo_mgr().CreateUndoStep();
+    ElementEdits::SetTimingFixed(*mSequenceElements, element, 0);
+    CommandExecutor& exec = mSequenceElements->GetCommandExecutor();
     if (element->GetEffectLayerCount() > 1) {
         for (int k = (int)element->GetEffectLayerCount() - 1; k > 0; --k) {
-            element->RemoveEffectLayer(k);
+            exec.RemoveLayer(element, k);
         }
     }
-    mSequenceElements->get_undo_mgr().CreateUndoStep();
-    EffectLayer* word_layer = element->AddEffectLayer();
+    EffectLayer* word_layer = exec.InsertLayer(element, (int)element->GetEffectLayerCount());
     for (int i = 0; i < layer->GetEffectCount(); ++i) {
         Effect* effect = layer->GetEffect(i);
         std::string phrase = effect->GetEffectName();
@@ -2525,12 +2590,13 @@ void RowHeading::BreakdownTimingWords(TimingElement* element)
             wxMessageBox("Locked phonemes in the way - Can not break down words", "Error", wxOK);
             return;
         }
-
-        element->RemoveEffectLayer(2);
     }
     mSequenceElements->get_undo_mgr().CreateUndoStep();
+    if (element->GetEffectLayerCount() > 2) {
+        mSequenceElements->GetCommandExecutor().RemoveLayer(element, 2);
+    }
     EffectLayer* word_layer = element->GetEffectLayer(1);
-    EffectLayer* phoneme_layer = element->AddEffectLayer();
+    EffectLayer* phoneme_layer = mSequenceElements->GetCommandExecutor().InsertLayer(element, (int)element->GetEffectLayerCount());
     xLightsFrame* xframe = xLightsApp::GetFrame();
     xframe->LoadPhonemeDictionaries();
     for (int i = 0; i < word_layer->GetEffectCount(); i++) {
@@ -2660,6 +2726,11 @@ void RowHeading::render( wxPaintEvent& event )
 
     const int indentPerLevel = FromDIP(8);
 
+    // built on first use by a group row (see BuildGroupEffectLookups)
+    std::unordered_map<std::string_view, Element*> masterByName;
+    std::unordered_set<std::string_view> visibleInView;
+    bool groupLookupsBuilt = false;
+
     for (int i = 0; i < (int)mSequenceElements->GetVisibleRowInformationSize(); i++) {
         Row_Information_Struct* rowInfo = mSequenceElements->GetVisibleRowInformation(i);
         wxString layers;
@@ -2682,6 +2753,31 @@ void RowHeading::render( wxPaintEvent& event )
             dc.SetBrush(tagBrush);
             dc.SetPen(tagPen);
             dc.DrawRectangle(2, startY + 2, DEFAULT_ROW_HEADING_MARGIN - 4, DEFAULT_ROW_HEADING_HEIGHT - 4);
+        }
+        // Live collaboration: a stripe per participant focused on this row.
+        if (CollabOverlay* o = CollabOverlay::Current()) {
+            auto it = o->rowStripes.find(rowInfo->element->GetUid());
+            if (it != o->rowStripes.end()) {
+                const int sw = FromDIP(4);
+                for (size_t k = 0; k < it->second.size(); ++k) {
+                    wxColour c = xlColorToWxColour(it->second[k]);
+                    dc.SetBrush(wxBrush(c));
+                    dc.SetPen(wxPen(c));
+                    dc.DrawRectangle(w - (int)(k + 1) * sw - 1, startY + 1, sw, DEFAULT_ROW_HEADING_HEIGHT - 2);
+                }
+            }
+        }
+        if (AgentPresence* ap = AgentPresence::Current()) {
+            std::vector<xlColor> cols;
+            if (ap->FocusesRow(rowInfo->element->GetName(), cols)) {
+                const int sw = FromDIP(4);
+                for (size_t k = 0; k < cols.size(); ++k) {
+                    wxColour c = xlColorToWxColour(cols[k]);
+                    dc.SetBrush(wxBrush(c));
+                    dc.SetPen(wxPen(c));
+                    dc.DrawRectangle(1 + (int)k * sw, startY + 1, sw, DEFAULT_ROW_HEADING_HEIGHT - 2);
+                }
+            }
         }
 
         dc.SetBrush(brush2);
@@ -2778,6 +2874,31 @@ void RowHeading::render( wxPaintEvent& event )
             dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL|wxALIGN_LEFT);
         }
 
+        // Live collaboration: a row only one participant may edit, in their
+        // colour, with their name.
+        if (CollabOverlay* o = CollabOverlay::Current()) {
+            auto as = o->assigned.find(rowInfo->element->GetUid());
+            if (as != o->assigned.end()) {
+                wxColour c = xlColorToWxColour(as->second.colour);
+                dc.SetBrush(wxBrush(c));
+                dc.SetPen(wxPen(c));
+                dc.DrawRectangle(0, startY + DEFAULT_ROW_HEADING_HEIGHT - FromDIP(3), w, FromDIP(3));
+                if (rowInfo->layerIndex == 0 && rowInfo->nodeIndex < 0) {
+                    wxFont font = dc.GetFont();
+                    wxFont smallFont = font; // "small" is a macro on Windows (rpcndr.h)
+                    smallFont.SetPointSize(std::max(6, font.GetPointSize() - 2));
+                    dc.SetFont(smallFont);
+                    wxString who = wxString::FromUTF8(as->second.mine ? std::string("you") : as->second.name);
+                    wxSize ts = dc.GetTextExtent(who);
+                    dc.SetTextForeground(c);
+                    dc.DrawText(who, w - ICON_SPACE - FromDIP(6) - ts.x, startY + 1);
+                    dc.SetFont(font);
+                }
+                dc.SetPen(penOutline);
+                dc.SetBrush(brush2);
+            }
+        }
+
         if (rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
             if (rowInfo->element->GetEffectLayerCount() > 1
                 && rowInfo->layerIndex == 0
@@ -2822,14 +2943,20 @@ void RowHeading::render( wxPaintEvent& event )
                 bool hasEffects = rowInfo->element->HasEffects();
                 if (!hasEffects && groupEffectIndicator && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
                     // model groups are only marked if model group has direct effects or the model with effects is otherwise hidden in the view
-                    int view = mSequenceElements->GetCurrentView();
+                    if (!groupLookupsBuilt) {
+                        BuildGroupEffectLookups(mSequenceElements, masterByName, visibleInView);
+                        groupLookupsBuilt = true;
+                    }
                     ModelGroup* mg = dynamic_cast<ModelGroup*>(m);
-                    auto models = mg->ModelNames();
-                    for (auto it = models.begin(); !hasEffects && it != models.end(); ++it) {
-                        ModelElement* mm = dynamic_cast<ModelElement*>(mSequenceElements->GetElement(*it));
-
-                        if (mm != nullptr && !ModelInView(*it, view)) {
-                            hasEffects = mm->HasEffects();
+                    for (const auto& member : mg->ModelNames()) {
+                        auto found = masterByName.find(member);
+                        if (found == masterByName.end()) {
+                            continue;
+                        }
+                        ModelElement* mm = dynamic_cast<ModelElement*>(found->second);
+                        if (mm != nullptr && !visibleInView.contains(member) && mm->HasEffects()) {
+                            hasEffects = true;
+                            break;
                         }
                     }
                 }

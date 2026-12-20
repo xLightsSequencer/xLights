@@ -66,9 +66,11 @@ void VideoExporter::setGetAudioCallback(GetAudioFrameCb fn)
     _writer->setGetAudioCallback(fn);
 }
 
-bool VideoExporter::Export(wxAppProgressIndicator* appIndicator)
+bool VideoExporter::Export(wxAppProgressIndicator* appIndicator, std::string& error, bool& canceled)
 {
     bool status = true;
+    error.clear();
+    canceled = false;
 
     int style = wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT;
     wxProgressDialog dlg(_("Export progress"), _("Exporting video..."), 100, _parent, style);
@@ -94,15 +96,18 @@ bool VideoExporter::Export(wxAppProgressIndicator* appIndicator)
                      op.width, op.height, ip.width, ip.height,
                      _writer->usingAVFoundation() ? "AVFoundation" : "FFmpeg");
 
-        _writer->exportFrames(_frameCount);
-        bool canceled = dlg.WasCancelled();
-        if (canceled)
+        // Not dlg.WasCancelled(): a cancel after the last frame stopped nothing.
+        canceled = !_writer->exportFrames(_frameCount);
+        if (canceled) {
             spdlog::info("VideoExporter - exporting was canceled");
-
-        if (!canceled)
+            error = "The export was canceled.";
+            status = false;
+        } else {
             _writer->completeExport();
+        }
     } catch (const std::exception& re) {
         spdlog::error("Exception caught in VideoExporter - '{}'", re.what());
+        error = re.what();
         status = false;
     }
     appIndicator->SetValue(0);

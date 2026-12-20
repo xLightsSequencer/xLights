@@ -42,6 +42,7 @@ public:
         float screenX = 0, screenY = 0, screenZ = 0;
     };
     
+#pragma pack(push, 4)
     class CoordVec {
     public:
         class CoordIterator {
@@ -76,29 +77,26 @@ public:
         CoordVec() {}
         CoordVec(const CoordVec &c) {
             if (c._size <= 1) {
-                coords = &first;
                 first = c.first;
-                _size = c._size;
             } else {
-                _size = 0;
-                coords = &first;
-                resize(c._size);
-                memcpy(coords, c.coords, _size * sizeof(CoordStruct));
+                heap = (CoordStruct*)malloc(c._size * sizeof(CoordStruct));
+                memcpy(heap, c.heap, c._size * sizeof(CoordStruct));
             }
+            _size = c._size;
         }
         CoordVec(CoordVec &&c) : _size(c._size) {
             if (_size <= 1) {
-                coords = &first;
                 first = c.first;
             } else {
-                coords = c.coords;
-                c.coords = &c.first;
+                heap = c.heap;
+                c.first = CoordStruct();
                 c._size = 0;
             }
         }
+        CoordVec& operator=(const CoordVec&) = delete;
         ~CoordVec() {
-            if (coords != &first) {
-                free(coords);
+            if (_size > 1) {
+                free(heap);
             }
         }
         
@@ -106,32 +104,39 @@ public:
         uint32_t size() const { return _size; }
         
         void resize(uint32_t i) {
-            if (i <= 1 && (coords != &first)) {
-                first = coords[0];
-                free(coords);
-                coords = &first;
-            } else if (i > 1) {
+            if (i <= 1) {
+                if (_size > 1) {
+                    CoordStruct* old = heap;
+                    first = old[0];
+                    free(old);
+                }
+                if (i == 0) {
+                    // Growing from empty reads first, so keep it zeroed.
+                    first = CoordStruct();
+                }
+            } else {
+                CoordStruct* n;
                 if (_size <= 1) {
-                    coords = (CoordStruct*)malloc(i * sizeof(CoordStruct));
-                    coords[0] = first;
+                    n = (CoordStruct*)malloc(i * sizeof(CoordStruct));
+                    n[0] = first;
                 } else {
-                    // need to expand
-                    coords = (CoordStruct*)realloc(coords, i * sizeof(CoordStruct));
+                    n = (CoordStruct*)realloc(heap, i * sizeof(CoordStruct));
                 }
-                for (size_t x = _size; x < i; ++x) {
-                    coords[x].screenX = coords[x].screenY = coords[x].screenZ = 0;
+                for (uint32_t x = std::max(_size, 1u); x < i; ++x) {
+                    n[x] = CoordStruct();
                 }
+                heap = n;
             }
             _size = i;
         }
-        void push_back(const CoordStruct &c) {
+        void push_back(CoordStruct c) {
             uint32_t sz = _size;
             if (sz == 0) {
                 _size = 1;
             } else {
                 resize(sz + 1);
             }
-            coords[sz] = c;
+            data()[sz] = c;
         }
         void push_front(CoordStruct c) {
             uint32_t sz = _size;
@@ -140,24 +145,24 @@ public:
             } else {
                 resize(sz + 1);
                 while (sz > 0) {
-                    coords[sz] = coords[sz - 1];
+                    data()[sz] = data()[sz - 1];
                     --sz;
                 }
             }
-            coords[0] = c;
+            data()[0] = c;
         }
         CoordStruct &back() {
-            return coords[_size - 1];
+            return data()[_size - 1];
         }
         CoordStruct &front() {
-            return coords[0];
+            return data()[0];
         }
 
         const CoordStruct& operator[](uint32_t idx) const {
-            return coords[idx];
+            return data()[idx];
         }
         CoordStruct& operator[](uint32_t idx) {
-            return coords[idx];
+            return data()[idx];
         }
         
         CoordIterator begin() {
@@ -168,10 +173,20 @@ public:
         }
 
     private:
+        CoordStruct* data() { return _size > 1 ? heap : &first; }
+        const CoordStruct* data() const { return _size > 1 ? heap : &first; }
+
+        // Packed to keep the pointer from padding every node: a large show has
+        // tens of millions of them. The union comes first so heap sits 8-byte
+        // aligned inside a node, but the pack still types it 4-aligned: never take
+        // &heap or bind a reference to it (no compiler warns for #pragma pack).
+        union {
+            CoordStruct first = {}; // _size <= 1
+            CoordStruct* heap;      // _size > 1
+        };
         uint32_t _size = 0;
-        CoordStruct first;
-        CoordStruct *coords = &first;
     };
+#pragma pack(pop)
 
     uint32_t ActChan = 0;   // 0 is the first channel
     uint32_t StringNum = 0; // node is part of this string (0 is the first string)
@@ -273,6 +288,11 @@ public:
 
     void GetColorBase(xlColor& color) const {
         color.Set(c[0], c[1], c[2]);
+    }
+
+    // The channel offset of red, green and blue (255 = none); see GetForChannelsBase.
+    const uint8_t* GetChannelOffsets() const {
+        return offsets;
     }
 
     virtual void SetFromChannels(const unsigned char* buf) {

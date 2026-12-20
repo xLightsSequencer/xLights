@@ -55,7 +55,7 @@ ShowSpec TwoMemberGroup() {
 TEST_CASE("Dimming curve gamma is applied to the output", "[render2][canvas][dimming]") {
     Rendered half = OneLayer(kGammaLine, Pal("#808080"));
     // 255 * (128 / 255)^2.2 = 56
-    CHECK(half.near(5, 0, 56, 56, 56, 2));
+    CHECK(half.isNear(5, 0, 56, 56, 56, 2));
     Rendered full = OneLayer(kGammaLine, Pal("#FF0000"));
     CHECK(full.rgb(5, 3) == kRed);
 }
@@ -113,15 +113,11 @@ TEST_CASE("A flat variable sub buffer matches the same static sub buffer", "[ren
     CHECK((curve.data == fixed.data));
 }
 
-// A sub buffer on a Per Model group layer behaves differently depending on
-// whether it is static or a value curve. Expected: a flat 50% curve gives the
-// same output as a static 50% sub buffer. Actual: the static rect is applied to
-// the group's combined line (member A fully lit, B dark) while with the curve
-// every node of both members lights. SetLayerSettings applies the static rect
-// to the "Single Line" group nodes; PrepareVariableSubBuffer rebuilds them with
-// the Per Model style (src-core/render/PixelBuffer.cpp, SetLayerSettings vs
-// PrepareVariableSubBuffer).
-TEST_CASE("Per model group static and flat variable sub buffers agree", "[.knownbug][knownbug_permodel_variable_subbuffer]") {
+// A sub buffer on a Per Model group layer applies to the group's combined line
+// whether it is static or a value curve: a flat 50% curve gives the same output
+// as a static 50% sub buffer (member A fully lit, B dark). PrepareVariableSubBuffer
+// rebuilds the group's nodes the way SetLayerSettings built them.
+TEST_CASE("Per model group static and flat variable sub buffers agree", "[render2][canvas][subbuffer][group]") {
     auto render = [](const std::string& sb) {
         ShowSpec s = TwoMemberGroup();
         s.effects.push_back(Eff("G", 0, "On", 0, 1000, Pal("#FF0000"), "B_CHOICE_BufferStyle=Per Model Default,B_CUSTOM_SubBuffer=" + sb));

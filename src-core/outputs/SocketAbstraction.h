@@ -377,6 +377,12 @@ public:
         if (reuseAddr) {
             const int on = 1;
             setsockopt(_socket, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&on), sizeof(on));
+#if defined(SO_REUSEPORT) && !defined(_WIN32)
+            // fppd binds its MultiSync port with SO_REUSEPORT; on macOS/BSD a second
+            // INADDR_ANY bind of that port needs it as well, or an FPP running on this
+            // machine keeps discovery from hearing any pings at all.
+            setsockopt(_socket, SOL_SOCKET, SO_REUSEPORT, reinterpret_cast<const char*>(&on), sizeof(on));
+#endif
         }
 
         sockaddr_in localAddr{};

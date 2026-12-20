@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <set>
 #include <spdlog/fmt/fmt.h>
 
 extern "C" {
@@ -378,7 +379,9 @@ AVChannelLayout outLayout;
 bool FFmpegAudioDecoder::EncodeToFile(const std::vector<float>& left,
                                        const std::vector<float>& right,
                                        size_t sampleRate,
-                                       const std::string& filename) {
+                                       const std::string& filename,
+                                       const std::map<std::string, std::string>& metadata,
+                                       long bitRate) {
     spdlog::debug("FFmpegAudioDecoder: Writing {} samples to {} at rate {}", left.size(), filename, sampleRate);
 
     if (left.size() != right.size()) {
@@ -404,6 +407,14 @@ bool FFmpegAudioDecoder::EncodeToFile(const std::vector<float>& left,
         return false;
     }
 
+    // Tags that describe the source file's own length or encoding would be wrong here.
+    static const std::set<std::string> kStaleTags = { "TLEN", "iTunSMPB", "encoder", "Encoded_By", "duration" };
+    for (const auto& [key, value] : metadata) {
+        if (kStaleTags.count(key) == 0) {
+            av_dict_set(&fmtCtx->metadata, key.c_str(), value.c_str(), 0);
+        }
+    }
+
     AVStream* audioStream = avformat_new_stream(fmtCtx, nullptr);
     if (!audioStream) {
         avformat_free_context(fmtCtx);
@@ -418,7 +429,8 @@ bool FFmpegAudioDecoder::EncodeToFile(const std::vector<float>& left,
         return false;
     }
 
-    codecCtx->bit_rate = 320000;
+    // The source's own rate where it has one; MP3 tops out at 320 kbps.
+    codecCtx->bit_rate = bitRate > 0 ? std::min(bitRate, 320000L) : 320000;
     codecCtx->sample_fmt = codec->sample_fmts ? codec->sample_fmts[0] : AV_SAMPLE_FMT_FLTP;
     codecCtx->sample_rate = (int)sampleRate;
     codecCtx->time_base = {1, (int)sampleRate};

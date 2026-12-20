@@ -42,6 +42,7 @@
 #include "models/handles/DragSession.h"
 #include "models/handles/HitTest.h"
 #include "utils/xlImage.h"
+#include "utils/LayoutObjectId.h"
 #include "graphics/metal/xlMetalGraphicsContext.h"
 
 #import <CoreGraphics/CoreGraphics.h>
@@ -53,6 +54,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -81,6 +83,7 @@
     std::string _selectedGroupName;        // J-6 — sidebar group sync (members tinted)
     std::string _selectedViewObjectName;   // J-6 — sidebar object sync (handles drawn)
     std::string _selectedControllerName;   // J-31 — Controllers tab sync (members tinted)
+    std::map<std::string, xlColor> _remoteSelectionColors; // others in a collaboration session
     BOOL _showLayoutGrid;            // J-2 — Layout Editor 2D grid overlay
     BOOL _showLayoutBoundingBox;     // J-2 — Layout Editor canvas bbox
     BOOL _layoutOverlaysSeeded;      // first draw seeds from rgbeffects state
@@ -298,6 +301,14 @@ static std::unique_ptr<xlImage> LoadImageFile(const std::string& path, int& outW
         _selectedGroupName.clear();
     } else {
         _selectedGroupName = name.UTF8String;
+    }
+}
+
+- (void)setRemoteLayoutSelection:(NSDictionary<NSString*, NSNumber*>*)colors {
+    _remoteSelectionColors.clear();
+    for (NSString* name in colors) {
+        const uint32_t rgb = colors[name].unsignedIntValue;
+        _remoteSelectionColors[name.UTF8String] = xlColor((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
     }
 }
 
@@ -640,6 +651,7 @@ void TranslateModelSetPeers(iPadRenderContext* rctx,
 
 - (BOOL)saveCurrentViewAs:(NSString*)name
               forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !_preview || !name || name.length == 0) return NO;
     // "Default" is a reserved virtual entry — don't let a user save
@@ -656,6 +668,7 @@ void TranslateModelSetPeers(iPadRenderContext* rctx,
 
 - (BOOL)deleteViewpointNamed:(NSString*)name
                  forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !_preview || !name) return NO;
     if ([name isEqualToString:@"Default"]) return NO;  // can't delete virtual
@@ -1073,6 +1086,7 @@ static void TouchPointToWorldRay(const CGPoint& p, double scale,
 - (NSInteger)pickHandleAtScreenPoint:(CGPoint)point
                             viewSize:(CGSize)viewSize
                          forDocument:(XLSequenceDocument*)doc {
+    if ([doc isLayoutLocked]) return -1;
     if (!_preview || !doc) return -1;
     if (_selectedModelName.empty()) return -1;
     iPadRenderContext* rctx = ContextFromDoc(doc);
@@ -1184,6 +1198,7 @@ static void TouchPointToWorldRay(const CGPoint& p, double scale,
 - (BOOL)handleCenterHandleTapAtScreenPoint:(CGPoint)point
                                   viewSize:(CGSize)viewSize
                                forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!_preview || !doc) return NO;
     if (!_preview->Is3D()) return NO;
     if (_selectedModelName.empty()) return NO;
@@ -1303,6 +1318,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
             toLeader:(NSString*)leader
                   by:(NSString*)edge
          forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!doc || names.count == 0 || edge.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -1365,6 +1381,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
 - (BOOL)distributeModels:(NSArray<NSString*>*)names
                      axis:(NSString*)axis
               forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!doc || names.count < 3 || axis.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -1445,6 +1462,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
                   toLeader:(NSString*)leader
                  dimension:(NSString*)dim
                forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!doc || names.count == 0 || leader.length == 0 || dim.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -1485,6 +1503,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
 - (BOOL)flipModels:(NSArray<NSString*>*)names
               axis:(NSString*)axis
        forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!doc || names.count == 0 || axis.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !rctx->HasModelManager()) return NO;
@@ -1513,6 +1532,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
 
 - (BOOL)swapStartEndForModels:(NSArray<NSString*>*)names
                   forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!doc || names.count == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !rctx->HasModelManager()) return NO;
@@ -1536,6 +1556,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
                 axis:(NSString*)axis
              degrees:(double)degrees
          forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!doc || names.count == 0 || axis.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !rctx->HasModelManager()) return NO;
@@ -1574,6 +1595,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
           keepSizePosition:(BOOL)keepSizePosition
                  groupMode:(NSInteger)groupMode
                forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return 0;
     if (!doc || targets.count == 0 || source.length == 0) return 0;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !rctx->HasModelManager()) return 0;
@@ -1670,6 +1692,9 @@ float ReadAlignReference(Model* model, const std::string& edge) {
     // Reconcile group memberships against the source, per the sheet's Model
     // Groups choice. Same shared core helper the desktop Replace dialog uses.
     mgr.ReconcileReplacedModelGroups(sourceName, replacedNames, static_cast<ReplaceGroupMode>(groupMode));
+    for (const auto& [groupName, group] : mgr.GetModels()) {
+        if (group && group->GetDisplayAs() == DisplayAsType::ModelGroup) rctx->MarkLayoutModelDirty(groupName);
+    }
 
     // The source has now served as the template for every successfully
     // replaced target, so leaving it behind would just be a duplicate of a
@@ -1679,7 +1704,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
     // AddModelPopUpMenu); the iPad action bar doesn't filter on that, so
     // check IsFromBase() here rather than deleting outright.
     if (replaced > 0 && !sourceModel->IsFromBase()) {
-        mgr.Delete(sourceName);
+        rctx->DeleteModelMarked(sourceName);
     }
 
     return replaced;
@@ -1687,12 +1712,14 @@ float ReadAlignReference(Model* model, const std::string& edge) {
 
 - (NSArray<NSString*>*)duplicateModels:(NSArray<NSString*>*)names
                            forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return @[];
     NSMutableArray<NSString*>* out = [NSMutableArray array];
     if (!doc || names.count == 0) return out;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !rctx->HasModelManager()) return out;
     rctx->AbortRender(5000);
     auto& mgr = rctx->GetModelManager();
+    std::map<std::string, std::string> renames;
 
     for (NSString* n in names) {
         if (n.length == 0) continue;
@@ -1720,6 +1747,8 @@ float ReadAlignReference(Model* model, const std::string& edge) {
         if (modelNode.attribute("Controller")) modelNode.remove_attribute("Controller");
         if (modelNode.attribute("StartChannel")) modelNode.remove_attribute("StartChannel");
         if (auto cc = modelNode.child("ControllerConnection")) modelNode.remove_child(cc);
+        // A new record: it must not carry the source's layout ids.
+        LayoutObjectId::StripFromXml(modelNode);
 
         Model* dup = mgr.CreateModel(modelNode);
         if (!dup) continue;
@@ -1729,9 +1758,11 @@ float ReadAlignReference(Model* model, const std::string& edge) {
         dup->Lock(false);
         dup->AddOffset(50.0, 50.0, 0.0);
         mgr.AddModel(dup);
+        renames[src->GetName()] = newName;
         rctx->MarkLayoutModelDirty(newName);
         [out addObject:[NSString stringWithUTF8String:newName.c_str()]];
     }
+    mgr.RemapMotionParents(renames);
     return out;
 }
 
@@ -1760,6 +1791,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
 
 - (NSArray<NSString*>*)pasteModelsFromString:(NSString*)xml
                                  forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return @[];
     NSMutableArray<NSString*>* out = [NSMutableArray array];
     if (!doc || xml.length == 0) return out;
     iPadRenderContext* rctx = ContextFromDoc(doc);
@@ -1785,8 +1817,9 @@ float ReadAlignReference(Model* model, const std::string& edge) {
         modelNodes.push_back(root);
     }
 
+    std::map<std::string, std::string> renames;
     for (pugi::xml_node modelNode : modelNodes) {
-        const char* origName = modelNode.attribute("name").as_string("Model");
+        const std::string origName = modelNode.attribute("name").as_string("Model");
         const std::string newName = mgr.GenerateModelName(origName);
         if (modelNode.attribute("name")) modelNode.remove_attribute("name");
         modelNode.append_attribute("name") = newName.c_str();
@@ -1795,6 +1828,8 @@ float ReadAlignReference(Model* model, const std::string& edge) {
         if (modelNode.attribute("Controller")) modelNode.remove_attribute("Controller");
         if (modelNode.attribute("StartChannel")) modelNode.remove_attribute("StartChannel");
         if (auto cc = modelNode.child("ControllerConnection")) modelNode.remove_child(cc);
+        // A new record: it must not carry the source's layout ids.
+        LayoutObjectId::StripFromXml(modelNode);
 
         Model* paste = mgr.CreateModel(modelNode);
         if (!paste) continue;
@@ -1805,9 +1840,11 @@ float ReadAlignReference(Model* model, const std::string& edge) {
         paste->SetLayoutGroup(layoutGroup);
         paste->AddOffset(50.0, 50.0, 0.0);
         mgr.AddModel(paste);
+        renames[origName] = newName;
         rctx->MarkLayoutModelDirty(newName);
         [out addObject:[NSString stringWithUTF8String:newName.c_str()]];
     }
+    mgr.RemapMotionParents(renames);
     if (out.count > 0) mgr.RecalcStartChannels();
     return out;
 }
@@ -1882,6 +1919,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
    toScreenPoint:(CGPoint)point
         viewSize:(CGSize)viewSize
      forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEditOf:[NSString stringWithUTF8String:_selectedModelName.c_str()]]) return NO;
     if (!_preview || !doc) return NO;
     if (iPadRenderContext* abortCtx = ContextFromDoc(doc)) abortCtx->AbortRender(5000);
 
@@ -2026,6 +2064,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
 - (NSInteger)pickViewObjectHandleAtScreenPoint:(CGPoint)point
                                        viewSize:(CGSize)viewSize
                                     forDocument:(XLSequenceDocument*)doc {
+    if ([doc isLayoutLocked]) return -1;
     if (!_preview || !doc) return -1;
     if (_selectedViewObjectName.empty()) return -1;
     if (_selectedViewObjectName == "2D Background") return -1;
@@ -2092,6 +2131,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
                      dY:(CGFloat)dy
                viewSize:(CGSize)viewSize
             forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEditOf:name]) return NO;
     if (!_preview || !doc || !name || name.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !rctx->HasViewObjectManager()) return NO;
@@ -2153,6 +2193,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
                      delta:(float)delta
         brushRadiusPoints:(CGFloat)brushRadiusPoints
                forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!_preview || !doc || !terrainName || terrainName.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !rctx->HasViewObjectManager()) return NO;
@@ -2292,6 +2333,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
               dY:(CGFloat)dy
         viewSize:(CGSize)viewSize
      forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEditOf:name]) return NO;
     if (!_preview || !doc || !name || name.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -2367,6 +2409,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
                    atScreenPoint:(CGPoint)point
                         viewSize:(CGSize)viewSize
                      forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEditOf:name]) return NO;
     if (!_preview || !doc || !name || name.length == 0) return NO;
     if (!_preview->Is3D()) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
@@ -2437,6 +2480,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
 - (BOOL)dragBody3DToScreenPoint:(CGPoint)point
                         viewSize:(CGSize)viewSize
                      forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!_bodyDrag3DActive || !_preview || !doc) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -2638,6 +2682,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
                            atScreenPoint:(CGPoint)point
                                 viewSize:(CGSize)viewSize
                              forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return nil;
     if (!_preview || !doc || !type || type.length == 0) return nil;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return nil;
@@ -2739,6 +2784,31 @@ static bool LoadGdtfDescriptionXml(NSString* path, pugi::xml_document& outDoc) {
     return ok;
 }
 
+// The wheel images (gobos...) under wheels/ in a GDTF archive, by file name.
+static std::map<std::string, std::vector<uint8_t>> LoadGdtfWheelFiles(NSString* path) {
+    std::map<std::string, std::vector<uint8_t>> files;
+    unzFile uf = unzOpen([path UTF8String]);
+    if (!uf) return files;
+    for (int rc = unzGoToFirstFile(uf); rc == UNZ_OK; rc = unzGoToNextFile(uf)) {
+        char name[512] = {};
+        unz_file_info info;
+        if (unzGetCurrentFileInfo(uf, &info, name, sizeof(name) - 1, nullptr, 0, nullptr, 0) != UNZ_OK) continue;
+        std::string entry(name);
+        if (entry.rfind("wheels/", 0) != 0 || entry.size() <= 7 || entry.back() == '/') continue;
+        if (unzOpenCurrentFile(uf) != UNZ_OK) continue;
+        std::vector<uint8_t> bytes;
+        std::vector<char> chunk(64 * 1024);
+        int n;
+        while ((n = unzReadCurrentFile(uf, chunk.data(), (unsigned)chunk.size())) > 0) {
+            bytes.insert(bytes.end(), chunk.data(), chunk.data() + n);
+        }
+        unzCloseCurrentFile(uf);
+        files[entry.substr(7)] = std::move(bytes);
+    }
+    unzClose(uf);
+    return files;
+}
+
 // Enumerate the DMX mode names declared in a GDTF description.xml.
 // Mirrors the mode-walk in ParseGdtfDescriptionXml so the iPad can
 // present a mode picker before placement. Returns sorted names.
@@ -2807,6 +2877,7 @@ public:
                                           viewSize:(CGSize)viewSize
                                  targetLayoutGroup:(nullable NSString*)targetLayoutGroup
                                        forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return nil;
     _forcedGdtfMode = gdtfMode ? std::string(gdtfMode.UTF8String) : std::string();
     NSArray<NSString*>* result = [self importXmodelFromPath:path
                                               atScreenPoint:point
@@ -2822,9 +2893,12 @@ public:
                                              viewSize:(CGSize)viewSize
                                     targetLayoutGroup:(nullable NSString*)targetLayoutGroup
                                           forDocument:(XLSequenceDocument*)doc {
+    _lastImportNameChangesMessage = nil;
+    if ([doc refusesLayoutEdit]) return nil;
     if (!_preview || !doc || !path || path.length == 0) return nil;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return nil;
+    rctx->GetModelManager().ClearImportRecord();
 
     const bool isGdtf = [[path.pathExtension lowercaseString] isEqualToString:@"gdtf"];
 
@@ -2852,6 +2926,8 @@ public:
                                                    gdtfCb, cancelled, gdtfData) || cancelled) {
             return nil;
         }
+        // gobo images go to the show folder so the model can point at them
+        XmlSerialize::ExtractGdtfWheelMedia(gdtfData, LoadGdtfWheelFiles(path), rctx->GetShowDirectory());
         // CreateDmxModelFromGdtfData consumes (deletes) its baseline
         // and returns a fresh DMX model; it requires a non-null one.
         Model* baseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
@@ -2866,6 +2942,7 @@ public:
         if (!parseRes) return nil;
         root = xdoc.document_element();
         if (!root) return nil;
+        XModelFiles::Unpack(root, rctx->GetShowDirectory());
 
         if (!rctx->AbortRender(5000)) return nil;
         // CreateDefaultModelFromSavedModelNode wants a baseline Model*
@@ -2877,10 +2954,19 @@ public:
         Model* baseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
         if (!baseline) return nil;
         bool cancelled = false;
-        imported = baseline->CreateDefaultModelFromSavedModelNode(
-            baseline, root, rctx->GetModelManager(), cancelled);
+        // CreateDefaultModelFromSavedModelNode takes the baseline: it
+        // returns it, or deletes it and returns the model it read (null
+        // when it can't read one), or deletes it and throws on a
+        // malformed file. Never delete the baseline here.
+        try {
+            imported = baseline->CreateDefaultModelFromSavedModelNode(
+                baseline, root, rctx->GetModelManager(), cancelled);
+        } catch (const std::exception& e) {
+            spdlog::error("Unable to load model from '{}': {}", path.UTF8String, e.what());
+            return nil;
+        }
         if (cancelled || !imported) {
-            delete baseline;
+            delete imported;
             return nil;
         }
     }
@@ -2960,10 +3046,14 @@ public:
     // anchor; here the primary is the anchor since we already pinned
     // it to the touch point above. The primary occupies index 0;
     // siblings follow it in document order.
+    std::map<std::string, std::string> renames;
     if (std::string_view(root.name()) == "models") {
         pugi::xml_node primaryNode = root.first_child();
         while (primaryNode && primaryNode.type() != pugi::node_element)
             primaryNode = primaryNode.next_sibling();
+        if (primaryNode) {
+            renames[primaryNode.attribute("name").as_string()] = imported->GetName();
+        }
 
         const glm::vec3 primaryNew(imported->GetHcenterPos(),
                                    imported->GetVcenterPos(),
@@ -2980,10 +3070,16 @@ public:
             Model* extraBaseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
             if (!extraBaseline) continue;
             bool extraCancelled = false;
-            Model* extra = extraBaseline->CreateDefaultModelFromSavedModelNode(
-                extraBaseline, child, rctx->GetModelManager(), extraCancelled);
+            Model* extra = nullptr;
+            try {
+                extra = extraBaseline->CreateDefaultModelFromSavedModelNode(
+                    extraBaseline, child, rctx->GetModelManager(), extraCancelled);
+            } catch (const std::exception& e) {
+                spdlog::error("Unable to load additional model: {}", e.what());
+                continue;
+            }
             if (extraCancelled || !extra) {
-                delete extraBaseline;
+                delete extra;
                 continue;
             }
             const glm::vec3 sibFilePos(
@@ -3003,14 +3099,26 @@ public:
             // FinalizeModel:4982.
             std::string unique = rctx->GetModelManager().GenerateModelName(extra->GetName());
             extra->SetName(unique);
+            renames.emplace(child.attribute("name").as_string(), unique);
 
             rctx->GetModelManager().AddModel(extra);
             rctx->MarkLayoutModelDirty(extra->GetName());
             [names addObject:[NSString stringWithUTF8String:extra->GetName().c_str()]];
         }
+        for (const auto& [from, to] : renames) {
+            rctx->MarkLayoutModelDirty(to);
+        }
+    }
+    for (const auto& changed : rctx->GetModelManager().RemapImportedReferences(renames)) {
+        rctx->MarkLayoutModelDirty(changed);
     }
 
     rctx->GetModelManager().RecalcStartChannels();
+    const std::string renamed = rctx->GetModelManager().ImportedNameChangesMessage();
+    rctx->GetModelManager().ClearImportRecord();
+    if (!renamed.empty()) {
+        _lastImportNameChangesMessage = [NSString stringWithUTF8String:renamed.c_str()];
+    }
     return names;
 }
 
@@ -3028,6 +3136,7 @@ public:
                   atScreenPoint:(CGPoint)point
                        viewSize:(CGSize)viewSize
                     forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!_preview || !doc || !name || name.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -3220,6 +3329,7 @@ public:
 
 
 - (BOOL)beginPinchScaleForModel:(NSString*)name forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEditOf:name]) return NO;
     if (!doc || !name || name.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -3234,6 +3344,7 @@ public:
 }
 
 - (BOOL)applyPinchScaleFactor:(CGFloat)factor forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!_pinchScaleActive || !doc || _pinchScaleModelName.empty()) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -3268,6 +3379,7 @@ public:
 }
 
 - (BOOL)beginTwistRotateForModel:(NSString*)name forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEditOf:name]) return NO;
     if (!doc || !name || name.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -3282,6 +3394,7 @@ public:
 }
 
 - (BOOL)applyTwistRotationRadians:(CGFloat)radians forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEdit]) return NO;
     if (!_twistRotateActive || !doc || _twistRotateModelName.empty()) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
@@ -3329,6 +3442,7 @@ public:
                         atScreenPoint:(CGPoint)point
                              viewSize:(CGSize)viewSize
                           forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEditOf:name]) return NO;
     if (!_preview || !doc || !name || name.length == 0) return NO;
     if (!_preview->Is3D()) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
@@ -3379,6 +3493,7 @@ public:
 
 - (BOOL)beginPinchScaleForViewObject:(NSString*)name
                            forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEditOf:name]) return NO;
     if (!doc || !name || name.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !rctx->HasViewObjectManager()) return NO;
@@ -3395,6 +3510,7 @@ public:
 
 - (BOOL)beginTwistRotateForViewObject:(NSString*)name
                            forDocument:(XLSequenceDocument*)doc {
+    if ([doc refusesLayoutEditOf:name]) return NO;
     if (!doc || !name || name.length == 0) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx || !rctx->HasViewObjectManager()) return NO;
@@ -3649,10 +3765,13 @@ public:
                     sloc.SetActiveHandle(std::nullopt);
                     sloc.SetActiveAxis(ModelScreenLocation::MSLAXIS::NO_AXIS);
                 }
+                auto remote = isSel ? _remoteSelectionColors.end() : _remoteSelectionColors.find(model->GetName());
                 if (isSel) {
                     useColor = &sLayoutSelectedColor;
                 } else if (isGroupMember) {
                     useColor = &sLayoutGroupMemberColor;
+                } else if (remote != _remoteSelectionColors.end()) {
+                    useColor = &remote->second;
                 } else {
                     useColor = &sLayoutDefaultColor;
                 }

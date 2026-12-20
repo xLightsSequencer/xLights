@@ -56,6 +56,7 @@ struct FolderConfigView: View {
     @AppStorage("bellOnRenderComplete") private var bellOnRenderComplete: Bool = false
     @AppStorage("backupOnSave") private var backupOnSave: Bool = false
     @AppStorage("backupOnLaunch") private var backupOnLaunch: Bool = false
+    @AppStorage("autoReloadShowFiles") private var autoReloadShowFiles: Bool = true
     @AppStorage("purgeDownloadCacheAtStartup") private var purgeDownloadCacheAtStartup: Bool = false
     @AppStorage("hidePresetPreviews") private var hidePresetPreviews: Bool = false
     @AppStorage("modelRenameAliasMode") private var modelRenameAliasMode: String = "Always Prompt"
@@ -63,6 +64,13 @@ struct FolderConfigView: View {
     // (read by `XLDiagnosticUploader.buildMultipartBody`), matching the
     // desktop crash-report email field.
     @AppStorage("xLightsEmail") private var xLightsEmail: String = ""
+    // Live collaboration (beta): shows Collaborate / Join and the session
+    // indicators. Read by SequencerViewModel.collab.
+    @AppStorage(CollabState.enabledKey) private var collaborationEnabled: Bool = false
+    @AppStorage(CollabState.displayNameKey) private var collaborationName: String = ""
+    @AppStorage(AutomationState.portKey) private var automationPort: Int = 0
+    @AppStorage(AutomationState.approvalKey) private var automationApproval: Int = 0
+    @AppStorage(AutomationState.networkKey) private var automationAllowNetwork: Bool = false
 
     enum PickerMode: Identifiable {
         case showFolder
@@ -303,6 +311,14 @@ struct FolderConfigView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    Toggle(isOn: $autoReloadShowFiles) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Bring In Others' Show Changes")
+                            Text("When someone else sharing the show folder saves the layout, controllers or presets, load their changes right away. Off: they are merged when you save.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Toggle(isOn: $purgeDownloadCacheAtStartup) {
                         Text("Purge Download Cache at Startup")
                     }
@@ -328,6 +344,67 @@ struct FolderConfigView: View {
                 } footer: {
                     Text("Model Rename Alias sets the default for the \"Add alias\" choice when reconciling missing models on sequence open.")
                 }
+
+                Section {
+                    Toggle(isOn: $collaborationEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Live collaboration (beta)")
+                            Text("Edit a sequence together with other Macs and iPads on the same network. Adds Collaborate to the sequencer toolbar and Join Session to the sequence list.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if collaborationEnabled {
+                        TextField("Your name in sessions", text: $collaborationName,
+                                  prompt: Text(UIDevice.current.name))
+                            .textInputAutocapitalization(.words)
+                            .autocorrectionDisabled()
+                    }
+                } header: {
+                    Text("Collaboration")
+                }
+                .onChange(of: collaborationEnabled) { _, on in
+                    viewModel.collabPreferenceChanged(on)
+                }
+
+                Section {
+                    Picker("Automation API", selection: $automationPort) {
+                        Text("Off").tag(0)
+                        Text("Port A (49913)").tag(1)
+                        Text("Port B (49914)").tag(2)
+                    }
+                    if automationPort != 0 {
+                        Picker("Access from", selection: $automationAllowNetwork) {
+                            Text("This iPad only").tag(false)
+                            Text("Other computers too").tag(true)
+                        }
+                        Picker("Edit approval", selection: $automationApproval) {
+                            Text("Auto (web pages and other computers)").tag(0)
+                            Text("Always").tag(1)
+                            Text("Never").tag(2)
+                        }
+                        Text(viewModel.automation.statusText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        AutomationAddressView(port: automationPort == 2 ? 49914 : 49913, network: automationAllowNetwork)
+                        if !viewModel.automation.activeClients.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Allowed to edit: \(viewModel.automation.activeClients.joined(separator: ", "))")
+                                    .font(.caption)
+                                Button("End Automation Edit Sessions", role: .destructive) {
+                                    viewModel.endAutomationSessions()
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Automation")
+                } footer: {
+                    Text("Lets an assistant such as Claude Desktop or Claude Code edit the open sequence live (MCP at http://<this iPad's address>:\(automationPort == 2 ? 49914 : 49913)/mcp). Every change is one undo step, and it works only while xLights is on screen. To use it from a computer, set Access from to Other computers too; anything on the network can then read the show and the sequence without asking. Edit approval: Auto asks before web pages and other computers do anything that changes the show, and before any program, including one on this iPad, edits the open sequence or layout live (an edit session). Always asks before any client changes anything. Never turns the prompts off and trusts every caller, including web pages open in a browser on this iPad and, with Other computers too, other computers; Auto is recommended. File paths are still limited to programs on this iPad.")
+                }
+                .onChange(of: automationPort) { _, _ in viewModel.automationPreferencesChanged() }
+                .onChange(of: automationAllowNetwork) { _, _ in viewModel.automationPreferencesChanged() }
+                .onChange(of: automationApproval) { _, _ in viewModel.automationPreferencesChanged() }
 
                 Section {
                     Toggle("Save FSEQ on save", isOn: $fseqEnabled)
@@ -504,6 +581,13 @@ struct FolderConfigView: View {
     }
 
     private func performUpdateFromBase() {
+        if viewModel.isLayoutLocked {
+            updateResult = BaseDirUpdateResult(
+                success: false,
+                title: "Update Failed",
+                message: viewModel.layoutLockReason)
+            return
+        }
         // Flush pending edits before the merge so Update Now operates against the current path, not the previously-saved one.
         commitBaseShowDirectoryEdits()
 
@@ -634,5 +718,33 @@ struct FolderConfigView: View {
         } else {
             viewModel.loadShowFolder(path: path, mediaFolders: mediaFolderPaths)
         }
+    }
+}
+
+/// Where a client connects: the MCP URL on each of the iPad's addresses
+/// (or on 127.0.0.1 when only this iPad may connect). Text can be selected
+/// to copy it.
+private struct AutomationAddressView: View {
+    let port: Int
+    let network: Bool
+    @State private var addresses: [String] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if !network {
+                Text("MCP: http://127.0.0.1:\(port)/mcp (this iPad only)")
+            } else if addresses.isEmpty {
+                Text("No network address: connect to Wi-Fi to use it from a computer.")
+            } else {
+                ForEach(addresses, id: \.self) { ip in
+                    Text("MCP: http://\(ip):\(port)/mcp")
+                }
+            }
+        }
+        .font(.caption.monospaced())
+        .textSelection(.enabled)
+        .foregroundStyle(.secondary)
+        .onAppear { addresses = XLAutomationServer.localAddresses() }
+        .onChange(of: network) { _, _ in addresses = XLAutomationServer.localAddresses() }
     }
 }

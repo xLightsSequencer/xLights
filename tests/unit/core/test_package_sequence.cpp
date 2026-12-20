@@ -456,6 +456,19 @@ TEST_CASE("Package extraction rejects absolute and backslash escapes but keeps n
     CHECK(fs::exists(fs::path(pkg.GetTempDir()) / "good" / "ok.png"));
 }
 
+TEST_CASE("Package extraction handles folders whose names end in a space", "[impexp][package][extract]") {
+    ScopedTmp tmp;
+    TempDir d;
+    auto zip = d.File("Dance Mode .xsqz");
+    REQUIRE(BuildZip(zip, { { "Show /", "" }, { "Show /xlights_rgbeffects.xml", kRgbEffects }, { "Show /Sequences /a.xsq", XsqDoc("") }, { "Show /Media/clip.mp4", "v" } }));
+    SequencePackage pkg(zip, d.path.string(), "t.xsq", nullptr);
+    pkg.Extract();
+    CHECK(pkg.IsValid());
+    CHECK(pkg.HasRGBEffects());
+    CHECK(pkg.HasMedia());
+    CHECK(fs::exists(pkg.GetXsqFile()));
+}
+
 TEST_CASE("Package extraction skips macOS resource fork folders", "[impexp][package][extract]") {
     ScopedTmp tmp;
     TempDir d;

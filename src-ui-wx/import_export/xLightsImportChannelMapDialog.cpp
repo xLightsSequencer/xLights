@@ -26,6 +26,7 @@
 #include <wx/display.h>
 #include <wx/regex.h>
 #include <wx/stdpaths.h>
+#include <wx/filename.h>
 
 #include "xLightsImportChannelMapDialog.h"
 #include "import_export/AutoMapper.h"
@@ -1227,6 +1228,8 @@ void xLightsImportChannelMapDialog::AddEmptyGroup()
 
 xLightsImportModelNode* xLightsImportChannelMapDialog::CreateEmptyGroup(const wxString& groupName)
 {
+    // A new group is a layout change.
+    if (xlights->RefuseIfLayoutLocked(this)) return nullptr;
     // Drained before the group is built, not after: a timed-out abort means
     // render jobs still hold Model* and AddModel is not safe to call.
     if (!xlights->AbortRender()) return nullptr;
@@ -1889,6 +1892,8 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         else
             evt.Skip();
     });
+    ListCtrl_Available->Bind(wxEVT_MOTION, &xLightsImportChannelMapDialog::OnAvailableMotion, this);
+    ListCtrl_Available->Bind(wxEVT_LEAVE_WINDOW, &xLightsImportChannelMapDialog::OnAvailableLeave, this);
 
     // Defer sash positioning until the dialog is fully laid out so column
     // widths and panel sizes reflect the actual rendered dimensions.
@@ -2226,6 +2231,43 @@ void xLightsImportChannelMapDialog::PopulateAvailable(bool ccr)
 
     ListCtrl_Available->Thaw();
     ListCtrl_Available->Update();
+}
+
+void xLightsImportChannelMapDialog::OnAvailableMotion(wxMouseEvent& event)
+{
+    event.Skip();
+    wxString tip;
+    int flags = 0;
+    long const item = ListCtrl_Available->HitTest(event.GetPosition(), flags);
+    if (item != wxNOT_FOUND && !_availIsCCR && ListCtrl_Available->GetColumnCount() > 2 && _timelineCol != 2) {
+        wxRect rect;
+        if (ListCtrl_Available->GetSubItemRect(item, 2, rect) && rect.Contains(event.GetPosition())) {
+            auto const* ch = reinterpret_cast<ImportChannel const*>(ListCtrl_Available->GetItemData(item));
+            if (ch != nullptr && !ch->effectTypeCounts.empty()) {
+                std::vector<std::pair<std::string, int>> counts(ch->effectTypeCounts.begin(), ch->effectTypeCounts.end());
+                std::sort(counts.begin(), counts.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
+                for (auto const& [type, count] : counts) {
+                    if (!tip.IsEmpty()) tip += "\n";
+                    tip += wxString::Format("%s: %d", wxString(type), count);
+                }
+            }
+        }
+    }
+    if (tip != _availEffectsTip) {
+        _availEffectsTip = tip;
+        if (tip.IsEmpty()) {
+            ListCtrl_Available->UnsetToolTip();
+        } else {
+            ListCtrl_Available->SetToolTip(tip);
+        }
+    }
+}
+
+void xLightsImportChannelMapDialog::OnAvailableLeave(wxMouseEvent& event)
+{
+    event.Skip();
+    _availEffectsTip.Clear();
+    ListCtrl_Available->UnsetToolTip();
 }
 
 void xLightsImportChannelMapDialog::AddModel(Model *m, int &ms) {
@@ -2977,8 +3019,14 @@ bool xLightsImportChannelMapDialog::ShouldRecordDonor() const
 
 void xLightsImportChannelMapDialog::SaveMapping(wxCommandEvent& event)
 {
-    wxFileDialog dlg(this, "Save mapping", wxEmptyString, _mappingFile, "Text Maping (*.xmap)|*.xmap|JSON Mapping Files (*.xjmap)|*.xjmap|xMapHint (*.xmaphint)|*.xmaphint", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    // _mappingFile holds a full path once a mapping has been loaded or saved; the macOS
+    // save panel shows a path passed as the default file name verbatim in its name field.
+    wxFileName fn(_mappingFile);
+    wxString ext = fn.GetExt().Lower();
+    wxFileDialog dlg(this, "Save mapping", fn.GetPath(), fn.GetFullName(), "Text Maping (*.xmap)|*.xmap|JSON Mapping Files (*.xjmap)|*.xjmap|xMapHint (*.xmaphint)|*.xmaphint", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    dlg.SetFilterIndex(ext == "xjmap" ? 1 : (ext == "xmaphint" ? 2 : 0));
     if (dlg.ShowModal() == wxID_OK) {
+        _mappingFile = dlg.GetPath();
         if (dlg.GetPath().Lower().EndsWith(".xmaphint")) {
             generateMapHintsFile(dlg.GetPath());
             return;
@@ -3380,7 +3428,7 @@ void xLightsImportChannelMapDialog::OnListCtrl_AvailableItemSelect(wxListEvent& 
 
 static void HighlightCompareNodes(Model* model, const std::vector<const SubModel*>& subModels, const xlColor& lit)
 {
-    xlColor dim(xlDARK_GREY);
+    xlColor dim = ColorManager::instance()->GetColor(ColorManager::COLOR_IMPORT_COMPARE_UNLIT);
     if (model->GetDimmingCurve() != nullptr) {
         model->GetDimmingCurve()->apply(dim);
     }
@@ -3403,8 +3451,6 @@ static void HighlightCompareNodes(Model* model, const SubModel* subModel, const 
 }
 
 namespace {
-const xlColor CompareLayoutLit(0x2C, 0xC0, 0xBB);
-
 using GroupMember = std::pair<Model*, const SubModel*>;
 
 struct GroupPreview {
@@ -3541,6 +3587,7 @@ void xLightsImportChannelMapDialog::CreateComparePane()
         compareSizer->Add(slot.label, 0, wxEXPAND | wxBOTTOM, 3);
         slot.preview = new ModelPreview(_comparePanel);
         slot.preview->SetMinSize(FromDIP(wxSize(100, 100)));
+        slot.preview->SetClearBackgroundColor(ColorManager::instance()->GetColor(ColorManager::COLOR_IMPORT_COMPARE_BACKGROUND));
         compareSizer->Add(slot.preview, 1, wxEXPAND);
 
         ComparePreviewSlot* shown = &slot;
@@ -3771,7 +3818,7 @@ void xLightsImportChannelMapDialog::ShowVendorPreview(const std::string& channel
             members.push_back(member);
         }
         if (auto preview = PickGroupPreview(members); preview) {
-            HighlightCompareNodes(preview->model, preview->subModels, xlYELLOW);
+            HighlightCompareNodes(preview->model, preview->subModels, ColorManager::instance()->GetColor(ColorManager::COLOR_IMPORT_COMPARE_VENDOR));
             _vendorSlot.model = preview->model;
             label = GroupPreviewLabel(channelName, *preview);
         } else {
@@ -3780,7 +3827,7 @@ void xLightsImportChannelMapDialog::ShowVendorPreview(const std::string& channel
     } else if (hasLayoutData) {
         auto [model, subModel] = ResolveVendorName(channelName);
         if (model != nullptr) {
-            HighlightCompareNodes(model, subModel, xlYELLOW);
+            HighlightCompareNodes(model, subModel, ColorManager::instance()->GetColor(ColorManager::COLOR_IMPORT_COMPARE_VENDOR));
             _vendorSlot.model = model;
             label = channelName;
         }
@@ -3909,7 +3956,7 @@ void xLightsImportChannelMapDialog::HighlightLayoutModel(Model* model, const std
         }
         _layoutNodeBackup[model->GetName()] = { model, std::move(data) };
     }
-    HighlightCompareNodes(model, subModels, CompareLayoutLit);
+    HighlightCompareNodes(model, subModels, ColorManager::instance()->GetColor(ColorManager::COLOR_IMPORT_COMPARE_LAYOUT));
 }
 
 void xLightsImportChannelMapDialog::RestoreLayoutNodeColors()
@@ -5549,10 +5596,12 @@ void xLightsImportChannelMapDialog::SortChannels()
 }
 
 void xLightsImportChannelMapDialog::AddChannel(std::string const& name, int effectCount, bool isNode,
-                                               std::vector<std::pair<int,int>> intervals)
+                                               std::vector<std::pair<int,int>> intervals,
+                                               std::map<std::string, int> effectTypeCounts)
 {
     auto ch = new ImportChannel(name, effectCount, isNode);
     ch->effectIntervals = std::move(intervals);
+    ch->effectTypeCounts = std::move(effectTypeCounts);
     ch->masterOrder = (int)importChannels.size();
     importChannels.emplace_back(ch);
 }

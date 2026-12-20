@@ -40,9 +40,9 @@ IPOutput::IPOutput(pugi::xml_node node, bool isActive) : Output(node) {
     _ip = node.attribute("ComPort").as_string("");
     if (isActive) {
         SetResolvedIP(_ip);
-        ip_utils::ResolveIP(_ip, [this](const std::string &r) {
+        ip_utils::ResolveIP(_ip, _resolveGuard.Wrap([this](const std::string &r) {
             SetResolvedIP(r);
-        });
+        }));
     }
     _universe = node.attribute("BaudRate").as_int(1);
 }
@@ -60,7 +60,7 @@ IPOutput::IPOutput(const IPOutput& from) :
 }
 
 IPOutput::~IPOutput() {
-    ip_utils::waitForAllToResolve();
+    _resolveGuard.Cancel();
 }
 
 pugi::xml_node IPOutput::Save(pugi::xml_node parent) {
@@ -111,9 +111,9 @@ Output::PINGSTATE IPOutput::Ping(const std::string& ip, const std::string& proxy
 #endif
         std::string url = "http://";
         if (proxy != "") {
-            url += (ip_utils::IsIPv6(proxy) ? "[" + proxy + "]" : proxy) + "/proxy/";
+            url += ip_utils::WebHost(proxy) + "/proxy/";
         }
-        url += ip + "/";
+        url += ip_utils::WebHost(ip) + "/";
         // quiet=true: this runs on every ping cycle and would otherwise flood the curl log
         if (CurlManager::HTTPSGet(url, "", "", 2, {}, nullptr, /*quiet*/ true) != "") {
             return Output::PINGSTATE::PING_WEBOK;
@@ -132,9 +132,9 @@ void IPOutput::SetIP(const std::string& ip, bool isActive, bool resolve) {
     if (isActive) {
         SetResolvedIP(ip);
         if (resolve) {
-            ip_utils::ResolveIP(_ip, [this](const std::string &r) {
+            ip_utils::ResolveIP(_ip, _resolveGuard.Wrap([this](const std::string &r) {
                 SetResolvedIP(r);
-            });
+            }));
         }
     }
 }

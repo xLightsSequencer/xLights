@@ -23,6 +23,8 @@ class SplashDialog: public wxDialog
 		SplashDialog(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
 		virtual ~SplashDialog();
 
+        void SetStatus(const wxString& status);
+
 		//(*Declarations(SplashDialog)
 		//*)
 
@@ -40,4 +42,5 @@ class SplashDialog: public wxDialog
 		DECLARE_EVENT_TABLE()
 
         wxBitmapBundle _image;
+        wxString _status;
 };

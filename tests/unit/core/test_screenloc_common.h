@@ -160,6 +160,7 @@ struct ScopedRuler {
     std::unique_ptr<RulerObject> ruler;
     ScopedRuler(float units, float length) {
         ruler = std::make_unique<RulerObject>(vom);
+        ruler->MakeShowRuler();
         ruler->GetObjectScreenLocation().SetWorldPos(0, 0, 0);
         static_cast<TwoPointScreenLocation&>(ruler->GetObjectScreenLocation()).SetX2(units);
         ruler->SetLength(length);

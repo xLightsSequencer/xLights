@@ -64,7 +64,7 @@ jobs:
     - name: install ISPC
       uses: ispc/install-ispc-action@main
       with:
-        version: 1.31.0
+        version: 1.32.0
 
     # glslc (Vulkan SDK Bin) compiles the .comp compute kernels to SPIR-V
     # headers via the xLights.vcxproj CompileVulkanShaders pre-build target
@@ -158,21 +158,28 @@ jobs:
         file-digest: SHA256
         timestamp-rfc3161: http://timestamp.acs.microsoft.com
 
+    # With signing on, ISCC signs through the "trusted" Sign Tool so the setup
+    # program the installer unpacks to %TEMP%, the uninstaller and the installer
+    # are all signed. Signing only the finished installer leaves the unpacked
+    # .tmp unsigned, and Smart App Control blocks it (#7548).
     - name: Build Installer
       working-directory: build_scripts\msw
-      run: ISCC.exe xLights_4_64bit_VS.iss
+      shell: pwsh
+      run: |
+        if ($env:SIGN -eq 'true') {
+          ISCC.exe "/Strusted=pwsh -NoProfile -ExecutionPolicy Bypass -File `$q$PWD\sign_trusted.ps1`$q `$f" /DSIGN xLights_4_64bit_VS.iss
+        } else {
+          ISCC.exe xLights_4_64bit_VS.iss
+        }
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    - name: Sign installer (Trusted Signing)
+    - name: Verify installer signatures
       if: env.SIGN == 'true'
-      uses: azure/artifact-signing-action@v2
-      with:
-        endpoint: https://eus.codesigning.azure.net/
-        signing-account-name: kulplightssigning
-        certificate-profile-name: kulplights-public
-        files-folder: build_scripts\msw\output
-        files-folder-filter: exe
-        file-digest: SHA256
-        timestamp-rfc3161: http://timestamp.acs.microsoft.com
+      working-directory: build_scripts\msw
+      shell: pwsh
+      run: |
+        $installer = Get-ChildItem output\*.exe | Select-Object -First 1
+        ./verify_installer_signatures.ps1 -Installer $installer.FullName
 
     # --- Microsoft Store package (unsigned; the Store re-signs on ingestion) ----
     # Built every release and handed to the publish-store job below. Bundles the
@@ -222,11 +229,12 @@ jobs:
   # The draft's "What's new" text comes from the Windows Store section of
   # RELEASE_SUMMARIES.txt, written as part of preparing the release.
   #
-  # By default the draft is left uncommitted, so the package is uploaded and
-  # waits for a human to review the listing and press Submit. Set the
-  # MSSTORE_AUTO_COMMIT variable to true to have CI start certification too -
-  # the package is still uploaded with --noCommit so the release notes land on
-  # the draft first, and the submission is committed as the last step.
+  # The submission is always committed. Partner Center only ingests the
+  # uploaded package when the submission is committed: an uncommitted draft
+  # shows the previous release's package, and pressing Submit on it in the
+  # Partner Center UI after editing it there can leave the API-uploaded package
+  # unprocessed. To keep control of go-live, set "Publish this submission
+  # manually" in the app's Submission options once; new submissions inherit it.
   publish-store:
     needs: build-windows
     if: startsWith(github.ref, 'refs/tags/')
@@ -291,8 +299,8 @@ jobs:
                               --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET
           if ($LASTEXITCODE -ne 0) { throw "msstore reconfigure failed ($LASTEXITCODE)" }
 
-      # Always uploaded with --noCommit, even when auto-commit is on, so the
-      # release notes can be written onto the draft before it is submitted.
+      # Uploaded with --noCommit so the release notes can be written onto the
+      # draft before the commit step below submits it.
       - name: Upload MSIX to Partner Center
         if: env.STORE_PUBLISH == 'true'
         shell: pwsh
@@ -364,7 +372,7 @@ jobs:
           exit 0
 
       - name: Commit the submission
-        if: env.STORE_PUBLISH == 'true' && vars.MSSTORE_AUTO_COMMIT == 'true'
+        if: env.STORE_PUBLISH == 'true'
         shell: pwsh
         env:
           PRODUCT_ID: ${{ vars.MSSTORE_PRODUCT_ID || '9PGTCKZNKJ2G' }}

@@ -10,7 +10,7 @@
 #   (plus the dependencies/ submodules: spdlog pugixml nanosvg liquidfun midifile
 #   volk Vulkan-Headers VulkanMemoryAllocator)
 # On Windows build from the root project with -DXL_BUILD_TESTS=ON instead - it has
-# already located the dependency bundle.
+# already located the dependency bundle (see XLightsCoreLibWindows.cmake).
 #
 # On macOS the Xcode project's xLights-unit-tests scheme links the existing
 # xLights-core target and doesn't use this file.
@@ -25,6 +25,11 @@ list(REMOVE_ITEM SRC_CORE
     ${XL_REPO_ROOT}/src-core/outputs/uDMXOutput.cpp
     ${XL_REPO_ROOT}/src-core/outputs/uDMXOutput.h)
 set(LIBUSB_FOUND FALSE)
+
+if(WIN32)
+    include(${CMAKE_CURRENT_LIST_DIR}/XLightsCoreLibWindows.cmake)
+    return()
+endif()
 
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
@@ -121,12 +126,16 @@ target_include_directories(xlights_core PUBLIC
     ${XL_REPO_ROOT}/dependencies/pugixml/src
     ${XL_REPO_ROOT}/dependencies/midifile/include
     ${XL_REPO_ROOT}/dependencies/liquidfun/liquidfun/Box2D
+    ${XL_MBEDTLS_INC}
     ${FFMPEG_INCLUDE_DIRS}
     ${SDL2_INCLUDE_DIRS}
     ${ZSTD_INCLUDE_DIRS}
     ${MINIZIP_INCLUDE_DIRS}
     ${LUA_INCLUDE_DIR})
-target_compile_definitions(xlights_core PUBLIC IGNORE_VENDORS wxUSE_WEBP XLIGHTS_CMAKE_BUILD NOMINMAX)
+target_compile_definitions(xlights_core PUBLIC IGNORE_VENDORS wxUSE_WEBP XLIGHTS_CMAKE_BUILD NOMINMAX ${XL_MBEDTLS_DEFS})
+if(XL_MBEDTLS_LIBS)
+    target_link_libraries(xlights_core PUBLIC ${XL_MBEDTLS_LIBS})
+endif()
 if(NOT MSVC)
     target_compile_options(xlights_core PRIVATE
         $<$<COMPILE_LANGUAGE:CXX,C>:-w>)   # the root build silences the same warnings; keep test logs readable

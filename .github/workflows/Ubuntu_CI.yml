@@ -63,8 +63,12 @@ jobs:
       with:
           submodules: 'true'
 
+    # Restore and save are separate steps so pull requests only read master's
+    # cache: a pull request's cache is visible only to that pull request, so
+    # saving one per run just evicts master's from the repository's quota.
     - name: Restore ccache
-      uses: actions/cache@v4
+      id: ccache
+      uses: actions/cache/restore@v4
       with:
         path: ${{ github.workspace }}/.ccache
         key: ccache-ubuntu-${{ github.sha }}
@@ -78,7 +82,15 @@ jobs:
         ccache --zero-stats
 
     - name: Make
+      id: build
       run: PATH=/usr/lib/ccache:$PATH make -j $(nproc)
 
     - name: ccache stats
       run: ccache --show-stats
+
+    - name: Save ccache
+      if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'pull_request' && steps.ccache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: ccache-ubuntu-${{ github.sha }}

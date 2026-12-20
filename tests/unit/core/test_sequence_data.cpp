@@ -6,9 +6,15 @@
 #include "support/TempDir.h"
 #include "utils/Base64.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
+
+#ifdef USE_MMAP_BLOCKS
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace {
 uint8_t Pat(unsigned f, unsigned c) {
@@ -161,6 +167,139 @@ TEST_CASE("SequenceData init with no frames or no channels releases the data", "
     CHECK_FALSE(sd.IsValidData());
     CHECK(sd.TotalTime() == 200);
 }
+
+#ifdef USE_MMAP_BLOCKS
+namespace {
+int OpenFds() {
+    const int top = std::min(getdtablesize(), 65536);
+    int n = 0;
+    for (int fd = 0; fd < top; ++fd) {
+        n += fcntl(fd, F_GETFD) != -1;
+    }
+    return n;
+}
+
+bool AllZero(SequenceData& sd) {
+    for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+        for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+            if (sd[f][c] != 0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool AllPat(SequenceData& sd) {
+    for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+        for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+            if (sd[f][c] != Pat(f, c)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+}
+
+TEST_CASE("SequenceData swaps file-backed frames for zeroed storage in place", "[sequence][seqdata]") {
+    struct Restore {
+        ~Restore() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetBlockSizeLimitForTesting(0);
+            SequenceData::FailTempFilesForTesting(-1, -1);
+        }
+    } restore;
+    SequenceData sd;
+
+    SECTION("memory-backed frames are left for the caller") {
+        sd.init(16, 6, 50);
+        Fill(sd);
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        CHECK(sd[2][3] == Pat(2, 3));
+    }
+    SECTION("no data") {
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+    }
+    SECTION("file-backed frames read zero at the same address and stay writable") {
+        SequenceData::SetFileBackedForTesting(true);
+        sd.init(5000, 40, 50);
+        Fill(sd);
+        unsigned char* const first = &sd[0][0];
+        unsigned char* const last = &sd[39][4999];
+        REQUIRE(sd.ZeroFileBackedBlocks());
+        CHECK(&sd[0][0] == first);
+        CHECK(&sd[39][4999] == last);
+        bool allZero = true;
+        for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+            for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+                allZero &= sd[f][c] == 0;
+            }
+        }
+        CHECK(allZero);
+        Fill(sd);
+        CHECK(sd[39][4999] == Pat(39, 4999));
+        CHECK(sd.ZeroFileBackedBlocks());
+        CHECK(sd[39][4999] == 0);
+    }
+    SECTION("every block of a multi-block sequence is swapped") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetBlockSizeLimitForTesting(3 * 5000); // 14 blocks
+        sd.init(5000, 40, 50);
+        REQUIRE(sd.NumFrames() == 40);
+        Fill(sd);
+        std::vector<unsigned char*> addrs;
+        for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+            addrs.push_back(&sd[f][0]);
+        }
+        const auto swaps = SequenceData::fileBackedSwaps.load();
+        REQUIRE(sd.ZeroFileBackedBlocks());
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps + 1);
+        for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+            CHECK(&sd[f][0] == addrs[f]);
+        }
+        CHECK(AllZero(sd));
+        Fill(sd);
+        CHECK(AllPat(sd));
+    }
+    SECTION("no temporary file for a later block leaves every block as it was") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetBlockSizeLimitForTesting(3 * 5000);
+        sd.init(5000, 40, 50);
+        Fill(sd);
+        const int fds = OpenFds();
+        const auto swaps = SequenceData::fileBackedSwaps.load();
+        SequenceData::FailTempFilesForTesting(2, -1);
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        SequenceData::FailTempFilesForTesting(-1, -1);
+        CHECK(OpenFds() == fds);
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps);
+        CHECK(AllPat(sd));
+        // still file-backed, so the next clear can swap
+        CHECK(sd.ZeroFileBackedBlocks());
+        CHECK(AllZero(sd));
+    }
+    SECTION("a block that cannot be remapped becomes zeroed memory") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetBlockSizeLimitForTesting(3 * 5000);
+        sd.init(5000, 40, 50);
+        Fill(sd);
+        unsigned char* const last = &sd[39][4999];
+        const int fds = OpenFds();
+        SequenceData::FailTempFilesForTesting(-1, 1);
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        SequenceData::FailTempFilesForTesting(-1, -1);
+        CHECK(OpenFds() == fds);
+        CHECK(&sd[39][4999] == last);
+        CHECK(AllZero(sd));
+        Fill(sd);
+        CHECK(AllPat(sd));
+        // one block is plain memory now, so the caller clears from here on
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        CHECK(AllPat(sd));
+    }
+}
+#endif
 
 TEST_CASE("SequenceData Cleanup invalidates the data", "[sequence][seqdata]") {
     SequenceData sd;
@@ -386,4 +525,24 @@ TEST_CASE("FSEQFileIO Write appends caller supplied headers", "[sequence][seqdat
         }
     }
     CHECK(found);
+}
+
+TEST_CASE("SequenceData init holds nothing when a block cannot back a frame", "[sequence][seqdata]") {
+    SequenceData sd;
+    SequenceData::SetBlockSizeLimitForTesting(64);
+    sd.init(256, 4, 25);
+    SequenceData::SetBlockSizeLimitForTesting(0);
+
+    CHECK(sd.NumFrames() == 0);
+    CHECK(sd.NumChannels() == 0);
+    CHECK_FALSE(sd.IsValidData());
+    CHECK_FALSE(sd.OK(0, 0));
+    sd[0].Zero();
+    sd[0][0] = 7;
+
+    sd.init(256, 4, 25);
+    CHECK(sd.NumFrames() == 4);
+    CHECK(sd.IsValidData());
+    sd[3][255] = 9;
+    CHECK(sd[3][255] == 9);
 }

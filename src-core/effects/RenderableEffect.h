@@ -13,6 +13,8 @@
 #include <cassert>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 #include <nlohmann/json.hpp>
 #include "Color.h"
 #include "../graphics/xlGraphicsAccumulators.h"
@@ -173,6 +175,10 @@ public:
     virtual void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) = 0;
     virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) {}
     virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache);
+    // Create Timing: the marks to make from this effect, as (start, end) in
+    // ms of the sequence, ascending and not overlapping. Empty: one mark the
+    // length of the effect.
+    virtual std::vector<std::pair<int, int>> GetTimingCues(Effect* /*effect*/, Model* /*model*/, AudioManager* /*media*/, int /*frameMs*/) { return {}; }
 
     virtual bool CanBeRandom() {
         return true;
@@ -187,6 +193,9 @@ public:
     virtual bool needToAdjustSettings(const std::string& version);
     virtual void adjustSettings(const std::string& version, Effect* effect, bool removeDefaults = true);
     virtual bool needsLoadFiles() const { return false; }
+    // The grid skips an effect's background when no palette colour is chosen;
+    // an effect that doesn't draw with the palette draws it regardless.
+    virtual bool BackgroundNeedsPalette() const { return true; }
     virtual void loadFiles(Effect* effect) {}
     virtual void AdjustSettingsAfterSplit(Effect *first, Effect *second) {}
 

@@ -45,6 +45,7 @@ protected:
     OutputManager* _outputManager = nullptr;   // we need this from time to time
     bool _dirty = false;                       // dirty means it needs saving
     int _id = 64001;                           // the controller id ... a unique number
+    std::string _objectId;                     // permanent layout record id (utils/LayoutObjectId.h)
     std::string _name;                         // a unique name for the controller
     std::string _description;                  // a description for the controller
     bool _ok = false;                          // controller initiated ok
@@ -124,9 +125,12 @@ public:
     }
 
     const std::string& GetName() const { return _name; }
-    void SetName(const std::string& name) { if (_name != name) { _name = name; _dirty = true; } }
+    void SetName(const std::string& name);
 
     virtual int GetId() const { return _id; }
+    // Setting it is not a configuration change: nothing is marked dirty.
+    const std::string& GetObjectId() const { return _objectId; }
+    void SetObjectId(const std::string& id) { _objectId = id; }
     void EnsureUniqueId();
     void EnsureUniqueName();
 
@@ -269,6 +273,10 @@ public:
     // in bulk (e.g. building the controller list) unlike GetFPPProxy(), which
     // does a live, uncached-on-failure resolve of the proxy hostname.
     virtual std::string GetControllerFPPProxy() const { return ""; }
+    // "http://ip[:port]/" for the controller's web UI, with the port discovery heard
+    // it announce, and through its FPP proxy if it has one and viaProxy is set
+    // (which resolves the proxy's name).  "" with no IP.
+    std::string GetWebURL(bool viaProxy = true) const;
     virtual std::string GetProtocol() const { return ""; }
 
     // Used in tooltip on model dialog

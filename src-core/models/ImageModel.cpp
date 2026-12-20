@@ -259,6 +259,7 @@ void ImageModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext 
                                       bool highlightFirst, int highlightpixel,
                                       float *boundingBox) {
     GetModelScreenLocation().PrepareToDraw(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
 
     int w, h;
     preview->GetVirtualCanvasSize(w, h);
@@ -397,12 +398,10 @@ void ImageModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext 
 bool ImageModel::CleanupFileLocations(RenderContext* ctx)
 {
     bool rc = false;
-    if (FileExists(_imageFile)) {
-        if (!ctx->IsInShowFolder(_imageFile)) {
-            _imageFile = ctx->MoveToShowFolder(_imageFile, std::string(1, std::filesystem::path::preferred_separator) + "Images");
-            Setup();
-            rc = true;
-        }
+    if (!ctx->IsInShowFolder(_imageFile) && FileExists(_imageFile)) {
+        _imageFile = ctx->MoveToShowFolder(_imageFile, std::string(1, std::filesystem::path::preferred_separator) + "Images");
+        Setup();
+        rc = true;
     }
 
     return Model::CleanupFileLocations(ctx) || rc;

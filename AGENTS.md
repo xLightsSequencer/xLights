@@ -7,7 +7,7 @@ Single source of truth for AI agents working on the xLights codebase.
 ## 1. Project Overview
 
 xLights is a cross-platform (Windows/macOS/Linux) C++20 show sequencer for
-controlling lighting via USB/DMX/sACN/ArtNet/DDP. Built on wxWidgets 3.3
+controlling lighting via USB/DMX/sACN/ArtNet/DDP. Built on wxWidgets 3.4
 (custom fork: `xLightsSequencer/wxWidgets`).
 
 **Minimum supported platforms:** macOS 12 (Monterey), Linux (Debian 12 /
@@ -302,6 +302,12 @@ fallback. The 2×2 matrix (`XL_SERIAL` × `XL_NO_GPU_COMPUTE`) splits a diff int
 CPU-parallel vs GPU sources; serial+noGPU byte-identical ⇒ the scheduler/blend
 chain isn't involved.
 
+Automation pictures (`exportFrame` / `exportLayoutImage` / `exportClip`) are drawn
+by `OffscreenPreview` (`src-core/render/`) — the house preview's model drawing into
+an offscreen GPU surface (`src-core/graphics/xlOffscreenSurface.h`: Metal, Vulkan,
+or the desktop's OpenGL) — unless the request says `"renderer":"cpu"`.
+`XL_NO_GPU_PREVIEW=1` turns the GPU path off, so they fall back to CPU dots.
+
 **Doing render performance work?** Read
 [`plans/render-benchmarking.md`](plans/render-benchmarking.md) first — it is the
 full guide: every benchmarking/profiling/determinism env var with its real
@@ -392,9 +398,13 @@ build uses (`cmake/XLightsCoreSources.cmake` — edit that file, not a copy, whe
 `XLightsCoreLib.cmake` and **ISPC 1.31** (`Makefile` pins `ISPC_VERSION`; the distro
 `ispc` is too old — pass `-DCMAKE_ISPC_COMPILER=<path>`). Without the option, a lean
 build of a few leaf files (`core_sources.cmake`) needs no third-party libraries but
-skips `core/` tests; `-G Xcode`/Visual Studio generators work too. Windows full-core
-is not wired up yet (dependency discovery lives in the root build).
-`-DXL_BUILD_TESTS=ON` on the root build adds `tests/unit` as a subdirectory. CI runs
+skips `core/` tests; `-G Xcode`/Visual Studio generators work too.
+`-DXL_BUILD_TESTS=ON` on the root build adds `tests/unit` as a subdirectory. Windows
+full-core builds only that way, reusing the root build's dependency-bundle discovery
+(`tests/unit/XLightsCoreLibWindows.cmake`; run `ci_scripts/fetch_dependencies.ps1` first):
+`cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXL_BUILD_TESTS=ON -DXL_TEST_FULL_CORE=ON`,
+then `cmake --build build --target xlights_unit_tests` and `ctest --test-dir build/tests/unit`.
+The nightly runs it via `.github/workflows/Unit_Tests_Windows.yml`. CI runs
 this in the Ubuntu build container (`.github/workflows/Unit_Tests.yml`), which already has
 the dev packages and the pinned ISPC.
 On Linux the full core is built with the Vulkan backend (`HAVE_VULKAN`, as the app is;
@@ -665,7 +675,34 @@ shared between our ARC headers and wx MRC code mangles differently (ARC adds
 by value (preferred) or pin the qualifier with `__unsafe_unretained` (a no-op
 under MRC).
 
-### `-ffast-math` release builds
+### Fast math everywhere — on purpose
+
+xLights compiles **every** compute path with fast math, deliberately, for
+performance. This is policy, not an oversight to be corrected:
+
+| Path | Fast-math setting |
+|---|---|
+| CPU C++ (desktop + iPad Release, Linux Release) | `-ffast-math` (details below) |
+| ISPC kernels (`*.ispc`) | `--math-lib=fast` in every build (Xcode rule, `ispc.mak`, `CMakeLists.txt`, vcxproj) |
+| Metal effect kernels (`*.metal` → `EffectComputeFunctions.metallib`) | `MTL_FAST_MATH = YES` |
+| Metal Shader effect (ISF GLSL → MSL, compiled at runtime by `newLibraryWithSource`) | Metal's default fast math (`options:nil`) |
+| Vulkan (`.comp` kernels via `glslc -O`; Shader effect via glslang) | Vulkan's default float semantics — no inf/NaN/signed-zero preservation is requested (`SignedZeroInfNanPreserve` / float-controls stay off) |
+
+**Do not turn fast math off** — not globally, not per target, and not for one
+backend to make it match another (e.g. `MTLMathModeSafe`, `fastMathEnabled = NO`,
+`mathFloatingPointFunctions = Precise`, dropping `--math-lib=fast`, adding
+`SignedZeroInfNanPreserve`). Safe math cost ~4.6× GPU time on a math-heavy ISF
+shader. If an effect, kernel or ISF shader produces inf/NaN (or a different
+result) only under fast math, **fix that code or shader** so it stays finite:
+clamp or bias the argument (`log(max(x, 1e-6))`, not `log(1e-6 + x)`, which
+fast math may regroup), avoid dividing by values that can reach 0, don't depend
+on `fract`/`mod` of a large `sin()` landing off an exact integer, and use a
+precise function locally (`precise::divide`, `precise::sqrt` in Metal) only where
+a measured parity bug needs it. For user-supplied ISF shaders, the fix belongs
+in the shader (or a translation-time rewrite of the offending pattern), not in
+the compile options.
+
+### `-ffast-math` release builds (CPU)
 
 Release builds on macOS desktop **and iPad** use `-ffast-math` (`GCC_FAST_MATH =
 YES` plus an explicit `-ffast-math` in `OTHER_CFLAGS` on the Release/Archive
@@ -684,8 +721,8 @@ Under `-O3` + LTO this silently breaks two source-correct patterns:
 | Hoisting a loop-invariant factor out of a float expression to save work (`v*k` per step instead of recomputing `k`) | Algebraically exact, but fast-math reassociates/fuses the shortened chain differently, so results drift by an ulp — enough to shift a `lround(x*255.0f)` channel by ±1 | Fine for integers. For floats, don't assume byte-identity from an algebraically-equal rewrite: prove it with a sweep compiled **with** `-ffast-math` (compiling without it hides the whole failure mode), or verify end-to-end with `--fseqcmp`. See the note in `MeteorsEffect.cpp` for a worked example. |
 
 Don't write code depending on NaN propagation, `-0.0` sign preservation, or inf
-arithmetic surviving — fast-math may reorder, fuse, or eliminate those. ISPC
-files (`*.ispc`) have their own compile flags and are exempt. Vendored
+arithmetic surviving — fast-math may reorder, fuse, or eliminate those. The
+same holds in ISPC, Metal and Vulkan code (see the table above). Vendored
 third-party headers we've patched carry a `// xLights local patch:` marker —
 preserve them across upstream merges.
 
@@ -720,7 +757,7 @@ preserve them across upstream merges.
 
 | Dependency | Notes |
 |---|---|
-| wxWidgets 3.3 | Custom fork: `xLightsSequencer/wxWidgets` |
+| wxWidgets 3.4 | Custom fork: `xLightsSequencer/wxWidgets` |
 | spdlog | Logging (bundles fmt — include `<spdlog/fmt/fmt.h>`) |
 | nlohmann/json | JSON parsing |
 | FFmpeg | Media decode/encode (Linux/Windows) |
@@ -774,6 +811,18 @@ Write the entry for the user of that platform, not for the diff: describe what
 changed for someone using the app, not which files moved. A pure refactor with
 no user-visible effect on either platform still gets no entry at all.
 
+### Don't log fixes to unreleased work
+
+Users only see released versions. A bug in a feature or code path that first
+appears in the current, unreleased section never reached them, so its fix gets
+**no** `-bug` entry. Fix it, and if needed reword that feature's existing entry
+so it describes the finished behavior. Before adding a `-bug` entry, check that
+the bug exists in the last release tag (`git show <tag>:<file>`, or
+`git log <tag>..HEAD` to see whether the code is new). The same goes for a
+`-change` that only adjusts something new this release. Fold it into that
+feature's entry instead. A fix that is partly to old behavior and partly to
+new work gets an entry covering only the old part.
+
 This does **not** replace the parity plans (§3) — a change still updates the
 matching scorecard row. `README.txt` says what shipped; the scorecards say where
 the two platforms stand relative to each other.
@@ -803,6 +852,7 @@ the `xLights-unit-tests` scheme (see §4, *Unit tests*).
 - **ARC manual retain/release** → compile error in `.mm` files
 - **`infinity()` sentinel under `-ffast-math`** → silently 0, use `::max()`
 - **`std::isnan` under `-ffast-math`** → folded to false, use `xl::isnan`
+- **inf/NaN only under fast math (any backend)** → fix the code/shader; never disable fast math
 - **wxSmith guard edit** → also update the `.wxs` file
 - **iPad parity gap** → must be reflected or captured before the PR is complete
 - **macOS sandbox** → call `ObtainAccessToURL` for user-supplied paths

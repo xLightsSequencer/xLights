@@ -46,7 +46,7 @@ public:
     ~FFmpegVideoWriter() override;
 
     void initialize() override;
-    void exportFrames(int videoFrameCount) override;
+    bool exportFrames(int videoFrameCount) override;
     void completeExport() override;
 
 protected:
@@ -55,7 +55,10 @@ protected:
     void initializeFrames();
     void initializePackets();
 
-    int pushVideoUntilPacketFilled(int startFrameIndex);
+    // Sends frames from `startFrameIndex` (never reaching `endFrameIndex`) until
+    // the encoder hands back a packet or the frame callback sets endOfInput;
+    // `gotPacket` says whether a packet came. Returns the next frame index.
+    int pushVideoUntilPacketFilled(int startFrameIndex, int endFrameIndex, bool& gotPacket);
     void pushAudioUntilPacketFilled();
 
     void cleanup();
@@ -91,5 +94,6 @@ protected:
     // _videoFrames[]) in play - only the final upload+send step differs from
     // the plain-software case, unlike Apple's zero-copy path.
     bool _vaapiUpload = false;
+    bool _inputEnded = false; // the frame callback said its source ran out
     AVFrame* _vaapiFrame = nullptr; // scratch hw-surface frame, reused/unref'd per push
 };

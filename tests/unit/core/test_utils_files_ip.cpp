@@ -130,6 +130,24 @@ TEST_CASE("FixFile uses additional media directories", "[utils]") {
     CHECK(SamePath(r, media.path / "song.png"));
 }
 
+TEST_CASE("FixFile caches results per search directory", "[utils]") {
+    TempDir show;
+    const fs::path a = show.path / "seqs" / "a" / "x";
+    const fs::path b = show.path / "seqs" / "b" / "x";
+    MakeFile(a / "layer.iseq");
+    MakeFile(b / "layer.iseq");
+    MakeFile(show.path / "root.iseq");
+    FixFileScope scope(show.path.string());
+
+    // A hit for one directory must not answer a lookup from another.
+    CHECK(SamePath(FileUtils::FixFile(a.string(), "layer.iseq"), a / "layer.iseq"));
+    CHECK(SamePath(FileUtils::FixFile(b.string(), "layer.iseq"), b / "layer.iseq"));
+
+    // Nor may a miss: not under a, but in the show dir.
+    CHECK(FileUtils::FixFile(a.string(), "root.iseq") == "root.iseq");
+    CHECK(SamePath(FileUtils::FixFile(show.path.string(), "root.iseq"), show.path / "root.iseq"));
+}
+
 TEST_CASE("FixFile returns the input when nothing matches", "[utils]") {
     TempDir d;
     FixFileScope scope(d.path.string());
@@ -169,6 +187,14 @@ TEST_CASE("MakeRelativeFile ignores relative and empty input", "[utils]") {
     CHECK(FileUtils::MakeRelativeFile("").empty());
     CHECK(FileUtils::MakeRelativeFile("already/relative.png").empty());
     CHECK(FileUtils::MakeRelativeFileOrOriginal("already/relative.png") == "already/relative.png");
+}
+
+TEST_CASE("MakeRelativeFile with no show folder keeps absolute paths absolute", "[utils]") {
+    TempDir other;
+    FixFileScope scope("", { "" });
+    const std::string outside = (other.path / "c.png").string();
+    CHECK(FileUtils::MakeRelativeFile(outside).empty());
+    CHECK(FileUtils::MakeRelativeFileOrOriginal(outside) == outside);
 }
 
 TEST_CASE("MakeRelativeFile does not match a sibling with the same prefix", "[utils]") {

@@ -101,6 +101,7 @@
 #include "color/xlColourData.h"
 #include "shared/utils/xlPropertyGrid.h"
 #include "modelproperties/ModelPropertyManager.h"
+#include "modelproperties/BulkEditModelPropertiesDialog.h"
 #include "modelproperties/ViewObjectPropertyManager.h"
 #include "modelproperties/ViewObjectPropertyAdapter.h"
 #include "modelproperties/ModelPropertyAdapter.h"
@@ -126,6 +127,10 @@
 #include <wx/aui/floatpane.h>
 #include <wx/aui/dockart.h>
 #include "utils/CursorType.h"
+#include "layout/CollabLayoutOverlay.h"
+#include "collab/CollabLayout.h"
+#include "render/SeqAutomation.h"
+#include "app-shell/Collaboration.h"
 
 inline wxCursor CursorTypeToWx(CursorType ct) {
     switch (ct) {
@@ -145,6 +150,7 @@ inline wxCursor CursorTypeToWx(CursorType ct) {
 
 // Layout sizing constants
 static constexpr int kPaneMinHeight        = 50;  // absolute floor: prevents panes from being fully hidden
+static constexpr int kListPaneMinHeight    = kPaneMinHeight + 50;
 static constexpr int kFloatingFrameMinHeight = 200; // minimum height for floating panel windows
 static constexpr int kListHeightFallback   = 200; // fallback half-height used when container is hidden
 static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag (px)
@@ -330,7 +336,7 @@ public:
                     // Enforce new_size >= 10% of containerH and (containerH - new_size) >= 10%.
                     int containerH = GetManagedWindow()->GetClientSize().GetHeight();
                     int paneMin = std::max(containerH * 10 / 100, kPaneMinHeight);
-                    int minY = paneMin + m_horizResizeActionOffsetY + m_horizResizeDockY;
+                    int minY = paneMin + (kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
                     int maxY = (containerH - paneMin) + m_horizResizeActionOffsetY + m_horizResizeDockY;
                     if (maxY < minY) maxY = minY; // degenerate: window too small for both minimums
                     event.m_y = std::clamp(event.m_y, minY, maxY);
@@ -356,7 +362,7 @@ public:
         if (m_action == actionResize && m_horizResizeDockY >= 0 && m_horizResizeBothVisible) {
             int containerH = GetManagedWindow()->GetClientSize().GetHeight();
             int paneMin = std::max(containerH * 10 / 100, kPaneMinHeight);
-            int minY = paneMin + m_horizResizeActionOffsetY + m_horizResizeDockY;
+            int minY = paneMin + (kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
             int maxY = (containerH - paneMin) + m_horizResizeActionOffsetY + m_horizResizeDockY;
             if (maxY < minY) maxY = minY;
             event.m_y = std::clamp(event.m_y, minY, maxY);
@@ -448,6 +454,7 @@ const long LayoutPanel::ID_PREVIEW_BULKEDIT_PIXELSTYLE = wxNewId();
 const long LayoutPanel::ID_PREVIEW_BULKEDIT_TRANSPARENCY = wxNewId();
 const long LayoutPanel::ID_PREVIEW_BULKEDIT_BLACKTRANSPARENCY = wxNewId();
 const long LayoutPanel::ID_PREVIEW_BULKEDIT_SHADOWMODELFOR = wxNewId();
+const long LayoutPanel::ID_PREVIEW_BULKEDIT_MODELPROPERTIES = wxNewId();
 const long LayoutPanel::ID_PREVIEW_BULKEDIT_CONTROLLERGAMMA = wxNewId();
 const long LayoutPanel::ID_PREVIEW_BULKEDIT_CONTROLLERCOLOURORDER = wxNewId();
 const long LayoutPanel::ID_PREVIEW_BULKEDIT_CONTROLLERBRIGHTNESS = wxNewId();
@@ -519,6 +526,17 @@ const long LayoutPanel::ID_ADD_OBJECT_MESH = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_MOVING_HEAD = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_MOVING_HEAD_ADV = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_GENERAL = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_FOUNTAIN = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_COLD_SPARK = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_FLAME = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_CO2 = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_SMOKE = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_SNOW = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_BUBBLE = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_LIGHT_BAR = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_BLINDER = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_STROBE_BAR = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_MOVING_BAR = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SKULL = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO_3D = wxNewId();
@@ -563,6 +581,10 @@ public:
         }
         return model;
     }
+    // The model pointer this item holds, never dereferenced (it may have
+    // been freed until the list reloads).
+    Model* HeldModel() const { return model; }
+    bool IsSubModel() const { return !subModel.empty(); }
 
     int startingChannel;
     int endingChannel;
@@ -754,6 +776,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     modelPreview->Connect(wxEVT_LEFT_DOWN,(wxObjectEventFunction)&LayoutPanel::OnPreviewLeftDown, nullptr,this);
     modelPreview->Connect(wxEVT_LEFT_UP,(wxObjectEventFunction)&LayoutPanel::OnPreviewLeftUp, nullptr,this);
     modelPreview->Connect(wxEVT_RIGHT_DOWN,(wxObjectEventFunction)&LayoutPanel::OnPreviewRightDown, nullptr,this);
+    modelPreview->Connect(wxEVT_RIGHT_UP,(wxObjectEventFunction)&LayoutPanel::OnPreviewRightUp, nullptr,this);
     modelPreview->Connect(wxEVT_MOTION,(wxObjectEventFunction)&LayoutPanel::OnPreviewMouseMove, nullptr,this);
     modelPreview->Connect(wxEVT_LEAVE_WINDOW,(wxObjectEventFunction)&LayoutPanel::OnPreviewMouseLeave, nullptr, this);
     modelPreview->Connect(wxEVT_LEFT_DCLICK, (wxObjectEventFunction)&LayoutPanel::OnPreviewLeftDClick, nullptr, this);
@@ -780,6 +803,8 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
                                         wxPG_DEFAULT_STYLE);
     propertyEditor->SetExtraStyle(wxWS_EX_PROCESS_IDLE | wxPG_EX_HELP_AS_TOOLTIPS);
     LayoutUtils::CreateImageList(m_imageList);
+    _collabLockIcon = (int)m_imageList.size();
+    m_imageList.push_back(wxArtProvider::GetBitmapBundle("xlART_PADLOCK_CLOSED", wxART_LIST));
 
     wxFlexGridSizer* FlexGridSizerModels = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizerModels->AddGrowableCol(0);
@@ -1019,7 +1044,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     layout_mgr = new_layout_mgr;
     new_layout_mgr->Bind(wxEVT_AUI_PANE_CLOSE, &LayoutPanel::OnLayoutPaneClose, this);
 
-    FirstPanel->SetMinSize(wxSize(0, kPaneMinHeight));
+    FirstPanel->SetMinSize(wxSize(0, kListPaneMinHeight));
     int listHeight = (msp > 0) ? msp : kListHeightFallback;
     layout_mgr->AddPane(FirstPanel, wxAuiPaneInfo()
         .Name("ModelList")
@@ -1036,7 +1061,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         .Top().Layer(0).Row(0)
         .BestSize(-1, listHeight)
         .FloatingSize(600, 1000)
-        .MinSize(300, kPaneMinHeight));
+        .MinSize(300, kListPaneMinHeight));
 
     SettingsPaneContainer->SetMinSize(wxSize(0, kPaneMinHeight));
     layout_mgr->AddPane(SettingsPaneContainer, wxAuiPaneInfo()
@@ -1059,7 +1084,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         layout_mgr->LoadPerspective(auiPerspective);
     }
     // Always reapply settings that LoadPerspective overwrites via SafeSet()
-    layout_mgr->GetPane("ModelList").MinSize(300, kPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
+    layout_mgr->GetPane("ModelList").MinSize(300, kListPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
         .Floatable(true).CloseButton(false).TopDockable(true).BottomDockable(true).LeftDockable(false).RightDockable(false);
     layout_mgr->GetPane("ModelSettings").MinSize(0, kPaneMinHeight).CaptionVisible(true).Caption("Background Properties")
         .Floatable(true).CloseButton(false).TopDockable(false).BottomDockable(false).LeftDockable(false).RightDockable(false);
@@ -1415,6 +1440,9 @@ LayoutPanel::~LayoutPanel()
 }
 
 void LayoutPanel::OnPropertyGridChange(wxPropertyGridEvent& event) {
+    if (xlights->IsLayoutLocked()) {
+        return;
+    }
     wxString name = event.GetPropertyName();
     updatingProperty = true;
     if (name == "BkgBrightness") {
@@ -1616,6 +1644,14 @@ void LayoutPanel::SetNamePropertyInvalid(wxPGProperty* prop, bool invalid) {
 }
 
 void LayoutPanel::OnPropertyGridChanging(wxPropertyGridEvent& event) {
+    if (xlights->IsLayoutLocked()) {
+        event.Veto();
+        return;
+    }
+    if (IsSelectedBaseObjectValid() && !CollabReadOnlyReason(selectedBaseObject).empty()) {
+        event.Veto();
+        return;
+    }
     std::string name = event.GetPropertyName().ToStdString();
     xlights->AddTraceMessage("LayoutPanel::OnPropertyGridChanging  Property: " + name);
     // event.GetProperty() can be null when wxPropertyGrid fires CHANGING
@@ -1746,6 +1782,9 @@ void LayoutPanel::OnPropertyGridRightClick(wxPropertyGridEvent& event)
 
 void LayoutPanel::OnPropertyGridContextMenu(wxCommandEvent& event)
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     if (selectedBaseObject != nullptr) {
         if (_propertyAdapter) {
             _propertyAdapter->HandlePropertyGridContextMenu(event);
@@ -2129,6 +2168,61 @@ int LayoutPanel::AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& col
     return 0;
 }
 
+// A group edit (reorder/add/remove member) only ever changes that group's
+// own children in the Groups tree - nothing else in either tree depends on
+// a ModelGroup's member list or order, so there's no need for
+// UpdateModelList(true, ...)'s full teardown/rebuild of every model and
+// group in the show. Returns false (caller should fall back to the full
+// rebuild) if the group's own node can't be found, e.g. it's filtered out
+// of the current view, or is genuinely new.
+bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
+    if (grp == nullptr) return false;
+
+    wxTreeListItem groupItem;
+    for (wxTreeListItem item = TreeListViewGroups->GetFirstItem();
+         item.IsOk();
+         item = TreeListViewGroups->GetNextSibling(item))
+    {
+        auto* data = dynamic_cast<ModelTreeData*>(TreeListViewGroups->GetItemData(item));
+        if (data != nullptr && data->GetModel() == grp) {
+            groupItem = item;
+            break;
+        }
+    }
+    if (!groupItem.IsOk()) return false;
+
+    TreeSortState sortState;
+    FreezeTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, sortState);
+
+    bool wasExpanded = TreeListViewGroups->IsExpanded(groupItem);
+
+    wxTreeListItem child = TreeListViewGroups->GetFirstChild(groupItem);
+    while (child.IsOk()) {
+        TreeListViewGroups->DeleteItem(child);
+        child = TreeListViewGroups->GetFirstChild(groupItem);
+    }
+
+    std::list<wxTreeListItem> dummyExpand;
+    int i = 0;
+    for (const auto& it : grp->ModelNames()) {
+        Model* m = xlights->AllModels[it];
+        if (m == nullptr) {
+            spdlog::error("Model group {} thought it contained model '{}' but it didn't. This would have crashed.", grp->GetName(), it);
+        } else if (m == grp) {
+            spdlog::error("Model group contains itself. '{}'", grp->GetName());
+        } else {
+            AddModelToTree(TreeListViewGroups, groupsTreeCols, m, &groupItem, false, dummyExpand, i, true);
+            i++;
+        }
+    }
+
+    std::list<wxTreeListItem> toExpand;
+    if (wasExpanded) toExpand.push_back(groupItem);
+    ThawTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, toExpand, sortState);
+
+    return true;
+}
+
 void LayoutPanel::ReloadModelList() {
     UpdateModelList(true);
 }
@@ -2241,6 +2335,7 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
 
     ThawTreeListView(TreeListViewModels, TreeListMiewInternalModel, toExpand, modelsSortState);
     ThawTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, toExpandGroups, groupsSortState);
+    RefreshCollabBadges();
 
     if (sw.Time() > 500)
         spdlog::debug("        LayoutPanel::UpdateModelList took {}ms", sw.Time());
@@ -2384,6 +2479,10 @@ void LayoutPanel::UpdateModelsForPreview(const std::string &group, LayoutGroup* 
 void LayoutPanel::BulkEditDimmingCurves()
 {
     std::vector<Model*> modelsToEdit = GetSelectedModelsForEdit();
+    CollabLayoutEditLock collabLock(std::vector<const BaseObject*>(modelsToEdit.begin(), modelsToEdit.end()), "dimming curve", this);
+    if (!collabLock.Granted()) {
+        return;
+    }
     ModelDimmingCurveDialog dlg(this);
     std::map<std::string, std::map<std::string, std::string>> dimmingInfo;
     // Get the first non-empty dimming curve from selected models
@@ -2629,6 +2728,58 @@ void LayoutPanel::BulkEditPixelSize() {
         xlights->GetOutputModelManager()->ClearSelectedModel();
         xlights->GetOutputModelManager()->AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "BulkEditPixelSize");
         // reselect all the models
+        ReselectTreeModels(selectedModelPaths);
+    }
+}
+
+// Generic Bulk Edit popup: builds its property grid from whichever type's
+// ModelPropertyAdapter::AddTypeProperties the selection shares (see
+// BulkEditModelPropertiesDialog), so it isn't hand-written per type/property
+// - it works for any DisplayAsType that has type-specific properties
+// (string count, node/light count, strands/string, start location,
+// direction, ...). Menu entry is gated by IsAllSelectedModelsSameDisplayType
+// so the dialog is never shown for a mixed-type selection.
+void LayoutPanel::BulkEditModelProperties() {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
+    std::vector<Model*> modelsToEdit = GetSelectedModelsForEdit();
+    if (modelsToEdit.size() < 2) {
+        return;
+    }
+
+    // remember the selected models
+    std::vector<std::list<std::string>> selectedModelPaths = GetSelectedTreeModelPaths();
+
+    // The dialog edits the primary (modelsToEdit.front()) model live, the
+    // same way a single-model edit in the main property grid does, so its
+    // own grid behaves normally while open. Snapshot that model first so a
+    // Cancel can revert those live edits - without this, clicking Cancel
+    // left whatever was changed before the Cancel click applied to the
+    // primary model even though nothing was replayed to the rest of the
+    // selection.
+    CreateUndoPoint("SingleModel", modelsToEdit.front()->name);
+
+    BulkEditModelPropertiesDialog dlg(this, xlights, modelsToEdit);
+    if (dlg.ShowAndApply()) {
+        // see comment in BulkEditActive()
+        xlights->GetOutputModelManager()->ClearSelectedModel();
+        xlights->GetOutputModelManager()->AddImmediateWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "BulkEditModelProperties");
+        // reselect all the models
+        ReselectTreeModels(selectedModelPaths);
+    } else {
+        // Cancelled (or accepted with nothing actually changed, in which
+        // case this just restores the primary model to itself). DoUndo pops
+        // the snapshot above and restores the primary model from it, same
+        // as a user-initiated Ctrl+Z; it also collapses the selection down
+        // to that one model, so restore the original multi-selection after.
+        wxCommandEvent undoEvt(wxEVT_MENU, wxID_UNDO);
+        DoUndo(undoEvt);
+        // DoUndo's model-list refresh is queued as ASAP (deferred) work, not
+        // immediate - flush it now so the tree is rebuilt before we try to
+        // reselect by path below (same reasoning as the ASAP-flush fixes in
+        // BulkEditModelPropertiesDialog::ShowAndApply).
+        xlights->DoASAPWork();
         ReselectTreeModels(selectedModelPaths);
     }
 }
@@ -3038,6 +3189,9 @@ void LayoutPanel::CreateSetUndoPointOnce(bool& taken, const std::string& modelNa
 
 void LayoutPanel::DoLinkAsSet()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     auto selected = GetSelectedModelsForSetActions();
     if (selected.size() < 2) return;
     auto& setMgr = xlights->AllModels.GetSetManager();
@@ -3079,6 +3233,9 @@ void LayoutPanel::DoLinkAsSet()
 
 void LayoutPanel::DoAddSelectedToSet(const std::string& setName)
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     auto selected = GetSelectedModelsForSetActions();
     if (selected.empty()) return;
     auto& setMgr = xlights->AllModels.GetSetManager();
@@ -3118,6 +3275,9 @@ void LayoutPanel::DoAddSelectedToSet(const std::string& setName)
 
 void LayoutPanel::DoRemoveSelectedFromSet()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     auto selected = GetSelectedModelsForSetActions();
     if (selected.empty()) return;
     auto& setMgr = xlights->AllModels.GetSetManager();
@@ -3137,6 +3297,9 @@ void LayoutPanel::DoRemoveSelectedFromSet()
 
 void LayoutPanel::DoDeleteSet()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     auto selected = GetSelectedModelsForSetActions();
     if (selected.empty()) return;
     auto& setMgr = xlights->AllModels.GetSetManager();
@@ -3159,6 +3322,9 @@ void LayoutPanel::DoDeleteSet()
 
 void LayoutPanel::DoRenameSet()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     auto selected = GetSelectedModelsForSetActions();
     if (selected.empty()) return;
     auto& setMgr = xlights->AllModels.GetSetManager();
@@ -3294,6 +3460,9 @@ private:
 
 void LayoutPanel::DoManageSet()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     auto selected = GetSelectedModelsForSetActions();
     if (selected.empty()) return;
     auto& setMgr = xlights->AllModels.GetSetManager();
@@ -3744,6 +3913,9 @@ void LayoutPanel::CreateModelGroupFromSelected()
 }
 
 void LayoutPanel::AddSelectedToExistingGroups() {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
 
     wxArrayString selectedModels;
 
@@ -4211,6 +4383,11 @@ void LayoutPanel::showBackgroundProperties()
     prop = propertyEditor->Append(new wxBoolProperty("X0 Is Center", "2DXZeroIsCenter", xlights->GetDisplay2DCenter0()));
     prop->SetAttribute("UseCheckbox", true);
 
+    if (xlights->IsLayoutLocked()) {
+        DisablePropertyGridForLock();
+    } else {
+        propertyEditor->UnsetToolTip();
+    }
     propertyEditor->Thaw();
 }
 
@@ -4373,9 +4550,64 @@ void LayoutPanel::SetupPropGrid(BaseObject *base_object) {
             it.Next(true);
         }
 
+    } else if (xlights->IsLayoutLocked()) {
+        DisablePropertyGridForLock();
+    } else if (std::string why = CollabReadOnlyReason(base_object); !why.empty()) {
+        DisablePropertyGridForLock(why);
     } else {
         propertyEditor->UnsetToolTip();
     }
+    _collabReadOnlyShown = CollabReadOnlyReason(base_object);
+}
+
+void LayoutPanel::DisablePropertyGridForLock(const std::string& reason)
+{
+    // Disabled properties cannot be selected, so the dialog-launching editors
+    // (submodels, faces, states, node names...) cannot open either.
+    propertyEditor->SetToolTip(reason.empty() ? wxString(xlights->GetLayoutLockReason()) : wxString::FromUTF8(reason));
+    auto it = propertyEditor->GetIterator(wxPG_ITERATE_ALL, nullptr);
+    while (!it.AtEnd()) {
+        it.GetProperty()->Enable(false);
+        it.Next(true);
+    }
+}
+
+bool LayoutPanel::IsViewOnlyMenuId(int id)
+{
+    return id == ID_PREVIEW_RESET || id == ID_PREVIEW_MODELS_NOT_ON_CONTROLLER || id == ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE ||
+           id == ID_PREVIEW_EXPORT_FACESSTATESSUBMODELS || id == ID_PREVIEW_LAYOUT_DXF_EXPORT || id == ID_PREVIEW_MODEL_CAD_EXPORT ||
+           id == ID_PREVIEW_MODEL_EXPORTASCUSTOM || id == ID_PREVIEW_MODEL_EXPORTASCUSTOM3D || id == ID_PREVIEW_MODEL_EXPORTXLIGHTSMODEL ||
+           id == ID_PREVIEW_MODEL_NODELAYOUT || id == ID_PREVIEW_MODEL_WIRINGVIEW || id == ID_PREVIEW_PRINT_LAYOUT_IMAGE ||
+           id == ID_PREVIEW_SAVE_LAYOUT_IMAGE;
+}
+
+void LayoutPanel::UpdateLayoutLockState()
+{
+    const bool locked = xlights->IsLayoutLocked();
+    const wxString reason = locked ? wxString(xlights->GetLayoutLockReason()) : wxString();
+    if (locked) {
+        // Drop a half-made model or an armed "add model" button: adding it
+        // would be an edit the lock refuses.
+        CancelNewModel();
+        if (selectedButton != nullptr) {
+            selectedButton->SetState(0);
+            selectedButton = nullptr;
+        }
+        selectedDmxModelType = "";
+    }
+    for (auto* b : buttons) {
+        b->Enable(!locked);
+        if (locked) {
+            b->SetToolTip(reason);
+        } else {
+            b->SetToolTip("Create new " + b->GetModelType());
+        }
+    }
+    UpdateAddObjectButton();
+    if (ModelGroupWindow != nullptr) {
+        ModelGroupWindow->Enable(!locked);
+    }
+    resetPropertyGrid();
 }
 
 void LayoutPanel::SelectBaseObject3D()
@@ -4564,7 +4796,7 @@ void LayoutPanel::UpdateAddObjectButton()
     if (obj_button == nullptr) {
         return;
     }
-    obj_button->Enable(is_3d && currentLayoutGroup == "Default");
+    obj_button->Enable(is_3d && currentLayoutGroup == "Default" && !xlights->IsLayoutLocked());
 }
 
 std::string LayoutPanel::GetSelectedModelName() const
@@ -4596,7 +4828,9 @@ bool LayoutPanel::SaveEffects()
     if (xlights->IsReadOnlyMode()) {
         return false;
     }
-    xlights->SaveEffectsFile();
+    if (!xlights->SaveEffectsFile()) {
+        return false;
+    }
     xlights->SetStatusText(_("Preview layout saved"));
     SetDirtyHiLight(false);
 
@@ -4605,6 +4839,9 @@ bool LayoutPanel::SaveEffects()
 
 void LayoutPanel::OnButtonSavePreviewClick(wxCommandEvent& event)
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     // if we have auto layout make sure everything is up to date ... and update zcpp files
     if (xlights->GetOutputManager()->GetAutoLayoutControllerNames().size() > 0) {
         xlights->GetOutputModelManager()->AddImmediateWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "LayoutPanel::OnButtonSavePreviewClick");
@@ -5042,7 +5279,7 @@ void LayoutPanel::OnPreviewLeftDClick(wxMouseEvent& event)
             if (m_lastClickWasCentreCycle) {
                 return;
             }
-            if (xlights->GetLayoutDoubleClickAction() == "Faces/States/Submodels") {
+            if (xlights->GetLayoutDoubleClickAction() == "Faces/States/Submodels" && !xlights->IsLayoutLocked()) {
                 EditSubmodels();
             }
             return;
@@ -5495,6 +5732,12 @@ void LayoutPanel::ProcessLeftMouseClick3D(wxMouseEvent& event)
 
 void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
 {
+    if (CameraNavigation::LeftDownIsNavigation(GetNavigationStyle(), ModelPreview::ButtonsFromMouseEvent(event))) {
+        // the left button joins a camera gesture here; it must not click whatever is under the cursor
+        modelPreview->SetFocus();
+        _navLeftDown = true;
+        return;
+    }
     _dragUndoTaken = false;
     bool clearedHighlight = false;
     for (auto m : modelPreview->GetModels()) {
@@ -5512,6 +5755,23 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
     if (clearedHighlight) {
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW,
             "LayoutPanel::OnPreviewLeftDown::ClearHighlights");
+    }
+
+    if (xlights->IsLayoutLocked()) {
+        // Select only: no handle drags, moves, marquee or new models. The
+        // drag flags stay clear, so mouse-move and mouse-up change nothing.
+        ShowPropGrid(true);
+        modelPreview->SetFocus();
+        if (!event.ControlDown()) {
+            UnSelectAllModelsInTree();
+        }
+        ViewObject* singleObject = editing_models ? nullptr : SelectSingleViewObject(event.GetX(), event.GetY());
+        if (singleObject != nullptr) {
+            SelectBaseObject(singleObject, true);
+        } else if (Model* singleModel = editing_models ? SelectSingleModel(event.GetX(), event.GetY()) : nullptr; singleModel != nullptr) {
+            SelectModelInTree(singleModel);
+        }
+        return;
     }
 
     if (m_polyline_active)
@@ -5803,6 +6063,12 @@ void LayoutPanel::OnPreviewLeftUp(wxMouseEvent& event)
         return;
     }
 
+    if (_navLeftDown) {
+        _navLeftDown = false;
+        EndNavigation();
+        return;
+    }
+
     if (m_wheel_down)
     {
         m_wheel_down = false;
@@ -5878,7 +6144,7 @@ void LayoutPanel::OnPreviewLeftUp(wxMouseEvent& event)
     FinalizeModel();
 }
 
-static Model* GetXlightsModel(Model* model, std::string& last_model, xLightsFrame* xlights, bool& cancelled, bool download, wxProgressDialog* prog, int low, int high, ModelPreview* modelPreview, int& widthmm, int& heightmm, int& depthmm, std::vector<DownloadedModelInfo>* additionalModels = nullptr, std::vector<Model*>* additionalModelObjects = nullptr)
+static Model* GetXlightsModel(Model* model, std::string& last_model, xLightsFrame* xlights, bool& cancelled, bool download, wxProgressDialog* prog, int low, int high, ModelPreview* modelPreview, int& widthmm, int& heightmm, int& depthmm, std::vector<DownloadedModelInfo>* additionalModels = nullptr, std::vector<Model*>* additionalModelObjects = nullptr, std::map<std::string, Model*>* modelsByFileName = nullptr)
 {
     pugi::xml_document doc;
     bool docLoaded = false;
@@ -6080,27 +6346,41 @@ static Model* GetXlightsModel(Model* model, std::string& last_model, xLightsFram
     if (last_model_lc.ends_with(".gdtf")) {
         wxFileInputStream fin(last_model);
         wxZipInputStream zin(fin);
-        wxZipEntry* ent = zin.GetNextEntry();
-
-        while (ent != nullptr) {
-            if (ent->GetName() == "description.xml") {
-                pugi::xml_document gdtf_doc;
+        std::vector<char> description;
+        bool haveDescription = false;
+        // gobo and other wheel images, by file name inside wheels/
+        std::map<std::string, std::vector<uint8_t>> wheelFiles;
+        for (wxZipEntry* ent = zin.GetNextEntry(); ent != nullptr; ent = zin.GetNextEntry()) {
+            wxString name = ent->GetName(wxPATH_UNIX);
+            bool isDescription = name == "description.xml";
+            bool isWheel = name.StartsWith("wheels/") && !ent->IsDir();
+            if (isDescription || isWheel) {
                 wxMemoryOutputStream memStream;
                 zin.Read(memStream);
                 size_t sz = memStream.GetLength();
-                std::vector<char> buf(sz);
-                memStream.CopyTo(buf.data(), sz);
-                gdtf_doc.load_buffer(buf.data(), sz);
-
-                XmlSerialize::GdtfModelData gdtfData;
-                if (XmlSerialize::ParseGdtfDescriptionXml(gdtf_doc, xlights->AllModels, xlights->GetUICallbacks(), cancelled, gdtfData)) {
-                    model = XmlSerialize::CreateDmxModelFromGdtfData(model, gdtfData, xlights->AllModels);
+                if (isDescription) {
+                    description.resize(sz);
+                    memStream.CopyTo(description.data(), sz);
+                    haveDescription = true;
                 } else {
-                    cancelled = true;
+                    std::vector<uint8_t> bytes(sz);
+                    memStream.CopyTo(bytes.data(), sz);
+                    wheelFiles[name.Mid(7).ToStdString()] = std::move(bytes);
                 }
-                break;
             }
-            ent = zin.GetNextEntry();
+            delete ent;
+        }
+        if (haveDescription) {
+            pugi::xml_document gdtf_doc;
+            gdtf_doc.load_buffer(description.data(), description.size());
+
+            XmlSerialize::GdtfModelData gdtfData;
+            if (XmlSerialize::ParseGdtfDescriptionXml(gdtf_doc, xlights->AllModels, xlights->GetUICallbacks(), cancelled, gdtfData)) {
+                XmlSerialize::ExtractGdtfWheelMedia(gdtfData, wheelFiles, xlights->GetShowDirectory());
+                model = XmlSerialize::CreateDmxModelFromGdtfData(model, gdtfData, xlights->AllModels);
+            } else {
+                cancelled = true;
+            }
         }
         return model;
     } else if (!last_model_lc.ends_with(".xmodel")) {
@@ -6110,6 +6390,7 @@ static Model* GetXlightsModel(Model* model, std::string& last_model, xLightsFram
     if (!docLoaded) {
         doc.load_file(last_model.c_str());
     }
+    XModelFiles::Unpack(doc.document_element(), xlights->GetShowDirectory());
     if (doc.document_element()) {
         pugi::xml_node root = doc.document_element();
 
@@ -6158,8 +6439,11 @@ static Model* GetXlightsModel(Model* model, std::string& last_model, xLightsFram
                 pugi::xml_node primaryNode = root.first_child();
                 while (primaryNode && primaryNode.type() != pugi::node_element)
                     primaryNode = primaryNode.next_sibling();
-                if (primaryNode)
+                if (primaryNode) {
                     applyWorldPos(model, primaryNode);
+                    if (modelsByFileName != nullptr)
+                        (*modelsByFileName)[primaryNode.attribute("name").as_string()] = model;
+                }
 
                 for (pugi::xml_node child = primaryNode ? primaryNode.next_sibling() : pugi::xml_node(); child; child = child.next_sibling()) {
                     if (child.type() != pugi::node_element) continue;
@@ -6183,6 +6467,8 @@ static Model* GetXlightsModel(Model* model, std::string& last_model, xLightsFram
                     }
                     applyWorldPos(extraModel, child);
                     additionalModelObjects->push_back(extraModel);
+                    if (modelsByFileName != nullptr)
+                        modelsByFileName->emplace(child.attribute("name").as_string(), extraModel);
                 }
             }
         }
@@ -6201,6 +6487,41 @@ static bool inFinalize = false;
 bool LayoutPanel::IsFinalizingModel()
 {
     return inFinalize;
+}
+
+void LayoutPanel::CancelNewModel()
+{
+    // Inside FinalizeModel's pumps the outer call owns _newModel until it
+    // returns.
+    if (inFinalize) {
+        return;
+    }
+    m_dragSession.reset();
+    m_moving_handle = false;
+    m_dragging = false;
+    m_creating_bound_rect = false;
+    m_polyline_active = false;
+    m_over_handle.reset();
+    m_polyline_create_handle = NO_HANDLE;
+    if (_newModel == nullptr) {
+        return;
+    }
+    Model* m = _newModel;
+    _newModel = nullptr;
+    if (modelPreview->GetAdditionalModel() == m) {
+        modelPreview->SetAdditionalModel(nullptr);
+    }
+    if (highlightedBaseObject == m) {
+        highlightedBaseObject = nullptr;
+    }
+    if (selectedBaseObject == m) {
+        selectedBaseObject = nullptr;
+        _propertyAdapter.reset();
+    }
+    // Never added to AllModels, so no render job can hold it.
+    delete m;
+    modelPreview->SetCursor(wxCURSOR_DEFAULT);
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "CancelNewModel");
 }
 
 void LayoutPanel::FinalizeModel()
@@ -6288,11 +6609,14 @@ void LayoutPanel::FinalizeModel()
         auto b = selectedButton;
         std::vector<DownloadedModelInfo> additionalModels;
         std::vector<Model*> additionalModelObjects;
+        std::map<std::string, Model*> modelsByFileName;
         glm::vec3 firstModelPos(0.0f);
         glm::vec3 multiModelAnchor(0.0f);
-        if (b != nullptr && (b->GetModelType() == "Import Custom" || b->GetModelType() == "Download"))
+        const bool importingFile = b != nullptr && (b->GetModelType() == "Import Custom" || b->GetModelType() == "Download");
+        if (importingFile)
         {
             xlights->AddTraceMessage("LayoutPanel::FinalizeModel We were downloading or importing.");
+            xlights->AllModels.ClearImportRecord();
             bool cancelled = false;
             auto pos = _newModel->GetBaseObjectScreenLocation().GetWorldPosition();
             firstModelPos = pos;
@@ -6329,7 +6653,7 @@ void LayoutPanel::FinalizeModel()
             int heightmm = -1;
             int depthmm = -1;
 
-            _newModel = GetXlightsModel(_newModel, _lastXlightsModel, xlights, cancelled, b->GetModelType() == "Download", prog, 0, 99, modelPreview, widthmm, heightmm, depthmm, &additionalModels, &additionalModelObjects);
+            _newModel = GetXlightsModel(_newModel, _lastXlightsModel, xlights, cancelled, b->GetModelType() == "Download", prog, 0, 99, modelPreview, widthmm, heightmm, depthmm, &additionalModels, &additionalModelObjects, &modelsByFileName);
 
             if (highlightWasNewModel) {
                 highlightedBaseObject = _newModel;
@@ -6439,6 +6763,34 @@ void LayoutPanel::FinalizeModel()
 
         _newModel->SetLayoutGroup(currentLayoutGroup == "All Models" ? "Default" : currentLayoutGroup);
 
+        if (!additionalModelObjects.empty()) {
+            for (Model* extraModel : additionalModelObjects) {
+                if (extraModel == nullptr) continue;
+                std::string uniqueName = xlights->AllModels.GenerateModelName(extraModel->name);
+                extraModel->name = uniqueName;
+                glm::vec3 origPos = extraModel->GetBaseObjectScreenLocation().GetWorldPosition();
+                glm::vec3 newPos(firstModelPos.x + (origPos.x - multiModelAnchor.x),
+                                 firstModelPos.y + (origPos.y - multiModelAnchor.y),
+                                 firstModelPos.z + (origPos.z - multiModelAnchor.z));
+                extraModel->GetBaseObjectScreenLocation().SetWorldPosition(newPos);
+                extraModel->SetLayoutGroup(currentLayoutGroup == "All Models" ? "Default" : currentLayoutGroup);
+                xlights->AllModels.AddModel(extraModel);
+            }
+            xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
+        }
+
+        if (importingFile) {
+            // Every model of the first file is in the show now; point their
+            // references to each other at the names they were given.
+            std::map<std::string, std::string> renames;
+            for (const auto& [fileName, m] : modelsByFileName) {
+                renames[fileName] = m->GetName();
+            }
+            if (!xlights->AllModels.RemapImportedReferences(renames).empty()) {
+                xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
+            }
+        }
+
         // Process additional models from multi-select download
         if (!additionalModels.empty()) {
             // Space each model by the actual width of its left neighbour (in layout units)
@@ -6451,6 +6803,12 @@ void LayoutPanel::FinalizeModel()
             float currentX = firstModelPos.x + previousWidth + BATCH_PLACEMENT_PADDING;
 
             for (const auto& modelInfo : additionalModels) {
+                // Each file's models refer to each other only; whatever happens
+                // to this one, its names are applied and forgotten before the next.
+                struct RemapWhenDone {
+                    ModelManager& models;
+                    ~RemapWhenDone() { models.RemapImportedReferences(); }
+                } remapWhenDone{ xlights->AllModels };
                 std::string extraModelPath = modelInfo.modelFile;
                 if (extraModelPath.empty()) continue;
 
@@ -6462,6 +6820,7 @@ void LayoutPanel::FinalizeModel()
                 pugi::xml_document extraDoc;
                 extraDoc.load_file(extraModelPath.c_str());
                 if (!extraDoc.document_element()) continue;
+                XModelFiles::Unpack(extraDoc.document_element(), xlights->GetShowDirectory());
 
                 bool extraCancelled = false;
                 xlights->GetOutputModelManager()->DisableASAPWork(true);
@@ -6503,20 +6862,18 @@ void LayoutPanel::FinalizeModel()
             xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
         }
 
-        if (!additionalModelObjects.empty()) {
-            for (Model* extraModel : additionalModelObjects) {
-                if (extraModel == nullptr) continue;
-                std::string uniqueName = xlights->AllModels.GenerateModelName(extraModel->name);
-                extraModel->name = uniqueName;
-                glm::vec3 origPos = extraModel->GetBaseObjectScreenLocation().GetWorldPosition();
-                glm::vec3 newPos(firstModelPos.x + (origPos.x - multiModelAnchor.x),
-                                 firstModelPos.y + (origPos.y - multiModelAnchor.y),
-                                 firstModelPos.z + (origPos.z - multiModelAnchor.z));
-                extraModel->GetBaseObjectScreenLocation().SetWorldPosition(newPos);
-                extraModel->SetLayoutGroup(currentLayoutGroup == "All Models" ? "Default" : currentLayoutGroup);
-                xlights->AllModels.AddModel(extraModel);
+        if (importingFile) {
+            const std::string renamed = xlights->AllModels.ImportedNameChangesMessage();
+            xlights->AllModels.ClearImportRecord();
+            if (!renamed.empty()) {
+                // A message box runs a nested event loop; let the import finish
+                // first so the preview never repaints a half-added model.
+                CallAfter([this, renamed]() {
+                    if (auto* ui = xlights->GetUICallbacks()) {
+                        ui->ShowMessage(renamed, "Names Changed");
+                    }
+                });
             }
-            xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
         }
 
         modelPreview->SetCursor(wxCURSOR_DEFAULT);
@@ -6548,6 +6905,9 @@ void LayoutPanel::OnPreviewMouseLeave(wxMouseEvent& event)
 {
     m_dragging = false;
     m_wheel_down = false;
+    _navLeftDown = false;
+    _navRightPending = false;
+    EndNavigation();
 }
 
 void LayoutPanel::OnPreviewMouseWheelDown(wxMouseEvent& event)
@@ -6560,12 +6920,13 @@ void LayoutPanel::OnPreviewMouseWheelDown(wxMouseEvent& event)
 void LayoutPanel::OnPreviewMouseWheelUp(wxMouseEvent& event)
 {
     m_wheel_down = false;
+    EndNavigation();
 }
 void LayoutPanel::OnPreviewMotion3DButtonEvent(wxCommandEvent &event) {
     
     if (event.GetString() == "BUTTON_MENU") {
         wxMouseEvent evt;
-        OnPreviewRightDown(evt);
+        ShowPreviewContextMenu(evt);
     } else {
         modelPreview->OnMotion3DButtonEvent(event);
         /*
@@ -6911,38 +7272,17 @@ void LayoutPanel::OnPreviewMouseMove3D(wxMouseEvent& event)
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewMouseMove3D");
         return;
     }
+    else if (HandleNavigationMotion(event))
+    {
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewMouseMove3D");
+        return;
+    }
     else if (m_wheel_down)
     {
         xlights->AddTraceMessage("LayoutPanel::OnPreviewMouseMove3D Wheel down");
         float new_x = event.GetX() - m_previous_mouse_x;
         float new_y = event.GetY() - m_previous_mouse_y;
-        // account for grid rotation
-        float angleX = glm::radians(modelPreview->GetCameraRotationX());
-        float angleY = glm::radians(modelPreview->GetCameraRotationY());
-        float delta_x = 0.0f;
-        float delta_y = 0.0f;
-        float delta_z = 0.0f;
-        bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
-        bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
-        bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
-        if( top_view ) {
-            delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
-            delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
-        } else if( bottom_view ) {
-            delta_x = new_x * std::cos(angleY) + new_y * std::sin(angleY);
-            delta_z = -new_y * std::cos(angleY) + new_x * std::sin(angleY);
-        } else {
-            delta_x = new_x * std::cos(angleY);
-            delta_y = new_y;
-            delta_z = new_x * std::sin(angleY);
-            if( !upside_down_view ) {
-                delta_y *= -1.0f;
-            }
-        }
-        delta_x *= modelPreview->GetZoom() * 2.0f;
-        delta_y *= modelPreview->GetZoom() * 2.0f;
-        delta_z *= modelPreview->GetZoom() * 2.0f;
-        modelPreview->SetPan(delta_x, delta_y, delta_z);
+        PanCamera3DByMouseDelta(new_x, new_y);
         m_previous_mouse_x = event.GetX();
         m_previous_mouse_y = event.GetY();
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewMouseMove3D");
@@ -7106,7 +7446,7 @@ void LayoutPanel::OnPreviewMouseMove3D(wxMouseEvent& event)
                 return;
             }
         }
-        else {
+        else if (GetNavigationStyle() == CameraNavigation::Style::XLIGHTS) {
         xlights->AddTraceMessage("LayoutPanel::OnPreviewMouseMove3D Mouse down NOT moving handle");
             int delta_x = event.GetPosition().x - m_last_mouse_x;
             int delta_y = event.GetPosition().y - m_last_mouse_y;
@@ -7619,6 +7959,27 @@ bool LayoutPanel::IsAllSelectedModelsArePixelProtocol() const
     return true;
 }
 
+// Gates the generic "Edit Properties..." Bulk Edit menu entry: true when at
+// least 2 models are selected and every one shares the same DisplayAsType
+// (mixed-type selections have no common type-specific property set to edit).
+bool LayoutPanel::IsAllSelectedModelsSameDisplayType() const
+{
+    DisplayAsType type = DisplayAsType::Unknown;
+    int count = 0;
+    for (size_t i = 0; i < modelPreview->GetModels().size(); i++) {
+        Model* m = modelPreview->GetModels()[i];
+        if (m->Selected() || m->GroupSelected()) {
+            if (count == 0) {
+                type = m->GetDisplayAs();
+            } else if (m->GetDisplayAs() != type) {
+                return false;
+            }
+            count++;
+        }
+    }
+    return count >= 2;
+}
+
 void LayoutPanel::AddSingleModelOptionsToBaseMenu(wxMenu &menu) {
 
     if (selectedBaseObject == nullptr)
@@ -7756,6 +8117,9 @@ void LayoutPanel::AddBulkEditOptionsToMenu(wxMenu* mnuBulkEdit) {
         mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_TRANSPARENCY, "Transparency");
         mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_BLACKTRANSPARENCY, "Black Transparency");
         mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SHADOWMODELFOR, "Shadow Model For");
+        if (IsAllSelectedModelsSameDisplayType()) {
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_MODELPROPERTIES, "Edit Properties...");
+        }
 
         mnuBulkEdit->AppendSeparator();
         mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_ROTATEX, "Rotate X");
@@ -7821,6 +8185,138 @@ void LayoutPanel::AddResizeOptionsToMenu(wxMenu* mnuResize) {
 }
 
 void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
+{
+    if (!CameraNavigation::ContextMenuOnRightDown(GetNavigationStyle())) {
+        // the right button also drags in this style, so the menu waits for the release
+        modelPreview->SetFocus();
+        auto buttons = ModelPreview::ButtonsFromMouseEvent(event);
+        buttons.right = true;
+        _navTracker.RightDown(buttons, event.GetX(), event.GetY());
+        _navRightPending = true;
+        return;
+    }
+    ShowPreviewContextMenu(event);
+}
+
+void LayoutPanel::OnPreviewRightUp(wxMouseEvent& event)
+{
+    EndNavigation();
+    if (_navRightPending) {
+        _navRightPending = false;
+        if (_navTracker.RightUpIsClick(event.GetX(), event.GetY())) {
+            ShowPreviewContextMenu(event);
+        }
+    }
+}
+
+CameraNavigation::Style LayoutPanel::GetNavigationStyle() const
+{
+    if (!is_3d) {
+        return CameraNavigation::Style::XLIGHTS;
+    }
+    return CameraNavigation::StyleFromInt(xlights->Get3DNavigationStyle());
+}
+
+// True when this motion was a camera gesture of the chosen style, so hover/selection handling is skipped.
+bool LayoutPanel::HandleNavigationMotion(wxMouseEvent& event)
+{
+    auto style = GetNavigationStyle();
+    if (!CameraNavigation::UsesNavigationTracker(style)) {
+        return false;
+    }
+    if (m_mouse_down && m_moving_handle) {
+        return false;
+    }
+    auto step = _navTracker.Motion(style, ModelPreview::ButtonsFromMouseEvent(event), event.GetX(), event.GetY());
+    modelPreview->ApplyNavigationStep(step, [this](float x, float y) { PanCamera3DByMouseDelta(x, y); });
+    return step.action != CameraNavigation::Action::NONE;
+}
+
+void LayoutPanel::EndNavigation()
+{
+    modelPreview->EndNavigationAction(_navTracker.Stop());
+}
+
+void LayoutPanel::PanCamera3DByMouseDelta(float new_x, float new_y)
+{
+    // account for grid rotation
+    float angleX = glm::radians(modelPreview->GetCameraRotationX());
+    float angleY = glm::radians(modelPreview->GetCameraRotationY());
+    float delta_x = 0.0f;
+    float delta_y = 0.0f;
+    float delta_z = 0.0f;
+    bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
+    bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
+    bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
+    if( top_view ) {
+        delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
+        delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
+    } else if( bottom_view ) {
+        delta_x = new_x * std::cos(angleY) + new_y * std::sin(angleY);
+        delta_z = -new_y * std::cos(angleY) + new_x * std::sin(angleY);
+    } else {
+        delta_x = new_x * std::cos(angleY);
+        delta_y = new_y;
+        delta_z = new_x * std::sin(angleY);
+        if( !upside_down_view ) {
+            delta_y *= -1.0f;
+        }
+    }
+    delta_x *= modelPreview->GetZoom() * 2.0f;
+    delta_y *= modelPreview->GetZoom() * 2.0f;
+    delta_z *= modelPreview->GetZoom() * 2.0f;
+    modelPreview->SetPan(delta_x, delta_y, delta_z);
+}
+
+// Frames the selected models (or 3D objects); with nothing selected, everything in the current layout group.
+void LayoutPanel::ZoomToSelection()
+{
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
+    bool any = false;
+    auto add = [&](BaseObject* o) {
+        auto& loc = o->GetBaseObjectScreenLocation();
+        glm::vec3 a(loc.GetLeft(), loc.GetBottom(), loc.GetFront());
+        glm::vec3 b(loc.GetRight(), loc.GetTop(), loc.GetBack());
+        lo = glm::min(lo, glm::min(a, b));
+        hi = glm::max(hi, glm::max(a, b));
+        any = true;
+    };
+
+    if (editing_models) {
+        for (const auto& m : modelPreview->GetModels()) {
+            if (m->Selected() || m->GroupSelected()) {
+                add(m);
+            }
+        }
+    } else {
+        for (const auto& it : xlights->AllObjects) {
+            if (it.second->Selected() || it.second->GroupSelected()) {
+                add(it.second);
+            }
+        }
+    }
+
+    if (!any) {
+        for (const auto& m : modelPreview->GetModels()) {
+            add(m);
+        }
+        if (is_3d) {
+            for (const auto& it : xlights->AllObjects) {
+                add(it.second);
+            }
+        }
+    }
+
+    if (any) {
+        modelPreview->ZoomToBounds(lo, hi);
+    } else {
+        modelPreview->Reset();
+    }
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::ZoomToSelection");
+}
+
+void LayoutPanel::ShowPreviewContextMenu(wxMouseEvent& event)
 {
     modelPreview->SetFocus();
     wxMenu mnu;
@@ -7941,6 +8437,9 @@ void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
 
 void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
 {
+    if (!IsViewOnlyMenuId(event.GetId()) && xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     if (event.GetId() == ID_PREVIEW_RESET) {
         modelPreview->Reset();
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewModelPopup::ID_PREVIEW_RESET");
@@ -8036,6 +8535,8 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
         BulkEditBlackTranparency();
     } else if (event.GetId() == ID_PREVIEW_BULKEDIT_SHADOWMODELFOR) {
         BulkEditShadowModelFor();
+    } else if (event.GetId() == ID_PREVIEW_BULKEDIT_MODELPROPERTIES) {
+        BulkEditModelProperties();
     } else if (event.GetId() == ID_PREVIEW_BULKEDIT_PREVIEW) {
         BulkEditControllerPreview();
     } else if (event.GetId() == ID_PREVIEW_BULKEDIT_DIMMINGCURVES) {
@@ -8166,6 +8667,8 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
             if (!fn.IsEmpty()) {
                 ObtainAccessToURL(ToStdString(fn), true);
                 FileSerializingVisitor visitor(ToStdString(fn), true /*exporting*/);
+                XModelFiles::Packer packer(md->GetName());
+                visitor.SetFilePacker(&packer);
                 if (!visitor.IsOpen())
                     DisplayError("Unable to create file " + ToStdString(fn));
                 else
@@ -8183,6 +8686,8 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
             if (!fn.IsEmpty()) {
                 ObtainAccessToURL(ToStdString(fn), true);
                 FileSerializingVisitor visitor(ToStdString(fn), true /*exporting*/);
+                XModelFiles::Packer packer(md->GetName());
+                visitor.SetFilePacker(&packer);
                 if (!visitor.IsOpen())
                     DisplayError("Unable to create file " + ToStdString(fn));
                 else
@@ -8247,8 +8752,8 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
         if (!filename.IsEmpty()) {
             ObtainAccessToURL(filename, true);
             pugi::xml_document doc = selectedModels.size() == 1
-                ? serializer.SerializeModel(selectedModels[0], /*includeGroups*/ true, /*forExport*/ true)
-                : serializer.SerializeModels(selectedModels, /*includeGroups*/ true, /*forExport*/ true);
+                ? serializer.SerializeModel(selectedModels[0], /*includeGroups*/ true, /*forExport*/ true, /*embedFiles*/ true)
+                : serializer.SerializeModels(selectedModels, /*includeGroups*/ true, /*forExport*/ true, /*embedFiles*/ true);
             doc.save_file(ToStdString(filename).c_str());
         }
     } else if (event.GetId() == ID_PREVIEW_DELETE_ACTIVE) {
@@ -8432,6 +8937,10 @@ void LayoutPanel::EditSubmodels()
     if (md == nullptr || md->GetDisplayAs() == DisplayAsType::ModelGroup || md->GetDisplayAs() == DisplayAsType::SubModel)
         return;
 
+    CollabLayoutEditLock collabLock(md, "submodels", this);
+    if (!collabLock.Granted()) {
+        return;
+    }
     ModelDefinitionsDialog dlg(this, &xlights->_outputManager, md, TAB_SUBMODELS);
     if (dlg.ShowModal() == wxID_OK) {
         if (dlg.HasContentChanged()) {
@@ -8454,6 +8963,10 @@ void LayoutPanel::EditFaces()
     if (md == nullptr || md->GetDisplayAs() == DisplayAsType::ModelGroup || md->GetDisplayAs() == DisplayAsType::SubModel)
         return;
 
+    CollabLayoutEditLock collabLock(md, "faces", this);
+    if (!collabLock.Granted()) {
+        return;
+    }
     ModelDefinitionsDialog dlg(this, &xlights->_outputManager, md, TAB_FACES);
     if (dlg.ShowModal() == wxID_OK) {
         if (dlg.HasContentChanged()) {
@@ -8473,6 +8986,10 @@ void LayoutPanel::EditStates()
     if (md == nullptr || md->GetDisplayAs() == DisplayAsType::ModelGroup || md->GetDisplayAs() == DisplayAsType::SubModel)
         return;
 
+    CollabLayoutEditLock collabLock(md, "states", this);
+    if (!collabLock.Granted()) {
+        return;
+    }
     ModelDefinitionsDialog dlg(this, &xlights->_outputManager, md, TAB_STATES);
     if (dlg.ShowModal() == wxID_OK) {
         if (dlg.HasContentChanged()) {
@@ -8489,6 +9006,10 @@ void LayoutPanel::EditModelData()
     if (md == nullptr || md->GetDisplayAs() != DisplayAsType::Custom)
         return;
 
+    CollabLayoutEditLock collabLock(md, "custom model", this);
+    if (!collabLock.Granted()) {
+        return;
+    }
     md->SaveDisplayDimensions();
     auto oldAutoSave = xLightsApp::GetFrame()->_suspendAutoSave;
     xLightsApp::GetFrame()->_suspendAutoSave = true; // because we will tamper with model we need to suspend autosave
@@ -9733,6 +10254,9 @@ void LayoutPanel::OnSplitterWindowSashPosChanged(wxSplitterEvent& event)
 }
 
 void LayoutPanel::OnNewModelTypeButtonClicked(wxCommandEvent& event) {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     for (const auto& it : buttons) {
         if (event.GetId() == it->GetId()) {
             if (it->GetModelType() == "Add Object") {
@@ -9759,6 +10283,19 @@ void LayoutPanel::OnNewModelTypeButtonClicked(wxCommandEvent& event) {
             it->SetState(0);
         }
     }
+}
+
+void LayoutPanel::ExitModelDrawMode() {
+    for (const auto& it : buttons) {
+        if (it->GetState()) {
+            it->SetState(0);
+        }
+    }
+    selectedButton = nullptr;
+    selectedDmxModelType = "";
+    _lastXlightsModel = "";
+    modelPreview->SetCursor(wxCURSOR_DEFAULT);
+    modelPreview->Refresh();
 }
 
 void LayoutPanel::BeginImportModelFromFile(const std::string& xmodelPath) {
@@ -9816,6 +10353,9 @@ void LayoutPanel::DisplayAddObjectPopup() {
 
 void LayoutPanel::OnAddObjectPopup(wxCommandEvent& event)
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     
     int id = event.GetId();
     ViewObject* vobj = nullptr;
@@ -9882,6 +10422,17 @@ void LayoutPanel::DisplayAddDmxPopup() {
     AddObjectButton(mnuObjects, ID_ADD_DMX_GENERAL, "General", add_dmx_general_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODLIGHT, "Floodlight", add_dmx_floodlight_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODAREA, "Area Flood", add_dmx_floodlight_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_LIGHT_BAR, "LED Bar", add_dmx_light_bar_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_BLINDER, "Blinder", add_dmx_blinder_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_STROBE_BAR, "Strobe Bar", add_dmx_strobe_bar_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_BAR, "Moving Bar", add_dmx_moving_bar_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_FOUNTAIN, "Fountain", add_dmx_fountain_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_COLD_SPARK, "Cold Spark", add_dmx_cold_spark_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_FLAME, "Flame", add_dmx_flame_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_CO2, "CO2 Jet", add_dmx_co2_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_SMOKE, "Smoke Machine", add_dmx_smoke_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_SNOW, "Snow Machine", add_dmx_snow_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_BUBBLE, "Bubble Machine", add_dmx_bubble_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD_ADV, "Moving Head Adv", dmx_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD, "Moving Head", add_dmx_moving_head_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_SERVO, "Servo", add_dmx_servo_xpm);
@@ -9896,6 +10447,9 @@ void LayoutPanel::DisplayAddDmxPopup() {
 
 void LayoutPanel::OnAddDmxPopup(wxCommandEvent& event)
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     
     int id = event.GetId();
     bool object_created = false;
@@ -9907,6 +10461,61 @@ void LayoutPanel::OnAddDmxPopup(wxCommandEvent& event)
     else if (id == ID_ADD_DMX_GENERAL) {
         spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_GENERAL");
         selectedDmxModelType = "DmxGeneral";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_FOUNTAIN) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_FOUNTAIN");
+        selectedDmxModelType = "DmxFountain";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_COLD_SPARK) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_COLD_SPARK");
+        selectedDmxModelType = "DmxColdSpark";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_FLAME) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_FLAME");
+        selectedDmxModelType = "DmxFlame";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_CO2) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_CO2");
+        selectedDmxModelType = "DmxCO2";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_SMOKE) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_SMOKE");
+        selectedDmxModelType = "DmxSmoke";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_SNOW) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_SNOW");
+        selectedDmxModelType = "DmxSnow";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_BUBBLE) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_BUBBLE");
+        selectedDmxModelType = "DmxBubble";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_LIGHT_BAR) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_LIGHT_BAR");
+        selectedDmxModelType = "DmxLightBar";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_BLINDER) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_BLINDER");
+        selectedDmxModelType = "DmxBlinder";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_STROBE_BAR) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_STROBE_BAR");
+        selectedDmxModelType = "DmxStrobeBar";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_MOVING_BAR) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_MOVING_BAR");
+        selectedDmxModelType = "DmxMovingBar";
         object_created = true;
     }
     else if (id == ID_ADD_DMX_FLOODAREA) {
@@ -9989,6 +10598,9 @@ std::list<BaseObject*> LayoutPanel::GetSelectedBaseObjects() const
 
 void LayoutPanel::Nudge(int key)
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     std::list<BaseObject*> selectedBaseObjects = GetSelectedBaseObjects();
     if (selectedBaseObjects.size() > 0)
     {
@@ -10275,6 +10887,8 @@ void LayoutPanel::OnCharHook(wxKeyEvent& event) {
         case WXK_ESCAPE:
             if (m_polyline_active) {
                 FinalizeModel();
+            } else if (_newModel == nullptr && (selectedButton != nullptr || selectedDmxModelType != "")) {
+                ExitModelDrawMode();
             } else if (is_3d) {
                 if (editing_models) {
                     UnSelectAllModelsInTree();
@@ -10384,6 +10998,9 @@ void LayoutPanel::RemoveSelectedModelsFromGroup() {
 }
 void LayoutPanel::DeleteSelectedModels()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     // I deliberately allow objects that come from base to be deleted.
     if (selectedBaseObject != nullptr) {
         xlights->AddTraceMessage("LayoutPanel::Delete Selected Model");
@@ -10454,11 +11071,17 @@ void LayoutPanel::DeleteSelectedModels()
 
 void LayoutPanel::DeleteSelectedObject()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     objects_panel->DeleteSelectedObject();
 }
 
 void LayoutPanel::DeleteSelectedGroups()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
 	wxArrayString groupsToDelete;
 	wxString groupsToConfirm = "";
 	for (const auto& item : selectedTreeGroups) {
@@ -10830,6 +11453,9 @@ void LayoutPanel::PromoteSelectedModelsToBase()
 
 void LayoutPanel::LockSelectedModels(bool lock)
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     std::vector<Model*> modelsToLock = GetSelectedModelsForEdit();
 
     for (const auto& model : modelsToLock) {
@@ -10859,6 +11485,8 @@ void LayoutPanel::DoCopy(wxCommandEvent& event) {
 void LayoutPanel::DoCut(wxCommandEvent& event) {
     if (!modelPreview->HasFocus() && !ActiveModelTree()->HasFocus() && !ActiveModelTree()->GetView()->HasFocus() && !objects_panel->ObjectListHasFocus()) {
         event.Skip();
+    } else if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
     } else if (selectedBaseObject != nullptr) {
         DoCopy(event);
 		if (editing_models)
@@ -10871,6 +11499,8 @@ void LayoutPanel::DoCut(wxCommandEvent& event) {
 void LayoutPanel::DoPaste(wxCommandEvent& event) {
     if (!modelPreview->HasFocus() && !ActiveModelTree()->HasFocus() && !ActiveModelTree()->GetView()->HasFocus() && !objects_panel->ObjectListHasFocus()) {
         event.Skip();
+    } else if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
     } else {
         if (wxTheClipboard->Open()) {
             if (!xlights->AbortRender()) {
@@ -11026,6 +11656,9 @@ void LayoutPanel::DoPaste(wxCommandEvent& event) {
 }
 
 void LayoutPanel::DoUndo(wxCommandEvent& event) {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     
     spdlog::debug("LayoutPanel::DoUndo");
     int sz = undoBuffer.size() - 1;
@@ -11197,6 +11830,33 @@ void LayoutPanel::DoUndo(wxCommandEvent& event) {
                                                           OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
                                                           OutputModelManager::WORK_RELOAD_ALLMODELS, "LayoutPanel::DoUndo", nullptr, nullptr, origName);
         }
+        else if (undoBuffer[sz].type == "LayoutFiles") {
+            spdlog::debug("LayoutPanel::DoUndo LayoutFiles '{}'", undoBuffer[sz].model);
+            Collab::LayoutFiles now;
+            xlights->SerializeLayoutFiles(&now.rgbEffects, &now.networks);
+            // data/key hold the layout before the step, models/objects after it.
+            Collab::LayoutFiles before{ undoBuffer[sz].data, undoBuffer[sz].key };
+            Collab::LayoutFiles after{ undoBuffer[sz].models, undoBuffer[sz].sharedNetworks ? undoBuffer[sz].key : undoBuffer[sz].objects };
+            Collab::LayoutFiles target;
+            std::string why;
+            if (!LayoutUndoTarget(before, after, now, target, why)) {
+                wxMessageBox(wxString::FromUTF8("This step can't be undone: " + why), "Undo", wxOK | wxICON_INFORMATION, this);
+                undoBuffer.resize(sz);
+                return;
+            }
+            if (const auto lost = LayoutUndoModelsWithEffects(now, target, xlights->GetSequenceElements()); !lost.empty()) {
+                std::string names;
+                for (const auto& n : lost) names += (names.empty() ? "" : ", ") + n;
+                // Kept on the stack: the user can delete the rows first, or leave the model.
+                wxMessageBox(wxString::FromUTF8("This step can't be undone: it would remove models that have effects in the open sequence (" + names + "). Delete those rows' effects first, or keep the models."), "Undo", wxOK | wxICON_INFORMATION, this);
+                return;
+            }
+            if (!xlights->ApplyAutomationLayout(now, target, why)) {
+                // Kept on the stack: the user can try again.
+                wxMessageBox(wxString::FromUTF8("The layout can't be undone right now: " + why), "Undo", wxOK | wxICON_INFORMATION, this);
+                return;
+            }
+        }
         else
         {
             wxASSERT(false);
@@ -11235,6 +11895,39 @@ bool LayoutPanel::IsSelectedBaseObjectValid() const {
         }
     }
     return false;
+}
+
+void LayoutPanel::PushLayoutFilesUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) {
+    if (undoBuffer.size() >= 100) {
+        undoBuffer.erase(undoBuffer.begin());
+    }
+    UndoStep step;
+    step.type = "LayoutFiles";
+    step.model = label;
+    step.data = before.rgbEffects;
+    step.key = before.networks;
+    step.models = after.rgbEffects;
+    step.sharedNetworks = before.networks == after.networks;
+    if (!step.sharedNetworks) step.objects = after.networks;
+    undoBuffer.push_back(std::move(step));
+
+    // A LayoutFiles step holds up to three copies of the layout; keep the
+    // newest regardless, and drop the oldest of them past the byte cap.
+    constexpr size_t kLayoutUndoMaxFileBytes = 64u * 1024u * 1024u;
+    auto fileBytes = [](const UndoStep& st) {
+        return st.type == "LayoutFiles" ? st.data.size() + st.key.size() + st.models.size() + st.objects.size() : (size_t)0;
+    };
+    size_t total = 0;
+    for (const auto& st : undoBuffer) total += fileBytes(st);
+    for (auto it = undoBuffer.begin(); total > kLayoutUndoMaxFileBytes && it + 1 != undoBuffer.end();) {
+        const size_t b = fileBytes(*it);
+        if (b == 0) {
+            ++it;
+            continue;
+        }
+        total -= b;
+        it = undoBuffer.erase(it);
+    }
 }
 
 void LayoutPanel::CreateUndoPoint(const std::string &tp, const std::string &model, const std::string &key, const std::string &data) {
@@ -11358,6 +12051,9 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
     
 
     int id = event.GetId();
+    if (!IsViewOnlyMenuId(id) && xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     if (id == ID_MNU_DELETE_MODEL) {
         spdlog::debug("LayoutPanel::OnModelsPopup DELETE_MODEL");
         DeleteSelectedModels();
@@ -11398,6 +12094,8 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
             if (!fn.IsEmpty()) {
                 ObtainAccessToURL(ToStdString(fn), true);
                 FileSerializingVisitor visitor(ToStdString(fn), true /*exporting*/);
+                XModelFiles::Packer packer(md->GetName());
+                visitor.SetFilePacker(&packer);
                 if (!visitor.IsOpen())
                     DisplayError("Unable to create file " + ToStdString(fn));
                 else
@@ -11415,6 +12113,8 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
             if (!fn.IsEmpty()) {
                 ObtainAccessToURL(ToStdString(fn), true);
                 FileSerializingVisitor visitor(ToStdString(fn), true /*exporting*/);
+                XModelFiles::Packer packer(md->GetName());
+                visitor.SetFilePacker(&packer);
                 if (!visitor.IsOpen())
                     DisplayError("Unable to create file " + ToStdString(fn));
                 else
@@ -11477,8 +12177,8 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
         if (!filename.IsEmpty()) {
             ObtainAccessToURL(filename, true);
             pugi::xml_document doc = selectedModels.size() == 1
-                ? serializer.SerializeModel(selectedModels[0], /*includeGroups*/ true, /*forExport*/ true)
-                : serializer.SerializeModels(selectedModels, /*includeGroups*/ true, /*forExport*/ true);
+                ? serializer.SerializeModel(selectedModels[0], /*includeGroups*/ true, /*forExport*/ true, /*embedFiles*/ true)
+                : serializer.SerializeModels(selectedModels, /*includeGroups*/ true, /*forExport*/ true, /*embedFiles*/ true);
             doc.save_file(ToStdString(filename).c_str());
         }
     } else if (event.GetId() == ID_PREVIEW_DELETE_ACTIVE) {
@@ -11586,6 +12286,8 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
         BulkEditBlackTranparency();
     } else if (event.GetId() == ID_PREVIEW_BULKEDIT_SHADOWMODELFOR) {
         BulkEditShadowModelFor();
+    } else if (event.GetId() == ID_PREVIEW_BULKEDIT_MODELPROPERTIES) {
+        BulkEditModelProperties();
     } else if (event.GetId() == ID_PREVIEW_BULKEDIT_PREVIEW) {
         BulkEditControllerPreview();
     } else if (event.GetId() == ID_PREVIEW_BULKEDIT_DIMMINGCURVES) {
@@ -11853,6 +12555,7 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
         if (node) {
             node.remove_attribute("name");
             node.append_attribute("name") = name;
+            LayoutObjectId::StripFromXml(node);
         }
 
         if (node) {
@@ -11915,6 +12618,10 @@ void LayoutPanel::OnChoiceLayoutGroupsSelect(wxCommandEvent& event)
     //}
 
     std::string choice_layout = std::string(ChoiceLayoutGroups->GetStringSelection().c_str());
+    if (choice_layout == "<Create New Preview>" && xlights->RefuseIfLayoutLocked(this)) {
+        SwitchChoiceToCurrentLayoutGroup();
+        return;
+    }
     if( choice_layout == "<Create New Preview>" ) {
         wxTextEntryDialog dlg(this, "Enter name for new preview", "Create New Preview");
         OptimiseDialogPosition(&dlg);
@@ -12035,6 +12742,7 @@ std::string LayoutPanel::ImportModelsFromPreview(std::list<impTreeItemData*> mod
     };
 
     //add models first
+    std::map<std::string, std::string> renamedModels;
     for (auto const& it2 : models)
     {
         if (it2->GetKind() == ImpItemKind::Model)
@@ -12047,17 +12755,20 @@ std::string LayoutPanel::ImportModelsFromPreview(std::list<impTreeItemData*> mod
             it2->GetModelNode().remove_attribute("LayoutGroup");
             it2->GetModelNode().append_attribute("name") = newName;
             it2->GetModelNode().append_attribute("LayoutGroup") = layoutGroup.ToStdString();
+            LayoutObjectId::StripFromXml(it2->GetModelNode());
             scaleModelNode(it2->GetModelNode());
             try {
-                xlights->AllModels.createAndAddModel(it2->GetModelNode(), modelPreview->getWidth(), modelPreview->getHeight());
+                xlights->AllModels.createAndAddModelFromFile(it2->GetModelNode(), modelPreview->getWidth(), modelPreview->getHeight());
             } catch (const std::exception& e) {
                 spdlog::error("Model '{}' could not be imported: {}", (const char*)it2->GetName().c_str(), e.what());
                 continue;
             }
             if (firstImported.empty()) firstImported = newName;
+            renamedModels[it2->GetName().ToStdString()] = newName;
             spdlog::debug("Imported model '{}' as '{}'.", (const char*)it2->GetName().c_str(), (const char*)newName.c_str());
         }
     }
+    xlights->AllModels.RemapMotionParents(renamedModels);
 
     //add model groups second, skip adding duplicates, just add models to existing group
     for (auto const& it2 : models)
@@ -12092,6 +12803,7 @@ std::string LayoutPanel::ImportModelsFromPreview(std::list<impTreeItemData*> mod
                 it2->GetModelNode().append_attribute("LayoutGroup") = layoutGroup.ToStdString();
                 it2->GetModelNode().remove_attribute("models");
                 it2->GetModelNode().append_attribute("models") = memberList;
+                LayoutObjectId::StripFromXml(it2->GetModelNode());
                 model = xlights->AllModels.createAndAddModel(it2->GetModelNode(), modelPreview->getWidth(), modelPreview->getHeight());
                 spdlog::debug("Imported model group '{}'.", (const char*)name.c_str());
             }
@@ -12113,6 +12825,9 @@ std::string LayoutPanel::ImportModelsFromPreview(std::list<impTreeItemData*> mod
 
 void LayoutPanel::ImportModelsFromRGBEffects()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     // ImportModelsFromPreview below reaches ModelManager::createAndAddModel,
     // which silently replaces - and frees - a model of the same name.
     if (!xlights->AbortRender()) return;
@@ -12179,6 +12894,10 @@ void LayoutPanel::ImportModelsFromRGBEffects()
             xlights->viewpoint_mgr.ImportCameraFromNode(vp->GetModelNode());
         }
 
+        // Places the imported models, and rewrites the string start channels of any saved before 2026.23.2
+        // (see ModelManager::createAndAddModelFromFile) before anything can save them
+        xlights->AllModels.RecalcStartChannels();
+
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                                                       OutputModelManager::WORK_RELOAD_ALLMODELS |
                                                       OutputModelManager::WORK_RELOAD_MODELLIST |
@@ -12189,6 +12908,9 @@ void LayoutPanel::ImportModelsFromRGBEffects()
 
 void LayoutPanel::ImportModelsFromLORS5()
 {
+    if (xlights->RefuseIfLayoutLocked(this)) {
+        return;
+    }
     wxString lg = ChoiceLayoutGroups->GetStringSelection();
     if (lg == "All Models") lg = "Default";
     LORPreview lorPreview(xlights, lg);
@@ -12204,6 +12926,23 @@ void LayoutPanel::PreviewPrintImage()
 {
     LayoutPrintPreviewDialog dlg(this, xlights, modelPreview, currentLayoutGroup, modelPreview->getWidth(), modelPreview->getHeight());
     dlg.ShowModal();
+}
+
+void LayoutPanel::RemovePreviewChoice(const std::string& name)
+{
+    for (size_t i = 0; i < ChoiceLayoutGroups->GetCount(); ++i) {
+        if (ChoiceLayoutGroups->GetString(i) == name) {
+            ChoiceLayoutGroups->Delete(i);
+            break;
+        }
+    }
+    model_grp_panel->RemovePreviewChoice(name);
+    if (currentLayoutGroup == name) {
+        SetCurrentLayoutGroup("Default");
+        ChoiceLayoutGroups->SetSelection(0);
+        xlights->SetStoredLayoutGroup(currentLayoutGroup);
+        UpdateModelList(true);
+    }
 }
 
 void LayoutPanel::AddPreviewChoice(const std::string& name)
@@ -12263,6 +13002,14 @@ int LayoutPanel::GetBackgroundAlphaForSelectedPreview()
         previewBackgroundAlpha = pGrp->GetBackgroundAlpha();
     }
     return previewBackgroundAlpha;
+}
+
+void LayoutPanel::ReloadPreviewBackground() {
+    modelPreview->SetbackgroundImage(GetBackgroundImageForSelectedPreview());
+    modelPreview->SetScaleBackgroundImage(GetBackgroundScaledForSelectedPreview());
+    modelPreview->SetBackgroundBrightness(GetBackgroundBrightnessForSelectedPreview(), GetBackgroundAlphaForSelectedPreview());
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW | OutputModelManager::WORK_RELOAD_PROPERTYGRID,
+                                                  "LayoutPanel::ReloadPreviewBackground");
 }
 
 void LayoutPanel::SwitchChoiceToCurrentLayoutGroup() {
@@ -12480,7 +13227,7 @@ void LayoutPanel::ResetToDefaults() {
         .Top().Layer(0).Row(0)
         .BestSize(-1, halfHeight)
         .FloatingSize(600, 1000)
-        .MinSize(300, kPaneMinHeight));
+        .MinSize(300, kListPaneMinHeight));
 
     layout_mgr->AddPane(SettingsPaneContainer, wxAuiPaneInfo()
         .Name("ModelSettings")
@@ -12585,7 +13332,7 @@ void LayoutPanel::RestoreFloatingPanes() {
 void LayoutPanel::ReapplyPaneAttributes() {
     wxAuiPaneInfo& modelListPane = layout_mgr->GetPane("ModelList");
     if (modelListPane.IsOk()) {
-        modelListPane.MinSize(300, kPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
+        modelListPane.MinSize(300, kListPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
             .Floatable(true).CloseButton(false).TopDockable(true).BottomDockable(true).LeftDockable(false).RightDockable(false);
     }
     wxAuiPaneInfo& modelSettingsPane = layout_mgr->GetPane("ModelSettings");
@@ -12793,7 +13540,27 @@ void LayoutPanel::ShowPropGrid(bool show) {
     if (CurrentObjectsPage() == ObjectsPage::Controllers) {
         return;
     }
+
+    // HandleSelectionChanged calls this on every reselect, including
+    // re-selecting a group right after editing it (see
+    // LayoutPanel::ModelGroupUpdated), even though the right pane is
+    // already showing. The sizer Hide()/Show() + Layout() below causes a
+    // brief visible flash as it reflows, so skip it entirely when the
+    // requested state already matches what's on screen.
     wxAuiPaneInfo& ms = layout_mgr->GetPane("ModelSettings");
+    if (SettingsPaneContainer != nullptr) {
+        // propertyEditor is shared with showBackgroundProperties() (captioned
+        // "Background Properties"), so visibility alone can't tell "already
+        // showing model properties" apart from "already showing background
+        // properties" - compare the caption too, or a reselect right after
+        // deselecting leaves the pane captioned for the background.
+        bool alreadyInState = show
+            ? (propertyEditor->IsShown() && !ModelGroupWindow->IsShown() && !controllerProps->IsShown() && ms.caption == "Model Properties")
+            : (ModelGroupWindow->IsShown() && !propertyEditor->IsShown() && !controllerProps->IsShown());
+        if (alreadyInState) {
+            return;
+        }
+    }
     if (show) {
         if (SettingsPaneContainer != nullptr) {
             wxSizer* s = SettingsPaneContainer->GetSizer();
@@ -12815,7 +13582,7 @@ void LayoutPanel::ShowPropGrid(bool show) {
             SettingsPaneContainer->Layout();
         }
         if (ms.IsOk()) {
-            ms.Caption("Group Settings").Show();
+            ms.Caption("Model Group Properties").Show();
         }
         mPropGridActive = false;
     }
@@ -13224,8 +13991,8 @@ void LayoutPanel::HandleSelectionChanged() {
         std::string tooltip = "";
 
         if (totalSelections > 1) {
-            showBackgroundProperties();
             tooltip = wxString::Format("Selected Items:\n -Groups: %d\n -Models: %d\n -SubModels: %d\n\nTotal Nodes: %d", gSize, mSize, smSize, calculateNodeCountOfSelected());
+            showBackgroundProperties();
         } else if (gSize == 1) {
             Model* model = GetModelFromTreeItem(selectedTreeGroups[0]);
             if (model != nullptr && model->IsFromBase()) {
@@ -13328,8 +14095,26 @@ void LayoutPanel::ModelGroupUpdated(ModelGroup *grp) {
                                                   OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                                                   OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "LayoutPanel::ModelGroupUpdated", nullptr, nullptr, grp->GetName());
 
-    std::vector<Model *> models;
-    UpdateModelList(true, models);
+    // RefreshGroupTreeNode only touches grp's own children, so (unlike the
+    // UpdateModelList(true, ...) fallback) it never deselects the tree -
+    // github issue #7049's full-rebuild hazard (a stale selection surviving
+    // onto the wrong row) doesn't apply when nothing but this one node's
+    // children were torn down and rebuilt.
+    if (!RefreshGroupTreeNode(grp)) {
+        std::vector<Model *> models;
+        UpdateModelList(true, models);
+    }
+
+    // Reselecting the group re-enters HandleSelectionChanged ->
+    // ModelGroupPanel::UpdatePanel(), which is what makes OnButtonUpClick/
+    // Down/AddToModelGroup/RemoveFromModelGroup's
+    // _lastFirstSelectedModel(InGroup)Index actually get used to restore the
+    // moved/added/removed model's own selection. Needed whether or not the
+    // tree was fully rebuilt above (UpdateModelList(true,...) explicitly
+    // deselects both trees, so the full-rebuild path needs it to restore the
+    // group's own selection too; RefreshGroupTreeNode doesn't touch selection,
+    // but the ModelGroupPanel reselect is still required either way).
+    SelectModelInTree(grp);
 }
 
 CopyPasteBaseObject::CopyPasteBaseObject() {
@@ -13502,6 +14287,11 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
     auto binding = xlights->GetMainSequencer()->keyBindings.Find(event, KBSCOPE::Layout);
     if (binding != nullptr) {
         std::string type = binding->GetType();
+        const bool viewOnly = type == "WIRING_VIEW" || type == "EXPORT_MODEL_CAD" || type == "EXPORT_LAYOUT_DXF" ||
+                              type == "NODE_LAYOUT" || type == "SELECT_ALL_MODELS" || type == "ZOOM_TO_SELECTION";
+        if (!viewOnly && xlights->RefuseIfLayoutLocked(this)) {
+            return true;
+        }
         if (type == "LOCK_MODEL") {
             LockSelectedModels(true);
             xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW |
@@ -13553,6 +14343,8 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
             PreviewModelHDistribute();
         } else if (type == "SELECT_ALL_MODELS") {
             SelectAllModels();
+        } else if (type == "ZOOM_TO_SELECTION") {
+            ZoomToSelection();
         } else if (type == "MODEL_DISTRIBUTE_VERT") {
             PreviewModelVDistribute();
         } else if (type == "MODEL_FLIP_VERT") {
@@ -13761,3 +14553,177 @@ bool LayoutPanel::GroupMatchesFilter(Model* model) const {
     return MatchesFilter(model, _groupFilterString, _groupFilterQuery);
 }
 
+
+bool LayoutPanel::IsLayoutEditInProgress() const
+{
+    return m_dragging || m_moving_handle || m_creating_bound_rect || m_polyline_active || _newModel != nullptr || m_dragSession != nullptr ||
+           IsFinalizingModel();
+}
+
+std::vector<BaseObject*> LayoutPanel::GetSelectedLayoutObjects() const
+{
+    std::vector<BaseObject*> out;
+    for (const auto& it : xlights->AllModels) {
+        Model* m = it.second;
+        if (m == nullptr) {
+            continue;
+        }
+        if (m->Selected() || m->GroupSelected()) {
+            out.push_back(m);
+        }
+        for (auto* sm : m->GetSubModels()) {
+            if (sm->Selected() || sm->GroupSelected()) {
+                out.push_back(sm);
+            }
+        }
+    }
+    for (const auto& it : xlights->AllObjects) {
+        if (it.second != nullptr && it.second->Selected()) {
+            out.push_back(it.second);
+        }
+    }
+    return out;
+}
+
+std::string LayoutPanel::CollabReadOnlyReason(const BaseObject* obj) const
+{
+    const CollabLayoutOverlay* overlay = CollabLayoutOverlay::Current();
+    if (overlay == nullptr || obj == nullptr || overlay->locks.empty()) {
+        return {};
+    }
+    const CollabLayoutOverlay::Lock* lock = overlay->LockOf(obj);
+    if (lock == nullptr) {
+        // A submodel, face or state is edited with its model.
+        if (auto* sm = dynamic_cast<const SubModel*>(obj)) {
+            lock = overlay->LockOf(sm->GetParent());
+        }
+    }
+    return lock != nullptr ? lock->text : std::string();
+}
+
+void LayoutPanel::UpdateCollabBadges(wxTreeListCtrl* tree)
+{
+    // _collabBadged: the items that showed a lock before this call.
+    const CollabLayoutOverlay* overlay = CollabLayoutOverlay::Current();
+    const bool anyLocks = overlay != nullptr && !overlay->locks.empty();
+    if (tree == nullptr || _collabLockIcon < 0) {
+        return;
+    }
+    if (!anyLocks && _collabBadged.empty()) {
+        tree->UnsetToolTip();
+        return;
+    }
+    wxString tip;
+    for (wxTreeListItem item = tree->GetFirstItem(); item.IsOk(); item = tree->GetNextItem(item)) {
+        auto* data = dynamic_cast<ModelTreeData*>(tree->GetItemData(item));
+        if (data == nullptr || data->IsSubModel() || !xlights->AllModels.IsModelValid(data->HeldModel())) {
+            continue;
+        }
+        Model* model = data->HeldModel();
+        const CollabLayoutOverlay::Lock* lock = anyLocks ? overlay->LockOf(model) : nullptr;
+        if (lock != nullptr) {
+            tree->SetItemImage(item, _collabLockIcon, _collabLockIcon);
+            if (tip.Find(wxString::FromUTF8(lock->text)) == wxNOT_FOUND) {
+                tip += (tip.empty() ? "" : "\n") + wxString::FromUTF8(lock->text);
+            }
+        } else if (_collabBadged.count(CollabLayoutOverlay::KeyOf(model)) > 0) {
+            const std::string type = DisplayAsTypeToString(model->GetDisplayAs());
+            tree->SetItemImage(item, LayoutUtils::GetModelTreeIcon(type, LayoutUtils::GroupMode::Closed),
+                               LayoutUtils::GetModelTreeIcon(type, LayoutUtils::GroupMode::Opened));
+        }
+    }
+    if (tip.empty()) {
+        tree->UnsetToolTip();
+    } else {
+        tree->SetToolTip(tip);
+    }
+}
+
+void LayoutPanel::RefreshCollabBadges()
+{
+    UpdateCollabBadges(TreeListViewModels);
+    UpdateCollabBadges(TreeListViewGroups);
+    _collabBadged.clear();
+    if (const CollabLayoutOverlay* overlay = CollabLayoutOverlay::Current()) {
+        for (const auto& [key, lock] : overlay->locks) {
+            _collabBadged.insert(key);
+        }
+    }
+}
+
+void LayoutPanel::UpdateCollabPresence()
+{
+    RefreshCollabBadges();
+    // The property grid follows the selected object's lock.
+    BaseObject* sel = IsSelectedBaseObjectValid() ? selectedBaseObject : nullptr;
+    const std::string why = CollabReadOnlyReason(sel);
+    if (why != _collabReadOnlyShown && !xlights->IsLayoutLocked()) {
+        _collabReadOnlyShown = why;
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RELOAD_PROPERTYGRID, "LayoutPanel::UpdateCollabPresence");
+    }
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::UpdateCollabPresence");
+}
+
+std::optional<std::string> LayoutPanel::ReleaseSelectionFor(const std::function<bool(const std::string&)>& touched)
+{
+    auto hit = [&](const BaseObject* o) {
+        if (o == nullptr) {
+            return false;
+        }
+        if (touched(CollabLayoutOverlay::KeyOf(o)) || touched(o->GetName())) {
+            return true;
+        }
+        if (auto* sm = dynamic_cast<const SubModel*>(o)) {
+            return touched(CollabLayoutOverlay::KeyOf(sm->GetParent())) || touched(sm->GetParent()->GetName());
+        }
+        return false;
+    };
+    BaseObject* primary = IsSelectedBaseObjectValid() ? selectedBaseObject : nullptr;
+    bool affected = (selectedBaseObject != nullptr && primary == nullptr) || hit(primary);
+    if (!affected && highlightedBaseObject != nullptr) {
+        // The hovered object is only compared by address: it may already be stale.
+        for (const auto& it : xlights->AllModels) {
+            if (it.second == highlightedBaseObject) {
+                affected = hit(it.second);
+            }
+        }
+        for (const auto& it : xlights->AllObjects) {
+            if (it.second == highlightedBaseObject) {
+                affected = hit(it.second);
+            }
+        }
+    }
+    if (!affected) {
+        for (BaseObject* o : GetSelectedLayoutObjects()) {
+            if (hit(o)) {
+                affected = true;
+                break;
+            }
+        }
+    }
+    if (!affected) {
+        return std::nullopt;
+    }
+    std::string key = primary != nullptr ? CollabLayoutOverlay::KeyOf(primary) : std::string();
+    UnSelectAllModels();
+    return key;
+}
+
+void LayoutPanel::ReselectLayoutObject(const std::string& key)
+{
+    if (key.empty()) {
+        return;
+    }
+    for (const auto& it : xlights->AllModels) {
+        if (it.second != nullptr && CollabLayoutOverlay::KeyOf(it.second) == key) {
+            SelectBaseObject(it.second, true);
+            return;
+        }
+    }
+    for (const auto& it : xlights->AllObjects) {
+        if (it.second != nullptr && CollabLayoutOverlay::KeyOf(it.second) == key) {
+            SelectBaseObject(it.second, true);
+            return;
+        }
+    }
+}

@@ -3,6 +3,7 @@
 // matrices, slew limiting, shutter/dimmer/colour applied to the beam, and the
 // red "invalid" cross drawn when a channel is out of range.
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <string>
@@ -17,6 +18,7 @@
 #include <pugixml.hpp>
 
 #include "models/DMX/DmxBeamAbility.h"
+#include "models/DMX/DmxBeamRenderer.h"
 #include "models/DMX/DmxGeneral.h"
 #include "models/DMX/DmxModel.h"
 #include "models/DMX/DmxMovingHead.h"
@@ -28,6 +30,8 @@
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
+#include "render/LayoutRaster.h"
+#include "render/SequenceData.h"
 
 #include "support/TempDir.h"
 #include "test_dmx2_support.h"
@@ -36,6 +40,9 @@ using Catch::Approx;
 using namespace dmx2;
 
 namespace {
+
+// a sharp 3D beam is one triangle per cone segment
+constexpr size_t kConeVerts = DmxBeamRenderer::CONE_SEGMENTS * 3;
 
 
 // The direction of a moving head's 2D beam: the beam fan is the first three
@@ -73,13 +80,13 @@ namespace {
 // Reaches the protected channel readers through a derived-class member pointer.
 struct ChannelAccess : DmxModel {
     static int Coarse8(DmxModel* m, int ch) {
-        return (m->*static_cast<int (DmxModel::*)(int, bool)>(&ChannelAccess::GetChannelValue))(ch, false);
+        return (m->*static_cast<int (DmxModel::*)(int, bool) const>(&ChannelAccess::GetChannelValue))(ch, false);
     }
     static int Coarse16(DmxModel* m, int ch) {
-        return (m->*static_cast<int (DmxModel::*)(int, bool)>(&ChannelAccess::GetChannelValue))(ch, true);
+        return (m->*static_cast<int (DmxModel::*)(int, bool) const>(&ChannelAccess::GetChannelValue))(ch, true);
     }
     static int CoarseFine(DmxModel* m, int coarse, int fine) {
-        return (m->*static_cast<int (DmxModel::*)(int, int)>(&ChannelAccess::GetChannelValue))(coarse, fine);
+        return (m->*static_cast<int (DmxModel::*)(int, int) const>(&ChannelAccess::GetChannelValue))(coarse, fine);
     }
 };
 } // namespace
@@ -219,6 +226,47 @@ TEST_CASE("Moving head pan is slew limited between frames", "[dmx2]") {
     SetPan16(mh, 16384);
     DrawEffect(mh, p5);
     CHECK(BeamDirection(p5.TransAcc()) == Approx(90.0f).margin(0.5));
+}
+
+TEST_CASE("Moving head pictures far apart show the pan where playing would", "[dmx2]") {
+    Show s;
+    auto* mh = AddHead(s, "", "<PanMotor ChannelCoarse=\"1\" ChannelFine=\"2\" RangeOfMotion=\"360\" MinLimit=\"-360\" MaxLimit=\"360\" SlewLimit=\"100\"/><TiltMotor ChannelCoarse=\"3\"/>");
+    // Long enough to swing across its whole range at 100 degrees a second.
+    CHECK(mh->GetPreviewMemoryMs() == 3600);
+    SequenceData data;
+    data.init(16, 80, 25); // 2 s
+    for (unsigned int f = 0; f < 80; ++f) {
+        data[f][3] = 255; // red, so the beam shows
+        if (f >= 40) data[f][0] = 64; // pan to 90 degrees from 1 s
+    }
+    auto picture = [&](const std::string& name, int frame, int lastFrame, bool step) {
+        if (step) {
+            StepPreviewFrames(*mh, data, frame, lastFrame, [&](uint32_t ms) {
+                FakePreview q;
+                q.name = name;
+                q.frameTime = ms;
+                mh->AdvancePreviewState(&q);
+            });
+        } else {
+            ModelFrameColours(*mh, data, frame);
+        }
+        FakePreview p;
+        p.name = name;
+        p.frameTime = (uint32_t)frame * 25;
+        DrawEffect(mh, p);
+        return BeamDirection(p.TransAcc());
+    };
+    // A picture at 0 and one 600 ms into the swing: too far apart for the
+    // preview to follow, so on its own the head is already there.
+    picture("jump", 0, -1, false);
+    CHECK(picture("jump", 64, 0, false) == Approx(90.0f).margin(0.5));
+    float played = 0.0f;
+    for (int f = 0; f <= 64; ++f) {
+        played = picture("played", f, f - 1, false);
+    }
+    CHECK(played == Approx(62.5f).margin(0.5));
+    picture("stepped", 0, -1, true);
+    CHECK(picture("stepped", 64, 0, true) == Approx(played).margin(0.01));
 }
 
 TEST_CASE("Moving head slew state is kept per preview", "[dmx2]") {
@@ -363,9 +411,9 @@ TEST_CASE("Moving head bar styles draw one bar per channel", "[dmx2]") {
         size_t first = v.size() - 10 * 6;
         auto barLen = [&](int ch) {
             const auto& r = v[first + (ch - 1) * 6];
-            const auto& far = v[first + (ch - 1) * 6 + 2];
+            const auto& tip = v[first + (ch - 1) * 6 + 2];
             REQUIRE(r.x == Approx(0.65f));
-            return far.x - r.x;
+            return tip.x - r.x;
         };
         CHECK(barLen(1) == Approx(0.8f));
         CHECK(barLen(2) == Approx(0.0f));
@@ -389,9 +437,9 @@ TEST_CASE("Moving head 3D style draws a 3D beam and body", "[dmx2]") {
         FakePreview p;
         p.frameTime = 1000;
         DrawEffect(mh, p);
-        // four beam faces
-        REQUIRE(p.TransAcc().v.size() == 12);
-        for (size_t i = 0; i < 12; i += 3) {
+        // one triangle per cone segment, ending at the apex
+        REQUIRE(p.TransAcc().v.size() == kConeVerts);
+        for (size_t i = 0; i < kConeVerts; i += 3) {
             CHECK(p.TransAcc().v[i + 2].x == Approx(0.0f).margin(1e-5));
             CHECK(p.TransAcc().v[i + 2].c.red == 255);
             CHECK(p.TransAcc().v[i].c.alpha == 0);
@@ -516,11 +564,11 @@ TEST_CASE("General DMX draws a bar per channel sized by its value", "[dmx2]") {
     for (int i = 0; i < 5; ++i) {
         INFO(i);
         const auto& a = v[(4 + i) * 6];
-        const auto& far = v[(4 + i) * 6 + 2];
+        const auto& tip = v[(4 + i) * 6 + 2];
         CHECK(a.x == Approx(-0.4f));
-        CHECK(far.x - a.x == Approx(vals[i] / 255.0f * 1.8f));
+        CHECK(tip.x - a.x == Approx(vals[i] / 255.0f * 1.8f));
         CHECK(a.y == Approx(0.825f - i * lineSize));
-        CHECK(far.y == Approx(0.825f - i * lineSize - lineSize * 0.8f));
+        CHECK(tip.y == Approx(0.825f - i * lineSize - lineSize * 0.8f));
     }
     CHECK(v[4 * 6].c.red == 255);
     CHECK(v[4 * 6].c.green == 0);
@@ -599,8 +647,8 @@ TEST_CASE("Advanced moving head draws its three meshes", "[dmx2]") {
     CHECK(p.ctx.solids[0].brightness == 40);
     CHECK(p.ctx.solids[1].brightness == 50);
     CHECK(p.ctx.solids[2].brightness == 80);
-    // the beam is four triangles in the beam colour
-    REQUIRE(p.TransAcc().v.size() == 12);
+    // the beam is a cone of triangles in the beam colour
+    REQUIRE(p.TransAcc().v.size() == kConeVerts);
     CHECK(p.TransAcc().v[2].c.red == 255);
     CHECK(p.TransAcc().v[2].c.green == 0);
 }
@@ -685,7 +733,7 @@ TEST_CASE("Advanced moving head shutter and dimmer shape the beam", "[dmx2]") {
         FakePreview p;
         p.frameTime = 1000;
         DrawEffect(mh, p);
-        REQUIRE(p.TransAcc().v.size() == 12);
+        REQUIRE(p.TransAcc().v.size() == kConeVerts);
         CHECK((int)p.TransAcc().v[2].c.red == Approx(100).margin(1));
     }
     {
@@ -694,7 +742,7 @@ TEST_CASE("Advanced moving head shutter and dimmer shape the beam", "[dmx2]") {
         auto* mh = AddAdv(s, cube);
         FakePreview p;
         DrawLayout(mh, p);
-        REQUIRE(p.TransAcc().v.size() == 12);
+        REQUIRE(p.TransAcc().v.size() == kConeVerts);
         CHECK(p.TransAcc().v[2].c == xlWHITE);
     }
 }
@@ -708,7 +756,7 @@ TEST_CASE("Advanced moving head beam y offset lifts the beam origin", "[dmx2]") 
     FakePreview p;
     p.frameTime = 1000;
     DrawEffect(mh, p);
-    REQUIRE(p.TransAcc().v.size() == 12);
+    REQUIRE(p.TransAcc().v.size() == kConeVerts);
     CHECK(p.TransAcc().v[2].y == Approx(2.5f));
 }
 
@@ -723,7 +771,7 @@ TEST_CASE("Advanced moving head position zone overrides the beam channels", "[dm
     p.frameTime = 1000;
     p.zoneIndicator = true;
     DrawEffect(mh, p);
-    REQUIRE(p.TransAcc().v.size() == 12);
+    REQUIRE(p.TransAcc().v.size() == kConeVerts);
     CHECK(p.TransAcc().v[2].c.red == 0);
     CHECK(p.TransAcc().v[2].c.green == 255);
     // the node itself is restored after the draw
@@ -732,12 +780,22 @@ TEST_CASE("Advanced moving head position zone overrides the beam channels", "[dm
     CHECK(c.red == 255);
     // and an orange ring of 48 segments marks the active zone
     size_t orange = 0;
+    float minY = 1e9f, maxY = -1e9f, minZ = 1e9f, maxZ = -1e9f;
     for (auto& v : p.SolidAcc().v) {
         if (v.c == xlColor(255, 140, 0, 220)) {
             ++orange;
+            minY = std::min(minY, v.y);
+            maxY = std::max(maxY, v.y);
+            minZ = std::min(minZ, v.z);
+            maxZ = std::max(maxZ, v.z);
         }
     }
     CHECK(orange == 48 * 6);
+    // the ring stands upright facing the front, centred on the unit-cube yoke and just in front of it
+    CHECK(minZ == Approx(maxZ));
+    CHECK(minZ > 0.5f);
+    CHECK((minY + maxY) * 0.5f == Approx(0.5f).margin(0.01f));
+    CHECK(maxY - minY == Approx(1.08f).margin(0.01f));
 
     // outside the zone nothing changes and no ring is drawn
     Chan(mh, 1, 200);
@@ -755,6 +813,25 @@ TEST_CASE("Advanced moving head position zone overrides the beam channels", "[dm
     p3.zonesEnabled = false;
     DrawEffect(mh, p3);
     CHECK(p3.TransAcc().v[2].c.red == 255);
+
+    // the ring pans with the yoke: a quarter turn puts it on the +X side, facing sideways
+    mh->GetPanMotor()->SetOrientZero(90);
+    FakePreview p4;
+    p4.frameTime = 5000;
+    p4.zoneIndicator = true;
+    DrawEffect(mh, p4);
+    float minX = 1e9f, maxX = -1e9f;
+    size_t turned = 0;
+    for (auto& v : p4.SolidAcc().v) {
+        if (v.c == xlColor(255, 140, 0, 220)) {
+            ++turned;
+            minX = std::min(minX, v.x);
+            maxX = std::max(maxX, v.x);
+        }
+    }
+    CHECK(turned == 48 * 6);
+    CHECK(minX == Approx(maxX).margin(0.001f));
+    CHECK(minX > 0.5f);
 }
 
 TEST_CASE("Advanced moving head with too few channels draws the invalid cross", "[dmx2]") {
@@ -860,6 +937,89 @@ TEST_CASE("Servo3d rotate servo turns its motion mesh", "[dmx2]") {
     }
 }
 
+namespace {
+// One 8 bit Rotate Z servo with 90 degrees of travel; the motion mesh sits
+// 0.3 right of the model centre and turns about a pivot 0.5 right of and
+// 0.25 above that.
+DmxServo3d* AddPivotingServo3d(Show& s, const CubeFiles& cube, bool showPivotAxes) {
+    auto* m = As<DmxServo3d>(s.Add(Dmx("DmxServo3d", "DmxChannelCount=\"1\" NumServos=\"1\" NumStatic=\"1\" NumMotion=\"1\" Bits16=\"0\"",
+        "<Servo1 Channel=\"1\" MinLimit=\"0\" MaxLimit=\"255\" RangeOfMotion=\"90\" ServoStyle=\"Rotate Z\" PivotOffsetX=\"0.5\" PivotOffsetY=\"0.25\"/>" +
+            cube.Mesh("StaticMesh1") + cube.Mesh("MotionMesh1", "OffsetX=\"0.3\""))));
+    m->SetShowPivot(showPivotAxes);
+    return m;
+}
+
+// The pivot axes the layout draws: the 6 vertex line draw, if any.
+const RangeDraw* PivotAxes(const FakeContext& ctx) {
+    for (const auto& l : ctx.lines) {
+        if (l.count == 6) {
+            return &l;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("Servo3d rotate servo turns its mesh about the pivot", "[dmx2]") {
+    CubeFiles cube;
+    // Show Pivot Axes only draws the axes; it must not change the motion
+    for (bool showPivotAxes : { false, true }) {
+        INFO("show pivot axes " << showPivotAxes);
+        Show s;
+        auto* m = AddPivotingServo3d(s, cube, showPivotAxes);
+        FakePreview rest;
+        DrawLayout(m, rest, nullptr, true);
+        REQUIRE(rest.ctx.solids.size() == 2);
+        Chan(m, 1, 255);
+        FakePreview moved;
+        DrawEffect(m, moved);
+        REQUIRE(moved.ctx.solids.size() == 2);
+        glm::mat4 delta = moved.ctx.solids[1].matrix * glm::inverse(rest.ctx.solids[1].matrix);
+        // end of travel is -90 degrees: the pivot stays put and a point half
+        // a unit right of it swings to half a unit below it
+        glm::vec3 pivot(0.8f, 0.25f, 0.0f);
+        glm::vec3 p = Apply(delta, pivot);
+        CHECK(p.x == Approx(pivot.x).margin(1e-4));
+        CHECK(p.y == Approx(pivot.y).margin(1e-4));
+        glm::vec3 q = Apply(delta, pivot + glm::vec3(0.5f, 0, 0));
+        CHECK(q.x == Approx(pivot.x).margin(1e-4));
+        CHECK(q.y == Approx(pivot.y - 0.5f).margin(1e-4));
+    }
+}
+
+TEST_CASE("Servo3d Show Pivot Axes draws axes through the pivot in the layout", "[dmx2]") {
+    CubeFiles cube;
+    SECTION("ticked") {
+        Show s;
+        auto* m = AddPivotingServo3d(s, cube, true);
+        FakePreview p;
+        DrawLayout(m, p, nullptr, true);
+        const RangeDraw* axes = PivotAxes(p.ctx);
+        REQUIRE(axes != nullptr);
+        // each axis is centred on the pivot, which is drawn at the mesh offset plus the pivot offset
+        const auto* acc = static_cast<const RecColorAcc*>(axes->acc);
+        for (int i = 0; i < 6; i += 2) {
+            const auto& a = acc->v[axes->start + i];
+            const auto& b = acc->v[axes->start + i + 1];
+            glm::vec3 mid = Apply(axes->matrix, glm::vec3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
+            CHECK(mid.x == Approx(0.8f).margin(1e-4));
+            CHECK(mid.y == Approx(0.25f).margin(1e-4));
+            CHECK(mid.z == Approx(0.0f).margin(1e-4));
+        }
+        // and not in the house preview
+        FakePreview live;
+        DrawEffect(m, live);
+        CHECK(PivotAxes(live.ctx) == nullptr);
+    }
+    SECTION("not ticked") {
+        Show s;
+        auto* m = AddPivotingServo3d(s, cube, false);
+        FakePreview p;
+        DrawLayout(m, p, nullptr, true);
+        CHECK(PivotAxes(p.ctx) == nullptr);
+    }
+}
+
 TEST_CASE("Servo3d linked servo drives another mesh", "[dmx2]") {
     CubeFiles cube;
     Show s;
@@ -902,6 +1062,64 @@ TEST_CASE("Servo3d mesh linkage chains motion onto a child mesh", "[dmx2]") {
     CHECK(m1.y == Approx(0.0f).margin(1e-3));
     CHECK(m2.x == Approx(10.0f).margin(1e-3));
     CHECK(m2.y == Approx(20.0f).margin(1e-3));
+}
+
+TEST_CASE("Servo3d linked mesh swings about its parent's pivot", "[dmx2]") {
+    CubeFiles cube;
+    Show s;
+    // an upper arm (mesh 1) turning about a shoulder pivot, and a forearm
+    // (mesh 2) hanging from it that turns about its own elbow pivot
+    auto* m = As<DmxServo3d>(s.Add(Dmx("DmxServo3d", "DmxChannelCount=\"2\" NumServos=\"2\" NumStatic=\"1\" NumMotion=\"2\" Bits16=\"0\" Mesh2Linkage=\"Mesh 1\"",
+        "<Servo1 Channel=\"1\" MinLimit=\"0\" MaxLimit=\"255\" RangeOfMotion=\"90\" ServoStyle=\"Rotate Z\" PivotOffsetX=\"0.5\" PivotOffsetY=\"0.25\"/>"
+        "<Servo2 Channel=\"2\" MinLimit=\"0\" MaxLimit=\"255\" RangeOfMotion=\"90\" ServoStyle=\"Rotate Z\" PivotOffsetX=\"-0.2\" PivotOffsetY=\"0.1\"/>" +
+            cube.Mesh("StaticMesh1") + cube.Mesh("MotionMesh1", "OffsetX=\"0.3\"") + cube.Mesh("MotionMesh2", "OffsetX=\"1.5\" OffsetY=\"-0.4\""))));
+    REQUIRE(m->GetMeshLink(1) == 0);
+    FakePreview rest;
+    DrawLayout(m, rest, nullptr, true);
+    REQUIRE(rest.ctx.solids.size() == 3);
+    const glm::vec3 shoulder(0.8f, 0.25f, 0.0f);
+    const glm::vec3 elbow(1.3f, -0.3f, 0.0f);
+    auto delta = [&](const FakePreview& p, int mesh) { return p.ctx.solids[mesh].matrix * glm::inverse(rest.ctx.solids[mesh].matrix); };
+    auto check = [](glm::vec3 got, glm::vec3 want) {
+        INFO("got (" << got.x << ", " << got.y << ") want (" << want.x << ", " << want.y << ")");
+        CHECK(got.x == Approx(want.x).margin(1e-4));
+        CHECK(got.y == Approx(want.y).margin(1e-4));
+        CHECK(got.z == Approx(want.z).margin(1e-4));
+    };
+
+    SECTION("the shoulder turns: both meshes swing -90 degrees about it") {
+        Chan(m, 1, 255);
+        FakePreview p;
+        DrawEffect(m, p);
+        REQUIRE(p.ctx.solids.size() == 3);
+        for (int mesh : { 1, 2 }) {
+            INFO("mesh " << mesh);
+            check(Apply(delta(p, mesh), shoulder), shoulder);
+            check(Apply(delta(p, mesh), shoulder + glm::vec3(1, 0, 0)), shoulder + glm::vec3(0, -1, 0));
+        }
+    }
+    SECTION("the elbow turns: only the forearm moves, about the elbow") {
+        Chan(m, 2, 255);
+        FakePreview p;
+        DrawEffect(m, p);
+        REQUIRE(p.ctx.solids.size() == 3);
+        check(Apply(delta(p, 1), elbow + glm::vec3(1, 0, 0)), elbow + glm::vec3(1, 0, 0));
+        check(Apply(delta(p, 2), elbow), elbow);
+        check(Apply(delta(p, 2), elbow + glm::vec3(1, 0, 0)), elbow + glm::vec3(0, -1, 0));
+    }
+    SECTION("both turn: the elbow is carried round the shoulder") {
+        Chan(m, 1, 255);
+        Chan(m, 2, 255);
+        FakePreview p;
+        DrawEffect(m, p);
+        REQUIRE(p.ctx.solids.size() == 3);
+        // the elbow sits 0.5 right of and 0.55 below the shoulder, so a -90
+        // degree turn of the shoulder takes it to 0.55 left and 0.5 below
+        glm::vec3 movedElbow = shoulder + glm::vec3(-0.55f, -0.5f, 0);
+        check(Apply(delta(p, 2), elbow), movedElbow);
+        // and the forearm has turned -180 degrees in all
+        check(Apply(delta(p, 2), elbow + glm::vec3(1, 0, 0)), movedElbow + glm::vec3(-1, 0, 0));
+    }
 }
 
 TEST_CASE("Servo3d in the layout draws meshes at rest", "[dmx2]") {

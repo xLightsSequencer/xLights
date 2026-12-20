@@ -8,6 +8,7 @@
 #include "controllers/Experience.h"
 #include "support/UnexposeVendors.h"
 #include "support/FakeHttpServer.h"
+#include "support/NonFinite.h"
 
 #include "outputs/ControllerEthernet.h"
 #include "outputs/DDPOutput.h"
@@ -153,7 +154,7 @@ TEST_CASE("Experience2 EncodeGamma maps to hundredths", "[vendors2][experience2]
 
 TEST_CASE("Experience2 EncodeGamma of NaN picks the top step", "[vendors2][experience2]") {
     Experience e = MakeDisconnectedExperience();
-    CHECK(e.EncodeGamma(std::numeric_limits<double>::quiet_NaN()) == 30);
+    CHECK(e.EncodeGamma(testsupport::NanD()) == 30);
 }
 
 TEST_CASE("Experience2 EncodeColorOrder lower cases", "[vendors2][experience2]") {

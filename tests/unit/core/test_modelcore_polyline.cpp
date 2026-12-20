@@ -177,6 +177,146 @@ TEST_CASE("Poly line line segments buffer gives each segment a row", "[modelcore
     CHECK(bh == 1);
 }
 
+TEST_CASE("Poly line line segments buffer walks lights, not nodes", "[modelcore][polyline]") {
+    // one node holding every light
+    ShowFixture f;
+    auto* p = f.Add(kL + " Seg1=\"2\" Seg2=\"3\" StringType=\"Single Color Red\"");
+    REQUIRE(p->GetNodeCount() == 1);
+    std::vector<NodeBaseClassPtr> nodes;
+    int bw = 0, bh = 0;
+    p->InitRenderBufferNodes("Line Segments", "2D", "None", nodes, bw, bh, 0);
+    CHECK(bw == 3);
+    CHECK(bh == 2);
+    REQUIRE(nodes.size() == 1);
+    REQUIRE(nodes[0]->Coords.size() == 5);
+    CHECK(nodes[0]->Coords[0].bufY == 0);
+    CHECK(nodes[0]->Coords[1].bufY == 0);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(nodes[0]->Coords[2 + i].bufY == 1);
+        CHECK(nodes[0]->Coords[2 + i].bufX == i);
+    }
+
+    // several lights per node: more lights than nodes
+    ShowFixture g;
+    auto* q = g.Add(kL + " NodesPerString=\"4\" LightsPerNode=\"3\"");
+    REQUIRE(q->GetNodeCount() == 4);
+    nodes.clear();
+    q->InitRenderBufferNodes("Line Segments", "2D", "None", nodes, bw, bh, 0);
+    CHECK(bh == 2);
+    REQUIRE(nodes.size() == 4);
+    int lights = 0;
+    for (const auto& n : nodes) {
+        REQUIRE(n->Coords.size() == 3);
+        for (const auto& co : n->Coords) {
+            CHECK(co.bufX >= 0);
+            CHECK(co.bufX < bw);
+            CHECK(co.bufY >= 0);
+            CHECK(co.bufY < bh);
+            ++lights;
+        }
+    }
+    CHECK(lights == q->GetPolyLineSize(0) + q->GetPolyLineSize(1));
+    // the first light is on the first segment and the last on the second
+    CHECK(nodes[0]->Coords[0].bufY == 0);
+    CHECK(nodes[3]->Coords[2].bufY == 1);
+}
+
+TEST_CASE("Poly line line segments buffer with typed segment sizes counts nodes", "[modelcore][polyline]") {
+    ShowFixture f;
+    auto* p = f.Add(kL + " Seg1=\"3\" Seg2=\"5\" LightsPerNode=\"3\"");
+    REQUIRE_FALSE(p->GetAutoDistribute());
+    REQUIRE(p->GetNodeCount() == 8);
+    std::vector<NodeBaseClassPtr> nodes;
+    int bw = 0, bh = 0;
+    p->InitRenderBufferNodes("Line Segments", "2D", "None", nodes, bw, bh, 0);
+    CHECK(bw == 5);
+    CHECK(bh == 2);
+    REQUIRE(nodes.size() == 8);
+    const int expectX[8] = { 0, 2, 4, 0, 1, 2, 3, 4 };
+    for (int n = 0; n < 8; ++n) {
+        REQUIRE(nodes[n]->Coords.size() == 3);
+        for (const auto& co : nodes[n]->Coords) {
+            CHECK(co.bufX == expectX[n]);
+            CHECK(co.bufY == (n < 3 ? 0 : 1));
+        }
+    }
+}
+
+TEST_CASE("Poly line line segments buffer puts a whole drop in one cell", "[modelcore][polyline]") {
+    ShowFixture f;
+    auto* p = f.Add(kL + " Seg1=\"2\" Seg2=\"1\" DropPattern=\"3\"");
+    REQUIRE_FALSE(p->GetAutoDistribute());
+    REQUIRE(p->GetNodeCount() == 9);
+    std::vector<NodeBaseClassPtr> nodes;
+    int bw = 0, bh = 0;
+    p->InitRenderBufferNodes("Line Segments", "2D", "None", nodes, bw, bh, 0);
+    CHECK(bw == 2);
+    CHECK(bh == 2);
+    REQUIRE(nodes.size() == 9);
+    const int expectX[9] = { 0, 0, 0, 1, 1, 1, 1, 1, 1 };
+    for (int n = 0; n < 9; ++n) {
+        REQUIRE(nodes[n]->Coords.size() == 1);
+        CHECK(nodes[n]->Coords[0].bufX == expectX[n]);
+        CHECK(nodes[n]->Coords[0].bufY == (n < 6 ? 0 : 1));
+    }
+
+    // a single colour string: one node holding every light of every drop
+    ShowFixture g;
+    auto* q = g.Add(kL + " Seg1=\"2\" Seg2=\"1\" DropPattern=\"3\" StringType=\"Single Color Red\"");
+    REQUIRE_FALSE(q->GetAutoDistribute());
+    REQUIRE(q->GetNodeCount() == 1);
+    nodes.clear();
+    q->InitRenderBufferNodes("Line Segments", "2D", "None", nodes, bw, bh, 0);
+    CHECK(bw == 2);
+    CHECK(bh == 2);
+    REQUIRE(nodes.size() == 1);
+    REQUIRE(nodes[0]->Coords.size() == 9);
+    for (int l = 0; l < 9; ++l) {
+        CHECK(nodes[0]->Coords[l].bufX == expectX[l]);
+        CHECK(nodes[0]->Coords[l].bufY == (l < 6 ? 0 : 1));
+    }
+}
+
+TEST_CASE("Poly line line segments buffer with auto split lights and a drop pattern", "[modelcore][polyline]") {
+    ShowFixture f;
+    auto* p = f.Add(kL + " NodesPerString=\"12\" DropPattern=\"3\" LightsPerNode=\"2\"");
+    REQUIRE(p->GetAutoDistribute());
+    std::vector<NodeBaseClassPtr> nodes;
+    int bw = 0, bh = 0;
+    p->InitRenderBufferNodes("Line Segments", "2D", "None", nodes, bw, bh, 0);
+    // four drops of three nodes, two on each segment, each drop in one cell
+    CHECK(bw == 2);
+    CHECK(bh == 2);
+    REQUIRE(nodes.size() == 12);
+    for (int n = 0; n < 12; ++n) {
+        REQUIRE(nodes[n]->Coords.size() == 2);
+        for (const auto& co : nodes[n]->Coords) {
+            CHECK(co.bufX == (n / 3) % 2);
+            CHECK(co.bufY == n / 6);
+        }
+    }
+}
+
+TEST_CASE("Poly line line segments buffer keeps lights past the segment sizes inside it", "[modelcore][polyline]") {
+    ShowFixture f;
+    auto* p = f.Add(kL + " Seg1=\"3\" Seg2=\"5\"");
+    REQUIRE(p->GetNodeCount() == 8);
+    // segment sizes that no longer add up to the node count
+    p->SetSegmentSize(1, 2);
+    std::vector<NodeBaseClassPtr> nodes;
+    int bw = 0, bh = 0;
+    p->InitRenderBufferNodes("Line Segments", "2D", "None", nodes, bw, bh, 0);
+    CHECK(bw == 3);
+    CHECK(bh == 2);
+    REQUIRE(nodes.size() == 8);
+    const int expectX[8] = { 0, 1, 2, 0, 2, 2, 2, 2 };
+    for (int n = 0; n < 8; ++n) {
+        REQUIRE(nodes[n]->Coords.size() == 1);
+        CHECK(nodes[n]->Coords[0].bufX == expectX[n]);
+        CHECK(nodes[n]->Coords[0].bufY == (n < 3 ? 0 : 1));
+    }
+}
+
 TEST_CASE("Poly line curved segment bends the lights onto the curve", "[modelcore][polyline]") {
     ShowFixture f;
     // a symmetric arch: control points above the straight line between the ends

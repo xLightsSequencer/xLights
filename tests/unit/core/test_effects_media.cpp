@@ -31,6 +31,7 @@
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
+#include "models/DMX/DmxShutterAbility.h"
 #include "models/DMX/DmxServo.h"
 #include "models/DMX/DmxServo3D.h"
 #include "models/DMX/DmxSkull.h"
@@ -694,6 +695,112 @@ TEST_CASE("Pictures numbered image sequences play as frames", "[effects][media]"
     CHECK(AllColour(fr, 4, 0, 0, 255));
 }
 
+// ================================================================== Check Sequence: Morph, Liquid
+
+namespace {
+bool HasWarning(const std::list<std::string>& l, const std::string& s) {
+    return std::any_of(l.begin(), l.end(), [&](const std::string& x) { return x.find(s) != std::string::npos; });
+}
+
+// A horizontal matrix: each string is a row, so NumStrings is the height.
+std::string MatrixXml(int wi, int ht) {
+    return "<model name=\"M\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"" + std::to_string(ht) +
+           "\" NodesPerString=\"" + std::to_string(wi) + "\" StringType=\"RGB Nodes\"/>";
+}
+
+// A horizontal line from X 0..width at Y 0 that morphs straight down to Y 100,
+// so Render() repeats it along X.
+std::string FallingLine(int width, int count, int skip) {
+    auto v = [](int n) { return std::to_string(n); };
+    return "E_SLIDER_Morph_Start_X1=0,E_SLIDER_Morph_Start_X2=" + v(width) +
+           ",E_SLIDER_Morph_Start_Y1=0,E_SLIDER_Morph_Start_Y2=0" +
+           ",E_SLIDER_Morph_End_X1=0,E_SLIDER_Morph_End_X2=" + v(width) +
+           ",E_SLIDER_Morph_End_Y1=100,E_SLIDER_Morph_End_Y2=100" +
+           ",E_SLIDER_Morph_Repeat_Count=" + v(count) +
+           ",E_SLIDER_Morph_Repeat_Skip=" + v(skip);
+}
+
+// The same line turned on its side: a vertical line from Y 0..height at X 0
+// that morphs right to X 100, so Render() repeats it along Y.
+std::string SlidingLine(int height, int count, int skip) {
+    auto v = [](int n) { return std::to_string(n); };
+    return "E_SLIDER_Morph_Start_X1=0,E_SLIDER_Morph_Start_X2=0" +
+           std::string(",E_SLIDER_Morph_Start_Y1=0,E_SLIDER_Morph_Start_Y2=") + v(height) +
+           ",E_SLIDER_Morph_End_X1=100,E_SLIDER_Morph_End_X2=100" +
+           ",E_SLIDER_Morph_End_Y1=0,E_SLIDER_Morph_End_Y2=" + v(height) +
+           ",E_SLIDER_Morph_Repeat_Count=" + v(count) +
+           ",E_SLIDER_Morph_Repeat_Skip=" + v(skip);
+}
+
+bool MorphWarns(int wi, int ht, const std::string& settings) {
+    Fx f(MatrixXml(wi, ht));
+    REQUIRE(f.model->GetDefaultBufferWi() == wi);
+    REQUIRE(f.model->GetDefaultBufferHt() == ht);
+    Effect* e = f.Add("Morph", settings);
+    return HasWarning(f.Get("Morph")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false),
+                      "repeat count and skip");
+}
+} // namespace
+
+TEST_CASE("Morph check measures repeated copies by their real span", "[effects][media]") {
+    // 32 wide: a 25% line is 8 px + 1. Copies span 9 + count * skip; the limit is 2 * 32.
+    CHECK_FALSE(MorphWarns(32, 32, FallingLine(25, 20, 2)));  // 49
+    CHECK_FALSE(MorphWarns(32, 32, FallingLine(25, 27, 2)));  // 63
+    CHECK(MorphWarns(32, 32, FallingLine(25, 28, 2)));        // 65
+    CHECK_FALSE(MorphWarns(32, 32, FallingLine(25, 0, 50)));  // no repeats
+}
+
+TEST_CASE("Morph check uses the axis the copies are repeated along", "[effects][media]") {
+    // Narrow and tall: a falling line repeats across the 16 px width, so 20 copies
+    // 2 px apart (5 + 40 = 45 > 32) overshoot even though the model is 64 tall.
+    CHECK(MorphWarns(16, 64, FallingLine(25, 20, 2)));
+    // The same settings sliding sideways repeat down the 64 px height: fine.
+    CHECK_FALSE(MorphWarns(16, 64, SlidingLine(25, 20, 2)));
+    // And on the wide-and-short model the two swap.
+    CHECK_FALSE(MorphWarns(64, 16, FallingLine(25, 20, 2)));
+    CHECK(MorphWarns(64, 16, SlidingLine(25, 20, 2)));
+}
+
+TEST_CASE("Morph check skips Auto Repeat and value-curve repeats", "[effects][media]") {
+    // Auto Repeat replaces the Repeat Count slider with its own count.
+    CHECK_FALSE(MorphWarns(16, 16, FallingLine(25, 200, 5) + ",E_CHECKBOX_Morph_AutoRepeat=1"));
+    CHECK_FALSE(MorphWarns(16, 16, FallingLine(25, 200, 5) +
+                           ",E_VALUECURVE_Morph_Repeat_Count=Active=TRUE|Id=ID_VALUECURVE_Morph_Repeat_Count|Type=Flat|Min=0.00|Max=250.00|P1=10.00|"));
+    CHECK(MorphWarns(16, 16, FallingLine(25, 200, 5)));
+}
+
+namespace {
+bool LiquidWarns(const std::string& settings, int endMs) {
+    Fx f(MatrixXml(16, 16));
+    Effect* e = f.Add("Liquid", settings, {}, 0, endMs);
+    return HasWarning(f.Get("Liquid")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false),
+                      "Particle count will be limited");
+}
+} // namespace
+
+TEST_CASE("Liquid check estimates particles from Life Time, not effect length", "[effects][media]") {
+    // Flow 500 = 2000/s from one emitter; Life Time 300 = 3 s, about 3.3 s with
+    // the renderer's random spread: about 6600 live particles however long the effect.
+    CHECK_FALSE(LiquidWarns("E_SLIDER_LifeTime=300,E_SLIDER_Flow1=500", 600000));
+
+    // Flow 1000 = 20000/s. 10 s Life Time lives about 11 s: 220000, over the cap.
+    CHECK(LiquidWarns("E_SLIDER_LifeTime=1000,E_SLIDER_Flow1=1000", 30000));
+
+    // 4.8 s of Life Time is 96000 nominal but about 105600 on average.
+    CHECK(LiquidWarns("E_SLIDER_LifeTime=480,E_SLIDER_Flow1=1000", 30000));
+    CHECK_FALSE(LiquidWarns("E_SLIDER_LifeTime=430,E_SLIDER_Flow1=1000", 30000)); // ~94600
+}
+
+TEST_CASE("Liquid check counts Warm Up Time toward reaching the steady state", "[effects][media]") {
+    // A 1 s effect only builds up 20000 particles...
+    CHECK_FALSE(LiquidWarns("E_SLIDER_LifeTime=1000,E_SLIDER_Flow1=1000", 1000));
+    // ...unless 10 s of warm-up has already filled the model.
+    CHECK(LiquidWarns("E_SLIDER_LifeTime=1000,E_SLIDER_Flow1=1000,E_TEXTCTRL_WarmUpTime=1000", 1000));
+    // Life Time 0 never ages particles out, so the run length is the limit.
+    CHECK_FALSE(LiquidWarns("E_SLIDER_LifeTime=0,E_SLIDER_Flow1=1000", 4000));
+    CHECK(LiquidWarns("E_SLIDER_LifeTime=0,E_SLIDER_Flow1=1000", 6000));
+}
+
 // ================================================================== Glediator
 
 namespace {
@@ -1241,7 +1348,7 @@ TEST_CASE("Servo split hands the midpoint to both halves", "[effects][media]") {
 TEST_CASE("Servo draws its position into the background display list", "[effects][media]") {
     Fx f(Dmx("G", "DmxGeneral", "DmxChannelCount=\"2\""));
     Effect* e = f.Add("Servo", "E_TEXTCTRL_Servo=50.0,E_TEXTCTRL_EndValue=50.0", { { "E_CHOICE_Channel", f.model->GetNodeName(0) } });
-    const bool was = Effect::IsBackgroundDisplayListEnabled();
+    const bool was = Effect::AreBackgroundDisplayListsEnabled();
     Effect::EnableBackgroundDisplayLists(true);
     f.RunDmx(e, Range(0, 19));
     Effect::EnableBackgroundDisplayLists(was);
@@ -1347,6 +1454,162 @@ TEST_CASE("Moving head colour wheel picks wheel slots and pulses the shutter", "
     CHECK(fp.ch(0, 9) == 5);
     CHECK(fp.ch(1, 9) == 5);
     CHECK(fp.ch(0, 11) == 0);
+}
+
+namespace {
+// Pan/tilt on 1-4, RGB 5-7, dimmer 8, shutter 9 (closed 0-9, open 10-19, 1-20 Hz strobe 20-199),
+// zoom 10 + fine 11, iris 12, focus 13, frost 14.
+std::string BeamHead(const std::string& extra = "") {
+    return Dmx("MH", "DmxMovingHead",
+               "DmxChannelCount=\"16\" DmxFixture=\"MH1\" DmxColorType=\"0\" DmxRedChannel=\"5\" DmxGreenChannel=\"6\" DmxBlueChannel=\"7\" MhDimmerChannel=\"8\" "
+               "DmxShutterChannel=\"9\" "
+               "DmxShutterRangeType0=\"Closed\" DmxShutterRangeMin0=\"0\" DmxShutterRangeMax0=\"9\" "
+               "DmxShutterRangeType1=\"Open\" DmxShutterRangeMin1=\"10\" DmxShutterRangeMax1=\"19\" "
+               "DmxShutterRangeType2=\"Strobe\" DmxShutterRangeMin2=\"20\" DmxShutterRangeMax2=\"199\" DmxShutterRangeFrom2=\"1\" DmxShutterRangeTo2=\"20\" "
+               "DmxZoomChannel=\"10\" DmxZoomFineChannel=\"11\" DmxIrisChannel=\"12\" DmxFocusChannel=\"13\" DmxFrostChannel=\"14\" " + extra,
+               kMhChildren);
+}
+} // namespace
+
+TEST_CASE("Moving head zoom, iris, focus and frost write their channels", "[effects][media]") {
+    Fx f(BeamHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Zoom: 100;Iris: 50;Focus: 25;Frost: 0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(fr.ch(i, 10) == 255); // widest zoom, 16 bit
+        CHECK(fr.ch(i, 11) == 255);
+        CHECK(fr.ch(i, 12) == 142); // 50% open on a 100 -> 10 iris
+        CHECK(fr.ch(i, 13) == 64);
+        CHECK(fr.ch(i, 14) == 0);
+    }
+    // a feature the effect doesn't set is left alone
+    Effect* only = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Zoom: 0;Heads: 1" } });
+    Frames fo = f.RunDmx(only, { 0 });
+    CHECK(fo.ch(0, 10) == 0);
+    CHECK(fo.ch(0, 11) == 0);
+    CHECK(fo.ch(0, 12) == 0);
+    // only the shutter, held at the start of its Open range
+    CHECK(fo.ch(0, 9) == 10);
+    CHECK(fo.lit(0) == 1);
+}
+
+TEST_CASE("Moving head zoom value curve sweeps the beam", "[effects][media]") {
+    Fx f(BeamHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings",
+        "Zoom VC: Active=TRUE|Id=ID_VALUECURVE_MHZoom|Type=Ramp|Min=0.00|Max=100.00|P1=0.00|P2=100.00|;Heads: 1" } });
+    Frames fr = f.RunDmx(e, Range(0, 19));
+    CHECK(fr.ch(0, 10) <= 10);
+    CHECK(fr.ch(19, 10) >= 240);
+    for (size_t i = 1; i < fr.f.size(); ++i) {
+        CHECK(fr.ch(i, 10) * 256 + fr.ch(i, 11) >= fr.ch(i - 1, 10) * 256 + fr.ch(i - 1, 11));
+    }
+}
+
+TEST_CASE("Moving head strobe rate picks a value in the strobe range", "[effects][media]") {
+    Fx f(BeamHead());
+    auto* mh = dynamic_cast<DmxMovingHead*>(f.model);
+    REQUIRE(mh != nullptr);
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Strobe: 10.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    CHECK(fr.ch(0, 9) == mh->GetShutterAbility()->GetStrobeValue(10.0f));
+    CHECK(fr.ch(0, 9) == 105);
+    CHECK(fr.ch(1, 9) == 105);
+    // 0 Hz holds the shutter open
+    Effect* open = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Strobe: 0.0;Heads: 1" } });
+    CHECK(f.RunDmx(open, { 0 }).ch(0, 9) == 10);
+    // a strobe value curve can ramp from open into a strobe
+    Effect* vc = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings",
+        "Strobe VC: Active=TRUE|Id=ID_VALUECURVE_MHStrobe|Type=Ramp|Min=0.00|Max=500.00|P1=0.00|P2=500.00|;Heads: 1" } });
+    Frames fv = f.RunDmx(vc, { 0, 4, 19 }); // 0 Hz, about 10 Hz, past the fixture's 20 Hz
+    CHECK(fv.ch(0, 9) == 10);
+    CHECK(fv.ch(1, 9) >= 20);
+    CHECK(fv.ch(1, 9) < 199);
+    CHECK(fv.ch(2, 9) == 199); // faster than the fixture goes: its fastest
+    // Strobe wins over Shutter: On
+    Effect* both = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Shutter: On;Strobe: 20.0;Heads: 1" } });
+    CHECK(f.RunDmx(both, { 0 }).ch(0, 9) == 199);
+}
+
+TEST_CASE("Moving head colour does not undo the effect's beam settings", "[effects][media]") {
+    // a fixed iris value and an On Value the shutter would otherwise be held at
+    Fx f(BeamHead("DmxShutterOnValue=\"15\" DmxPresetChannel0=\"12\" DmxPresetValue0=\"33\" DmxPresetDesc0=\"Iris\""));
+    for (const std::string color : { "Color: 0.0,1.0,1.0;", "Wheel: 0.0,1.0,1.0;", "" }) {
+        Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", color + "Strobe: 10.0;Iris: 50;Heads: 1" } });
+        Frames fr = f.RunDmx(e, { 0, 10 });
+        for (size_t i = 0; i < 2; ++i) {
+            INFO(color << " frame " << i);
+            CHECK(fr.ch(i, 9) == 105);
+            CHECK(fr.ch(i, 12) == 142);
+        }
+    }
+    // what the effect doesn't set keeps the model's fixed values
+    Effect* plain = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Color: 0.0,1.0,1.0;Heads: 1" } });
+    Frames fp = f.RunDmx(plain, { 0 });
+    CHECK(fp.ch(0, 9) == 15);
+    CHECK(fp.ch(0, 12) == 33);
+    CHECK(fp.ch(0, 5) == 255);
+}
+
+TEST_CASE("Moving head Shutter On uses the first Open range without an On Value", "[effects][media]") {
+    Fx f(BeamHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Shutter: On;Heads: 1" } });
+    CHECK(f.RunDmx(e, { 0 }).ch(0, 9) == 10);
+}
+
+TEST_CASE("Moving head strobe on a model without strobe ranges does nothing", "[effects][media]") {
+    Fx f(MovingHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Shutter: On;Strobe: 10.0;Heads: 1" } });
+    // Shutter: On is still honoured
+    CHECK(f.RunDmx(e, { 0 }).ch(0, 9) == 200);
+    auto warnings = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    bool found = false;
+    for (const auto& w : warnings) {
+        if (w.find("no Strobe shutter range") != std::string::npos) found = true;
+    }
+    CHECK(found);
+}
+
+TEST_CASE("Moving head check flags beam features the model lacks", "[effects][media]") {
+    Fx f(MovingHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Zoom: 50;Frost VC: Active=TRUE|Id=ID_VALUECURVE_MHFrost|Type=Flat|Min=0.00|Max=100.00|P1=20.00|;Heads: 1" } });
+    auto warnings = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    int zoom = 0, frost = 0, iris = 0;
+    for (const auto& w : warnings) {
+        if (w.find("sets Zoom") != std::string::npos) ++zoom;
+        if (w.find("sets Frost") != std::string::npos) ++frost;
+        if (w.find("sets Iris") != std::string::npos) ++iris;
+    }
+    CHECK(zoom == 1);
+    CHECK(frost == 1);
+    CHECK(iris == 0);
+
+    // a model that has them gets no warning
+    Fx g(BeamHead());
+    Effect* ok = g.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Zoom: 50;Strobe: 5;Heads: 1" } });
+    CHECK(g.Get("Moving Head")->CheckEffectSettings(ok->GetSettings(), nullptr, g.model, ok, false).empty());
+}
+
+TEST_CASE("Moving head effect settings override the model's fixed channel values", "[effects][media]") {
+    Fx f(BeamHead("DmxPresetChannel0=\"12\" DmxPresetValue0=\"33\""));
+    Effect* none = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Pan: 0.0;Heads: 1" } });
+    CHECK(f.RunDmx(none, { 0 }).ch(0, 12) == 33);
+    Effect* iris = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Iris: 100;Heads: 1" } });
+    CHECK(f.RunDmx(iris, { 0 }).ch(0, 12) == 0);
+}
+
+// The basic moving head's fixed Shutter On Value used to be applied after the
+// effect, so it overwrote Auto Shutter's pulse (and would overwrite a strobe).
+TEST_CASE("Basic moving head auto shutter is not overwritten by the On Value", "[effects][media]") {
+    Fx f(Dmx("MH", "DmxMovingHead",
+             "DmxChannelCount=\"20\" DmxFixture=\"MH1\" DmxColorType=\"1\" DmxColorWheelChannel=\"9\" DmxDimmerChannel=\"10\" DmxColorWheelDelay=\"100\" "
+             "DmxColorWheelDMX0=\"5\" DmxColorWheelColor0=\"#FF0000\" DmxColorWheelDMX1=\"15\" DmxColorWheelColor1=\"#00FF00\" DmxColorWheelDMX2=\"25\" DmxColorWheelColor2=\"#0000FF\" "
+             "DmxShutterChannel=\"11\" DmxShutterOnValue=\"255\"",
+             kMhChildren));
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Wheel: 0.3333333,1.0,1.0,0.6666667,1.0,1.0;AutoShutter: On;Heads: 1" } });
+    Frames fr = f.RunDmx(e, Range(0, 19));
+    CHECK(fr.ch(0, 11) == 0);
+    CHECK(fr.ch(10, 11) < 128);
+    CHECK(fr.ch(19, 11) == 255);
 }
 
 TEST_CASE("Moving head pattern moves the head and repeats per cycle", "[effects][media]") {
@@ -1889,4 +2152,243 @@ TEST_CASE("Song generator settings strings drive the moving head effect", "[effe
     CHECK(std::abs(Cmd16(fr, 0, 3) - mh->GetTiltMotor()->ConvertPostoCmd(-10.0f)) <= 2);
     CHECK(std::abs(Cmd16(fr, 2, 3) - mh->GetTiltMotor()->ConvertPostoCmd(-30.0f)) <= 2);
     CHECK(Cmd16(fr, 0, 1) == mh->GetPanMotor()->ConvertPostoCmd(-90.0f));
+}
+
+namespace {
+// BeamHead plus a gobo wheel: slots on 15 (Open 0-9, Dots 10-19, Star 20-29;
+// Star shakes 1-10 Hz at 100-139), rotation on 16 (index 0-127 over 0-360
+// degrees, 1-60 rpm clockwise at 130-191, counter-clockwise at 192-255).
+std::string GoboHead() {
+    return BeamHead(
+        "DmxGobo1Channel=\"15\" "
+        "DmxGobo1Slot0Name=\"Open\" DmxGobo1Slot0Image=\"builtin:Open\" DmxGobo1Slot0Min=\"0\" DmxGobo1Slot0Max=\"9\" "
+        "DmxGobo1Slot1Name=\"Dots\" DmxGobo1Slot1Image=\"builtin:Dots\" DmxGobo1Slot1Min=\"10\" DmxGobo1Slot1Max=\"19\" "
+        "DmxGobo1Slot2Name=\"Star\" DmxGobo1Slot2Image=\"builtin:Star\" DmxGobo1Slot2Min=\"20\" DmxGobo1Slot2Max=\"29\" "
+        "DmxGobo1Shake0Slot=\"3\" DmxGobo1Shake0Min=\"100\" DmxGobo1Shake0Max=\"139\" DmxGobo1Shake0From=\"1\" DmxGobo1Shake0To=\"10\" "
+        "DmxGobo1RotationChannel=\"16\" "
+        "DmxGobo1Rotation0Type=\"Index\" DmxGobo1Rotation0Min=\"0\" DmxGobo1Rotation0Max=\"127\" DmxGobo1Rotation0From=\"0\" DmxGobo1Rotation0To=\"360\" "
+        "DmxGobo1Rotation1Type=\"Spin\" DmxGobo1Rotation1Min=\"130\" DmxGobo1Rotation1Max=\"191\" DmxGobo1Rotation1From=\"1\" DmxGobo1Rotation1To=\"60\" "
+        "DmxGobo1Rotation2Type=\"Spin\" DmxGobo1Rotation2Min=\"192\" DmxGobo1Rotation2Max=\"255\" DmxGobo1Rotation2From=\"-1\" DmxGobo1Rotation2To=\"-60\" ");
+}
+
+int CountWarnings(const std::list<std::string>& l, const std::string& what) {
+    return (int)std::count_if(l.begin(), l.end(), [&](const std::string& s) { return s.find(what) != std::string::npos; });
+}
+} // namespace
+
+TEST_CASE("Moving head gobo commands select, shake and rotate the gobo", "[effects][media]") {
+    Fx f(GoboHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Dots;Gobo1Rotate: 30.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(fr.ch(i, 15) == 14);
+        CHECK(fr.ch(i, 16) == 160); // 30 rpm in the 1-60 rpm slice
+    }
+    // by number, shaking, turning the other way
+    Effect* s = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: 3;Gobo1Shake: 10.0;Gobo1Rotate: -60.0;Heads: 1" } });
+    Frames fs = f.RunDmx(s, { 0 });
+    CHECK(fs.ch(0, 15) == 139);
+    CHECK(fs.ch(0, 16) == 255);
+    // 0 rpm indexes to 0 degrees
+    Effect* z = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Star;Gobo1Rotate: 0.0;Heads: 1" } });
+    Frames fz = f.RunDmx(z, { 0 });
+    CHECK(fz.ch(0, 15) == 24);
+    CHECK(fz.ch(0, 16) == 0);
+    // a slot the model doesn't have, or no gobo command, leaves the wheel alone
+    Effect* none = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Moon;Gobo2: Dots;Zoom: 0;Heads: 1" } });
+    Frames fn = f.RunDmx(none, { 0 });
+    CHECK(fn.ch(0, 15) == 0);
+    CHECK(fn.ch(0, 16) == 0);
+}
+
+TEST_CASE("Moving head gobo rotation value curve ramps the spin", "[effects][media]") {
+    Fx f(GoboHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings",
+        "Gobo1: Dots;Gobo1Rotate VC: Active=TRUE|Id=ID_VALUECURVE_MHGobo1Rotate|Type=Ramp|Min=-1200.00|Max=1200.00|P1=10.00|P2=600.00|;Heads: 1" } });
+    Frames fr = f.RunDmx(e, Range(0, 19));
+    // 10 rpm up to 600 tenths = 60 rpm, always in the clockwise slice and rising
+    CHECK(fr.ch(0, 16) >= 130);
+    CHECK(fr.ch(0, 16) <= 140);
+    CHECK(fr.ch(19, 16) >= 185);
+    for (size_t i = 1; i < fr.f.size(); ++i) {
+        CHECK(fr.ch(i, 16) >= fr.ch(i - 1, 16));
+        CHECK(fr.ch(i, 16) <= 191);
+    }
+}
+
+TEST_CASE("Moving head check flags gobo commands the model can't follow", "[effects][media]") {
+    Fx f(GoboHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Moon;Gobo2: Dots;Gobo2Rotate: 10.0;Heads: 1" } });
+    auto w = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    CHECK(CountWarnings(w, "selects gobo 'Moon'") == 1);
+    // one warning covers everything asked of a wheel the model doesn't have
+    CHECK(CountWarnings(w, "has no gobo wheel 2") == 1);
+    CHECK(CountWarnings(w, "rotates gobo wheel 2") == 0);
+    // Dots has no shake range
+    Effect* shake = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Dots;Gobo1Shake: 4.0;Heads: 1" } });
+    w = f.Get("Moving Head")->CheckEffectSettings(shake->GetSettings(), nullptr, f.model, shake, false);
+    CHECK(CountWarnings(w, "no shake range") == 1);
+    // what it can do gets no warning
+    Effect* ok = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: star;Gobo1Shake: 4.0;Gobo1Rotate: 10.0;Heads: 1" } });
+    w = f.Get("Moving Head")->CheckEffectSettings(ok->GetSettings(), nullptr, f.model, ok, false);
+    CHECK(CountWarnings(w, "gobo") == 0);
+
+    // a wheel that can't turn
+    Fx g(BeamHead("DmxGobo1Channel=\"15\" DmxGobo1Slot0Name=\"Dots\" DmxGobo1Slot0Image=\"builtin:Dots\" DmxGobo1Slot0Min=\"0\" DmxGobo1Slot0Max=\"255\" "));
+    Effect* rot = g.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Gobo1: Dots;Gobo1Rotate: 10.0;Heads: 1" } });
+    w = g.Get("Moving Head")->CheckEffectSettings(rot->GetSettings(), nullptr, g.model, rot, false);
+    CHECK(CountWarnings(w, "rotates gobo wheel 1") == 1);
+    CHECK(CountWarnings(w, "selects gobo") == 0);
+    // and the rotation is simply not written
+    CHECK(g.RunDmx(rot, { 0 }).ch(0, 15) == 127);
+}
+
+TEST_CASE("Moving head gobo slot names come from the heads", "[effects][media]") {
+    Fx f(GoboHead());
+    auto names = MovingHeadEffect::GoboSlotNames(f.model, 0);
+    REQUIRE(names.size() == 3);
+    CHECK(names[0] == "Open");
+    CHECK(names[2] == "Star");
+    CHECK(MovingHeadEffect::GoboSlotNames(f.model, 1).empty());
+    CHECK(MovingHeadEffect::GoboSlotNames(f.model, 2).empty());
+    CHECK(MovingHeadEffect::GoboSlotNames(nullptr, 0).empty());
+}
+
+namespace {
+// BeamHead plus a prism on 15 (Off 0-9, 3 Facet 10-19), rotation on 16
+// (index 0-127 over 0-360 degrees, 1-60 rpm at 130-191).
+std::string PrismHeadXml() {
+    return BeamHead(
+        "DmxPrismChannel=\"15\" "
+        "DmxPrismSlot0Name=\"Off\" DmxPrismSlot0Facets=\"0\" DmxPrismSlot0Min=\"0\" DmxPrismSlot0Max=\"9\" "
+        "DmxPrismSlot1Name=\"3 Facet\" DmxPrismSlot1Facets=\"3\" DmxPrismSlot1Min=\"10\" DmxPrismSlot1Max=\"19\" "
+        "DmxPrismRotationChannel=\"16\" "
+        "DmxPrismRotation0Type=\"Index\" DmxPrismRotation0Min=\"0\" DmxPrismRotation0Max=\"127\" DmxPrismRotation0From=\"0\" DmxPrismRotation0To=\"360\" "
+        "DmxPrismRotation1Type=\"Spin\" DmxPrismRotation1Min=\"130\" DmxPrismRotation1Max=\"191\" DmxPrismRotation1From=\"1\" DmxPrismRotation1To=\"60\" ");
+}
+
+// A colour wheel head (red 5, green 15, blue 25 on 9) that scrolls 1-60 turns a minute at 128-191.
+std::string ScrollWheelHead(const std::string& extra = "DmxColorWheelScroll0Min=\"128\" DmxColorWheelScroll0Max=\"191\" DmxColorWheelScroll0From=\"1\" DmxColorWheelScroll0To=\"60\" ") {
+    return Dmx("MH", "DmxMovingHeadAdv",
+               "DmxChannelCount=\"20\" DmxFixture=\"MH1\" DmxColorType=\"1\" DmxColorWheelChannel=\"9\" "
+               "DmxColorWheelDMX0=\"5\" DmxColorWheelColor0=\"#FF0000\" DmxColorWheelDMX1=\"15\" DmxColorWheelColor1=\"#00FF00\" DmxColorWheelDMX2=\"25\" DmxColorWheelColor2=\"#0000FF\" " + extra,
+               kMhChildren);
+}
+// Prism (15) and gobo (18) rotation with fine channels: prism rotation 16+17,
+// gobo rotation 19+20, both 1-60 rpm at 130-191.
+std::string FineRotationHead() {
+    return Dmx("MH", "DmxMovingHeadAdv",
+               "DmxChannelCount=\"20\" DmxFixture=\"MH1\" DmxColorType=\"0\" DmxRedChannel=\"5\" DmxGreenChannel=\"6\" DmxBlueChannel=\"7\" "
+               "DmxPrismChannel=\"15\" DmxPrismSlot0Name=\"3 Facet\" DmxPrismSlot0Facets=\"3\" DmxPrismSlot0Min=\"0\" DmxPrismSlot0Max=\"255\" "
+               "DmxPrismRotationChannel=\"16\" DmxPrismRotationFineChannel=\"17\" "
+               "DmxPrismRotation0Type=\"Spin\" DmxPrismRotation0Min=\"130\" DmxPrismRotation0Max=\"191\" DmxPrismRotation0From=\"1\" DmxPrismRotation0To=\"60\" "
+               "DmxGobo1Channel=\"18\" DmxGobo1Slot0Name=\"Dots\" DmxGobo1Slot0Image=\"builtin:Dots\" DmxGobo1Slot0Min=\"0\" DmxGobo1Slot0Max=\"255\" "
+               "DmxGobo1RotationChannel=\"19\" DmxGobo1RotationFineChannel=\"20\" "
+               "DmxGobo1Rotation0Type=\"Spin\" DmxGobo1Rotation0Min=\"130\" DmxGobo1Rotation0Max=\"191\" DmxGobo1Rotation0From=\"1\" DmxGobo1Rotation0To=\"60\" ",
+               kMhChildren);
+}
+} // namespace
+
+TEST_CASE("Moving head rotation commands use fine rotation channels", "[effects][media]") {
+    Fx f(FineRotationHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: 3 Facet;PrismRotate: 30.0;Gobo1: Dots;Gobo1Rotate: 30.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0 });
+    // 30 rpm is 29/59 of the way through 130.0-191.255
+    const int want = 130 * 256 + (int)std::lround(29.0 / 59.0 * (62 * 256 - 1));
+    CHECK(fr.ch(0, 16) == want >> 8);
+    CHECK(fr.ch(0, 17) == (want & 0xFF));
+    CHECK(fr.ch(0, 17) != 0);
+    CHECK(fr.ch(0, 19) == want >> 8);
+    CHECK(fr.ch(0, 20) == (want & 0xFF));
+}
+
+TEST_CASE("Moving head prism commands select and rotate the prism", "[effects][media]") {
+    Fx f(PrismHeadXml());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: 3 Facet;PrismRotate: 30.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(fr.ch(i, 15) == 14);
+        CHECK(fr.ch(i, 16) == 160);
+    }
+    Effect* off = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: Off;PrismRotate: 0.0;Heads: 1" } });
+    Frames fo = f.RunDmx(off, { 0 });
+    CHECK(fo.ch(0, 15) == 4);
+    CHECK(fo.ch(0, 16) == 0);
+    // a value curve ramps the rotation
+    Effect* vc = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings",
+        "Prism: 2;PrismRotate VC: Active=TRUE|Id=ID_VALUECURVE_MHPrismRotate|Type=Ramp|Min=-1200.00|Max=1200.00|P1=10.00|P2=600.00|;Heads: 1" } });
+    Frames fv = f.RunDmx(vc, Range(0, 19));
+    CHECK(fv.ch(0, 15) == 14);
+    CHECK(fv.ch(0, 16) <= 140);
+    CHECK(fv.ch(19, 16) >= 185);
+    // an unknown slot leaves the prism alone
+    Effect* none = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: Moon;Heads: 1" } });
+    CHECK(f.RunDmx(none, { 0 }).ch(0, 15) == 0);
+}
+
+TEST_CASE("Moving head check flags prism commands the model can't follow", "[effects][media]") {
+    Fx f(PrismHeadXml());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: Moon;Heads: 1" } });
+    auto w = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    CHECK(CountWarnings(w, "selects prism 'Moon'") == 1);
+    Effect* ok = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: 3 facet;PrismRotate: 5.0;Heads: 1" } });
+    w = f.Get("Moving Head")->CheckEffectSettings(ok->GetSettings(), nullptr, f.model, ok, false);
+    CHECK(CountWarnings(w, "prism") == 0);
+
+    Fx g(BeamHead());
+    Effect* np = g.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: 3 Facet;PrismRotate: 5.0;Heads: 1" } });
+    w = g.Get("Moving Head")->CheckEffectSettings(np->GetSettings(), nullptr, g.model, np, false);
+    CHECK(CountWarnings(w, "has no prism channel") == 1);
+    CHECK(CountWarnings(w, "rotates the prism") == 0);
+
+    Fx h(BeamHead("DmxPrismChannel=\"15\" DmxPrismSlot0Name=\"P\" DmxPrismSlot0Facets=\"3\" DmxPrismSlot0Min=\"0\" DmxPrismSlot0Max=\"255\" "));
+    Effect* nr = h.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Prism: P;PrismRotate: 5.0;Heads: 1" } });
+    w = h.Get("Moving Head")->CheckEffectSettings(nr->GetSettings(), nullptr, h.model, nr, false);
+    CHECK(CountWarnings(w, "no prism rotation channel") == 1);
+}
+
+TEST_CASE("Moving head prism slot names come from the heads", "[effects][media]") {
+    Fx f(PrismHeadXml());
+    auto names = MovingHeadEffect::PrismSlotNames(f.model);
+    REQUIRE(names.size() == 2);
+    CHECK(names[1] == "3 Facet");
+    Fx g(BeamHead());
+    CHECK(MovingHeadEffect::PrismSlotNames(g.model).empty());
+    CHECK(MovingHeadEffect::PrismSlotNames(nullptr).empty());
+}
+
+TEST_CASE("Moving head colour scroll overrides the wheel colour", "[effects][media]") {
+    Fx f(ScrollWheelHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Wheel: 0.3333333,1.0,1.0;ColorScroll: 60.0;Heads: 1" } });
+    Frames fr = f.RunDmx(e, { 0, 10 });
+    CHECK(fr.ch(0, 9) == 191);
+    CHECK(fr.ch(1, 9) == 191);
+    // 0 turns a minute leaves the colour
+    Effect* still = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Wheel: 0.3333333,1.0,1.0;ColorScroll: 0.0;Heads: 1" } });
+    CHECK(f.RunDmx(still, { 0 }).ch(0, 9) == 15);
+    auto w = f.Get("Moving Head")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, false);
+    CHECK(CountWarnings(w, "scrolls the colour wheel") == 0);
+
+    // a wheel without scroll ranges can't
+    Fx g(ScrollWheelHead(""));
+    Effect* ns = g.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Wheel: 0.3333333,1.0,1.0;ColorScroll: 60.0;Heads: 1" } });
+    CHECK(g.RunDmx(ns, { 0 }).ch(0, 9) == 15);
+    w = g.Get("Moving Head")->CheckEffectSettings(ns->GetSettings(), nullptr, g.model, ns, false);
+    CHECK(CountWarnings(w, "scrolls the colour wheel") == 1);
+}
+
+TEST_CASE("Moving head gobo command names parse", "[effects][media]") {
+    int w = -1;
+    bool vc = false;
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1", w, vc) == MovingHeadEffect::GOBO_SLOT);
+    CHECK(w == 0);
+    CHECK_FALSE(vc);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo2Rotate VC", w, vc) == MovingHeadEffect::GOBO_ROTATE);
+    CHECK(w == 1);
+    CHECK(vc);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1Shake", w, vc) == MovingHeadEffect::GOBO_SHAKE);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo3", w, vc) == MovingHeadEffect::GOBO_NONE);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1 VC", w, vc) == MovingHeadEffect::GOBO_NONE);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Gobo1Wobble", w, vc) == MovingHeadEffect::GOBO_NONE);
+    CHECK(MovingHeadEffect::ParseGoboCommand("Zoom", w, vc) == MovingHeadEffect::GOBO_NONE);
 }

@@ -14,15 +14,62 @@
 
 #include <log.h>
 
+#include <algorithm>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <unordered_set>
+#include <vector>
 
 #include <filesystem>
 #include <chrono>
 #include <ctime>
 #include <cstdlib>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 namespace FileUtils
 {
+
+bool IsCloudPlaceholder(const std::string& path)
+{
+#ifdef _WIN32
+    if (path.empty()) {
+        return false;
+    }
+    try {
+        DWORD attrs = ::GetFileAttributesW(std::filesystem::path(path).c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+            return false;
+        }
+        // Older SDKs lack the recall flags
+        constexpr DWORD recallOnOpen = 0x00040000;       // FILE_ATTRIBUTE_RECALL_ON_OPEN
+        constexpr DWORD recallOnDataAccess = 0x00400000; // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+        return (attrs & (recallOnOpen | recallOnDataAccess | FILE_ATTRIBUTE_OFFLINE)) != 0;
+    } catch (const std::exception&) {
+        return false;
+    }
+#elif defined(__APPLE__)
+    // Unlike FileExists, this never starts a download
+    return !path.empty() && !FileIsLocal(path);
+#else
+    (void)path;
+    return false;
+#endif
+}
+
+bool FileExistsNoDownload(const std::string& path)
+{
+    return IsCloudPlaceholder(path) || ::FileExists(path, false);
+}
 
 std::optional<long long> GetFileModTimeTicks(const std::string& path)
 {
@@ -164,6 +211,52 @@ static std::vector<std::string> _fixFileNonExistent;
 static std::map<std::string, std::string> _fixFileMap;
 static std::map<std::string, bool> _fileExistsMap;
 
+// Directory listings for BulkLookupScope. Null outside a scope.
+struct DirListing {
+    enum class State { Unread, Listed, Absent, Unknown };
+    std::mutex lock;
+    State state = State::Unread;
+    std::unordered_set<std::string> names;  // FoldName()d
+    std::vector<std::string> subdirs;       // full paths, in directory order
+};
+struct DirListings {
+    std::map<std::string, std::shared_ptr<DirListing>> dirs;
+    std::vector<std::string> roots; // show and media dirs, StripTrailingSeparators()d
+};
+// Lock order: _fixFileMutex before _dirListingMutex
+static std::mutex _dirListingMutex;
+static int _bulkLookupDepth = 0;
+static std::shared_ptr<DirListings> _dirListings;
+
+static std::string StripTrailingSeparators(std::string dir);
+
+// Caller holds _fixFileMutex, so the roots match the dirs being searched
+static std::shared_ptr<DirListings> NewDirListings() {
+    auto listings = std::make_shared<DirListings>();
+    for (const auto& dir : _fixFileSearchDirs) {
+        if (!dir.empty()) listings->roots.push_back(StripTrailingSeparators(dir));
+    }
+    if (!_fixFileShowDir.empty()) listings->roots.push_back(StripTrailingSeparators(_fixFileShowDir));
+    return listings;
+}
+
+// Caller holds _fixFileMutex
+static void ClearDirListings() {
+    std::unique_lock<std::mutex> lock(_dirListingMutex);
+    if (_dirListings) _dirListings = NewDirListings();
+}
+
+BulkLookupScope::BulkLookupScope() {
+    std::unique_lock<std::recursive_mutex> fixLock(_fixFileMutex);
+    std::unique_lock<std::mutex> lock(_dirListingMutex);
+    if (_bulkLookupDepth++ == 0) _dirListings = NewDirListings();
+}
+
+BulkLookupScope::~BulkLookupScope() {
+    std::unique_lock<std::mutex> lock(_dirListingMutex);
+    if (--_bulkLookupDepth == 0) _dirListings.reset();
+}
+
 // The resolved-path cache is keyed on the path as stored, and stored paths are
 // relative wherever possible, so entries are only meaningful for the directories
 // they were resolved against.
@@ -177,22 +270,25 @@ void SetFixFileShowDir(const std::string& showDir) {
     std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
     if (_fixFileShowDir != showDir) {
         ClearFixFileCaches();
+        _fixFileShowDir = showDir;
+        ClearDirListings();
     }
-    _fixFileShowDir = showDir;
 }
 
 void SetFixFileDirectories(const std::list<std::string>& dirs) {
     std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
     if (_fixFileSearchDirs != dirs) {
         ClearFixFileCaches();
+        _fixFileSearchDirs = dirs;
+        ClearDirListings();
     }
-    _fixFileSearchDirs = dirs;
 }
 
 void ClearNonExistentFiles() {
     std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
     _fixFileNonExistent.clear();
     _fileExistsMap.clear();
+    ClearDirListings();
 }
 
 std::string GetFilenameFromPath(const std::string& path) {
@@ -227,9 +323,138 @@ static std::vector<std::string> GetPathComponents(const std::string& path) {
     return components;
 }
 
+// Volumes differ in case sensitivity, so listings are compared ignoring case; a
+// match is only ever a reason to probe.
+static std::string FoldName(std::string name) {
+    for (char& c : name) {
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    }
+    return name;
+}
+
+// False for names a file system may match to a differently spelled entry: "."
+// and "..", non-ASCII (Unicode normalization and case), and on Windows 8.3
+// aliases and trailing dots or spaces. Those are always probed.
+static bool CanRuleOutByListing(const std::string& name) {
+    if (name.empty() || name == "." || name == "..") return false;
+    for (unsigned char c : name) {
+        if (c >= 0x80 || c == '/' || c == '\\' || c == ':') return false;
+    }
+#ifdef _WIN32
+    if (name.back() == '.' || name.back() == ' ' || name.find('~') != std::string::npos) return false;
+#endif
+    return true;
+}
+
+static bool ListingRulesOut(const DirListing& listing, const std::string& name) {
+    // Windows resolves ".." by name, so it works even below a missing directory
+    if (name == "." || name == "..") return false;
+    if (listing.state == DirListing::State::Absent) return true;
+    if (listing.state != DirListing::State::Listed || !CanRuleOutByListing(name)) return false;
+    const std::string folded = FoldName(name);
+    // Older macOS lists an evicted iCloud file as ".name.icloud"
+    return listing.names.count(folded) == 0 && listing.names.count("." + folded + ".icloud") == 0;
+}
+
+static bool IsSeparator(char c) {
+    return c == '/' || c == std::filesystem::path::preferred_separator;
+}
+
+// Keeps the separator of a root: on Windows "Z:" is the current directory of Z:
+static std::string StripTrailingSeparators(std::string dir) {
+    while (dir.size() > 1 && IsSeparator(dir.back()) && dir[dir.size() - 2] != ':') dir.pop_back();
+    return dir;
+}
+
+static bool IsBelow(const std::string& dir, const std::string& root) {
+    if (root.empty() || dir.size() <= root.size() || dir.compare(0, root.size(), root) != 0) return false;
+    return IsSeparator(root.back()) || (IsSeparator(dir[root.size()]) && dir.size() > root.size() + 1);
+}
+
+// Reading a listing costs about one probe per few hundred entries on a network
+// share, so a directory bigger than this is probed instead.
+static constexpr size_t kMaxListingEntries = 4096;
+
+static void ReadListing(const std::string& dir, DirListing& listing) {
+    listing.state = DirListing::State::Unknown;
+    try {
+        std::error_code ec;
+        std::filesystem::directory_iterator it(dir, ec);
+        if (ec) {
+            if (ec == std::errc::no_such_file_or_directory || ec == std::errc::not_a_directory) {
+                listing.state = DirListing::State::Absent;
+            }
+            return;
+        }
+        for (; it != std::filesystem::directory_iterator(); it.increment(ec)) {
+            if (listing.names.size() >= kMaxListingEntries) {
+                listing.names.clear();
+                listing.subdirs.clear();
+                return;
+            }
+            listing.names.insert(FoldName(it->path().filename().string()));
+            std::error_code dirEc;
+            if (it->is_directory(dirEc)) listing.subdirs.push_back(it->path().string());
+        }
+        // increment() ends the iteration on an error, leaving part of a listing
+        if (!ec) listing.state = DirListing::State::Listed;
+    } catch (const std::exception& e) {
+        spdlog::debug("Could not list {}: {}", dir, e.what());
+    }
+}
+
+// The listing of dir, or null outside a BulkLookupScope. A directory below one of
+// the roots is first looked up in its parent's listing, so the many directories a
+// foreign path suggests that do not exist cost nothing.
+static std::shared_ptr<DirListing> GetListing(DirListings& listings, const std::string& dirPath) {
+    const std::string dir = StripTrailingSeparators(dirPath);
+    if (dir.empty()) return nullptr;
+    std::shared_ptr<DirListing> listing;
+    {
+        std::unique_lock<std::mutex> lock(_dirListingMutex);
+        auto& slot = listings.dirs[dir];
+        if (!slot) slot = std::make_shared<DirListing>();
+        listing = slot;
+    }
+
+    const bool belowRoot = std::any_of(listings.roots.begin(), listings.roots.end(), [&](const std::string& root) {
+        return IsBelow(dir, root);
+    });
+    bool ruledOut = false;
+    if (belowRoot) {
+        const std::filesystem::path path(dir);
+        const std::string parent = path.parent_path().string();
+        if (parent.size() < dir.size()) {
+            auto parentListing = GetListing(listings, parent);
+            ruledOut = parentListing && ListingRulesOut(*parentListing, path.filename().string());
+        }
+    }
+
+    std::unique_lock<std::mutex> lock(listing->lock);
+    if (listing->state == DirListing::State::Unread) {
+        if (ruledOut) {
+            listing->state = DirListing::State::Absent;
+        } else {
+            ReadListing(dir, *listing);
+        }
+    }
+    return listing;
+}
+
+static std::shared_ptr<DirListing> GetBulkListing(const std::string& dir) {
+    std::shared_ptr<DirListings> listings;
+    {
+        std::unique_lock<std::mutex> lock(_dirListingMutex);
+        listings = _dirListings;
+    }
+    if (!listings) return nullptr;
+    return GetListing(*listings, dir);
+}
+
 // Check if a file exists in a directory with the given filename
 static bool doesFileExist(const std::string& dir, const std::string& filename, std::string& resultPath) {
     if (filename.empty()) return false;
+    if (auto listing = GetBulkListing(dir); listing && ListingRulesOut(*listing, filename)) return false;
     std::filesystem::path p = std::filesystem::path(dir) / filename;
     std::string candidate = p.string();
     if (FileExists(candidate, false)) {
@@ -251,6 +476,10 @@ static std::list<std::string> SnapshotSearchDirs() {
 static std::string SnapshotShowDir() {
     std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
     return _fixFileShowDir;
+}
+
+std::string GetFixFileShowDir() {
+    return SnapshotShowDir();
 }
 
 // Search dir + append, then all search directories
@@ -319,17 +548,22 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
     std::unique_lock<std::recursive_mutex> lock(_fixFileMutex);
     if (showDir != _fixFileShowDir && !showDir.empty() && _fixFileShowDir.empty()) {
         _fixFileShowDir = showDir;
-    }
-
-    // Check cache
-    auto it = _fixFileMap.find(file);
-    if (it != _fixFileMap.end()) return it->second;
-
-    if (std::find(_fixFileNonExistent.begin(), _fixFileNonExistent.end(), file) != _fixFileNonExistent.end()) {
-        return file;
+        ClearDirListings();
     }
 
     std::string sd = showDir.empty() ? _fixFileShowDir : showDir;
+
+    // Callers may resolve against a directory other than the show dir (e.g. a
+    // data layer beside a nested xsq), so a result is only valid for the
+    // directory it was searched from.
+    const std::string cacheKey = sd + '\n' + file;
+    auto it = _fixFileMap.find(cacheKey);
+    if (it != _fixFileMap.end()) return it->second;
+
+    if (std::find(_fixFileNonExistent.begin(), _fixFileNonExistent.end(), cacheKey) != _fixFileNonExistent.end()) {
+        return file;
+    }
+
     const std::list<std::string> searchDirs = _fixFileSearchDirs;
     lock.unlock();
 
@@ -349,7 +583,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
         }
         if (doesFileExistInDirs(searchDirs, sd, append, filename, resultPath)) {
             lock.lock();
-            _fixFileMap[file] = resultPath;
+            _fixFileMap[cacheKey] = resultPath;
             return resultPath;
         }
     }
@@ -361,14 +595,26 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
     // Search show dir and search dirs for the file directly
     if (doesFileExistInDirs(searchDirs, sd, "", filename, resultPath)) {
         lock.lock();
-        _fixFileMap[file] = resultPath;
+        _fixFileMap[cacheKey] = resultPath;
         return resultPath;
     }
 
     // Search subdirectories of the show dir
     {
+        auto listing = GetBulkListing(sd);
+        const bool listed = listing && (listing->state == DirListing::State::Listed || listing->state == DirListing::State::Absent);
+        if (listed) {
+            for (const auto& subdir : listing->subdirs) {
+                if (FoldName(std::filesystem::path(subdir).filename().string()) == "backup") continue;
+                if (doesFileExist(subdir, filename, resultPath)) {
+                    lock.lock();
+                    _fixFileMap[cacheKey] = resultPath;
+                    return resultPath;
+                }
+            }
+        }
         std::error_code ec;
-        if (std::filesystem::is_directory(sd, ec)) {
+        if (!listed && std::filesystem::is_directory(sd, ec)) {
             for (const auto& entry : std::filesystem::directory_iterator(sd, ec)) {
                 if (entry.is_directory()) {
                     std::string folderName = entry.path().filename().string();
@@ -377,7 +623,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
                     if (folderLower != "backup") {
                         if (doesFileExist(entry.path().string(), filename, resultPath)) {
                             lock.lock();
-                            _fixFileMap[file] = resultPath;
+                            _fixFileMap[cacheKey] = resultPath;
                             return resultPath;
                         }
                     }
@@ -408,7 +654,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
     if (!appendPath.empty()) {
         if (doesFileExistInDirs(searchDirs, sd, appendPath, filename, resultPath)) {
             lock.lock();
-            _fixFileMap[file] = resultPath;
+            _fixFileMap[cacheKey] = resultPath;
             return resultPath;
         }
     }
@@ -422,7 +668,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
         std::string relative = file.substr(offset);
         if (FileExists(relative, false)) {
             lock.lock();
-            _fixFileMap[file] = relative;
+            _fixFileMap[cacheKey] = relative;
             return relative;
         }
     }
@@ -436,7 +682,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
         }
         if (doesFileExistInDirs(searchDirs, sd, revPath, filename, resultPath)) {
             lock.lock();
-            _fixFileMap[file] = resultPath;
+            _fixFileMap[cacheKey] = resultPath;
             return resultPath;
         }
     }
@@ -454,7 +700,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
             std::string resolved = FindBundledMeshObjectFile(filename);
             if (!resolved.empty()) {
                 lock.lock();
-                _fixFileMap[file] = resolved;
+                _fixFileMap[cacheKey] = resolved;
                 return resolved;
             }
         }
@@ -463,7 +709,7 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
     spdlog::debug("   could not find a fixed file location for : {}", file);
     spdlog::debug("   We will not look for this file again until a new sequence is loaded.");
     lock.lock();
-    _fixFileNonExistent.push_back(file);
+    _fixFileNonExistent.push_back(cacheKey);
     return file;
 }
 
@@ -494,6 +740,8 @@ std::string MakeRelativeFile(const std::string& file) {
     std::replace(f.begin(), f.end(), '\\', '/');
 
     auto stripPrefix = [&](std::string base) -> std::string {
+        // No folder set is not a folder every path is under.
+        if (base.empty()) return {};
         std::replace(base.begin(), base.end(), '\\', '/');
         std::string baseCmp = base;
         std::string fCmp = f;

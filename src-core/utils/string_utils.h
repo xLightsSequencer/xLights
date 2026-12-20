@@ -10,6 +10,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <cstdint>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -39,6 +40,75 @@ std::string GenerateGuid();
             return (int)c - 65 + 10;
         }
         return (int)c - 97 + 10;
+    }
+
+    // Bytes in the UTF-8 sequence starting at s[i], from its lead byte; a stray
+    // continuation byte, an invalid lead byte or a sequence cut off by the end of
+    // the string counts as one byte. Text drawing splits strings into code points
+    // with this, so the Text effect and every text backend must agree on it.
+    inline size_t UTF8SequenceLength(const std::string& s, size_t i) {
+        unsigned char b = (unsigned char)s[i];
+        size_t len = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : (b & 0xF8) == 0xF0 ? 4 : 1;
+        return i + len <= s.size() ? len : 1;
+    }
+
+    // The code point in the UTF8SequenceLength(s, i) bytes at s[i]; a one-byte
+    // invalid sequence gives that byte's value.
+    inline uint32_t UTF8CodePointAt(const std::string& s, size_t i) {
+        size_t len = UTF8SequenceLength(s, i);
+        uint32_t cp = (unsigned char)s[i];
+        if (len == 1) return cp;
+        cp &= 0x7Fu >> len;
+        for (size_t k = 1; k < len; ++k) {
+            cp = (cp << 6) | ((unsigned char)s[i + k] & 0x3F);
+        }
+        return cp;
+    }
+
+    // Bytes in the letter a reader sees (a grapheme cluster) starting at s[i],
+    // with the number of code points it holds in *codePoints. A letter keeps the
+    // marks that attach to it: combining diacritics, variation selectors, emoji
+    // skin tones and tag characters, ZWJ and the pictograph a ZWJ joins, and the
+    // second half of a regional-indicator flag. This is the part of Unicode's
+    // UAX #29 that Latin text and emoji need; spacing vowel signs (Devanagari,
+    // Thai...) still split one code point per letter.
+    inline size_t UTF8LetterLength(const std::string& s, size_t i, size_t* codePoints = nullptr) {
+        auto isRegional = [](uint32_t c) { return c >= 0x1F1E6 && c <= 0x1F1FF; };
+        auto isExtend = [](uint32_t c) {
+            return (c >= 0x0300 && c <= 0x036F) || (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) ||
+                   (c >= 0x20D0 && c <= 0x20FF) || (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xFE20 && c <= 0xFE2F) ||
+                   (c >= 0x1F3FB && c <= 0x1F3FF) || (c >= 0xE0020 && c <= 0xE007F) || (c >= 0xE0100 && c <= 0xE01EF) ||
+                   c == 0x200C || c == 0x200D;
+        };
+        auto isPictographic = [](uint32_t c) {
+            return (c >= 0x2190 && c <= 0x2BFF) || (c >= 0x1F000 && c <= 0x1FFFF) || c == 0x00A9 || c == 0x00AE ||
+                   c == 0x203C || c == 0x2049 || c == 0x2122 || c == 0x2139 || c == 0x3030 || c == 0x303D ||
+                   c == 0x3297 || c == 0x3299;
+        };
+        size_t p = i + UTF8SequenceLength(s, i);
+        size_t n = 1;
+        bool pairFlag = isRegional(UTF8CodePointAt(s, i));
+        while (p < s.size()) {
+            uint32_t c = UTF8CodePointAt(s, p);
+            if (pairFlag && isRegional(c)) {
+                pairFlag = false;
+            } else if (isExtend(c)) {
+                pairFlag = false;
+                if (c == 0x200D) {
+                    size_t next = p + UTF8SequenceLength(s, p);
+                    if (next < s.size() && isPictographic(UTF8CodePointAt(s, next))) {
+                        p = next;
+                        ++n;
+                    }
+                }
+            } else {
+                break;
+            }
+            p += UTF8SequenceLength(s, p);
+            ++n;
+        }
+        if (codePoints) *codePoints = n;
+        return p - i;
     }
 
     inline int CountChar(const std::string& s, char c) {

@@ -12,15 +12,28 @@ layout(std430, set = 0, binding = 1) readonly buffer Src { uint src[]; };
 void main() {
     uint index = gl_GlobalInvocationID.x;
     if (index >= uint(data.nodeCount)) return;
+    // fg arrives unfaded (the host skips NonAlphaFade for Average): the fade weights the mix instead
     uvec4 fg = unpackPx(src[index]);
-    bool chromaKeyed = (data.isChromaKey != 0u) && applyChroma(fg);
+    uvec4 faded = fg;
+    if (data.fadeFactor != 1.0) {
+        vec3 hsv = toHSV(fg);
+        hsv.z *= data.fadeFactor;
+        faded = fromHSV(hsv);
+    }
+    bool chromaKeyed = (data.isChromaKey != 0u) && applyChroma(faded);
     if (!chromaKeyed) {
         uvec4 bg = unpackPx(result[index]);
         if (equalsRGB(bg, uvec3(0u))) {
-            result[index] = packPx(fg);
+            result[index] = packPx(faded);
         } else if (!equalsRGB(fg, uvec3(0u))) {
-            result[index] = packPx(uvec4((fg.r + bg.r) / 2u, (fg.g + bg.g) / 2u,
-                                         (fg.b + bg.b) / 2u, (fg.a + bg.a) / 2u));
+            if (data.fadeFactor == 1.0) {
+                result[index] = packPx(uvec4((fg.r + bg.r) / 2u, (fg.g + bg.g) / 2u,
+                                             (fg.b + bg.b) / 2u, (fg.a + bg.a) / 2u));
+            } else {
+                float w = 0.5 * data.fadeFactor;
+                vec4 m = vec4(bg) + (vec4(fg) - vec4(bg)) * w;
+                result[index] = packPx(uvec4(m + 0.5));
+            }
         }
     }
 }

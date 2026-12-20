@@ -24,6 +24,7 @@ class Model;
 class OutputModelManager;
 class PreviewCamera;
 class SequenceElements;
+class SequenceFile;
 class TimingElement;
 class UICallbacks;
 enum class HEADER_INFO_TYPES;
@@ -53,6 +54,8 @@ public:
     virtual bool IsSequenceLoaded() const { return false; }
     virtual bool IsSequencerInitialized() const { return false; }
     virtual void MarkRgbEffectsChanged() {}
+    // The layout, controllers and sequence settings are frozen (see LayoutLock).
+    virtual bool IsLayoutLocked() const { return false; }
     virtual AudioManager* GetCurrentMediaManager() const = 0;
     virtual const std::string& GetHeaderInfo(HEADER_INFO_TYPES type) const = 0;
 
@@ -122,4 +125,14 @@ public:
 
     // ---- UI callbacks (nullptr when running headless) ----
     virtual UICallbacks* GetUICallbacks() { return nullptr; }
+
+    // ---- sequence settings changed by a command ----
+    // The open sequence's file, which SetSequenceSettingsCommand changes
+    // (duration, alternate audio tracks); nullptr when none is open.
+    virtual SequenceFile* GetOpenSequenceFile() { return nullptr; }
+    // A command changed the open sequence's duration and/or its alternate
+    // audio tracks: applied, undone, redone or arrived from a collaborator.
+    // The host resizes the render buffer, refreshes the timeline length and
+    // its audio track lists. Runs with the render stopped.
+    virtual void OnSequenceSettingsChanged(bool /*duration*/, bool /*altTracks*/) {}
 };

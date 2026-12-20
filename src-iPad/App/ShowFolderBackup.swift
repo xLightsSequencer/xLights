@@ -210,11 +210,13 @@ enum ShowFolderBackup {
 
     /// Copy the selected run-relative files back over the show folder,
     /// creating intermediate directories as needed. Returns per-file
-    /// error strings (empty on full success). Caller is responsible for
-    /// write access and for reloading show state afterwards.
-    static func restore(files: [String], fromRun runPath: String, toShowFolder showFolder: String) -> [String] {
+    /// error strings (empty on full success) and the full paths of the
+    /// files that were replaced. Caller is responsible for write access
+    /// and for reloading show state afterwards.
+    static func restore(files: [String], fromRun runPath: String, toShowFolder showFolder: String) -> (errors: [String], restored: [String]) {
         let fm = FileManager.default
         var errors: [String] = []
+        var restored: [String] = []
         for relative in files {
             let src = (runPath as NSString).appendingPathComponent(relative)
             let dest = (showFolder as NSString).appendingPathComponent(relative)
@@ -249,11 +251,12 @@ enum ShowFolderBackup {
                 // the autosave over the thing the user just restored.
                 // The restored content is the newest state there is.
                 try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: dest)
+                restored.append(dest)
             } catch {
                 try? fm.removeItem(atPath: staged)
                 errors.append("Unable to replace file \"\(relative)\".")
             }
         }
-        return errors
+        return (errors, restored)
     }
 }

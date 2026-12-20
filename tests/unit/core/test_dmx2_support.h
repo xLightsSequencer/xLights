@@ -63,10 +63,24 @@ struct RecIndexedAcc : xlVertexIndexedColorAccumulator {
     void SetVertex(uint32_t, uint32_t) override {}
 };
 
+struct RecTexVertex {
+    float x, y, z, u, v;
+};
+
 struct RecTexAcc : xlVertexTextureAccumulator {
     uint32_t n = 0;
-    void AddVertex(float, float, float, float, float) override { ++n; }
+    std::vector<RecTexVertex> v;
+    void AddVertex(float x, float y, float z, float u, float w) override {
+        ++n;
+        v.push_back({ x, y, z, u, w });
+    }
     uint32_t getCount() override { return n; }
+};
+
+struct ProcDraw {
+    xlProceduralKind kind;
+    xlProceduralParams params;
+    std::vector<RecTexVertex> verts;
 };
 
 struct NullTexture : xlTexture {
@@ -85,12 +99,14 @@ struct RangeDraw {
     const void* acc;
     int start;
     int count;
+    glm::mat4 matrix{ 1.0f };
 };
 
 struct TextureDraw {
     const xlTexture* texture;
     int alpha;
     glm::mat4 matrix;
+    int brightness = 100;
 };
 
 struct FakeContext : xlGraphicsContext {
@@ -100,6 +116,10 @@ struct FakeContext : xlGraphicsContext {
     std::vector<RangeDraw> triangles;
     std::vector<RangeDraw> lines;
     std::vector<std::string> loadedMeshes;
+    // Procedural programs: off unless a test turns them on.
+    bool procedural = false;
+    std::vector<ProcDraw> procs;
+    int pointDraws = 0;
     glm::mat4 lastApplied{ 1.0f };
     int pushes = 0;
     int pops = 0;
@@ -129,13 +149,19 @@ struct FakeContext : xlGraphicsContext {
     }
     xlGraphicsContext* Translate(float, float, float) override { return this; }
     xlGraphicsContext* Rotate(float, float, float, float) override { return this; }
+    std::vector<glm::mat4> applied;
+    std::vector<glm::mat4> modelMatrices;
     xlGraphicsContext* ApplyMatrix(const glm::mat4& m) override {
         lastApplied = m;
+        applied.push_back(m);
         return this;
     }
     xlGraphicsContext* Scale(float, float, float) override { return this; }
     xlGraphicsContext* SetCamera(const glm::mat4&) override { return this; }
-    xlGraphicsContext* SetModelMatrix(const glm::mat4&) override { return this; }
+    xlGraphicsContext* SetModelMatrix(const glm::mat4& m) override {
+        modelMatrices.push_back(m);
+        return this;
+    }
     xlGraphicsContext* ScaleViewMatrix(float, float, float) override { return this; }
     xlGraphicsContext* TranslateViewMatrix(float, float, float) override { return this; }
     xlGraphicsContext* enableBlending(bool) override { return this; }
@@ -145,18 +171,38 @@ struct FakeContext : xlGraphicsContext {
     xlGraphicsContext* drawTriangles(xlVertexAccumulator* a, const xlColor&, int s, int c) override { triangles.push_back({ a, s, c }); return this; }
     xlGraphicsContext* drawTriangleStrip(xlVertexAccumulator*, const xlColor&, int, int) override { return this; }
     xlGraphicsContext* drawPoints(xlVertexAccumulator*, const xlColor&, float, bool, int, int) override { return this; }
-    xlGraphicsContext* drawLines(xlVertexColorAccumulator* a, int s, int c) override { lines.push_back({ a, s, c }); return this; }
+    xlGraphicsContext* drawLines(xlVertexColorAccumulator* a, int s, int c) override { lines.push_back({ a, s, c, lastApplied }); return this; }
     xlGraphicsContext* drawLineStrip(xlVertexColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawTriangles(xlVertexColorAccumulator* a, int s, int c) override { triangles.push_back({ a, s, c }); return this; }
+    // Additive draws are also listed in triangles, so tests that only count geometry see them.
+    std::vector<RangeDraw> additive;
+    xlGraphicsContext* drawAdditiveTriangles(xlVertexColorAccumulator* a, int s, int c) override {
+        additive.push_back({ a, s, c });
+        triangles.push_back({ a, s, c });
+        return this;
+    }
     xlGraphicsContext* drawTriangleStrip(xlVertexColorAccumulator*, int, int) override { return this; }
-    xlGraphicsContext* drawPoints(xlVertexColorAccumulator*, float, bool, int, int) override { return this; }
+    xlGraphicsContext* drawPoints(xlVertexColorAccumulator*, float, bool, int, int) override {
+        ++pointDraws;
+        return this;
+    }
+    bool supportsProcedural(xlProceduralKind) const override { return procedural; }
+    xlGraphicsContext* drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator* vac, const xlProceduralParams& params, int start, int count) override {
+        auto* acc = static_cast<RecTexAcc*>(vac);
+        ProcDraw d{ kind, params, {} };
+        for (int i = start; i < start + count && i < (int)acc->v.size(); ++i) {
+            d.verts.push_back(acc->v[i]);
+        }
+        procs.push_back(d);
+        return this;
+    }
     xlGraphicsContext* drawLines(xlVertexIndexedColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawLineStrip(xlVertexIndexedColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawTriangles(xlVertexIndexedColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawTriangleStrip(xlVertexIndexedColorAccumulator*, int, int) override { return this; }
     xlGraphicsContext* drawPoints(xlVertexIndexedColorAccumulator*, float, bool, int, int) override { return this; }
-    xlGraphicsContext* drawTexture(xlTexture* t, float, float, float, float, float, float, float, float, bool, int, int alpha) override {
-        textures.push_back({ t, alpha, lastApplied });
+    xlGraphicsContext* drawTexture(xlTexture* t, float, float, float, float, float, float, float, float, bool, int brightness, int alpha) override {
+        textures.push_back({ t, alpha, lastApplied, brightness });
         return this;
     }
     xlGraphicsContext* drawTexture(xlVertexTextureAccumulator*, xlTexture*, const xlColor&, int, int) override { return this; }

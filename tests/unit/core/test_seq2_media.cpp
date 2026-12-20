@@ -150,6 +150,115 @@ TEST_CASE("An svg file loads as a vector image that redraws at any size", "[seq2
     CHECK(e->GetPreviewFrameTime(3) == 50);
 }
 
+TEST_CASE("Raster images scale for render with hard pixel edges", "[seq2][media]") {
+    // 2x2 checkerboard: white, black / black, white
+    xlImage src(2, 2);
+    src.SetRGBA(0, 0, 255, 255, 255, 255);
+    src.SetRGBA(1, 0, 0, 0, 0, 255);
+    src.SetRGBA(0, 1, 0, 0, 0, 255);
+    src.SetRGBA(1, 1, 255, 255, 255, 255);
+    std::vector<uint8_t> png;
+    src.SaveAsPNG(png);
+
+    TempDir d;
+    auto path = d.Write("checker.png", std::string(png.begin(), png.end()));
+    SequenceMedia m;
+    auto e = m.GetImage(path);
+    REQUIRE(e->IsOk());
+
+    auto up = e->GetScaledImage(0, 8, 8, false);
+    REQUIRE(up);
+    REQUIRE(up->GetWidth() == 8);
+    REQUIRE(up->GetHeight() == 8);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            uint8_t expect = ((x < 4) == (y < 4)) ? 255 : 0;
+            INFO("x=" << x << " y=" << y);
+            CHECK(up->GetRed(x, y) == expect);
+            CHECK(up->GetGreen(x, y) == expect);
+            CHECK(up->GetBlue(x, y) == expect);
+        }
+    }
+
+    // Non-integer factor still produces only source colours
+    auto odd = e->GetScaledImage(0, 5, 3, false);
+    REQUIRE(odd);
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 0; x < 5; ++x) {
+            uint8_t r = odd->GetRed(x, y);
+            CHECK((r == 0 || r == 255));
+        }
+    }
+}
+
+TEST_CASE("xlImage::Rescale point-samples from pixel centres when enlarging", "[seq2][media]") {
+    xlImage img(3, 1);
+    img.SetRGBA(0, 0, 10, 0, 0, 255);
+    img.SetRGBA(1, 0, 20, 0, 0, 255);
+    img.SetRGBA(2, 0, 30, 0, 0, 255);
+    img.Rescale(7, 2);
+    REQUIRE(img.GetWidth() == 7);
+    REQUIRE(img.GetHeight() == 2);
+    // Same pixels wxImage::Rescale's default (centre-sampled nearest) picked
+    const uint8_t expect[7] = { 10, 10, 20, 20, 20, 30, 30 };
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 7; ++x) {
+            INFO("x=" << x << " y=" << y);
+            CHECK(img.GetRed(x, y) == expect[x]);
+            CHECK(img.GetAlpha(x, y) == 255);
+        }
+    }
+}
+
+TEST_CASE("xlImage::Rescale filters when shrinking", "[seq2][media]") {
+    // 1px checkerboard: nearest-neighbour would give pure black or white, a filter gives grey
+    xlImage img(4, 4);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            uint8_t v = ((x + y) % 2) ? 255 : 0;
+            img.SetRGBA(x, y, v, v, v, 255);
+        }
+    img.Rescale(2, 2);
+    REQUIRE(img.GetWidth() == 2);
+    REQUIRE(img.GetHeight() == 2);
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            INFO("x=" << x << " y=" << y);
+            CHECK(img.GetRed(x, y) > 64);
+            CHECK(img.GetRed(x, y) < 192);
+        }
+    }
+}
+
+TEST_CASE("xlImage::Rescale picks the filter per axis", "[seq2][media]") {
+    // Row 0 alternates black/white, row 1 is solid red. Shrink the width, grow the height.
+    xlImage img(4, 2);
+    for (int x = 0; x < 4; ++x) {
+        uint8_t v = (x % 2) ? 255 : 0;
+        img.SetRGBA(x, 0, v, v, v, 255);
+        img.SetRGBA(x, 1, 255, 0, 0, 255);
+    }
+    img.Rescale(2, 6);
+    REQUIRE(img.GetWidth() == 2);
+    REQUIRE(img.GetHeight() == 6);
+    for (int x = 0; x < 2; ++x) {
+        for (int y = 0; y < 3; ++y) {
+            INFO("x=" << x << " y=" << y);
+            // Width was filtered: grey, not black or white
+            CHECK(img.GetRed(x, y) > 64);
+            CHECK(img.GetRed(x, y) < 192);
+            CHECK(img.GetRed(x, y) == img.GetGreen(x, y));
+        }
+        for (int y = 3; y < 6; ++y) {
+            INFO("x=" << x << " y=" << y);
+            // Height was point-sampled: no blend with the grey row above
+            CHECK(img.GetRed(x, y) == 255);
+            CHECK(img.GetGreen(x, y) == 0);
+            CHECK(img.GetBlue(x, y) == 0);
+        }
+    }
+}
+
 TEST_CASE("A huge svg is capped when rasterized at its own size", "[seq2][media]") {
     SequenceMedia m;
     m.AddEmbeddedImage("big.svg", B64(Svg(8000, 4000)));
@@ -578,6 +687,70 @@ TEST_CASE("Video and audio entries load from xml by path", "[seq2][media]") {
     CHECK(m.GetAudio("") == nullptr);
 }
 
+TEST_CASE("Path-only image and text entries from xml resolve against the show folder", "[seq2][media]") {
+    // #7441: a relative path stored in <SequenceMedia> was opened relative to
+    // the working directory, so Picture and Text effects could not find it.
+    TempDir d;
+    FixFileGuard g(d.path.string());
+    fs::create_directories(d.path / "rel7441");
+    d.Write("rel7441/pic.png", Png(3, 2));
+    auto textPath = d.Write("rel7441/msg.txt", "first");
+
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string("<SequenceMedia><Image path=\"rel7441/pic.png\"/><TextFile path=\"rel7441/msg.txt\"/></SequenceMedia>"));
+    SequenceMedia m;
+    REQUIRE(m.LoadFromXml(doc.child("SequenceMedia")));
+
+    auto img = m.GetImage("rel7441/pic.png");
+    REQUIRE(img);
+    CHECK(img->IsOk());
+    CHECK(img->GetImageWidth() == 3);
+    CHECK_FALSE(img->IsEmbedded());
+
+    auto txt = m.GetTextFile("rel7441/msg.txt");
+    REQUIRE(txt);
+    CHECK(txt->isLoaded());
+    CHECK(txt->GetContent() == "first");
+
+    // Change detection follows the resolved file too
+    d.Write("rel7441/msg.txt", "second version");
+    Touch(textPath, 5);
+    CHECK(m.GetTextFile("rel7441/msg.txt")->GetContent() == "second version");
+}
+
+TEST_CASE("Path-only svg and shader entries from xml resolve against the show folder", "[seq2][media]") {
+    // Same path as #7441: svg and shader entries also read through LoadRawFromFile
+    TempDir d;
+    FixFileGuard g(d.path.string());
+    fs::create_directories(d.path / "rel7441b");
+    auto svgPath = d.Write("rel7441b/shape.svg", Svg(4, 2));
+    auto fsPath = d.Write("rel7441b/fx.fs", "void main(){}");
+
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string("<SequenceMedia><SVG path=\"rel7441b/shape.svg\"/><Shader path=\"rel7441b/fx.fs\"/></SequenceMedia>"));
+    SequenceMedia m;
+    REQUIRE(m.LoadFromXml(doc.child("SequenceMedia")));
+
+    auto svg = m.GetSVG("rel7441b/shape.svg");
+    REQUIRE(svg);
+    CHECK(svg->isLoaded());
+    CHECK(svg->GetSVGContent() == Svg(4, 2));
+    CHECK_FALSE(svg->IsEmbedded());
+
+    auto sh = m.GetShader("rel7441b/fx.fs");
+    REQUIRE(sh);
+    CHECK(sh->isLoaded());
+    CHECK(sh->GetShaderSource() == "void main(){}");
+    CHECK_FALSE(sh->IsEmbedded());
+
+    d.Write("rel7441b/shape.svg", Svg(6, 3));
+    Touch(svgPath, 5);
+    CHECK(m.GetSVG("rel7441b/shape.svg")->GetSVGContent() == Svg(6, 3));
+    d.Write("rel7441b/fx.fs", "void main(){ /*v2*/ }");
+    Touch(fsPath, 5);
+    CHECK(m.GetShader("rel7441b/fx.fs")->GetShaderSource() == "void main(){ /*v2*/ }");
+}
+
 TEST_CASE("MarkUsedByMetadata reaches every media type", "[seq2][media]") {
     TempDir d;
     SequenceMedia m;
@@ -941,7 +1114,8 @@ TEST_CASE("ReembedMediaFromDisk refreshes an embedded text file and keeps it emb
     auto e = m.GetTextFile("t.txt");
     CHECK(e->GetContent() == "new");
     CHECK(e->IsEmbedded());
-    auto node = SaveDoc(m).child("root").child("SequenceMedia").child("TextFile");
+    auto saved = SaveDoc(m);
+    auto node = saved.child("root").child("SequenceMedia").child("TextFile");
     REQUIRE(node);
     CHECK(std::string(node.attribute("path").as_string()) == "t.txt");
     CHECK(Base64::Decode(node.child("Data").text().as_string()) == std::vector<uint8_t>{ 'n', 'e', 'w' });

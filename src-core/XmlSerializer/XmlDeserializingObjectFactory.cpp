@@ -23,6 +23,7 @@
 #include "../models/ViewObject.h"
 #include "../models/ViewObjectManager.h"
 #include "../utils/FileUtils.h"
+#include "../utils/LayoutObjectId.h"
 
 using namespace XmlSerialize;
 
@@ -33,20 +34,25 @@ ViewObject* XmlDeserializingObjectFactory::Deserialize(pugi::xml_node node, View
         throw std::runtime_error("Object has an empty DisplayAs attribute");
     }
 
+    ViewObject* object = nullptr;
     if (type == XmlNodeKeys::GridlinesType) {
-        return DeserializeGridlines(node, objects, importing);
+        object = DeserializeGridlines(node, objects, importing);
     } else if (type == XmlNodeKeys::ImageType) {
-        return DeserializeImage(node, objects, importing);
+        object = DeserializeImage(node, objects, importing);
     } else if (type == XmlNodeKeys::MeshType) {
-        return DeserializeMesh(node, objects, importing);
+        object = DeserializeMesh(node, objects, importing);
     } else if (type == XmlNodeKeys::TerrainType || type == XmlNodeKeys::TerrianType) {
-        return DeserializeTerrain(node, objects, importing);
+        object = DeserializeTerrain(node, objects, importing);
     } else if (type == XmlNodeKeys::RulerType) {
-        return DeserializeRuler(node, objects, importing);
+        object = DeserializeRuler(node, objects, importing);
     } else if (type == XmlNodeKeys::ControllerObjectType) {
-        return DeserializeController(node, objects, importing);
+        object = DeserializeController(node, objects, importing);
+    } else {
+        throw std::runtime_error("Unknown object type: " + type);
     }
-    throw std::runtime_error("Unknown object type: " + type);
+    // View objects postdate preview-fraction positions; only the version 3 rotation applies.
+    FinishLegacyScreenLocationUpgrade(object, node, 0, 0);
+    return object;
 }
 
 void XmlDeserializingObjectFactory::CommonDeserializeSteps(ViewObject* model, pugi::xml_node node, ViewObjectManager& objects, bool importing) {
@@ -71,6 +77,8 @@ void XmlDeserializingObjectFactory::DeserializeBaseObjectAttributes(ViewObject* 
     object->SetName(name);
     object->SetActive(node.attribute(XmlNodeKeys::ActiveAttribute).as_int(1));
     object->SetFromBase(node.attribute(XmlNodeKeys::FromBaseAttribute).as_int(0));
+    // An imported object is a new record; ViewObjectManager gives it an id when it is added.
+    object->SetObjectId(importing ? std::string() : LayoutObjectId::Read(node));
 }
 
 void XmlDeserializingObjectFactory::DeserializeTerrainScreenLocationAttributes(ViewObject* object, pugi::xml_node node) {
@@ -82,17 +90,16 @@ void XmlDeserializingObjectFactory::DeserializeTerrainScreenLocationAttributes(V
     // into TerrainScreenLocation::UpdateSize -> Init, which crashes when it
     // tries to size mPos from it.
     if (spacing < 1) spacing = 1;
-    if (width < 0) width = 0;
-    if (depth < 0) depth = 0;
+    width = std::clamp(width, 0, 100000);
+    depth = std::clamp(depth, 0, 100000);
     int num_points_wide = std::max(1, width / spacing + 1);
     int num_points_deep = std::max(1, depth / spacing + 1);
-    int num_points = num_points_wide * num_points_deep;
-    static constexpr int MAX_TERRAIN_POINTS = 1000000;
-    if (num_points > MAX_TERRAIN_POINTS || num_points < 1) {
+    static constexpr long long MAX_TERRAIN_POINTS = 1000000;
+    if ((long long)num_points_wide * num_points_deep > MAX_TERRAIN_POINTS) {
         num_points_wide = 41;
         num_points_deep = 21;
-        num_points = num_points_wide * num_points_deep;
     }
+    const int num_points = num_points_wide * num_points_deep;
     TerrainScreenLocation& screenLoc = dynamic_cast<TerrainScreenLocation&>(object->GetBaseObjectScreenLocation());
     screenLoc.UpdateSize(num_points_wide, num_points_deep, num_points);
     screenLoc.SetDataFromString(node.attribute(XmlNodeKeys::PointDataAttribute).as_string());

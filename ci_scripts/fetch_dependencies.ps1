@@ -80,6 +80,11 @@ $vcRedistMin = Read-VersionFile 'vcredist_min_version.txt'
 # versions identical across platforms.
 $ortVersion = Read-VersionFile 'onnxruntime_version.txt'
 
+# Python for Tools > Run Script (*.py). The NuGet package carries the headers
+# and import libraries to build against; the embeddable zip is the runtime that
+# ships beside xLights.exe. Both come from the same release so they always match.
+$pyVersion = Read-VersionFile 'python_version.txt'
+
 $Dependencies = @(
     @{
         Name     = 'Dependencies'
@@ -138,6 +143,43 @@ $Dependencies = @(
         )
     }
     @{
+        Name     = 'Python'
+        Optional = $false
+        # PythonRunner switches itself off when Python.h is missing, so an
+        # optional fetch would quietly ship a build without Python scripting.
+        Sentinel = @('dependencies-bundle\python\include\Python.h',
+                     'dependencies-bundle\python\libs\python3.lib')
+        Stamp    = 'dependencies-bundle\python\.python_version'
+        Version  = $pyVersion
+        Url      = "https://api.nuget.org/v3-flatcontainer/python/$pyVersion/python.$pyVersion.nupkg"
+        Stage    = @(
+            @{ From = 'tools\include\*'; To = 'dependencies-bundle\python\include' }
+            @{ From = 'tools\libs\*';    To = 'dependencies-bundle\python\libs' }
+        )
+    }
+    @{
+        Name     = 'PythonRuntime'
+        Optional = $false
+        # python3XY.dll is imported by xLights.exe, so it goes beside it in
+        # bin64 with the other runtime DLLs. The stdlib zip and the extension
+        # modules go in bin64\python, which PythonRunner uses as the home.
+        # python.exe, the ._pth file and the VC runtime are left out: the
+        # installer already provides the runtime, and PythonRunner sets the
+        # search path itself.
+        Sentinel = @('bin64\python3.dll', 'bin64\python\LICENSE.txt')
+        Stamp    = 'bin64\python\.python_version'
+        Version  = $pyVersion
+        Url      = "https://www.python.org/ftp/python/$pyVersion/python-$pyVersion-embed-amd64.zip"
+        Stage    = @(
+            @{ From = 'python3*.dll'; To = 'bin64' }
+            @{ From = 'python3*.zip'; To = 'bin64\python' }
+            @{ From = '*.pyd';        To = 'bin64\python' }
+            @{ From = 'lib*.dll';     To = 'bin64\python' }
+            @{ From = 'sqlite3.dll';  To = 'bin64\python' }
+            @{ From = 'LICENSE.txt';  To = 'bin64\python' }
+        )
+    }
+    @{
         Name       = 'VCRedist'
         Optional   = $false
         # Microsoft serves the redistributable as a bare .exe, and the /18/ path
@@ -153,6 +195,37 @@ $Dependencies = @(
         )
     }
 )
+
+# Downloads $url to $outFile, retrying. For a github.com release asset it then
+# falls back to the REST API asset endpoint: the two are served by different
+# front ends, and the download URL has gone down with 504s for every repo while
+# the API kept serving the same files. Throws when every attempt fails.
+function Get-Download([string]$url, [string]$outFile) {
+    $lastError = $null
+    for ($i = 1; $i -le 4; $i++) {
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $outFile -UseBasicParsing
+            return
+        } catch {
+            $lastError = $_
+            Write-Host "fetch_dependencies: attempt $i failed for ${url}: $($_.Exception.Message)"
+            if ($i -lt 4) { Start-Sleep -Seconds 5 }
+        }
+    }
+    if ($url -notmatch '^https://github\.com/([^/]+/[^/]+)/releases/download/([^/]+)/([^/]+)$') {
+        throw $lastError
+    }
+    $repo = $Matches[1]; $tag = $Matches[2]; $asset = $Matches[3]
+    Write-Host "fetch_dependencies: trying the GitHub API asset endpoint for $repo $tag $asset"
+    $headers = @{ 'User-Agent' = 'xLights-fetch-dependencies' }
+    $token = if ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN } else { $env:GH_TOKEN }
+    if ($token) { $headers['Authorization'] = "Bearer $token" }
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$tag" -Headers $headers -UseBasicParsing
+    $match = @($release.assets | Where-Object { $_.name -eq $asset })
+    if ($match.Count -eq 0) { throw "asset $asset not found in release $tag of $repo" }
+    $headers['Accept'] = 'application/octet-stream'
+    Invoke-WebRequest -Uri $match[0].url -Headers $headers -OutFile $outFile -UseBasicParsing
+}
 
 function Fetch-Dependency($dep) {
     # Every sentinel must be present; one missing means something was cleaned
@@ -205,11 +278,10 @@ function Fetch-Dependency($dep) {
     $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("dep_" + [System.Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
     try {
-        # Expand-Archive insists on a .zip extension, so only name it that when
-        # the download actually is one.
+        # Name the download .zip only when it actually is one.
         $dl = if ($dep.Archive -eq $false) { Join-Path $tmp 'dep.bin' } else { Join-Path $tmp 'dep.zip' }
         try {
-            Invoke-WebRequest -Uri $dep.Url -OutFile $dl -UseBasicParsing
+            Get-Download $dep.Url $dl
         } catch {
             Write-Warning "fetch_dependencies: download failed for $($dep.Name) ($($dep.Url)): $($_.Exception.Message)"
             return $false
@@ -224,7 +296,11 @@ function Fetch-Dependency($dep) {
         }
         else {
             $x = Join-Path $tmp 'x'
-            Expand-Archive -Path $dl -DestinationPath $x -Force
+            # Not Expand-Archive: on some runner images its module calls the
+            # 3-argument ExtractToDirectory overload, which the .NET Framework
+            # behind Windows PowerShell 5.1 lacks. $x is fresh, so no overwrite.
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($dl, $x)
             foreach ($item in $dep.Stage) {
                 $destDir = Join-Path $rootDir $item.To
                 New-Item -ItemType Directory -Path $destDir -Force | Out-Null
