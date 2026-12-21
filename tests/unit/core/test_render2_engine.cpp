@@ -2965,6 +2965,30 @@ TEST_CASE("A parked layer comes back as it was laid out", "[render2][engine][idl
     CHECK(layout(true) == layout(false));
 }
 
+TEST_CASE("A released layer remembers its own size", "[render2][engine][idlelayers]") {
+    ShowSpec s = DeferralShow(8);
+    s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    PixelBufferClass pb(show.ctx.get());
+    pb.SetDeferIdleLayers(true, true);
+    pb.InitBuffer(*show.ctx->GetModel("M"), 3, 50);
+    CHECK(pb.GetReleasedLayerMemoryBytes(1) == 0); // never built
+    // Not layer 0's size.
+    SettingsMap big;
+    big["CUSTOM_SubBuffer"] = "0x0x200x200";
+    pb.SetLayerSettings(1, big, true);
+    pb.BufferForLayer(1, -1).GetTempBuf();
+    const uint64_t built = pb.GetLayerMemoryBytes(1);
+    REQUIRE(built != pb.GetLayerMemoryBytes(0));
+    pb.ParkLayer(1);
+    CHECK(pb.GetLayerMemoryBytes(1) == 0);
+    CHECK(pb.GetReleasedLayerMemoryBytes(1) == built);
+    pb.SetLayerSettings(1, big, true);
+    CHECK(pb.IsLayerBuilt(1));
+    CHECK(pb.GetReleasedLayerMemoryBytes(1) == 0);
+}
+
 namespace {
 
 // Gets several clones of row "M" holding its layer 1, then ties the pool's

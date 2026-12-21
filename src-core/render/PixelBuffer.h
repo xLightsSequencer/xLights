@@ -355,6 +355,7 @@ private:
         bool keepGpuPixels = false;  // see SetLayerKeepsGpuPixels
         bool readWhileIdle = false;  // a transition above read it since the last ReleaseIdleLayer
         bool hold = false;           // see SetLayerHold
+        uint64_t releasedBytes = 0;  // what the last ReleaseLayerStorage freed
 
         void markWritten() { content = Content::Unknown; }
         void markNodesWritten() {
@@ -617,6 +618,9 @@ public:
     // since the last call is kept, so it is not rebuilt on each of its frames.
     void ReleaseIdleLayer(int layer, bool evenIfRead = false);
     uint64_t GetLayerMemoryBytes(int layer) const;
+    // What a released layer freed, so a clone that will build it again can be
+    // priced; 0 for a built layer and for one never built.
+    uint64_t GetReleasedLayerMemoryBytes(int layer) const;
     // Approximate heap bytes held by every layer buffer (including the
     // per-model buffer sets) and the output map. What the render memory
     // governor prices a row on.

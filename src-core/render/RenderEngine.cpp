@@ -2385,7 +2385,11 @@ public:
         const int layers = std::min((int)rowToRender->GetEffectLayerCount(), numLayers);
         for (int l = 1; l < layers; ++l) {
             if (!mainBuffer->IsLayerBuilt(l) && LayerHasEffectIn(rowToRender->GetEffectLayer(l), a, e)) {
-                cost += mainBuffer->GetLayerMemoryBytes(0);
+                // A layer's own last size: a sub-buffer, a transform or a
+                // Per Preview camera can make it far from layer 0's. One never
+                // built has no size of its own yet.
+                const uint64_t released = mainBuffer->GetReleasedLayerMemoryBytes(l);
+                cost += released != 0 ? released : mainBuffer->GetLayerMemoryBytes(0);
             }
         }
         std::unique_lock<std::mutex> lock(parSlotLock);

@@ -1116,6 +1116,7 @@ void PixelBufferClass::ReleaseLayerStorage(int layer) {
     // A transition on the layer above may still be reading these pixels.
     GPURenderUtils::waitForRenderCompletion(&layers[layer - 1]->buffer);
     GPURenderUtils::waitForRenderCompletion(&inf->buffer);
+    const uint64_t before = GetLayerMemoryBytes(layer);
     inf->buffer.ReleaseStorage(releaseTempPixels);
     // The mask can be in the GPU memory just freed.
     std::vector<uint8_t>().swap(inf->maskVector);
@@ -1124,9 +1125,16 @@ void PixelBufferClass::ReleaseLayerStorage(int layer) {
     inf->maskMaxSize = 0;
     decltype(inf->zeroLoadRanges)().swap(inf->zeroLoadRanges);
     decltype(inf->zeroLoadCurves)().swap(inf->zeroLoadCurves);
+    const uint64_t after = GetLayerMemoryBytes(layer);
+    inf->releasedBytes = before > after ? before - after : 0;
     inf->markWritten();
     inf->clearOnBuild = true;
     inf->built = false;
+}
+
+uint64_t PixelBufferClass::GetReleasedLayerMemoryBytes(int layer) const {
+    const LayerInfo* inf = layers[layer];
+    return inf != nullptr && !inf->built ? inf->releasedBytes : 0;
 }
 
 void PixelBufferClass::ParkLayer(int layer) {
