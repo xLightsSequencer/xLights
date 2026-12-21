@@ -2729,8 +2729,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (BOOL)isRenderDone;
 
 // YES if the most recent render had at least one job aborted before
-// completion (typically because of a memory-pressure signal — see
-// HandleMemoryWarning). Counter resets at every render start, so this
+// completion (a cancel, an edit, a critical memory signal, or a memory
+// warning while over the hard limit — see HandleMemoryWarning). Counter
+// resets at every render start, so this
 // reflects only the latest pass. Callers about to persist
 // `SequenceData` (fseq write, batch render) should consult it: an
 // aborted render leaves the data buffer partly stale.
@@ -2767,7 +2768,7 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (BOOL)abortRenderAndWait:(NSTimeInterval)timeoutSeconds;
 
 // Memory pressure
-- (void)handleMemoryWarning;
+- (BOOL)handleMemoryWarning; // YES when it stopped the render
 - (void)handleMemoryCritical;
 + (int64_t)availableMemoryMB;
 

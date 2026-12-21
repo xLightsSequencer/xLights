@@ -1090,7 +1090,7 @@ void PixelBufferClass::BuildLayer(int layer) {
     inf->built = true;
     const bool perModel = StartsWith(inf->bufferType, "Per Model");
     const std::string style = perModel ? std::string("Single Line") : inf->bufferType;
-    model->InitRenderBufferNodes(style, inf->nodesCamera, inf->bufferTransform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->nodesStagger,
+    model->InitRenderBufferNodes(style, inf->camera, inf->bufferTransform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger,
                                  perModel && EndsWith(inf->bufferType, "Deep"));
     inf->BufferOffsetX = 0;
     inf->BufferOffsetY = 0;
@@ -1116,6 +1116,7 @@ void PixelBufferClass::ReleaseLayerStorage(int layer) {
     // A transition on the layer above may still be reading these pixels.
     GPURenderUtils::waitForRenderCompletion(&layers[layer - 1]->buffer);
     GPURenderUtils::waitForRenderCompletion(&inf->buffer);
+    const uint64_t before = GetLayerMemoryBytes(layer);
     inf->buffer.ReleaseStorage(releaseTempPixels);
     // The mask can be in the GPU memory just freed.
     std::vector<uint8_t>().swap(inf->maskVector);
@@ -1124,9 +1125,16 @@ void PixelBufferClass::ReleaseLayerStorage(int layer) {
     inf->maskMaxSize = 0;
     decltype(inf->zeroLoadRanges)().swap(inf->zeroLoadRanges);
     decltype(inf->zeroLoadCurves)().swap(inf->zeroLoadCurves);
+    const uint64_t after = GetLayerMemoryBytes(layer);
+    inf->releasedBytes = before > after ? before - after : 0;
     inf->markWritten();
     inf->clearOnBuild = true;
     inf->built = false;
+}
+
+uint64_t PixelBufferClass::GetReleasedLayerMemoryBytes(int layer) const {
+    const LayerInfo* inf = layers[layer];
+    return inf != nullptr && !inf->built ? inf->releasedBytes : 0;
 }
 
 void PixelBufferClass::ParkLayer(int layer) {
@@ -2434,10 +2442,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
     }
     inf->mixedColorAdjustPeriod = -1;
 
+    // camera and stagger are set with the rest of the layout below: they are
+    // what the layout change test compares against.
     inf->type = settingsMap.Get(CHOICE_BufferStyle, STR_DEFAULT);
-    inf->camera = settingsMap.Get(CHOICE_PerPreviewCamera, "2D");
     inf->transform = settingsMap.Get(CHOICE_BufferTransform, STR_NONE);
-    inf->stagger = settingsMap.GetInt(SPINCTRL_BufferStagger, 0);
 
     std::string type = settingsMap.Get(CHOICE_BufferStyle, STR_DEFAULT);
     int stagger = settingsMap.GetInt(SPINCTRL_BufferStagger, 0);
@@ -2543,14 +2551,12 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
 
         inf->BufferOffsetX = 0;
         inf->BufferOffsetY = 0;
-        inf->nodesCamera = camera;
-        inf->nodesStagger = inf->stagger;
         if (!inf->idle) {
-            model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
+            model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, stagger, go_deep);
         }
         if (origNodeCount != 0 && (size_t)origNodeCount != inf->buffer.Nodes.size()) {
             inf->buffer.Nodes.clear();
-            model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
+            model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, stagger, go_deep);
         }
         inf->buffer.dmx_buffer = model->IsDmxBufferStyle(tt);
 

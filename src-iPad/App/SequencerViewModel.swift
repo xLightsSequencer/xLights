@@ -1169,8 +1169,8 @@ class SequencerViewModel {
     /// The interruption was low memory, which counts toward `maxRenderRestarts`;
     /// going to the background doesn't.
     @ObservationIgnored private var interruptedByMemory = false
-    /// A memory warning arrived during the current full render. It only counts
-    /// as an interruption if the render then ends aborted.
+    /// Low memory stopped the current full render. It only counts as an
+    /// interruption if the render then ends aborted.
     @ObservationIgnored private var memoryHitRender = false
     /// Restarts gave up; a waiting fseq is kept for the user's Render All.
     @ObservationIgnored private var renderGaveUp = false
@@ -2966,12 +2966,14 @@ class SequencerViewModel {
         source.setEventHandler { [weak self, weak source] in
             guard let self, let source else { return }
             let event = source.data
-            if self.isRendering { self.memoryHitRender = true }
+            var stopped = false
             if event.contains(.critical) {
+                stopped = true
                 self.document.handleMemoryCritical()
             } else if event.contains(.warning) {
-                self.document.handleMemoryWarning()
+                stopped = self.document.handleMemoryWarning()
             }
+            if stopped && self.isRendering { self.memoryHitRender = true }
             // Tier 1 memory mitigation — XLGridMetalBridge and any
             // other Swift-side observers subscribe to this
             // notification to drop their caches. Posted after the
@@ -2991,8 +2993,9 @@ class SequencerViewModel {
         ) { [weak self] _ in
             // queue: .main pins the observer block to the main thread.
             MainActor.assumeIsolated {
-                if self?.isRendering == true { self?.memoryHitRender = true }
-                self?.document.handleMemoryWarning()
+                if self?.document.handleMemoryWarning() == true && self?.isRendering == true {
+                    self?.memoryHitRender = true
+                }
                 NotificationCenter.default.post(
                     name: NSNotification.Name("XLMemoryWarning"), object: nil)
                 self?.memoryWarning = true

@@ -211,6 +211,25 @@ void RangeWorkPool::Item::Close() {
     open = false;
 }
 
+void RangeWorkPool::Item::SetConcurrency(int concurrency) {
+    int wake = 0;
+    bool all = false;
+    {
+        std::lock_guard<std::mutex> lg(pool->mtx);
+        const int added = std::max(concurrency, 1) - maxConcurrent;
+        maxConcurrent += added;
+        if (added <= 0) {
+            return;
+        }
+        wake = pool->WakeCountLocked(std::min(added, maxIdx - next));
+        all = wake >= pool->idleWorkers;
+        if (capWaiters > 0) {
+            doneCv.notify_all();
+        }
+    }
+    pool->WakeWorkers(wake, all);
+}
+
 bool RangeWorkPool::Item::RunOwnerOne() {
     std::unique_lock<std::mutex> lk(pool->mtx);
     if (!open || next >= maxIdx || inFlight >= maxConcurrent) {

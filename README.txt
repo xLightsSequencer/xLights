@@ -22,6 +22,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Video Loop went black for one frame at every wrap on Windows and macOS (the clip's
                                  last frame was dropped in its second half); a clip ending its effect showed blue early
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
+    -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
+                                 stagger or the Per Preview camera from one effect to the next on a layer was ignored
 
     -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
                                  across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
@@ -42,6 +44,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  folder, shows that it is loading instead of leaving the old screen up
     -bug (dkulp)                 iPad - A sequence opened from Files or AirDrop while another is loading opens
                                  when that finishes instead of being dropped
+    -bug (ryanbuzzanca)          iPad - A low memory warning slows a render down instead of starting it again
+                                 from the beginning, unless xLights itself uses too much
     -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence
                                  to storage as zeros before it starts rendering
     -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
@@ -68,6 +72,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  node takes 64 bytes instead of 80
     -enh (ryanbuzzanca)          Less memory used late in a render: a row gives its memory back when it
                                  finishes, not when the whole render does
+    -enh (scott)                 Print Layout: names and start channels are placed clear of the models and each other,
+                                 with a line to the model when moved away, and print sharp at a size set in points
+    -bug (scott)                 Print Layout: labels were white on white paper by default
 
 2026.23  December 17, 2026
 

@@ -448,6 +448,7 @@ struct FreeTypeTextDrawingContext::Impl {
         width = w;
         height = h;
         pixels.assign((size_t)w * h * 4, 0);
+        pixels.shrink_to_fit();
     }
 
     void Clear() {

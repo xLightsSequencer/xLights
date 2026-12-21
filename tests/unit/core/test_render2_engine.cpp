@@ -801,11 +801,15 @@ TEST_CASE("A skipped output lands the row's pending GPU work on its own frame", 
 
 namespace {
 
-// Holds the render memory governor at `mb` for the scope. Setting
-// XL_RENDER_MEM_LIMIT_MB instead does nothing once an earlier test has rendered.
+// Holds the render memory governor at `mb` for the scope, and ends any memory
+// warning sent in it. Setting XL_RENDER_MEM_LIMIT_MB instead does nothing once
+// an earlier test has rendered.
 struct MemoryLimitOverride {
     explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
-    ~MemoryLimitOverride() { RenderEngine::SetMemoryLimitOverrideMB(-1); }
+    ~MemoryLimitOverride() {
+        RenderEngine::SetMemoryLimitOverrideMB(-1);
+        RenderEngine::ClearMemoryWarningForTests();
+    }
     MemoryLimitOverride(const MemoryLimitOverride&) = delete;
     MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
 };
@@ -2214,6 +2218,198 @@ TEST_CASE("Rebuilding layer-0 nodes drops the output map", "[render2][engine][ou
     }
 }
 
+TEST_CASE("A memory warning only stops a render that is over its own limit", "[render2][engine][memorywarning]") {
+    const bool overLimit = GENERATE(false, true);
+    ShowSpec s;
+    s.models = Matrix("M", 1, 64, 64);
+    s.durationMs = 10000;
+    s.effects.push_back(Eff("M", 0, "Plasma", 0, 10000, Pal("#FF0000", "#00FF00"), "B_SLIDER_Blur=8"));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    auto& data = show.ctx->_seqData;
+    const int frames = (int)data.NumFrames();
+    auto snapshot = [&] {
+        std::vector<unsigned char> v;
+        for (int f = 0; f < frames; ++f) {
+            v.insert(v.end(), &data[f][0], &data[f][0] + data.NumChannels());
+        }
+        return v;
+    };
+    const auto undisturbed = snapshot();
+
+    // 1 MB is always exceeded, 1 TB never
+    MemoryLimitOverride memoryLimit(overLimit ? 1 : 1024 * 1024);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->ResetAbortedRenderJobs();
+    auto* m = dynamic_cast<ModelElement*>(show.ctx->_sequenceElements.GetElement("M"));
+    REQUIRE(m != nullptr);
+    std::atomic<int> calls{ 0 };
+    std::atomic<bool> aborted{ false };
+    {
+        // The row can't render a frame, so can't finish, before the warning.
+        std::unique_lock<std::recursive_timed_mutex> holdM(m->GetRenderLock());
+        eng->Render(show.ctx->_sequenceElements, data, eng->GetRenderTree().GetModels(), {}, 0, frames - 1, nullptr, true,
+                    [&](bool a) { aborted = a; ++calls; });
+        int rows = 0;
+        for (int i = 0; i < 2000 && rows == 0; ++i) {
+            show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { rows = rpi->numRows.load(); });
+            if (rows == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        REQUIRE(rows == 1);
+        CHECK(show.ctx->HandleRenderMemoryWarning() == overLimit);
+    }
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(calls == 1);
+    CHECK(aborted == overLimit);
+    if (!overLimit) {
+        CHECK(snapshot() == undisturbed);
+    }
+}
+
+TEST_CASE("A memory warning has rows render one frame at a time", "[render2][engine][memorywarning]") {
+    constexpr uint64_t perFrame = 10 * 1024 * 1024;
+    ShowSpec s;
+    s.models = SingleLine("A", 1, 2);
+    Show show(s);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    {
+        MemoryLimitOverride memoryLimit(1024 * 1024);
+        CHECK(RenderEngine::AllowedFrameConcurrency(8, perFrame) == 8);
+        CHECK_FALSE(show.ctx->HandleRenderMemoryWarning());
+        CHECK(RenderEngine::AllowedFrameConcurrency(8, perFrame) == 1);
+        CHECK(RenderEngine::AllowedFrameConcurrency(8, 1) == 1);
+    }
+    MemoryLimitOverride memoryLimit(1024 * 1024);
+    CHECK(RenderEngine::AllowedFrameConcurrency(8, perFrame) == 8);
+}
+
+namespace {
+// Counts how many frames blend their layers at once. Rendering and blurring
+// an effect holds its layer's lock, so those never overlap.
+class CountFramesGPU : public HoldUpstreamGPU {
+public:
+    std::atomic<int> inside{ 0 };
+    std::atomic<int> most{ 0 };
+    std::atomic<int> started{ 0 };
+    void WaitForFrames(int more) {
+        const int target = started + more;
+        for (int i = 0; i < 20000 && started < target; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        REQUIRE(started >= target);
+    }
+
+protected:
+    bool doBlendLayers(PixelBufferClass*, int, const std::vector<bool>&, int, bool) override {
+        const int now = ++inside;
+        ++started;
+        int seen = most;
+        while (now > seen && !most.compare_exchange_weak(seen, now)) {}
+        std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        --inside;
+        return false;
+    }
+};
+} // namespace
+
+TEST_CASE("A running row follows a memory warning and recovers from it", "[render2][engine][gpu-fake][memorywarning]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 64, 64); // models under 2048 pixels render one frame at a time
+    s.durationMs = 100;
+    s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
+    RestoreGPU restore;
+    CountFramesGPU gpu;
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    s.durationMs = 100000;
+    s.effects.clear();
+    // one effect for the whole song, so the row renders it as a single window
+    s.effects.push_back(Eff("M", 0, "Plasma", 0, 100000, Pal("#FF0000", "#00FF00")));
+    REQUIRE(show.ctx->OpenSequence(show.dir.Write("long.xsq", BuildXsq(s))));
+    constexpr long unlimited = 1024 * 1024;
+    MemoryLimitOverride memoryLimit(unlimited);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->BuildRenderTree(show.ctx->_sequenceElements, show.ctx->modelsChangeCount);
+    std::atomic<bool> aborted{ false };
+    eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0,
+                (int)show.ctx->_seqData.NumFrames() - 1, nullptr, true, [&](bool a) { aborted = a; });
+    // Frames overlap only with more than one worker free.
+    const bool parallel = std::thread::hardware_concurrency() >= 4;
+    gpu.WaitForFrames(100);
+    if (parallel) {
+        CHECK(gpu.most > 1);
+    }
+
+    CHECK_FALSE(show.ctx->HandleRenderMemoryWarning());
+    gpu.WaitForFrames(60); // the frames already running finish
+    gpu.most = 0;
+    gpu.WaitForFrames(60);
+    CHECK(gpu.most == 1);
+
+    RenderEngine::ClearMemoryWarningForTests(); // the warning wears off
+    gpu.WaitForFrames(60);
+    gpu.most = 0;
+    gpu.WaitForFrames(100);
+    if (parallel) {
+        CHECK(gpu.most > 1);
+    }
+    CHECK_FALSE(eng->IsRenderDone());
+    CHECK(show.ctx->AbortRender(30000));
+}
+
+TEST_CASE("Frames come out the same when memory warnings come and go", "[render2][engine][gpu-fake][memorywarning]") {
+    // Pure and Snapshottable effects run in different kinds of window
+    const std::string effect = GENERATE("Plasma", "Twinkle");
+    INFO(effect);
+    ShowSpec s;
+    s.models = Matrix("M", 1, 64, 64);
+    s.durationMs = 20000;
+    s.effects.push_back(Eff("M", 0, effect, 0, 20000, Pal("#FF0000", "#00FF00")));
+    RestoreGPU restore;
+    CountFramesGPU gpu;
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    auto& data = show.ctx->_seqData;
+    const int frames = (int)data.NumFrames();
+    const auto expected = show.result.data;
+    REQUIRE((int)expected.size() == frames);
+
+    constexpr long unlimited = 1024 * 1024;
+    MemoryLimitOverride memoryLimit(unlimited);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    CHECK_FALSE(show.ctx->HandleRenderMemoryWarning()); // the first window starts under pressure
+    std::atomic<bool> aborted{ false };
+    eng->Render(show.ctx->_sequenceElements, data, eng->GetRenderTree().GetModels(), {}, 0, frames - 1, nullptr, true,
+                [&](bool a) { aborted = a; });
+    gpu.WaitForFrames(20);
+    CHECK(gpu.most >= 1);
+    RenderEngine::ClearMemoryWarningForTests(); // the warning wears off
+    gpu.WaitForFrames(40);
+    gpu.most = 0;
+    gpu.WaitForFrames(60);
+    if (std::thread::hardware_concurrency() >= 4) {
+        CHECK(gpu.most > 2); // more than fit in a window that started under pressure
+    }
+    CHECK_FALSE(show.ctx->HandleRenderMemoryWarning());
+    gpu.WaitForFrames(50);
+    gpu.most = 0;
+    gpu.WaitForFrames(20);
+    CHECK(gpu.most == 1);
+    RenderEngine::ClearMemoryWarningForTests();
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK_FALSE(aborted);
+    show.Capture();
+    int differing = 0;
+    for (int f = 0; f < frames; ++f) {
+        differing += show.result.data[f] != expected[f];
+    }
+    CHECK(differing == 0);
+}
+
 namespace {
 
 struct LayerDeferral {
@@ -2533,9 +2729,35 @@ TEST_CASE("Releasing idle layers does not change a Per Model group", "[render2][
     CheckSameWithDeferral(s);
 }
 
-TEST_CASE("Releasing idle layers keeps the stagger an idle layer had", "[render2][engine][idlelayers]") {
-    // A change of stagger alone does not rebuild a layer's nodes: the idle
-    // layer keeps the staggered ones, and so does the effect after the gap.
+TEST_CASE("A change of stagger alone lays the layer out again", "[render2][engine]") {
+    // The group's own Default style, which a new layer starts with, and one
+    // named on the effect.
+    const std::string style = GENERATE(std::string(), std::string("B_CHOICE_BufferStyle=Horizontal Stack,"));
+    CAPTURE(style);
+    auto render = [&](bool withFirst, int stagger) {
+        ShowSpec s;
+        s.models = Matrix("A", 1, 4, 8) + Matrix("B", 97, 4, 8);
+        s.groups = R"(<modelGroup name="G" models="A,B" layout="Horizontal Stack"/>)";
+        s.modelElements = { "G" };
+        if (withFirst) {
+            s.effects.push_back(Eff("G", 0, "Butterfly", 0, 400, Pal("#FF00FF", "#00FFFF"), style + "B_SPINCTRL_BufferStagger=0"));
+        }
+        s.effects.push_back(Eff("G", 0, "Butterfly", 500, 1000, Pal("#FF00FF", "#00FFFF"), style + "B_SPINCTRL_BufferStagger=" + std::to_string(stagger)));
+        Show show(s);
+        REQUIRE(show.result.rendered);
+        REQUIRE(show.result.data.size() == 20);
+        return std::vector<std::vector<uint8_t>>(show.result.data.begin() + 10, show.result.data.end());
+    };
+    // On the layer's first effect the stagger shows.
+    const auto alone = render(false, 3);
+    const bool staggered = alone != render(false, 0);
+    CHECK(staggered);
+    // After one with the same style, it has to render as it does alone.
+    const bool same = render(true, 3) == alone;
+    CHECK(same);
+}
+
+TEST_CASE("Releasing idle layers does not change a change of stagger", "[render2][engine][idlelayers]") {
     ShowSpec s;
     s.models = Matrix("A", 1, 4, 8) + Matrix("B", 97, 4, 8);
     s.groups = R"(<modelGroup name="G" models="A,B" layout="Horizontal Stack"/>)";
@@ -2545,9 +2767,7 @@ TEST_CASE("Releasing idle layers keeps the stagger an idle layer had", "[render2
     s.effects.push_back(Eff("G", 1, "Bars", 0, 200, Pal("#FF00FF", "#00FFFF"), "B_CHOICE_BufferTransform=Rotate CC 90"));
     s.effects.push_back(Eff("G", 1, "Butterfly", 200, 500, Pal("#FF00FF", "#00FFFF"), "B_SPINCTRL_BufferStagger=3"));
     s.effects.push_back(Eff("G", 1, "Butterfly", 800, 1400, Pal("#FF00FF", "#00FFFF")));
-    // Persistent, to keep the frames off the clones: which nodes a clone has
-    // after a change of stagger depends on the frames it happened to render.
-    s.effects.push_back(Eff("G", 2, "On", 0, 2000, Pal("#000010"), "B_CHECKBOX_OverlayBkg=1"));
+    s.effects.push_back(Eff("G", 2, "On", 0, 2000, Pal("#000010")));
     CheckSameWithDeferral(s);
 }
 
@@ -2758,6 +2978,30 @@ TEST_CASE("A parked layer comes back as it was laid out", "[render2][engine][idl
         return out;
     };
     CHECK(layout(true) == layout(false));
+}
+
+TEST_CASE("A released layer remembers its own size", "[render2][engine][idlelayers]") {
+    ShowSpec s = DeferralShow(8);
+    s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    PixelBufferClass pb(show.ctx.get());
+    pb.SetDeferIdleLayers(true, true);
+    pb.InitBuffer(*show.ctx->GetModel("M"), 3, 50);
+    CHECK(pb.GetReleasedLayerMemoryBytes(1) == 0); // never built
+    // Not layer 0's size.
+    SettingsMap big;
+    big["CUSTOM_SubBuffer"] = "0x0x200x200";
+    pb.SetLayerSettings(1, big, true);
+    pb.BufferForLayer(1, -1).GetTempBuf();
+    const uint64_t built = pb.GetLayerMemoryBytes(1);
+    REQUIRE(built != pb.GetLayerMemoryBytes(0));
+    pb.ParkLayer(1);
+    CHECK(pb.GetLayerMemoryBytes(1) == 0);
+    CHECK(pb.GetReleasedLayerMemoryBytes(1) == built);
+    pb.SetLayerSettings(1, big, true);
+    CHECK(pb.IsLayerBuilt(1));
+    CHECK(pb.GetReleasedLayerMemoryBytes(1) == 0);
 }
 
 namespace {

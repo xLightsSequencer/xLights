@@ -16,7 +16,9 @@
 #include <filesystem>
 #include <spdlog/fmt/fmt.h>
 #include <array>
+#include <atomic>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <thread>
 #include <condition_variable>
@@ -161,13 +163,37 @@ public:
         _sampled = false;
     }
 
+    // The system is short of memory, whatever this process holds. Level()
+    // reads Hard for a minute after the last warning.
+    void NoteSystemPressure() {
+        _pressureUntil = (std::chrono::steady_clock::now() + std::chrono::minutes(1)).time_since_epoch().count();
+        std::unique_lock<std::mutex> lock(_lock);
+        _sampled = false;
+    }
+
+    void ClearSystemPressure() {
+        _pressureUntil = 0;
+    }
+
+    // Lock-free: every frame of a parallel window asks.
+    bool UnderSystemPressure() const {
+        return SystemPressure();
+    }
+
+    // This process is over its own hard limit, or there is no limit to go by.
+    bool OverHardLimit() {
+        Sample();
+        std::unique_lock<std::mutex> lock(_lock);
+        return _softLimitMB == 0 || _footprintMB >= _hardLimitMB;
+    }
+
     Pressure Level() {
         Sample();
         std::unique_lock<std::mutex> lock(_lock);
         if (_softLimitMB == 0) {
             return Pressure::None;
         }
-        if (_footprintMB >= _hardLimitMB) {
+        if (_footprintMB >= _hardLimitMB || SystemPressure()) {
             return Pressure::Hard;
         }
         if (_footprintMB >= _softLimitMB) {
@@ -185,6 +211,9 @@ public:
         if (_softLimitMB == 0 || want <= 1) {
             return want;
         }
+        if (SystemPressure()) {
+            return 1;
+        }
         uint64_t mb = _footprintMB;
         uint64_t headroomMB = mb < _softLimitMB ? _softLimitMB - mb : 0;
         // Give any one row at most a slice of the remaining headroom, so the
@@ -201,6 +230,10 @@ public:
     }
 
 private:
+    bool SystemPressure() const {
+        return std::chrono::steady_clock::now().time_since_epoch().count() < _pressureUntil.load(std::memory_order_relaxed);
+    }
+
     // Refresh footprint AND limits together.  The limits are re-derived rather
     // than fixed at construction because iOS/iPadOS can change a process's
     // memory cap during its life cycle (foreground/background, extended-memory
@@ -258,6 +291,8 @@ private:
 
     std::mutex _lock;
     std::chrono::steady_clock::time_point _lastSample{};
+    // steady_clock ticks; 0 when no warning is in force
+    std::atomic<std::chrono::steady_clock::rep> _pressureUntil{ 0 };
     bool _sampled = false;
     uint64_t _footprintMB = 0;
     uint64_t _peakMB = 0;
@@ -268,7 +303,8 @@ private:
 // XL_RENDER_MEM tallies. Only touched when xldbgRenderMem is set.
 static std::atomic<uint64_t> xldbgCloneBytes{ 0 };
 static std::atomic<uint64_t> xldbgCloneCount{ 0 };
-static std::atomic<uint64_t> xldbgCloneDropped{ 0 };
+static std::atomic<uint64_t> xldbgCloneDropped{ 0 };  // trimmed under memory pressure
+static std::atomic<uint64_t> xldbgCloneReleased{ 0 }; // freed when their row finished
 
 // XL_VERIFY_STATELESS=1 diagnostic: for every effect that declares itself Pure
 // (GetEffectiveFrameParallelism == Pure), re-render each frame a second time
@@ -2303,6 +2339,7 @@ public:
     void ReleaseParSlot(ParSlot* s) {
         std::unique_lock<std::mutex> lock(parSlotLock);
         parFreeSlots.push_back(s);
+        TrimParSlotsLocked(parSlotLimit);
     }
 
     void ReleaseFreeSlotLayer(int layer) {
@@ -2356,7 +2393,11 @@ public:
         const int layers = std::min((int)rowToRender->GetEffectLayerCount(), numLayers);
         for (int l = 1; l < layers; ++l) {
             if (!mainBuffer->IsLayerBuilt(l) && LayerHasEffectIn(rowToRender->GetEffectLayer(l), a, e)) {
-                cost += mainBuffer->GetLayerMemoryBytes(0);
+                // A layer's own last size: a sub-buffer, a transform or a
+                // Per Preview camera can make it far from layer 0's. One never
+                // built has no size of its own yet.
+                const uint64_t released = mainBuffer->GetReleasedLayerMemoryBytes(l);
+                cost += released != 0 ? released : mainBuffer->GetLayerMemoryBytes(0);
             }
         }
         std::unique_lock<std::mutex> lock(parSlotLock);
@@ -2370,13 +2411,70 @@ public:
         return cost;
     }
 
+    // Where the effects of the row's layers, and its submodels', lie, so the
+    // per-frame questions about a layer's next effect are a binary search, not
+    // a walk over all of them. Only the owner rebuilds it, and never while a
+    // window runs: the workers read it, and a change to the row cuts a window.
+    struct LayerSpans {
+        std::vector<int> startMS;  // sorted, as the layer keeps its effects
+        std::vector<int> maxEndMS; // running maximum: effects can overlap
+    };
+    std::unordered_map<const EffectLayer*, LayerSpans> layerSpans;
+    int layerSpansChangeCount = -1;
+
+    void RefreshLayerSpans() {
+        const int changeCount = rowToRender->getChangeCount();
+        if (changeCount == layerSpansChangeCount) {
+            return;
+        }
+        layerSpans.clear();
+        auto add = [this](Element* el) {
+            if (el == nullptr) {
+                return;
+            }
+            std::vector<std::pair<int, int>> spans;
+            for (int l = 0; l < (int)el->GetEffectLayerCount(); ++l) {
+                EffectLayer* layer = el->GetEffectLayer(l);
+                spans.clear();
+                {
+                    std::unique_lock<std::recursive_mutex> lock(layer->GetLock());
+                    for (int i = 0; i < layer->GetEffectCount(); ++i) {
+                        const Effect* eff = layer->GetEffect(i);
+                        spans.emplace_back(eff->GetStartTimeMS(), eff->GetEndTimeMS());
+                    }
+                }
+                // A layer is only sorted once its effects are all added.
+                std::sort(spans.begin(), spans.end());
+                LayerSpans& s = layerSpans[layer];
+                s.startMS.reserve(spans.size());
+                s.maxEndMS.reserve(spans.size());
+                int maxEnd = std::numeric_limits<int>::min();
+                for (const auto& [start, end] : spans) {
+                    maxEnd = std::max(maxEnd, end);
+                    s.startMS.push_back(start);
+                    s.maxEndMS.push_back(maxEnd);
+                }
+            }
+        };
+        add(rowToRender);
+        for (const auto& smi : subModelInfos) {
+            add(smi->element);
+        }
+        layerSpansChangeCount = changeCount;
+    }
+
     bool LayerHasEffectIn(EffectLayer* el, int a, int e) {
         if (el == nullptr) {
             return false;
         }
-        std::unique_lock<std::recursive_mutex> lock(el->GetLock());
         const int startMS = a * seqData->FrameTime();
         const int endMS = (e + 1) * seqData->FrameTime();
+        if (auto it = layerSpans.find(el); it != layerSpans.end()) {
+            const LayerSpans& s = it->second;
+            const size_t n = std::lower_bound(s.startMS.begin(), s.startMS.end(), endMS) - s.startMS.begin();
+            return n > 0 && s.maxEndMS[n - 1] > startMS;
+        }
+        std::unique_lock<std::recursive_mutex> lock(el->GetLock());
         for (int i = 0; i < el->GetEffectCount(); ++i) {
             const Effect* eff = el->GetEffect(i);
             if (eff->GetStartTimeMS() < endMS && eff->GetEndTimeMS() > startMS) {
@@ -2403,7 +2501,13 @@ public:
             return true;
         }
         const uint64_t cost = ParSlotCostBytes(a, e);
-        return cost <= parWinSlotCost || gov.FrameConcurrency(parChunkFramesWanted, cost) >= parChunkFrames;
+        if (cost > parWinSlotCost) {
+            if (gov.FrameConcurrency(parChunkFramesWanted, cost) < parChunkFrames) {
+                return false;
+            }
+            parWinSlotCost = cost;
+        }
+        return true;
     }
 
     // The row's frame concurrency after the memory governor has had its say.
@@ -2414,11 +2518,24 @@ public:
         if (!gov.Enabled()) {
             return parChunkFramesWanted;
         }
-        const uint64_t cost = ParSlotCostBytes(a, e);
-        parWinSlotCost = cost;
+        parWinSlotCost = ParSlotCostBytes(a, e);
+        return ApplyFrameThrottle();
+    }
+
+    // The same at the price the running window has, so a worker can call it:
+    // only the owner may measure the row's own buffers.
+    int ApplyFrameThrottle() {
+        RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
+        if (!gov.Enabled()) {
+            return parChunkFramesWanted;
+        }
+        const uint64_t cost = parWinSlotCost;
         int allowed = gov.FrameConcurrency(parChunkFramesWanted, cost);
-        if (gov.Level() == RenderMemoryGovernor::Pressure::Hard) {
-            TrimParSlotsTo(allowed);
+        {
+            const bool hard = gov.Level() == RenderMemoryGovernor::Pressure::Hard;
+            std::unique_lock<std::mutex> lock(parSlotLock);
+            parSlotLimit = hard ? allowed : PAR_SLOTS_UNLIMITED;
+            TrimParSlotsLocked(parSlotLimit);
         }
         if (xldbgRenderMem && allowed != parChunkFramesWanted) {
             fprintf(stderr, "XL_RENDER_MEM THROTTLE m='%s' chunk %d -> %d (clone %.1f MB, footprint %llu/%llu MB)\n",
@@ -2434,9 +2551,8 @@ public:
     // makes this stable: once a row is down to its allowance the next window
     // finds nothing to drop, instead of dropping every slot and rebuilding it
     // on the next Acquire for as long as the pressure lasts.  Slots currently
-    // held by a frame are not in parFreeSlots and are left alone.
-    void TrimParSlotsTo(int keep) {
-        std::unique_lock<std::mutex> lock(parSlotLock);
+    // held by a frame are not in parFreeSlots; ReleaseParSlot trims those.
+    void TrimParSlotsLocked(int keep) {
         size_t dropped = 0;
         while (parSlots.size() > (size_t)std::max(keep, 1) && !parFreeSlots.empty()) {
             const ParSlot* victim = parFreeSlots.back();
@@ -2452,6 +2568,13 @@ public:
         if (xldbgRenderMem && dropped != 0) {
             xldbgCloneDropped.fetch_add(dropped);
         }
+    }
+
+    // Called for every row on a memory warning, so rows that are suspended or
+    // rendering serially give their idle clones back too.
+    void TrimIdleParSlots() {
+        std::unique_lock<std::mutex> lock(parSlotLock);
+        TrimParSlotsLocked(1);
     }
 
     // One frame's captured draw snapshots, by [unit][layer] - unit 0 is the main
@@ -2669,6 +2792,7 @@ public:
     // fresh in the parallel pass exactly as before.  Only the draw is parallel; the
     // cheap advance stays serial, so the effect is byte-identical.
     int RenderParallelWindow(int a, int e, bool hasSnapshot) {
+        RefreshLayerSpans();
         int n = e - a + 1;
         // The capture pre-pass would produce frame a again and advance Snapshottable state twice.
         assert(producedFrame != a);
@@ -2701,6 +2825,7 @@ public:
         // row because pressure is a property of the whole batch: a row that
         // opened its first window while memory was free must throttle when the
         // rest of the show has since filled it, and recover when it drains.
+        const bool startPressure = RenderMemoryGovernor::Get().UnderSystemPressure();
         parChunkFrames = ThrottledFrameConcurrency(a, e);
         parWinA = a;
         parWinE = e;
@@ -2765,6 +2890,12 @@ public:
         };
 
         const std::thread::id owner = std::this_thread::get_id();
+        // A window can last the whole song, so it has to follow a memory warning
+        // that comes, or wears off, while it is running.
+        std::atomic<RangeWorkPool::Item*> liveItem{ nullptr };
+        std::mutex pressureLock;
+        bool winPressure = startPressure; // under pressureLock
+
         auto renderOne = [&](int i) {
             if (cut.load(std::memory_order_relaxed)) {
                 return;
@@ -2773,8 +2904,24 @@ public:
                 signalCut();
                 return;
             }
+            if (RangeWorkPool::Item* it = liveItem.load(std::memory_order_acquire)) {
+                std::unique_lock<std::mutex> pl(pressureLock);
+                const bool pressure = RenderMemoryGovernor::Get().UnderSystemPressure();
+                if (pressure != winPressure) {
+                    winPressure = pressure;
+                    it->SetConcurrency(ApplyFrameThrottle());
+                }
+            }
             if (!hasSnapshot && std::this_thread::get_id() == owner) {
-                ReleaseRowLayersIdleAt(a + i);
+                // At the done point, not at a + i: a cut window resumes there,
+                // and a layer parked further on can still have an effect
+                // running at it, which would start over.
+                int doneAt;
+                {
+                    std::unique_lock<std::mutex> dl(doneLock);
+                    doneAt = a + doneCursor;
+                }
+                ReleaseRowLayersIdleAt(doneAt);
             }
             ReleaseFreeSlotLayersIdleAt(a + i);
             ParSlotHold hold(this);
@@ -2868,6 +3015,7 @@ public:
         // one frame at a time by the capture below; a Pure window publishes the
         // whole run immediately.
         auto item = ParFramePool().Register(renderOne, 0, hasSnapshot ? 0 : n, parChunkFrames);
+        liveItem.store(item.get(), std::memory_order_release);
         if (hasSnapshot) {
             // Pipelined capture: capture a WAVE of frames on the serial buffers,
             // publish it, and go straight on to the next wave while workers draw
@@ -2885,6 +3033,11 @@ public:
             int cap = a; // next frame to capture
             while (!cut.load(std::memory_order_relaxed)) {
                 if (cap > e && !growWindow(true)) {
+                    break;
+                }
+                // The ring is sized for the concurrency the window started
+                // with. End here and let the next window size its own.
+                if (cap > a && RenderMemoryGovernor::Get().UnderSystemPressure() != startPressure) {
                     break;
                 }
                 // Ring space: index idx may be captured while idx - snapRing is
@@ -3415,6 +3568,7 @@ public:
                 ++profile.frames;
             }
             { StageTimer st(profRender ? &profile.frameNs : nullptr);
+              RefreshLayerSpans();
               ProduceFrameAll(frame); }
             producedFrame = frame;
         }
@@ -3445,6 +3599,8 @@ public:
 
     // No more frames will render, but the job itself lives until its whole batch
     // is done.  The submodel infos stay: status strings read their elements.
+    // Everything is freed under parSlotLock so GetBufferMemoryBytes can read a
+    // row that is finishing.
     void ReleaseRowBuffers() {
         auto finishWork = [](PixelBufferClass* buffer) {
             if (buffer == nullptr) {
@@ -3459,6 +3615,7 @@ public:
                 buffer->ReleaseIdleLayerResources(l, -1);
             }
         };
+        std::unique_lock<std::mutex> lock(parSlotLock);
         finishWork(mainBuffer);
         delete mainBuffer;
         mainBuffer = nullptr;
@@ -3470,12 +3627,14 @@ public:
             finishWork(nb.second.get());
         }
         nodeBuffers.clear();
-        std::unique_lock<std::mutex> lock(parSlotLock);
         for (const auto& slot : parSlots) {
             finishWork(slot->buffer.get());
             for (const auto& si : slot->subs) {
                 finishWork(si->buffer.get());
             }
+        }
+        if (xldbgRenderMem) {
+            xldbgCloneReleased.fetch_add(parSlots.size());
         }
         parFreeSlots.clear();
         parSlots.clear();
@@ -3547,6 +3706,13 @@ public:
             m_logger->error("Caught an exception on rendering thread outside the frame loop.");
             spdlog::error("Caught an exception on rendering thread outside the frame loop.");
             if (schedPhase != SchedPhase::Done) {
+                // Frees what the job holds now instead of when the batch ends.
+                // A window's pool item drained its workers while unwinding.
+                try {
+                    ReleaseRowBuffers();
+                } catch (...) {
+                    m_logger->error("Caught an exception releasing the render buffers.");
+                }
                 // endDelivered guards against a throw AFTER FinishRender's
                 // FrameDone(END) - a second END would over-count an
                 // aggregator's fan-in slot and release downstream early.
@@ -3893,6 +4059,7 @@ public:
         return b;
     }
     uint64_t GetBufferMemoryBytes() const override {
+        std::unique_lock<std::mutex> lock(parSlotLock);
         uint64_t b = GetRowBufferMemoryBytes() + GetNodeBufferMemoryBytes();
         for (const auto& slot : parSlots) {
             b += slot->buffer->GetApproxMemoryBytes();
@@ -3967,11 +4134,13 @@ private:
     // memory governor allows right now and is re-derived per window.
     int parChunkFramesWanted = PAR_FRAME_MAX_CHUNK;
     int parChunkFrames = PAR_FRAME_MAX_CHUNK;
-    uint64_t parWinSlotCost = 0; // what the running window was priced on
+    std::atomic<uint64_t> parWinSlotCost{ 0 }; // what the running window was priced on
     std::vector<bool> layerHasDuplicate;
-    std::mutex parSlotLock;
+    mutable std::mutex parSlotLock;
     std::vector<std::unique_ptr<ParSlot>> parSlots;
     std::vector<ParSlot*> parFreeSlots;
+    static constexpr int PAR_SLOTS_UNLIMITED = std::numeric_limits<int>::max();
+    int parSlotLimit = PAR_SLOTS_UNLIMITED; // under parSlotLock
     bool parWindowPending = false;   // a gated window is suspended awaiting upstream
     bool parWindowHasSnapshot = false;  // pending window has >=1 Snapshottable layer (needs the capture pre-pass)
     int parWindowStart = 0;
@@ -5287,8 +5456,33 @@ void RenderEngine::RequeueJob(Job* job) {
     _jobPool.PushJob(job);
 }
 
+bool RenderEngine::HandleMemoryWarning() {
+    RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
+    gov.NoteSystemPressure();
+    if (!gov.OverHardLimit()) {
+        for (auto rpi : _renderProgressInfo) {
+            for (size_t row = 0; row < (size_t)rpi->numRows; ++row) {
+                if (rpi->jobs[row]) {
+                    static_cast<RenderJob*>(rpi->jobs[row])->TrimIdleParSlots();
+                }
+            }
+        }
+        return false;
+    }
+    SignalAbort();
+    return true;
+}
+
+int RenderEngine::AllowedFrameConcurrency(int want, uint64_t bytesPerFrame) {
+    return RenderMemoryGovernor::Get().FrameConcurrency(want, bytesPerFrame);
+}
+
 void RenderEngine::SetMemoryLimitOverrideMB(long mb) {
     RenderMemoryGovernor::Get().SetLimitOverrideMB(mb);
+}
+
+void RenderEngine::ClearMemoryWarningForTests() {
+    RenderMemoryGovernor::Get().ClearSystemPressure();
 }
 
 size_t RenderEngine::RecommendedPoolSize() {
@@ -5671,9 +5865,9 @@ void RenderEngine::NotifyJobFinished(RenderProgressInfo* rpi) {
     }
     if (xldbgRenderMem) {
         RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
-        fprintf(stderr, "XL_RENDER_MEM BATCH clones=%llu (%.1f MB) dropped=%llu peakFootprint=%llu MB soft=%llu MB\n",
+        fprintf(stderr, "XL_RENDER_MEM BATCH clones=%llu (%.1f MB) dropped=%llu released=%llu peakFootprint=%llu MB soft=%llu MB\n",
                 (unsigned long long)xldbgCloneCount.load(), xldbgCloneBytes.load() / (1024.0 * 1024.0),
-                (unsigned long long)xldbgCloneDropped.load(),
+                (unsigned long long)xldbgCloneDropped.load(), (unsigned long long)xldbgCloneReleased.load(),
                 (unsigned long long)gov.PeakMB(), (unsigned long long)gov.SoftLimitMB());
     }
 

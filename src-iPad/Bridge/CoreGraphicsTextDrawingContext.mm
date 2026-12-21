@@ -97,6 +97,7 @@ public:
         _width = w;
         _height = h;
         _pixels.resize(w * h * 4, 0);
+        _pixels.shrink_to_fit();
         createContext();
     }
 
