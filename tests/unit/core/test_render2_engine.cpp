@@ -566,6 +566,58 @@ TEST_CASE("A finished batch reports its own abort, not the engine's count", "[re
     CHECK(aborted == abort);
 }
 
+TEST_CASE("A finished row gives its buffers back while the rest of its batch renders", "[render2][engine]") {
+    // A and B share no channels.  A is big enough to render frames in parallel
+    // clones.
+    ShowSpec s;
+    s.models = Matrix("A", 1, 64, 64) + Matrix("B", 64 * 64 * 3 + 1, 64, 64);
+    s.modelElements = { "A", "B" };
+    s.effects.push_back(Eff("A", 0, "On", 0, 1000, Pal("#FF0000")));
+    s.effects.push_back(Eff("B", 0, "On", 0, 1000, Pal("#00FF00")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const std::vector<std::vector<uint8_t>> expected = show.result.data;
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    auto* b = dynamic_cast<ModelElement*>(show.ctx->_sequenceElements.GetElement("B"));
+    REQUIRE(b != nullptr);
+
+    bool finished = false, batchDone = false;
+    uint64_t held = 0, heldByB = 0;
+    {
+        // B can't render a frame until this is released.
+        std::unique_lock<std::recursive_timed_mutex> holdB(b->GetRenderLock());
+        eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0,
+                    (int)show.ctx->_seqData.NumFrames() - 1, nullptr, true, [](bool) {});
+        for (int i = 0; i < 6000 && !finished; ++i) {
+            show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) {
+                batchDone = rpi->completed.load();
+                for (int r = 0; r < rpi->numRows.load(); ++r) {
+                    IRenderJobStatus* job = rpi->jobs[r];
+                    if (job == nullptr) {
+                        continue;
+                    }
+                    if (job->GetName() == "A" && job->GetCurrentFrame() == END_OF_RENDER_FRAME) {
+                        finished = true;
+                        held = job->GetBufferMemoryBytes();
+                    } else if (job->GetName() == "B") {
+                        heldByB = job->GetBufferMemoryBytes();
+                    }
+                }
+            });
+            if (!finished) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+    CHECK(finished);
+    CHECK_FALSE(batchDone);
+    CHECK(held == 0);
+    CHECK(heldByB > 0);
+    REQUIRE(WaitDone(*show.ctx));
+    show.Capture();
+    const bool same = show.result.data == expected;
+    CHECK(same);
+}
+
 namespace {
 struct ReinitCountingContext : HeadlessRenderContext {
     int reinits = 0;

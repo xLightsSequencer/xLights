@@ -62,6 +62,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  itself, instead of leaving props dark until the next Render All
     -enh (ryanbuzzanca)          Less memory used by large shows and while rendering: each copy of a model's
                                  node takes 64 bytes instead of 80
+    -enh (ryanbuzzanca)          Less memory used late in a render: a row gives its memory back when it
+                                 finishes, not when the whole render does
 
 2026.23  December 17, 2026
 
