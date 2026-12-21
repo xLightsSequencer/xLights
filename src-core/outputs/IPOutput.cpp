@@ -111,9 +111,9 @@ Output::PINGSTATE IPOutput::Ping(const std::string& ip, const std::string& proxy
 #endif
         std::string url = "http://";
         if (proxy != "") {
-            url += (ip_utils::IsIPv6(proxy) ? "[" + proxy + "]" : proxy) + "/proxy/";
+            url += ip_utils::WebHost(proxy) + "/proxy/";
         }
-        url += ip + "/";
+        url += ip_utils::WebHost(ip) + "/";
         // quiet=true: this runs on every ping cycle and would otherwise flood the curl log
         if (CurlManager::HTTPSGet(url, "", "", 2, {}, nullptr, /*quiet*/ true) != "") {
             return Output::PINGSTATE::PING_WEBOK;

@@ -347,6 +347,19 @@ private:
         // drops both through SetLayerKnownClear for the writes it makes itself.
         enum class Content : uint8_t { Unknown, Clear, ZeroLoad };
         Content content = Content::Unknown;
+
+        // Deferral (see SetDeferIdleLayers).
+        bool idle = false;           // has no effect; only set on a layer that can be released
+        bool built = true;           // false: holds no nodes or pixels
+        bool clearOnBuild = false;   // the render loop has cleared it, so a build must too
+        bool keepGpuPixels = false;  // see SetLayerKeepsGpuPixels
+        bool readWhileIdle = false;  // a transition above read it since the last ReleaseIdleLayer
+        bool hold = false;           // see SetLayerHold
+        // What the nodes were last laid out with: a layer keeps them when only
+        // these two change, so a later build has to as well.
+        std::string nodesCamera = "2D";
+        int nodesStagger = 0;
+
         void markWritten() { content = Content::Unknown; }
         void markNodesWritten() {
             if (content == Content::ZeroLoad) {
@@ -503,6 +516,10 @@ private:
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix
     void mixColors(int x, int y, xlColor& fg, xlColor& bg, int layer);
     void reset(int layers, int timing, bool isNode = false);
+    bool deferIdleLayers = false;
+    bool releaseTempPixels = false;
+    void BuildLayer(int layer);
+    void ReleaseLayerStorage(int layer);
     void Blur(LayerInfo* layer, float offset);
     void RotoZoom(LayerInfo* layer, float offset);
     void RotateX(RenderBuffer& buffer, GPURenderUtils::RotoZoomSettings& settings);
@@ -572,6 +589,38 @@ public:
     void MergeBuffersForLayer(int i);
 
     int GetLayerCount() const;
+    // Call before InitBuffer: the layers between layer 0 and the last (blend)
+    // one then hold nodes, pixels and GPU buffers only while they have an
+    // effect. Layers with per-model buffers are always built.
+    // dropTempPixels: a release frees the temp pixels too, for a buffer whose
+    // effects carry nothing from one frame to the next.
+    void SetDeferIdleLayers(bool defer, bool dropTempPixels = false) {
+        deferIdleLayers = defer && allowLayerDeferral;
+        releaseTempPixels = dropTempPixels;
+    }
+    static inline std::atomic<bool> allowLayerDeferral{ true }; // tests turn it off to compare
+    // A layer whose next effect starts within this keeps its storage through
+    // the gap, unless the render memory governor reports pressure.
+    static inline std::atomic<int> layerHoldMS{ 1000 };
+    bool CanReleaseLayer(int layer) const;
+    // A GPU pixel buffer never shrinks, so one bigger than the idle layer keeps
+    // the last effect's pixels past the part an idle frame clears. A persistent,
+    // frozen or suppressed effect can show them: keep such a layer once its
+    // pixels are in GPU memory.
+    void SetLayerKeepsGpuPixels(int layer, bool keep) { layers[layer]->keepGpuPixels = keep; }
+    bool IsLayerBuilt(int layer) const { return layers[layer]->built; }
+    // Held, a built layer that loses its effect stays built, for one whose next
+    // effect is too close for a release to pay.
+    void SetLayerHold(int layer, bool hold) { layers[layer]->hold = hold; }
+    // Frees a layer's storage but leaves its settings, so the next
+    // SetLayerSettings decides as if the layer had stayed built. A parked layer
+    // must get that call before it is rendered or read.
+    void ParkLayer(int layer);
+    bool IsLayerParked(int layer) const { return !layers[layer]->built && !layers[layer]->idle; }
+    // For a layer with no effect this frame. One that a transition above read
+    // since the last call is kept, so it is not rebuilt on each of its frames.
+    void ReleaseIdleLayer(int layer, bool evenIfRead = false);
+    uint64_t GetLayerMemoryBytes(int layer) const;
     // Approximate heap bytes held by every layer buffer (including the
     // per-model buffer sets) and the output map. What the render memory
     // governor prices a row on.

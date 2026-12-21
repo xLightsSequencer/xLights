@@ -488,7 +488,7 @@ Discovery::CurlData::~CurlData() {
 
 void Discovery::AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback) {
     auto logger = spdlog::get("curl");
-    std::string furl = "http://" + host + url;
+    std::string furl = "http://" + ip_utils::WebHost(host) + url;
     Discovery::CurlData *data = https[host];
     if (data == nullptr) {
         https[host] = new Discovery::CurlData();
@@ -555,7 +555,7 @@ bool Discovery::HandleAuth(const std::string &host, CURL* curl, int origAuthStat
             if (_delegate->GetStoredPassword(host, username, password)) {
                 if (!password.empty()) {
                     data->authStatus = 2;
-                    CurlManager::INSTANCE.setHostUsernamePassword(host, username, password);
+                    CurlManager::INSTANCE.setHostUsernamePassword(ip_utils::WebHost(host), username, password);
                     //redo
                     handled = true;
                 }
@@ -579,7 +579,7 @@ bool Discovery::HandleAuth(const std::string &host, CURL* curl, int origAuthStat
                 if (savePassword) {
                     _delegate->StorePassword(ip, username, password);
                 }
-                CurlManager::INSTANCE.setHostUsernamePassword(host, username, password);
+                CurlManager::INSTANCE.setHostUsernamePassword(ip_utils::WebHost(host), username, password);
                 handled = true;
                 discoveryFinishTime = std::max(discoveryFinishTime, now + 10000L);
                 data->authStatus = 1;
