@@ -19,14 +19,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  wiring view and string starts without start nodes were wrong
     -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
     -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
+    -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
 
     -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
                                  across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
                                  skull and light bar models or a group of them, timed to marks or the audio, with
                                  each machine's limits kept and reported by Check Sequence
+    -enh (dkulp)                 FPP Connect, controller upload, discovery and controller web links use the web UI port
+                                 an FPP announces, for FPP installs whose web UI is not on port 80
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
+    -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
+                                 while an effect is on them, or about to start
     -enh (ryanbuzzanca)          Shows on a network drive open much faster when the layout
                                  names pictures or other files that can't be found
     -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models
@@ -61,6 +66,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  itself, instead of leaving props dark until the next Render All
     -enh (ryanbuzzanca)          Less memory used by large shows and while rendering: each copy of a model's
                                  node takes 64 bytes instead of 80
+    -enh (ryanbuzzanca)          Less memory used late in a render: a row gives its memory back when it
+                                 finishes, not when the whole render does
 
 2026.23  December 17, 2026
 

@@ -590,6 +590,7 @@ private:
     // Nodes indexVector was built for. Only InitBuffer writes indexVector, and
     // it also drops uncoveredRuns, so the list always describes the index.
     uint32_t indexNodeCount = 0;
+    uint64_t nodeBytes = 0; // heap held by Nodes, as of InitBuffer
     std::vector<PixelRun> uncoveredRuns;
     bool uncoveredRunsValid = false;
     // Nodes that turn a pixel's colour into one DMX channel's value (a head
@@ -744,6 +745,11 @@ private:
 
     void SetPixelDMXModel(int x, int y, const xlColor& color, bool fixedChannels = true);
     void Forget();
+    // Frees the nodes, the pixels and everything derived from them, CPU and
+    // GPU; InitBuffer makes the buffer usable again. Effect state (infoCache,
+    // the RNG, and the temp pixels unless `tempPixels`) stays. GPU work must
+    // have finished.
+    void ReleaseStorage(bool tempPixels);
     
     friend class MetalPixelBufferComputeData;
     friend class MetalRenderBufferComputeData;
