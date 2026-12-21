@@ -19,14 +19,21 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  wiring view and string starts without start nodes were wrong
     -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
     -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
+    -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
+    -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
+                                 stagger or the Per Preview camera from one effect to the next on a layer was ignored
 
     -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
                                  across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
                                  skull and light bar models or a group of them, timed to marks or the audio, with
                                  each machine's limits kept and reported by Check Sequence
+    -enh (dkulp)                 FPP Connect, controller upload, discovery and controller web links use the web UI port
+                                 an FPP announces, for FPP installs whose web UI is not on port 80
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
+    -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
+                                 while an effect is on them, or about to start
     -enh (ryanbuzzanca)          Shows on a network drive open much faster when the layout
                                  names pictures or other files that can't be found
     -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models
@@ -37,6 +44,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  when that finishes instead of being dropped
     -bug (ryanbuzzanca)          iPad - A sequence that needs more free storage than the iPad has says so
                                  instead of rendering until the iPad restarts
+    -bug (ryanbuzzanca)          iPad - A low memory warning slows a render down instead of starting it again
+                                 from the beginning, unless xLights itself uses too much
     -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence
                                  to storage as zeros before it starts rendering
     -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
@@ -61,6 +70,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  itself, instead of leaving props dark until the next Render All
     -enh (ryanbuzzanca)          Less memory used by large shows and while rendering: each copy of a model's
                                  node takes 64 bytes instead of 80
+    -enh (ryanbuzzanca)          Less memory used late in a render: a row gives its memory back when it
+                                 finishes, not when the whole render does
+    -enh (scott)                 Print Layout: names and start channels are placed clear of the models and each other,
+                                 with a line to the model when moved away, and print sharp at a size set in points
+    -bug (scott)                 Print Layout: labels were white on white paper by default
 
 2026.23  December 17, 2026
 

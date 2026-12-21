@@ -14838,8 +14838,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     return _context->AbortRender((int)(budget * 1000.0)) ? YES : NO;
 }
 
-- (void)handleMemoryWarning {
-    _context->HandleMemoryWarning();
+- (BOOL)handleMemoryWarning {
+    return _context->HandleMemoryWarning() ? YES : NO;
 }
 
 - (void)handleMemoryCritical {
@@ -18251,6 +18251,8 @@ static NSDictionary* BuildControllerSummary(const Controller* c) {
     // generic transport class.
     NSString* protocol  = [NSString stringWithUTF8String:c->GetProtocol().c_str()];
     NSString* ip        = [NSString stringWithUTF8String:c->GetIP().c_str()];
+    // The controller's own web UI, on the port it announced (an FPP need not be on 80).
+    NSString* url       = [NSString stringWithUTF8String:c->GetWebURL(false).c_str()];
     NSString* universes = [NSString stringWithUTF8String:c->GetColumn3Label().c_str()];
     NSString* channels  = [NSString stringWithUTF8String:c->GetColumn4Label().c_str()];
     NSString* vendor    = [NSString stringWithUTF8String:c->GetVendor().c_str()];
@@ -18276,6 +18278,7 @@ static NSDictionary* BuildControllerSummary(const Controller* c) {
         @"type":         type,
         @"protocol":     protocol,
         @"ip":           ip,
+        @"url":          url,
         @"universes":    universes,
         @"channels":     channels,
         @"vendor":       vendor,
@@ -18310,13 +18313,6 @@ static NSDictionary* BuildControllerSummary(const Controller* c) {
     // Detail-only extras the list pane doesn't need.
     d[@"longDescription"] = [NSString stringWithUTF8String:c->GetLongDescription().c_str()];
     d[@"pingDescription"] = [NSString stringWithUTF8String:c->GetPingDescription().c_str()];
-    // Construct a `http://<ip>/` URL for the Open action. The
-    // long-press menu surfaces this even on non-OSF controllers
-    // since plenty of fixtures still have a web UI.
-    if (c->GetIP().size() > 0) {
-        d[@"url"] = [NSString stringWithFormat:@"http://%s/",
-                      c->GetIP().c_str()];
-    }
     // FPP proxy (when set) — drives the detail-pane "Open Proxy" button.
     d[@"proxy"] = [NSString stringWithUTF8String:c->GetFPPProxy().c_str()];
     return d;
