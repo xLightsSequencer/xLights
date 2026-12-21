@@ -778,6 +778,7 @@ public:
 
             Model* mdl = _ctx->GetModel(name);
             if (mdl != nullptr) {
+                mainBuffer->SetDeferIdleLayers(true);
                 mainBuffer->InitBuffer(*mdl, numLayers, seqData->FrameTime());
                 const Model *model = mainBuffer->GetModel();
                 if (DisplayAsType::ModelGroup == model->GetDisplayAs()) {
@@ -1393,7 +1394,10 @@ public:
 
             Effect* compare = copy != nullptr ? copy : ef;
 
-            if (compare != info.currentEffects[layer]) {
+            const bool hold = ef == nullptr && buffer->IsLayerBuilt(layer) && buffer->CanReleaseLayer(layer) &&
+                              HoldLayerStorage(elayer, frame);
+            buffer->SetLayerHold(layer, hold);
+            if (compare != info.currentEffects[layer] || buffer->IsLayerParked(layer)) {
                 if (copy != nullptr) {
                     info.currentEffects[layer] = copy;
                 } else {
@@ -1410,6 +1414,14 @@ public:
                 info.effectStates[layer] = true;
                 // initialize() may resize or rebuild the layer's buffers.
                 buffer->SetLayerKnownClear(layer, false);
+                if (ef == nullptr && !hold && buffer == mainBuffer) {
+                    ReleaseFreeSlotLayer(layer);
+                }
+            }
+            if (ef == nullptr && !hold) {
+                // A clone starts every frame with no current effect, so an
+                // idle layer is not initialized above.
+                buffer->ReleaseIdleLayer(layer);
             }
 
             if (buffer->IsVariableSubBuffer(layer)) {
@@ -2014,6 +2026,18 @@ public:
             || sm.GetInt("SPINCTRL_SuppressEffectUntil", 0) > 0;
     }
 
+    // EffectIsBufferContinuity without its copy of the whole settings map, for
+    // a scan of every effect on a row.
+    static bool MayStartUncleared(const Effect* eff) {
+        auto number = [eff](const char* key, long def) {
+            const std::string v = eff->GetSetting(key);
+            return v.empty() ? def : strtol(v.c_str(), nullptr, 10);
+        };
+        return eff->GetSetting("B_CHECKBOX_OverlayBkg") == "1" || eff->GetSetting("T_CHECKBOX_OverlayBkg") == "1" ||
+               number("T_SPINCTRL_FreezeEffectAtFrame", 999999) < 999999 ||
+               number("T_SPINCTRL_SuppressEffectUntil", 0) > 0;
+    }
+
     // Per-effect classification cache for the window-formation scans.  An
     // effect spans many frames but FrameIsParallelSafe runs per frame, and the
     // classification needs a full CopySettingsMap (string-map copy) - on
@@ -2218,6 +2242,7 @@ public:
         const Model* mdl = mainBuffer->GetModel();
         auto slot = std::make_unique<ParSlot>();
         slot->buffer = std::make_unique<PixelBufferClass>(_ctx);
+        slot->buffer->SetDeferIdleLayers(true, true);
         slot->buffer->InitBuffer(*mdl, numLayers, seqData->FrameTime());
         slot->info = std::make_unique<EffectLayerInfo>(numLayers);
         for (const auto& smi : subModelInfos) {
@@ -2280,33 +2305,125 @@ public:
         parFreeSlots.push_back(s);
     }
 
-    // What one clone of this row costs, measured off the row's own buffers -
-    // CreateParSlot replicates exactly that shape.  Cached after the first
-    // call: the layer buffers settle once the row's effects have been applied,
-    // and walking every node of a whole-house group is not free.
-    uint64_t ParSlotCostBytes() {
-        if (parSlotCostBytes == 0) {
-            parSlotCostBytes = GetRowBufferMemoryBytes();
+    void ReleaseFreeSlotLayer(int layer) {
+        std::unique_lock<std::mutex> lock(parSlotLock);
+        for (ParSlot* s : parFreeSlots) {
+            s->buffer->ReleaseIdleLayer(layer, true);
         }
-        return parSlotCostBytes;
+    }
+
+    // The same for every layer idle at `frame`. Inside a window the row's own
+    // buffer sees no effect end, and the free list is last in, first out: once
+    // the row's concurrency drops, the clones at the bottom are not drawn on
+    // again. A worker calls this before it claims its own slot, so the one
+    // taken off the list here stays within the row's slot count.
+    void ReleaseFreeSlotLayersIdleAt(int frame) {
+        std::vector<int> idle;
+        const int layers = std::min((int)rowToRender->GetEffectLayerCount(), numLayers);
+        for (int l = 1; l < layers; ++l) {
+            if (!HoldLayerStorage(rowToRender->GetEffectLayer(l), frame)) {
+                idle.push_back(l);
+            }
+        }
+        while (!idle.empty()) {
+            ParSlot* s = nullptr;
+            {
+                std::unique_lock<std::mutex> lock(parSlotLock);
+                auto it = std::find_if(parFreeSlots.begin(), parFreeSlots.end(), [&idle](ParSlot* p) {
+                    return std::any_of(idle.begin(), idle.end(), [p](int l) {
+                        return p->buffer->IsLayerBuilt(l) && p->buffer->CanReleaseLayer(l);
+                    });
+                });
+                if (it == parFreeSlots.end()) {
+                    return;
+                }
+                s = *it;
+                parFreeSlots.erase(it);
+            }
+            for (int l : idle) {
+                s->buffer->ReleaseIdleLayer(l, true);
+            }
+            std::unique_lock<std::mutex> lock(parSlotLock);
+            parFreeSlots.insert(parFreeSlots.begin(), s);
+        }
+    }
+
+    // What one clone of this row costs in a window starting on [a,e]: the
+    // row's own buffers, whose shape CreateParSlot replicates, plus the layers
+    // they have released and the window needs, or the biggest clone so far.
+    uint64_t ParSlotCostBytes(int a, int e) {
+        uint64_t cost = GetRowBufferMemoryBytes();
+        const int layers = std::min((int)rowToRender->GetEffectLayerCount(), numLayers);
+        for (int l = 1; l < layers; ++l) {
+            if (!mainBuffer->IsLayerBuilt(l) && LayerHasEffectIn(rowToRender->GetEffectLayer(l), a, e)) {
+                cost += mainBuffer->GetLayerMemoryBytes(0);
+            }
+        }
+        std::unique_lock<std::mutex> lock(parSlotLock);
+        for (const ParSlot* s : parFreeSlots) {
+            uint64_t b = s->buffer->GetApproxMemoryBytes();
+            for (const auto& si : s->subs) {
+                b += si->buffer->GetApproxMemoryBytes();
+            }
+            cost = std::max(cost, b);
+        }
+        return cost;
+    }
+
+    bool LayerHasEffectIn(EffectLayer* el, int a, int e) {
+        if (el == nullptr) {
+            return false;
+        }
+        std::unique_lock<std::recursive_mutex> lock(el->GetLock());
+        const int startMS = a * seqData->FrameTime();
+        const int endMS = (e + 1) * seqData->FrameTime();
+        for (int i = 0; i < el->GetEffectCount(); ++i) {
+            const Effect* eff = el->GetEffect(i);
+            if (eff->GetStartTimeMS() < endMS && eff->GetEndTimeMS() > startMS) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // True if the layer has an effect at `frame`, or gets one so soon that
+    // freeing its storage costs more in rebuilds than it saves.
+    bool HoldLayerStorage(EffectLayer* el, int frame) {
+        return LayerHasEffectIn(el, frame, frame) ||
+               (LayerHasEffectIn(el, frame, frame + PixelBufferClass::layerHoldMS / seqData->FrameTime()) &&
+                RenderMemoryGovernor::Get().Level() == RenderMemoryGovernor::Pressure::None);
+    }
+
+    // Whether the running window, priced for its first frames, may take on
+    // those up to `e`: more layers there make each clone bigger. A window that
+    // may not grow ends, and the next one is priced afresh.
+    bool ParWindowMayGrowTo(int a, int e) {
+        RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
+        if (!gov.Enabled()) {
+            return true;
+        }
+        const uint64_t cost = ParSlotCostBytes(a, e);
+        return cost <= parWinSlotCost || gov.FrameConcurrency(parChunkFramesWanted, cost) >= parChunkFrames;
     }
 
     // The row's frame concurrency after the memory governor has had its say.
     // Under hard pressure the row also hands back clones it is no longer
     // allowed to use.
-    int ThrottledFrameConcurrency() {
+    int ThrottledFrameConcurrency(int a, int e) {
         RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
         if (!gov.Enabled()) {
             return parChunkFramesWanted;
         }
-        int allowed = gov.FrameConcurrency(parChunkFramesWanted, ParSlotCostBytes());
+        const uint64_t cost = ParSlotCostBytes(a, e);
+        parWinSlotCost = cost;
+        int allowed = gov.FrameConcurrency(parChunkFramesWanted, cost);
         if (gov.Level() == RenderMemoryGovernor::Pressure::Hard) {
             TrimParSlotsTo(allowed);
         }
         if (xldbgRenderMem && allowed != parChunkFramesWanted) {
             fprintf(stderr, "XL_RENDER_MEM THROTTLE m='%s' chunk %d -> %d (clone %.1f MB, footprint %llu/%llu MB)\n",
                     name.c_str(), parChunkFramesWanted, allowed,
-                    ParSlotCostBytes() / (1024.0 * 1024.0),
+                    cost / (1024.0 * 1024.0),
                     (unsigned long long)gov.FootprintMB(), (unsigned long long)gov.SoftLimitMB());
         }
         return allowed;
@@ -2492,6 +2609,28 @@ public:
         }
     }
 
+    // The same for the row's own idle layers' storage: a window can run for
+    // the rest of the song past the end of an effect the row's buffer holds.
+    // The layers are only parked, as the next serial frame must find the row's
+    // buffer as the window left it. That includes the pixels under a Duplicate:
+    // it can be persistent through its source, and unlike a persistent effect
+    // gets no clearing frame before it (LayerParallelSafety), so its layer stays.
+    // For the window's owner only, and not ahead of a frame the row's own
+    // buffers have been captured for.
+    void ReleaseRowLayersIdleAt(int frame) {
+        const int layers = std::min((int)rowToRender->GetEffectLayerCount(), numLayers);
+        for (int layer = 1; layer < layers; ++layer) {
+            if (!mainBuffer->IsLayerBuilt(layer) || !mainBuffer->CanReleaseLayer(layer) || layerHasDuplicate[layer]) {
+                continue;
+            }
+            EffectLayer* elayer = rowToRender->GetEffectLayer(layer);
+            if (elayer != nullptr && !HoldLayerStorage(elayer, frame)) {
+                mainBuffer->ParkLayer(layer);
+                mainBuffer->ReleaseIdleLayerResources(layer, -1);
+            }
+        }
+    }
+
     // Render frames [a,e] FULLY (produce + blur/transitions + blend/CalcOutput +
     // the seqData write) concurrently, each into its own clone buffer.  Every
     // frame writes only seqData[frame] - a distinct row - so the whole per-frame
@@ -2556,12 +2695,13 @@ public:
             return e;
         }
         ReleaseLayersEndedBefore(a);
+        ReleaseRowLayersIdleAt(a);
         // Re-price this row's frame concurrency against the memory governor now
         // that a clone exists to measure.  Done per window rather than once per
         // row because pressure is a property of the whole batch: a row that
         // opened its first window while memory was free must throttle when the
         // rest of the show has since filled it, and recover when it drains.
-        parChunkFrames = ThrottledFrameConcurrency();
+        parChunkFrames = ThrottledFrameConcurrency(a, e);
         parWinA = a;
         parWinE = e;
         parWinDone = 0;
@@ -2624,6 +2764,7 @@ public:
             doneCv.notify_all();
         };
 
+        const std::thread::id owner = std::this_thread::get_id();
         auto renderOne = [&](int i) {
             if (cut.load(std::memory_order_relaxed)) {
                 return;
@@ -2632,6 +2773,10 @@ public:
                 signalCut();
                 return;
             }
+            if (!hasSnapshot && std::this_thread::get_id() == owner) {
+                ReleaseRowLayersIdleAt(a + i);
+            }
+            ReleaseFreeSlotLayersIdleAt(a + i);
             ParSlotHold hold(this);
             ParSlot* slot = hold.slot;
             if (slot == nullptr) {
@@ -2705,7 +2850,7 @@ public:
         // the frames keep matching the window's kind (NextParallelWindowEnd).
         auto growWindow = [&](bool wantSnapshot) {
             int e2 = NextParallelWindowEnd(e, wantSnapshot);
-            if (e2 <= e) {
+            if (e2 <= e || !ParWindowMayGrowTo(a, e2)) {
                 return false;
             }
             {
@@ -2764,6 +2909,7 @@ public:
                         continue;
                     }
                 }
+                ReleaseRowLayersIdleAt(cap);
                 const int wave = std::min({ space, parChunkFrames, e - cap + 1 });
                 for (int k = 0; k < wave; ++k) {
                     CaptureSnapshotFrame(cap, snaps[(cap - a) % snapRing]);
@@ -2787,6 +2933,9 @@ public:
             }
         }
         item.reset(); // closes the range and waits for the in-flight tail
+        const int next = a + doneCursor;
+        ReleaseRowLayersIdleAt(next);
+        ReleaseFreeSlotLayersIdleAt(next);
         if (xldbgParallelWindows) {
             std::unique_lock<std::mutex> lock(parSlotLock);
             fprintf(stderr, "XL_PARALLEL_WINDOWS WINDOW m='%s' a=%d e=%d (asked %d) done=%d slots=%d\n",
@@ -2913,6 +3062,7 @@ public:
         nodeEffectStates.clear();
         nodeEffectIdxs.clear();
         gateEffectIdxs.assign(numLayers, 0);
+        layerHasDuplicate.assign(numLayers, false);
         rowMustGateBeforeProduce = RowMustGateBeforeProduce();
         producedFrame = -1;
 
@@ -2928,6 +3078,18 @@ public:
                 continue;
             }
             std::unique_lock<std::recursive_mutex> elock(elayer->GetLock());
+            if (mainBuffer->CanReleaseLayer(layer)) {
+                // A Duplicate renders with another effect's settings.
+                bool duplicate = false;
+                bool continuity = false;
+                for (int i = 0; i < elayer->GetEffectCount() && !duplicate; ++i) {
+                    Effect* e = elayer->GetEffect(i);
+                    duplicate = e->GetEffectIndex() == EffectManager::eff_DUPLICATE;
+                    continuity = continuity || MayStartUncleared(e);
+                }
+                layerHasDuplicate[layer] = duplicate;
+                mainBuffer->SetLayerKeepsGpuPixels(layer, duplicate || continuity);
+            }
             mainModelInfo.currentEffects[layer] = findEffectForFrame(elayer, startFrame, mainModelInfo.currentEffectIdxs[layer]);
             SetGenericStatus("Initializing starting effect for {}, startFrame {}, and layer {} ", (int)startFrame, layer, false, true);
             initialize(layer, startFrame, mainModelInfo.currentEffects[layer], mainModelInfo.settingsMaps[layer], mainBuffer);
@@ -3805,7 +3967,8 @@ private:
     // memory governor allows right now and is re-derived per window.
     int parChunkFramesWanted = PAR_FRAME_MAX_CHUNK;
     int parChunkFrames = PAR_FRAME_MAX_CHUNK;
-    uint64_t parSlotCostBytes = 0;
+    uint64_t parWinSlotCost = 0; // what the running window was priced on
+    std::vector<bool> layerHasDuplicate;
     std::mutex parSlotLock;
     std::vector<std::unique_ptr<ParSlot>> parSlots;
     std::vector<ParSlot*> parFreeSlots;

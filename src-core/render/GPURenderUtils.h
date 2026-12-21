@@ -52,6 +52,9 @@ public:
             INSTANCE->doCleanUp(c);
         }
     }
+    // False if cleanUp only queues a render buffer's GPU memory, to be freed
+    // when the whole GPU is next idle.
+    static bool FreesPromptly() { return INSTANCE == nullptr || INSTANCE->freesPromptly(); }
     static void setupRenderBuffer(PixelBufferClass *parent, RenderBuffer *buffer, int layer) {
         if (INSTANCE) {
             INSTANCE->doSetupRenderBuffer(parent, buffer, layer);
@@ -194,6 +197,7 @@ protected:
     virtual void enable(bool b) = 0;
     virtual void doCleanUp(PixelBufferClass *c) = 0;
     virtual void doCleanUp(RenderBuffer *c) = 0;
+    virtual bool freesPromptly() { return true; }
     virtual void doSetupRenderBuffer(PixelBufferClass *parent, RenderBuffer *buffer, int layer) = 0;
     virtual void doCommitRenderBuffer(RenderBuffer *buffer) = 0;
     virtual void doWaitForRenderCompletion(RenderBuffer *buffer) = 0;

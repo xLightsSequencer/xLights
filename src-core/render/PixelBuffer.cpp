@@ -40,7 +40,14 @@
 #define M_PI_2 1.57079632679489661923
 #endif
 
+static void ComputeSubBuffer(const std::string& subBuffer, std::vector<NodeBaseClassPtr>& newNodes,
+                             int& bufferWi, int& bufferHi,
+                             int& buffOffsetX, int& buffOffsetY,
+                             float progress, long startMS, long endMS);
+
 namespace {
+    bool nonMaskTransition(const std::string& transitionType);
+
     // A one-frame effect starts and ends on the same period; its progress is 0, not 0/0.
     float EffectProgress(const RenderBuffer& buffer, int EffectPeriod, int& effStartPer) {
         int effEndPer;
@@ -981,6 +988,8 @@ void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
 
     for (int x = 0; x < numLayers; x++) {
         layers[x] = new LayerInfo(renderContext, this, model);
+        layers[x]->idle = CanReleaseLayer(x);
+        layers[x]->built = !layers[x]->idle;
         layers[x]->buffer.SetLayerIndex(x);
         layers[x]->buffer.SetFrameTimeInMs(frameTimeInMs);
         if (x == (numLayers - 1)) {
@@ -989,7 +998,9 @@ void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
             model->InitRenderBufferNodes("Single Line", "2D", "None", layers[x]->buffer.Nodes, layers[x]->BufferWi, layers[x]->BufferHt, layers[x]->stagger);
             layers[x]->bufferType = "Single Line";
         } else {
-            model->InitRenderBufferNodes("Default", "2D", "None", layers[x]->buffer.Nodes, layers[x]->BufferWi, layers[x]->BufferHt, layers[x]->stagger);
+            if (layers[x]->built) {
+                model->InitRenderBufferNodes("Default", "2D", "None", layers[x]->buffer.Nodes, layers[x]->BufferWi, layers[x]->BufferHt, layers[x]->stagger);
+            }
             layers[x]->bufferType = "Default";
         }
         // A DMX model's Default buffer need not be its raw channels (a light
@@ -1027,8 +1038,10 @@ void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
         layers[x]->BufferOffsetY = 0;
         layers[x]->stagger = 0;
         layers[x]->brightnessLevel = false;
-        layers[x]->buffer.InitBuffer(layers[x]->BufferHt, layers[x]->BufferWi, layers[x]->bufferTransform, isNode);
-        GPURenderUtils::setupRenderBuffer(this, &layers[x]->buffer, x);
+        if (layers[x]->built) {
+            layers[x]->buffer.InitBuffer(layers[x]->BufferHt, layers[x]->BufferWi, layers[x]->bufferTransform, isNode);
+            GPURenderUtils::setupRenderBuffer(this, &layers[x]->buffer, x);
+        }
     }
 
     anyDimmingCurve = false;
@@ -1058,7 +1071,85 @@ void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
     }
 }
 
+bool PixelBufferClass::CanReleaseLayer(int layer) const {
+    if (!deferIdleLayers || layer <= 0 || layer >= numLayers - 1) {
+        return false;
+    }
+    const LayerInfo* inf = layers[layer];
+    return inf->shallowModelBuffers.empty() && inf->deepModelBuffers.empty() &&
+           !(inf->keepGpuPixels && inf->buffer.pixels != inf->buffer.pixelVector.data()) &&
+           (inf->buffer.gpuRenderData == nullptr || GPURenderUtils::FreesPromptly());
+}
+
+// Builds a released layer as it would be had it stayed built while idle.
+void PixelBufferClass::BuildLayer(int layer) {
+    LayerInfo* inf = layers[layer];
+    if (inf->built) {
+        return;
+    }
+    inf->built = true;
+    const bool perModel = StartsWith(inf->bufferType, "Per Model");
+    const std::string style = perModel ? std::string("Single Line") : inf->bufferType;
+    model->InitRenderBufferNodes(style, inf->nodesCamera, inf->bufferTransform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->nodesStagger,
+                                 perModel && EndsWith(inf->bufferType, "Deep"));
+    inf->BufferOffsetX = 0;
+    inf->BufferOffsetY = 0;
+    ComputeSubBuffer(inf->subBuffer, inf->buffer.Nodes,
+                     inf->BufferWi, inf->BufferHt,
+                     inf->BufferOffsetX, inf->BufferOffsetY,
+                     0, inf->buffer.GetStartTimeMS(), inf->buffer.GetEndTimeMS());
+    inf->buffer.dmx_buffer = model->IsDmxBufferStyle(style);
+    inf->buffer.InitBuffer(inf->BufferHt, inf->BufferWi, inf->bufferTransform);
+    GPURenderUtils::setupRenderBuffer(this, &inf->buffer, layer);
+    // New pixels are opaque black, cleared ones transparent.
+    if (inf->clearOnBuild) {
+        inf->buffer.Clear();
+    }
+}
+
+void PixelBufferClass::ReleaseLayerStorage(int layer) {
+    LayerInfo* inf = layers[layer];
+    inf->readWhileIdle = false;
+    if (!inf->built) {
+        return;
+    }
+    // A transition on the layer above may still be reading these pixels.
+    GPURenderUtils::waitForRenderCompletion(&layers[layer - 1]->buffer);
+    GPURenderUtils::waitForRenderCompletion(&inf->buffer);
+    inf->buffer.ReleaseStorage(releaseTempPixels);
+    // The mask can be in the GPU memory just freed.
+    std::vector<uint8_t>().swap(inf->maskVector);
+    inf->mask = nullptr;
+    inf->maskSize = 0;
+    inf->maskMaxSize = 0;
+    decltype(inf->zeroLoadRanges)().swap(inf->zeroLoadRanges);
+    decltype(inf->zeroLoadCurves)().swap(inf->zeroLoadCurves);
+    inf->markWritten();
+    inf->clearOnBuild = true;
+    inf->built = false;
+}
+
+void PixelBufferClass::ParkLayer(int layer) {
+    if (CanReleaseLayer(layer) && layers[layer]->built) {
+        ReleaseLayerStorage(layer);
+        layers[layer]->idle = false;
+    }
+}
+
+void PixelBufferClass::ReleaseIdleLayer(int layer, bool evenIfRead) {
+    if (!CanReleaseLayer(layer) || !layers[layer]->built) {
+        return;
+    }
+    if (layers[layer]->readWhileIdle && !evenIfRead) {
+        layers[layer]->readWhileIdle = false;
+        return;
+    }
+    layers[layer]->hold = false;
+    SetLayerSettings(layer, SettingsMap(), false);
+}
+
 void PixelBufferClass::InitPerModelBuffers(const ModelGroup& model, int layer, int timing) {
+    BuildLayer(layer);
     for (const auto& it : model.ActiveModels()) {
         Model* m = it;
         assert(m != nullptr);
@@ -1081,6 +1172,7 @@ void PixelBufferClass::InitPerModelBuffers(const ModelGroup& model, int layer, i
 }
 
 void PixelBufferClass::InitPerModelBuffersDeep(const ModelGroup& model, int layer, int timing) {
+    BuildLayer(layer);
     for (const auto& it : model.GetFlatModels(false, true)) {
         Model* m = it;
         assert(m != nullptr);
@@ -2243,7 +2335,7 @@ static void ApplySubBufferRect(const SubBufferRect& rect, std::vector<NodeBaseCl
     buffOffsetY = rect.y1;
 }
 
-void ComputeSubBuffer(const std::string& subBuffer, std::vector<NodeBaseClassPtr>& newNodes,
+static void ComputeSubBuffer(const std::string& subBuffer, std::vector<NodeBaseClassPtr>& newNodes,
                       int& bufferWi, int& bufferHi,
                       int& buffOffsetX, int& buffOffsetY,
                       float progress, long startMS, long endMS) {
@@ -2273,6 +2365,10 @@ namespace {
 
 void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMap, bool layerEnabled) {
     LayerInfo* inf = layers[layer];
+    inf->idle = !layerEnabled && settingsMap.empty() && CanReleaseLayer(layer) && !(inf->hold && inf->built);
+    if (inf->idle) {
+        ReleaseLayerStorage(layer);
+    }
     inf->markWritten(); // can rebuild the nodes and reallocate the pixels
 
     // Any settings change can rebuild the layer's nodes (and re-apply the
@@ -2377,7 +2473,8 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
         }
     }
 
-    if (inf->bufferType != type ||
+    const bool layoutChanged =
+        inf->bufferType != type ||
         inf->camera != camera ||
         inf->bufferTransform != transform ||
         inf->subBuffer != subBuffer ||
@@ -2396,7 +2493,19 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
         inf->brightnessValueCurve != brightnessValueCurve ||
         inf->hueAdjustValueCurve != hueAdjustValueCurve ||
         inf->saturationAdjustValueCurve != saturationAdjustValueCurve ||
-        inf->valueAdjustValueCurve != valueAdjustValueCurve) {
+        inf->valueAdjustValueCurve != valueAdjustValueCurve;
+
+    // The layout below replaces a released layer's old one. That one matters
+    // only to an effect that can start without a clear, through the pixels that
+    // were cleared at its size.
+    const bool freshLayout = !inf->idle && !inf->built && layoutChanged && !inf->persistent && inf->freezeAfterFrame >= 999999;
+    if (freshLayout) {
+        inf->built = true;
+    } else if (!inf->idle) {
+        BuildLayer(layer);
+    }
+
+    if (layoutChanged) {
         // This function is useful for testing issues where PixelBufferClass::MergeBuffersForLayer asserts
         // if (model->GetDisplayAs() == DisplayAsType::ModelGroup)
         //{
@@ -2434,7 +2543,11 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
 
         inf->BufferOffsetX = 0;
         inf->BufferOffsetY = 0;
-        model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
+        inf->nodesCamera = camera;
+        inf->nodesStagger = inf->stagger;
+        if (!inf->idle) {
+            model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
+        }
         if (origNodeCount != 0 && (size_t)origNodeCount != inf->buffer.Nodes.size()) {
             inf->buffer.Nodes.clear();
             model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
@@ -2483,8 +2596,13 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
         inf->stagger = stagger;
 
         // we create the buffer oversized to prevent issues
-        inf->buffer.InitBuffer(inf->BufferHt, inf->BufferWi, inf->bufferTransform);
-        GPURenderUtils::setupRenderBuffer(this, &inf->buffer, layer);
+        if (!inf->idle) {
+            inf->buffer.InitBuffer(inf->BufferHt, inf->BufferWi, inf->bufferTransform);
+            GPURenderUtils::setupRenderBuffer(this, &inf->buffer, layer);
+            if (freshLayout && inf->clearOnBuild) {
+                inf->buffer.Clear();
+            }
+        }
 
         if (type.compare(0, 9, "Per Model") == 0 && model->GetDisplayAs() == DisplayAsType::ModelGroup) {
             if (type.compare(type.length() - 4, 4, "Deep") == 0) {
@@ -3578,6 +3696,7 @@ bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
         return false;
     // Set on both paths: the next CalcOutput blends channel nodes against it.
     channelDataLayer = layer;
+    BuildLayer(layer);
     LayerInfo* inf = layers[layer];
     if (inf->content == LayerInfo::Content::ZeroLoad && inf->zeroLoadNumChannels == numChannels &&
         ChannelRangesAllZero(fdata, inf->zeroLoadRanges) && ZeroLoadCurvesUnchanged(inf->zeroLoadCurves)) {
@@ -4166,6 +4285,12 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii, int effe
         RenderBuffer* prevRB = nullptr;
         if (ii + 1 < effectLayers && ii + 1 < numLayers) {
             prevRB = &layers[ii + 1]->buffer;
+            if (layers[ii + 1]->idle &&
+                ((layers[ii]->inMaskFactor < 1.0 && nonMaskTransition(layers[ii]->inTransitionType)) ||
+                 (layers[ii]->outMaskFactor < 1.0 && nonMaskTransition(layers[ii]->outTransitionType)))) {
+                BuildLayer(ii + 1);
+                layers[ii + 1]->readWhileIdle = true;
+            }
         }
         if (!GPURenderUtils::Transitions(this, ii, prevRB)) {
             layers[ii]->renderTransitions(isFirstFrame, prevRB);
@@ -4345,6 +4470,7 @@ static int DecodeType(const std::string& type) {
 }
 void PixelBufferClass::LayerInfo::clear() {
     markWritten();
+    clearOnBuild = true;
     buffer.Clear();
     if (modelBuffers) {
         for (auto it = modelBuffers->begin(); it != modelBuffers->end(); ++it) {
@@ -5156,19 +5282,25 @@ int PixelBufferClass::GetLayerCount() const {
     return layers.size();
 }
 
+uint64_t PixelBufferClass::GetLayerMemoryBytes(int layer) const {
+    const LayerInfo* l = layers[layer];
+    if (l == nullptr) {
+        return 0;
+    }
+    uint64_t b = l->buffer.GetApproxMemoryBytes();
+    for (const auto& m : l->shallowModelBuffers) {
+        b += m->GetApproxMemoryBytes();
+    }
+    for (const auto& m : l->deepModelBuffers) {
+        b += m->GetApproxMemoryBytes();
+    }
+    return b;
+}
+
 uint64_t PixelBufferClass::GetApproxMemoryBytes() const {
     uint64_t b = 0;
-    for (const auto& l : layers) {
-        if (l == nullptr) {
-            continue;
-        }
-        b += l->buffer.GetApproxMemoryBytes();
-        for (const auto& m : l->shallowModelBuffers) {
-            b += m->GetApproxMemoryBytes();
-        }
-        for (const auto& m : l->deepModelBuffers) {
-            b += m->GetApproxMemoryBytes();
-        }
+    for (int l = 0; l < (int)layers.size(); ++l) {
+        b += GetLayerMemoryBytes(l);
     }
     b += (uint64_t)outMapSegs.capacity() * sizeof(OutMapSeg)
          + (uint64_t)outMapCurves.capacity() * sizeof(OutMapCurve)
