@@ -70,6 +70,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  node takes 64 bytes instead of 80
     -enh (ryanbuzzanca)          Less memory used late in a render: a row gives its memory back when it
                                  finishes, not when the whole render does
+    -enh (scott)                 Print Layout: names and start channels are placed clear of the models and each other,
+                                 with a line to the model when moved away, and print sharp at a size set in points
+    -bug (scott)                 Print Layout: labels were white on white paper by default
 
 2026.23  December 17, 2026
 
