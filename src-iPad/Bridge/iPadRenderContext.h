@@ -337,9 +337,11 @@ public:
     // from a utility-priority thread.
     void GenerateShaderPreview(class ShaderMediaCacheEntry* entry);
 
-    // Memory-pressure response. Called from Swift when the system signals
-    // memory warning / critical. Aborts any in-flight render and purges the
-    // render cache so we don't hold onto frame buffers we no longer need.
+    // Memory-pressure response, called from Swift when the system signals a
+    // memory warning or critical. A warning has rows render one frame at a
+    // time for a minute and give back spare frame copies; it stops the render
+    // only when xLights is over its own hard memory limit. Critical stops it.
+    // Both purge the render cache.
     bool HandleMemoryWarning(); // true when it stopped the render
     void HandleMemoryCritical();
 

@@ -15,8 +15,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <spdlog/fmt/fmt.h>
-#include <algorithm>
 #include <array>
+#include <atomic>
 #include <functional>
 #include <limits>
 #include <mutex>
@@ -161,19 +161,22 @@ public:
         std::unique_lock<std::mutex> lock(_lock);
         _overrideMB = mb;
         _sampled = false;
-        _pressureUntil = {};
     }
 
     // The system is short of memory, whatever this process holds. Level()
     // reads Hard for a minute after the last warning.
     void NoteSystemPressure() {
+        _pressureUntil = (std::chrono::steady_clock::now() + std::chrono::minutes(1)).time_since_epoch().count();
         std::unique_lock<std::mutex> lock(_lock);
-        _pressureUntil = std::chrono::steady_clock::now() + std::chrono::minutes(1);
         _sampled = false;
     }
 
-    bool UnderSystemPressure() {
-        std::unique_lock<std::mutex> lock(_lock);
+    void ClearSystemPressure() {
+        _pressureUntil = 0;
+    }
+
+    // Lock-free: every frame of a parallel window asks.
+    bool UnderSystemPressure() const {
         return SystemPressure();
     }
 
@@ -227,7 +230,9 @@ public:
     }
 
 private:
-    bool SystemPressure() const { return std::chrono::steady_clock::now() < _pressureUntil; } // under _lock
+    bool SystemPressure() const {
+        return std::chrono::steady_clock::now().time_since_epoch().count() < _pressureUntil.load(std::memory_order_relaxed);
+    }
 
     // Refresh footprint AND limits together.  The limits are re-derived rather
     // than fixed at construction because iOS/iPadOS can change a process's
@@ -286,7 +291,8 @@ private:
 
     std::mutex _lock;
     std::chrono::steady_clock::time_point _lastSample{};
-    std::chrono::steady_clock::time_point _pressureUntil{};
+    // steady_clock ticks; 0 when no warning is in force
+    std::atomic<std::chrono::steady_clock::rep> _pressureUntil{ 0 };
     bool _sampled = false;
     uint64_t _footprintMB = 0;
     uint64_t _peakMB = 0;
@@ -5473,6 +5479,10 @@ int RenderEngine::AllowedFrameConcurrency(int want, uint64_t bytesPerFrame) {
 
 void RenderEngine::SetMemoryLimitOverrideMB(long mb) {
     RenderMemoryGovernor::Get().SetLimitOverrideMB(mb);
+}
+
+void RenderEngine::ClearMemoryWarningForTests() {
+    RenderMemoryGovernor::Get().ClearSystemPressure();
 }
 
 size_t RenderEngine::RecommendedPoolSize() {

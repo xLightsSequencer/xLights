@@ -57,6 +57,8 @@ public:
     // the variable or the RAM-based limit. The variable is read once per
     // process, so a test that sets it after an earlier render has no effect.
     static void SetMemoryLimitOverrideMB(long mb);
+    // Test hook: a memory warning wears off now instead of after a minute.
+    static void ClearMemoryWarningForTests();
 
     // ---- render tree ----
     void BuildRenderTree(SequenceElements& elements, unsigned int modelsChangeCount);

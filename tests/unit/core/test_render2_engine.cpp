@@ -801,11 +801,15 @@ TEST_CASE("A skipped output lands the row's pending GPU work on its own frame", 
 
 namespace {
 
-// Holds the render memory governor at `mb` for the scope. Setting
-// XL_RENDER_MEM_LIMIT_MB instead does nothing once an earlier test has rendered.
+// Holds the render memory governor at `mb` for the scope, and ends any memory
+// warning sent in it. Setting XL_RENDER_MEM_LIMIT_MB instead does nothing once
+// an earlier test has rendered.
 struct MemoryLimitOverride {
     explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
-    ~MemoryLimitOverride() { RenderEngine::SetMemoryLimitOverrideMB(-1); }
+    ~MemoryLimitOverride() {
+        RenderEngine::SetMemoryLimitOverrideMB(-1);
+        RenderEngine::ClearMemoryWarningForTests();
+    }
     MemoryLimitOverride(const MemoryLimitOverride&) = delete;
     MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
 };
@@ -2238,18 +2242,23 @@ TEST_CASE("A memory warning only stops a render that is over its own limit", "[r
     auto* eng = show.ctx->_renderEngine.get();
     REQUIRE(eng != nullptr);
     eng->ResetAbortedRenderJobs();
+    auto* m = dynamic_cast<ModelElement*>(show.ctx->_sequenceElements.GetElement("M"));
+    REQUIRE(m != nullptr);
     std::atomic<int> calls{ 0 };
     std::atomic<bool> aborted{ false };
-    eng->Render(show.ctx->_sequenceElements, data, eng->GetRenderTree().GetModels(), {}, 0, frames - 1, nullptr, true,
-                [&](bool a) { aborted = a; ++calls; });
-    int rows = 0;
-    for (int i = 0; i < 2000 && rows == 0; ++i) {
-        show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { rows = rpi->numRows.load(); });
-        if (rows == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    {
+        // The row can't render a frame, so can't finish, before the warning.
+        std::unique_lock<std::recursive_timed_mutex> holdM(m->GetRenderLock());
+        eng->Render(show.ctx->_sequenceElements, data, eng->GetRenderTree().GetModels(), {}, 0, frames - 1, nullptr, true,
+                    [&](bool a) { aborted = a; ++calls; });
+        int rows = 0;
+        for (int i = 0; i < 2000 && rows == 0; ++i) {
+            show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { rows = rpi->numRows.load(); });
+            if (rows == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        REQUIRE(rows == 1);
+        CHECK(show.ctx->HandleRenderMemoryWarning() == overLimit);
     }
-    REQUIRE(rows == 1);
-    CHECK_FALSE(eng->IsRenderDone());
-    CHECK(show.ctx->HandleRenderMemoryWarning() == overLimit);
     REQUIRE(WaitDone(*show.ctx));
     CHECK(calls == 1);
     CHECK(aborted == overLimit);
@@ -2327,8 +2336,12 @@ TEST_CASE("A running row follows a memory warning and recovers from it", "[rende
     std::atomic<bool> aborted{ false };
     eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0,
                 (int)show.ctx->_seqData.NumFrames() - 1, nullptr, true, [&](bool a) { aborted = a; });
+    // Frames overlap only with more than one worker free.
+    const bool parallel = std::thread::hardware_concurrency() >= 4;
     gpu.WaitForFrames(100);
-    CHECK(gpu.most > 1);
+    if (parallel) {
+        CHECK(gpu.most > 1);
+    }
 
     CHECK_FALSE(show.ctx->HandleRenderMemoryWarning());
     gpu.WaitForFrames(60); // the frames already running finish
@@ -2336,11 +2349,13 @@ TEST_CASE("A running row follows a memory warning and recovers from it", "[rende
     gpu.WaitForFrames(60);
     CHECK(gpu.most == 1);
 
-    RenderEngine::SetMemoryLimitOverrideMB(unlimited); // the warning wears off
+    RenderEngine::ClearMemoryWarningForTests(); // the warning wears off
     gpu.WaitForFrames(60);
     gpu.most = 0;
     gpu.WaitForFrames(100);
-    CHECK(gpu.most > 1);
+    if (parallel) {
+        CHECK(gpu.most > 1);
+    }
     CHECK_FALSE(eng->IsRenderDone());
     CHECK(show.ctx->AbortRender(30000));
 }
@@ -2372,7 +2387,7 @@ TEST_CASE("Frames come out the same when memory warnings come and go", "[render2
                 [&](bool a) { aborted = a; });
     gpu.WaitForFrames(20);
     CHECK(gpu.most >= 1);
-    RenderEngine::SetMemoryLimitOverrideMB(unlimited); // the warning wears off
+    RenderEngine::ClearMemoryWarningForTests(); // the warning wears off
     gpu.WaitForFrames(40);
     gpu.most = 0;
     gpu.WaitForFrames(60);
@@ -2384,7 +2399,7 @@ TEST_CASE("Frames come out the same when memory warnings come and go", "[render2
     gpu.most = 0;
     gpu.WaitForFrames(20);
     CHECK(gpu.most == 1);
-    RenderEngine::SetMemoryLimitOverrideMB(unlimited);
+    RenderEngine::ClearMemoryWarningForTests();
     REQUIRE(WaitDone(*show.ctx));
     CHECK_FALSE(aborted);
     show.Capture();
