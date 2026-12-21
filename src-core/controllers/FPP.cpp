@@ -936,13 +936,8 @@ void FPP::SendClockToESPixelStick() {
     }
     clockSent = true;
     // not through MakeFullURL: this is the controller's own route, not one of its FPP routes
-    std::string fullUrl = (ip_utils::IsIPv6(ipAddress) ? "[" + ipAddress + "]" : ipAddress)
-        + "/settime?newtime=" + std::to_string((long long)std::time(nullptr));
-    if (!_fppProxy.empty()) {
-        fullUrl = "http://" + (ip_utils::IsIPv6(_fppProxy) ? "[" + _fppProxy + "]" : _fppProxy) + "/proxy/" + fullUrl;
-    } else {
-        fullUrl = "http://" + fullUrl;
-    }
+    std::string ipAddForGet;
+    std::string const fullUrl = BaseURL(ipAddForGet) + "/settime?newtime=" + std::to_string((long long)std::time(nullptr));
     int rc = 0;
     size_t attempt = 0;
     while (true) {
