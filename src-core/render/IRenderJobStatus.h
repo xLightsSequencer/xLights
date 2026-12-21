@@ -40,8 +40,9 @@ public:
     // (the batch keeps every job alive until completion is signaled).
     virtual const RenderJobProfile* GetRenderProfile() const { return nullptr; }
 
-    // Approximate bytes of render buffers the job holds.  Only valid before the
-    // job starts or after it has finished.
+    // Approximate bytes of render buffers the job holds.  Safe to call while the
+    // job finishes and frees them, but not while it renders frames: its layers
+    // are built and freed under it.
     virtual uint64_t GetBufferMemoryBytes() const { return 0; }
 
     // Progress query (atomic reads, callable from any thread)

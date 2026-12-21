@@ -295,7 +295,8 @@ private:
 // XL_RENDER_MEM tallies. Only touched when xldbgRenderMem is set.
 static std::atomic<uint64_t> xldbgCloneBytes{ 0 };
 static std::atomic<uint64_t> xldbgCloneCount{ 0 };
-static std::atomic<uint64_t> xldbgCloneDropped{ 0 };
+static std::atomic<uint64_t> xldbgCloneDropped{ 0 };  // trimmed under memory pressure
+static std::atomic<uint64_t> xldbgCloneReleased{ 0 }; // freed when their row finished
 
 // XL_VERIFY_STATELESS=1 diagnostic: for every effect that declares itself Pure
 // (GetEffectiveFrameParallelism == Pure), re-render each frame a second time
@@ -3519,6 +3520,8 @@ public:
 
     // No more frames will render, but the job itself lives until its whole batch
     // is done.  The submodel infos stay: status strings read their elements.
+    // Everything is freed under parSlotLock so GetBufferMemoryBytes can read a
+    // row that is finishing.
     void ReleaseRowBuffers() {
         auto finishWork = [](PixelBufferClass* buffer) {
             if (buffer == nullptr) {
@@ -3533,6 +3536,7 @@ public:
                 buffer->ReleaseIdleLayerResources(l, -1);
             }
         };
+        std::unique_lock<std::mutex> lock(parSlotLock);
         finishWork(mainBuffer);
         delete mainBuffer;
         mainBuffer = nullptr;
@@ -3544,12 +3548,14 @@ public:
             finishWork(nb.second.get());
         }
         nodeBuffers.clear();
-        std::unique_lock<std::mutex> lock(parSlotLock);
         for (const auto& slot : parSlots) {
             finishWork(slot->buffer.get());
             for (const auto& si : slot->subs) {
                 finishWork(si->buffer.get());
             }
+        }
+        if (xldbgRenderMem) {
+            xldbgCloneReleased.fetch_add(parSlots.size());
         }
         parFreeSlots.clear();
         parSlots.clear();
@@ -3621,6 +3627,13 @@ public:
             m_logger->error("Caught an exception on rendering thread outside the frame loop.");
             spdlog::error("Caught an exception on rendering thread outside the frame loop.");
             if (schedPhase != SchedPhase::Done) {
+                // Frees what the job holds now instead of when the batch ends.
+                // A window's pool item drained its workers while unwinding.
+                try {
+                    ReleaseRowBuffers();
+                } catch (...) {
+                    m_logger->error("Caught an exception releasing the render buffers.");
+                }
                 // endDelivered guards against a throw AFTER FinishRender's
                 // FrameDone(END) - a second END would over-count an
                 // aggregator's fan-in slot and release downstream early.
@@ -3967,6 +3980,7 @@ public:
         return b;
     }
     uint64_t GetBufferMemoryBytes() const override {
+        std::unique_lock<std::mutex> lock(parSlotLock);
         uint64_t b = GetRowBufferMemoryBytes() + GetNodeBufferMemoryBytes();
         for (const auto& slot : parSlots) {
             b += slot->buffer->GetApproxMemoryBytes();
@@ -4043,7 +4057,7 @@ private:
     int parChunkFrames = PAR_FRAME_MAX_CHUNK;
     std::atomic<uint64_t> parWinSlotCost{ 0 }; // what the running window was priced on
     std::vector<bool> layerHasDuplicate;
-    std::mutex parSlotLock;
+    mutable std::mutex parSlotLock;
     std::vector<std::unique_ptr<ParSlot>> parSlots;
     std::vector<ParSlot*> parFreeSlots;
     static constexpr int PAR_SLOTS_UNLIMITED = std::numeric_limits<int>::max();
@@ -5768,9 +5782,9 @@ void RenderEngine::NotifyJobFinished(RenderProgressInfo* rpi) {
     }
     if (xldbgRenderMem) {
         RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
-        fprintf(stderr, "XL_RENDER_MEM BATCH clones=%llu (%.1f MB) dropped=%llu peakFootprint=%llu MB soft=%llu MB\n",
+        fprintf(stderr, "XL_RENDER_MEM BATCH clones=%llu (%.1f MB) dropped=%llu released=%llu peakFootprint=%llu MB soft=%llu MB\n",
                 (unsigned long long)xldbgCloneCount.load(), xldbgCloneBytes.load() / (1024.0 * 1024.0),
-                (unsigned long long)xldbgCloneDropped.load(),
+                (unsigned long long)xldbgCloneDropped.load(), (unsigned long long)xldbgCloneReleased.load(),
                 (unsigned long long)gov.PeakMB(), (unsigned long long)gov.SoftLimitMB());
     }
 
