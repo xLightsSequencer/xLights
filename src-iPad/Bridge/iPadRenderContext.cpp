@@ -3011,14 +3011,14 @@ bool iPadRenderContext::RenderAll() {
     return true;
 }
 
-void iPadRenderContext::HandleMemoryWarning() {
+bool iPadRenderContext::HandleMemoryWarning() {
     // Lighter-touch response: try to free significant memory WITHOUT
     // interrupting active work. Callers may fire this repeatedly as
     // the pressure source stays elevated.
     //
-    //   * Signal the render engine to abort at the next safe point
-    //     (actual abort is cooperative; workers notice between
-    //     frames).
+    //   * Have the render engine give back what it can and render
+    //     fewer frames at once. It aborts at the next safe point
+    //     only when the app is over its own limit.
     //   * Drop the memory-resident render cache frames. The
     //     on-disk cache stays — it rebuilds its mmap window on
     //     next GetFrame.
@@ -3026,13 +3026,13 @@ void iPadRenderContext::HandleMemoryWarning() {
     //     preview thumbnails and scaled-image variants. Those
     //     rebuild lazily on the next media-picker or effect-panel
     //     access, usually sub-second.
-    if (_renderEngine) {
-        _renderEngine->SignalAbort();
-    }
+    // The engine goes last, so it decides on what is left after the purges.
     _renderCache.Purge(nullptr, false);
     _sequenceElements.GetSequenceMedia().PurgePreviewCaches();
+    const bool aborted = HandleRenderMemoryWarning();
     spdlog::warn("iPadRenderContext: memory warning handled "
-                 "(render abort signalled, cache + media previews purged)");
+                 "(render {}, cache + media previews purged)", aborted ? "abort signalled" : "continues");
+    return aborted;
 }
 
 void iPadRenderContext::HandleMemoryCritical() {

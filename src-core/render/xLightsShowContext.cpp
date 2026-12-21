@@ -336,6 +336,12 @@ bool xLightsShowContext::IsRenderDone() {
     return allDone;
 }
 
+bool xLightsShowContext::HandleRenderMemoryWarning() {
+    if (!_renderEngine) return false;
+    std::lock_guard<std::mutex> lock(_renderProgressDrainLock);
+    return _renderEngine->HandleMemoryWarning();
+}
+
 void xLightsShowContext::ForEachRenderProgress(const std::function<void(RenderProgressInfo*)>& fn) const {
     if (!_renderEngine || !fn) return;
     std::lock_guard<std::mutex> lock(_renderProgressDrainLock);

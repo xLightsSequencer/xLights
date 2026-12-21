@@ -59,6 +59,7 @@ public:
             c->gpuRenderData = nullptr;
         }
     }
+    virtual bool freesPromptly() override { return false; } // see VulkanComputeUtilities::destroyBuffer
     virtual void doSetupRenderBuffer(PixelBufferClass *parent, RenderBuffer *buffer, int layer) override {
         // Unlike Metal (where messaging a nil device degrades quietly), the
         // Vulkan data classes need a live device, so gate on full enablement.

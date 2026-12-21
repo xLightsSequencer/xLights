@@ -188,16 +188,42 @@ uint64_t RenderBuffer::GetApproxMemoryBytes() const
                + (uint64_t)inputCurveTables.capacity();
     // Each node is an individually-allocated clone; on a whole-house group
     // buffer there are tens of thousands of them, so they are not noise.
-    b += (uint64_t)Nodes.capacity() * sizeof(NodeBaseClassPtr);
-    for (const auto& n : Nodes) {
-        if (n != nullptr) {
-            b += sizeof(NodeBaseClass) + 16; // + typical allocator header
-            if (n->Coords.size() > 1) {
-                b += (uint64_t)n->Coords.size() * sizeof(NodeBaseClass::CoordStruct);
-            }
-        }
+    b += (uint64_t)Nodes.capacity() * sizeof(NodeBaseClassPtr) + nodeBytes;
+    if (_textDrawingContext != nullptr && !_isCopy) {
+        b += (uint64_t)_textDrawingContext->GetWidth() * _textDrawingContext->GetHeight() * 4;
     }
     return b;
+}
+
+void RenderBuffer::ReleaseStorage(bool tempPixels)
+{
+    GPURenderUtils::cleanUp(this);
+    xlColorVector().swap(pixelVector);
+    pixels = nullptr;
+    if (tempPixels) {
+        xlColorVector().swap(tempbufVector);
+        tempbuf = nullptr;
+    }
+    xlColorVector().swap(transformScratch);
+    std::vector<NodeBaseClassPtr>().swap(Nodes);
+    nodeBytes = 0;
+    std::vector<uint32_t>().swap(blendBuffer);
+    std::vector<uint32_t>().swap(indexVector);
+    indexNodeCount = 0;
+    std::vector<PixelRun>().swap(uncoveredRuns);
+    uncoveredRunsValid = false;
+    std::vector<uint32_t>().swap(channelNodeIndices);
+    std::vector<InputRun>().swap(inputMap);
+    std::vector<InputCurve>().swap(inputCurves);
+    std::vector<uint8_t>().swap(inputCurveTables);
+    inputMapBuilt = false;
+    // A bitmap the size of the buffer. The pool keeps a context at its last
+    // size, so shrink it first; GetTextDrawingContext sizes the next one.
+    if (_textDrawingContext != nullptr && !_isCopy) {
+        _textDrawingContext->ResetSize(1, 1);
+        TextDrawingContext::ReleaseContext(_textDrawingContext);
+        _textDrawingContext = nullptr;
+    }
 }
 
 void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::string& bufferTransform, bool nodeBuffer)
@@ -242,9 +268,11 @@ void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::strin
 
     blendBuffer.resize(Nodes.size());
     int indexCount = Nodes.size();
+    nodeBytes = (uint64_t)Nodes.size() * (sizeof(NodeBaseClass) + 16); // + typical allocator header
     for (auto &n : Nodes) {
         if (n->Coords.size() > 1) {
             indexCount += n->Coords.size() + 1;
+            nodeBytes += (uint64_t)n->Coords.size() * sizeof(NodeBaseClass::CoordStruct);
         }
     }
     if (indexVector.size() < (size_t)indexCount) {
