@@ -4616,30 +4616,37 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     // 6.65ms on a Ryzen 7640HS and 19.18ms on an Intel N95, against a 25ms
     // budget at 40fps, and paid again for every model a frame marks dirty.
     //
-    // Keep the storage between calls and clear only the entries actually
-    // touched. thread_local because Render() runs on the main thread and on job
-    // threads via completion callbacks; it is never re-entered on one thread
-    // while the map is live - nothing between here and the scope guard calls
-    // back into Render.
+    // Keep the storage between edit renders and clear only the entries
+    // actually touched. One copy per engine: DrainRenderSetupQueue runs the
+    // setups one at a time, on whichever pool thread picks the job up. A full
+    // render frees it instead - on a 3.5M-channel show it is well over 100 MB,
+    // and the next full render rebuilds it anyway.
     auto mapStart = std::chrono::steady_clock::now();
-    static thread_local std::vector<std::vector<int>> channelMaps;
-    static thread_local std::vector<uint32_t> channelMapTouched;
+    auto& channelMaps = _channelMaps;
+    auto& channelMapTouched = _channelMapTouched;
     if (channelMaps.size() < seqData.NumChannels()) {
         channelMaps.resize(seqData.NumChannels());
     }
     channelMapTouched.clear();
     struct ClearTouched {
-        std::vector<std::vector<int>>& maps;
-        std::vector<uint32_t>& touched;
+        RenderEngine& e;
+        bool release;
         ~ClearTouched() {
-            // clear() keeps each row list's capacity, so a repeated render over
-            // the same models stops allocating entirely.
-            for (uint32_t c : touched) {
-                maps[c].clear();
+            if (release) {
+                std::vector<std::vector<int>>().swap(e._channelMaps);
+                std::vector<uint32_t>().swap(e._channelMapTouched);
+                e._channelMapLists = 0;
+            } else {
+                // clear() keeps each row list's capacity, so a repeated render
+                // over the same models stops allocating entirely.
+                for (uint32_t c : e._channelMapTouched) {
+                    e._channelMaps[c].clear();
+                }
+                e._channelMapTouched.clear();
             }
-            touched.clear();
+            e._channelMapBytes.store(e.ChannelMapBytesNow(), std::memory_order_relaxed);
         }
-    } clearTouched{ channelMaps, channelMapTouched };
+    } clearTouched{ *this, restrictToModels.empty() };
     double mapMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - mapStart).count();
 
     auto rowsStart = std::chrono::steady_clock::now();
@@ -4748,6 +4755,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
                     // exactly the ordered, unique sequence the std::set
                     // produced.
                     if (channelMaps[cnum].empty()) {
+                        _channelMapLists += channelMaps[cnum].capacity() == 0;
                         channelMapTouched.push_back((uint32_t)cnum);
                         channelMaps[cnum].push_back((int)row);
                     } else if (channelMaps[cnum].back() != (int)row) {
@@ -4774,9 +4782,10 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         }
         std::sort(rowCost.begin(), rowCost.end(), std::greater<>());
         RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
-        fprintf(stderr, "XL_RENDER_MEM SETUP rows=%zu rowBuffers=%.1f MB seqData=%.1f MB footprint=%llu MB soft=%llu hard=%llu\n",
+        fprintf(stderr, "XL_RENDER_MEM SETUP rows=%zu rowBuffers=%.1f MB seqData=%.1f MB channelMaps=%.1f MB%s footprint=%llu MB soft=%llu hard=%llu\n",
                 rowCost.size(), total / (1024.0 * 1024.0),
                 (double)seqData.NumFrames() * seqData.NumChannels() / (1024.0 * 1024.0),
+                ChannelMapBytesNow() / (1024.0 * 1024.0), clearTouched.release ? " (freed after setup)" : "",
                 (unsigned long long)gov.FootprintMB(), (unsigned long long)gov.SoftLimitMB(),
                 (unsigned long long)gov.HardLimitMB());
         for (size_t i = 0; i < rowCost.size() && i < 15; ++i) {
@@ -5475,6 +5484,12 @@ bool RenderEngine::HandleMemoryWarning() {
 
 int RenderEngine::AllowedFrameConcurrency(int want, uint64_t bytesPerFrame) {
     return RenderMemoryGovernor::Get().FrameConcurrency(want, bytesPerFrame);
+}
+
+uint64_t RenderEngine::ChannelMapBytesNow() const {
+    // A list that owns storage costs at least one small heap block.
+    return (uint64_t)_channelMaps.capacity() * sizeof(std::vector<int>) +
+           (uint64_t)_channelMapTouched.capacity() * sizeof(uint32_t) + (uint64_t)_channelMapLists * 16;
 }
 
 void RenderEngine::SetMemoryLimitOverrideMB(long mb) {

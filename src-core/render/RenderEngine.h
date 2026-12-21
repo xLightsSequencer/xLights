@@ -59,6 +59,8 @@ public:
     static void SetMemoryLimitOverrideMB(long mb);
     // Test hook: a memory warning wears off now instead of after a minute.
     static void ClearMemoryWarningForTests();
+    // Bytes render setup keeps between renders for its per-channel row lists.
+    uint64_t ChannelMapBytes() const { return _channelMapBytes.load(std::memory_order_relaxed); }
 
     // ---- render tree ----
     void BuildRenderTree(SequenceElements& elements, unsigned int modelsChangeCount);
@@ -165,6 +167,13 @@ private:
     std::mutex _setupQueueLock;
     std::deque<std::unique_ptr<RenderSetupRequest>> _setupQueue;
     bool _setupJobRunning = false;
+
+    // PerformRenderSetup's per-channel row lists; only the setup job touches them.
+    std::vector<std::vector<int>> _channelMaps;
+    std::vector<uint32_t> _channelMapTouched;
+    size_t _channelMapLists = 0; // lists that own heap storage
+    std::atomic<uint64_t> _channelMapBytes{ 0 };
+    uint64_t ChannelMapBytesNow() const;
 
     RenderContext& _ctx;
     JobPool& _jobPool;
