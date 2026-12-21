@@ -20,6 +20,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
     -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
+    -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
+                                 stagger or the Per Preview camera from one effect to the next on a layer was ignored
 
     -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
                                  across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,

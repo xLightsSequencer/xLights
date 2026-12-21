@@ -2714,9 +2714,35 @@ TEST_CASE("Releasing idle layers does not change a Per Model group", "[render2][
     CheckSameWithDeferral(s);
 }
 
-TEST_CASE("Releasing idle layers keeps the stagger an idle layer had", "[render2][engine][idlelayers]") {
-    // A change of stagger alone does not rebuild a layer's nodes: the idle
-    // layer keeps the staggered ones, and so does the effect after the gap.
+TEST_CASE("A change of stagger alone lays the layer out again", "[render2][engine]") {
+    // The group's own Default style, which a new layer starts with, and one
+    // named on the effect.
+    const std::string style = GENERATE(std::string(), std::string("B_CHOICE_BufferStyle=Horizontal Stack,"));
+    CAPTURE(style);
+    auto render = [&](bool withFirst, int stagger) {
+        ShowSpec s;
+        s.models = Matrix("A", 1, 4, 8) + Matrix("B", 97, 4, 8);
+        s.groups = R"(<modelGroup name="G" models="A,B" layout="Horizontal Stack"/>)";
+        s.modelElements = { "G" };
+        if (withFirst) {
+            s.effects.push_back(Eff("G", 0, "Butterfly", 0, 400, Pal("#FF00FF", "#00FFFF"), style + "B_SPINCTRL_BufferStagger=0"));
+        }
+        s.effects.push_back(Eff("G", 0, "Butterfly", 500, 1000, Pal("#FF00FF", "#00FFFF"), style + "B_SPINCTRL_BufferStagger=" + std::to_string(stagger)));
+        Show show(s);
+        REQUIRE(show.result.rendered);
+        REQUIRE(show.result.data.size() == 20);
+        return std::vector<std::vector<uint8_t>>(show.result.data.begin() + 10, show.result.data.end());
+    };
+    // On the layer's first effect the stagger shows.
+    const auto alone = render(false, 3);
+    const bool staggered = alone != render(false, 0);
+    CHECK(staggered);
+    // After one with the same style, it has to render as it does alone.
+    const bool same = render(true, 3) == alone;
+    CHECK(same);
+}
+
+TEST_CASE("Releasing idle layers does not change a change of stagger", "[render2][engine][idlelayers]") {
     ShowSpec s;
     s.models = Matrix("A", 1, 4, 8) + Matrix("B", 97, 4, 8);
     s.groups = R"(<modelGroup name="G" models="A,B" layout="Horizontal Stack"/>)";
@@ -2726,9 +2752,7 @@ TEST_CASE("Releasing idle layers keeps the stagger an idle layer had", "[render2
     s.effects.push_back(Eff("G", 1, "Bars", 0, 200, Pal("#FF00FF", "#00FFFF"), "B_CHOICE_BufferTransform=Rotate CC 90"));
     s.effects.push_back(Eff("G", 1, "Butterfly", 200, 500, Pal("#FF00FF", "#00FFFF"), "B_SPINCTRL_BufferStagger=3"));
     s.effects.push_back(Eff("G", 1, "Butterfly", 800, 1400, Pal("#FF00FF", "#00FFFF")));
-    // Persistent, to keep the frames off the clones: which nodes a clone has
-    // after a change of stagger depends on the frames it happened to render.
-    s.effects.push_back(Eff("G", 2, "On", 0, 2000, Pal("#000010"), "B_CHECKBOX_OverlayBkg=1"));
+    s.effects.push_back(Eff("G", 2, "On", 0, 2000, Pal("#000010")));
     CheckSameWithDeferral(s);
 }
 

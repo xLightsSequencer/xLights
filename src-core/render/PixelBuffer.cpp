@@ -1090,7 +1090,7 @@ void PixelBufferClass::BuildLayer(int layer) {
     inf->built = true;
     const bool perModel = StartsWith(inf->bufferType, "Per Model");
     const std::string style = perModel ? std::string("Single Line") : inf->bufferType;
-    model->InitRenderBufferNodes(style, inf->nodesCamera, inf->bufferTransform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->nodesStagger,
+    model->InitRenderBufferNodes(style, inf->camera, inf->bufferTransform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger,
                                  perModel && EndsWith(inf->bufferType, "Deep"));
     inf->BufferOffsetX = 0;
     inf->BufferOffsetY = 0;
@@ -2434,10 +2434,10 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
     }
     inf->mixedColorAdjustPeriod = -1;
 
+    // camera and stagger are set with the rest of the layout below: they are
+    // what the layout change test compares against.
     inf->type = settingsMap.Get(CHOICE_BufferStyle, STR_DEFAULT);
-    inf->camera = settingsMap.Get(CHOICE_PerPreviewCamera, "2D");
     inf->transform = settingsMap.Get(CHOICE_BufferTransform, STR_NONE);
-    inf->stagger = settingsMap.GetInt(SPINCTRL_BufferStagger, 0);
 
     std::string type = settingsMap.Get(CHOICE_BufferStyle, STR_DEFAULT);
     int stagger = settingsMap.GetInt(SPINCTRL_BufferStagger, 0);
@@ -2543,14 +2543,12 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
 
         inf->BufferOffsetX = 0;
         inf->BufferOffsetY = 0;
-        inf->nodesCamera = camera;
-        inf->nodesStagger = inf->stagger;
         if (!inf->idle) {
-            model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
+            model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, stagger, go_deep);
         }
         if (origNodeCount != 0 && (size_t)origNodeCount != inf->buffer.Nodes.size()) {
             inf->buffer.Nodes.clear();
-            model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, inf->stagger, go_deep);
+            model->InitRenderBufferNodes(tt, camera, transform, inf->buffer.Nodes, inf->BufferWi, inf->BufferHt, stagger, go_deep);
         }
         inf->buffer.dmx_buffer = model->IsDmxBufferStyle(tt);
 

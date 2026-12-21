@@ -355,10 +355,6 @@ private:
         bool keepGpuPixels = false;  // see SetLayerKeepsGpuPixels
         bool readWhileIdle = false;  // a transition above read it since the last ReleaseIdleLayer
         bool hold = false;           // see SetLayerHold
-        // What the nodes were last laid out with: a layer keeps them when only
-        // these two change, so a later build has to as well.
-        std::string nodesCamera = "2D";
-        int nodesStagger = 0;
 
         void markWritten() { content = Content::Unknown; }
         void markNodesWritten() {
