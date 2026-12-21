@@ -2767,7 +2767,7 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (BOOL)abortRenderAndWait:(NSTimeInterval)timeoutSeconds;
 
 // Memory pressure
-- (void)handleMemoryWarning;
+- (BOOL)handleMemoryWarning; // YES when it stopped the render
 - (void)handleMemoryCritical;
 + (int64_t)availableMemoryMB;
 

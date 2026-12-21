@@ -86,6 +86,13 @@ public:
     ExportedModelData ExportModelData(const std::string& modelName, SequenceData& sourceData);
 
     void SignalAbort();
+    // The system warned that memory is low. Rows give back spare memory and
+    // render one frame at a time for a while; the render is only aborted, and
+    // true returned, when this process is over its own limit. Walks the render
+    // jobs, so hosts go through xLightsShowContext::HandleRenderMemoryWarning.
+    bool HandleMemoryWarning();
+    // How many of `want` frames a row may render at once, for tests.
+    static int AllowedFrameConcurrency(int want, uint64_t bytesPerFrame);
     bool IsRenderDone() const { return _renderProgressInfo.empty(); }
 
     // ---- render job support ----

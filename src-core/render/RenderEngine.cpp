@@ -159,6 +159,27 @@ public:
         std::unique_lock<std::mutex> lock(_lock);
         _overrideMB = mb;
         _sampled = false;
+        _pressureUntil = {};
+    }
+
+    // The system is short of memory, whatever this process holds. Level()
+    // reads Hard for a minute after the last warning.
+    void NoteSystemPressure() {
+        std::unique_lock<std::mutex> lock(_lock);
+        _pressureUntil = std::chrono::steady_clock::now() + std::chrono::minutes(1);
+        _sampled = false;
+    }
+
+    bool UnderSystemPressure() {
+        std::unique_lock<std::mutex> lock(_lock);
+        return SystemPressure();
+    }
+
+    // This process is over its own hard limit, or there is no limit to go by.
+    bool OverHardLimit() {
+        Sample();
+        std::unique_lock<std::mutex> lock(_lock);
+        return _softLimitMB == 0 || _footprintMB >= _hardLimitMB;
     }
 
     Pressure Level() {
@@ -167,7 +188,7 @@ public:
         if (_softLimitMB == 0) {
             return Pressure::None;
         }
-        if (_footprintMB >= _hardLimitMB) {
+        if (_footprintMB >= _hardLimitMB || SystemPressure()) {
             return Pressure::Hard;
         }
         if (_footprintMB >= _softLimitMB) {
@@ -185,6 +206,9 @@ public:
         if (_softLimitMB == 0 || want <= 1) {
             return want;
         }
+        if (SystemPressure()) {
+            return 1;
+        }
         uint64_t mb = _footprintMB;
         uint64_t headroomMB = mb < _softLimitMB ? _softLimitMB - mb : 0;
         // Give any one row at most a slice of the remaining headroom, so the
@@ -201,6 +225,8 @@ public:
     }
 
 private:
+    bool SystemPressure() const { return std::chrono::steady_clock::now() < _pressureUntil; } // under _lock
+
     // Refresh footprint AND limits together.  The limits are re-derived rather
     // than fixed at construction because iOS/iPadOS can change a process's
     // memory cap during its life cycle (foreground/background, extended-memory
@@ -258,6 +284,7 @@ private:
 
     std::mutex _lock;
     std::chrono::steady_clock::time_point _lastSample{};
+    std::chrono::steady_clock::time_point _pressureUntil{};
     bool _sampled = false;
     uint64_t _footprintMB = 0;
     uint64_t _peakMB = 0;
@@ -2303,6 +2330,7 @@ public:
     void ReleaseParSlot(ParSlot* s) {
         std::unique_lock<std::mutex> lock(parSlotLock);
         parFreeSlots.push_back(s);
+        TrimParSlotsLocked(parSlotLimit);
     }
 
     void ReleaseFreeSlotLayer(int layer) {
@@ -2403,7 +2431,13 @@ public:
             return true;
         }
         const uint64_t cost = ParSlotCostBytes(a, e);
-        return cost <= parWinSlotCost || gov.FrameConcurrency(parChunkFramesWanted, cost) >= parChunkFrames;
+        if (cost > parWinSlotCost) {
+            if (gov.FrameConcurrency(parChunkFramesWanted, cost) < parChunkFrames) {
+                return false;
+            }
+            parWinSlotCost = cost;
+        }
+        return true;
     }
 
     // The row's frame concurrency after the memory governor has had its say.
@@ -2414,11 +2448,24 @@ public:
         if (!gov.Enabled()) {
             return parChunkFramesWanted;
         }
-        const uint64_t cost = ParSlotCostBytes(a, e);
-        parWinSlotCost = cost;
+        parWinSlotCost = ParSlotCostBytes(a, e);
+        return ApplyFrameThrottle();
+    }
+
+    // The same at the price the running window has, so a worker can call it:
+    // only the owner may measure the row's own buffers.
+    int ApplyFrameThrottle() {
+        RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
+        if (!gov.Enabled()) {
+            return parChunkFramesWanted;
+        }
+        const uint64_t cost = parWinSlotCost;
         int allowed = gov.FrameConcurrency(parChunkFramesWanted, cost);
-        if (gov.Level() == RenderMemoryGovernor::Pressure::Hard) {
-            TrimParSlotsTo(allowed);
+        {
+            const bool hard = gov.Level() == RenderMemoryGovernor::Pressure::Hard;
+            std::unique_lock<std::mutex> lock(parSlotLock);
+            parSlotLimit = hard ? allowed : PAR_SLOTS_UNLIMITED;
+            TrimParSlotsLocked(parSlotLimit);
         }
         if (xldbgRenderMem && allowed != parChunkFramesWanted) {
             fprintf(stderr, "XL_RENDER_MEM THROTTLE m='%s' chunk %d -> %d (clone %.1f MB, footprint %llu/%llu MB)\n",
@@ -2434,9 +2481,8 @@ public:
     // makes this stable: once a row is down to its allowance the next window
     // finds nothing to drop, instead of dropping every slot and rebuilding it
     // on the next Acquire for as long as the pressure lasts.  Slots currently
-    // held by a frame are not in parFreeSlots and are left alone.
-    void TrimParSlotsTo(int keep) {
-        std::unique_lock<std::mutex> lock(parSlotLock);
+    // held by a frame are not in parFreeSlots; ReleaseParSlot trims those.
+    void TrimParSlotsLocked(int keep) {
         size_t dropped = 0;
         while (parSlots.size() > (size_t)std::max(keep, 1) && !parFreeSlots.empty()) {
             const ParSlot* victim = parFreeSlots.back();
@@ -2452,6 +2498,13 @@ public:
         if (xldbgRenderMem && dropped != 0) {
             xldbgCloneDropped.fetch_add(dropped);
         }
+    }
+
+    // Called for every row on a memory warning, so rows that are suspended or
+    // rendering serially give their idle clones back too.
+    void TrimIdleParSlots() {
+        std::unique_lock<std::mutex> lock(parSlotLock);
+        TrimParSlotsLocked(1);
     }
 
     // One frame's captured draw snapshots, by [unit][layer] - unit 0 is the main
@@ -2701,6 +2754,7 @@ public:
         // row because pressure is a property of the whole batch: a row that
         // opened its first window while memory was free must throttle when the
         // rest of the show has since filled it, and recover when it drains.
+        const bool startPressure = RenderMemoryGovernor::Get().UnderSystemPressure();
         parChunkFrames = ThrottledFrameConcurrency(a, e);
         parWinA = a;
         parWinE = e;
@@ -2765,6 +2819,12 @@ public:
         };
 
         const std::thread::id owner = std::this_thread::get_id();
+        // A window can last the whole song, so it has to follow a memory warning
+        // that comes, or wears off, while it is running.
+        std::atomic<RangeWorkPool::Item*> liveItem{ nullptr };
+        std::mutex pressureLock;
+        bool winPressure = startPressure; // under pressureLock
+
         auto renderOne = [&](int i) {
             if (cut.load(std::memory_order_relaxed)) {
                 return;
@@ -2772,6 +2832,14 @@ public:
             if (abort || origChangeCount != rowToRender->getChangeCount()) {
                 signalCut();
                 return;
+            }
+            if (RangeWorkPool::Item* it = liveItem.load(std::memory_order_acquire)) {
+                std::unique_lock<std::mutex> pl(pressureLock);
+                const bool pressure = RenderMemoryGovernor::Get().UnderSystemPressure();
+                if (pressure != winPressure) {
+                    winPressure = pressure;
+                    it->SetConcurrency(ApplyFrameThrottle());
+                }
             }
             if (!hasSnapshot && std::this_thread::get_id() == owner) {
                 ReleaseRowLayersIdleAt(a + i);
@@ -2868,6 +2936,7 @@ public:
         // one frame at a time by the capture below; a Pure window publishes the
         // whole run immediately.
         auto item = ParFramePool().Register(renderOne, 0, hasSnapshot ? 0 : n, parChunkFrames);
+        liveItem.store(item.get(), std::memory_order_release);
         if (hasSnapshot) {
             // Pipelined capture: capture a WAVE of frames on the serial buffers,
             // publish it, and go straight on to the next wave while workers draw
@@ -2885,6 +2954,11 @@ public:
             int cap = a; // next frame to capture
             while (!cut.load(std::memory_order_relaxed)) {
                 if (cap > e && !growWindow(true)) {
+                    break;
+                }
+                // The ring is sized for the concurrency the window started
+                // with. End here and let the next window size its own.
+                if (cap > a && RenderMemoryGovernor::Get().UnderSystemPressure() != startPressure) {
                     break;
                 }
                 // Ring space: index idx may be captured while idx - snapRing is
@@ -3967,11 +4041,13 @@ private:
     // memory governor allows right now and is re-derived per window.
     int parChunkFramesWanted = PAR_FRAME_MAX_CHUNK;
     int parChunkFrames = PAR_FRAME_MAX_CHUNK;
-    uint64_t parWinSlotCost = 0; // what the running window was priced on
+    std::atomic<uint64_t> parWinSlotCost{ 0 }; // what the running window was priced on
     std::vector<bool> layerHasDuplicate;
     std::mutex parSlotLock;
     std::vector<std::unique_ptr<ParSlot>> parSlots;
     std::vector<ParSlot*> parFreeSlots;
+    static constexpr int PAR_SLOTS_UNLIMITED = std::numeric_limits<int>::max();
+    int parSlotLimit = PAR_SLOTS_UNLIMITED; // under parSlotLock
     bool parWindowPending = false;   // a gated window is suspended awaiting upstream
     bool parWindowHasSnapshot = false;  // pending window has >=1 Snapshottable layer (needs the capture pre-pass)
     int parWindowStart = 0;
@@ -5285,6 +5361,27 @@ void RenderEngine::OnAllRenderJobsComplete() {
 
 void RenderEngine::RequeueJob(Job* job) {
     _jobPool.PushJob(job);
+}
+
+bool RenderEngine::HandleMemoryWarning() {
+    RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
+    gov.NoteSystemPressure();
+    if (!gov.OverHardLimit()) {
+        for (auto rpi : _renderProgressInfo) {
+            for (size_t row = 0; row < (size_t)rpi->numRows; ++row) {
+                if (rpi->jobs[row]) {
+                    static_cast<RenderJob*>(rpi->jobs[row])->TrimIdleParSlots();
+                }
+            }
+        }
+        return false;
+    }
+    SignalAbort();
+    return true;
+}
+
+int RenderEngine::AllowedFrameConcurrency(int want, uint64_t bytesPerFrame) {
+    return RenderMemoryGovernor::Get().FrameConcurrency(want, bytesPerFrame);
 }
 
 void RenderEngine::SetMemoryLimitOverrideMB(long mb) {
