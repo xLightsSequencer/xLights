@@ -646,13 +646,14 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
         wxCheckBox *doUploadCheckbox = new wxCheckBox(FPPInstanceList, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, CHECK_COL + rowStr);
         FPPInstanceSizer->Add(doUploadCheckbox, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 1);
 
-        std::string lhn = "http://" + inst->hostName;
+        std::string lhn = inst->hostName;
         if (inst->hostName.find('.') == std::string::npos) {
             lhn += ".local";
         }
-        std::string lip = "http://" + inst->ipAddress;
+        lhn = "http://" + ip_utils::WebHost(lhn, inst->WebPort());
+        std::string lip = "http://" + ip_utils::WebHost(inst->ipAddress, inst->WebPort());
         if (!inst->proxy().empty()) {
-            lip = "http://" + inst->proxy() + "/proxy/" + inst->ipAddress;
+            lip = "http://" + ip_utils::WebHost(inst->proxy()) + "/proxy/" + ip_utils::WebHost(inst->ipAddress, inst->WebPort());
             lhn = lip;
         }
         wxWindow* hostIPWidget;

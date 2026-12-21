@@ -833,9 +833,9 @@ TEST_CASE("SFX heads are ordered where the model's scale and rotation put them",
     };
     const std::string chase = "E_CHOICE_SFX_Pattern=Chase,E_TEXTCTRL_SFX_Cycles=1.0,E_SLIDER_SFX_Overlap=0,E_CHOICE_SFX_Order=Left To Right";
     // The jet far to the right: the row, then the jet.
-    ShowSpec far = show("", 5000);
-    far.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), chase) };
-    const std::vector<int> plain = turns(far);
+    ShowSpec distant = show("", 5000);
+    distant.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), chase) };
+    const std::vector<int> plain = turns(distant);
     INFO("far " << plain[0] << plain[1] << plain[2] << plain[3]);
     REQUIRE(plain[3] == 3);
     // The jet a little right of the middle of the row: between its second

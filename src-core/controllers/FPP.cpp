@@ -66,6 +66,7 @@
 #include "discovery/Discovery.h"
 #include "../utils/CurlManager.h"
 #include "../utils/ip_utils.h"
+#include "../outputs/SocketAbstraction.h"
 
 #include "../models/GridlinesObject.h"
 #include "../models/RulerObject.h"
@@ -95,6 +96,10 @@ static std::set<std::string> FPP_VIDEO_EXT = {
     "mp4", "MP4", "avi", "AVI", "mov", "MOV", "mkv", "MKV",
     "mpg", "MPG", "mpeg", "MPEG"
 };
+
+#define FPP_CTRL_PORT 32320
+static int PingWebPort(const uint8_t *buffer, int len);
+static void FillFPPPingBuffer(uint8_t *buffer);
 
 struct FPPDInfo {
     std::string hostname;
@@ -281,19 +286,31 @@ CURL *FPP::setupCurl(const std::string &url, bool isGet, int timeout) {
     return curl;
 }
 
-std::string FPP::MakeFullURL(const std::string& url, std::string& ipAddForGet) const {
-    std::string fullUrl = (ip_utils::IsIPv6(ipAddress) ? "[" + ipAddress + "]" : ipAddress) + url;
-    ipAddForGet = ipAddress;
-    if (fppType == FPP_TYPE::ESPIXELSTICK) {
-        fullUrl = ipAddress + "/fpp?path=" + url;
+int FPP::WebPort() const {
+    int port = ip_utils::GetWebPort(ipAddress);
+    if (port == 80 && !_ip.empty() && _ip != ipAddress) {
+        // addressed by name, but heard from at its address
+        port = ip_utils::GetWebPort(_ip);
     }
+    return port;
+}
+
+std::string FPP::BaseURL(std::string& ipAddForGet) const {
+    std::string const host = ip_utils::WebHost(ipAddress, WebPort());
     if (!_fppProxy.empty()) {
-        fullUrl = "http://" + (ip_utils::IsIPv6(_fppProxy) ? "[" + _fppProxy + "]" : _fppProxy) + "/proxy/" + fullUrl;
-        ipAddForGet = _fppProxy;
-    } else {
-        fullUrl = "http://" + fullUrl;
+        ipAddForGet = ip_utils::WebHost(_fppProxy);
+        return "http://" + ipAddForGet + "/proxy/" + host;
     }
-    return fullUrl;
+    ipAddForGet = host;
+    return "http://" + host;
+}
+
+std::string FPP::MakeFullURL(const std::string& url, std::string& ipAddForGet) const {
+    std::string const base = BaseURL(ipAddForGet);
+    if (fppType == FPP_TYPE::ESPIXELSTICK) {
+        return base + "/fpp?path=" + url;
+    }
+    return base + url;
 }
 
 // No answer at all, or FPP's web server saying fppd (which it proxies to) is down,
@@ -322,10 +339,62 @@ void FPP::MarkUnreachable(const std::string& fullUrl, const std::string& error) 
     messages.push_back("ERROR - Not responding: " + unreachableError + " (" + fullUrl + "). Nothing more was sent to it; check that it is powered on and on the network, then upload again.");
 }
 
+// An FPP whose web UI is not on 80 says where it is in its pings, which discovery
+// records.  Without a discovery since xLights started, nothing is recorded, so
+// when this FPP does not answer, or something else does, ask it for a ping, once.
+// True if its answer moved this FPP to another port.
+bool FPP::ProbeWebPort() {
+    if (webPortProbed || !_fppProxy.empty() || fppType != FPP_TYPE::FPP) {
+        return false;
+    }
+    webPortProbed = true;
+    std::string const target = _ip.empty() ? ipAddress : _ip;
+    // MultiSync is IPv4 only, and an address with a port already says where to go
+    if (target.empty() || target.find(':') != std::string::npos || !ip_utils::IsIPValid(target)) {
+        return false;
+    }
+    // FPP answers a discover ping on the MultiSync port, so listen there (sharing
+    // it with an fppd on this machine), and stop at the first answer from target.
+    sockets::UDPSocket sock;
+    if (!sock.Open(true) || !sock.Bind("", FPP_CTRL_PORT, true)) {
+        spdlog::info("FPPConnect {}: cannot listen for its ping ({})", ipAddress, sock.LastError());
+        return false;
+    }
+    sock.JoinMulticast("239.70.80.80");
+    uint8_t ping[512] = { 'F', 'P', 'P', 'D', 0x04 };
+    FillFPPPingBuffer(ping);
+    if (!sock.SendTo(target, FPP_CTRL_PORT, ping, 207)) {
+        return false;
+    }
+    int const before = WebPort();
+    auto const end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+    uint8_t buffer[1501];
+    while (std::chrono::steady_clock::now() < end) {
+        if (!sock.WaitForData(50)) {
+            continue;
+        }
+        memset(buffer, 0, sizeof(buffer));
+        int const len = sock.ReceiveFrom(buffer, sizeof(buffer) - 1);
+        if (len < 19 || buffer[0] != 'F' || buffer[1] != 'P' || buffer[2] != 'P' || buffer[3] != 'D' || buffer[4] != 0x04) {
+            continue;
+        }
+        std::string const ip = std::to_string(buffer[15]) + "." + std::to_string(buffer[16]) + "." + std::to_string(buffer[17]) + "." + std::to_string(buffer[18]);
+        if (ip == "0.0.0.0") {
+            continue;
+        }
+        ip_utils::SetWebPort(ip, PingWebPort(buffer, len));
+        if (ip == target) {
+            break;
+        }
+    }
+    sock.Close();
+    return WebPort() != before;
+}
+
 int FPP::SendRequest(const std::string& method, const std::string& url, const std::vector<uint8_t>* body,
                      const std::string& contentType, std::string& resp, bool retry) {
     std::string ipAddForGet;
-    std::string const fullUrl = MakeFullURL(url, ipAddForGet);
+    std::string fullUrl = MakeFullURL(url, ipAddForGet);
     if (unreachable) {
         resp = unreachableError;
         return 0;
@@ -344,6 +413,11 @@ int FPP::SendRequest(const std::string& method, const std::string& url, const st
             resp = CurlManager::INSTANCE.doPost(fullUrl, contentType, body ? *body : noBody, rc);
         } else {
             resp = CurlManager::INSTANCE.doPut(fullUrl, contentType, body ? *body : noBody, rc);
+        }
+        if (rc == 0 && ProbeWebPort()) {
+            fullUrl = MakeFullURL(url, ipAddForGet);
+            spdlog::info("FPPConnect {} serves its web UI on port {}; sending {} again", ipAddress, WebPort(), method);
+            continue;
         }
         if (!retry || !IsRetryableResponse(rc) || attempt >= retryDelaysMs.size()
             || (_progress.IsCancelled && _progress.IsCancelled())) {
@@ -364,11 +438,10 @@ bool FPP::GetURLAsString(const std::string& url, std::string& val, bool recordEr
     
     auto logger = spdlog::get("curl");
 
-    std::string ipAddForGet;
-    std::string fullUrl = MakeFullURL(url, ipAddForGet);
-
     int response_code = SendRequest("GET", url, nullptr, "", val);
     lastResponseCode = response_code;
+    std::string ipAddForGet;
+    std::string fullUrl = MakeFullURL(url, ipAddForGet);
 
     logger->debug("RESPONSE START --------- RC: {} ----", response_code);
     logger->debug(val);
@@ -473,16 +546,29 @@ std::map<int, int> FPP::GetExpansionPorts(ControllerCaps* caps) const
 
 bool FPP::AuthenticateAndUpdateVersions() {
     if (!sysInfoLoaded) {
-        std::string conf;
-        if (GetURLAsString("/config.php", conf)) {
-            parseConfig(conf);
-            nlohmann::json val;
-            if (GetURLAsJSON("/api/system/info", val)) {
-                sysInfoLoaded = true;
-                return fppType == FPP_TYPE::FPP && parseSysInfo(val);
+        nlohmann::json val;
+        auto load = [this, &val]() {
+            std::string conf;
+            if (GetURLAsString("/config.php", conf)) {
+                parseConfig(conf);
+                if (GetURLAsJSON("/api/system/info", val)) {
+                    sysInfoLoaded = true;
+                    return true;
+                }
+            }
+            return false;
+        };
+        size_t const messageCount = messages.size();
+        bool loaded = load();
+        // FPP's web UI may be off 80 because something else answers there
+        if (!loaded && !unreachable && ProbeWebPort()) {
+            spdlog::info("FPPConnect {} serves its web UI on port {}", ipAddress, WebPort());
+            loaded = load();
+            if (loaded) {
+                messages.resize(messageCount);
             }
         }
-        return false;
+        return loaded && fppType == FPP_TYPE::FPP && parseSysInfo(val);
     }
     return fppType == FPP_TYPE::FPP;
 }
@@ -952,19 +1038,17 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
         if (zipped) {
             std::filesystem::path toPath(filename);
             toPath.replace_extension(".xlz");
-            fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(toPath.string());
-        } else {
-            fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(filename);
+            fullUrl = "/fpp?path=uploadFile&filename=" + URLEncode(toPath.string());
+        }
+        else {
+			fullUrl = "/fpp?path=uploadFile&filename=" + URLEncode(filename);
         }
         usingMove = false;
     } else {
-        fullUrl = ipAddress + "/api/file/uploads/" + URLEncode(filename);
+        fullUrl = "/api/file/uploads/" + URLEncode(filename);
     }
-    if (!_fppProxy.empty()) {
-        fullUrl = "http://" + _fppProxy + "/proxy/" + fullUrl;
-    } else {
-        fullUrl = "http://" + fullUrl;
-    }
+    std::string ipAddForGet;
+    fullUrl = BaseURL(ipAddForGet) + fullUrl;
     //if we cannot upload it in 5 minutes, we have serious issues
     CURL *curl = setupCurl(fullUrl, false, 5*60*1000);
     // Fast open gains nothing on a file upload, and on macOS the retry's fast-open
@@ -1244,12 +1328,8 @@ bool FPP::uploadFileV7(const std::string &filename,
         ps->length = static_cast<size_t>(ps->in.tellg());
         ps->in.seekg(0);
         ps->offset = 0;
-        ps->fullUrl = ipAddress + "/api/file/" + dir;
-        if (!_fppProxy.empty()) {
-            ps->fullUrl = "http://" + _fppProxy + "/proxy/" + ps->fullUrl;
-        } else {
-            ps->fullUrl = "http://" + ps->fullUrl;
-        }
+        std::string ipAddForGet;
+        ps->fullUrl = BaseURL(ipAddForGet) + "/api/file/" + dir;
         ps->fileSizeHeader = "Upload-Length: " + std::to_string(ps->length);
         ps->fileNameHeader = "Upload-Name: " + filename;
         ps->instance = this;
@@ -1362,14 +1442,8 @@ bool FPP::CheckUploadMedia(const std::string &media, std::string &mediaBaseName)
     lastUploadMediaSize = 0;
 
     std::string url = "/api/media/" + URLEncode(mediaBaseName) + "/meta";
-    std::string fullUrl = (ip_utils::IsIPv6(ipAddress) ? "[" + ipAddress + "]" : ipAddress) + url;
-    std::string ipAddForGet = ipAddress;
-    if (!_fppProxy.empty()) {
-        fullUrl = "http://" + _fppProxy + "/proxy/" + fullUrl;
-        ipAddForGet = _fppProxy;
-    } else {
-        fullUrl = "http://" + fullUrl;
-    }
+    std::string ipAddForGet;
+    std::string fullUrl = BaseURL(ipAddForGet) + url;
     if (username != "") {
         CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
     }
@@ -4681,7 +4755,6 @@ bool FPP::UploadControllerProxies(OutputManager* outputManager)
 }
 #endif
 
-#define FPP_CTRL_PORT 32320
 static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const std::string &proxyIp, const std::string &sysInfo);
 
 static bool resolvableHostname(const std::string &hn, const std::string &ip) {
@@ -4852,6 +4925,15 @@ static void ProcessFPPSystems(Discovery &discovery, const std::string &systemsSt
             //ignore for some reason, FPP is occasionally returning an IPV6 address
             continue;
         }
+        // An FPP lists another's port as 80 until that one's pings say otherwise,
+        // so only a port it heard (or its own) is worth recording.
+        if (system.contains("port") && system["port"].is_number_integer()) {
+            int const port = system["port"].get<int>();
+            bool const local = system.contains("local") && ((system["local"].is_number_integer() && system["local"].get<int>() != 0) || (system["local"].is_boolean() && system["local"].get<bool>()));
+            if (port != 80 || local) {
+                ip_utils::SetWebPort(address, port);
+            }
+        }
         DiscoveredData *found = discovery.FindByUUID(uuid, address);
         if (found == nullptr) {
             found = discovery.FindByIp(address, hostName);
@@ -5003,14 +5085,14 @@ static void ProcessFPPProxies(Discovery &discovery, const std::string &ip, const
         inst->hostname = "";
         inst->username = ipinst->username;
         inst->password = ipinst->password;
-        discovery.AddCurl(ip, "/proxy/" + proxy + "/", [&discovery, proxy, ip, inst](int rc, const std::string &buffer, const std::string &err) {
+        discovery.AddCurl(ip, "/proxy/" + ip_utils::WebHost(proxy) + "/", [&discovery, proxy, ip, inst](int rc, const std::string &buffer, const std::string &err) {
             if (rc == 200 && buffer.find("Falcon Player - FPP") != std::string::npos) {
                 std::string p = proxy;
                 std::string i = ip;
                 inst->extraData["httpConnected"] = true;
 
                 spdlog::info("Found proxied instance ip: {}     proxyip: {}", proxy.c_str(), ip.c_str());
-                discovery.AddCurl(ip, "/proxy/" + proxy + "/api/system/info", [&discovery, p, i](int rc, const std::string &buffer, const std::string &err) {
+                discovery.AddCurl(ip, "/proxy/" + ip_utils::WebHost(proxy) + "/api/system/info", [&discovery, p, i](int rc, const std::string &buffer, const std::string &err) {
                     if (rc == 200) {
                         ProcessFPPSysinfo(discovery, p, i, buffer);
                     }
@@ -5176,7 +5258,7 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
     std::string baseIp = inst->ip;
     if (inst->proxy != "") {
         baseIp = inst->proxy;
-        baseUrl = "/proxy/" + inst->ip;
+        baseUrl = "/proxy/" + ip_utils::WebHost(inst->ip);
     }
     discovery.AddCurl(baseIp, baseUrl + "/api/channel/output/" + file,
                         [&discovery, host] (int rc, const std::string &buffer, const std::string &err) {
@@ -5289,6 +5371,19 @@ static void FillFPPPingBuffer(uint8_t *buffer) {
     strcpy((char *)&buffer[84], ver.c_str());
 }
 
+// Ping v5 appends the sender's web UI port (MSB first) after the 359 byte v4
+// payload.  A ping without it comes from a sender on 80, as does a port of 0.
+static int PingWebPort(const uint8_t *buffer, int len) {
+    int extraDataLen = buffer[5] | (buffer[6] << 8);
+    if (extraDataLen >= 294 + 65 + 2 && len >= 7 + 294 + 65 + 2) {
+        int port = (buffer[7 + 294 + 65] << 8) | buffer[7 + 294 + 65 + 1];
+        if (port != 0) {
+            return port;
+        }
+    }
+    return 80;
+}
+
 static void ProcessFPPPingPacket(Discovery &discovery, uint8_t *buffer,int len) {
     if (buffer[0] == 'F' && buffer[1] == 'P' && buffer[2] == 'P' && buffer[3] == 'D' && buffer[4] == 0x04) {
         std::string ipStr = std::to_string((uint8_t)buffer[15]) + "." + std::to_string((uint8_t)buffer[16]) + "." + std::to_string((uint8_t)buffer[17]) + "." + std::to_string((uint8_t)buffer[18]);
@@ -5311,9 +5406,18 @@ static void ProcessFPPPingPacket(Discovery &discovery, uint8_t *buffer,int len) 
                 uuid = std::string(u, strnlen(u, 64));
             }
 
+            // Before any request goes to it below.  A ping is the device describing
+            // itself, so it is believed over anything else, 80 included.
+            bool const portChanged = ip_utils::SetWebPort(ipStr, PingWebPort(buffer, len));
+
             DiscoveredData* inst = discovery.FindByUUID(uuid, ipStr);
             if (!inst) {
                 inst = discovery.FindByIp(ipStr, hostname, false);
+            }
+            if (inst && portChanged && buffer[9] < 0x80) {
+                // What was asked of it so far went to the wrong port.
+                AddMultiSyncSystemsCurl(discovery, ipStr, false);
+                AddSystemInfoCurl(discovery, ipStr, false);
             }
 
             //int platform = buffer[9];

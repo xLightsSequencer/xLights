@@ -478,4 +478,48 @@ namespace ip_utils
 
         return (a1.s_addr & m.s_addr) == (a2.s_addr & m.s_addr);
     }
+
+    static std::mutex webPortsLock;
+    static std::map<std::string, int> webPorts;
+
+    bool SetWebPort(const std::string& host, int port) {
+        if (host.empty()) {
+            return false;
+        }
+        if (port <= 0 || port > 65535) {
+            port = 80;
+        }
+        std::lock_guard<std::mutex> lock(webPortsLock);
+        auto it = webPorts.find(host);
+        if (port == 80) {
+            if (it == webPorts.end()) {
+                return false;
+            }
+            webPorts.erase(it);
+            return true;
+        }
+        if (it != webPorts.end() && it->second == port) {
+            return false;
+        }
+        webPorts[host] = port;
+        return true;
+    }
+
+    int GetWebPort(const std::string& host) {
+        std::lock_guard<std::mutex> lock(webPortsLock);
+        auto it = webPorts.find(host);
+        return it == webPorts.end() ? 80 : it->second;
+    }
+
+    std::string WebHost(const std::string& host, int port) {
+        std::string h = IsIPv6(host) ? "[" + host + "]" : host;
+        if (port > 0 && port != 80 && port <= 65535) {
+            h += ":" + std::to_string(port);
+        }
+        return h;
+    }
+
+    std::string WebHost(const std::string& host) {
+        return WebHost(host, GetWebPort(host));
+    }
 };
