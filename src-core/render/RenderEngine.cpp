@@ -15,8 +15,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <spdlog/fmt/fmt.h>
+#include <algorithm>
 #include <array>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <thread>
 #include <condition_variable>
@@ -2403,13 +2405,70 @@ public:
         return cost;
     }
 
+    // Where the effects of the row's layers, and its submodels', lie, so the
+    // per-frame questions about a layer's next effect are a binary search, not
+    // a walk over all of them. Only the owner rebuilds it, and never while a
+    // window runs: the workers read it, and a change to the row cuts a window.
+    struct LayerSpans {
+        std::vector<int> startMS;  // sorted, as the layer keeps its effects
+        std::vector<int> maxEndMS; // running maximum: effects can overlap
+    };
+    std::unordered_map<const EffectLayer*, LayerSpans> layerSpans;
+    int layerSpansChangeCount = -1;
+
+    void RefreshLayerSpans() {
+        const int changeCount = rowToRender->getChangeCount();
+        if (changeCount == layerSpansChangeCount) {
+            return;
+        }
+        layerSpans.clear();
+        auto add = [this](Element* el) {
+            if (el == nullptr) {
+                return;
+            }
+            std::vector<std::pair<int, int>> spans;
+            for (int l = 0; l < (int)el->GetEffectLayerCount(); ++l) {
+                EffectLayer* layer = el->GetEffectLayer(l);
+                spans.clear();
+                {
+                    std::unique_lock<std::recursive_mutex> lock(layer->GetLock());
+                    for (int i = 0; i < layer->GetEffectCount(); ++i) {
+                        const Effect* eff = layer->GetEffect(i);
+                        spans.emplace_back(eff->GetStartTimeMS(), eff->GetEndTimeMS());
+                    }
+                }
+                // A layer is only sorted once its effects are all added.
+                std::sort(spans.begin(), spans.end());
+                LayerSpans& s = layerSpans[layer];
+                s.startMS.reserve(spans.size());
+                s.maxEndMS.reserve(spans.size());
+                int maxEnd = std::numeric_limits<int>::min();
+                for (const auto& [start, end] : spans) {
+                    maxEnd = std::max(maxEnd, end);
+                    s.startMS.push_back(start);
+                    s.maxEndMS.push_back(maxEnd);
+                }
+            }
+        };
+        add(rowToRender);
+        for (const auto& smi : subModelInfos) {
+            add(smi->element);
+        }
+        layerSpansChangeCount = changeCount;
+    }
+
     bool LayerHasEffectIn(EffectLayer* el, int a, int e) {
         if (el == nullptr) {
             return false;
         }
-        std::unique_lock<std::recursive_mutex> lock(el->GetLock());
         const int startMS = a * seqData->FrameTime();
         const int endMS = (e + 1) * seqData->FrameTime();
+        if (auto it = layerSpans.find(el); it != layerSpans.end()) {
+            const LayerSpans& s = it->second;
+            const size_t n = std::lower_bound(s.startMS.begin(), s.startMS.end(), endMS) - s.startMS.begin();
+            return n > 0 && s.maxEndMS[n - 1] > startMS;
+        }
+        std::unique_lock<std::recursive_mutex> lock(el->GetLock());
         for (int i = 0; i < el->GetEffectCount(); ++i) {
             const Effect* eff = el->GetEffect(i);
             if (eff->GetStartTimeMS() < endMS && eff->GetEndTimeMS() > startMS) {
@@ -2727,6 +2786,7 @@ public:
     // fresh in the parallel pass exactly as before.  Only the draw is parallel; the
     // cheap advance stays serial, so the effect is byte-identical.
     int RenderParallelWindow(int a, int e, bool hasSnapshot) {
+        RefreshLayerSpans();
         int n = e - a + 1;
         // The capture pre-pass would produce frame a again and advance Snapshottable state twice.
         assert(producedFrame != a);
@@ -2847,7 +2907,15 @@ public:
                 }
             }
             if (!hasSnapshot && std::this_thread::get_id() == owner) {
-                ReleaseRowLayersIdleAt(a + i);
+                // At the done point, not at a + i: a cut window resumes there,
+                // and a layer parked further on can still have an effect
+                // running at it, which would start over.
+                int doneAt;
+                {
+                    std::unique_lock<std::mutex> dl(doneLock);
+                    doneAt = a + doneCursor;
+                }
+                ReleaseRowLayersIdleAt(doneAt);
             }
             ReleaseFreeSlotLayersIdleAt(a + i);
             ParSlotHold hold(this);
@@ -3494,6 +3562,7 @@ public:
                 ++profile.frames;
             }
             { StageTimer st(profRender ? &profile.frameNs : nullptr);
+              RefreshLayerSpans();
               ProduceFrameAll(frame); }
             producedFrame = frame;
         }
