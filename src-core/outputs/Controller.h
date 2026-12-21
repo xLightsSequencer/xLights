@@ -273,6 +273,10 @@ public:
     // in bulk (e.g. building the controller list) unlike GetFPPProxy(), which
     // does a live, uncached-on-failure resolve of the proxy hostname.
     virtual std::string GetControllerFPPProxy() const { return ""; }
+    // "http://ip[:port]/" for the controller's web UI, with the port discovery heard
+    // it announce, and through its FPP proxy if it has one and viaProxy is set
+    // (which resolves the proxy's name).  "" with no IP.
+    std::string GetWebURL(bool viaProxy = true) const;
     virtual std::string GetProtocol() const { return ""; }
 
     // Used in tooltip on model dialog

@@ -21,6 +21,7 @@
 #include "DDPOutput.h"
 #include "../models/Model.h"
 #include "../utils/LayoutObjectId.h"
+#include "../utils/ip_utils.h"
 
 #include <numeric>
 
@@ -345,6 +346,24 @@ std::string Controller::DecodeActiveState(Controller::ACTIVESTATE state)
 // to the matching property-grid entries.
 static bool ShowsFullControlDefaults(const Controller* c) {
     return c->SupportsFullxLightsControl() && c->IsFullxLightsControl();
+}
+
+std::string Controller::GetWebURL(bool viaProxy) const {
+    std::string const ip = GetIP();
+    if (ip.empty()) {
+        return "";
+    }
+    // ports are recorded by the address a device was heard at
+    int port = ip_utils::GetWebPort(ip);
+    if (port == 80) {
+        port = ip_utils::GetWebPort(GetResolvedIP());
+    }
+    std::string const host = ip_utils::WebHost(ip, port);
+    std::string const proxy = viaProxy ? GetFPPProxy() : std::string();
+    if (!proxy.empty() && proxy != ip) {
+        return "http://" + ip_utils::WebHost(proxy) + "/proxy/" + host + "/";
+    }
+    return "http://" + host + "/";
 }
 
 std::string Controller::GetColumn13Label() const {

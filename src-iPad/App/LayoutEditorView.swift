@@ -2661,7 +2661,8 @@ struct LayoutEditorView: View {
         // simultaneousGesture so single-tap selection still fires alongside the double-tap.
         .simultaneousGesture(
             TapGesture(count: 2).onEnded {
-                guard !ip.isEmpty, let url = URL(string: "http://\(ip)/") else { return }
+                let web = (row["url"] as? String) ?? ""
+                guard !web.isEmpty, let url = URL(string: web) else { return }
                 UIApplication.shared.open(url)
             }
         )
@@ -2684,7 +2685,7 @@ struct LayoutEditorView: View {
 
         if !ip.isEmpty {
             Button {
-                if let url = URL(string: "http://\(ip)/") {
+                if let url = URL(string: (row["url"] as? String) ?? "") {
                     UIApplication.shared.open(url)
                 }
             } label: {
@@ -3041,7 +3042,8 @@ struct LayoutEditorView: View {
                let detail = viewModel.document.controllerDetail(forName: name) as [String: Any]? {
                 let osf = ((detail["caps.openSourceFirmware"] as? NSNumber)?.boolValue) ?? false
                 let ip = (detail["ip"] as? String) ?? ""
-                let httpURL: URL? = ip.isEmpty ? nil : URL(string: "http://\(ip)/")
+                let web = (detail["url"] as? String) ?? ""
+                let httpURL: URL? = ip.isEmpty || web.isEmpty ? nil : URL(string: web)
                 let proxy = (detail["proxy"] as? String) ?? ""
                 let proxyURL: URL? = proxy.isEmpty ? nil : URL(string: "http://\(proxy)/")
                 let rawDescriptors = viewModel.document.controllerProperties(forName: name)
