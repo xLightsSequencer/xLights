@@ -281,7 +281,7 @@ bool SequenceData::StorageHasRoomFor(uint64_t totalSize) {
         if (available >= needed) {
             return true;
         }
-        if (injected >= 0) {
+        if (injected >= 0 || tries == 9) {
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));

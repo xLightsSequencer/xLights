@@ -133,7 +133,9 @@ final class BatchRenderRunner {
             // reports `true` — we'd write the un-rendered SequenceData and
             // produce an empty fseq.
             currentSequenceProgress = 0.0
-            if !document.renderAll() {
+            // Opening it has already waited for storage: don't wait again here.
+            let noStorage = document.renderStorageNeeded() > 0
+            if noStorage || !document.renderAll() {
                 if document.renderStorageNeeded() > 0 {
                     storageProblem = "Some sequences need more free storage to render. Free up space in Settings > General > iPad Storage, then try again."
                     break

@@ -4013,7 +4013,10 @@ class SequencerViewModel {
     /// Say so when the sequence doesn't fit the free storage, so can't render.
     @discardableResult
     func showStorageProblem(fseqNotWritten: Bool = false) -> Bool {
-        guard var problem = document.renderStorageProblem else { return false }
+        guard var problem = document.renderStorageProblem else {
+            dropStorageBanner()
+            return false
+        }
         if fseqNotWritten { problem += " Save again after that to write the FSEQ." }
         warningBannerMessage = problem
         storageBannerMessage = problem
