@@ -764,6 +764,64 @@ TEST_CASE("A render with no jobs frees what it built for each row", "[render2][e
 }
 
 namespace {
+// Throws from inside RenderJob's constructor, just after it attaches to its row.
+struct ThrowingModelContext : HeadlessRenderContext {
+    std::thread::id testThread = std::this_thread::get_id();
+    std::atomic<bool> armed{ false };
+    mutable std::atomic<int> thrown{ 0 };
+    Model* GetModel(const std::string& name) const override {
+        if (armed && name == "R0" && std::this_thread::get_id() != testThread) {
+            ++thrown;
+            throw std::bad_alloc();
+        }
+        return HeadlessRenderContext::GetModel(name);
+    }
+};
+}
+
+TEST_CASE("A row whose render job can't be built lets go of its element and the other rows render", "[render2][engine]") {
+    // Eight rows and up are built in parallel, fewer in order.
+    const int rows = GENERATE(2, 12);
+    CAPTURE(rows);
+    ShowSpec s;
+    s.models.clear();
+    s.modelElements.clear();
+    for (int i = 0; i < rows; ++i) {
+        const std::string name = "R" + std::to_string(i);
+        s.models += SingleLine(name, 1 + i * 6, 2);
+        s.modelElements.push_back(name);
+        s.effects.push_back(Eff(name, 0, "On", 0, 1000, Pal("#FF0000")));
+    }
+    Show show(s);
+    REQUIRE(show.result.rendered);
+
+    ThrowingModelContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.xsqPath));
+    auto* row = dynamic_cast<ModelElement*>(ctx._sequenceElements.GetElement("R0"));
+    REQUIRE(row != nullptr);
+    auto lit = [&](int r) { return ctx._seqData[0][r * 6] == 255; };
+
+    ctx.armed = true;
+    REQUIRE(ctx.RenderAndWait(60000));
+    CHECK(ctx.thrown == 1);
+    CHECK(row->GetWaitCount() == 0);
+    // Still attached, the element's destructor would hang the test here.
+    while (row->GetWaitCount() > 0) {
+        row->DetachRenderJob();
+    }
+    CHECK_FALSE(lit(0));
+    for (int r = 1; r < rows; ++r) {
+        CHECK(lit(r));
+    }
+
+    ctx.armed = false;
+    REQUIRE(ctx.RenderAndWait(60000));
+    CHECK(lit(0));
+    CHECK(ctx.CloseSequence());
+}
+
+namespace {
 struct ReinitCountingContext : HeadlessRenderContext {
     int reinits = 0;
     void OnSequenceDataReinitialized() override { ++reinits; }

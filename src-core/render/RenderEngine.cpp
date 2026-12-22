@@ -801,11 +801,10 @@ public:
 
 class RenderJob: public Job, public NextRenderer, public IRenderJobStatus {
 public:
+    // Delegates so that a throw while the buffers are built runs the destructor,
+    // which detaches the row. Left attached, ~ModelElement would wait forever.
     RenderJob(ModelElement *row, SequenceData &data, RenderContext *ctx, RenderEngine *engine, SequenceElements *seqElements = nullptr)
-        : Job(), NextRenderer(), rowToRender(row), _ctx(ctx), _engine(engine), seqData(&data),
-            _seqElements(seqElements),
-            supportsModelBlending(false), statusMap(nullptr), m_logger(spdlog::get("render")),
-            currentFrame(0), abort(false)
+        : RenderJob(EmptyJob{}, row, data, ctx, engine, seqElements)
     {
         name = "";
         if (row != nullptr) {
@@ -4087,10 +4086,18 @@ public:
         return b;
     }
 private:
+    struct EmptyJob {};
+    RenderJob(EmptyJob, ModelElement *row, SequenceData &data, RenderContext *ctx, RenderEngine *engine, SequenceElements *seqElements)
+        : Job(), NextRenderer(), rowToRender(row), _ctx(ctx), _engine(engine), seqData(&data),
+            _seqElements(seqElements),
+            supportsModelBlending(false), statusMap(nullptr), m_logger(spdlog::get("render")),
+            currentFrame(0), abort(false)
+    {
+    }
 
     ModelElement *rowToRender;
     std::string name;
-    PixelBufferClass *mainBuffer;
+    PixelBufferClass *mainBuffer = nullptr;
     int numLayers;
     std::atomic_int startFrame;
     std::atomic_int endFrame;
@@ -4741,15 +4748,26 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         }
         jobs[r] = job.release();
     };
+    // A row that can't be built is left out and the rest still render. Caught per
+    // row because parallel_for drops an exception thrown on one of its workers.
+    auto tryBuildRow = [&](int r) {
+        try {
+            buildRow(r);
+        } catch (const std::exception& ex) {
+            spdlog::error("Render setup failed for '{}', which will not be rendered: {}", modelVec[r]->GetName(), ex.what());
+        } catch (...) {
+            spdlog::error("Render setup failed for '{}', which will not be rendered: unknown exception", modelVec[r]->GetName());
+        }
+    };
     // Small batches run serially. Handing four rows to the shared pool costs
     // more in dispatch than it saves, and the playback path renders one model
     // at a time - over-parallelising small units through that pool is a
     // recurring cost in this codebase.
     if (numRows >= 8) {
-        parallel_for(0, numRows, buildRow);
+        parallel_for(0, numRows, tryBuildRow);
     } else {
         for (int r = 0; r < numRows; ++r) {
-            buildRow(r);
+            tryBuildRow(r);
         }
     }
 

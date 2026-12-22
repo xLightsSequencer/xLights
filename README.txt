@@ -100,6 +100,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Closing a sequence gives back more memory on large shows, and rendering a sequence with
                                  nothing to render no longer leaks memory
     -bug (dkulp)                 iPad - A low memory warning frees more memory on large shows
+    -bug (dkulp)                 Closing a sequence could hang after a render ran out of memory while starting
 
 2026.23  December 17, 2026
 
