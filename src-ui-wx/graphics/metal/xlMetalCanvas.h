@@ -5,6 +5,8 @@
 #include "graphics/xlGraphicsContext.h"
 #include "graphics/metal/IMetalCanvas.h"
 
+#include <functional>
+
 class MSAATextureInfo;
 class DepthTextureInfo;
 class CaptureBufferInfo;
@@ -52,6 +54,14 @@ public:
 
     void captureNextFrame(int w, int h);
     bool getFrameForExport(VideoWriterFrame& frame);
+
+    // Runs draw() with the canvas acting as a w x h pixel window that draws into
+    // the capture texture, whatever the real window's size or visibility. True
+    // when a frame was drawn; getFrameForExport() then returns it.
+    static constexpr bool supportsOffscreenCapture() { return true; }
+    bool isOffscreenCapture() const { return offscreenCapture; }
+    bool renderOffscreen(int w, int h, const std::function<void()>& draw);
+    void releaseCapture();
     wxImage *GrabImage(wxSize size = wxSize(0,0));
 
     virtual void render() {};
@@ -78,5 +88,6 @@ protected:
     int curDepthTexture = 0;
 
     CaptureBufferInfo *captureBuffer = nullptr;
+    bool offscreenCapture = false;
     void *metalDelegate_ = nullptr;
 };

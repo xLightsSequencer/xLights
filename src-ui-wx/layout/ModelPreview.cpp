@@ -1895,11 +1895,24 @@ void ModelPreview::SetPan(float deltax, float deltay, float deltaz)
     mWindowResized = true;
 }
 
+ModelPreview::View2DOffset ModelPreview::Scaled2DViewOffset(const wxSize& from, const wxSize& to) const
+{
+    View2DOffset o = Get2DViewOffset();
+    if (virtualWidth <= 0 || virtualHeight <= 0 || from.GetWidth() <= 0 || from.GetHeight() <= 0) {
+        return o;
+    }
+    auto fit = [this](const wxSize& s) {
+        return std::min((float)s.GetWidth() / virtualWidth, (float)s.GetHeight() / virtualHeight);
+    };
+    const float k = fit(to) / fit(from);
+    return { o.panX * k, o.panY * k, o.zoomCorrX * k, o.zoomCorrY * k };
+}
+
 bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)
 {
     
 
-    if (!fromPaint && !IsShownOnScreen()) return false;
+    if (!fromPaint && !isOffscreenCapture() && !IsShownOnScreen()) return false;
     if (!mIsInitialized) {
         PrepareCanvas();
         mIsInitialized = true;
@@ -1965,6 +1978,11 @@ bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)
         if (!allowSelected && virtualWidth > 0 && virtualHeight > 0
             && ((size_t)virtualWidth != mWindowWidth || (size_t)virtualHeight != mWindowHeight)) {
             currentPixelScaleFactor = scale2d;
+        }
+        if (isOffscreenCapture() && !allowSelected && virtualWidth > 0 && virtualHeight > 0) {
+            // Point sizes follow the logical window size on screen; this window
+            // is in pixels, so take the display scale out to keep the same look.
+            currentPixelScaleFactor = scale2d / GetContentScaleFactor();
         }
         
         AddGridToAccumulator(ViewScale);

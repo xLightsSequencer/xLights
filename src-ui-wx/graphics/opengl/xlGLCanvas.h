@@ -23,6 +23,8 @@
 
 #include <log.h>
 
+#include <functional>
+
 class wxImage;
 
 struct VideoWriterFrame;
@@ -64,6 +66,11 @@ class xlGLCanvas
 		wxImage *GrabImage( wxSize size = wxSize(0,0) );
         void captureNextFrame(int w, int h) {}
         bool getFrameForExport(VideoWriterFrame& frame);
+        // Only the Metal canvas can draw a frame at a size other than its window's.
+        static constexpr bool supportsOffscreenCapture() { return false; }
+        bool isOffscreenCapture() const { return false; }
+        bool renderOffscreen(int w, int h, const std::function<void()>& draw) { return false; }
+        void releaseCapture() {}
 
         virtual void render() {};
     
