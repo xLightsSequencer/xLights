@@ -24,6 +24,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
+    -bug (dkulp)                 Crash when a sequence with Text effects was opened from the command line or by double-clicking it
+    -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
+    -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
+    -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
 
     -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
                                  across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
