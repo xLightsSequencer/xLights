@@ -23,6 +23,7 @@
 
 class SequenceElements;
 class RenderContext;
+class TimingElement;
 class UICallbacks;
 class AudioManager;
 class EffectLayer;
@@ -199,6 +200,8 @@ public:
     void ProcessVixen3Timing(const std::string& filename, const std::vector<int>& selectedIndices, RenderContext* renderContext);
     void ProcessElevenLabsTimingFiles(const std::vector<std::string>& filenames, RenderContext* xLightsParent);
     std::string UniqueTimingName(RenderContext* renderContext, std::string name) const;
+    // nullptr, with the user told, when the row is refused (a render that won't stop).
+    static TimingElement* AddTimingTrack(RenderContext* renderContext, const std::string& name, const std::string& subType = "");
     void UpdateVersion();
     void UpdateVersion(const std::string& version);
     void AdjustEffectSettingsForVersion(SequenceElements& elements, RenderContext* ctx);

@@ -803,7 +803,10 @@ void SequenceFile::ProcessAudacityTimingFiles(const std::vector<std::string>& fi
             filename += "_1";
         }
 
-        Element* element = xLightsParent->AddTimingElement(filename);
+        Element* element = AddTimingTrack(xLightsParent, filename);
+        if (element == nullptr) {
+            return;
+        }
         EffectLayer* effectLayer = element->GetEffectLayer(0);
 
         // Read all lines
@@ -957,7 +960,10 @@ void SequenceFile::ProcessLorTiming(const std::vector<std::string>& filenames, R
                             if( grid_name == timing_grids[i1] )
                             {
                                 std::string new_timing_name = UniqueTimingName(xLightsParent,  filename + ": " + grid_name);
-                                Element* element = xLightsParent->AddTimingElement(new_timing_name);
+                                Element* element = AddTimingTrack(xLightsParent, new_timing_name);
+                                if (element == nullptr) {
+                                    return;
+                                }
                                 EffectLayer* effectLayer = element->GetEffectLayer(0);
 
                                 grid_times.clear();
@@ -1008,6 +1014,15 @@ std::string SequenceFile::UniqueTimingName(RenderContext* xLightsParent, std::st
     return testname;
 }
 
+TimingElement* SequenceFile::AddTimingTrack(RenderContext* renderContext, const std::string& name, const std::string& subType)
+{
+    TimingElement* element = renderContext->AddTimingElement(name, subType);
+    if (element == nullptr) {
+        DisplayError("Timing track '" + name + "' could not be added. If a render is running, try again when it has finished.");
+    }
+    return element;
+}
+
 void SequenceFile::ProcessXTiming(const pugi::xml_node& node, RenderContext* xLightsParent)
 {
     NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Import Timing");
@@ -1017,7 +1032,10 @@ void SequenceFile::ProcessXTiming(const pugi::xml_node& node, RenderContext* xLi
 
     name = UniqueTimingName(xLightsParent, name);
 
-    Element* element = xLightsParent->AddTimingElement(name, st);
+    Element* element = AddTimingTrack(xLightsParent, name, st);
+    if (element == nullptr) {
+        return;
+    }
     EffectLayer* effectLayer = nullptr;
 
     int l = 0;
@@ -1217,7 +1235,10 @@ void SequenceFile::ProcessPapagayo(const std::vector<std::string>& filenames, Re
                 DisplayError(fmt::format("Invalid file @line {} ('{}' phrases for {})", linenum, line, desc));
             }
 
-            Element* element = xLightsParent->AddTimingElement(name);
+            Element* element = AddTimingTrack(xLightsParent, name);
+            if (element == nullptr) {
+                return;
+            }
             EffectLayer *el1 = element->GetEffectLayer(0);
             EffectLayer *el2 = element->AddEffectLayer();
             EffectLayer *el3 = element->AddEffectLayer();
@@ -1402,7 +1423,10 @@ void SequenceFile::ProcessSRT(const std::vector<std::string>& filenames, RenderC
         name = UniqueTimingName(xLightsParent, name);
         spdlog::info("    Loading into timing track {}.", name);
 
-        Element* element = xLightsParent->AddTimingElement(name);
+        Element* element = AddTimingTrack(xLightsParent, name);
+        if (element == nullptr) {
+            return;
+        }
         EffectLayer* el1 = element->GetEffectLayer(0);
 
         long startMS;
@@ -1795,7 +1819,10 @@ void SequenceFile::AddNewTimingSection(const std::string& filename, RenderContex
 
     std::sort(begin(tms), end(tms), tm::sort_func);
 
-    Element* element = xLightsParent->AddTimingElement(filename);
+    Element* element = AddTimingTrack(xLightsParent, filename);
+    if (element == nullptr) {
+        return;
+    }
     EffectLayer* effectLayer = element->GetEffectLayer(0);
 
     int prev_start = -1;
@@ -1878,7 +1905,10 @@ void SequenceFile::AddFixedTimingSection(const std::string& interval_name, Rende
             xLightsParent->AddTimingElement(interval_name);
         } else {
             int interval = std::strtol((interval_name).c_str(), nullptr, 10);
-            TimingElement* element = xLightsParent->AddTimingElement(interval_name);
+            TimingElement* element = AddTimingTrack(xLightsParent, interval_name);
+            if (element == nullptr) {
+                return;
+            }
             element->SetFixedTiming(interval);
             EffectLayer* effectLayer = element->GetEffectLayer(0);
             if (interval < 1) return;
@@ -1907,7 +1937,10 @@ void SequenceFile::AddFixedTimingSection(const std::string& interval_name, int i
 {
     NewElementsRecorder recorder(xLightsParent->GetSequenceElements(), "Add Timing Track");
     if (sequence_loaded) {
-        TimingElement* element = xLightsParent->AddTimingElement(interval_name);
+        TimingElement* element = AddTimingTrack(xLightsParent, interval_name);
+        if (element == nullptr) {
+            return;
+        }
         element->SetFixedTiming(interval);
         EffectLayer* effectLayer = element->GetEffectLayer(0);
         if (interval < 1) return;
@@ -1950,7 +1983,10 @@ void SequenceFile::AddMetronomeLabelTimingSection(const std::string& interval_na
         }
     }
 
-    TimingElement* element = xLightsParent->AddTimingElement(interval_name);
+    TimingElement* element = AddTimingTrack(xLightsParent, interval_name);
+    if (element == nullptr) {
+        return;
+    }
     EffectLayer* effectLayer = element->GetEffectLayer(0);
     int time{ 0 };
     int id{ 0 };

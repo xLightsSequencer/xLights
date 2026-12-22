@@ -4272,6 +4272,9 @@ void xLightsFrame::ExecuteImportNotes(wxCommandEvent& command)
         NewElementsRecorder recorder(_sequenceElements, "Import Notes");
         _sequenceElements.DeactivateAllTimingElements(true);
         Element* element = AddTimingElement(std::string(name.ToStdString()));
+        if (element == nullptr) {
+            return;
+        }
         EffectLayer* effectLayer = element->GetEffectLayer(0);
         // _sequenceElements.AddTimingToCurrentView(name.ToStdString()); I dont think this is necessary
 
@@ -4706,6 +4709,9 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
 
         NewElementsRecorder recorder(_sequenceElements, "Generate AI Lyrics");
         Element* element = AddTimingElement(track_name);
+        if (element == nullptr) {
+            return;
+        }
         EffectLayer* effectLayer = element->GetEffectLayer(0);
 
         for (auto const& lyric : lyrics.lyrics) {
