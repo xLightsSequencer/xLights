@@ -232,6 +232,10 @@ theme):
   unchanged. The bridge is shared with macOS, but the gain is on the iPad, where each
   request is slow; no row status changes.
 
+- **2026-12-22, shared/auto-applied (same file).** An unreadable video sample no longer ends
+  the decode: it is retried, then skipped to the next safe sync sample, so the reader doesn't
+  report a false end of stream. Both apps link the bridge; no row status changes.
+
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
   `resources/effectmetadata/*.json`, adding an effect setting on desktop lands on iPad
