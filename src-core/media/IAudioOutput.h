@@ -42,6 +42,9 @@ public:
     virtual long Tell(int id) = 0;
     virtual void Seek(int id, long pos) = 0;
     virtual void SeekAndLimitPlayLength(int id, long pos, long len) = 0;
+    // The owner rewrote the samples in the buffer it passed to AddAudio. An output that plays from
+    // a copy of them must rebuild it, keeping the play position.
+    virtual void BufferChanged(int id) {}
 
     virtual void SetVolume(int id, int volume) = 0;
     virtual int GetVolume(int id) = 0;

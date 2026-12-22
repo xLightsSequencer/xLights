@@ -1610,9 +1610,10 @@ void AudioManager::SwitchTo(AUDIOSAMPLETYPE type, int lowNote, int highNote) {
 
     if (fad && _pcmdata && fad->pcmdata) {
         std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
+        const bool pcmChanged = (uint8_t*)fad->pcmdata != _pcmdata;
         if (fad->type == AUDIOSAMPLETYPE::RAW) {
             FreeSelected();
-            if ((uint8_t*)fad->pcmdata != _pcmdata) {
+            if (pcmChanged) {
                 memcpy(_pcmdata, fad->pcmdata, _pcmdatasize);
                 free(fad->pcmdata);
                 fad->pcmdata = (int16_t*)_pcmdata;
@@ -1633,6 +1634,12 @@ void AudioManager::SwitchTo(AUDIOSAMPLETYPE type, int lowNote, int highNote) {
                     }
                     memcpy(_selected[c], src[c], sizeof(float) * _trackSize);
                 }
+            }
+        }
+        // Asking for the output opens the device, so don't for a track that was never played.
+        if (pcmChanged && _sdlid != -1) {
+            if (auto* out = __audioManager.GetOutput(_device)) {
+                out->BufferChanged(_sdlid);
             }
         }
     }

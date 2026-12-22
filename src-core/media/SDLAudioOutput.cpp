@@ -979,6 +979,33 @@ void OutputSDL::RebuildStretchedBuffers() {
 #endif
 }
 
+void OutputSDL::BufferChanged(int id) {
+#ifndef __APPLE__
+    std::unique_lock<std::mutex> locker(_audio_Lock);
+    auto* ad = GetData(id);
+    if (ad == nullptr || ad->_stretchedBuffer == nullptr) {
+        return; // plays straight from the owner's buffer
+    }
+
+    long stretchedLen = 0;
+    uint8_t* stretched = StretchAudioAtempo(ad->_original_pos, ad->_original_len, ad->_rate, ad->_stretchRatio, stretchedLen);
+    if (stretched == nullptr) {
+        spdlog::warn("SDL BufferChanged: StretchAudioAtempo failed for id {}", id);
+        return;
+    }
+
+    // The length depends a little on the samples. Tell() counts back from the end, so keep the
+    // distance to it that SeekAndLimitPlayLength left unplayed.
+    const long pos = std::min((long)(ad->_audio_pos - ad->_stretchedBuffer), stretchedLen);
+    const long unplayed = ad->_stretchedLen - (long)(ad->_audio_pos - ad->_stretchedBuffer) - ad->_audio_len;
+    free(ad->_stretchedBuffer);
+    ad->_stretchedBuffer = stretched;
+    ad->_stretchedLen = stretchedLen;
+    ad->_audio_pos = stretched + pos;
+    ad->_audio_len = std::max(0L, stretchedLen - pos - unplayed);
+#endif
+}
+
 void OutputSDL::SetRate(float rate) {
     if (_playbackrate == rate) return;
 

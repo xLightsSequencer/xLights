@@ -114,6 +114,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 VAMP plugins with a large step or block analysed the full song instead of the selected
                                  filter or stem, stopped playback, and lost the audio if its file had moved
     -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters could click on loud songs
+    -bug (dkulp)                 Waveform: changing the filter while the song played or was paused was not heard until
+                                 the next seek (on Windows and Linux, only at speeds other than 1x)
 
 2026.23  December 17, 2026
 
