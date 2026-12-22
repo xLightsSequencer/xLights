@@ -81,8 +81,11 @@ public:
 
     // Show folder management
     bool LoadShowFolder(const std::string& showDir);
+    // `progress` is called on the loading thread with a phase name and 0-100.
+    using LoadProgress = std::function<void(const std::string& status, int percent)>;
     bool LoadShowFolder(const std::string& showDir,
-                        const std::list<std::string>& mediaFolders);
+                        const std::list<std::string>& mediaFolders,
+                        const LoadProgress& progress = {});
 
     // Sequence management
     bool OpenSequence(const std::string& path);

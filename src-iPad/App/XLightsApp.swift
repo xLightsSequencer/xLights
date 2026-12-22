@@ -1110,19 +1110,12 @@ struct ShowFolderSetupView: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            Text("xLights™")
-                .font(.largeTitle)
-            if isRestoring {
-                ProgressView()
-                Text("Loading show folder…")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                Text("Large iCloud-backed folders may take a few moments.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            } else {
+        if isRestoring {
+            ShowLoadingCard(status: viewModel.showLoadStatus, percent: viewModel.showLoadPercent)
+        } else {
+            VStack(spacing: 20) {
+                Text("xLights™")
+                    .font(.largeTitle)
                 Text("Select your show folder to get started")
                     .font(.headline)
                     .foregroundStyle(.secondary)

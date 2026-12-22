@@ -184,6 +184,16 @@ class SequencerViewModel {
     var isLoadingFirstShowFolder: Bool {
         loadInFlight || awaitingShowFolderAccess || (!didTryRestore && FolderConfig.showFolder != nil)
     }
+    /// The phase and 0-100 progress of the running show-folder load.
+    private(set) var showLoadStatus = "Loading show folder…"
+    private(set) var showLoadPercent = 5
+
+    private func setShowLoadProgress(_ status: String, _ percent: Int) {
+        // Updates hop to the main actor one task each; never step back.
+        guard percent >= showLoadPercent else { return }
+        showLoadStatus = status
+        showLoadPercent = min(percent, 100)
+    }
 
     /// Non-nil while a show folder is loaded *temporarily* — i.e. via
     /// "Switch Temporarily", which loads a folder without persisting it
@@ -222,7 +232,7 @@ class SequencerViewModel {
         if isExtractingPackage { return "Opening package…" }
         if isClosingSequence { return "Closing sequence…" }
         // The first load has its own message, in ShowFolderSetupView.
-        if (loadInFlight || awaitingShowFolderAccess) && isShowFolderLoaded { return "Loading show folder…" }
+        if (loadInFlight || awaitingShowFolderAccess) && isShowFolderLoaded { return showLoadStatus }
         return nil
     }
     /// The sequence being checked or downloaded before it is opened.
@@ -1363,6 +1373,8 @@ class SequencerViewModel {
             return
         }
         loadInFlight = true
+        showLoadStatus = "Loading show folder…"
+        showLoadPercent = 5
         // Belt and braces alongside iPadRenderContext's ModelMutationScope: the
         // detached load rebuilds every Model the open sequence references, so a
         // render-dependency sweep against the old ones is wrong on its own
@@ -1382,7 +1394,12 @@ class SequencerViewModel {
             }
 
             if stale.isEmpty {
-                let loaded = document.loadShowFolder(path, mediaFolders: mediaFolders)
+                let loaded = document.loadShowFolder(path, mediaFolders: mediaFolders) { status, percent in
+                    Task { @MainActor in self?.setShowLoadProgress(status, Int(percent)) }
+                }
+                if loaded {
+                    await self?.setShowLoadProgress("Finding sequences…", 92)
+                }
                 let scanned: [SequenceEntry] = loaded ? SequenceScanner.scan(showFolder: path) : []
                 await self?.applyLoadResult(loaded: loaded, sequenceFiles: scanned, path: path)
                 return

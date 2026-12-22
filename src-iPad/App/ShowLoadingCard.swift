@@ -1,0 +1,144 @@
+import SwiftUI
+
+/// The show-folder loading screen: the desktop startup splash's card, with
+/// the logo's bulbs lighting up as the load advances
+/// (src-ui-wx/app-shell/SplashDialog.cpp). Laid out in the desktop's 640x340
+/// coordinates and scaled down to fit narrow windows.
+struct ShowLoadingCard: View {
+    let status: String
+    let percent: Int
+
+    private static let width: CGFloat = 640
+    private static let height: CGFloat = 340
+    private static let logoOrigin = CGPoint(x: 56, y: 40)
+    private static let logoSize = CGSize(width: 528, height: 189)
+    private static let statusCenterY: CGFloat = 257
+    private static let footerY: CGFloat = 292
+    private static let textMargin: CGFloat = 62
+
+    // Where the logo's row of bulbs sits, relative to the logo.
+    private static let bulbFirstX: CGFloat = 10.1
+    private static let bulbSpacing: CGFloat = 20.68
+    private static let bulbY: CGFloat = 154.9
+
+    private struct Bulb {
+        let slot: Int // the tail of the "g" takes slots 10 and 13
+        let r: Double, g: Double, b: Double
+    }
+
+    private static let bulbs: [Bulb] = [
+        Bulb(slot: 0, r: 2, g: 164, b: 219), Bulb(slot: 1, r: 13, g: 139, b: 202),
+        Bulb(slot: 2, r: 24, g: 114, b: 186), Bulb(slot: 3, r: 35, g: 89, b: 169),
+        Bulb(slot: 4, r: 47, g: 63, b: 152), Bulb(slot: 5, r: 72, g: 47, b: 143),
+        Bulb(slot: 6, r: 111, g: 41, b: 141), Bulb(slot: 7, r: 149, g: 34, b: 139),
+        Bulb(slot: 8, r: 188, g: 27, b: 137), Bulb(slot: 9, r: 227, g: 20, b: 135),
+        Bulb(slot: 11, r: 233, g: 29, b: 100), Bulb(slot: 12, r: 233, g: 35, b: 81),
+        Bulb(slot: 14, r: 235, g: 53, b: 46), Bulb(slot: 15, r: 239, g: 93, b: 45),
+        Bulb(slot: 16, r: 242, g: 133, b: 45), Bulb(slot: 17, r: 246, g: 173, b: 44),
+        Bulb(slot: 18, r: 250, g: 214, b: 43), Bulb(slot: 19, r: 223, g: 223, b: 48),
+        Bulb(slot: 20, r: 168, g: 207, b: 57), Bulb(slot: 21, r: 114, g: 191, b: 65),
+        Bulb(slot: 22, r: 60, g: 175, b: 74), Bulb(slot: 23, r: 6, g: 159, b: 83),
+    ]
+
+    private static let backgroundTop = (r: 12.0, g: 18.0, b: 38.0)
+    private static let backgroundBottom = Color(red: 27 / 255, green: 33 / 255, blue: 64 / 255)
+    private static let border = Color(red: 58 / 255, green: 68 / 255, blue: 104 / 255)
+    private static let footerLine = Color(red: 44 / 255, green: 53 / 255, blue: 87 / 255)
+    private static let text = Color(red: 213 / 255, green: 219 / 255, blue: 240 / 255)
+    private static let secondaryText = Color(red: 147 / 255, green: 160 / 255, blue: 200 / 255)
+
+    private static func blend(_ bulb: Bulb, toward other: (r: Double, g: Double, b: Double),
+                              _ amount: Double, opacity: Double = 1) -> Color {
+        func mix(_ from: Double, _ to: Double) -> Double { (from + (to - from) * amount) / 255 }
+        return Color(red: mix(bulb.r, other.r), green: mix(bulb.g, other.g),
+                     blue: mix(bulb.b, other.b), opacity: opacity)
+    }
+
+    private static let white = (r: 255.0, g: 255.0, b: 255.0)
+
+    private var litCount: Int {
+        Int((Double(Self.bulbs.count) * Double(min(max(percent, 0), 100)) / 100).rounded())
+    }
+
+    private var version: String {
+        let v = XLSequenceDocument.appVersion()
+        return v.isEmpty ? (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") : v
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale = min(1, (geo.size.width - 32) / Self.width, (geo.size.height - 32) / Self.height)
+            card
+                .scaleEffect(max(scale, 0.1))
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(status)
+        .accessibilityValue("\(min(max(percent, 0), 100)) percent")
+    }
+
+    private var card: some View {
+        let top = Self.backgroundTop
+        return ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(red: top.r / 255, green: top.g / 255, blue: top.b / 255),
+                                    Self.backgroundBottom],
+                           startPoint: .top, endPoint: .bottom)
+            Image("SplashLogo")
+                .resizable()
+                .frame(width: Self.logoSize.width, height: Self.logoSize.height)
+                .offset(x: Self.logoOrigin.x, y: Self.logoOrigin.y)
+            ForEach(Self.bulbs.indices, id: \.self) { i in
+                bulb(Self.bulbs[i], lit: i < litCount)
+                    .position(x: Self.logoOrigin.x + Self.bulbFirstX + CGFloat(Self.bulbs[i].slot) * Self.bulbSpacing,
+                              y: Self.logoOrigin.y + Self.bulbY)
+            }
+            Text(status)
+                .font(.system(size: 15))
+                .foregroundStyle(Self.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: Self.width - 2 * Self.textMargin, alignment: .leading)
+                .position(x: Self.width / 2, y: Self.statusCenterY)
+            Rectangle()
+                .fill(Self.footerLine)
+                .frame(width: Self.width, height: 1)
+                .offset(y: Self.footerY)
+            HStack {
+                Text("Large iCloud-backed folders may take a few moments.")
+                    .foregroundStyle(Self.secondaryText)
+                Spacer(minLength: 12)
+                Text(version)
+                    .foregroundStyle(Self.text)
+            }
+            .font(.system(size: 12))
+            .lineLimit(1)
+            .frame(width: Self.width - 2 * Self.textMargin)
+            .position(x: Self.width / 2, y: (Self.footerY + Self.height) / 2)
+        }
+        .frame(width: Self.width, height: Self.height)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Self.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+        .animation(.easeOut(duration: 0.3), value: litCount)
+    }
+
+    private func bulb(_ bulb: Bulb, lit: Bool) -> some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [Self.blend(bulb, toward: Self.white, 0.2, opacity: 190 / 255),
+                                              Self.blend(bulb, toward: Self.white, 0.2, opacity: 0)],
+                                     center: .center, startRadius: 0, endRadius: 15))
+                .frame(width: 30, height: 30)
+                .opacity(lit ? 1 : 0)
+            Circle()
+                .fill(lit ? Self.blend(bulb, toward: Self.white, 0.25)
+                          : Self.blend(bulb, toward: Self.backgroundTop, 0.72))
+                .frame(width: 9.2, height: 9.2)
+            Circle()
+                .fill(Color.white.opacity(215 / 255))
+                .frame(width: 3.2, height: 3.2)
+                .offset(x: -1.2, y: -1.2)
+                .opacity(lit ? 1 : 0)
+        }
+    }
+}
