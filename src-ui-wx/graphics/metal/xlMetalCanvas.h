@@ -58,7 +58,6 @@ public:
     // Runs draw() with the canvas acting as a w x h pixel window that draws into
     // the capture texture, whatever the real window's size or visibility. True
     // when a frame was drawn; getFrameForExport() then returns it.
-    static constexpr bool supportsOffscreenCapture() { return true; }
     bool isOffscreenCapture() const { return offscreenCapture; }
     bool renderOffscreen(int w, int h, const std::function<void()>& draw);
     void releaseCapture();
