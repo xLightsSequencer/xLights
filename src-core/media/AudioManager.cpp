@@ -772,11 +772,41 @@ void AudioManager::SetFrameInterval(int intervalMS) {
 void AudioManager::SetStepBlock(int step, int block) {
     int extra = std::max(step, block) + 1;
 
-    // we only need to reopen if the extra bytes are greater
-    if (extra > _extra) {
-        _extra = extra;
-        _state = -1;
-        OpenMediaFile();
+    if (extra <= _extra) {
+        return;
+    }
+
+    std::unique_lock<std::shared_timed_mutex> locker(_mutex);
+    std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
+    _extra = extra;
+    if (_data[0] == nullptr) {
+        return;
+    }
+
+    auto grow = [this](const float* from) {
+        float* to = (float*)calloc(_trackSize + _extra, sizeof(float));
+        memcpy(to, from, sizeof(float) * _trackSize);
+        return to;
+    };
+
+    // Buffers the RAW entry shares are left to it: another thread may be reading them.
+    const FilteredAudioData* raw = FindRaw();
+    float* const old[2] = { _data[0], _data[1] };
+    _data[0] = grow(old[0]);
+    _data[1] = old[1] == old[0] ? _data[0] : (old[1] ? grow(old[1]) : nullptr);
+    if (old[1] != old[0] && (raw == nullptr || raw->data1 != old[1])) {
+        free(old[1]);
+    }
+    if (raw == nullptr || raw->data0 != old[0]) {
+        free(old[0]);
+    }
+
+    for (float*& selected : _selected) {
+        if (selected) {
+            float* bigger = grow(selected);
+            free(selected);
+            selected = bigger;
+        }
     }
 }
 
@@ -822,11 +852,16 @@ AudioManager::~AudioManager() {
     // Grab the lock so we know the background process isnt running
     std::shared_lock<std::shared_timed_mutex> lock(_mutex);
 
-    FreeTrackData();
+    if (_data[1] != _data[0]) {
+        free(_data[1]);
+    }
+    free(_data[0]);
+    free(_pcmdata);
+    FreeSelected();
     spdlog::debug("AudioManager::~AudioManager Done");
 }
 
-// The RAW entry shares the track's buffers, which FreeTrackData frees.
+// The RAW entry shares the track's buffers, which the destructor frees.
 void AudioManager::FreeFilteredAudioData(FilteredAudioData* fad) {
     if (fad->data1 != fad->data0 && fad->data1 != _data[1]) {
         free(fad->data1);
@@ -838,24 +873,6 @@ void AudioManager::FreeFilteredAudioData(FilteredAudioData* fad) {
         free(fad->pcmdata);
     }
     delete fad;
-}
-
-// Buffers the RAW entry shares are left to it: another thread may be reading them.
-void AudioManager::FreeTrackData() {
-    std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
-    const FilteredAudioData* raw = FindRaw();
-    if (_data[1] != _data[0] && (raw == nullptr || raw->data1 != _data[1])) {
-        free(_data[1]);
-    }
-    if (raw == nullptr || raw->data0 != _data[0]) {
-        free(_data[0]);
-    }
-    if (raw == nullptr || (uint8_t*)raw->pcmdata != _pcmdata) {
-        free(_pcmdata);
-    }
-    _data[0] = _data[1] = nullptr;
-    _pcmdata = nullptr;
-    FreeSelected();
 }
 
 void AudioManager::FreeSelected() {
@@ -894,37 +911,11 @@ FilteredAudioData* AudioManager::FindFiltered(AUDIOSAMPLETYPE type, int lowNote,
 
 // Open and read the media file into memory
 int AudioManager::OpenMediaFile() {
-    if (_pcmdata != nullptr) {
-        auto* out = __audioManager.GetOutput(_device);
-        if (out != nullptr) {
-            // other AudioManagers may still be playing on this device
-            out->RemoveAudio(_sdlid);
-            if (!out->HasPlayingAudio()) {
-                out->Stop();
-            }
-        }
-        _sdlid = -1;
-    }
-
-    // Free old data if re-opening
-    FreeTrackData();
-    _loadedData = 0;
-
     // Use the platform decoder
     DecodedAudioInfo info;
-    float* data[2] = { nullptr, nullptr };
-    uint8_t* pcmdata = nullptr;
-    const bool decoded = GetDecoder().DecodeFile(_audio_file, RESAMPLE_RATE, _extra, info,
-                                                 pcmdata, _pcmdatasize,
-                                                 data[0], data[1], _trackSize);
-    {
-        // The decoder can move the buffers while it works, so the RAW entry only gets to share them now.
-        std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
-        _data[0] = data[0];
-        _data[1] = data[1];
-        _pcmdata = pcmdata;
-    }
-    if (!decoded) {
+    if (!GetDecoder().DecodeFile(_audio_file, RESAMPLE_RATE, _extra, info,
+                                 _pcmdata, _pcmdatasize,
+                                 _data[0], _data[1], _trackSize)) {
         _ok = false;
         return 1;
     }

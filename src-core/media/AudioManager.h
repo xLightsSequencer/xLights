@@ -147,7 +147,6 @@ class AudioManager {
 
     void NormaliseFilteredAudioData(FilteredAudioData* fad);
     void FreeFilteredAudioData(FilteredAudioData* fad);
-    void FreeTrackData();
     void FreeSelected();
     FilteredAudioData* FindRaw() const;
     FilteredAudioData* FindFiltered(AUDIOSAMPLETYPE type, int lowNote, int highNote) const;

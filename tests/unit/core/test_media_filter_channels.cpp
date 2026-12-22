@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -202,9 +203,12 @@ TEST_CASE("Non Vocals on a mono file is the song, not silence", "[media]") {
     CHECK(LeftRms(fad->pcmdata, n / 8, n - n / 8) > 1000.0);
 }
 
-TEST_CASE("Reopening the track for a plugin keeps the raw audio others hold", "[media]") {
+TEST_CASE("A plugin's larger block keeps the track and the selected filter", "[media]") {
     TempDir td;
-    AudioManager am(td.Write("tone.wav", MakeWav(44100, 2, Tone(44100, 2, 1.0))), 0);
+    const int channels = GENERATE(1, 2);
+    INFO("channels " << channels);
+    const std::string file = td.Write("tone.wav", MakeWav(44100, channels, Tone(44100, channels, 1.0)));
+    AudioManager am(file, 0);
     REQUIRE(am.IsOk());
     const long n = am.GetTrackSize();
     const float* const held = am.GetRawLeftDataPtr(0);
@@ -216,11 +220,20 @@ TEST_CASE("Reopening the track for a plugin keeps the raw audio others hold", "[
     if (filtered) {
         am.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
     }
+    const std::vector<float> selected(am.GetFilteredLeftDataPtr(0), am.GetFilteredLeftDataPtr(0) + n);
+    CHECK((selected != before) == filtered);
+    // The file may be gone by the time a plugin runs.
+    REQUIRE(std::remove(file.c_str()) == 0);
     constexpr int kBlock = 200000;
     am.SetStepBlock(kBlock, kBlock);
+    REQUIRE(am.IsOk());
     REQUIRE(am.GetTrackSize() == n);
     CHECK(std::equal(before.begin(), before.end(), held));
-    CHECK(std::equal(before.begin(), before.end(), am.GetFilteredLeftDataPtr(0)));
+    {
+        const float* p = am.GetFilteredLeftDataPtr(0);
+        CHECK(std::equal(selected.begin(), selected.end(), p));
+        CHECK(std::all_of(p + n, p + n + kBlock, [](float v) { return v == 0.0f; }));
+    }
 
     // A plugin reads up to a block past the end, whatever is selected.
     for (auto type : { AUDIOSAMPLETYPE::RAW, AUDIOSAMPLETYPE::CUSTOM, AUDIOSAMPLETYPE::RAW }) {

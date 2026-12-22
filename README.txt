@@ -111,6 +111,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 A render that had to leave out a model for lack of memory now says it is incomplete:
                                  in the status bar, and as an error from --headless. Batch render tries again
     -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the Custom audio
+    -bug (dkulp)                 VAMP plugins with a large step or block analysed the full song instead of the selected
+                                 filter or stem, stopped playback, and lost the audio if its file had moved
 
 2026.23  December 17, 2026
 
