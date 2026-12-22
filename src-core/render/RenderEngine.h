@@ -71,6 +71,13 @@ public:
     void BuildRenderTree(SequenceElements& elements, unsigned int modelsChangeCount);
 
     // ---- rendering ----
+    // Makes the nodes of the groups Render will need. Render does it too; call
+    // this first, on the main thread, when Render will run on another one.
+    static void MakeGroupNodes(SequenceElements& seqElements,
+                               const std::list<Model*>& models,
+                               const std::list<Model*>& restrictToModels,
+                               bool clear);
+
     void Render(SequenceElements& seqElements, SequenceData& seqData,
                 const std::list<Model*> models,
                 const std::list<Model*>& restrictToModels,

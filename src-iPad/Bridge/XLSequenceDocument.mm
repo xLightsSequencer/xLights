@@ -5185,7 +5185,7 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         @"startChannel":         @((unsigned long long)m->GetFirstChannel()),
         @"endChannel":           @((unsigned long long)m->GetLastChannel()),
         @"stringCount":          @(m->GetNumPhysicalStrings()),
-        @"nodeCount":            @((unsigned long long)m->GetNodeCount()),
+        @"nodeCount":            @((unsigned long long)m->GetBuiltNodeCount()),
         // J-18 — Controller Connection editable fields.
         @"modelStartChannel":          [NSString stringWithUTF8String:m->GetModelStartChannel().c_str()],
         @"hasIndividualStartChannels": @(m->HasIndividualStartChannels() ? YES : NO),
@@ -7499,7 +7499,7 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
     if (!_context || !_context->HasModelManager() || !modelName) return 0;
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return 0;
-    return (NSInteger)m->GetNodeCount();
+    return (NSInteger)m->GetBuiltNodeCount();
 }
 
 - (BOOL)canSymmetrizeModel:(NSString*)modelName {
@@ -14776,6 +14776,10 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 }
 
 // MARK: - Rendering
+
+- (void)prepareGroupsForRender {
+    if (_context) _context->PrepareGroupsForRender();
+}
 
 - (BOOL)renderAll {
     return _context->RenderAll() ? YES : NO;

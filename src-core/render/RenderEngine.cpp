@@ -4258,6 +4258,12 @@ static bool HasEffects(ModelElement *me) {
     return false;
 }
 
+// Whether a render makes a job for this row. A render-disabled model never calls
+// an effect's Render, so it does not pay for buffers and per-frame passes either.
+static bool RowIsRendered(ModelElement* me, bool cleared) {
+    return cleared || (HasEffects(me) && !me->IsRenderDisabled());
+}
+
 // OnProgressBarDoubleClick, OnRenderStatusTimerTrigger, UpdateRenderStatus,
 // RenderDone - all moved to RenderUI.cpp (wx UI handlers / progress-bar updates).
 
@@ -4275,6 +4281,11 @@ public:
         if (mg != nullptr) {
             // might need to recalculate the group nodes
             mg->CheckForChanges();
+            // Every group is in the tree, so do not make them all build nodes.
+            for (const auto& [first, last] : mg->GetChannelRanges()) {
+                ranges.push_back(NodeRange(first, last));
+            }
+            return;
         }
 
         for (size_t node = 0; node < e->GetNodeCount(); ++node) {
@@ -4421,6 +4432,24 @@ private:
     RenderEngine* _engine;
 };
 
+void RenderEngine::MakeGroupNodes(SequenceElements& seqElements,
+                                  const std::list<Model*>& models,
+                                  const std::list<Model*>& restrictToModels,
+                                  bool clear)
+{
+    for (const auto& m : models) {
+        const ModelGroup* group = dynamic_cast<const ModelGroup*>(m);
+        if (group == nullptr) {
+            continue;
+        }
+        ModelElement* me = dynamic_cast<ModelElement*>(seqElements.GetElement(m->GetName()));
+        const bool cleared = clear && std::find(restrictToModels.begin(), restrictToModels.end(), m) != restrictToModels.end();
+        if (me != nullptr && RowIsRendered(me, cleared)) {
+            group->EnsureNodesForRender();
+        }
+    }
+}
+
 void RenderEngine::Render(SequenceElements& seqElements,
                           SequenceData& seqData,
                           const std::list<Model*> models,
@@ -4485,6 +4514,9 @@ void RenderEngine::Render(SequenceElements& seqElements,
             }
         }
     } piGuard{ _renderProgressInfo, pi };
+
+    // Before the setup goes to the pool: a group makes its nodes from its members.
+    MakeGroupNodes(seqElements, models, restrictToModels, clear);
 
 #ifdef __APPLE__
     // Precompute the largest size each video file is used at so the decoder can
@@ -4721,14 +4753,8 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         if (me == nullptr) {
             logger_render->critical("xLightsFrame::Render me is nullptr ... this is going to crash.");
         }
-        bool hasEffects = HasEffects(me);
         bool isRestricted = std::find(restrictToModels.begin(), restrictToModels.end(), modelVec[r]) != restrictToModels.end();
-        if (!hasEffects && !(isRestricted && clear)) {
-            return;
-        }
-        // A render-disabled model never calls an effect's Render, so don't pay
-        // for its buffers and per-frame passes either.
-        if (me->IsRenderDisabled() && !(isRestricted && clear)) {
+        if (!RowIsRendered(me, isRestricted && clear)) {
             return;
         }
         auto job = std::make_unique<RenderJob>(me, seqData, &_ctx, this, &seqElements);
