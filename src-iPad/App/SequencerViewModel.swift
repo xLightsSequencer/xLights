@@ -1181,6 +1181,7 @@ class SequencerViewModel {
     /// The banner saying the sequence doesn't fit the free storage, to take
     /// down once it renders.
     @ObservationIgnored private var storageBannerMessage: String?
+    @ObservationIgnored private var storageRefusedFseq = false
     private static let renderGaveUpMessage =
         "The render keeps being interrupted, most likely by low memory, so some props may stay dark. Close other apps, then tap Render All."
 
@@ -3062,7 +3063,7 @@ class SequencerViewModel {
         reloadTagPositions()
         reloadSongStructure()
         loadWaveform(startMS: 0, endMS: sequenceDurationMS)
-        showStorageProblem()
+        storageNeedChanged()
     }
 
     func refreshLayoutLock() {
@@ -4017,7 +4018,8 @@ class SequencerViewModel {
             dropStorageBanner()
             return false
         }
-        if fseqNotWritten { problem += " Save again after that to write the FSEQ." }
+        if fseqNotWritten { storageRefusedFseq = true }
+        if storageRefusedFseq { problem += " Save again after that to write the FSEQ." }
         warningBannerMessage = problem
         storageBannerMessage = problem
         return true
@@ -4028,6 +4030,21 @@ class SequencerViewModel {
             warningBannerMessage = nil
         }
         storageBannerMessage = nil
+        storageRefusedFseq = false
+    }
+
+    /// The duration changed, so the sequence may fit the free storage now, or no
+    /// longer. The render that was refused starts once it fits.
+    func storageNeedChanged() {
+        let wasRefused = storageBannerMessage != nil
+        let fseqRefused = storageRefusedFseq
+        guard !showStorageProblem(), wasRefused else { return }
+        if fseqRefused { warningBannerMessage = "The sequence fits now. Save again to write the FSEQ." }
+        if renderSuspended {
+            noteSuspendedDirty(rowIndex: -1, startMS: 0, endMS: Int(sequenceDurationMS))
+        } else {
+            startBackgroundRender()
+        }
     }
 
     func startBackgroundRender() {
