@@ -70,6 +70,10 @@ static FFmpegAudioDecoder __audioDecoder;
 // The decoders always produce interleaved stereo PCM, whatever the source channel count (_channels).
 static constexpr long PCM_CHANNELS = 2;
 
+static int16_t ToPCM16(float v) {
+    return (int16_t)std::clamp((int)(v * 32768), -32768, 32767);
+}
+
 #if !TARGET_OS_IPHONE
 static void ProgressFunction(int p) {
     // placeholder for polyphonic transcription progress
@@ -1244,9 +1248,8 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
                 fad->data1[i] = srcR ? rvalue : lvalue;
             }
 
-            int v2 = (int)(lvalue * 32768);
-            fad->pcmdata[i * PCM_CHANNELS] = v2;
-            fad->pcmdata[i * PCM_CHANNELS + 1] = srcR ? (int)(rvalue * 32768) : v2;
+            fad->pcmdata[i * PCM_CHANNELS] = ToPCM16(lvalue);
+            fad->pcmdata[i * PCM_CHANNELS + 1] = ToPCM16(srcR ? rvalue : lvalue);
         });
 
         fad->lowNote = lowNote;

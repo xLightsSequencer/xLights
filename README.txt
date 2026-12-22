@@ -113,6 +113,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the Custom audio
     -bug (dkulp)                 VAMP plugins with a large step or block analysed the full song instead of the selected
                                  filter or stem, stopped playback, and lost the audio if its file had moved
+    -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters could click on loud songs
 
 2026.23  December 17, 2026
 

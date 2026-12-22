@@ -279,3 +279,23 @@ TEST_CASE("A note range left over from Custom does not affect the other filters"
     CHECK(am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote) !=
           am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, kLowNote + 1, kHighNote));
 }
+
+TEST_CASE("A band filter that overshoots full scale clips instead of wrapping", "[media]") {
+    TempDir td;
+    // The filter rings past full scale at the edges of a square wave.
+    std::vector<int16_t> square(44100 * 2);
+    for (size_t i = 0; i < square.size(); i++) {
+        square[i] = (i / 2 / 100) % 2 ? -32767 : 32767;
+    }
+    AudioManager am(td.Write("square.wav", MakeWav(44100, 2, square)), 0);
+    REQUIRE(am.IsOk());
+    const FilteredAudioData* fad = am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, 0, 120);
+    REQUIRE(fad != nullptr);
+
+    long wrapped = 0;
+    for (long i = 0; i < am.GetTrackSize(); i++) {
+        if (fad->data0[i] * fad->pcmdata[i * 2] < 0) wrapped++;
+        if (fad->data1[i] * fad->pcmdata[i * 2 + 1] < 0) wrapped++;
+    }
+    CHECK(wrapped == 0);
+}
