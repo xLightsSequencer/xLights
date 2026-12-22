@@ -1182,6 +1182,9 @@ class SequencerViewModel {
     /// down once it renders.
     @ObservationIgnored private var storageBannerMessage: String?
     @ObservationIgnored private var storageRefusedFseq = false
+    /// The duration that the render started by storageNeedChanged() is for,
+    /// until it finishes.
+    @ObservationIgnored private var storageRenderMS: Int?
     private static let renderGaveUpMessage =
         "The render keeps being interrupted, most likely by low memory, so some props may stay dark. Close other apps, then tap Render All."
 
@@ -4009,6 +4012,7 @@ class SequencerViewModel {
         renderGaveUp = false
         renderRestarts = 0
         dropStorageBanner()
+        storageRenderMS = nil
     }
 
     /// Say so when the sequence doesn't fit the free storage, so can't render.
@@ -4018,6 +4022,7 @@ class SequencerViewModel {
             dropStorageBanner()
             return false
         }
+        storageRenderMS = nil
         if fseqNotWritten { storageRefusedFseq = true }
         if storageRefusedFseq { problem += " Save again after that to write the FSEQ." }
         warningBannerMessage = problem
@@ -4034,15 +4039,18 @@ class SequencerViewModel {
     }
 
     /// The duration changed, so the sequence may fit the free storage now, or no
-    /// longer. The render that was refused starts once it fits.
+    /// longer. The render that was refused starts once it fits, and starts again
+    /// if another change stops it.
     func storageNeedChanged() {
         let wasRefused = storageBannerMessage != nil
         let fseqRefused = storageRefusedFseq
-        guard !showStorageProblem(), wasRefused else { return }
+        guard !showStorageProblem() else { return }
+        guard wasRefused || (storageRenderMS != nil && storageRenderMS != Int(sequenceDurationMS)) else { return }
         if fseqRefused { warningBannerMessage = "The sequence fits now. Save again to write the FSEQ." }
         if renderSuspended {
             noteSuspendedDirty(rowIndex: -1, startMS: 0, endMS: Int(sequenceDurationMS))
         } else {
+            storageRenderMS = Int(sequenceDurationMS)
             startBackgroundRender()
         }
     }
@@ -4189,6 +4197,7 @@ class SequencerViewModel {
                 warningBannerMessage = nil
             }
             dropStorageBanner()
+            storageRenderMS = nil
         }
         memoryHitRender = false
         renderProgress = aborted ? 0 : 1
