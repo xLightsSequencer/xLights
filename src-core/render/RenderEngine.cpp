@@ -4620,7 +4620,8 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     // actually touched. One copy per engine: DrainRenderSetupQueue runs the
     // setups one at a time, on whichever pool thread picks the job up. A full
     // render frees it instead - on a 3.5M-channel show it is well over 100 MB,
-    // and the next full render rebuilds it anyway.
+    // and the next full render rebuilds it anyway. The price is that the first
+    // edit or playback render after one allocates the whole map again.
     auto mapStart = std::chrono::steady_clock::now();
     auto& channelMaps = _channelMaps;
     auto& channelMapTouched = _channelMapTouched;
@@ -4788,7 +4789,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         }
         std::sort(rowCost.begin(), rowCost.end(), std::greater<>());
         RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
-        fprintf(stderr, "XL_RENDER_MEM SETUP rows=%zu rowBuffers=%.1f MB seqData=%.1f MB channelMaps=%.1f MB%s footprint=%llu MB soft=%llu hard=%llu\n",
+        fprintf(stderr, "XL_RENDER_MEM SETUP rows=%zu rowBuffers=%.1f MB seqData=%.1f MB channelMaps>=%.1f MB%s footprint=%llu MB soft=%llu hard=%llu\n",
                 rowCost.size(), total / (1024.0 * 1024.0),
                 (double)seqData.NumFrames() * seqData.NumChannels() / (1024.0 * 1024.0),
                 ChannelMapBytesNow() / (1024.0 * 1024.0), clearTouched.release ? " (freed after setup)" : "",
@@ -4801,7 +4802,9 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
 
     // Before any job is pushed or the batch is marked complete: a render that is
     // done has already given the map back.
+    auto releaseStart = std::chrono::steady_clock::now();
     clearTouched.Finish();
+    double mapReleaseMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - releaseStart).count();
 
     if (xldbgRenderSetup) {
         double totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - setupStart).count();
@@ -4812,9 +4815,9 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
             }
             names += m->GetName();
         }
-        fprintf(stderr, "XL_RENDER_SETUP rows=%d frames=%d channels=%u channelMaps=%.2fms rowsAndBuffers=%.2fms total=%.2fms models=[%s]\n",
+        fprintf(stderr, "XL_RENDER_SETUP rows=%d frames=%d channels=%u channelMaps=%.2fms rowsAndBuffers=%.2fms mapRelease=%.2fms total=%.2fms models=[%s]\n",
                 numRows, endFrame - startFrame + 1, (unsigned)seqData.NumChannels(),
-                mapMs, rowsMs, totalMs, names.c_str());
+                mapMs, rowsMs, mapReleaseMs, totalMs, names.c_str());
     }
     auto clearStart = std::chrono::steady_clock::now();
     // A full-range render with nothing to render leaves the data alone, as it
@@ -5499,7 +5502,8 @@ int RenderEngine::AllowedFrameConcurrency(int want, uint64_t bytesPerFrame) {
 }
 
 uint64_t RenderEngine::ChannelMapBytesNow() const {
-    // A list that owns storage costs at least one small heap block.
+    // A minimum: a list that owns storage costs at least one small heap block,
+    // but a longer list or a coarser allocator (32 bytes on glibc) costs more.
     return (uint64_t)_channelMaps.capacity() * sizeof(std::vector<int>) +
            (uint64_t)_channelMapTouched.capacity() * sizeof(uint32_t) + (uint64_t)_channelMapLists * 16;
 }

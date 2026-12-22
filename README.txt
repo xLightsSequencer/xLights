@@ -96,9 +96,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (scott)                 Print Layout: names and start channels are placed clear of the models and each other,
                                  with a line to the model when moved away, and print sharp at a size set in points
     -bug (scott)                 Print Layout: labels were white on white paper by default
-    -enh (ryanbuzzanca)          Less memory used during and after Render All on large shows: the list of which
-                                 models share each channel is freed once the render is set up, and
-                                 kept once per show rather than once per render thread
+    -enh (ryanbuzzanca)          Less memory used during and after Render All on large shows
 
 2026.23  December 17, 2026
 

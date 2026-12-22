@@ -59,7 +59,7 @@ public:
     static void SetMemoryLimitOverrideMB(long mb);
     // Test hook: a memory warning wears off now instead of after a minute.
     static void ClearMemoryWarningForTests();
-    // Bytes render setup keeps between renders for its per-channel row lists.
+    // Bytes render setup keeps between renders for its per-channel row lists, at least.
     uint64_t ChannelMapBytes() const { return _channelMapBytes.load(std::memory_order_relaxed); }
 
     // ---- render tree ----
