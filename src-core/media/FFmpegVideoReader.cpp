@@ -1409,16 +1409,17 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
             // fall through to the software path below
         } else {
             _curPos = _windowsHardwareVideoReader->GetPos();
+            if (frame) {
+                // Even at or past the duration: with B-frames the positions run
+                // late, and the last frame's can be there.
+                _atEnd = false;
+                PopulateVideoFrame(_videoFrame, frame, AVPixelFormatToVideoPixelFormat(_pixelFmt));
+                return &_videoFrame;
+            }
             if (_curPos >= (int)_windowsHardwareVideoReader->GetDuration()) {
                 _atEnd = true;
-                return nullptr;
-            } else {
-                if (frame) {
-                    PopulateVideoFrame(_videoFrame, frame, AVPixelFormatToVideoPixelFormat(_pixelFmt));
-                    return &_videoFrame;
-                }
-                return nullptr;
             }
+            return nullptr;
         }
     }
 #endif
