@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -117,6 +118,31 @@ TEST_CASE("Band filter on a mono file keeps the playback waveform intact after S
         if (std::fabs(am.GetFilteredLeftData(i) - fad->data0[i]) > 1e-6f) shownMismatch++;
     }
     CHECK(shownMismatch == 0);
+}
+
+TEST_CASE("A custom note range does not carry over to the other waveform types", "[media]") {
+    TempDir td;
+    AudioManager am(td.Write("tone.wav", MakeWav(44100, 2, Tone(44100, 2, 1.0))), 0);
+    REQUIRE(am.IsOk());
+    const long n = am.GetTrackSize();
+    const FilteredAudioData* raw = am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::RAW, -1, -1);
+    REQUIRE(raw != nullptr);
+
+    am.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
+    REQUIRE_FALSE(std::equal(raw->data0, raw->data0 + n, am.GetFilteredLeftDataPtr(0)));
+
+    // The waveform keeps passing the custom notes, both to select and to draw.
+    for (auto type : { AUDIOSAMPLETYPE::BASS, AUDIOSAMPLETYPE::VOCALS, AUDIOSAMPLETYPE::NONVOCALS, AUDIOSAMPLETYPE::RAW }) {
+        INFO("type " << int(type));
+        am.SwitchTo(type, kLowNote, kHighNote);
+        const FilteredAudioData* fad = am.GetFilteredAudioData(type, kLowNote, kHighNote);
+        REQUIRE(fad != nullptr);
+        CHECK(fad->type == type);
+        CHECK(std::equal(fad->data0, fad->data0 + n, am.GetFilteredLeftDataPtr(0)));
+        // Found again, not built a second time.
+        CHECK(am.EnsureFilteredAudioData(type, kLowNote, kHighNote) == fad);
+    }
+    CHECK(std::equal(raw->data0, raw->data0 + n, am.GetFilteredLeftDataPtr(0)));
 }
 
 TEST_CASE("Filters on a 6-channel file stay inside the stereo PCM buffer", "[media]") {

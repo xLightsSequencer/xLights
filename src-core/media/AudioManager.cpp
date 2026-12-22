@@ -1057,19 +1057,36 @@ void AudioManager::NormaliseFilteredAudioData(FilteredAudioData* fad) {
     }
 }
 
+// Only a custom filter has a note range of its own. The waveform passes the last
+// custom range with every type, so the others must not be looked up by it.
+static void SetNotesForType(AUDIOSAMPLETYPE type, int& lowNote, int& highNote) {
+    switch (type) {
+    case AUDIOSAMPLETYPE::CUSTOM:
+    case AUDIOSAMPLETYPE::ANY:
+        break;
+    case AUDIOSAMPLETYPE::BASS:
+        lowNote = 48;
+        highNote = 60;
+        break;
+    case AUDIOSAMPLETYPE::TREBLE:
+        lowNote = 60;
+        highNote = 72;
+        break;
+    case AUDIOSAMPLETYPE::ALTO:
+        lowNote = 72;
+        highNote = 84;
+        break;
+    default:
+        lowNote = 0;
+        highNote = 0;
+        break;
+    }
+}
+
 FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, int lowNote, int highNote) {
     static const double pi2 = 6.283185307;
 
-    if (type == AUDIOSAMPLETYPE::BASS) {
-        lowNote = 48;
-        highNote = 60;
-    } else if (type == AUDIOSAMPLETYPE::TREBLE) {
-        lowNote = 60;
-        highNote = 72;
-    } else if (type == AUDIOSAMPLETYPE::ALTO) {
-        lowNote = 72;
-        highNote = 84;
-    }
+    SetNotesForType(type, lowNote, highNote);
 
     std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
 
@@ -1621,6 +1638,7 @@ void AudioManager::SwitchTo(AUDIOSAMPLETYPE type, int lowNote, int highNote) {
 }
 
 FilteredAudioData* AudioManager::GetFilteredAudioData(AUDIOSAMPLETYPE type, int lowNote, int highNote) {
+    SetNotesForType(type, lowNote, highNote);
     for (;;) {
         std::unique_lock<std::recursive_mutex> flock(_filteredMutex);
         if (!_filtered.empty()) {
