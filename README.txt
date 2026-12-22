@@ -34,8 +34,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
-    -bug (dkulp)                 macOS: House Preview video export could crash or come out blank when the preview wasn't on
-                                 screen, missed the chosen size by a pixel or two, and kept its video memory afterwards
+    -bug (dkulp)                 macOS: House Preview video export could crash, missed the chosen size by a pixel or two,
+                                 and kept its video memory afterwards
+    -bug (dkulp)                 House Preview video export came out blank, frozen or (Windows) showing the Layout tab when the
+                                 preview wasn't on screen. It no longer resizes the preview pane while it runs
+    -bug (dkulp)                 Linux: House Preview video export ignored the chosen size and used the preview pane's
     -bug (dkulp)                 House Preview video export framed a panned 2D preview differently from the screen
     -bug (dkulp)                 Crash when a sequence with Text effects was opened from the command line or by double-clicking it
     -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
