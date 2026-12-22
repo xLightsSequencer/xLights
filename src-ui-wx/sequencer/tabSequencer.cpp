@@ -145,6 +145,7 @@ void xLightsFrame::CreateSequencer()
     effectsPnl->BitmapButtonSelectedEffect->SetEffect(effectManager[0], mIconSize);
 
     spdlog::debug("        Effect settings.");
+    ReportLoadStatus(_("Creating effect panels..."), 20);
     // This step takes about 5 seconds to create all the effects panels
     EffectsPanel1 = new EffectsPanel(effectsPnl, &effectManager, &effectPanelManager, &EffectSettingsTimer);
     EffectsPanel1->SetSequenceElements(&_sequenceElements);

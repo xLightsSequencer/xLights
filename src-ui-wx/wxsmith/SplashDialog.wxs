@@ -3,7 +3,7 @@
 	<object class="wxDialog" name="SplashDialog">
 		<title>xLights</title>
 		<centered>1</centered>
-		<size>773,247</size>
+		<size>640,340</size>
 		<pos_arg>1</pos_arg>
 		<size_arg>1</size_arg>
 		<style>wxSIMPLE_BORDER|wxSTATIC_BORDER|wxNO_BORDER|wxFULL_REPAINT_ON_RESIZE</style>

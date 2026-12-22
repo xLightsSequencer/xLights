@@ -588,8 +588,8 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
         return CreateBitmapBundleFromPNGs(id, hls_png, sizeof(hls_png));
     } else if ("xlART_lynx" == id) {
         return CreateBitmapBundleFromPNGs(id, lynx_png, sizeof(lynx_png));
-    } else if ("xlART_xLights_SlashImage" == id) {
-        return CreateBitmapBundleFromPNGs(id, xl_splashimage_png, sizeof(xl_splashimage_png));
+    } else if ("xlART_xLights_SplashLogo" == id) {
+        return wxBitmapBundle::FromSVG(xl_splashlogo_svg, wxSize(528, 189));
     } else if ("xlART_LINKED" == id) {
         return wxBitmapBundle::FromSVG(linkSVG, sizeof(linkSVG), wxSize(16, 16));
     } else if ("xlART_UNLINKED" == id) {
