@@ -4607,6 +4607,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         bool handled = false;
         ~CompleteOnEscape() {
             if (!handled) {
+                pi->setupFailed.store(true);
                 pi->completed.store(true);
             }
         }
@@ -4753,11 +4754,13 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     auto tryBuildRow = [&](int r) {
         try {
             buildRow(r);
+            return;
         } catch (const std::exception& ex) {
             spdlog::error("Render setup failed for '{}', which will not be rendered: {}", modelVec[r]->GetName(), ex.what());
         } catch (...) {
             spdlog::error("Render setup failed for '{}', which will not be rendered: unknown exception", modelVec[r]->GetName());
         }
+        pi->setupFailed.store(true);
     };
     // Small batches run serially. Handing four rows to the shared pool costs
     // more in dispatch than it saves, and the playback path renders one model

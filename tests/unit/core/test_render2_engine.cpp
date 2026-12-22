@@ -803,7 +803,9 @@ TEST_CASE("A row whose render job can't be built lets go of its element and the 
     auto lit = [&](int r) { return ctx._seqData[0][r * 6] == 255; };
 
     ctx.armed = true;
-    REQUIRE(ctx.RenderAndWait(60000));
+    // Finishes, but is not reported as a complete render.
+    CHECK_FALSE(ctx.RenderAndWait(60000));
+    REQUIRE(ctx.IsRenderDone());
     CHECK(ctx.thrown == 1);
     CHECK(row->GetWaitCount() == 0);
     // Still attached, the element's destructor would hang the test here.

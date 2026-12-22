@@ -328,7 +328,7 @@ bool xLightsShowContext::IsRenderDone() {
         rpi->CleanupJobs();
         // The batch's own flag: the engine's job count covers every batch, misses
         // an abort that landed before this one had jobs, and any Render() resets it.
-        if (rpi->callback) rpi->callback(rpi->abortRequested.load());
+        if (rpi->callback) rpi->callback(rpi->IsIncomplete());
         delete rpi;
         std::lock_guard<std::mutex> lock(_renderProgressDrainLock);
         --_renderProgressDraining;

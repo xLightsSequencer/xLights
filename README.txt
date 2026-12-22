@@ -101,6 +101,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  nothing to render no longer leaks memory
     -bug (dkulp)                 iPad - A low memory warning frees more memory on large shows
     -bug (dkulp)                 Closing a sequence could hang after a render ran out of memory while starting
+    -bug (dkulp)                 A render that had to leave out a model for lack of memory is no longer reported as
+                                 complete: --headless returns an error, and batch render tries again
 
 2026.23  December 17, 2026
 
