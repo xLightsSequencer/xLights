@@ -2552,6 +2552,24 @@ const char* kBFramesAvi =
     "ADAwZGMAAAAAYAAAABMAAAAwMGRjAAAAAHwAAAA6AAAAMDBkYwAAAAC+AAAADAAAADAwZGMAAAAA0gAAABwAAAAwMGRjAAAAAPYAAAAOAAAAMD"
     "BkYwAAAAAMAQAADAAAADAwZGMAAAAAIAEAABwAAAAwMGRjAAAAAEQBAAAOAAAAMDBkYwAAAABaAQAADAAAAA==";
 
+// Like the first without audio, but with B-frames and no edit list: the frames
+// are at 80 to 440 ms in a clip that says it is 390 ms long.
+const char* kLateFramesMp4 =
+    "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAAIZnJlZQAAAOJtZGF0AAAAK2WIgQAN//728P4FNf1MUJcRzeidMx+/FsRJd+8p5rerC+"
+    "QN1MQABbwJzGUAAAAPQZoI2Ng+A8EM//6eEA2IAAAACEGeEE4hXwHJAAAACAGeGJqQrwHJAAAAGUGaGVLqBAgQFohsHwFRB8BSAIZ//p4QDYkAAAAI"
+    "AZ4hC5CvAckAAAAaQZoiE3gQIECloh8D8B8QPwHoAIX//oywDZkAAAAJQZ4piSIV/wHJAAAACQGeMdlkK/8ByQAAABtBmjJRGoECBAWqWiGwfAyQfA"
+    "wAAIV//jhAMmAAAANbbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAZAAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAA"
+    "AAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAqp0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAAZAAAAAAAA"
+    "AAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAIAAAABgAAAAAAJGbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAA+"
+    "gAAAGGBVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAAB8W1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAAC"
+    "RkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAbFzdGJsAAAAwXN0c2QAAAAAAAAAAQAAALFhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAA"
+    "AAAAAIAAYABIAAAASAAAAAAAAAABFUxhdmM2My4yNC4xMDAgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAAN2F2Y0MBZAAL/+EAGmdkAAusdhEINsBEAA"
+    "ADAAQAAAMAyDxQphGAAQAGaOhDjyyL/fj4AAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAEcEAAARCAAAABhzdHRzAAAAAAAAAAEAAAAKAAAC"
+    "gAAAABRzdHNzAAAAAAAAAAEAAAABAAAAUGN0dHMAAAAAAAAACAAAAAEAAAUAAAAAAQAACgAAAAACAAACgAAAAAEAAAeAAAAAAQAAAoAAAAABAAAKAA"
+    "AAAAIAAAKAAAAAAQAABQAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAoAAAABAAAAPHN0c3oAAAAAAAAAAAAAAAoAAAAvAAAAEwAAAAwAAAAMAAAAHQAA"
+    "AAwAAAAeAAAADQAAAA0AAAAfAAAAFHN0Y28AAAAAAAAAAQAAADAAAAA9dWR0YQAAADVtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAA"
+    "AAAAAAAAAAAAhpbHN0";
+
 std::string Mp4(const char* base64) {
     const auto bytes = Base64::Decode(base64);
     return std::string(bytes.begin(), bytes.end());
@@ -2755,6 +2773,30 @@ TEST_CASE("FFmpeg reads a clip again after its last frames had no times or were 
             grey = GreyAt(*f);
         }
         CHECK(std::abs(grey - lastGrey) <= 4);
+    }
+}
+
+TEST_CASE("FFmpeg serves a frame up to the clip's length when the positions run past it", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("late.mp4");
+    WriteBytes(file, Mp4(kLateFramesMp4));
+    HardwareVideoScope scope(false);
+    const int step = GENERATE(10, 30, 50, 130);
+    INFO("step " << step);
+    VideoReader r(file, 128, 96, false, true);
+    REQUIRE(r.IsValid());
+    REQUIRE(r.GetLengthMS() == 390);
+    for (int t = 0; t <= 390; t += step) {
+        INFO("at " << t << " ms");
+        VideoFrame* f = r.GetNextFrame(t, 0);
+        REQUIRE(f != nullptr);
+        CHECK_FALSE(r.AtEnd());
+        // The frame at 80 + 40 * i has level 20 + 23 * i.
+        const double shown = 80 + 40 * (GreyAt(*f) - 20) / 23.0;
+        CHECK(std::abs(shown - std::max(t, 80)) <= 45);
+        if (t <= 80) {
+            CHECK(std::abs(GreyAt(*f) - 20) <= 4);
+        }
     }
 }
 

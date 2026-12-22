@@ -1551,11 +1551,16 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
         return nullptr;
     }
 
-    if (_dstFrame->data[0] == nullptr || currenttime > _lengthMS) {
+    // A frame positioned past the length still counts: the request is inside the
+    // clip, and with B-frames or a late start the last positions run past it.
+    if (_dstFrame->data[0] == nullptr) {
         _atEnd = true;
         return nullptr;
     } else {
         int currenttime = GetPos();
+        if (timestampMS < _firstFramePos) {
+            timestampMS = _firstFramePos; // only now known, if this was the first request
+        }
         AVFrame* resultFrame;
         if (timestampMS >= currenttime) {
             resultFrame = _dstFrame;
