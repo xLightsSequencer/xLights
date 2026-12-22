@@ -865,8 +865,18 @@ void AudioManager::FreeSelected() {
 }
 
 FilteredAudioData* AudioManager::FindRaw() const {
+    return FindFiltered(AUDIOSAMPLETYPE::RAW, -1, -1);
+}
+
+// Only CUSTOM has more than one possible note range. Callers can pass the range of an earlier
+// CUSTOM selection along with any other type, so it must not take part in those lookups.
+FilteredAudioData* AudioManager::FindFiltered(AUDIOSAMPLETYPE type, int lowNote, int highNote) const {
     for (auto* it : _filtered) {
-        if (it->type == AUDIOSAMPLETYPE::RAW) {
+        if (type == AUDIOSAMPLETYPE::ANY) {
+            return it;
+        }
+        if (it->type == type &&
+            (type != AUDIOSAMPLETYPE::CUSTOM || lowNote == -1 || (it->lowNote == lowNote && it->highNote == highNote))) {
             return it;
         }
     }
@@ -1104,11 +1114,8 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
     std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
 
     // Fast path: already cached.
-    for (const auto& it : _filtered) {
-        if ((type == AUDIOSAMPLETYPE::ANY || it->type == type) &&
-            (lowNote == -1 || (it->lowNote == lowNote && it->highNote == highNote))) {
-            return it;
-        }
+    if (FilteredAudioData* cached = FindFiltered(type, lowNote, highNote)) {
+        return cached;
     }
 
     if (_data[0] == nullptr || _pcmdata == nullptr) {
@@ -1645,12 +1652,7 @@ FilteredAudioData* AudioManager::GetFilteredAudioData(AUDIOSAMPLETYPE type, int 
     for (;;) {
         std::unique_lock<std::recursive_mutex> flock(_filteredMutex);
         if (!_filtered.empty()) {
-            for (const auto& it : _filtered) {
-                if ((type == AUDIOSAMPLETYPE::ANY || it->type == type) && (lowNote == -1 || (it->lowNote == lowNote && it->highNote == highNote))) {
-                    return it;
-                }
-            }
-            return nullptr;
+            return FindFiltered(type, lowNote, highNote);
         }
         flock.unlock();
         if (!IsOk()) return nullptr;

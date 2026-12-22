@@ -150,6 +150,7 @@ class AudioManager {
     void FreeTrackData();
     void FreeSelected();
     FilteredAudioData* FindRaw() const;
+    FilteredAudioData* FindFiltered(AUDIOSAMPLETYPE type, int lowNote, int highNote) const;
     float* SelectedData(int channel) const {
         return _selected[channel] ? _selected[channel] : _data[channel];
     }

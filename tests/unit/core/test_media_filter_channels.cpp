@@ -241,3 +241,28 @@ TEST_CASE("The audio hash does not depend on the selected filter", "[media]") {
     filtered.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
     CHECK(raw.Hash() == filtered.Hash());
 }
+
+TEST_CASE("A note range left over from Custom does not affect the other filters", "[media]") {
+    TempDir td;
+    AudioManager am(td.Write("tone.wav", MakeWav(44100, 2, Tone(44100, 2, 1.0))), 0);
+    REQUIRE(am.IsOk());
+    float* const left = am.GetRawLeftDataPtr(0);
+    REQUIRE(left != nullptr);
+
+    am.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
+    CHECK(am.GetFilteredLeftDataPtr(0) != left);
+    am.SwitchTo(AUDIOSAMPLETYPE::RAW, kLowNote, kHighNote);
+    CHECK(am.GetFilteredLeftDataPtr(0) == left);
+
+    for (auto type : { AUDIOSAMPLETYPE::NONVOCALS, AUDIOSAMPLETYPE::VOCALS, AUDIOSAMPLETYPE::LUFS, AUDIOSAMPLETYPE::BASS }) {
+        INFO("type " << int(type));
+        const FilteredAudioData* fad = am.EnsureFilteredAudioData(type, kLowNote, kHighNote);
+        REQUIRE(fad != nullptr);
+        CHECK(am.EnsureFilteredAudioData(type, kLowNote, kHighNote) == fad);
+        CHECK(am.GetFilteredAudioData(type, kLowNote, kHighNote) == fad);
+    }
+
+    // Custom ranges are still told apart.
+    CHECK(am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote) !=
+          am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, kLowNote + 1, kHighNote));
+}

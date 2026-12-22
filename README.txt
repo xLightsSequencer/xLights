@@ -110,6 +110,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Closing a sequence could hang after a render ran out of memory while starting
     -bug (dkulp)                 A render that had to leave out a model for lack of memory now says it is incomplete:
                                  in the status bar, and as an error from --headless. Batch render tries again
+    -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the Custom audio
 
 2026.23  December 17, 2026
 
