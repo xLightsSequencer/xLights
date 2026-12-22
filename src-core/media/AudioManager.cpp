@@ -806,25 +806,14 @@ AudioManager::~AudioManager() {
                 out->Stop();
             }
         }
-        free(_pcmdata);
-        _pcmdata = nullptr;
     }
 
     {
         std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
-        while (_filtered.size() > 0) {
-            if (_filtered.back()->data0) {
-                free(_filtered.back()->data0);
-            }
-            if (_filtered.back()->data1 && _filtered.back()->data1 != _filtered.back()->data0) {
-                free(_filtered.back()->data1);
-            }
-            if (_filtered.back()->pcmdata) {
-                free(_filtered.back()->pcmdata);
-            }
-            delete _filtered.back();
-            _filtered.pop_back();
+        for (auto* fad : _filtered) {
+            FreeFilteredAudioData(fad);
         }
+        _filtered.clear();
     }
 
     // wait for prepare frame data to finish ... if i delete the data before it is done we will crash
@@ -833,15 +822,55 @@ AudioManager::~AudioManager() {
     // Grab the lock so we know the background process isnt running
     std::shared_lock<std::shared_timed_mutex> lock(_mutex);
 
-    if (_data[1] != _data[0] && _data[1] != nullptr) {
-        free(_data[1]);
-        _data[1] = nullptr;
-    }
-    if (_data[0] != nullptr) {
-        free(_data[0]);
-        _data[0] = nullptr;
-    }
+    FreeTrackData();
     spdlog::debug("AudioManager::~AudioManager Done");
+}
+
+// The RAW entry shares the track's buffers, which FreeTrackData frees.
+void AudioManager::FreeFilteredAudioData(FilteredAudioData* fad) {
+    if (fad->data1 != fad->data0 && fad->data1 != _data[1]) {
+        free(fad->data1);
+    }
+    if (fad->data0 != _data[0]) {
+        free(fad->data0);
+    }
+    if ((uint8_t*)fad->pcmdata != _pcmdata) {
+        free(fad->pcmdata);
+    }
+    delete fad;
+}
+
+// Buffers the RAW entry shares are left to it: another thread may be reading them.
+void AudioManager::FreeTrackData() {
+    std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
+    const FilteredAudioData* raw = FindRaw();
+    if (_data[1] != _data[0] && (raw == nullptr || raw->data1 != _data[1])) {
+        free(_data[1]);
+    }
+    if (raw == nullptr || raw->data0 != _data[0]) {
+        free(_data[0]);
+    }
+    if (raw == nullptr || (uint8_t*)raw->pcmdata != _pcmdata) {
+        free(_pcmdata);
+    }
+    _data[0] = _data[1] = nullptr;
+    _pcmdata = nullptr;
+    FreeSelected();
+}
+
+void AudioManager::FreeSelected() {
+    free(_selected[0]);
+    free(_selected[1]);
+    _selected[0] = _selected[1] = nullptr;
+}
+
+FilteredAudioData* AudioManager::FindRaw() const {
+    for (auto* it : _filtered) {
+        if (it->type == AUDIOSAMPLETYPE::RAW) {
+            return it;
+        }
+    }
+    return nullptr;
 }
 
 // Split the MP# data into left and right and normalise the values
@@ -865,26 +894,27 @@ int AudioManager::OpenMediaFile() {
             }
         }
         _sdlid = -1;
-        free(_pcmdata);
-        _pcmdata = nullptr;
     }
 
     // Free old data if re-opening
-    if (_data[1] != nullptr && _data[1] != _data[0]) {
-        free(_data[1]);
-        _data[1] = nullptr;
-    }
-    if (_data[0] != nullptr) {
-        free(_data[0]);
-        _data[0] = nullptr;
-    }
+    FreeTrackData();
     _loadedData = 0;
 
     // Use the platform decoder
     DecodedAudioInfo info;
-    if (!GetDecoder().DecodeFile(_audio_file, RESAMPLE_RATE, _extra, info,
-                                  _pcmdata, _pcmdatasize,
-                                  _data[0], _data[1], _trackSize)) {
+    float* data[2] = { nullptr, nullptr };
+    uint8_t* pcmdata = nullptr;
+    const bool decoded = GetDecoder().DecodeFile(_audio_file, RESAMPLE_RATE, _extra, info,
+                                                 pcmdata, _pcmdatasize,
+                                                 data[0], data[1], _trackSize);
+    {
+        // The decoder can move the buffers while it works, so the RAW entry only gets to share them now.
+        std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
+        _data[0] = data[0];
+        _data[1] = data[1];
+        _pcmdata = pcmdata;
+    }
+    if (!decoded) {
         _ok = false;
         return 1;
     }
@@ -942,10 +972,10 @@ float AudioManager::GetFilteredLeftData(long offset) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
-    if (_data[0] == nullptr || offset > _trackSize) {
+    if (SelectedData(0) == nullptr || offset > _trackSize) {
         return 0;
     }
-    return _data[0][offset];
+    return SelectedData(0)[offset];
 }
 
 float AudioManager::GetRawLeftData(long offset) {
@@ -1099,19 +1129,14 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
         }
     }
 
-    // Ensure the RAW cache entry exists — all downstream filters read
-    // from `_data[0]` which is a snapshot of the original signal.
+    // Ensure the RAW cache entry exists. It shares the track's own
+    // buffers: nothing writes to `_data`, and SwitchTo gives the entry
+    // its own `pcmdata` before it writes a filter into `_pcmdata`.
     if (_filtered.empty()) {
         FilteredAudioData* raw = new FilteredAudioData();
-        long datasize = sizeof(float) * (_trackSize + _extra);
-        raw->data0 = (float*)malloc(datasize);
-        memcpy(raw->data0, _data[0], datasize);
-        if (_data[1] != nullptr) {
-            raw->data1 = (float*)malloc(datasize);
-            memcpy(raw->data1, _data[1], datasize);
-        }
-        raw->pcmdata = (int16_t*)calloc(_pcmdatasize + PCMFUDGE, 1);
-        memcpy(raw->pcmdata, _pcmdata, _pcmdatasize);
+        raw->data0 = _data[0];
+        raw->data1 = _data[1];
+        raw->pcmdata = (int16_t*)_pcmdata;
         raw->lowNote = 0;
         raw->highNote = 0;
         raw->type = AUDIOSAMPLETYPE::RAW;
@@ -1119,23 +1144,8 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
         if (type == AUDIOSAMPLETYPE::RAW) return raw;
     }
 
-    // All derived filters must read from the pristine RAW cache
-    // entry, not from `_data[0]`/`_data[1]` — SwitchTo overwrites
-    // those with the currently-selected filter's output for
-    // playback, so reading from them chains filters (e.g. the user
-    // picks BASS then NONVOCALS → NONVOCALS ends up subtracting
-    // bass-filtered L from bass-filtered R instead of raw L from
-    // raw R).
-    const FilteredAudioData* rawFad = nullptr;
-    for (const auto& it : _filtered) {
-        if (it->type == AUDIOSAMPLETYPE::RAW) {
-            rawFad = it;
-            break;
-        }
-    }
-    const float* srcL = rawFad ? rawFad->data0 : _data[0];
-    const float* srcR = (rawFad && rawFad->data1) ? rawFad->data1
-                                                  : (_data[1] ? _data[1] : nullptr);
+    const float* srcL = _data[0];
+    const float* srcR = _data[1];
 
     FilteredAudioData* fad = nullptr;
     switch (type) {
@@ -1330,10 +1340,7 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
         // already carry a previous filter's signal after a prior
         // SwitchTo) so playback is preserved regardless of ordering.
         {
-            FilteredAudioData* rawEntry = nullptr;
-            for (const auto& it : _filtered) {
-                if (it->type == AUDIOSAMPLETYPE::RAW) { rawEntry = it; break; }
-            }
+            const FilteredAudioData* rawEntry = FindRaw();
             if (rawEntry && rawEntry->pcmdata) {
                 memcpy(fad->pcmdata, rawEntry->pcmdata, _pcmdatasize);
             }
@@ -1601,17 +1608,31 @@ void AudioManager::SwitchTo(AUDIOSAMPLETYPE type, int lowNote, int highNote) {
     FilteredAudioData* fad = EnsureFilteredAudioData(type, lowNote, highNote);
 
     if (fad && _pcmdata && fad->pcmdata) {
-        memcpy(_pcmdata, fad->pcmdata, _pcmdatasize);
-    }
+        std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
+        if (fad->type == AUDIOSAMPLETYPE::RAW) {
+            FreeSelected();
+            if ((uint8_t*)fad->pcmdata != _pcmdata) {
+                memcpy(_pcmdata, fad->pcmdata, _pcmdatasize);
+                free(fad->pcmdata);
+                fad->pcmdata = (int16_t*)_pcmdata;
+            }
+        } else {
+            FilteredAudioData* raw = FindRaw();
+            if (raw && (uint8_t*)raw->pcmdata == _pcmdata) {
+                raw->pcmdata = (int16_t*)calloc(_pcmdatasize + PCMFUDGE, 1);
+                memcpy(raw->pcmdata, _pcmdata, _pcmdatasize);
+            }
+            memcpy(_pcmdata, fad->pcmdata, _pcmdatasize);
 
-    {
-        long datasize = sizeof(float) * (_trackSize + _extra);
-        if (fad && _data[0] && fad->data0) {
-            memcpy(_data[0], fad->data0, datasize);
-        }
-
-        if (fad && _data[1] && fad->data1) {
-            memcpy(_data[1], fad->data1, datasize);
+            const float* src[2] = { fad->data0, fad->data1 };
+            for (int c = 0; c < 2; ++c) {
+                if (_data[c] && src[c]) {
+                    if (_selected[c] == nullptr) {
+                        _selected[c] = (float*)calloc(_trackSize + _extra, sizeof(float));
+                    }
+                    memcpy(_selected[c], src[c], sizeof(float) * _trackSize);
+                }
+            }
         }
     }
 
@@ -1666,10 +1687,7 @@ void AudioManager::SetStemData(std::vector<float> drumsL, std::vector<float> dru
         if (t == AUDIOSAMPLETYPE::STEM_DRUMS || t == AUDIOSAMPLETYPE::STEM_BASS ||
             t == AUDIOSAMPLETYPE::STEM_OTHER || t == AUDIOSAMPLETYPE::STEM_VOCALS ||
             t == AUDIOSAMPLETYPE::STEM_GUITAR || t == AUDIOSAMPLETYPE::STEM_PIANO) {
-            if ((*it)->data0) free((*it)->data0);
-            if ((*it)->data1 && (*it)->data1 != (*it)->data0) free((*it)->data1);
-            if ((*it)->pcmdata) free((*it)->pcmdata);
-            delete *it;
+            FreeFilteredAudioData(*it);
             it = _filtered.erase(it);
         } else {
             ++it;
@@ -1683,13 +1701,13 @@ std::string AudioManager::WriteCurrentToTempWav() const {
     // mid-write. SwitchTo takes a unique_lock on _mutex, so this
     // shared_lock serializes against it.
     std::shared_lock<std::shared_timed_mutex> locker(const_cast<std::shared_timed_mutex&>(_mutex));
-    if (_data[0] == nullptr || _trackSize <= 0) return {};
+    if (SelectedData(0) == nullptr || _trackSize <= 0) return {};
 
-    const float* L = _data[0];
+    const float* L = SelectedData(0);
     // Mono sources leave _data[1] either null or aliased to _data[0];
     // either way duplicate the left channel into the right so the
     // output is always stereo float32 (what every recognizer accepts).
-    const float* R = (_data[1] != nullptr) ? _data[1] : _data[0];
+    const float* R = (SelectedData(1) != nullptr) ? SelectedData(1) : SelectedData(0);
 
     const auto frames = (uint32_t)_trackSize;
     const auto sr = (uint32_t)(_rate > 0 ? _rate : 44100);
@@ -1765,9 +1783,9 @@ bool AudioManager::WriteCurrentAudioToFile(const std::string& path) const {
     size_t sr = 44100;
     {
         std::shared_lock<std::shared_timed_mutex> locker(const_cast<std::shared_timed_mutex&>(_mutex));
-        if (_data[0] == nullptr || _trackSize <= 0) return false;
-        const float* L = _data[0];
-        const float* R = (_data[1] != nullptr) ? _data[1] : _data[0];
+        if (SelectedData(0) == nullptr || _trackSize <= 0) return false;
+        const float* L = SelectedData(0);
+        const float* R = (SelectedData(1) != nullptr) ? SelectedData(1) : SelectedData(0);
         leftData.assign(L, L + _trackSize);
         rightData.assign(R, R + _trackSize);
         sr = (size_t)(_rate > 0 ? _rate : 44100);
@@ -1788,10 +1806,7 @@ void AudioManager::SetClassifyGate(const std::string& className,
     // curve.
     for (auto it = _filtered.begin(); it != _filtered.end(); ) {
         if ((*it)->type == AUDIOSAMPLETYPE::CLASSIFIED) {
-            if ((*it)->data0) free((*it)->data0);
-            if ((*it)->data1 && (*it)->data1 != (*it)->data0) free((*it)->data1);
-            if ((*it)->pcmdata) free((*it)->pcmdata);
-            delete *it;
+            FreeFilteredAudioData(*it);
             it = _filtered.erase(it);
         } else {
             ++it;
@@ -1840,10 +1855,10 @@ float AudioManager::GetFilteredRightData(long offset) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
-    if (_data[1] == nullptr || offset > _trackSize) {
+    if (SelectedData(1) == nullptr || offset > _trackSize) {
         return 0;
     }
-    return _data[1][offset];
+    return SelectedData(1)[offset];
 }
 
 float AudioManager::GetRawRightData(long offset) {
@@ -1869,11 +1884,11 @@ float* AudioManager::GetFilteredLeftDataPtr(long offset) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
-    assert(_data[0] != nullptr);
+    assert(SelectedData(0) != nullptr);
     if (offset > _trackSize) {
         return nullptr;
     }
-    return &_data[0][offset];
+    return &SelectedData(0)[offset];
 }
 
 float* AudioManager::GetRawLeftDataPtr(long offset) {
@@ -1912,11 +1927,11 @@ float* AudioManager::GetFilteredRightDataPtr(long offset) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
-    assert(_data[1] != nullptr);
+    assert(SelectedData(1) != nullptr);
     if (offset > _trackSize) {
         return nullptr;
     }
-    return &_data[1][offset];
+    return &SelectedData(1)[offset];
 }
 
 // AudioManager::Hash is a portable MD5 over the audio track's sample
@@ -2107,8 +2122,8 @@ std::list<std::string> AudioManager::GetInputAudioDevices() {
 
 bool AudioManager::WriteCurrentAudio(const std::string& path, long bitrate) {
     spdlog::info("AudioManager::WriteCurrentAudio() - {} samples to export to '{}'", _trackSize, path.c_str());
-    std::vector<float> leftData(_data[0], _data[0] + _trackSize);
-    std::vector<float> rightData(_data[1], _data[1] + _trackSize);
+    std::vector<float> leftData(SelectedData(0), SelectedData(0) + _trackSize);
+    std::vector<float> rightData(SelectedData(1), SelectedData(1) + _trackSize);
     return GetDecoder().EncodeToFile(leftData, rightData, bitrate, path);
 }
 

@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -137,4 +139,105 @@ TEST_CASE("Filters on a 6-channel file stay inside the stereo PCM buffer", "[med
         CHECK(firstHalf > 100.0);
         CHECK(secondHalf > firstHalf * 0.5);
     }
+}
+
+TEST_CASE("The raw audio is held once, and stays raw while a filter is selected", "[media]") {
+    TempDir td;
+    const int channels = GENERATE(1, 2);
+    INFO("channels " << channels);
+    AudioManager am(td.Write("tone.wav", MakeWav(44100, channels, Tone(44100, channels, 1.0))), 0);
+    REQUIRE(am.IsOk());
+    const long n = am.GetTrackSize();
+    REQUIRE(n > 20000);
+
+    float* const left = am.GetRawLeftDataPtr(0);
+    float* const right = am.GetRawRightDataPtr(0);
+    REQUIRE(left != nullptr);
+    REQUIRE(right != nullptr);
+    CHECK(am.GetFilteredLeftDataPtr(0) == left);
+    CHECK(am.GetFilteredRightDataPtr(0) == right);
+
+    const FilteredAudioData* raw = am.GetFilteredAudioData(AUDIOSAMPLETYPE::RAW, -1, -1);
+    REQUIRE(raw != nullptr);
+    // Playback reads this buffer for as long as the track is open.
+    const int16_t* const playback = raw->pcmdata;
+    const std::vector<float> leftBefore(left, left + n);
+    const std::vector<float> rightBefore(right, right + n);
+    const std::vector<int16_t> pcmBefore(playback, playback + n * 2);
+
+    for (auto type : { AUDIOSAMPLETYPE::CUSTOM, AUDIOSAMPLETYPE::VOCALS, AUDIOSAMPLETYPE::LUFS }) {
+        INFO("type " << int(type));
+        am.SwitchTo(type, kLowNote, kHighNote);
+        FilteredAudioData* fad = am.EnsureFilteredAudioData(type, -1, -1);
+        REQUIRE(fad != nullptr);
+
+        // Analysis can hold the raw pointers across a switch.
+        CHECK(std::equal(leftBefore.begin(), leftBefore.end(), left));
+        CHECK(std::equal(rightBefore.begin(), rightBefore.end(), right));
+        CHECK(am.GetRawLeftDataPtr(0) == left);
+        CHECK(std::equal(pcmBefore.begin(), pcmBefore.end(), raw->pcmdata));
+
+        CHECK(std::equal(fad->data0, fad->data0 + n, am.GetFilteredLeftDataPtr(0)));
+        CHECK(std::equal(fad->data1, fad->data1 + n, am.GetFilteredRightDataPtr(0)));
+        CHECK(std::equal(fad->pcmdata, fad->pcmdata + n * 2, playback));
+
+        // From one filter straight to another, except after the last two.
+        if (type != AUDIOSAMPLETYPE::CUSTOM) {
+            am.SwitchTo(AUDIOSAMPLETYPE::RAW, -1, -1);
+            CHECK(am.GetFilteredLeftDataPtr(0) == left);
+            CHECK(am.GetFilteredRightDataPtr(0) == right);
+            CHECK(raw->pcmdata == playback);
+            CHECK(std::equal(pcmBefore.begin(), pcmBefore.end(), playback));
+        }
+    }
+}
+
+TEST_CASE("Non Vocals on a mono file is the song, not silence", "[media]") {
+    TempDir td;
+    AudioManager am(td.Write("mono.wav", MakeWav(44100, 1, Tone(44100, 1, 1.0))), 0);
+    REQUIRE(am.IsOk());
+    const FilteredAudioData* fad = am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::NONVOCALS, -1, -1);
+    REQUIRE(fad != nullptr);
+    const long n = am.GetTrackSize();
+    CHECK(LeftRms(fad->pcmdata, n / 8, n - n / 8) > 1000.0);
+}
+
+TEST_CASE("Reopening the track for a plugin keeps the raw audio others hold", "[media]") {
+    TempDir td;
+    AudioManager am(td.Write("tone.wav", MakeWav(44100, 2, Tone(44100, 2, 1.0))), 0);
+    REQUIRE(am.IsOk());
+    const long n = am.GetTrackSize();
+    const float* const held = am.GetRawLeftDataPtr(0);
+    REQUIRE(held != nullptr);
+    const std::vector<float> before(held, held + n);
+
+    const bool filtered = GENERATE(false, true);
+    INFO("filter selected " << filtered);
+    if (filtered) {
+        am.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
+    }
+    constexpr int kBlock = 200000;
+    am.SetStepBlock(kBlock, kBlock);
+    REQUIRE(am.GetTrackSize() == n);
+    CHECK(std::equal(before.begin(), before.end(), held));
+    CHECK(std::equal(before.begin(), before.end(), am.GetFilteredLeftDataPtr(0)));
+
+    // A plugin reads up to a block past the end, whatever is selected.
+    for (auto type : { AUDIOSAMPLETYPE::RAW, AUDIOSAMPLETYPE::CUSTOM, AUDIOSAMPLETYPE::RAW }) {
+        INFO("type " << int(type));
+        am.SwitchTo(type, type == AUDIOSAMPLETYPE::RAW ? -1 : kLowNote, type == AUDIOSAMPLETYPE::RAW ? -1 : kHighNote);
+        const float* p = am.GetFilteredLeftDataPtr(0);
+        CHECK(std::all_of(p + n, p + n + kBlock, [](float v) { return v == 0.0f; }));
+    }
+    CHECK(std::equal(before.begin(), before.end(), am.GetFilteredLeftDataPtr(0)));
+    CHECK(std::equal(before.begin(), before.end(), held));
+}
+
+TEST_CASE("The audio hash does not depend on the selected filter", "[media]") {
+    TempDir td;
+    const std::string f = td.Write("tone.wav", MakeWav(44100, 2, Tone(44100, 2, 1.0)));
+    AudioManager raw(f, 0);
+    AudioManager filtered(f, 0);
+    filtered.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
+    CHECK(raw.Hash() == filtered.Hash());
 }

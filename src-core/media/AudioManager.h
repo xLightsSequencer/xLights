@@ -88,7 +88,9 @@ class AudioManager {
     int _extra = 0;
     std::string _resultMessage;
     int _state = 0;
-    float* _data[2]; // audio data
+    float* _data[2]; // the track as decoded; never written to after loading
+    // What SwitchTo selected, for the readers that follow the selection. Null while that is RAW.
+    float* _selected[2] = { nullptr, nullptr };
     uint8_t* _pcmdata = nullptr;
     long _pcmdatasize = 0;
     std::string _title;
@@ -144,6 +146,13 @@ class AudioManager {
     void SetLoadedData(long pos);
 
     void NormaliseFilteredAudioData(FilteredAudioData* fad);
+    void FreeFilteredAudioData(FilteredAudioData* fad);
+    void FreeTrackData();
+    void FreeSelected();
+    FilteredAudioData* FindRaw() const;
+    float* SelectedData(int channel) const {
+        return _selected[channel] ? _selected[channel] : _data[channel];
+    }
 
 public:
     static double MidiToFrequency(int midi);
@@ -296,7 +305,7 @@ public:
     // Lazy variant of `GetFilteredAudioData` — if the cache doesn't
     // already hold an entry matching `type`/`lowNote`/`highNote` it
     // builds one (same factory logic as `SwitchTo`) and returns it.
-    // Unlike `SwitchTo`, this does NOT overwrite `_pcmdata`/`_data`
+    // Unlike `SwitchTo`, this does NOT change `_pcmdata`/`_selected`
     // — it leaves playback untouched. Safe to call from the iPad
     // waveform bridge where we want filtered samples for display
     // only. Returns nullptr if the track isn't loaded yet.
