@@ -628,6 +628,31 @@ TEST_CASE("A finished row gives its buffers back while the rest of its batch ren
     CHECK(same);
 }
 
+TEST_CASE("A full render frees render setup's channel map; an edit render keeps it", "[render2][engine]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 600, 600); // 1,080,000 channels
+    s.durationMs = 100;
+    s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    CHECK(show.result.rgb(0, 0) == kRed);
+    auto* eng = show.ctx->_renderEngine.get();
+    CHECK(eng->ChannelMapBytes() == 0);
+
+    auto& sd = show.ctx->_seqData;
+    std::list<Model*> restrict{ show.ctx->AllModels["M"] };
+    REQUIRE(restrict.front() != nullptr);
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 1, nullptr, true, [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(eng->ChannelMapBytes() > 1080000ull * sizeof(std::vector<int>));
+
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, 1, nullptr, true, [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(eng->ChannelMapBytes() == 0);
+    show.Capture();
+    CHECK(show.result.rgb(1, 0) == kRed);
+}
+
 namespace {
 struct ReinitCountingContext : HeadlessRenderContext {
     int reinits = 0;
