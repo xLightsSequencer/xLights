@@ -433,6 +433,18 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <Message Importance="high" Text="Compiling Vulkan compute shaders to SPIR-V headers" />
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\build_scripts\msw\compile_vulkan_shaders.ps1&quot;" />
   </Target>
+  <!-- Windows file properties (Explorer > Properties > Details): resource.rc's VERSIONINFO
+       #includes xlights_rc_version.h, generated here from src-core\xLightsVersion.h so the
+       version is still bumped in one place.  The output dir has no trailing backslash on
+       purpose - rc.exe /I "dir\" would swallow the closing quote. -->
+  <Target Name="GenerateVersionResourceHeader" BeforeTargets="ResourceCompile">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\build_scripts\msw\write_version_resource_header.ps1&quot; -VersionHeader &quot;$(MSBuildProjectDirectory)\..\src-core\xLightsVersion.h&quot; -OutFile &quot;$(IntDir)rcgen\xlights_rc_version.h&quot;" />
+  </Target>
+  <ItemDefinitionGroup>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir)rcgen;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
   <!-- x64 links the Mbed TLS in the dependency bundle (XL_MBEDTLS_EXTERNAL, headers from
        dependencies-bundle\include); the bundle is x64 only, so ARM still compiles the
        dependencies\mbedtls submodule through src-core\collab\CollabTls*.c. -->
