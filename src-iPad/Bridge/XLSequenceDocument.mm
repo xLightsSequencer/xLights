@@ -21559,6 +21559,12 @@ NSString* fppTypeString(FPP_TYPE t) {
     return @"FPP";
 }
 
+// supportedForFPPConnect checks the FPP release, which means nothing for the other
+// controller types; discovery has already decided whether those can be uploaded to.
+bool CanUploadFromFPPConnect(const FPP* fpp) {
+    return fpp->fppType != FPP_TYPE::FPP || fpp->supportedForFPPConnect();
+}
+
 } // namespace
 
 - (NSArray<NSDictionary*>*)discoverFPPInstances {
@@ -21659,7 +21665,7 @@ NSString* fppTypeString(FPP_TYPE t) {
             @"version":             version,
             @"uuid":                uuid,
             @"fppType":             fppTypeString(fpp->fppType),
-            @"supportedForFPPConnect": @(fpp->supportedForFPPConnect()),
+            @"supportedForFPPConnect": @(CanUploadFromFPPConnect(fpp)),
             @"playlists":           playlists,
             // User-facing cape / hat model name (mirrors desktop's
             // PopulateFPPInstanceList m-string). Empty when the FPP
@@ -22099,7 +22105,7 @@ static std::string FPPFailureMessage(const FPP* f) {
         for (FPP* f : _fppInstances) {
             if (f && f->ipAddress == ip) { match = f; break; }
         }
-        if (!match || !match->supportedForFPPConnect()) continue;
+        if (!match || !CanUploadFromFPPConnect(match)) continue;
 
         TargetCtx ctx;
         ctx.fpp = match;
