@@ -1202,7 +1202,10 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
     PropVariantInit(&var);
 
     var.vt = VT_I8;
-    var.hVal.QuadPart = pos > _frameMS ? (LONGLONG)(pos - _frameMS - 1) * TIME_DIV : 0;
+    // More than half a frame short of pos, so the frame the scrub below stops on
+    // is never the one wanted: its pixels are not extracted.
+    const uint32_t lead = _frameMS + _frameMS / 2 + 2;
+    var.hVal.QuadPart = pos > lead ? (LONGLONG)(pos - lead) * TIME_DIV : 0;
 
 #ifdef DETAILED_LOGGING
     spdlog::debug("WHVD: Seeking to {}", pos);
@@ -1245,7 +1248,7 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
         return false;
     }
 
-    if (pos > 0) {
+    if (var.hVal.QuadPart > 0) {
         bool first = true;
         do {
             uint32_t lastPos = _curPos;

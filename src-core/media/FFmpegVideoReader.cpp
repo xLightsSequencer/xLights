@@ -1226,7 +1226,10 @@ bool FFmpegVideoReader::readFrame(int timestampMS) {
             _hwDecodeConfirmed = true;
             NoteHWStreamDecoded(_hwDeviceType, _videoStream->codecpar->codec_id, _videoStream->codecpar->profile);
         }
-        if (_srcFrame->pts == (int64_t)0x8000000000000000LL) {
+        if (_srcFrame->pts == AV_NOPTS_VALUE && _srcFrame->pkt_dts == AV_NOPTS_VALUE) {
+            // An AVI's frames can have neither once the file has ended.
+            _curPos = std::min((int)_lengthMS, std::max(_curPos, 0) + _frameMS);
+        } else if (_srcFrame->pts == AV_NOPTS_VALUE) {
             _curPos = (_srcFrame->pkt_dts * _lengthMS) / _frames;
         } else {
             _curPos = DTStoMS(_srcFrame->pts, _dtspersec);
@@ -1375,7 +1378,8 @@ bool FFmpegVideoReader::readFrame(int timestampMS) {
             av_frame_unref(_srcFrame2);
         }
         return true;
-    } else if (rc != AVERROR(EAGAIN) && rc != AVERROR_EOF) {
+    } else if (rc != AVERROR(EAGAIN) && rc != AVERROR_EOF && !_draining) {
+        // (A damaged last packet fails here while draining, and only it is lost.)
         spdlog::debug("avcodec_receive_frame failed {} - abandoning video read.", rc);
         _abort = true;
     }
@@ -1457,9 +1461,15 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
         bool seekedForward = false;
         while (!_abort && (firstframe || ((currenttime + (_frameMS / 2.0)) < timestampMS)) &&
                currenttime <= _lengthMS &&
-               (av_read_frame(_formatContext, _packet)) == 0)
+               // Again after a failure: one bad sample is not the end of the file.
+               (av_read_frame(_formatContext, _packet) == 0 || av_read_frame(_formatContext, _packet) == 0))
         {
             if (_packet->stream_index == _streamIndex) {
+                if (_draining) {
+                    // Not the end after all. A drained decoder takes no packets until flushed.
+                    avcodec_flush_buffers(_codecContext);
+                    _draining = false;
+                }
                 int decodeCount = 0;
                 int ret = avcodec_send_packet(_codecContext, _packet);
                 while (!_abort && ret != 0) {
