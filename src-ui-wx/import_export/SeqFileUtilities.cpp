@@ -356,6 +356,11 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             return fail("The sequence that is open could not be closed (see the log).");
         }
 
+        // The prompts below (missing models, media, old versions) run nested event
+        // loops while the elements are being loaded, and on macOS the menu bar stays
+        // live in them; a File > Close there would free the sequence under this open.
+        SequenceBusyScope busy(this, "Open Sequence");
+
         if (wxFileName(filename).GetExt().Lower() == "xbkp") {
             wxMessageBox("NOTE: When you save this .xbkp file it will save as a .xsq file overwriting any existing sequence .xsq file", "Warning");
         }

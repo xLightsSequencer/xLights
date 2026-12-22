@@ -2280,6 +2280,22 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     // needed, it will be turned off later
     OutputTimer.Start(50, wxTIMER_CONTINUOUS);
 
+    // Before the sequence below is opened: opening one starts rendering, and a
+    // Text effect needs the text backend to be registered by then.
+    bool gpuRendering = true;
+    config->Read("xLightsGPURendering", &gpuRendering, true);
+    GPURenderUtils::SetEnabled(gpuRendering);
+#ifdef __WXMSW__
+    // make sure Direct2DRenderer is created on the main thread before the other threads need it
+    wxGraphicsRenderer::GetDirect2DRenderer();
+
+    bool bgShaders = false;
+    config->Read("xLightsShadersOnBackgroundThreads", &bgShaders, false);
+    ShaderEffect::SetBackgroundRender(bgShaders);
+#endif
+
+    RegisterPlatformTextDrawingContext();
+
     // Render jobs suspend and requeue instead of blocking a thread while they
     // wait on overlapping models (plans/render-scheduler.md), so the pool only
     // needs cpu + gpu + slack threads (see RenderEngine::RecommendedPoolSize).
@@ -2352,20 +2368,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     VideoReader::SetHardwareAcceleratedVideo(_hwVideoAccleration);
     VideoReader::SetHardwareRenderType(_hwVideoRenderer);
 #endif
-
-    bool gpuRendering = true;
-    config->Read("xLightsGPURendering", &gpuRendering, true);
-    GPURenderUtils::SetEnabled(gpuRendering);
-#ifdef __WXMSW__
-    // make sure Direct2DRenderer is created on the main thread before the other threads need it
-    wxGraphicsRenderer::GetDirect2DRenderer();
-
-    bool bgShaders = false;
-    config->Read("xLightsShadersOnBackgroundThreads", &bgShaders, false);
-    ShaderEffect::SetBackgroundRender(bgShaders);
-#endif
-
-    RegisterPlatformTextDrawingContext();
 
     MenuItem_File_Save->Enable(true);
     MenuItem_File_Save->SetItemLabel("Save Setup\tCTRL-s");
@@ -4053,7 +4055,10 @@ void xLightsFrame::AskCloseSequence()
 {
     
     spdlog::info("Closing sequence.");
-    CloseSequence();
+    if (!CloseSequence()) {
+        spdlog::info("Sequence not closed.");
+        return;
+    }
     spdlog::info("Sequence closed.");
 
     // force refreshes since grid has been cleared
