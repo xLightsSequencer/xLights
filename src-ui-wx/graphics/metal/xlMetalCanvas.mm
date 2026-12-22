@@ -364,13 +364,15 @@ bool xlMetalCanvas::renderOffscreen(int w, int h, const std::function<void()>& d
         struct Restore {
             xlMetalCanvas *c;
             size_t w, h;
+            int resized;
             ~Restore() {
                 c->mWindowWidth = w;
                 c->mWindowHeight = h;
+                c->mWindowResized = resized; // the window's own next frame still has to see it
                 c->offscreenCapture = false;
                 c->captureBuffer->captureNext = false;
             }
-        } restore{ this, mWindowWidth, mWindowHeight };
+        } restore{ this, mWindowWidth, mWindowHeight, mWindowResized };
         mWindowWidth = w;
         mWindowHeight = h;
         offscreenCapture = true;
@@ -413,7 +415,7 @@ bool xlMetalCanvas::getFrameForExport(VideoWriterFrame& frame) {
 
             VideoToolboxRenderToPixelBuffer(i2, (CVPixelBufferRef)frame.nativeSurface, getMTLDevice());
         }
-        return false;
+        return true;
     }
     const int w = frame.width;
     const int h = frame.height;
