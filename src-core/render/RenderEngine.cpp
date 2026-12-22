@@ -4631,7 +4631,13 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     struct ClearTouched {
         RenderEngine& e;
         bool release;
-        ~ClearTouched() {
+        bool done = false;
+        ~ClearTouched() { Finish(); }
+        void Finish() {
+            if (done) {
+                return;
+            }
+            done = true;
             if (release) {
                 std::vector<std::vector<int>>().swap(e._channelMaps);
                 std::vector<uint32_t>().swap(e._channelMapTouched);
@@ -4792,6 +4798,10 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
             fprintf(stderr, "XL_RENDER_MEM   row %6.1f MB  %s\n", rowCost[i].first / (1024.0 * 1024.0), rowCost[i].second.c_str());
         }
     }
+
+    // Before any job is pushed or the batch is marked complete: a render that is
+    // done has already given the map back.
+    clearTouched.Finish();
 
     if (xldbgRenderSetup) {
         double totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - setupStart).count();
