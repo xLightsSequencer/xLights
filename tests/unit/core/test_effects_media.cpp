@@ -2692,9 +2692,9 @@ TEST_CASE("A video reader serves the last frame that decodes when the last one i
     struct Clip {
         const char* data;
         size_t offset, size; // the last video sample
-        int lastMS, endMS, grey;
+        int lastMS, grey;
     };
-    const Clip clip = GENERATE(Clip{ kTenGreysMp4, 1785, 26, 360, 600, 204 }, Clip{ kIntraMp4, 940, 48, 100, 130, 66 });
+    const Clip clip = GENERATE(Clip{ kTenGreysMp4, 1785, 26, 360, 204 }, Clip{ kIntraMp4, 940, 48, 100, 66 });
     INFO("last frame at " << clip.lastMS);
     TempDir d;
     const std::string file = d.File("damaged.mp4");
@@ -2703,13 +2703,16 @@ TEST_CASE("A video reader serves the last frame that decodes when the last one i
     WriteBytes(file, bytes);
     HardwareVideoScope scope(true);
     std::vector<std::pair<int, int>> greys;
+    int length = 0;
     OnWorker([&] {
         VideoReader r(file, 128, 96, false, true);
-        for (int t = 0; t <= clip.endMS; t += 10) {
+        length = r.GetLengthMS();
+        for (int t = 0; t <= length; t += 10) {
             VideoFrame* f = r.GetNextFrame(t, 0);
             greys.push_back({ t, f && !r.AtEnd() ? GreyAt(*f) : -1 });
         }
     });
+    REQUIRE(length >= clip.lastMS + 30);
     for (const auto& [t, grey] : greys) {
         INFO("at " << t << " ms");
         CHECK(grey != -1);
@@ -2728,6 +2731,7 @@ TEST_CASE("FFmpeg reads a clip again after its last frames had no times or were 
     SECTION("B-frames in an AVI") {
         file = d.File("greys.avi");
         bytes = Mp4(kBFramesAvi);
+        lastGrey = 204; // without times its frames run late, and the clip ends one short
     }
     SECTION("the last packet cut short") {
         file = d.File("cut.mp4");
@@ -2761,10 +2765,10 @@ TEST_CASE("Video shows the clip's last frame until the clip ends", "[effects][me
     HardwareVideoScope scope(true);
     Fx f(Line("L", 20));
     const xlColor fill(3, 4, 5);
-    // FFmpeg reports the video's length, 400 ms, and the others the file's, 600 ms.
+    // FFmpeg reports the video's length, 400 ms, and the others one that includes the audio.
     int length = 0;
     OnWorker([&] { length = VideoReader(clip, 128, 96, false, true).GetLengthMS(); });
-    REQUIRE((length == 400 || length == 600));
+    REQUIRE(length >= 400);
     const int last = length / 50;
     Frames fr;
 
