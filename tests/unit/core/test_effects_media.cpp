@@ -3121,7 +3121,7 @@ TEST_CASE("A video that starts long after its file shows its first frame until t
     REQUIRE(length >= 400);
     for (size_t i = 0; i < expected.size(); ++i) {
         if (expected[i].first >= length) {
-            break; // the FFmpeg reader leaves the delay out of the length
+            break; // a reader may leave the delay out of the length
         }
         INFO("at " << expected[i].first << " of " << length << " ms");
         CHECK(std::abs(greys[i] - (20 + 23 * expected[i].second)) <= 4);

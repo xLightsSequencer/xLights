@@ -1391,12 +1391,16 @@ void FFmpegVideoReader::FlushDecoder()
     _draining = false;
     _onLastFrame = false;
     _nextFramePos = -1;
+    _cutFrames.clear();
 }
 
 bool FFmpegVideoReader::readFrame(int timestampMS, int* result) {
     if (_codecContext == nullptr) return false;
     int rc = 0;
-    if ((rc = avcodec_receive_frame(_codecContext, _srcFrame)) == 0) {
+    while ((rc = avcodec_receive_frame(_codecContext, _srcFrame)) == 0 && _cutFrames.erase(_srcFrame->pts) > 0) {
+        av_frame_unref(_srcFrame);
+    }
+    if (rc == 0) {
         // A frame arriving at all means hwaccel init succeeded, so a later
         // failure on this device/codec/profile is about the file, not the GPU.
         if (!_hwDecodeConfirmed && _hwDeviceType != AV_HWDEVICE_TYPE_NONE) {
@@ -1672,6 +1676,10 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
                 }
                 if (_nextFramePos < 0 && _packet->dts != AV_NOPTS_VALUE) {
                     _nextFramePos = std::max(0, DTStoMS(_packet->dts, _dtspersec));
+                }
+                if ((_packet->flags & AV_PKT_FLAG_DISCARD) != 0 && _packet->pts != AV_NOPTS_VALUE &&
+                    strstr(_codecContext->codec->name, "_cuvid") != nullptr) {
+                    _cutFrames.insert(_packet->pts);
                 }
                 int decodeCount = 0;
                 int ret = avcodec_send_packet(_codecContext, _packet);

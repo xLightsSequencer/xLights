@@ -12,6 +12,7 @@
 
 #include "VideoReaderImpl.h"
 
+#include <set>
 #include <string>
 
 extern "C" {
@@ -144,6 +145,10 @@ private:
     bool _onLastFrame = false; // it has handed over all of them, and _dstFrame is the last
     int _dtsDelay = 0; // how far the packet times run behind the frames that have only those
     int _nextFramePos = -1; // where a frame that comes without a time goes; -1: not known yet
+    // Frames NVIDIA's decoder (h264_cuvid) holds that the file's edit list leaves
+    // out. It gives them out; FFmpeg's own decoders drop them, and a later edit can
+    // reuse their times, so for those nothing is kept here.
+    std::set<int64_t> _cutFrames;
     bool _videoToolboxAccelerated;
     VideoScaleAlgorithm _scaleAlgorithm = VideoScaleAlgorithm::Default;
     bool _abandonHardwareDecode = false;
