@@ -2829,6 +2829,30 @@ TEST_CASE("Video Manual keeps fractions of a millisecond", "[effects][media]") {
     CHECK(std::abs(readers.asked.back() - 50) <= 1);
 }
 
+TEST_CASE("Video sample spacing is centred on the crop", "[effects][media]") {
+    PositionReaderScope readers;
+    TempDir d;
+    WriteBytes(d.File("clip.mp4"), "not decoded: the test reader stands in");
+    struct Crop {
+        int left, right, bottom, top;
+    };
+    const Crop c = GENERATE(Crop{ 0, 100, 0, 100 }, Crop{ 50, 100, 0, 100 }, Crop{ 0, 100, 0, 40 }, Crop{ 20, 60, 50, 90 });
+    INFO("crop " << c.left << "-" << c.right << ", " << c.bottom << "-" << c.top);
+    Fx f(Line("L", 100));
+    Effect* e = f.Add("Video",
+                      "E_TEXTCTRL_SampleSpacing=2,E_SLIDER_Video_CropLeft=" + std::to_string(c.left) + ",E_SLIDER_Video_CropRight=" + std::to_string(c.right) +
+                          ",E_SLIDER_Video_CropBottom=" + std::to_string(c.bottom) + ",E_SLIDER_Video_CropTop=" + std::to_string(c.top),
+                      { { "E_FILEPICKERCTRL_Video_Filename", d.File("clip.mp4") } });
+    const xlColor fill(3, 4, 5);
+    Frames fr = f.Run(e, 10, 10, { 0 }, &fill);
+    // The buffer takes every second pixel of a 20 x 20 block.
+    const int x = PositionReader::W * (c.left + c.right) / 200;
+    const int y = PositionReader::H * (c.bottom + c.top) / 200;
+    CHECK(Rgb(fr.at(0, 0, 0), x - 10, y - 10, 0));
+    CHECK(Rgb(fr.at(0, 5, 5), x, y, 0));
+    CHECK(Rgb(fr.at(0, 9, 9), x + 8, y + 8, 0));
+}
+
 TEST_CASE("A video reader serves the last frame until the clip's length", "[effects][media]") {
     TempDir d;
     const std::string file = d.File("greys.mp4");
