@@ -167,11 +167,7 @@ namespace
         const bool scaleOffset = !canvas->Is3D() && canvas->GetVirtualCanvasWidth() > 0 && canvas->GetVirtualCanvasHeight() > 0 && restoreSize.GetWidth() > 0 && restoreSize.GetHeight() > 0;
         const ModelPreview::View2DOffset originalOffset = canvas->Get2DViewOffset();
         if (scaleOffset) {
-            auto fit = [canvas](const wxSize& s) {
-                return std::min(float(s.GetWidth()) / canvas->GetVirtualCanvasWidth(), float(s.GetHeight()) / canvas->GetVirtualCanvasHeight());
-            };
-            const float k = fit(captureSize) / fit(restoreSize);
-            canvas->Set2DViewOffset({ originalOffset.panX * k, originalOffset.panY * k, originalOffset.zoomCorrX * k, originalOffset.zoomCorrY * k });
+            canvas->Set2DViewOffset(canvas->Scaled2DViewOffset(restoreSize, captureSize));
         }
         wxSize originalMin = canvas->GetMinSize();
         wxSize originalMax = canvas->GetMaxSize();

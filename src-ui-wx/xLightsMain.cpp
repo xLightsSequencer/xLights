@@ -4079,7 +4079,9 @@ void xLightsFrame::OnMenuItem_File_Export_VideoSelected(wxCommandEvent& event)
         return;
     }
 
-    HousePreviewExportOptionsDialog optionsDlg(this, housePreview->getWidth(), housePreview->getHeight());
+    // An offscreen export is sized in pixels, not in the window's logical units.
+    const double sizeScale = ModelPreview::supportsOffscreenCapture() ? housePreview->GetContentScaleFactor() : 1.0;
+    HousePreviewExportOptionsDialog optionsDlg(this, std::lround(housePreview->getWidth() * sizeScale), std::lround(housePreview->getHeight() * sizeScale));
     if (optionsDlg.ShowModal() != wxID_OK) {
         return;
     }
@@ -4129,7 +4131,8 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     SequenceBusyScope busy(this, "Export House Preview Video");
 
     wxAuiPaneInfo& pi = m_mgr->GetPane("HousePreview");
-    bool visible = pi.IsShown();
+    constexpr bool offscreen = ModelPreview::supportsOffscreenCapture();
+    const bool visible = offscreen || pi.IsShown();
     if (!visible) {
         pi.Show();
         m_mgr->Update();
@@ -4168,7 +4171,7 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     bool resizedForExport = false;
     spdlog::info("ExportVideoPreview: desired {}x{}, House Preview pane currently {}x{} (scale {})",
                  desiredWidth, desiredHeight, housePreview->getWidth(), housePreview->getHeight(), contentScaleFactor);
-    if (desiredWidth > 0 && desiredHeight > 0 &&
+    if (!offscreen && desiredWidth > 0 && desiredHeight > 0 &&
         (desiredWidth != (int)(housePreview->getWidth() * contentScaleFactor) || desiredHeight != (int)(housePreview->getHeight() * contentScaleFactor))) {
         // Pin min/max size too -- a plain SetSize() is fragile here because
         // the canvas is managed by HousePreviewPanel's sizer inside an AUI
@@ -4185,6 +4188,25 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
 
     int width = housePreview->getWidth();
     int height = housePreview->getHeight();
+    if (offscreen) {
+        // Rendered straight into a texture of the video's size, in pixels; the
+        // pane keeps its size and need not be on screen.
+        if (desiredWidth > 0 && desiredHeight > 0) {
+            width = desiredWidth;
+            height = desiredHeight;
+        } else {
+            width = std::lround(width * contentScaleFactor);
+            height = std::lround(height * contentScaleFactor);
+            if (width < 16 || height < 16) {
+                // A pane that was never shown has no size of its own.
+                housePreview->GetVirtualCanvasSize(width, height);
+            }
+        }
+        // The encoders round odd sizes up; render that size so every pixel is drawn.
+        width = std::max(16, width + width % 2);
+        height = std::max(16, height + height % 2);
+        contentScaleFactor = 1.0;
+    }
 
     int audioChannelCount = 0;
     int audioSampleRate = 0;
@@ -4234,8 +4256,23 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
             const unsigned seqFrame = (unsigned)startFrame + frameIndex;
             const SequenceData::FrameData& frameData(this->_seqData[seqFrame]);
             const uint8_t* data = frameData[0];
-            housePreview->captureNextFrame(width * contentScaleFactor, height * contentScaleFactor);
-            housePreview->Render(seqFrame * this->_seqData.FrameTime(), data, false);
+            // Per frame: the pane can repaint itself between frames.
+            const wxSize liveSize = offscreen ? wxSize(housePreview->getWidth(), housePreview->getHeight()) : originalPreviewSize;
+            const ModelPreview::View2DOffset liveOffset = housePreview->Get2DViewOffset();
+            housePreview->Set2DViewOffset(housePreview->Scaled2DViewOffset(liveSize, wxSize(width, height)));
+            bool drawn = true;
+            if (offscreen) {
+                drawn = housePreview->renderOffscreen(width, height, [&]() {
+                    housePreview->Render(seqFrame * this->_seqData.FrameTime(), data, false);
+                });
+            } else {
+                housePreview->captureNextFrame(width * contentScaleFactor, height * contentScaleFactor);
+                housePreview->Render(seqFrame * this->_seqData.FrameTime(), data, false);
+            }
+            housePreview->Set2DViewOffset(liveOffset);
+            if (!drawn) {
+                throw std::runtime_error("The House Preview could not be rendered.");
+            }
             return housePreview->getFrameForExport(frame);
         };
         videoExporter.setGetVideoCallback(videoLambda);
@@ -4246,6 +4283,8 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         spdlog::error("Error exporting video : {}", (const char*)re.what());
         exportStatus = false;
     }
+
+    housePreview->releaseCapture();
 
     SetPlayStatus(playStatus);
 
