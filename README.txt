@@ -29,6 +29,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Video effect - Slow/Accelerate, Manual and Manual and Loop lost part of a millisecond on
                                  every frame, so clips ended early, and one stretched over a long effect never moved
     -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
+    -bug (dkulp)                 macOS and iPad: Video effect went blank at the end of a clip with several damaged frames there
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored

@@ -245,6 +245,13 @@ theme):
   stays on the first frame, instead of drawing nothing, when a reader reports the end
   before the clip's length. The iPad uses the same bridge; no row status changes.
 
+- **2026-12-22, shared/auto-applied (same files), follow-up to #7669.** Video: Slow/Accelerate
+  and the Manual treatments keep fractions of a millisecond, Sample Spacing is centred on the
+  crop, FFmpeg serves frames positioned past the clip's length and times B-frame AVIs correctly,
+  and Media Foundation repeats a clip's first frame and seeks past its last one. The AVFoundation
+  bridge finds the last frame that decodes when several are damaged or the file has no sample
+  cursors, so the iPad gets that too. No UI work; no row status changes.
+
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
   `resources/effectmetadata/*.json`, adding an effect setting on desktop lands on iPad

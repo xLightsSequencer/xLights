@@ -2908,13 +2908,17 @@ TEST_CASE("A video reader serves the last frame that decodes when the last one i
         const char* data;
         size_t offset, size; // the last video sample
         int lastMS, grey;
+        int damaged = 1; // that one and those before it
     };
-    const Clip clip = GENERATE(Clip{ kTenGreysMp4, 1785, 26, 360, 204 }, Clip{ kIntraMp4, 940, 48, 100, 66 });
-    INFO("last frame at " << clip.lastMS);
+    const Clip clip = GENERATE(Clip{ kTenGreysMp4, 1785, 26, 360, 204 }, Clip{ kIntraMp4, 940, 48, 100, 66 },
+                               Clip{ kTenGreysMp4, 1785, 26, 320, 181, 2 }, Clip{ kIntraMp4, 940, 48, 66, 43, 2 });
+    INFO("last frame at " << clip.lastMS << ", " << clip.damaged << " damaged");
     TempDir d;
     const std::string file = d.File("damaged.mp4");
     std::string bytes = Mp4(clip.data);
-    bytes.replace(clip.offset + 4, clip.size - 4, clip.size - 4, '\xff');
+    for (int i = 0; i < clip.damaged; ++i) {
+        bytes.replace(clip.offset - i * clip.size + 4, clip.size - 4, clip.size - 4, '\xff');
+    }
     WriteBytes(file, bytes);
     HardwareVideoScope scope(true);
     std::vector<std::pair<int, int>> greys;
@@ -2933,6 +2937,41 @@ TEST_CASE("A video reader serves the last frame that decodes when the last one i
         CHECK(grey != -1);
         if (t >= clip.lastMS) {
             CHECK(std::abs(grey - clip.grey) <= 4);
+        }
+    }
+}
+TEST_CASE("A video reader holds the last frame of a file without sample cursors", "[effects][media]") {
+    struct NoCursors {
+        NoCursors() { setenv("XL_VIDEO_NO_SAMPLE_CURSORS", "1", 1); }
+        ~NoCursors() { unsetenv("XL_VIDEO_NO_SAMPLE_CURSORS"); }
+    } noCursors;
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    WriteBytes(file, Mp4(kTenGreysMp4));
+    HardwareVideoScope scope(true);
+    // Up to the end, or straight into it.
+    const int from = GENERATE(0, 390, 440);
+    INFO("from " << from);
+    std::vector<std::pair<int, int>> greys;
+    int length = 0;
+    OnWorker([&] {
+        VideoReader r(file, 128, 96, false, true);
+        length = r.GetLengthMS();
+        for (int t = from; t <= length; t += 10) {
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            greys.push_back({ t, f && !r.AtEnd() ? GreyAt(*f) : -1 });
+        }
+        for (int t : { 200, 360, 440 }) { // and the clip is not cut short by it
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            greys.push_back({ t, f ? GreyAt(*f) : -1 });
+        }
+    });
+    REQUIRE(length >= 450); // the audio decides it, less its priming
+    for (const auto& [t, grey] : greys) {
+        INFO("at " << t << " ms");
+        CHECK(std::abs(grey - (20 + 23 * std::min((t + 20) / 40, 9))) <= 27);
+        if (t >= 360) {
+            CHECK(std::abs(grey - 227) <= 4);
         }
     }
 }
