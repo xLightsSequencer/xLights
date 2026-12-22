@@ -2765,6 +2765,35 @@ TEST_CASE("A video reader serves the first frame to every request for it", "[eff
     }
 }
 
+TEST_CASE("A video reader seeks past the last frame of a clip with longer audio", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    WriteBytes(file, Mp4(kTenGreysMp4));
+    HardwareVideoScope scope(true);
+    std::vector<std::pair<int, int>> greys;
+    int length = 0, lengthAfter = 0;
+    OnWorker([&] {
+        VideoReader r(file, 128, 96, false, true);
+        length = r.GetLengthMS();
+        r.GetNextFrame(0, 0);
+        const int target = length - 20;
+        r.Seek(target);
+        for (int t : { target, target + 10, length, 120, target }) {
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            greys.push_back({ t, f ? GreyAt(*f) : -1 });
+        }
+        lengthAfter = r.GetLengthMS();
+    });
+#if defined(__APPLE__) || defined(_WIN32)
+    REQUIRE(length >= 450); // past the video, which ends at 400 ms
+#endif
+    CHECK(lengthAfter == length); // a fallback to software decode would shorten it
+    for (const auto& [t, grey] : greys) {
+        INFO("at " << t << " ms");
+        CHECK(std::abs(grey - (t == 120 ? 89 : 227)) <= (t == 120 ? 27 : 4));
+    }
+}
+
 TEST_CASE("FFmpeg reads a clip again after its last frames had no times or were damaged", "[effects][media]") {
     TempDir d;
     HardwareVideoScope scope(false);

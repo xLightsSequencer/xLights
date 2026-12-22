@@ -1261,6 +1261,13 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
                 // the reader is done: without latching the failure the caller
                 // never sees HasFailed() and re-issues the same hardware seek
                 // every frame, each one landing in the same place, forever.
+                //
+                // Unless it read a frame on the way: then the file's audio may
+                // just outlast its video, and that was the last frame.
+                if (!first && !_hardwareFailed && !_findingLastFrame && LastFrame(0) != nullptr) {
+                    PropVariantClear(&var);
+                    return true;
+                }
                 if (!_hardwareFailed) {
                     spdlog::error("WHVD: seek to {}ms found end of stream at {}ms in {} - falling back to software decode",
                                   pos, _curPos, _filename);
@@ -1819,6 +1826,9 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
     if (timestampMS != 0xFFFFFFFF && (_curPos > timestampMS || (LONGLONG)_curPos < (LONGLONG)timestampMS - 5000)) {
         if (!Seek(timestampMS)) {
             return nullptr;
+        }
+        if (_onLastFrame) {
+            return _frame;
         }
     }
 

@@ -22,6 +22,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Video effect - A clip's last frame now shows until the clip ends. Loop could go
                                  black at a wrap, and for longer when the file's audio outlasts its video
     -bug (dkulp)                 Windows: a Video effect that starts at the beginning of its clip showed the second frame first
+    -bug (dkulp)                 Windows: Video effect with a start time after the video ends but before its audio does
+                                 showed nothing instead of the last frame
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
