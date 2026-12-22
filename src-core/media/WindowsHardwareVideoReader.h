@@ -50,6 +50,9 @@ class WindowsHardwareVideoReader
     uint32_t _duration = 0;
     uint32_t _frameMS = 0;
     uint32_t _curPos = 0;
+    int64_t _framePos = -1;         // the position _frame's pixels are from
+    bool _onLastFrame = false;      // the stream has ended and _frame is its last frame
+    bool _findingLastFrame = false;
     uint32_t _stride = 0;
     bool _wantAlpha = false;
     AVFrame* _frame = nullptr;
@@ -156,6 +159,7 @@ class WindowsHardwareVideoReader
     bool BltFromSample(IMFSample* sample);
     bool BltToStaging(IMFSample* sample, bool logFailure);
     bool ReadStaging();
+    AVFrame* LastFrame(uint32_t gracetime);
     void UpdatePictureRect(IMFMediaType* type);
     void ReleaseVideoProcessor();
     uint8_t GetPixelBytes() const;

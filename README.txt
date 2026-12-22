@@ -19,8 +19,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  wiring view and string starts without start nodes were wrong
     -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
     -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
-    -bug (ryanbuzzanca)          Video Loop went black for one frame at every wrap on Windows and macOS (the clip's
-                                 last frame was dropped in its second half); a clip ending its effect showed blue early
+    -bug (ryanbuzzanca)          Video effect: a clip's last frame now shows until the clip ends on Windows, Mac and iPad.
+                                 Loop could go black at a wrap, and longer when the file's audio outlasts its video
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored

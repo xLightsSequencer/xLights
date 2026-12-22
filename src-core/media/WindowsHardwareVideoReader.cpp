@@ -1195,6 +1195,7 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
     // Not moving forward from the last request: no reading ahead until the next
     // request shows the direction again.
     _requestStepMS = 0;
+    _onLastFrame = false;
 
     HRESULT hr = S_OK;
     PROPVARIANT var;
@@ -1732,6 +1733,30 @@ std::string WindowsHardwareVideoReader::DecodeReadFlags(DWORD flags) const
     return res;
 }
 
+// The stream ended before a sample near enough the request, which is still inside
+// the clip. The frame for it is the last one, at _curPos.
+AVFrame* WindowsHardwareVideoReader::LastFrame(uint32_t gracetime)
+{
+    if (_framePos != (int64_t)_curPos) {
+        // It was read but skipped, so its pixels were never extracted. Go back
+        // for it, once: a stream that ends early again has nothing to show. A
+        // second back, because Seek itself reads frames up to its target.
+        if (_findingLastFrame) {
+            return nullptr;
+        }
+        _findingLastFrame = true;
+        const uint32_t lastPos = _curPos;
+        const bool found = Seek(lastPos > 1000 ? lastPos - 1000 : 0) &&
+                           GetNextFrame(lastPos, gracetime) != nullptr && _framePos == (int64_t)_curPos;
+        _findingLastFrame = false;
+        if (!found) {
+            return nullptr;
+        }
+    }
+    _onLastFrame = true;
+    return _frame;
+}
+
 AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t gracetime)
 {
 
@@ -1752,6 +1777,12 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
             _requestStepMS = 0;
         }
         _lastRequestMS = timestampMS;
+    }
+
+    // The last frame shows until the clip's duration, however long that is: the
+    // file's audio can outlast its video.
+    if (_onLastFrame && timestampMS != 0xFFFFFFFF && timestampMS >= _curPos) {
+        return _frame;
     }
 
     // Reuse the frame already decoded when it is the one NEAREST the request.
@@ -1859,7 +1890,7 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
 #endif
             SafeRelease(&sample);
             spdlog::info("WHVD: Reached end of video");
-            return nullptr;
+            return timestampMS == 0xFFFFFFFF ? nullptr : LastFrame(gracetime);
         }
 
         if (SUCCEEDED(hr)) {
@@ -1946,6 +1977,7 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
                 HandleDecodeFailure(timestampMS, "could not extract the decoded frame");
                 return nullptr;
             }
+            _framePos = _curPos;
         }
 #ifdef DETAILED_LOGGING
         spdlog::debug("WHVD: Release sample");

@@ -560,8 +560,6 @@ public:
 	int _loops;
     int _frameMS;
     int _nextManualMS = 0;
-    // Latest request time the reader served a frame for (-1: none yet).
-    long _lastServedMS = -1;
     int _openedWidth = 0;
     int _openedHeight = 0;
     bool _openedAspect = false;
@@ -616,7 +614,6 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
     VideoReader* &_videoreader = cache->_videoreader;
     int& _frameMS = cache->_frameMS;
     int& _nextManualMS = cache->_nextManualMS;
-    long& _lastServedMS = cache->_lastServedMS;
 
     // The raw settings filename — the key GetFrameParallelism classifies on
     // (classification can't resolve paths); recorded once the reader impl is
@@ -641,7 +638,6 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
 
         _loops = 0;
         _nextManualMS = 0;
-        _lastServedMS = -1;
         _frameMS = buffer.frameTimeInMs;
         // Held aside rather than deleted: readers with frame-independent
         // access can be reused if this init targets the same file with the
@@ -809,6 +805,11 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
         else
         {
             frame = starttime * 1000 + (buffer.curPeriod - buffer.curEffStartPer) * _frameMS - _loops * (_videoreader->GetLengthMS() + _frameMS);
+            // A reader that reported the end before the clip's length looped early:
+            // stay on the first frame until the next pass is due.
+            if (_loops > 0 && frame < 0) {
+                frame = 0;
+            }
         }
 
         // get the image for the current frame
@@ -828,22 +829,6 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
 
             _videoreader->Seek(0);
             image = _videoreader->GetNextFrame(frame);
-        }
-
-        // Readers that serve the nearest frame (Media Foundation on Windows,
-        // AVFoundation on macOS) have no frame for a request in the second half
-        // of the clip's last frame: in an 8.04 s clip at 25 fps the last frame
-        // starts at 8.00 s, so 8.025 s is nearer a next frame that doesn't exist.
-        // They return nothing without reporting the end, and the buffer stayed
-        // black for that frame: a one-frame blackout at every Loop wrap, and on
-        // the last frame of a clip that just fills its effect. The last frame
-        // shows until the clip's length, so serve the latest frame again; the
-        // next request past the length sets AtEnd and Loop restarts as before.
-        if (image == nullptr && _lastServedMS >= 0 && frame > _lastServedMS &&
-            frame <= _videoreader->GetLengthMS() && !_videoreader->AtEnd()) {
-            image = _videoreader->GetNextFrame(_lastServedMS);
-        } else if (image != nullptr) {
-            _lastServedMS = frame;
         }
 
             // check it looks valid
