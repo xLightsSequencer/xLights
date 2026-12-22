@@ -83,6 +83,10 @@ wxColour Blend(const Bulb& bulb, const wxColour& other, double amount, unsigned 
 }
 }
 
+#ifdef __WXOSX__
+void SplashDisplayNow(wxWindow* window);
+#endif
+
 //(*IdInit(SplashDialog)
 //*)
 
@@ -138,6 +142,9 @@ void SplashDialog::SetStatus(const wxString& status, int percent)
 #endif
         Refresh();
         Update();
+#ifdef __WXOSX__
+        SplashDisplayNow(this);
+#endif
     }
 }
 
