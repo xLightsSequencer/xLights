@@ -1181,7 +1181,6 @@ class SequencerViewModel {
     /// The banner saying the sequence doesn't fit the free storage, to take
     /// down once it renders.
     @ObservationIgnored private var storageBannerMessage: String?
-    @ObservationIgnored private var storageRefusedFseq = false
     /// The duration that the render started by storageNeedChanged() is for,
     /// until it finishes.
     @ObservationIgnored private var storageRenderMS: Int?
@@ -1977,6 +1976,8 @@ class SequencerViewModel {
                 guard let self else { return }
                 self.isExtractingPackage = false
                 if !ok { return }
+                self.dropPendingFseq(Self.fseqClosedMessage)
+                self.resetRenderInterruption()
 
                 // Same post-open wire-up as `openSequence` —
                 // identical semantics once the bridge has the
@@ -2209,7 +2210,12 @@ class SequencerViewModel {
                     // fseq written from it would play back wrong. Skip the
                     // fseq write; the banner says to Render All and save.
                     print("saveSequence: skipping fseq write — the full render did not finish")
-                    if !showStorageProblem(fseqNotWritten: true) {
+                    if document.renderStorageProblem != nil {
+                        // Written by the Render All that follows once there
+                        // is room; nothing is left to save by then.
+                        pendingFseqPath = fseqPath
+                        showStorageProblem()
+                    } else {
                         warningBannerMessage = Self.fseqAbortedMessage
                     }
                 } else {
@@ -3964,6 +3970,8 @@ class SequencerViewModel {
             }
             return
         }
+        // Out of storage: it stays queued for the Render All that then fits.
+        if document.wasRenderAborted() && showStorageProblem() { return }
         pendingFseqPath = nil
         if document.wasRenderAborted() {
             warningBannerMessage = Self.fseqAbortedMessage
@@ -4017,14 +4025,13 @@ class SequencerViewModel {
 
     /// Say so when the sequence doesn't fit the free storage, so can't render.
     @discardableResult
-    func showStorageProblem(fseqNotWritten: Bool = false) -> Bool {
+    func showStorageProblem() -> Bool {
         guard var problem = document.renderStorageProblem else {
             dropStorageBanner()
             return false
         }
         storageRenderMS = nil
-        if fseqNotWritten { storageRefusedFseq = true }
-        if storageRefusedFseq { problem += " Save again after that to write the FSEQ." }
+        if pendingFseqPath != nil { problem += " The FSEQ is written when the render finishes." }
         warningBannerMessage = problem
         storageBannerMessage = problem
         return true
@@ -4035,18 +4042,23 @@ class SequencerViewModel {
             warningBannerMessage = nil
         }
         storageBannerMessage = nil
-        storageRefusedFseq = false
     }
 
     /// The duration changed, so the sequence may fit the free storage now, or no
     /// longer. The render that was refused starts once it fits, and starts again
-    /// if another change stops it.
+    /// if another change stops it. The change itself looked at the storage only
+    /// once, so a refusal is left to the render setup, which can wait for space
+    /// to come back and shows the banner if it doesn't.
     func storageNeedChanged() {
+        let refused = document.renderStorageNeeded() > 0
+        if refused && renderSuspended {
+            showStorageProblem()
+            return
+        }
         let wasRefused = storageBannerMessage != nil
-        let fseqRefused = storageRefusedFseq
-        guard !showStorageProblem() else { return }
-        guard wasRefused || (storageRenderMS != nil && storageRenderMS != Int(sequenceDurationMS)) else { return }
-        if fseqRefused { warningBannerMessage = "The sequence fits now. Save again to write the FSEQ." }
+        if !refused { dropStorageBanner() }
+        guard refused || wasRefused
+            || (storageRenderMS != nil && storageRenderMS != Int(sequenceDurationMS)) else { return }
         if renderSuspended {
             noteSuspendedDirty(rowIndex: -1, startMS: 0, endMS: Int(sequenceDurationMS))
         } else {
@@ -4123,10 +4135,10 @@ class SequencerViewModel {
                     self.isRendering = false
                     self.isRenderDone = false
                     self.renderProgress = 0
-                    if self.showStorageProblem(fseqNotWritten: self.pendingFseqPath != nil) {
-                        // Trying again by itself wouldn't help.
+                    if self.showStorageProblem() {
+                        // Trying again by itself wouldn't help. A waiting fseq
+                        // stays queued for the Render All that then fits.
                         self.memoryHitRender = false
-                        self.pendingFseqPath = nil
                         return
                     }
                     if (wasInterrupted || self.renderInterrupted || self.memoryHitRender) && self.isSequenceLoaded {

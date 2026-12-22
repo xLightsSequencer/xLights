@@ -48,6 +48,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  when that finishes instead of being dropped
     -bug (ryanbuzzanca)          iPad - A sequence that needs more free storage than the iPad has says so
                                  instead of rendering until the iPad restarts
+    -bug (dkulp)                 iPad - Possible crash when a sequence was closed just as its render was starting
     -bug (ryanbuzzanca)          iPad - A low memory warning slows a render down instead of starting it again
                                  from the beginning, unless xLights itself uses too much
     -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence

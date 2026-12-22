@@ -1397,8 +1397,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     auto* sf = _context->GetSequenceFile();
     if (!sf || ms <= 0) return NO;
     if (sf->GetSequenceDurationMS() == ms) return NO;
-    sf->SetSequenceDurationMS(ms);
-    _context->EnsureSequenceDataSized();
+    if (!_context->SetSequenceDuration(ms)) return NO;
     _context->GetSequenceElements().IncrementChangeCount(nullptr);
     return YES;
 }
@@ -14783,9 +14782,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 }
 
 - (uint64_t)renderStorageNeeded {
-    // A duration change during the wait for storage can leave the old need behind.
-    if (!_context || _context->GetSequenceData().IsValidData()) return 0;
-    return _context->GetSequenceData().StorageNeeded();
+    return _context ? _context->GetSequenceData().StorageNeeded() : 0;
 }
 
 - (uint64_t)renderStorageAvailable {

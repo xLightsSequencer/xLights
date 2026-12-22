@@ -87,6 +87,14 @@ public:
     // Sequence management
     bool OpenSequence(const std::string& path);
 
+    // RenderAll resizes _seqData and walks the elements on the render-setup queue,
+    // before AbortRender has a pass to drain. These hide the base versions to hold
+    // the gate it holds. Not for a caller that has the gate already.
+    [[nodiscard]] bool CloseSequence();
+    void EnsureSequenceDataSized(bool waitForStorage = false);
+    // Returns false, with nothing changed, when a render would not let go in time.
+    bool SetSequenceDuration(int ms);
+
     // Shared-open hook: convert iOS-undecodable animated-GIF Video effects to
     // Pictures effects (base default is a no-op).
     void OnSequenceElementsLoaded(SequenceFile& file) override;
@@ -209,7 +217,10 @@ public:
     // collaborator); runs on the thread that applied it.
     std::function<void()> _sequenceSettingsChanged;
     void OnSequenceSettingsChanged(bool duration, bool altTracks) override {
-        xLightsShowContext::OnSequenceSettingsChanged(duration, altTracks);
+        if (duration && _sequenceFile) {
+            _sequenceElements.SetSequenceEnd(_sequenceFile->GetSequenceDurationMS());
+            EnsureSequenceDataSized();
+        }
         if (altTracks && GetWaveformTrackIndex() >= GetAltTrackCount()) SetWaveformTrackIndex(-1);
         if (_sequenceSettingsChanged) _sequenceSettingsChanged();
     }
@@ -923,6 +934,7 @@ private:
     // squarely in that window and starts a fresh render whose workers then
     // resolve names out of the ModelManager being cleared. Take it through
     // ModelMutationScope to mutate, and via try_lock in every render kickoff.
+    // It also guards reallocating _seqData and closing the sequence.
     std::timed_mutex _modelMutationGate;
     // No full render has finished, and no fseq was loaded, since the sequence was
     // opened, its frames were reallocated, or the last full render started:

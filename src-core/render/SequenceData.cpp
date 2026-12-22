@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 
 #include <log.h>
 
@@ -23,8 +24,10 @@
 #include "utils/AppCallbacks.h"
 
 #ifdef USE_MMAP_BLOCKS
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #endif
 #ifdef __APPLE__
 #include <mach/vm_statistics.h>
@@ -131,6 +134,44 @@ static bool InjectedFailure(std::atomic<int>& left) {
     return n == 0;
 }
 
+// The files behind every FILE_BACKED block in the process, by mapped address. They
+// are sparse, so storage promised to one but not yet written still counts as free;
+// keeping them open is what lets that be measured.
+struct MappedFile {
+    int fd;
+    size_t size;
+};
+static std::mutex MAPPED_FILES_LOCK;
+static std::map<unsigned char*, MappedFile>& MappedFiles() {
+    // never destroyed: blocks with static lifetime release their files at exit
+    static auto* files = new std::map<unsigned char*, MappedFile>();
+    return *files;
+}
+// Held from a passed storage check until the files it was for are mapped.
+static std::mutex STORAGE_RESERVE_LOCK;
+
+static void ReleaseMappedFile(unsigned char* data) {
+    std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+    auto it = MappedFiles().find(data);
+    if (it != MappedFiles().end()) {
+        close(it->second.fd);
+        MappedFiles().erase(it);
+    }
+}
+
+static uint64_t UnwrittenMappedFileBytes() {
+    std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+    uint64_t unwritten = 0;
+    for (const auto& [data, file] : MappedFiles()) {
+        struct stat st;
+        const uint64_t written = fstat(file.fd, &st) == 0 ? (uint64_t)st.st_blocks * 512 : 0;
+        if (written < file.size) {
+            unwritten += file.size - written;
+        }
+    }
+    return unwritten;
+}
+
 static std::string TempFolder() {
     const char* tmp = std::getenv("TMPDIR");
     return tmp ? tmp : "/tmp";
@@ -148,6 +189,7 @@ static int OpenTempFile(size_t sz) {
         return -1;
     }
     unlink(tmpPath.c_str());
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
     if (ftruncate(fd, sz) != 0) {
         close(fd);
         return -1;
@@ -155,16 +197,22 @@ static int OpenTempFile(size_t sz) {
     return fd;
 }
 
-// Maps and closes fd, at `fixed` (replacing what is mapped there) when given.
+// Maps fd, at `fixed` (replacing what is mapped there) when given, and takes it over:
+// ReleaseMappedFile closes it, or this does on failure.
 static unsigned char* MapTempFile(int fd, size_t sz, unsigned char* fixed) {
     if (InjectedFailure(TEMP_FILE_MAPS_LEFT_FOR_TESTING)) {
         close(fd);
         return nullptr;
     }
     void* p = mmap(fixed, sz, PROT_READ | PROT_WRITE, MAP_SHARED | (fixed ? MAP_FIXED : 0), fd, 0);
-    close(fd);
     if (p == MAP_FAILED) {
+        close(fd);
         return nullptr;
+    }
+    ReleaseMappedFile((unsigned char*)p);
+    {
+        std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+        MappedFiles()[(unsigned char*)p] = { fd, sz };
     }
     madvise(p, sz, MADV_SEQUENTIAL);
     return (unsigned char*)p;
@@ -218,6 +266,7 @@ bool SequenceData::ZeroFileBackedBlocks() {
                 spdlog::default_logger()->flush();
                 std::abort();
             }
+            ReleaseMappedFile(b->data);
             b->type = BlockType::NORMAL;
         }
     }
@@ -254,11 +303,10 @@ void SequenceData::SetFreeStorageForTesting(int64_t bytes) {
 
 // iPadOS panics, restarting the iPad, when dirty pages of a mapped file have no
 // storage to be written to.
-bool SequenceData::StorageHasRoomFor(uint64_t totalSize) {
+bool SequenceData::StorageHasRoomFor(uint64_t totalSize, bool wait, std::unique_lock<std::mutex>& reserve) {
 #ifdef USE_MMAP_BLOCKS
-    const int64_t injected = FREE_STORAGE_FOR_TESTING;
 #if !TARGET_OS_IOS
-    if (injected < 0) {
+    if (FREE_STORAGE_FOR_TESTING < 0) {
         return true;
     }
 #endif
@@ -266,7 +314,10 @@ bool SequenceData::StorageHasRoomFor(uint64_t totalSize) {
     const uint64_t needed = totalSize + std::min<uint64_t>(totalSize / 4, 1024 * 1024 * 1024);
     uint64_t available = 0;
     // The space of files just unmapped can take a moment to come back.
-    for (int tries = 0; tries < 10; ++tries) {
+    const int maxTries = wait ? 10 : 1;
+    for (int tries = 1;; ++tries) {
+        reserve = std::unique_lock<std::mutex>(STORAGE_RESERVE_LOCK);
+        const int64_t injected = FREE_STORAGE_FOR_TESTING;
         if (injected >= 0) {
             available = (uint64_t)injected;
         } else {
@@ -278,10 +329,12 @@ bool SequenceData::StorageHasRoomFor(uint64_t totalSize) {
             }
             available = space.available;
         }
+        available -= std::min(available, UnwrittenMappedFileBytes());
         if (available >= needed) {
             return true;
         }
-        if (injected >= 0 || tries == 9) {
+        reserve.unlock();
+        if (tries >= maxTries) {
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -308,6 +361,9 @@ SequenceData::DataBlock::~DataBlock()
 {
     if (data) {
 #ifdef USE_MMAP_BLOCKS
+        if (type == BlockType::FILE_BACKED) {
+            ReleaseMappedFile(data);
+        }
         munmap(data, size); // works for both anonymous, huge page, and file-backed mappings
 #else
         free(data);
@@ -505,7 +561,7 @@ unsigned char *SequenceData::checkBlockPtr(unsigned char *block, size_t sizeRema
     return block;
 }
 
-void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4)
+void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4, bool waitForStorage)
 {
     
     Cleanup();
@@ -521,7 +577,8 @@ void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsign
     const unsigned int bytesPerFrame = roundTo4(numChannels);
     size_t sizeRemaining = (size_t)bytesPerFrame * (size_t)numFrames;
     const bool fileBacked = sizeRemaining > 0 && ShouldUseFileBacked(sizeRemaining);
-    if (fileBacked && !StorageHasRoomFor(sizeRemaining)) {
+    std::unique_lock<std::mutex> storageReserve;
+    if (fileBacked && !StorageHasRoomFor(sizeRemaining, waitForStorage, storageReserve)) {
         return;
     }
 

@@ -107,7 +107,9 @@ public:
     uint64_t _storageAvailable = 0;
 
     void Cleanup();
-    bool StorageHasRoomFor(uint64_t totalSize);
+    // On success `reserve` is left holding the lock that keeps another init() from
+    // passing its own check until this one's files exist.
+    bool StorageHasRoomFor(uint64_t totalSize, bool wait, std::unique_lock<std::mutex>& reserve);
     unsigned char *checkBlockPtr(unsigned char *block, size_t sizeRemaining);
     static unsigned char *AllocBlock(size_t requested, size_t &szAllocated, BlockType &bt, bool fileBacked = false);
     static bool ShouldUseFileBacked(size_t totalSize);
@@ -116,8 +118,10 @@ public:
     virtual ~SequenceData();
     
     // Leaves the object empty (no frames, no channels) when the memory cannot be had,
-    // or on iPad when the temporary files could outgrow the free storage.
-    void init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4 = true);
+    // or on iPad when the temporary files could outgrow the free storage. The space of
+    // files just closed can take a moment to come back: waitForStorage checks again for
+    // just under a second before giving up, so not for the main thread.
+    void init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4 = true, bool waitForStorage = false);
     // 0 = no limit. Caps every block init() gets, to reach its allocation-failure path.
     static void SetBlockSizeLimitForTesting(size_t limit);
     static void SetFileBackedForTesting(bool force);
