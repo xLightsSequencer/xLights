@@ -2741,6 +2741,30 @@ TEST_CASE("A video reader serves the last frame that decodes when the last one i
 }
 #endif
 
+TEST_CASE("A video reader serves the first frame to every request for it", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    WriteBytes(file, Mp4(kTenGreysMp4));
+    const bool hardware = GENERATE(false, true);
+    INFO("hardware " << hardware);
+    HardwareVideoScope scope(hardware);
+    std::vector<int> greys;
+    OnWorker([&] {
+        VideoReader r(file, 128, 96, false, true);
+        for (int i = 0; i < 3; ++i) { // the Video effect reads it once before it draws
+            VideoFrame* f = r.GetNextFrame(0, 0);
+            greys.push_back(f ? GreyAt(*f) : -1);
+        }
+        r.GetNextFrame(200, 0);
+        r.Seek(0);
+        VideoFrame* f = r.GetNextFrame(0, 0);
+        greys.push_back(f ? GreyAt(*f) : -1);
+    });
+    for (int grey : greys) {
+        CHECK(std::abs(grey - 20) <= 4);
+    }
+}
+
 TEST_CASE("FFmpeg reads a clip again after its last frames had no times or were damaged", "[effects][media]") {
     TempDir d;
     HardwareVideoScope scope(false);

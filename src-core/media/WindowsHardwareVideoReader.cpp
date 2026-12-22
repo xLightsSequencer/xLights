@@ -1797,7 +1797,7 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
     // clip that was a constant +16.6ms (half a frame) on every such request.
     // Allowing half a frame of lead-in makes the reuse test the same
     // nearest-frame rule the read loop uses.
-    if (timestampMS != 0xFFFFFFFF && timestampMS != 0 && _framePos == (int64_t)_curPos &&
+    if (timestampMS != 0xFFFFFFFF && _framePos == (int64_t)_curPos &&
         (int64_t)_curPos + (int64_t)(_frameMS / 2) >= (int64_t)timestampMS &&
         _curPos < timestampMS + GetFrameMS()) {
         // the last frame should be ok ... so just return it again
