@@ -768,6 +768,7 @@ static bool CreateHWDeviceContext(AVHWDeviceType type, AVBufferRef*& ctx, const 
 }
 
 void FFmpegVideoReader::reopenContext(bool allowHWDecoder) {
+    _draining = false;
     spdlog::debug("VideoReader: reopenContext({}) for {}", allowHWDecoder, _filename);
 
     if (_codecContext != nullptr) {
@@ -1178,11 +1179,13 @@ void FFmpegVideoReader::Seek(int timestampMS, bool readFrame)
         } else {
             _atEnd = true;
             avcodec_flush_buffers(_codecContext);
+            _draining = false;
             av_seek_frame(_formatContext, _streamIndex, MStoDTS(_lengthMS, _dtspersec), AVSEEK_FLAG_FRAME);
             return;
         }
 
         avcodec_flush_buffers(_codecContext);
+        _draining = false;
 
         if (timestampMS <= 0) {
             int f = av_seek_frame(_formatContext, _streamIndex, 0, AVSEEK_FLAG_FRAME);
@@ -1372,7 +1375,7 @@ bool FFmpegVideoReader::readFrame(int timestampMS) {
             av_frame_unref(_srcFrame2);
         }
         return true;
-    } else if (rc != AVERROR(EAGAIN)) {
+    } else if (rc != AVERROR(EAGAIN) && rc != AVERROR_EOF) {
         spdlog::debug("avcodec_receive_frame failed {} - abandoning video read.", rc);
         _abort = true;
     }
@@ -1516,6 +1519,21 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
                 }
             }
             av_packet_unref(_packet);
+        }
+
+        // Still short of the request, so the file has ended. The decoder holds
+        // the last frame or more until it is told that.
+        while (!_abort && (firstframe || ((currenttime + (_frameMS / 2.0)) < timestampMS)) && currenttime <= _lengthMS) {
+            if (!_draining) {
+                _draining = true;
+                avcodec_send_packet(_codecContext, nullptr);
+            }
+            // 0: convert each one, any of them may be the last.
+            if (!readFrame(0)) {
+                break;
+            }
+            firstframe = false;
+            currenttime = _curPos;
         }
     } else {
         _atEnd = true;

@@ -5,13 +5,16 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
+#include <functional>
 #include <list>
 #include <map>
 #include <set>
 #include <tuple>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <pugixml.hpp>
@@ -2427,14 +2430,57 @@ const char* kTenGreysMp4 =
     "cAAAAWQZry+EIQ8h8D8CpA/AoAIX/+jLANmQAAABZBmxL4QhDyHwPwLkD8CwAhf/6MsA2YAAAAFkGbMvhCEPIfA/AuQPwLACFf/jhAMmABGCAH"
     "ARggBw==";
 
-std::string TenGreysMp4() {
-    const auto bytes = Base64::Decode(kTenGreysMp4);
+// 32 frames at 30 fps, level 20 + 7 * i, no audio: the last starts at 1033 ms, and
+// a 1050 ms request is nearer to the end than to it.
+const char* kThirtyFpsMp4 =
+    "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";
+
+std::string Mp4(const char* base64) {
+    const auto bytes = Base64::Decode(base64);
     return std::string(bytes.begin(), bytes.end());
 }
 
 int GreyAt(const VideoFrame& f) {
     const int bpp = (f.format == VideoPixelFormat::RGBA || f.format == VideoPixelFormat::BGRA) ? 4 : 3;
     return f.data[(f.height / 2) * f.linesize + (f.width / 2) * bpp + 1];
+}
+
+// Render workers are not the main thread, and the AVFoundation reader uses a
+// different decoder there.
+void OnWorker(const std::function<void()>& fn) {
+    std::exception_ptr error;
+    std::thread worker([&] {
+        try {
+            fn();
+        } catch (...) {
+            error = std::current_exception();
+        }
+    });
+    worker.join();
+    if (error) {
+        std::rethrow_exception(error);
+    }
 }
 
 struct HardwareVideoScope {
@@ -2498,61 +2544,105 @@ struct EndsEarlyReaderScope {
 
 TEST_CASE("A video reader serves the last frame until the clip's length", "[effects][media]") {
     TempDir d;
-    const std::string clip = d.File("greys.mp4");
-    WriteBytes(clip, TenGreysMp4());
+    const std::string file = d.File("greys.mp4");
+    struct Clip {
+        const char* data;
+        int lastMS;
+        int lastGrey;
+    };
+    const Clip clip = GENERATE(Clip{ kTenGreysMp4, 360, 227 }, Clip{ kThirtyFpsMp4, 1034, 237 });
+    WriteBytes(file, Mp4(clip.data));
     const bool hardware = GENERATE(false, true);
-    INFO("hardware " << hardware);
+    // 25 ms requests land in the second half of a frame, and 100 ms ones can pass
+    // the last frame without asking for it.
+    const int step = GENERATE(25, 50, 100);
+    INFO("last frame at " << clip.lastMS << ", hardware " << hardware << ", step " << step);
     HardwareVideoScope scope(hardware);
 
-    // 25 ms requests land in the second half of a frame, 50 ms ones skip frames.
-    const int step = GENERATE(25, 50);
-    INFO("step " << step);
-    VideoReader r(clip, 128, 96, false, true);
-    REQUIRE(r.IsValid());
-    REQUIRE(r.GetLengthMS() >= 400);
-    for (int pass = 0; pass < 2; ++pass) {
-        INFO("pass " << pass);
-        r.Seek(0);
-        for (int t = 0; t <= r.GetLengthMS(); t += step) {
-            INFO("at " << t << " ms");
-            VideoFrame* f = r.GetNextFrame(t, 0);
-            REQUIRE(f != nullptr);
-            CHECK_FALSE(r.AtEnd());
-            if (t >= 360) {
-                CHECK(std::abs(GreyAt(*f) - 227) <= 4);
+    struct Served {
+        int pass, t;
+        int grey; // -1: no frame
+        bool atEnd;
+    };
+    std::vector<Served> served;
+    int length = 0;
+    OnWorker([&] {
+        VideoReader r(file, 128, 96, false, true);
+        if (!r.IsValid()) {
+            return;
+        }
+        length = r.GetLengthMS();
+        for (int pass = 0; pass < 2; ++pass) {
+            r.Seek(0);
+            for (int t = 0; t <= length + step; t += step) {
+                VideoFrame* f = r.GetNextFrame(t, 0);
+                served.push_back({ pass, t, f ? GreyAt(*f) : -1, r.AtEnd() });
             }
         }
-        CHECK(r.GetNextFrame(r.GetLengthMS() + step, 0) == nullptr);
-        CHECK(r.AtEnd());
+    });
+    REQUIRE(length > clip.lastMS);
+    for (const Served& s : served) {
+        INFO("pass " << s.pass << " at " << s.t << " of " << length << " ms");
+        CHECK(s.atEnd == (s.t > length));
+        CHECK((s.grey == -1) == (s.t > length));
+        if (s.t >= clip.lastMS && s.t <= length) {
+            CHECK(std::abs(s.grey - clip.lastGrey) <= 4);
+        }
     }
 }
+
+#ifdef __APPLE__
+TEST_CASE("A video reader serves the last frame that decodes when the last one is damaged", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("damaged.mp4");
+    std::string bytes = Mp4(kTenGreysMp4);
+    bytes.replace(1785 + 4, 26 - 4, 26 - 4, '\xff');
+    WriteBytes(file, bytes);
+    HardwareVideoScope scope(true);
+    std::vector<int> greys;
+    OnWorker([&] {
+        VideoReader r(file, 128, 96, false, true);
+        for (int t = 0; t <= 600; t += 50) {
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            greys.push_back(f && !r.AtEnd() ? GreyAt(*f) : -1);
+        }
+    });
+    for (size_t i = 7; i < greys.size(); ++i) {
+        INFO("at " << i * 50 << " ms");
+        CHECK(std::abs(greys[i] - 204) <= 4);
+    }
+}
+#endif
 
 TEST_CASE("Video shows the clip's last frame until the clip ends", "[effects][media]") {
     TempDir d;
     const std::string clip = d.File("greys.mp4");
-    WriteBytes(clip, TenGreysMp4());
+    WriteBytes(clip, Mp4(kTenGreysMp4));
     HardwareVideoScope scope(true);
-    Fx f(Line("L", 16));
+    Fx f(Line("L", 20));
     const xlColor fill(3, 4, 5);
-    const int length = VideoReader(clip, 128, 96, false, true).GetLengthMS();
-    REQUIRE(length == 600);
+    // FFmpeg reports the video's length, 400 ms, and the others the file's, 600 ms.
+    int length = 0;
+    OnWorker([&] { length = VideoReader(clip, 128, 96, false, true).GetLengthMS(); });
+    REQUIRE((length == 400 || length == 600));
+    const int last = length / 50;
+    Frames fr;
 
-    // 50 ms frames: period 12 asks for 600 ms, the clip's length, and 13 is past it.
     SECTION("Loop holds the last frame, then restarts") {
         Effect* e = f.Add("Video", "E_CHOICE_Video_DurationTreatment=Loop", { { "E_FILEPICKERCTRL_Video_Filename", clip } });
-        Frames fr = f.Run(e, 4, 4, Range(0, 16), &fill);
-        for (int p = 8; p <= 12; ++p) {
+        OnWorker([&] { fr = f.Run(e, 4, 4, Range(0, last + 4), &fill); });
+        for (int p = 8; p <= last; ++p) {
             INFO("period " << p);
             CHECK(std::abs(fr.at(p, 0, 0).red - 227) <= 4);
         }
-        CHECK(std::abs(fr.at(13, 0, 0).red - 20) <= 4);
-        CHECK(fr.at(15, 0, 0).red > fr.at(13, 0, 0).red);
+        CHECK(std::abs(fr.at(last + 1, 0, 0).red - 20) <= 4);
+        CHECK(fr.at(last + 3, 0, 0).red > fr.at(last + 1, 0, 0).red);
     }
     SECTION("Normal holds the last frame up to the clip's length, not past it") {
         Effect* e = f.Add("Video", "E_CHOICE_Video_DurationTreatment=Normal", { { "E_FILEPICKERCTRL_Video_Filename", clip } });
-        Frames fr = f.Run(e, 4, 4, Range(0, 14), &fill);
-        CHECK(std::abs(fr.at(12, 0, 0).red - 227) <= 4);
-        CHECK(Rgb(fr.at(13, 0, 0), 0, 0, 255));
+        OnWorker([&] { fr = f.Run(e, 4, 4, Range(0, last + 2), &fill); });
+        CHECK(std::abs(fr.at(last, 0, 0).red - 227) <= 4);
+        CHECK(Rgb(fr.at(last + 1, 0, 0), 0, 0, 255));
     }
 }
 

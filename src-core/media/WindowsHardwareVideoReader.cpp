@@ -1202,11 +1202,7 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
     PropVariantInit(&var);
 
     var.vt = VT_I8;
-    if (pos < _frameMS - 1) {
-        var.hVal.QuadPart = (LONGLONG)(pos)*TIME_DIV;
-    } else {
-        var.hVal.QuadPart = (LONGLONG)(pos - _frameMS - 1) * TIME_DIV;
-    }
+    var.hVal.QuadPart = pos > _frameMS ? (LONGLONG)(pos - _frameMS - 1) * TIME_DIV : 0;
 
 #ifdef DETAILED_LOGGING
     spdlog::debug("WHVD: Seeking to {}", pos);
@@ -1739,8 +1735,7 @@ AVFrame* WindowsHardwareVideoReader::LastFrame(uint32_t gracetime)
 {
     if (_framePos != (int64_t)_curPos) {
         // It was read but skipped, so its pixels were never extracted. Go back
-        // for it, once: a stream that ends early again has nothing to show. A
-        // second back, because Seek itself reads frames up to its target.
+        // for it: while _findingLastFrame is set every frame read is extracted.
         if (_findingLastFrame) {
             return nullptr;
         }
@@ -1750,6 +1745,11 @@ AVFrame* WindowsHardwareVideoReader::LastFrame(uint32_t gracetime)
                            GetNextFrame(lastPos, gracetime) != nullptr && _framePos == (int64_t)_curPos;
         _findingLastFrame = false;
         if (!found) {
+            if (!_hardwareFailed) {
+                spdlog::error("WHVD: could not go back for the last frame at {}ms in {} - falling back to software decode",
+                              lastPos, _filename);
+            }
+            _hardwareFailed = true;
             return nullptr;
         }
     }
@@ -1785,7 +1785,8 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
         return _frame;
     }
 
-    // Reuse the frame already decoded when it is the one NEAREST the request.
+    // Reuse the frame already decoded when it is the one NEAREST the request, and
+    // its pixels were extracted: a seek only scrubs past the frames it reads.
     // The old test was `_curPos > timestampMS`, strictly greater, so a request
     // landing exactly on the cached frame (curPos == timestampMS) fell through
     // to the read loop - and that loop always reads at least one new sample, so
@@ -1793,7 +1794,7 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
     // clip that was a constant +16.6ms (half a frame) on every such request.
     // Allowing half a frame of lead-in makes the reuse test the same
     // nearest-frame rule the read loop uses.
-    if (timestampMS != 0xFFFFFFFF && timestampMS != 0 &&
+    if (timestampMS != 0xFFFFFFFF && timestampMS != 0 && _framePos == (int64_t)_curPos &&
         (int64_t)_curPos + (int64_t)(_frameMS / 2) >= (int64_t)timestampMS &&
         _curPos < timestampMS + GetFrameMS()) {
         // the last frame should be ok ... so just return it again
@@ -1960,7 +1961,7 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
         // image away, so skip the conversion - but still report the frame that
         // was read. Returning nullptr here made every single step of that scrub
         // indistinguishable from the end of the stream.
-        if (timestampMS != 0xFFFFFFFF) {
+        if (timestampMS != 0xFFFFFFFF || _findingLastFrame) {
             // The next sample is requested only after this one converts (by
             // ReadAhead below): a reader whose conversion fails is dropped at
             // once, and with no read in flight its decoder is released inline.
