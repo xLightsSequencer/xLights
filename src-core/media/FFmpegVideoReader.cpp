@@ -444,6 +444,43 @@ static void PopulateVideoFrame(VideoFrame& vf, AVFrame* avf, VideoPixelFormat fm
     }
 }
 
+// When an MP4/MOV file's video ends, which is later than its length when its edit
+// list starts it later than the file. 0 for other files, whose times need not
+// start near 0. A fragmented file has no frame count, and its duration can have
+// the delay in it already, so none is added there.
+static double MovEndMS(const AVFormatContext* context, AVStream* stream)
+{
+    if (strstr(context->iformat->name, "mp4") == nullptr || stream->duration <= 0 || stream->time_base.den == 0) {
+        return 0;
+    }
+    const int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
+    int64_t end = stream->duration + std::min<int64_t>(start, 0);
+    if (start > 0 && stream->nb_frames > 0) {
+        int64_t kept = 0;
+        int64_t first = start;
+        int64_t last = start;
+        const int entries = avformat_index_get_entries_count(stream);
+        for (int i = 0; i < entries; ++i) {
+            const AVIndexEntry* e = avformat_index_get_entry(stream, i);
+            if ((e->flags & AVINDEX_DISCARD_FRAME) == 0) {
+                first = kept == 0 ? e->timestamp : first;
+                last = e->timestamp;
+                ++kept;
+            }
+        }
+        if (first <= 0) {
+            // Not a delay: B-frames, stored late with no list to take that off.
+        } else if (kept > 1 && kept < stream->nb_frames) {
+            // The list also cuts frames, and then the duration can have the delay
+            // in it already, so count the frames that are left.
+            end = std::max(end, start + (last - first) * kept / (kept - 1));
+        } else {
+            end += start;
+        }
+    }
+    return (double)end * 1000.0 * stream->time_base.num / stream->time_base.den;
+}
+
 static VideoPixelFormat AVPixelFormatToVideoPixelFormat(AVPixelFormat fmt) {
     switch (fmt) {
         case AV_PIX_FMT_RGB24: return VideoPixelFormat::RGB24;
@@ -694,6 +731,10 @@ void FFmpegVideoReader::OpenWithFFmpeg(const std::string& filename, bool usenati
     } else {
         spdlog::warn("      Frame ms <unknown as _frames is 0>");
         _frameMS = 0;
+    }
+    // Only now: a frame's length does not include the delay.
+    if (const double endMS = MovEndMS(_formatContext, _videoStream); endMS > 0) {
+        _lengthMS = endMS;
     }
 
     _firstFramePos = -1;
@@ -1065,17 +1106,11 @@ long FFmpegVideoReader::GetVideoLengthStatic(const std::string& filename)
     videoStream->discard = AVDISCARD_NONE;
 
     long frames = (long)videoStream->nb_frames;
-    long lengthMS = 0;
+    long lengthMS = (long)MovEndMS(formatContext, videoStream);
 
-    if (frames > 0) {
+    if (lengthMS <= 0 && frames > 0) {
         if (videoStream->avg_frame_rate.num != 0) {
             lengthMS = ((double)frames * (double)videoStream->avg_frame_rate.den * 1000.0) / (double)videoStream->avg_frame_rate.num;
-        }
-    }
-
-    if (lengthMS <= 0) {
-        if (videoStream->avg_frame_rate.den != 0) {
-            lengthMS = (double)formatContext->duration * (double)videoStream->avg_frame_rate.num / (double)videoStream->avg_frame_rate.den;
         }
     }
 

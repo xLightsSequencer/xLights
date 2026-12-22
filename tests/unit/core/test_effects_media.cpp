@@ -31,6 +31,7 @@
 #include "effects/RenderableEffect.h"
 #include "effects/ServoEffect.h"
 #include "effects/VideoEffect.h"
+#include "media/FFmpegVideoReader.h"
 #include "media/VideoDecodeSizeRegistry.h"
 #include "media/VideoReader.h"
 #include "media/VideoReaderImpl.h"
@@ -2664,6 +2665,50 @@ std::string Mp4(const char* base64) {
     return std::string(bytes.begin(), bytes.end());
 }
 
+// kTenGreysMp4 with its video starting at `delayMS`, and `trimmed` frames off its start.
+std::string GreysStartingAt(int delayMS, int trimmed = 0) {
+    std::string b = Mp4(kTenGreysMp4);
+    const auto get = [&](size_t at) {
+        uint32_t v = 0;
+        for (int i = 0; i < 4; ++i) {
+            v = v << 8 | (uint8_t)b[at + i];
+        }
+        return v;
+    };
+    const auto put = [&](size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            b[at + i] = (char)(v >> (24 - 8 * i));
+        }
+    };
+    const int videoMS = 400 - 40 * trimmed;
+    const size_t elst = b.find("elst"); // the video's: its track is first
+    REQUIRE(elst != std::string::npos);
+    REQUIRE(get(elst + 8) == 1);
+    put(elst + 12, videoMS);
+    put(elst + 16, 512 * trimmed); // 512 to a frame
+    put(b.find("mvhd") + 20, std::max<uint32_t>(get(b.find("mvhd") + 20), delayMS + videoMS));
+    put(b.find("tkhd") + 24, delayMS + videoMS);
+    if (delayMS > 0) {
+        // An empty edit in front, which moves everything after it.
+        constexpr int ENTRY = 12;
+        for (size_t at = b.find("stco"); at != std::string::npos; at = b.find("stco", at + 4)) {
+            for (uint32_t i = 0; i < get(at + 8); ++i) {
+                put(at + 12 + 4 * i, get(at + 12 + 4 * i) + ENTRY);
+            }
+        }
+        for (const char* box : { "moov", "trak", "edts", "elst" }) {
+            const size_t size = b.find(box) - 4;
+            put(size, get(size) + ENTRY);
+        }
+        put(elst + 8, 2);
+        b.insert(elst + 12, ENTRY, '\0');
+        put(elst + 12, delayMS);
+        put(elst + 16, 0xFFFFFFFF); // no media
+        put(elst + 20, 0x00010000);
+    }
+    return b;
+}
+
 int GreyAt(const VideoFrame& f) {
     const int bpp = (f.format == VideoPixelFormat::RGBA || f.format == VideoPixelFormat::BGRA) ? 4 : 3;
     return f.data[(f.height / 2) * f.linesize + (f.width / 2) * bpp + 1];
@@ -2851,6 +2896,72 @@ TEST_CASE("Video sample spacing is centred on the crop", "[effects][media]") {
     CHECK(Rgb(fr.at(0, 0, 0), x - 10, y - 10, 0));
     CHECK(Rgb(fr.at(0, 5, 5), x, y, 0));
     CHECK(Rgb(fr.at(0, 9, 9), x + 8, y + 8, 0));
+}
+
+TEST_CASE("The FFmpeg reader plays a video that starts late to its end", "[effects][media]") {
+    const int delayMS = GENERATE(200, 6000);
+    const int trimmed = GENERATE(0, 2);
+    const int lengthMS = delayMS + 400 - 40 * trimmed;
+    INFO("delay " << delayMS << ", trimmed " << trimmed);
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    WriteBytes(file, GreysStartingAt(delayMS, trimmed));
+    HardwareVideoScope scope(false);
+    std::vector<int> times{ 0, 0, 40, delayMS / 2 };
+    for (int t = delayMS; t < lengthMS; t += 40) {
+        times.push_back(t);
+    }
+    times.insert(times.end(), { 0, lengthMS - 40, delayMS, delayMS + 200 }); // a loop, and jumps
+    std::vector<int> greys;
+    int length = 0;
+    OnWorker([&] {
+        VideoReader r(file, 128, 96, false, true);
+        length = r.GetLengthMS();
+        for (int t : times) {
+            if (!greys.empty() && t < times[greys.size() - 1]) {
+                r.Seek(t);
+            }
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            greys.push_back(f ? GreyAt(*f) : -1);
+        }
+    });
+    CHECK(length == lengthMS);
+    REQUIRE(greys.size() == times.size());
+    for (size_t i = 0; i < times.size(); ++i) {
+        INFO("request " << i << " at " << times[i] << " ms");
+        CHECK(std::abs(greys[i] - (20 + 23 * (trimmed + std::max(times[i] - delayMS, 0) / 40))) <= 4);
+    }
+}
+
+// Ten frames at 25 fps in a Matroska file, which has no frame count.
+const char* kTenFramesMkv =
+    "GkXfo6NChoEBQveBAULygQRC84EIQoKIbWF0cm9za2FCh4EEQoWBAhhTgGcBAAAAAAACgxFNm3TAv4RpOpMSTbuLU6uEFUmpZlOsgaFNu4tTq4QWVK5r"
+    "U6yBzE27jFOrhBJUw2dTrIIBYU27jFOrhBxTu2tTrIICZ+wBAAAAAAAAUwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUmpZqa/hNWPkj0q17GDD0JATYCETGF2ZldBhExhdmZEiYhAeQAAAAAAABZUrmtA"
+    "j7+EjsdwjK4BAAAAAAAAgNeBAXPFiAAAAAAAAAABnIEAIrWcg3VuZIiBAIaPVl9NUEVHNC9JU08vQVZDg4EBI+ODhAJiWgDgkLCBILqBIJqBAlWwhFW5"
+    "gQFV7oEA7AEAAAAAAAACAABjoqUBQsAK/+EAFmdCwAraJbARAAADAAEAAAMAMg8SJqABAARozg/IElTDZ9e/hO+2Ijtzc85jwItjxYgAAAAAAAAAAWfI"
+    "mUWjh0VOQ09ERVJEh4xMYXZjIGxpYngyNjRnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjQwMDAwMDAwMAAfQ7Z1QKS/hJpHLFrngQCjkoEAAIAAAAAK"
+    "ZYiEOiYoDJ114KONgQAoAAAAAAVBmiAmi6ONgQBQAAAAAAVBmkAqi6ONgQB4AAAAAAVBmmAqi6ONgQCgAAAAAAVBmoAqi6ONgQDIAAAAAAVBmqAqi6ON"
+    "gQDwAAAAAAVBmsAqi6ONgQEYAAAAAAVBmuAqi6ONgQFAAAAAAAVBmwAqi6ONgQFoAAAAAAVBmyAqixxTu2uXv4S0PYjXu4+zgQC3iveBAfGCAb3wgQk=";
+
+TEST_CASE("The FFmpeg length of a video follows its edit list", "[effects][media]") {
+    TempDir d;
+    const auto length = [&](const char* name, const std::string& bytes) {
+        const std::string file = d.File(name);
+        WriteBytes(file, bytes);
+        const long fromFile = FFmpegVideoReader::GetVideoLengthStatic(file);
+        HardwareVideoScope scope(false);
+        long read = 0;
+        OnWorker([&] { read = VideoReader(file, 128, 96, false, true).GetLengthMS(); });
+        CHECK(read == fromFile);
+        return fromFile;
+    };
+    CHECK(length("plain.mp4", Mp4(kTenGreysMp4)) == 400);
+    CHECK(length("late.mp4", GreysStartingAt(200)) == 600);
+    CHECK(length("trimmed.mp4", GreysStartingAt(0, 2)) == 320);
+    CHECK(length("both.mp4", GreysStartingAt(200, 2)) == 520);
+    CHECK(length("within.mp4", GreysStartingAt(100, 5)) == 300);
+    CHECK(length("ten.mkv", Mp4(kTenFramesMkv)) == 400);
 }
 
 TEST_CASE("A video reader serves the last frame until the clip's length", "[effects][media]") {

@@ -245,6 +245,9 @@ theme):
   stays on the first frame, instead of drawing nothing, when a reader reports the end
   before the clip's length. The iPad uses the same bridge; no row status changes.
 
+- **2026-12-22, desktop only (`src-core/media/FFmpegVideoReader.cpp`).** The FFmpeg reader's length
+  for an MP4 now counts a delay in front of the video and leaves out what its edit list trims, and
+  an MKV's is no longer thousands of times too long. The iPad has no FFmpeg and takes the length from AVFoundation, which does both; no row status changes.
 - **2026-12-22, shared/auto-applied (same files), follow-up to #7669.** Video: Slow/Accelerate
   and the Manual treatments keep fractions of a millisecond, Sample Spacing is centred on the
   crop, FFmpeg serves frames positioned past the clip's length and times B-frame AVIs correctly,
