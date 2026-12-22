@@ -226,6 +226,12 @@ theme):
   bounded only the indices walked, so an image centred lower down still wrote past the
   end. The iPad links the same kernel, so no iPad-side work; no row status changes.
 
+- **2026-12-20, shared/auto-applied (`macOS/src-apple-core/media/AVFoundationVideoBridge.mm`,
+  #7682, xLights-macOS#11).** Video fetched compressed samples one per request, because the
+  request's direction defaulted to None; it now gets batches of up to 32. Output is
+  unchanged. The bridge is shared with macOS, but the gain is on the iPad, where each
+  request is slow; no row status changes.
+
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
   `resources/effectmetadata/*.json`, adding an effect setting on desktop lands on iPad
