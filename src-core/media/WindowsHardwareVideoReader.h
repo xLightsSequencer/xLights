@@ -154,7 +154,6 @@ class WindowsHardwareVideoReader
     HRESULT IssueRead();
     bool TakeRead(DWORD timeoutMS, HRESULT& status, DWORD& flags, LONGLONG& timestamp, IMFSample** sample);
     void ApplyEditList();
-    bool IsBeforeStart(LONGLONG time) const;
     void ReadAhead();
     void DropHeld();
     void DropReadAhead(DWORD waitMS);

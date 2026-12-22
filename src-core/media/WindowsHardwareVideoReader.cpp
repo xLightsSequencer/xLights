@@ -66,10 +66,6 @@ static constexpr DWORD CLOSE_READ_WAIT_MS = 100;
 // the read that was just taken (see Seek).
 static constexpr int SEEK_RETIRE_WAIT_MS = 50;
 
-// The most video a seek may read through to make up for Media Foundation not
-// taking the position asked for. Past this, software decode is the quicker way.
-static constexpr LONGLONG MAX_SEEK_SHORTFALL_MS = 1000;
-
 // Media Foundation stops responding when too many decoders run at once, and it
 // recovers when the load goes away. So a missed deadline stands hardware decode
 // down for a while rather than for good: switching it off permanently would
@@ -806,42 +802,45 @@ bool WindowsHardwareVideoReader::TakeRead(DWORD timeoutMS, HRESULT& status, DWOR
     return true;
 }
 
-// Media Foundation ignores an MP4's edit list when it has one entry, and leaves
-// out the delay of an empty edit when it has more. Encoders write such a list for
-// every file with B-frames, to take off the time the reordering adds, so without
-// this those files play two or so frames late. Which entries Media Foundation
-// applied can't be asked, so it is worked out from the time of its first sample.
-// That sample is held for the first request, which needs it anyway.
+// Encoders write an MP4 edit list for every file with B-frames, to take off the
+// time the reordering adds, and for a video that starts later than its file. Some
+// versions of Media Foundation ignore it, which plays those files late or early.
+// What it did can't be asked, so it is worked out from the time of its first
+// sample, which is held for the first request. Files whose list trims the start
+// don't come here (MediaFoundationMistimes).
 void WindowsHardwareVideoReader::ApplyEditList()
 {
-    int64_t shift = 0;
-    int64_t firstStored = 0;
-    if (!FFmpegVideoReader::GetEditListShift(_filename, shift, firstStored) || FAILED(IssueRead())) {
+    constexpr int MAX_TICKS = 10; // reads that may come back without a sample
+    const EditListShift edits = FFmpegVideoReader::GetEditListShift(_filename);
+    if (edits.shift == 0 && edits.firstShown == 0) {
         return;
     }
-    if (!TakeRead(ReadSampleTimeoutMS(), _heldStatus, _heldFlags, _heldTimestamp, &_heldSample)) {
-        HandleReadTimeout(0);
+    DWORD flags = 0; // from every read, so a format change that came with a tick is acted on
+    for (int i = 0; i < MAX_TICKS && _heldSample == nullptr; ++i) {
+        if (FAILED(IssueRead())) {
+            break;
+        }
+        if (!TakeRead(ReadSampleTimeoutMS(), _heldStatus, _heldFlags, _heldTimestamp, &_heldSample)) {
+            HandleReadTimeout(0);
+            return;
+        }
+        flags |= _heldFlags;
+        _heldFlags = flags;
+        _held = true;
+        _heldPrepared = false;
+        if (FAILED(_heldStatus) || (_heldFlags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) {
+            break;
+        }
+    }
+    if (_heldSample == nullptr) {
+        spdlog::warn("WHVD: no first frame from {} to check its times against, so they are left as they are", _filename);
         return;
     }
-    _held = true;
-    _heldPrepared = false;
-    if (FAILED(_heldStatus) || _heldSample == nullptr) {
-        return; // the first request reports it
-    }
-    _timeOffset = _heldTimestamp - firstStored + shift;
+    _timeOffset = _heldTimestamp - edits.firstShown;
     _heldTimestamp -= _timeOffset;
     spdlog::debug("WHVD: times in {} are {}ms off its edit list", _filename, _timeOffset / TIME_DIV);
-    if (_heldTimestamp > 0) {
-        _firstFrameMS = (uint32_t)(_heldTimestamp / TIME_DIV);
-    } else if (IsBeforeStart(_heldTimestamp)) {
-        Seek(0); // the list trims the start: go to the first frame it keeps
-    }
-}
-
-// The edit list cuts this frame off the start of the video.
-bool WindowsHardwareVideoReader::IsBeforeStart(LONGLONG time) const
-{
-    return time < -(LONGLONG)(_frameMS / 2) * TIME_DIV;
+    _firstFrameMS = (uint32_t)(std::max<LONGLONG>(_heldTimestamp, 0) / TIME_DIV);
+    _curPos = _firstFrameMS;
 }
 
 // Called once a frame has been served for a real timestamp, including a repeat
@@ -1255,20 +1254,14 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
     // More than half a frame short of pos, so the frame the scrub below stops on
     // is never the one wanted: its pixels are not extracted.
     const uint32_t lead = _frameMS + _frameMS / 2 + 2;
-    const LONGLONG target = pos > lead ? (LONGLONG)(pos - lead) * TIME_DIV : 0;
-    var.hVal.QuadPart = std::max<LONGLONG>(target + _timeOffset, 0);
+    // Closer than that to the first frame, start at the beginning of the file.
+    const bool fromStart = pos <= _firstFrameMS + lead;
+    const LONGLONG target = fromStart ? 0 : (LONGLONG)(pos - lead) * TIME_DIV;
+    var.hVal.QuadPart = fromStart ? 0 : std::max<LONGLONG>(target + _timeOffset, 0);
     // Media Foundation refuses a position past the length the edit list leaves,
     // though the times it is given run past that by _timeOffset. Go to the last
     // one it takes and read on from there.
     if (_timeOffset > 0 && var.hVal.QuadPart > _lastSeek) {
-        if (var.hVal.QuadPart - _lastSeek > MAX_SEEK_SHORTFALL_MS * TIME_DIV) {
-            spdlog::info("WHVD: {} trims too much off its start to seek to {}ms - falling back to software decode",
-                         _filename, pos);
-            _hardwareFailed = true;
-            _formatUnsupported = true; // this file only
-            PropVariantClear(&var);
-            return false;
-        }
         var.hVal.QuadPart = _lastSeek;
     }
 
@@ -1313,8 +1306,7 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
         return false;
     }
 
-    // From the start of the file there is nothing to scrub past.
-    if (target > 0 && var.hVal.QuadPart > 0) {
+    if (!fromStart) {
         bool first = true;
         do {
             uint32_t lastPos = _curPos;
@@ -1352,7 +1344,7 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
             first = false;
         } while (((LONGLONG)_curPos) * TIME_DIV < target);
     } else {
-        _curPos = 0;
+        _curPos = _firstFrameMS;
     }
     PropVariantClear(&var);
     return true;
@@ -1906,7 +1898,7 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
     IMFSample* sample = nullptr;
     bool samplePrepared = false; // `sample` is already converted into _staging
     bool wantMore = false;   // set at the bottom of the loop; drives the do-while
-    LONGLONG lastTime = LLONG_MIN;
+    uint32_t lastPos = _curPos;
     int stalled = 0;
     do {
         assert(sample == nullptr);
@@ -2006,14 +1998,13 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
         // scrub forward to its target. Keep reading until a sample actually
         // arrives, so a stream tick (which carries no sample) does not look
         // like the end of the video.
-        wantMore = IsBeforeStart(currentTime) ||
-                   ((timestampMS == 0xFFFFFFFF)
-                        ? (sample == nullptr)
-                        : ((int64_t)_curPos + (int64_t)(_frameMS / 2) < (int64_t)timestampMS));
+        wantMore = (timestampMS == 0xFFFFFFFF)
+                       ? (sample == nullptr)
+                       : ((int64_t)_curPos + (int64_t)(_frameMS / 2) < (int64_t)timestampMS);
 
         // A decoder that keeps succeeding without advancing would spin here for
         // ever. Seek has always guarded against that; this loop had not.
-        if (wantMore && currentTime == lastTime) {
+        if (wantMore && _curPos == lastPos) {
             if (++stalled >= 100) {
                 // This file, not the platform: the decoder is answering, it just
                 // will not move on. Fall back for this reader only - the
@@ -2028,7 +2019,7 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
         } else {
             stalled = 0;
         }
-        lastTime = currentTime;
+        lastPos = _curPos;
 
         // we are not going to use this frame so we can let it go
         if (wantMore) {

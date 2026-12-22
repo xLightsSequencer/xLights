@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -465,9 +466,11 @@ struct FormatContextCloser {
 };
 using FormatContextPtr = std::unique_ptr<AVFormatContext, FormatContextCloser>;
 
-// An MP4/MOV file with only its first video stream enabled, at `stream`.
+// Opens a file with only its first video stream enabled. `stream` is -1 when it
+// is not an MP4/MOV file with video. Null when it could not be opened.
 FormatContextPtr OpenMovVideo(const std::string& filename, bool ignoreEditList, int& stream)
 {
+    stream = -1;
     AVDictionary* options = nullptr;
     if (ignoreEditList) {
         av_dict_set(&options, "ignore_editlist", "1", 0);
@@ -480,9 +483,8 @@ FormatContextPtr OpenMovVideo(const std::string& filename, bool ignoreEditList, 
     }
     FormatContextPtr owner(context);
     if (strstr(context->iformat->name, "mp4") == nullptr) {
-        return nullptr;
+        return owner;
     }
-    stream = -1;
     for (int i = 0; i < (int)context->nb_streams; ++i) {
         AVStream* s = context->streams[i];
         if (stream < 0 && s->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && (s->disposition & AV_DISPOSITION_ATTACHED_PIC) == 0) {
@@ -491,13 +493,14 @@ FormatContextPtr OpenMovVideo(const std::string& filename, bool ignoreEditList, 
             s->discard = AVDISCARD_ALL;
         }
     }
-    return stream < 0 ? nullptr : std::move(owner);
+    return owner;
 }
 
 struct VideoPacket {
     int64_t pos = -1; // its place in the file
     int64_t pts = 0;  // both in the stream's time base
     int64_t dts = 0;
+    bool cut = false; // the edit list leaves this frame out
 };
 
 bool NextVideoPacket(AVFormatContext* context, int stream, VideoPacket& next)
@@ -506,7 +509,7 @@ bool NextVideoPacket(AVFormatContext* context, int stream, VideoPacket& next)
     bool found = false;
     while (packet != nullptr && !found && av_read_frame(context, packet) >= 0) {
         if (packet->stream_index == stream && packet->pts != AV_NOPTS_VALUE && packet->dts != AV_NOPTS_VALUE) {
-            next = { packet->pos, packet->pts, packet->dts };
+            next = { packet->pos, packet->pts, packet->dts, (packet->flags & AV_PKT_FLAG_DISCARD) != 0 };
             found = true;
         }
         av_packet_unref(packet);
@@ -515,49 +518,68 @@ bool NextVideoPacket(AVFormatContext* context, int stream, VideoPacket& next)
     return found;
 }
 
-struct EditListShift {
-    int64_t shift = 0; // 0: nothing to move
-    int64_t firstStored = 0;
-    bool negativeOffsets = false; // some frames show before the time they are stored under
-};
-
-EditListShift ReadEditListShift(const std::string& filename)
+// Nothing when the file could not be opened or read.
+std::optional<EditListShift> ReadEditListShift(const std::string& filename)
 {
     constexpr AVRational HNS{ 1, 10000000 };
+    constexpr int MAX_REORDER = 16;    // the furthest a frame can be stored after one shown later
+    constexpr int MAX_PACKETS = 1000;  // a file whose list cuts everything is not read to its end
     int stream = -1;
-    VideoPacket shown;
+    VideoPacket first;
+    int64_t firstCut = INT64_MAX;  // the earliest frame the list leaves out
+    int64_t firstKept = INT64_MAX; // and the earliest it keeps
     {
         FormatContextPtr edited = OpenMovVideo(filename, false, stream);
-        if (edited == nullptr || !NextVideoPacket(edited.get(), stream, shown)) {
-            return {};
+        if (edited == nullptr) {
+            return std::nullopt;
         }
+        if (stream < 0) {
+            return EditListShift{};
+        }
+        if (!NextVideoPacket(edited.get(), stream, first)) {
+            return std::nullopt;
+        }
+        // Frames shown before the first one stored come soon after it.
+        VideoPacket packet = first;
+        int left = MAX_PACKETS;
+        do {
+            int64_t& earliest = packet.cut ? firstCut : firstKept;
+            earliest = std::min(earliest, packet.pts);
+            if (!packet.cut) {
+                left = std::min(left, MAX_REORDER);
+            }
+        } while (left-- > 0 && NextVideoPacket(edited.get(), stream, packet));
     }
     FormatContextPtr context = OpenMovVideo(filename, true, stream);
     VideoPacket stored;
-    if (context == nullptr || !NextVideoPacket(context.get(), stream, stored)) {
-        return {};
+    if (context == nullptr || stream < 0 || !NextVideoPacket(context.get(), stream, stored)) {
+        return std::nullopt;
     }
-    AVStream* s = context->streams[stream];
-    const int64_t firstStored = av_rescale_q(stored.pts, s->time_base, HNS);
-    // FFmpeg moves the decode times back to make room for negative offsets.
-    const bool negativeOffsets = stored.dts < 0;
-    if (stored.pos == shown.pos) {
-        return { av_rescale_q(stored.pts - shown.pts, s->time_base, HNS), firstStored, negativeOffsets };
-    }
-    // The edit starts beyond the first keyframe, so FFmpeg starts at a later one.
-    const int entries = avformat_index_get_entries_count(s);
-    for (int i = 0; i < entries; ++i) {
-        const AVIndexEntry* e = avformat_index_get_entry(s, i);
-        if (e->pos == shown.pos) {
-            return { av_rescale_q(e->timestamp - shown.dts, s->time_base, HNS), firstStored, negativeOffsets };
+    EditListShift found;
+    // Frames past the end of the list are cut too, and don't count. A fragmented
+    // file has none marked: what its list trims is just before 0. Starting at
+    // another packet, FFmpeg has left out everything before a later keyframe.
+    found.trimmed = firstKept == INT64_MAX ? firstCut < 0
+                                           : (firstCut < firstKept || firstKept < 0 || first.pos != stored.pos);
+    if (!found.trimmed) {
+        const AVStream* s = context->streams[stream];
+        const AVRational base = s->time_base;
+        if (s->nb_frames == 0 && stored.pts <= first.pts) {
+            // A fragmented file, not moved earlier. If it has negative offsets,
+            // FFmpeg's own times for it are late, and nothing here shows that.
+            return EditListShift{};
         }
+        found.shift = av_rescale_q(stored.pts - first.pts, base, HNS);
+        found.firstShown = av_rescale_q(std::min(firstKept, firstCut), base, HNS);
+        // FFmpeg moves the decode times back to make room for negative offsets.
+        found.negativeOffsets = stored.dts < 0;
     }
-    return {};
+    return found;
 }
 
 } // namespace
 
-bool FFmpegVideoReader::GetEditListShift(const std::string& filename, int64_t& shift, int64_t& firstStored, bool* negativeOffsets)
+EditListShift FFmpegVideoReader::GetEditListShift(const std::string& filename)
 {
     // Every reader of a file asks, and the answer only changes with the file.
     using Key = std::tuple<std::string, uintmax_t, std::filesystem::file_time_type>;
@@ -571,39 +593,26 @@ bool FFmpegVideoReader::GetEditListShift(const std::string& filename, int64_t& s
     if (keyed) {
         std::lock_guard<std::mutex> hold(lock);
         if (auto it = known.find(key); it != known.end()) {
-            shift = it->second.shift;
-            firstStored = it->second.firstStored;
-            if (negativeOffsets != nullptr) {
-                *negativeOffsets = it->second.negativeOffsets;
-            }
-            return shift != 0;
+            return it->second;
         }
     }
-    const EditListShift found = ReadEditListShift(filename);
-    if (keyed) {
+    const std::optional<EditListShift> found = ReadEditListShift(filename);
+    if (keyed && found) {
         std::lock_guard<std::mutex> hold(lock);
-        known[key] = found;
+        known[key] = *found;
     }
-    shift = found.shift;
-    firstStored = found.firstStored;
-    if (negativeOffsets != nullptr) {
-        *negativeOffsets = found.negativeOffsets;
-    }
-    return shift != 0;
+    return found.value_or(EditListShift{});
 }
 
 #ifdef _WIN32
-// Media Foundation takes a trim off only the frames whose composition offset is
-// negative, so no one shift puts such a file's times right.
 static bool MediaFoundationMistimes(const std::string& filename)
 {
-    int64_t shift = 0;
-    int64_t firstStored = 0;
-    bool negativeOffsets = false;
-    if (!FFmpegVideoReader::GetEditListShift(filename, shift, firstStored, &negativeOffsets) || !negativeOffsets) {
+    const EditListShift edits = FFmpegVideoReader::GetEditListShift(filename);
+    if (!edits.NeedsFFmpeg()) {
         return false;
     }
-    spdlog::debug("WHVD: Media Foundation would mistime {} (edit list with negative offsets) - decoding it with FFmpeg", filename);
+    spdlog::debug("WHVD: decoding {} with FFmpeg: its edit list {}", filename,
+                  edits.trimmed ? "trims its start" : "moves a video with negative offsets");
     return true;
 }
 #endif

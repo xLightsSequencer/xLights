@@ -253,11 +253,12 @@ theme):
   cursors, so the iPad gets that too. No UI work; no row status changes.
 
 - **2026-12-22, desktop only (`src-core/media/WindowsHardwareVideoReader.cpp`,
-  `src-core/media/FFmpegVideoReader.cpp`).** Media Foundation ignores most MP4 edit lists, so a
-  file with B-frames played two frames late. The Windows reader now takes the difference off its
-  times. The FFmpeg reader (Windows, Linux, and macOS with hardware video off) can now seek back
+  `src-core/media/FFmpegVideoReader.cpp`).** Some versions of Media Foundation ignore MP4 edit
+  lists, so a file with B-frames played two frames late. The Windows reader now takes the
+  difference off its times, and leaves files whose list trims the start to FFmpeg. The FFmpeg reader (Windows, Linux, and macOS with hardware video off) can now seek back
   to the start of a file whose edit list trims it. The iPad reads video with AVFoundation, which
-  applies the list itself, and has no FFmpeg, so there is no iPad work; no row status changes.
+  applies the list itself, and has no FFmpeg, so none of this is needed there. Still open on macOS
+  and iPad: a video that its list delays stops moving before its end. No row status changes.
 
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same

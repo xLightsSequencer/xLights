@@ -14,6 +14,7 @@
 #include <set>
 #include <tuple>
 #include <memory>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <vector>
@@ -2960,22 +2961,64 @@ const char* kTwoKeysMp4 =
     "HqRMAiN4DjtpkQAAADYBnmJqQr/6AnhuzIxrlO/aySMRyIwC0ELkNIkETOg8BDXqvDNEDvgZ0q1Z8B6kTAIjeA47aZAAAAAYQZpkS6hCEFoh8D8C5A/A"
     "sAIV//44QDJg";
 
+// That clip cut at the third grey and stored as a fragmented file, where FFmpeg
+// marks no frames as cut.
+const char* kFragmentedTrimMp4 =
+    "AAAAJGZ0eXBpc29tAAACAGlzb21pc282aXNvMmF2YzFtcDQxAAADAW1vb3YAAABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAAAAAAAEAAAEAAAAAAAAAAAAA"
+    "AAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAIodHJhawAAAFx0a2hkAAAAAwAA"
+    "AAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAACAAAAAYAAAAAAAJGVkdHMA"
+    "AAAcZWxzdAAAAAAAAAABAAAAAAAABgAAAQAAAAABoG1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAMgAAAAAAVcQAAAAAAC1oZGxyAAAAAAAAAAB2aWRl"
+    "AAAAAAAAAAAAAAAAVmlkZW9IYW5kbGVyAAAAAUttaW5mAAAAFHZtaGQAAAABAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAA"
+    "AAEAAAELc3RibAAAAL9zdHNkAAAAAAAAAAEAAACvYXZjMQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAACAAGAASAAAAEgAAAAAAAAAAQAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAABj//wAAADVhdmNDAWQACv/hABhnZAAKrNlCDbARAAADAAEAAAMAMg8SJZYBAAZo6+PLIsD9+PgAAAAAEHBhc3AA"
+    "AAABAAAAAQAAABRidHJ0AAAAAAAAHSQAAB0kAAAAEHN0dHMAAAAAAAAAAAAAABBzdHNjAAAAAAAAAAAAAAAUc3RzegAAAAAAAAAAAAAAAAAAABBzdGNv"
+    "AAAAAAAAAAAAAAAobXZleAAAACB0cmV4AAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAPXVkdGEAAAA1bWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRp"
+    "cmFwcGwAAAAAAAAAAAAAAAAIaWxzdAAAAJhtb29mAAAAEG1maGQAAAAAAAAAAQAAAIB0cmFmAAAAJHRmaGQAAAA5AAAAAQAAAAAAAAMlAAACAAAAAC8B"
+    "AQAAAAAAFHRmZHQBAAAAAAAAAAAAAAAAAABAdHJ1bgAACgUAAAAFAAAAoAIAAAAAAAAvAAACAAAAABMAAAYAAAAAOgAAAAAAAAAMAAAAAAAAABwAAAIA"
+    "AAAArG1kYXQAAAArZYiEADP//vbsvgU1xoBQlxEsxdpKcD4su6c5qSQjrMqgsIM2gABIQIg7YQAAAA9BmiNj4H4DwQr//jhAMmAAAAA2QZ5BeIV/+gJw"
+    "dbEfGBTv2skjEciMAtBC5DSJBEzoPAQ16rwzRA74GdKtWfAepEwCI3gOO2mRAAAACAGeYmpCvwHJAAAAGEGaZEuoQhBaIfA/AqQPwKACFf/+OEAyYQAA"
+    "AJhtb29mAAAAEG1maGQAAAAAAAAAAgAAAIB0cmFmAAAAJHRmaGQAAAA5AAAAAQAAAAAAAARpAAACAAAAAC4BAQAAAAAAFHRmZHQBAAAAAAAAAAAACgAA"
+    "AABAdHJ1bgAACgUAAAAFAAAAoAIAAAAAAAAuAAACAAAAABMAAAYAAAAAOgAAAAAAAAA6AAAAAAAAABwAAAIAAAAA2W1kYXQAAAAqZYiCAA7//vdOvwJ6"
+    "uagOSVwr2yqQmWf3Sjh2ekqgnDm1qougAAPgBYIPAAAAD0GaI2PgfgPRC//+jLANmQAAADZBnkF4hX/6AnB1sR8YFO/aySMRyIwC0ELkNIkETOg8BDXq"
+    "vDNEDvgZ0q1Z8B6kTAIjeA47aZEAAAA2AZ5iakK/+gJ4bsyMa5Tv2skjEciMAtBC5DSJBEzoPAQ16rwzRA74GdKtWfAepEwCI3gOO2mQAAAAGEGaZEuo"
+    "QhBaIfA/AuQPwLACFf/+OEAyYAAAAFZtZnJhAAAAPnRmcmEBAAAAAAAAAQAAAAAAAAACAAAAAAAAAAAAAAAAAAADJQEBAQAAAAAAAAYAAAAAAAAABGkB"
+    "AQEAAAAQbWZybwAAAAAAAABW";
+
+void PutBE32(std::string& bytes, size_t at, uint32_t v) {
+    REQUIRE(at + 4 <= bytes.size());
+    for (int i = 0; i < 4; ++i) {
+        bytes[at + i] = (char)(v >> (24 - 8 * i));
+    }
+}
+
 // A clip with an edit list that trims `frames` off the start. `first` is the
 // stored time of its first frame.
 std::string TrimmedMp4(int frames, const char* clip = kBFramesMp4, int first = 1024) {
     std::string bytes = Mp4(clip);
     const size_t elst = bytes.find("elst");
     REQUIRE(elst != std::string::npos);
-    const auto put = [&](size_t at, uint32_t v) {
-        for (int i = 0; i < 4; ++i) {
-            bytes[at + i] = (char)(v >> (24 - 8 * i));
-        }
-    };
     const size_t mvhd = bytes.find("mvhd");
     REQUIRE(mvhd != std::string::npos);
-    put(mvhd + 20, 400 - 40 * frames);   // the movie's length, in ms
-    put(elst + 12, 400 - 40 * frames);   // duration, in ms
-    put(elst + 16, first + 512 * frames); // where it starts, 512 to a frame
+    PutBE32(bytes, mvhd + 20, 400 - 40 * frames);   // the movie's length, in ms
+    PutBE32(bytes, elst + 12, 400 - 40 * frames);   // duration, in ms
+    PutBE32(bytes, elst + 16, first + 512 * frames); // where it starts, 512 to a frame
+    return bytes;
+}
+
+// The delayed clip starting at `ms` instead.
+std::string DelayedMp4(int ms) {
+    std::string bytes = Mp4(kDelayedMp4);
+    PutBE32(bytes, bytes.find("mvhd") + 20, ms + 400);
+    PutBE32(bytes, bytes.find("elst") + 12, ms); // the empty edit
+    return bytes;
+}
+
+// The delayed clip with two frames trimmed off as well.
+std::string DelayedTrimmedMp4() {
+    std::string bytes = Mp4(kDelayedMp4);
+    PutBE32(bytes, bytes.find("mvhd") + 20, 600 - 80);
+    PutBE32(bytes, bytes.find("elst") + 24, 400 - 80); // the second entry's duration
+    PutBE32(bytes, bytes.find("elst") + 28, 1024 + 512 * 2);
     return bytes;
 }
 
@@ -2988,10 +3031,12 @@ TEST_CASE("A video reader follows the file's edit list", "[effects][media]") {
         int startMS;  // when the first frame shows
         int firstGrey; // which of the ten greys that is
     };
-    const int which = GENERATE(0, 1, 2, 3);
+    const int which = GENERATE(0, 1, 2, 3, 4, 5);
     const Clip clip = which == 0   ? Clip{ "B-frames", Mp4(kBFramesMp4), 0, 0 }
                       : which == 1 ? Clip{ "delayed", Mp4(kDelayedMp4), 200, 0 }
                       : which == 2 ? Clip{ "trimmed", TrimmedMp4(2), 0, 2 }
+                      : which == 5 ? Clip{ "delayed by the reordering", DelayedMp4(80), 80, 0 }
+                      : which == 3 ? Clip{ "delayed and trimmed", DelayedTrimmedMp4(), 200, 2 }
                                    : Clip{ "trimmed, two keyframes", TrimmedMp4(2, kTwoKeysMp4, 0), 0, 2 };
     const bool hardware = GENERATE(false, true);
     INFO(clip.name << ", hardware " << hardware);
@@ -3034,7 +3079,10 @@ TEST_CASE("A video reader follows the file's edit list", "[effects][media]") {
             VideoFrame* f = r.GetNextFrame(t, 0);
             served.push_back({ t, f ? GreyAt(*f) : -1 });
         }
-        for (int t : forwards) {
+        // Seeking backwards first, so a seek near the start finds a later frame loaded.
+        std::vector<int> seeks(forwards.rbegin(), forwards.rend());
+        seeks.insert(seeks.end(), forwards.begin(), forwards.end());
+        for (int t : seeks) {
             r.Seek(t);
             VideoFrame* f = r.GetNextFrame(t, 0);
             served.push_back({ t, f ? GreyAt(*f) : -1 });
@@ -3048,39 +3096,107 @@ TEST_CASE("A video reader follows the file's edit list", "[effects][media]") {
     }
 }
 
+TEST_CASE("A video that starts long after its file shows its first frame until then", "[effects][media]") {
+#ifdef _WIN32
+    const bool hardware = GENERATE(false, true);
+#else
+    const bool hardware = false; // the AVFoundation reader stops at the clip's stored end
+#endif
+    INFO("hardware " << hardware);
+    TempDir d;
+    const std::string file = d.File("late.mp4");
+    WriteBytes(file, DelayedMp4(6000));
+    HardwareVideoScope scope(hardware);
+    const std::vector<std::pair<int, int>> expected{ { 0, 0 }, { 0, 0 }, { 40, 0 }, { 3000, 0 }, { 5960, 0 }, { 6000, 0 }, { 6040, 1 }, { 6200, 5 } };
+    std::vector<int> greys;
+    int length = 0;
+    OnWorker([&] {
+        VideoReader r(file, 128, 96, false, true);
+        length = r.IsValid() ? r.GetLengthMS() : 0;
+        for (const auto& [t, frame] : expected) {
+            VideoFrame* f = r.IsValid() ? r.GetNextFrame(t, 0) : nullptr;
+            greys.push_back(f ? GreyAt(*f) : -1);
+        }
+    });
+    REQUIRE(length >= 400);
+    for (size_t i = 0; i < expected.size(); ++i) {
+        if (expected[i].first >= length) {
+            break; // the FFmpeg reader leaves the delay out of the length
+        }
+        INFO("at " << expected[i].first << " of " << length << " ms");
+        CHECK(std::abs(greys[i] - (20 + 23 * expected[i].second)) <= 4);
+    }
+}
+
 TEST_CASE("The edit list shift of a video file", "[effects][media]") {
     TempDir d;
-    const auto shiftMS = [&](const std::string& bytes) {
-        const std::string file = d.File("edits.mp4");
+    int clips = 0;
+    const auto shift = [&](const std::string& bytes) {
+        // The answer is kept by file name, size and time, and most of these are one size.
+        const std::string file = d.File("edits" + std::to_string(clips++) + ".mp4");
         WriteBytes(file, bytes);
-        int64_t shift = 0;
-        int64_t firstStored = 0;
-        return FFmpegVideoReader::GetEditListShift(file, shift, firstStored)
-                   ? std::make_pair((int)(shift / 10000), (int)(firstStored / 10000))
-                   : std::make_pair(-1, -1);
+        return FFmpegVideoReader::GetEditListShift(file);
     };
-    CHECK(shiftMS(Mp4(kTenGreysMp4)) == std::make_pair(-1, -1));
-    CHECK(shiftMS(Mp4(kBFramesAvi)) == std::make_pair(-1, -1));
-    CHECK(shiftMS("not a video") == std::make_pair(-1, -1));
-    CHECK(shiftMS(Mp4(kBFramesMp4)) == std::make_pair(80, 80));
-    CHECK(shiftMS(Mp4(kDelayedMp4)) == std::make_pair(-120, 80));
-    CHECK(shiftMS(TrimmedMp4(2)) == std::make_pair(160, 80));
-    CHECK(shiftMS(Mp4(kTwoKeysMp4)) == std::make_pair(-1, -1));
-    CHECK(shiftMS(TrimmedMp4(2, kTwoKeysMp4, 0)) == std::make_pair(80, 0));
-    CHECK(shiftMS(TrimmedMp4(6, kTwoKeysMp4, 0)) == std::make_pair(240, 0)); // FFmpeg starts at the second keyframe
+    const auto moves = [&](const std::string& bytes, int shiftMS, int firstShownMS) {
+        const EditListShift s = shift(bytes);
+        CHECK_FALSE(s.NeedsFFmpeg());
+        CHECK(s.shift == shiftMS * 10000);
+        CHECK(s.firstShown == firstShownMS * 10000);
+    };
+    moves(Mp4(kTenGreysMp4), 0, 0);
+    moves(Mp4(kBFramesMp4), 80, 0);
+    moves(Mp4(kDelayedMp4), -120, 200);
+    moves(DelayedMp4(80), 0, 80);
+    moves(Mp4(kTwoKeysMp4), 0, 0);
 
-    const auto negativeOffsets = [&](const std::string& bytes) {
-        const std::string file = d.File("edits.mp4");
-        WriteBytes(file, bytes);
-        int64_t shift = 0;
-        int64_t firstStored = 0;
-        bool negative = false;
-        FFmpegVideoReader::GetEditListShift(file, shift, firstStored, &negative);
-        return negative;
+    // The first frame stored shown after the third, as at an open GOP, with a list
+    // that starts at `start`.
+    const auto leading = [](uint32_t start) {
+        std::string bytes = Mp4(kBFramesMp4);
+        PutBE32(bytes, bytes.find("ctts") + 16, 2048);
+        PutBE32(bytes, bytes.find("elst") + 16, start);
+        return bytes;
     };
-    CHECK(negativeOffsets(TrimmedMp4(2, kTwoKeysMp4, 0)));
-    CHECK_FALSE(negativeOffsets(TrimmedMp4(2)));
-    CHECK_FALSE(negativeOffsets(Mp4(kDelayedMp4)));
+    moves(leading(1536), 120, 0);
+    CHECK(shift(leading(2048)).trimmed);
+
+    // A list of no length cuts every frame, but not off the start.
+    std::string noLength = Mp4(kBFramesMp4);
+    PutBE32(noLength, noLength.find("elst") + 12, 0);
+    CHECK_FALSE(shift(noLength).trimmed);
+
+    // Two frames with negative offsets in the delayed clip.
+    std::string negative = Mp4(kDelayedMp4);
+    negative[negative.find("ctts") + 4] = 1; // version 1: signed offsets
+    PutBE32(negative, negative.find("ctts") + 32, (uint32_t)-512);
+    PutBE32(negative, negative.find("elst") + 28, 512);
+    CHECK_FALSE(shift(negative).trimmed);
+    CHECK(shift(negative).NeedsFFmpeg());
+
+    CHECK(shift(Mp4(kBFramesAvi)).shift == 0);
+
+    CHECK_FALSE(shift(TrimmedMp4(0)).trimmed);
+    CHECK(shift(TrimmedMp4(1)).trimmed);
+    CHECK(shift(TrimmedMp4(2)).trimmed);
+    CHECK(shift(DelayedTrimmedMp4()).trimmed);
+    CHECK(shift(Mp4(kFragmentedTrimMp4)).trimmed);
+
+    // The fragmented clip with a list that moves nothing: its times are left alone.
+    std::string fragmented = Mp4(kFragmentedTrimMp4);
+    PutBE32(fragmented, fragmented.find("elst") + 16, 0);
+    moves(fragmented, 0, 0);
+    CHECK(shift(TrimmedMp4(2, kTwoKeysMp4, 0)).trimmed);
+    CHECK(shift(TrimmedMp4(6, kTwoKeysMp4, 0)).trimmed); // FFmpeg starts at the second keyframe
+
+    // A file that can't be read yet is looked at again.
+    const std::string late = d.File("late.mp4");
+    const std::string good = Mp4(kBFramesMp4);
+    WriteBytes(late, std::string(good.size(), 'x'));
+    const auto written = std::filesystem::last_write_time(late);
+    CHECK(FFmpegVideoReader::GetEditListShift(late).shift == 0);
+    WriteBytes(late, good);
+    std::filesystem::last_write_time(late, written);
+    CHECK(FFmpegVideoReader::GetEditListShift(late).shift == 800000);
 }
 
 #ifdef __APPLE__

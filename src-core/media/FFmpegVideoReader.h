@@ -35,6 +35,23 @@ enum class WINHARDWARERENDERTYPE : int {
     FFMPEG_D3D11VA
 };
 
+// What an MP4/MOV file's edit list does to its video, for a reader that may not
+// apply the list as FFmpeg does. Times are in 100 ns units. All zero when
+// nothing is known: the file could not be read, or is a fragmented one that no
+// list moves earlier.
+struct EditListShift {
+    bool trimmed = false;         // it leaves out frames at the start; the rest is not worked out
+    int64_t shift = 0;            // taken off a frame's stored time, gives the time it shows
+    int64_t firstShown = 0;       // the time the first frame shows
+    bool negativeOffsets = false; // some frames show before the time they are stored under
+
+    // Whether Media Foundation applies an edit list depends on its version. For a
+    // list that trims the start, its times don't say whether it did: it can give
+    // every frame that was cut the time 0. And with negative composition offsets
+    // it can move only some of the frames, so no one shift puts them right.
+    bool NeedsFFmpeg() const { return trimmed || (shift != 0 && negativeOffsets); }
+};
+
 class FFmpegVideoReader : public VideoReaderImpl {
 public:
     FFmpegVideoReader(const std::string& filename, int maxwidth, int maxheight, bool keepaspectratio,
@@ -55,12 +72,7 @@ public:
 
     // Static helpers used by VideoReader
     static long GetVideoLengthStatic(const std::string& filename);
-    // How far an MP4/MOV file's edit list moves its video, for a reader that does
-    // not apply the list as FFmpeg does. shift is taken off a stored time to get
-    // the time FFmpeg shows it at, firstStored is the stored time of the file's
-    // first video frame; both in 100 ns units. False when there is nothing to move.
-    // negativeOffsets: the file has negative composition offsets.
-    static bool GetEditListShift(const std::string& filename, int64_t& shift, int64_t& firstStored, bool* negativeOffsets = nullptr);
+    static EditListShift GetEditListShift(const std::string& filename);
     static void SetHardwareAcceleratedVideo(bool accel);
     static void SetHardwareRenderType(int type);
     static bool IsHardwareAcceleratedVideo() { return HW_ACCELERATION_ENABLED; }
