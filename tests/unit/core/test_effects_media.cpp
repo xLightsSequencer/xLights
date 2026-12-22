@@ -2743,7 +2743,91 @@ struct EndsEarlyReaderScope {
     ~EndsEarlyReaderScope() { VideoReader::SetImplFactoryForTests(nullptr); }
 };
 
+// Records the times it is asked for. Pixels show where they came from: red is the
+// column and green the row, counted up from the bottom of the image.
+class PositionReader : public VideoReaderImpl {
+public:
+    static constexpr int W = 200, H = 100, LENGTH = 2000;
+    explicit PositionReader(std::vector<int>& asked) : _asked(asked), _pixels((size_t)W * H * 4) {
+        for (int y = 0; y < H; ++y) {
+            for (int x = 0; x < W; ++x) {
+                uint8_t* p = &_pixels[((size_t)(H - 1 - y) * W + x) * 4];
+                p[0] = (uint8_t)x;
+                p[1] = (uint8_t)y;
+                p[2] = 0;
+                p[3] = 255;
+            }
+        }
+        _frame.data = _pixels.data();
+        _frame.linesize = W * 4;
+        _frame.width = W;
+        _frame.height = H;
+        _frame.format = VideoPixelFormat::RGBA;
+    }
+    int GetLengthMS() const override { return LENGTH; }
+    void Seek(int, bool) override { _atEnd = false; }
+    VideoFrame* GetNextFrame(int t, int) override {
+        _asked.push_back(t);
+        _atEnd = t > LENGTH;
+        return _atEnd ? nullptr : &_frame;
+    }
+    bool IsValid() const override { return true; }
+    int GetWidth() const override { return W; }
+    int GetHeight() const override { return H; }
+    bool AtEnd() const override { return _atEnd; }
+    int GetPos() override { return _asked.empty() ? 0 : _asked.back(); }
+    std::string GetFilename() const override { return "positions"; }
+    int GetPixelChannels() const override { return 4; }
+
+private:
+    std::vector<int>& _asked;
+    std::vector<uint8_t> _pixels;
+    VideoFrame _frame;
+    bool _atEnd = false;
+};
+
+struct PositionReaderScope {
+    std::vector<int> asked;
+    PositionReaderScope() {
+        VideoReader::SetImplFactoryForTests([this](const std::string&, int, int) { return new PositionReader(asked); });
+    }
+    ~PositionReaderScope() { VideoReader::SetImplFactoryForTests(nullptr); }
+};
+
 } // namespace
+
+TEST_CASE("Video Slow/Accelerate reaches the end of the clip", "[effects][media]") {
+    PositionReaderScope readers;
+    TempDir d;
+    WriteBytes(d.File("clip.mp4"), "not decoded: the test reader stands in");
+    // A 2 s clip over 3.45 s, where the step is not a whole number of ms, and
+    // over 120 s, where it is less than one.
+    const int effectMS = GENERATE(3450, 120000);
+    INFO("effect of " << effectMS << " ms");
+    const int last = effectMS / 50 - 1;
+    Fx f(Line("L", 16));
+    Effect* e = f.Add("Video", "E_CHOICE_Video_DurationTreatment=Slow/Accelerate", { { "E_FILEPICKERCTRL_Video_Filename", d.File("clip.mp4") } }, 0, effectMS);
+    f.Run(e, 4, 4, { 0, last / 2, last });
+    REQUIRE(readers.asked.size() >= 3);
+    const double step = (double)PositionReader::LENGTH / (last + 1);
+    CHECK(std::abs(readers.asked.back() - step * last) <= 1);
+    CHECK(std::abs(readers.asked[readers.asked.size() - 2] - step * (last / 2)) <= 1);
+}
+
+TEST_CASE("Video Manual keeps fractions of a millisecond", "[effects][media]") {
+    PositionReaderScope readers;
+    TempDir d;
+    WriteBytes(d.File("clip.mp4"), "not decoded: the test reader stands in");
+    const std::string treatment = GENERATE("Manual", "Manual and Loop");
+    INFO(treatment);
+    Fx f(Line("L", 16));
+    // 0.01 * 50 ms is half a millisecond a frame.
+    Effect* e = f.Add("Video", "E_CHOICE_Video_DurationTreatment=" + treatment + ",E_TEXTCTRL_Video_Speed=0.01",
+                      { { "E_FILEPICKERCTRL_Video_Filename", d.File("clip.mp4") } }, 0, 5050);
+    f.Run(e, 4, 4, Range(0, 100));
+    REQUIRE_FALSE(readers.asked.empty());
+    CHECK(std::abs(readers.asked.back() - 50) <= 1);
+}
 
 TEST_CASE("A video reader serves the last frame until the clip's length", "[effects][media]") {
     TempDir d;

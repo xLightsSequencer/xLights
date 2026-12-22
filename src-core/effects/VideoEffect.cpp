@@ -558,8 +558,8 @@ public:
     VideoReader* _videoreader;
 	int _videoframerate;
 	int _loops;
-    int _frameMS;
-    int _nextManualMS = 0;
+    double _frameMS;
+    double _nextManualMS = 0;
     int _openedWidth = 0;
     int _openedHeight = 0;
     bool _openedAspect = false;
@@ -612,8 +612,9 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
 
     int &_loops = cache->_loops;
     VideoReader* &_videoreader = cache->_videoreader;
-    int& _frameMS = cache->_frameMS;
-    int& _nextManualMS = cache->_nextManualMS;
+    // Fractional: whole milliseconds would lose up to one on every frame.
+    double& _frameMS = cache->_frameMS;
+    double& _nextManualMS = cache->_nextManualMS;
 
     // The raw settings filename — the key GetFrameParallelism classifies on
     // (classification can't resolve paths); recorded once the reader impl is
@@ -726,8 +727,7 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
                         {
                             int effectFrames = buffer.curEffEndPer - buffer.curEffStartPer + 1;
                             int videoFrames = (videolen - (starttime * 1000)) / buffer.frameTimeInMs;
-                            float speedFactor = (float)videoFrames / (float)effectFrames;
-                            _frameMS = (int)((float)buffer.frameTimeInMs * speedFactor);
+                            _frameMS = (double)buffer.frameTimeInMs * videoFrames / effectFrames;
                         }
                         spdlog::debug("Video effect length: {}, video length: {}, startoffset: {}, duration treatment: {}.",
                             (buffer.curEffEndPer - buffer.curEffStartPer + 1) * _frameMS, videolen, (float)starttime,
