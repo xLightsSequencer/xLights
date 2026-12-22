@@ -31,6 +31,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
     -bug (dkulp)                 macOS and iPad: Video effect went blank at the end of a clip with several damaged frames there
     -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
+    -bug (ryanbuzzanca)          Windows - Most MP4 videos played two frames late, and a video that starts later than
+                                 its file started too early
+    -bug (ryanbuzzanca)          Windows/Linux - A video with its start trimmed off could stop on its last frame when it looped
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored

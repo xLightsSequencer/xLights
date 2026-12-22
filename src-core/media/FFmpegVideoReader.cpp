@@ -20,6 +20,8 @@
 #include <cstring>
 #include <filesystem>
 #include <list>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string_view>
@@ -35,6 +37,7 @@ extern "C" {
 #endif
 }
 
+#include "../utils/FileUtils.h"
 #include "../utils/SpecialOptions.h"
 #include "VideoPixelConvert.h"
 #include <log.h>
@@ -455,6 +458,156 @@ static VideoPixelFormat AVPixelFormatToVideoPixelFormat(AVPixelFormat fmt) {
     }
 }
 
+namespace {
+
+struct FormatContextCloser {
+    void operator()(AVFormatContext* c) const { avformat_close_input(&c); }
+};
+using FormatContextPtr = std::unique_ptr<AVFormatContext, FormatContextCloser>;
+
+// An MP4/MOV file with only its first video stream enabled, at `stream`.
+FormatContextPtr OpenMovVideo(const std::string& filename, bool ignoreEditList, int& stream)
+{
+    AVDictionary* options = nullptr;
+    if (ignoreEditList) {
+        av_dict_set(&options, "ignore_editlist", "1", 0);
+    }
+    AVFormatContext* context = nullptr;
+    const int res = avformat_open_input(&context, filename.c_str(), nullptr, &options);
+    av_dict_free(&options);
+    if (res != 0) {
+        return nullptr;
+    }
+    FormatContextPtr owner(context);
+    if (strstr(context->iformat->name, "mp4") == nullptr) {
+        return nullptr;
+    }
+    stream = -1;
+    for (int i = 0; i < (int)context->nb_streams; ++i) {
+        AVStream* s = context->streams[i];
+        if (stream < 0 && s->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && (s->disposition & AV_DISPOSITION_ATTACHED_PIC) == 0) {
+            stream = i;
+        } else {
+            s->discard = AVDISCARD_ALL;
+        }
+    }
+    return stream < 0 ? nullptr : std::move(owner);
+}
+
+struct VideoPacket {
+    int64_t pos = -1; // its place in the file
+    int64_t pts = 0;  // both in the stream's time base
+    int64_t dts = 0;
+};
+
+bool NextVideoPacket(AVFormatContext* context, int stream, VideoPacket& next)
+{
+    AVPacket* packet = av_packet_alloc();
+    bool found = false;
+    while (packet != nullptr && !found && av_read_frame(context, packet) >= 0) {
+        if (packet->stream_index == stream && packet->pts != AV_NOPTS_VALUE && packet->dts != AV_NOPTS_VALUE) {
+            next = { packet->pos, packet->pts, packet->dts };
+            found = true;
+        }
+        av_packet_unref(packet);
+    }
+    av_packet_free(&packet);
+    return found;
+}
+
+struct EditListShift {
+    int64_t shift = 0; // 0: nothing to move
+    int64_t firstStored = 0;
+    bool negativeOffsets = false; // some frames show before the time they are stored under
+};
+
+EditListShift ReadEditListShift(const std::string& filename)
+{
+    constexpr AVRational HNS{ 1, 10000000 };
+    int stream = -1;
+    VideoPacket shown;
+    {
+        FormatContextPtr edited = OpenMovVideo(filename, false, stream);
+        if (edited == nullptr || !NextVideoPacket(edited.get(), stream, shown)) {
+            return {};
+        }
+    }
+    FormatContextPtr context = OpenMovVideo(filename, true, stream);
+    VideoPacket stored;
+    if (context == nullptr || !NextVideoPacket(context.get(), stream, stored)) {
+        return {};
+    }
+    AVStream* s = context->streams[stream];
+    const int64_t firstStored = av_rescale_q(stored.pts, s->time_base, HNS);
+    // FFmpeg moves the decode times back to make room for negative offsets.
+    const bool negativeOffsets = stored.dts < 0;
+    if (stored.pos == shown.pos) {
+        return { av_rescale_q(stored.pts - shown.pts, s->time_base, HNS), firstStored, negativeOffsets };
+    }
+    // The edit starts beyond the first keyframe, so FFmpeg starts at a later one.
+    const int entries = avformat_index_get_entries_count(s);
+    for (int i = 0; i < entries; ++i) {
+        const AVIndexEntry* e = avformat_index_get_entry(s, i);
+        if (e->pos == shown.pos) {
+            return { av_rescale_q(e->timestamp - shown.dts, s->time_base, HNS), firstStored, negativeOffsets };
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+bool FFmpegVideoReader::GetEditListShift(const std::string& filename, int64_t& shift, int64_t& firstStored, bool* negativeOffsets)
+{
+    // Every reader of a file asks, and the answer only changes with the file.
+    using Key = std::tuple<std::string, uintmax_t, std::filesystem::file_time_type>;
+    static std::mutex lock;
+    static std::map<Key, EditListShift> known;
+    std::error_code sizeError;
+    std::error_code timeError;
+    const std::filesystem::path path(FileUtils::ToValidUTF8(filename)); // other bytes throw on Windows
+    const Key key{ filename, std::filesystem::file_size(path, sizeError), std::filesystem::last_write_time(path, timeError) };
+    const bool keyed = !sizeError && !timeError;
+    if (keyed) {
+        std::lock_guard<std::mutex> hold(lock);
+        if (auto it = known.find(key); it != known.end()) {
+            shift = it->second.shift;
+            firstStored = it->second.firstStored;
+            if (negativeOffsets != nullptr) {
+                *negativeOffsets = it->second.negativeOffsets;
+            }
+            return shift != 0;
+        }
+    }
+    const EditListShift found = ReadEditListShift(filename);
+    if (keyed) {
+        std::lock_guard<std::mutex> hold(lock);
+        known[key] = found;
+    }
+    shift = found.shift;
+    firstStored = found.firstStored;
+    if (negativeOffsets != nullptr) {
+        *negativeOffsets = found.negativeOffsets;
+    }
+    return shift != 0;
+}
+
+#ifdef _WIN32
+// Media Foundation takes a trim off only the frames whose composition offset is
+// negative, so no one shift puts such a file's times right.
+static bool MediaFoundationMistimes(const std::string& filename)
+{
+    int64_t shift = 0;
+    int64_t firstStored = 0;
+    bool negativeOffsets = false;
+    if (!FFmpegVideoReader::GetEditListShift(filename, shift, firstStored, &negativeOffsets) || !negativeOffsets) {
+        return false;
+    }
+    spdlog::debug("WHVD: Media Foundation would mistime {} (edit list with negative offsets) - decoding it with FFmpeg", filename);
+    return true;
+}
+#endif
+
 FFmpegVideoReader::FFmpegVideoReader(const std::string& filename, int maxwidth, int maxheight, bool keepaspectratio, bool usenativeresolution,
                          bool wantAlpha, bool bgr, bool wantsHWType)
 {
@@ -493,7 +646,7 @@ FFmpegVideoReader::FFmpegVideoReader(const std::string& filename, int maxwidth, 
     // A recent read past its deadline stands hardware decode down for a while;
     // go straight to software rather than stall this file too.
     if (HW_ACCELERATION_ENABLED && ::IsWindows8OrGreater() && HW_ACCELERATION_TYPE == WINHARDWARERENDERTYPE::DIRECX11_API &&
-        !IsAviFile(filename) && !MediaFoundationRejected(filename) && !IsUnsupportedProfile(filename) &&
+        !IsAviFile(filename) && !MediaFoundationRejected(filename) && !IsUnsupportedProfile(filename) && !MediaFoundationMistimes(filename) &&
         !WindowsHardwareVideoReader::MediaFoundationInCooldown()) {
         _windowsHardwareVideoReader = new WindowsHardwareVideoReader(filename, _wantAlpha, usenativeresolution, keepaspectratio, maxwidth, maxheight, _pixelFmt);
         if (_windowsHardwareVideoReader->IsOk()) {
@@ -1190,7 +1343,11 @@ void FFmpegVideoReader::Seek(int timestampMS, bool readFrame)
         FlushDecoder();
 
         if (timestampMS <= 0) {
-            int f = av_seek_frame(_formatContext, _streamIndex, 0, AVSEEK_FLAG_FRAME);
+            // An edit list that trims the start puts the first keyframe before 0.
+            int f = av_seek_frame(_formatContext, _streamIndex, 0, AVSEEK_FLAG_BACKWARD);
+            if (f < 0) {
+                f = av_seek_frame(_formatContext, _streamIndex, 0, AVSEEK_FLAG_FRAME);
+            }
             if (f != 0) {
                 spdlog::info("       VideoReader: Error seeking to {}.", timestampMS);
             }

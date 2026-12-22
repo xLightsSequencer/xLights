@@ -55,6 +55,12 @@ public:
 
     // Static helpers used by VideoReader
     static long GetVideoLengthStatic(const std::string& filename);
+    // How far an MP4/MOV file's edit list moves its video, for a reader that does
+    // not apply the list as FFmpeg does. shift is taken off a stored time to get
+    // the time FFmpeg shows it at, firstStored is the stored time of the file's
+    // first video frame; both in 100 ns units. False when there is nothing to move.
+    // negativeOffsets: the file has negative composition offsets.
+    static bool GetEditListShift(const std::string& filename, int64_t& shift, int64_t& firstStored, bool* negativeOffsets = nullptr);
     static void SetHardwareAcceleratedVideo(bool accel);
     static void SetHardwareRenderType(int type);
     static bool IsHardwareAcceleratedVideo() { return HW_ACCELERATION_ENABLED; }

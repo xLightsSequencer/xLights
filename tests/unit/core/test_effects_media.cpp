@@ -31,6 +31,7 @@
 #include "effects/RenderableEffect.h"
 #include "effects/ServoEffect.h"
 #include "effects/VideoEffect.h"
+#include "media/FFmpegVideoReader.h"
 #include "media/VideoDecodeSizeRegistry.h"
 #include "media/VideoReader.h"
 #include "media/VideoReaderImpl.h"
@@ -2659,6 +2660,41 @@ const char* kThreeFramesAvi =
     "/6VqyKBnCUYPNTdBMpoKZ3nETIOQYEVw6VhigR8FJH/SZIWB1Ja3qhXICx48wJSJFpZHgxMAAAADAwZGMQAAAABAAAAFYAAAAwMGRjAAAAAGIAAAAT"
     "AAAAMDBkYwAAAAB+AAAAOgAAAA==";
 
+// The ten greys at 25 fps with B-frames and no audio. The encoder stores them two
+// frames late and an edit list takes that off.
+const char* kBFramesMp4 =
+    "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAN1bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAZAAAQAAAQAAAAAAAAAAAAAAAAEA"
+    "AAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAsR0cmFrAAAAXHRraGQAAAADAAAAAAAA"
+    "AAAAAAABAAAAAAAAAZAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAIAAAABgAAAAAAAkZWR0cwAAABxl"
+    "bHN0AAAAAAAAAAEAAAGQAAAEAAABAAAAAAI8bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAyAAAAFgBVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAA"
+    "AAAAAAAAAABWaWRlb0hhbmRsZXIAAAAB521pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAA"
+    "AadzdGJsAAAAv3N0c2QAAAAAAAAAAQAAAK9hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAIAAYABIAAAASAAAAAAAAAABDExhdmMgbGlieDI2NAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAGP//AAAANWF2Y0MBZAAK/+EAGGdkAAqs2UINsBEAAAMAAQAAAwAyDxIllgEABmjr48siwP34+AAAAAAQcGFzcAAAAAEA"
+    "AAABAAAAFGJ0cnQAAAAAAAATEAAAAAAAAAAYc3R0cwAAAAAAAAABAAAACgAAAgAAAAAUc3RzcwAAAAAAAAABAAAAAQAAAEhjdHRzAAAAAAAAAAcAAAAB"
+    "AAAEAAAAAAEAAAgAAAAAAgAAAgAAAAABAAAIAAAAAAIAAAIAAAAAAQAACAAAAAACAAACAAAAABxzdHNjAAAAAAAAAAEAAAABAAAACgAAAAEAAAA8c3Rz"
+    "egAAAAAAAAAAAAAACgAAAC8AAAATAAAAOgAAAAwAAAAcAAAADgAAAAwAAAAcAAAADgAAAAwAAAAUc3RjbwAAAAAAAAABAAADpQAAAD11ZHRhAAAANW1l"
+    "dGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAACGlsc3QAAAAIZnJlZQAAAPxtZGF0AAAAK2WIhAAz//727L4FNcaAUJcRLMXa"
+    "SnA+LLunOakkI6zKoLCDNoAASECIO2EAAAAPQZojY+B+A8EM//6eEA2IAAAANkGeQXiFf/oCcHWxHxgU79rJIxHIjALQQuQ0iQRM6DwENeq8M0QO+BnS"
+    "rVnwHqRMAiN4DjtpkQAAAAgBnmJqQr8ByQAAABhBmmZLqEIQWiHwPwHpA/AeACGf/p4QDYkAAAAKQZ6ERREsK/8ByQAAAAgBnqVqQr8ByQAAABhBmqlL"
+    "qEIQWyHwPwHpA/AeACFf/jhAMmEAAAAKQZ7HRRUsK/8ByQAAAAgBnuhqQr8ByQ==";
+
+// The same with an empty edit first: the video starts at 200 ms.
+const char* kDelayedMp4 =
+    "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAOBbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAlgAAQAAAQAAAAAAAAAAAAAAAAEA"
+    "AAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAtB0cmFrAAAAXHRraGQAAAADAAAAAAAA"
+    "AAAAAAABAAAAAAAAAlgAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAIAAAABgAAAAAAAwZWR0cwAAAChl"
+    "bHN0AAAAAAAAAAIAAADI/////wABAAAAAAGQAAAEAAABAAAAAAI8bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAyAAAAFABVxAAAAAAALWhkbHIAAAAA"
+    "AAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAAB521pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAA"
+    "AAx1cmwgAAAAAQAAAadzdGJsAAAAv3N0c2QAAAAAAAAAAQAAAK9hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAIAAYABIAAAASAAAAAAAAAABDExh"
+    "dmMgbGlieDI2NAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAANWF2Y0MBZAAK/+EAGGdkAAqs2UINsBEAAAMAAQAAAwAyDxIllgEABmjr48siwP34+AAA"
+    "AAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAATEAAAAAAAAAAYc3R0cwAAAAAAAAABAAAACgAAAgAAAAAUc3RzcwAAAAAAAAABAAAAAQAAAEhjdHRz"
+    "AAAAAAAAAAcAAAABAAAEAAAAAAEAAAgAAAAAAgAAAgAAAAABAAAIAAAAAAIAAAIAAAAAAQAACAAAAAACAAACAAAAABxzdHNjAAAAAAAAAAEAAAABAAAA"
+    "CgAAAAEAAAA8c3RzegAAAAAAAAAAAAAACgAAAC8AAAATAAAAOgAAAAwAAAAcAAAADgAAAAwAAAAcAAAADgAAAAwAAAAUc3RjbwAAAAAAAAABAAADsQAA"
+    "AD11ZHRhAAAANW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAACGlsc3QAAAAIZnJlZQAAAPxtZGF0AAAAK2WIhAAz//72"
+    "7L4FNcaAUJcRLMXaSnA+LLunOakkI6zKoLCDNoAASECIO2EAAAAPQZojY+B+A8EM//6eEA2IAAAANkGeQXiFf/oCcHWxHxgU79rJIxHIjALQQuQ0iQRM"
+    "6DwENeq8M0QO+BnSrVnwHqRMAiN4DjtpkQAAAAgBnmJqQr8ByQAAABhBmmZLqEIQWiHwPwHpA/AeACGf/p4QDYkAAAAKQZ6ERREsK/8ByQAAAAgBnqVq"
+    "Qr8ByQAAABhBmqlLqEIQWyHwPwHpA/AeACFf/jhAMmEAAAAKQZ7HRRUsK/8ByQAAAAgBnuhqQr8ByQ==";
+
 std::string Mp4(const char* base64) {
     const auto bytes = Base64::Decode(base64);
     return std::string(bytes.begin(), bytes.end());
@@ -2900,6 +2936,151 @@ TEST_CASE("A video reader serves the last frame until the clip's length", "[effe
             CHECK(std::abs(s.grey - clip.lastGrey) <= 4);
         }
     }
+}
+
+namespace {
+
+// The same ten greys with a second keyframe at the sixth, and stored times that
+// start at 0 (ffmpeg -movflags negative_cts_offsets).
+const char* kTwoKeysMp4 =
+    "AAAAJGZ0eXBpc280AAACAGlzbzRpc29taXNvMmF2YzFtcDQxAAADeW1vb3YAAABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAAAGQAAEAAAEAAAAAAAAAAAAA"
+    "AAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAALIdHJhawAAAFx0a2hkAAAAAwAA"
+    "AAAAAAAAAAAAAQAAAAAAAAGQAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAACAAAAAYAAAAAAAJGVkdHMA"
+    "AAAcZWxzdAAAAAAAAAABAAABkAAAAAAAAQAAAAACQG1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAMgAAABQAVcQAAAAAAC1oZGxyAAAAAAAAAAB2aWRl"
+    "AAAAAAAAAAAAAAAAVmlkZW9IYW5kbGVyAAAAAettaW5mAAAAFHZtaGQAAAABAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAA"
+    "AAEAAAGrc3RibAAAAL9zdHNkAAAAAAAAAAEAAACvYXZjMQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAACAAGAASAAAAEgAAAAAAAAAAQxMYXZjIGxpYngy"
+    "NjQAAAAAAAAAAAAAAAAAAAAAAAAAABj//wAAADVhdmNDAWQACv/hABhnZAAKrNlCDbARAAADAAEAAAMAMg8SJZYBAAZo6+PLIsD9+PgAAAAAEHBhc3AA"
+    "AAABAAAAAQAAABRidHJ0AAAAAAAAHSQAAAAAAAAAGHN0dHMAAAAAAAAAAQAAAAoAAAIAAAAAGHN0c3MAAAAAAAAAAgAAAAEAAAAGAAAASGN0dHMBAAAA"
+    "AAAABwAAAAEAAAAAAAAAAQAABAAAAAAC///+AAAAAAIAAAAAAAAAAQAABAAAAAAC///+AAAAAAEAAAAAAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAAKAAAA"
+    "AQAAADxzdHN6AAAAAAAAAAAAAAAKAAAALwAAABMAAAA6AAAADAAAABwAAAAuAAAAEwAAADoAAAA6AAAAHAAAABRzdGNvAAAAAAAAAAEAAAOtAAAAPXVk"
+    "dGEAAAA1bWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAIaWxzdAAAAAhmcmVlAAABfW1kYXQAAAArZYiEADP//vbsvgU1"
+    "xoBQlxEsxdpKcD4su6c5qSQjrMqgsIM2gABIQIg7YQAAAA9BmiNj4H4DwQr//jhAMmAAAAA2QZ5BeIV/+gJwdbEfGBTv2skjEciMAtBC5DSJBEzoPAQ1"
+    "6rwzRA74GdKtWfAepEwCI3gOO2mRAAAACAGeYmpCvwHJAAAAGEGaZEuoQhBaIfA/AqQPwKACFf/+OEAyYQAAACpliIIADv/+906/Anq5qA5JXCvbKpCZ"
+    "Z/dKOHZ6SqCcObWqi6AAA+AFgg8AAAAPQZojY+B+A9EL//6MsA2ZAAAANkGeQXiFf/oCcHWxHxgU79rJIxHIjALQQuQ0iQRM6DwENeq8M0QO+BnSrVnw"
+    "HqRMAiN4DjtpkQAAADYBnmJqQr/6AnhuzIxrlO/aySMRyIwC0ELkNIkETOg8BDXqvDNEDvgZ0q1Z8B6kTAIjeA47aZAAAAAYQZpkS6hCEFoh8D8C5A/A"
+    "sAIV//44QDJg";
+
+// A clip with an edit list that trims `frames` off the start. `first` is the
+// stored time of its first frame.
+std::string TrimmedMp4(int frames, const char* clip = kBFramesMp4, int first = 1024) {
+    std::string bytes = Mp4(clip);
+    const size_t elst = bytes.find("elst");
+    REQUIRE(elst != std::string::npos);
+    const auto put = [&](size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            bytes[at + i] = (char)(v >> (24 - 8 * i));
+        }
+    };
+    const size_t mvhd = bytes.find("mvhd");
+    REQUIRE(mvhd != std::string::npos);
+    put(mvhd + 20, 400 - 40 * frames);   // the movie's length, in ms
+    put(elst + 12, 400 - 40 * frames);   // duration, in ms
+    put(elst + 16, first + 512 * frames); // where it starts, 512 to a frame
+    return bytes;
+}
+
+} // namespace
+
+TEST_CASE("A video reader follows the file's edit list", "[effects][media]") {
+    struct Clip {
+        const char* name;
+        std::string bytes;
+        int startMS;  // when the first frame shows
+        int firstGrey; // which of the ten greys that is
+    };
+    const int which = GENERATE(0, 1, 2, 3);
+    const Clip clip = which == 0   ? Clip{ "B-frames", Mp4(kBFramesMp4), 0, 0 }
+                      : which == 1 ? Clip{ "delayed", Mp4(kDelayedMp4), 200, 0 }
+                      : which == 2 ? Clip{ "trimmed", TrimmedMp4(2), 0, 2 }
+                                   : Clip{ "trimmed, two keyframes", TrimmedMp4(2, kTwoKeysMp4, 0), 0, 2 };
+    const bool hardware = GENERATE(false, true);
+    INFO(clip.name << ", hardware " << hardware);
+    TempDir d;
+    const std::string file = d.File("edits.mp4");
+    WriteBytes(file, clip.bytes);
+    HardwareVideoScope scope(hardware);
+
+    struct Served {
+        int t;
+        int grey; // -1: no frame
+    };
+    std::vector<Served> served;
+    int length = 0;
+    OnWorker([&] {
+        VideoReader r(file, 128, 96, false, true);
+        if (!r.IsValid()) {
+            return;
+        }
+        length = r.GetLengthMS();
+#ifdef __APPLE__
+        // The AVFoundation reader stops at the delayed clip's stored end.
+        length = std::min(length, 440 + 1);
+#endif
+        std::vector<int> forwards;
+        for (int t = 0; t < length; t += 40) {
+            forwards.push_back(t);
+        }
+        // The Video effect asks for its first frame twice.
+        std::vector<int> times{ 0 };
+        times.insert(times.end(), forwards.begin(), forwards.end());
+#ifdef __APPLE__
+        // Only here is `hardware` sure not to fall back to the FFmpeg reader,
+        // which needs a seek to step back in a clip this short.
+        if (hardware) {
+            times.insert(times.end(), forwards.rbegin(), forwards.rend());
+        }
+#endif
+        for (int t : times) {
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            served.push_back({ t, f ? GreyAt(*f) : -1 });
+        }
+        for (int t : forwards) {
+            r.Seek(t);
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            served.push_back({ t, f ? GreyAt(*f) : -1 });
+        }
+    });
+    REQUIRE(length >= 320);
+    for (const Served& s : served) {
+        INFO("at " << s.t << " of " << length << " ms");
+        const int frame = std::min(clip.firstGrey + std::max(s.t - clip.startMS, 0) / 40, 9);
+        CHECK(std::abs(s.grey - (20 + 23 * frame)) <= 4);
+    }
+}
+
+TEST_CASE("The edit list shift of a video file", "[effects][media]") {
+    TempDir d;
+    const auto shiftMS = [&](const std::string& bytes) {
+        const std::string file = d.File("edits.mp4");
+        WriteBytes(file, bytes);
+        int64_t shift = 0;
+        int64_t firstStored = 0;
+        return FFmpegVideoReader::GetEditListShift(file, shift, firstStored)
+                   ? std::make_pair((int)(shift / 10000), (int)(firstStored / 10000))
+                   : std::make_pair(-1, -1);
+    };
+    CHECK(shiftMS(Mp4(kTenGreysMp4)) == std::make_pair(-1, -1));
+    CHECK(shiftMS(Mp4(kBFramesAvi)) == std::make_pair(-1, -1));
+    CHECK(shiftMS("not a video") == std::make_pair(-1, -1));
+    CHECK(shiftMS(Mp4(kBFramesMp4)) == std::make_pair(80, 80));
+    CHECK(shiftMS(Mp4(kDelayedMp4)) == std::make_pair(-120, 80));
+    CHECK(shiftMS(TrimmedMp4(2)) == std::make_pair(160, 80));
+    CHECK(shiftMS(Mp4(kTwoKeysMp4)) == std::make_pair(-1, -1));
+    CHECK(shiftMS(TrimmedMp4(2, kTwoKeysMp4, 0)) == std::make_pair(80, 0));
+    CHECK(shiftMS(TrimmedMp4(6, kTwoKeysMp4, 0)) == std::make_pair(240, 0)); // FFmpeg starts at the second keyframe
+
+    const auto negativeOffsets = [&](const std::string& bytes) {
+        const std::string file = d.File("edits.mp4");
+        WriteBytes(file, bytes);
+        int64_t shift = 0;
+        int64_t firstStored = 0;
+        bool negative = false;
+        FFmpegVideoReader::GetEditListShift(file, shift, firstStored, &negative);
+        return negative;
+    };
+    CHECK(negativeOffsets(TrimmedMp4(2, kTwoKeysMp4, 0)));
+    CHECK_FALSE(negativeOffsets(TrimmedMp4(2)));
+    CHECK_FALSE(negativeOffsets(Mp4(kDelayedMp4)));
 }
 
 #ifdef __APPLE__
