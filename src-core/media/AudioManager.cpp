@@ -2125,8 +2125,16 @@ std::list<std::string> AudioManager::GetInputAudioDevices() {
 
 bool AudioManager::WriteCurrentAudio(const std::string& path, long bitrate) {
     spdlog::info("AudioManager::WriteCurrentAudio() - {} samples to export to '{}'", _trackSize, path.c_str());
-    std::vector<float> leftData(SelectedData(0), SelectedData(0) + _trackSize);
-    std::vector<float> rightData(SelectedData(1), SelectedData(1) + _trackSize);
+    std::vector<float> leftData;
+    std::vector<float> rightData;
+    {
+        std::shared_lock<std::shared_timed_mutex> locker(_mutex);
+        if (SelectedData(0) == nullptr || _trackSize <= 0) return false;
+        const float* L = SelectedData(0);
+        const float* R = (SelectedData(1) != nullptr) ? SelectedData(1) : L;
+        leftData.assign(L, L + _trackSize);
+        rightData.assign(R, R + _trackSize);
+    }
     return GetDecoder().EncodeToFile(leftData, rightData, bitrate, path);
 }
 

@@ -110,6 +110,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Closing a sequence could hang after a render ran out of memory while starting
     -bug (dkulp)                 A render that had to leave out a model for lack of memory now says it is incomplete:
                                  in the status bar, and as an error from --headless. Batch render tries again
+    -bug (ryanbuzzanca)          Waveform: Non Vocals was silent on mono files
     -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the Custom audio
     -bug (dkulp)                 VAMP plugins with a large step or block analysed the full song instead of the selected
                                  filter or stem, stopped playback, and lost the audio if its file had moved
