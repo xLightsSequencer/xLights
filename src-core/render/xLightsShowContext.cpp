@@ -421,6 +421,9 @@ bool xLightsShowContext::CloseSequence() {
     _remoteRenders.Reset();
     _sequenceElements.Clear();
     _seqData.Cleanup();
+    if (_renderEngine) {
+        _renderEngine->ReleaseSetupMemory();
+    }
     _sequenceDoc.reset();
     _sequenceFile.reset();
     return true;

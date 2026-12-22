@@ -97,6 +97,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  with a line to the model when moved away, and print sharp at a size set in points
     -bug (scott)                 Print Layout: labels were white on white paper by default
     -enh (ryanbuzzanca)          Less memory used during and after Render All on large shows
+    -bug (dkulp)                 Closing a sequence gives back more memory on large shows, and rendering a sequence with
+                                 nothing to render no longer leaks memory
+    -bug (dkulp)                 iPad - A low memory warning frees more memory on large shows
 
 2026.23  December 17, 2026
 

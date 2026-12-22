@@ -94,6 +94,19 @@ struct CountingSink : IRenderProgressSink {
     void OnRenderSetupComplete() override { ++*completes; }
 };
 
+// Holds the render memory governor at `mb` for the scope, and ends any memory
+// warning sent in it. Setting XL_RENDER_MEM_LIMIT_MB instead does nothing once
+// an earlier test has rendered.
+struct MemoryLimitOverride {
+    explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
+    ~MemoryLimitOverride() {
+        RenderEngine::SetMemoryLimitOverrideMB(-1);
+        RenderEngine::ClearMemoryWarningForTests();
+    }
+    MemoryLimitOverride(const MemoryLimitOverride&) = delete;
+    MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
+};
+
 } // namespace
 
 TEST_CASE("Partial render with clear only rewrites its frame range", "[render2][engine]") {
@@ -653,6 +666,103 @@ TEST_CASE("A full render frees render setup's channel map; an edit render keeps 
     CHECK(show.result.rgb(1, 0) == kRed);
 }
 
+TEST_CASE("Render setup's channel map is freed by a memory warning and by closing the sequence", "[render2][engine]") {
+    MemoryLimitOverride highLimit(1024 * 1024);
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    auto& sd = show.ctx->_seqData;
+    std::list<Model*> restrict{ show.ctx->AllModels["A"] };
+    REQUIRE(restrict.front() != nullptr);
+    auto editRender = [&] {
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 1, nullptr, true, [](bool) {});
+    };
+    // The batch can finish before the setup job has left its queue, and a release
+    // asked for in that gap is done by the job on its way out.
+    auto freed = [&] {
+        for (int i = 0; i < 1000 && eng->ChannelMapBytes() != 0; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return eng->ChannelMapBytes() == 0;
+    };
+
+    editRender();
+    REQUIRE(WaitDone(*show.ctx));
+    REQUIRE(eng->ChannelMapBytes() > 0);
+    CHECK_FALSE(show.ctx->HandleRenderMemoryWarning());
+    CHECK(freed());
+
+    // Still renders, and builds the map again.
+    FillAll(sd, 0);
+    editRender();
+    REQUIRE(WaitDone(*show.ctx));
+    show.Capture();
+    CHECK(show.result.rgb(0, 0) == kRed);
+    REQUIRE(eng->ChannelMapBytes() > 0);
+
+    REQUIRE(show.ctx->CloseSequence());
+    CHECK(freed());
+}
+
+TEST_CASE("Memory warnings sent while renders are being set up leave the output right", "[render2][engine]") {
+    MemoryLimitOverride highLimit(1024 * 1024);
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    auto& sd = show.ctx->_seqData;
+    std::list<Model*> restrict{ show.ctx->AllModels["A"] };
+    for (int i = 0; i < 200; ++i) {
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 1, nullptr, true, [](bool) {});
+        show.ctx->HandleRenderMemoryWarning();
+        REQUIRE(WaitDone(*show.ctx));
+        show.ctx->HandleRenderMemoryWarning();
+    }
+    show.Capture();
+    CHECK(show.result.rgb(0, 0) == kRed);
+}
+
+TEST_CASE("Render setup's channel map grows to the size it needs, not double", "[render2][engine]") {
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    auto& sd = show.ctx->_seqData;
+    std::list<Model*> restrict{ show.ctx->AllModels["A"] };
+    auto editRender = [&](unsigned channels) {
+        sd.init(channels, sd.NumFrames(), sd.FrameTime());
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 1, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+        return eng->ChannelMapBytes();
+    };
+    const uint64_t before = editRender(100000);
+    REQUIRE(before >= 100000 * sizeof(std::vector<int>));
+    const uint64_t after = editRender(100010);
+    CHECK(after >= 100010 * sizeof(std::vector<int>));
+    CHECK(after < before + before / 10);
+}
+
+TEST_CASE("A render with no jobs frees what it built for each row", "[render2][engine]") {
+    ShowSpec s = TwoModels();
+    s.effects.clear();
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    auto render = [&] {
+        eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0, 1, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+    };
+    REQUIRE(eng->GetRenderTree().GetModels().size() == 2);
+    const int before = RenderEngine::LiveAggregatorsForTests();
+    for (int i = 0; i < 10; ++i) {
+        render();
+    }
+    // The batch is marked complete just before setup returns and frees the rows.
+    for (int i = 0; i < 1000 && RenderEngine::LiveAggregatorsForTests() > before; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(RenderEngine::LiveAggregatorsForTests() <= before);
+}
+
 namespace {
 struct ReinitCountingContext : HeadlessRenderContext {
     int reinits = 0;
@@ -834,19 +944,6 @@ TEST_CASE("A skipped output lands the row's pending GPU work on its own frame", 
 }
 
 namespace {
-
-// Holds the render memory governor at `mb` for the scope, and ends any memory
-// warning sent in it. Setting XL_RENDER_MEM_LIMIT_MB instead does nothing once
-// an earlier test has rendered.
-struct MemoryLimitOverride {
-    explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
-    ~MemoryLimitOverride() {
-        RenderEngine::SetMemoryLimitOverrideMB(-1);
-        RenderEngine::ClearMemoryWarningForTests();
-    }
-    MemoryLimitOverride(const MemoryLimitOverride&) = delete;
-    MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
-};
 
 // With `downstream` set, holds row "U" inside its blur on frame `holdFrame`
 // until row "G" (`downstream`) has produced that frame, then takes G's render

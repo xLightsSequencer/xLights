@@ -61,6 +61,11 @@ public:
     static void ClearMemoryWarningForTests();
     // Bytes render setup keeps between renders for its per-channel row lists, at least.
     uint64_t ChannelMapBytes() const { return _channelMapBytes.load(std::memory_order_relaxed); }
+    // Frees those lists, now or when the running setup finishes. The next edit
+    // render builds them again.
+    void ReleaseSetupMemory();
+    // Test hook: per-row aggregators not yet freed, across all engines.
+    static int LiveAggregatorsForTests();
 
     // ---- render tree ----
     void BuildRenderTree(SequenceElements& elements, unsigned int modelsChangeCount);
@@ -168,12 +173,15 @@ private:
     std::deque<std::unique_ptr<RenderSetupRequest>> _setupQueue;
     bool _setupJobRunning = false;
 
-    // PerformRenderSetup's per-channel row lists; only the setup job touches them.
+    // PerformRenderSetup's per-channel row lists. The setup job owns them while
+    // _setupJobRunning is set; otherwise they are only touched under _setupQueueLock.
     std::vector<std::vector<int>> _channelMaps;
     std::vector<uint32_t> _channelMapTouched;
     size_t _channelMapLists = 0; // lists that own heap storage
     std::atomic<uint64_t> _channelMapBytes{ 0 };
     uint64_t ChannelMapBytesNow() const;
+    void FreeChannelMap();
+    bool _releaseChannelMap = false; // guarded by _setupQueueLock
 
     RenderContext& _ctx;
     JobPool& _jobPool;
