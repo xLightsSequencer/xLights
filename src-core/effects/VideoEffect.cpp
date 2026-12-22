@@ -805,6 +805,11 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
         else
         {
             frame = starttime * 1000 + (buffer.curPeriod - buffer.curEffStartPer) * _frameMS - _loops * (_videoreader->GetLengthMS() + _frameMS);
+            // A reader that reported the end before the clip's length looped early:
+            // stay on the first frame until the next pass is due.
+            if (_loops > 0 && frame < 0) {
+                frame = 0;
+            }
         }
 
         // get the image for the current frame

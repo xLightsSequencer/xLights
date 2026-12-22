@@ -768,6 +768,7 @@ static bool CreateHWDeviceContext(AVHWDeviceType type, AVBufferRef*& ctx, const 
 }
 
 void FFmpegVideoReader::reopenContext(bool allowHWDecoder) {
+    _draining = false;
     spdlog::debug("VideoReader: reopenContext({}) for {}", allowHWDecoder, _filename);
 
     if (_codecContext != nullptr) {
@@ -1178,11 +1179,13 @@ void FFmpegVideoReader::Seek(int timestampMS, bool readFrame)
         } else {
             _atEnd = true;
             avcodec_flush_buffers(_codecContext);
+            _draining = false;
             av_seek_frame(_formatContext, _streamIndex, MStoDTS(_lengthMS, _dtspersec), AVSEEK_FLAG_FRAME);
             return;
         }
 
         avcodec_flush_buffers(_codecContext);
+        _draining = false;
 
         if (timestampMS <= 0) {
             int f = av_seek_frame(_formatContext, _streamIndex, 0, AVSEEK_FLAG_FRAME);
@@ -1223,7 +1226,10 @@ bool FFmpegVideoReader::readFrame(int timestampMS) {
             _hwDecodeConfirmed = true;
             NoteHWStreamDecoded(_hwDeviceType, _videoStream->codecpar->codec_id, _videoStream->codecpar->profile);
         }
-        if (_srcFrame->pts == (int64_t)0x8000000000000000LL) {
+        if (_srcFrame->pts == AV_NOPTS_VALUE && _srcFrame->pkt_dts == AV_NOPTS_VALUE) {
+            // An AVI's frames can have neither once the file has ended.
+            _curPos = std::min((int)_lengthMS, std::max(_curPos, 0) + _frameMS);
+        } else if (_srcFrame->pts == AV_NOPTS_VALUE) {
             _curPos = (_srcFrame->pkt_dts * _lengthMS) / _frames;
         } else {
             _curPos = DTStoMS(_srcFrame->pts, _dtspersec);
@@ -1372,7 +1378,8 @@ bool FFmpegVideoReader::readFrame(int timestampMS) {
             av_frame_unref(_srcFrame2);
         }
         return true;
-    } else if (rc != AVERROR(EAGAIN)) {
+    } else if (rc != AVERROR(EAGAIN) && rc != AVERROR_EOF && !_draining) {
+        // (A damaged last packet fails here while draining, and only it is lost.)
         spdlog::debug("avcodec_receive_frame failed {} - abandoning video read.", rc);
         _abort = true;
     }
@@ -1402,16 +1409,17 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
             // fall through to the software path below
         } else {
             _curPos = _windowsHardwareVideoReader->GetPos();
+            if (frame) {
+                // Even at or past the duration: with B-frames the positions run
+                // late, and the last frame's can be there.
+                _atEnd = false;
+                PopulateVideoFrame(_videoFrame, frame, AVPixelFormatToVideoPixelFormat(_pixelFmt));
+                return &_videoFrame;
+            }
             if (_curPos >= (int)_windowsHardwareVideoReader->GetDuration()) {
                 _atEnd = true;
-                return nullptr;
-            } else {
-                if (frame) {
-                    PopulateVideoFrame(_videoFrame, frame, AVPixelFormatToVideoPixelFormat(_pixelFmt));
-                    return &_videoFrame;
-                }
-                return nullptr;
             }
+            return nullptr;
         }
     }
 #endif
@@ -1454,9 +1462,15 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
         bool seekedForward = false;
         while (!_abort && (firstframe || ((currenttime + (_frameMS / 2.0)) < timestampMS)) &&
                currenttime <= _lengthMS &&
-               (av_read_frame(_formatContext, _packet)) == 0)
+               // Again after a failure: one bad sample is not the end of the file.
+               (av_read_frame(_formatContext, _packet) == 0 || av_read_frame(_formatContext, _packet) == 0))
         {
             if (_packet->stream_index == _streamIndex) {
+                if (_draining) {
+                    // Not the end after all. A drained decoder takes no packets until flushed.
+                    avcodec_flush_buffers(_codecContext);
+                    _draining = false;
+                }
                 int decodeCount = 0;
                 int ret = avcodec_send_packet(_codecContext, _packet);
                 while (!_abort && ret != 0) {
@@ -1516,6 +1530,21 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
                 }
             }
             av_packet_unref(_packet);
+        }
+
+        // Still short of the request, so the file has ended. The decoder holds
+        // the last frame or more until it is told that.
+        while (!_abort && (firstframe || ((currenttime + (_frameMS / 2.0)) < timestampMS)) && currenttime <= _lengthMS) {
+            if (!_draining) {
+                _draining = true;
+                avcodec_send_packet(_codecContext, nullptr);
+            }
+            // 0: convert each one, any of them may be the last.
+            if (!readFrame(0)) {
+                break;
+            }
+            firstframe = false;
+            currenttime = _curPos;
         }
     } else {
         _atEnd = true;

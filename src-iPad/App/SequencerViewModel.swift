@@ -1188,6 +1188,12 @@ class SequencerViewModel {
     /// doesn't fit isn't retried forever.
     @ObservationIgnored private var renderRestarts = 0
     private static let maxRenderRestarts = 3
+    /// The banner saying the sequence doesn't fit the free storage, to take
+    /// down once it renders.
+    @ObservationIgnored private var storageBannerMessage: String?
+    /// The duration that the render started by storageNeedChanged() is for,
+    /// until it finishes.
+    @ObservationIgnored private var storageRenderMS: Int?
     private static let renderGaveUpMessage =
         "The render keeps being interrupted, most likely by low memory, so some props may stay dark. Close other apps, then tap Render All."
 
@@ -1987,6 +1993,8 @@ class SequencerViewModel {
                 guard let self else { return }
                 self.isExtractingPackage = false
                 if !ok { return }
+                self.dropPendingFseq(Self.fseqClosedMessage)
+                self.resetRenderInterruption()
 
                 // Same post-open wire-up as `openSequence` —
                 // identical semantics once the bridge has the
@@ -2219,7 +2227,14 @@ class SequencerViewModel {
                     // fseq written from it would play back wrong. Skip the
                     // fseq write; the banner says to Render All and save.
                     print("saveSequence: skipping fseq write — the full render did not finish")
-                    warningBannerMessage = Self.fseqAbortedMessage
+                    if document.renderStorageProblem != nil {
+                        // Written by the Render All that follows once there
+                        // is room; nothing is left to save by then.
+                        pendingFseqPath = fseqPath
+                        showStorageProblem()
+                    } else {
+                        warningBannerMessage = Self.fseqAbortedMessage
+                    }
                 } else {
                     _ = XLSequenceDocument.obtainAccess(toPath: fseqPath,
                                                         enforceWritable: true)
@@ -3074,6 +3089,7 @@ class SequencerViewModel {
         reloadTagPositions()
         reloadSongStructure()
         loadWaveform(startMS: 0, endMS: sequenceDurationMS)
+        storageNeedChanged()
     }
 
     func refreshLayoutLock() {
@@ -3971,6 +3987,8 @@ class SequencerViewModel {
             }
             return
         }
+        // Out of storage: it stays queued for the Render All that then fits.
+        if document.wasRenderAborted() && showStorageProblem() { return }
         pendingFseqPath = nil
         if document.wasRenderAborted() {
             warningBannerMessage = Self.fseqAbortedMessage
@@ -4018,6 +4036,52 @@ class SequencerViewModel {
         memoryHitRender = false
         renderGaveUp = false
         renderRestarts = 0
+        dropStorageBanner()
+        storageRenderMS = nil
+    }
+
+    /// Say so when the sequence doesn't fit the free storage, so can't render.
+    @discardableResult
+    func showStorageProblem() -> Bool {
+        guard var problem = document.renderStorageProblem else {
+            dropStorageBanner()
+            return false
+        }
+        storageRenderMS = nil
+        if pendingFseqPath != nil { problem += " The FSEQ is written when the render finishes." }
+        warningBannerMessage = problem
+        storageBannerMessage = problem
+        return true
+    }
+
+    private func dropStorageBanner() {
+        if storageBannerMessage != nil && warningBannerMessage == storageBannerMessage {
+            warningBannerMessage = nil
+        }
+        storageBannerMessage = nil
+    }
+
+    /// The duration changed, so the sequence may fit the free storage now, or no
+    /// longer. The render that was refused starts once it fits, and starts again
+    /// if another change stops it. The change itself looked at the storage only
+    /// once, so a refusal is left to the render setup, which can wait for space
+    /// to come back and shows the banner if it doesn't.
+    func storageNeedChanged() {
+        let refused = document.renderStorageNeeded() > 0
+        if refused && renderSuspended {
+            showStorageProblem()
+            return
+        }
+        let wasRefused = storageBannerMessage != nil
+        if !refused { dropStorageBanner() }
+        guard refused || wasRefused
+            || (storageRenderMS != nil && storageRenderMS != Int(sequenceDurationMS)) else { return }
+        if renderSuspended {
+            noteSuspendedDirty(rowIndex: -1, startMS: 0, endMS: Int(sequenceDurationMS))
+        } else {
+            storageRenderMS = Int(sequenceDurationMS)
+            startBackgroundRender()
+        }
     }
 
     func startBackgroundRender() {
@@ -4088,6 +4152,12 @@ class SequencerViewModel {
                     self.isRendering = false
                     self.isRenderDone = false
                     self.renderProgress = 0
+                    if self.showStorageProblem() {
+                        // Trying again by itself wouldn't help. A waiting fseq
+                        // stays queued for the Render All that then fits.
+                        self.memoryHitRender = false
+                        return
+                    }
                     if (wasInterrupted || self.renderInterrupted || self.memoryHitRender) && self.isSequenceLoaded {
                         self.renderInterrupted = true
                         self.interruptedByMemory = self.interruptedByMemory || wasByMemory || self.memoryHitRender
@@ -4155,6 +4225,8 @@ class SequencerViewModel {
             if warningBannerMessage == Self.renderGaveUpMessage {
                 warningBannerMessage = nil
             }
+            dropStorageBanner()
+            storageRenderMS = nil
         }
         memoryHitRender = false
         renderProgress = aborted ? 0 : 1
@@ -10633,5 +10705,17 @@ enum SequenceScanner {
             return file.lastPathComponent
         }
         return fileComps.dropFirst(rootComps.count).joined(separator: "/")
+    }
+}
+
+extension XLSequenceDocument {
+    /// Why the last render couldn't start, when the iPad is short of storage.
+    var renderStorageProblem: String? {
+        let needed = renderStorageNeeded()
+        guard needed > 0 else { return nil }
+        let size = { (bytes: UInt64) in
+            ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+        }
+        return "Not enough free storage to render this sequence. It needs \(size(needed)) and this iPad has \(size(renderStorageAvailable())) free. Free up space in Settings > General > iPad Storage, then tap Render All."
     }
 }

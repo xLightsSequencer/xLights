@@ -121,6 +121,7 @@ private:
     bool _atEnd = false;
     std::string _filename;
     bool _abort = false;
+    bool _draining = false; // the file has ended and the decoder is handing over the frames it held
     bool _videoToolboxAccelerated;
     VideoScaleAlgorithm _scaleAlgorithm = VideoScaleAlgorithm::Default;
     bool _abandonHardwareDecode = false;

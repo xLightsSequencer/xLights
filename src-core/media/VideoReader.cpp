@@ -125,6 +125,17 @@ static void MaybeTraceFrame(const VideoFrame& vf, const std::string& filename, c
     fflush(out);
 }
 
+static VideoReader::ImplFactory& TestImplFactory()
+{
+    static VideoReader::ImplFactory factory;
+    return factory;
+}
+
+void VideoReader::SetImplFactoryForTests(ImplFactory factory)
+{
+    TestImplFactory() = std::move(factory);
+}
+
 bool VideoReader::IsVideoFile(const std::string& filename)
 {
     auto ext = std::filesystem::path(filename).extension().string();
@@ -172,6 +183,12 @@ VideoReader::VideoReader(const std::string& filename, int width, int height, boo
 {
     static std::atomic<int> sNextReaderId{ 0 };
     _readerId = ++sNextReaderId;
+
+    if (TestImplFactory()) {
+        _impl = TestImplFactory()(filename, width, height);
+        _decoderTag = "test";
+        return;
+    }
 
 #if TARGET_OS_IPHONE
     // iPad: AVFoundation only

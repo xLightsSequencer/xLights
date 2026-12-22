@@ -19,6 +19,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  wiring view and string starts without start nodes were wrong
     -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
     -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
+    -bug (ryanbuzzanca)          Video effect - A clip's last frame now shows until the clip ends. Loop could go
+                                 black at a wrap, and for longer when the file's audio outlasts its video
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
@@ -46,6 +48,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  folder, shows that it is loading instead of leaving the old screen up
     -bug (dkulp)                 iPad - A sequence opened from Files or AirDrop while another is loading opens
                                  when that finishes instead of being dropped
+    -bug (ryanbuzzanca)          iPad - A sequence that needs more free storage than the iPad has says so
+                                 instead of rendering until the iPad restarts
+    -bug (dkulp)                 iPad - Possible crash when a sequence was closed just as its render was starting
     -bug (ryanbuzzanca)          iPad - A low memory warning slows a render down instead of starting it again
                                  from the beginning, unless xLights itself uses too much
     -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence
@@ -64,6 +69,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
     -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
                                  a timing track has been added or edited
+    -bug (ryanbuzzanca)          iPad - Faster rendering of sequences with many Video effects: video is read
+                                 in batches instead of one frame at a time
+    -bug (dkulp)                 macOS/iPad - One damaged spot in a video blanked the Video effect up to the video's next
+                                 keyframe and could make a looping video restart early
     -bug (ryanbuzzanca)          iPad - The sequencer uses much less memory on sequences with many rows: only
                                  the row headings near the visible ones are created
     -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while a

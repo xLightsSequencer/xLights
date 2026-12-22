@@ -226,6 +226,25 @@ theme):
   bounded only the indices walked, so an image centred lower down still wrote past the
   end. The iPad links the same kernel, so no iPad-side work; no row status changes.
 
+- **2026-12-20, shared/auto-applied (`macOS/src-apple-core/media/AVFoundationVideoBridge.mm`,
+  #7682, xLights-macOS#11).** Video fetched compressed samples one per request, because the
+  request's direction defaulted to None; it now gets batches of up to 32. Output is
+  unchanged. The bridge is shared with macOS, but the gain is on the iPad, where each
+  request is slow; no row status changes.
+
+- **2026-12-22, shared/auto-applied (same file).** An unreadable video sample no longer ends
+  the decode: it is retried, then skipped to the next safe sync sample, so the reader doesn't
+  report a false end of stream. Both apps link the bridge; no row status changes.
+
+- **2026-12-22, shared/auto-applied (`src-core/media/WindowsHardwareVideoReader.cpp`,
+  `src-core/media/FFmpegVideoReader.cpp`, `src-core/effects/VideoEffect.cpp`, `macOS/src-apple-core/media/AVFoundationVideoBridge.mm`,
+  #7669).** A clip's last frame is served until the clip's length. Media Foundation and
+  the AVFoundation bridge had no frame for the second half of the last one, or for the
+  rest of a file whose audio outlasts its video, and FFmpeg never asked its decoder for
+  the frames it still held at the end of the file. Loop also
+  stays on the first frame, instead of drawing nothing, when a reader reports the end
+  before the clip's length. The iPad uses the same bridge; no row status changes.
+
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
   `resources/effectmetadata/*.json`, adding an effect setting on desktop lands on iPad

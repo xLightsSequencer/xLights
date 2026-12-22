@@ -368,7 +368,7 @@ bool xLightsShowContext::AbortRender(int maxTimeMs) {
     return IsRenderDone();
 }
 
-void xLightsShowContext::EnsureSequenceDataSized() {
+void xLightsShowContext::EnsureSequenceDataSized(bool waitForStorage) {
     if (!_sequenceFile) return;
     const unsigned int numFrames =
         (unsigned int)(_sequenceFile->GetSequenceDurationMS() / _sequenceFile->GetFrameMS());
@@ -388,7 +388,7 @@ void xLightsShowContext::EnsureSequenceDataSized() {
         && _seqData.FrameTime() == frameTime) {
         return;
     }
-    ReinitSeqData(numChannels, numFrames, frameTime);
+    ReinitSeqData(numChannels, numFrames, frameTime, waitForStorage);
 }
 
 void xLightsShowContext::OnSequenceSettingsChanged(bool duration, bool /*altTracks*/) {
@@ -398,12 +398,12 @@ void xLightsShowContext::OnSequenceSettingsChanged(bool duration, bool /*altTrac
     }
 }
 
-bool xLightsShowContext::ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime) {
+bool xLightsShowContext::ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool waitForStorage) {
     if (!AbortRender()) {
         spdlog::error("xLightsShowContext: could not abort in-flight render; skipping the seqData reallocation");
         return false;
     }
-    _seqData.init(numChannels, numFrames, frameTime);
+    _seqData.init(numChannels, numFrames, frameTime, true, waitForStorage);
     OnSequenceDataReinitialized();
     return true;
 }

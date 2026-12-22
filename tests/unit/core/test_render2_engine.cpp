@@ -434,6 +434,15 @@ TEST_CASE("ExportModelData copies one model's channels", "[render2][engine]") {
         CHECK((*exp.data)[f][4] == 255);
     }
     CHECK(eng->ExportModelData("Missing", show.ctx->_seqData).data == nullptr);
+#ifdef USE_MMAP_BLOCKS
+    // too little free storage for the copy
+    SequenceData::SetFileBackedForTesting(true);
+    SequenceData::SetFreeStorageForTesting(0);
+    auto refused = eng->ExportModelData("B", show.ctx->_seqData);
+    SequenceData::SetFreeStorageForTesting(-1);
+    SequenceData::SetFileBackedForTesting(false);
+    CHECK(refused.data == nullptr);
+#endif
 }
 
 TEST_CASE("Render tree lists every model and rebuilds on change", "[render2][engine]") {

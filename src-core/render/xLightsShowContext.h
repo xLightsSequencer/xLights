@@ -306,12 +306,13 @@ public:
 
     // (Re)allocate _seqData when the sequence shape (frames/channels/frameTime)
     // changes, aborting any in-flight render first to avoid a use-after-free.
-    void EnsureSequenceDataSized();
+    // waitForStorage: see SequenceData::init.
+    void EnsureSequenceDataSized(bool waitForStorage = false);
 
     // The only way to (re)allocate _seqData. init() frees the frame blocks a live
     // render job holds raw pointers into, so this drains the render first; when
     // the abort times out it leaves _seqData untouched and returns false.
-    bool ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime);
+    bool ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool waitForStorage = false);
 
     // Called once ReinitSeqData has reallocated _seqData: every frame is blank
     // until the next full render. A host tracking whether its frames are complete
