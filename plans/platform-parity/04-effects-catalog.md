@@ -226,6 +226,16 @@ theme):
   bounded only the indices walked, so an image centred lower down still wrote past the
   end. The iPad links the same kernel, so no iPad-side work; no row status changes.
 
+- **2026-12-20, shared/auto-applied (`macOS/src-apple-core/media/AVFoundationVideoBridge.mm`,
+  #7682, xLights-macOS#11).** Video fetched compressed samples one per request, because the
+  request's direction defaulted to None; it now gets batches of up to 32. Output is
+  unchanged. The bridge is shared with macOS, but the gain is on the iPad, where each
+  request is slow; no row status changes.
+
+- **2026-12-22, shared/auto-applied (same file).** An unreadable video sample no longer ends
+  the decode: it is retried, then skipped to the next safe sync sample, so the reader doesn't
+  report a false end of stream. Both apps link the bridge; no row status changes.
+
 - **2026-12-22, shared/auto-applied (`src-core/media/WindowsHardwareVideoReader.cpp`,
   `src-core/media/FFmpegVideoReader.cpp`, `src-core/effects/VideoEffect.cpp`, `macOS/src-apple-core/media/AVFoundationVideoBridge.mm`,
   #7669).** A clip's last frame is served until the clip's length. Media Foundation and

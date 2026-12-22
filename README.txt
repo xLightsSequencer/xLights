@@ -66,6 +66,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
     -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
                                  a timing track has been added or edited
+    -bug (ryanbuzzanca)          iPad - Faster rendering of sequences with many Video effects: video is read
+                                 in batches instead of one frame at a time
+    -bug (dkulp)                 macOS/iPad - One damaged spot in a video blanked the Video effect up to the video's next
+                                 keyframe and could make a looping video restart early
     -bug (ryanbuzzanca)          iPad - The sequencer uses much less memory on sequences with many rows: only
                                  the row headings near the visible ones are created
     -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while a
