@@ -546,3 +546,56 @@ TEST_CASE("SequenceData init holds nothing when a block cannot back a frame", "[
     sd[3][255] = 9;
     CHECK(sd[3][255] == 9);
 }
+
+#ifdef USE_MMAP_BLOCKS
+TEST_CASE("SequenceData init holds nothing when storage is too short for its files", "[sequence][seqdata][freestorage]") {
+    struct Reset {
+        ~Reset() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetFreeStorageForTesting(-1);
+        }
+    } reset;
+    // 4,000,000 bytes of frames, and a quarter more for what else a render writes
+    const unsigned channels = 10000, frames = 400;
+    const uint64_t needed = 5000000;
+    SequenceData sd;
+
+    SECTION("one byte short") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed - 1);
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(sd.NumFrames() == 0);
+        CHECK(sd.NumChannels() == 0);
+        CHECK(sd.StorageNeeded() == needed);
+        CHECK(sd.StorageAvailable() == needed - 1);
+        sd[0].Zero();
+        sd[0][0] = 7;
+
+        // storage was freed up since
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        REQUIRE(sd.IsValidData());
+        CHECK(sd.NumFrames() == frames);
+        CHECK(sd.StorageNeeded() == 0);
+        CHECK(sd.StorageAvailable() == 0);
+        sd[frames - 1][channels - 1] = 9;
+        CHECK(sd[frames - 1][channels - 1] == 9);
+    }
+    SECTION("a sequence that fitted is replaced by one that doesn't") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        REQUIRE(sd.IsValidData());
+        sd.init(channels, frames * 2, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(sd.StorageNeeded() == needed * 2);
+    }
+    SECTION("frames kept in memory need no storage") {
+        SequenceData::SetFreeStorageForTesting(0);
+        sd.init(channels, frames, 25);
+        CHECK(sd.IsValidData());
+        CHECK(sd.StorageNeeded() == 0);
+    }
+}
+#endif

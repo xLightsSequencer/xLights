@@ -14782,6 +14782,16 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     return _context->RenderAll() ? YES : NO;
 }
 
+- (uint64_t)renderStorageNeeded {
+    // A duration change during the wait for storage can leave the old need behind.
+    if (!_context || _context->GetSequenceData().IsValidData()) return 0;
+    return _context->GetSequenceData().StorageNeeded();
+}
+
+- (uint64_t)renderStorageAvailable {
+    return _context ? _context->GetSequenceData().StorageAvailable() : 0;
+}
+
 - (BOOL)isRenderDone {
     return _context->IsRenderDone() ? YES : NO;
 }

@@ -3369,6 +3369,7 @@ std::vector<std::shared_ptr<xlImage>> iPadRenderContext::RenderEffectToFrames(
 
     size_t channels = (size_t)width * (size_t)height * 3;
     seqData.init(channels, numFrames, frameTimeMs, true);
+    if (!seqData.IsValidData()) return result;
 
     EnsureRenderEngine();
 

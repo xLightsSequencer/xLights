@@ -5158,6 +5158,8 @@ RenderEngine::ExportedModelData RenderEngine::ExportModelData(const std::string&
 
     auto exportData = std::make_unique<SequenceData>();
     exportData->init(model->GetActChanCount(), sourceData.NumFrames(), sourceData.FrameTime(), false);
+    if (exportData->NumFrames() != sourceData.NumFrames())
+        return result; // no memory or storage for it
 
     int firstChan = model->NodeStartChannel(0);
     for (size_t frame = 0; frame < sourceData.NumFrames(); ++frame) {
