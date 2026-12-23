@@ -110,7 +110,7 @@ void ColorManagerSettingsPanel::AddButtonsToDialog()
         swatch->Add(txt, 1, wxALIGN_CENTER_VERTICAL);
         wxFlexGridSizer*& grid = grids[(size_t)frame->color_mgr.xLights_color[i].category];
         if (grid == nullptr) {
-            grid = new wxFlexGridSizer(0, 3, FromDIP(4), FromDIP(20));
+            grid = new wxFlexGridSizer(0, 3, FromDIP(4), FromDIP(12));
             for (int col = 0; col < 3; ++col) {
                 grid->AddGrowableCol(col, 1);
             }

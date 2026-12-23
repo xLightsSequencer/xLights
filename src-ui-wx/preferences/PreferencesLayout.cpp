@@ -143,5 +143,4 @@ void PreferencesLayout::Finish() {
     auto* margin = new wxBoxSizer(wxVERTICAL);
     margin->Add(_grid, 1, wxEXPAND | wxALL, _page->FromDIP(PAGE_MARGIN));
     _page->SetSizer(margin);
-    margin->SetSizeHints(_page);
 }

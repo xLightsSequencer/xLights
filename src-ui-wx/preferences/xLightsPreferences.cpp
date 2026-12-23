@@ -59,16 +59,15 @@ constexpr int MAX_PAGE_HEIGHT = 405;
 
 wxWindow* CreateScrolledPage(wxWindow* parent, const std::function<wxWindow*(wxWindow*)>& factory, const wxSize& minSize)
 {
-    auto* scrolled = new wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL);
-    scrolled->SetScrollRate(0, scrolled->FromDIP(10));
+    auto* scrolled = new wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxHSCROLL);
+    scrolled->SetScrollRate(scrolled->FromDIP(10), scrolled->FromDIP(10));
     wxWindow* content = factory(scrolled);
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(content, 1, wxEXPAND);
     scrolled->SetSizer(sizer);
 
-    const int maxHeight = std::min(scrolled->FromDIP(MAX_PAGE_HEIGHT), wxGetClientDisplayRect().GetHeight() * 3 / 4);
+    const int maxHeight = std::min(scrolled->FromDIP(MAX_PAGE_HEIGHT), wxDisplay(wxGetTopLevelParent(parent)).GetClientArea().GetHeight() * 3 / 4);
     wxSize size = content->GetBestSize();
-    size.x += wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, scrolled);
     size.IncTo(scrolled->FromDIP(minSize));
     scrolled->SetMinSize(wxSize(size.x, std::min(size.y, maxHeight)));
     scrolled->FitInside();
@@ -105,7 +104,8 @@ private:
 class xlPreferencesListDialog : public wxDialog {
 public:
     xlPreferencesListDialog(wxWindow* parent, const std::vector<PrefPageDef>& pages, const wxString& initialPage = wxEmptyString)
-        : wxDialog(parent, wxID_ANY, _("Preferences"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) {
+        // Created on the screen xLights is on, so it is limited to the size of that one.
+        : wxDialog(parent, wxID_ANY, _("Preferences"), wxDisplay(parent).GetClientArea().GetTopLeft(), wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) {
         // Ensure every page's TransferDataTo/FromWindow runs on open and OK.
         SetExtraStyle(GetExtraStyle() | wxWS_EX_VALIDATE_RECURSIVELY);
 
@@ -131,13 +131,17 @@ public:
                 selectIdx = idx;
             }
         }
-        list->SetMinSize(wxSize(list->GetBestSize().x + FromDIP(16), -1));
+        list->SetMinSize(wxSize(list->GetBestSize().x + wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, list) + FromDIP(4), -1));
         book->SetSelection(selectIdx);
 
         auto* topSizer = new wxBoxSizer(wxVERTICAL);
         topSizer->Add(book, 1, wxEXPAND | wxALL, FromDIP(8));
         topSizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
         SetSizerAndFit(topSizer);
+        // The pages scroll and the buttons keep their place, so it can be made smaller.
+        wxSize minSize = FromDIP(wxSize(480, 320));
+        minSize.DecTo(GetSize());
+        SetMinSize(minSize);
         CentreOnParent();
     }
 
