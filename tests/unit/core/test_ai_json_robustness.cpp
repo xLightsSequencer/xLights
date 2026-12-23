@@ -90,6 +90,17 @@ aiBase* GenericClientFor(ServiceManager& sm, const FakeHttpServer& srv) {
     return g;
 }
 
+aiBase* OllamaFor(ServiceManager& sm, const FakeHttpServer& srv) {
+    aiBase* o = sm.getService("ollama");
+    if (o != nullptr) {
+        std::string const addr = srv.Address();
+        o->SetProperty("ollama.Host", addr.substr(0, addr.find(':')));
+        o->SetProperty("ollama.Port", (int)std::strtol(addr.c_str() + addr.find(':') + 1, nullptr, 10));
+        o->SetProperty("ollama.Https", false);
+    }
+    return o;
+}
+
 // The second color leaves out "usage_notes" and "name", the third has no hex code.
 const char* kSparsePalette = R"({"description":"Sunset","colors":[)"
                              R"({"hex_code":"#FF0000","name":"Red","usage_notes":"Base"},)"
@@ -155,12 +166,8 @@ TEST_CASE("ollama color palette tolerates colors with missing fields", "[ai]") {
     REQUIRE(srv.ok());
     MemStore store;
     ServiceManager sm(&store);
-    aiBase* o = sm.getService("ollama");
+    aiBase* o = OllamaFor(sm, srv);
     REQUIRE(o != nullptr);
-    std::string const addr = srv.Address();
-    o->SetProperty("ollama.Host", addr.substr(0, addr.find(':')));
-    o->SetProperty("ollama.Port", (int)std::strtol(addr.c_str() + addr.find(':') + 1, nullptr, 10));
-    o->SetProperty("ollama.Https", false);
 
     aiBase::AIColorPalette pal;
     REQUIRE_NOTHROW(pal = o->GenerateColorPalette("sunset"));
@@ -244,6 +251,63 @@ TEST_CASE("OpenAI compatible color palette reports a dropped connection", "[ai]"
     aiBase* g = GenericClientFor(sm, srv);
     REQUIRE(g != nullptr);
     CHECK_FALSE(g->GenerateColorPalette("sunset").error.empty());
+}
+
+TEST_CASE("ollama color palette reports why a request failed", "[ai]") {
+    RegisterCurlLogger();
+    int status = 404;
+    std::string body = R"({"error":"model 'old' not found"})";
+    std::string expected = "not found";
+    bool drop = false;
+    SECTION("server error") {}
+    SECTION("server error without a body") {
+        status = 500;
+        body.clear();
+        expected = "500";
+    }
+    SECTION("reply that is not JSON") {
+        status = 200;
+        body = "<html>";
+        expected = "Invalid response";
+    }
+    SECTION("reply without a response field") {
+        status = 200;
+        body = "{}";
+        expected = "Invalid response";
+    }
+    SECTION("model output that is not a palette") {
+        status = 200;
+        body = R"({"response":"sorry"})";
+        expected = "'colors'";
+    }
+    SECTION("dropped connection") {
+        drop = true;
+        expected = "ollama: ";
+    }
+    FakeHttpServer srv([&](const FakeRequest&) {
+        FakeResponse r;
+        r.status = status;
+        r.body = body;
+        return r;
+    }, false, [&](const FakeRequest&) { return drop ? -1 : 0; });
+    REQUIRE(srv.ok());
+    MemStore store;
+    ServiceManager sm(&store);
+    aiBase* o = OllamaFor(sm, srv);
+    REQUIRE(o != nullptr);
+    auto pal = o->GenerateColorPalette("sunset");
+    INFO(pal.error);
+    CHECK(pal.colors.empty());
+    CHECK(pal.error.find(expected) != std::string::npos);
+}
+
+TEST_CASE("ollama color palette without a host says so", "[ai]") {
+    MemStore store;
+    ServiceManager sm(&store);
+    aiBase* o = sm.getService("ollama");
+    REQUIRE(o != nullptr);
+    o->SetProperty("ollama.Host", std::string());
+    CHECK_FALSE(o->GenerateColorPalette("sunset").error.empty());
 }
 
 TEST_CASE("Image steps are only offered and sent to models that take them", "[ai]") {
