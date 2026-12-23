@@ -3004,6 +3004,22 @@ TEST_CASE("The FFmpeg length of a video follows its edit list", "[effects][media
     CHECK(length("ten.mkv", Mp4(kTenFramesMkv)) == 400);
 }
 
+TEST_CASE("Video check settings takes the start time off the clip's length", "[effects][media]") {
+    PositionReaderScope readers; // a clip of 2 s
+    TempDir d;
+    WriteBytes(d.File("clip.mp4"), "not decoded: the test reader stands in");
+    Fx f(Line("L", 16));
+    Effect* e = f.Add("Video", "E_CHOICE_Video_DurationTreatment=Normal", { { "E_FILEPICKERCTRL_Video_Filename", d.File("clip.mp4") } });
+    const auto isShort = [&](const char* start) {
+        e->GetSettings()["E_TEXTCTRL_Video_Starttime"] = start;
+        const auto r = f.Get("Video")->CheckEffectSettings(e->GetSettings(), nullptr, f.model, e, true);
+        return std::any_of(r.begin(), r.end(), [](const std::string& x) { return x.find("is shorter") != std::string::npos; });
+    };
+    CHECK_FALSE(isShort("0"));
+    CHECK_FALSE(isShort("1.0"));
+    CHECK(isShort("1.5"));
+}
+
 TEST_CASE("A video reader serves the last frame until the clip's length", "[effects][media]") {
     TempDir d;
     const std::string file = d.File("greys.mp4");

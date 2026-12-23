@@ -50,6 +50,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  off played the trimmed part
     -bug (ryanbuzzanca)          Windows, Linux, and macOS with hardware video off: a video with its start trimmed off
                                  could stop on its last frame when it looped
+    -bug (dkulp)                 Check Sequence ignored a Video effect's start time, so it didn't warn when the rest of the
+                                 video was too short
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
