@@ -3558,13 +3558,17 @@ public:
         return;
     }
 
-    // Set channel data on all models for this frame, unless the
+    // Set channel data on the models this pane draws for this frame, unless the
     // submodel-editor pane has asked us to keep its manual
     // `SetNodeColor` overrides intact.
     // A group only has nodes to colour and draw once something asks for them.
     const bool previewReady = _isModelPreview && !_previewModel.empty() && ctx->EnsureModelNodes(_previewModel);
     if (!_suppressChannelUpdate) {
-        ctx->SetModelColors(frameMS);
+        if (_isModelPreview) {
+            ctx->SetModelPreviewColors(frameMS, _previewModel);
+        } else {
+            ctx->SetHousePreviewColors(frameMS);
+        }
     }
 
     // Set current frame time so models can query it
@@ -4056,9 +4060,12 @@ public:
     if (scale <= 0) scale = 1.0;
     xlPoint p{(int)std::round(point.x * scale),
               (int)std::round(point.y * scale)};
-    for (const auto& [name, m] : rctx->GetModelManager()) {
-        // A group's lights are its members', which are here too.
-        if (!m || m->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
+    // Only the models this pane draws have this frame's colours.
+    const std::vector<Model*> drawn = _isModelPreview
+        ? std::vector<Model*>{ rctx->GetModelManager()[_previewModel] }
+        : rctx->GetModelsForActivePreview();
+    for (Model* m : drawn) {
+        if (!m || !m->HasNodes()) continue;
         std::string s = m->GetNodeNear(_preview.get(), p, false);
         if (s.empty()) continue;
         char* endp = nullptr;

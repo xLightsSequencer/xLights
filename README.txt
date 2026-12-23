@@ -135,6 +135,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  near the end could play noise
     -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
                                  the paused position, and switching audio tracks while paused went back to the start
+    -enh (ryanbuzzanca)          iPad - The timeline scrolls more smoothly while a song plays: the previews only work out
+                                 the colours of the models they show
 
 2026.23  December 17, 2026
 

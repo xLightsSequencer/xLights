@@ -254,6 +254,10 @@ public:
     // so the CachedFileDownloader header stays out of this header.
     void PurgeDownloadCache();
     void SetModelColors(int frameMS);
+    // Only the models the House Preview draws, or the one the Model Preview
+    // shows: colouring every group too made up most of the time of a draw.
+    void SetHousePreviewColors(int frameMS);
+    void SetModelPreviewColors(int frameMS, const std::string& name);
     SequenceData& GetSequenceData() { return _seqData; }
 
     // Set while a house-preview video export renders offscreen on a background
@@ -964,6 +968,7 @@ private:
     // pixel getters take it once for the colour refresh and their own walk
     // (std::timed_mutex is not recursive).
     void SetModelColorsUnlocked(int frameMS);
+    void SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models);
 
     // Read-only "From Base" preset library (the shared _effectPresetManager is
     // in the base).
