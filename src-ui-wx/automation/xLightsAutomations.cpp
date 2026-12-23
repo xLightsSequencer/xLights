@@ -1249,6 +1249,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         std::string response = wxString::Format("{\"msg\":\"Log Files Packaged.\",\"output\":\"%s\"}", JSONSafe(filename));
         return sendResponse(response, "", 200, true);
 
+    } else if (cmd == "resetHousePreview") {
+        ModelPreview* housePreview = GetHousePreviewModelPreview();
+        if (housePreview == nullptr) {
+            return sendResponse("The House Preview is not available.", "msg", 503, false);
+        }
+        housePreview->Reset();
+        housePreview->Refresh();
+        housePreview->Update();
+        return sendResponse("House Preview reset.", "msg", 200, false);
     } else if (cmd == "exportVideoPreview") {
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
@@ -1290,7 +1299,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!range) {
             return reply({ { "msg", error } }, 400);
         }
-        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error)) {
+        auto const wholeLayout = ReadExportFlag(params["wholeLayout"], "wholeLayout", error);
+        if (!wholeLayout) {
+            return reply({ { "msg", error } }, 400);
+        }
+        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error, *wholeLayout)) {
             const int frameMS = (int)_seqData.FrameTime();
             nlohmann::json response = { { "msg", "Export Video Preview." },
                                          { "output", filename },

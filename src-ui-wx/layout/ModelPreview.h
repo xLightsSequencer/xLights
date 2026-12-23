@@ -211,6 +211,12 @@ public:
     // so that both frame the same part of the layout.
     View2DOffset Scaled2DViewOffset(const wxSize& from, const wxSize& to) const;
     void Set2DViewOffset(const View2DOffset& o) { camera2d->SetPanX(o.panX); camera2d->SetPanY(o.panY); camera2d->SetZoomCorrX(o.zoomCorrX); camera2d->SetZoomCorrY(o.zoomCorrY); }
+    // The camera of the current mode, 2D or 3D.
+    PreviewCamera GetActiveCamera() const { return is3d ? *camera3d : *camera2d; }
+    void SetActiveCamera(const PreviewCamera& camera) { *(is3d ? camera3d : camera2d) = camera; }
+    // A camera that shows everything in a window of this size, whatever the user's
+    // zoom and pan: Reset's view, and in 3D also moved to fit all the models.
+    PreviewCamera GetWholeLayoutCamera(int width, int height);
     void Set3D(bool value) { is3d = value; }
     bool Is3D() const override { return is3d; }
     void SetControllerObjectContext(ControllerObjectContext c) { _controllerObjectContext = c; }

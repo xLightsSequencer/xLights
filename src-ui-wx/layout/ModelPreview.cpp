@@ -14,6 +14,7 @@
 #include <wx/config.h>
 
 #include <algorithm>
+#include <limits>
 #include <unordered_set>
 
 #if defined(__WXMAC__)
@@ -2110,6 +2111,32 @@ ModelPreview::View2DOffset ModelPreview::Scaled2DViewOffset(const wxSize& from, 
     };
     const float k = fit(to) / fit(from);
     return { o.panX * k, o.panY * k, o.zoomCorrX * k, o.zoomCorrY * k };
+}
+
+PreviewCamera ModelPreview::GetWholeLayoutCamera(int width, int height)
+{
+    PreviewCamera camera(is3d);
+    // Like Reset: the camera moves, perspective or orthographic stays.
+    camera.SetOrthographic(is3d && camera3d->IsOrthographic());
+    const auto& models = GetModels();
+    if (!is3d || models.empty() || height <= 0) {
+        return camera;
+    }
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
+    for (const auto& m : models) {
+        const auto& loc = m->GetBaseObjectScreenLocation();
+        const glm::vec3 a(loc.GetLeft(), loc.GetBottom(), loc.GetFront());
+        const glm::vec3 b(loc.GetRight(), loc.GetTop(), loc.GetBack());
+        lo = glm::min(lo, glm::min(a, b));
+        hi = glm::max(hi, glm::max(a, b));
+    }
+    const auto f = CameraNavigation::FrameBounds3D(lo, hi, glm::vec3(0.0f), camera.GetDistance(), (float)width / (float)height);
+    camera.SetPanX(f.pan.x);
+    camera.SetPanY(f.pan.y);
+    camera.SetPanZ(f.pan.z);
+    camera.SetZoom(f.zoom);
+    return camera;
 }
 
 bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)

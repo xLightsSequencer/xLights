@@ -157,6 +157,20 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
+            { "resetHousePreview", "Reset the House Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu. To export a video of the whole layout without changing the user's view, use exportVideoPreview with wholeLayout instead.", "resetHousePreview",
+              Schema(R"({"type":"object","properties":{}})") },
+            { "exportVideoPreview", "Export the House Preview of the open sequence, with its audio, to a video file. Answers when the export has finished, which can take minutes for a whole song. Render the sequence first.", "exportVideoPreview",
+              Schema(R"({
+                "type": "object",
+                "properties": {
+                    "filename": { "type": "string", "description": "Full path of the .mp4 file to write; omit for the sequence's name in the show folder." },
+                    "width": { "type": "integer", "minimum": 16, "maximum": 7680, "description": "Video width in pixels. Give both width and height, or neither for the House Preview's current size." },
+                    "height": { "type": "integer", "minimum": 16, "maximum": 4320, "description": "Video height in pixels." },
+                    "start": { "type": "integer", "description": "Start time in ms (default: the start of the sequence)." },
+                    "end": { "type": "integer", "description": "End time in ms (default: the end of the sequence)." },
+                    "wholeLayout": { "type": "boolean", "description": "Show the whole layout instead of the House Preview's current zoom and pan, which stay as they are (default false)." }
+                }
+              })") },
             { "lightsOn", "Turn output to lights on.", "lightsOn",
               Schema(R"({"type":"object","properties":{}})") },
             { "lightsOff", "Turn output to lights off.", "lightsOff",

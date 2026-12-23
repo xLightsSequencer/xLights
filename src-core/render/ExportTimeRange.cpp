@@ -110,3 +110,12 @@ std::optional<ExportFrameRange> ResolveExportFrameRange(const std::string& start
     r.frameCount = std::max(1, endFrame - r.startFrame);
     return r;
 }
+
+std::optional<bool> ReadExportFlag(const std::string& value, const char* name, std::string& error) {
+    error.clear();
+    const std::string s = Trim(value);
+    if (s.empty() || s == "null" || s == "false" || s == "0") return false;
+    if (s == "true" || s == "1") return true;
+    error = std::string("'") + name + "' must be true or false, not \"" + s + "\".";
+    return std::nullopt;
+}
