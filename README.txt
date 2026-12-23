@@ -187,6 +187,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Automation - checkSequence dropped the open sequence's unsaved changes without asking
                                  (#7627). It is now refused (409) unless force=true, and the sequence that is already open
                                  is checked as it is and stays open
+    -bug (dkulp)                 Layout: a 2D Grid Spacing of 0, or a preview with no height, could hang xLights and use
+                                 up all the memory
 
 2026.23  December 17, 2026
 
