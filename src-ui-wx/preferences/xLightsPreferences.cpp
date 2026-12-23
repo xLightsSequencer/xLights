@@ -82,7 +82,12 @@ public:
     }
 
     virtual wxString GetName() const override {
-        return m_page.name;
+        // macOS makes each toolbar button as wide as its name, with little
+        // between them. A space on both sides moves them apart. A space at the
+        // very end would be ignored and put the name off center, so an
+        // invisible non-joiner follows it.
+        const wxString space(wxUniChar(0x2002));
+        return space + m_page.name + space + wxUniChar(0x200C);
     }
     virtual wxBitmapBundle GetIcon() const override {
         // One size for every page, so the toolbar spaces and highlights them
@@ -95,7 +100,7 @@ public:
     }
 
 private:
-    static constexpr int TOOLBAR_WIDTH = 860;
+    static constexpr int TOOLBAR_WIDTH = 920;
     PrefPageDef m_page;
 };
 #else
