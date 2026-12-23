@@ -591,8 +591,20 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             // NewSequence would show a dialog that blocks this request.
             return sendResponse("Sequences cannot be created in read only mode.", "msg", 503, false);
         }
+        // force discards unsaved changes, as it does for closeSequence: NewSequence would
+        // otherwise ask about them in a dialog that holds this request.
+        SequenceFile* const previousSequence = CurrentSeqXmlFile;
+        const auto savedChangeCount = mSavedChangeCount;
+        if (previousSequence != nullptr) {
+            mSavedChangeCount = _sequenceElements.GetChangeCount();
+        }
         std::string why;
-        if (!NewSequence(media, duration, frameMS, view, &why) || CurrentSeqXmlFile == nullptr) {
+        const bool created = NewSequence(media, duration, frameMS, view, &why);
+        if (!created && previousSequence != nullptr && CurrentSeqXmlFile == previousSequence) {
+            // A refused close keeps the sequence, so it keeps its unsaved changes too.
+            mSavedChangeCount = savedChangeCount;
+        }
+        if (!created || CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not created: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
         }
         EnableSequenceControls(true);
@@ -875,6 +887,16 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Sequence not found.", "msg", 503, false);
         }
 
+        // The open sequence is checked as it is, unsaved changes included, and stays open.
+        const bool alreadyOpen = CurrentSeqXmlFile != nullptr &&
+                                 wxFileName(CurrentSeqXmlFile->GetFullPath()).SameAs(wxFileName(seq));
+        // Any other sequence replaces the open one in check mode, which doesn't ask about
+        // unsaved changes, so refuse to throw them away unless the caller says to.
+        if (!alreadyOpen && CurrentSeqXmlFile != nullptr && !ReadBool(params["force"]) &&
+            mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+            return sendResponse("The open sequence has unsaved changes. Save or close it first, or pass force=true to discard them.", "msg", 409, false);
+        }
+
         bool prompt = ReadBool(params["promptIssues"]); // off by default
         auto oldPrompt = _promptBatchRenderIssues;
         auto oldRenderMode = _renderMode;
@@ -884,7 +906,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         _checkSequenceMode = true;
 
         std::string why;
-        auto file = OpenAndCheckSequence(seq, &why);
+        auto file = alreadyOpen ? CheckSequence(false, true, &why) : OpenAndCheckSequence(seq, &why);
 
         _promptBatchRenderIssues = oldPrompt;
         _renderMode = oldRenderMode;
