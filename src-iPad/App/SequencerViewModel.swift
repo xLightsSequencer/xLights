@@ -151,6 +151,9 @@ class SequencerViewModel {
     /// B40: timestamp (CFAbsoluteTime) of the last audio scrub burst
     /// fired from `scrubSeekTo`. Used to throttle bursts to ~50ms.
     @ObservationIgnored var lastScrubAudioBurstAt: TimeInterval = 0
+    /// A scrub burst was the last thing the audio played, so it is stopped
+    /// somewhere near the playhead instead of on it.
+    @ObservationIgnored private var audioScrubbed = false
 
     /// Phase A re-prompt UX. When `obtainAccess(toPath:)` fails for a
     /// persisted bookmark (show folder, media folder, sequence file),
@@ -3104,6 +3107,7 @@ class SequencerViewModel {
     func play() {
         stopScrub()
         playbackStopAtMS = nil
+        if audioScrubbed { seekTo(ms: playPositionMS) }
         // Remote edits still waiting to render start before the first frame
         // plays (every play path comes through here).
         document.remoteRendersPlaybackStarted(fromMS: -1, toMS: -1)
@@ -3162,6 +3166,11 @@ class SequencerViewModel {
         let clamped = max(0, min(ms, sequenceDurationMS))
         playPositionMS = clamped
         if hasAudio {
+            if audioScrubbed {
+                // Seeking a playing track carries on playing from there.
+                audioScrubbed = false
+                if !isPlaying { document.audioPause() }
+            }
             document.audioSeek(toMS: Int(clamped))
         }
     }
@@ -3180,11 +3189,8 @@ class SequencerViewModel {
         if now - lastScrubAudioBurstAt >= 0.050 {
             document.audioPlaySegment(fromMS: Int(clamped), lengthMS: 50)
             lastScrubAudioBurstAt = now
+            audioScrubbed = true
         }
-        // Even when we throttle the audible burst, keep the seek
-        // honest so the next bullet (or the final commit on drag-end)
-        // resumes from the right spot.
-        document.audioSeek(toMS: Int(clamped))
     }
 
     func stopPlayback() {

@@ -145,6 +145,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  near the end could play noise
     -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
                                  the paused position, and switching audio tracks while paused went back to the start
+    -bug (ryanbuzzanca)          iPad - Dragging the position slider or the ruler while stopped could start the song playing,
+                                 with the play button and the previews still stopped
 
 2026.23  December 17, 2026
 

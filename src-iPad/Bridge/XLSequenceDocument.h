@@ -2795,9 +2795,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // `positionMS`) without disturbing the main play/pause state. Used
 // to give an audible cue while the user drags the playhead. Safe
 // to call rapidly — AudioManager::Play(pos, len) handles overlapping
-// requests by re-seeking. No-op when audio isn't loaded or when
-// regular playback is in flight (we don't want to fight the
-// main playback engine).
+// requests by re-seeking. No-op when audio isn't loaded. Don't call it
+// during playback. The track counts as playing afterwards, so pause it
+// before a seek or the seek plays on from there.
 - (void)audioPlaySegmentFromMS:(long)positionMS lengthMS:(long)lengthMS
     NS_SWIFT_NAME(audioPlaySegment(fromMS:lengthMS:));
 - (long)audioTellMS;

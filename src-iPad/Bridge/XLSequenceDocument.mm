@@ -14992,10 +14992,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 - (void)audioPlaySegmentFromMS:(long)positionMS lengthMS:(long)lengthMS {
     auto* am = [self audioManager];
     if (!am || !am->IsOk()) return;
-    // Skip when the user is already playing back — the scrub burst
-    // would overlap with the live playback engine. The drag-to-scrub
-    // flow already pauses on its own through the view model.
-    if (am->GetPlayingState() == PLAYING) return;
+    // The view model doesn't call this during playback. The audio still says
+    // it is playing after an earlier burst has ended, so don't ask it.
     if (lengthMS <= 0) return;
     am->Play(positionMS, lengthMS);
 }
