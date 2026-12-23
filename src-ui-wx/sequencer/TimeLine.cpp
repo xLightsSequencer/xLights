@@ -199,6 +199,7 @@ const int TimeLine::ZoomLevelValues[] = {1,2,4,10,20,40,100,200,400,600,1200,240
 #define MAX_ZOOM_OUT_INDEX      18
 
 static const int marker_size = 8;
+static const int MIN_DRAG_PIXELS = 5; // a shorter drag is a click
 
 void TimeLine::OnLostMouseCapture(wxMouseCaptureLostEvent& event)
 {
@@ -609,6 +610,7 @@ void TimeLine::mouseLeftDown( wxMouseEvent& event)
         }
     }
 
+    mMouseDownX = event.GetX();
     mCurrentPlayMarkerStart = GetPositionFromSelection(event.GetX());
     mCurrentPlayMarkerStartMS = GetAbsoluteTimeMSfromPosition(mCurrentPlayMarkerStart);
     mCurrentPlayMarkerEnd = -1;
@@ -680,11 +682,22 @@ void TimeLine::mouseLeftUp( wxMouseEvent& event)
         return;
     }
 
-    triggerPlay();
-    if(m_dragging)
-    {
-        ReleaseMouse();
-        m_dragging = false;
+    if (!m_dragging) {
+        return;
+    }
+    ReleaseMouse();
+    m_dragging = false;
+
+    if (mCurrentPlayMarkerEndMS >= 0 && std::abs(event.GetX() - mMouseDownX) >= MIN_DRAG_PIXELS &&
+        GetPositionFromSelection(event.GetX()) != mCurrentPlayMarkerStart) {
+        triggerPlay();
+    } else {
+        mCurrentPlayMarkerEnd = -1;
+        mCurrentPlayMarkerEndMS = -1;
+        wxCommandEvent seekEvent(EVT_TIME_SELECTED);
+        seekEvent.SetEventObject(this);
+        seekEvent.SetInt(GetAbsoluteTimeMSfromPosition(mMouseDownX));
+        wxPostEvent(mParent, seekEvent);
     }
     Refresh(false);
 }
@@ -931,7 +944,7 @@ void TimeLine::LatchSelectedPositions()
     if (mSelectedPlayMarkerEndMS != -1)
     {
         // if we have selected very few horizontal pixels then assume we were trying to click rather than select
-        if (std::abs(mSelectedPlayMarkerStart - mSelectedPlayMarkerEnd) < 5)
+        if (std::abs(mSelectedPlayMarkerStart - mSelectedPlayMarkerEnd) < MIN_DRAG_PIXELS)
         {
             mSelectedPlayMarkerEndMS = -1;
             mSelectedPlayMarkerEnd = -1;
@@ -957,6 +970,15 @@ void TimeLine::PlayStarted()
     }
     CheckNeedToScrollToPlayStart();
     timeline_initiated_play = false;
+    Refresh(false);
+}
+
+void TimeLine::SetPlayRangeStartMS(int ms)
+{
+    mCurrentPlayMarkerStartMS = ms;
+    mCurrentPlayMarkerStart = ms < mStartTimeMS ? -1 : GetPositionFromTimeMS(ms);
+    mCurrentPlayMarkerEnd = -1;
+    mCurrentPlayMarkerEndMS = -1;
     Refresh(false);
 }
 

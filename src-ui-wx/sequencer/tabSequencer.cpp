@@ -1097,47 +1097,15 @@ void xLightsFrame::StepSequenceFrame(int direction)
         return;
     }
 
-    // selecting an effect loops its preview, which would draw over the stepped frame
-    if (playType == PLAY_TYPE_EFFECT || playType == PLAY_TYPE_EFFECT_PAUSED) {
-        SetPlayStatus(PLAY_TYPE_STOPPED);
-        SetAudioControls();
-    }
-
     auto* timeline = mainSequencer->PanelTimeLine;
     const bool paused = playType == PLAY_TYPE_MODEL_PAUSED;
     const int markerMS = timeline->GetCurrentPlayMarkerMS();
     const int currentMS = paused && markerMS >= 0 ? markerMS : timeline->GetSelectedPositionStartMS();
     const int frame = std::clamp(std::max(0, currentMS) / frameMS + direction, 0, frameCount - 1);
-    const int targetMS = frame * frameMS;
-
-    if (paused) {
-        playOffsetTime = targetMS - playStartTime;
-        playStartMS = GetPlaybackClockMS() - playOffsetTime;
-        steppedPastPlayEnd = targetMS >= playEndTime;
-        if (CurrentSeqXmlFile->GetSequenceType() == "Media") {
-            if (auto* audio = GetPlaybackAudio()) {
-                audio->Seek(targetMS);
-            }
-        }
-    } else {
-        const int endMS = timeline->GetSelectedPositionEndMS();
-        timeline->SetSelectedPositionStartMS(targetMS);
-        const bool keepRange = endMS > targetMS;
-        if (keepRange) {
-            timeline->SetSelectedPositionEndMS(endMS);
-        }
-        mainSequencer->UpdateSelectedDisplay(keepRange ? endMS - targetMS : 0);
-    }
-
-    timeline->EnsureTimeVisible(targetMS, targetMS);
-    timeline->SetPlayMarkerMS(targetMS);
-    mainSequencer->PanelWaveForm->UpdatePlayMarker();
-    mainSequencer->PanelEffectGrid->ForceRefresh();
-    _housePreviewPanel->SetPositionFrames(frame);
-    RenderScrubFrame(targetMS, frame);
+    SeekToFrame(frame * frameMS, false);
 }
 
-void xLightsFrame::RenderScrubFrame(int ms, int frame)
+void xLightsFrame::RenderScrubFrame(int ms, int frame, bool sendOutput)
 {
     for (auto &f : _fps) {
         f = -1;
@@ -1148,13 +1116,15 @@ void xLightsFrame::RenderScrubFrame(int ms, int frame)
     sequenceVideoPanel->UpdateVideo(ms);
 
     // have the frame, copy from SeqData. The output timer isn't running, so send it from here.
-    const bool outputting = _outputManager.IsOutputting();
-    if (outputting) {
-        _outputManager.StartFrame(GetPlaybackClockMS());
-    }
-    TimerOutput(frame);
-    if (outputting) {
-        _outputManager.EndFrame();
+    if (sendOutput) {
+        const bool outputting = _outputManager.IsOutputting();
+        if (outputting) {
+            _outputManager.StartFrame(GetPlaybackClockMS());
+        }
+        TimerOutput(frame);
+        if (outputting) {
+            _outputManager.EndFrame();
+        }
     }
     if (playModel != nullptr && !AllModels.IsModelValid(playModel)) {
         playModel = nullptr;
@@ -1205,8 +1175,96 @@ void xLightsFrame::Scroll( wxCommandEvent& event)
 
 void xLightsFrame::TimeSelected( wxCommandEvent& event)
 {
-    mainSequencer->PanelTimeLine->SetSelectedPositionStartMS(event.GetInt());
+    auto* timeline = mainSequencer->PanelTimeLine;
+    const auto* source = event.GetEventObject();
+    if (source == timeline || source == mainSequencer->PanelWaveForm) {
+        SeekToFrame(event.GetInt(), true);
+        return;
+    }
+
+    timeline->SetSelectedPositionStartMS(event.GetInt());
+    // timing marks are added at a parked playhead, so it has to follow the selection
+    if (playType != PLAY_TYPE_MODEL && playType != PLAY_TYPE_MODEL_PAUSED && timeline->GetCurrentPlayMarkerMS() >= 0) {
+        timeline->SetPlayMarkerMS(event.GetInt());
+    }
     mainSequencer->PanelWaveForm->Refresh();
+}
+
+// Parks the playhead on the nearest frame and shows it, pausing playback if it is running.
+// newStart makes that frame the playback start and clears the selected range.
+void xLightsFrame::SeekToFrame(int timeMS, bool newStart, bool sendOutput)
+{
+    const int frameMS = static_cast<int>(_seqData.FrameTime());
+    const int frameCount = static_cast<int>(_seqData.NumFrames());
+    if (CurrentSeqXmlFile == nullptr || frameMS <= 0 || frameCount <= 0) {
+        return;
+    }
+
+    if (playType == PLAY_TYPE_MODEL) {
+        wxCommandEvent pauseEvent(EVT_PAUSE_SEQUENCE);
+        PauseSequence(pauseEvent);
+    } else if (playType == PLAY_TYPE_EFFECT || playType == PLAY_TYPE_EFFECT_PAUSED) {
+        // selecting an effect loops its preview, which would draw over this frame
+        SetPlayStatus(PLAY_TYPE_STOPPED);
+        SetAudioControls();
+    }
+
+    auto* timeline = mainSequencer->PanelTimeLine;
+    const bool paused = playType == PLAY_TYPE_MODEL_PAUSED;
+    const int frame = std::min((std::max(0, timeMS) + frameMS / 2) / frameMS, frameCount - 1);
+    const int targetMS = frame * frameMS;
+
+    if (paused) {
+        if (newStart) {
+            playStartTime = targetMS;
+            playEndTime = CurrentSeqXmlFile->GetSequenceDurationMS();
+        }
+        playOffsetTime = targetMS - playStartTime;
+        playStartMS = GetPlaybackClockMS() - playOffsetTime;
+        steppedPastPlayEnd = targetMS >= playEndTime;
+        if (CurrentSeqXmlFile->GetSequenceType() == "Media") {
+            AudioManager* playAudio = GetPlaybackAudio();
+            if (playAudio != nullptr && SeekPlaybackAudio(playAudio, targetMS)) {
+                playAudio->Pause(); // so that resuming plays it, even if it was stopped past its end
+            }
+        }
+    }
+    if (newStart) {
+        timeline->SetPlayRangeStartMS(paused ? targetMS : -1);
+    }
+    if (!paused || newStart) {
+        const int endMS = timeline->GetSelectedPositionEndMS();
+        timeline->SetSelectedPositionStartMS(targetMS);
+        const bool keepRange = !newStart && endMS > targetMS;
+        if (keepRange) {
+            timeline->SetSelectedPositionEndMS(endMS);
+        }
+        mainSequencer->UpdateSelectedDisplay(keepRange ? endMS - targetMS : 0);
+        playSelectionStartMS = timeline->GetSelectedPositionStartMS();
+        playSelectionEndMS = timeline->GetSelectedPositionEndMS();
+    }
+
+    timeline->EnsureTimeVisible(targetMS, targetMS);
+    timeline->SetPlayMarkerMS(targetMS);
+    mainSequencer->PanelWaveForm->UpdatePlayMarker();
+    mainSequencer->PanelEffectGrid->ForceRefresh();
+    _housePreviewPanel->SetPositionFrames(frame);
+    if (mRendering) {
+        mainSequencer->UpdateTimeDisplay(targetMS, _fps);
+    } else {
+        RenderScrubFrame(targetMS, frame, sendOutput);
+    }
+}
+
+// Audio ignores a seek past its end. There it is stopped instead, and the clock drives playback.
+bool xLightsFrame::SeekPlaybackAudio(AudioManager* audio, int ms)
+{
+    if (ms >= audio->LengthMS()) {
+        audio->Stop();
+        return false;
+    }
+    audio->Seek(ms);
+    return true;
 }
 
 void xLightsFrame::MousePositionUpdated( wxCommandEvent& event)
@@ -2031,11 +2089,14 @@ void xLightsFrame::DoPlaySequence()
 			playStartMS = -1;
 			playStartTime = mainSequencer->PanelTimeLine->GetNewStartTimeMS();
 			playEndTime = mainSequencer->PanelTimeLine->GetNewEndTimeMS();
+			playSelectionStartMS = mainSequencer->PanelTimeLine->GetSelectedPositionStartMS();
+			playSelectionEndMS = mainSequencer->PanelTimeLine->GetSelectedPositionEndMS();
+			bool audioHasStart = true;
 			if (CurrentSeqXmlFile->GetSequenceType() == "Media") {
 				AudioManager* playAudio = GetPlaybackAudio();
 				if (playAudio != nullptr) {
 					xlCrashHandler::TraceNote("audio seek", std::to_string(playStartTime));
-					playAudio->Seek(playStartTime);
+					audioHasStart = SeekPlaybackAudio(playAudio, playStartTime);
 					xlCrashHandler::TraceNote("audio seek done");
 				}
 			}
@@ -2045,7 +2106,7 @@ void xLightsFrame::DoPlaySequence()
 			mainSequencer->PanelTimeLine->PlayStarted();
 			if (CurrentSeqXmlFile->GetSequenceType() == "Media") {
 				AudioManager* playAudio = GetPlaybackAudio();
-				if (playAudio != nullptr) {
+				if (playAudio != nullptr && audioHasStart) {
 					xlCrashHandler::TraceNote("audio play");
 					playAudio->Play();
 					xlCrashHandler::TraceNote("audio play done");
@@ -2271,8 +2332,33 @@ void xLightsFrame::SetAudioControls()
 
 void xLightsFrame::TogglePlay(wxCommandEvent& event)
 {
-    if( playType == PLAY_TYPE_MODEL )
+    if (playType == PLAY_TYPE_MODEL && CurrentSeqXmlFile != nullptr && playEndTime != 0) {
+        auto* timeline = mainSequencer->PanelTimeLine;
+        const int selectedStart = timeline->GetSelectedPositionStartMS();
+        const int selectedEnd = timeline->GetSelectedPositionEndMS();
+
+        // return to the start of what was played, unless something else was selected meanwhile
+        int startTime = playStartTime;
+        int endTime = playEndTime < CurrentSeqXmlFile->GetSequenceDurationMS() ? playEndTime : -1;
+        const bool selectionChanged = selectedStart != playSelectionStartMS || selectedEnd != playSelectionEndMS;
+        if ((selectionChanged && selectedStart >= 0) || (endTime == -1 && selectedStart == startTime)) {
+            startTime = selectedStart;
+            endTime = selectedEnd;
+        }
+
+        DoStopSequence();
+        // stopping has just turned the lights off, so only the previews show this frame
+        SeekToFrame(startTime, true, false);
+        const int parkedMS = timeline->GetSelectedPositionStartMS();
+        if (endTime > parkedMS) {
+            timeline->SetSelectedPositionEndMS(endTime);
+            mainSequencer->UpdateSelectedDisplay(endTime - parkedMS);
+            mainSequencer->PanelWaveForm->Refresh(false);
+        }
+    }
+    else if( playType == PLAY_TYPE_MODEL )
     {
+        // already reached the end and about to stop
         wxCommandEvent playEvent(EVT_STOP_SEQUENCE);
         wxPostEvent(this, playEvent);
     }
