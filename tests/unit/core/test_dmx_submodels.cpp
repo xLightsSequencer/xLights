@@ -36,25 +36,27 @@ const Model::DefaultSubModel* Find(const std::vector<Model::DefaultSubModel>& v,
 }
 
 // One effect per submodel row of model `model`, written by hand: BuildXsq only writes the model's own layers.
+// `effect` and `settings` are what the submodel rows get.
 std::string SubModelXsq(const std::string& model, const std::string& modelEffect,
-                        const std::vector<std::pair<std::string, std::string>>& subEffects) {
+                        const std::vector<std::pair<std::string, std::string>>& subEffects,
+                        const std::string& effect = "On", const std::string& settings = "") {
     std::vector<std::string> pals;
     auto pal = [&pals](const std::string& c) {
         pals.push_back(renderhelp::Pal(c));
         return std::to_string(pals.size() - 1);
     };
-    auto eff = [&pal](const std::string& color) {
-        return "<Effect ref=\"0\" name=\"On\" startTime=\"0\" endTime=\"1000\" palette=\"" + pal(color) + "\"/>";
+    auto eff = [&pal](const std::string& color, const std::string& type) {
+        return "<Effect ref=\"0\" name=\"" + type + "\" startTime=\"0\" endTime=\"1000\" palette=\"" + pal(color) + "\"/>";
     };
-    std::string body = "<Element type=\"model\" name=\"" + model + "\"><EffectLayer>" + (modelEffect.empty() ? "" : eff(modelEffect)) + "</EffectLayer>";
+    std::string body = "<Element type=\"model\" name=\"" + model + "\"><EffectLayer>" + (modelEffect.empty() ? "" : eff(modelEffect, "On")) + "</EffectLayer>";
     for (const auto& [sub, color] : subEffects) {
-        body += "<SubModelEffectLayer name=\"" + sub + "\">" + eff(color) + "</SubModelEffectLayer>";
+        body += "<SubModelEffectLayer name=\"" + sub + "\">" + eff(color, effect) + "</SubModelEffectLayer>";
     }
     body += "</Element>";
     std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsequence BaseChannel=\"0\" ChanCtrlBasic=\"0\" ChanCtrlColor=\"0\" FixedPointTiming=\"1\" ModelBlending=\"true\">"
                       "<head><version>2024.01</version><mediaFile></mediaFile><sequenceTiming>50 ms</sequenceTiming><sequenceType>Animation</sequenceType><sequenceDuration>1.000</sequenceDuration></head>"
                       "<DisplayElements><Element collapsed=\"0\" type=\"model\" name=\"" + model + "\" visible=\"1\"/></DisplayElements>"
-                      "<EffectDB><Effect></Effect></EffectDB><ColorPalettes>";
+                      "<EffectDB><Effect>" + settings + "</Effect></EffectDB><ColorPalettes>";
     for (const auto& p : pals) {
         out += "<ColorPalette>" + renderhelp::XmlEscape(p) + "</ColorPalette>";
     }
@@ -378,4 +380,32 @@ TEST_CASE("Effects on a fountain's Pumps and Lights submodels don't touch each o
         CHECK(both.result.at(kFrame, 4 * n + 2) == 128);
         CHECK(both.result.at(kFrame, 4 * n + 3) == 0);
     }
+}
+
+TEST_CASE("A fountain submodel's pumps go through the height calibration", "[dmx][fountain][submodel]") {
+    auto models = [](const std::string& attrs, const std::string& line) {
+        return "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"2\" "
+               "EmitterHeightStart=\"50\" EmitterHeightMax=\"150\" " + attrs + ">" + Sub("Pumps", line) + "</model>";
+    };
+    auto at = [](const std::string& m, const std::string& color, int ch) {
+        auto show = RenderSubModels(m, "F", "", { { "Pumps", color } });
+        REQUIRE(show.result.rendered);
+        return (int)show.result.at(kFrame, ch);
+    };
+    const std::string eight = models("", "1,5");
+    CHECK(at(eight, "#FFFFFF", 0) == 150);
+    CHECK(at(eight, "#FFFFFF", 4) == 150);
+    CHECK(at(eight, "#000000", 0) == 0);
+    CHECK(at(eight, "#333333", 0) == 70); // a fifth of the way from 50 to 150
+
+    const std::string sixteen = models("EmitterHeight16Bit=\"1\"", "1-2,6-7");
+    CHECK((at(sixteen, "#333333", 0) << 8 | at(sixteen, "#333333", 1)) == 70 * 257);
+
+    // The DMX effect's values are the channel's own.
+    renderhelp::ShowSpec spec;
+    spec.models = eight;
+    renderhelp::Show dmx(spec, SubModelXsq("F", "", { { "Pumps", "#FFFFFF" } }, "DMX", "E_SLIDER_DMX1=200,E_SLIDER_DMX2=30"));
+    REQUIRE(dmx.result.rendered);
+    CHECK(dmx.result.at(kFrame, 0) == 200);
+    CHECK(dmx.result.at(kFrame, 4) == 30);
 }

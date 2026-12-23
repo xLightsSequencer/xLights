@@ -12,6 +12,8 @@
 
 #include "DmxEmitter.h"
 
+#include <memory>
+
 // A row or ring of water jets. Each nozzle has a variable-height pump channel
 // (8 or 16 bit), an optional on/off valve and optional RGB(W) lights, and the
 // preview draws the water as ballistic drops coloured by the lights.
@@ -144,6 +146,11 @@ protected:
     void AfterHistoriesAdvanced(PreviewState& st, int64_t now, bool reset) override;
     void EmitHeadExtras(const PreviewState& st, const Emission& base, int64_t now, xlVertexColorAccumulator* tvac) const override;
     enum TimingRule { kValveCycle = 0, kPumpCycle = 1 };
+    // In a submodel a pixel's brightness is a nozzle's height through the
+    // Start Value and Max Value, as in Per Head.
+    [[nodiscard]] std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const override;
+    [[nodiscard]] NodeBaseClass* CreateSubModelNode(size_t idx) const override;
+    void PrepareSubModels() override;
     void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
     [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
@@ -155,6 +162,8 @@ private:
     };
     [[nodiscard]] std::vector<Region> GetRegions() const;
 
+    // Channel value for each brightness, as of the last Setup.
+    std::shared_ptr<const DmxChannelNode::HeightTable> _subModelHeights;
     int _minValveCycleMs = 250;
     int _minPumpRestartS = 10;
     bool _hasValve = false;

@@ -60,6 +60,10 @@ public:
     }
     
     virtual const std::vector<std::string>& GetBufferStyles() const override;
+    // The DMX effect writes raw values, so a submodel with calibrated height
+    // channels gives it the Default buffer without the calibration.
+    static const std::string RAW_CHANNELS_BUFFER_STYLE;
+    [[nodiscard]] const std::string& GetDmxEffectBufferStyle() const override;
     virtual const std::string AdjustBufferStyle(const std::string &style) const override;
 
     virtual void GetBufferSize(const std::string &type, const std::string &camera, const std::string &transform, int &BufferWi, int &BufferHi, int stagger) const override;

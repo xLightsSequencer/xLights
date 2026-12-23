@@ -100,6 +100,8 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         // Red, Green, Blue or Level; channels past the end are Level.
         [[nodiscard]] virtual std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const;
         void PrepareSubModels() override;
+        // GetSubModelChannelKinds as of the last Setup
+        std::vector<DmxChannelNode::Kind> _subModelKinds;
 
         virtual int GetChannelValue( int channel, bool bits16) const;
         int GetChannelValue(int channel_coarse, int channel_fine) const;
@@ -114,9 +116,5 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         std::unique_ptr<DmxOpticsAbility> optics_ability{ nullptr };
         std::unique_ptr<DmxGoboAbility> gobo_ability{ nullptr };
         std::unique_ptr<DmxPrismAbility> prism_ability{ nullptr };
-
-    private:
-        // GetSubModelChannelKinds as of the last Setup
-        std::vector<DmxChannelNode::Kind> _subModelKinds;
 };
 

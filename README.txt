@@ -105,6 +105,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 New DMX Fountains get submodels for their pumps, valves and lights, and for the perimeter and
                                  center or the sides of ring with center, grid and square ones (Submodels > Import >
                                  Add Default SubModels adds them to an existing fountain)
+    -change (dkulp)              Pixel effects on a submodel with a DMX Fountain's height channels now use its Start Value and
+                                 Max Value, as Per Head does. The DMX effect still writes raw values
     -enh (dkulp)                 FPP Connect, controller upload, discovery and controller web links use the web UI port
                                  an FPP announces, for FPP installs whose web UI is not on port 80
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360

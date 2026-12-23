@@ -469,6 +469,35 @@ std::vector<Model::DefaultSubModel> DmxFountain::GetDefaultSubModels() const {
     return res;
 }
 
+std::vector<DmxChannelNode::Kind> DmxFountain::GetSubModelChannelKinds() const {
+    using Kind = DmxChannelNode::Kind;
+    auto kinds = DmxEmitter::GetSubModelChannelKinds();
+    const auto info = GetChannelInfo();
+    for (size_t ch = 0; ch < kinds.size() && ch < info.size(); ++ch) {
+        if (info[ch].role == ChannelRole::Height) {
+            kinds[ch] = _height16Bit ? Kind::HeightCoarse : Kind::Height;
+        } else if (info[ch].role == ChannelRole::HeightFine) {
+            kinds[ch] = Kind::HeightFine;
+        }
+    }
+    return kinds;
+}
+
+void DmxFountain::PrepareSubModels() {
+    auto heights = std::make_shared<DmxChannelNode::HeightTable>();
+    for (int b = 0; b < (int)heights->size(); ++b) {
+        (*heights)[b] = (uint16_t)HeightValueForLevel(b, _height16Bit);
+    }
+    _subModelHeights = std::move(heights);
+    DmxEmitter::PrepareSubModels();
+}
+
+NodeBaseClass* DmxFountain::CreateSubModelNode(size_t idx) const {
+    const auto kind = idx < _subModelKinds.size() ? _subModelKinds[idx] : DmxChannelNode::Kind::Level;
+    // A submodel made before the first Setup has no table yet; Setup makes its nodes again.
+    return new DmxChannelNode(*Nodes[idx], _subModelHeights || !DmxChannelNode::IsHeightKind(kind) ? kind : DmxChannelNode::Kind::Level, 255, _subModelHeights);
+}
+
 std::list<std::string> DmxFountain::CheckModelSettings() {
     std::list<std::string> res;
     // A submodel that was edited, or whose part of the arrangement is gone,
