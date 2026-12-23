@@ -397,6 +397,12 @@ Reset House Preview
 Response
     {"res":200, "msg":"House Preview reset."}
 
+Reset Model Preview
+    {"cmd":"resetModelPreview"}
+    The same for the Model Preview pane.
+Response
+    {"res":200, "msg":"Model Preview reset."}
+
 Run Lua Script
     {"cmd":"runScript", "filename":"Lua File Name"}
 Response

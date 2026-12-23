@@ -159,6 +159,8 @@ namespace {
               })") },
             { "resetHousePreview", "Reset the House Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu. To export a video of the whole layout without changing the user's view, use exportVideoPreview with wholeLayout instead.", "resetHousePreview",
               Schema(R"({"type":"object","properties":{}})") },
+            { "resetModelPreview", "Reset the Model Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu.", "resetModelPreview",
+              Schema(R"({"type":"object","properties":{}})") },
             { "exportVideoPreview", "Export the House Preview of the open sequence, with its audio, to a video file. Answers when the export has finished, which can take minutes for a whole song. Render the sequence first.", "exportVideoPreview",
               Schema(R"({
                 "type": "object",
