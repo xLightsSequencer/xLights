@@ -93,7 +93,7 @@ SequenceFileSettingsPanel::SequenceFileSettingsPanel(wxWindow* parent,xLightsFra
 	CheckBox_FSEQ->SetValue(false);
 	DirPickerCtrl_FSEQ = new wxDirPickerCtrl(this, ID_DIRPICKERCTRL2, wxEmptyString, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDIRP_DIR_MUST_EXIST|wxDIRP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_DIRPICKERCTRL2"));
 	MediaDirectoryList = new wxListBox(this, ID_LISTBOX_MEDIA, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_LISTBOX_MEDIA"));
-	MediaDirectoryList->SetMinSize(wxDLG_UNIT(this,wxSize(-1,50)));
+	MediaDirectoryList->SetMinSize(wxDLG_UNIT(this,wxSize(100,50))); // without a width, a long path would widen the whole page
 	AddMediaButton = new wxButton(this, ID_BUTTON_ADDMEDIA, _("Add"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_ADDMEDIA"));
 	RemoveMediaButton = new wxButton(this, ID_BUTTON_REMOVE_MEDIA, _("Remove"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_REMOVE_MEDIA"));
 	ViewDefaultChoice = new wxChoice(this, ID_CHOICE_VIEW_DEFAULT, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_VIEW_DEFAULT"));

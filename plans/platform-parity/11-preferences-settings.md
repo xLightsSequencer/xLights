@@ -4,7 +4,7 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 
 ## Features (grouped by preferences page)
 
-Desktop scope: the Preferences dialog is assembled in `src-ui-wx/preferences/xLightsPreferences.cpp:171-205` (11 pages: Backup, View, Effects Grid, Sequences, Output, Check Sequence, Random Effects, Colors, Other, Toolbars, Services). It is opened from File ▸ "Preferences...\tCTRL-," (`src-ui-wx/xLightsMain.cpp:947`).
+Desktop scope: the Preferences dialog is assembled in `src-ui-wx/preferences/xLightsPreferences.cpp:185-218` (11 pages: Backup, View, Effects Grid, Sequences, Output, Check Sequence, Random Effects, Colors, Other, Toolbars, Services). It is opened from File ▸ "Preferences...\tCTRL-," (`src-ui-wx/xLightsMain.cpp:947`).
 
 iPad scope: `FolderConfigView` (titled "Settings", `src-iPad/App/FolderConfigView.swift:8`, `:223`) is the global-preferences screen: the show folder, then one page per topic (Media Folders, Base Show Folder, Backup, Saving and FSEQ Files, Rendering, Collaboration, Automation, General). It has no menu item and is reachable only from a toolbar gear in the sequence picker (`src-iPad/App/XLightsApp.swift:1022`, `:1253`). The rest of the settings are scattered across the sequencer options menu (`src-iPad/App/SequencerGridV2View.swift:1948-1988`), the Check Sequence sheet, the Layout editor, and `SequenceSettingsSheet`. There is no `⌘,` binding and no `CommandGroup(replacing: .appSettings)` anywhere in `src-iPad/`.
 
@@ -148,7 +148,7 @@ All seven flags round-trip through `xLightsFrame::SetCheckSequenceOptionDisable`
 
 ### Page: Toolbars (`src-ui-wx/preferences/ToolbarsSettingsPanel.cpp`)
 
-Layout persists as JSON under key `EffectsToolbarLayout` (`src-ui-wx/preferences/ToolbarLayout.cpp:19` load / `:61` save; wired at `xLightsMain.cpp:1468`, `:2237`, applied `:566`). Also reachable by right-clicking the Effects toolbar (`xLightsPreferences.cpp:145-157`).
+Layout persists as JSON under key `EffectsToolbarLayout` (`src-ui-wx/preferences/ToolbarLayout.cpp:19` load / `:61` save; wired at `xLightsMain.cpp:1468`, `:2237`, applied `:566`). Also reachable by right-clicking the Effects toolbar (`xLightsPreferences.cpp:170-173`).
 
 | # | Page / Setting | Desktop evidence | iPad status | iPad evidence / gap |
 |---|---|---|---|---|
@@ -203,11 +203,11 @@ iPad model: a fixed `.keyboardShortcut` set declared inline in `src-iPad/App/XLi
 
 | Behavior | macOS | Windows | Linux | Evidence |
 |---|---|---|---|---|
-| Preferences dialog shell | Native `wxPreferencesEditor` toolbar window; every page icon is a 20 pt SF Symbol | Custom `wxTreebook` dialog with a flat page list on the left, 20×20 line icons, OK/Cancel | Same list dialog as Windows | macOS `xLightsPreferences.cpp:214-220`, page class `xLightsPreferences.cpp:76-96`; list dialog `xLightsPreferences.cpp:101-141`; page layout shared by all pages in `PreferencesLayout.cpp` |
+| Preferences dialog shell | Native `wxPreferencesEditor` toolbar window; every page icon is a 20 pt SF Symbol | Custom `wxTreebook` dialog with a flat page list on the left, 20×20 line icons, OK/Cancel | Same list dialog as Windows | macOS `xLightsPreferences.cpp:221-233`, page class `xLightsPreferences.cpp:78-105`; list dialog `xLightsPreferences.cpp:109-159`; page layout shared by all pages in `PreferencesLayout.cpp` |
 | Menu placement of Preferences | wx relocates `wxID_PREFERENCES` into the application menu | File menu, labelled "Preferences...\tCTRL-," | File menu, same as Windows | `xLightsMain.cpp:947`, `:1273` |
-| Changes applied immediately vs on OK | Immediately — every panel handler is guarded by `wxPreferencesEditor::ShouldApplyChangesImmediately()`, which is true on macOS | On OK/Cancel via `TransferDataFromWindow` | On OK/Cancel | e.g. `BackupSettingsPanel.cpp:171-174`; dialog forces recursive validation `xLightsPreferences.cpp:106` |
-| Deep-link to a specific page (right-click Effects toolbar → Toolbars) | Not supported — `wxPreferencesEditor` exposes no page-select API, so the user lands on the default page and clicks once more | Supported via `initialPage` | Supported via `initialPage` | macOS `xLightsPreferences.cpp:214-220`; list dialog `xLightsPreferences.cpp:126` |
-| Page scrolling / sizing | Same scrolled page, with an 860 pt minimum width so the toolbar doesn't move pages into its overflow menu | Every page scrolls vertically once it is taller than 405 DIP (425 on macOS, or ¾ of the display); the window stays short because it is a popup | Same as Windows | `xLightsPreferences.cpp:56-71` |
+| Changes applied immediately vs on OK | Immediately — every panel handler is guarded by `wxPreferencesEditor::ShouldApplyChangesImmediately()`, which is true on macOS | On OK/Cancel via `TransferDataFromWindow` | On OK/Cancel | e.g. `BackupSettingsPanel.cpp:171-174`; dialog forces recursive validation `xLightsPreferences.cpp:115` |
+| Deep-link to a specific page (right-click Effects toolbar → Toolbars) | Not supported — `wxPreferencesEditor` exposes no page-select API, so the user lands on the default page and clicks once more | Supported via `initialPage` | Supported via `initialPage` | macOS `xLightsPreferences.cpp:221-233`; list dialog `xLightsPreferences.cpp:135` |
+| Page scrolling / sizing | Same scrolled page, with a 920 pt minimum width so the toolbar doesn't move pages into its overflow menu | Every page scrolls once it is taller than 405 DIP (425 on macOS, or ¾ of the display) or wider than the window; the window stays short because it is a popup, never opens larger than the display it is on, and keeps OK/Cancel in view | Same as Windows | `xLightsPreferences.cpp:56-75`, `:103`, `:109-159` |
 | Settings file location | `~/Library/Application Support/xLights/settings.json` | `%APPDATA%\xLights\settings.json` | `$XDG_CONFIG_HOME/xLights/settings.json`, else `~/.config/xLights/settings.json` | `XLightsConfigAdapter.cpp:37-51` |
 | Legacy config imported on first run | `xLights` + `xLights-TOD` + `xLights-Bookmarks` plists | `xLights` + `xLights-TOD` Registry keys | `xLights` + `xLights-TOD` `.conf` files | `XLightsConfigAdapter.cpp:139-143` — the `bookmarks` import is `#ifdef __WXOSX__` |
 | Log file location (referenced by diagnostics settings) | `~/Library/Logs` | `%APPDATA%\xLights\Logs` | `/tmp/` | `XLightsConfigAdapter.cpp:61-69` |
