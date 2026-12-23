@@ -49,8 +49,17 @@ static std::map<std::string, std::string> EspsV4ColorOrders = {
     { "gbrw",       "gbrw" },
     { "grbw",       "grbw" },
     { "brgw",       "brgw" },
-    { "bgrw",       "bgrw" },
-    { "undefined",  "rgb"  },
+    { "rgbcc",      "rgbcc" },
+    { "grbcc",      "grbcc" },
+    { "gbrcc",      "gbrcc" },
+    { "brgcc",      "brgcc" },
+    { "bgrcc",      "bgrcc" },
+    { "rgbww",      "rgbcc" },
+    { "grbww",      "grbcc" },
+    { "gbrww",      "gbrcc" },
+    { "brgww",      "brgcc" },
+    { "bgrww",      "bgrcc" },
+    { "undefined",  "rgb" },
     { "undefinedw", "rgbw" }
 };
 
@@ -307,8 +316,6 @@ bool EspsPort::WriteConfigToJson(nlohmann::json& JsonConfig) {
 
 int EspsV4Protocol::WriteConfigToJson(nlohmann::json& JsonConfig)
 {
-    
-
     for (auto const& [ElementName, ElementValue] : Settings)
     {
         if (ElementName == "type")
