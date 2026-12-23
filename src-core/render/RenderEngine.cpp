@@ -45,6 +45,7 @@
 #include "RenderProgressInfo.h"
 #include "RenderUtils.h"
 #include "models/ModelGroup.h"
+#include "models/Node.h"
 #include "UtilFunctions.h"
 #include "PixelBuffer.h"
 #include "Parallel.h"
@@ -5326,12 +5327,21 @@ RenderEngine::ExportedModelData RenderEngine::ExportModelData(const std::string&
         return result; // no memory or storage for it
 
     int firstChan = model->NodeStartChannel(0);
+    const size_t numChannels = sourceData.NumChannels();
     for (size_t frame = 0; frame < sourceData.NumFrames(); ++frame) {
         for (size_t x = 0; x < buffer.GetNodeCount(); ++x) {
             int ostart = model->NodeStartChannel(x);
             int nstart = ostart - firstChan;
-            buffer.SetNodeChannelValues(x, &sourceData[frame][ostart]);
-            buffer.GetNodeChannelValues(x, &((*exportData)[frame][nstart]));
+            const NodeBaseClass* node = model->GetNode(x);
+            const size_t chans = node != nullptr ? node->GetChanCount() : 0;
+            if ((size_t)ostart < numChannels && chans <= numChannels - ostart) {
+                buffer.SetNodeChannelValues(x, &sourceData[frame][ostart]);
+                buffer.GetNodeChannelValues(x, &((*exportData)[frame][nstart]));
+            } else {
+                for (size_t c = 0; c < chans; ++c) {
+                    (*exportData)[frame][nstart + c] = 0;
+                }
+            }
         }
     }
 

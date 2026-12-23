@@ -17,6 +17,7 @@
 #include "models/Node.h"
 #include "models/SingleLineModel.h"
 #include "outputs/OutputManager.h"
+#include "render/LayoutRaster.h"
 #include "render/SequenceData.h"
 
 #include "test_modelcore_fakegfx.h"
@@ -631,6 +632,29 @@ TEST_CASE("Group nodes of different sizes are checked one by one against the fra
     for (uint32_t n = 0; n < 12; ++n) {
         INFO(n);
         CHECK((g->GetNodeColor(n) == xlBLACK) == (g->NodeStartChannel(n) == 38));
+    }
+}
+
+// The automation frame and clip pictures read node colours this way.
+TEST_CASE("Picture colours of a group check each node against the frame", "[modelcore][preview][framecolours]") {
+    ShowFixture f;
+    f.Matrix("A");
+    f.Add(R"(<model name="B" DisplayAs="Matrix" StartChannel="19" NumStrings="1" NodesPerString="6" StrandsPerString="3" StringType="RGBW Nodes"/>)");
+    auto* g = dynamic_cast<ModelGroup*>(f.Add(R"(<modelGroup name="G" models="A,B" layout="minimalGrid" GridSize="400"/>)"));
+    REQUIRE(g != nullptr);
+    // One channel short of the last RGBW node, which an RGB-sized check lets through.
+    SequenceData data;
+    data.init(41, 1, 50, false);
+    REQUIRE(data.NumChannels() == 41);
+    const auto frame = TestFrame(41);
+    for (unsigned c = 0; c < 41; ++c) {
+        data[0][c] = frame[c];
+    }
+    const std::vector<xlColor> colours = ModelFrameColours(*g, data, 0);
+    REQUIRE(colours.size() == 12);
+    for (uint32_t n = 0; n < 12; ++n) {
+        INFO(n);
+        CHECK((colours[n] == xlBLACK) == (g->NodeStartChannel(n) == 38));
     }
 }
 

@@ -100,6 +100,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  during batch render
     -bug (ryanbuzzanca)          The previews, Node Values in the grid and Convert To Effect could crash or use wrong colours
                                  for a model with channels past the end of the sequence data
+    -bug (dkulp)                 Model export and the automation frame and clip pictures could use wrong colours for a model
+                                 with channels past the end of the sequence data
 
     -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
                                  every member's nodes unless it is rendered or previewed
