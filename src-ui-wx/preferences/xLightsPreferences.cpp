@@ -8,14 +8,23 @@
 * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
 **************************************************************/
 
+#include <algorithm>
 #include <functional>
 #include <vector>
 
 #include <wx/preferences.h>
-#include <wx/artprov.h>
+#ifdef __WXOSX__
+#include <wx/osx/core/private.h>
+#endif
 #include <wx/bmpbndl.h>
-#include <wx/listbook.h>
+#include <wx/display.h>
 #include <wx/scrolwin.h>
+#include <wx/settings.h>
+#include <wx/treebook.h>
+#include <wx/treectrl.h>
+#ifdef __WXMSW__
+#include <commctrl.h>
+#endif
 
 #include "xLightsMain.h"
 
@@ -31,79 +40,68 @@
 #include "ToolbarsSettingsPanel.h"
 #include "ServicesPanel.h"
 
-#include "grid_icon.xpm"
-#include "settings_panel_icon.xpm"
-
 namespace {
-// Shared description of a preferences page so the macOS native editor and the
-// desktop list dialog stay in lockstep when pages are added or reordered.
+// One preferences page, for the native macOS window and the dialog used on
+// Windows and Linux alike.
 struct PrefPageDef {
     wxString name;
-    wxBitmapBundle nativeIcon; // larger icon for the native macOS toolbar
-    wxBitmapBundle listIcon;   // uniform small icon for the left-hand list
+    const char* symbol; // SF Symbol, for the macOS toolbar
+    const char* icon;   // SVG path in a 24x24 box, for the list on Windows and Linux
     std::function<wxWindow*(wxWindow*)> factory;
 };
+
+// This is a popup, so it stays short and tall pages scroll.
+#ifdef __WXOSX__
+constexpr int MAX_PAGE_HEIGHT = 425;
+#else
+constexpr int MAX_PAGE_HEIGHT = 405;
+#endif
+
+wxWindow* CreateScrolledPage(wxWindow* parent, const std::function<wxWindow*(wxWindow*)>& factory, const wxSize& minSize)
+{
+    auto* scrolled = new wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL);
+    scrolled->SetScrollRate(0, scrolled->FromDIP(10));
+    wxWindow* content = factory(scrolled);
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(content, 1, wxEXPAND);
+    scrolled->SetSizer(sizer);
+
+    const int maxHeight = std::min(scrolled->FromDIP(MAX_PAGE_HEIGHT), wxGetClientDisplayRect().GetHeight() * 3 / 4);
+    wxSize size = content->GetBestSize();
+    size.x += wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, scrolled);
+    size.IncTo(scrolled->FromDIP(minSize));
+    scrolled->SetMinSize(wxSize(size.x, std::min(size.y, maxHeight)));
+    scrolled->FitInside();
+    return scrolled;
+}
 }
 
+#ifdef __WXOSX__
 class xLightsPreferencesPage : public wxPreferencesPage {
 public:
-    xLightsPreferencesPage(const wxString &n, const wxBitmapBundle &i, std::function<wxWindow*(wxWindow*)> & f) : wxPreferencesPage(), m_icon(i), m_name(n), m_createFunction(f) {
+    explicit xLightsPreferencesPage(const PrefPageDef& page) : m_page(page) {
     }
 
     virtual wxString GetName() const override {
-        return m_name;
+        return m_page.name;
     }
-
     virtual wxBitmapBundle GetIcon() const override {
-        return m_icon;
+        // One size for every page, so the toolbar spaces and highlights them
+        // alike, small enough to leave space above the names.
+        return wxOSXCreateSystemBitmapBundle(m_page.symbol, wxSize(20, 20));
     }
-    virtual wxWindow *CreateWindow (wxWindow *parent) override {
-#ifdef __WXMSW__
-        auto *scrolledWindow = new wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxHSCROLL);
-        scrolledWindow->SetScrollRate(10, 10);
-
-        wxWindow *content = m_createFunction(scrolledWindow);
-        auto *sizer = new wxBoxSizer(wxVERTICAL);
-        sizer->Add(content, 1, wxEXPAND | wxALL, 2);
-
-        scrolledWindow->SetSizer(sizer);
-        scrolledWindow->FitInside();
-
-        const wxSize screenSize = wxGetDisplaySize();
-        int screenWidth = screenSize.GetWidth() * 0.90;
-        int screenHeight = screenSize.GetHeight() * 0.45;
-
-        int minWidth = std::min(screenWidth, 850);
-
-        int minHeight = std::min(screenHeight, 375);
-        int maxHeight = std::max(screenHeight, 250);
-
-        scrolledWindow->SetMinSize(wxSize(minWidth, minHeight));
-        scrolledWindow->SetMaxSize(wxSize(screenWidth, maxHeight));
-        scrolledWindow->Layout();
-
-        return scrolledWindow;
-#else
-        wxWindow *w = m_createFunction(parent);
-#ifdef __WXOSX__
-        //need to set a minimum width or the icons get moved into a flyout menu
-        //which is more confusing
-        w->SetMinSize(wxSize(500, -1));
-#endif
-        return w;
-#endif
+    virtual wxWindow* CreateWindow(wxWindow* parent) override {
+        // Any narrower and the toolbar moves pages into an overflow menu.
+        return CreateScrolledPage(parent, m_page.factory, wxSize(TOOLBAR_WIDTH, -1));
     }
 
 private:
-    wxBitmapBundle m_icon;
-    wxString m_name;
-    std::function<wxWindow*(wxWindow*)> m_createFunction;
+    static constexpr int TOOLBAR_WIDTH = 860;
+    PrefPageDef m_page;
 };
-
-#ifndef __WXOSX__
-// A preferences dialog with a vertical list of pages on the left selects
-// the panel shown on the right (instead of tabs across the top). Used on
-// Windows/Linux; macOS keeps the native preferences window.
+#else
+// A preferences dialog with the list of pages on the left (instead of tabs
+// across the top). macOS keeps the native preferences window.
 class xlPreferencesListDialog : public wxDialog {
 public:
     xlPreferencesListDialog(wxWindow* parent, const std::vector<PrefPageDef>& pages, const wxString& initialPage = wxEmptyString)
@@ -111,48 +109,43 @@ public:
         // Ensure every page's TransferDataTo/FromWindow runs on open and OK.
         SetExtraStyle(GetExtraStyle() | wxWS_EX_VALIDATE_RECURSIVELY);
 
-        auto* topSizer = new wxBoxSizer(wxVERTICAL);
-        auto* listbook = new wxListbook(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLB_LEFT);
+        auto* book = new wxTreebook(this, wxID_ANY);
+        wxTreeCtrl* list = book->GetTreeCtrl();
+        list->SetWindowStyleFlag((list->GetWindowStyleFlag() & ~(wxTR_HAS_BUTTONS | wxTR_LINES_AT_ROOT)) | wxTR_NO_LINES | wxTR_FULL_ROW_HIGHLIGHT);
 
-        std::vector<wxBitmapBundle> images;
-        images.reserve(pages.size());
+        wxBookCtrlBase::Images images;
         for (const auto& p : pages) {
-            images.push_back(p.listIcon);
+            images.push_back(CreateIcon(p.icon, list->GetForegroundColour()));
         }
-        listbook->SetImages(images);
+        book->SetImages(images);
 
-        const wxSize screenSize = wxGetDisplaySize();
-        int minWidth = std::min((int)(screenSize.GetWidth() * 0.90), 850);
-        int minHeight = std::min((int)(screenSize.GetHeight() * 0.45), 375);
+#ifdef __WXMSW__
+        TreeView_SetItemHeight(list->GetHWND(), FromDIP(28));
+#endif
 
-        int idx = 0;
         int selectIdx = 0;
         for (const auto& p : pages) {
-            // Wrap each panel in a scrolled window so tall panels stay usable.
-            auto* scrolledWindow = new wxScrolledWindow(listbook, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxHSCROLL);
-            scrolledWindow->SetScrollRate(10, 10);
-            wxWindow* content = p.factory(scrolledWindow);
-            auto* sizer = new wxBoxSizer(wxVERTICAL);
-            sizer->Add(content, 1, wxEXPAND | wxALL, 2);
-            scrolledWindow->SetSizer(sizer);
-            scrolledWindow->FitInside();
-            scrolledWindow->SetMinSize(wxSize(minWidth, minHeight));
-
-            listbook->AddPage(scrolledWindow, p.name, false, idx);
-            if (!initialPage.IsEmpty() && p.name == initialPage) {
+            const int idx = book->GetPageCount();
+            book->AddPage(CreateScrolledPage(book, p.factory, wxDefaultSize), p.name, false, idx);
+            if (p.name == initialPage) {
                 selectIdx = idx;
             }
-            ++idx;
         }
-        listbook->SetSelection(selectIdx);
+        list->SetMinSize(wxSize(list->GetBestSize().x + FromDIP(16), -1));
+        book->SetSelection(selectIdx);
 
-        topSizer->Add(listbook, 1, wxEXPAND | wxALL, 5);
-        topSizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 5);
-
-        SetSizer(topSizer);
-        topSizer->SetSizeHints(this);
-        Fit();
+        auto* topSizer = new wxBoxSizer(wxVERTICAL);
+        topSizer->Add(book, 1, wxEXPAND | wxALL, FromDIP(8));
+        topSizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+        SetSizerAndFit(topSizer);
         CentreOnParent();
+    }
+
+private:
+    static wxBitmapBundle CreateIcon(const char* path, const wxColour& colour) {
+        const wxString svg = wxString::Format(R"(<svg viewBox="0 0 24 24"><path d="%s" fill="none" stroke="%s" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>)",
+                                              path, colour.GetAsString(wxC2S_HTML_SYNTAX));
+        return wxBitmapBundle::FromSVG(svg.utf8_str(), wxSize(20, 20));
     }
 };
 #endif
@@ -179,64 +172,41 @@ void xLightsFrame::ShowPreferencesDialog(const wxString& initialPage)
 
     auto ld = _lowDefinitionRender;
 
-    wxImage gridImage(GRID_ICON_64);
-    wxBitmap gridIcon(gridImage);
-    wxImage settingsImage(SETTINGS_PANEL_ICON);
-    wxBitmap settingIcon(settingsImage);
-
-    const wxSize iconSize(64, 64);
-    const wxSize listIconSize(24, 24);
-
-    auto scaledBundle = [](const wxImage& img, const wxSize& sz) {
-        return wxBitmapBundle(wxBitmap(img.Scale(sz.GetWidth(), sz.GetHeight(), wxIMAGE_QUALITY_HIGH)));
-    };
-
     std::vector<PrefPageDef> pages;
-    pages.push_back({ "Backup",
-                      wxArtProvider::GetBitmapBundle(wxART_HARDDISK, wxART_BUTTON, wxSize(28, 28)),
-                      wxArtProvider::GetBitmapBundle(wxART_HARDDISK, wxART_BUTTON, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new BackupSettingsPanel(p, this)); } });
-    pages.push_back({ "View",
-                      wxArtProvider::GetBitmapBundle(wxART_FULL_SCREEN, wxART_BUTTON, iconSize),
-                      wxArtProvider::GetBitmapBundle(wxART_FULL_SCREEN, wxART_BUTTON, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new ViewSettingsPanel(p, this)); } });
-    pages.push_back({ "Effects Grid",
-                      wxBitmapBundle(gridIcon),
-                      scaledBundle(gridImage, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new EffectsGridSettingsPanel(p, this)); } });
-    pages.push_back({ "Sequences",
-                      wxArtProvider::GetBitmapBundle("xlART_SETTINGS", wxART_BUTTON, iconSize),
-                      wxArtProvider::GetBitmapBundle("xlART_SETTINGS", wxART_BUTTON, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new SequenceFileSettingsPanel(p, this)); } });
-    pages.push_back({ "Output",
-                      wxArtProvider::GetBitmapBundle("xlART_OUTPUT_LIGHTS_ON", wxART_BUTTON, iconSize),
-                      wxArtProvider::GetBitmapBundle("xlART_OUTPUT_LIGHTS_ON", wxART_BUTTON, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new OutputSettingsPanel(p, this)); } });
-    pages.push_back({ "Check Sequence",
-                      wxArtProvider::GetBitmapBundle("xlART_SETTINGS", wxART_BUTTON, iconSize),
-                      wxArtProvider::GetBitmapBundle("xlART_SETTINGS", wxART_BUTTON, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new CheckSequenceSettingsPanel(p, this)); } });
-    pages.push_back({ "Random Effects",
-                      wxArtProvider::GetBitmapBundle("xlART_DICE_ICON", wxART_BUTTON, wxSize(28, 28)),
-                      wxArtProvider::GetBitmapBundle("xlART_DICE_ICON", wxART_BUTTON, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new RandomEffectsSettingsPanel(p, this)); } });
-    pages.push_back({ "Colors",
-                      wxArtProvider::GetBitmapBundle("xlART_RENDER_ALL", wxART_BUTTON, iconSize),
-                      wxArtProvider::GetBitmapBundle("xlART_RENDER_ALL", wxART_BUTTON, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new ColorManagerSettingsPanel(p, this)); } });
-    pages.push_back({ "Other",
-                      wxBitmapBundle(settingIcon),
-                      scaledBundle(settingsImage, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new OtherSettingsPanel(p, this)); } });
-    pages.push_back({ "Toolbars",
-                      wxArtProvider::GetBitmapBundle(wxART_LIST_VIEW, wxART_BUTTON, iconSize),
-                      wxArtProvider::GetBitmapBundle(wxART_LIST_VIEW, wxART_BUTTON, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new ToolbarsSettingsPanel(p, this)); } });
+    pages.push_back({ "Backup", "externaldrive",
+                      "M4 14 L6.5 5 H17.5 L20 14 V19 H4 Z M4 14 H20 M16.5 16.5 H17",
+                      [this](wxWindow* p) { return new BackupSettingsPanel(p, this); } });
+    pages.push_back({ "View", "eye",
+                      "M2 12 C5 6.5 8.5 5 12 5 C15.5 5 19 6.5 22 12 C19 17.5 15.5 19 12 19 C8.5 19 5 17.5 2 12 Z M9 12 A3 3 0 1 0 15 12 A3 3 0 1 0 9 12 Z",
+                      [this](wxWindow* p) { return new ViewSettingsPanel(p, this); } });
+    pages.push_back({ "Effects Grid", "square.grid.3x3",
+                      "M4 4 H20 V20 H4 Z M4 9.33 H20 M4 14.67 H20 M9.33 4 V20 M14.67 4 V20",
+                      [this](wxWindow* p) { return new EffectsGridSettingsPanel(p, this); } });
+    pages.push_back({ "Sequences", "film",
+                      "M3 5 H21 V19 H3 Z M7.5 5 V19 M16.5 5 V19 M3 9.67 H7.5 M3 14.33 H7.5 M16.5 9.67 H21 M16.5 14.33 H21 M7.5 12 H16.5",
+                      [this](wxWindow* p) { return new SequenceFileSettingsPanel(p, this); } });
+    pages.push_back({ "Output", "lightbulb",
+                      "M9 17 C9 14.5 6 13.5 6 9 A6 6 0 0 1 18 9 C18 13.5 15 14.5 15 17 Z M9.5 20 H14.5",
+                      [this](wxWindow* p) { return new OutputSettingsPanel(p, this); } });
+    pages.push_back({ "Check Sequence", "checklist",
+                      "M3 6 L4.5 7.5 L7.5 4.5 M3 12.5 L4.5 14 L7.5 11 M3 19 L4.5 20.5 L7.5 17.5 M11 6 H21 M11 12.5 H21 M11 19 H21",
+                      [this](wxWindow* p) { return new CheckSequenceSettingsPanel(p, this); } });
+    pages.push_back({ "Random Effects", "dice",
+                      "M6 4 H18 A2 2 0 0 1 20 6 V18 A2 2 0 0 1 18 20 H6 A2 2 0 0 1 4 18 V6 A2 2 0 0 1 6 4 Z M8.5 8.5 H8.6 M15.5 8.5 H15.6 M12 12 H12.1 M8.5 15.5 H8.6 M15.5 15.5 H15.6",
+                      [this](wxWindow* p) { return new RandomEffectsSettingsPanel(p, this); } });
+    pages.push_back({ "Colors", "paintpalette",
+                      "M12 3 C12 3 5.5 10 5.5 14.5 A6.5 6.5 0 0 0 18.5 14.5 C18.5 10 12 3 12 3 Z M9 15 A3 3 0 0 0 12 18",
+                      [this](wxWindow* p) { return new ColorManagerSettingsPanel(p, this); } });
+    pages.push_back({ "Other", "gearshape",
+                      "M4 7 H13 M18 7 H20 M4 17 H6 M11 17 H20 M13 7 A2.5 2.5 0 1 0 18 7 A2.5 2.5 0 1 0 13 7 Z M6 17 A2.5 2.5 0 1 0 11 17 A2.5 2.5 0 1 0 6 17 Z",
+                      [this](wxWindow* p) { return new OtherSettingsPanel(p, this); } });
+    pages.push_back({ "Toolbars", "menubar.rectangle",
+                      "M3 5 H21 V19 H3 Z M3 10 H21 M6 7.5 H7.5 M10 7.5 H11.5 M14 7.5 H15.5",
+                      [this](wxWindow* p) { return new ToolbarsSettingsPanel(p, this); } });
 #ifdef ENABLE_SERVICES
-    pages.push_back({ "Services",
-                      wxArtProvider::GetBitmapBundle("xlART_SETTINGS", wxART_BUTTON, iconSize),
-                      wxArtProvider::GetBitmapBundle("xlART_SETTINGS", wxART_BUTTON, listIconSize),
-                      [this](wxWindow* p) { return (wxWindow*)(new ServicesPanel(p, _serviceManager.get())); } });
+    pages.push_back({ "Services", "cloud",
+                      "M7 19 A4.5 4.5 0 0 1 6.6 10 A6 6 0 0 1 18 9.5 A4.8 4.8 0 0 1 17.5 19 Z",
+                      [this](wxWindow* p) { return new ServicesPanel(p, _serviceManager.get()); } });
 #endif
 
 #ifdef __WXOSX__
@@ -247,9 +217,8 @@ void xLightsFrame::ShowPreferencesDialog(const wxString& initialPage)
     // user has one extra click there versus the Windows/Linux list dialog.
     if (!mPreferencesEditor.get()) {
         mPreferencesEditor.reset(new wxPreferencesEditor("Preferences"));
-        for (auto& p : pages) {
-            std::function<wxWindow*(wxWindow*)> f = p.factory;
-            mPreferencesEditor->AddPage(new xLightsPreferencesPage(p.name, p.nativeIcon, f));
+        for (const auto& p : pages) {
+            mPreferencesEditor->AddPage(new xLightsPreferencesPage(p));
         }
     }
     mPreferencesEditor->Show(this);
