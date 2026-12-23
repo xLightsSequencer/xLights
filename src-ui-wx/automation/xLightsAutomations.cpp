@@ -34,6 +34,7 @@
 #include "controllers/FPP.h"
 #include "controllers/Falcon.h"
 #include "utils/ip_utils.h"
+#include "utils/ShowAutosave.h"
 #include "utils/string_utils.h"
 #include "UtilFunctions.h"
 #include "utils/ExternalHooks.h"
@@ -555,19 +556,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
 
         auto force = ReadBool(params["force"]);
-        const auto savedChangeCount = mSavedChangeCount;
-        if (mSavedChangeCount != _sequenceElements.GetChangeCount()) {
-            if (force) {
-                mSavedChangeCount = _sequenceElements.GetChangeCount();
-            } else {
-                return sendResponse("Sequence has unsaved changes.", "msg", 504, false);
-            }
+        if (!force && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+            return sendResponse("Sequence has unsaved changes.", "msg", 504, false);
         }
 
+        _discardChangesOnClose = force;
         AskCloseSequence();
         if (CurrentSeqXmlFile != nullptr) {
-            // A refused close keeps the sequence, so it keeps its unsaved changes too.
-            mSavedChangeCount = savedChangeCount;
             return sendResponse("Sequence not closed (see the log).", "msg", 503, false);
         }
         return sendResponse("Sequence closed.", "msg", 200, false);
@@ -592,6 +587,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Sequences cannot be created in read only mode.", "msg", 503, false);
         }
         std::string why;
+        // Before the open sequence is closed: its unsaved changes can't be brought back.
+        if (!CheckNewSequenceArgs(media, duration, why) || !ResolveNewSequenceMedia(CurrentDir.ToStdString(), media, why)) {
+            return sendResponse("Sequence not created: " + why, "msg", 503, false);
+        }
+        // force discards unsaved changes, as it does for closeSequence: NewSequence would
+        // otherwise ask about them in a dialog that holds this request.
+        _discardChangesOnClose = true;
         if (!NewSequence(media, duration, frameMS, view, &why) || CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not created: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
         }
@@ -875,6 +877,25 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Sequence not found.", "msg", 503, false);
         }
 
+        // The open sequence is checked as it is, unsaved changes included, and stays open.
+        const bool alreadyOpen = CurrentSeqXmlFile != nullptr &&
+                                 wxFileName(CurrentSeqXmlFile->GetFullPath()).SameAs(wxFileName(seq));
+        // Any other sequence replaces the open one in check mode, which doesn't ask about
+        // unsaved changes, so refuse to throw them away unless the caller says to.
+        if (!alreadyOpen && CurrentSeqXmlFile != nullptr && !ReadBool(params["force"]) &&
+            mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+            return sendResponse("The open sequence has unsaved changes. Save or close it first, or pass force=true to discard them.", "msg", 409, false);
+        }
+
+        if (alreadyOpen) {
+            // The check aborts a running render, and this sequence stays open, so let it finish.
+            SequenceBusyScope busy(this, "Check Sequence");
+            while (!_renderEngine->IsRenderDone()) {
+                wxMilliSleep(10);
+                wxYield();
+            }
+        }
+
         bool prompt = ReadBool(params["promptIssues"]); // off by default
         auto oldPrompt = _promptBatchRenderIssues;
         auto oldRenderMode = _renderMode;
@@ -883,9 +904,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!prompt) _renderMode = true;
         _checkSequenceMode = true;
 
-        std::string why;
-        auto file = OpenAndCheckSequence(seq, &why);
+        // Any changes left in the sequence this replaces are to be discarded, so their
+        // autosave goes too, unless that .xbkp is the file to check.
+        _discardChangesOnClose = !alreadyOpen && CurrentSeqXmlFile != nullptr &&
+                                 !wxFileName(ShowAutosave::SequenceAutosavePath(CurrentSeqXmlFile->GetFullPath())).SameAs(wxFileName(seq));
 
+        std::string why;
+        auto file = alreadyOpen ? CheckSequence(false, true, &why) : OpenAndCheckSequence(seq, &why);
+
+        _discardChangesOnClose = false;
         _promptBatchRenderIssues = oldPrompt;
         _renderMode = oldRenderMode;
         _checkSequenceMode = oldCheckSequenceMode;

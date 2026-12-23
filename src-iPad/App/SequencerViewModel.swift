@@ -136,7 +136,9 @@ class SequencerViewModel {
 
     // Audio state
     var hasAudio = false
-    var isPlaying = false
+    var isPlaying = false {
+        didSet { if oldValue != isPlaying { KeepAwake.set(.playing, isPlaying) } }
+    }
     var isPaused = false
     var playPositionMS: Int = 0
     var volume: Int = 100
@@ -482,8 +484,12 @@ class SequencerViewModel {
     @ObservationIgnored private var sequenceSettingsObserver: NSObjectProtocol?
 
     // Rendering (background)
-    var isRendering = false
-    var isRenderDone = false
+    var isRendering = false {
+        didSet { if oldValue != isRendering { KeepAwake.set(.rendering, isRendering) } }
+    }
+    var isRenderDone = false {
+        didSet { if !isRenderDone { KeepAwake.set(.rendered, false) } }
+    }
     /// Overall render-all progress fraction (0...1) while
     /// `isRendering`. Driven from the poll in `beginFreshRender` off
     /// the bridge's `renderProgressFraction`. Surfaced as a small
@@ -509,7 +515,11 @@ class SequencerViewModel {
     private static let renderSetupQueue = DispatchQueue(label: "org.xlights.render-setup", qos: .userInitiated)
     /// Coalesces multiple render kickoffs into one poll. Set while
     /// `trackRenderCompletion()` has an asyncAfter chain in flight.
-    @ObservationIgnored private var renderPollInFlight: Bool = false
+    @ObservationIgnored private var renderPollInFlight: Bool = false {
+        didSet {
+            if oldValue != renderPollInFlight { KeepAwake.set(.partialRender, renderPollInFlight) }
+        }
+    }
     /// Desktop `TOGGLE_RENDER` keybind + `_suspendRender`: when true,
     /// per-edit background re-renders are deferred. Edit-driven range
     /// renders accumulate into `suspendedDirtyRange` instead of
@@ -1162,7 +1172,11 @@ class SequencerViewModel {
     var memoryWarning = false
     /// Low memory, or the app going to the background, hit a full render.
     /// Cleared if that render finishes anyway.
-    @ObservationIgnored private var renderInterrupted = false
+    @ObservationIgnored private var renderInterrupted = false {
+        didSet {
+            if oldValue != renderInterrupted { KeepAwake.set(.renderInterrupted, renderInterrupted) }
+        }
+    }
     /// The interruption was low memory, which counts toward `maxRenderRestarts`;
     /// going to the background doesn't.
     @ObservationIgnored private var interruptedByMemory = false
@@ -1175,6 +1189,15 @@ class SequencerViewModel {
     /// doesn't fit isn't retried forever.
     @ObservationIgnored private var renderRestarts = 0
     private static let maxRenderRestarts = 3
+    /// How long this sequence's last finished full render took; nil until one
+    /// has. Loading its fseq doesn't count, so a re-render could be long.
+    @ObservationIgnored private var fullRenderSeconds: TimeInterval?
+    @ObservationIgnored private var fullRenderStart: TimeInterval = 0
+    /// Renders quicker than this are not worth keeping the iPad awake for.
+    private static let quickRenderSeconds: TimeInterval = 30
+    @ObservationIgnored private var exportsRunning = 0 {
+        didSet { KeepAwake.set(.exporting, exportsRunning > 0) }
+    }
     /// The banner saying the sequence doesn't fit the free storage, to take
     /// down once it renders.
     @ObservationIgnored private var storageBannerMessage: String?
@@ -1764,6 +1787,7 @@ class SequencerViewModel {
         stopDirtyPolling()
         stopAutosaveTimer()
         cancelBackgroundRender()
+        isRenderDone = false
         isSequenceLoaded = false
         dropPendingFseq(Self.fseqClosedMessage)
         resetRenderInterruption()
@@ -1972,6 +1996,7 @@ class SequencerViewModel {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.isExtractingPackage = false
+                self.isRenderDone = false
                 if !ok { return }
                 self.dropPendingFseq(Self.fseqClosedMessage)
                 self.resetRenderInterruption()
@@ -2225,6 +2250,7 @@ class SequencerViewModel {
                         // Success path — clear any stale banner from
                         // a prior aborted save.
                         warningBannerMessage = nil
+                        KeepAwake.set(.rendered, false)
                     }
                 }
             }
@@ -3984,6 +4010,8 @@ class SequencerViewModel {
         if !document.writeFseq(toPath: fseqPath) {
             print("writePendingFseq: fseq write to \(fseqPath) failed")
             warningBannerMessage = Self.fseqWriteFailedMessage
+        } else {
+            KeepAwake.set(.rendered, false)
         }
     }
 
@@ -4016,8 +4044,16 @@ class SequencerViewModel {
         memoryHitRender = false
         renderGaveUp = false
         renderRestarts = 0
+        fullRenderSeconds = nil
         dropStorageBanner()
         storageRenderMS = nil
+    }
+
+    /// The frames in memory are not in an fseq: stay awake so they aren't lost,
+    /// unless rendering them again is quick.
+    private func keepAwakeForUnsavedRender() {
+        if let seconds = fullRenderSeconds, seconds < Self.quickRenderSeconds { return }
+        KeepAwake.set(.rendered, true)
     }
 
     /// Say so when the sequence doesn't fit the free storage, so can't render.
@@ -4047,6 +4083,8 @@ class SequencerViewModel {
     /// once, so a refusal is left to the render setup, which can wait for space
     /// to come back and shows the banner if it doesn't.
     func storageNeedChanged() {
+        // Resized frames are blank, so there is no render left to keep.
+        if document.wasRenderAborted() { KeepAwake.set(.rendered, false) }
         let refused = document.renderStorageNeeded() > 0
         if refused && renderSuspended {
             showStorageProblem()
@@ -4088,6 +4126,8 @@ class SequencerViewModel {
 
     private func beginFreshRender() {
         isRendering = true
+        fullRenderStart = ProcessInfo.processInfo.systemUptime
+        let hadUnsavedRender = KeepAwake.isOn(.rendered)
         isRenderDone = false
         renderProgress = 0
         let wasInterrupted = renderInterrupted
@@ -4136,6 +4176,8 @@ class SequencerViewModel {
                     print("SequencerViewModel: render pass skipped; nothing was rendered")
                     self.isRendering = false
                     self.isRenderDone = false
+                    // The last render's frames may still be there, unsaved.
+                    if hadUnsavedRender && !doc.wasRenderAborted() { KeepAwake.set(.rendered, true) }
                     self.renderProgress = 0
                     if self.showStorageProblem() {
                         // Trying again by itself wouldn't help. A waiting fseq
@@ -4204,6 +4246,8 @@ class SequencerViewModel {
                 interruptedByMemory = true
             }
         } else {
+            fullRenderSeconds = ProcessInfo.processInfo.systemUptime - fullRenderStart
+            keepAwakeForUnsavedRender()
             renderInterrupted = false
             interruptedByMemory = false
             renderRestarts = 0
@@ -4259,7 +4303,14 @@ class SequencerViewModel {
             if self.document.isRenderDone() {
                 self.renderPollInFlight = false
                 self.renderedBackgroundsRevision &+= 1
-                if !self.isRendering { self.writePendingFseq() }
+                if !self.isRendering {
+                    self.writePendingFseq()
+                    // An edit's frames are newer than the fseq.
+                    if self.isSequenceLoaded, self.document.isSequenceDirty(),
+                       !self.document.wasRenderAborted() {
+                        self.keepAwakeForUnsavedRender()
+                    }
+                }
             } else {
                 self.scheduleRenderPoll()
             }
@@ -4346,6 +4397,7 @@ class SequencerViewModel {
         stopDirtyPolling()
         stopAutosaveTimer()
         cancelBackgroundRender()
+        isRenderDone = false
         clearSelection()
         isSequenceLoaded = false
         dropPendingFseq(Self.fseqClosedMessage)
@@ -7029,6 +7081,7 @@ class SequencerViewModel {
                             startMS: Int? = nil, endMS: Int? = nil,
                             exportWidth: Int = 0, exportHeight: Int = 0,
                             completion: @escaping @Sendable @MainActor (Bool) -> Void) {
+        exportsRunning += 1
         if exportWidth > 0 && exportHeight > 0 {
             document.exportModelAsVideo(
                 atRow: Int32(rowIndex),
@@ -7040,7 +7093,7 @@ class SequencerViewModel {
                 endMS: Int32(endMS ?? -1),
                 exportWidth: Int32(exportWidth),
                 exportHeight: Int32(exportHeight),
-                completion: { ok in MainActor.assumeIsolated { completion(ok) } })
+                completion: { ok in MainActor.assumeIsolated { self.exportsRunning -= 1; completion(ok) } })
         } else {
             document.exportModelAsVideo(
                 atRow: Int32(rowIndex),
@@ -7050,7 +7103,7 @@ class SequencerViewModel {
                 forceProRes: forceProRes,
                 startMS: Int32(startMS ?? -1),
                 endMS: Int32(endMS ?? -1),
-                completion: { ok in MainActor.assumeIsolated { completion(ok) } })
+                completion: { ok in MainActor.assumeIsolated { self.exportsRunning -= 1; completion(ok) } })
         }
     }
 
@@ -7060,12 +7113,13 @@ class SequencerViewModel {
     func exportModelAsGif(rowIndex: Int, path: String,
                           startMS: Int? = nil, endMS: Int? = nil,
                           completion: @escaping @Sendable @MainActor (Bool) -> Void) {
+        exportsRunning += 1
         document.exportModelAsGIF(
             atRow: Int32(rowIndex),
             toPath: path,
             startMS: Int32(startMS ?? -1),
             endMS: Int32(endMS ?? -1),
-            completion: { ok in MainActor.assumeIsolated { completion(ok) } })
+            completion: { ok in MainActor.assumeIsolated { self.exportsRunning -= 1; completion(ok) } })
     }
 
     /// Layout preview canvas size (rgbeffects previewWidth × previewHeight) —
@@ -7080,12 +7134,13 @@ class SequencerViewModel {
     func exportHousePreview(path: String, width: Int, height: Int, highQuality: Bool,
                             progress: @escaping (Double) -> Void,
                             completion: @escaping @Sendable @MainActor (Bool) -> Void) {
+        exportsRunning += 1
         document.exportHousePreviewVideo(toPath: path,
                                          width: Int32(width), height: Int32(height),
                                          highQuality: highQuality,
                                          startMS: -1, endMS: -1,
                                          progress: progress,
-                                         completion: { ok in MainActor.assumeIsolated { completion(ok) } })
+                                         completion: { ok in MainActor.assumeIsolated { self.exportsRunning -= 1; completion(ok) } })
     }
 
     /// B76: convert a fixed-interval timing track to variable

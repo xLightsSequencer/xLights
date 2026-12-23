@@ -77,6 +77,14 @@ for i, seq in ipairs(seqs) do
             frameMS      = tostring(frameMS)
         })
         Log('  newSequence: ' .. (result['msg'] or ''))
+        if result['res'] ~= 200 then
+            -- Refused when the audio isn't on this computer: import without it
+            result = RunCommand('newSequence', {
+                durationSecs = tostring(durationSecs),
+                frameMS      = tostring(frameMS)
+            })
+            Log('  newSequence without audio: ' .. (result['msg'] or ''))
+        end
 
         local mmValue = 'file'
         if mapMethod == 'Auto Map' then mmValue = 'auto'

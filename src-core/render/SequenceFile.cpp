@@ -173,7 +173,13 @@ int SequenceFile::GetFrequency() const
 
 void SequenceFile::SetSequenceTiming(const std::string& timing)
 {
-    spdlog::info("Sequence timing set to " + timing);
+    // Frame counts are worked out by dividing by this, so it is never 0 or less.
+    if (std::strtol(timing.c_str(), nullptr, 10) <= 0) {
+        spdlog::warn("Sequence timing '{}' is not usable, using 50 ms.", timing);
+        seq_timing = "50 ms";
+        return;
+    }
+    spdlog::info("Sequence timing set to {}", timing);
     seq_timing = timing;
 }
 
@@ -576,8 +582,7 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
                         }
                     }
                 } else if (name == "sequenceTiming") {
-                    seq_timing = content;
-                    spdlog::debug("LoadSequence: Sequence timing loaded from XML file. {}", seq_timing);
+                    SetSequenceTiming(content);
                 } else if (name == "sequenceType") {
                     seq_type = content;
                 } else if (name == "mediaFile") {

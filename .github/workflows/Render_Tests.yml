@@ -85,6 +85,15 @@ jobs:
         xvfb-run -a bash tests/render/run.sh --bin "$PWD/bin/xLights" --data "$PWD/xLights-test-data" \
           --save results/render --junit results/render-linux-x64.xml
 
+    # Automation commands that open, close and check sequences, against the same build.
+    - name: Automation commands
+      if: ${{ !cancelled() }}
+      timeout-minutes: 15
+      run: |
+        export LD_LIBRARY_PATH="$PWD/lib/linux:${LD_LIBRARY_PATH:-}"
+        xvfb-run -a bash tests/automation/run.sh --bin "$PWD/bin/xLights" --data "$PWD/xLights-test-data" \
+          --junit results/automation-linux-x64.xml
+
     - name: Summary
       if: always()
       run: |

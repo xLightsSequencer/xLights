@@ -51,6 +51,7 @@
 #include "media/VideoTranscoder.h"
 #include "utils/FileUtils.h"
 #include <set>
+#include <utility>
 #include <wx/textdlg.h>
 #include <wx/richmsgdlg.h>
 #include <wx/checkbox.h>
@@ -361,7 +362,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         // live in them; a File > Close there would free the sequence under this open.
         SequenceBusyScope busy(this, "Open Sequence");
 
-        if (wxFileName(filename).GetExt().Lower() == "xbkp") {
+        if (wxFileName(filename).GetExt().Lower() == "xbkp" && ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues)) {
             wxMessageBox("NOTE: When you save this .xbkp file it will save as a .xsq file overwriting any existing sequence .xsq file", "Warning");
         }
 
@@ -1046,9 +1047,20 @@ void xLightsFrame::CloseHalfOpenedSequence()
     AskCloseSequence();
 }
 
+void xLightsFrame::RemoveDiscardedAutosave()
+{
+    if (CurrentSeqXmlFile != nullptr) {
+        // The changes were discarded, so their autosave is not offered back.
+        ShowAutosave::RemoveIfMine(ShowAutosave::SequenceAutosavePath(CurrentSeqXmlFile->GetFullPath()));
+    }
+}
+
 bool xLightsFrame::CloseSequence()
 {
     spdlog::debug("Closing sequence.");
+
+    // For this close only, whether or not it goes ahead.
+    const bool discardChanges = std::exchange(_discardChangesOnClose, false);
 
     // Something that arrived through a nested event loop (an automation request,
     // a queued batch render) must not free the sequence from under the operation
@@ -1089,7 +1101,13 @@ bool xLightsFrame::CloseSequence()
         LogPerspective(machinePerspective);
     }
 
-    if (mSavedChangeCount != (unsigned int)_sequenceElements.GetChangeCount() && !_renderMode && !_checkSequenceMode) {
+    const bool unsavedChanges = mSavedChangeCount != (unsigned int)_sequenceElements.GetChangeCount();
+    if (unsavedChanges && discardChanges) {
+        RemoveDiscardedAutosave();
+        // Nothing below refuses the close, but it can yield, and an autosave then
+        // would write the changes out again.
+        mSavedChangeCount = _sequenceElements.GetChangeCount();
+    } else if (unsavedChanges && !_renderMode && !_checkSequenceMode) {
         SaveChangesDialog* dlg = new SaveChangesDialog(this);
         if (dlg->ShowModal() == wxID_CANCEL) {
             return false;
@@ -1107,12 +1125,7 @@ bool xLightsFrame::CloseSequence()
                 wxYield();
             }
         } else {
-            if (CurrentSeqXmlFile != nullptr) {
-                // The changes were discarded, so their autosave is not offered back.
-                wxFileName xx(CurrentSeqXmlFile->GetFullPath());
-                xx.SetExt("xbkp");
-                ShowAutosave::RemoveIfMine(xx.GetLongPath().ToStdString());
-            }
+            RemoveDiscardedAutosave();
         }
     }
 

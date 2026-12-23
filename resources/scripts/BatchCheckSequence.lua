@@ -8,6 +8,11 @@ for i,seq in ipairs(seqs) do
     properties['promptIssues'] = 'false'
     result = RunCommand('checkSequence', properties)
     Log(result['msg'])
-    Log(result['output'])
-    os.execute('start "" "' .. result['output'] .. '"')
+    if result['output'] == nil then
+        -- Refused or failed (the msg says why), so there is no report to open.
+        Log('Not checked: ' .. seq)
+    else
+        Log(result['output'])
+        os.execute('start "" "' .. result['output'] .. '"')
+    end
 end
