@@ -4668,7 +4668,7 @@ void xLightsFrame::ConvertDataRowToEffects(wxCommandEvent& event)
                         ssModel->Reset(1, *model, i, j);
 
                         for (size_t f = 0; f < _seqData.NumFrames(); ++f) {
-                            ssModel->SetNodeChannelValues(0, &_seqData[f][ssModel->NodeStartChannel(0)]);
+                            ssModel->SetNodeColorsFromFrame(&_seqData[f][0], _seqData.NumChannels());
                             xlColor c = ssModel->GetNodeColor(0);
                             colors.push_back(c);
                         }
@@ -4696,7 +4696,7 @@ void xLightsFrame::ConvertDataRowToEffects(wxCommandEvent& event)
                     ssModel->Reset(1, *model, strand, i);
 
                     for (size_t f = 0; f < _seqData.NumFrames(); ++f) {
-                        ssModel->SetNodeChannelValues(0, &_seqData[f][ssModel->NodeStartChannel(0)]);
+                        ssModel->SetNodeColorsFromFrame(&_seqData[f][0], _seqData.NumChannels());
                         xlColor c = ssModel->GetNodeColor(0);
                         colors.push_back(c);
                     }
@@ -4714,7 +4714,7 @@ void xLightsFrame::ConvertDataRowToEffects(wxCommandEvent& event)
                 ssModel->Reset(1, *model, strand, node);
 
                 for (size_t f = 0; f < _seqData.NumFrames(); ++f) {
-                    ssModel->SetNodeChannelValues(0, &_seqData[f][ssModel->NodeStartChannel(0)]);
+                    ssModel->SetNodeColorsFromFrame(&_seqData[f][0], _seqData.NumChannels());
                     xlColor c = ssModel->GetNodeColor(0);
                     colors.push_back(c);
                 }

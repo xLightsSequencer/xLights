@@ -95,8 +95,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  no sequence, and exits with an error status when a sequence could not be checked
     -bug (dkulp)                 Rendering from the command line (-r) turned off the preference to prompt for issues
                                  during batch render
-    -bug (ryanbuzzanca)          The previews could crash or show wrong colours for a model with channels past the end of
-                                 the sequence data; those lights now keep the colour they had
+    -bug (ryanbuzzanca)          The previews, Node Values in the grid and Convert To Effect could crash or use wrong colours
+                                 for a model with channels past the end of the sequence data
 
     -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
                                  every member's nodes unless it is rendered or previewed

@@ -15,6 +15,7 @@
 #include "models/ModelGroup.h"
 #include "models/ModelManager.h"
 #include "models/Node.h"
+#include "models/SingleLineModel.h"
 #include "outputs/OutputManager.h"
 #include "render/SequenceData.h"
 
@@ -631,7 +632,42 @@ TEST_CASE("Group nodes of different sizes are checked one by one against the fra
     }
 }
 
-// Scrubbing to the end shows this frame.
+// Convert To Effect and Node Values read each node this way.
+TEST_CASE("A line of one node is black unless the frame has all its channels", "[modelcore][preview][framecolours]") {
+    ShowFixture f;
+    struct Case {
+        const char* type;
+        int strand, node;
+        uint32_t index, channels;
+    };
+    for (const Case& t : { Case{ "RGB Nodes", 2, 1, 5, 3 }, Case{ "GRBW Nodes", 2, 1, 5, 4 }, Case{ "Single Color Red", 0, 0, 0, 1 } }) {
+        INFO(t.type);
+        Model* m = f.Matrix("M", std::string("StringType=\"") + t.type + "\"");
+        const uint32_t start = m->NodeStartChannel(t.index);
+        const uint32_t end = start + t.channels;
+        const auto frame = TestFrame(end);
+
+        SingleLineModel direct(f.mm);
+        direct.Reset(1, *m, t.strand, t.node);
+        REQUIRE(direct.GetNodeCount() == 1);
+        REQUIRE((uint32_t)direct.NodeStartChannel(0) == start);
+        REQUIRE(direct.GetNode(0)->GetChanCount() == t.channels);
+        direct.SetNodeChannelValues(0, &frame[start]);
+        const xlColor expected = direct.GetNodeColor(0);
+        REQUIRE(expected != xlBLACK);
+
+        // no data, all of the node past the end, only its last channel past the end, all inside
+        for (uint32_t channels : { 0u, start, end - 1, end }) {
+            INFO(channels);
+            SingleLineModel line(f.mm);
+            line.Reset(1, *m, t.strand, t.node);
+            line.SetNodeColorsFromFrame(frame.data(), channels);
+            CHECK(line.GetNodeColor(0) == (channels == end ? expected : xlBLACK));
+        }
+        f.mm.Delete("M");
+    }
+}
+
 TEST_CASE("The frame past the end of a sequence is black for every node", "[modelcore][preview][framecolours]") {
     ShowFixture f;
     Model* m = f.Matrix();

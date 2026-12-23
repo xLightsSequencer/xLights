@@ -36,7 +36,6 @@
 #include "BufferPanel.h"
 #include "lyrics/LyricBreakdown.h"
 #include "MainSequencer.h"
-#include "render/PixelBuffer.h"
 #include "RowHeading.h"
 #include "render/SequenceElements.h"
 #include "render/SongStructureManager.h"
@@ -66,6 +65,7 @@
 #include "models/DMX/DmxMovingHeadComm.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
+#include "models/SingleLineModel.h"
 #include "utils/string_utils.h"
 #include "xLightsVersion.h"
 
@@ -7795,15 +7795,15 @@ void EffectsGrid::DrawEffects(xlGraphicsContext* ctx) {
             if (mGridNodeValues && ri->nodeIndex != -1) {
                 std::vector<xlColor> colors;
                 std::vector<double> xs;
-                PixelBufferClass ncls(xlights);
                 StrandElement* se = dynamic_cast<StrandElement*>(ri->element);
                 Model* m = xlights->GetModel(ri->element->GetModelName());
-                ncls.InitNodeBuffer(*m, se->GetStrand(), ri->nodeIndex, seqData->FrameTime());
+                SingleLineModel ssModel(m->GetModelManager());
+                ssModel.Reset(1, *m, se->GetStrand(), ri->nodeIndex);
                 xlColor maskColor = m->GetNodeMaskColor(se->GetStrand());
                 xlColor lastColor;
                 for (size_t f = 0; f < seqData->NumFrames(); f++) {
-                    ncls.SetNodeChannelValues(0, (*seqData)[f][ncls.NodeStartChannel(0)]);
-                    xlColor c = ncls.GetNodeColor(0);
+                    ssModel.SetNodeColorsFromFrame((*seqData)[f][0], seqData->NumChannels());
+                    xlColor c = ssModel.GetNodeColor(0);
                     c.ApplyMask(&maskColor);
                     if (f == 0) {
                         colors.push_back(c);
