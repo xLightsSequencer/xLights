@@ -9,90 +9,56 @@
  **************************************************************/
 
 #include "SequenceFileSettingsPanel.h"
+#include "PreferencesLayout.h"
 
-//(*InternalHeaders(SequenceFileSettingsPanel)
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/filepicker.h>
-#include <wx/gbsizer.h>
 #include <wx/intl.h>
 #include <wx/listbox.h>
 #include <wx/sizer.h>
-#include <wx/stattext.h>
 #include <wx/string.h>
-//*)
 
 #include <wx/preferences.h>
 #include "xLightsMain.h"
 
-//(*IdInit(SequenceFileSettingsPanel)
 const long SequenceFileSettingsPanel::ID_CHECKBOX1 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHECKBOX3 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHECKBOX2 = wxNewId();
-const long SequenceFileSettingsPanel::ID_STATICTEXT1 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHOICE4 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHOICE1 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHOICE2 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHOICE3 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHECKBOX6 = wxNewId();
 const long SequenceFileSettingsPanel::ID_DIRPICKERCTRL3 = wxNewId();
-const long SequenceFileSettingsPanel::ID_STATICTEXT3 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHOICE5 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHECKBOX5 = wxNewId();
 const long SequenceFileSettingsPanel::ID_DIRPICKERCTRL2 = wxNewId();
 const long SequenceFileSettingsPanel::ID_LISTBOX_MEDIA = wxNewId();
 const long SequenceFileSettingsPanel::ID_BUTTON_ADDMEDIA = wxNewId();
 const long SequenceFileSettingsPanel::ID_BUTTON_REMOVE_MEDIA = wxNewId();
-const long SequenceFileSettingsPanel::ID_STATICTEXT2 = wxNewId();
 const long SequenceFileSettingsPanel::ID_CHOICE_VIEW_DEFAULT = wxNewId();
-//*)
 
 BEGIN_EVENT_TABLE(SequenceFileSettingsPanel,wxPanel)
-	//(*EventTable(SequenceFileSettingsPanel)
-	//*)
 END_EVENT_TABLE()
 
 SequenceFileSettingsPanel::SequenceFileSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWindowID id,const wxPoint& pos,const wxSize& size) : frame(f)
 {
-	//(*Initialize(SequenceFileSettingsPanel)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxGridBagSizer* GridBagSizer1;
-	wxStaticBoxSizer* StaticBoxSizer1;
-	wxStaticBoxSizer* StaticBoxSizer2;
-	wxStaticBoxSizer* StaticBoxSizer3;
-	wxStaticText* StaticText1;
-	wxStaticText* StaticText2;
-	wxStaticText* StaticText3;
-
 	Create(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("wxID_ANY"));
-	GridBagSizer1 = new wxGridBagSizer(0, 0);
 	RenderOnSaveCheckBox = new wxCheckBox(this, ID_CHECKBOX1, _("Render on Save"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
 	RenderOnSaveCheckBox->SetValue(false);
-	GridBagSizer1->Add(RenderOnSaveCheckBox, wxGBPosition(0, 0), wxGBSpan(1, 2), wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	CheckBox_LowDefinitionRender = new wxCheckBox(this, ID_CHECKBOX3, _("Low Definition Render"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
 	CheckBox_LowDefinitionRender->SetValue(false);
-	GridBagSizer1->Add(CheckBox_LowDefinitionRender, wxGBPosition(1, 0), wxGBSpan(1, 2), wxALL|wxEXPAND, 5);
 	FSEQSaveCheckBox = new wxCheckBox(this, ID_CHECKBOX2, _("Save FSEQ File On Save"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
 	FSEQSaveCheckBox->SetValue(false);
-	GridBagSizer1->Add(FSEQSaveCheckBox, wxGBPosition(9, 0), wxGBSpan(1, 2), wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText4 = new wxStaticText(this, ID_STATICTEXT1, _("Default Model Blending for New Sequences"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	GridBagSizer1->Add(StaticText4, wxGBPosition(2, 0), wxDefaultSpan, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	ModelBlendDefaultChoice = new wxChoice(this, ID_CHOICE4, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE4"));
 	ModelBlendDefaultChoice->SetSelection( ModelBlendDefaultChoice->Append(_("Enabled")) );
 	ModelBlendDefaultChoice->Append(_("Disabled"));
-	GridBagSizer1->Add(ModelBlendDefaultChoice, wxGBPosition(2, 1), wxDefaultSpan, wxALL, 5);
-	StaticText1 = new wxStaticText(this, wxID_ANY, _("Render Cache"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	GridBagSizer1->Add(StaticText1, wxGBPosition(4, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	RenderCacheChoice = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
 	RenderCacheChoice->Append(_("Enabled"));
 	RenderCacheChoice->SetSelection( RenderCacheChoice->Append(_("Locked Effects Only")) );
 	RenderCacheChoice->Append(_("Disabled"));
-	GridBagSizer1->Add(RenderCacheChoice, wxGBPosition(4, 1), wxDefaultSpan, wxALL, 5);
-	StaticText2 = new wxStaticText(this, wxID_ANY, _("Auto Save Interval"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	GridBagSizer1->Add(StaticText2, wxGBPosition(6, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	AutoSaveIntervalChoice = new wxChoice(this, ID_CHOICE2, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE2"));
 	AutoSaveIntervalChoice->Append(_("Disabled"));
 	AutoSaveIntervalChoice->Append(_("3 Minutes"));
@@ -101,26 +67,15 @@ SequenceFileSettingsPanel::SequenceFileSettingsPanel(wxWindow* parent,xLightsFra
 	AutoSaveIntervalChoice->Append(_("15 Minutes"));
 	AutoSaveIntervalChoice->Append(_("30 Minutes"));
 	AutoSaveIntervalChoice->SetToolTip(_("A backup file (.bkp) will be created of the current open sequence at this interval. No render created."));
-	GridBagSizer1->Add(AutoSaveIntervalChoice, wxGBPosition(6, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText3 = new wxStaticText(this, wxID_ANY, _("FSEQ Version"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	GridBagSizer1->Add(StaticText3, wxGBPosition(8, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FSEQVersionChoice = new wxChoice(this, ID_CHOICE3, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE3"));
 	FSEQVersionChoice->Append(_("V1"));
 	FSEQVersionChoice->Append(_("V2 ZSTD"));
 	FSEQVersionChoice->Append(_("V2 Uncompressed"));
 	FSEQVersionChoice->Append(_("V2 ZLIB"));
 	FSEQVersionChoice->SetSelection( FSEQVersionChoice->Append(_("V2 ZSTD/sparse (Default)")) );
-	GridBagSizer1->Add(FSEQVersionChoice, wxGBPosition(8, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticBoxSizer3 = new wxStaticBoxSizer(wxHORIZONTAL, this, _("Render Cache Directory"));
-	FlexGridSizer3 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer3->AddGrowableCol(1);
 	CheckBox_RenderCache = new wxCheckBox(this, ID_CHECKBOX6, _("Use Show Folder"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX6"));
 	CheckBox_RenderCache->SetValue(false);
-	FlexGridSizer3->Add(CheckBox_RenderCache, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	DirPickerCtrl_RenderCache = new wxDirPickerCtrl(this, ID_DIRPICKERCTRL3, wxEmptyString, wxEmptyString, wxDefaultPosition, wxSize(400,-1), wxDIRP_DIR_MUST_EXIST|wxDIRP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_DIRPICKERCTRL3"));
-	FlexGridSizer3->Add(DirPickerCtrl_RenderCache, 1, wxALL|wxEXPAND, 5);
-	StaticText6 = new wxStaticText(this, ID_STATICTEXT3, _("Maximum Render Cache Size:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT3"));
-	FlexGridSizer3->Add(StaticText6, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	DirPickerCtrl_RenderCache = new wxDirPickerCtrl(this, ID_DIRPICKERCTRL3, wxEmptyString, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDIRP_DIR_MUST_EXIST|wxDIRP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_DIRPICKERCTRL3"));
 	Choice_MaximumRenderCache = new wxChoice(this, ID_CHOICE5, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE5"));
 	Choice_MaximumRenderCache->SetSelection( Choice_MaximumRenderCache->Append(_("Unlimited")) );
 	Choice_MaximumRenderCache->Append(_("100 MB"));
@@ -134,40 +89,42 @@ SequenceFileSettingsPanel::SequenceFileSettingsPanel(wxWindow* parent,xLightsFra
 	Choice_MaximumRenderCache->Append(_("50 GB"));
 	Choice_MaximumRenderCache->Append(_("100 GB"));
 	Choice_MaximumRenderCache->Append(_("200 GB"));
-	FlexGridSizer3->Add(Choice_MaximumRenderCache, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticBoxSizer3->Add(FlexGridSizer3, 1, wxALL|wxEXPAND, 5);
-	GridBagSizer1->Add(StaticBoxSizer3, wxGBPosition(5, 0), wxGBSpan(1, 2), wxALL|wxEXPAND, 5);
-	StaticBoxSizer2 = new wxStaticBoxSizer(wxHORIZONTAL, this, _("FSEQ Directory"));
 	CheckBox_FSEQ = new wxCheckBox(this, ID_CHECKBOX5, _("Use Show Folder"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX5"));
 	CheckBox_FSEQ->SetValue(false);
-	StaticBoxSizer2->Add(CheckBox_FSEQ, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	DirPickerCtrl_FSEQ = new wxDirPickerCtrl(this, ID_DIRPICKERCTRL2, wxEmptyString, wxEmptyString, wxDefaultPosition, wxSize(400,-1), wxDIRP_DIR_MUST_EXIST|wxDIRP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_DIRPICKERCTRL2"));
-	StaticBoxSizer2->Add(DirPickerCtrl_FSEQ, 1, wxALL|wxEXPAND, 5);
-	GridBagSizer1->Add(StaticBoxSizer2, wxGBPosition(10, 0), wxGBSpan(1, 2), wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticBoxSizer1 = new wxStaticBoxSizer(wxHORIZONTAL, this, _("Media/Resource Directories"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
+	DirPickerCtrl_FSEQ = new wxDirPickerCtrl(this, ID_DIRPICKERCTRL2, wxEmptyString, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDIRP_DIR_MUST_EXIST|wxDIRP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_DIRPICKERCTRL2"));
 	MediaDirectoryList = new wxListBox(this, ID_LISTBOX_MEDIA, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_LISTBOX_MEDIA"));
 	MediaDirectoryList->SetMinSize(wxDLG_UNIT(this,wxSize(-1,50)));
-	FlexGridSizer1->Add(MediaDirectoryList, 1, wxALL|wxEXPAND, 0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
 	AddMediaButton = new wxButton(this, ID_BUTTON_ADDMEDIA, _("Add"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_ADDMEDIA"));
-	FlexGridSizer2->Add(AddMediaButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	RemoveMediaButton = new wxButton(this, ID_BUTTON_REMOVE_MEDIA, _("Remove"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_REMOVE_MEDIA"));
-	FlexGridSizer2->Add(RemoveMediaButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticBoxSizer1->Add(FlexGridSizer1, 1, wxALL|wxEXPAND, 0);
-	GridBagSizer1->Add(StaticBoxSizer1, wxGBPosition(7, 0), wxGBSpan(1, 2), wxALL|wxEXPAND, 2);
-	StaticText5 = new wxStaticText(this, ID_STATICTEXT2, _("Default View for New Sequences"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-	StaticText5->SetToolTip(_("This option is used to select which models will populate the master view when a new sequence is created."));
-	GridBagSizer1->Add(StaticText5, wxGBPosition(3, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	ViewDefaultChoice = new wxChoice(this, ID_CHOICE_VIEW_DEFAULT, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_VIEW_DEFAULT"));
 	ViewDefaultChoice->SetMinSize(wxSize(200,-1));
 	ViewDefaultChoice->SetToolTip(_("This option is used to select which models will populate the master view when a new sequence is created."));
-	GridBagSizer1->Add(ViewDefaultChoice, wxGBPosition(3, 1), wxDefaultSpan, wxALL|wxEXPAND, 5);
-	SetSizer(GridBagSizer1);
-	GridBagSizer1->Fit(this);
-	GridBagSizer1->SetSizeHints(this);
+
+    auto* mediaButtons = new wxBoxSizer(wxVERTICAL);
+    mediaButtons->Add(AddMediaButton, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
+    mediaButtons->Add(RemoveMediaButton, 0, wxEXPAND);
+    auto* media = new wxBoxSizer(wxHORIZONTAL);
+    media->Add(MediaDirectoryList, 1, wxEXPAND | wxRIGHT, FromDIP(8));
+    media->Add(mediaButtons);
+
+    PreferencesLayout layout(this);
+    layout.AddHeading(_("Saving"));
+    layout.AddRow(_("Auto Save Interval"), AutoSaveIntervalChoice);
+    layout.AddCheckBox(RenderOnSaveCheckBox);
+    layout.AddCheckBox(FSEQSaveCheckBox);
+    layout.AddRow(_("FSEQ Version"), FSEQVersionChoice);
+    layout.AddFolder(_("FSEQ Directory"), CheckBox_FSEQ, DirPickerCtrl_FSEQ);
+    layout.AddHeading(_("Rendering"));
+    layout.AddCheckBox(CheckBox_LowDefinitionRender);
+    layout.AddRow(_("Render Cache"), RenderCacheChoice);
+    layout.AddRow(_("Maximum Render Cache Size"), Choice_MaximumRenderCache);
+    layout.AddFolder(_("Render Cache Directory"), CheckBox_RenderCache, DirPickerCtrl_RenderCache);
+    layout.AddHeading(_("New Sequences"));
+    layout.AddRow(_("Default Model Blending"), ModelBlendDefaultChoice);
+    layout.AddRow(_("Default View"), ViewDefaultChoice);
+    layout.AddHeading(_("Media/Resource Directories"));
+    layout.AddWide(media, true);
+    layout.Finish();
 
 	Connect(ID_CHECKBOX1,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&SequenceFileSettingsPanel::OnRenderOnSaveCheckBoxClick);
 	Connect(ID_CHECKBOX3,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&SequenceFileSettingsPanel::OnCheckBox_LowDefinitionRenderClick);
@@ -185,10 +142,6 @@ SequenceFileSettingsPanel::SequenceFileSettingsPanel(wxWindow* parent,xLightsFra
 	Connect(ID_BUTTON_ADDMEDIA,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SequenceFileSettingsPanel::OnAddMediaButtonClick);
 	Connect(ID_BUTTON_REMOVE_MEDIA,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SequenceFileSettingsPanel::OnRemoveMediaButtonClick);
 	Connect(ID_CHOICE_VIEW_DEFAULT,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&SequenceFileSettingsPanel::OnViewDefaultChoiceSelect);
-	//*)
-
-	GridBagSizer1->Fit(this);
-	GridBagSizer1->SetSizeHints(this);
     #ifdef _MSC_VER
     MSWDisableComposited();
     #endif
@@ -196,8 +149,6 @@ SequenceFileSettingsPanel::SequenceFileSettingsPanel(wxWindow* parent,xLightsFra
 
 SequenceFileSettingsPanel::~SequenceFileSettingsPanel()
 {
-	//(*Destroy(SequenceFileSettingsPanel)
-	//*)
 }
 
 bool SequenceFileSettingsPanel::TransferDataFromWindow() {

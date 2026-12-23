@@ -1570,6 +1570,8 @@
 		<Unit filename="../src-ui-wx/preferences/ToolbarsSettingsPanel.h" />
 		<Unit filename="../src-ui-wx/preferences/OutputSettingsPanel.cpp" />
 		<Unit filename="../src-ui-wx/preferences/OutputSettingsPanel.h" />
+		<Unit filename="../src-ui-wx/preferences/PreferencesLayout.cpp" />
+		<Unit filename="../src-ui-wx/preferences/PreferencesLayout.h" />
 		<Unit filename="../src-ui-wx/preferences/RandomEffectsSettingsPanel.cpp" />
 		<Unit filename="../src-ui-wx/preferences/RandomEffectsSettingsPanel.h" />
 		<Unit filename="../src-ui-wx/preferences/SequenceFileSettingsPanel.cpp" />
@@ -1901,7 +1903,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/AlignmentDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/AssistPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/AutoLabelDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/BackupSettingsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/BatchRenderDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/BufferSizeDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/BulkEditColourPickerDialog.wxs" />
@@ -1909,7 +1910,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/BulkEditFontPickerDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/BulkEditSliderDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/CharMapDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/CheckSequenceSettingsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/CheckboxSelectDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ColorCurveDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ColourReplaceDialog.wxs" />
@@ -1927,7 +1927,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/EffectIconPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/EffectTimingDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/EffectTreeDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/EffectsGridSettingsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/EffectsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/EmailDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ExportModelSelect.wxs" />
@@ -1964,15 +1963,12 @@
 		<Unit filename="../src-ui-wx/wxsmith/NoteImportDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/NoteRangeDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/OptionChooser.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/OtherSettingsPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/OutputSettingsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PathGenerationDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PerspectivesPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PicturesAssistPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PixelTestDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PositionZoneDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PreviewPane.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/RandomEffectsSettingsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/RemapDMXChannelsDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/RenameTextDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/RenderProgressDialog.wxs" />
@@ -1985,9 +1981,7 @@
 		<Unit filename="../src-ui-wx/wxsmith/SeqElementMismatchDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SeqExportDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SeqSettingsDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/SequenceFileSettingsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SequenceVideoPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ServicesPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ServoConfigDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SevenSegmentDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ShaderDownloadDialog.wxs" />
@@ -2006,7 +2000,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/VendorModelDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/VendorMusicDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ViewObjectPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ViewSettingsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ViewpointDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ViewsModelsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/VsaImportDialog.wxs" />
@@ -2165,15 +2158,6 @@
 					<wxPanel wxs="../src-ui-wx/wxsmith/SequenceVideoPanel.wxs" src="../src-ui-wx/media/SequenceVideoPanel.cpp" hdr="../src-ui-wx/media/SequenceVideoPanel.h" fwddecl="0" i18n="1" name="SequenceVideoPanel" language="CPP" />
 					<wxPanel wxs="../src-ui-wx/wxsmith/JukeboxPanel.wxs" src="../src-ui-wx/media/JukeboxPanel.cpp" hdr="../src-ui-wx/media/JukeboxPanel.h" fwddecl="0" i18n="1" name="JukeboxPanel" language="CPP" />
 					<wxPanel wxs="../src-ui-wx/wxsmith/ViewObjectPanel.wxs" src="../src-ui-wx/layout/ViewObjectPanel.cpp" hdr="../src-ui-wx/layout/ViewObjectPanel.h" fwddecl="0" i18n="1" name="ViewObjectPanel" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/BackupSettingsPanel.wxs" src="../src-ui-wx/preferences/BackupSettingsPanel.cpp" hdr="../src-ui-wx/preferences/BackupSettingsPanel.h" fwddecl="1" i18n="1" name="BackupSettingsPanel" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/CheckSequenceSettingsPanel.wxs" src="../src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp" hdr="../src-ui-wx/preferences/CheckSequenceSettingsPanel.h" fwddecl="1" i18n="1" name="CheckSequenceSettingsPanel" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/ViewSettingsPanel.wxs" src="../src-ui-wx/preferences/ViewSettingsPanel.cpp" hdr="../src-ui-wx/preferences/ViewSettingsPanel.h" fwddecl="1" i18n="1" name="ViewSettingsPanel" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/SequenceFileSettingsPanel.wxs" src="../src-ui-wx/preferences/SequenceFileSettingsPanel.cpp" hdr="../src-ui-wx/preferences/SequenceFileSettingsPanel.h" fwddecl="1" i18n="1" name="SequenceFileSettingsPanel" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/OutputSettingsPanel.wxs" src="../src-ui-wx/preferences/OutputSettingsPanel.cpp" hdr="../src-ui-wx/preferences/OutputSettingsPanel.h" fwddecl="1" i18n="1" name="OutputSettingsPanel" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/OtherSettingsPanel.wxs" src="../src-ui-wx/preferences/OtherSettingsPanel.cpp" hdr="../src-ui-wx/preferences/OtherSettingsPanel.h" fwddecl="1" i18n="1" name="OtherSettingsPanel" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/EffectsGridSettingsPanel.wxs" src="../src-ui-wx/preferences/EffectsGridSettingsPanel.cpp" hdr="../src-ui-wx/preferences/EffectsGridSettingsPanel.h" fwddecl="1" i18n="1" name="EffectsGridSettingsPanel" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/RandomEffectsSettingsPanel.wxs" src="../src-ui-wx/preferences/RandomEffectsSettingsPanel.cpp" hdr="../src-ui-wx/preferences/RandomEffectsSettingsPanel.h" fwddecl="1" i18n="1" name="RandomEffectsSettingsPanel" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/ColorManagerSettingsPanel.wxs" src="../src-ui-wx/preferences/ColorManagerSettingsPanel.cpp" hdr="../src-ui-wx/preferences/ColorManagerSettingsPanel.h" fwddecl="0" i18n="1" name="ColorManagerSettingsPanel" language="CPP" />
 					<wxPanel wxs="../src-ui-wx/wxsmith/SearchPanel.wxs" src="../src-ui-wx/diagnostics/SearchPanel.cpp" hdr="../src-ui-wx/diagnostics/SearchPanel.h" fwddecl="0" i18n="1" name="SearchPanel" language="CPP" />
 					<wxPanel wxs="../src-ui-wx/wxsmith/MovingHeadPanel.wxs" src="../src-ui-wx/effectpanels/MovingHeadPanel.cpp" hdr="../src-ui-wx/effectpanels/MovingHeadPanel.h" fwddecl="0" i18n="1" name="MovingHeadPanel" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/BulkEditColourPickerDialog.wxs" src="../src-ui-wx/sequencer/BulkEditColourPickerDialog.cpp" hdr="../src-ui-wx/sequencer/BulkEditColourPickerDialog.h" fwddecl="0" i18n="1" name="BulkEditColourPickerDialog" language="CPP" />
@@ -2193,7 +2177,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/EditAliasesDialog.wxs" src="../src-ui-wx/model/EditAliasesDialog.cpp" hdr="../src-ui-wx/model/EditAliasesDialog.h" fwddecl="0" i18n="1" name="EditAliasesDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/EditSubmodelAliasesDialog.wxs" src="../src-ui-wx/model/EditSubmodelAliasesDialog.cpp" hdr="../src-ui-wx/model/EditSubmodelAliasesDialog.h" fwddecl="0" i18n="1" name="EditSubmodelAliasesDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ShowFolderSearchDialog.wxs" src="../src-ui-wx/diagnostics/ShowFolderSearchDialog.cpp" hdr="../src-ui-wx/diagnostics/ShowFolderSearchDialog.h" fwddecl="0" i18n="1" name="ShowFolderSearchDialog" language="CPP" />
-					<wxPanel wxs="../src-ui-wx/wxsmith/ServicesPanel.wxs" src="../src-ui-wx/preferences/ServicesPanel.cpp" hdr="../src-ui-wx/preferences/ServicesPanel.h" fwddecl="0" i18n="1" name="ServicesPanel" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/AIColorPaletteDialog.wxs" src="../src-ui-wx/ai/AIColorPaletteDialog.cpp" hdr="../src-ui-wx/ai/AIColorPaletteDialog.h" fwddecl="0" i18n="0" name="AIColorPaletteDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/AIImageDialog.wxs" src="../src-ui-wx/ai/AIImageDialog.cpp" hdr="../src-ui-wx/ai/AIImageDialog.h" fwddecl="0" i18n="0" name="AIImageDialog" language="CPP" />
 				</resources>
