@@ -785,6 +785,19 @@ TEST_CASE("Rendering a group makes the nodes of the groups inside it", "[models]
     CHECK(inner->HasNodes());
 }
 
+TEST_CASE("Preparing a group for a render updates the nodes it already has", "[models][group]") {
+    ShowFixture f;
+    Model* a = f.Line("A", 5);
+    f.Line("B", 3, "16");
+    ModelGroup* g = f.Group("G", "A,B");
+    g->EnsureNodesForRender(false);
+    REQUIRE(g->GetBuiltNodeCount() == 8);
+    a->SetActive(false);
+    g->EnsureNodesForRender(false);
+    CHECK(g->HasNodes());
+    CHECK(g->GetBuiltNodeCount() == 3);
+}
+
 TEST_CASE("Only some buffer styles use the nodes of the groups inside a group", "[models][group]") {
     ShowFixture f;
     f.Line("A", 5);

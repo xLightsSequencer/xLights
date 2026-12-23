@@ -42,6 +42,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  preview wasn't on screen. It no longer resizes the preview pane while it runs
     -bug (dkulp)                 Linux: House Preview video export ignored the chosen size and used the preview pane's
     -bug (dkulp)                 House Preview video export framed a panned 2D preview differently from the screen
+    -bug (dkulp)                 iPad - Render All could use a group's old layout after a model in it was moved or resized
     -bug (dkulp)                 Crash when a sequence with Text effects was opened from the command line or by double-clicking it
     -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
     -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation

@@ -4108,8 +4108,9 @@ class SequencerViewModel {
             guard token.begin() else { return }
             // Here and not before queuing: an earlier setup still running on
             // this queue would hold the models. The main thread never waits
-            // for this queue.
-            let prepared = DispatchQueue.main.sync { doc.prepareGroupsForRender() }
+            // for this queue. The previous render stops first, as preparing can
+            // resize a group it is using.
+            let prepared = doc.abortRenderAndWait(5.0) && DispatchQueue.main.sync { doc.prepareGroupsForRender() }
             let started = prepared && doc.renderAll()
             if token.finish() {
                 // Cancelled while it was being set up. The canceller's abort

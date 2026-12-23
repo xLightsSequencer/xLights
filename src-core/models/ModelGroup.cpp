@@ -839,6 +839,7 @@ static void EnsureNodesInside(const ModelGroup* group, std::set<const ModelGroup
 
 void ModelGroup::EnsureNodesForRender(bool nested) const
 {
+    CheckForChanges(); // nodes it already has can be out of date
     if (!nested) {
         EnsureNodes();
         return;
