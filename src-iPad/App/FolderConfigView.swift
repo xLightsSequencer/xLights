@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The Settings sheet: the show folder on the first page, every other setting
-/// one tap away, grouped by topic.
+/// The Settings sheet: the show folder on the first page, then one page per
+/// topic.
 ///
 /// Presented at startup when no show folder has been configured, and from
-/// the sequence picker/sequencer toolbar via a gear button.
+/// the sequence picker's toolbar via a gear button.
 struct FolderConfigView: View {
     @Environment(SequencerViewModel.self) var viewModel
     @Environment(\.dismiss) var dismiss

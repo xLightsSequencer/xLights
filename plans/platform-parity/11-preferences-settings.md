@@ -219,7 +219,7 @@ iPad model: a fixed `.keyboardShortcut` set declared inline in `src-iPad/App/XLi
 | Other page — Ignore vendor model recommendations | Force-set false and hidden unless built with `IGNORE_VENDORS` | Shown | Force-set false and hidden unless `IGNORE_VENDORS` | `OtherSettingsPanel.cpp:317-322` |
 | Other page — Preview graphics backend (Auto/OpenGL/Vulkan) | Absent (`HAVE_VULKAN` not built) | Absent unless built with Vulkan | Present when built with `HAVE_VULKAN` | `OtherSettingsPanel.cpp:145-155` |
 | Colors page — color swatch buttons | Extra `SetButtonBackground` call so the color shows through the native button chrome | Plain background/bitmap | Plain background/bitmap | `ColorManagerSettingsPanel.cpp:144-156` |
-| Windows-only compositing workaround | n/a | `MSWDisableComposited()` called on Backup, Sequences, Colors, Other, Services panels | n/a | `BackupSettingsPanel.cpp:73-75`, `SequenceFileSettingsPanel.cpp:145-147`, `ColorManagerSettingsPanel.cpp:54-56`, `OtherSettingsPanel.cpp:228-230`, `ServicesPanel.cpp:141-143` |
+| Windows-only compositing workaround | n/a | `MSWDisableComposited()` called on Backup, View, Sequences, Colors, Other, Services panels | n/a | `BackupSettingsPanel.cpp:73-75`, `ViewSettingsPanel.cpp:122-124`, `SequenceFileSettingsPanel.cpp:145-147`, `ColorManagerSettingsPanel.cpp:54-56`, `OtherSettingsPanel.cpp:228-230`, `ServicesPanel.cpp:141-143` |
 
 ## Notes
 
