@@ -71,7 +71,9 @@ public:
     std::vector<float> notes;
 };
 
-class AudioManager {
+// Shared so that work on another thread can keep the track alive (shared_from_this) while the
+// sequence closes or replaces it.
+class AudioManager : public std::enable_shared_from_this<AudioManager> {
     std::shared_timed_mutex _mutex;
     std::shared_timed_mutex _mutexAudioLoad;
     long _loadedData = 0;
@@ -147,9 +149,11 @@ class AudioManager {
 
     void NormaliseFilteredAudioData(FilteredAudioData* fad);
     void FreeFilteredAudioData(FilteredAudioData* fad);
-    void FreeTrackData();
     void FreeSelected();
+    void EvictFiltered(const std::function<bool(AUDIOSAMPLETYPE)>& evict);
+    static int UsableHighNote(int lowNote, int highNote);
     FilteredAudioData* FindRaw() const;
+    FilteredAudioData* FindFiltered(AUDIOSAMPLETYPE type, int lowNote, int highNote) const;
     float* SelectedData(int channel) const {
         return _selected[channel] ? _selected[channel] : _data[channel];
     }
@@ -232,6 +236,8 @@ public:
     float GetRawLeftData(long offset);
     void SwitchTo(AUDIOSAMPLETYPE type, int lowNote = 0, int highNote = 127);
     void GetLeftDataMinMax(long start, long end, float& minimum, float& maximum, AUDIOSAMPLETYPE type = AUDIOSAMPLETYPE::ANY, int lowNote = -1, int highNote = -1, float* rms = nullptr);
+    // Valid only until the next SwitchTo or SetStepBlock, which can free the buffer. The raw
+    // pointers below stay valid for as long as the AudioManager does.
     float* GetFilteredRightDataPtr(long offset);
     float* GetFilteredLeftDataPtr(long offset);
     float* GetRawRightDataPtr(long offset);
@@ -251,7 +257,13 @@ public:
         return _polyphonicTranscriptionDone;
     };
 
+    // An entry other than RAW is freed when something replaces it: another CUSTOM range,
+    // SetStemData or SetClassifyGate. Where another thread can do that, hold LockFilteredAudio
+    // from before the lookup until done with the samples.
     FilteredAudioData* GetFilteredAudioData(AUDIOSAMPLETYPE type, int lowNote, int highNote);
+    [[nodiscard]] std::unique_lock<std::recursive_mutex> LockFilteredAudio() const {
+        return std::unique_lock<std::recursive_mutex>(_filteredMutex);
+    }
 
     // A8: drop in the output of `StemSeparator::SeparateStems` so
     // the filter cache can serve it through `AUDIOSAMPLETYPE::

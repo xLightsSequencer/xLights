@@ -239,6 +239,13 @@ public:
     // not treat the (immediately true) render-done flag as completion, and
     // must never persist the buffer.
     bool RenderAll();
+    // Main thread, before RenderAll on another one: the preview draws the
+    // models that the groups' nodes are made from. False when RenderAll would
+    // skip the pass too: the models are being rebuilt, or no sequence is open.
+    bool PrepareGroupsForRender();
+    // Makes a group's nodes for the Model Preview pane. False while the show's
+    // models are being rebuilt.
+    bool EnsureModelNodes(const std::string& name);
     // TOOLS-1b: drop all on-disk render-cache items for this sequence
     // (mirrors desktop xLightsFrame::OnMenuItem_PurgeRenderCacheSelected).
     void PurgeRenderCache() { _renderCache.Purge(&_sequenceElements, true); }

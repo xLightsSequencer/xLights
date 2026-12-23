@@ -316,4 +316,5 @@ class Waveform : public GRAPHICS_BASE_CLASS
         float translateOffset(float f);
 
         std::vector<WaveView> views;
+        int FindWaveView() const;
 };
