@@ -643,6 +643,184 @@ void ModelPreview::mouseCaptureLost(wxMouseCaptureLostEvent& event) {
     m_wheel_down = false;
     EndNavigation();
     _navRightPending = false;
+    EndViewCubePress();
+}
+
+void ModelPreview::SetShowViewCube(bool show)
+{
+    if (_showViewCube == show) {
+        return;
+    }
+    _showViewCube = show;
+    if (!show) {
+        EndViewCubePress();
+        _viewCubeHover.reset();
+    }
+    Refresh();
+}
+
+std::optional<ViewCube::Placement> ModelPreview::GetViewCubePlacement() const
+{
+    if (!_showViewCube || !is3d) {
+        return std::nullopt;
+    }
+    return ViewCube::Place((float)mWindowWidth, (float)mWindowHeight, (float)FromDIP((int)ViewCube::DEFAULT_HALF_EDGE),
+                           ViewCube::Corner::TOP_RIGHT);
+}
+
+ViewCube::Angles ModelPreview::GetViewCubeAngles() const
+{
+    return { camera3d->GetAngleX(), camera3d->GetAngleY(), camera3d->GetAngleZ() };
+}
+
+std::optional<ViewCube::Region> ModelPreview::HitTestViewCube(const wxPoint& pt) const
+{
+    const auto placement = GetViewCubePlacement();
+    if (!placement) {
+        return std::nullopt;
+    }
+    return ViewCube::HitTest(GetViewCubeAngles(), *placement, (float)pt.x, (float)pt.y);
+}
+
+void ModelPreview::DrawViewCube()
+{
+    const auto placement = GetViewCubePlacement();
+    if (!placement || isOffscreenCapture()) {
+        return;
+    }
+    if (_viewCubeFont == nullptr) {
+        _viewCubeFont = currentContext->createTextureForFont(xlFontInfo::FindFont(ViewCube::FONT_SIZE));
+    }
+    ViewCube::Draw(currentContext, ProjViewMatrix, (float)mWindowWidth, (float)mWindowHeight, GetViewCubeAngles(), *placement,
+                   _viewCubePressed ? _viewCubePressed : _viewCubeHover, _viewCubeFont);
+}
+
+void ModelPreview::RedrawForViewCube()
+{
+    if (xlights != nullptr) {
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "ModelPreview::RedrawForViewCube");
+    }
+}
+
+bool ModelPreview::ViewCubeLeftDown(const wxMouseEvent& event)
+{
+    const auto hit = HitTestViewCube(event.GetPosition());
+    if (!hit) {
+        return false;
+    }
+    SetFocus();
+    _viewCubePressed = hit;
+    _viewCubeDragging = false;
+    // Many Linux window managers keep Alt-click for themselves, so Ctrl works too.
+    _viewCubePressFrames = event.AltDown() || event.ControlDown();
+    _viewCubePressX = event.GetX();
+    _viewCubePressY = event.GetY();
+    // The cube sits in the corner, so an orbit started on it soon leaves the window.
+    if (!HasCapture()) {
+        CaptureMouse();
+    }
+    RedrawForViewCube();
+    return true;
+}
+
+bool ModelPreview::ViewCubeMotion(const wxMouseEvent& event)
+{
+    if (_viewCubePressed) {
+        if (!event.LeftIsDown()) {
+            EndViewCubePress(); // the button-up was missed
+            RedrawForViewCube();
+            return true;
+        }
+        const int dx = event.GetX() - _viewCubePressX;
+        const int dy = event.GetY() - _viewCubePressY;
+        if (!_viewCubeDragging && (std::abs(dx) > CameraNavigation::CLICK_TOLERANCE || std::abs(dy) > CameraNavigation::CLICK_TOLERANCE)) {
+            _viewCubeDragging = true;
+            _viewCubeTimer.Stop();
+            SetCameraView(0, 0, false, true);
+        }
+        if (_viewCubeDragging) {
+            SetCameraView(dx, dy, false);
+            RedrawForViewCube();
+        }
+        return true;
+    }
+
+    // A drag that started elsewhere may pass over the cube.
+    const bool anyButton = event.LeftIsDown() || event.MiddleIsDown() || event.RightIsDown();
+    const auto hit = anyButton ? std::nullopt : HitTestViewCube(event.GetPosition());
+    if (hit != _viewCubeHover) {
+        _viewCubeHover = hit;
+        RedrawForViewCube();
+    }
+    return hit.has_value();
+}
+
+bool ModelPreview::ViewCubeLeftUp(const wxMouseEvent& event, const std::function<std::optional<ViewCube::Bounds>()>& frame)
+{
+    if (!_viewCubePressed) {
+        return false;
+    }
+    const ViewCube::Region region = *_viewCubePressed;
+    // Released somewhere else, the click was called off.
+    const bool click = !_viewCubeDragging && HitTestViewCube(event.GetPosition()) == _viewCubePressed;
+    EndViewCubePress();
+    if (click) {
+        TurnToViewCubeRegion(region, _viewCubePressFrames ? frame() : std::nullopt);
+    }
+    _viewCubeHover = HitTestViewCube(event.GetPosition());
+    RedrawForViewCube();
+    return true;
+}
+
+void ModelPreview::ViewCubeLeave()
+{
+    // While captured, a drag on the cube carries on outside the window.
+    if (_viewCubeHover && !_viewCubePressed) {
+        _viewCubeHover.reset();
+        RedrawForViewCube();
+    }
+}
+
+void ModelPreview::EndViewCubePress()
+{
+    if (!_viewCubePressed) {
+        return;
+    }
+    if (_viewCubeDragging) {
+        SetCameraView(0, 0, true);
+    }
+    _viewCubePressed.reset();
+    _viewCubeDragging = false;
+    if (HasCapture()) {
+        ReleaseMouse();
+    }
+}
+
+void ModelPreview::TurnToViewCubeRegion(const ViewCube::Region& region, const std::optional<ViewCube::Bounds>& frame)
+{
+    const float aspect = mWindowHeight > 0 ? (float)mWindowWidth / (float)mWindowHeight : 1.0f;
+    _viewCubeTurn.Start(*camera3d, region, frame, aspect);
+    _viewCubeTurnStart = std::chrono::steady_clock::now();
+    _viewCubeTimer.Start(15);
+}
+
+void ModelPreview::OnViewCubeTimer(wxTimerEvent& event)
+{
+    const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - _viewCubeTurnStart).count();
+    const auto state = is3d ? _viewCubeTurn.Step(*camera3d, ms) : ViewCube::Turn::State::INTERRUPTED;
+    if (state != ViewCube::Turn::State::MOVING) {
+        _viewCubeTimer.Stop();
+    }
+    if (state == ViewCube::Turn::State::INTERRUPTED) {
+        return; // the drag that took over is measuring from its own start
+    }
+    SetCameraView(0, 0, false, true);
+    mWindowResized = true;
+    if (!_viewCubePressed) {
+        // The cube turns under a pointer that has not moved.
+        _viewCubeHover = HitTestViewCube(ScreenToClient(wxGetMousePosition()));
+    }
+    RedrawForViewCube();
 }
 
 ModelGroup* ModelPreview::GetSelectedModelGroup()
@@ -1573,6 +1751,7 @@ ModelPreview::ModelPreview(wxPanel* parent, xLightsFrame* xlights_, bool a, int 
     is3d = false;
     
     Mouse3DManager::INSTANCE.enableMotionEvents(this);
+    _viewCubeTimer.Bind(wxEVT_TIMER, &ModelPreview::OnViewCubeTimer, this);
     SetMinSize(wxSize(50, 50));
 }
 
@@ -1599,6 +1778,7 @@ ModelPreview::ModelPreview(wxPanel* parent, xLightsFrame *xl)
 
     is3d = false;
     Mouse3DManager::INSTANCE.enableMotionEvents(this);
+    _viewCubeTimer.Bind(wxEVT_TIMER, &ModelPreview::OnViewCubeTimer, this);
     SetMinSize(wxSize(50, 50));
 }
 
@@ -1659,6 +1839,9 @@ ModelPreview::~ModelPreview()
     }
     if (_fontTexture) {
         texturesToDelete.push_back(_fontTexture);
+    }
+    if (_viewCubeFont) {
+        texturesToDelete.push_back(_viewCubeFont);
     }
     for (auto &t : texturesToDelete) {
         delete t;
@@ -2050,6 +2233,7 @@ void ModelPreview::EndDrawing(bool swapBuffers/*=true*/)
         if (transparentProgram) {
             transparentProgram->runSteps(currentContext);
         }
+        DrawViewCube();
     } else {
         // 2D runs the view-object programs AFTER the main ones, the opposite of
         // 3D above. In 3D the view objects are the ground/terrain and belong

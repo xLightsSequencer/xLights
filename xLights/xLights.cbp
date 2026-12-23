@@ -616,6 +616,8 @@
 		<Unit filename="../src-core/render/ViewpointMgr.cpp" />
 		<Unit filename="../src-core/render/ViewpointMgr.h" />
 		<Unit filename="../src-core/render/CameraNavigation.h" />
+		<Unit filename="../src-core/render/ViewCube.cpp" />
+		<Unit filename="../src-core/render/ViewCube.h" />
 		<Unit filename="../src-ui-wx/render/RenderUI.cpp" />
 		<Unit filename="../src-core/render/ModelGifExporter.cpp" />
 		<Unit filename="../src-core/render/ModelGifExporter.h" />

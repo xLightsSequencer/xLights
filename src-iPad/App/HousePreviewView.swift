@@ -35,6 +35,12 @@ final class PreviewSettings {
     /// Show Zone Indicator (desktop view preference) — DMX
     /// MovingHeadAdv models draw their position zones when on.
     var showZoneIndicator: Bool
+    /// The clickable orientation cube in the 3D Layout Editor.
+    /// Kept between launches.
+    var showViewCube: Bool {
+        didSet { UserDefaults.standard.set(showViewCube, forKey: Self.showViewCubeKey) }
+    }
+    private static let showViewCubeKey = "layoutEditor.showViewCube"
 
     init(is3DDefault: Bool, showViewObjectsDefault: Bool) {
         self.is3D = is3DDefault
@@ -48,6 +54,7 @@ final class PreviewSettings {
         self.lockAxis = 0
         self.handleScale = 1
         self.showZoneIndicator = false
+        self.showViewCube = UserDefaults.standard.object(forKey: Self.showViewCubeKey) as? Bool ?? true
     }
 }
 

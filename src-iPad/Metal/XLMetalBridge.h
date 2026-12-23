@@ -267,6 +267,23 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setShowZoneIndicator:(BOOL)show;
 - (BOOL)showZoneIndicator;
 
+// The clickable orientation cube in the corner of the 3D Layout Editor (core
+// `ViewCube`, shared with desktop). A side is an index into
+// `ViewCube::Regions()`, or -1 for none; points are in view points.
+- (void)setShowViewCube:(BOOL)show;
+- (BOOL)showViewCube;
+- (NSInteger)viewCubeSideAtScreenPoint:(CGPoint)point;
+// Returns YES when the highlight changed and the pane needs a redraw.
+- (BOOL)setViewCubeHighlight:(NSInteger)side;
+// Starts turning the camera to look at `side`; call `stepViewCubeTurn` once per
+// screen refresh, redrawing after each, until it returns NO.
+- (void)turnToViewCubeSide:(NSInteger)side;
+// Same, and also centres and fits the selection, or the whole layout when
+// nothing is selected (desktop Alt-click).
+- (void)turnToViewCubeSide:(NSInteger)side
+  framingSelectionForDocument:(XLSequenceDocument*)doc;
+- (BOOL)stepViewCubeTurn;
+
 // Phase J-2 — return the topmost model whose world bounding box
 // contains `point` (in view-point coordinates relative to the
 // MTKView's bounds), or nil if no model is hit. `viewSize` is the

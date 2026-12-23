@@ -512,6 +512,7 @@ const long LayoutPanel::ID_PREVIEW_PRINT_LAYOUT_IMAGE = wxNewId();
 const long LayoutPanel::ID_PREVIEW_SAVE_VIEWPOINT = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT_DEFAULT = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE = wxNewId();
+const long LayoutPanel::ID_PREVIEW_SHOW_VIEW_CUBE = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT2D = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT3D = wxNewId();
 const long LayoutPanel::ID_PREVIEW_DELETEVIEWPOINT2D = wxNewId();
@@ -892,6 +893,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 
     ChoiceLayoutGroups->Enable();
     modelPreview->Set3D(is_3d);
+    modelPreview->SetShowViewCube(config->ReadBool("LayoutShowViewCube", true));
 
     propertyEditor->Connect(wxEVT_PG_CHANGING, (wxObjectEventFunction)&LayoutPanel::OnPropertyGridChanging,0,this);
     propertyEditor->Connect(wxEVT_PG_CHANGED, (wxObjectEventFunction)&LayoutPanel::OnPropertyGridChange,0,this);
@@ -4578,7 +4580,7 @@ bool LayoutPanel::IsViewOnlyMenuId(int id)
            id == ID_PREVIEW_EXPORT_FACESSTATESSUBMODELS || id == ID_PREVIEW_LAYOUT_DXF_EXPORT || id == ID_PREVIEW_MODEL_CAD_EXPORT ||
            id == ID_PREVIEW_MODEL_EXPORTASCUSTOM || id == ID_PREVIEW_MODEL_EXPORTASCUSTOM3D || id == ID_PREVIEW_MODEL_EXPORTXLIGHTSMODEL ||
            id == ID_PREVIEW_MODEL_NODELAYOUT || id == ID_PREVIEW_MODEL_WIRINGVIEW || id == ID_PREVIEW_PRINT_LAYOUT_IMAGE ||
-           id == ID_PREVIEW_SAVE_LAYOUT_IMAGE;
+           id == ID_PREVIEW_SAVE_LAYOUT_IMAGE || id == ID_PREVIEW_SHOW_VIEW_CUBE;
 }
 
 void LayoutPanel::UpdateLayoutLockState()
@@ -5244,6 +5246,10 @@ void LayoutPanel::SetSelectedModelToGroupSelected()
 
 void LayoutPanel::OnPreviewLeftDClick(wxMouseEvent& event)
 {
+    // The second of two quick clicks on the cube; the button-up that follows completes it.
+    if (modelPreview->ViewCubeLeftDown(event)) {
+        return;
+    }
     // double-click ends polyline creation. This is the
     // touch-friendly equivalent of pressing ESC or RETURN. The
     // second click of a wxEVT_LEFT_DCLICK does NOT fire a separate
@@ -5732,6 +5738,9 @@ void LayoutPanel::ProcessLeftMouseClick3D(wxMouseEvent& event)
 
 void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
 {
+    if (modelPreview->ViewCubeLeftDown(event)) {
+        return;
+    }
     if (CameraNavigation::LeftDownIsNavigation(GetNavigationStyle(), ModelPreview::ButtonsFromMouseEvent(event))) {
         // the left button joins a camera gesture here; it must not click whatever is under the cursor
         modelPreview->SetFocus();
@@ -6057,6 +6066,9 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
 
 void LayoutPanel::OnPreviewLeftUp(wxMouseEvent& event)
 {
+    if (modelPreview->ViewCubeLeftUp(event, [this] { return GetSelectionBounds(); })) {
+        return;
+    }
     if (m_polyline_active) {
         m_mouse_down = false;
         SetMouseStateForModels(m_mouse_down);
@@ -6903,6 +6915,7 @@ void LayoutPanel::FinalizeModel()
 
 void LayoutPanel::OnPreviewMouseLeave(wxMouseEvent& event)
 {
+    modelPreview->ViewCubeLeave();
     m_dragging = false;
     m_wheel_down = false;
     _navLeftDown = false;
@@ -7648,6 +7661,9 @@ void LayoutPanel::OnPreviewMouseMove(wxMouseEvent& event)
         return;
     }
     if (is_3d) {
+        if (modelPreview->ViewCubeMotion(event)) {
+            return;
+        }
         OnPreviewMouseMove3D(event);
         return;
     }
@@ -8184,7 +8200,7 @@ void LayoutPanel::EndNavigation()
 }
 
 // Frames the selected models (or 3D objects); with nothing selected, everything in the current layout group.
-void LayoutPanel::ZoomToSelection()
+std::optional<ViewCube::Bounds> LayoutPanel::GetSelectionBounds()
 {
     glm::vec3 lo(std::numeric_limits<float>::max());
     glm::vec3 hi(std::numeric_limits<float>::lowest());
@@ -8223,8 +8239,16 @@ void LayoutPanel::ZoomToSelection()
         }
     }
 
-    if (any) {
-        modelPreview->ZoomToBounds(lo, hi);
+    if (!any) {
+        return std::nullopt;
+    }
+    return ViewCube::Bounds{ lo, hi };
+}
+
+void LayoutPanel::ZoomToSelection()
+{
+    if (const auto bounds = GetSelectionBounds()) {
+        modelPreview->ZoomToBounds(bounds->lo, bounds->hi);
     } else {
         modelPreview->Reset();
     }
@@ -8299,6 +8323,9 @@ void LayoutPanel::ShowPreviewContextMenu(wxMouseEvent& event)
     mnu.Append(ID_PREVIEW_RESET, "Reset");
     mnu.Append(ID_PREVIEW_VIEWPOINT_DEFAULT, _("Set Current ViewPoint as Default"));
     mnu.Append(ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE, _("Restore Default ViewPoint"));
+    if (is_3d) {
+        mnu.AppendCheckItem(ID_PREVIEW_SHOW_VIEW_CUBE, _("Show View Cube"))->Check(modelPreview->GetShowViewCube());
+    }
     mnu.AppendSeparator();
     mnu.Append(ID_PREVIEW_SAVE_VIEWPOINT, _("Save Current ViewPoint"));
     if (is_3d) {
@@ -8358,6 +8385,9 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
     if (event.GetId() == ID_PREVIEW_RESET) {
         modelPreview->Reset();
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewModelPopup::ID_PREVIEW_RESET");
+    } else if (event.GetId() == ID_PREVIEW_SHOW_VIEW_CUBE) {
+        modelPreview->SetShowViewCube(!modelPreview->GetShowViewCube());
+        GetXLightsConfig()->Write("LayoutShowViewCube", modelPreview->GetShowViewCube());
     } else if (event.GetId() == ID_PREVIEW_MODELS_NOT_ON_CONTROLLER) {
         UnSelectAllModels();
         for (auto m : modelPreview->GetModels()) {
@@ -12594,7 +12624,10 @@ void LayoutPanel::OnChoiceLayoutGroupsSelect(wxCommandEvent& event)
 
 void LayoutPanel::PreviewSaveImage()
 {
+	const bool viewCube = modelPreview->GetShowViewCube();
+	modelPreview->SetShowViewCube(false);
 	wxImage *image = modelPreview->GrabImage();
+	modelPreview->SetShowViewCube(viewCube);
 	if (image == nullptr)
 	{
 		

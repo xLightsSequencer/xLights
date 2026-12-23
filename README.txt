@@ -106,6 +106,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  an FPP announces, for FPP installs whose web UI is not on port 80
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
                                  mouse controls in the 3D layout and 3D previews
+    -enh (dkulp)                 Layout - A view cube in the corner of the 3D layout: click a face, edge or corner to look
+                                 from that side, or drag it to orbit. Alt-click also centers and zooms to the selected models.
+                                 The right-click menu hides it
+    -enh (dkulp)                 iPad - The 3D Layout Editor has a view cube: tap a face, edge or corner to look from that
+                                 side, or drag it to orbit. Touch and hold also centers and zooms to the selected models
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
     -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
                                  while an effect is on them, or about to start

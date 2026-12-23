@@ -357,6 +357,10 @@ struct PreviewPaneView: UIViewRepresentable {
                     bridge.setShowZoneIndicator(settings.showZoneIndicator)
                     uiView.setNeedsDisplay()
                 }
+                if bridge.showViewCube() != settings.showViewCube {
+                    bridge.setShowViewCube(settings.showViewCube)
+                    uiView.setNeedsDisplay()
+                }
             }
         }
 
@@ -444,6 +448,8 @@ struct PreviewPaneView: UIViewRepresentable {
         // main-thread-only (set/invalidated from display-link lifecycle calls).
         nonisolated(unsafe) var displayLink: CADisplayLink?
         private var lastDrawnMS: Int = -1
+        /// Runs only while the camera turns to a tapped side of the view cube.
+        nonisolated(unsafe) private var viewCubeLink: CADisplayLink?
 
         private var pinchStartZoom: Float = 1.0
         private var panStartX: Float = 0
@@ -820,11 +826,59 @@ struct PreviewPaneView: UIViewRepresentable {
             }
         }
 
+        // MARK: - View cube
+
+        /// Side of the orientation cube under the gesture, nil when it is off the cube.
+        private func viewCubeSide(under recognizer: UIGestureRecognizer) -> Int? {
+            guard let bridge, let view = mtkView else { return nil }
+            let side = bridge.viewCubeSide(atScreenPoint: recognizer.location(in: view))
+            return side >= 0 ? side : nil
+        }
+
+        /// With `framingSelection` the camera also centres and fits what is selected.
+        private func turnToViewCubeSide(_ side: Int, framingSelection: Bool) {
+            // The cube turns under the pointer; the next hover lights the right side.
+            _ = bridge?.setViewCubeHighlight(-1)
+            if framingSelection, let viewModel {
+                bridge?.turn(toViewCubeSide: side, framingSelectionFor: viewModel.document)
+            } else {
+                bridge?.turn(toViewCubeSide: side)
+            }
+            viewCubeLink?.invalidate()
+            let link = CADisplayLink(target: self, selector: #selector(viewCubeLinkFired))
+            link.add(to: .main, forMode: .common)
+            viewCubeLink = link
+        }
+
+        @objc private func viewCubeLinkFired() {
+            if bridge?.stepViewCubeTurn() != true {
+                viewCubeLink?.invalidate()
+                viewCubeLink = nil
+            }
+            mtkView?.setNeedsDisplay()
+        }
+
         @objc func handleOneFingerPan(_ recognizer: UIPanGestureRecognizer) {
             guard let bridge else { return }
             defer { syncLayoutGesture() }
             switch recognizer.state {
             case .began:
+                // A drag that starts on the view cube always orbits, whatever
+                // is behind it. By now the finger has already moved, so go
+                // back to where it touched down.
+                if let view = mtkView {
+                    let now = recognizer.location(in: view)
+                    let moved = recognizer.translation(in: view)
+                    let start = CGPoint(x: now.x - moved.x, y: now.y - moved.y)
+                    if bridge.viewCubeSide(atScreenPoint: start) >= 0 {
+                        draggingLayoutModel = false
+                        draggingLayoutHandle = -1
+                        draggingLayoutViewObject = false
+                        orbitStartAngleX = bridge.cameraAngleX()
+                        orbitStartAngleY = bridge.cameraAngleY()
+                        return
+                    }
+                }
                 // J-3 (touch UX) — Add Model drag-to-size. If the
                 // user picked a type from the Add menu, the next
                 // drag creates the model at touch-down and sizes
@@ -1216,6 +1270,10 @@ struct PreviewPaneView: UIViewRepresentable {
         }
 
         @objc func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+            if let side = viewCubeSide(under: recognizer) {
+                turnToViewCubeSide(side, framingSelection: recognizer.modifierFlags.contains(.alternate))
+                return
+            }
             bridge?.resetCamera()
             mtkView?.setNeedsDisplay()
         }
@@ -1230,6 +1288,10 @@ struct PreviewPaneView: UIViewRepresentable {
                   let viewModel,
                   let bridge,
                   let view = mtkView else { return }
+            if let side = viewCubeSide(under: recognizer) {
+                turnToViewCubeSide(side, framingSelection: true)
+                return
+            }
             let point = recognizer.location(in: view)
             guard let info = bridge.inspectHandle(
                 atScreenPoint: point,
@@ -1430,10 +1492,15 @@ struct PreviewPaneView: UIViewRepresentable {
             case .began, .changed:
                 let point = recognizer.location(in: view)
                 let size = view.bounds.size
-                let changed = bridge.setHoveredHandleAtScreenPoint(
-                    point, viewSize: size, for: viewModel.document)
+                let side = bridge.viewCubeSide(atScreenPoint: point)
+                if bridge.setViewCubeHighlight(side) { view.setNeedsDisplay() }
+                let changed = side >= 0
+                    ? bridge.clearHoveredHandle(for: viewModel.document)
+                    : bridge.setHoveredHandleAtScreenPoint(
+                        point, viewSize: size, for: viewModel.document)
                 if changed { view.setNeedsDisplay() }
             case .ended, .cancelled, .failed:
+                if bridge.setViewCubeHighlight(-1) { view.setNeedsDisplay() }
                 if bridge.clearHoveredHandle(for: viewModel.document) {
                     view.setNeedsDisplay()
                 }
@@ -1448,6 +1515,10 @@ struct PreviewPaneView: UIViewRepresentable {
         /// handler is preview-name gated). 3D mode currently bails
         /// (full ray-cast hit testing lands with the gizmo work).
         @objc func handleSingleTap(_ recognizer: UITapGestureRecognizer) {
+            if let side = viewCubeSide(under: recognizer) {
+                turnToViewCubeSide(side, framingSelection: recognizer.modifierFlags.contains(.alternate))
+                return
+            }
             // Color Dropper (desktop View ▸ Windows ▸ Color Dropper).
             // When dropper mode is armed, a tap on ANY preview samples
             // the node colour under the touch and pushes it to recent
@@ -1774,6 +1845,7 @@ struct PreviewPaneView: UIViewRepresentable {
             // @MainActor stopDisplayLink() method. Invalidate directly.
             displayLink?.invalidate()
             displayLink = nil
+            viewCubeLink?.invalidate()
             for obs in notificationObservers {
                 NotificationCenter.default.removeObserver(obs)
             }

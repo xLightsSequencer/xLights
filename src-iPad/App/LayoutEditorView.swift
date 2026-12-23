@@ -15707,6 +15707,14 @@ private struct LayoutEditorCanvasControls: View {
                 .controlSize(.small)
             }
 
+            if settings.is3D {
+                Toggle(isOn: $settings.showViewCube) {
+                    Text("Cube").font(.caption2)
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+            }
+
             // First-pixel highlight applies in 2D and 3D — keep
             // outside the 2D-only block above.
             Toggle(isOn: $settings.showFirstPixel) {

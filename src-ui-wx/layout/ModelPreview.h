@@ -10,11 +10,14 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 
+#include <wx/timer.h>
 #include <wx/wx.h>
 
 #include "graphics/xlGraphicsBase.h"
@@ -29,6 +32,7 @@
 
 #include "layout/Mouse3DManager.h"
 #include "render/CameraNavigation.h"
+#include "render/ViewCube.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/glm.hpp>
@@ -135,6 +139,16 @@ public:
     // 3D only
     void PanByMouseDelta(float new_x, float new_y);
     void EndNavigationAction(CameraNavigation::Action ended);
+
+    // The clickable orientation cube, drawn in 3D only. The owner offers it each
+    // mouse event first; true means the cube took the event.
+    void SetShowViewCube(bool show);
+    bool GetShowViewCube() const { return _showViewCube; }
+    bool ViewCubeLeftDown(const wxMouseEvent& event);
+    bool ViewCubeMotion(const wxMouseEvent& event);
+    // frame gives what an Alt-click (or Ctrl/Cmd-click) should centre and fit.
+    bool ViewCubeLeftUp(const wxMouseEvent& event, const std::function<std::optional<ViewCube::Bounds>()>& frame);
+    void ViewCubeLeave();
     int GetHandleScale() const override;
 
     void DrawGroupCentre(float x, float y);
@@ -280,6 +294,15 @@ private:
     void EndNavigation();
     void mouseCaptureLost(wxMouseCaptureLostEvent& event);
 
+    std::optional<ViewCube::Placement> GetViewCubePlacement() const;
+    ViewCube::Angles GetViewCubeAngles() const;
+    std::optional<ViewCube::Region> HitTestViewCube(const wxPoint& pt) const;
+    void DrawViewCube();
+    void EndViewCubePress();
+    void TurnToViewCubeRegion(const ViewCube::Region& region, const std::optional<ViewCube::Bounds>& frame);
+    void OnViewCubeTimer(wxTimerEvent& event);
+    void RedrawForViewCube();
+
     void OnZoomGesture(wxZoomGestureEvent& event);
 
     void OnPopup(wxCommandEvent& event);
@@ -332,6 +355,18 @@ private:
     int m_last_mouse_y = 0;
     CameraNavigation::NavigationTracker _navTracker;
     bool _navRightPending = false;
+
+    bool _showViewCube = false;
+    std::optional<ViewCube::Region> _viewCubeHover;
+    std::optional<ViewCube::Region> _viewCubePressed;
+    bool _viewCubeDragging = false;
+    bool _viewCubePressFrames = false;
+    int _viewCubePressX = 0;
+    int _viewCubePressY = 0;
+    xlTexture* _viewCubeFont = nullptr;
+    wxTimer _viewCubeTimer;
+    std::chrono::steady_clock::time_point _viewCubeTurnStart;
+    ViewCube::Turn _viewCubeTurn;
     
     float last_minx = 0.0f;
     float last_miny = 0.0f;

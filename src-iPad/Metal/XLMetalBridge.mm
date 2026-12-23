@@ -89,6 +89,8 @@
     BOOL _layoutOverlaysSeeded;      // first draw seeds from rgbeffects state
     BOOL _snapToGrid;                // J-2 — drag-to-move snap toggle
     BOOL _uniformModifier;           // J-2 UX — toolbar Uniform toggle
+    CFTimeInterval _viewCubeTurnStart;
+    ViewCube::Turn _viewCubeTurn;
     NSInteger _lockAxis;             // J-2 UX — toolbar Lock Axis (0=Free, 1=X, 2=Y, 3=Z)
     BOOL _handleDragNeedsLatch;      // J-2 — true on first dragHandle call after a pick
     // J-2 UX — 3D body-drag anchor. Latched on
@@ -439,6 +441,107 @@ static std::unique_ptr<xlImage> LoadImageFile(const std::string& path, int& outW
 
 - (BOOL)showZoneIndicator {
     return _preview ? _preview->GetShowZoneIndicator() : NO;
+}
+
+- (void)setShowViewCube:(BOOL)show {
+    if (_preview) {
+        _preview->SetShowViewCube(show);
+    }
+}
+
+- (BOOL)showViewCube {
+    return _preview ? _preview->GetShowViewCube() : NO;
+}
+
+- (NSInteger)viewCubeSideAtScreenPoint:(CGPoint)point {
+    if (!_preview || !_canvas) return -1;
+    const float scale = (float)_canvas->getScaleFactor();
+    const auto side = _preview->HitTestViewCube((float)point.x * scale, (float)point.y * scale);
+    return side ? ViewCube::RegionIndex(*side) : -1;
+}
+
+- (BOOL)setViewCubeHighlight:(NSInteger)side {
+    if (!_preview) return NO;
+    std::optional<ViewCube::Region> r;
+    if (side >= 0 && side < (NSInteger)ViewCube::Regions().size()) {
+        r = ViewCube::Regions()[side];
+    }
+    if (r == _preview->GetViewCubeHighlight()) return NO;
+    _preview->SetViewCubeHighlight(r);
+    return YES;
+}
+
+- (void)startViewCubeTurn:(NSInteger)side framing:(const std::optional<ViewCube::Bounds>&)frame {
+    if (!_preview || !_canvas || side < 0 || side >= (NSInteger)ViewCube::Regions().size()) return;
+    const int h = _canvas->getHeight();
+    const float aspect = h > 0 ? (float)_canvas->getWidth() / (float)h : 1.0f;
+    _viewCubeTurn.Start(_preview->Get3DCamera(), ViewCube::Regions()[side], frame, aspect);
+    _viewCubeTurnStart = CACurrentMediaTime();
+}
+
+- (void)turnToViewCubeSide:(NSInteger)side {
+    [self startViewCubeTurn:side framing:std::nullopt];
+}
+
+- (void)turnToViewCubeSide:(NSInteger)side
+  framingSelectionForDocument:(XLSequenceDocument*)doc {
+    [self startViewCubeTurn:side framing:[self selectionBoundsForDocument:doc]];
+}
+
+// Matches desktop LayoutPanel::GetSelectionBounds.
+- (std::optional<ViewCube::Bounds>)selectionBoundsForDocument:(XLSequenceDocument*)doc {
+    iPadRenderContext* rctx = ContextFromDoc(doc);
+    if (!rctx) return std::nullopt;
+
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
+    bool any = false;
+    auto add = [&](BaseObject* o) {
+        const auto& loc = o->GetBaseObjectScreenLocation();
+        const glm::vec3 a(loc.GetLeft(), loc.GetBottom(), loc.GetFront());
+        const glm::vec3 b(loc.GetRight(), loc.GetTop(), loc.GetBack());
+        lo = glm::min(lo, glm::min(a, b));
+        hi = glm::max(hi, glm::max(a, b));
+        any = true;
+    };
+
+    const auto models = rctx->GetModelsForActivePreview();
+    std::set<const Model*> groupMembers;
+    if (!_selectedGroupName.empty()) {
+        if (auto* group = dynamic_cast<ModelGroup*>(rctx->GetModelManager()[_selectedGroupName])) {
+            for (Model* m : group->GetFlatModels(true, false)) {
+                auto* sm = dynamic_cast<SubModel*>(m);
+                groupMembers.insert(sm ? sm->GetParent() : m);
+            }
+        }
+    }
+    for (Model* m : models) {
+        if (m->GetName() == _selectedModelName || _extraSelectedModels.count(m->GetName()) > 0 || groupMembers.count(m) > 0) {
+            add(m);
+        }
+    }
+    if (!_selectedViewObjectName.empty()) {
+        if (ViewObject* vo = rctx->GetAllObjects().GetViewObject(_selectedViewObjectName)) {
+            add(vo);
+        }
+    }
+    if (!any) {
+        for (Model* m : models) {
+            add(m);
+        }
+        if (_showViewObjects) {
+            for (const auto& it : rctx->GetAllObjects()) {
+                add(it.second);
+            }
+        }
+    }
+    if (!any) return std::nullopt;
+    return ViewCube::Bounds{ lo, hi };
+}
+
+- (BOOL)stepViewCubeTurn {
+    if (!_preview || !_preview->Is3D()) return NO;
+    return _viewCubeTurn.Step(_preview->Get3DCamera(), (float)((CACurrentMediaTime() - _viewCubeTurnStart) * 1000.0)) == ViewCube::Turn::State::MOVING;
 }
 
 // Visual zoom factor — > 1 = zoomed in (scene appears larger), < 1 = zoomed out.

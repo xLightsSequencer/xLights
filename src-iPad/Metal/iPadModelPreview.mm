@@ -10,6 +10,7 @@
 
 #include "iPadModelPreview.h"
 #include "graphics/metal/xlMetalGraphicsContext.h"
+#include "graphics/xlFontInfo.h"
 #include "graphics/xlGraphicsAccumulators.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -45,6 +46,28 @@ void iPadModelPreview::GetVirtualCanvasSize(int& w, int& h) const {
 
 xlGraphicsContext* iPadModelPreview::getCurrentGraphicsContext() {
     return _ctx;
+}
+
+std::optional<ViewCube::Placement> iPadModelPreview::GetViewCubePlacement() const {
+    if (!_showViewCube || !_is3d || _offscreenTarget != nullptr) {
+        return std::nullopt;
+    }
+    // Larger than the desktop's so an edge can be hit with a finger. Bottom left
+    // is the corner the editor's own controls leave free.
+    const float half = ViewCube::DEFAULT_HALF_EDGE * 1.15f * (float)_canvas->getScaleFactor();
+    return ViewCube::Place((float)_canvas->getWidth(), (float)_canvas->getHeight(), half, ViewCube::Corner::BOTTOM_LEFT);
+}
+
+ViewCube::Angles iPadModelPreview::GetViewCubeAngles() const {
+    return { _camera3d.GetAngleX(), _camera3d.GetAngleY(), _camera3d.GetAngleZ() };
+}
+
+std::optional<ViewCube::Region> iPadModelPreview::HitTestViewCube(float x, float y) const {
+    const auto placement = GetViewCubePlacement();
+    if (!placement) {
+        return std::nullopt;
+    }
+    return ViewCube::HitTest(GetViewCubeAngles(), *placement, x, y);
 }
 
 bool iPadModelPreview::StartDrawing(double pointSize, bool fromPaint) {
@@ -179,6 +202,14 @@ void iPadModelPreview::EndDrawing(bool swapBuffers) {
     }
     if (_transparentProgram) {
         _transparentProgram->runSteps(_ctx);
+    }
+
+    if (const auto placement = GetViewCubePlacement()) {
+        if (!_viewCubeFont) {
+            _viewCubeFont.reset(_ctx->createTextureForFont(xlFontInfo::FindFont(ViewCube::FONT_SIZE)));
+        }
+        ViewCube::Draw(_ctx, _projViewMatrix, (float)_canvas->getWidth(), (float)_canvas->getHeight(), GetViewCubeAngles(),
+                       *placement, _viewCubeHighlight, _viewCubeFont.get());
     }
 
     _ctx->PopMatrix();

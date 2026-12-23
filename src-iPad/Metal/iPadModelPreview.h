@@ -19,10 +19,13 @@
 // same API desktop uses.
 
 #include "graphics/IModelPreview.h"
+#include "render/ViewCube.h"
 #include "render/ViewpointMgr.h"
 #include "xlStandaloneMetalCanvas.h"
 
 #include <glm/glm.hpp>
+#include <memory>
+#include <optional>
 #include <string>
 
 #ifdef __OBJC__
@@ -66,6 +69,15 @@ public:
     // preview only when this is on.
     bool GetShowZoneIndicator() const override { return _showZoneIndicator; }
     void SetShowZoneIndicator(bool v) { _showZoneIndicator = v; }
+
+    // The clickable orientation cube (core ViewCube), 3D only. Points are in
+    // canvas pixels, y down.
+    void SetShowViewCube(bool v) { _showViewCube = v; }
+    bool GetShowViewCube() const { return _showViewCube; }
+    std::optional<ViewCube::Region> HitTestViewCube(float x, float y) const;
+    ViewCube::Angles GetViewCubeAngles() const;
+    void SetViewCubeHighlight(const std::optional<ViewCube::Region>& r) { _viewCubeHighlight = r; }
+    const std::optional<ViewCube::Region>& GetViewCubeHighlight() const { return _viewCubeHighlight; }
 
     // Mirrors desktop ModelPreview::IsControllerHighlighted: the controller
     // whose row is selected on the Controllers tab, empty for none.
@@ -143,6 +155,8 @@ public:
     }
 
 private:
+    std::optional<ViewCube::Placement> GetViewCubePlacement() const;
+
     std::string _name = "iPadPreview";
     xlStandaloneMetalCanvas* _canvas;
     xlMetalGraphicsContext* _ctx = nullptr;
@@ -164,6 +178,9 @@ private:
     bool _center2D0 = false;
     int _handleScale = 1;
     bool _showZoneIndicator = false;
+    bool _showViewCube = false;
+    std::optional<ViewCube::Region> _viewCubeHighlight;
+    std::unique_ptr<xlTexture> _viewCubeFont;
     std::string _highlightedController;
     void* _offscreenTarget = nullptr;   // id<MTLTexture>, non-owning
     void* _offscreenCapture = nullptr;  // id<MTLBuffer>, non-owning

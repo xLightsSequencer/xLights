@@ -175,7 +175,10 @@ namespace
         canvas->SetMaxSize(captureSize);
         canvas->SetSize(captureSize);
         wxYield();
+        const bool viewCube = canvas->GetShowViewCube();
+        canvas->SetShowViewCube(false);
         wxImage* img = canvas->GrabImage(wxSize(canvas->getWidth(), canvas->getHeight()));
+        canvas->SetShowViewCube(viewCube);
         projView = canvas->GetProjViewMatrix(); // before the restore below redraws at another size
         if (scaleOffset) {
             canvas->Set2DViewOffset(originalOffset);
