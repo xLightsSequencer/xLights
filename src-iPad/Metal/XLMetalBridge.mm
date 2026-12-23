@@ -3561,6 +3561,8 @@ public:
     // Set channel data on all models for this frame, unless the
     // submodel-editor pane has asked us to keep its manual
     // `SetNodeColor` overrides intact.
+    // A group only has nodes to colour and draw once something asks for them.
+    const bool previewReady = _isModelPreview && !_previewModel.empty() && ctx->EnsureModelNodes(_previewModel);
     if (!_suppressChannelUpdate) {
         ctx->SetModelColors(frameMS);
     }
@@ -3614,7 +3616,9 @@ public:
             auto& models = ctx->GetModelManager();
             Model* m = models[_previewModel];
             if (m) {
-                m->DisplayEffectOnWindow(_preview.get(), pointSize);
+                if (previewReady || m->HasNodes()) {
+                    m->DisplayEffectOnWindow(_preview.get(), pointSize);
+                }
             } else {
                 [self setErrorReasonInternal:
                     [NSString stringWithFormat:@"Model '%s' not found in layout",
@@ -4053,7 +4057,8 @@ public:
     xlPoint p{(int)std::round(point.x * scale),
               (int)std::round(point.y * scale)};
     for (const auto& [name, m] : rctx->GetModelManager()) {
-        if (!m) continue;
+        // A group's lights are its members', which are here too.
+        if (!m || m->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
         std::string s = m->GetNodeNear(_preview.get(), p, false);
         if (s.empty()) continue;
         char* endp = nullptr;
@@ -4077,7 +4082,8 @@ public:
     xlPoint p{(int)std::round(point.x * scale),
               (int)std::round(point.y * scale)};
     for (const auto& [name, m] : rctx->GetModelManager()) {
-        if (!m) continue;
+        // A group's lights are its members', which are here too.
+        if (!m || m->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
         std::string s = m->GetNodeNear(_preview.get(), p, false);
         if (s.empty()) continue;
         char* endp = nullptr;

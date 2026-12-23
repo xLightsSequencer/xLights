@@ -25,7 +25,6 @@
 
 #include <spdlog/spdlog.h>
 
-#include "media/VideoWriter.h"
 #include "settings/XLightsConfigAdapter.h"
 
 #ifndef VMA_STATIC_VULKAN_FUNCTIONS
@@ -37,6 +36,7 @@
 #include <vk_mem_alloc.h>
 
 #include "graphics/xlGraphicsCapability.h"
+#include "graphics/xlOffscreenSurface.h"
 #include "graphics/vulkan/VulkanPipelineCache.h"
 #include "graphics/vulkan/xlVulkanGraphicsContext.h"
 #include "effects/vulkan/VulkanComputeUtilities.h"
@@ -169,6 +169,8 @@ bool xlVulkanCanvas::ensureCaptureBuffer(uint32_t w, uint32_t h) {
     if (captureBuffer != VK_NULL_HANDLE) {
         vmaDestroyBuffer(vk.allocator, captureBuffer, captureAlloc);
         captureBuffer = VK_NULL_HANDLE;
+        captureMapped = nullptr;
+        captureBufferSize = 0;
     }
     VkBufferCreateInfo bci = {};
     bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -180,7 +182,6 @@ bool xlVulkanCanvas::ensureCaptureBuffer(uint32_t w, uint32_t h) {
     VmaAllocationInfo info = {};
     if (vmaCreateBuffer(vk.allocator, &bci, &aci, &captureBuffer, &captureAlloc, &info) != VK_SUCCESS) {
         captureBuffer = VK_NULL_HANDLE;
-        captureBufferSize = 0;
         return false;
     }
     captureMapped = info.pMappedData;
@@ -219,6 +220,7 @@ wxImage* xlVulkanCanvas::GrabImage(wxSize size) {
     if (!initVulkan() || !swapchainCanCapture) {
         return nullptr;
     }
+    captureW = captureH = 0; // so a frame that is not drawn cannot return the last one
     captureRequested = true;
     render();               // full repaint through the Vulkan path; FinishDrawing copies
     captureRequested = false;
@@ -235,28 +237,12 @@ wxImage* xlVulkanCanvas::GrabImage(wxSize size) {
     return img;
 }
 
-void xlVulkanCanvas::captureNextFrame(int w, int h) {
-    if (usingVulkan()) {
-        captureRequested = true;
-    } else {
-        xlGLCanvas::captureNextFrame(w, h);
-    }
-}
-
-bool xlVulkanCanvas::getFrameForExport(VideoWriterFrame& frame) {
+std::unique_ptr<xlOffscreenSurface> xlVulkanCanvas::createOffscreenSurface() {
     if (!usingVulkan()) {
-        return xlGLCanvas::getFrameForExport(frame);
+        return xlGLCanvas::createOffscreenSurface();
     }
-    // The paint that ran between captureNextFrame() and here left the pixels
-    // in the capture buffer.
-    if (frame.rgbBuffer == nullptr || captureMapped == nullptr) {
-        return false;
-    }
-    size_t need = (size_t)frame.width * frame.height * 3;
-    if ((size_t)frame.rgbBufferSize < need) {
-        return false;
-    }
-    return captureToRGB((uint32_t)frame.width, (uint32_t)frame.height, frame.rgbBuffer);
+    // Same device as the window, so one that is software-only is fine here too.
+    return xlCreateVulkanOffscreenSurface(true);
 }
 
 bool xlVulkanCanvas::initVulkan() {
@@ -652,7 +638,7 @@ xlGraphicsContext* xlVulkanCanvas::PrepareContextForDrawing() {
 }
 
 xlGraphicsContext* xlVulkanCanvas::PrepareContextForDrawing(const xlColor& bg) {
-    if (!usingVulkan()) {
+    if (isOffscreenCapture() || !usingVulkan()) {
         return xlGLCanvas::PrepareContextForDrawing(bg);
     }
     if (!initVulkan()) {
@@ -697,6 +683,17 @@ void xlVulkanCanvas::FinishDrawing(xlGraphicsContext* ctx, bool display) {
         region.imageExtent = { swapExtent.width, swapExtent.height, 1 };
         vkCmdCopyImageToBuffer(frameCmd, swapImages[currentImage], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, captureBuffer, 1, &region);
 
+        VkBufferMemoryBarrier toHost = {};
+        toHost.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+        toHost.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        toHost.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toHost.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toHost.buffer = captureBuffer;
+        toHost.size = VK_WHOLE_SIZE;
+        vkCmdPipelineBarrier(frameCmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                             0, 0, nullptr, 1, &toHost, 0, nullptr);
+
         VkImageMemoryBarrier toPresent = toSrc;
         toPresent.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         toPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
@@ -704,8 +701,7 @@ void xlVulkanCanvas::FinishDrawing(xlGraphicsContext* ctx, bool display) {
         toPresent.dstAccessMask = 0;
         vkCmdPipelineBarrier(frameCmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
                              0, 0, nullptr, 0, nullptr, 1, &toPresent);
-        captureW = swapExtent.width;
-        captureH = swapExtent.height;
+        didCapture = true;
     }
     captureRequested = false;
 
@@ -727,9 +723,8 @@ void xlVulkanCanvas::FinishDrawing(xlGraphicsContext* ctx, bool display) {
         std::lock_guard<std::mutex> lock(vk.graphicsSubmitMutex());
         res = vkQueueSubmit(vk.graphicsQueue, 1, &si, frameFence);
         if (res == VK_SUCCESS) {
-            // The rendered image is presented even when display is false —
-            // capture-only frames are handled with offscreen targets in a
-            // follow-up; skipping the present would leak the acquired image.
+            // The rendered image is presented even when display is false:
+            // skipping the present would leak the acquired image.
             VkPresentInfoKHR pi = {};
             pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
             pi.waitSemaphoreCount = 1;
@@ -748,6 +743,11 @@ void xlVulkanCanvas::FinishDrawing(xlGraphicsContext* ctx, bool display) {
         // mapped-buffer reuse trivially safe.  Revisit for pipelined frames.
         vkWaitForFences(vk.device, 1, &frameFence, VK_TRUE, UINT64_MAX);
         vkResetFences(vk.device, 1, &frameFence);
+        if (didCapture) {
+            vmaInvalidateAllocation(vk.allocator, captureAlloc, 0, VK_WHOLE_SIZE);
+            captureW = swapExtent.width;
+            captureH = swapExtent.height;
+        }
     }
     delete ctx;
     VulkanPipelineCache::INSTANCE.flushDeferredDestroy();

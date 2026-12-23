@@ -256,6 +256,43 @@ TEST_CASE("RangeWorkPool concurrency cap is respected", "[utils]") {
     CHECK(peak == 1);
 }
 
+TEST_CASE("RangeWorkPool concurrency cap can change while the range runs", "[utils]") {
+    RangeWorkPool& pool = LeakedPool("test_recap", 4);
+    std::atomic<RangeWorkPool::Item*> live{ nullptr };
+    std::atomic<int> inside{ 0 }, low{ 0 }, lowMax{ 0 }, highMax{ 0 }, ran{ 0 };
+    std::atomic<bool> lowered{ false }, raised{ false };
+    auto item = pool.Register([&](int i) {
+        const int now = ++inside;
+        std::atomic<int>* max = nullptr;
+        if (raised) {
+            max = &highMax;
+        } else if (lowered && ++low > 4) { // up to 4 were claimed before the cap dropped
+            max = &lowMax;
+        }
+        if (max != nullptr) {
+            int seen = max->load();
+            while (now > seen && !max->compare_exchange_weak(seen, now)) {}
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        if (i == 20) {
+            live.load()->SetConcurrency(1);
+            lowered = true;
+        } else if (low == 30 && !raised.exchange(true)) {
+            live.load()->SetConcurrency(4);
+        }
+        --inside;
+        ++ran;
+    }, 0, 0, 4);
+    live = item.get();
+    item->Extend(200);
+    item->RunOwnerShare();
+    item.reset();
+    CHECK(ran == 200);
+    CHECK(lowMax == 1);
+    CHECK(highMax > 1);
+    CHECK(highMax <= 4);
+}
+
 TEST_CASE("RangeWorkPool Extend adds work and Close stops new claims", "[utils]") {
     RangeWorkPool& pool = LeakedPool("test_extend", 2);
     std::atomic<int> count{ 0 };

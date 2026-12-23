@@ -6,4 +6,42 @@ XSQZ ICON "../include/xsqz.ico"
 #define wxUSE_NO_MANIFEST 1
 #include "wx/msw/wx.rc"
 
+// --- Version info (Explorer > Properties > Details) ---
+// xlights_rc_version.h is generated at build time from src-core/xLightsVersion.h
+// (xLights.vcxproj: build_scripts/msw/write_version_resource_header.ps1;
+//  CMake: CMakeLists.txt), so bump the version there as usual.
+#include <winver.h>
+#include "xlights_rc_version.h"
 
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION     XL_RC_VERSION_NUM
+ PRODUCTVERSION  XL_RC_VERSION_NUM
+ FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+ FILEFLAGS       VS_FF_DEBUG
+#else
+ FILEFLAGS       0x0L
+#endif
+ FILEOS          VOS_NT_WINDOWS32
+ FILETYPE        VFT_APP
+ FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"   // U.S. English, Unicode
+        BEGIN
+            VALUE "CompanyName",      "xLights"
+            VALUE "FileDescription",  "xLights Sequencer"
+            VALUE "FileVersion",      XL_RC_FILE_VERSION_STR
+            VALUE "InternalName",     "xLights"
+            VALUE "LegalCopyright",   "Copyright (C) xLights contributors. Licensed under the GNU GPL v3."
+            VALUE "OriginalFilename", "xLights.exe"
+            VALUE "ProductName",      "xLights"
+            VALUE "ProductVersion",   XL_RC_PRODUCT_VERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

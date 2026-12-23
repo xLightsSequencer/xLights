@@ -99,8 +99,7 @@ HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* paren
     mainSizer->Add(grid, 0, wxALL | wxEXPAND, 10);
 
     mainSizer->Add(new wxStaticText(this, wxID_ANY,
-                                     _("The export is rendered at the chosen resolution, independent of the House\nPreview pane's current on-screen size. "
-                                       "The House Preview pane will briefly resize on\nscreen while the export runs, then return to its original size.")),
+                                     _("The export is rendered at the chosen resolution, independent of the House\nPreview pane's current on-screen size.")),
                     0, wxALL, 10);
 
     mainSizer->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, 10);

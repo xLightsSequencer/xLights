@@ -60,10 +60,6 @@ class ModelPreview : public GRAPHICS_BASE_CLASS, public IModelPreview
     int _cameraPos_latched_x = 0;
     int _cameraPos_latched_y = 0;
     bool _showFirstPixel = false;
-    bool _showModelNames = false;
-    bool _showModelInfo = false;
-    int _labelFontSize = 14; // matches the target height this always rendered at before it became adjustable
-    xlColor _labelColor = xlWHITE;
     bool _hasClearColor = false;
     xlColor _clearColor = xlBLACK;
     xlTexture* _fontTexture = nullptr;
@@ -148,17 +144,8 @@ public:
     // Also the authority for whether a controller box can be picked - see
     // LayoutPanel::IsObjectEditable.
     bool ShouldDrawViewObject(const ViewObject* view_object) const;
-    void SetShowModelNames(bool b) { _showModelNames = b; Refresh(); }
-    void SetShowModelInfo(bool b) { _showModelInfo = b; Refresh(); }
-    // Invalidates the cached glyph texture when the size actually changes --
-    // implemented in the .cpp (see there for why this can't just be an inline
-    // field assignment).
-    void SetLabelFontSize(int size);
-    void SetLabelColor(const xlColor& c) { _labelColor = c; Refresh(); }
     void SetClearBackgroundColor(const xlColor& c) { _hasClearColor = true; _clearColor = c; }
     xlColor ClearBackgroundColor() const override { return _hasClearColor ? _clearColor : GRAPHICS_BASE_CLASS::ClearBackgroundColor(); }
-    int GetLabelFontSize() const { return _labelFontSize; }
-    const xlColor& GetLabelColor() const { return _labelColor; }
 
     double calcPixelSize(double i) override;
     double calcWorldPixelSize(double i) override;
@@ -199,6 +186,9 @@ public:
     void SetPan(float deltax, float deltay, float deltaz);
     struct View2DOffset { float panX, panY, zoomCorrX, zoomCorrY; };
     View2DOffset Get2DViewOffset() const { return { camera2d->GetPanX(), camera2d->GetPanY(), camera2d->GetZoomCorrX(), camera2d->GetZoomCorrY() }; }
+    // The 2D offset is in window pixels: this is it for a window of another size,
+    // so that both frame the same part of the layout.
+    View2DOffset Scaled2DViewOffset(const wxSize& from, const wxSize& to) const;
     void Set2DViewOffset(const View2DOffset& o) { camera2d->SetPanX(o.panX); camera2d->SetPanY(o.panY); camera2d->SetZoomCorrX(o.zoomCorrX); camera2d->SetZoomCorrY(o.zoomCorrY); }
     void Set3D(bool value) { is3d = value; }
     bool Is3D() const override { return is3d; }
@@ -252,7 +242,7 @@ public:
 
     void render() override;
     
-    bool drawingUsingLogicalSize() const override { return true; }
+    bool drawingUsingLogicalSize() const override { return !isOffscreenCapture(); }
     virtual bool RequiresDepthBuffer() const override { return true; }
 
     void setCurrentFrameTime(uint32_t ft) { currentFrameTime = ft; }
@@ -292,7 +282,6 @@ private:
     void OnZoomGesture(wxZoomGestureEvent& event);
 
     void OnPopup(wxCommandEvent& event);
-    void DrawModelNames(const std::vector<Model*>& models);
 
     bool mIsDrawing = false;
     bool mBackgroundImageExists = false;

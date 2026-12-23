@@ -4272,6 +4272,9 @@ void xLightsFrame::ExecuteImportNotes(wxCommandEvent& command)
         NewElementsRecorder recorder(_sequenceElements, "Import Notes");
         _sequenceElements.DeactivateAllTimingElements(true);
         Element* element = AddTimingElement(std::string(name.ToStdString()));
+        if (element == nullptr) {
+            return;
+        }
         EffectLayer* effectLayer = element->GetEffectLayer(0);
         // _sequenceElements.AddTimingToCurrentView(name.ToStdString()); I dont think this is necessary
 
@@ -4626,9 +4629,9 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
         // (main or one of the alt tracks attached under the audio-
         // track manager) and which filter/stem (RAW, STEM_VOCALS, a
         // band-passed filter, etc.). The track picks the AudioManager;
-        // the filter is reflected in that AudioManager's playback
-        // buffers (SwitchTo overwrites _data[0]/_data[1] each time the
-        // user changes filter/stem). WriteCurrentToTempWav serializes
+        // the filter is reflected in that AudioManager's selection
+        // buffers (SwitchTo fills _selected[0]/_selected[1] each time
+        // the user changes filter/stem). WriteCurrentToTempWav serializes
         // those buffers to a temp WAV so the recogniser sees exactly
         // what the user is hearing — including HTDemucs-isolated
         // vocals, which are dramatically cleaner for speech-to-text
@@ -4706,6 +4709,9 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
 
         NewElementsRecorder recorder(_sequenceElements, "Generate AI Lyrics");
         Element* element = AddTimingElement(track_name);
+        if (element == nullptr) {
+            return;
+        }
         EffectLayer* effectLayer = element->GetEffectLayer(0);
 
         for (auto const& lyric : lyrics.lyrics) {

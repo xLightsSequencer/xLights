@@ -87,6 +87,14 @@ public:
     // Sequence management
     bool OpenSequence(const std::string& path);
 
+    // RenderAll resizes _seqData and walks the elements on the render-setup queue,
+    // before AbortRender has a pass to drain. These hide the base versions to hold
+    // the gate it holds. Not for a caller that has the gate already.
+    [[nodiscard]] bool CloseSequence();
+    void EnsureSequenceDataSized(bool waitForStorage = false);
+    // Returns false, with nothing changed, when a render would not let go in time.
+    bool SetSequenceDuration(int ms);
+
     // Shared-open hook: convert iOS-undecodable animated-GIF Video effects to
     // Pictures effects (base default is a no-op).
     void OnSequenceElementsLoaded(SequenceFile& file) override;
@@ -209,7 +217,10 @@ public:
     // collaborator); runs on the thread that applied it.
     std::function<void()> _sequenceSettingsChanged;
     void OnSequenceSettingsChanged(bool duration, bool altTracks) override {
-        xLightsShowContext::OnSequenceSettingsChanged(duration, altTracks);
+        if (duration && _sequenceFile) {
+            _sequenceElements.SetSequenceEnd(_sequenceFile->GetSequenceDurationMS());
+            EnsureSequenceDataSized();
+        }
         if (altTracks && GetWaveformTrackIndex() >= GetAltTrackCount()) SetWaveformTrackIndex(-1);
         if (_sequenceSettingsChanged) _sequenceSettingsChanged();
     }
@@ -228,6 +239,12 @@ public:
     // not treat the (immediately true) render-done flag as completion, and
     // must never persist the buffer.
     bool RenderAll();
+    // Main thread, before RenderAll on another one: the preview draws the
+    // models that the groups' nodes are made from.
+    void PrepareGroupsForRender();
+    // Makes a group's nodes for the Model Preview pane. False while the show's
+    // models are being rebuilt.
+    bool EnsureModelNodes(const std::string& name);
     // TOOLS-1b: drop all on-disk render-cache items for this sequence
     // (mirrors desktop xLightsFrame::OnMenuItem_PurgeRenderCacheSelected).
     void PurgeRenderCache() { _renderCache.Purge(&_sequenceElements, true); }
@@ -337,10 +354,12 @@ public:
     // from a utility-priority thread.
     void GenerateShaderPreview(class ShaderMediaCacheEntry* entry);
 
-    // Memory-pressure response. Called from Swift when the system signals
-    // memory warning / critical. Aborts any in-flight render and purges the
-    // render cache so we don't hold onto frame buffers we no longer need.
-    void HandleMemoryWarning();
+    // Memory-pressure response, called from Swift when the system signals a
+    // memory warning or critical. A warning has rows render one frame at a
+    // time for a minute and give back spare frame copies; it stops the render
+    // only when xLights is over its own hard memory limit. Critical stops it.
+    // Both purge the render cache.
+    bool HandleMemoryWarning(); // true when it stopped the render
     void HandleMemoryCritical();
 
     // Accessors
@@ -921,6 +940,7 @@ private:
     // squarely in that window and starts a fresh render whose workers then
     // resolve names out of the ModelManager being cleared. Take it through
     // ModelMutationScope to mutate, and via try_lock in every render kickoff.
+    // It also guards reallocating _seqData and closing the sequence.
     std::timed_mutex _modelMutationGate;
     // No full render has finished, and no fseq was loaded, since the sequence was
     // opened, its frames were reallocated, or the last full render started:

@@ -127,4 +127,150 @@ std::vector<int> StringStartNodes(const std::vector<int>& stringOfNode)
     return starts;
 }
 
+namespace {
+struct LabelBox {
+    float l, t, r, b;
+};
+
+// Summed-area table of which parts of the image have lights in them, so
+// counting the lights under a candidate box costs the same at any size.
+class LightCoverage {
+public:
+    LightCoverage(float width, float height, float cell) :
+        _cell(cell), _w((int)std::ceil(width / cell) + 1), _h((int)std::ceil(height / cell) + 1), _sum((size_t)(_w + 1) * (_h + 1), 0) {}
+
+    void Add(float x, float y)
+    {
+        const int cx = (int)std::floor(x / _cell);
+        const int cy = (int)std::floor(y / _cell);
+        if (cx >= 0 && cy >= 0 && cx < _w && cy < _h) At(cx + 1, cy + 1) = 1;
+    }
+    void Finish()
+    {
+        for (int y = 1; y <= _h; ++y) {
+            for (int x = 1; x <= _w; ++x) {
+                At(x, y) += At(x - 1, y) + At(x, y - 1) - At(x - 1, y - 1);
+            }
+        }
+    }
+    int Count(const LabelBox& box)
+    {
+        const int x0 = std::clamp((int)std::floor(box.l / _cell), 0, _w);
+        const int y0 = std::clamp((int)std::floor(box.t / _cell), 0, _h);
+        const int x1 = std::clamp((int)std::floor(box.r / _cell) + 1, x0, _w);
+        const int y1 = std::clamp((int)std::floor(box.b / _cell) + 1, y0, _h);
+        return At(x1, y1) - At(x0, y1) - At(x1, y0) + At(x0, y0);
+    }
+
+private:
+    int& At(int x, int y) { return _sum[(size_t)y * (_w + 1) + x]; }
+
+    float _cell;
+    int _w, _h;
+    std::vector<int> _sum;
+};
+}
+
+std::vector<ModelLabelPlacement> PlaceModelLabels(const std::vector<ModelLabelInput>& in, float imageWidth, float imageHeight, float gap)
+{
+    std::vector<ModelLabelPlacement> res(in.size());
+    if (imageWidth <= 0.0f || imageHeight <= 0.0f) return res;
+
+    static constexpr float BIG = std::numeric_limits<float>::max();
+    float minHeight = BIG;
+    for (const auto& m : in) {
+        if (m.height > 0.0f) minHeight = std::min(minHeight, m.height);
+    }
+    if (minHeight == BIG) return res;
+
+    auto onPage = [&](float x, float y) { return x >= 0.0f && y >= 0.0f && x <= imageWidth && y <= imageHeight; };
+
+    // No coarser than the gap kept around a label, or a model's own edge counts as under it.
+    LightCoverage lights(imageWidth, imageHeight, std::max(1.0f, std::min(minHeight / 8.0f, gap / 2.0f)));
+    std::vector<LabelBox> extent(in.size());
+    std::vector<size_t> order;
+    for (size_t i = 0; i < in.size(); ++i) {
+        LabelBox e{ BIG, BIG, -BIG, -BIG };
+        for (const auto& [x, y] : in[i].points) {
+            if (!onPage(x, y)) continue;
+            lights.Add(x, y);
+            e = { std::min(e.l, x), std::min(e.t, y), std::max(e.r, x), std::max(e.b, y) };
+        }
+        extent[i] = e;
+        if (in[i].width > 0.0f && in[i].height > 0.0f && e.l <= e.r) order.push_back(i);
+    }
+    lights.Finish();
+
+    // Small models first: a big one has more room around it to go elsewhere.
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        const LabelBox &p = extent[a], &q = extent[b];
+        return (p.r - p.l) * (p.b - p.t) < (q.r - q.l) * (q.b - q.t);
+    });
+
+    static constexpr int RINGS = 16;
+    static constexpr int DIRECTIONS = 16;
+    std::vector<LabelBox> taken;
+    for (size_t i : order) {
+        const LabelBox& e = extent[i];
+        const float w = in[i].width, h = in[i].height;
+        const float cx = (e.l + e.r) / 2.0f, cy = (e.t + e.b) / 2.0f;
+        const float reachX = (e.r - e.l + w) / 2.0f + gap, reachY = (e.b - e.t + h) / 2.0f + gap;
+
+        LabelBox best{};
+        float bestCost = BIG;
+        bool bestLeader = false;
+        // True once a spot that covers nothing is found.
+        auto tryAt = [&](float x, float y, bool leader) {
+            const float l = std::clamp(x - w / 2.0f, 0.0f, std::max(0.0f, imageWidth - w));
+            const float t = std::clamp(y - h / 2.0f, 0.0f, std::max(0.0f, imageHeight - h));
+            const float pad = gap / 2.0f;
+            const LabelBox padded{ l - pad, t - pad, l + w + pad, t + h + pad };
+            float covered = 0.0f;
+            for (const auto& o : taken) {
+                const float ox = std::min(padded.r, o.r) - std::max(padded.l, o.l);
+                const float oy = std::min(padded.b, o.b) - std::max(padded.t, o.t);
+                if (ox > 0.0f && oy > 0.0f) covered += ox * oy;
+            }
+            // Text over text is far worse than text over lights.
+            const float cost = covered / (h * h) * 1000.0f + (float)lights.Count(padded);
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = { l, t, l + w, t + h };
+                bestLeader = leader;
+            }
+            return cost <= 0.0f;
+        };
+
+        bool clear = tryAt(cx, cy + reachY, false) || tryAt(cx, cy - reachY, false) || tryAt(cx, cy, false) ||
+                     tryAt(cx + reachX, cy, false) || tryAt(cx - reachX, cy, false);
+        for (int ring = 1; ring <= RINGS && !clear; ++ring) {
+            const float out = h * 0.75f * (float)ring;
+            for (int d = 0; d < DIRECTIONS && !clear; ++d) {
+                const float angle = 6.2831853f * (float)d / (float)DIRECTIONS;
+                clear = tryAt(cx + std::sin(angle) * (reachX + out), cy + std::cos(angle) * (reachY + out), true);
+            }
+        }
+        taken.push_back(best);
+
+        ModelLabelPlacement& p = res[i];
+        p.placed = true;
+        p.x = best.l;
+        p.y = best.t;
+        p.leader = bestLeader;
+        float nearest = BIG;
+        for (const auto& [x, y] : in[i].points) {
+            if (!onPage(x, y)) continue;
+            const float dx = x - std::clamp(x, best.l, best.r);
+            const float dy = y - std::clamp(y, best.t, best.b);
+            const float d = dx * dx + dy * dy;
+            if (d < nearest) {
+                nearest = d;
+                p.anchorX = x;
+                p.anchorY = y;
+            }
+        }
+    }
+    return res;
+}
+
 } // namespace xlnodelabels

@@ -54,8 +54,6 @@ public:
     // xlVulkanCanvas (GRAPHICS_BASE_CLASS), so these intercept and route.
     void SetCurrentGLContext();
     wxImage* GrabImage(wxSize size = wxSize(0, 0));
-    void captureNextFrame(int w, int h);
-    bool getFrameForExport(VideoWriterFrame& frame);
     std::string getName() const override { return xlGLCanvas::getName(); }
     double translateToBacking(double x) const override { return xlGLCanvas::translateToBacking(x); }
 
@@ -70,6 +68,7 @@ public:
     virtual VulkanPipelineCache* getPipelineCache() override;
 
 protected:
+    std::unique_ptr<xlOffscreenSurface> createOffscreenSurface() override;
     bool usingVulkan() const;
     bool initVulkan();
     bool createSwapchain();

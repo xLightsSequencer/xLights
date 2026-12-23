@@ -65,7 +65,8 @@ private:
     static bool HW_ACCELERATION_ENABLED;
     static WINHARDWARERENDERTYPE HW_ACCELERATION_TYPE;
 
-    bool readFrame(int timestampMS);
+    bool readFrame(int timestampMS, int* result = nullptr);
+    void FlushDecoder();
     void reopenContext(bool allowHWDecoder = true);
     void OpenWithFFmpeg(const std::string& filename, bool usenativeresolution, bool keepaspectratio, int maxwidth, int maxheight);
     void CropToPicture(AVFrame* f) const;
@@ -121,6 +122,10 @@ private:
     bool _atEnd = false;
     std::string _filename;
     bool _abort = false;
+    bool _draining = false; // the file has ended and the decoder is handing over the frames it held
+    bool _onLastFrame = false; // it has handed over all of them, and _dstFrame is the last
+    int _dtsDelay = 0; // how far the packet times run behind the frames that have only those
+    int _nextFramePos = -1; // where a frame that comes without a time goes; -1: not known yet
     bool _videoToolboxAccelerated;
     VideoScaleAlgorithm _scaleAlgorithm = VideoScaleAlgorithm::Default;
     bool _abandonHardwareDecode = false;

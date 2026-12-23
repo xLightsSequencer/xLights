@@ -717,6 +717,7 @@ bool FFmpegVideoReader::FallBackFromHardwareReader()
     _atEnd = false;
     _curPos = -1000;
     _firstFramePos = -1;
+    _dtsDelay = 0;
     _frames = 0;
     _lengthMS = 0.0;
     _dtspersec = 1.0;
@@ -768,6 +769,9 @@ static bool CreateHWDeviceContext(AVHWDeviceType type, AVBufferRef*& ctx, const 
 }
 
 void FFmpegVideoReader::reopenContext(bool allowHWDecoder) {
+    _draining = false;
+    _onLastFrame = false;
+    _nextFramePos = -1;
     spdlog::debug("VideoReader: reopenContext({}) for {}", allowHWDecoder, _filename);
 
     if (_codecContext != nullptr) {
@@ -1177,12 +1181,13 @@ void FFmpegVideoReader::Seek(int timestampMS, bool readFrame)
             _atEnd = false;
         } else {
             _atEnd = true;
-            avcodec_flush_buffers(_codecContext);
+            FlushDecoder();
             av_seek_frame(_formatContext, _streamIndex, MStoDTS(_lengthMS, _dtspersec), AVSEEK_FLAG_FRAME);
+            _curPos = -1000;
             return;
         }
 
-        avcodec_flush_buffers(_codecContext);
+        FlushDecoder();
 
         if (timestampMS <= 0) {
             int f = av_seek_frame(_formatContext, _streamIndex, 0, AVSEEK_FLAG_FRAME);
@@ -1213,7 +1218,16 @@ void FFmpegVideoReader::NoteSwsContextGeometry(const AVFrame* f)
     _swsDstFmt = _pixelFmt;
 }
 
-bool FFmpegVideoReader::readFrame(int timestampMS) {
+// The decoder starts again from the next packet, with nothing held over.
+void FFmpegVideoReader::FlushDecoder()
+{
+    avcodec_flush_buffers(_codecContext);
+    _draining = false;
+    _onLastFrame = false;
+    _nextFramePos = -1;
+}
+
+bool FFmpegVideoReader::readFrame(int timestampMS, int* result) {
     if (_codecContext == nullptr) return false;
     int rc = 0;
     if ((rc = avcodec_receive_frame(_codecContext, _srcFrame)) == 0) {
@@ -1223,11 +1237,22 @@ bool FFmpegVideoReader::readFrame(int timestampMS) {
             _hwDecodeConfirmed = true;
             NoteHWStreamDecoded(_hwDeviceType, _videoStream->codecpar->codec_id, _videoStream->codecpar->profile);
         }
-        if (_srcFrame->pts == (int64_t)0x8000000000000000LL) {
+        if (_srcFrame->pts == AV_NOPTS_VALUE && _srcFrame->pkt_dts == AV_NOPTS_VALUE) {
+            // An AVI's frames can have neither once the file has ended.
+            _curPos = std::min((int)_lengthMS, std::max(_nextFramePos, 0));
+        } else if (_srcFrame->pts == AV_NOPTS_VALUE) {
             _curPos = (_srcFrame->pkt_dts * _lengthMS) / _frames;
+            if (_firstFramePos == -1 && _nextFramePos >= 0) {
+                // The time is that of the packet that pushed the frame out. With
+                // B-frames that is a later one than its own, by the same amount
+                // for the whole file.
+                _dtsDelay = std::clamp(_curPos - _nextFramePos, 0, 16 * _frameMS);
+            }
+            _curPos -= _dtsDelay;
         } else {
             _curPos = DTStoMS(_srcFrame->pts, _dtspersec);
         }
+        _nextFramePos = _curPos + _frameMS;
         if (_firstFramePos == -1) {
             _firstFramePos = _curPos;
         }
@@ -1372,7 +1397,12 @@ bool FFmpegVideoReader::readFrame(int timestampMS) {
             av_frame_unref(_srcFrame2);
         }
         return true;
-    } else if (rc != AVERROR(EAGAIN)) {
+    }
+    if (result != nullptr) {
+        *result = rc;
+    }
+    if (rc != AVERROR(EAGAIN) && rc != AVERROR_EOF && !_draining) {
+        // (A damaged last packet fails here while draining, and only it is lost.)
         spdlog::debug("avcodec_receive_frame failed {} - abandoning video read.", rc);
         _abort = true;
     }
@@ -1402,16 +1432,17 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
             // fall through to the software path below
         } else {
             _curPos = _windowsHardwareVideoReader->GetPos();
+            if (frame) {
+                // Even at or past the duration: with B-frames the positions run
+                // late, and the last frame's can be there.
+                _atEnd = false;
+                PopulateVideoFrame(_videoFrame, frame, AVPixelFormatToVideoPixelFormat(_pixelFmt));
+                return &_videoFrame;
+            }
             if (_curPos >= (int)_windowsHardwareVideoReader->GetDuration()) {
                 _atEnd = true;
-                return nullptr;
-            } else {
-                if (frame) {
-                    PopulateVideoFrame(_videoFrame, frame, AVPixelFormatToVideoPixelFormat(_pixelFmt));
-                    return &_videoFrame;
-                }
-                return nullptr;
             }
+            return nullptr;
         }
     }
 #endif
@@ -1428,6 +1459,9 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
         timestampMS = _firstFramePos;
     }
 
+    // The length itself is still in the clip, but Seek takes it for the end.
+    const int seekMS = std::min(timestampMS, (int)_lengthMS - 1);
+
     if (timestampMS >= currenttime && timestampMS < timeOfNextFrame) {
         PopulateVideoFrame(_videoFrame, _dstFrame, AVPixelFormatToVideoPixelFormat((AVPixelFormat)_dstFrame->format));
         return &_videoFrame;
@@ -1437,11 +1471,17 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
         return &_videoFrame;
     }
 
+    // Nothing follows the last frame, however long the file's audio goes on.
+    if (_onLastFrame && timestampMS >= currenttime) {
+        PopulateVideoFrame(_videoFrame, _dstFrame, AVPixelFormatToVideoPixelFormat((AVPixelFormat)_dstFrame->format));
+        return &_videoFrame;
+    }
+
     if (currenttime > timestampMS + gracetime || timestampMS - currenttime > 1000) {
 #ifdef VIDEO_EXTRALOGGING
         spdlog::debug("    Video {} seeking from {} to {}.", _filename, currenttime, timestampMS);
 #endif
-        Seek(timestampMS, false);
+        Seek(seekMS, false);
         currenttime = GetPos();
     }
 
@@ -1452,11 +1492,21 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
         }
 
         bool seekedForward = false;
+        int readResult = 0;
         while (!_abort && (firstframe || ((currenttime + (_frameMS / 2.0)) < timestampMS)) &&
                currenttime <= _lengthMS &&
-               (av_read_frame(_formatContext, _packet)) == 0)
+               // Again after a failure: one bad sample is not the end of the file.
+               ((readResult = av_read_frame(_formatContext, _packet)) == 0 ||
+                (readResult = av_read_frame(_formatContext, _packet)) == 0))
         {
             if (_packet->stream_index == _streamIndex) {
+                if (_draining) {
+                    // Not the end after all. A drained decoder takes no packets until flushed.
+                    FlushDecoder();
+                }
+                if (_nextFramePos < 0 && _packet->dts != AV_NOPTS_VALUE) {
+                    _nextFramePos = std::max(0, DTStoMS(_packet->dts, _dtspersec));
+                }
                 int decodeCount = 0;
                 int ret = avcodec_send_packet(_codecContext, _packet);
                 while (!_abort && ret != 0) {
@@ -1485,7 +1535,7 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
                             av_packet_unref(_packet);
                             return nullptr;
                         }
-                        Seek(timestampMS, false);
+                        Seek(seekMS, false);
                         currenttime = GetPos();
                         ret = 0;
                     } else {
@@ -1510,23 +1560,57 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
 #ifdef VIDEO_EXTRALOGGING
                         spdlog::debug("    Video {} seeking forward from {} to {}.", (const char*)_filename.c_str(), currenttime, timestampMS);
 #endif
-                        Seek(timestampMS, false);
+                        Seek(seekMS, false);
                         currenttime = GetPos();
                     }
                 }
             }
             av_packet_unref(_packet);
         }
+
+        // The file has ended short of the request. The decoder holds the last frame
+        // or more until it is told that. After any other read error it is left as it
+        // is: draining it would lose the picture up to the next keyframe if the
+        // reads recover.
+        const bool ended = _draining || readResult == AVERROR_EOF ||
+                           (readResult < 0 && _formatContext->pb != nullptr && avio_feof(_formatContext->pb));
+        int damaged = 0;
+        while (ended && !_abort && (firstframe || ((currenttime + (_frameMS / 2.0)) < timestampMS)) && currenttime <= _lengthMS) {
+            if (!_draining) {
+                _draining = true;
+                avcodec_send_packet(_codecContext, nullptr);
+            }
+            // 0: convert each one, any of them may be the last.
+            int result = 0;
+            if (!readFrame(0, &result)) {
+                if (result == AVERROR_EOF) {
+                    _onLastFrame = _curPos >= 0;
+                    break;
+                }
+                // A damaged frame, with good ones perhaps still behind it.
+                if (result == AVERROR(EAGAIN) || ++damaged >= 100) {
+                    break;
+                }
+                continue;
+            }
+            firstframe = false;
+            currenttime = _curPos;
+        }
     } else {
         _atEnd = true;
         return nullptr;
     }
 
-    if (_dstFrame->data[0] == nullptr || currenttime > _lengthMS) {
+    // A frame positioned past the length still counts: the request is inside the
+    // clip, and with B-frames or a late start the last positions run past it.
+    if (_dstFrame->data[0] == nullptr) {
         _atEnd = true;
         return nullptr;
     } else {
         int currenttime = GetPos();
+        if (timestampMS < _firstFramePos) {
+            timestampMS = _firstFramePos; // only now known, if this was the first request
+        }
         AVFrame* resultFrame;
         if (timestampMS >= currenttime) {
             resultFrame = _dstFrame;

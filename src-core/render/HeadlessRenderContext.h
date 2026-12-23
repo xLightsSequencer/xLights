@@ -44,7 +44,7 @@ public:
     bool OpenSequence(const std::string& xsqPath);
 
     // Kick off a full render and block until it finishes (or timeoutMs, 0 =
-    // wait indefinitely). Returns true when the render completed.
+    // wait indefinitely). Returns true when every row rendered.
     bool RenderAndWait(int timeoutMs = 0);
 
     // Write the rendered buffer to a sparse v2/zstd .fseq (matching the desktop

@@ -1220,147 +1220,6 @@ void ModelPreview::SetCenterOffset(ModelGroup* mg, int x, int y)
     mg->SetCentreDefined( true );
 }
 
-void ModelPreview::SetLabelFontSize(int size)
-{
-    if (size < 6) size = 6;
-    if (size > 200) size = 200;
-    _labelFontSize = size;
-    Refresh();
-}
-
-void ModelPreview::DrawModelNames(const std::vector<Model*>& models)
-{
-    if (!solidProgram || !currentContext) {
-        return;
-    }
-
-    // The glyph atlas is always baked at a fixed base resolution -- _labelFontSize
-    // is the *target on-screen height in pixels*, achieved by scaling that fixed
-    // atlas via `factor` below, not by re-baking a differently-sized atlas per
-    // setting (which would be wasteful and, before this fix, actually had no
-    // visible effect at all: font.getSize() cancels out of the old factor
-    // formula algebraically, since it appeared in both numerator and
-    // denominator -- changing the atlas size alone changed nothing on screen).
-    constexpr int GLYPH_ATLAS_BASE_SIZE = 20;
-    const xlFontInfo& font = xlFontInfo::FindFont(GLYPH_ATLAS_BASE_SIZE);
-    if (!_fontTexture) {
-        _fontTexture = currentContext->createTextureForFont(font);
-    }
-    if (!_fontTexture) {
-        return;
-    }
-    // Scale text to render at _labelFontSize screen pixels tall, growing
-    // proportionally with zoom.
-    double const vs = getViewScale();
-    float factor = (vs > 0.0) ? (float)(font.getSize() * vs / (double)_labelFontSize) : 1.0F;
-    factor = std::max(0.1F, std::min(factor, 10.0F));
-    float const charH = (float)font.getSize() / factor;
-
-    xlTexture* tex = _fontTexture;
-    xLightsFrame* xl = xlights;
-    // populate() uses a Y-down coordinate system (origin at top), but the layout
-    // preview uses Y-up (origin at bottom).  We build vertices in Y-down space and
-    // then apply Scale(1,-1) + Translate(0,-H) in the draw step to flip them
-    // into the correct Y-up positions without inverting the glyphs.
-    float const vH = (float)virtualHeight;
-    bool const is3dMode = is3d;
-    float const wW = (float)mWindowWidth;
-    float const wH = (float)mWindowHeight;
-    glm::mat4 const pvm = ProjViewMatrix;
-
-    // In 3D mode we do a screen-space overlay: project each model's world position to
-    // screen pixels and draw labels using an ortho projection over window pixels.
-    // Pre-compute the transform that replaces the perspective MVP with the required ortho
-    // (Y-flip already baked in) while ProjViewMatrix is still valid.
-    // ApplyMatrix(T) does: new_MVP = current_MVP * T, so T = inverse(ProjViewMatrix) * target.
-    glm::mat4 screenTransform(1.0f);
-    if (is3dMode && mWindowWidth > 0 && mWindowHeight > 0) {
-        glm::mat4 const target =
-            glm::ortho(0.0f, wW, 0.0f, wH) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, -1.0f, 1.0f)) *
-            glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -wH, 0.0f));
-        screenTransform = glm::inverse(ProjViewMatrix) * target;
-    }
-
-    bool const showNames = _showModelNames;
-    bool const showInfo = _showModelInfo;
-    xlColor const labelColor = _labelColor;
-    solidProgram->addStep([models, tex, factor, charH, xl, vH, is3dMode, pvm, wW, wH, screenTransform, showNames, showInfo, labelColor](xlGraphicsContext* ctx) {
-        const xlFontInfo& font = xlFontInfo::FindFont(GLYPH_ATLAS_BASE_SIZE);
-        xlVertexTextureAccumulator* vta = ctx->createVertexTextureAccumulator();
-        const float gap = 2.0f;
-        const float lineGap = 2.0f;
-        for (auto m : models) {
-            if (!xl->AllModels.IsModelValid(m) && !xl->IsNewModel(m)) { continue; }
-            if (m->GetDisplayAs() == DisplayAsType::SubModel && !m->Selected() && !m->GroupSelected()) { continue; }
-            float const cx = m->GetHcenterPos();
-            float const modelBottom = m->GetBottom();
-
-            float nameX, nameYBase;
-            if (is3dMode) {
-                // Project the model's bottom-centre from world space to screen pixels.
-                glm::vec4 ndcPos = pvm * glm::vec4(cx, modelBottom, m->GetDcenterPos(), 1.0f);
-                if (ndcPos.w <= 0.0f) { continue; }
-                ndcPos /= ndcPos.w;
-                if (ndcPos.x < -1.5f || ndcPos.x > 1.5f || ndcPos.y < -1.5f || ndcPos.y > 1.5f) { continue; }
-                // NDC → Y-up screen pixels, then convert to Y-down yBase for populate()
-                // so that after the Y-flip baked into screenTransform the glyph top lands
-                // at screenY_up - gap on screen.
-                float const screenX = (ndcPos.x + 1.0f) * wW * 0.5f;
-                float const screenY_up = (ndcPos.y + 1.0f) * wH * 0.5f;
-                nameX    = screenX;
-                nameYBase = wH - screenY_up + gap + charH;
-            } else {
-                // 2D: place text just below the model's bottom handle edge.
-                // GetBottom() is in Y-up space; convert to Y-down yBase for populate():
-                //   top_of_text (Y-up) = bottom - gap
-                //   yBase (Y-down)     = vH - bottom + gap + charH
-                nameX    = cx;
-                nameYBase = vH - modelBottom + gap + charH;
-            }
-
-            if (showNames) {
-                const std::string& name = m->GetName();
-                float const textWidth = font.widthOf(name, factor);
-                font.populate(*vta, nameX - textWidth / 2.0f, nameYBase, name, factor);
-            }
-            if (showInfo) {
-                std::string infoStr;
-                std::string const ctrlName = m->GetControllerName();
-                if (!ctrlName.empty() && ctrlName != "No Controller") {
-                    std::string const connRange = m->GetControllerConnectionPortRangeString();
-                    infoStr = ctrlName;
-                    if (!connRange.empty()) {
-                        infoStr += ": " + connRange;
-                    }
-                } else {
-                    infoStr = m->GetStartChannelInDisplayFormat(xl->GetOutputManager());
-                }
-                float const infoYBase = showNames ? (nameYBase + charH + lineGap) : nameYBase;
-                float const infoWidth = font.widthOf(infoStr, factor);
-                font.populate(*vta, nameX - infoWidth / 2.0f, infoYBase, infoStr, factor);
-            }
-        }
-        if (vta->getCount() > 0) {
-            ctx->PushMatrix();
-            ctx->enableBlending();
-            if (is3dMode) {
-                // Replace perspective MVP with screen-space ortho (Y-flip already baked
-                // into screenTransform) so labels render as a 2D HUD overlay.
-                ctx->ApplyMatrix(screenTransform);
-            } else {
-                // Apply Y-flip to map Y-down vertices back to Y-up canvas space.
-                // MVP * Scale(1,-1) * Translate(0,-vH) maps (x, y_down) → (x, vH - y_down).
-                ctx->Scale(1.0f, -1.0f, 1.0f);
-                ctx->Translate(0.0f, -vH, 0.0f);
-            }
-            ctx->drawTexture(vta, tex, labelColor);
-            ctx->PopMatrix();
-        }
-        delete vta;
-    });
-}
-
 void ModelPreview::DrawNodeNumbers(Model* m, const std::vector<bool>& lit)
 {
     if (m == nullptr || !solidProgram || !currentContext || mWindowWidth == 0 || mWindowHeight == 0) {
@@ -1445,7 +1304,7 @@ void ModelPreview::DrawNodeNumbers(Model* m, const std::vector<bool>& lit)
     }
     if (c.labels->empty() && c.starts->empty()) return;
 
-    // Same screen-space overlay as DrawModelNames: replace the 2D/3D MVP with a Y-down window-pixel ortho.
+    // Screen-space overlay: replace the 2D/3D MVP with a Y-down window-pixel ortho.
     const glm::mat4 target = glm::ortho(0.0f, wW, 0.0f, wH) *
                              glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, -1.0f, 1.0f)) *
                              glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -wH, 0.0f));
@@ -1518,9 +1377,6 @@ void ModelPreview::Render()
             }
         }
         RenderModels(smodels, isModelSelected, _showFirstPixel);
-        if (_showModelNames || _showModelInfo) {
-            DrawModelNames(smodels);
-        }
     }
 
     // draw all the view objects. Most are 3D-only; those that opt out of
@@ -1924,8 +1780,6 @@ double ModelPreview::calcWorldPixelSize(double i) {
 
 double ModelPreview::getViewScale() const {
     // Return 1.0 so GL_POINTS pixel sizes match the pre-zoom-scaling baseline.
-    // DrawModelNames uses this for font scaling and gets natural world-space text
-    // that grows proportionally as you zoom in, which is correct for a zoomable canvas.
     return 1.0;
 }
 
@@ -2041,11 +1895,24 @@ void ModelPreview::SetPan(float deltax, float deltay, float deltaz)
     mWindowResized = true;
 }
 
+ModelPreview::View2DOffset ModelPreview::Scaled2DViewOffset(const wxSize& from, const wxSize& to) const
+{
+    View2DOffset o = Get2DViewOffset();
+    if (virtualWidth <= 0 || virtualHeight <= 0 || from.GetWidth() <= 0 || from.GetHeight() <= 0) {
+        return o;
+    }
+    auto fit = [this](const wxSize& s) {
+        return std::min((float)s.GetWidth() / virtualWidth, (float)s.GetHeight() / virtualHeight);
+    };
+    const float k = fit(to) / fit(from);
+    return { o.panX * k, o.panY * k, o.zoomCorrX * k, o.zoomCorrY * k };
+}
+
 bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)
 {
     
 
-    if (!fromPaint && !IsShownOnScreen()) return false;
+    if (!fromPaint && !isOffscreenCapture() && !IsShownOnScreen()) return false;
     if (!mIsInitialized) {
         PrepareCanvas();
         mIsInitialized = true;
@@ -2111,6 +1978,11 @@ bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)
         if (!allowSelected && virtualWidth > 0 && virtualHeight > 0
             && ((size_t)virtualWidth != mWindowWidth || (size_t)virtualHeight != mWindowHeight)) {
             currentPixelScaleFactor = scale2d;
+        }
+        if (isOffscreenCapture() && !allowSelected && virtualWidth > 0 && virtualHeight > 0) {
+            // Point sizes follow the logical window size on screen; this window
+            // is in pixels, so take the display scale out to keep the same look.
+            currentPixelScaleFactor = scale2d / GetContentScaleFactor();
         }
         
         AddGridToAccumulator(ViewScale);

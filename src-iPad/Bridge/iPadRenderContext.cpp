@@ -2400,6 +2400,25 @@ void iPadRenderContext::AddSessionMediaFolder(const std::string& folder) {
     FileUtils::ClearNonExistentFiles();
 }
 
+bool iPadRenderContext::CloseSequence() {
+    ModelMutationScope mutate(*this);
+    return mutate.ok() && xLightsShowContext::CloseSequence();
+}
+
+void iPadRenderContext::EnsureSequenceDataSized(bool waitForStorage) {
+    // When it can't be had, the next RenderAll sizes the frames.
+    ModelMutationScope mutate(*this);
+    if (mutate.ok()) xLightsShowContext::EnsureSequenceDataSized(waitForStorage);
+}
+
+bool iPadRenderContext::SetSequenceDuration(int ms) {
+    ModelMutationScope mutate(*this);
+    if (!mutate.ok() || !_sequenceFile) return false;
+    _sequenceFile->SetSequenceDurationMS(ms);
+    xLightsShowContext::EnsureSequenceDataSized();
+    return true;
+}
+
 bool iPadRenderContext::OpenSequence(const std::string& path) {
     // A close that could not drain the render released nothing. Loading over the
     // top would clear and repopulate _sequenceElements (destroying the Elements
@@ -2450,7 +2469,7 @@ bool iPadRenderContext::OpenSequence(const std::string& path) {
     // init() on every pass (Cleanup()+realloc of `_frames`), which a concurrent
     // worker read could OOB. Allocating here keeps the buffer stable for the
     // sequence's lifetime; RenderEngine::Render zeros per-frame data on clear.
-    EnsureSequenceDataSized();
+    EnsureSequenceDataSized(true);
 
     spdlog::info("iPadRenderContext: Opened sequence {} ({} elements, {} ms)",
                  path,
@@ -2910,7 +2929,7 @@ bool iPadRenderContext::RenderModelAndWait(const std::string& model, int maxTime
             spdlog::warn("iPadRenderContext: cannot render '{}' - the show's models are being rebuilt", model);
             return false;
         }
-        EnsureSequenceDataSized();
+        xLightsShowContext::EnsureSequenceDataSized();
         if (!_seqData.IsValidData()) return false;
         EnsureRenderEngine();
         // Make sure no stale jobs are touching the model's frames before we
@@ -2947,9 +2966,26 @@ void iPadRenderContext::EnsureRenderEngine() {
     _renderCache.SetMaximumSizeMB(ReadRenderCacheMaxMB());
 }
 
-bool iPadRenderContext::RenderAll() {
-    if (!_sequenceFile) return false;
+void iPadRenderContext::PrepareGroupsForRender() {
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock() || !_sequenceFile) return;
+    std::list<Model*> models;
+    for (auto& [name, model] : AllModels) {
+        if (model != nullptr) models.push_back(model);
+    }
+    RenderEngine::MakeGroupNodes(_sequenceElements, models, {}, true);
+}
 
+bool iPadRenderContext::EnsureModelNodes(const std::string& name) {
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock()) return false;
+    Model* m = AllModels[name];
+    if (m == nullptr) return false;
+    m->GetNodeCount();
+    return m->HasNodes();
+}
+
+bool iPadRenderContext::RenderAll() {
     // Runs on its own thread (SequencerViewModel.beginFreshRender), so it can
     // land mid-rebuild just as easily as the dirty poll can. Held for the whole
     // body: this is the path that reallocates _seqData and rebuilds every
@@ -2959,6 +2995,8 @@ bool iPadRenderContext::RenderAll() {
         spdlog::warn("iPadRenderContext::RenderAll: the show's models are being rebuilt; skipping this pass");
         return false;
     }
+    // Only with the gate: a close resets it.
+    if (!_sequenceFile) return false;
 
     // Refuse to start a second pass over a live one. Every caller can reach
     // here with the previous render still running: startBackgroundRender
@@ -2983,7 +3021,7 @@ bool iPadRenderContext::RenderAll() {
     // changed (duration / frame rate / channel count); otherwise
     // it's a no-op. `RenderEngine::Render(..., clear=true)` zeros
     // the existing frames per-range so we don't need to ourselves.
-    EnsureSequenceDataSized();
+    xLightsShowContext::EnsureSequenceDataSized(true);
 
     unsigned int numFrames = _seqData.NumFrames();
     unsigned int numChannels = _seqData.NumChannels();
@@ -3011,14 +3049,14 @@ bool iPadRenderContext::RenderAll() {
     return true;
 }
 
-void iPadRenderContext::HandleMemoryWarning() {
+bool iPadRenderContext::HandleMemoryWarning() {
     // Lighter-touch response: try to free significant memory WITHOUT
     // interrupting active work. Callers may fire this repeatedly as
     // the pressure source stays elevated.
     //
-    //   * Signal the render engine to abort at the next safe point
-    //     (actual abort is cooperative; workers notice between
-    //     frames).
+    //   * Have the render engine give back what it can and render
+    //     fewer frames at once. It aborts at the next safe point
+    //     only when the app is over its own limit.
     //   * Drop the memory-resident render cache frames. The
     //     on-disk cache stays — it rebuilds its mmap window on
     //     next GetFrame.
@@ -3026,13 +3064,13 @@ void iPadRenderContext::HandleMemoryWarning() {
     //     preview thumbnails and scaled-image variants. Those
     //     rebuild lazily on the next media-picker or effect-panel
     //     access, usually sub-second.
-    if (_renderEngine) {
-        _renderEngine->SignalAbort();
-    }
+    // The engine goes last, so it decides on what is left after the purges.
     _renderCache.Purge(nullptr, false);
     _sequenceElements.GetSequenceMedia().PurgePreviewCaches();
+    const bool aborted = HandleRenderMemoryWarning();
     spdlog::warn("iPadRenderContext: memory warning handled "
-                 "(render abort signalled, cache + media previews purged)");
+                 "(render {}, cache + media previews purged)", aborted ? "abort signalled" : "continues");
+    return aborted;
 }
 
 void iPadRenderContext::HandleMemoryCritical() {
@@ -3161,6 +3199,7 @@ void iPadRenderContext::SetModelColorsUnlocked(int frameMS) {
     // preview draw (XLMetalBridge drawModelsForDocument:), i.e. at display
     // refresh, so the copy was pure per-frame allocation churn.
     for (auto& [name, model] : AllModels) {
+        if (!model->HasNodes()) continue; // a group nothing is showing
         int chansPerNode = model->GetChanCountPerNode();
         for (size_t n = 0; n < model->GetNodeCount(); n++) {
             int32_t startChan = model->NodeStartChannel(n);
@@ -3208,6 +3247,7 @@ std::vector<iPadRenderContext::PixelData> iPadRenderContext::GetAllModelPixels(i
     static bool loggedOnce = false;
     // Same reason as SetModelColors above: no by-value map copy on the draw path.
     for (auto& [name, model] : AllModels) {
+        if (!model->HasNodes()) continue;
         for (size_t n = 0; n < model->GetNodeCount(); n++) {
             xlColor color = model->GetNodeColor(n);
             std::vector<std::tuple<float, float, float>> pts;
@@ -3369,6 +3409,7 @@ std::vector<std::shared_ptr<xlImage>> iPadRenderContext::RenderEffectToFrames(
 
     size_t channels = (size_t)width * (size_t)height * 3;
     seqData.init(channels, numFrames, frameTimeMs, true);
+    if (!seqData.IsValidData()) return result;
 
     EnsureRenderEngine();
 

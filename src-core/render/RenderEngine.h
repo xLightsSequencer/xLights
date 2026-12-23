@@ -57,11 +57,27 @@ public:
     // the variable or the RAM-based limit. The variable is read once per
     // process, so a test that sets it after an earlier render has no effect.
     static void SetMemoryLimitOverrideMB(long mb);
+    // Test hook: a memory warning wears off now instead of after a minute.
+    static void ClearMemoryWarningForTests();
+    // Bytes render setup keeps between renders for its per-channel row lists, at least.
+    uint64_t ChannelMapBytes() const { return _channelMapBytes.load(std::memory_order_relaxed); }
+    // Frees those lists, now or when the running setup finishes. The next edit
+    // render builds them again.
+    void ReleaseSetupMemory();
+    // Test hook: per-row aggregators not yet freed, across all engines.
+    static int LiveAggregatorsForTests();
 
     // ---- render tree ----
     void BuildRenderTree(SequenceElements& elements, unsigned int modelsChangeCount);
 
     // ---- rendering ----
+    // Makes the nodes of the groups Render will need. Render does it too; call
+    // this first, on the main thread, when Render will run on another one.
+    static void MakeGroupNodes(SequenceElements& seqElements,
+                               const std::list<Model*>& models,
+                               const std::list<Model*>& restrictToModels,
+                               bool clear);
+
     void Render(SequenceElements& seqElements, SequenceData& seqData,
                 const std::list<Model*> models,
                 const std::list<Model*>& restrictToModels,
@@ -86,6 +102,13 @@ public:
     ExportedModelData ExportModelData(const std::string& modelName, SequenceData& sourceData);
 
     void SignalAbort();
+    // The system warned that memory is low. Rows give back spare memory and
+    // render one frame at a time for a while; the render is only aborted, and
+    // true returned, when this process is over its own limit. Walks the render
+    // jobs, so hosts go through xLightsShowContext::HandleRenderMemoryWarning.
+    bool HandleMemoryWarning();
+    // How many of `want` frames a row may render at once, for tests.
+    static int AllowedFrameConcurrency(int want, uint64_t bytesPerFrame);
     bool IsRenderDone() const { return _renderProgressInfo.empty(); }
 
     // ---- render job support ----
@@ -156,6 +179,16 @@ private:
     std::mutex _setupQueueLock;
     std::deque<std::unique_ptr<RenderSetupRequest>> _setupQueue;
     bool _setupJobRunning = false;
+
+    // PerformRenderSetup's per-channel row lists. The setup job owns them while
+    // _setupJobRunning is set; otherwise they are only touched under _setupQueueLock.
+    std::vector<std::vector<int>> _channelMaps;
+    std::vector<uint32_t> _channelMapTouched;
+    size_t _channelMapLists = 0; // lists that own heap storage
+    std::atomic<uint64_t> _channelMapBytes{ 0 };
+    uint64_t ChannelMapBytesNow() const;
+    void FreeChannelMap();
+    bool _releaseChannelMap = false; // guarded by _setupQueueLock
 
     RenderContext& _ctx;
     JobPool& _jobPool;

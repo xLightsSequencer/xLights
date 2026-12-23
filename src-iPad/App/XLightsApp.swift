@@ -927,7 +927,7 @@ struct MemoryWarningBanner: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-            Text("Low memory — renders paused")
+            Text("Low memory — rendering may slow down or stop")
                 .font(.caption)
             Spacer()
         }

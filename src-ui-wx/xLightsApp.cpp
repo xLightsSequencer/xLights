@@ -2073,7 +2073,10 @@ bool xLightsApp::OnInit()
                 spdlog::info("--headless: rendering {}", seqPath);
                 const auto seqStart = std::chrono::steady_clock::now();
                 if (!ctx.OpenSequence(seqPath)) { allOk = false; continue; }
-                if (!ctx.RenderAndWait()) { allOk = false; }
+                if (!ctx.RenderAndWait()) {
+                    allOk = false;
+                    fprintf(stderr, "%s: the render did not complete, so its fseq may be missing models\n", seqPath.c_str());
+                }
                 wxFileName outFn(seq);
                 outFn.SetExt("fseq");
                 if (!outDir.IsEmpty()) outFn.SetPath(outDir);
