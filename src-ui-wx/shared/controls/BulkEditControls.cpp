@@ -552,13 +552,6 @@ void BulkEditSlider::BulkEdit()
 }
 
 #pragma region Do the bulk edit
-// Setting a control from code sends no change event, so the panel doesn't see the new value and
-// controls that depend on it stay enabled or disabled as they were until the effect is reselected.
-static void RevalidatePanelsAfterBulkEdit()
-{
-    xLightsApp::GetFrame()->ValidatePanels();
-}
-
 static wxString FormatSliderValueForText(BESLIDERTYPE type, int sliderValue)
 {
     switch (type) {
@@ -672,7 +665,7 @@ void BulkEditSlider::OnSliderPopup(wxCommandEvent &event)
             {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, dlg.BitmapButton_VC->GetValue(), vcid);
             }
-            RevalidatePanelsAfterBulkEdit();
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1002,7 +995,7 @@ void BulkEditSpinCtrl::OnSpinCtrlPopup(wxCommandEvent& event)
             {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
             }
-            RevalidatePanelsAfterBulkEdit();
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1046,7 +1039,7 @@ void BulkEditComboBox::OnComboBoxPopup(wxCommandEvent& event)
             } else {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
             }
-            RevalidatePanelsAfterBulkEdit();
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1126,7 +1119,7 @@ void BulkEditChoice::OnChoicePopup(wxCommandEvent& event)
             } else {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
             }
-            RevalidatePanelsAfterBulkEdit();
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1149,11 +1142,16 @@ void BulkEditCheckBox::OnCheckBoxPopup(wxCommandEvent& event)
 
     SetValue(checked);
 
-    std::string id = GetName().ToStdString();
+    std::string rawId = GetName().ToStdString();
     std::string value = checked ? "1" : "0";
-    id = FixIdForPanel(GetPanelName(GetParent()), id);
+    std::string id = FixIdForPanel(GetPanelName(GetParent()), rawId);
 
-    if (GetPanelName(GetParent()) == "Effect")
+    xlEffectPanel* owningPanel = GetOwningEffectPanel(GetParent());
+    if (owningPanel != nullptr && owningPanel->BulkEditApplySetting(rawId, value, nullptr, ""))
+    {
+        // panel took care of applying this to the other selected effects
+    }
+    else if (GetPanelName(GetParent()) == "Effect")
     {
         std::string effect = static_cast<EffectsPanel*>(GetPanel(GetParent()))->EffectChoicebook->GetChoiceCtrl()->GetStringSelection().ToStdString();
         xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected(effect, id, value, nullptr, "");
@@ -1162,7 +1160,7 @@ void BulkEditCheckBox::OnCheckBoxPopup(wxCommandEvent& event)
     {
         xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
     }
-    RevalidatePanelsAfterBulkEdit();
+    xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
 }
 #pragma endregion
 
@@ -1401,6 +1399,18 @@ void BulkEditSetExclusiveSetting(const std::string& effectName, const std::strin
             e->IncrementChangeCount();
         }
         return changed;
+    });
+}
+
+void BulkEditApplyToSettings(const std::string& effectName, const std::function<void(SettingsMap&)>& edit)
+{
+    xLightsApp::GetFrame()->GetMainSequencer()->ApplyCallbackToSelected(effectName, [&edit](Effect* e) -> bool {
+        SettingsMap& settings = e->GetSettings();
+        const std::string before = settings.AsString();
+        edit(settings);
+        if (settings.AsString() == before) return false;
+        e->IncrementChangeCount();
+        return true;
     });
 }
 

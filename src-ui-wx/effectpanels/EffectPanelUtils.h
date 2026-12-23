@@ -108,6 +108,10 @@ public:
     // selected effects); return false to fall back to the generic behaviour.
     virtual bool BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid) { return false; }
 
+    // Whether to reload the panel from its effect after a bulk edit. A panel that
+    // says no must bring its own controls in step in BulkEditApplySetting().
+    virtual bool ReloadAfterBulkEdit() const { return true; }
+
     void AddChangeListeners(wxTimer *timer);
 
     static void SetSliderValue(wxSlider* slider, int value);
