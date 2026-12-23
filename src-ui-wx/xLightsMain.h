@@ -385,7 +385,7 @@ class xLightsFrame: public xlFrame, public xLightsShowContext, public UICallback
 {
 public:
 
-    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false);
+    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false, bool checkSequenceMode = false);
     virtual ~xLightsFrame();
 
     static bool IsCheckSequenceOptionDisabledS(const std::string& option);

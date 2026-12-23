@@ -26,6 +26,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  showed nothing instead of the last frame
     -bug (dkulp)                 Linux, or with hardware video off: AVI videos with B-frames showed each frame late, and
                                  files whose audio runs well past the video were slow to render there
+    -bug (ryanbuzzanca)          Linux, or with hardware video off: a video that starts later than its file ended early by
+                                 as much
+    -bug (ryanbuzzanca)          An MKV video added to a sequence ran to the next effect or the end. A trimmed MP4 was as
+                                 long as before the trim, except on iPad and on macOS with hardware video on
     -bug (dkulp)                 Video effect - Slow/Accelerate, Manual and Manual and Loop lost part of a millisecond on
                                  every frame, so clips ended early, and one stretched over a long effect never moved
     -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
@@ -41,6 +45,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  starts later than its file
     -bug (dkulp)                 Linux, or with hardware video off: a trimmed MP4 looped back to a later frame than its first
     -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
+    -bug (ryanbuzzanca)          Windows - With some Windows versions most MP4 videos played two frames late, and a video
+                                 that starts later than its file started too early, and one with its start trimmed
+                                 off played the trimmed part
+    -bug (ryanbuzzanca)          Windows, Linux, and macOS with hardware video off: a video with its start trimmed off
+                                 could stop on its last frame when it looped
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
@@ -56,6 +65,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
     -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
     -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
+    -bug (dkulp)                 Crash opening a sequence whose frame time is missing or zero; it now opens at 50 ms
+    -bug (ryanbuzzanca)          Check Sequence from the command line (-cs) skips a sequence that will not open instead of
+                                 reporting on an empty one
+    -bug (dkulp)                 Check Sequence from the command line no longer stops on message boxes, skips an .fseq that has
+                                 no sequence, and exits with an error status when a sequence could not be checked
+    -bug (dkulp)                 Rendering from the command line (-r) turned off the preference to prompt for issues
+                                 during batch render
 
     -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
                                  every member's nodes unless it is rendered or previewed

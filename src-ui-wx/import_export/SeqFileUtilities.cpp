@@ -362,7 +362,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         // live in them; a File > Close there would free the sequence under this open.
         SequenceBusyScope busy(this, "Open Sequence");
 
-        if (!_renderMode && !_checkSequenceMode && wxFileName(filename).GetExt().Lower() == "xbkp") {
+        if (wxFileName(filename).GetExt().Lower() == "xbkp" && ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues)) {
             wxMessageBox("NOTE: When you save this .xbkp file it will save as a .xsq file overwriting any existing sequence .xsq file", "Warning");
         }
 

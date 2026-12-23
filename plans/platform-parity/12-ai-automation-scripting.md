@@ -165,7 +165,7 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 | 128 | `-hl` / `--headless` — render to `.fseq` with no window and exit | `:911`, handled `:1583-1754` | 🚫 | No headless mode on iOS |
 | 129 | `-fc` / `--fseqcmp` — channel-for-channel `.fseq` comparison, exit 0 iff identical | `:912`, handled `:1216` | 🚫 | Developer/CI tool |
 | 130 | `-st` / `--shadertranslate` — assemble every `.fs` shader in the show dir to GLSL and exit | `:913`, handled `:1167` | 🚫 | Developer tool |
-| 131 | `-cs` / `--checksequence` — run Check Sequence and exit | `:914`, handled `:1755` | 🚫 | Interactive equivalent: `CheckSequenceSheet.swift`. The desktop batch skips a sequence that will not open and says why |
+| 131 | `-cs` / `--checksequence` — run Check Sequence and exit | `:914`, handled `:1755` | 🚫 | Interactive equivalent: `CheckSequenceSheet.swift`. The desktop batch skips a sequence that will not open (or an .fseq with no sequence) and says why, shows no message boxes, and exits 1 if any was not checked |
 | 132 | `-m` / `--media <dir>` | `:915`, handled `:1027` | 🚫 | Media dirs configured in `FolderConfigView.swift` |
 | 133 | `-s` / `--show <dir>` | `:916`, handled `:1006` | 🚫 | Show folder chosen in `ShowFolderPicker.swift` |
 | 134 | `-od` / `--outputdir <dir>` — fseq output dir for `-r` / `--headless` | `:917`, handled `:1642,1699` | 🚫 | Row 128 |

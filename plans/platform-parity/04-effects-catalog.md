@@ -259,12 +259,23 @@ theme):
   stays on the first frame, instead of drawing nothing, when a reader reports the end
   before the clip's length. The iPad uses the same bridge; no row status changes.
 
+- **2026-12-22, desktop only (`src-core/media/FFmpegVideoReader.cpp`).** The FFmpeg reader's length
+  for an MP4 now counts a delay in front of the video and leaves out what its edit list trims, and
+  an MKV's is no longer thousands of times too long. The iPad has no FFmpeg and takes the length from AVFoundation, which does both; no row status changes.
 - **2026-12-22, shared/auto-applied (same files), follow-up to #7669.** Video: Slow/Accelerate
   and the Manual treatments keep fractions of a millisecond, Sample Spacing is centred on the
   crop, FFmpeg serves frames positioned past the clip's length and times B-frame AVIs correctly,
   and Media Foundation repeats a clip's first frame and seeks past its last one. The AVFoundation
   bridge finds the last frame that decodes when several are damaged or the file has no sample
   cursors, so the iPad gets that too. No UI work; no row status changes.
+
+- **2026-12-22, desktop only (`src-core/media/WindowsHardwareVideoReader.cpp`,
+  `src-core/media/FFmpegVideoReader.cpp`).** Some versions of Media Foundation ignore MP4 edit
+  lists, so a file with B-frames played two frames late. The Windows reader now takes the
+  difference off its times, and leaves files whose list trims the start to FFmpeg. The FFmpeg reader (Windows, Linux, and macOS with hardware video off) can now seek back
+  to the start of a file whose edit list trims it. The iPad reads video with AVFoundation, which
+  applies the list itself, and has no FFmpeg, so none of this is needed there. Still open on macOS
+  and iPad: a video that its list delays stops moving before its end. No row status changes.
 
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
