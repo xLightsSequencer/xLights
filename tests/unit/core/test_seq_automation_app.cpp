@@ -132,3 +132,15 @@ TEST_CASE("App commands: renderAll and the lights", "[automation][app]") {
     CHECK(f.Run("lightsOff").code == 200);
     CHECK(f.host.lights == std::vector<bool>{ true, false });
 }
+
+TEST_CASE("newSequence needs audio or a length", "[automation][app]") {
+    std::string why;
+    // Neither: the app would show its New Sequence wizard and hold the request.
+    CHECK_FALSE(CheckNewSequenceArgs("", 0, why));
+    CHECK(why.find("durationSecs") != std::string::npos);
+    CHECK_FALSE(CheckNewSequenceArgs("", -1000, why));
+
+    why.clear();
+    CHECK(CheckNewSequenceArgs("", 30000, why));
+    CHECK(why.empty());
+}

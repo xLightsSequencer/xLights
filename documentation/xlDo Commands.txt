@@ -35,9 +35,9 @@ GET /closeSequence - closes the sequence
     force=true to close even if there are unsaved changes
 
 GET /newSequence
-    Needs either duration or media query params:
-    duration=  Time in seconds
-    media= Media filename
+    Needs either durationSecs or mediaFile query params:
+    durationSecs=  Time in seconds
+    mediaFile= Media filename
     frameMS= frame time in MS (typically 25 or 50 or 0) optional
     view= view to use for master view ("Empty", "All Models" or a valid view name) optional
 
@@ -213,7 +213,7 @@ New Sequence
     
     If force is not true then this command will fail if there is a sequence already open
     If force is true then the open sequence is closed and any unsaved changes are discarded
-    If mediaFile is blank then durationSecs is the length of the animation opened
+    If mediaFile is blank then durationSecs is the length of the animation opened, and must be more than 0
     If mediaFile is not blank then sequence is created for the audio
     If frameMS is blank or not present then 50ms is used
     If view is blank or not present then All Models is used

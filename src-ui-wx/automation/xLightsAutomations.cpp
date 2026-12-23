@@ -591,6 +591,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             // NewSequence would show a dialog that blocks this request.
             return sendResponse("Sequences cannot be created in read only mode.", "msg", 503, false);
         }
+        std::string why;
+        // Before the open sequence is closed: its unsaved changes can't be brought back.
+        if (!CheckNewSequenceArgs(media, duration, why)) {
+            return sendResponse("Sequence not created: " + why, "msg", 503, false);
+        }
         // force discards unsaved changes, as it does for closeSequence: NewSequence would
         // otherwise ask about them in a dialog that holds this request.
         SequenceFile* const previousSequence = CurrentSeqXmlFile;
@@ -598,7 +603,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (previousSequence != nullptr) {
             mSavedChangeCount = _sequenceElements.GetChangeCount();
         }
-        std::string why;
         const bool created = NewSequence(media, duration, frameMS, view, &why);
         if (!created && previousSequence != nullptr && CurrentSeqXmlFile == previousSequence) {
             // A refused close keeps the sequence, so it keeps its unsaved changes too.

@@ -145,3 +145,11 @@ void RegisterAppCommands(std::vector<SeqAutomationCommand>& out) {
 }
 
 } // namespace SeqAuto
+
+bool CheckNewSequenceArgs(const std::string& mediaFile, int durationMS, std::string& why) {
+    if (mediaFile.empty() && durationMS <= 0) {
+        why = "mediaFile, or a durationSecs of more than 0, is needed.";
+        return false;
+    }
+    return true;
+}
