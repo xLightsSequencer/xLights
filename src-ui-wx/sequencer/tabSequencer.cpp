@@ -1444,6 +1444,22 @@ void xLightsFrame::ReloadSelectedEffectPanels() {
     }
 }
 
+void xLightsFrame::ReloadAndSettleSelectedEffectPanels() {
+    if (selectedEffect == nullptr || !_sequenceElements.IsValidEffect(selectedEffect)) {
+        return;
+    }
+    ReloadSelectedEffectPanels();
+    // Both of these are otherwise only posted. The panels must settle before
+    // their text is taken as the baseline: validating can clear or disable
+    // controls, and the settings timer would save that as an edit.
+    SetEffectControlsApplyLast(selectedEffect->GetSettings());
+    auto* panel = dynamic_cast<xlEffectPanel*>(EffectsPanel1->GetSelectedPanel());
+    if (panel != nullptr) {
+        panel->ValidateWindow();
+    }
+    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+}
+
 void xLightsFrame::RefreshPanelsAfterBulkEdit() {
     // Deferred: a reload can rebuild the control whose menu handler called this.
     CallAfter([this]() {
@@ -1456,16 +1472,7 @@ void xLightsFrame::RefreshPanelsAfterBulkEdit() {
             ValidatePanels();
             return;
         }
-        ReloadSelectedEffectPanels();
-        // Both of these are otherwise only posted. The panels must settle before
-        // their text is taken as the baseline: validating can clear or disable
-        // controls, and the settings timer would save that as an edit.
-        SetEffectControlsApplyLast(selectedEffect->GetSettings());
-        panel = dynamic_cast<xlEffectPanel*>(EffectsPanel1->GetSelectedPanel());
-        if (panel != nullptr) {
-            panel->ValidateWindow();
-        }
-        selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+        ReloadAndSettleSelectedEffectPanels();
     });
 }
 

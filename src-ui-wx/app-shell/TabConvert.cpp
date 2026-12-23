@@ -839,6 +839,8 @@ void xLightsFrame::EnsurePresetModel()
     matrixModel->SetName(PRESET_MODEL_NAME);
     matrixModel->SetStartChannel("1");
     matrixModel->Setup();
+    // The preset scratch sequence is never edited by the user.
+    SeqMutationGuard::Scope scratchSequence;
     _presetSequenceElements.AddElement(_presetModel->GetName(), "Model", true, false, false, false, false);
 }
 

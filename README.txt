@@ -252,6 +252,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 3D previews: panning went the wrong way when looking up from below, and now follows the
                                  mouse at any camera angle
     -bug (dkulp)                 iPad - Two-finger pan in the 3D previews went the wrong way once the view was rotated
+    -bug (dkulp)                 DMX Channels set to Lights Only or Output Only turned off the other channels set by earlier
+                                 rows when Model Blending was off
+    -bug (dkulp)                 Picking an effect in the command palette with no grid cell selected could replace the
+                                 selected effect
 
 2026.23  December 17, 2026
 
