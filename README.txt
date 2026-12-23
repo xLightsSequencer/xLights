@@ -11,6 +11,7 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
+    -enh (Upercat)               Sequencer: press comma or period to step backward or forward one frame (#7432)
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the
                                  list back to the top
     -bug (dkulp)                 Preferences, Services: the window froze for up to 15 seconds when a server didn't answer,
