@@ -4665,13 +4665,14 @@ class SequencerViewModel {
     /// Replace the full selection set (marquee result). If `newSet` is
     /// empty, acts like `clearSelection`. If size 1, promotes that
     /// effect to the single-select path so inspector + scrub + drag
-    /// handles all work normally. For N > 1 (G41): picks the top-left
-    /// effect as the anchor (smallest row, then smallest effectIndex)
-    /// and drives the inspector from that one. Individual property
+    /// handles all work normally. For N > 1 (G41): `preferredAnchor`,
+    /// or else the top-left effect (smallest row, then smallest
+    /// effectIndex), drives the inspector. Individual property
     /// controls read the anchor's values; the header chrome counts the
     /// full set so bulk operations (G11/G14) can target every member.
     /// Scrub is suppressed — the scrub loop is single-effect only.
-    func setMultiSelection(_ newSet: Set<EffectSelection>) {
+    func setMultiSelection(_ newSet: Set<EffectSelection>,
+                           preferredAnchor: EffectSelection? = nil) {
         if newSet.isEmpty {
             clearSelection()
             return
@@ -4682,11 +4683,11 @@ class SequencerViewModel {
         }
         stopScrub()
 
-        // Anchor = top-left: smallest rowIndex, then smallest
+        // Default anchor = top-left: smallest rowIndex, then smallest
         // effectIndex. Matches desktop's "first selected" in the
         // common marquee case. Falls back to the raw first on ties
         // (won't happen — (row,idx) tuples are unique).
-        let anchor = newSet.min(by: { a, b in
+        let anchor = preferredAnchor ?? newSet.min(by: { a, b in
             if a.rowIndex != b.rowIndex { return a.rowIndex < b.rowIndex }
             return a.effectIndex < b.effectIndex
         })!
@@ -4772,10 +4773,8 @@ class SequencerViewModel {
         // Keep the anchor as the inspector anchor rather than letting
         // `setMultiSelection` pick top-left, so repeated shift-taps
         // extend from the same origin (desktop behaviour).
-        setMultiSelection(set)
-        if let a = effectSelection(rowIndex: anchor.rowIndex, effectIndex: anchor.effectIndex) {
-            selectedEffect = a
-        }
+        setMultiSelection(set, preferredAnchor: effectSelection(
+            rowIndex: anchor.rowIndex, effectIndex: anchor.effectIndex))
     }
 
     // MARK: - Metadata Loading
