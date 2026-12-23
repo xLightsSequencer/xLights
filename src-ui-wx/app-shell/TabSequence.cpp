@@ -2133,7 +2133,21 @@ void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool
 
     printf("Processing file %s\n", (const char*)seq.c_str());
     spdlog::debug("Batch Check sequence processing file {}\n", (const char*)seq.c_str());
-    OpenSequence(seq, nullptr);
+    std::string why;
+    if (!OpenSequence(seq, nullptr, "", false, &why) || CurrentSeqXmlFile == nullptr) {
+        // A failed open can leave nothing open, the previous sequence (a close that was
+        // refused) or an empty stand-in. Checking any of those would report on the wrong
+        // sequence, so say why and carry on with the rest.
+        if (why.empty()) {
+            why = "could not be opened";
+        }
+        spdlog::error("Batch check sequence: {} was not checked. {}", seq.ToStdString(), why);
+        printf("Not checked %s: %s\n", (const char*)seq.c_str(), why.c_str());
+        SetStatusText("Not checked " + seq + ": " + why);
+        CloseHalfOpenedSequence();
+        CallAfter(&xLightsFrame::OpenAndCheckSequence, fileNames, exitOnDone);
+        return;
+    }
     EnableSequenceControls(false);
 
     // if the fseq directory is not the show directory then ensure the fseq folder is set right
