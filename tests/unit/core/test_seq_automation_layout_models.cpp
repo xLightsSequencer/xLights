@@ -3,11 +3,13 @@
 
 #include "models/Model.h"
 #include "models/ModelManager.h"
+#include "models/SubModel.h"
 #include "render/Element.h"
 #include "render/SequenceViewManager.h"
 #include "utils/LayoutRenameHints.h"
 
 #include <cstdlib>
+#include <map>
 #include <set>
 #include <sstream>
 #include <pugixml.hpp>
@@ -523,4 +525,97 @@ TEST_CASE("deleteModels that removes sequence rows is refused on a collaboration
     CHECK(r.code == 409);
     CHECK(f.SameLayout(before));
     CHECK(SeqAuto::FindRow(f.host, "Line") != nullptr);
+}
+
+namespace {
+// Name -> its lines, for the model's submodels.
+std::map<std::string, std::vector<std::string>> SubModelLines(Model* m) {
+    std::map<std::string, std::vector<std::string>> r;
+    for (const auto& d : m->GetDefaultSubModels()) {
+        auto* sm = dynamic_cast<SubModel*>(m->GetSubModel(d.name));
+        if (sm == nullptr) continue;
+        for (int i = 0; i < sm->GetNumRanges(); ++i) r[d.name].push_back(sm->GetRange(i));
+    }
+    return r;
+}
+std::map<std::string, std::vector<std::string>> DefaultLines(Model* m) {
+    std::map<std::string, std::vector<std::string>> r;
+    for (const auto& d : m->GetDefaultSubModels()) r[d.name] = d.lines;
+    return r;
+}
+}
+
+TEST_CASE("addModel makes the default submodels for the attributes it was given", "[automation][layout][models][submodel]") {
+    ModelsFixture f;
+    auto r = f.Run("addModel", { { "type", "DmxFountain" }, { "name", "Jets" }, { "attributes", { { "EmitterHeads", "8" }, { "EmitterArrangement", "2" } } } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    Model* m = f.ctx.AllModels.GetModel("Jets");
+    REQUIRE(m != nullptr);
+    REQUIRE(DefaultLines(m).count("Perimeter Pumps") == 1);
+    CHECK(SubModelLines(m) == DefaultLines(m));
+
+    // Ones only the attributes bring.
+    r = f.Run("addModel", { { "type", "DmxLightBar" }, { "name", "Bar" }, { "attributes", { { "LightBarCellChannels", "RGBA" } } } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    m = f.ctx.AllModels.GetModel("Bar");
+    REQUIRE(m->GetSubModel("Amber") != nullptr);
+    CHECK(SubModelLines(m) == DefaultLines(m));
+
+    // Attributes that take a part away leave its submodel out.
+    r = f.Run("addModel", { { "type", "DmxSkull" }, { "name", "Bones" }, { "attributes", { { "HasJaw", "0" } } } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    m = f.ctx.AllModels.GetModel("Bones");
+    CHECK(m->GetSubModel("Jaw") == nullptr);
+    CHECK(m->GetNumSubModels() == (int)m->GetDefaultSubModels().size());
+
+    // Without attributes, as the app makes one.
+    r = f.Run("addModel", { { "type", "DmxFountain" }, { "name", "Plain" } });
+    REQUIRE(r.code == 200);
+    m = f.ctx.AllModels.GetModel("Plain");
+    CHECK(m->GetNumSubModels() == 2);
+    CHECK(SubModelLines(m) == DefaultLines(m));
+}
+
+TEST_CASE("setLayoutAttributes moves default submodels nobody edited", "[automation][layout][models][submodel]") {
+    ModelsFixture f;
+    REQUIRE(f.Run("addModel", { { "type", "DmxFountain" }, { "name", "Jets" } }).code == 200);
+    REQUIRE(f.Run("setSubModel", { { "model", "Jets" }, { "name", "Pumps" }, { "strands", json::array({ "1,5" }) } }).code == 200);
+    const size_t steps = f.host.layoutUndo.size();
+    const std::string before = f.host.LayoutText();
+
+    auto r = f.SetAttr("Jets", "EmitterHeads", "9");
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    Model* m = f.ctx.AllModels.GetModel("Jets");
+    const auto want = DefaultLines(m);
+    auto have = SubModelLines(m);
+    CHECK(have["Lights"] == want.at("Lights"));
+    CHECK(have["Pumps"] == std::vector<std::string>{ "1,5" }); // the user's own
+    CHECK(r.body["records"][0]["subModels"] == json::array({ "Lights" }));
+
+    // A part the change brings gets its submodel.
+    r = f.SetAttr("Jets", "EmitterArrangement", "2");
+    REQUIRE(r.code == 200);
+    m = f.ctx.AllModels.GetModel("Jets");
+    CHECK(SubModelLines(m)["Center Pumps"] == DefaultLines(m).at("Center Pumps"));
+
+    // The submodels are part of the same undo step.
+    f.UndoTo(steps);
+    CHECK(f.SameLayout(before));
+
+    // A model with no default submodels keeps the ones it has.
+    REQUIRE(f.SetAttr("Grid", "NumStrings", "5").code == 200);
+    CHECK(f.ctx.AllModels.GetModel("Grid")->GetNumSubModels() == 1);
+}
+
+TEST_CASE("describeModelType tells of default submodels", "[automation][layout][models][submodel]") {
+    ModelsFixture f;
+    auto r = f.Run("describeModelType", { { "type", "DmxFountain" } });
+    REQUIRE(r.code == 200);
+    REQUIRE(r.body.contains("defaultSubModels"));
+    CHECK(r.body["defaultSubModels"][0]["name"] == "Pumps");
+    CHECK_FALSE(f.Run("describeModelType", { { "type", "Matrix" } }).body.contains("defaultSubModels"));
 }

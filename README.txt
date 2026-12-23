@@ -15,6 +15,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -change (Upercat)            Sequencer: clicking the ruler or waveform parks the playhead there and previews that frame,
                                  pausing playback. A ruler click no longer starts playback; dragging a range still plays it (#7433)
     -enh (Upercat)               Sequencer: press comma or period to step backward or forward one frame (#7432)
+    -enh (dkulp)                 Automation and MCP: getSequenceIssues returns the Check Sequence problems as data, pictures can
+                                 be orthographic from any side (viewFrom, projection), and renders that left models out say so
+    -enh (dkulp)                 MCP: tools for newSequence, checkSequence, batchRender and exportVideoPreview
     -bug (dkulp)                 Playing from a point after the end of the music started somewhere else in the song
     -bug (dkulp)                 Resuming a paused sequence that has no music skipped ahead by the length of the pause
     -bug (dkulp)                 Sequencer: the time display dropped leading zeros, so 12.050 seconds showed as 12.50

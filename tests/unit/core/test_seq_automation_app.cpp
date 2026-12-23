@@ -122,10 +122,25 @@ TEST_CASE("App commands: renderAll and the lights", "[automation][app]") {
     CHECK(r.body["finished"] == true);
     CHECK(r.body["msg"] == "Rendered.");
 
+    CHECK(r.body["incomplete"] == false);
+
+    f.host.lastRenderIncomplete = true;
+    auto dark = f.Run("renderAll");
+    REQUIRE(dark.code == 200);
+    CHECK(dark.body["finished"] == true);
+    CHECK(dark.body["incomplete"] == true);
+    CHECK(dark.body["msg"] != "Rendered.");
+    auto status = f.Run("getRenderStatus");
+    CHECK(status.body["incomplete"] == true);
+    CHECK(status.body["msg"] != "Everything is rendered.");
+    f.host.lastRenderIncomplete = false;
+    CHECK(f.Run("getRenderStatus").body["incomplete"] == false);
+
     f.host.renderFinishes = false; // the iPad renders in the background
     auto bg = f.Run("renderAll");
     CHECK(bg.body["finished"] == false);
-    CHECK(f.host.renders == 2);
+    CHECK_FALSE(bg.body.contains("incomplete")); // not known yet
+    CHECK(f.host.renders == 3);
 
     f.host.open = false;
     CHECK(f.Run("renderAll").code == 503);

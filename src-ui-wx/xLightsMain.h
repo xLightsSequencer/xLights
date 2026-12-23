@@ -1303,6 +1303,8 @@ public:
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
     std::vector<std::string> _batchRenderOpenFailures; // "file: reason" for each sequence the running batch could not open
+    std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
+    bool _lastFullRenderIncomplete = false;
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
@@ -1358,6 +1360,7 @@ public:
     [[nodiscard]] bool ProcessMCPRequest(HttpConnection& connection, HttpRequest& request);
     bool AutomationSaveSequence(const std::string& path, std::string& why);
     bool AutomationRenderAll(bool highDefinition, std::string& why);
+    bool LastFullRenderIncomplete() const { return _lastFullRenderIncomplete; }
     [[nodiscard]] bool ProcessAutomation(std::vector<std::string>& paths,
                            std::map<std::string, std::string> &params,
                            const std::function<bool(const std::string &msg,

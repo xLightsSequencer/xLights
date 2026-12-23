@@ -35,6 +35,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -171,6 +172,10 @@ struct TestHost : ISeqAutomationHost {
     int renders = 0;
     bool renderHighDef = false;
     bool renderFinishes = true;
+    bool lastRenderIncomplete = false;
+    std::set<std::string> checksOff;
+    bool LastFullRenderIncomplete() const override { return lastRenderIncomplete; }
+    bool IsCheckOptionDisabled(const std::string& option) const override { return checksOff.count(option) > 0; }
     std::vector<bool> lights;
     bool SaveSequence(const std::string& path, std::string& why) override {
         if (!saveRefusal.empty()) {

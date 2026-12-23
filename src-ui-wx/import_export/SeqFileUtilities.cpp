@@ -1148,7 +1148,9 @@ bool xLightsFrame::CloseSequence()
     AbortRender();
     if (_renderEngine) {
         _renderEngine->ReleaseSetupMemory();
+        _renderEngine->ClearSkippedRows();
     }
+    _lastFullRenderIncomplete = false;
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");
