@@ -1472,21 +1472,30 @@ int Model::AddDefaultSubModels()
     return added;
 }
 
+std::vector<std::string> Model::FollowDefaultSubModels(const std::vector<DefaultSubModel>& before)
+{
+    std::vector<std::string> changed;
+    for (const auto& d : GetDefaultSubModels()) {
+        auto was = std::find_if(before.begin(), before.end(), [&d](const DefaultSubModel& o) { return o.name == d.name; });
+        auto* sm = dynamic_cast<SubModel*>(GetSubModel(d.name));
+        if (was == before.end()) {
+            if (sm == nullptr) {
+                NewDefaultSubModel(this, d);
+                changed.push_back(d.name);
+            }
+        } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(*was)) {
+            sm->SetRangeLines(d.lines);
+            changed.push_back(d.name);
+        }
+    }
+    return changed;
+}
+
 void Model::PrepareSubModels()
 {
     std::vector<DefaultSubModel> now = GetDefaultSubModels();
     if (_defaultSubModelsKnown && now != _defaultSubModels) {
-        for (const auto& d : now) {
-            auto was = std::find_if(_defaultSubModels.begin(), _defaultSubModels.end(), [&d](const DefaultSubModel& o) { return o.name == d.name; });
-            auto* sm = dynamic_cast<SubModel*>(GetSubModel(d.name));
-            if (was == _defaultSubModels.end()) {
-                if (sm == nullptr) {
-                    NewDefaultSubModel(this, d);
-                }
-            } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(*was)) {
-                sm->SetRangeLines(d.lines);
-            }
-        }
+        FollowDefaultSubModels(_defaultSubModels);
     }
     _defaultSubModels = std::move(now);
     _defaultSubModelsKnown = true;

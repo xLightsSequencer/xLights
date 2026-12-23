@@ -25,6 +25,7 @@
 #include "XmlSerializer/XmlSerializer.h"
 #include <sstream>
 #include "XmlSerializer/GdtfParser.h"
+#include "render/CameraNavigation.h"
 #include "render/UICallbacks.h"
 #include <minizip/unzip.h>
 #include "models/Node.h"
@@ -87,6 +88,9 @@
     BOOL _showLayoutGrid;            // J-2 — Layout Editor 2D grid overlay
     BOOL _showLayoutBoundingBox;     // J-2 — Layout Editor canvas bbox
     BOOL _layoutOverlaysSeeded;      // first draw seeds from rgbeffects state
+    BOOL _snapToModels;
+    BOOL _showAlignGrid;
+    LayoutAlign::Snapper _snapper;   // the drag in progress, handle or body
     BOOL _snapToGrid;                // J-2 — drag-to-move snap toggle
     BOOL _uniformModifier;           // J-2 UX — toolbar Uniform toggle
     CFTimeInterval _viewCubeTurnStart;
@@ -393,6 +397,93 @@ static std::unique_ptr<xlImage> LoadImageFile(const std::string& path, int& outW
 
 - (BOOL)snapToGrid {
     return _snapToGrid;
+}
+
+- (void)setSnapToModels:(BOOL)snap {
+    _snapToModels = snap;
+}
+
+- (BOOL)snapToModels {
+    return _snapToModels;
+}
+
+- (void)setShowAlignGrid:(BOOL)show {
+    _showAlignGrid = show;
+}
+
+- (BOOL)showAlignGrid {
+    return _showAlignGrid;
+}
+
+- (void)endSnap {
+    _snapper.End();
+    if (_preview) _preview->SetAlignGuides({});
+}
+
+- (LayoutAlign::Options)snapOptionsAt:(const glm::vec3&)at context:(iPadRenderContext*)rctx {
+    constexpr float SNAP_POINTS = 10.0f;
+    const glm::mat4& projView = _preview->GetProjViewMatrix();
+    LayoutAlign::Options o;
+    o.toModels = _snapToModels;
+    o.gridSpacing = _snapToGrid ? (float)std::max((long)1, rctx->GetDisplay2DGridSpacing()) : 0.0f;
+    o.tolerance = SNAP_POINTS * (float)_canvas->getScaleFactor() *
+                  LayoutAlign::WorldPerPixel(projView, at, (float)_canvas->getHeight());
+    if (_preview->Is3D()) {
+        o.viewDirection = LayoutAlign::ViewDirection(projView);
+    }
+    return o;
+}
+
+// Measures what is about to move, and every other model in the preview for it
+// to line up with. A drag of one point (`whole` NO) moves only `at`.
+- (void)beginSnapOf:(BaseObject*)object
+              peers:(const std::vector<Model*>&)peers
+                 at:(const glm::vec3&)at
+              whole:(BOOL)whole
+            context:(iPadRenderContext*)rctx {
+    LayoutAlign::Box moving;
+    if (whole) {
+        if (object) moving.Add(LayoutAlign::BoxOf(*object));
+        for (Model* p : peers) {
+            moving.Add(LayoutAlign::BoxOf(*p));
+        }
+    } else {
+        moving.Add(at);
+    }
+    std::vector<LayoutAlign::Box> others;
+    if (_snapToModels) {
+        for (Model* m : rctx->GetModelsForActivePreview()) {
+            if (!m || m == object || m->GetDisplayAs() == DisplayAsType::ModelGroup || m->GetDisplayAs() == DisplayAsType::SubModel ||
+                std::find(peers.begin(), peers.end(), m) != peers.end()) {
+                continue;
+            }
+            others.push_back(LayoutAlign::BoxOf(*m));
+        }
+        if (_controllersTabActive && rctx->HasViewObjectManager()) {
+            for (const auto& it : rctx->GetAllObjects()) {
+                if (it.second && it.second != object && [self isViewObjectPickable:it.second context:rctx]) {
+                    others.push_back(LayoutAlign::BoxOf(*it.second));
+                }
+            }
+        }
+    }
+    _snapper.Begin(moving, std::move(others), at);
+}
+
+- (glm::vec3)snapStep:(const glm::vec3&)step
+                   of:(BaseObject*)object
+                peers:(const std::vector<Model*>&)peers
+              context:(iPadRenderContext*)rctx {
+    const glm::vec3 at = object->GetBaseObjectScreenLocation().GetCenterPosition();
+    LayoutAlign::Options o = [self snapOptionsAt:at context:rctx];
+    if (!o.Enabled()) return step;
+    if (!_snapper.Active()) {
+        [self beginSnapOf:object peers:peers at:at whole:YES context:rctx];
+    }
+    o.axes.z = false;
+    const glm::vec3 out = _snapper.Step(step, o);
+    _preview->SetAlignGuides(_snapper.Guides());
+    return out;
 }
 
 - (void)setUniformModifier:(BOOL)uniform {
@@ -832,8 +923,7 @@ void TranslateModelSetPeers(iPadRenderContext* rctx,
 /// needs the Node list populated via PrepareToDraw — we want a cheap
 /// approximation that works for any loaded model. Returns true if `m`
 /// contributed (i.e. had valid dimensions).
-static bool AccumulateModelBounds(Model* m, float& minX, float& minY,
-                                   float& maxX, float& maxY) {
+static bool AccumulateModelBounds(Model* m, glm::vec3& lo, glm::vec3& hi) {
     if (!m) return false;
     auto& loc = m->GetModelScreenLocation();
     float cx = loc.GetHcenterPos();
@@ -843,56 +933,42 @@ static bool AccumulateModelBounds(Model* m, float& minX, float& minY,
     // model doesn't report a meaningful size.
     float halfW = std::max(1.0f, loc.GetMWidth() * 0.5f);
     float halfH = std::max(1.0f, loc.GetMHeight() * 0.5f);
-    minX = std::min(minX, cx - halfW);
-    maxX = std::max(maxX, cx + halfW);
-    minY = std::min(minY, cy - halfH);
-    maxY = std::max(maxY, cy + halfH);
+    const float front = loc.GetFront();
+    const float back = loc.GetBack();
+    lo = glm::min(lo, glm::vec3(cx - halfW, cy - halfH, std::min(front, back)));
+    hi = glm::max(hi, glm::vec3(cx + halfW, cy + halfH, std::max(front, back)));
     return true;
 }
 
 /// Apply a bounding-box-to-viewport fit to the active PreviewCamera.
 /// 2D sets zoom + pan so the bbox fills the virtual canvas area with
-/// a small margin; 3D keeps the current rotation but adjusts pan so
-/// the bbox centre is at world origin and distance so the larger of
-/// the bbox dimensions fits the 45° vertical FOV. Called after the
-/// caller has accumulated bounds from one or more models.
-- (void)fitToBoundingBoxMinX:(float)minX minY:(float)minY
-                        maxX:(float)maxX maxY:(float)maxY
-                         ctx:(iPadRenderContext*)rctx {
+/// a small margin; 3D keeps the current rotation and frames the box
+/// the way the desktop does. Called after the caller has accumulated
+/// bounds from one or more models.
+- (void)fitToBoundsMin:(const glm::vec3&)lo max:(const glm::vec3&)hi
+                   ctx:(iPadRenderContext*)rctx {
     if (!_preview) return;
-    if (maxX <= minX || maxY <= minY) return;
+    if (hi.x <= lo.x || hi.y <= lo.y) return;
 
-    const float bboxW = maxX - minX;
-    const float bboxH = maxY - minY;
-    const float cx = (minX + maxX) * 0.5f;
-    const float cy = (minY + maxY) * 0.5f;
+    const float bboxW = hi.x - lo.x;
+    const float bboxH = hi.y - lo.y;
+    const float cx = (lo.x + hi.x) * 0.5f;
+    const float cy = (lo.y + hi.y) * 0.5f;
     // Leave ~5% margin around the fitted content so models at the
     // bounding box edge don't render flush with the pane border.
     constexpr float margin = 0.95f;
 
     PreviewCamera& cam = _preview->ActiveCamera();
     if (_preview->Is3D()) {
-        // 3D: pan moves the scene so its centre sits at world origin
-        // (the rotation / distance pivot), then distance is chosen to
-        // fit the larger of the bbox dimensions in the 45° FOV at the
-        // current aspect ratio. We don't touch angleX/Y/Z — this is a
-        // "frame the bbox from the current viewpoint" operation.
-        cam.SetPanX(-cx);
-        cam.SetPanY(-cy);
-        cam.SetPanZ(0.0f);
-
         const int paneW = _canvas ? _canvas->getWidth() : 0;
         const int paneH = _canvas ? _canvas->getHeight() : 0;
         const float aspect = (paneH > 0) ? (float)paneW / (float)paneH : 1.0f;
-        // Vertical half-FOV at 45° total. For the horizontal axis we
-        // divide by aspect to pick up pane-width-constrained scenes.
-        const float tanHalfFov = std::tan(glm::radians(22.5f));
-        const float neededYDist = (bboxH * 0.5f) / tanHalfFov;
-        const float neededXDist = (bboxW * 0.5f) / (tanHalfFov * aspect);
-        float dist = std::max(neededYDist, neededXDist) / margin;
-        if (dist < 100.0f) dist = 100.0f;                 // sanity floor
-        cam.SetDistance(-dist);
-        cam.SetZoom(1.0f);
+        const auto f = CameraNavigation::FrameBounds3D(
+            lo, hi, glm::vec3(cam.GetPosX(), cam.GetPosY(), cam.GetPosZ()), cam.GetDistance(), aspect);
+        cam.SetPanX(f.pan.x);
+        cam.SetPanY(f.pan.y);
+        cam.SetPanZ(f.pan.z);
+        cam.SetZoom(f.zoom);
     } else {
         // 2D: the pane's ortho mapping applies scale2d = min(h/vH, w/vW)
         // automatically, so we just choose a PreviewCamera zoom that
@@ -939,18 +1015,16 @@ static bool AccumulateModelBounds(Model* m, float& minX, float& minY,
     // -ffast-math implies -ffinite-math-only on the iPadLib Release build
     // (inherited from the project-level OTHER_CFLAGS). infinity() would
     // fold to 0 and break the min/max accumulation. Use finite sentinels.
-    float minX = std::numeric_limits<float>::max();
-    float minY = std::numeric_limits<float>::max();
-    float maxX = std::numeric_limits<float>::lowest();
-    float maxY = std::numeric_limits<float>::lowest();
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
     bool any = false;
     // Respect the active layout-group filter so Fit All matches what
     // the user actually sees — not every model in the show.
     for (Model* m : rctx->GetModelsForActivePreview()) {
-        if (AccumulateModelBounds(m, minX, minY, maxX, maxY)) any = true;
+        if (AccumulateModelBounds(m, lo, hi)) any = true;
     }
     if (!any) return NO;
-    [self fitToBoundingBoxMinX:minX minY:minY maxX:maxX maxY:maxY ctx:rctx];
+    [self fitToBoundsMin:lo max:hi ctx:rctx];
     return YES;
 }
 
@@ -973,12 +1047,10 @@ static bool AccumulateModelBounds(Model* m, float& minX, float& minY,
     if (!visible) return NO;
 
     // Finite sentinels — see fitAllModelsForDocument above.
-    float minX = std::numeric_limits<float>::max();
-    float minY = std::numeric_limits<float>::max();
-    float maxX = std::numeric_limits<float>::lowest();
-    float maxY = std::numeric_limits<float>::lowest();
-    if (!AccumulateModelBounds(target, minX, minY, maxX, maxY)) return NO;
-    [self fitToBoundingBoxMinX:minX minY:minY maxX:maxX maxY:maxY ctx:rctx];
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
+    if (!AccumulateModelBounds(target, lo, hi)) return NO;
+    [self fitToBoundsMin:lo max:hi ctx:rctx];
     return YES;
 }
 
@@ -1971,6 +2043,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
 }
 
 - (void)endHandleDragForDocument:(XLSequenceDocument*)doc {
+    [self endSnap];
     _handleDragNeedsLatch = NO;
     if (iPadRenderContext* abortCtx = ContextFromDoc(doc)) abortCtx->AbortRender(5000);
 
@@ -2079,7 +2152,26 @@ float ReadAlignReference(Model* model, const std::string& edge) {
         handles::Modifier mods = handles::Modifier::None;
         if (_uniformModifier) mods = mods | handles::Modifier::Shift;
 
-        auto result = _dragSession->Update(ray, mods);
+        handles::UpdateResult result = handles::UpdateResult::Unchanged;
+        if (iPadRenderContext* snapCtx = ContextFromDoc(doc)) {
+            BaseObject* object = nullptr;
+            if (!_dragSessionViewObjectName.empty()) {
+                object = snapCtx->GetAllObjects().GetViewObject(_dragSessionViewObjectName);
+            } else {
+                object = snapCtx->GetModelManager()[_selectedModelName];
+            }
+            const glm::vec3 at = object ? object->GetBaseObjectScreenLocation().GetCenterPosition() : glm::vec3(0.0f);
+            LayoutAlign::Options o = [self snapOptionsAt:at context:snapCtx];
+            if (_lockAxis != 0) {
+                for (int i = 0; i < 3; i++) o.axes[i] = i == _lockAxis - 1;
+            }
+            result = LayoutAlign::UpdateSnapped(*_dragSession, ray, mods, _snapper, o, [&](const handles::SnapSubject& s) {
+                [self beginSnapOf:object peers:{} at:s.point whole:s.whole context:snapCtx];
+            });
+            _preview->SetAlignGuides(_snapper.Guides());
+        } else {
+            result = _dragSession->Update(ray, mods);
+        }
         if (result == handles::UpdateResult::Updated ||
             result == handles::UpdateResult::NeedsInit) {
             iPadRenderContext* rctx = ContextFromDoc(doc);
@@ -2287,14 +2379,10 @@ float ReadAlignReference(Model* model, const std::string& edge) {
     float worldDX = (float)dxPx / denom;
     float worldDY = (float)dyPx / denom;
 
-    float newH = loc.GetHcenterPos() + worldDX;
-    float newV = loc.GetVcenterPos() + worldDY;
+    const glm::vec3 step = [self snapStep:glm::vec3(worldDX, worldDY, 0.0f) of:vo peers:{} context:rctx];
+    const float newH = loc.GetHcenterPos() + step.x;
+    const float newV = loc.GetVcenterPos() + step.y;
 
-    if (_snapToGrid) {
-        float spacing = (float)std::max((long)1, rctx->GetDisplay2DGridSpacing());
-        newH = std::round(newH / spacing) * spacing;
-        newV = std::round(newV / spacing) * spacing;
-    }
 
     vo->SetHcenterPos(newH);
     vo->SetVcenterPos(newV);
@@ -2502,19 +2590,10 @@ float ReadAlignReference(Model* model, const std::string& edge) {
     float worldDX = (float)dxPx / denom;
     float worldDY = (float)dyPx / denom;
 
-    float newH = loc.GetHcenterPos() + worldDX;
-    float newV = loc.GetVcenterPos() + worldDY;
+    const glm::vec3 step = [self snapStep:glm::vec3(worldDX, worldDY, 0.0f) of:m peers:setPeers context:rctx];
+    const float newH = loc.GetHcenterPos() + step.x;
+    const float newV = loc.GetVcenterPos() + step.y;
 
-    // J-2 — snap the post-delta centre to the rgbeffects grid
-    // spacing if the user has snap-to-grid on. When the layout uses
-    // a centred origin (Display2DCenter0), snapping is naturally
-    // around 0; otherwise it snaps to the show's chosen origin
-    // corner.
-    if (_snapToGrid) {
-        float spacing = (float)std::max((long)1, rctx->GetDisplay2DGridSpacing());
-        newH = std::round(newH / spacing) * spacing;
-        newV = std::round(newV / spacing) * spacing;
-    }
 
     const float appliedDH = newH - loc.GetHcenterPos();
     const float appliedDV = newV - loc.GetVcenterPos();
@@ -2657,11 +2736,28 @@ float ReadAlignReference(Model* model, const std::string& edge) {
     else if (_lockAxis == 2 /*Y*/) newCenter.y = _bodyDrag3DSavedCenter.y;
     else if (_lockAxis == 3 /*Z*/) newCenter.z = _bodyDrag3DSavedCenter.z;
 
-    if (_snapToGrid) {
-        const float spacing = (float)std::max((long)1, rctx->GetDisplay2DGridSpacing());
-        newCenter.x = std::round(newCenter.x / spacing) * spacing;
-        newCenter.y = std::round(newCenter.y / spacing) * spacing;
-        newCenter.z = std::round(newCenter.z / spacing) * spacing;
+    LayoutAlign::Options snap = [self snapOptionsAt:newCenter context:rctx];
+    if (snap.Enabled()) {
+        if (!_snapper.Active()) {
+            BaseObject* object = nullptr;
+            std::vector<Model*> peers;
+            if (_bodyDrag3DTargetIsVO) {
+                object = rctx->GetAllObjects().GetViewObject(_bodyDrag3DModelName);
+            } else {
+                object = rctx->GetModelManager()[_bodyDrag3DModelName];
+                for (const auto& [peerName, start] : _bodyDrag3DSetPeers) {
+                    if (Model* p = rctx->GetModelManager()[peerName]) peers.push_back(p);
+                }
+            }
+            [self beginSnapOf:object peers:peers at:_bodyDrag3DSavedCenter whole:YES context:rctx];
+        }
+        // Only the axes that move: the one off the drag plane keeps its value.
+        const int still = _bodyDrag3DPlane == ModelScreenLocation::MSLPLANE::XZ_PLANE ? 1
+                        : _bodyDrag3DPlane == ModelScreenLocation::MSLPLANE::YZ_PLANE ? 0 : 2;
+        snap.axes[still] = false;
+        if (_lockAxis >= 1 && _lockAxis <= 3) snap.axes[(int)_lockAxis - 1] = false;
+        newCenter += _snapper.Find(newCenter - _bodyDrag3DSavedCenter, snap);
+        _preview->SetAlignGuides(_snapper.Guides());
     }
 
     loc.SetHcenterPos(newCenter.x);
@@ -2689,6 +2785,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
 }
 
 - (void)endBodyDrag3D {
+    [self endSnap];
     _bodyDrag3DActive = NO;
     _bodyDrag3DModelName.clear();
     _bodyDrag3DTargetIsVO = NO;
@@ -3985,6 +4082,8 @@ public:
                          isSel);
             }
         }
+
+        _preview->SetAlignGridSpacing(_isLayoutEditor && _showAlignGrid ? (float)ctx->GetDisplay2DGridSpacing() : 0.0f);
 
         // J-2 — Layout Editor in-canvas overlays. 2D-only. The
         // grid + canvas-bounding-box draw before the selection ring

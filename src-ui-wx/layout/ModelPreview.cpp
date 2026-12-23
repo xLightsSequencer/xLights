@@ -2307,6 +2307,10 @@ void ModelPreview::EndDrawing(bool swapBuffers/*=true*/)
     currentContext->popDebugContext();
     currentContext->pushDebugContext(getName() + " - Draw");
     if (is3d) {
+        if (_showAlignGrid && !isOffscreenCapture()) {
+            LayoutAlign::DrawViewGrid(currentContext, LayoutAlign::ViewGrid(*camera3d, ProjViewMatrix, (float)mWindowWidth, (float)mWindowHeight,
+                                                                            (float)_displayGridSpacing));
+        }
         if (solidViewObjectProgram) {
             solidViewObjectProgram->runSteps(currentContext);
         }
@@ -2338,6 +2342,9 @@ void ModelPreview::EndDrawing(bool swapBuffers/*=true*/)
         if (transparentViewObjectProgram) {
             transparentViewObjectProgram->runSteps(currentContext);
         }
+    }
+    if (!isOffscreenCapture()) {
+        LayoutAlign::DrawGuides(currentContext, ProjViewMatrix, (float)mWindowWidth, (float)mWindowHeight, is3d, 2.0f, _alignGuides);
     }
     currentContext->PopMatrix();
 

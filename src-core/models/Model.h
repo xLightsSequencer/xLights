@@ -601,6 +601,9 @@ public:
     [[nodiscard]] virtual std::vector<DefaultSubModel> GetDefaultSubModels() const { return {}; }
     // Adds each default submodel whose name no submodel has yet; returns how many it added.
     int AddDefaultSubModels();
+    // Brings the default submodels up to date after the model changed from having the ones in `before`: adds the
+    // new ones and moves those nobody edited. Returns the names of the submodels it added or moved.
+    std::vector<std::string> FollowDefaultSubModels(const std::vector<DefaultSubModel>& before);
     // The node a submodel of this model holds for node `idx`.
     [[nodiscard]] virtual NodeBaseClass* CreateSubModelNode(size_t idx) const;
     void ClearRenderCaches();

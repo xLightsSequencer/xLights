@@ -617,7 +617,9 @@
 		<Unit filename="../src-core/render/ViewpointMgr.h" />
 		<Unit filename="../src-core/render/CameraNavigation.h" />
 		<Unit filename="../src-core/render/ViewCube.cpp" />
+		<Unit filename="../src-core/render/LayoutAlign.cpp" />
 		<Unit filename="../src-core/render/ViewCube.h" />
+		<Unit filename="../src-core/render/LayoutAlign.h" />
 		<Unit filename="../src-ui-wx/render/RenderUI.cpp" />
 		<Unit filename="../src-core/render/ModelGifExporter.cpp" />
 		<Unit filename="../src-core/render/ModelGifExporter.h" />
@@ -1670,6 +1672,7 @@
 		<Unit filename="../src-core/render/SeqAutomationAgents.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationAgents.h" />
 		<Unit filename="../src-core/render/SeqAutomationApp.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationCheck.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationAudio.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationMedia.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationRows.cpp" />

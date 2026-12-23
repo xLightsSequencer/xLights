@@ -761,6 +761,7 @@ const std::vector<SeqAutomationCommand>& SeqAutomationCommands() {
         SeqAuto::RegisterSpliceCommands(t);
         SeqAuto::RegisterAudioCommands(t);
         SeqAuto::RegisterAppCommands(t);
+        SeqAuto::RegisterCheckCommands(t);
         SeqAuto::RegisterAgentCommands(t);
         for (auto& c : t) {
             if (!c.edits) continue;

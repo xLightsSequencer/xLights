@@ -303,6 +303,8 @@ public:
     // entries; callable from more than one thread (the iPad polls it from the
     // UI while AbortRender drains it from the render thread).
     bool IsRenderDone() override;
+    // See RenderEngine::SkippedRows.
+    std::vector<std::string> RowsLeftOutOfRender() const;
 
     // (Re)allocate _seqData when the sequence shape (frames/channels/frameTime)
     // changes, aborting any in-flight render first to avoid a use-after-free.

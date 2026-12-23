@@ -131,9 +131,9 @@ POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aw
     404 (-32601). The four effect tools get/set/add/deleteEffect are deprecated in
     favour of getEffect, findEffects and editEffects. tools/list returns a generic "xlights_command"
     tool (cmd + params, covering every command in this file) plus convenience
-    tools for the most common commands (getVersion, openSequence, saveSequence,
-    closeSequence, renderAll, getModels, getControllers, get/set/add/deleteEffect,
-    resetHousePreview, resetModelPreview, exportVideoPreview, lightsOn/lightsOff),
+    tools for the most common commands (getVersion, newSequence, openSequence, saveSequence,
+    closeSequence, renderAll, batchRender, checkSequence, resetHousePreview, resetModelPreview,
+    exportVideoPreview, getModels, getControllers, get/set/add/deleteEffect, lightsOn/lightsOff),
     and every live sequence-editing command below. The
     protocol handling is shared with the iPad (src-core/render/AutomationService.cpp);
     the desktop's tool list is in src-ui-wx/automation/xLightsMCPServer.cpp.
@@ -193,7 +193,10 @@ Start xLights
 Render all (assumes an open sequence)
     {"cmd":"renderAll", "highdef":"true|false"}
 Response
-    {"res":200, "msg": "Rendered."}
+    {"res":200, "msg": "Rendered.", "finished": true, "incomplete": false, "skippedRows": []}
+
+    incomplete true means the render was stopped, or had to leave out the models in skippedRows (usually
+    for lack of memory), so parts of the show are dark or out of date: render again
 
 Load a sequence
     {"cmd":"loadSequence", "seq":"filename", "promptIssues":"true|false"}
@@ -243,7 +246,10 @@ Batch Render Named Sequences
     The open sequence is closed first. If it has unsaved changes the command is refused with
     409 unless force is true, which discards them.
 Response
-    {"res":200, "msg": "Sequence batch rendered."}
+    {"res":200, "msg": "Sequence batch rendered.", "incomplete": []}
+
+    incomplete lists the sequences that were saved with models missing even after a second try:
+    [{"seq": "filename", "skippedRows": ["model", ...]}]. Render those again
     
 Upload controller configuration
     {"cmd":"uploadController", "ip":"ip address"}
@@ -272,6 +278,8 @@ Check sequence
     included, and stays open; a render running on it is waited for first.
 Response
     {"res":200, "msg": "Sequence checked.","output":"Path to Check Seq File Path"}
+
+    getSequenceIssues returns the problems in the open sequence as data instead of a web page
     
 Change Show Folder
     {"cmd":"changeShowFolder", "folder":"show folder", "force":"true|false"}
@@ -886,7 +894,17 @@ Layers
 
 Seeing the show (these need no edit session)
     {"cmd":"getRenderStatus"}
-        -> {"idle":true|false,"pendingRows":[...]}. Poll after editing until idle, then look.
+        -> {"idle":true|false,"pendingRows":[...],"incomplete":true|false,"skippedRows":[...]}. Poll after
+        editing until idle, then look. incomplete and skippedRows come once idle: true means the last
+        render was stopped or left the models in skippedRows out, so run renderAll again.
+    {"cmd":"getSequenceIssues","severity":"warning","sections":["sequence"],"models":["Matrix"],"maxIssues":200}
+        Check Sequence for the open sequence as it is now; changes nothing. All arguments are optional:
+        severity is the least serious to list ("error", "warning" (default) or "info"), sections any of
+        controllers, models, sequence and os.
+        -> {"errors","warnings","infos","truncated","rendered","issues":[{"severity","section","category",
+            "message","model","effect","start","uid","row","layer"}]}, errors first; the last six only
+        where they apply. uid, row and layer (from 0) are the effect's, for getEffect / editEffects. checksOff lists checks turned off in preferences.
+        Leaves out the network, preference and drive speed checks of the desktop's checkSequence report.
     {"cmd":"exportFrame","time":12000,"width":800,"preview":"Default"}
         A PNG of the show at one moment as the house preview draws it (front view), coloured from
         the rendered sequence; unlit lights dim ("showOff":false hides them).
@@ -909,7 +927,12 @@ Seeing the show (these need no edit session)
         "hint" suggesting a larger width, "pointSize" or "renderer":"cpu".
     Views (exportFrame, exportLayoutImage, exportClip): the front view by default;
         "camera":"3D" (the preview's saved 3D view) or a named 3D camera, keeping its framing;
-        or "yaw" / "pitch" (degrees) to orbit around the layout's centre, fitted to the picture.
+        "yaw" / "pitch" (degrees) to orbit around the layout's centre, fitted to the picture; or
+        "viewFrom" "front", "back", "left", "right", "top" or "bottom", square on from that side and
+        fitted (right is the right-hand side seen from the front; top has the front at the bottom).
+        "projection": "orthographic" draws near and far lights at the same scale, to judge spacing and
+        alignment; "perspective" is how the eye sees it. viewFrom is orthographic and yaw / pitch
+        perspective unless you say otherwise; a camera has its own setting, which this overrides.
     {"cmd":"exportLayoutImage","width":800,"preview":"Default"}
         The same picture of the layout with each model in its own colour; returns each model's box
         and colour, the layout's world bounds, and the 3D camera names ("cameras").
@@ -1102,13 +1125,16 @@ in a session limited to some rows)
     removes); the name, the model type (DisplayAs) and the layout id can't be set, and a change that
     makes a record fail to build is refused. After a model changes, start channels that controller
     ports decide are worked out again as the app does (a chained model moves along the port when the
-    one before it grows; setModelWiring is the checked way to change wiring).
+    one before it grows; setModelWiring is the checked way to change wiring). Submodels a type makes for
+    its own parts (a fountain's Pumps and Lights) follow the change: new ones are added and ones nobody
+    edited are moved, listed in that record's "subModels"; one whose part is gone stays.
 
     listModelTypes lists the model types addModel takes, with each one's default attributes.
     describeModelType {type} explains one: every attribute you can set (exact stored key, label, what
     it means for this type, value type, default, range, choices with their stored values, units), what
     the model's location means relative to its lights, its buffer styles, and notes such as a DMX
-    emitter's channel layout, calibration, arm (safety) window and warm-up; with no type it lists the
+    emitter's channel layout, calibration, arm (safety) window and warm-up; defaultSubModels are the
+    submodels a new one comes with, which addModel makes for the attributes given; with no type it lists the
     types and the attributes every type has. addModel
     {type, name, layoutGroup, attributes, center} (or {models:[...]} for several in one step) adds a
     model with the editor's defaults, start channel 1 and no controller; without a name it gets a

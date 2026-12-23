@@ -15601,6 +15601,14 @@ private struct LayoutEditorToolToolbar: View {
             }
             .toggleStyle(.button)
             .controlSize(.small)
+
+            Toggle(isOn: $settings.snapToModels) {
+                Label("Align", systemImage: "align.horizontal.center")
+                    .labelStyle(.titleAndIcon)
+                    .font(.caption2)
+            }
+            .toggleStyle(.button)
+            .controlSize(.small)
         }
     }
 
@@ -15705,6 +15713,12 @@ private struct LayoutEditorCanvasControls: View {
                 }
                 .toggleStyle(.button)
                 .controlSize(.small)
+
+                Toggle(isOn: $settings.snapToModels) {
+                    Text("Align").font(.caption2)
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
             }
 
             if settings.is3D {
@@ -15719,6 +15733,14 @@ private struct LayoutEditorCanvasControls: View {
                 }
                 .toggleStyle(.button)
                 .controlSize(.small)
+
+                if settings.orthographic {
+                    Toggle(isOn: $settings.showAlignGrid) {
+                        Text("Grid").font(.caption2)
+                    }
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                }
             }
 
             // First-pixel highlight applies in 2D and 3D — keep

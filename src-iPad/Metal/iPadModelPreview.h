@@ -19,6 +19,7 @@
 // same API desktop uses.
 
 #include "graphics/IModelPreview.h"
+#include "render/LayoutAlign.h"
 #include "render/ViewCube.h"
 #include "render/ViewpointMgr.h"
 #include "xlStandaloneMetalCanvas.h"
@@ -72,6 +73,11 @@ public:
 
     // The clickable orientation cube (core ViewCube), 3D only. Points are in
     // canvas pixels, y down.
+    // Spacing of the grid behind square-on orthographic views; 0 for none
+    void SetAlignGridSpacing(float spacing) { _alignGridSpacing = spacing; }
+    // Lines showing what the current drag lined up with
+    void SetAlignGuides(const std::vector<LayoutAlign::Guide>& guides) { _alignGuides = guides; }
+
     void SetShowViewCube(bool v) { _showViewCube = v; }
     bool GetShowViewCube() const { return _showViewCube; }
     std::optional<ViewCube::Region> HitTestViewCube(float x, float y) const;
@@ -179,6 +185,8 @@ private:
     int _handleScale = 1;
     bool _showZoneIndicator = false;
     bool _showViewCube = false;
+    float _alignGridSpacing = 0.0f;
+    std::vector<LayoutAlign::Guide> _alignGuides;
     std::optional<ViewCube::Region> _viewCubeHighlight;
     std::unique_ptr<xlTexture> _viewCubeFont;
     std::string _highlightedController;

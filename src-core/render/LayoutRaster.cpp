@@ -296,21 +296,35 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
     // Project.
     glm::mat4 viewProj(1.0f);
     bool keepFraming = false;
+    std::optional<PreviewCamera> camera; // a copy: the projection asked for isn't the saved camera's
+    std::optional<glm::mat4> orthoProj;
     if (o.camera != nullptr) {
+        camera.emplace(*o.camera);
+        if (o.orthographic) camera->SetOrthographic(*o.orthographic);
         const float aspect = (float)std::max(1, o.cameraAspectW) / (float)std::max(1, o.cameraAspectH);
-        viewProj = o.camera->GetProjectionMatrix(aspect) * o.camera->GetViewMatrix();
+        viewProj = camera->GetProjectionMatrix(aspect) * camera->GetViewMatrix();
         keepFraming = true;
         _impl->view.angleX = o.camera->GetAngleX();
         _impl->view.angleY = o.camera->GetAngleY();
     } else if (o.orbit) {
         const glm::vec3 centre((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
         const float radius = std::max(1.0f, glm::length(glm::vec3(maxX - minX, maxY - minY, maxZ - minZ)) / 2);
-        const float yaw = glm::radians(o.yaw), pitch = glm::radians(std::clamp(o.pitch, -89.0f, 89.0f));
+        const float yaw = glm::radians(o.yaw), pitch = glm::radians(std::clamp(o.pitch, -90.0f, 90.0f));
         const glm::vec3 dir(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
+        // Square to dir, so straight up and straight down work too.
+        const glm::vec3 up(-std::sin(yaw) * std::sin(pitch), std::cos(pitch), -std::cos(yaw) * std::sin(pitch));
         const glm::vec3 eye = centre + dir * (radius * 3.0f);
+        const glm::mat4 look = glm::lookAt(eye, centre, up);
         // The near and far planes the preview's contexts use, so the GPU view
         // below stays an affine one.
-        viewProj = glm::perspective(glm::radians(45.0f), 1.0f, 1.0f, 200000.0f) * glm::lookAt(eye, centre, glm::vec3(0, 1, 0));
+        if (o.orthographic.value_or(false)) {
+            // Depth 0..1, as PreviewCamera's; deep enough for terrain and meshes past the lights.
+            const float depth = std::max(50000.0f, radius * 4.0f);
+            orthoProj = glm::orthoRH_ZO(-radius, radius, -radius, radius, radius * 3.0f - depth, radius * 3.0f + depth);
+            viewProj = *orthoProj * look;
+        } else {
+            viewProj = glm::perspective(glm::radians(45.0f), 1.0f, 1.0f, 200000.0f) * look;
+        }
         _impl->view.angleX = o.pitch;
         _impl->view.angleY = o.yaw;
     }
@@ -404,8 +418,10 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         fit[3][0] = 2.0f * (offX - rx0 * scaleX) / _width - 1.0f;
         fit[1][1] = 2.0f * scaleY / _height;
         fit[3][1] = 1.0f - 2.0f * (offY + ry1 * scaleY) / _height;
-        if (o.camera != nullptr && o.camera->IsOrthographic()) {
-            gv.projection = o.camera->GetProjectionMatrix((float)_width / (float)_height);
+        if (camera && camera->IsOrthographic()) {
+            gv.projection = camera->GetProjectionMatrix((float)_width / (float)_height);
+        } else if (orthoProj) {
+            gv.projection = orthoProj;
         }
         const glm::mat4 proj = gv.projection.value_or(OffscreenPreview::Projection(_width, _height, true));
         gv.view = glm::inverse(proj) * fit * viewProj;

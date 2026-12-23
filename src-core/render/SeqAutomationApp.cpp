@@ -92,8 +92,14 @@ SeqAutomationResult CmdRenderAll(ISeqAutomationHost& host, const nlohmann::json&
         return Error(503, why.empty() ? "The sequence was not rendered." : why);
     }
     nlohmann::json b = nlohmann::json::object();
-    b["msg"] = finished ? "Rendered." : "Rendering started; poll getRenderStatus until it reports the render is done.";
     b["finished"] = finished;
+    if (!finished) {
+        b["msg"] = "Rendering started; poll getRenderStatus until it reports the render is done.";
+    } else if (AddRenderCompleteness(host, b)) {
+        b["msg"] = "The render is incomplete: some models may be dark (skippedRows, when known). Render again.";
+    } else {
+        b["msg"] = "Rendered.";
+    }
     return Ok(b);
 }
 
@@ -132,7 +138,8 @@ void RegisterAppCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back(std::move(save));
     SeqAutomationCommand render{ "renderAll",
                                  "Render the whole open sequence. Where the app renders in the background, the reply says so "
-                                 "(finished: false): poll getRenderStatus until it reports done.",
+                                 "(finished: false): poll getRenderStatus until it reports done. incomplete: true means the render was stopped or "
+                                 "had to leave models out (skippedRows); render again.",
                                  nlohmann::json::parse(R"({"type":"object","properties":{
                         "highdef":{"type":"boolean","description":"Render at full definition even when low-definition rendering is on (desktop)."}}})"),
                                  &CmdRenderAll, true, false, true };

@@ -194,6 +194,11 @@ void iPadModelPreview::EndDrawing(bool swapBuffers) {
     // solid view objects → solid models → transparent view objects → transparent models.
     // This ensures opaque geometry writes depth first and transparent pieces
     // (semi-transparent meshes, image alpha) blend correctly on top.
+    const float windowW = (float)_canvas->getWidth();
+    const float windowH = (float)_canvas->getHeight();
+    if (_is3d) {
+        LayoutAlign::DrawViewGrid(_ctx, LayoutAlign::ViewGrid(_camera3d, _projViewMatrix, windowW, windowH, _alignGridSpacing));
+    }
     if (_solidViewObjectProgram) {
         _solidViewObjectProgram->runSteps(_ctx);
     }
@@ -206,6 +211,8 @@ void iPadModelPreview::EndDrawing(bool swapBuffers) {
     if (_transparentProgram) {
         _transparentProgram->runSteps(_ctx);
     }
+
+    LayoutAlign::DrawGuides(_ctx, _projViewMatrix, windowW, windowH, _is3d, 2.0f * (float)_canvas->getScaleFactor(), _alignGuides);
 
     if (const auto placement = GetViewCubePlacement()) {
         if (!_viewCubeFont) {

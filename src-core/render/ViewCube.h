@@ -80,6 +80,10 @@ std::optional<Placement> Place(float windowW, float windowH, float halfEdge, Cor
 std::vector<Polygon> VisiblePolygons(const Angles& camera, const Placement& p);
 std::optional<Region> HitTest(const Angles& camera, const Placement& p, float x, float y);
 
+// Takes window units (y down) to what a 3D scene whose matrix is projView draws
+// in, just in front of it. Apply it to draw over the scene.
+glm::mat4 WindowOverlay(const glm::mat4& projView, float windowW, float windowH);
+
 // The button under a TOP_RIGHT cube that names the projection in use.
 struct Rect {
     float x = 0.0f;

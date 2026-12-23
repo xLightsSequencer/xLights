@@ -142,6 +142,16 @@ public:
         why = "This app can't render from automation.";
         return false;
     }
+    // The last whole-sequence render was stopped or left something out, so the
+    // rendered data has dark or stale parts.
+    virtual bool LastFullRenderIncomplete() const { return false; }
+    // Check Sequence as the app is set up: checks the user turned off, and the
+    // render cache preference ("Disabled" / "Locked Only" / "Enabled").
+    virtual bool IsCheckOptionDisabled(const std::string& option) const {
+        (void)option;
+        return false;
+    }
+    virtual std::string RenderCacheMode() const { return "Enabled"; }
     virtual bool SetOutputToLights(bool on, std::string& why) {
         (void)on;
         why = "This app can't control output to the lights from automation.";

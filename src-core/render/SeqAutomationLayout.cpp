@@ -19,13 +19,16 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string_view>
 
 #include <nlohmann/json.hpp>
 
+#include "XmlSerializer/XmlSerializer.h"
 #include "collab/CollabLayout.h"
 #include "models/Model.h"
 #include "render/SequenceElements.h"
@@ -215,6 +218,29 @@ Model* ScratchModel(ISeqAutomationHost& host, pugi::xml_node record) {
         return nullptr;
     }
     return m;
+}
+
+void WriteSubModels(pugi::xml_node record, Model& model, const std::vector<std::string>& names) {
+    if (names.empty()) return;
+    pugi::xml_document doc = XmlSerializer().SerializeModel(&model);
+    pugi::xml_node from = doc.document_element().child("model");
+    for (const auto& name : names) {
+        pugi::xml_node src = from.find_child_by_attribute("subModel", "name", name.c_str());
+        if (!src) continue;
+        pugi::xml_node dst = record.find_child_by_attribute("subModel", "name", name.c_str());
+        if (!dst) {
+            record.append_copy(src);
+            continue;
+        }
+        for (pugi::xml_attribute a = dst.first_attribute(); a;) {
+            pugi::xml_attribute next = a.next_attribute();
+            if (strncmp(a.name(), "line", 4) == 0) dst.remove_attribute(a);
+            a = next;
+        }
+        for (pugi::xml_attribute a : src.attributes()) {
+            if (strncmp(a.name(), "line", 4) == 0) dst.append_copy(a);
+        }
+    }
 }
 
 namespace {
@@ -411,6 +437,8 @@ SeqAutomationResult CmdSetLayoutAttributes(ISeqAutomationHost& host, const nlohm
             bool sizeChanged = false;
             pugi::xml_node n = FindLayoutRecord(root, name, kind, found);
             if (!n) return NotFound(at + ": no model, group or view object named '" + name + "'. Nothing was changed.");
+            pugi::xml_document before;
+            before.append_copy(n);
             for (auto& [key, val] : c["attributes"].items()) {
                 std::string why;
                 if (key.empty()) return BadArgs(at + ": an attribute name is empty.");
@@ -432,15 +460,25 @@ SeqAutomationResult CmdSetLayoutAttributes(ISeqAutomationHost& host, const nlohm
             if (sizeChanged) {
                 if (auto bad = CheckLayoutRecordSize(n); bad.code != 0) return bad;
             }
+            std::vector<std::string> followed;
             if (found != LayoutKind::Object) {
                 // The app rebuilds the record from these attributes; one that
                 // doesn't make a model would leave a hole in the layout.
-                Model* m = ScratchModel(host, n);
+                std::unique_ptr<Model> m(ScratchModel(host, n));
                 if (m == nullptr) return BadArgs(at + ": with those values '" + name + "' isn't a valid " + LayoutKindName(found) + ". Nothing was changed.");
-                delete m;
+                // A rebuilt model doesn't know what its default submodels were,
+                // so they are made to follow the change here, as an edit in the app does.
+                if (found == LayoutKind::Model && !m->GetDefaultSubModels().empty()) {
+                    if (std::unique_ptr<Model> was(ScratchModel(host, before.first_child())); was != nullptr) {
+                        followed = m->FollowDefaultSubModels(was->GetDefaultSubModels());
+                        WriteSubModels(n, *m, followed);
+                    }
+                }
             }
             modelChanged |= found == LayoutKind::Model;
-            results.push_back({ { "name", name }, { "kind", LayoutKindName(found) } });
+            nlohmann::json done = { { "name", name }, { "kind", LayoutKindName(found) } };
+            if (!followed.empty()) done["subModels"] = followed;
+            results.push_back(done);
         }
         nlohmann::json body;
         body["records"] = results;
