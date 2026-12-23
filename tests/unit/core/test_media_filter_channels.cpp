@@ -313,6 +313,7 @@ TEST_CASE("A band filter does not move the audio in time", "[media]") {
     click[kClick * 2] = click[kClick * 2 + 1] = 32767;
     AudioManager am(td.Write("click.wav", MakeWav(kRate, 2, click)), 0);
     REQUIRE(am.IsOk());
+    REQUIRE(am.GetRate() == kRate);
     REQUIRE(am.GetRawLeftDataPtr(0)[kClick] > 0.9f);
 
     for (auto type : { AUDIOSAMPLETYPE::BASS, AUDIOSAMPLETYPE::TREBLE, AUDIOSAMPLETYPE::ALTO, AUDIOSAMPLETYPE::CUSTOM }) {
