@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
+    -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the
+                                 list back to the top
     -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent each string after
                                  the previous one, not to its own start channel; shows saved before keep their channels
     -bug (ryanbuzzanca)          Indiv Start Chans strings naming a deleted model, or left empty, went to channel 1, and

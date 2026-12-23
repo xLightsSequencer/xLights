@@ -11,6 +11,8 @@
 #include <wx/string.h>
 //*)
 
+#include <wx/wupdlock.h>
+
 //(*IdInit(ServicesPanel)
 const wxWindowID ServicesPanel::ID_PROPERYMANAGER_SERVICES = wxNewId();
 const wxWindowID ServicesPanel::ID_STATICTEXT1 = wxNewId();
@@ -170,6 +172,11 @@ void ServicesPanel::SetupTests() {
 
 
 bool ServicesPanel::TransferDataToWindow() {
+    // Rebuilding the grid after a setting change would otherwise jump back to
+    // the top and lose the selected row.
+    int const keep = wxPropertyGrid::SelectionState | wxPropertyGrid::ScrollPosState | wxPropertyGrid::ExpandedState;
+    wxString const state = servicesGrid->GetRoot()->GetChildCount() > 0 ? servicesGrid->SaveEditableState(keep) : wxString();
+    wxWindowUpdateLocker noUpdates(servicesGrid);
     servicesGrid->Clear();
     for (auto const& ss : m_serviceManager->getServices()) {
         // Populate the model dropdown for services that can list their models.
@@ -179,6 +186,9 @@ bool ServicesPanel::TransferDataToWindow() {
             (void)ss->GetAvailableModels(false); // called for its cache-populating side effect
         }
         PropertyGridBuilder::Append(servicesGrid, ss->GetProperties());
+    }
+    if (!state.empty()) {
+        servicesGrid->RestoreEditableState(state, keep);
     }
     return true;
 }
