@@ -2070,10 +2070,12 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, 
 
         file = CheckSequence(false, true, why);
 
-        _checkSequenceMode = false;
         EnableSequenceControls(true);
         spdlog::debug("Check sequence done.");
+        // Still in check mode: opening can mark the sequence changed, and the
+        // close would ask about that.
         CloseSequence();
+        _checkSequenceMode = false;
     }
 
     return file;
