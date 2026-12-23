@@ -51,6 +51,9 @@ class EffectPanelUtils
 {
 public:
     static void enableControlsByName(wxWindow *window, const wxString &name, bool enable);
+    // True if w is a value curve button whose curve is driving its setting. The
+    // setting's slider and text box must then stay disabled.
+    static bool IsValueCurveActive(wxWindow* w);
 
     static void OnLockButtonClick(wxCommandEvent& event);
     static void OnVCButtonClick(wxCommandEvent& event);

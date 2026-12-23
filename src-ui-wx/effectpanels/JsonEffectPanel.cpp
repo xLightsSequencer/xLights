@@ -1803,15 +1803,16 @@ void JsonEffectPanel::ApplyVisibilityRules() {
             for (const auto& id : ids) {
                 auto it2 = properties_.find(id);
                 if (it2 != properties_.end()) {
+                    const bool enableValue = enabled && !EffectPanelUtils::IsValueCurveActive(it2->second.valueCurveBtn);
                     wxWindow* ctrl = FindControlForProperty(id);
-                    if (ctrl) ctrl->Enable(enabled);
+                    if (ctrl) ctrl->Enable(enableValue);
                     // Also enable/disable buddy controls and VC button
-                    if (it2->second.buddySlider) it2->second.buddySlider->Enable(enabled);
-                    if (it2->second.buddyText) it2->second.buddyText->Enable(enabled);
+                    if (it2->second.buddySlider) it2->second.buddySlider->Enable(enableValue);
+                    if (it2->second.buddyText) it2->second.buddyText->Enable(enableValue);
                     if (it2->second.textCtrl && ctrl != it2->second.textCtrl)
-                        it2->second.textCtrl->Enable(enabled);
+                        it2->second.textCtrl->Enable(enableValue);
                     if (it2->second.comboBox && ctrl != it2->second.comboBox)
-                        it2->second.comboBox->Enable(enabled);
+                        it2->second.comboBox->Enable(enableValue);
                     if (it2->second.valueCurveBtn) it2->second.valueCurveBtn->Enable(enabled);
                 }
             }

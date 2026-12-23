@@ -199,6 +199,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  up all the memory
     -bug (dkulp)                 Bulk editing State Definition, Ripple's Object or Draw Style, or Buffer Style didn't update
                                  the State list, the other Ripple setting or the camera
+    -bug (dkulp)                 Some effect settings' sliders and text boxes could be edited while a value curve was driving
+                                 them, which did nothing
 
 2026.23  December 17, 2026
 
