@@ -204,6 +204,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - Dragging the position slider or the ruler while stopped could start the song playing,
                                  with the play button and the previews still stopped
     -bug (dkulp)                 iPad - Dragging the ruler during playback didn't move the playback position
+    -bug (dkulp)                 iPad - Moving the play head with an effect selected jumped back into the effect
+    -bug (dkulp)                 iPad - Playing from past the end of the song, in a sequence longer than its song, jumped
+                                 back to an earlier position
 
 2026.23  December 17, 2026
 

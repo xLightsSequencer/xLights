@@ -2798,6 +2798,8 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (void)audioPlaySegmentFromMS:(long)positionMS lengthMS:(long)lengthMS
     NS_SWIFT_NAME(audioPlaySegment(fromMS:lengthMS:));
 - (long)audioTellMS;
+// Length of the track being played, which can be shorter than the sequence.
+- (long)audioLengthMS;
 - (int)audioPlayingState;  // 0=PLAYING, 1=PAUSED, 2=STOPPED
 - (void)setAudioVolume:(int)volume;
 - (int)audioVolume;

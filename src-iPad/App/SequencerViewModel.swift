@@ -1258,6 +1258,9 @@ class SequencerViewModel {
     }()
     private var playbackStartTime: CFAbsoluteTime = 0  // wall clock when play started
     private var playbackStartMS: Int = 0                // sequence position when play started
+    /// The wall clock moves the play head instead of the audio: there is no
+    /// audio, or the play head was put past the end of it.
+    @ObservationIgnored private var clockDrivesPlayhead = false
     // One-shot end-of-range stop for a non-looping jukebox button:
     // the playback timer stops (and blanks outputs) when the head
     // reaches this. Cleared by play()/stop() so it never outlives
@@ -3133,11 +3136,13 @@ class SequencerViewModel {
     func play() {
         stopScrub()
         playbackStopAtMS = nil
-        if audioScrubbed { seekTo(ms: playPositionMS) }
+        // The audio isn't parked at the play head after either of these.
+        if audioScrubbed || clockDrivesPlayhead { seekTo(ms: playPositionMS) }
+        clockDrivesPlayhead = isPastAudio(playPositionMS)
         // Remote edits still waiting to render start before the first frame
         // plays (every play path comes through here).
         document.remoteRendersPlaybackStarted(fromMS: -1, toMS: -1)
-        if hasAudio {
+        if !clockDrivesPlayhead {
             // Apply current rate before starting — AVAudioEngine
             // reads the time-pitch unit's rate at Play time and
             // applies it to the about-to-start playback.
@@ -3177,27 +3182,39 @@ class SequencerViewModel {
         if isPlaying {
             pause()
         } else {
-            if isPaused {
-                play()
-            } else {
-                if hasAudio {
-                    document.audioSeek(toMS: Int(playPositionMS))
-                }
-                play()
-            }
+            if !isPaused { seekTo(ms: playPositionMS) }
+            play()
         }
     }
 
     func seekTo(ms: Int) {
+        // The selected effect's preview loop would pull the play head back.
+        stopScrub()
         let clamped = max(0, min(ms, sequenceDurationMS))
         playPositionMS = clamped
+        placeAudio(atMS: clamped)
+    }
+
+    private func isPastAudio(_ ms: Int) -> Bool {
+        !hasAudio || ms >= document.audioLengthMS()
+    }
+
+    /// Move whatever drives the play head to `ms`. The audio ignores a seek
+    /// past its end, so there it is paused and the wall clock takes over.
+    private func placeAudio(atMS ms: Int) {
         endAudioScrub()
-        if hasAudio {
-            document.audioSeek(toMS: Int(clamped))
-        } else if isPlaying {
-            // The wall clock drives the play head, so it restarts from here.
+        let wasOnClock = clockDrivesPlayhead
+        clockDrivesPlayhead = isPastAudio(ms)
+        if clockDrivesPlayhead {
+            if isPlaying, hasAudio, !wasOnClock { document.audioPause() }
             playbackStartTime = CFAbsoluteTimeGetCurrent()
-            playbackStartMS = clamped
+            playbackStartMS = ms
+        } else {
+            document.audioSeek(toMS: ms)
+            if isPlaying, wasOnClock {
+                document.setAudioPlaybackRate(playSpeed)
+                document.audioPlay()
+            }
         }
     }
 
@@ -3216,6 +3233,7 @@ class SequencerViewModel {
     /// matches the throttle so back-to-back calls cover the swept range
     /// continuously without piling up.
     func scrubSeekTo(ms: Int) {
+        stopScrub()
         let clamped = max(0, min(ms, sequenceDurationMS))
         playPositionMS = clamped
         guard hasAudio, !isPlaying else { return }
@@ -3821,9 +3839,9 @@ class SequencerViewModel {
         // Always push to the audio engine — it's a no-op when no
         // sequence is loaded and harmless to set ahead of a play().
         document.setAudioPlaybackRate(clamped)
-        // Rebase no-audio timer anchor so the tick keeps advancing
+        // Rebase the wall-clock anchor so the tick keeps advancing
         // from the current position at the new rate.
-        if isPlaying && !hasAudio {
+        if isPlaying && clockDrivesPlayhead {
             playbackStartTime = CFAbsoluteTimeGetCurrent()
             playbackStartMS = playPositionMS
         }
@@ -3841,7 +3859,7 @@ class SequencerViewModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
 
-                if self.hasAudio {
+                if self.hasAudio && !self.clockDrivesPlayhead {
                     // Audio-driven: poll audio position
                     let pos = self.document.audioTellMS()
                     self.playPositionMS = Int(pos)
@@ -3872,19 +3890,16 @@ class SequencerViewModel {
                         return
                     }
                     // B33 play-loop: wrap back to loopStart when the
-                    // head crosses loopEnd. Audio seek is used to keep
-                    // the audio stream in sync; playback continues
-                    // without re-issuing `audioPlay`.
+                    // head crosses loopEnd.
                     if self.loopPlayEnabled, self.hasLoopRegion,
                        self.playPositionMS >= self.loopEndMS {
-                        self.playPositionMS = self.loopStartMS
-                        self.document.audioSeek(toMS: self.loopStartMS)
+                        self.seekTo(ms: self.loopStartMS)
                     }
                 } else {
                     // Timer-driven: use wall clock elapsed since play
                     // started, scaled by the current playback speed
-                    // (animation sequences without audio can't ride the
-                    // audio engine's time-pitch unit).
+                    // (no audio, or past its end, so there is no
+                    // audio engine time-pitch unit to ride).
                     let wallElapsed = CFAbsoluteTimeGetCurrent() - self.playbackStartTime
                     let elapsedMS = Int(wallElapsed * 1000.0 * Double(self.playSpeed))
                     let pos = self.playbackStartMS + elapsedMS
@@ -3907,14 +3922,11 @@ class SequencerViewModel {
                         self.document.blankOutputs()
                         return
                     }
-                    // B33 play-loop (no-audio path): reset the wall-clock
-                    // anchor so the next tick starts measuring from the
-                    // loop's start.
+                    // B33 play-loop: the audio takes over again when the
+                    // loop starts inside it.
                     if self.loopPlayEnabled, self.hasLoopRegion,
                        self.playPositionMS >= self.loopEndMS {
-                        self.playPositionMS = self.loopStartMS
-                        self.playbackStartMS = self.loopStartMS
-                        self.playbackStartTime = CFAbsoluteTimeGetCurrent()
+                        self.seekTo(ms: self.loopStartMS)
                     }
                 }
 
@@ -10342,7 +10354,7 @@ class SequencerViewModel {
         endAudioScrub()
         document.setActiveWaveformTrack(clamped)
         activeWaveformTrack = clamped
-        document.audioSeek(toMS: playPositionMS)
+        placeAudio(atMS: playPositionMS)
         reloadWaveformCurrent()
         if wasPlaying {
             play()

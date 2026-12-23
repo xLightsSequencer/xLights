@@ -14994,6 +14994,11 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     am->Play(positionMS, lengthMS);
 }
 
+- (long)audioLengthMS {
+    auto* am = [self audioManager];
+    return am ? am->LengthMS() : 0;
+}
+
 - (long)audioTellMS {
     auto* am = [self audioManager];
     return am ? am->Tell() : 0;
