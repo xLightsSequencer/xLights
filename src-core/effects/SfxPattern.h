@@ -37,7 +37,11 @@ enum class HeadOrder { Group = 0, LeftToRight, BottomToTop, FrontToBack, Around,
 // spread front to back more than up and down, starting at the left, with a
 // head in the middle first;
 // FromCentre goes outwards from that middle.
-[[nodiscard]] std::vector<int> OrderPlaces(const std::vector<std::array<float, 3>>& at, HeadOrder order);
+// `together`: heads level with each other, to within a twentieth of the
+// layout's radius (of a radian for Around), share a place instead, so places
+// run from 0 without gaps but there can be fewer than heads. Group order has
+// no positions to go by and ignores it.
+[[nodiscard]] std::vector<int> OrderPlaces(const std::vector<std::array<float, 3>>& at, HeadOrder order, bool together = false);
 
 [[nodiscard]] Pattern PatternFromName(const std::string& s);
 [[nodiscard]] Direction DirectionFromName(const std::string& s);

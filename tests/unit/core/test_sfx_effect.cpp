@@ -803,6 +803,66 @@ TEST_CASE("SFX runs a pattern along the layout when asked, not the group's order
     CHECK(first.at(10, 1) == 0);
 }
 
+TEST_CASE("SFX heads level with each other fire together when asked", "[sfx][effect][order]") {
+    // Two rows of two single jets, the rows a little out of line. Channels:
+    // front 1 and 3, back 2 and 4.
+    auto jet = [](const std::string& name, int start, int x, int z) {
+        return "<model name=\"" + name + "\" DisplayAs=\"DmxFountain\" StartChannel=\"" + std::to_string(start) + "\" StringType=\"Single Color White\" EmitterHeads=\"1\" "
+               "FountainColor=\"0\" EmitterResponse=\"0\" WorldPosX=\"" + std::to_string(x) + "\" WorldPosY=\"0\" WorldPosZ=\"" + std::to_string(z) + "\"/>";
+    };
+    ShowSpec s;
+    s.models = jet("A", 1, 0, 300) + jet("B", 2, 0, 0) + jet("C", 3, 300, 296) + jet("D", 4, 300, 4);
+    s.groups = R"(<modelGroup name="G" models="A,B,C,D" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "G" };
+    // Which channels are up, as bits, at a frame.
+    auto up = [&s](const std::string& settings, int frame) {
+        s.effects = { Eff("G", 0, "SFX", 0, 1000, Pal("#FF0000"), settings) };
+        Rendered r = Render(s);
+        REQUIRE(r.rendered);
+        int bits = 0;
+        for (int ch = 0; ch < 4; ++ch) {
+            bits |= r.at(frame, ch) > 100 ? 1 << ch : 0;
+        }
+        return bits;
+    };
+    const std::string together = ",E_CHOICE_SFX_Order=Front To Back,E_CHECKBOX_SFX_LevelTogether=1";
+    for (const std::string pattern : { "E_CHOICE_SFX_Pattern=Chase", "E_CHOICE_SFX_Pattern=Shape", "E_CHOICE_SFX_Pattern=Shot,E_CHOICE_SFX_ShotOrder=In Turn,E_TEXTCTRL_SFX_Cycles=2.0" }) {
+        INFO(pattern);
+        CHECK(up(pattern + together, 5) == 0b0101);
+        CHECK(up(pattern + together, 15) == 0b1010);
+        // Start At counts rows.
+        CHECK(up(pattern + together + ",E_SPINCTRL_SFX_StartAt=2", 5) == 0b1010);
+    }
+    // So does choosing heads.
+    CHECK(up("E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Heads=Even" + together, 10) == 0b1010);
+    // Off, or in the group's order, one at a time.
+    CHECK(up("E_CHOICE_SFX_Pattern=Chase,E_CHOICE_SFX_Order=Front To Back", 2) == 0b0001);
+    CHECK(up("E_CHOICE_SFX_Pattern=Chase,E_CHECKBOX_SFX_LevelTogether=1", 2) == 0b0001);
+}
+
+TEST_CASE("SFX Leapfrog by rows lands each burst on the nearest head of the next row", "[sfx][effect][leapfrog][order]") {
+    // Two rows of two: 1 and 2 at the front, 3 and 4 behind them.
+    ShowSpec s = Sfx(Fountain(false, "EmitterArrangement=\"4\" EmitterFixedTilt=\"40\""), "F",
+                     "E_CHOICE_SFX_Pattern=Leapfrog,E_SLIDER_SFX_ShotMs=100,E_CHOICE_SFX_Lights=Off,E_CHOICE_SFX_Order=Front To Back,E_CHECKBOX_SFX_LevelTogether=1");
+    s.effects[0].endMs = 4000;
+    s.durationMs = 4000;
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const Model* m = show.ctx->AllModels.GetModel("F");
+    auto levelTo = [m](int from, int to) {
+        const SfxHeadInfo a = m->GetSfxHeadInfo(from);
+        const SfxHeadInfo b = m->GetSfxHeadInfo(to);
+        int flight = 0;
+        return (int)std::lround(m->GetSfxLevelForReach(from, std::hypot(b.mx - a.mx, b.mz - a.mz), flight) * 255.0f);
+    };
+    REQUIRE(levelTo(1, 3) > 1);
+    REQUIRE(levelTo(1, 2) > levelTo(1, 3) + 1);
+    CHECK(show.result.at(0, 0 * kStride) == levelTo(0, 2));
+    CHECK(show.result.at(0, 1 * kStride) == levelTo(1, 3));
+    CHECK(show.result.at(0, 2 * kStride) <= 1);
+    CHECK(show.result.at(0, 3 * kStride) <= 1);
+}
+
 TEST_CASE("SFX heads are ordered where the model's scale and rotation put them", "[sfx][effect][order]") {
     // A row of three nozzles 600 wide, and a single jet. Channels: W 1-3, J 4.
     auto show = [](const std::string& turn, int jetX) {

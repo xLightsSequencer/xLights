@@ -379,8 +379,11 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
         const SfxHeadInfo info = h.model->GetSfxHeadInfo(h.head);
         where.push_back({ info.x, info.y, info.z });
     }
-    const std::vector<int> place = sfx::OrderPlaces(where, sfx::HeadOrderFromName(settings.Get("CHOICE_SFX_Order", "Group Order")));
-    const std::vector<int> chosen = sfx::SelectPositions((int)heads.size(),
+    const std::vector<int> place = sfx::OrderPlaces(where, sfx::HeadOrderFromName(settings.Get("CHOICE_SFX_Order", "Group Order")),
+                                                    settings.GetBool("CHECKBOX_SFX_LevelTogether", false));
+    // Heads sharing a place are chosen, counted and take their turns as one.
+    const int places = place.empty() ? 0 : *std::max_element(place.begin(), place.end()) + 1;
+    const std::vector<int> chosen = sfx::SelectPositions(places,
                                                          sfx::NozzlesFromName(settings.Get("CHOICE_SFX_Heads", "All")),
                                                          settings.GetInt("SPINCTRL_SFX_HeadsNth", 2),
                                                          settings.GetInt("SPINCTRL_SFX_HeadsFirst", 1),
@@ -562,10 +565,16 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
             // in the same model.
             for (auto& h : cache->heads) {
                 const HeadPlan* next = nullptr;
+                auto apart = [&h](const HeadPlan& o) { return std::hypot(o.info.mx - h.info.mx, o.info.mz - h.info.mz); };
                 for (const int want : { h.pos + 1, h.pos - 1 }) {
+                    if (next != nullptr) {
+                        break;
+                    }
                     for (const auto& o : cache->heads) {
                         // A head sitting out has no place, so -1 is no neighbour.
-                        if (next == nullptr && h.pos >= 0 && want >= 0 && o.pos == want && o.model == h.model && o.instance == h.instance) {
+                        // Of several sharing the place, the nearest.
+                        if (h.pos >= 0 && want >= 0 && o.pos == want && o.model == h.model && o.instance == h.instance &&
+                            (next == nullptr || apart(o) < apart(*next))) {
                             next = &o;
                         }
                     }
@@ -574,7 +583,7 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
                     continue;
                 }
                 int ms = 0;
-                const float level = h.model->GetSfxLevelForReach(h.head, std::hypot(next->info.mx - h.info.mx, next->info.mz - h.info.mz), ms);
+                const float level = h.model->GetSfxLevelForReach(h.head, apart(*next), ms);
                 if (level > 0.0f) {
                     h.leapLevel = level;
                     flight += ms;
