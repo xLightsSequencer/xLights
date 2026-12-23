@@ -147,13 +147,19 @@ test_a_backup_is_opened_when_its_sequence_is_there() {
 
 test_nothing_closes_the_sequence_during_a_batch_render() {
     local rendering command
-    call -t 120 batchRender seqs_0=long.xsq &
+    call -t 120 batchRender seqs_0=long.xsq seqs_1=long.xsq seqs_2=long.xsq seqs_3=long.xsq seqs_4=long.xsq &
     rendering=$!
-    sleep 1
     for command in "closeSequence force=true" "newSequence force=true durationSecs=5" "checkSequence seq=effect_on.xsq" "openSequence seq=effect_on.xsq"; do
-        # shellcheck disable=SC2086 # the command and its parameters are separate words
-        call $command
-        kill -0 "$rendering" 2>/dev/null || { fail "the batch was over before $command"; return 1; }
+        # Only the batch's own refusal counts: a 503 also means that no sequence is open yet,
+        # or that the batch is between two sequences.
+        while :; do
+            # shellcheck disable=SC2086 # the command and its parameters are separate words
+            call $command
+            [[ "$BODY" == *"batch render is running"* ]] && break
+            expect 503 "$command" || return 1
+            kill -0 "$rendering" 2>/dev/null || { fail "the batch ended without refusing $command"; return 1; }
+            sleep 0.02
+        done
         expect 503 "$command" || return 1
     done
     wait "$rendering"
