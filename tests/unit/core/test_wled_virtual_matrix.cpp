@@ -172,7 +172,7 @@ TEST_CASE("The WLED virtual matrix takes superstrings of whole pixels only", "[c
 
 TEST_CASE("The WLED virtual matrix refuses packets that split a pixel and Keep Channel Numbers", "[controllers][wled]") {
     WledFixture f(VARIANT);
-    f.Matrix(8, 16);
+    f.Matrix(40, 16);
     REQUIRE(f.Ddp() != nullptr);
     std::string res;
     CHECK(f.Check(res));
@@ -266,6 +266,23 @@ TEST_CASE("Choosing a DDP controller on a controller already on DDP keeps its DD
     CHECK(f.Ddp()->GetChannels() == 4800);
     CHECK(f.Ddp()->IsKeepChannelNumbers() == keep);
     CHECK(f.ctl->GetId() == id);
+}
+
+TEST_CASE("Updating from the base show takes its DDP settings along with a new variant", "[controllers][wled]") {
+    WledFixture f("Generic ESP32");
+    f.ctl->SetProtocol(OUTPUT_DDP);
+    std::unique_ptr<Controller> base(f.ctl->Copy(&f.om));
+    REQUIRE(base != nullptr);
+    base->SetVariant(VARIANT);
+    auto* ddp = dynamic_cast<DDPOutput*>(base->GetFirstOutput());
+    REQUIRE(ddp != nullptr);
+    ddp->SetKeepChannelNumber(true);
+    ddp->SetChannelsPerPacket(480);
+    CHECK(f.ctl->UpdateFrom(base.get()));
+    CHECK(f.ctl->GetVariant() == VARIANT);
+    REQUIRE(f.Ddp() != nullptr);
+    CHECK(f.Ddp()->IsKeepChannelNumbers());
+    CHECK(f.Ddp()->GetChannelsPerPacket() == 480);
 }
 
 TEST_CASE("The WLED virtual matrix has nothing to upload and counts channels from one", "[controllers][wled]") {

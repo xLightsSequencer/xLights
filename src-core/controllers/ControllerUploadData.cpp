@@ -2176,7 +2176,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
 
     if (const int perPixel = rules->GetDDPChannelsPerPixel(); perPixel > 0 && _controller->GetProtocol() == OUTPUT_DDP) {
         const auto* ddp = dynamic_cast<const DDPOutput*>(_controller->GetFirstOutput());
-        if (ddp != nullptr && ddp->GetChannelsPerPacket() % perPixel != 0) {
+        if (ddp != nullptr && ddp->GetChannels() > ddp->GetChannelsPerPacket() && ddp->GetChannelsPerPacket() % perPixel != 0) {
             res += fmt::format("ERR: Channels Per Packet is {}. This controller needs a number that divides by {}, or colours can be wrong after the first packet.\n", ddp->GetChannelsPerPacket(), perPixel);
             success = false;
         }
