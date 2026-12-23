@@ -3230,14 +3230,7 @@ void iPadRenderContext::SetModelColorsUnlocked(int frameMS, const std::vector<Mo
     auto& fd = _seqData[frame];
     for (Model* model : models) {
         if (model == nullptr || !model->HasNodes()) continue;
-        const int chansPerNode = model->GetChanCountPerNode();
-        const size_t nodeCount = model->GetNodeCount();
-        for (size_t n = 0; n < nodeCount; n++) {
-            int32_t startChan = model->NodeStartChannel(n);
-            if (startChan >= 0 && (unsigned int)startChan + chansPerNode <= _seqData.NumChannels()) {
-                model->SetNodeChannelValues(n, &fd[startChan]);
-            }
-        }
+        model->SetNodeColorsFromFrame(&fd[0], _seqData.NumChannels());
     }
 }
 

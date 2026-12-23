@@ -4235,7 +4235,7 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
             const ModelPreview::View2DOffset liveOffset = housePreview->Get2DViewOffset();
             housePreview->Set2DViewOffset(housePreview->Scaled2DViewOffset(liveSize, wxSize(width, height)));
             const bool drawn = housePreview->renderOffscreen(width, height, [&]() {
-                housePreview->Render(seqFrame * this->_seqData.FrameTime(), data, false);
+                housePreview->Render(seqFrame * this->_seqData.FrameTime(), data, this->_seqData.NumChannels(), false);
             });
             housePreview->Set2DViewOffset(liveOffset);
             if (!drawn) {

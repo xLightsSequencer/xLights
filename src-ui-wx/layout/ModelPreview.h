@@ -154,7 +154,9 @@ public:
     void DrawGroupCentre(float x, float y);
     void SetCenterOffset(ModelGroup* mg, int x, int y);
     void Render();
-    void Render(uint32_t frameTime, const unsigned char *data, bool swapBuffers=true);
+    void Render(uint32_t frameTime, const unsigned char *data, uint32_t numChannels, bool swapBuffers=true);
+    // swapBuffers would convert to a channel count.
+    void Render(uint32_t frameTime, const unsigned char *data, bool swapBuffers) = delete;
     void RenderModels(const std::vector<Model*>& models, bool selected, bool showFirstPixel);
     void RenderModel(Model* m, bool wiring = false, bool highlightFirst = false, int highlightpixel = 0);
     // Also the authority for whether a controller box can be picked - see
