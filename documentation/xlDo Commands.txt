@@ -133,7 +133,8 @@ POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aw
     tool (cmd + params, covering every command in this file) plus convenience
     tools for the most common commands (getVersion, openSequence, saveSequence,
     closeSequence, renderAll, getModels, getControllers, get/set/add/deleteEffect,
-    lightsOn/lightsOff), and every live sequence-editing command below. The
+    resetHousePreview, resetModelPreview, exportVideoPreview, lightsOn/lightsOff),
+    and every live sequence-editing command below. The
     protocol handling is shared with the iPad (src-core/render/AutomationService.cpp);
     the desktop's tool list is in src-ui-wx/automation/xLightsMCPServer.cpp.
 
@@ -382,8 +383,10 @@ Export Video Preview
     at or before the start (compared before rounding), a range entirely outside the sequence, or a value that isn't a
     number is refused with res 400.
     The video shows what the House Preview shows, with its current zoom and pan. "wholeLayout":true shows the whole
-    layout instead: in 2D the whole preview area, in 3D the default camera angle moved to fit all the models. The House
-    Preview's own zoom and pan stay as they are. The default is false; a value that isn't true or false is refused
+    layout instead: in 2D the whole preview area, in 3D the camera angle that Reset gives, moved to fit all the
+    models. That fit includes light beams, and takes props on a moving DMX part at their rest position; 3D objects such
+    as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture. The
+    House Preview's own zoom and pan stay as they are. The default is false; a value that isn't true or false is refused
     with res 400.
 Response
     {"res":200, "msg":"Export Video Preview.", "output":"Filename.mp4", "start":2000, "end":5000, "frames":60}

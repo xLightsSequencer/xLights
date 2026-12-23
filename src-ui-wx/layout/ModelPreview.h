@@ -215,7 +215,7 @@ public:
     PreviewCamera GetActiveCamera() const { return is3d ? *camera3d : *camera2d; }
     void SetActiveCamera(const PreviewCamera& camera) { *(is3d ? camera3d : camera2d) = camera; }
     // A camera that shows everything in a window of this size, whatever the user's
-    // zoom and pan: Reset's view, and in 3D also moved to fit all the models.
+    // zoom and pan: Reset's view, and in 3D also moved to fit all the models drawn.
     PreviewCamera GetWholeLayoutCamera(int width, int height);
     void Set3D(bool value) { is3d = value; }
     bool Is3D() const override { return is3d; }

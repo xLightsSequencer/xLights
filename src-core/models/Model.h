@@ -565,6 +565,12 @@ public:
     // fixture's body, the reach of its beams), so a picture framed on the
     // layout keeps them in. Placed as of the last PrepareToDraw.
     virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const {}
+    // Whether DisplayModelOnWindow draws anything in a preview of the whole
+    // layout; some types are drawn there even when inactive.
+    [[nodiscard]] virtual bool IsDrawnInLayoutPreview() const { return IsActive(); }
+    // The world-space box around what the 3D preview draws for the model where
+    // the layout puts it, GetPreviewExtent included. False if it isn't finite.
+    [[nodiscard]] bool GetWorldBounds(glm::vec3& worldMin, glm::vec3& worldMax) const;
     // World-space transform taking the part from its rest pose to where it
     // is in the preview named `preview` (moving parts with a travel time are
     // somewhere different in each preview); "" for no particular preview.

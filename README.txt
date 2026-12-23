@@ -266,10 +266,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Previews: after moving the playhead, DMX fountains, flames and other effect machines, servos
                                  and moving heads looked as if their current levels had been held all along; they now show
                                  what the frames before that point left in the air or still moving
-    -enh (ryanbuzzanca)          Automation: resetHousePreview and resetModelPreview reset the zoom and pan of
-                                 the House Preview and the Model Preview, and exportVideoPreview takes an
-                                 optional wholeLayout to show the whole layout whatever the zoom and pan.
-                                 All three are also MCP tools
+    -enh (ryanbuzzanca)          Automation and MCP - resetHousePreview, resetModelPreview, and wholeLayout for
+                                 exportVideoPreview to show the whole layout whatever the zoom and pan
+    -bug (ryanbuzzanca)          Automation - 3D exportFrame and exportClip pictures could cut off long labels and custom
+                                 models' background pictures
 
 2026.23  December 17, 2026
 

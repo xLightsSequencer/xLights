@@ -698,6 +698,20 @@ float TwoPointScreenLocation::GetBack() const {
     return std::min(worldPos_z, z2 + worldPos_z);
 }
 
+void TwoPointScreenLocation::GetWorldBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const {
+    const glm::vec3 lineMin(GetLeft(), GetBottom(), GetBack());
+    const glm::vec3 lineMax(GetRight(), GetTop(), GetFront());
+    if (RenderWi <= 0.0f) {
+        // PrepareToDraw divides by it, so there is no usable matrix
+        worldMin = lineMin;
+        worldMax = lineMax;
+        return;
+    }
+    GetCornerBounds(localMin, localMax, [&](const glm::vec3& corner) { return glm::vec3(matrix * glm::vec4(corner, 1.0f)); }, worldMin, worldMax);
+    worldMin = glm::min(worldMin, lineMin);
+    worldMax = glm::max(worldMax, lineMax);
+}
+
 void TwoPointScreenLocation::SetTop(float i) {
     float newtop = i;
     if (y2 < 0) {

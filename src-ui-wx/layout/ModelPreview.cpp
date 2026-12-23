@@ -2125,13 +2125,17 @@ PreviewCamera ModelPreview::GetWholeLayoutCamera(int width, int height)
     glm::vec3 lo(std::numeric_limits<float>::max());
     glm::vec3 hi(std::numeric_limits<float>::lowest());
     for (const auto& m : models) {
-        const auto& loc = m->GetBaseObjectScreenLocation();
-        const glm::vec3 a(loc.GetLeft(), loc.GetBottom(), loc.GetFront());
-        const glm::vec3 b(loc.GetRight(), loc.GetTop(), loc.GetBack());
-        lo = glm::min(lo, glm::min(a, b));
-        hi = glm::max(hi, glm::max(a, b));
+        glm::vec3 a, b;
+        if (m->IsDrawnInLayoutPreview() && m->GetWorldBounds(a, b)) {
+            lo = glm::min(lo, a);
+            hi = glm::max(hi, b);
+        }
     }
-    const auto f = CameraNavigation::FrameBounds3D(lo, hi, glm::vec3(0.0f), camera.GetDistance(), (float)width / (float)height);
+    if (lo.x > hi.x) {
+        return camera;
+    }
+    const auto f = CameraNavigation::FrameBounds3DFixedAngle(lo, hi, glm::vec3(0.0f), camera.GetDistance(), glm::mat3(camera.GetViewMatrix()),
+                                                             camera.IsOrthographic(), (float)width / (float)height);
     camera.SetPanX(f.pan.x);
     camera.SetPanY(f.pan.y);
     camera.SetPanZ(f.pan.z);

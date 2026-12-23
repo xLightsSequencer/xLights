@@ -4226,7 +4226,12 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         if (audioMgr != nullptr) {
             videoExporter.setGetAudioCallback(audioLambda);
         }
-        auto videoLambda = [=, this](VideoWriterFrame& frame, unsigned frameIndex) {
+        // The event loop runs during the export, so a collaboration session can still change the layout.
+        auto layoutState = [this, housePreview]() {
+            return std::make_tuple(LayoutGeneration(), PreviewModelsGeneration, housePreview->Is3D(), housePreview->IsOrthographic());
+        };
+        std::optional<std::pair<decltype(layoutState()), PreviewCamera>> wholeCamera;
+        auto videoLambda = [=, this, &wholeCamera](VideoWriterFrame& frame, unsigned frameIndex) {
             const unsigned seqFrame = (unsigned)startFrame + frameIndex;
             // Per frame: the pane can repaint itself between frames.
             struct RestoreCamera {
@@ -4235,7 +4240,10 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
                 ~RestoreCamera() { preview->SetActiveCamera(camera); }
             } restoreCamera{ housePreview, housePreview->GetActiveCamera() };
             if (wholeLayout) {
-                housePreview->SetActiveCamera(housePreview->GetWholeLayoutCamera(width, height));
+                if (const auto state = layoutState(); !wholeCamera || wholeCamera->first != state) {
+                    wholeCamera.emplace(state, housePreview->GetWholeLayoutCamera(width, height));
+                }
+                housePreview->SetActiveCamera(wholeCamera->second);
             } else if (!housePreview->Is3D()) {
                 const wxSize liveSize(housePreview->getWidth(), housePreview->getHeight());
                 housePreview->Set2DViewOffset(housePreview->Scaled2DViewOffset(liveSize, wxSize(width, height)));

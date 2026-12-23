@@ -197,6 +197,35 @@ void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext
                                 color, allowSelected, wiring, highlightFirst, highlightpixel, boundingBox);
 }
 
+bool CustomModel::IsDrawnInLayoutPreview() const
+{
+    // An inactive model still shows its background picture
+    return IsActive() || ShowsBackground();
+}
+
+bool CustomModel::ShowsBackground() const
+{
+    return _bkg_transparency < 100 && !_custom_background.empty() && FileExists(_custom_background);
+}
+
+void CustomModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
+{
+    if (!ShowsBackground()) {
+        return;
+    }
+    // The background picture, where DisplayModelOnWindow draws it
+    const float hw = (GetModelScreenLocation().GetRenderWi() / 2.0f) * _bkg_scale / 100.0f;
+    const float hh = (GetModelScreenLocation().GetRenderHt() / 2.0f) * _bkg_scale / 100.0f;
+    const float bkgZ = -((float)(_depth - 1) / 2.0f) - 0.5f;
+    for (float x : { -hw, hw }) {
+        for (float y : { -hh, hh }) {
+            glm::vec3 p(x - 0.5f, y - 0.5f, bkgZ);
+            GetModelScreenLocation().TranslatePoint(p.x, p.y, p.z);
+            points.push_back(p);
+        }
+    }
+}
+
 void CustomModel::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)
 {
     bool mustEnd = false;

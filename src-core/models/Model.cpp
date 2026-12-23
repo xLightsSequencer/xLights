@@ -5310,6 +5310,40 @@ void Model::GetMinScreenXY(float& minx, float& miny) const
     }
 }
 
+bool Model::GetWorldBounds(glm::vec3& worldMin, glm::vec3& worldMax) const
+{
+    glm::vec3 localMin(std::numeric_limits<float>::max());
+    glm::vec3 localMax(std::numeric_limits<float>::lowest());
+    for (const auto& it : Nodes) {
+        if (!it) {
+            continue;
+        }
+        for (const auto& c : it->Coords) {
+            const glm::vec3 p(c.screenX, c.screenY, c.screenZ);
+            localMin = glm::min(localMin, p);
+            localMax = glm::max(localMax, p);
+        }
+    }
+    if (localMin.x > localMax.x || localMin.y > localMax.y || localMin.z > localMax.z) {
+        localMin = localMax = glm::vec3(0.0f);
+    }
+
+    const ModelScreenLocation& loc = GetModelScreenLocation();
+    loc.PrepareToDraw(true, false);
+    loc.GetWorldBounds(localMin, localMax, worldMin, worldMax);
+
+    std::vector<glm::vec3> extent;
+    GetPreviewExtent(extent);
+    for (const glm::vec3& p : extent) {
+        worldMin = glm::min(worldMin, p);
+        worldMax = glm::max(worldMax, p);
+    }
+    // glm::min and max can drop a NaN, which leaves the box inside out
+    return xl::isfinite(worldMin.x) && xl::isfinite(worldMin.y) && xl::isfinite(worldMin.z) &&
+           xl::isfinite(worldMax.x) && xl::isfinite(worldMax.y) && xl::isfinite(worldMax.z) &&
+           worldMin.x <= worldMax.x && worldMin.y <= worldMax.y && worldMin.z <= worldMax.z;
+}
+
 void Model::ApplyDimensions(const std::string& units, float width, float height, float depth) {
     auto ruler = RulerObject::GetRuler();
 

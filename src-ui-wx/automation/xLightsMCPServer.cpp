@@ -157,7 +157,7 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
-            { "resetHousePreview", "Reset the House Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu. To export a video of the whole layout without changing the user's view, use exportVideoPreview with wholeLayout instead.", "resetHousePreview",
+            { "resetHousePreview", "Reset the House Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu. To export a video that ignores the current zoom and pan, without changing the user's view, use exportVideoPreview with wholeLayout instead.", "resetHousePreview",
               Schema(R"({"type":"object","properties":{}})") },
             { "resetModelPreview", "Reset the Model Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu.", "resetModelPreview",
               Schema(R"({"type":"object","properties":{}})") },
@@ -170,7 +170,7 @@ namespace {
                     "height": { "type": "integer", "minimum": 16, "maximum": 4320, "description": "Video height in pixels." },
                     "start": { "type": "integer", "description": "Start time in ms (default: the start of the sequence)." },
                     "end": { "type": "integer", "description": "End time in ms (default: the end of the sequence)." },
-                    "wholeLayout": { "type": "boolean", "description": "Show the whole layout instead of the House Preview's current zoom and pan, which stay as they are (default false)." }
+                    "wholeLayout": { "type": "boolean", "description": "Ignore the House Preview's current zoom and pan, which stay as they are: in 2D show the whole preview area, in 3D fit all the models from the camera angle that Reset gives, light beams included and props on a moving DMX part at their rest position; 3D objects such as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture (default false)." }
                 }
               })") },
             { "lightsOn", "Turn output to lights on.", "lightsOn",
