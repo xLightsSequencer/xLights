@@ -113,7 +113,6 @@ public:
     int GetMaxSerialPortChannels() const;
     int GetMaxDDPChannels() const;
     int GetDDPChannelsPerPixel() const;
-    bool PortsAreMatrixRows() const;
     int GetMaxInputUniverseChannels() const;
     int GetMinInputUniverseChannels() const;
     int GetMaxPacing() const;

@@ -170,7 +170,7 @@ TEST_CASE("The WLED virtual matrix takes superstrings of whole pixels only", "[c
     CHECK(res.find(error) == res.rfind(error));
 }
 
-TEST_CASE("The WLED virtual matrix warns about packets that split a pixel", "[controllers][wled]") {
+TEST_CASE("The WLED virtual matrix refuses packets that split a pixel and Keep Channel Numbers", "[controllers][wled]") {
     WledFixture f(VARIANT);
     f.Matrix(8, 16);
     REQUIRE(f.Ddp() != nullptr);
@@ -178,30 +178,15 @@ TEST_CASE("The WLED virtual matrix warns about packets that split a pixel", "[co
     CHECK(f.Check(res));
     CHECK(res.find("Channels Per Packet") == std::string::npos);
     f.Ddp()->SetChannelsPerPacket(500);
-    CHECK(f.Check(res));
-    CHECK(res.find("WARN: Channels Per Packet is 500.") != std::string::npos);
-}
-
-TEST_CASE("The WLED virtual matrix warns about unused rows above a model", "[controllers][wled]") {
-    WledFixture f(VARIANT);
-    f.Matrix(8, 16, 33);
-    std::string res;
-    CHECK(f.Check(res));
-    CHECK(res.find("WARN: Nothing is on pixel port 1-32.") != std::string::npos);
-    f.ctl->SetAutoLayout(false);
+    CHECK_FALSE(f.Check(res));
+    CHECK(res.find("ERR: Channels Per Packet is 500.") != std::string::npos);
+    CHECK(res.find("Keep Channel Numbers") == std::string::npos);
+    f.Ddp()->SetChannelsPerPacket(1440);
+    f.Ddp()->SetKeepChannelNumber(true);
     res.clear();
-    f.Check(res);
-    CHECK(res.find("Nothing is on pixel port") == std::string::npos);
-    f.ctl->SetAutoLayout(true);
-    f.Matrix(31, 16, 1);
-    res.clear();
-    CHECK(f.Check(res));
-    CHECK(res.find("WARN: Nothing is on pixel port 32.") != std::string::npos);
-    f.Matrix(1, 16, 32);
-    res.clear();
-    CHECK(f.Check(res));
-    INFO(res);
-    CHECK(res.find("Nothing is on pixel port") == std::string::npos);
+    CHECK_FALSE(f.Check(res));
+    CHECK(res.find("Channels Per Packet") == std::string::npos);
+    CHECK(res.find("ERR: Keep Channel Numbers is on") != std::string::npos);
 }
 
 TEST_CASE("The WLED virtual matrix takes RGB nodes on an RGBW strip", "[controllers][wled]") {

@@ -688,11 +688,6 @@ int ControllerCaps::GetDDPChannelsPerPixel() const {
     return (int)strtol(GetXmlNodeContent(_config, "DDPChannelsPerPixel", "0").c_str(), nullptr, 10);
 }
 
-bool ControllerCaps::PortsAreMatrixRows() const {
-
-    return DoesXmlNodeExist(_config, "PortsAreMatrixRows");
-}
-
 int ControllerCaps::GetMaxInputUniverseChannels() const {
 
     return (int)strtol(GetXmlNodeContent(_config, "MaxInputUniverseChannels", "512").c_str(), nullptr, 10);

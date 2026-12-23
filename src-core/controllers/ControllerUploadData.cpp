@@ -2177,7 +2177,12 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
     if (const int perPixel = rules->GetDDPChannelsPerPixel(); perPixel > 0 && _controller->GetProtocol() == OUTPUT_DDP) {
         const auto* ddp = dynamic_cast<const DDPOutput*>(_controller->GetFirstOutput());
         if (ddp != nullptr && ddp->GetChannelsPerPacket() % perPixel != 0) {
-            res += fmt::format("WARN: Channels Per Packet is {}. This controller needs a number that divides by {}, or colours can be wrong after the first packet.\n", ddp->GetChannelsPerPacket(), perPixel);
+            res += fmt::format("ERR: Channels Per Packet is {}. This controller needs a number that divides by {}, or colours can be wrong after the first packet.\n", ddp->GetChannelsPerPacket(), perPixel);
+            success = false;
+        }
+        if (ddp != nullptr && rules->DDPStartsAtOne() && ddp->IsKeepChannelNumbers()) {
+            res += "ERR: Keep Channel Numbers is on but this controller counts its DDP channels from 1. Turn it off.\n";
+            success = false;
         }
         std::set<Model*> reported;
         for (const auto& it : _pixelPorts) {
@@ -2196,22 +2201,6 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
                     success = false;
                 }
             }
-        }
-    }
-
-    if (rules->PortsAreMatrixRows() && _controller->IsAutoLayout()) {
-        int next = 1;
-        for (const auto& it : _pixelPorts) {
-            const auto& models = it.second->GetModels();
-            if (models.empty()) {
-                continue;
-            }
-            // only models assigned to the controller are laid out by port
-            if (it.first > next && models.front()->GetModel()->GetControllerName() == _controller->GetName()) {
-                res += fmt::format("WARN: Nothing is on pixel port {}. The ports are the rows of the matrix and are sent without gaps, so models on later ports show too high up.\n",
-                    it.first - 1 == next ? std::to_string(next) : fmt::format("{}-{}", next, it.first - 1));
-            }
-            next = it.first + 1;
         }
     }
 
