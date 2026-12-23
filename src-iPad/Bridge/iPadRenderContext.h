@@ -76,7 +76,26 @@ public:
         ModelMutationScope& operator=(const ModelMutationScope&) = delete;
     private:
         std::unique_lock<std::timed_mutex> _lock;
+        std::unique_lock<std::timed_mutex> _lifetime;
         bool _ok = false;
+    };
+
+    // Hold one of these while walking or drawing the models from outside a
+    // render: no ModelMutationScope can free them until it goes. With no wait
+    // (the main thread), `ok()` is false when the models are being changed and
+    // the caller must leave them alone.
+    // Not the mutation gate: a render only tries that one, so a draw holding it
+    // for a whole frame would make renders skip their pass.
+    // Never wait for the gate while holding this; a mutation takes them in the
+    // other order.
+    class ModelReadScope {
+    public:
+        explicit ModelReadScope(iPadRenderContext& ctx, int maxWaitMs = 0);
+        bool ok() const { return _lock.owns_lock(); }
+        ModelReadScope(const ModelReadScope&) = delete;
+        ModelReadScope& operator=(const ModelReadScope&) = delete;
+    private:
+        std::unique_lock<std::timed_mutex> _lock;
     };
 
     // Show folder management
@@ -257,7 +276,9 @@ public:
     // Only the models the House Preview draws (GetModelsForActivePreview), or
     // the one the Model Preview shows: colouring every group too made up most of
     // the time of a draw.
-    void SetHousePreviewColors(int frameMS, const std::vector<Model*>& models);
+    // False when a render is starting or the models are changing: the nodes
+    // still have the colours of an earlier frame.
+    bool SetHousePreviewColors(int frameMS, const std::vector<Model*>& models);
     void SetModelPreviewColors(int frameMS, const std::string& name);
     SequenceData& GetSequenceData() { return _seqData; }
 
@@ -947,6 +968,8 @@ private:
     // ModelMutationScope to mutate, and via try_lock in every render kickoff.
     // It also guards reallocating _seqData and closing the sequence.
     std::timed_mutex _modelMutationGate;
+    // See ModelReadScope. Taken after _modelMutationGate.
+    std::timed_mutex _modelLifetimeLock;
     // No full render has finished, and no fseq was loaded, since the sequence was
     // opened, its frames were reallocated, or the last full render started:
     // frames may be blank. The engine's

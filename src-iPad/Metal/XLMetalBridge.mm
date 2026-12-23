@@ -155,6 +155,7 @@
     // J-30 — Submodel editor support. Skip the per-frame channel
     // update so explicit `SetNodeColor` overrides stay visible.
     BOOL _suppressChannelUpdate;
+    BOOL _modelsWereBusy;
 }
 
 - (instancetype)initWithName:(NSString*)name {
@@ -3525,7 +3526,12 @@ public:
     return YES;
 }
 
+- (BOOL)modelsWereBusy {
+    return _modelsWereBusy;
+}
+
 - (void)drawModelsForDocument:(XLSequenceDocument*)doc atMS:(int)frameMS pointSize:(float)pointSize {
+    _modelsWereBusy = NO;
     // Reset any stale banner from the previous frame; each path below
     // (early return, info-banner, or successful draw) sets the correct
     // state for this frame.
@@ -3555,6 +3561,13 @@ public:
     // isn't visible anyway.
     if (ctx->IsExportInProgress()) {
         [self setErrorReasonInternal:@"Exporting house preview…"];
+        return;
+    }
+
+    // A show-folder load or merge frees models from another thread.
+    iPadRenderContext::ModelReadScope modelsAlive(*ctx);
+    if (!modelsAlive.ok()) {
+        _modelsWereBusy = YES;
         return;
     }
 
@@ -4027,6 +4040,15 @@ public:
     return _isModelPreview;
 }
 
+// A touch in the space GetNodeNear and GetNodesInBoundingBox test against: the
+// pixels of a pane showing one fitted model, y up, before its pan and zoom.
+- (BOOL)fittedModelPoint:(CGPoint)point toPoint:(xlPoint*)out forContext:(iPadRenderContext*)rctx {
+    float x = 0.0f, y = 0.0f;
+    if (![self unprojectScreenPoint:point toWorldX:&x worldY:&y worldDenom:nullptr forContext:rctx]) return NO;
+    *out = xlPoint((int)std::lround(x), (int)std::lround(y));
+    return YES;
+}
+
 - (NSInteger)nodeNearPoint:(CGPoint)point
                    onModel:(NSString*)modelName
                   viewSize:(CGSize)viewSize
@@ -4035,12 +4057,12 @@ public:
     iPadRenderContext* rctx = static_cast<iPadRenderContext*>([doc renderContext]);
     if (!rctx) return 0;
     if (_preview->Is3D()) return 0;
+    iPadRenderContext::ModelReadScope modelsAlive(*rctx);
+    if (!modelsAlive.ok()) return 0;
     Model* m = rctx->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return 0;
-    double scale = _canvas->getScaleFactor();
-    if (scale <= 0) scale = 1.0;
-    xlPoint p{(int)std::round(point.x * scale),
-              (int)std::round(point.y * scale)};
+    xlPoint p;
+    if (![self fittedModelPoint:point toPoint:&p forContext:rctx]) return 0;
     std::string s = m->GetNodeNear(_preview.get(), p, false);
     if (s.empty()) return 0;
     char* endp = nullptr;
@@ -4049,22 +4071,36 @@ public:
     return (NSInteger)v;
 }
 
-// The model with a node drawn at `p`, and that node's 1-based number.
-- (Model*)modelNearPoint:(xlPoint)p inContext:(iPadRenderContext*)rctx node:(long*)node {
-    auto hit = [&](Model* m) {
-        *node = m ? std::strtol(m->GetNodeNear(_preview.get(), p, false).c_str(), nullptr, 10) : 0;
-        return *node > 0;
-    };
+// The model with a node drawn at `point`, and that node's 1-based number.
+- (Model*)modelNearPoint:(CGPoint)point inContext:(iPadRenderContext*)rctx node:(long*)node {
+    *node = 0;
     if (_isModelPreview) {
         // The pane shows just this one, a group from its own nodes.
         Model* m = _previewModel.empty() ? nullptr : rctx->GetModelManager()[_previewModel];
-        return hit(m) ? m : nullptr;
+        xlPoint p;
+        if (!m || ![self fittedModelPoint:point toPoint:&p forContext:rctx]) return nullptr;
+        *node = std::strtol(m->GetNodeNear(_preview.get(), p, false).c_str(), nullptr, 10);
+        return *node > 0 ? m : nullptr;
     }
+    float worldX = 0.0f, worldY = 0.0f, denom = 0.0f;
+    if (![self unprojectScreenPoint:point toWorldX:&worldX worldY:&worldY worldDenom:&denom forContext:rctx] || denom <= 0.0f) return nullptr;
+    // About a fingertip, whatever the zoom.
+    constexpr double TOUCH_RADIUS_POINTS = 10.0;
+    double scale = _canvas->getScaleFactor();
+    if (scale <= 0) scale = 1.0;
+    float reach = (float)(TOUCH_RADIUS_POINTS * scale) / denom;
+    Model* found = nullptr;
     // Only the models this pane draws have this frame's colours.
     for (Model* m : rctx->GetModelsForActivePreview()) {
-        if (hit(m)) return m;
+        if (!m->IsActive()) continue;
+        float dist = 0.0f;
+        if (int n = m->GetNodeNearWorldPoint(worldX, worldY, reach, dist)) {
+            found = m;
+            *node = n;
+            reach = dist;
+        }
     }
-    return nullptr;
+    return found;
 }
 
 - (NSString*)sampledColorHexNearPoint:(CGPoint)point
@@ -4074,12 +4110,10 @@ public:
     iPadRenderContext* rctx = static_cast<iPadRenderContext*>([doc renderContext]);
     if (!rctx) return nil;
     if (_preview->Is3D()) return nil;
-    double scale = _canvas->getScaleFactor();
-    if (scale <= 0) scale = 1.0;
-    xlPoint p{(int)std::round(point.x * scale),
-              (int)std::round(point.y * scale)};
+    iPadRenderContext::ModelReadScope modelsAlive(*rctx);
+    if (!modelsAlive.ok()) return nil;
     long v = 0;
-    if (Model* m = [self modelNearPoint:p inContext:rctx node:&v]) {
+    if (Model* m = [self modelNearPoint:point inContext:rctx node:&v]) {
         xlColor c = m->GetNodeColor((size_t)(v - 1));
         return [NSString stringWithFormat:@"#%02X%02X%02X", c.red, c.green, c.blue];
     }
@@ -4093,12 +4127,10 @@ public:
     iPadRenderContext* rctx = static_cast<iPadRenderContext*>([doc renderContext]);
     if (!rctx) return nil;
     if (_preview->Is3D()) return nil;
-    double scale = _canvas->getScaleFactor();
-    if (scale <= 0) scale = 1.0;
-    xlPoint p{(int)std::round(point.x * scale),
-              (int)std::round(point.y * scale)};
+    iPadRenderContext::ModelReadScope modelsAlive(*rctx);
+    if (!modelsAlive.ok()) return nil;
     long v = 0;
-    if (Model* m = [self modelNearPoint:p inContext:rctx node:&v]) {
+    if (Model* m = [self modelNearPoint:point inContext:rctx node:&v]) {
         int32_t chan = m->NodeStartChannel((size_t)(v - 1)) + 1;  // 1-based absolute
         NSString* ctrl = [NSString stringWithUTF8String:m->GetControllerName().c_str()];
         NSString* portRange = [NSString stringWithUTF8String:m->GetControllerConnectionRangeString().c_str()];
@@ -4122,14 +4154,13 @@ public:
     iPadRenderContext* rctx = static_cast<iPadRenderContext*>([doc renderContext]);
     if (!rctx) return out;
     if (_preview->Is3D()) return out;
+    iPadRenderContext::ModelReadScope modelsAlive(*rctx);
+    if (!modelsAlive.ok()) return out;
     Model* m = rctx->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return out;
-    double scale = _canvas->getScaleFactor();
-    if (scale <= 0) scale = 1.0;
-    xlPoint a{(int)std::round(CGRectGetMinX(rect) * scale),
-              (int)std::round(CGRectGetMinY(rect) * scale)};
-    xlPoint b{(int)std::round(CGRectGetMaxX(rect) * scale),
-              (int)std::round(CGRectGetMaxY(rect) * scale)};
+    xlPoint a, b;
+    if (![self fittedModelPoint:CGPointMake(CGRectGetMinX(rect), CGRectGetMinY(rect)) toPoint:&a forContext:rctx] ||
+        ![self fittedModelPoint:CGPointMake(CGRectGetMaxX(rect), CGRectGetMaxY(rect)) toPoint:&b forContext:rctx]) return out;
     std::vector<int> hits = m->GetNodesInBoundingBox(_preview.get(), a, b);
     for (int n : hits) {
         if (n > 0) [out addObject:@(n)];

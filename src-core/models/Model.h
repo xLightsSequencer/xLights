@@ -664,6 +664,9 @@ public:
     static constexpr float NO_PREVIEW_POSITION = -1e9f;
     void GetNodePreviewPositions(IModelPreview* preview, std::vector<std::pair<float, float>>& pts);
     std::string GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip);
+    // The 1-based node drawn nearest to a world position of the 2D layout, 0 when none is within maxDist.
+    // `dist` gets its distance. GetNodeNear is for a preview that shows just this model, fitted to the window.
+    int GetNodeNearWorldPoint(float worldX, float worldY, float maxDist, float& dist);
     std::vector<int> GetNodesInBoundingBox(IModelPreview* preview, xlPoint start, xlPoint end);
     std::vector<int> GetNodesNearPath(IModelPreview* preview, const std::vector<xlPoint>& path);
     bool IsMultiCoordsPerNode() const;

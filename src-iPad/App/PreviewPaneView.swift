@@ -1746,6 +1746,11 @@ struct PreviewPaneView: UIViewRepresentable {
         func draw(in view: MTKView) {
             guard let viewModel, let bridge else { return }
             bridge.drawModels(for: viewModel.document, atMS: Int32(viewModel.playPositionMS), pointSize: 2.0)
+            if bridge.modelsWereBusy() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak view] in
+                    view?.setNeedsDisplay()
+                }
+            }
             // Post the bridge's diagnostic state to the host so the
             // overlay banner can decide whether to surface a message.
             // Cheap (two property reads) and the @Observable update

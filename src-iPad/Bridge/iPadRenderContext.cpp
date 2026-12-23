@@ -143,7 +143,7 @@ iPadRenderContext::~iPadRenderContext() {
 }
 
 iPadRenderContext::ModelMutationScope::ModelMutationScope(iPadRenderContext& ctx, int maxWaitMs)
-    : _lock(ctx._modelMutationGate, std::defer_lock) {
+    : _lock(ctx._modelMutationGate, std::defer_lock), _lifetime(ctx._modelLifetimeLock, std::defer_lock) {
     if (maxWaitMs <= 0) maxWaitMs = 5000;
     // Bounded rather than blocking: "Update From Base Now" runs this straight
     // off a SwiftUI button on the main actor, and waiting there indefinitely for
@@ -155,6 +155,20 @@ iPadRenderContext::ModelMutationScope::ModelMutationScope(iPadRenderContext& ctx
     _ok = ctx.AbortRender(maxWaitMs);
     if (!_ok) {
         spdlog::error("iPadRenderContext: could not abort in-flight render; leaving the models alone rather than freeing them under a live render job");
+        return;
+    }
+    _ok = _lifetime.try_lock_for(std::chrono::milliseconds(maxWaitMs));
+    if (!_ok) {
+        spdlog::error("iPadRenderContext: a preview is still drawing the models; leaving them alone");
+    }
+}
+
+iPadRenderContext::ModelReadScope::ModelReadScope(iPadRenderContext& ctx, int maxWaitMs)
+    : _lock(ctx._modelLifetimeLock, std::defer_lock) {
+    if (maxWaitMs > 0) {
+        (void)_lock.try_lock_for(std::chrono::milliseconds(maxWaitMs));
+    } else {
+        (void)_lock.try_lock();
     }
 }
 
@@ -3178,15 +3192,15 @@ std::vector<iPadRenderContext::RenderJobProgress> iPadRenderContext::GetRenderJo
     return out;
 }
 
-void iPadRenderContext::SetHousePreviewColors(int frameMS, const std::vector<Model*>& models) {
-    // Runs on the preview draw path (main thread) while a show-folder load can
-    // be clearing the models from its detached task - the read side of the same
-    // window LoadShowFolder holds the gate for.
+bool iPadRenderContext::SetHousePreviewColors(int frameMS, const std::vector<Model*>& models) {
+    // The caller's ModelReadScope keeps the models; the gate keeps _seqData,
+    // which a starting render can reallocate.
     // try_lock so a draw never blocks; a skipped frame just keeps the colours
-    // it already had, and the rebuild redraws when it finishes.
+    // it already had. The video export tries again instead.
     std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
-    if (!gate.owns_lock()) return;
+    if (!gate.owns_lock()) return false;
     SetModelColorsUnlocked(frameMS, models);
+    return true;
 }
 
 void iPadRenderContext::SetModelPreviewColors(int frameMS, const std::string& name) {

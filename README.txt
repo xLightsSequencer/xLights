@@ -170,6 +170,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          iPad - The timeline scrolls more smoothly while a song plays: the previews only work out
                                  the colours of the models they show
     -bug (ryanbuzzanca)          iPad - The Model Preview showed a submodel without its colours
+    -bug (dkulp)                 iPad - Color Dropper and Node Inspect could pick the wrong model in the House Preview,
+                                 and the wrong light in the Model Preview
+    -bug (dkulp)                 iPad - Tapping or boxing lights in the submodel editor picked them upside down, and in the
+                                 wrong place after a pan or zoom
+    -bug (dkulp)                 iPad - A house preview video could have a frame with the colours of the one before it
+    -bug (dkulp)                 iPad - Loading a show folder or updating from the base show could crash while a preview drew
     -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a
                                  render, which could close xLights and lose the render. After a long render that is
                                  not in an FSEQ it now stays on for up to 30 minutes, or 4 hours when plugged in

@@ -221,6 +221,11 @@ struct SubmodelPreviewPane: UIViewRepresentable {
             guard let bridge, let document else { return }
             bridge.setDrawableSize(view.drawableSize, scale: view.contentScaleFactor)
             bridge.drawModels(for: document, atMS: 0, pointSize: 4.0)
+            if bridge.modelsWereBusy() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak view] in
+                    view?.setNeedsDisplay()
+                }
+            }
         }
 
         // MARK: - Gestures
