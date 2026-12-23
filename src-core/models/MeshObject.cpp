@@ -211,11 +211,12 @@ void MeshObject::loadObject(xlGraphicsContext *ctx)
         mesh = ctx->loadMeshFromObjFile(_objFile);
         if (mesh) {
             obj_loaded = true;
-            width = std::max(std::abs(mesh->GetXMax()), std::abs(mesh->GetXMin())) * 2;
-            height = std::max(std::abs(mesh->GetYMax()), std::abs(mesh->GetYMin())) * 2;
-            depth = std::max(std::abs(mesh->GetZMax()), std::abs(mesh->GetZMin())) * 2;
-            
-            screenLocation.SetRenderSize(width, height, depth);
+            if (mesh->HasBounds()) {
+                width = std::max(std::abs(mesh->GetXMax()), std::abs(mesh->GetXMin())) * 2;
+                height = std::max(std::abs(mesh->GetYMax()), std::abs(mesh->GetYMin())) * 2;
+                depth = std::max(std::abs(mesh->GetZMax()), std::abs(mesh->GetZMin())) * 2;
+                screenLocation.SetRenderSize(width, height, depth);
+            }
             mesh->SetName(GetName());
         }
     }

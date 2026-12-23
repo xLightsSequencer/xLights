@@ -803,6 +803,28 @@ TEST_CASE("World bounds of a custom model take in its background picture", "[mod
     CheckBox(WorldBox(m), { 5, -155, -5 }, { 205, 245, 0 });
 }
 
+TEST_CASE("The extent of an Image model has all four corners of the picture", "[models2][screenloc][worldbounds]") {
+    ShowFixture f;
+    Model* m = f.Add("<model name=\"I\" DisplayAs=\"Image\" StartChannel=\"1\" ScaleX=\"100\" ScaleY=\"100\" ScaleZ=\"100\" RotateZ=\"45\" "
+                     "WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\"/>");
+    for (bool is3d : { false, true }) {
+        INFO("3D " << is3d);
+        m->GetModelScreenLocation().PrepareToDraw(is3d, false);
+        std::vector<glm::vec3> pts;
+        m->GetPreviewExtent(pts);
+        REQUIRE(pts.size() == 4);
+        glm::vec3 lo = pts[0], hi = pts[0];
+        for (const auto& p : pts) {
+            lo = glm::min(lo, p);
+            hi = glm::max(hi, p);
+        }
+        for (int axis = 0; axis < 2; ++axis) {
+            CHECK(lo[axis] == Catch::Approx(-70.71f).margin(0.1));
+            CHECK(hi[axis] == Catch::Approx(70.71f).margin(0.1));
+        }
+    }
+}
+
 TEST_CASE("World bounds that are not finite are refused", "[models2][screenloc][worldbounds]") {
     const float nan = testsupport::NanF();
     glm::vec3 lo, hi;

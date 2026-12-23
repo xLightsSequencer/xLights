@@ -79,7 +79,8 @@ std::vector<Model*> ChosenModels(ModelManager& mm, const LayoutRasterOptions& o)
     }
     for (auto it = mm.begin(); it != mm.end(); ++it) {
         Model* m = it->second;
-        if (m == nullptr || m->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
+        // Groups, and inactive models the preview leaves out, as a group asked for by name does.
+        if (m == nullptr || m->GetDisplayAs() == DisplayAsType::ModelGroup || !m->IsDrawnInLayoutPreview()) continue;
         // "All Previews" models show in every preview.
         if (o.layoutGroup == "All Models" || m->GetLayoutGroup() == o.layoutGroup || m->GetLayoutGroup() == "All Previews") add(m);
     }
@@ -239,10 +240,11 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         std::vector<std::tuple<float, float, float, uint32_t>> pts; // x, y, z, node
     };
     std::vector<WorldModel> world;
-    // In 3D, what the models draw beyond their lights (bodies, beams) is
-    // framed too, but isn't part of their light boxes. The CPU's dots show no
-    // text or pictures, so only the GPU's drawing makes room for those.
-    const bool drawsArtwork = is3d && !o.bufferView && o.renderer != LayoutRasterRenderer::Cpu && _impl->Gpu() != nullptr;
+    // What the models draw beyond their lights (text and pictures, and in 3D
+    // bodies and beams) is framed too, but isn't part of their light boxes. The
+    // CPU's dots show no text or pictures, so only the GPU's drawing makes room
+    // for those.
+    const bool drawsArtwork = !o.bufferView && o.renderer != LayoutRasterRenderer::Cpu && _impl->Gpu() != nullptr;
     std::vector<glm::vec3> extent;
     float minX = kBig, minY = kBig, minZ = kBig, maxX = -kBig, maxY = -kBig, maxZ = -kBig;
     for (Model* m : chosen) {
@@ -266,8 +268,12 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
                     wm.pts.emplace_back(sx, sy, sz, n);
                 }
             }
-            if (is3d && !wm.pts.empty() && (drawsArtwork || m->IsDMXModel())) {
-                m->GetPreviewExtent(extent);
+            if (!wm.pts.empty()) {
+                if (is3d && (drawsArtwork || m->IsDMXModel())) {
+                    m->GetPreviewExtent(extent);
+                } else if (drawsArtwork) {
+                    m->GetArtworkExtent(extent);
+                }
             }
         }
         for (const auto& [x, y, z, n] : wm.pts) {

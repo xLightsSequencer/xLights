@@ -101,8 +101,7 @@ void Mesh::loadObject(BaseObject* base, xlGraphicsContext *ctx) {
         mesh3d = ctx->loadMeshFromObjFile(_objFile);
         color_applied = false;
         obj_bounds.reset();
-        // An empty or damaged file leaves the bounds inside out: keep the size we had.
-        if (mesh3d->GetXMax() >= mesh3d->GetXMin() && mesh3d->GetYMax() >= mesh3d->GetYMin() && mesh3d->GetZMax() >= mesh3d->GetZMin()) {
+        if (mesh3d->HasBounds()) {
             width = mesh3d->GetXMax() - mesh3d->GetXMin();
             height = mesh3d->GetYMax() - mesh3d->GetYMin();
             depth = mesh3d->GetZMax() - mesh3d->GetZMin();

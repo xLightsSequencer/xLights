@@ -183,7 +183,7 @@ void LabelModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext 
     }
 }
 
-void LabelModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
+void LabelModel::GetArtworkExtent(std::vector<glm::vec3>& points) const
 {
     if (_labelText.empty()) {
         return;

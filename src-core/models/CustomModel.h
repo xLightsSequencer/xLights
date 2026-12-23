@@ -48,7 +48,7 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
                                           float *boundingBox = nullptr) override;
 
         virtual void DisplayEffectOnWindow(IModelPreview* preview, double pointSize) override;
-        virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const override;
+        virtual void GetArtworkExtent(std::vector<glm::vec3>& points) const override;
         [[nodiscard]] virtual bool IsDrawnInLayoutPreview() const override;
 
         [[nodiscard]] virtual std::string GetStartLocation() const override { return "n/a"; }

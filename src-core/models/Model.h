@@ -573,7 +573,10 @@ public:
     // World points the 3D preview draws beyond the model's lights (a
     // fixture's body, the reach of its beams), so a picture framed on the
     // layout keeps them in. Placed as of the last PrepareToDraw.
-    virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const {}
+    virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const { GetArtworkExtent(points); }
+    // The part of that which is flat artwork (a label's text, a picture), drawn
+    // in the 2D view as well as in 3D.
+    virtual void GetArtworkExtent(std::vector<glm::vec3>& points) const {}
     // Whether files the preview draws are still downloading: a later draw will
     // show more, and GetPreviewExtent may then reach further.
     [[nodiscard]] virtual bool IsWaitingForFiles() const { return false; }

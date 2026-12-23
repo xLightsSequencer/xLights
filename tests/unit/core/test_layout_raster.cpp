@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <glm/glm.hpp>
 
 #include "models/CustomModel.h"
@@ -143,7 +144,7 @@ TEST_CASE("A DMX model's 3D extent takes in its body and its beams", "[render][l
     CHECK(none.empty());
 }
 
-TEST_CASE("3D pictures make room for a background picture only when it is drawn", "[render][layoutraster]") {
+TEST_CASE("Pictures make room for a background picture only when it is drawn", "[render][layoutraster]") {
     TempDir dir;
     std::vector<uint8_t> png;
     REQUIRE(xlImage(4, 2).SaveAsPNG(png));
@@ -152,10 +153,12 @@ TEST_CASE("3D pictures make room for a background picture only when it is drawn"
                                                   "ScaleX=\"100\" ScaleY=\"100\" ScaleZ=\"100\" WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\" LayoutGroup=\"Default\"/>"));
     REQUIRE(m != nullptr);
     m->SetCustomBkgScale(400);
+    const bool orbit = GENERATE(false, true);
+    INFO("orbit " << orbit);
     auto lightsWidth = [&](LayoutRasterRenderer renderer) {
         LayoutRasterOptions o;
         o.models = { "C" };
-        o.orbit = true;
+        o.orbit = orbit;
         o.width = 400;
         o.height = 400;
         o.renderer = renderer;
@@ -176,6 +179,35 @@ TEST_CASE("3D pictures make room for a background picture only when it is drawn"
     if (const int gpu = lightsWidth(LayoutRasterRenderer::Gpu); gpu >= 0) {
         CHECK(gpu < without / 2);
     }
+}
+
+TEST_CASE("A picture of a whole preview leaves out inactive models", "[render][layoutraster]") {
+    Show show;
+    auto line = [&](const std::string& name, int x) {
+        return show.Add("<model name=\"" + name + "\" DisplayAs=\"Single Line\" StartChannel=\"1\" StringType=\"RGB Nodes\" parm1=\"1\" parm2=\"5\" parm3=\"1\" "
+                        "X2=\"100\" Y2=\"0\" Z2=\"0\" WorldPosX=\"" + std::to_string(x) + "\" WorldPosY=\"0\" WorldPosZ=\"0\" LayoutGroup=\"Default\"/>");
+    };
+    line("Near", 0);
+    Model* far = line("Far", 5000);
+    auto boxes = [&](std::vector<std::string> names) {
+        LayoutRasterOptions o;
+        o.models = std::move(names);
+        o.width = 400;
+        o.renderer = LayoutRasterRenderer::Cpu;
+        LayoutRasterizer r(show.mm, o);
+        REQUIRE(r.Error().empty());
+        std::vector<LayoutRasterModel> infos;
+        r.Draw(nullptr, -1, &infos);
+        return infos;
+    };
+    REQUIRE(boxes({}).size() == 2);
+    far->SetActive(false);
+    const auto whole = boxes({});
+    REQUIRE(whole.size() == 1);
+    CHECK(whole[0].name == "Near");
+    CHECK(whole[0].w > 300);
+    // asked for by name, it shows
+    CHECK(boxes({ "Far" }).size() == 1);
 }
 
 TEST_CASE("3D pictures keep every light bar's beams in view", "[render][layoutraster][dmx][gpu]") {

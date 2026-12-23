@@ -217,7 +217,7 @@ bool CustomModel::ShowsBackground() const
     return *_bkg_loads;
 }
 
-void CustomModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
+void CustomModel::GetArtworkExtent(std::vector<glm::vec3>& points) const
 {
     if (!ShowsBackground()) {
         return;

@@ -912,7 +912,8 @@ Seeing the show (these need no edit session)
             "rendered":<was everything rendered>,"renderer","models":[{"name","x","y","w","h","nodes","lit"}]}
         Boxes are in image pixels. Over MCP the picture comes back as an image block.
         Options: "models":[...] or "model" (groups expand to members), "preview" (layout group;
-        "All Models" for every model; "All Previews" models are always included), "height",
+        "All Models" for every model; "All Previews" models are always included; inactive models
+        are left out unless named in "models" or "model"), "height",
         "pointSize" (1-64; default each model's own pixel size, at the size the house preview
         would draw it in a window this big), "view":"buffer" (one model's lights on its render
         grid), "file" (write the PNG there instead; only programs on this computer).

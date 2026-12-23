@@ -306,7 +306,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  models' background pictures and DMX meshes such as a skull's head
     -bug (dkulp)                 Lua scripts - RunCommand stopped the script with an error when a value was true, false or
                                  a number instead of text
+    -bug (dkulp)                 Automation - front view exportFrame, exportClip and exportLayoutImage pictures could cut off
+                                 long labels and custom models' background pictures, and 3D ones a rotated Image model
+    -bug (dkulp)                 Automation - pictures of a whole preview left room for inactive models, which made the rest
+                                 of the show small
     -bug (ryanbuzzanca)          DMX models with an empty or damaged OBJ mesh file got a huge size
+    -bug (dkulp)                 3D mesh objects with an empty or damaged OBJ file got a huge size
 
 2026.23  December 17, 2026
 

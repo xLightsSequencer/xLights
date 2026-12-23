@@ -32,7 +32,7 @@ public:
                               bool highlightFirst = false, int highlightpixel = 0,
                               float *boundingBox = nullptr) override;
     void DisplayEffectOnWindow(IModelPreview* preview, double pointSize) override;
-    void GetPreviewExtent(std::vector<glm::vec3>& points) const override;
+    void GetArtworkExtent(std::vector<glm::vec3>& points) const override;
     [[nodiscard]] bool IsDrawnInLayoutPreview() const override { return !_labelText.empty(); }
 
     [[nodiscard]] bool SupportsExportAsCustom() const override { return false; }
