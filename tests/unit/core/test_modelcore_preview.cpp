@@ -16,6 +16,7 @@
 #include "models/ModelManager.h"
 #include "models/Node.h"
 #include "outputs/OutputManager.h"
+#include "render/SequenceData.h"
 
 #include "test_modelcore_fakegfx.h"
 
@@ -543,4 +544,107 @@ TEST_CASE("Model node picking in the layout uses where the model is drawn", "[mo
     CHECK(a->GetNodeNearWorldPoint(1500.0f - 20.0f * c.screenY, 500.0f + 20.0f * c.screenX, 1.0f, dist) == 1);
     CHECK(a->GetNodeNearWorldPoint(500.0f - 20.0f * c.screenY, 500.0f + 20.0f * c.screenX, 1.0f, dist) == 0);
     a->GetModelScreenLocation().ClearPreviewMotion();
+}
+
+namespace {
+
+// Never 0, so a channel that was not read shows.
+std::vector<unsigned char> TestFrame(size_t channels) {
+    std::vector<unsigned char> f(channels);
+    for (size_t i = 0; i < channels; ++i) {
+        f[i] = (unsigned char)(1 + (i * 37) % 251);
+    }
+    return f;
+}
+
+} // namespace
+
+TEST_CASE("Model takes its node colours from a frame", "[modelcore][preview][framecolours]") {
+    ShowFixture f;
+    for (const char* type : { "RGB Nodes", "GRB Nodes", "GRBW Nodes", "Single Color Red" }) {
+        INFO(type);
+        Model* m = f.Matrix("M", std::string("StringType=\"") + type + "\"");
+        REQUIRE(m->GetNodeCount() > 0);
+        const auto frame = TestFrame(m->GetLastChannel() + 1);
+        std::vector<xlColor> expected;
+        for (uint32_t n = 0; n < m->GetNodeCount(); ++n) {
+            m->SetNodeChannelValues(n, &frame[m->NodeStartChannel(n)]);
+            expected.push_back(m->GetNodeColor(n));
+            m->SetNodeColor(n, xlBLACK);
+        }
+        m->SetNodeColorsFromFrame(frame.data(), frame.size());
+        for (uint32_t n = 0; n < m->GetNodeCount(); ++n) {
+            INFO(n);
+            CHECK(expected[n] != xlBLACK);
+            CHECK(m->GetNodeColor(n) == expected[n]);
+        }
+        f.mm.Delete("M");
+    }
+}
+
+TEST_CASE("Nodes outside the frame keep their colour", "[modelcore][preview][framecolours]") {
+    ShowFixture f;
+    Model* m = f.Matrix();
+    REQUIRE(m->GetNodeCount() == 6);
+    const auto frame = TestFrame(18);
+    auto reset = [&] {
+        for (uint32_t n = 0; n < 6; ++n) {
+            m->SetNodeColor(n, xlBLUE);
+        }
+    };
+    // the first channel count that covers each node, and one less
+    for (uint32_t channels : { 0u, 1u, 2u, 3u, 14u, 15u, 16u, 17u, 18u }) {
+        INFO(channels);
+        reset();
+        m->SetNodeColorsFromFrame(frame.data(), channels);
+        for (uint32_t n = 0; n < 6; ++n) {
+            INFO(n);
+            const uint32_t start = m->NodeStartChannel(n);
+            const xlColor in(frame[start], frame[start + 1], frame[start + 2]);
+            CHECK(m->GetNodeColor(n) == (start + 3 <= channels ? in : xlBLUE));
+        }
+    }
+    reset();
+    m->SetNodeColorsFromFrame(nullptr, 0);
+    CHECK(m->GetNodeColor(0) == xlBLUE);
+    // a node that has no channel yet
+    m->GetNode(1)->ActChan = (uint32_t)-1;
+    m->SetNodeColorsFromFrame(frame.data(), frame.size());
+    CHECK(m->GetNodeColor(1) == xlBLUE);
+    CHECK(m->GetNodeColor(2) != xlBLUE);
+}
+
+TEST_CASE("Group nodes of different sizes are checked one by one against the frame", "[modelcore][preview][framecolours]") {
+    ShowFixture f;
+    f.Matrix("A");
+    Model* rgbw = f.Add(R"(<model name="B" DisplayAs="Matrix" StartChannel="19" NumStrings="1" NodesPerString="6" StrandsPerString="3" StringType="RGBW Nodes"/>)");
+    REQUIRE(rgbw->NodeStartChannel(5) == 38);
+    auto* g = dynamic_cast<ModelGroup*>(f.Add(R"(<modelGroup name="G" models="A,B" layout="minimalGrid" GridSize="400"/>)"));
+    REQUIRE(g != nullptr);
+    // One channel short of the last RGBW node; the group's own nodes may not exist yet.
+    const auto frame = TestFrame(42);
+    g->SetNodeColorsFromFrame(frame.data(), 41);
+    REQUIRE(g->GetNodeCount() == 12);
+    for (uint32_t n = 0; n < 12; ++n) {
+        INFO(n);
+        CHECK((g->GetNodeColor(n) == xlBLACK) == (g->NodeStartChannel(n) == 38));
+    }
+}
+
+// Scrubbing to the end shows this frame.
+TEST_CASE("The frame past the end of a sequence is black for every node", "[modelcore][preview][framecolours]") {
+    ShowFixture f;
+    Model* m = f.Matrix();
+    SequenceData data;
+    data.init(18, 2, 50);
+    Paint(m);
+    m->SetNodeColorsFromFrame(&data[data.NumFrames()][0], data.NumChannels());
+    for (uint32_t n = 0; n < 6; ++n) {
+        CHECK(m->GetNodeColor(n) == xlBLACK);
+    }
+    // no sequence data at all
+    SequenceData none;
+    Paint(m);
+    m->SetNodeColorsFromFrame(&none[0][0], none.NumChannels());
+    CHECK(m->GetNodeColor(0) == xlColor(10, 0, 0));
 }
