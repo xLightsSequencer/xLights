@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <memory>
 #include <ctime>
 #include <set>
 
@@ -322,6 +323,7 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
 
     std::map<std::string, std::string> defaults;
     std::vector<std::string> styles;
+    nlohmann::json subModels = nlohmann::json::array();
     if (Model* m = host.Show().AllModels.CreateDefaultModel(type)) {
         pugi::xml_document doc = XmlSerializer().SerializeModel(m);
         for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
@@ -330,6 +332,7 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
             defaults[n] = a.value();
         }
         styles = m->GetBufferStyles();
+        for (const auto& d : m->GetDefaultSubModels()) subModels.push_back({ { "name", d.name }, { "lines", d.lines }, { "bufferStyle", d.bufferStyle } });
         delete m;
     }
 
@@ -345,6 +348,13 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
     nlohmann::json bs = nlohmann::json::array();
     for (const auto& s : styles) bs.push_back({ { "name", s }, { "description", BufferStyleDescription(s) } });
     body["bufferStyles"] = bs;
+    if (!subModels.empty()) {
+        body["defaultSubModels"] = subModels;
+        notes.push_back("A new model of this type comes with submodels for its own parts (defaultSubModels, as they are with the default settings), "
+                        "each a row effects can go on. addModel makes them for the attributes given. setLayoutAttributes adds the ones a change "
+                        "brings and moves the ones nobody edited; one whose part is gone stays until deleteSubModel.");
+        body["notes"] = notes;
+    }
     nlohmann::json attrs = nlohmann::json::array();
     std::set<std::string> described;
     for (const auto& a : meta->attributes) {
@@ -421,9 +431,14 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
         }
     }
     if (auto bad = CheckLayoutRecordSize(rec); bad.code != 0) return bad;
-    Model* check = ScratchModel(host, rec);
+    // The default submodels fit the default model; make them again for this one.
+    while (rec.remove_child("subModel")) {
+    }
+    std::unique_ptr<Model> check(ScratchModel(host, rec));
     if (check == nullptr) return BadArgs(at + "with those attributes the new " + type + " isn't a valid model. Nothing was changed.");
-    delete check;
+    const std::vector<std::string> subModels = check->FollowDefaultSubModels({});
+    WriteSubModels(rec, *check, subModels);
+    check.reset();
     if (spec.contains("center") && !spec["center"].is_null()) {
         nlohmann::json change = { { "center", spec["center"] } };
         // "units" may sit beside center or inside it.
@@ -448,6 +463,7 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
         if (!why.empty()) return BadArgs(at + why + ". Nothing was changed.");
     }
     made = { { "name", name }, { "type", type } };
+    if (!subModels.empty()) made["subModels"] = subModels;
     return Ok();
 }
 

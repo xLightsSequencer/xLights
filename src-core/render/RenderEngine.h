@@ -15,6 +15,7 @@
 #include <functional>
 #include <deque>
 #include <list>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -64,6 +65,11 @@ public:
     // Frees those lists, now or when the running setup finishes. The next edit
     // render builds them again.
     void ReleaseSetupMemory();
+    // Rows the last render of their frames had to leave out (setup failed, most
+    // likely for memory), so their frames hold old or no data. A row leaves the
+    // list once a render covering those frames builds it.
+    std::vector<std::string> SkippedRows() const;
+    void ClearSkippedRows();
     // Test hook: per-row aggregators not yet freed, across all engines.
     static int LiveAggregatorsForTests();
 
@@ -189,6 +195,10 @@ private:
     uint64_t ChannelMapBytesNow() const;
     void FreeChannelMap();
     bool _releaseChannelMap = false; // guarded by _setupQueueLock
+
+    void NoteRowSetup(const std::string& name, int startFrame, int endFrame, bool built);
+    mutable std::mutex _skippedRowsLock;
+    std::map<std::string, std::pair<int, int>> _skippedRows; // name -> the frames missed
 
     RenderContext& _ctx;
     JobPool& _jobPool;

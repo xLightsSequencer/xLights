@@ -15,6 +15,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -change (Upercat)            Sequencer: clicking the ruler or waveform parks the playhead there and previews that frame,
                                  pausing playback. A ruler click no longer starts playback; dragging a range still plays it (#7433)
     -enh (Upercat)               Sequencer: press comma or period to step backward or forward one frame (#7432)
+    -enh (dkulp)                 Automation and MCP: getSequenceIssues returns the Check Sequence problems as data, pictures can
+                                 be orthographic from any side (viewFrom, projection), and renders that left models out say so
+    -enh (dkulp)                 MCP: tools for newSequence, checkSequence, batchRender and exportVideoPreview
     -enh (ryanbuzzanca)          Preferences: every page has the same layout, the page list on Windows and Linux shows all
                                  pages, and Check Sequence options are explained without hovering (#7721)
     -bug (ryanbuzzanca)          macOS Preferences: uneven spacing between the toolbar icons and names, and a misdrawn
@@ -144,6 +147,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 iPad - The Align button in the Layout Editor snaps a dragged model to the edges and centers of
                                  nearby models, with guide lines. Square-on orthographic views have a grid behind the models
     -bug (dkulp)                 iPad - With Snap on, slowly dragging a model in the 2D layout could leave it stuck on a grid line
+    -bug (dkulp)                 iPad - Fit All and Fit Selected in a 3D view ignored the layout's depth, so from the top or side
+                                 they could leave models off center or off the screen
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
     -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
                                  while an effect is on them, or about to start

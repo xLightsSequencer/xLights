@@ -169,6 +169,12 @@ SeqAutomationResult RunEdit(ISeqAutomationHost& host, const std::string& label, 
 // The "label" argument, or `def`.
 std::string LabelOr(const nlohmann::json& args, const std::string& def);
 
+// Nothing is rendering or waiting to; `dirty` gets the rows still waiting.
+bool RenderIdle(ISeqAutomationHost& host, std::vector<std::string>* dirty = nullptr);
+// Adds "incomplete" and "skippedRows" to a reply about a finished render and
+// returns whether it is incomplete. SeqAutomationRender.cpp.
+bool AddRenderCompleteness(ISeqAutomationHost& host, nlohmann::json& body);
+
 // Whether the caller may read or write arbitrary paths on this computer: a
 // program on this computer (or in-process), or approval switched off.
 bool CallerMayUseFiles(ISeqAutomationHost& host);
@@ -198,6 +204,7 @@ void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out); // SeqA
 void RegisterSpliceCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationSplice.cpp
 void RegisterAudioCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationAudio.cpp
 void RegisterAppCommands(std::vector<SeqAutomationCommand>& out);   // SeqAutomationApp.cpp
+void RegisterCheckCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationCheck.cpp
 void RegisterAgentCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationAgentCommands.cpp
 // The session token of the agent whose command is running (empty: none).
 const std::string& CurrentAgentToken();
@@ -224,6 +231,10 @@ bool ValidLayoutName(const std::string& name, std::string& why);
 // Builds a model or group from a record without adding it (nullptr when the
 // record doesn't make one). The caller deletes it.
 Model* ScratchModel(ISeqAutomationHost& host, pugi::xml_node record);
+
+// Writes the named submodels of `model`, as they are now, into its record:
+// those already there keep everything but their lines, others are added.
+void WriteSubModels(pugi::xml_node record, Model& model, const std::vector<std::string>& names);
 
 // Checks one attribute a caller sets on a layout record before it is written:
 // file-valued attributes must stay in the show for callers that may not use

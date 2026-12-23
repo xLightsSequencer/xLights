@@ -422,8 +422,12 @@ void xLightsFrame::LogRenderStatus()
 // RenderGridToSeqData — full re-render (creates WxRenderProgressSink)
 // ---------------------------------------------------------------------------
 
-void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& callback)
+void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 {
+    std::function<void(bool)> callback = [this, done = std::move(done)](bool aborted) {
+        _lastFullRenderIncomplete = aborted;
+        done(aborted);
+    };
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     if (_renderEngine->GetRenderTree().data.empty()) {
         callback(false);

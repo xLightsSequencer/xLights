@@ -297,6 +297,14 @@ public:
         if (err != nil) why = err.UTF8String;
         return err == nil;
     }
+    bool LastFullRenderIncomplete() const override {
+        iPadRenderContext* ctx = Context();
+        return ctx != nullptr && ctx->WasRenderAborted();
+    }
+    bool IsCheckOptionDisabled(const std::string& option) const override {
+        iPadRenderContext* ctx = Context();
+        return ctx != nullptr && ctx->IsCheckOptionDisabled(option);
+    }
     bool SetOutputToLights(bool on, std::string& why) override {
         NSString* _Nullable (^handler)(BOOL) = _server.lightsHandler;
         if (handler == nil) return ISeqAutomationHost::SetOutputToLights(on, why);

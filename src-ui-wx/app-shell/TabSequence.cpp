@@ -2296,6 +2296,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     if (!_batchRenderStarted) {
         _batchRenderStarted = true;
         _batchRenderOpenFailures.clear();
+        _batchRenderIncomplete.clear();
         _batchRenderStopWatch.Start();
         _batchRenderStopRequested = false;
         if (_batchRenderDialog != nullptr) {
@@ -2419,6 +2420,9 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
             SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
             WriteFalconPiFile(xlightsFilename);
             spdlog::info("fseq file done.");
+            if (aborted) {
+                _batchRenderIncomplete.emplace_back(wxFileName(fileNames[0]).GetFullName().ToStdString(), RowsLeftOutOfRender());
+            }
             if (_batchRenderDialog != nullptr) {
                 _batchRenderDialog->SetResult(fileNames[0], BatchRenderProgressDialog::Result::Rendered,
                                               aborted ? _("aborted twice, may be incomplete") : wxString());

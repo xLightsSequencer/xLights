@@ -292,6 +292,10 @@ std::string xLightsShowContext::MakeRelativePath(const std::string& file) const 
     return file;
 }
 
+std::vector<std::string> xLightsShowContext::RowsLeftOutOfRender() const {
+    return _renderEngine ? _renderEngine->SkippedRows() : std::vector<std::string>();
+}
+
 bool xLightsShowContext::IsRenderDone() {
     if (!_renderEngine) return true;
     _renderEngine->CheckForStalledRender();
@@ -423,6 +427,7 @@ bool xLightsShowContext::CloseSequence() {
     _seqData.Cleanup();
     if (_renderEngine) {
         _renderEngine->ReleaseSetupMemory();
+        _renderEngine->ClearSkippedRows();
     }
     _sequenceDoc.reset();
     _sequenceFile.reset();

@@ -34,6 +34,7 @@
 #include "utils/UtilFunctions.h"
 
 #include "test_render_common.h"
+#include "test_seq_automation_common.h"
 
 
 using namespace renderhelp;
@@ -808,6 +809,12 @@ TEST_CASE("A row whose render job can't be built lets go of its element and the 
     CHECK_FALSE(ctx.RenderAndWait(60000));
     REQUIRE(ctx.IsRenderDone());
     CHECK(ctx.thrown == 1);
+    CHECK(ctx.RowsLeftOutOfRender() == std::vector<std::string>{ "R0" });
+    seqauto_test::TestHost host(ctx);
+    nlohmann::json reply = nlohmann::json::object();
+    CHECK(SeqAuto::AddRenderCompleteness(host, reply));
+    CHECK(reply["incomplete"] == true);
+    CHECK(reply["skippedRows"] == nlohmann::json::array({ "R0" }));
     CHECK(row->GetWaitCount() == 0);
     // Still attached, the element's destructor would hang the test here.
     while (row->GetWaitCount() > 0) {
@@ -821,7 +828,13 @@ TEST_CASE("A row whose render job can't be built lets go of its element and the 
     ctx.armed = false;
     REQUIRE(ctx.RenderAndWait(60000));
     CHECK(lit(0));
+    CHECK(ctx.RowsLeftOutOfRender().empty());
+
+    ctx.armed = true;
+    CHECK_FALSE(ctx.RenderAndWait(60000));
+    CHECK_FALSE(ctx.RowsLeftOutOfRender().empty());
     CHECK(ctx.CloseSequence());
+    CHECK(ctx.RowsLeftOutOfRender().empty());
 }
 
 namespace {

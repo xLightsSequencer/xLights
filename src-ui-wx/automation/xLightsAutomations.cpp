@@ -129,6 +129,9 @@ public:
         finished = true;
         return _f.AutomationRenderAll(highDefinition, why);
     }
+    bool LastFullRenderIncomplete() const override { return _f.LastFullRenderIncomplete(); }
+    bool IsCheckOptionDisabled(const std::string& option) const override { return xLightsFrame::IsCheckSequenceOptionDisabledS(option); }
+    std::string RenderCacheMode() const override { return _f.EnableRenderCache().ToStdString(); }
     bool SetOutputToLights(bool on, std::string& why) override {
         (void)why;
         if (on) {
@@ -356,6 +359,11 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
 bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
     if (CurrentSeqXmlFile == nullptr) {
         why = "No sequence open.";
+        return false;
+    }
+    if (!_seqData.IsValidData()) {
+        // RenderAll returns without rendering.
+        why = "The sequence has no data to render into.";
         return false;
     }
     auto ld = _lowDefinitionRender;
@@ -652,6 +660,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         _saveLowDefinitionRender = _lowDefinitionRender;
         // Cleared here too: a batch that ends before it starts doesn't clear it.
         _batchRenderOpenFailures.clear();
+        _batchRenderIncomplete.clear();
         OpenRenderAndSaveSequences(files, false);
 
         while (_renderMode) {
@@ -664,16 +673,28 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::batchRender");
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::batchRender");
         }
+        nlohmann::json j;
+        nlohmann::json incomplete = nlohmann::json::array();
+        for (const auto& [seq, skipped] : _batchRenderIncomplete) {
+            incomplete.push_back({ { "seq", seq }, { "skippedRows", skipped } });
+        }
+        j["incomplete"] = incomplete;
+        int code = 200;
+        std::string msg = "Sequence batch rendered.";
         if (!_batchRenderOpenFailures.empty()) {
             std::string failed;
             for (const auto& f : _batchRenderOpenFailures) {
                 failed += (failed.empty() ? "" : "; ") + f;
             }
-            return sendResponse(wxString::Format("%d of %d sequences not rendered, they could not be opened: %s",
-                                                 (int)_batchRenderOpenFailures.size(), (int)files.size(), failed),
-                                "msg", 503, false);
+            code = 503;
+            msg = std::to_string(_batchRenderOpenFailures.size()) + " of " + std::to_string(files.size()) +
+                  " sequences not rendered, they could not be opened: " + failed;
         }
-        return sendResponse("Sequence batch rendered.", "msg", 200, false);
+        if (!_batchRenderIncomplete.empty()) {
+            msg += " Some models may be dark in " + std::to_string(_batchRenderIncomplete.size()) + " of the saved files (see incomplete); render those again.";
+        }
+        j["msg"] = msg;
+        return sendResponse(AutomationJsonText(j), "", code, true);
     } else if (cmd == "uploadController") {
         auto ip = params["ip"];
         Controller* c = _outputManager.GetControllerWithIP(ip);

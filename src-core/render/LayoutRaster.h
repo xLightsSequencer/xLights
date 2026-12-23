@@ -19,11 +19,13 @@
 //
 // Views: the front view (2D layout, fitted to the picture); a 3D camera
 // (a named one, or the preview's saved 3D view) keeping that camera's
-// framing; or an orbit around the layout's centre (yaw / pitch, fitted).
+// framing; or an orbit around the layout's centre (yaw / pitch, fitted). The
+// 3D ones are in perspective or orthographic.
 
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -66,6 +68,8 @@ struct LayoutRasterOptions {
     bool orbit = false;
     float yaw = 0.0f;   // degrees, 0 = from the front, positive = from the right
     float pitch = 0.0f; // degrees, positive = from above
+    // The projection of the 3D view; unset: the camera's own, or perspective for an orbit.
+    std::optional<bool> orthographic;
     LayoutRasterRenderer renderer = LayoutRasterRenderer::Auto;
     // The house preview's virtual canvas (the layout's preview size). A 2D
     // picture draws each light at the size the house preview would in a

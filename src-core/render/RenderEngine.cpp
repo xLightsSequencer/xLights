@@ -4638,12 +4638,50 @@ void RenderEngine::DrainRenderSetupQueue() {
         // batch itself is completed by PerformRenderSetup's own guard.
         try {
             PerformRenderSetup(*req);
+            continue;
         } catch (const std::exception& ex) {
             spdlog::error("Render setup failed for frames {}-{}: {}", req->startFrame, req->endFrame, ex.what());
         } catch (...) {
             spdlog::error("Render setup failed for frames {}-{}: unknown exception", req->startFrame, req->endFrame);
         }
+        for (const Model* m : req->models) {
+            NoteRowSetup(m->GetName(), req->startFrame, req->endFrame, false);
+        }
     }
+}
+
+void RenderEngine::NoteRowSetup(const std::string& name, int startFrame, int endFrame, bool built) {
+    // Called where memory may just have run out; losing the note is better than
+    // losing the render.
+    try {
+        std::lock_guard<std::mutex> lock(_skippedRowsLock);
+        auto it = _skippedRows.find(name);
+        if (built) {
+            if (it != _skippedRows.end() && startFrame <= it->second.first && endFrame >= it->second.second) {
+                _skippedRows.erase(it);
+            }
+        } else if (it == _skippedRows.end()) {
+            _skippedRows[name] = { startFrame, endFrame };
+        } else {
+            it->second = { std::min(it->second.first, startFrame), std::max(it->second.second, endFrame) };
+        }
+    } catch (const std::exception& ex) {
+        spdlog::error("Could not note that '{}' was not rendered: {}", name, ex.what());
+    }
+}
+
+std::vector<std::string> RenderEngine::SkippedRows() const {
+    std::lock_guard<std::mutex> lock(_skippedRowsLock);
+    std::vector<std::string> names;
+    for (const auto& [name, frames] : _skippedRows) {
+        names.push_back(name);
+    }
+    return names;
+}
+
+void RenderEngine::ClearSkippedRows() {
+    std::lock_guard<std::mutex> lock(_skippedRowsLock);
+    _skippedRows.clear();
 }
 
 void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
@@ -4808,12 +4846,14 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     auto tryBuildRow = [&](int r) {
         try {
             buildRow(r);
+            NoteRowSetup(modelVec[r]->GetName(), startFrame, endFrame, true);
             return;
         } catch (const std::exception& ex) {
             spdlog::error("Render setup failed for '{}', which will not be rendered: {}", modelVec[r]->GetName(), ex.what());
         } catch (...) {
             spdlog::error("Render setup failed for '{}', which will not be rendered: unknown exception", modelVec[r]->GetName());
         }
+        NoteRowSetup(modelVec[r]->GetName(), startFrame, endFrame, false);
         pi->setupFailed.store(true);
     };
     // Small batches run serially. Handing four rows to the shared pool costs
