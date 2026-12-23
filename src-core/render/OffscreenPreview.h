@@ -22,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <optional>
 #include <vector>
 
 class Model;
@@ -36,6 +37,7 @@ struct OffscreenPreviewView {
     // orthographic one over the picture's pixels (y up) in 2D, a 45 degree
     // perspective in 3D (see Projection).
     glm::mat4 view{ 1.0f };
+    std::optional<glm::mat4> projection; // 3D: used instead of that perspective
     float angleX = 0.0f, angleY = 0.0f; // camera rotation, degrees
     // A model's pixel size is multiplied by this (the house preview's 2D
     // layout-to-window scale); pointSize > 0 replaces it.

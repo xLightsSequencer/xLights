@@ -98,6 +98,7 @@ public:
 
     // Setup the Viewport
     xlGraphicsContext* SetViewport(int x1, int y1, int x2, int y2, bool is3D) override;
+    xlGraphicsContext* SetProjection(const glm::mat4& m) override;
 
     //manipulating the matrices
     virtual xlGraphicsContext* PushMatrix() override;

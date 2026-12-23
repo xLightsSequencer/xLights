@@ -114,6 +114,7 @@ struct FakeContext : xlGraphicsContext {
     }
 
     xlGraphicsContext* SetViewport(int, int, int, int, bool) override { return this; }
+    xlGraphicsContext* SetProjection(const glm::mat4&) override { return this; }
     xlVertexAccumulator* createVertexAccumulator() override {
         vas.push_back(new RecVA());
         return vas.back();

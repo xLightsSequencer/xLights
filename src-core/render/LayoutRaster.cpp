@@ -298,7 +298,7 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
     bool keepFraming = false;
     if (o.camera != nullptr) {
         const float aspect = (float)std::max(1, o.cameraAspectW) / (float)std::max(1, o.cameraAspectH);
-        viewProj = glm::perspective(glm::radians(45.0f), aspect, 1.0f, 200000.0f) * o.camera->GetViewMatrix();
+        viewProj = o.camera->GetProjectionMatrix(aspect) * o.camera->GetViewMatrix();
         keepFraming = true;
         _impl->view.angleX = o.camera->GetAngleX();
         _impl->view.angleY = o.camera->GetAngleY();
@@ -404,7 +404,10 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         fit[3][0] = 2.0f * (offX - rx0 * scaleX) / _width - 1.0f;
         fit[1][1] = 2.0f * scaleY / _height;
         fit[3][1] = 1.0f - 2.0f * (offY + ry1 * scaleY) / _height;
-        const glm::mat4 proj = OffscreenPreview::Projection(_width, _height, true);
+        if (o.camera != nullptr && o.camera->IsOrthographic()) {
+            gv.projection = o.camera->GetProjectionMatrix((float)_width / (float)_height);
+        }
+        const glm::mat4 proj = gv.projection.value_or(OffscreenPreview::Projection(_width, _height, true));
         gv.view = glm::inverse(proj) * fit * viewProj;
         gv.pixelScale = 1.0;
         // Picture pixels per world unit at the layout's centre (it varies with

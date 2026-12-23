@@ -58,7 +58,7 @@ struct LayoutRasterOptions {
     // Each light at its buffer position (the grid effects render into)
     // instead of its place in the layout. One model only.
     bool bufferView = false;
-    // A 3D camera: its view and framing (perspective, the preview's aspect).
+    // A 3D camera: its view and framing (its projection, the preview's aspect).
     PreviewCamera* camera = nullptr;
     int cameraAspectW = 1280;
     int cameraAspectH = 720;

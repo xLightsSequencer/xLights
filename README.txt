@@ -122,8 +122,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Layout - A view cube in the corner of the 3D layout: click a face, edge or corner to look
                                  from that side, or drag it to orbit. Alt-click also centers and zooms to the selected models.
                                  The right-click menu hides it
+    -enh (dkulp)                 Layout - Orthographic view for the 3D layout: no perspective, so models line up squarely from the
+                                 front, top or side. Click the label under the view cube, or right-click, Orthographic View.
+                                 Saved viewpoints remember it
+    -bug (dkulp)                 Layout - In a 3D top or side view, dragging a model's move or scale arrows did nothing or made it
+                                 jump, and the arrow pointing at you took clicks meant for the model's center
     -enh (dkulp)                 iPad - The 3D Layout Editor has a view cube: tap a face, edge or corner to look from that
                                  side, or drag it to orbit. Touch and hold also centers and zooms to the selected models
+    -enh (dkulp)                 iPad - Orthographic view for the 3D Layout Editor and House Preview: the Ortho button turns off
+                                 perspective so models line up squarely. Saved viewpoints remember it
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
     -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
                                  while an effect is on them, or about to start

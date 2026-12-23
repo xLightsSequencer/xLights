@@ -119,7 +119,10 @@ bool iPadModelPreview::StartDrawing(double pointSize, bool fromPaint) {
     PreviewCamera& cam = ActiveCamera();
     if (_is3d) {
         float aspect = (h > 0) ? (float)w / (float)h : 1.0f;
-        _projMatrix = glm::perspective(glm::radians(45.0f), aspect, 1.0f, 200000.0f);
+        _projMatrix = cam.GetProjectionMatrix(aspect);
+        if (cam.IsOrthographic()) {
+            _ctx->SetProjection(_projMatrix);
+        }
         _viewMatrix = cam.GetViewMatrix();
     } else {
         // 2D ortho mirroring desktop ModelPreview::StartDrawing (ModelPreview.cpp:1241).

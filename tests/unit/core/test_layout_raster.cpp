@@ -2,6 +2,7 @@
 // lights.
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
@@ -11,6 +12,7 @@
 
 #include "render/LayoutRaster.h"
 #include "render/SequenceData.h"
+#include "render/ViewpointMgr.h"
 #include "test_dmx2_support.h"
 
 using namespace dmx2;
@@ -195,6 +197,58 @@ TEST_CASE("3D pictures keep every light bar's beams in view", "[render][layoutra
         CHECK(red < 4 * blue);
         CHECK(blue < 4 * red);
     }
+}
+
+TEST_CASE("An orthographic camera's picture draws near and far lights the same size", "[render][layoutraster][ortho][gpu]") {
+    Show show;
+    show.Add(Bar("A", 0, 1));
+    SequenceData data;
+    data.init(64, 10, 50);
+    for (unsigned f = 0; f < 10; ++f) {
+        data[f][0] = 255;
+        for (int c = 0; c < 4; ++c) {
+            data[f][1 + 3 * c] = 255;
+        }
+    }
+    PreviewCamera cam(true);
+    cam.SetAngleX(0.0f);
+    cam.SetAngleY(0.0f);
+    // Width in pixels of the bar's red cells and beams
+    auto width = [&](bool ortho, float z) {
+        show.mm["A"]->SetDcenterPos(z);
+        cam.SetOrthographic(ortho);
+        LayoutRasterOptions o;
+        o.models = { "A" };
+        o.camera = &cam;
+        o.width = 640;
+        o.renderer = LayoutRasterRenderer::Gpu;
+        LayoutRasterizer r(show.mm, o);
+        if (r.GpuMissing()) {
+            SKIP("No GPU drawing here");
+        }
+        REQUIRE(r.Error().empty());
+        xlImage img = r.Draw(&data, 5, nullptr);
+        int lo = 1 << 20;
+        int hi = -1;
+        const uint8_t* p = img.GetData();
+        for (int y = 0; y < img.GetHeight(); ++y) {
+            for (int x = 0; x < img.GetWidth(); ++x) {
+                const uint8_t* q = p + (y * img.GetWidth() + x) * 4;
+                if (q[0] > 60 && q[0] > 2 * q[2]) {
+                    lo = std::min(lo, x);
+                    hi = std::max(hi, x);
+                }
+            }
+        }
+        REQUIRE(hi >= lo);
+        return hi - lo + 1;
+    };
+    const int atPivot = width(true, 0.0f);
+    CHECK(atPivot > 40);
+    CHECK(std::abs(width(true, -4000.0f) - atPivot) <= 1);
+    // Closer than the camera itself, which perspective could not show
+    CHECK(std::abs(width(true, 4000.0f) - atPivot) <= 1);
+    CHECK(width(false, -4000.0f) * 4 < width(false, 0.0f) * 3);
 }
 
 TEST_CASE("3D pictures frame a light bar's body and beams too", "[render][layoutraster][dmx]") {

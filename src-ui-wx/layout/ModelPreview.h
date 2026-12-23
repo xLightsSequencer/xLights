@@ -145,6 +145,9 @@ public:
     // mouse event first; true means the cube took the event.
     void SetShowViewCube(bool show);
     bool GetShowViewCube() const { return _showViewCube; }
+    // The 3D view's projection. Part of the camera, so viewpoints carry it.
+    void SetOrthographic(bool orthographic);
+    bool IsOrthographic() const { return camera3d->IsOrthographic(); }
     bool ViewCubeLeftDown(const wxMouseEvent& event);
     bool ViewCubeMotion(const wxMouseEvent& event);
     // frame gives what an Alt-click (or Ctrl/Cmd-click) should centre and fit.
@@ -299,6 +302,7 @@ private:
     std::optional<ViewCube::Placement> GetViewCubePlacement() const;
     ViewCube::Angles GetViewCubeAngles() const;
     std::optional<ViewCube::Region> HitTestViewCube(const wxPoint& pt) const;
+    bool HitTestProjectionButton(const wxPoint& pt) const;
     void DrawViewCube();
     void EndViewCubePress();
     void TurnToViewCubeRegion(const ViewCube::Region& region, const std::optional<ViewCube::Bounds>& frame);
@@ -362,6 +366,8 @@ private:
     std::optional<ViewCube::Region> _viewCubeHover;
     std::optional<ViewCube::Region> _viewCubePressed;
     bool _viewCubeDragging = false;
+    bool _projectionButtonHover = false;
+    bool _projectionButtonPressed = false;
     bool _viewCubePressFrames = false;
     int _viewCubePressX = 0;
     int _viewCubePressY = 0;

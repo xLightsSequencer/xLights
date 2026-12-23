@@ -800,7 +800,7 @@ public:
           _savedX2(loc->GetX2()),
           _savedY2(loc->GetY2()),
           _savedZ2(loc->GetZ2()) {
-        ComputeConstraintPlane(handleId.axis);
+        ComputeConstraintPlane(handleId.axis, startRay);
         if (!Intersect(startRay, _savedIntersect)) {
             _savedIntersect = _savedActivePos;
         }
@@ -869,22 +869,10 @@ private:
         _loc->SetZ2(newOff.z);
     }
 
-    void ComputeConstraintPlane(handles::Axis axis) {
-        // Same convention as Boxed translate: XY plane at saved Z
-        // for X/Y axes, XZ plane at saved Y for Z. Plane passes
-        // through the active-handle position so the picked
-        // intersect lies near the gizmo arrow.
-        switch (axis) {
-            case handles::Axis::X:
-            case handles::Axis::Y:
-                _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-                _planePoint  = glm::vec3(0.0f, 0.0f, _savedActivePos.z);
-                break;
-            case handles::Axis::Z:
-                _planeNormal = glm::vec3(0.0f, 1.0f, 0.0f);
-                _planePoint  = glm::vec3(0.0f, _savedActivePos.y, 0.0f);
-                break;
-        }
+    void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
+        const auto plane = handles::AxisDragPlane(axis, _savedActivePos, ray);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
     }
 
     bool Intersect(const handles::WorldRay& ray, glm::vec3& out) const {

@@ -453,6 +453,16 @@ static std::unique_ptr<xlImage> LoadImageFile(const std::string& path, int& outW
     return _preview ? _preview->GetShowViewCube() : NO;
 }
 
+- (void)setOrthographic:(BOOL)orthographic {
+    if (_preview) {
+        _preview->Get3DCamera().SetOrthographic(orthographic);
+    }
+}
+
+- (BOOL)orthographic {
+    return _preview ? _preview->Get3DCamera().IsOrthographic() : NO;
+}
+
 - (NSInteger)viewCubeSideAtScreenPoint:(CGPoint)point {
     if (!_preview || !_canvas) return -1;
     const float scale = (float)_canvas->getScaleFactor();
@@ -739,6 +749,7 @@ void TranslateModelSetPeers(iPadRenderContext* rctx,
             _preview->ActiveCamera() = *def;
         } else {
             _preview->ResetCamera();
+            _preview->ActiveCamera().SetOrthographic(false);
         }
         return YES;
     }
@@ -812,6 +823,7 @@ void TranslateModelSetPeers(iPadRenderContext* rctx,
             return;
         }
     }
+    _preview->ActiveCamera().SetOrthographic(false);
     _preview->ResetCamera();
 }
 

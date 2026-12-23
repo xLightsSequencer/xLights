@@ -32,6 +32,10 @@ public:
     PreviewCamera(const PreviewCamera &cam);
     PreviewCamera& operator= (const PreviewCamera& rhs);
     glm::mat4& GetViewMatrix();
+    // 3D only: the projection that goes with GetViewMatrix, for a window of this
+    // width / height. Orthographic shows the plane through the orbit pivot at the
+    // size perspective does, so switching keeps the framing.
+    glm::mat4 GetProjectionMatrix(float aspect) const;
     // 3D only: pans so the scene follows a pointer moved by dx, dy pixels (y down), whatever the rotation.
     void PanByScreenDelta(float dx, float dy);
 
@@ -49,6 +53,7 @@ public:
     float GetZoomCorrX() const { return zoom_corrx; }
     float GetZoomCorrY() const { return zoom_corry; }
     float GetIs3D() const { return is_3d; }
+    bool IsOrthographic() const { return orthographic; }
     const std::string& GetName() const { return name; }
 
     void SetPosX(float value) { posX = value; mat_valid = false; }
@@ -64,6 +69,8 @@ public:
     void SetZoomCorrX(float value) { zoom_corrx = value; mat_valid = false; }
     void SetZoomCorrY(float value) { zoom_corry = value; mat_valid = false; }
     void SetIs3D(bool value) { is_3d = value; mat_valid = false; }
+    // Reset leaves this alone: it moves the camera, not what kind of view it gives.
+    void SetOrthographic(bool value) { orthographic = value; }
     void SetName(std::string name_) { name = name_; mat_valid = false; }
 
 protected:
@@ -81,6 +88,7 @@ protected:
     float zoom_corrx;
     float zoom_corry;
     bool is_3d;
+    bool orthographic = false;
     std::string name;
     bool mat_valid;
     glm::mat4 view_matrix;

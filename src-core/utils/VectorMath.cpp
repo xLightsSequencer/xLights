@@ -60,7 +60,8 @@ bool VectorMath::TestRayOBBIntersection(
     // Intersection method from Real-Time Rendering and Essential Mathematics for Games
 
     float tMin = 0.0f;
-    float tMax = 100000.0f;
+    // An orthographic ray starts well over 100000 units in front of the scene
+    float tMax = 1000000.0f;
 
     glm::vec3 OBBposition_worldspace(ModelMatrix[3].x, ModelMatrix[3].y, ModelMatrix[3].z);
 
@@ -276,8 +277,8 @@ bool VectorMath::GetPlaneIntersect(
         float dot1 = glm::dot(normal,p);    // a*x0 + b*y0 + c*z0
         float dot2 = glm::dot(normal,v);    // a*x + b*y + c*z
 
-                                            // if denominator=0, no intersect
-        if (dot2 == 0)
+                                            // edge-on to within rounding: no usable intersect
+        if (std::fabs(dot2) <= 1e-4f * glm::length(normal) * glm::length(v))
             return false;
 
         float d = -glm::dot(normal,point);  // -(a*x0 + b*y0 + c*z0)

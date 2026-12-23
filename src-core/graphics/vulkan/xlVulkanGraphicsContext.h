@@ -41,6 +41,7 @@ public:
     virtual ~xlVulkanGraphicsContext();
 
     virtual xlGraphicsContext* SetViewport(int x1, int y1, int x2, int y2, bool is3D = false) override;
+    virtual xlGraphicsContext* SetProjection(const glm::mat4& m) override;
 
     virtual xlVertexAccumulator* createVertexAccumulator() override;
     virtual xlVertexColorAccumulator* createVertexColorAccumulator() override;

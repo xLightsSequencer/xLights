@@ -35,6 +35,9 @@ final class PreviewSettings {
     /// Show Zone Indicator (desktop view preference) — DMX
     /// MovingHeadAdv models draw their position zones when on.
     var showZoneIndicator: Bool
+    /// 3D only: parallel projection. The camera owns it (viewpoints save it);
+    /// PreviewPaneView copies it back here after a viewpoint is applied.
+    var orthographic: Bool = false
     /// The clickable orientation cube in the 3D Layout Editor.
     /// Kept between launches.
     var showViewCube: Bool {
@@ -521,6 +524,14 @@ private struct PreviewControlsOverlay: View {
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 96)
+
+                if settings.is3D {
+                    Toggle(isOn: $settings.orthographic) {
+                        Text("Ortho").font(.caption2)
+                    }
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                }
             }
 
             if supportsViewObjects {

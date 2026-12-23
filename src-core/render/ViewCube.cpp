@@ -233,6 +233,15 @@ void AddLine(xlVertexColorAccumulator& acc, const glm::vec2& a, const glm::vec2&
     }
 }
 
+// Window units (y down) to what ctx's current scene matrix, projView, expects.
+glm::mat4 WindowOverlay(const glm::mat4& projView, float windowW, float windowH) {
+    // In double: the scene matrix carries the camera distance, which would
+    // otherwise swamp the few digits that place a pixel.
+    const glm::dmat4 toWindow = glm::translate(glm::dmat4(1.0), glm::dvec3(0.0, 0.0, 0.06)) *
+                                glm::ortho(0.0, (double)windowW, (double)windowH, 0.0, -100.0, 100.0);
+    return glm::mat4(glm::inverse(glm::dmat4(projView)) * toWindow);
+}
+
 } // namespace
 
 const std::vector<Region>& Regions() {
@@ -284,6 +293,11 @@ std::optional<Placement> Place(float windowW, float windowH, float halfEdge, Cor
     p.centerX = corner == Corner::TOP_RIGHT ? windowW - extent : extent;
     p.centerY = corner == Corner::TOP_RIGHT ? extent : windowH - extent;
     return p;
+}
+
+Rect ProjectionButton(const Placement& p) {
+    const float w = p.halfEdge * 3.8f;
+    return { p.centerX - w * 0.5f, p.centerY + p.halfEdge * EXTENT, w, p.halfEdge * 0.75f };
 }
 
 std::vector<Polygon> VisiblePolygons(const Angles& camera, const Placement& p) {
@@ -445,14 +459,8 @@ void Draw(xlGraphicsContext* ctx, const glm::mat4& projView, float windowW, floa
     }
     addAxes(true, LAYER_FRONT_AXES);
 
-    // In double: the scene matrix carries the camera distance, which would
-    // otherwise swamp the few digits that place a pixel.
-    const glm::dmat4 toWindow = glm::translate(glm::dmat4(1.0), glm::dvec3(0.0, 0.0, 0.06)) *
-                                glm::ortho(0.0, (double)windowW, (double)windowH, 0.0, -100.0, 100.0);
-    const glm::mat4 overlay = glm::mat4(glm::inverse(glm::dmat4(projView)) * toWindow);
-
     ctx->PushMatrix();
-    ctx->ApplyMatrix(overlay);
+    ctx->ApplyMatrix(WindowOverlay(projView, windowW, windowH));
     ctx->enableBlending();
     ctx->drawTriangles(solids.get());
 
@@ -491,6 +499,34 @@ void Draw(xlGraphicsContext* ctx, const glm::mat4& projView, float windowW, floa
             ctx->drawTexture(letter.get(), fontTexture, a.color);
         }
     }
+    ctx->PopMatrix();
+}
+
+void DrawProjectionButton(xlGraphicsContext* ctx, const glm::mat4& projView, float windowW, float windowH,
+                          const Placement& p, bool orthographic, bool highlight, xlTexture* fontTexture) {
+    if (ctx == nullptr || fontTexture == nullptr || windowW <= 0.0f || windowH <= 0.0f) {
+        return;
+    }
+    const TextQuads text(xlFontInfo::FindFont(FONT_SIZE), orthographic ? "Orthographic" : "Perspective");
+    if (text.size.x <= 0.0f || text.size.y <= 0.0f) {
+        return;
+    }
+    const Rect r = ProjectionButton(p);
+    std::unique_ptr<xlVertexColorAccumulator> back(ctx->createVertexColorAccumulator());
+    const glm::vec2 q[] = { { r.x, r.y }, { r.x + r.w, r.y }, { r.x + r.w, r.y + r.h }, { r.x, r.y + r.h } };
+    for (int i : { 0, 1, 2, 0, 2, 3 }) {
+        back->AddVertex(q[i].x, q[i].y, LAYER_CUBE, highlight ? HIGHLIGHT : FACE_COLOR);
+    }
+    const float s = std::min(r.h * 0.8f / text.size.y, r.w * 0.9f / text.size.x);
+    std::unique_ptr<xlVertexTextureAccumulator> name(ctx->createVertexTextureAccumulator());
+    for (const auto& v : text.vertices) {
+        name->AddVertex(r.x + r.w * 0.5f + v.x * s, r.y + r.h * 0.5f + v.y * s, LAYER_TEXT, v.tx, v.ty);
+    }
+    ctx->PushMatrix();
+    ctx->ApplyMatrix(WindowOverlay(projView, windowW, windowH));
+    ctx->enableBlending();
+    ctx->drawTriangles(back.get());
+    ctx->drawTexture(name.get(), fontTexture, TEXT_COLOR);
     ctx->PopMatrix();
 }
 
