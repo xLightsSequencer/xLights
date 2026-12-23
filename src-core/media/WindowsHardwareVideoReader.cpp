@@ -806,8 +806,8 @@ bool WindowsHardwareVideoReader::TakeRead(DWORD timeoutMS, HRESULT& status, DWOR
 // time the reordering adds, and for a video that starts later than its file. Some
 // versions of Media Foundation ignore it, which plays those files late or early.
 // What it did can't be asked, so it is worked out from the time of its first
-// sample, which is held for the first request. Files whose list trims the start
-// don't come here (MediaFoundationMistimes).
+// sample, which is held for the first request. Files where that sample doesn't
+// show it don't come here (MediaFoundationMistimes).
 void WindowsHardwareVideoReader::ApplyEditList()
 {
     constexpr int MAX_TICKS = 10; // reads that may come back without a sample
@@ -828,7 +828,7 @@ void WindowsHardwareVideoReader::ApplyEditList()
         _heldFlags = flags;
         _held = true;
         _heldPrepared = false;
-        if (FAILED(_heldStatus) || (_heldFlags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) {
+        if (FAILED(_heldStatus) || (_heldFlags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR)) != 0) {
             break;
         }
     }

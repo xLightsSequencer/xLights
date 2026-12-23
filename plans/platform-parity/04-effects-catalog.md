@@ -262,6 +262,7 @@ theme):
 - **2026-12-22, desktop only (`src-core/media/FFmpegVideoReader.cpp`).** The FFmpeg reader's length
   for an MP4 now counts a delay in front of the video and leaves out what its edit list trims, and
   an MKV's is no longer thousands of times too long. The iPad has no FFmpeg and takes the length from AVFoundation, which does both; no row status changes.
+
 - **2026-12-22, shared/auto-applied (same files), follow-up to #7669.** Video: Slow/Accelerate
   and the Manual treatments keep fractions of a millisecond, Sample Spacing is centred on the
   crop, FFmpeg serves frames positioned past the clip's length and times B-frame AVIs correctly,
@@ -274,8 +275,16 @@ theme):
   lists, so a file with B-frames played two frames late. The Windows reader now takes the
   difference off its times, and leaves files whose list trims the start to FFmpeg. The FFmpeg reader (Windows, Linux, and macOS with hardware video off) can now seek back
   to the start of a file whose edit list trims it. The iPad reads video with AVFoundation, which
-  applies the list itself, and has no FFmpeg, so none of this is needed there. Still open on macOS
-  and iPad: a video that its list delays stops moving before its end. No row status changes.
+  applies the list itself, and has no FFmpeg, so none of this is needed there. No row status changes.
+
+- **2026-12-23, desktop only (same files), follow-up to #7691 and #7700.** The Windows reader also
+  leaves joined videos, and ones that start with frames stored out of order, to FFmpeg. The FFmpeg
+  length is right for a delayed video cut to a few frames or with uneven frame times, and for a list
+  that repeats part of the video, and Intel's decoder is reopened when a finished video loops. It
+  seeks to the right part of a joined video, and back past the first frame it was asked for. Known
+  difference: FFmpeg shows the later parts of a joined video with B-frames one frame late. The
+  iPad has no FFmpeg or Media Foundation. Check Sequence takes a Video effect's start time in seconds
+  off the clip's length (`src-core/effects/VideoEffect.cpp`), which is shared. No row status changes.
 
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same

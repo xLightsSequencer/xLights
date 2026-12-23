@@ -3002,6 +3002,13 @@ TEST_CASE("The FFmpeg length of a video follows its edit list", "[effects][media
     CHECK(length("both.mp4", GreysStartingAt(200, 2)) == 520);
     CHECK(length("within.mp4", GreysStartingAt(100, 5)) == 300);
     CHECK(length("ten.mkv", Mp4(kTenFramesMkv)) == 400);
+
+    // With its Duration element blanked, as in a recording that was cut off.
+    std::string unknown = Mp4(kTenFramesMkv);
+    const size_t duration = unknown.find("\x44\x89\x88");
+    REQUIRE(duration != std::string::npos);
+    unknown.replace(duration, 2, "\xEC\x89");
+    CHECK(length("unknown.mkv", unknown) >= 0);
 }
 
 TEST_CASE("Video check settings takes the start time off the clip's length", "[effects][media]") {
@@ -3187,10 +3194,6 @@ TEST_CASE("A video reader follows the file's edit list", "[effects][media]") {
             return;
         }
         length = r.GetLengthMS();
-#ifdef __APPLE__
-        // The AVFoundation reader stops at the delayed clip's stored end.
-        length = std::min(length, 440 + 1);
-#endif
         std::vector<int> forwards;
         for (int t = 0; t < length; t += 40) {
             forwards.push_back(t);
@@ -3227,11 +3230,7 @@ TEST_CASE("A video reader follows the file's edit list", "[effects][media]") {
 }
 
 TEST_CASE("A video that starts long after its file shows its first frame until then", "[effects][media]") {
-#ifdef _WIN32
     const bool hardware = GENERATE(false, true);
-#else
-    const bool hardware = false; // the AVFoundation reader stops at the clip's stored end
-#endif
     INFO("hardware " << hardware);
     TempDir d;
     const std::string file = d.File("late.mp4");
@@ -3287,7 +3286,8 @@ TEST_CASE("The edit list shift of a video file", "[effects][media]") {
         PutBE32(bytes, bytes.find("elst") + 16, start);
         return bytes;
     };
-    moves(leading(1536), 120, 0);
+    CHECK(shift(leading(1536)).NeedsFFmpeg());
+    CHECK_FALSE(shift(leading(1536)).trimmed);
     CHECK(shift(leading(2048)).trimmed);
 
     // A list of no length cuts every frame, but not off the start.
@@ -3360,10 +3360,10 @@ struct VideoEdit {
     double speed = 1.0;
 };
 
-// kFortyGreysMp4 with these edits, and optionally with 10 ms between its first
+// A clip with these edits, and optionally with 10 ms between its first
 // twenty frames and 70 ms between the rest.
-static std::string FortyGreysEdited(const std::vector<VideoEdit>& edits, bool uneven = false) {
-    std::string b = Mp4(kFortyGreysMp4);
+static std::string FortyGreysEdited(const std::vector<VideoEdit>& edits, bool uneven = false, const char* clip = kFortyGreysMp4) {
+    std::string b = Mp4(clip);
     const auto be32 = [](uint32_t v) {
         return std::string{ (char)(v >> 24), (char)(v >> 16), (char)(v >> 8), (char)v };
     };
@@ -3382,8 +3382,11 @@ static std::string FortyGreysEdited(const std::vector<VideoEdit>& edits, bool un
         }
         b.replace(at + 12, get(at + 8) * entrySize, entries);
         b.replace(at + 8, 4, be32(count));
-        const size_t stco = b.find("stco");
-        b.replace(stco + 12, 4, be32(get(stco + 12) + grown));
+        for (size_t stco = b.find("stco"); stco != std::string::npos; stco = b.find("stco", stco + 4)) {
+            for (uint32_t i = 0; i < get(stco + 8); ++i) {
+                b.replace(stco + 12 + 4 * i, 4, be32(get(stco + 12 + 4 * i) + grown));
+            }
+        }
     };
     constexpr int UNITS_PER_40MS = 512;
     std::string entries;
@@ -3402,8 +3405,9 @@ static std::string FortyGreysEdited(const std::vector<VideoEdit>& edits, bool un
     return b;
 }
 
-// The frame of kFortyGreysMp4 that a reader serves at each time, or -1.
-static std::vector<int> FramesServed(const std::string& file, const std::vector<int>& times) {
+// The frame of kFortyGreysMp4 that a reader serves at each time, or -1. `step` is
+// for a clip whose greys are further apart.
+static std::vector<int> FramesServed(const std::string& file, const std::vector<int>& times, int step = 5) {
     std::vector<int> frames;
     OnWorker([&] {
         VideoReader r(file, 32, 32, false, true);
@@ -3413,10 +3417,99 @@ static std::vector<int> FramesServed(const std::string& file, const std::vector<
             }
             VideoFrame* f = r.GetNextFrame(times[i], 0);
             const int grey = f ? GreyAt(*f) : -1;
-            frames.push_back(grey < 0 ? -1 : (grey - 20 + 2) / 5);
+            frames.push_back(grey < 0 ? -1 : (grey - 20 + step / 2) / step);
         }
     });
     return frames;
+}
+
+TEST_CASE("A video that joins several parts is left to FFmpeg", "[effects][media]") {
+    TempDir d;
+    int clips = 0;
+    const auto shift = [&](const std::vector<VideoEdit>& edits) {
+        const std::string file = d.File("joined" + std::to_string(clips++) + ".mp4");
+        WriteBytes(file, FortyGreysEdited(edits));
+        return FFmpegVideoReader::GetEditListShift(file);
+    };
+    CHECK(shift({ { 400, 0 }, { 400, 800 } }).NeedsFFmpeg());
+    CHECK(shift({ { 400, 0 }, { 400, -1 }, { 400, 400 } }).NeedsFFmpeg()); // a gap
+    CHECK(shift({ { 1600, 0 }, { 800, 0 } }).NeedsFFmpeg());               // a repeat
+    CHECK_FALSE(shift({ { 400, 0 }, { 400, 400 } }).NeedsFFmpeg());        // cut, but nothing taken out
+    CHECK_FALSE(shift({ { 200, -1 }, { 1600, 0 } }).NeedsFFmpeg());
+    CHECK_FALSE(shift({ { 800, 0 } }).NeedsFFmpeg()); // only the end
+}
+
+TEST_CASE("Every reader plays the parts of a joined video", "[effects][media]") {
+    const bool hardware = GENERATE(false, true);
+    INFO("hardware " << hardware);
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    // The second part has no keyframe of its own, so all before it are decoded and
+    // cut. Not the forty greys: some GPUs decode no picture as small as 32x32. Nor
+    // a clip with B-frames, whose second part FFmpeg shows a frame late.
+    HardwareVideoScope scope(hardware);
+    const std::vector<int> times{ 0, 80, 120, 160, 240, 40, 200, 0, 120, 0, 240, 160, 80 };
+    WriteBytes(file, FortyGreysEdited({ { 160, 0 }, { 120, 280 } }, false, kTenGreysMp4));
+    CHECK(FramesServed(file, times, 23) == std::vector<int>{ 0, 2, 3, 7, 9, 1, 8, 0, 3, 0, 9, 7, 2 });
+    const std::string swapped = d.File("swapped.mp4");
+    WriteBytes(swapped, FortyGreysEdited({ { 120, 280 }, { 160, 0 } }, false, kTenGreysMp4));
+    CHECK(FramesServed(swapped, times, 23) == std::vector<int>{ 7, 9, 0, 1, 3, 8, 2, 7, 0, 7, 3, 1, 9 });
+}
+
+TEST_CASE("The FFmpeg reader goes back to before the first frame it was asked for", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    const int delay = GENERATE(0, 200);
+    INFO("delay " << delay);
+    WriteBytes(file, delay == 0 ? Mp4(kFortyGreysMp4) : FortyGreysEdited({ { delay, -1 }, { 1600, 0 } }));
+    HardwareVideoScope scope(false);
+    std::vector<int> times;
+    for (int t : { 1000, 0, 1040, 400, 40, 0 }) {
+        times.push_back(t + delay);
+    }
+    std::vector<int> frames{ 25, 0, 26, 10, 1, 0 };
+    if (delay > 0) {
+        times.insert(times.end(), { 1200, 100, 60, 0 }); // before the video starts
+        frames.insert(frames.end(), { 25, 0, 0, 0 });
+    }
+    CHECK(FramesServed(file, times) == frames);
+    if (delay > 0) {
+        CHECK(FramesServed(file, { 1200, 100, 60, 200 }) == std::vector<int>{ 25, 0, 0, 0 });
+    }
+}
+
+TEST_CASE("The FFmpeg reader seeks to the right part of a joined video", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    // Backwards through three parts, with cut frames before two of them, and a repeat.
+    WriteBytes(file, FortyGreysEdited({ { 400, 200 }, { 200, 1200 }, { 400, 200 } }));
+    HardwareVideoScope scope(false);
+    CHECK(FramesServed(file, { 960, 600, 560, 400, 360, 200, 0, 440, 40, 640, 0 }) ==
+          std::vector<int>{ 14, 5, 34, 30, 14, 10, 5, 31, 6, 6, 5 });
+}
+
+TEST_CASE("The FFmpeg length of a video is where its edit list ends", "[effects][media]") {
+    struct Clip {
+        const char* name;
+        std::vector<VideoEdit> edits;
+        int lengthMS;
+        bool uneven = false;
+    };
+    const Clip clip = GENERATE(Clip{ "all", { { 1600, 0 } }, 1600 },
+                               Clip{ "late, cut to one frame", { { 200, -1 }, { 40, 1560 } }, 240 },
+                               Clip{ "late, cut to frames of different lengths", { { 200, -1 }, { 85, 200 } }, 285, true },
+                               Clip{ "very late, cut to one frame", { { 6000, -1 }, { 40, 1560 } }, 6040 },
+                               Clip{ "played, then its first half again", { { 1600, 0 }, { 800, 0 } }, 2400 },
+                               Clip{ "two parts", { { 400, 0 }, { 400, 800 } }, 800 });
+    INFO(clip.name);
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    WriteBytes(file, FortyGreysEdited(clip.edits, clip.uneven));
+    HardwareVideoScope scope(false);
+    int read = 0;
+    OnWorker([&] { read = VideoReader(file, 32, 32, false, true).GetLengthMS(); });
+    CHECK(FFmpegVideoReader::GetVideoLengthStatic(file) == clip.lengthMS);
+    CHECK(read == clip.lengthMS);
 }
 
 TEST_CASE("The FFmpeg reader goes back to the first frame of a trimmed video", "[effects][media]") {

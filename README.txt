@@ -43,13 +43,17 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  frames until xLights was restarted
     -bug (dkulp)                 macOS: the sequence video preview showed no picture, or an old one, before a video that
                                  starts later than its file
-    -bug (dkulp)                 Linux, or with hardware video off: a trimmed MP4 looped back to a later frame than its first
     -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
     -bug (ryanbuzzanca)          Windows - With some Windows versions most MP4 videos played two frames late, and a video
                                  that starts later than its file started too early, and one with its start trimmed
                                  off played the trimmed part
     -bug (ryanbuzzanca)          Windows, Linux, and macOS with hardware video off: a video with its start trimmed off
                                  could stop on its last frame when it looped
+    -bug (dkulp)                 Linux, or with hardware video off: a video first read partway in couldn't go back to its
+                                 start, and one whose edits join several parts could jump to the wrong part
+    -bug (dkulp)                 Windows: MP4 videos whose edits join several parts showed the wrong frames with some
+                                 Windows versions, and could with NVIDIA decoding
+    -bug (dkulp)                 Windows: with Intel QuickSync decoding, a video that looped could show frames from its end
     -bug (dkulp)                 Check Sequence ignored a Video effect's start time, so it didn't warn when the rest of the
                                  video was too short
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
