@@ -275,3 +275,16 @@ TEST_CASE("A grid group made while the show is open is sized like one loaded wit
     CHECK(made->GetDefaultBufferWi() == loaded->GetDefaultBufferWi());
     CHECK(made->GetDefaultBufferHt() == loaded->GetDefaultBufferHt());
 }
+
+TEST_CASE("A model group record that builds another kind of model is skipped", "[models][showfolder][group]") {
+    TempDir dir;
+    dir.Write("xlights_networks.xml", kNetworks);
+    dir.Write("xlights_rgbeffects.xml",
+              ShowXml(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>)",
+                      R"(<modelGroup name="Bad" models="A" DisplayAs="Arches"/><modelGroup name="Good" models="A"/>)"));
+    FixFileReset reset;
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(dir.path.string()));
+    CHECK(ctx.GetModel("Bad") == nullptr);
+    CHECK(ctx.GetModel("Good") != nullptr);
+}

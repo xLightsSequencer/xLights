@@ -15,6 +15,7 @@
 #include "models/ModelGroup.h"
 #include "models/ModelManager.h"
 #include "models/SubModel.h"
+#include "models/TwoPointScreenLocation.h"
 #include "outputs/OutputManager.h"
 
 namespace {
@@ -979,7 +980,7 @@ TEST_CASE("Working out the channels again leaves a group alone when nothing move
 
 TEST_CASE("Working out the channels again picks up a member that moved", "[models][group]") {
     ShowFixture f;
-    Model* a = f.Line("A", 5, "1");
+    f.Line("A", 5, "1");
     Model* b = f.Line("B", 5, "16");
     ModelGroup* g = f.Group("G", "A,B");
     f.mm.RecalcStartChannels();
@@ -995,17 +996,52 @@ TEST_CASE("Working out the channels again picks up a member that moved", "[model
     CHECK(g->CheckForChanges());
     CHECK(g->GetDefaultBufferHt() > height);
 
-    // Moved, copied by the group because of something else, and moved back.
+    // Moved, copied by the group because the group was edited, and moved back.
     b->GetModelScreenLocation().SetWorldPos_Y(home);
     f.mm.RecalcStartChannels();
     CHECK(g->CheckForChanges());
     b->GetModelScreenLocation().SetWorldPos_Y(home + 150);
-    a->IncrementChangeCount();
-    b->IncrementChangeCount();
-    CHECK(g->CheckForChanges());
+    g->RebuildBuffers(); // as an edit of the group does
+    CHECK(g->GetDefaultBufferHt() > height);
     b->GetModelScreenLocation().SetWorldPos_Y(home);
     f.mm.RecalcStartChannels();
     CHECK(g->CheckForChanges());
     CHECK(g->GetDefaultBufferWi() == width);
     CHECK(g->GetDefaultBufferHt() == height);
+}
+
+TEST_CASE("A group containing the group of a moved member picks it up too", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5, "1");
+    Model* b = f.Line("B", 5, "16");
+    f.Group("Inner", "B");
+    ModelGroup* outer = f.Group("Outer", "A,Inner");
+    f.mm.RecalcStartChannels();
+    outer->CheckForChanges();
+    const int height = outer->GetDefaultBufferHt();
+    const float home = b->GetModelScreenLocation().GetWorldPos_Y();
+
+    b->GetModelScreenLocation().SetWorldPos_Y(home + 150);
+    outer->RebuildBuffers();
+    REQUIRE(outer->GetDefaultBufferHt() > height);
+    b->GetModelScreenLocation().SetWorldPos_Y(home);
+    f.mm.RecalcStartChannels();
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->GetDefaultBufferHt() == height);
+    f.mm.RecalcStartChannels();
+    CHECK_FALSE(outer->CheckForChanges());
+}
+
+TEST_CASE("Working out the channels leaves a model prepared for the 3D view", "[models][group]") {
+    ShowFixture f;
+    Model* a = f.Line("A", 5, "1");
+    f.Group("G", "A");
+    f.mm.RecalcStartChannels();
+    struct Peek : TwoPointScreenLocation {
+        static bool Is3D(const TwoPointScreenLocation& l) { return l.*(&Peek::draw_3d); }
+    };
+    auto& loc = dynamic_cast<TwoPointScreenLocation&>(a->GetModelScreenLocation());
+    loc.PrepareToDraw(true, false);
+    f.mm.RecalcStartChannels();
+    CHECK(Peek::Is3D(loc));
 }

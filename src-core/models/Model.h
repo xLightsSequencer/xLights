@@ -1023,7 +1023,9 @@ private:
 
     ControllerConnection _controllerConnection;
 
-    // A hash of everything a group copies from this model and its submodels.
+    // A hash of what a start channel pass can change in what a group copies from this model and its submodels, and
+    // of the 2D position. It leaves out the rest (RGBW handling, super string colours, a DMX model's channel jobs):
+    // an edit of those has to move the change count.
     [[nodiscard]] uint64_t HashForGroups() const;
     [[nodiscard]] std::vector<unsigned long> GetOwnChangeCounts() const;
     // Both as RecalcChannels last left them.

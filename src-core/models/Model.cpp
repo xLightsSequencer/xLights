@@ -1342,17 +1342,8 @@ uint64_t Model::HashForGroups() const
     }
 
     // Groups place the nodes with the model's 2D position, size and rotation, and not every edit of those moves
-    // the change count. The transform is affine, so these points settle it.
-    const ModelScreenLocation& loc = GetModelScreenLocation();
-    loc.PrepareToDraw(false, false);
-    for (const auto& p : { glm::vec3(0, 0, 0), glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, 1) }) {
-        float x = p.x;
-        float y = p.y;
-        float z = p.z;
-        loc.TranslatePoint(x, y, z);
-        addFloats(x, y);
-        addFloats(z, 0.0f);
-    }
+    // the change count.
+    add(GetModelScreenLocation().Hash2DPlacement());
     return h;
 }
 
@@ -1361,7 +1352,8 @@ void Model::RecalcChannels()
     const std::vector<unsigned long> before = GetOwnChangeCounts();
     UpdateChannels();
     const uint64_t hash = HashForGroups();
-    // Counts that moved since the last time mean a group may have copied something else in between.
+    // Counts that moved since the last time mean a group may have copied something else in between. A group that
+    // copied this model somewhere else without the count moving finds out itself (ModelGroup::MembersMoved).
     if (before == _recalcChangeCounts && hash == _recalcHash) {
         changeCount = before[0];
         for (size_t i = 0; i < subModels.size(); ++i) {
