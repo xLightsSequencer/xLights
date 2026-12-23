@@ -25,6 +25,7 @@
 #include "XmlSerializer/XmlSerializer.h"
 #include <sstream>
 #include "XmlSerializer/GdtfParser.h"
+#include "render/CameraNavigation.h"
 #include "render/UICallbacks.h"
 #include <minizip/unzip.h>
 #include "models/Node.h"
@@ -922,8 +923,7 @@ void TranslateModelSetPeers(iPadRenderContext* rctx,
 /// needs the Node list populated via PrepareToDraw — we want a cheap
 /// approximation that works for any loaded model. Returns true if `m`
 /// contributed (i.e. had valid dimensions).
-static bool AccumulateModelBounds(Model* m, float& minX, float& minY,
-                                   float& maxX, float& maxY) {
+static bool AccumulateModelBounds(Model* m, glm::vec3& lo, glm::vec3& hi) {
     if (!m) return false;
     auto& loc = m->GetModelScreenLocation();
     float cx = loc.GetHcenterPos();
@@ -933,56 +933,42 @@ static bool AccumulateModelBounds(Model* m, float& minX, float& minY,
     // model doesn't report a meaningful size.
     float halfW = std::max(1.0f, loc.GetMWidth() * 0.5f);
     float halfH = std::max(1.0f, loc.GetMHeight() * 0.5f);
-    minX = std::min(minX, cx - halfW);
-    maxX = std::max(maxX, cx + halfW);
-    minY = std::min(minY, cy - halfH);
-    maxY = std::max(maxY, cy + halfH);
+    const float front = loc.GetFront();
+    const float back = loc.GetBack();
+    lo = glm::min(lo, glm::vec3(cx - halfW, cy - halfH, std::min(front, back)));
+    hi = glm::max(hi, glm::vec3(cx + halfW, cy + halfH, std::max(front, back)));
     return true;
 }
 
 /// Apply a bounding-box-to-viewport fit to the active PreviewCamera.
 /// 2D sets zoom + pan so the bbox fills the virtual canvas area with
-/// a small margin; 3D keeps the current rotation but adjusts pan so
-/// the bbox centre is at world origin and distance so the larger of
-/// the bbox dimensions fits the 45° vertical FOV. Called after the
-/// caller has accumulated bounds from one or more models.
-- (void)fitToBoundingBoxMinX:(float)minX minY:(float)minY
-                        maxX:(float)maxX maxY:(float)maxY
-                         ctx:(iPadRenderContext*)rctx {
+/// a small margin; 3D keeps the current rotation and frames the box
+/// the way the desktop does. Called after the caller has accumulated
+/// bounds from one or more models.
+- (void)fitToBoundsMin:(const glm::vec3&)lo max:(const glm::vec3&)hi
+                   ctx:(iPadRenderContext*)rctx {
     if (!_preview) return;
-    if (maxX <= minX || maxY <= minY) return;
+    if (hi.x <= lo.x || hi.y <= lo.y) return;
 
-    const float bboxW = maxX - minX;
-    const float bboxH = maxY - minY;
-    const float cx = (minX + maxX) * 0.5f;
-    const float cy = (minY + maxY) * 0.5f;
+    const float bboxW = hi.x - lo.x;
+    const float bboxH = hi.y - lo.y;
+    const float cx = (lo.x + hi.x) * 0.5f;
+    const float cy = (lo.y + hi.y) * 0.5f;
     // Leave ~5% margin around the fitted content so models at the
     // bounding box edge don't render flush with the pane border.
     constexpr float margin = 0.95f;
 
     PreviewCamera& cam = _preview->ActiveCamera();
     if (_preview->Is3D()) {
-        // 3D: pan moves the scene so its centre sits at world origin
-        // (the rotation / distance pivot), then distance is chosen to
-        // fit the larger of the bbox dimensions in the 45° FOV at the
-        // current aspect ratio. We don't touch angleX/Y/Z — this is a
-        // "frame the bbox from the current viewpoint" operation.
-        cam.SetPanX(-cx);
-        cam.SetPanY(-cy);
-        cam.SetPanZ(0.0f);
-
         const int paneW = _canvas ? _canvas->getWidth() : 0;
         const int paneH = _canvas ? _canvas->getHeight() : 0;
         const float aspect = (paneH > 0) ? (float)paneW / (float)paneH : 1.0f;
-        // Vertical half-FOV at 45° total. For the horizontal axis we
-        // divide by aspect to pick up pane-width-constrained scenes.
-        const float tanHalfFov = std::tan(glm::radians(22.5f));
-        const float neededYDist = (bboxH * 0.5f) / tanHalfFov;
-        const float neededXDist = (bboxW * 0.5f) / (tanHalfFov * aspect);
-        float dist = std::max(neededYDist, neededXDist) / margin;
-        if (dist < 100.0f) dist = 100.0f;                 // sanity floor
-        cam.SetDistance(-dist);
-        cam.SetZoom(1.0f);
+        const auto f = CameraNavigation::FrameBounds3D(
+            lo, hi, glm::vec3(cam.GetPosX(), cam.GetPosY(), cam.GetPosZ()), cam.GetDistance(), aspect);
+        cam.SetPanX(f.pan.x);
+        cam.SetPanY(f.pan.y);
+        cam.SetPanZ(f.pan.z);
+        cam.SetZoom(f.zoom);
     } else {
         // 2D: the pane's ortho mapping applies scale2d = min(h/vH, w/vW)
         // automatically, so we just choose a PreviewCamera zoom that
@@ -1029,18 +1015,16 @@ static bool AccumulateModelBounds(Model* m, float& minX, float& minY,
     // -ffast-math implies -ffinite-math-only on the iPadLib Release build
     // (inherited from the project-level OTHER_CFLAGS). infinity() would
     // fold to 0 and break the min/max accumulation. Use finite sentinels.
-    float minX = std::numeric_limits<float>::max();
-    float minY = std::numeric_limits<float>::max();
-    float maxX = std::numeric_limits<float>::lowest();
-    float maxY = std::numeric_limits<float>::lowest();
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
     bool any = false;
     // Respect the active layout-group filter so Fit All matches what
     // the user actually sees — not every model in the show.
     for (Model* m : rctx->GetModelsForActivePreview()) {
-        if (AccumulateModelBounds(m, minX, minY, maxX, maxY)) any = true;
+        if (AccumulateModelBounds(m, lo, hi)) any = true;
     }
     if (!any) return NO;
-    [self fitToBoundingBoxMinX:minX minY:minY maxX:maxX maxY:maxY ctx:rctx];
+    [self fitToBoundsMin:lo max:hi ctx:rctx];
     return YES;
 }
 
@@ -1063,12 +1047,10 @@ static bool AccumulateModelBounds(Model* m, float& minX, float& minY,
     if (!visible) return NO;
 
     // Finite sentinels — see fitAllModelsForDocument above.
-    float minX = std::numeric_limits<float>::max();
-    float minY = std::numeric_limits<float>::max();
-    float maxX = std::numeric_limits<float>::lowest();
-    float maxY = std::numeric_limits<float>::lowest();
-    if (!AccumulateModelBounds(target, minX, minY, maxX, maxY)) return NO;
-    [self fitToBoundingBoxMinX:minX minY:minY maxX:maxX maxY:maxY ctx:rctx];
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
+    if (!AccumulateModelBounds(target, lo, hi)) return NO;
+    [self fitToBoundsMin:lo max:hi ctx:rctx];
     return YES;
 }
 

@@ -138,6 +138,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 iPad - The Align button in the Layout Editor snaps a dragged model to the edges and centers of
                                  nearby models, with guide lines. Square-on orthographic views have a grid behind the models
     -bug (dkulp)                 iPad - With Snap on, slowly dragging a model in the 2D layout could leave it stuck on a grid line
+    -bug (dkulp)                 iPad - Fit All and Fit Selected in a 3D view ignored the layout's depth, so from the top or side
+                                 they could leave models off center or off the screen
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
     -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
                                  while an effect is on them, or about to start

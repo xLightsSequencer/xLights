@@ -27,6 +27,7 @@
 #include "models/PolyPointScreenLocation.h"
 #include "models/TwoPointScreenLocation.h"
 #include "models/handles/HitTest.h"
+#include "render/CameraNavigation.h"
 #include "render/ViewCube.h"
 #include "render/ViewpointMgr.h"
 #include "test_screenloc_common.h"
@@ -308,4 +309,27 @@ TEST_CASE("The projection button sits under the cube, clear of it and inside the
     CHECK(r.Contains(place->centerX, r.y + 1));
     CHECK_FALSE(r.Contains(place->centerX, r.y - 1));
     CHECK_FALSE(ViewCube::HitTest({ 20, 5, 0 }, *place, place->centerX, r.y));
+}
+
+TEST_CASE("Framing a deep layout away from the origin fits it in every square-on view", "[ortho][camera_navigation]") {
+    const bool ortho = GENERATE(true, false);
+    const glm::vec3 lo(-400, 0, 900);
+    const glm::vec3 hi(100, 150, 3400);
+    for (const auto& side : SQUARE_ON) {
+        CAPTURE(side.name, ortho);
+        View v(side.x, side.y, ortho);
+        const auto f = CameraNavigation::FrameBounds3D(lo, hi, glm::vec3(v.cam.GetPosX(), v.cam.GetPosY(), v.cam.GetPosZ()),
+                                                       v.cam.GetDistance(), (float)W / H);
+        v.cam.SetPanX(f.pan.x);
+        v.cam.SetPanY(f.pan.y);
+        v.cam.SetPanZ(f.pan.z);
+        v.cam.SetZoom(f.zoom);
+        const glm::vec2 middle = v.Pixel((lo + hi) * 0.5f);
+        CHECK(middle.x == Approx(W / 2.0f).margin(2));
+        CHECK(middle.y == Approx(H / 2.0f).margin(2));
+        for (int i = 0; i < 8; i++) {
+            const glm::vec2 p = v.Pixel({ i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z });
+            CHECK((p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H));
+        }
+    }
 }
