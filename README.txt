@@ -282,6 +282,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  exportVideoPreview to show the whole layout whatever the zoom and pan
     -bug (ryanbuzzanca)          Automation - 3D exportFrame and exportClip pictures could cut off long labels and custom
                                  models' background pictures
+    -bug (ryanbuzzanca)          DMX models with an empty or damaged OBJ mesh file got a huge size
 
 2026.23  December 17, 2026
 

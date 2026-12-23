@@ -716,6 +716,11 @@ TEST_CASE("Advanced moving head head mesh sets the model size", "[dmx2]") {
 TEST_CASE("Advanced moving head keeps a usable size when its mesh file is damaged", "[dmx2]") {
     TempDir dir;
     std::string obj;
+    std::string saved;
+    SECTION("empty file, in a layout saved with the size it used to give") {
+        obj = dir.Write("bad.obj", "");
+        saved = " Width=\"-19999998\" Height=\"-19999998\" Depth=\"-19999998\"";
+    }
     SECTION("empty file") {
         obj = dir.Write("bad.obj", "");
     }
@@ -724,7 +729,7 @@ TEST_CASE("Advanced moving head keeps a usable size when its mesh file is damage
     }
     Show s;
     auto* mh = As<DmxMovingHeadAdv>(s.Add(Dmx("DmxMovingHeadAdv", "DmxChannelCount=\"12\"",
-        "<PanMotor ChannelCoarse=\"1\"/><TiltMotor ChannelCoarse=\"3\"/><HeadMesh ObjFile=\"" + obj + "\"/>")));
+        "<PanMotor ChannelCoarse=\"1\"/><TiltMotor ChannelCoarse=\"3\"/><HeadMesh ObjFile=\"" + obj + "\"" + saved + "/>")));
     FakePreview p;
     p.frameTime = 1000;
     DrawEffect(mh, p);

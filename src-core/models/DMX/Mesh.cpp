@@ -105,6 +105,9 @@ void Mesh::loadObject(BaseObject* base, xlGraphicsContext *ctx) {
             height = mesh3d->GetYMax() - mesh3d->GetYMin();
             depth = mesh3d->GetZMax() - mesh3d->GetZMin();
             min_y = mesh3d->GetYMin();
+        } else if (width < 0.0f || height < 0.0f || depth < 0.0f) {
+            // Saved by a version that took the size from those bounds.
+            width = height = depth = 1.0f;
         }
         obj_loaded = true;
         
