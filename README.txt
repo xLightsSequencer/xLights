@@ -319,6 +319,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Bulk edits left controls that depend on the edited one enabled or disabled as they were
                                  until the effects were reselected
     -bug (dkulp)                 Moving Head effect - Bulk editing Ignore Pan or Ignore Tilt had no effect
+    -bug (ryanbuzzanca)          Dragging a box over effects in the sequencer reloaded the effect settings at every mouse
+                                 move, and could change effects it only passed over
     -bug (dkulp)                 Automation - openSequence with force=true and promptIssues=true waited on the Save Changes
                                  dialog, and a request could close the sequence a batch render was working on
     -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead when both were there

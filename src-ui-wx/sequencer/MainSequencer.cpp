@@ -575,6 +575,9 @@ bool MainSequencer::HandleSequencerKeyBinding(wxKeyEvent& event)
             }
         }
 
+        // A key can arrive in the middle of a drag, and most of them act on the selected effect.
+        PanelEffectGrid->FinishMarquee();
+
         auto binding = keyBindings.Find(event, KBSCOPE::Sequence);
         if (binding != nullptr) {
             std::string type = binding->GetType();

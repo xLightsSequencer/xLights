@@ -141,6 +141,8 @@ public:
     void PasteModelEffectsWithSubModelLayers(int row_number);
     void PasteModelEffectsWithSubModelLayers(ModelElement* me, Element* clickedElement = nullptr);
     Effect* GetSelectedEffect() const;
+    // Loads the effect that the box being dragged has picked. GetSelectedEffect returns null until then.
+    void FinishMarquee();
     int GetSelectedEffectCount(const std::string& effectName) const;
     bool AreAllSelectedEffectsOnTheSameElement() const;
     void ApplyEffectSettingToSelected(const std::string& effectName, const std::string id, const std::string value, ValueCurve* vc, const std::string& vcid);
@@ -272,8 +274,11 @@ private:
     void EstablishSelectionRectangle();
     void UpdateSelectionRectangle();
     void RestoreAdditiveDragBaseSelection();
+    void DropMarquee();
+    int SelectEffectsInCellRange();
     void UpdateSelectedEffects();
-    void SetFirstEffectSelected();
+    Effect* FindFirstSelectedEffect() const;
+    void ShowSelectedEffect(Effect* effect);
     void CheckForPartialCell(int x_pos);
     void RaiseEffectDropped(int x, int y) const;
     void RaisePlayModelEffect(Element* element, Effect* effect,bool renderEffect) const;
@@ -385,6 +390,8 @@ private:
     bool mDragAddToSelection = false;
     std::vector<std::pair<Effect*, int>> mAdditiveDragBaseSelection;
     unsigned int mAdditiveDragBaseChangeCount = 0;
+    bool mMarqueeActive = false;       // a marquee drag has cleared the panels
+    Effect* mMarqueePrimary = nullptr; // what the panels will show when the drag ends; may be stale
     int mDragStartRow;
     int mDragStartX;
     int mDragStartTimeMS = 0; // lasso anchor in time so it survives horizontal scroll/zoom
