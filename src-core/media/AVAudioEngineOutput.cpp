@@ -79,6 +79,10 @@ void AVAudioEngineOutput::SeekAndLimitPlayLength(int id, long pos, long len) {
     AppleAudioOutputBridge::SeekAndLimitPlayLength(_bridge, id, pos, len);
 }
 
+void AVAudioEngineOutput::BufferChanged(int id) {
+    AppleAudioOutputBridge::BufferChanged(_bridge, id);
+}
+
 void AVAudioEngineOutput::SetVolume(int id, int volume) {
     AppleAudioOutputBridge::SetVolume(_bridge, id, volume);
 }
