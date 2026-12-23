@@ -359,6 +359,19 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
         return wxOSXCreateSystemBitmapBundle("dice", AdjustSizeForClient(client, size));
     }
 #endif
+    // Kept out of the else-if chain below, which is at MSVC's nesting limit (C1061).
+    if ("xlART_xLights_SplashLogo" == id) {
+        return wxBitmapBundle::FromSVG(xl_splashlogo_svg, wxSize(528, 189));
+    }
+    if ("xlART_xLights_SplashLogoLight" == id) {
+        // The same logo with dark letters, for a light background.
+        std::string svg = xl_splashlogo_svg;
+        const std::string letters = "fill=\"#fff\" fill-rule";
+        if (const auto pos = svg.find(letters); pos != std::string::npos) {
+            svg.replace(pos, letters.size(), "fill=\"#1b2140\" fill-rule");
+        }
+        return wxBitmapBundle::FromSVG(svg.c_str(), wxSize(528, 189));
+    }
     if ("xlART_STOP_NOW" == id) {
         return CreateBitmapBundleFromXPMs(sz, id, {stop_sign_16, stop_sign_24, stop_sign_32, stop_sign_48, stop_sign_64});
     } else if ("xlART_LIGHTS_OFF" == id) {
@@ -589,16 +602,6 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
         return CreateBitmapBundleFromPNGs(id, hls_png, sizeof(hls_png));
     } else if ("xlART_lynx" == id) {
         return CreateBitmapBundleFromPNGs(id, lynx_png, sizeof(lynx_png));
-    } else if ("xlART_xLights_SplashLogo" == id) {
-        return wxBitmapBundle::FromSVG(xl_splashlogo_svg, wxSize(528, 189));
-    } else if ("xlART_xLights_SplashLogoLight" == id) {
-        // The same logo with dark letters, for a light background.
-        std::string svg = xl_splashlogo_svg;
-        const std::string letters = "fill=\"#fff\" fill-rule";
-        if (const auto pos = svg.find(letters); pos != std::string::npos) {
-            svg.replace(pos, letters.size(), "fill=\"#1b2140\" fill-rule");
-        }
-        return wxBitmapBundle::FromSVG(svg.c_str(), wxSize(528, 189));
     } else if ("xlART_LINKED" == id) {
         return wxBitmapBundle::FromSVG(linkSVG, sizeof(linkSVG), wxSize(16, 16));
     } else if ("xlART_UNLINKED" == id) {
