@@ -4830,13 +4830,6 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         [strandNames addObject:[NSString stringWithUTF8String:s.c_str()]];
     }
 
-    NSMutableArray<NSString*>* nodeNames = [NSMutableArray array];
-    size_t nodeCount = m->GetNodeCount();
-    for (size_t i = 0; i < nodeCount; ++i) {
-        std::string s = m->GetNodeName(i, true);
-        [nodeNames addObject:[NSString stringWithUTF8String:s.c_str()]];
-    }
-
     NSMutableArray<NSString*>* inGroups = [NSMutableArray array];
     if (_context && _context->HasModelManager()) {
         auto groups = _context->GetModelManager().GetGroupsContainingModel(m);
@@ -4856,7 +4849,7 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         @"aliasNames":      aliasNames,
         @"hasDimmingCurve": @(m->GetDimmingCurve() != nullptr ? YES : NO),
         @"strandNames":     strandNames,
-        @"nodeNames":       nodeNames,
+        @"nodeNameCount":   @(m->GetNodeCount()),
         @"inModelGroups":   inGroups,
     };
 }
@@ -7509,6 +7502,19 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return 0;
     return (NSInteger)m->GetBuiltNodeCount();
+}
+
+- (NSArray<NSString*>*)nodeNamesForModel:(NSString*)modelName {
+    NSMutableArray<NSString*>* nodeNames = [NSMutableArray array];
+    if (!_context || !_context->HasModelManager() || !modelName) return nodeNames;
+    Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
+    if (!m) return nodeNames;
+    size_t nodeCount = m->GetNodeCount();
+    for (size_t i = 0; i < nodeCount; ++i) {
+        std::string s = m->GetNodeName(i, true);
+        [nodeNames addObject:[NSString stringWithUTF8String:s.c_str()]];
+    }
+    return nodeNames;
 }
 
 - (BOOL)canSymmetrizeModel:(NSString*)modelName {
