@@ -822,6 +822,22 @@ TEST_CASE("Making a nested group inactive updates the group containing it", "[mo
     CHECK_FALSE(outer->CheckForChanges());
 }
 
+TEST_CASE("Making a model inactive updates a group of its submodels", "[models][group][submodel]") {
+    ShowFixture f;
+    Model* tree = f.Add(R"(<model name="T" DisplayAs="Tree 360" NumStrings="1" NodesPerString="10" StrandsPerString="1" StartChannel="1">
+        <subModel name="h" layout="horizontal" type="ranges" bufferstyle="Default" line0="1-5"/>
+    </model>)");
+    f.Line("C", 4, "100");
+    ModelGroup* g = f.Group("G", "T/h,C");
+    REQUIRE(g->GetNodeCount() == 9);
+    tree->SetActive(false);
+    CHECK(g->CheckForChanges());
+    CHECK(g->GetNodeCount() == 4);
+    CHECK_FALSE(g->ContainsChannel(0, 14));
+    CHECK(g->ActiveModels().size() == 1);
+    CHECK_FALSE(g->CheckForChanges());
+}
+
 TEST_CASE("Only some buffer styles use the nodes of the groups inside a group", "[models][group]") {
     ShowFixture f;
     f.Line("A", 5);
