@@ -3191,14 +3191,22 @@ class SequencerViewModel {
     func seekTo(ms: Int) {
         let clamped = max(0, min(ms, sequenceDurationMS))
         playPositionMS = clamped
+        endAudioScrub()
         if hasAudio {
-            if audioScrubbed {
-                // Seeking a playing track carries on playing from there.
-                audioScrubbed = false
-                if !isPlaying { document.audioPause() }
-            }
             document.audioSeek(toMS: Int(clamped))
+        } else if isPlaying {
+            // The wall clock drives the play head, so it restarts from here.
+            playbackStartTime = CFAbsoluteTimeGetCurrent()
+            playbackStartMS = clamped
         }
+    }
+
+    /// Pause the track a scrub burst left marked as playing. A seek or a
+    /// filter switch on a track in that state plays on from there.
+    private func endAudioScrub() {
+        guard audioScrubbed else { return }
+        audioScrubbed = false
+        if !isPlaying { document.audioPause() }
     }
 
     /// B40: variant of `seekTo` for ruler drag-to-scrub. Plays a tiny
@@ -10331,6 +10339,7 @@ class SequencerViewModel {
         let wasPlaying = isPlaying
         let stopAtMS = playbackStopAtMS
         if wasPlaying { pause() }
+        endAudioScrub()
         document.setActiveWaveformTrack(clamped)
         activeWaveformTrack = clamped
         document.audioSeek(toMS: playPositionMS)
