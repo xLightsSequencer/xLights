@@ -2108,6 +2108,8 @@ private:
     int playStartTime;
     int playOffsetTime;
     int playEndTime;
+    int playSelectionStartMS = -1; // selection when playback started
+    int playSelectionEndMS = -1;
     bool steppedPastPlayEnd = false; // paused playback was stepped past playEndTime
     bool replaySection;
     double playSpeed;
@@ -2274,7 +2276,9 @@ private:
 
     // Events
     void Scrub(wxCommandEvent& event);
-    void RenderScrubFrame(int ms, int frame);
+    void RenderScrubFrame(int ms, int frame, bool sendOutput = true);
+    void SeekToFrame(int timeMS, bool newStart, bool sendOutput = true);
+    bool SeekPlaybackAudio(AudioManager* audio, int ms);
     void Zoom(wxCommandEvent& event);
     void Scroll( wxCommandEvent& event);
     void WindowResized( wxCommandEvent& event);

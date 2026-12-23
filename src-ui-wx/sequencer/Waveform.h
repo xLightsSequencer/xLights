@@ -11,6 +11,7 @@
  **************************************************************/
 
 #include "wx/wx.h"
+#include <wx/timer.h>
 
 #include <vector>
 #include <string>
@@ -168,6 +169,9 @@ class Waveform : public GRAPHICS_BASE_CLASS
         int mLastEffectiveTick = 0;
         //bool mPointSize;
         bool m_dragging;
+        wxTimer _clickSeekTimer;
+        int _clickSeekMS = 0;
+        void PostClickSeek();
         DRAG_MODE m_drag_mode;
         int mEffectDragOverrideStartMS = -1;
         int mEffectDragOverrideEndMS = -1;

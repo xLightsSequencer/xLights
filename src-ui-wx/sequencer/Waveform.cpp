@@ -16,6 +16,7 @@
 #endif
 #include <wx/glcanvas.h>
 #include <wx/event.h>
+#include <wx/settings.h>
 #include <wx/bitmap.h>
 #include <wx/intl.h>
 #include <wx/image.h>
@@ -120,10 +121,12 @@ Waveform::Waveform(wxPanel* parent, wxWindowID id, const wxPoint &pos, const wxS
     mFrequency = 40;
     _media = nullptr;
     mTimeline = nullptr;
+    _clickSeekTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { PostClickSeek(); });
 }
 
 Waveform::~Waveform()
 {
+    _clickSeekTimer.Stop();
     CloseMedia();
     if (_spectrogramTexture) {
         delete _spectrogramTexture;
@@ -183,6 +186,7 @@ void Waveform::SetTimeline(TimeLine* timeLine)
 void Waveform::OnLeftDClick(wxMouseEvent& event)
 {
     if(!mIsInitialized){return;}
+    _clickSeekTimer.Stop();
     // Zoom on double click
     wxCommandEvent eventZoom(EVT_ZOOM);
 
@@ -216,6 +220,7 @@ void Waveform::mouseLeftDown( wxMouseEvent& event)
 {
     if(!mIsInitialized) return;
 
+    _clickSeekTimer.Stop();
     if (!m_dragging) {
         m_dragging = true;
         CaptureMouse();
@@ -229,6 +234,14 @@ void Waveform::mouseLeftDown( wxMouseEvent& event)
     wxCommandEvent eventSelected(EVT_WAVE_FORM_HIGHLIGHT);
     eventSelected.SetInt(0);
     wxPostEvent(mParent, eventSelected);
+}
+
+void Waveform::PostClickSeek()
+{
+    wxCommandEvent seekEvent(EVT_TIME_SELECTED);
+    seekEvent.SetEventObject(this);
+    seekEvent.SetInt(_clickSeekMS);
+    wxPostEvent(mParent, seekEvent);
 }
 
 void Waveform::mouseLeftUp( wxMouseEvent& event)
@@ -245,10 +258,14 @@ void Waveform::mouseLeftUp( wxMouseEvent& event)
     wxCommandEvent eventSelected(EVT_WAVE_FORM_HIGHLIGHT);
     if (mTimeline->GetNewEndTimeMS() == -1) {
         if (normalSelection) {
-            wxCommandEvent seekEvent(EVT_TIME_SELECTED);
-            seekEvent.SetEventObject(this);
-            seekEvent.SetInt(mTimeline->GetAbsoluteTimeMSfromPosition(event.GetX()));
-            wxPostEvent(mParent, seekEvent);
+            _clickSeekMS = mTimeline->GetAbsoluteTimeMSfromPosition(event.GetX());
+            if (xLightsApp::GetFrame()->GetPlayStatus() == PLAY_TYPE_MODEL) {
+                // seeking pauses playback, so make sure this isn't a double click to zoom
+                const int doubleClickMS = wxSystemSettings::GetMetric(wxSYS_DCLICK_MSEC, this);
+                _clickSeekTimer.StartOnce(doubleClickMS > 0 ? doubleClickMS : 500);
+            } else {
+                PostClickSeek();
+            }
         }
         eventSelected.SetInt(0);
     } else {
