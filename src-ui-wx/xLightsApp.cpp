@@ -2164,6 +2164,12 @@ bool xLightsApp::OnInit()
     return wxsOK;
 }
 
+int xLightsApp::OnRun()
+{
+    const int rc = wxApp::OnRun();
+    return rc != 0 ? rc : exitCode;
+}
+
 void xLightsApp::WipeSettings()
 {
     spdlog::info("Wiping settings.");
@@ -2185,3 +2191,4 @@ wxString xLightsApp::mediaDir;
 wxString xLightsApp::showDir;
 wxString xLightsApp::cleanupDir;
 wxArrayString xLightsApp::sequenceFiles;
+int xLightsApp::exitCode = 0;

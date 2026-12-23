@@ -30,6 +30,7 @@
 #include <set>
 #include <thread>
 
+#include "xLightsApp.h"
 #include "xLightsMain.h"
 #include "app-shell/Collaboration.h"
 #include "collab/CollabManifest.h"
@@ -2027,6 +2028,8 @@ void xLightsFrame::UpdateModelsList()
     UpdateLayoutSave();
 }
 
+static const std::string FSEQ_ONLY_REASON = "Only FSEQ data was found, there is no sequence to check.";
+
 std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, std::string* why)
 {
     
@@ -2043,6 +2046,16 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, 
         spdlog::debug("Batch Check sequence processing file {}\n", (const char*)seq.c_str());
         if (!OpenSequence(seq, nullptr, "", false, why) || CurrentSeqXmlFile == nullptr) {
             // Don't check (or close) whatever the failed open left open instead.
+            CloseHalfOpenedSequence();
+            _checkSequenceMode = false;
+            EnableSequenceControls(true);
+            return file;
+        }
+        if (!CurrentSeqXmlFile->GetSequenceLoaded()) {
+            // An .fseq with no sequence beside it opens, but on an empty stand-in.
+            if (why != nullptr) {
+                *why = FSEQ_ONLY_REASON;
+            }
             CloseHalfOpenedSequence();
             _checkSequenceMode = false;
             EnableSequenceControls(true);
@@ -2081,7 +2094,13 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, 
 
 void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool exitOnDone)
 {
-    
+    if (IsSequenceBusy()) {
+        spdlog::info("Batch check sequence deferred: {} is in progress.", SequenceBusyReason());
+        RunWhenSequenceNotBusy([this, origFilenames, exitOnDone]() {
+            OpenAndCheckSequence(origFilenames, exitOnDone);
+        });
+        return;
+    }
 
     if (origFilenames.IsEmpty()) {
         _checkSequenceMode = false;
@@ -2116,6 +2135,7 @@ void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool
         }
 
         if (exitOnDone) {
+            xLightsApp::exitCode = 1;
             Destroy();
         }
         else {
@@ -2133,17 +2153,21 @@ void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool
 
     printf("Processing file %s\n", (const char*)seq.c_str());
     spdlog::debug("Batch Check sequence processing file {}\n", (const char*)seq.c_str());
-    std::string why;
-    if (!OpenSequence(seq, nullptr, "", false, &why) || CurrentSeqXmlFile == nullptr) {
-        // A failed open can leave nothing open, the previous sequence (a close that was
-        // refused) or an empty stand-in. Checking any of those would report on the wrong
-        // sequence, so say why and carry on with the rest.
-        if (why.empty()) {
-            why = "could not be opened";
+    auto notChecked = [&](const std::string& reason) {
+        spdlog::error("Batch check sequence: {} was not checked. {}", seq.ToStdString(), reason);
+        printf("Not checked %s: %s\n", (const char*)seq.c_str(), reason.c_str());
+        if (exitOnDone) {
+            xLightsApp::exitCode = 1;
         }
-        spdlog::error("Batch check sequence: {} was not checked. {}", seq.ToStdString(), why);
-        printf("Not checked %s: %s\n", (const char*)seq.c_str(), why.c_str());
-        SetStatusText("Not checked " + seq + ": " + why);
+    };
+    std::string why;
+    const bool opened = OpenSequence(seq, nullptr, "", false, &why) && CurrentSeqXmlFile != nullptr;
+    if (!opened || !CurrentSeqXmlFile->GetSequenceLoaded()) {
+        // A failed open can leave nothing open, the previous sequence (a close that was
+        // refused) or an empty stand-in; an .fseq with no sequence beside it opens on an
+        // empty stand-in too. Checking any of those would report on the wrong sequence,
+        // so say why and carry on with the rest.
+        notChecked(opened ? FSEQ_ONLY_REASON : (why.empty() ? std::string("could not be opened") : why));
         CloseHalfOpenedSequence();
         CallAfter(&xLightsFrame::OpenAndCheckSequence, fileNames, exitOnDone);
         return;
@@ -2153,9 +2177,8 @@ void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool
     // if the fseq directory is not the show directory then ensure the fseq folder is set right
     if (fseqDirectory != showDirectory) {
         if (!ObtainAccessToURL(fseqDirectory)) {
-            wxMessageBox("Could not obtain read/write access to FSEQ directory " + fseqDirectory + ". "
-                + "Try re-selecting the FSEQ directory in Preferences.", "Error",
-                wxOK | wxICON_ERROR);
+            // The check doesn't need the FSEQ folder; don't hold the batch on a box.
+            spdlog::warn("Check Sequence: could not obtain read/write access to FSEQ directory {}.", fseqDirectory);
         }
         wxFileName fn(xlightsFilename);
         fn.SetPath(fseqDirectory);
@@ -2164,7 +2187,10 @@ void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool
 
     SetStatusText(_("Checking sequence ") + xlightsFilename + _("."));
 
-    CheckSequence(true, true);
+    CheckSequence(true, true, &why);
+    if (!why.empty()) {
+        notChecked(why);
+    }
     CallAfter(&xLightsFrame::OpenAndCheckSequence, fileNames, exitOnDone);
 }
 

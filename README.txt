@@ -57,6 +57,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
     -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
     -bug (dkulp)                 Crash opening a sequence whose frame time is missing or zero; it now opens at 50 ms
+    -bug (ryanbuzzanca)          Check Sequence from the command line (-cs) skips a sequence that will not open instead of
+                                 reporting on an empty one
+    -bug (dkulp)                 Check Sequence from the command line no longer stops on message boxes, skips an .fseq that has
+                                 no sequence, and exits with an error status when a sequence could not be checked
     -bug (dkulp)                 Rendering from the command line (-r) turned off the preference to prompt for issues
                                  during batch render
 
