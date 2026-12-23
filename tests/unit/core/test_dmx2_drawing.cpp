@@ -713,6 +713,29 @@ TEST_CASE("Advanced moving head head mesh sets the model size", "[dmx2]") {
     CHECK(sl.GetRenderDp() == Approx(4.0f));
 }
 
+TEST_CASE("Advanced moving head keeps a usable size when its mesh file is damaged", "[dmx2]") {
+    TempDir dir;
+    std::string obj;
+    SECTION("empty file") {
+        obj = dir.Write("bad.obj", "");
+    }
+    SECTION("faces without their vertices") {
+        obj = dir.Write("bad.obj", "v 0 0 0\nf 1 2 3\n");
+    }
+    Show s;
+    auto* mh = As<DmxMovingHeadAdv>(s.Add(Dmx("DmxMovingHeadAdv", "DmxChannelCount=\"12\"",
+        "<PanMotor ChannelCoarse=\"1\"/><TiltMotor ChannelCoarse=\"3\"/><HeadMesh ObjFile=\"" + obj + "\"/>")));
+    FakePreview p;
+    p.frameTime = 1000;
+    DrawEffect(mh, p);
+    CHECK(mh->GetModelScreenLocation().GetRenderWi() == Approx(1.0f));
+    CHECK(mh->GetModelScreenLocation().GetRenderHt() == Approx(1.0f));
+    CHECK(mh->GetModelScreenLocation().GetRenderDp() == Approx(1.0f));
+    glm::vec3 lo, hi;
+    REQUIRE(mh->GetWorldBounds(lo, hi));
+    CHECK(hi.x - lo.x < 100000.0f);
+}
+
 TEST_CASE("Advanced moving head shutter and dimmer shape the beam", "[dmx2]") {
     CubeFiles cube;
     {
