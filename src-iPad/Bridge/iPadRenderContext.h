@@ -239,6 +239,13 @@ public:
     // not treat the (immediately true) render-done flag as completion, and
     // must never persist the buffer.
     bool RenderAll();
+    // Main thread, before RenderAll on another one: the preview draws the
+    // models that the groups' nodes are made from. False when RenderAll would
+    // skip the pass too: the models are being rebuilt, or no sequence is open.
+    bool PrepareGroupsForRender();
+    // Makes a group's nodes for the Model Preview pane. False while the show's
+    // models are being rebuilt.
+    bool EnsureModelNodes(const std::string& name);
     // TOOLS-1b: drop all on-disk render-cache items for this sequence
     // (mirrors desktop xLightsFrame::OnMenuItem_PurgeRenderCacheSelected).
     void PurgeRenderCache() { _renderCache.Purge(&_sequenceElements, true); }
@@ -248,6 +255,10 @@ public:
     // so the CachedFileDownloader header stays out of this header.
     void PurgeDownloadCache();
     void SetModelColors(int frameMS);
+    // Only the models the House Preview draws, or the one the Model Preview
+    // shows: colouring every group too made up most of the time of a draw.
+    void SetHousePreviewColors(int frameMS);
+    void SetModelPreviewColors(int frameMS, const std::string& name);
     SequenceData& GetSequenceData() { return _seqData; }
 
     // Set while a house-preview video export renders offscreen on a background
@@ -958,6 +969,7 @@ private:
     // pixel getters take it once for the colour refresh and their own walk
     // (std::timed_mutex is not recursive).
     void SetModelColorsUnlocked(int frameMS);
+    void SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models);
 
     // Read-only "From Base" preset library (the shared _effectPresetManager is
     // in the base).

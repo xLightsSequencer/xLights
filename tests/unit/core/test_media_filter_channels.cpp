@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -177,8 +178,12 @@ TEST_CASE("The raw audio is held once, and stays raw while a filter is selected"
         CHECK(am.GetRawLeftDataPtr(0) == left);
         CHECK(std::equal(pcmBefore.begin(), pcmBefore.end(), raw->pcmdata));
 
-        CHECK(std::equal(fad->data0, fad->data0 + n, am.GetFilteredLeftDataPtr(0)));
-        CHECK(std::equal(fad->data1, fad->data1 + n, am.GetFilteredRightDataPtr(0)));
+        // LUFS is only drawn: what is analysed and exported stays the song, as what is played does.
+        const bool drawnOnly = type == AUDIOSAMPLETYPE::LUFS;
+        const float* const wantLeft = drawnOnly ? left : fad->data0;
+        const float* const wantRight = drawnOnly ? right : fad->data1;
+        CHECK(std::equal(wantLeft, wantLeft + n, am.GetFilteredLeftDataPtr(0)));
+        CHECK(std::equal(wantRight, wantRight + n, am.GetFilteredRightDataPtr(0)));
         CHECK(std::equal(fad->pcmdata, fad->pcmdata + n * 2, playback));
 
         // From one filter straight to another, except after the last two.
@@ -202,9 +207,12 @@ TEST_CASE("Non Vocals on a mono file is the song, not silence", "[media]") {
     CHECK(LeftRms(fad->pcmdata, n / 8, n - n / 8) > 1000.0);
 }
 
-TEST_CASE("Reopening the track for a plugin keeps the raw audio others hold", "[media]") {
+TEST_CASE("A plugin's larger block keeps the track and the selected filter", "[media]") {
     TempDir td;
-    AudioManager am(td.Write("tone.wav", MakeWav(44100, 2, Tone(44100, 2, 1.0))), 0);
+    const int channels = GENERATE(1, 2);
+    INFO("channels " << channels);
+    const std::string file = td.Write("tone.wav", MakeWav(44100, channels, Tone(44100, channels, 1.0)));
+    AudioManager am(file, 0);
     REQUIRE(am.IsOk());
     const long n = am.GetTrackSize();
     const float* const held = am.GetRawLeftDataPtr(0);
@@ -216,11 +224,20 @@ TEST_CASE("Reopening the track for a plugin keeps the raw audio others hold", "[
     if (filtered) {
         am.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
     }
+    const std::vector<float> selected(am.GetFilteredLeftDataPtr(0), am.GetFilteredLeftDataPtr(0) + n);
+    CHECK((selected != before) == filtered);
+    // The file may be gone by the time a plugin runs.
+    REQUIRE(std::remove(file.c_str()) == 0);
     constexpr int kBlock = 200000;
     am.SetStepBlock(kBlock, kBlock);
+    REQUIRE(am.IsOk());
     REQUIRE(am.GetTrackSize() == n);
     CHECK(std::equal(before.begin(), before.end(), held));
-    CHECK(std::equal(before.begin(), before.end(), am.GetFilteredLeftDataPtr(0)));
+    {
+        const float* p = am.GetFilteredLeftDataPtr(0);
+        CHECK(std::equal(selected.begin(), selected.end(), p));
+        CHECK(std::all_of(p + n, p + n + kBlock, [](float v) { return v == 0.0f; }));
+    }
 
     // A plugin reads up to a block past the end, whatever is selected.
     for (auto type : { AUDIOSAMPLETYPE::RAW, AUDIOSAMPLETYPE::CUSTOM, AUDIOSAMPLETYPE::RAW }) {
@@ -240,4 +257,106 @@ TEST_CASE("The audio hash does not depend on the selected filter", "[media]") {
     AudioManager filtered(f, 0);
     filtered.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
     CHECK(raw.Hash() == filtered.Hash());
+}
+
+TEST_CASE("A note range left over from Custom does not affect the other filters", "[media]") {
+    TempDir td;
+    AudioManager am(td.Write("tone.wav", MakeWav(44100, 2, Tone(44100, 2, 1.0))), 0);
+    REQUIRE(am.IsOk());
+    float* const left = am.GetRawLeftDataPtr(0);
+    REQUIRE(left != nullptr);
+
+    am.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
+    CHECK(am.GetFilteredLeftDataPtr(0) != left);
+    am.SwitchTo(AUDIOSAMPLETYPE::RAW, kLowNote, kHighNote);
+    CHECK(am.GetFilteredLeftDataPtr(0) == left);
+
+    for (auto type : { AUDIOSAMPLETYPE::NONVOCALS, AUDIOSAMPLETYPE::VOCALS, AUDIOSAMPLETYPE::LUFS, AUDIOSAMPLETYPE::BASS }) {
+        INFO("type " << int(type));
+        const FilteredAudioData* fad = am.EnsureFilteredAudioData(type, kLowNote, kHighNote);
+        REQUIRE(fad != nullptr);
+        CHECK(am.EnsureFilteredAudioData(type, kLowNote, kHighNote) == fad);
+        CHECK(am.GetFilteredAudioData(type, kLowNote, kHighNote) == fad);
+    }
+
+}
+
+TEST_CASE("Only the latest Custom range is kept", "[media]") {
+    TempDir td;
+    AudioManager am(td.Write("tone.wav", MakeWav(44100, 2, Tone(44100, 2, 1.0))), 0);
+    REQUIRE(am.IsOk());
+    const long n = am.GetTrackSize();
+    am.SwitchTo(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote);
+    const FilteredAudioData* bass = am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::BASS, -1, -1);
+    REQUIRE(am.GetFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote) != nullptr);
+    const std::vector<float> selected(am.GetFilteredLeftDataPtr(0), am.GetFilteredLeftDataPtr(0) + n);
+
+    const FilteredAudioData* next = am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, kLowNote + 1, kHighNote);
+    REQUIRE(next != nullptr);
+    CHECK(next->lowNote == kLowNote + 1);
+    CHECK(am.GetFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, kLowNote, kHighNote) == nullptr);
+    CHECK(am.GetFilteredAudioData(AUDIOSAMPLETYPE::BASS, -1, -1) == bass);
+    // The selection is a copy, so it outlives the range it came from.
+    CHECK(std::equal(selected.begin(), selected.end(), am.GetFilteredLeftDataPtr(0)));
+}
+
+TEST_CASE("A band filter does not move the audio in time", "[media]") {
+    TempDir td;
+    constexpr long kClick = 20000;
+    // The rate tracks are decoded to, so the click stays on its sample.
+#ifdef __APPLE__
+    constexpr int kRate = 48000;
+#else
+    constexpr int kRate = 44100;
+#endif
+    std::vector<int16_t> click(kRate * 2, 0);
+    click[kClick * 2] = click[kClick * 2 + 1] = 32767;
+    AudioManager am(td.Write("click.wav", MakeWav(kRate, 2, click)), 0);
+    REQUIRE(am.IsOk());
+    REQUIRE(am.GetRate() == kRate);
+    REQUIRE(am.GetRawLeftDataPtr(0)[kClick] > 0.9f);
+
+    for (auto type : { AUDIOSAMPLETYPE::BASS, AUDIOSAMPLETYPE::TREBLE, AUDIOSAMPLETYPE::ALTO, AUDIOSAMPLETYPE::CUSTOM }) {
+        INFO("type " << int(type));
+        const FilteredAudioData* fad = am.EnsureFilteredAudioData(type, kLowNote, kHighNote);
+        REQUIRE(fad != nullptr);
+        CHECK(std::max_element(fad->data0, fad->data0 + am.GetTrackSize()) - fad->data0 == kClick);
+        CHECK(std::max_element(fad->data1, fad->data1 + am.GetTrackSize()) - fad->data1 == kClick);
+    }
+}
+
+TEST_CASE("A Custom range of a single note is not silent", "[media]") {
+    TempDir td;
+    AudioManager am(td.Write("tone.wav", MakeWav(44100, 2, Tone(44100, 2, 1.0))), 0);
+    REQUIRE(am.IsOk());
+    const int note = GENERATE(0, 55, 127);
+    INFO("note " << note);
+    const FilteredAudioData* fad = am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, note, note);
+    REQUIRE(fad != nullptr);
+    CHECK(am.GetFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, note, note) == fad);
+    const long n = am.GetTrackSize();
+    CHECK(std::any_of(fad->data0, fad->data0 + n, [](float v) { return v != 0.0f; }));
+    if (note == 55) { // 196 Hz, next to the tone
+        CHECK(LeftRms(fad->pcmdata, n / 8, n - n / 8) > 1000.0);
+    }
+}
+
+TEST_CASE("A band filter that overshoots full scale clips instead of wrapping", "[media]") {
+    TempDir td;
+    // The filter rings past full scale at the edges of a square wave.
+    std::vector<int16_t> square(44100 * 2);
+    for (size_t i = 0; i < square.size(); i++) {
+        square[i] = (i / 2 / 100) % 2 ? -32767 : 32767;
+    }
+    AudioManager am(td.Write("square.wav", MakeWav(44100, 2, square)), 0);
+    REQUIRE(am.IsOk());
+    const FilteredAudioData* fad = am.EnsureFilteredAudioData(AUDIOSAMPLETYPE::CUSTOM, 0, 120);
+    REQUIRE(fad != nullptr);
+
+    long wrapped = 0;
+    for (long i = 0; i < am.GetTrackSize(); i++) {
+        if (fad->data0[i] * fad->pcmdata[i * 2] < 0) wrapped++;
+        if (fad->data1[i] * fad->pcmdata[i * 2 + 1] < 0) wrapped++;
+    }
+    CHECK(wrapped == 0);
 }

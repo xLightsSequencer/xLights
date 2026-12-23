@@ -216,7 +216,7 @@ std::list<std::string> VideoEffect::CheckEffectSettings(const SettingsMap& setti
                 std::string treatment = settings.Get("E_CHOICE_Video_DurationTreatment", sDurationTreatmentDefault);
 
                 if (treatment == "Normal") {
-                    int videoduration = videoreader->GetLengthMS() - starttime;
+                    int videoduration = videoreader->GetLengthMS() - (int)(starttime * 1000);
                     int effectduration = eff->GetEndTimeMS() - eff->GetStartTimeMS();
                     if (videoduration < effectduration) {
                         res.push_back(fmt::format("    WARN: Video effect video file '{}' is shorter {} than effect duration {}. Model '{}', Start {}", filename, FORMATTIME(videoduration), FORMATTIME(effectduration), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));

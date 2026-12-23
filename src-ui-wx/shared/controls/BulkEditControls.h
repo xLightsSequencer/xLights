@@ -26,6 +26,7 @@
 class wxRadioButton;
 #include <wx/clrpicker.h>
 #include "color/xlColourPickerButton.h"
+#include "UtilClasses.h"
 
 class wxStaticText;
 class xlEffectPanel;

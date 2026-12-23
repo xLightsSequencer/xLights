@@ -211,7 +211,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
             @autoreleasepool {
                 const int dataFrame = std::min(endFrame - 1, startFrame + (int)frameIndex);
                 const int frameMS = dataFrame * frameTime;
-                ctx->SetModelColors(frameMS);
+                ctx->SetHousePreviewColors(frameMS);
                 preview.SetCurrentFrameTime((uint32_t)frameMS);
 
                 if (preview.StartDrawing(2.0)) {

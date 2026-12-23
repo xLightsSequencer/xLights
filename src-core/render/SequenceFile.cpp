@@ -73,13 +73,11 @@ SequenceFile::~SequenceFile()
     timing_list.clear();
     if (audio != nullptr) {
         ValueCurve::SetAudio(nullptr);
-        delete audio;
-        audio = nullptr;
+        ReleaseAudio(audio);
     }
     ValueCurve::ClearAltAudio();
     for (auto& t : alt_tracks) {
-        delete t.audio;
-        t.audio = nullptr;
+        ReleaseAudio(t.audio);
     }
     alt_tracks.clear();
 }
@@ -175,7 +173,13 @@ int SequenceFile::GetFrequency() const
 
 void SequenceFile::SetSequenceTiming(const std::string& timing)
 {
-    spdlog::info("Sequence timing set to " + timing);
+    // Frame counts are worked out by dividing by this, so it is never 0 or less.
+    if (std::strtol(timing.c_str(), nullptr, 10) <= 0) {
+        spdlog::warn("Sequence timing '{}' is not usable, using 50 ms.", timing);
+        seq_timing = "50 ms";
+        return;
+    }
+    spdlog::info("Sequence timing set to {}", timing);
     seq_timing = timing;
 }
 
@@ -191,10 +195,10 @@ void SequenceFile::SetMediaFile(const std::string& ShowDir, const std::string& f
     bool readable = !ec && (perms & std::filesystem::perms::owner_read) != std::filesystem::perms::none;
     if (!filename.empty() && ::FileExists(filename) && readable) {
         spdlog::debug("SetMediaFile: Creating audio manager");
-        audio = new AudioManager(filename, GetFrameMS());
+        audio = std::make_shared<AudioManager>(filename, GetFrameMS());
 
         if (audio != nullptr) {
-            ValueCurve::SetAudio(audio);
+            ValueCurve::SetAudio(audio.get());
             spdlog::info("SetMediaFile: Audio loaded. Audio frame interval {}ms. Our frame interval {}ms", audio->GetFrameInterval(), GetFrameMS());
             if (audio->GetFrameInterval() < 0 && GetFrameMS() > 0) {
                 audio->SetFrameInterval(GetFrameMS());
@@ -207,19 +211,27 @@ void SequenceFile::SetMediaFile(const std::string& ShowDir, const std::string& f
     }
 }
 
-void SequenceFile::DisposeAudio(AudioManager*& a)
+// Background work can keep the track alive a while longer, but it must not go on playing.
+void SequenceFile::ReleaseAudio(std::shared_ptr<AudioManager>& a)
+{
+    if (a != nullptr && a->IsPlaying()) {
+        a->Stop();
+    }
+    a.reset();
+}
+
+void SequenceFile::DisposeAudio(std::shared_ptr<AudioManager>& a)
 {
     if (a == nullptr) {
         return;
     }
     if (_onAudioReleasing) {
-        _onAudioReleasing(a);
+        _onAudioReleasing(a.get());
     }
     if (a == audio) {
         ValueCurve::SetAudio(nullptr);
     }
-    delete a;
-    a = nullptr;
+    ReleaseAudio(a);
 }
 
 void SequenceFile::ClearMediaFile()
@@ -240,10 +252,10 @@ void SequenceFile::AddAltTrack(const std::string& ShowDir, const std::string& pa
     t.path = FileUtils::FixFile(ShowDir, path);
     if (::FileExists(t.path)) {
         ObtainAccessToURL(t.path);
-        t.audio = new AudioManager(t.path, GetFrameMS());
+        t.audio = std::make_shared<AudioManager>(t.path, GetFrameMS());
     }
     alt_tracks.push_back(std::move(t));
-    ValueCurve::SetAltAudio(GetAltTrackDisplayName((int)alt_tracks.size() - 1), alt_tracks.back().audio);
+    ValueCurve::SetAltAudio(GetAltTrackDisplayName((int)alt_tracks.size() - 1), alt_tracks.back().audio.get());
 }
 
 void SequenceFile::RemoveAltTrack(int idx)
@@ -255,7 +267,7 @@ void SequenceFile::RemoveAltTrack(int idx)
     // Rebuild alt audio map in ValueCurve
     ValueCurve::ClearAltAudio();
     for (int i = 0; i < (int)alt_tracks.size(); i++) {
-        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio);
+        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio.get());
     }
 }
 
@@ -266,12 +278,12 @@ void SequenceFile::SetAltTrackPath(const std::string& ShowDir, int idx, const st
     alt_tracks[idx].path = FileUtils::FixFile(ShowDir, path);
     if (::FileExists(alt_tracks[idx].path)) {
         ObtainAccessToURL(alt_tracks[idx].path);
-        alt_tracks[idx].audio = new AudioManager(alt_tracks[idx].path, GetFrameMS());
+        alt_tracks[idx].audio = std::make_shared<AudioManager>(alt_tracks[idx].path, GetFrameMS());
     }
     // Rebuild ValueCurve alt audio map
     ValueCurve::ClearAltAudio();
     for (int i = 0; i < (int)alt_tracks.size(); i++) {
-        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio);
+        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio.get());
     }
 }
 
@@ -298,7 +310,7 @@ void SequenceFile::SetAltTrackShortname(int idx, const std::string& name)
     // Rebuild alt audio map since display name may have changed
     ValueCurve::ClearAltAudio();
     for (int i = 0; i < (int)alt_tracks.size(); i++) {
-        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio);
+        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio.get());
     }
 }
 
@@ -312,14 +324,13 @@ void SequenceFile::SetAltTracks(const std::string& ShowDir, const std::vector<Al
         t.path = FileUtils::FixFile(ShowDir, want.path);
         for (auto& o : old) {
             if (o.audio != nullptr && o.path == t.path) {
-                t.audio = o.audio;
-                o.audio = nullptr;
+                t.audio = std::move(o.audio);
                 break;
             }
         }
         if (t.audio == nullptr && ::FileExists(t.path)) {
             ObtainAccessToURL(t.path);
-            t.audio = new AudioManager(t.path, GetFrameMS());
+            t.audio = std::make_shared<AudioManager>(t.path, GetFrameMS());
         }
         alt_tracks.push_back(std::move(t));
     }
@@ -329,7 +340,7 @@ void SequenceFile::SetAltTracks(const std::string& ShowDir, const std::vector<Al
         DisposeAudio(o.audio);
     }
     for (int i = 0; i < (int)alt_tracks.size(); i++) {
-        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio);
+        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio.get());
     }
 }
 
@@ -571,8 +582,7 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
                         }
                     }
                 } else if (name == "sequenceTiming") {
-                    seq_timing = content;
-                    spdlog::debug("LoadSequence: Sequence timing loaded from XML file. {}", seq_timing);
+                    SetSequenceTiming(content);
                 } else if (name == "sequenceType") {
                     seq_type = content;
                 } else if (name == "mediaFile") {
@@ -612,7 +622,7 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
                             t.path = FileUtils::FixFile(showDir, tpath);
                             if (::FileExists(t.path)) {
                                 ObtainAccessToURL(t.path);
-                                t.audio = new AudioManager(t.path, GetFrameMS());
+                                t.audio = std::make_shared<AudioManager>(t.path, GetFrameMS());
                             }
                             alt_tracks.push_back(std::move(t));
                         }
@@ -700,8 +710,8 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
     if (!mediaFileName.empty()) {
         ObtainAccessToURL(mediaFileName);
         spdlog::debug("LoadSequence: Creating audio manager");
-        audio = new AudioManager(mediaFileName, GetFrameMS());
-        ValueCurve::SetAudio(audio);
+        audio = std::make_shared<AudioManager>(mediaFileName, GetFrameMS());
+        ValueCurve::SetAudio(audio.get());
         spdlog::debug("LoadSequence: audio manager creation done");
     } else {
         spdlog::info("LoadSequence: No Audio loaded.");
@@ -710,7 +720,7 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
     // Register alt audio tracks with ValueCurve
     ValueCurve::ClearAltAudio();
     for (int i = 0; i < (int)alt_tracks.size(); i++) {
-        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio);
+        ValueCurve::SetAltAudio(GetAltTrackDisplayName(i), alt_tracks[i].audio.get());
     }
 
     spdlog::info("LoadSequence: Sequence timing interval {}ms.", GetFrameMS());

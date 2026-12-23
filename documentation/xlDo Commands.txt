@@ -35,9 +35,9 @@ GET /closeSequence - closes the sequence
     force=true to close even if there are unsaved changes
 
 GET /newSequence
-    Needs either duration or media query params:
-    duration=  Time in seconds
-    media= Media filename
+    Needs either durationSecs or mediaFile query params:
+    durationSecs=  Time in seconds
+    mediaFile= Media filename
     frameMS= frame time in MS (typically 25 or 50 or 0) optional
     view= view to use for master view ("Empty", "All Models" or a valid view name) optional
 
@@ -212,8 +212,10 @@ New Sequence
     {"cmd":"newSequence", "force":"true|false", "mediaFile":"media filename", "durationSecs":30, "frameMS":50, "view":"All Models"}
     
     If force is not true then this command will fail if there is a sequence already open
-    If mediaFile is blank then durationSecs is the length of the animation opened
-    If mediaFile is not blank then sequence is created for the audio
+    If force is true then the open sequence is closed and any unsaved changes are discarded
+    If mediaFile is blank then durationSecs is the length of the animation opened, and must be more than 0
+    If mediaFile is not blank then sequence is created for the audio. A name without a path is looked for in the
+    show and media folders, and the command fails, leaving the open sequence alone, if there is no such file
     If frameMS is blank or not present then 50ms is used
     If view is blank or not present then All Models is used
 Response
@@ -253,9 +255,12 @@ Response
     {"res":200, "msg": "Sequence uploaded."}
 
 Check sequence
-    {"cmd":"checkSequence", "seq":"xsq filename"}
+    {"cmd":"checkSequence", "seq":"xsq filename", "force":"true|false"}
 
-    Open and check a sequence
+    Open and check a sequence, then close it. If another sequence is open with unsaved changes
+    the command is refused with 409 unless force is true, which discards them.
+    If seq is the sequence that is already open then it is checked as it is, unsaved changes
+    included, and stays open; a render running on it is waited for first.
 Response
     {"res":200, "msg": "Sequence checked.","output":"Path to Check Seq File Path"}
     

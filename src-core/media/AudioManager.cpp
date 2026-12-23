@@ -70,6 +70,10 @@ static FFmpegAudioDecoder __audioDecoder;
 // The decoders always produce interleaved stereo PCM, whatever the source channel count (_channels).
 static constexpr long PCM_CHANNELS = 2;
 
+static int16_t ToPCM16(float v) {
+    return (int16_t)std::clamp((int)(v * 32768), -32768, 32767);
+}
+
 #if !TARGET_OS_IPHONE
 static void ProgressFunction(int p) {
     // placeholder for polyphonic transcription progress
@@ -772,11 +776,41 @@ void AudioManager::SetFrameInterval(int intervalMS) {
 void AudioManager::SetStepBlock(int step, int block) {
     int extra = std::max(step, block) + 1;
 
-    // we only need to reopen if the extra bytes are greater
-    if (extra > _extra) {
-        _extra = extra;
-        _state = -1;
-        OpenMediaFile();
+    if (extra <= _extra) {
+        return;
+    }
+
+    std::unique_lock<std::shared_timed_mutex> locker(_mutex);
+    std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
+    _extra = extra;
+    if (_data[0] == nullptr) {
+        return;
+    }
+
+    auto grow = [this](const float* from) {
+        float* to = (float*)calloc(_trackSize + _extra, sizeof(float));
+        memcpy(to, from, sizeof(float) * _trackSize);
+        return to;
+    };
+
+    // Buffers the RAW entry shares are left to it: another thread may be reading them.
+    const FilteredAudioData* raw = FindRaw();
+    float* const old[2] = { _data[0], _data[1] };
+    _data[0] = grow(old[0]);
+    _data[1] = old[1] == old[0] ? _data[0] : (old[1] ? grow(old[1]) : nullptr);
+    if (old[1] != old[0] && (raw == nullptr || raw->data1 != old[1])) {
+        free(old[1]);
+    }
+    if (raw == nullptr || raw->data0 != old[0]) {
+        free(old[0]);
+    }
+
+    for (float*& selected : _selected) {
+        if (selected) {
+            float* bigger = grow(selected);
+            free(selected);
+            selected = bigger;
+        }
     }
 }
 
@@ -822,11 +856,16 @@ AudioManager::~AudioManager() {
     // Grab the lock so we know the background process isnt running
     std::shared_lock<std::shared_timed_mutex> lock(_mutex);
 
-    FreeTrackData();
+    if (_data[1] != _data[0]) {
+        free(_data[1]);
+    }
+    free(_data[0]);
+    free(_pcmdata);
+    FreeSelected();
     spdlog::debug("AudioManager::~AudioManager Done");
 }
 
-// The RAW entry shares the track's buffers, which FreeTrackData frees.
+// The RAW entry shares the track's buffers, which the destructor frees.
 void AudioManager::FreeFilteredAudioData(FilteredAudioData* fad) {
     if (fad->data1 != fad->data0 && fad->data1 != _data[1]) {
         free(fad->data1);
@@ -840,33 +879,36 @@ void AudioManager::FreeFilteredAudioData(FilteredAudioData* fad) {
     delete fad;
 }
 
-// Buffers the RAW entry shares are left to it: another thread may be reading them.
-void AudioManager::FreeTrackData() {
-    std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
-    const FilteredAudioData* raw = FindRaw();
-    if (_data[1] != _data[0] && (raw == nullptr || raw->data1 != _data[1])) {
-        free(_data[1]);
-    }
-    if (raw == nullptr || raw->data0 != _data[0]) {
-        free(_data[0]);
-    }
-    if (raw == nullptr || (uint8_t*)raw->pcmdata != _pcmdata) {
-        free(_pcmdata);
-    }
-    _data[0] = _data[1] = nullptr;
-    _pcmdata = nullptr;
-    FreeSelected();
-}
-
 void AudioManager::FreeSelected() {
     free(_selected[0]);
     free(_selected[1]);
     _selected[0] = _selected[1] = nullptr;
 }
 
+void AudioManager::EvictFiltered(const std::function<bool(AUDIOSAMPLETYPE)>& evict) {
+    std::erase_if(_filtered, [&](FilteredAudioData* fad) {
+        if (!evict(fad->type)) {
+            return false;
+        }
+        FreeFilteredAudioData(fad);
+        return true;
+    });
+}
+
 FilteredAudioData* AudioManager::FindRaw() const {
+    return FindFiltered(AUDIOSAMPLETYPE::RAW, -1, -1);
+}
+
+// Only CUSTOM has more than one possible note range. Callers can pass the range of an earlier
+// CUSTOM selection along with any other type, so it must not take part in those lookups.
+FilteredAudioData* AudioManager::FindFiltered(AUDIOSAMPLETYPE type, int lowNote, int highNote) const {
+    highNote = UsableHighNote(lowNote, highNote);
     for (auto* it : _filtered) {
-        if (it->type == AUDIOSAMPLETYPE::RAW) {
+        if (type == AUDIOSAMPLETYPE::ANY) {
+            return it;
+        }
+        if (it->type == type &&
+            (type != AUDIOSAMPLETYPE::CUSTOM || lowNote == -1 || (it->lowNote == lowNote && it->highNote == highNote))) {
             return it;
         }
     }
@@ -884,37 +926,11 @@ FilteredAudioData* AudioManager::FindRaw() const {
 
 // Open and read the media file into memory
 int AudioManager::OpenMediaFile() {
-    if (_pcmdata != nullptr) {
-        auto* out = __audioManager.GetOutput(_device);
-        if (out != nullptr) {
-            // other AudioManagers may still be playing on this device
-            out->RemoveAudio(_sdlid);
-            if (!out->HasPlayingAudio()) {
-                out->Stop();
-            }
-        }
-        _sdlid = -1;
-    }
-
-    // Free old data if re-opening
-    FreeTrackData();
-    _loadedData = 0;
-
     // Use the platform decoder
     DecodedAudioInfo info;
-    float* data[2] = { nullptr, nullptr };
-    uint8_t* pcmdata = nullptr;
-    const bool decoded = GetDecoder().DecodeFile(_audio_file, RESAMPLE_RATE, _extra, info,
-                                                 pcmdata, _pcmdatasize,
-                                                 data[0], data[1], _trackSize);
-    {
-        // The decoder can move the buffers while it works, so the RAW entry only gets to share them now.
-        std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
-        _data[0] = data[0];
-        _data[1] = data[1];
-        _pcmdata = pcmdata;
-    }
-    if (!decoded) {
+    if (!GetDecoder().DecodeFile(_audio_file, RESAMPLE_RATE, _extra, info,
+                                 _pcmdata, _pcmdatasize,
+                                 _data[0], _data[1], _trackSize)) {
         _ok = false;
         return 1;
     }
@@ -991,6 +1007,11 @@ float AudioManager::GetRawLeftData(long offset) {
         return fad->data0[offset];
     }
     return 0;
+}
+
+// A band between a note and itself has no width, and filters out everything.
+int AudioManager::UsableHighNote(int lowNote, int highNote) {
+    return std::max(highNote, lowNote + 1);
 }
 
 double AudioManager::MidiToFrequency(int midi) {
@@ -1100,15 +1121,13 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
         lowNote = 72;
         highNote = 84;
     }
+    highNote = UsableHighNote(lowNote, highNote);
 
     std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
 
     // Fast path: already cached.
-    for (const auto& it : _filtered) {
-        if ((type == AUDIOSAMPLETYPE::ANY || it->type == type) &&
-            (lowNote == -1 || (it->lowNote == lowNote && it->highNote == highNote))) {
-            return it;
-        }
+    if (FilteredAudioData* cached = FindFiltered(type, lowNote, highNote)) {
+        return cached;
     }
 
     if (_data[0] == nullptr || _pcmdata == nullptr) {
@@ -1202,6 +1221,11 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
     case AUDIOSAMPLETYPE::BASS:
     case AUDIOSAMPLETYPE::TREBLE:
     case AUDIOSAMPLETYPE::CUSTOM: {
+        // Each range is a full copy of the track, so keep only the latest.
+        if (type == AUDIOSAMPLETYPE::CUSTOM) {
+            EvictFiltered([](AUDIOSAMPLETYPE t) { return t == AUDIOSAMPLETYPE::CUSTOM; });
+        }
+
         double lowHz = MidiToFrequency(lowNote);
         double highHz = MidiToFrequency(highNote);
 
@@ -1229,11 +1253,11 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
                 a[i + middle] = sin(w2_c * i) / (M_PI * i) - sin(w1_c * i) / (M_PI * i);
             }
         }
-        parallel_for(0, _trackSize, [fad, this, a, order, srcL, srcR](int i) {
+        parallel_for(0, _trackSize, [fad, this, a, order, middle, srcL, srcR](int i) {
             float lvalue = 0;
             float rvalue = 0;
             for (int j = 0; j < order; j++) {
-                int jj = i + j - order;
+                int jj = i + j - middle;
                 if (jj >= 0 && jj < _trackSize) {
                     lvalue += srcL[jj] * a[order - j - 1];
                     if (srcR) {
@@ -1246,9 +1270,8 @@ FilteredAudioData* AudioManager::EnsureFilteredAudioData(AUDIOSAMPLETYPE type, i
                 fad->data1[i] = srcR ? rvalue : lvalue;
             }
 
-            int v2 = (int)(lvalue * 32768);
-            fad->pcmdata[i * PCM_CHANNELS] = v2;
-            fad->pcmdata[i * PCM_CHANNELS + 1] = srcR ? (int)(rvalue * 32768) : v2;
+            fad->pcmdata[i * PCM_CHANNELS] = ToPCM16(lvalue);
+            fad->pcmdata[i * PCM_CHANNELS + 1] = ToPCM16(srcR ? rvalue : lvalue);
         });
 
         fad->lowNote = lowNote;
@@ -1605,13 +1628,15 @@ void AudioManager::SwitchTo(AUDIOSAMPLETYPE type, int lowNote, int highNote) {
         Pause();
     }
 
+    // Held until the copies are done: building another range frees this one.
+    std::unique_lock<std::recursive_mutex> flock(_filteredMutex);
     FilteredAudioData* fad = EnsureFilteredAudioData(type, lowNote, highNote);
 
     if (fad && _pcmdata && fad->pcmdata) {
-        std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
+        const bool pcmChanged = (uint8_t*)fad->pcmdata != _pcmdata;
         if (fad->type == AUDIOSAMPLETYPE::RAW) {
             FreeSelected();
-            if ((uint8_t*)fad->pcmdata != _pcmdata) {
+            if (pcmChanged) {
                 memcpy(_pcmdata, fad->pcmdata, _pcmdatasize);
                 free(fad->pcmdata);
                 fad->pcmdata = (int16_t*)_pcmdata;
@@ -1624,9 +1649,14 @@ void AudioManager::SwitchTo(AUDIOSAMPLETYPE type, int lowNote, int highNote) {
             }
             memcpy(_pcmdata, fad->pcmdata, _pcmdatasize);
 
+            // The LUFS samples are a loudness envelope to draw. The audio is still the raw track.
+            const bool drawnOnly = fad->type == AUDIOSAMPLETYPE::LUFS;
+            if (drawnOnly) {
+                FreeSelected();
+            }
             const float* src[2] = { fad->data0, fad->data1 };
             for (int c = 0; c < 2; ++c) {
-                if (_data[c] && src[c]) {
+                if (!drawnOnly && _data[c] && src[c]) {
                     if (_selected[c] == nullptr) {
                         _selected[c] = (float*)calloc(_trackSize + _extra, sizeof(float));
                     }
@@ -1634,7 +1664,14 @@ void AudioManager::SwitchTo(AUDIOSAMPLETYPE type, int lowNote, int highNote) {
                 }
             }
         }
+        // Asking for the output opens the device, so don't for a track that was never played.
+        if (pcmChanged && _sdlid != -1) {
+            if (auto* out = __audioManager.GetOutput(_device)) {
+                out->BufferChanged(_sdlid);
+            }
+        }
     }
+    flock.unlock();
 
     if (wasPlaying) {
         Play();
@@ -1645,12 +1682,7 @@ FilteredAudioData* AudioManager::GetFilteredAudioData(AUDIOSAMPLETYPE type, int 
     for (;;) {
         std::unique_lock<std::recursive_mutex> flock(_filteredMutex);
         if (!_filtered.empty()) {
-            for (const auto& it : _filtered) {
-                if ((type == AUDIOSAMPLETYPE::ANY || it->type == type) && (lowNote == -1 || (it->lowNote == lowNote && it->highNote == highNote))) {
-                    return it;
-                }
-            }
-            return nullptr;
+            return FindFiltered(type, lowNote, highNote);
         }
         flock.unlock();
         if (!IsOk()) return nullptr;
@@ -1682,17 +1714,11 @@ void AudioManager::SetStemData(std::vector<float> drumsL, std::vector<float> dru
     std::lock_guard<std::recursive_mutex> flock(_filteredMutex);
     // Evict any cached STEM_* entries so the next
     // `EnsureFilteredAudioData(STEM_X)` rebuilds from the new data.
-    for (auto it = _filtered.begin(); it != _filtered.end(); ) {
-        AUDIOSAMPLETYPE t = (*it)->type;
-        if (t == AUDIOSAMPLETYPE::STEM_DRUMS || t == AUDIOSAMPLETYPE::STEM_BASS ||
-            t == AUDIOSAMPLETYPE::STEM_OTHER || t == AUDIOSAMPLETYPE::STEM_VOCALS ||
-            t == AUDIOSAMPLETYPE::STEM_GUITAR || t == AUDIOSAMPLETYPE::STEM_PIANO) {
-            FreeFilteredAudioData(*it);
-            it = _filtered.erase(it);
-        } else {
-            ++it;
-        }
-    }
+    EvictFiltered([](AUDIOSAMPLETYPE t) {
+        return t == AUDIOSAMPLETYPE::STEM_DRUMS || t == AUDIOSAMPLETYPE::STEM_BASS ||
+               t == AUDIOSAMPLETYPE::STEM_OTHER || t == AUDIOSAMPLETYPE::STEM_VOCALS ||
+               t == AUDIOSAMPLETYPE::STEM_GUITAR || t == AUDIOSAMPLETYPE::STEM_PIANO;
+    });
 }
 
 std::string AudioManager::WriteCurrentToTempWav() const {
@@ -1804,14 +1830,7 @@ void AudioManager::SetClassifyGate(const std::string& className,
     // Evict any cached CLASSIFIED entry so the next
     // EnsureFilteredAudioData(CLASSIFIED) rebuilds against the new
     // curve.
-    for (auto it = _filtered.begin(); it != _filtered.end(); ) {
-        if ((*it)->type == AUDIOSAMPLETYPE::CLASSIFIED) {
-            FreeFilteredAudioData(*it);
-            it = _filtered.erase(it);
-        } else {
-            ++it;
-        }
-    }
+    EvictFiltered([](AUDIOSAMPLETYPE t) { return t == AUDIOSAMPLETYPE::CLASSIFIED; });
 }
 
 void AudioManager::GetLeftDataMinMax(long start, long end, float& minimum, float& maximum, AUDIOSAMPLETYPE type, int lowNote, int highNote, float* rms) {
@@ -1826,6 +1845,12 @@ void AudioManager::GetLeftDataMinMax(long start, long end, float& minimum, float
     if (rms) *rms = 0;
 
     FilteredAudioData* fad = GetFilteredAudioData(type, lowNote, highNote);
+    // Only the RAW entry (which ANY also finds) is never evicted.
+    std::unique_lock<std::recursive_mutex> flock;
+    if (type != AUDIOSAMPLETYPE::RAW && type != AUDIOSAMPLETYPE::ANY) {
+        flock = LockFilteredAudio();
+        fad = FindFiltered(type, lowNote, highNote);
+    }
     if (!fad) {
         return;
     }
@@ -2122,8 +2147,16 @@ std::list<std::string> AudioManager::GetInputAudioDevices() {
 
 bool AudioManager::WriteCurrentAudio(const std::string& path, long bitrate) {
     spdlog::info("AudioManager::WriteCurrentAudio() - {} samples to export to '{}'", _trackSize, path.c_str());
-    std::vector<float> leftData(SelectedData(0), SelectedData(0) + _trackSize);
-    std::vector<float> rightData(SelectedData(1), SelectedData(1) + _trackSize);
+    std::vector<float> leftData;
+    std::vector<float> rightData;
+    {
+        std::shared_lock<std::shared_timed_mutex> locker(_mutex);
+        if (SelectedData(0) == nullptr || _trackSize <= 0) return false;
+        const float* L = SelectedData(0);
+        const float* R = (SelectedData(1) != nullptr) ? SelectedData(1) : L;
+        leftData.assign(L, L + _trackSize);
+        rightData.assign(R, R + _trackSize);
+    }
     return GetDecoder().EncodeToFile(leftData, rightData, bitrate, path);
 }
 

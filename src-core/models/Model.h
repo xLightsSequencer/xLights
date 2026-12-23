@@ -587,7 +587,7 @@ public:
 
     std::vector<std::string> GetSmartRemoteValues(int smartRemoteCount) const;
 
-    [[nodiscard]] unsigned long GetChangeCount() const {
+    [[nodiscard]] virtual unsigned long GetChangeCount() const {
         return changeCount;
     }
 
@@ -614,7 +614,13 @@ public:
     // Callers still own Setup() / IncrementChangeCount().
     void CopyGeometryFrom(const Model& other);
     virtual bool ModelRenamed(const std::string& oldName, const std::string& newName);
-    [[nodiscard]] uint32_t GetNodeCount() const;
+    // A group makes its nodes when this is called, so ask before using Nodes.
+    [[nodiscard]] virtual uint32_t GetNodeCount() const;
+    // The same count for a caller that only wants the number: a group does not
+    // make its nodes for it.
+    [[nodiscard]] virtual uint32_t GetBuiltNodeCount() const { return GetNodeCount(); }
+    // False for a group that has not made its nodes: nothing is using them.
+    [[nodiscard]] virtual bool HasNodes() const { return true; }
     [[nodiscard]] NodeBaseClass* GetNode(uint32_t node) const;
     [[nodiscard]] uint32_t GetChanCount() const;
     [[nodiscard]] uint32_t GetActChanCount() const;
@@ -873,7 +879,7 @@ public:
         }
         return res;
     }
-    bool ContainsChannel(uint32_t startChannel, uint32_t endChannel) const;
+    virtual bool ContainsChannel(uint32_t startChannel, uint32_t endChannel) const;
     bool ContainsChannel(int strand, uint32_t startChannel, uint32_t endChannel) const;
     bool ContainsChannel(const std::string& submodelName, uint32_t startChannel, uint32_t endChannel) const;
 

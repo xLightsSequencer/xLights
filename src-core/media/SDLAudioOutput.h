@@ -39,6 +39,7 @@ public:
     int _rate;
     long _original_len;
     long _savedpos;
+    long _savedend;
     long _trackSize;
     long _lengthMS;
     bool _paused;
@@ -50,6 +51,16 @@ public:
     ~AudioData() {
         free(_stretchedBuffer);
     }
+    bool IsStretched() const {
+        return _stretchedBuffer != nullptr && _stretchedLen > 0;
+    }
+    Uint8* BufferStart() const {
+        return IsStretched() ? _stretchedBuffer : _original_pos;
+    }
+    long BufferLen() const {
+        return IsStretched() ? _stretchedLen : _original_len;
+    }
+    long PositionMS(const Uint8* pos) const;
     long Tell() const;
     void Seek(long ms);
     void SavePos();
@@ -134,6 +145,7 @@ public:
     long Tell(int id) override;
     void Seek(int id, long pos) override;
     void SeekAndLimitPlayLength(int id, long pos, long len) override;
+    void BufferChanged(int id) override;
     void SetVolume(int id, int volume) override;
     int GetVolume(int id) override;
     void SetRate(float rate) override;

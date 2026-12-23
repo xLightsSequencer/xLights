@@ -571,20 +571,7 @@ void Waveform::OnGridPopup(wxCommandEvent& event)
 
     wxSetCursor(wxCURSOR_WAIT);
 
-    mCurrentWaveView = NO_WAVE_VIEW_SELECTED;
-    for (size_t i = 0; i < views.size(); i++) {
-        if (views[i].GetZoomLevel() == mZoomLevel && views[i].GetType() == _type) {
-            if (_type == AUDIOSAMPLETYPE::CUSTOM) {
-                if (views[i].GetLowNote() == _lowNote && views[i].GetHighNote() == _highNote) {
-                    mCurrentWaveView = i;
-                    break;
-                }
-            } else {
-                mCurrentWaveView = i;
-                break;
-            }
-        }
-    }
+    mCurrentWaveView = FindWaveView();
     if (_media) {
         _media->SwitchTo(_type, _lowNote, _highNote);
     }
@@ -1684,6 +1671,19 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
     mWindowResized = false;
 }
 
+// The view already built for the current zoom level and filter, or NO_WAVE_VIEW_SELECTED.
+int Waveform::FindWaveView() const
+{
+    for (size_t i = 0; i < views.size(); i++) {
+        const WaveView& view = views[i];
+        if (view.GetZoomLevel() == mZoomLevel && view.GetType() == _type &&
+            (_type != AUDIOSAMPLETYPE::CUSTOM || (view.GetLowNote() == _lowNote && view.GetHighNote() == _highNote))) {
+            return (int)i;
+        }
+    }
+    return NO_WAVE_VIEW_SELECTED;
+}
+
 void Waveform::SetZoomLevel(int level)
 {
     mZoomLevel = level;
@@ -1696,12 +1696,7 @@ void Waveform::SetZoomLevel(int level)
         mLastEffectiveTick = effectiveTick;
     }
 
-    mCurrentWaveView = NO_WAVE_VIEW_SELECTED;
-    for (size_t i = 0; i < views.size(); i++) {
-        if (views[i].GetZoomLevel() == mZoomLevel && views[i].GetType() == _type) {
-            mCurrentWaveView = i;
-        }
-    }
+    mCurrentWaveView = FindWaveView();
     if (mCurrentWaveView == NO_WAVE_VIEW_SELECTED) {
         float samplesPerLine = GetSamplesPerLineFromZoomLevel();
         views.emplace_back(mZoomLevel, samplesPerLine, _media, _type, _lowNote, _highNote);

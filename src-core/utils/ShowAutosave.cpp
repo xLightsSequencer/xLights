@@ -198,6 +198,22 @@ std::string LegacyLayoutAutosavePath(const std::string& showDir, const std::stri
     return JoinPath(showDir, BackupNameFor(realFileName));
 }
 
+std::string SequenceAutosavePath(const std::string& sequencePath) {
+    auto p = ToPath(sequencePath);
+    if (!p || p->filename().empty()) {
+        return {};
+    }
+    std::string ext = p->extension().string();
+    for (auto& c : ext) {
+        c = (char)std::tolower((unsigned char)c);
+    }
+    if (ext == ".xbkp") {
+        return {};
+    }
+    p->replace_extension(".xbkp");
+    return p->string();
+}
+
 std::string SidecarPath(const std::string& backupPath) {
     return backupPath + ".json";
 }

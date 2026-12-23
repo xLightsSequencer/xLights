@@ -2875,7 +2875,7 @@ uint32_t Model::GetChanCount() const
 
 NodeBaseClass* Model::GetNode(uint32_t node) const
 {
-    if (node < Nodes.size()) {
+    if (node < GetNodeCount()) {
         return Nodes[node].get();
     }
     return nullptr;
@@ -3419,7 +3419,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
     if (!IsActive() && preview->IsNoCurrentModel()) {
         return;
     }
-    size_t NodeCount = Nodes.size();
+    size_t NodeCount = GetNodeCount();
     xlColor color;
     xlColor saveColor;
     if (c != nullptr) {
@@ -4162,6 +4162,9 @@ std::vector<int> Model::GetNodesNearPath(IModelPreview* preview, const std::vect
 
 bool Model::IsMultiCoordsPerNode() const
 {
+    if (GetNodeCount() == 0) {
+        return false;
+    }
     for (const auto& it : Nodes) {
         if (it.get()->Coords.size() > 1)
             return true;
@@ -4204,7 +4207,7 @@ void Model::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)
             mb += GetModelScreenLocation().RenderHt / 2;
         }
 
-        size_t NodeCount = Nodes.size();
+        size_t NodeCount = GetNodeCount();
         bool created = false;
 
         int renderWi = GetModelScreenLocation().RenderWi;
@@ -5182,7 +5185,7 @@ bool Model::HasState(std::string const& state) const
 
 void Model::GetMinScreenXY(float& minx, float& miny) const
 {
-    if (Nodes.size() == 0) {
+    if (GetNodeCount() == 0) {
         minx = 0;
         miny = 0;
         return;

@@ -2966,6 +2966,26 @@ void iPadRenderContext::EnsureRenderEngine() {
     _renderCache.SetMaximumSizeMB(ReadRenderCacheMaxMB());
 }
 
+bool iPadRenderContext::PrepareGroupsForRender() {
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock() || !_sequenceFile) return false;
+    std::list<Model*> models;
+    for (auto& [name, model] : AllModels) {
+        if (model != nullptr) models.push_back(model);
+    }
+    RenderEngine::MakeGroupNodes(_sequenceElements, models, {}, true);
+    return true;
+}
+
+bool iPadRenderContext::EnsureModelNodes(const std::string& name) {
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock()) return false;
+    Model* m = AllModels[name];
+    if (m == nullptr) return false;
+    m->GetNodeCount();
+    return m->HasNodes();
+}
+
 bool iPadRenderContext::RenderAll() {
     // Runs on its own thread (SequencerViewModel.beginFreshRender), so it can
     // land mid-rebuild just as easily as the dirty poll can. Held for the whole
@@ -3168,20 +3188,41 @@ void iPadRenderContext::SetModelColors(int frameMS) {
     SetModelColorsUnlocked(frameMS);
 }
 
+void iPadRenderContext::SetHousePreviewColors(int frameMS) {
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock()) return;
+    SetModelColorsUnlocked(frameMS, GetModelsForActivePreview());
+}
+
+void iPadRenderContext::SetModelPreviewColors(int frameMS, const std::string& name) {
+    if (name.empty()) return;
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock()) return;
+    SetModelColorsUnlocked(frameMS, { AllModels[name] });
+}
+
 void iPadRenderContext::SetModelColorsUnlocked(int frameMS) {
+    // Iterate the manager rather than AllModels.GetModels(), which returns the
+    // map BY VALUE.
+    std::vector<Model*> models;
+    for (auto& [name, model] : AllModels) {
+        models.push_back(model);
+    }
+    SetModelColorsUnlocked(frameMS, models);
+}
+
+void iPadRenderContext::SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models) {
     if (!_seqData.IsValidData()) return;
 
     int frame = frameMS / _seqData.FrameTime();
     if (frame < 0 || (unsigned int)frame >= _seqData.NumFrames()) return;
 
     auto& fd = _seqData[frame];
-    // Iterate the manager rather than AllModels.GetModels(), which returns the
-    // map BY VALUE — a full red-black tree + key-string copy. This runs once per
-    // preview draw (XLMetalBridge drawModelsForDocument:), i.e. at display
-    // refresh, so the copy was pure per-frame allocation churn.
-    for (auto& [name, model] : AllModels) {
-        int chansPerNode = model->GetChanCountPerNode();
-        for (size_t n = 0; n < model->GetNodeCount(); n++) {
+    for (Model* model : models) {
+        if (model == nullptr || !model->HasNodes()) continue;
+        const int chansPerNode = model->GetChanCountPerNode();
+        const size_t nodeCount = model->GetNodeCount();
+        for (size_t n = 0; n < nodeCount; n++) {
             int32_t startChan = model->NodeStartChannel(n);
             if (startChan >= 0 && (unsigned int)startChan + chansPerNode <= _seqData.NumChannels()) {
                 model->SetNodeChannelValues(n, &fd[startChan]);
@@ -3227,6 +3268,7 @@ std::vector<iPadRenderContext::PixelData> iPadRenderContext::GetAllModelPixels(i
     static bool loggedOnce = false;
     // Same reason as SetModelColors above: no by-value map copy on the draw path.
     for (auto& [name, model] : AllModels) {
+        if (!model->HasNodes()) continue;
         for (size_t n = 0; n < model->GetNodeCount(); n++) {
             xlColor color = model->GetNodeColor(n);
             std::vector<std::tuple<float, float, float>> pts;

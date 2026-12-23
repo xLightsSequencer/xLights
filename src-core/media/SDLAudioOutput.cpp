@@ -265,6 +265,7 @@ int AudioData::__nextId = 0;
 
 AudioData::AudioData() {
     _savedpos = 0;
+    _savedend = 0;
     _id = -10;
     _audio_len = 0;
     _audio_pos = nullptr;
@@ -277,78 +278,55 @@ AudioData::AudioData() {
     _paused = false;
 }
 
-long AudioData::Tell() const {
-    if (_stretchedBuffer && _stretchedLen > 0) {
-        // Each stretched frame represents _stretchRatio original frames
-        long consumedStretched = (_stretchedLen - _audio_len) / 4;
-        long consumedOriginal = (long)((double)consumedStretched * _stretchRatio + 0.5);
-        return (long)(((Uint64)consumedOriginal * _lengthMS) / _trackSize);
+long AudioData::PositionMS(const Uint8* pos) const {
+    if (_trackSize <= 0) {
+        return 0;
     }
-    long pos = (long)(((((Uint64)(_original_len - _audio_len) / 4) * _lengthMS)) / _trackSize);
-    return pos;
+    // A stretched buffer isn't exactly as long as the track divided by the speed, so its end is
+    // the end of the track by definition. Playback waits for that position to stop.
+    if (pos >= BufferStart() + BufferLen()) {
+        return _lengthMS;
+    }
+    // Each stretched frame represents _stretchRatio original frames
+    const double frames = (double)((pos - BufferStart()) / 4) * (IsStretched() ? _stretchRatio : 1.0f);
+    return std::min(_lengthMS, (long)(frames * _lengthMS / _trackSize));
+}
+
+long AudioData::Tell() const {
+    return PositionMS(_audio_pos);
 }
 
 void AudioData::Seek(long ms) {
-    if (_stretchedBuffer && _stretchedLen > 0) {
-        // Map ms position in original audio to position in stretched buffer
-        long origFrames     = (long)((Uint64)ms * _rate / 1000);
-        long stretchFrames  = (long)((double)origFrames / _stretchRatio);
-        long byteOffset     = stretchFrames * 4;
-        byteOffset -= byteOffset % 4;
-        if (byteOffset < 0) byteOffset = 0;
-        if (byteOffset > _stretchedLen) byteOffset = _stretchedLen;
-        _audio_len = _stretchedLen - byteOffset;
-        _audio_pos = _stretchedBuffer + byteOffset;
-        spdlog::debug("ID {} Seeking to {}MS (stretched) ... stretched audio_len: {}", _id, ms, _audio_len);
-        return;
-    }
-
-    if ((((Uint64)ms * _rate * 2 * 2) / 1000) > (Uint64)_original_len) {
+    if (!IsStretched() && (((Uint64)ms * _rate * 2 * 2) / 1000) > (Uint64)_original_len) {
         // I am not super sure about this
         spdlog::warn("ID {} Attempt to seek past the end of the loaded audio. Seeking to 0ms instead. Seek to {}ms. Length {}ms.", _id, ms, (long)(((Uint64)_original_len * 1000) / ((Uint64)_rate * 2 * 2)));
         ms = 0;
     }
-
-    _audio_len = (long)((Uint64)_original_len - (((Uint64)ms * _rate * 2 * 2) / 1000));
-    _audio_len -= _audio_len % 4;
-
-    if (_audio_len > _original_len)
-        _audio_len = _original_len;
-
-    _audio_pos = _original_pos + (_original_len - _audio_len);
-
-    spdlog::debug("ID {} Seeking to {}MS ... calculated audio_len: {}", _id, ms, _audio_len);
+    SeekAndLimitPlayLength(ms, _lengthMS);
 }
 
 void AudioData::SeekAndLimitPlayLength(long ms, long len) {
-    if (_stretchedBuffer && _stretchedLen > 0) {
-        long startFrames  = (long)((double)((Uint64)ms * _rate / 1000) / _stretchRatio);
-        long lenFrames    = (long)((double)((Uint64)len * _rate / 1000) / _stretchRatio);
-        long byteStart    = startFrames * 4;
-        long byteCount    = lenFrames * 4;
-        byteStart -= byteStart % 4;
-        byteCount -= byteCount % 4;
-        if (byteStart > _stretchedLen) byteStart = _stretchedLen;
-        if (byteStart + byteCount > _stretchedLen) byteCount = _stretchedLen - byteStart;
-        _audio_len = byteCount;
-        _audio_pos = _stretchedBuffer + byteStart;
-        spdlog::debug("ID {} SeekAndLimit to {}MS len {}MS (stretched) ... audio_len: {}.", _id, ms, len, _audio_len);
-        return;
-    }
+    auto toBytes = [this](long t) {
+        const double frames = (double)std::max(0L, t) * _rate / 1000.0 / (IsStretched() ? _stretchRatio : 1.0f);
+        return std::min((long)frames * 4, BufferLen());
+    };
 
-    _audio_len = (long)(((Uint64)len * _rate * 2 * 2) / 1000);
-    _audio_len -= _audio_len % 4;
-    _audio_pos = _original_pos + (((Uint64)ms * _rate * 2 * 2) / 1000);
+    const long start = toBytes(ms);
+    // Up to the end means every last sample, or Tell() could stop just short of the length.
+    const long end = (len >= _lengthMS - ms) ? BufferLen() : std::max(start, toBytes(ms + len));
+    _audio_pos = BufferStart() + start;
+    _audio_len = end - start;
 
-    spdlog::debug("ID {} Seeking to {}MS Length {}MS ... calculated audio_len: {}.", _id, ms, len, _audio_len);
+    spdlog::debug("ID {} Seeking to {}MS Length {}MS{} ... calculated audio_len: {}.", _id, ms, len, IsStretched() ? " (stretched)" : "", _audio_len);
 }
 
 void AudioData::SavePos() {
     _savedpos = Tell();
+    _savedend = PositionMS(_audio_pos + _audio_len);
 }
 
 void AudioData::RestorePos() {
-    Seek(_savedpos);
+    SeekAndLimitPlayLength(_savedpos, _savedend - _savedpos);
 }
 #pragma endregion
 
@@ -976,6 +954,33 @@ void OutputSDL::RebuildStretchedBuffers() {
             }
         }
     }
+#endif
+}
+
+void OutputSDL::BufferChanged(int id) {
+#ifndef __APPLE__
+    std::unique_lock<std::mutex> locker(_audio_Lock);
+    auto* ad = GetData(id);
+    if (ad == nullptr || ad->_stretchedBuffer == nullptr) {
+        return; // plays straight from the owner's buffer
+    }
+
+    long stretchedLen = 0;
+    uint8_t* stretched = StretchAudioAtempo(ad->_original_pos, ad->_original_len, ad->_rate, ad->_stretchRatio, stretchedLen);
+    if (stretched == nullptr) {
+        spdlog::warn("SDL BufferChanged: StretchAudioAtempo failed for id {}", id);
+        return;
+    }
+
+    // The length depends a little on the samples, so a limited play length is kept as the
+    // distance from the end that SeekAndLimitPlayLength left unplayed.
+    const long pos = std::min((long)(ad->_audio_pos - ad->_stretchedBuffer), stretchedLen);
+    const long unplayed = ad->_stretchedLen - (long)(ad->_audio_pos - ad->_stretchedBuffer) - ad->_audio_len;
+    free(ad->_stretchedBuffer);
+    ad->_stretchedBuffer = stretched;
+    ad->_stretchedLen = stretchedLen;
+    ad->_audio_pos = stretched + pos;
+    ad->_audio_len = std::max(0L, stretchedLen - pos - unplayed);
 #endif
 }
 

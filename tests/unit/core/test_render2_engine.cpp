@@ -22,6 +22,7 @@
 #include "render/IRenderProgressSink.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
+#include "models/SingleLineModel.h"
 #include "render/PixelBuffer.h"
 #include "render/RenderBuffer.h"
 #include "render/RenderEngine.h"
@@ -3202,9 +3203,10 @@ namespace {
 class UnusedClonesGPU : public WatchGPU {
 public:
     int lastActive = 0;
-    int checkFrame = 0;
+    int checkFrame = 0; // first frame to look at
+    int lastFrame = 0;  // and the last
     size_t holders = 0; // clones that had layer 1 built
-    int stillHeld = -1; // of them, at checkFrame
+    int stillHeld = -1; // of them, once settled or at lastFrame
 
 protected:
     bool doBlendLayers(PixelBufferClass* pb, int frame, const std::vector<bool>&, int, bool) override {
@@ -3220,12 +3222,20 @@ protected:
             together |= holders >= 3;
             changed.notify_all();
             changed.wait_for(l, std::chrono::seconds(3), [this] { return together; });
-        } else if (frame == checkFrame) {
-            stillHeld = 0;
+        } else if (frame >= checkFrame && stillHeld < 0) {
+            int holding = 0;
             for (PixelBufferClass* c : held) {
-                stillHeld += c->BufferForLayer(1, -1).GetPixelCount() > 0;
+                holding += c->BufferForLayer(1, -1).GetPixelCount() > 0;
             }
-            changed.notify_all();
+            // A worker can still be finishing one of the first frames, and its
+            // clone is only released once it is back on the free list.
+            if (holding == 0 || frame >= lastFrame) {
+                stillHeld = holding;
+                changed.notify_all();
+            } else {
+                l.unlock();
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
         }
         return false;
     }
@@ -3283,6 +3293,7 @@ TEST_CASE("Clones a window no longer uses give up the layers that have ended", "
     UnusedClonesGPU gpu;
     gpu.lastActive = 9;
     gpu.checkFrame = 100;
+    gpu.lastFrame = 199;
     ShowSpec s;
     s.models = Matrix("M", 1, 64, 64) + Matrix("W", 12289, 64, 64);
     s.modelElements = { "M", "W" };
@@ -3317,4 +3328,76 @@ TEST_CASE("A window does not grow into layers its clones were not priced for", "
     REQUIRE(gpu.heldUpstream);
     CAPTURE(gpu.early.size());
     CHECK(gpu.late.size() <= 4);
+}
+
+namespace {
+// Runs out of memory whenever its nodes are copied.
+struct NoMemoryLine : SingleLineModel {
+    bool fail = false;
+    explicit NoMemoryLine(const ModelManager& m) : SingleLineModel(m) {}
+    void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                               std::vector<NodeBaseClassPtr>& nodes, int& wi, int& ht, int stagger, bool deep = false) const override {
+        if (fail) throw std::bad_alloc();
+        SingleLineModel::InitRenderBufferNodes(type, camera, transform, nodes, wi, ht, stagger, deep);
+    }
+};
+} // namespace
+
+TEST_CASE("A group whose nodes can't be made leaves the other rows rendering", "[render2][engine]") {
+    ShowSpec spec = TwoModels();
+    spec.groups = R"(<modelGroup name="G" models="B"/>)";
+    spec.modelElements = { "A", "G" };
+    spec.disabledElements = { "G" };
+    spec.effects = { Eff("A", 0, "On", 0, 1000, Pal("#FF0000")), Eff("G", 0, "On", 0, 1000, Pal("#00FF00")) };
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    auto& ctx = *show.ctx;
+    auto* line = new NoMemoryLine(ctx.AllModels);
+    line->SetName("B");
+    line->SetDisplayAs(DisplayAsType::SingleLine);
+    line->SetStringType("RGB Nodes");
+    line->SetNumLines(1);
+    line->SetNodesPerLine(2);
+    line->SetLightsPerNode(1);
+    line->SetStartChannel("7");
+    line->Setup();
+    ctx.AllModels.AddModel(line);
+    auto* group = dynamic_cast<ModelGroup*>(ctx.AllModels["G"]);
+    REQUIRE(group != nullptr);
+    REQUIRE_FALSE(group->HasNodes());
+    REQUIRE(group->GetBuiltNodeCount() == 2);
+
+    auto& sd = ctx._seqData;
+    FillAll(sd, 0);
+    auto* eng = ctx._renderEngine.get();
+    REQUIRE(eng != nullptr);
+    ctx._sequenceElements.GetElement("G")->SetRenderDisabled(false);
+    std::atomic<bool> incomplete{ false };
+    line->fail = true;
+    CHECK_NOTHROW(eng->Render(ctx._sequenceElements, sd, { ctx.AllModels["A"], group }, {}, 0, 19, nullptr, true,
+                              [&incomplete](bool aborted) { incomplete = aborted; }));
+    REQUIRE(WaitDone(ctx));
+    line->fail = false;
+    CHECK(incomplete);
+    CHECK_FALSE(group->HasNodes());
+    show.Capture();
+    CHECK(show.result.rgb(10, 0) == kRed);
+    CHECK(show.result.rgb(10, 2) == kBlack);
+}
+
+TEST_CASE("Rendering a group makes the nodes of a group inside it only for styles that use them", "[render2][engine]") {
+    auto innerHasNodes = [](const EffectSpec& effect) {
+        ShowSpec spec = TwoModels();
+        spec.groups = R"(<modelGroup name="Inner" models="A,B"/><modelGroup name="Outer" models="Inner"/>)";
+        spec.modelElements = { "Outer" };
+        spec.effects = { effect };
+        Show show(spec);
+        REQUIRE(show.result.rendered);
+        CHECK(show.result.rgb(10, 0) == kRed);
+        CHECK(show.result.rgb(10, 2) == kRed);
+        CHECK(show.ctx->AllModels["Outer"]->HasNodes());
+        return show.ctx->AllModels["Inner"]->HasNodes();
+    };
+    CHECK_FALSE(innerHasNodes(Eff("Outer", 0, "On", 0, 1000, Pal("#FF0000"))));
+    CHECK(innerHasNodes(Eff("Outer", 0, "On", 0, 1000, Pal("#FF0000"), "B_CHOICE_BufferStyle=Vertical Stack")));
 }
