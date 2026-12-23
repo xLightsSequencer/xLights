@@ -15,9 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -change (Upercat)            Sequencer: clicking the ruler or waveform parks the playhead there and previews that frame,
                                  pausing playback. A ruler click no longer starts playback; dragging a range still plays it (#7433)
     -enh (Upercat)               Sequencer: press comma or period to step backward or forward one frame (#7432)
-    -enh (ryanbuzzanca)          Preferences: every page has the same margins, headings and aligned settings, the Windows and
-                                 Linux page list shows all pages at once, and the explanations on the Check Sequence page
-                                 are visible without hovering (#7721)
+    -enh (ryanbuzzanca)          Preferences: every page has the same layout, the page list on Windows and Linux shows all
+                                 pages, and Check Sequence options are explained without hovering (#7721)
     -bug (ryanbuzzanca)          macOS Preferences: uneven spacing between the toolbar icons and names, and a misdrawn
                                  highlight on the selected page (#7721)
     -enh (ryanbuzzanca)          iPad - The long Folders screen is now Settings: the show folder, then one page per topic

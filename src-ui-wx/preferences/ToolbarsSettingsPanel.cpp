@@ -15,7 +15,6 @@
 #include <wx/dataview.h>
 #include <wx/preferences.h>
 #include <wx/sizer.h>
-#include <wx/stattext.h>
 
 #include "effectpanels/EffectIconCache.h"
 #include "effects/RenderableEffect.h"

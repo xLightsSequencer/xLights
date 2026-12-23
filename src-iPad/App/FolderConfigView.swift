@@ -226,13 +226,7 @@ struct FolderConfigView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        apply()
-                        dismiss()
-                    }
-                    .disabled(showFolderPath == nil)
-                }
+                ToolbarItem(placement: .confirmationAction) { doneButton }
             }
         }
         .onAppear {
@@ -309,6 +303,14 @@ struct FolderConfigView: View {
         }
     }
 
+    private var doneButton: some View {
+        Button("Done") {
+            apply()
+            dismiss()
+        }
+        .disabled(showFolderPath == nil)
+    }
+
     /// A row on the first page that opens one group of settings.
     private func settingsLink<Page: View>(_ title: String, _ icon: String, value: String = "",
                                           @ViewBuilder page: @escaping () -> Page) -> some View {
@@ -316,6 +318,9 @@ struct FolderConfigView: View {
             Form { page() }
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { doneButton }
+                }
         } label: {
             LabeledContent {
                 Text(value)

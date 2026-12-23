@@ -14,11 +14,8 @@
 
 #include <wx/checkbox.h>
 #include <wx/choice.h>
-#include <wx/gbsizer.h>
 #include <wx/intl.h>
-#include <wx/sizer.h>
 #include <wx/spinctrl.h>
-#include <wx/stattext.h>
 #include <wx/string.h>
 #include <wx/textctrl.h>
 
@@ -175,8 +172,16 @@ OtherSettingsPanel::OtherSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWind
         layout.AddCheckBox(CollaborationCheckBox);
     }
     layout.AddHeading(_("Rendering"));
-    layout.AddCheckBox(GPURenderCheckbox);
+    // Hardware GPU compute backend (Metal / Vulkan) — hide the toggle when no
+    // usable device is present, independent of the user-toggleable enable flag.
+    if (GPURenderUtils::GetGPUEffectConcurrency() > 0) {
+        layout.AddCheckBox(GPURenderCheckbox);
+    } else {
+        GPURenderCheckbox->Hide();
+    }
+#ifdef __WXMSW__
     layout.AddCheckBox(ShaderCheckbox);
+#endif
     layout.AddCheckBox(CheckBox_BatchRenderPromptIssues);
     layout.AddCheckBox(HardwareVideoDecodingCheckBox);
 #ifdef __WXMSW__
@@ -190,7 +195,9 @@ OtherSettingsPanel::OtherSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWind
     layout.AddRow(_("Alias When Renaming a Model"), Choice_AliasPromptBehavior);
     layout.AddRow(_("Link Controller Upload"), Choice_LinkControllerUpload);
     layout.AddRow(_("Controller Ping Interval (seconds, 0 = off)"), CtrlPingInterval);
+#if defined(__WXMSW__) || defined(IGNORE_VENDORS)
     layout.AddCheckBox(CheckBox_IgnoreVendorModelRecommendations);
+#endif
     layout.AddHeading(_("Moving Head Position Zones"));
     layout.AddCheckBox(CheckBox_EnablePositionZones);
     layout.AddCheckBox(CheckBox_ShowZoneIndicator);
@@ -221,11 +228,6 @@ OtherSettingsPanel::OtherSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWind
 #ifdef __WXMSW__
     MSWDisableComposited();
 #endif
-    // Hardware GPU compute backend (Metal / Vulkan) — hide the toggle when no
-    // usable device is present, independent of the user-toggleable enable flag.
-    if (GPURenderUtils::GetGPUEffectConcurrency() <= 0) {
-        GPURenderCheckbox->Hide();
-    }
 
     TransferDataToWindow();
 }

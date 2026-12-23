@@ -16,7 +16,6 @@ class wxCheckBox;
 class wxDirPickerCtrl;
 class wxGridBagSizer;
 class wxSizer;
-class wxStaticText;
 class wxWindow;
 
 // Lays out one preferences page, so every page has the same margin, spacing,
@@ -30,8 +29,7 @@ public:
     void AddHeading(const wxString& title);
     // Text across the whole page.
     void AddText(const wxString& text);
-    // Returns the label, for a control that can be hidden.
-    wxStaticText* AddRow(const wxString& label, wxWindow* control);
+    void AddRow(const wxString& label, wxWindow* control);
     // help is shown in small text below the check box.
     void AddCheckBox(wxCheckBox* checkBox, const wxString& help = wxString());
     // "Use Show Folder" with the picker for any other folder below it.

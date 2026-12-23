@@ -121,6 +121,10 @@ public:
 
 #ifdef __WXMSW__
         TreeView_SetItemHeight(list->GetHWND(), FromDIP(28));
+        list->Bind(wxEVT_DPI_CHANGED, [list](wxDPIChangedEvent& event) {
+            TreeView_SetItemHeight(list->GetHWND(), list->FromDIP(28));
+            event.Skip();
+        });
 #endif
 
         int selectIdx = 0;

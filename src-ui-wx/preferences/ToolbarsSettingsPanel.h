@@ -16,7 +16,6 @@
 #include <utility>
 #include <vector>
 
-class wxBoxSizer;
 class wxButton;
 class wxCommandEvent;
 class wxDataViewEvent;

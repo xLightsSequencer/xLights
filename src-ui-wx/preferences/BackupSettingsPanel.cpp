@@ -15,7 +15,6 @@
 #include <wx/choice.h>
 #include <wx/filepicker.h>
 #include <wx/intl.h>
-#include <wx/sizer.h>
 #include <wx/string.h>
 
 #include <wx/preferences.h>

@@ -11,7 +11,9 @@
 #include "PreferencesLayout.h"
 
 #include <algorithm>
+#include <vector>
 
+#include <wx/bmpbuttn.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/colour.h>
@@ -35,6 +37,21 @@ namespace {
     constexpr int HELP_WIDTH = 480;
     constexpr int HELP_INDENT = 18; // under a check box, in line with its text
     constexpr int CHOICE_WIDTH = 150;
+
+    void CollectWindows(const wxSizer* sizer, std::vector<wxWindow*>& windows) {
+        wxWindow* previous = nullptr;
+        for (const auto* item : sizer->GetChildren()) {
+            wxWindow* window = item->GetWindow();
+            if (item->IsSizer()) {
+                CollectWindows(item->GetSizer(), windows);
+            } else if (window != nullptr) {
+                // A picture button takes its name from the label to its right.
+                const bool labelsPrevious = dynamic_cast<wxStaticText*>(window) != nullptr && dynamic_cast<wxBitmapButton*>(previous) != nullptr;
+                windows.insert(labelsPrevious ? windows.end() - 1 : windows.end(), window);
+            }
+            previous = window;
+        }
+    }
 }
 
 PreferencesLayout::PreferencesLayout(wxWindow* page) :
@@ -63,7 +80,7 @@ void PreferencesLayout::AddText(const wxString& text) {
     _grid->Add(label, wxGBPosition(_row++, 0), wxGBSpan(1, 2));
 }
 
-wxStaticText* PreferencesLayout::AddRow(const wxString& label, wxWindow* control) {
+void PreferencesLayout::AddRow(const wxString& label, wxWindow* control) {
 #ifdef __WXOSX__
     auto* text = new wxStaticText(_page, wxID_ANY, label + ":");
     constexpr int labelAlign = wxALIGN_RIGHT;
@@ -71,8 +88,6 @@ wxStaticText* PreferencesLayout::AddRow(const wxString& label, wxWindow* control
     auto* text = new wxStaticText(_page, wxID_ANY, label);
     constexpr int labelAlign = wxALIGN_LEFT;
 #endif
-    // Screen readers name a control after the label created just before it.
-    text->MoveBeforeInTabOrder(control);
     text->SetToolTip(control->GetToolTipText());
     if (auto* choice = dynamic_cast<wxChoice*>(control)) {
         choice->SetMinSize(wxSize(std::max(choice->GetBestSize().x, _page->FromDIP(CHOICE_WIDTH)), -1));
@@ -82,7 +97,6 @@ wxStaticText* PreferencesLayout::AddRow(const wxString& label, wxWindow* control
     _grid->Add(text, wxGBPosition(_row, 0), wxDefaultSpan, labelAlign | wxALIGN_CENTER_VERTICAL);
     _grid->Add(control, wxGBPosition(_row, 1), wxDefaultSpan, stretch ? wxEXPAND : wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
     ++_row;
-    return text;
 }
 
 void PreferencesLayout::AddCheckBox(wxCheckBox* checkBox, const wxString& help) {
@@ -138,6 +152,18 @@ void PreferencesLayout::Finish() {
                 item->SetSpan(wxGBSpan(1, 2));
             }
         }
+    }
+    // Tab and screen readers follow the window order, which starts out as the
+    // order of creation. Each label goes just before the control it names.
+    std::vector<wxWindow*> windows;
+    CollectWindows(_grid, windows);
+    for (size_t i = 0; i < windows.size(); ++i) {
+        if (i > 0) {
+            windows[i]->MoveAfterInTabOrder(windows[i - 1]);
+        }
+#ifdef __WXMSW__
+        windows[i]->Lower(); // screen readers use the native order, which wx leaves alone
+#endif
     }
     _grid->AddGrowableCol(1);
     auto* margin = new wxBoxSizer(wxVERTICAL);

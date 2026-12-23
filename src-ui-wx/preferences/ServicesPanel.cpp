@@ -112,6 +112,7 @@ ServicesPanel::ServicesPanel(wxWindow* parent, ServiceManager* sm, wxWindowID id
 	servicesGrid = new wxPropertyGrid(this,ID_PROPERYMANAGER_SERVICES,wxDefaultPosition,wxDefaultSize,wxPG_TOOLBAR|wxPG_SPLITTER_AUTO_CENTER|wxPG_DEFAULT_STYLE,_T("ID_PROPERYMANAGER_SERVICES"));
 	servicesGrid->SetMinSize(wxDLG_UNIT(this,wxSize(200,150)));
 	ChoiceServicesTest = new wxChoice(this, ID_CHOICE_SERVICES, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_SERVICES"));
+	ChoiceServicesTest->SetMinSize(wxSize(FromDIP(150), -1)); // services enabled later are added to it
 	ButtonTest = new wxButton(this, ID_BUTTON_TEST, _("Test"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_TEST"));
 	ButtonTest->Disable();
 

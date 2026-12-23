@@ -14,7 +14,6 @@
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/intl.h>
-#include <wx/sizer.h>
 #include <wx/string.h>
 
 #include <wx/preferences.h>
