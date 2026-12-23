@@ -5311,6 +5311,14 @@ bool xLightsFrame::SaveWorking()
     return b;
 }
 
+// XL_AUTOSAVE_SECONDS shortens the wait for the automation tests; the setting is in minutes.
+static int AutoSaveDelayMS(int minutes)
+{
+    static const char* env = std::getenv("XL_AUTOSAVE_SECONDS");
+    const long seconds = env == nullptr ? 0 : std::strtol(env, nullptr, 10);
+    return seconds > 0 && seconds < minutes * 60L ? (int)seconds * 1000 : minutes * 60000;
+}
+
 void xLightsFrame::OnTimer_AutoSaveTrigger(wxTimerEvent& event)
 {
     
@@ -5341,7 +5349,7 @@ void xLightsFrame::OnTimer_AutoSaveTrigger(wxTimerEvent& event)
         spdlog::debug("    AutoSave took {} ms.", sw.Time());
 
         if (mAutoSaveInterval > 0) {
-            AutoSaveTimer.StartOnce(mAutoSaveInterval * 60000);
+            AutoSaveTimer.StartOnce(AutoSaveDelayMS(mAutoSaveInterval));
         }
     } else {
         if (_renderMode) {
@@ -5371,7 +5379,7 @@ void xLightsFrame::SetAutoSaveInterval(int nasi)
         mAutoSaveInterval = nasi;
     }
     if (mAutoSaveInterval > 0) {
-        AutoSaveTimer.StartOnce(mAutoSaveInterval * 60000);
+        AutoSaveTimer.StartOnce(AutoSaveDelayMS(mAutoSaveInterval));
     } else {
         AutoSaveTimer.Stop();
     }

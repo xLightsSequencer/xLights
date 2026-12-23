@@ -79,12 +79,12 @@ expect() { # status what
     else fail "$2: expected $1, got $CODE $BODY"; fi
 }
 
-start_app() {
+start_app() { # [VAR=value ...] for its environment
     # Fresh for every case: xLights offers to recover what a killed one had autosaved.
     rm -rf "$HOME" && mkdir "$HOME" && cp -R "$WORK/show" "$SHOW" || return 1
     printf '%s\n' AutoSaveInterval=1 AutomationEditApproval=2 xLightsBackupOnLaunch=0 \
         xLightsUserEmail=noone@nowhere.xlights.org MinTipLevel=Off >"$HOME/.xLights"
-    "$BIN" -b -q -s "$SHOW" >>"$WORK/xLights.log" 2>&1 &
+    env "$@" "$BIN" -b -q -s "$SHOW" >>"$WORK/xLights.log" 2>&1 &
     APP=$!
     for _ in $(seq 60); do
         call -t 2 getVersion
@@ -105,6 +105,13 @@ still_edited() { # sequence: it is still the open one, and closing it is refused
     call getOpenSequence
     [[ "$BODY" == *"/$1\""* ]] || { fail "$1 is no longer open: $BODY"; return 1; }
     call closeSequence; expect 504 "the unsaved changes are gone; closing without force"
+}
+wait_for_autosave() { # file
+    local deadline=$((SECONDS+100))
+    until [ -e "$1" ] && [ -e "$1.json" ]; do
+        [ $SECONDS -lt $deadline ] || { fail "xLights didn't autosave"; return 1; }
+        sleep 0.2
+    done
 }
 hashes() { "$BIN" --fseqhash "$SHOW/$1" 2>/dev/null | grep '^  model '; }
 
@@ -201,14 +208,10 @@ test_check_sequence_lets_a_render_finish() {
 }
 
 test_a_forced_close_removes_the_autosave() {
-    local backup="$SHOW/effect_on.xbkp" command waited
+    local backup="$SHOW/effect_on.xbkp" command
     for command in "closeSequence" "newSequence durationSecs=5" "checkSequence seq=effect_bars.xsq"; do
         open_edited effect_on.xsq || return 1
-        waited=0
-        until [ -e "$backup" ] && [ -e "$backup.json" ]; do
-            [ $waited -lt 100 ] || { fail "xLights didn't autosave"; return 1; }
-            sleep 1; waited=$((waited+1))
-        done
+        wait_for_autosave "$backup" || return 1
         # shellcheck disable=SC2086 # the command and its parameters are separate words
         call $command force=true; expect 200 "$command" || return 1
         [ ! -e "$backup" ] || { fail "$command left the autosave"; return 1; }
@@ -216,13 +219,10 @@ test_a_forced_close_removes_the_autosave() {
 }
 
 test_a_forced_close_removes_the_autosave_of_an_unsaved_sequence() {
-    local backup="$SHOW/__.xbkp" waited=0
+    local backup="$SHOW/__.xbkp"
     call newSequence durationSecs=5; expect 200 "new" || return 1
     call addTimingTrack name=Unsaved; expect 200 "edit" || return 1
-    until [ -e "$backup" ] && [ -e "$backup.json" ]; do
-        [ $waited -lt 100 ] || { fail "xLights didn't autosave"; return 1; }
-        sleep 1; waited=$((waited+1))
-    done
+    wait_for_autosave "$backup" || return 1
     call closeSequence force=true; expect 200 "close" || return 1
     [ ! -e "$backup" ] || fail "the autosave was left"
 }
@@ -271,8 +271,11 @@ report() {
 
 for name in $CASES; do
     T1=$SECONDS
+    # Only these cases wait for an autosave; in the others it would be a surprise.
+    APP_ENV=()
+    [[ "$name" == *autosave* ]] && APP_ENV=(XL_AUTOSAVE_SECONDS=1)
     # In the report too: the nightly only looks there.
-    start_app || { result "$name" $((SECONDS-T1)) "xLights didn't start"; report; exit 2; }
+    start_app ${APP_ENV[@]+"${APP_ENV[@]}"} || { result "$name" $((SECONDS-T1)) "xLights didn't start"; report; exit 2; }
     MSG=""; T1=$SECONDS
     if "$name"; then result "$name" $((SECONDS-T1)); else result "$name" $((SECONDS-T1)) "$MSG"; fi
     stop_app

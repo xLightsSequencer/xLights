@@ -362,7 +362,9 @@ Never md5 `.fseq` files; use `--fseqhash` / `--fseqcmp`.
 `tests/automation/run.sh --bin <xLights> [--data <xLights-test-data>]` starts its own xLights (Linux, on a
 display such as `xvfb-run`) with a scratch home and a scratch copy of the same show, and sends it `/xlDoAutomation`
 commands. It covers what the commands do to the open sequence, which is in `src-ui-wx`, where the Catch2 tests
-can't reach. Each `test_*` function is a case; `--filter <substring>` picks some of them. The Linux job of
+can't reach. Each `test_*` function is a case; `--filter <substring>` picks some of them. Cases with
+`autosave` in their name run xLights with `XL_AUTOSAVE_SECONDS=1`, which shortens the autosave wait (the setting's minimum
+is a minute). The Linux job of
 `Render_Tests.yml` runs it, so its results are in the nightly report.
 
 ### Unit tests (Catch2)
