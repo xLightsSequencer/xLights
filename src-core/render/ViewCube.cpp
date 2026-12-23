@@ -233,7 +233,8 @@ void AddLine(xlVertexColorAccumulator& acc, const glm::vec2& a, const glm::vec2&
     }
 }
 
-// Window units (y down) to what ctx's current scene matrix, projView, expects.
+} // namespace
+
 glm::mat4 WindowOverlay(const glm::mat4& projView, float windowW, float windowH) {
     // In double: the scene matrix carries the camera distance, which would
     // otherwise swamp the few digits that place a pixel.
@@ -241,8 +242,6 @@ glm::mat4 WindowOverlay(const glm::mat4& projView, float windowW, float windowH)
                                 glm::ortho(0.0, (double)windowW, (double)windowH, 0.0, -100.0, 100.0);
     return glm::mat4(glm::inverse(glm::dmat4(projView)) * toWindow);
 }
-
-} // namespace
 
 const std::vector<Region>& Regions() {
     static const std::vector<Region> regions = [] {

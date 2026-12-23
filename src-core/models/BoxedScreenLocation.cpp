@@ -803,6 +803,10 @@ public:
 
     handles::Id GetHandleId() const override { return _handleId; }
 
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        return handles::AxisSnapSubject(_handleId.axis, _loc->GetCenterPosition(), true);
+    }
+
 private:
     void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
         const auto plane = handles::AxisDragPlane(axis, _savedWorldPos, ray);

@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <glm/glm.hpp>
 
+#include "render/LayoutAlign.h"
 #include "render/LayoutRaster.h"
 #include "render/SequenceData.h"
 #include "render/ViewpointMgr.h"
@@ -249,6 +250,24 @@ TEST_CASE("An orthographic camera's picture draws near and far lights the same s
     // Closer than the camera itself, which perspective could not show
     CHECK(std::abs(width(true, 4000.0f) - atPivot) <= 1);
     CHECK(width(false, -4000.0f) * 4 < width(false, 0.0f) * 3);
+}
+
+TEST_CASE("Alignment measures the lights: rotation and an arch's height count", "[layoutalign]") {
+    Show show;
+    Model* line = show.Add("<model name=\"Row\" DisplayAs=\"Matrix\" StartChannel=\"1\" StringType=\"RGB Nodes\" parm1=\"1\" parm2=\"50\" parm3=\"1\" "
+                           "ScaleX=\"10\" ScaleY=\"1\" ScaleZ=\"1\" RotateZ=\"90\" WorldPosX=\"100\" WorldPosY=\"400\" WorldPosZ=\"0\" LayoutGroup=\"Default\"/>");
+    line->GetModelScreenLocation().PrepareToDraw(true, false);
+    auto b = LayoutAlign::BoxOf(*line);
+    REQUIRE(b.Valid());
+    CHECK(b.hi.y - b.lo.y > 10.0f * (b.hi.x - b.lo.x + 1.0f));
+    CHECK(std::abs(b.Center().x - 100.0f) < 10.0f);
+
+    Model* arch = show.Add("<model name=\"Arch\" DisplayAs=\"Arches\" StartChannel=\"200\" StringType=\"RGB Nodes\" parm1=\"1\" parm2=\"50\" parm3=\"1\" "
+                           "X2=\"400\" Y2=\"0\" Z2=\"0\" WorldPosX=\"0\" WorldPosY=\"10\" WorldPosZ=\"0\" LayoutGroup=\"Default\"/>");
+    arch->GetModelScreenLocation().PrepareToDraw(true, false);
+    b = LayoutAlign::BoxOf(*arch);
+    CHECK(std::abs(b.lo.y - 10.0f) < 5.0f);
+    CHECK(b.hi.y > 100.0f);
 }
 
 TEST_CASE("3D pictures frame a light bar's body and beams too", "[render][layoutraster][dmx]") {

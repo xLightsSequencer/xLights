@@ -109,6 +109,20 @@ inline DragPlane AxisDragPlane(Axis axis, const glm::vec3& through, const WorldR
     return { through, useOther ? other : usual };
 }
 
+// What a drag moves, for lining it up with other models.
+struct SnapSubject {
+    glm::vec3 point{ 0.0f }; // now, in the world: the model's centre, or the one point being dragged
+    bool whole = true;       // the whole model moves, not just that point
+    glm::bvec3 axes{ true }; // the ones it can move along
+};
+inline SnapSubject AxisSnapSubject(Axis axis, const glm::vec3& point, bool whole) {
+    SnapSubject s;
+    s.point = point;
+    s.whole = whole;
+    s.axes = glm::bvec3(axis == Axis::X, axis == Axis::Y, axis == Axis::Z);
+    return s;
+}
+
 // Abstract base. One DragSession instance lives for one user
 // gesture (mouse-down → mouse-up, or touch-down → touch-up).
 class DragSession {
@@ -122,6 +136,11 @@ public:
     // captured by `BeginDrag`.
     virtual UpdateResult Update(const WorldRay& currentRay,
                                 Modifier modifiers) = 0;
+
+    // Set by drags that move something rather than turn or size it.
+    // Moving the ray given to `Update` by an offset along `axes` must move
+    // the point by that offset.
+    virtual std::optional<SnapSubject> GetSnapSubject() const { return std::nullopt; }
 
     // Roll back any mutations applied during this session. For
     // gesture cancel or undo. The caller's "before drag" undo

@@ -32,6 +32,7 @@
 
 #include "layout/Mouse3DManager.h"
 #include "render/CameraNavigation.h"
+#include "render/LayoutAlign.h"
 #include "render/ViewCube.h"
 
 #include <glm/mat4x4.hpp>
@@ -145,6 +146,11 @@ public:
     // mouse event first; true means the cube took the event.
     void SetShowViewCube(bool show);
     bool GetShowViewCube() const { return _showViewCube; }
+    // The grid behind square-on orthographic views, at the 2D grid's spacing
+    void SetShowAlignGrid(bool show) { _showAlignGrid = show; }
+    bool GetShowAlignGrid() const { return _showAlignGrid; }
+    // Lines showing what the current drag lined up with
+    void SetAlignGuides(const std::vector<LayoutAlign::Guide>& guides) { _alignGuides = guides; }
     // The 3D view's projection. Part of the camera, so viewpoints carry it.
     void SetOrthographic(bool orthographic);
     bool IsOrthographic() const { return camera3d->IsOrthographic(); }
@@ -366,6 +372,8 @@ private:
     std::optional<ViewCube::Region> _viewCubeHover;
     std::optional<ViewCube::Region> _viewCubePressed;
     bool _viewCubeDragging = false;
+    bool _showAlignGrid = false;
+    std::vector<LayoutAlign::Guide> _alignGuides;
     bool _projectionButtonHover = false;
     bool _projectionButtonPressed = false;
     bool _viewCubePressFrames = false;

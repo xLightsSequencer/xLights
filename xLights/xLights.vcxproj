@@ -1070,6 +1070,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\xLightsShowContext.cpp" />
     <ClCompile Include="..\src-core\render\ViewpointMgr.cpp" />
     <ClCompile Include="..\src-core\render\ViewCube.cpp" />
+    <ClCompile Include="..\src-core\render\LayoutAlign.cpp" />
     <ClCompile Include="..\src-ui-wx\render\RenderUI.cpp" />
     <ClCompile Include="..\src-core\render\ModelGifExporter.cpp" />
     <ClCompile Include="..\src-core\render\ModelVideoExporter.cpp" />
@@ -1865,6 +1866,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\ViewpointMgr.h" />
     <ClInclude Include="..\src-core\render\CameraNavigation.h" />
     <ClInclude Include="..\src-core\render\ViewCube.h" />
+    <ClInclude Include="..\src-core\render\LayoutAlign.h" />
     <ClInclude Include="..\src-ui-wx\media\ResizeImageDialog.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\RestoreBackupDialog.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\SaveChangesDialog.h" />
