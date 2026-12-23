@@ -143,6 +143,9 @@ class ModelManager : public ObjectManager
 
         int GetPreviewWidth() const { return previewWidth; }
         int GetPreviewHeight() const { return previewHeight; }
+        // Also resizes the groups with the grid layout, which the preview sizes. Returns whether there are any.
+        // Rendering must have been stopped.
+        bool SetPreviewSize(int w, int h);
         // Both return true if the base rgb effects file loaded and the merge ran (even if nothing
         // changed); false only if the base file could not be loaded. Optional 'changed' reports
         // whether any model/group content was actually modified.

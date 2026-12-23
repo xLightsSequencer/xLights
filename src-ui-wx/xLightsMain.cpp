@@ -3834,7 +3834,7 @@ pugi::xml_node xLightsFrame::FindNode(pugi::xml_node parent, const std::string& 
     return FindXmlNode(parent, tag, attr, value, create);
 }
 
-void xLightsFrame::SetPreviewSize(int width, int height)
+bool xLightsFrame::SetPreviewSize(int width, int height)
 {
     SetXmlSetting("previewWidth", std::to_string(width));
     SetXmlSetting("previewHeight", std::to_string(height));
@@ -3842,6 +3842,11 @@ void xLightsFrame::SetPreviewSize(int width, int height)
     modelPreview->Refresh();
     _housePreviewPanel->GetModelPreview()->SetVirtualCanvasSize(width, height);
     _housePreviewPanel->Refresh();
+    if (width == AllModels.GetPreviewWidth() && height == AllModels.GetPreviewHeight()) {
+        return false;
+    }
+    AbortRender();
+    return AllModels.SetPreviewSize(width, height);
 }
 
 void xLightsFrame::SetXmlSetting(const std::string& settingName, const std::string& value)

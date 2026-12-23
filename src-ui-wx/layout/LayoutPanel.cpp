@@ -1466,12 +1466,12 @@ void LayoutPanel::OnPropertyGridChange(wxPropertyGridEvent& event) {
         }
     }
     else if (name == "BkgSizeWidth") {
-        xlights->SetPreviewSize(event.GetValue().GetLong(), modelPreview->GetVirtualCanvasHeight());
-        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_VISUAL_CHANGE, "LayoutPanel::OnPropertyGridChange::BkgSizeWidth");
+        const bool resized = xlights->SetPreviewSize(event.GetValue().GetLong(), modelPreview->GetVirtualCanvasHeight());
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_VISUAL_CHANGE | (resized ? OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER : 0), "LayoutPanel::OnPropertyGridChange::BkgSizeWidth");
     }
     else if (name == "BkgSizeHeight") {
-        xlights->SetPreviewSize(modelPreview->GetVirtualCanvasWidth(), event.GetValue().GetLong());
-        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_VISUAL_CHANGE, "LayoutPanel::OnPropertyGridChange::BkgSizeHeight");
+        const bool resized = xlights->SetPreviewSize(modelPreview->GetVirtualCanvasWidth(), event.GetValue().GetLong());
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_VISUAL_CHANGE | (resized ? OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER : 0), "LayoutPanel::OnPropertyGridChange::BkgSizeHeight");
     }
     else if (name == "BoundingBox") {
         modelPreview->SetDisplay2DBoundingBox(event.GetValue().GetBool());

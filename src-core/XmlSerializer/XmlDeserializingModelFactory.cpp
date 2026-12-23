@@ -1306,9 +1306,6 @@ Model* XmlDeserializingModelFactory::DeserializeModelGroup(pugi::xml_node node, 
         }
     }
 
-    // The "grid" layout is sized by the preview
-    model->SetPreviewSize(modelManager.GetPreviewWidth(), modelManager.GetPreviewHeight());
-
     // Note: We call RebuildBuffers() to finalize the model group
     // This handles node initialization and buffer setup
     model->RebuildBuffers();

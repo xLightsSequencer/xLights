@@ -8019,8 +8019,6 @@ static std::string LayoutGroupForNewItem(const std::string& active) {
     grp->SetGridSize(400);
     grp->SetDefaultCamera("2D");
     grp->SetLayoutGroup(LayoutGroupForNewItem(_context->GetActiveLayoutGroup()));
-    grp->SetPreviewSize(_context->GetPreviewWidth(),
-                         _context->GetPreviewHeight());
 
     mgr.AddModel(grp);
 

@@ -327,6 +327,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  once while loading, not three times
     -bug (ryanbuzzanca)          A group with the grid layout made while the show is open is sized by the
                                  preview, as it is after the show is reloaded
+    -bug (dkulp)                 Changing the preview size resizes the groups with the grid layout at
+                                 once, not after the show is reloaded
+    -bug (dkulp)                 A damaged model group record no longer stops the rest of the show
+                                 folder from loading
+    -bug (dkulp)                 iPad - A model with the same name as a group no longer disappears: the
+                                 group is left out and a warning says so
+    -bug (dkulp)                 iPad - Aligning, distributing, resizing, rotating or dragging models
+                                 updates the groups that contain them
     -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS,
                                  when the show folder's files have not downloaded yet from iCloud
                                  Drive, Dropbox or another sync app, startup offers Wait / Choose a

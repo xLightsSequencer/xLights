@@ -424,6 +424,7 @@ ModelGroup::ModelGroup(const ModelManager &manager) : ModelWithScreenLocation(ma
     centrey = 0;
     centreDefined = false;
     layout_group = "Unassigned";
+    SetPreviewSize(manager.GetPreviewWidth(), manager.GetPreviewHeight());
 }
 
 void ModelGroup::Accept(BaseObjectVisitor& visitor) const {

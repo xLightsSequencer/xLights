@@ -288,3 +288,81 @@ TEST_CASE("A model group record that builds another kind of model is skipped", "
     CHECK(ctx.GetModel("Bad") == nullptr);
     CHECK(ctx.GetModel("Good") != nullptr);
 }
+
+TEST_CASE("A group with the name of a model doesn't replace it", "[models][showfolder][group]") {
+    TempDir dir;
+    dir.Write("xlights_networks.xml", kNetworks);
+    dir.Write("xlights_rgbeffects.xml",
+              ShowXml(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>
+<model name="Tree" DisplayAs="Single Line" StartChannel="31" NumStrings="1" NodesPerString="7"/>)",
+                      R"(<modelGroup name="Tree" models="A"/><modelGroup name="G" models="Tree"/>)"));
+    FixFileReset reset;
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(dir.path.string()));
+    Model* tree = ctx.GetModel("Tree");
+    REQUIRE(tree != nullptr);
+    CHECK(tree->GetDisplayAs() == DisplayAsType::SingleLine);
+    REQUIRE(ctx.GetModel("G") != nullptr);
+    CHECK(ctx.GetModel("G")->GetBuiltNodeCount() == 7);
+}
+
+TEST_CASE("A group that can't be read doesn't stop the rest from loading", "[models][showfolder][group]") {
+    TempDir dir;
+    dir.Write("xlights_networks.xml", kNetworks);
+    // The factory throws for an empty DisplayAs. BadLate is only read once Late is, and the groups
+    // containing the bad ones still load with their other members.
+    dir.Write("xlights_rgbeffects.xml",
+              ShowXml(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>)",
+                      R"(<modelGroup name="Bad" models="A" DisplayAs=""/>
+<modelGroup name="HasBad" models="A,Bad"/>
+<modelGroup name="HasBadLate" models="A,BadLate"/>
+<modelGroup name="BadLate" models="Late" DisplayAs=""/>
+<modelGroup name="Late" models="Last"/>
+<modelGroup name="Last" models="A"/>)"));
+    FixFileReset reset;
+    HeadlessRenderContext ctx;
+    bool loaded = false;
+    REQUIRE_NOTHROW(loaded = ctx.LoadShowFolder(dir.path.string()));
+    REQUIRE(loaded);
+    CHECK(ctx.GetModel("Bad") == nullptr);
+    CHECK(ctx.GetModel("BadLate") == nullptr);
+    for (const auto& name : { "HasBad", "HasBadLate", "Late", "Last" }) {
+        INFO(name);
+        REQUIRE(ctx.GetModel(name) != nullptr);
+        CHECK(ctx.GetModel(name)->GetBuiltNodeCount() == 10);
+    }
+}
+
+TEST_CASE("Groups follow the preview size", "[models][showfolder][group]") {
+    TempDir dir;
+    dir.Write("xlights_networks.xml", kNetworks);
+    dir.Write("xlights_rgbeffects.xml",
+              ShowXml(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>)",
+                      R"(<modelGroup name="Grid" models="A" layout="grid"/><modelGroup name="Minimal" models="A"/>)"));
+    FixFileReset reset;
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(dir.path.string()));
+    auto* grid = dynamic_cast<ModelGroup*>(ctx.GetModel("Grid"));
+    REQUIRE(grid != nullptr);
+
+    // One made in code, as the layout tab does, and switched to the grid layout.
+    auto* made = new ModelGroup(ctx.AllModels);
+    made->SetName("Made");
+    made->SetModels({ "A" });
+    ctx.AllModels.AddModel(made);
+    made->SetLayout("grid");
+    made->RebuildBuffers();
+    CHECK(made->GetDefaultBufferWi() == grid->GetDefaultBufferWi());
+    CHECK(made->GetDefaultBufferHt() == grid->GetDefaultBufferHt());
+
+    const int height = grid->GetDefaultBufferHt();
+    const int w = ctx.AllModels.GetPreviewWidth();
+    const int h = ctx.AllModels.GetPreviewHeight();
+    CHECK_FALSE(ctx.AllModels.SetPreviewSize(w, h));
+    CHECK_FALSE(grid->CheckForChanges());
+    CHECK(ctx.AllModels.SetPreviewSize(w, h / 2));
+    CHECK(grid->CheckForChanges());
+    CHECK(made->CheckForChanges());
+    CHECK(grid->GetDefaultBufferHt() < height);
+    CHECK(made->GetDefaultBufferHt() == grid->GetDefaultBufferHt());
+}

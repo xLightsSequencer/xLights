@@ -2129,7 +2129,8 @@ private:
 public:
     //stuf used by layoutPanel for now
     void SetPreviewBackgroundScaled(bool scaled);
-    void SetPreviewSize(int width, int height);
+    // Returns whether that resized any model groups, which then need rendering again.
+    bool SetPreviewSize(int width, int height);
     void SetPreviewBackgroundImage(const wxString &filename);
     void SetDisplay2DBoundingBox(bool bb);
     bool GetDisplay2DBoundingBox() const;
