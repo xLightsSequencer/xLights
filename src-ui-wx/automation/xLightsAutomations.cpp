@@ -887,6 +887,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("The open sequence has unsaved changes. Save or close it first, or pass force=true to discard them.", "msg", 409, false);
         }
 
+        if (alreadyOpen) {
+            // The check aborts a running render, and this sequence stays open, so let it finish.
+            SequenceBusyScope busy(this, "Check Sequence");
+            while (!_renderEngine->IsRenderDone()) {
+                wxMilliSleep(10);
+                wxYield();
+            }
+        }
+
         bool prompt = ReadBool(params["promptIssues"]); // off by default
         auto oldPrompt = _promptBatchRenderIssues;
         auto oldRenderMode = _renderMode;
