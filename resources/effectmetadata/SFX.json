@@ -288,6 +288,19 @@
       "description": "Sends each command early by the head's own delay (pump rise, ignition) so the output peaks on the beat rather than starting on it."
     },
     {
+      "id": "SFX_TurnsBy",
+      "label": "Turns By",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Head",
+        "Model",
+        "Group Member"
+      ],
+      "default": "Head",
+      "description": "What takes a turn in the pattern. Head: every head on its own. Model: all the heads of a model together, so a chase goes from one fountain to the next. Group Member: everything in a member of the group together, so a group inside the group moves as one. Order places them by the middle of their heads, and Heads, Start At, Direction and the Per Head lights then count them rather than single heads. On a single model, Model and Group Member run all its heads together."
+    },
+    {
       "id": "SFX_Order",
       "label": "Order",
       "type": "enum",

@@ -75,15 +75,18 @@ struct HeadPlan {
     std::vector<sfx::Run> idleRuns;
 };
 
-void AddHeads(const Model* m, std::vector<SFXEffect::Head>& out, int& instance, std::set<const Model*>& visiting) {
+// `member`: the member of the effect's own group this is under, -1 at the top.
+void AddHeads(const Model* m, std::vector<SFXEffect::Head>& out, int& instance, int member, std::set<const Model*>& visiting) {
     if (m == nullptr || !m->IsActive()) {
         return;
     }
     if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
         const ModelGroup* g = dynamic_cast<const ModelGroup*>(m);
         if (g != nullptr && visiting.insert(g).second) {
+            int at = 0;
             for (const auto& name : g->ModelNames()) {
-                AddHeads(g->GetModel(name), out, instance, visiting);
+                AddHeads(g->GetModel(name), out, instance, member < 0 ? at : member, visiting);
+                ++at;
             }
             visiting.erase(g);
         }
@@ -94,9 +97,23 @@ void AddHeads(const Model* m, std::vector<SFXEffect::Head>& out, int& instance, 
         return;
     }
     for (int h = 0; h < n; ++h) {
-        out.push_back({ m, h, instance });
+        out.push_back({ m, h, instance, std::max(0, member) });
     }
     ++instance;
+}
+
+// What takes a turn: numbers each head's, from 0 without gaps in the order they
+// come.
+std::vector<int> TurnUnits(const std::vector<SFXEffect::Head>& heads, const std::string& by) {
+    std::vector<int> unit(heads.size());
+    int count = 0;
+    for (size_t i = 0; i < heads.size(); ++i) {
+        const bool same = i > 0 && ((by == "Model" && heads[i].instance == heads[i - 1].instance) ||
+                                    (by == "Group Member" && heads[i].member == heads[i - 1].member));
+        count += same ? 0 : 1;
+        unit[i] = count - 1;
+    }
+    return unit;
 }
 } // namespace
 
@@ -183,7 +200,7 @@ std::vector<SFXEffect::Head> SFXEffect::GatherHeads(const Model* model) {
     std::vector<Head> heads;
     int instance = 0;
     std::set<const Model*> visiting;
-    AddHeads(model, heads, instance, visiting);
+    AddHeads(model, heads, instance, -1, visiting);
     return heads;
 }
 
@@ -373,11 +390,20 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
     }
 
     const std::vector<Head> heads = GatherHeads(model);
-    std::vector<std::array<float, 3>> where;
-    where.reserve(heads.size());
-    for (const auto& h : heads) {
-        const SfxHeadInfo info = h.model->GetSfxHeadInfo(h.head);
-        where.push_back({ info.x, info.y, info.z });
+    const std::vector<int> unit = TurnUnits(heads, settings.Get("CHOICE_SFX_TurnsBy", "Head"));
+    // Each is where the middle of its heads is.
+    std::vector<std::array<float, 3>> where(unit.empty() ? 0 : (size_t)unit.back() + 1);
+    std::vector<int> headsIn(where.size());
+    for (const int u : unit) {
+        ++headsIn[(size_t)u];
+    }
+    for (size_t i = 0; i < heads.size(); ++i) {
+        const SfxHeadInfo info = heads[i].model->GetSfxHeadInfo(heads[i].head);
+        auto& at = where[(size_t)unit[i]];
+        const float share = (float)headsIn[(size_t)unit[i]];
+        at[0] += info.x / share;
+        at[1] += info.y / share;
+        at[2] += info.z / share;
     }
     const std::vector<int> place = sfx::OrderPlaces(where, sfx::HeadOrderFromName(settings.Get("CHOICE_SFX_Order", "Group Order")),
                                                     settings.GetBool("CHECKBOX_SFX_LevelTogether", false));
@@ -405,7 +431,7 @@ void SFXEffect::BuildPlan(SFXPlan& out, Effect* effect, const SettingsMap& setti
         plan.head = h.head;
         plan.info = h.model->GetSfxHeadInfo(h.head);
         plan.instance = h.instance;
-        const auto it = std::find(chosen.begin(), chosen.end(), place[i]);
+        const auto it = std::find(chosen.begin(), chosen.end(), place[(size_t)unit[i]]);
         plan.pos = it == chosen.end() ? -1 : (int)(it - chosen.begin());
         plan.leadMs = hitOnTime ? std::max(0, plan.info.leadMs) : 0;
         // A machine that fires takes a random pattern only when asked.

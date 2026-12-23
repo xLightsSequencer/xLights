@@ -840,6 +840,59 @@ TEST_CASE("SFX heads level with each other fire together when asked", "[sfx][eff
     CHECK(up("E_CHOICE_SFX_Pattern=Chase,E_CHECKBOX_SFX_LevelTogether=1", 2) == 0b0001);
 }
 
+TEST_CASE("SFX takes turns by head, by model or by member of the group", "[sfx][effect][order]") {
+    // Channels: A 1-2, B 3-4, and C 5 and D 6 in a group of their own, whose
+    // middle is left of B though C is right of it.
+    auto jets = [](const std::string& name, int start, int heads, int x) {
+        return "<model name=\"" + name + "\" DisplayAs=\"DmxFountain\" StartChannel=\"" + std::to_string(start) + "\" StringType=\"Single Color White\" EmitterHeads=\"" + std::to_string(heads) + "\" "
+               "FountainColor=\"0\" EmitterResponse=\"0\" WorldPosX=\"" + std::to_string(x) + "\" WorldPosY=\"0\" WorldPosZ=\"0\"/>";
+    };
+    ShowSpec s;
+    s.models = jets("A", 1, 2, 900) + jets("B", 3, 2, 300) + jets("C", 5, 1, 500) + jets("D", 6, 1, -900);
+    s.groups = R"(<modelGroup name="N" models="C,D" layout="minimalGrid" GridSize="400"/>)"
+               R"(<modelGroup name="G" models="A,B,N" layout="minimalGrid" GridSize="400"/>)";
+    // Which channels are up, as bits, at a frame.
+    auto up = [&s](const std::string& on, const std::string& settings, int frame) {
+        s.modelElements = { on };
+        s.effects = { Eff(on, 0, "SFX", 0, 1000, Pal("#FF0000"), settings) };
+        Rendered r = Render(s);
+        REQUIRE(r.rendered);
+        int bits = 0;
+        for (int ch = 0; ch < 6; ++ch) {
+            bits |= r.at(frame, ch) > 100 ? 1 << ch : 0;
+        }
+        return bits;
+    };
+    const std::string chase = "E_CHOICE_SFX_Pattern=Chase";
+    const std::string model = ",E_CHOICE_SFX_TurnsBy=Model";
+    const std::string member = ",E_CHOICE_SFX_TurnsBy=Group Member";
+    // Six turns.
+    CHECK(up("G", chase, 1) == 0b000001);
+    CHECK(up("G", chase + ",E_CHOICE_SFX_TurnsBy=Head", 1) == 0b000001);
+    // Four.
+    CHECK(up("G", chase + model, 2) == 0b000011);
+    CHECK(up("G", chase + model, 7) == 0b001100);
+    CHECK(up("G", chase + model, 12) == 0b010000);
+    CHECK(up("G", chase + model, 17) == 0b100000);
+    // Three.
+    CHECK(up("G", chase + member, 3) == 0b000011);
+    CHECK(up("G", chase + member, 10) == 0b001100);
+    CHECK(up("G", chase + member, 16) == 0b110000);
+    // In place by the middle of each.
+    const std::string across = ",E_CHOICE_SFX_Order=Left To Right";
+    CHECK(up("G", chase + member + across, 3) == 0b110000);
+    CHECK(up("G", chase + member + across, 10) == 0b001100);
+    CHECK(up("G", chase + member + across, 16) == 0b000011);
+    // Start At, Direction and Heads count them.
+    CHECK(up("G", chase + member + ",E_SPINCTRL_SFX_StartAt=2", 3) == 0b001100);
+    CHECK(up("G", chase + member + ",E_CHOICE_SFX_Direction=Reverse", 3) == 0b110000);
+    CHECK(up("G", "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Heads=Even" + model, 10) == 0b101100);
+    // A single model is one of either.
+    CHECK(up("A", chase, 5) == 0b000001);
+    CHECK(up("A", chase + model, 10) == 0b000011);
+    CHECK(up("A", chase + member, 10) == 0b000011);
+}
+
 TEST_CASE("SFX Leapfrog by rows lands each burst on the nearest head of the next row", "[sfx][effect][leapfrog][order]") {
     // Two rows of two: 1 and 2 at the front, 3 and 4 behind them.
     ShowSpec s = Sfx(Fountain(false, "EmitterArrangement=\"4\" EmitterFixedTilt=\"40\""), "F",
