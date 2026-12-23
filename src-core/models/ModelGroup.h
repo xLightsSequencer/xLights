@@ -101,9 +101,12 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         [[nodiscard]] uint32_t GetNodeCount() const override;
         [[nodiscard]] bool HasNodes() const override { return nodesLoaded.load(std::memory_order_acquire); }
         void EnsureNodes() const;
-        // Also the groups inside this one: some buffer styles copy theirs. Render
-        // calls it so that no render thread is the first to need them.
-        void EnsureNodesForRender() const;
+        // Render calls it so that no render thread is the first to need them.
+        // `nested` also makes those of the groups inside this one.
+        void EnsureNodesForRender(bool nested) const;
+        // Whether laying out this buffer style can copy the nodes of the groups
+        // inside this one. An empty style or camera is the default one.
+        [[nodiscard]] bool StyleUsesNestedGroupNodes(const std::string& type, const std::string& camera) const;
         // How many nodes there are and the channels they use, without making them.
         [[nodiscard]] uint32_t GetBuiltNodeCount() const override { return builtNodeCount; }
         [[nodiscard]] const std::vector<std::pair<uint32_t, uint32_t>>& GetChannelRanges() const { return channelRanges; }
@@ -193,6 +196,9 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         mutable std::vector<Model *> activeModels;
         // The members the current Nodes were cloned from, set only by RebuildBuffers.
         std::vector<Model *> builtModels;
+        // The members' change counts added up, and this group's own, as of then.
+        unsigned long builtMemberChanges = 0;
+        unsigned long builtChangeCount = 0;
         uint32_t builtNodeCount = 0;
         std::vector<std::pair<uint32_t, uint32_t>> channelRanges; // first and last channel, sorted and merged
         mutable std::atomic<bool> nodesLoaded{ true };

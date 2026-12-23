@@ -587,7 +587,7 @@ public:
 
     std::vector<std::string> GetSmartRemoteValues(int smartRemoteCount) const;
 
-    [[nodiscard]] unsigned long GetChangeCount() const {
+    [[nodiscard]] virtual unsigned long GetChangeCount() const {
         return changeCount;
     }
 

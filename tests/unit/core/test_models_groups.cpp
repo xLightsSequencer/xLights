@@ -778,9 +778,113 @@ TEST_CASE("Rendering a group makes the nodes of the groups inside it", "[models]
     f.Line("A", 5);
     ModelGroup* inner = f.Group("Inner", "A");
     ModelGroup* outer = f.Group("Outer", "Inner");
-    outer->EnsureNodesForRender();
+    outer->EnsureNodesForRender(false);
     CHECK(outer->HasNodes());
+    CHECK_FALSE(inner->HasNodes());
+    outer->EnsureNodesForRender(true);
     CHECK(inner->HasNodes());
+}
+
+TEST_CASE("Preparing a group for a render updates the nodes it already has", "[models][group]") {
+    ShowFixture f;
+    Model* a = f.Line("A", 5);
+    f.Line("B", 3, "16");
+    ModelGroup* g = f.Group("G", "A,B");
+    g->EnsureNodesForRender(false);
+    REQUIRE(g->GetBuiltNodeCount() == 8);
+    a->SetActive(false);
+    g->EnsureNodesForRender(false);
+    CHECK(g->HasNodes());
+    CHECK(g->GetBuiltNodeCount() == 3);
+}
+
+TEST_CASE("Making a nested group inactive updates the group containing it", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5, "1");
+    f.Line("B", 3, "16");
+    f.Line("C", 4, "100");
+    ModelGroup* inner = f.Group("Inner", "A,B");
+    ModelGroup* outer = f.Group("Outer", "Inner,C");
+    REQUIRE(outer->GetNodeCount() == 12);
+    inner->SetActive(false);
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->GetNodeCount() == 4);
+    CHECK_FALSE(outer->ContainsChannel(0, 23));
+    CHECK(outer->ActiveModels().size() == 1);
+    // Settled: nothing is rebuilt again until something changes.
+    CHECK_FALSE(outer->CheckForChanges());
+    inner->SetActive(true);
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->GetNodeCount() == 12);
+
+    // Rebuilding a group that hasn't changed leaves the ones around it alone.
+    inner->RebuildBuffers();
+    CHECK_FALSE(outer->CheckForChanges());
+}
+
+TEST_CASE("Making a model inactive updates a group of its submodels", "[models][group][submodel]") {
+    ShowFixture f;
+    Model* tree = f.Add(R"(<model name="T" DisplayAs="Tree 360" NumStrings="1" NodesPerString="10" StrandsPerString="1" StartChannel="1">
+        <subModel name="h" layout="horizontal" type="ranges" bufferstyle="Default" line0="1-5"/>
+    </model>)");
+    f.Line("C", 4, "100");
+    ModelGroup* g = f.Group("G", "T/h,C");
+    REQUIRE(g->GetNodeCount() == 9);
+    tree->SetActive(false);
+    CHECK(g->CheckForChanges());
+    CHECK(g->GetNodeCount() == 4);
+    CHECK_FALSE(g->ContainsChannel(0, 14));
+    CHECK(g->ActiveModels().size() == 1);
+    CHECK_FALSE(g->CheckForChanges());
+}
+
+TEST_CASE("Only some buffer styles use the nodes of the groups inside a group", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5);
+    f.Line("B", 3, "16");
+    f.Group("Inner", "A,B");
+    ModelGroup* outer = f.Group("Outer", "Inner");
+    CHECK(outer->StyleUsesNestedGroupNodes("Per Preview", "A 3D camera"));
+    CHECK(outer->StyleUsesNestedGroupNodes("Per Model Default", "2D"));
+    CHECK_FALSE(outer->StyleUsesNestedGroupNodes("", ""));
+
+    // A style said not to use them must lay the group out without making them.
+    int without = 0;
+    for (const auto& style : outer->GetBufferStyles()) {
+        INFO(style);
+        if (outer->StyleUsesNestedGroupNodes(style, "2D")) {
+            continue;
+        }
+        ++without;
+        ShowFixture f2;
+        f2.Line("A", 5);
+        f2.Line("B", 3, "16");
+        ModelGroup* inner2 = f2.Group("Inner", "A,B");
+        ModelGroup* outer2 = f2.Group("Outer", "Inner");
+        int wi = 0;
+        int ht = 0;
+        std::vector<NodeBaseClassPtr> nodes;
+        outer2->InitRenderBufferNodes(style, "2D", "None", nodes, wi, ht, 0);
+        CHECK(nodes.size() == 8);
+        CHECK_FALSE(inner2->HasNodes());
+    }
+    CHECK(without >= 5);
+
+    ModelGroup* stack = f.Group("Stack", "Inner", "layout=\"Vertical Stack\"");
+    CHECK(stack->StyleUsesNestedGroupNodes("Default", "2D"));
+}
+
+TEST_CASE("A group given other members of the same size gets their channels", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5, "1");
+    f.Line("B", 5, "100");
+    ModelGroup* g = f.Group("G", "A");
+    REQUIRE_FALSE(g->HasNodes());
+    g->SetModels({ "B" });
+    CHECK(g->GetNodeCount() == 5);
+    CHECK(g->NodeStartChannel(0) == 99);
+    CHECK(g->ContainsChannel(99, 99));
+    CHECK_FALSE(g->ContainsChannel(0, 14));
 }
 
 TEST_CASE("A group with a changed member gives its new nodes", "[models][group]") {

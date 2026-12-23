@@ -2966,14 +2966,15 @@ void iPadRenderContext::EnsureRenderEngine() {
     _renderCache.SetMaximumSizeMB(ReadRenderCacheMaxMB());
 }
 
-void iPadRenderContext::PrepareGroupsForRender() {
+bool iPadRenderContext::PrepareGroupsForRender() {
     std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
-    if (!gate.owns_lock() || !_sequenceFile) return;
+    if (!gate.owns_lock() || !_sequenceFile) return false;
     std::list<Model*> models;
     for (auto& [name, model] : AllModels) {
         if (model != nullptr) models.push_back(model);
     }
     RenderEngine::MakeGroupNodes(_sequenceElements, models, {}, true);
+    return true;
 }
 
 bool iPadRenderContext::EnsureModelNodes(const std::string& name) {

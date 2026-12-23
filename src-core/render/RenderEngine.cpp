@@ -4432,6 +4432,27 @@ private:
     RenderEngine* _engine;
 };
 
+// Whether a layer of this group's row can lay the groups inside it out from
+// their own nodes.
+static bool RowUsesNestedGroupNodes(ModelElement* me, const ModelGroup* group) {
+    // Every layer starts out with the Default style.
+    if (group->StyleUsesNestedGroupNodes("Default", "2D")) {
+        return true;
+    }
+    for (size_t l = 0; l < me->GetEffectLayerCount(); ++l) {
+        EffectLayer* layer = me->GetEffectLayer(l);
+        for (int i = 0; i < layer->GetEffectCount(); ++i) {
+            const Effect* e = layer->GetEffect(i);
+            // A Duplicate renders with another effect's settings.
+            if (e->GetEffectIndex() == EffectManager::eff_DUPLICATE ||
+                group->StyleUsesNestedGroupNodes(e->GetSetting("B_CHOICE_BufferStyle"), e->GetSetting("B_CHOICE_PerPreviewCamera"))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void RenderEngine::MakeGroupNodes(SequenceElements& seqElements,
                                   const std::list<Model*>& models,
                                   const std::list<Model*>& restrictToModels,
@@ -4444,8 +4465,15 @@ void RenderEngine::MakeGroupNodes(SequenceElements& seqElements,
         }
         ModelElement* me = dynamic_cast<ModelElement*>(seqElements.GetElement(m->GetName()));
         const bool cleared = clear && std::find(restrictToModels.begin(), restrictToModels.end(), m) != restrictToModels.end();
-        if (me != nullptr && RowIsRendered(me, cleared)) {
-            group->EnsureNodesForRender();
+        if (me == nullptr || !RowIsRendered(me, cleared)) {
+            continue;
+        }
+        // Most likely out of memory. The rest still render: this row's setup
+        // tries again, and leaves out just the row if that fails too.
+        try {
+            group->EnsureNodesForRender(RowUsesNestedGroupNodes(me, group));
+        } catch (const std::exception& ex) {
+            spdlog::error("Could not make the nodes of model group '{}' before the render: {}", m->GetName(), ex.what());
         }
     }
 }

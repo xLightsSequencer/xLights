@@ -240,8 +240,9 @@ public:
     // must never persist the buffer.
     bool RenderAll();
     // Main thread, before RenderAll on another one: the preview draws the
-    // models that the groups' nodes are made from.
-    void PrepareGroupsForRender();
+    // models that the groups' nodes are made from. False when RenderAll would
+    // skip the pass too: the models are being rebuilt, or no sequence is open.
+    bool PrepareGroupsForRender();
     // Makes a group's nodes for the Model Preview pane. False while the show's
     // models are being rebuilt.
     bool EnsureModelNodes(const std::string& name);
