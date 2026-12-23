@@ -11,6 +11,7 @@
 //  Copyright (c) 2015 Daniel Kulp. All rights reserved.
 
 #include <map>
+#include <string>
 #include <array>
 #include <wx/mstream.h>
 #ifdef __WXOSX__
@@ -590,6 +591,14 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
         return CreateBitmapBundleFromPNGs(id, lynx_png, sizeof(lynx_png));
     } else if ("xlART_xLights_SplashLogo" == id) {
         return wxBitmapBundle::FromSVG(xl_splashlogo_svg, wxSize(528, 189));
+    } else if ("xlART_xLights_SplashLogoLight" == id) {
+        // The same logo with dark letters, for a light background.
+        std::string svg = xl_splashlogo_svg;
+        const std::string letters = "fill=\"#fff\" fill-rule";
+        if (const auto pos = svg.find(letters); pos != std::string::npos) {
+            svg.replace(pos, letters.size(), "fill=\"#1b2140\" fill-rule");
+        }
+        return wxBitmapBundle::FromSVG(svg.c_str(), wxSize(528, 189));
     } else if ("xlART_LINKED" == id) {
         return wxBitmapBundle::FromSVG(linkSVG, sizeof(linkSVG), wxSize(16, 16));
     } else if ("xlART_UNLINKED" == id) {

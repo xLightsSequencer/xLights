@@ -44,8 +44,9 @@ class SplashDialog: public wxDialog
 
 		DECLARE_EVENT_TABLE()
 
-        void DrawBulbs(wxGraphicsContext& gc, double dip) const;
+        void DrawBulbs(wxGraphicsContext& gc, double dip, const wxColour& background, double unlitFade) const;
 
+        bool _dark = true;
         wxBitmapBundle _logo;
         wxString _status;
         int _percent = 5;

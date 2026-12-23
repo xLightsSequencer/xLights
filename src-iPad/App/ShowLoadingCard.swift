@@ -40,21 +40,41 @@ struct ShowLoadingCard: View {
         Bulb(slot: 22, r: 60, g: 175, b: 74), Bulb(slot: 23, r: 6, g: 159, b: 83),
     ]
 
-    private static let backgroundTop = (r: 12.0, g: 18.0, b: 38.0)
-    private static let backgroundBottom = Color(red: 27 / 255, green: 33 / 255, blue: 64 / 255)
-    private static let border = Color(red: 58 / 255, green: 68 / 255, blue: 104 / 255)
-    private static let footerLine = Color(red: 44 / 255, green: 53 / 255, blue: 87 / 255)
-    private static let text = Color(red: 213 / 255, green: 219 / 255, blue: 240 / 255)
-    private static let secondaryText = Color(red: 147 / 255, green: 160 / 255, blue: 200 / 255)
+    private typealias RGB = (r: Double, g: Double, b: Double)
 
-    private static func blend(_ bulb: Bulb, toward other: (r: Double, g: Double, b: Double),
+    /// Follows the system appearance; the logo's letters switch with it
+    /// (the SplashLogo asset has a dark-appearance variant).
+    private struct Palette {
+        let backgroundTop: RGB
+        let backgroundBottom: RGB
+        let border: RGB
+        let footerLine: RGB
+        let text: RGB
+        let secondaryText: RGB
+        let unlitFade: Double // how far an unlit bulb fades into the background
+    }
+
+    private static let darkPalette = Palette(backgroundTop: (12, 18, 38), backgroundBottom: (27, 33, 64),
+                                             border: (58, 68, 104), footerLine: (44, 53, 87),
+                                             text: (213, 219, 240), secondaryText: (147, 160, 200), unlitFade: 0.72)
+    private static let lightPalette = Palette(backgroundTop: (250, 251, 253), backgroundBottom: (232, 235, 243),
+                                              border: (190, 197, 216), footerLine: (212, 217, 230),
+                                              text: (33, 40, 68), secondaryText: (84, 96, 138), unlitFade: 0.6)
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var palette: Palette { colorScheme == .dark ? Self.darkPalette : Self.lightPalette }
+
+    private static func color(_ c: RGB) -> Color { Color(red: c.r / 255, green: c.g / 255, blue: c.b / 255) }
+
+    private static func blend(_ bulb: Bulb, toward other: RGB,
                               _ amount: Double, opacity: Double = 1) -> Color {
         func mix(_ from: Double, _ to: Double) -> Double { (from + (to - from) * amount) / 255 }
         return Color(red: mix(bulb.r, other.r), green: mix(bulb.g, other.g),
                      blue: mix(bulb.b, other.b), opacity: opacity)
     }
 
-    private static let white = (r: 255.0, g: 255.0, b: 255.0)
+    private static let white: RGB = (255, 255, 255)
 
     private var litCount: Int {
         Int((Double(Self.bulbs.count) * Double(min(max(percent, 0), 100)) / 100).rounded())
@@ -78,37 +98,36 @@ struct ShowLoadingCard: View {
     }
 
     private var card: some View {
-        let top = Self.backgroundTop
+        let palette = self.palette
         return ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [Color(red: top.r / 255, green: top.g / 255, blue: top.b / 255),
-                                    Self.backgroundBottom],
+            LinearGradient(colors: [Self.color(palette.backgroundTop), Self.color(palette.backgroundBottom)],
                            startPoint: .top, endPoint: .bottom)
             Image("SplashLogo")
                 .resizable()
                 .frame(width: Self.logoSize.width, height: Self.logoSize.height)
                 .offset(x: Self.logoOrigin.x, y: Self.logoOrigin.y)
             ForEach(Self.bulbs.indices, id: \.self) { i in
-                bulb(Self.bulbs[i], lit: i < litCount)
+                bulb(Self.bulbs[i], lit: i < litCount, palette: palette)
                     .position(x: Self.logoOrigin.x + Self.bulbFirstX + CGFloat(Self.bulbs[i].slot) * Self.bulbSpacing,
                               y: Self.logoOrigin.y + Self.bulbY)
             }
             Text(status)
                 .font(.system(size: 15))
-                .foregroundStyle(Self.text)
+                .foregroundStyle(Self.color(palette.text))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(width: Self.width - 2 * Self.textMargin, alignment: .leading)
                 .position(x: Self.width / 2, y: Self.statusCenterY)
             Rectangle()
-                .fill(Self.footerLine)
+                .fill(Self.color(palette.footerLine))
                 .frame(width: Self.width, height: 1)
                 .offset(y: Self.footerY)
             HStack {
                 Text("Large iCloud-backed folders may take a few moments.")
-                    .foregroundStyle(Self.secondaryText)
+                    .foregroundStyle(Self.color(palette.secondaryText))
                 Spacer(minLength: 12)
                 Text(version)
-                    .foregroundStyle(Self.text)
+                    .foregroundStyle(Self.color(palette.text))
             }
             .font(.system(size: 12))
             .lineLimit(1)
@@ -117,12 +136,12 @@ struct ShowLoadingCard: View {
         }
         .frame(width: Self.width, height: Self.height)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Self.border, lineWidth: 1))
-        .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Self.color(palette.border), lineWidth: 1))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.25 : 0.12), radius: 18, y: 8)
         .animation(.easeOut(duration: 0.3), value: litCount)
     }
 
-    private func bulb(_ bulb: Bulb, lit: Bool) -> some View {
+    private func bulb(_ bulb: Bulb, lit: Bool, palette: Palette) -> some View {
         ZStack {
             Circle()
                 .fill(RadialGradient(colors: [Self.blend(bulb, toward: Self.white, 0.2, opacity: 190 / 255),
@@ -132,7 +151,7 @@ struct ShowLoadingCard: View {
                 .opacity(lit ? 1 : 0)
             Circle()
                 .fill(lit ? Self.blend(bulb, toward: Self.white, 0.25)
-                          : Self.blend(bulb, toward: Self.backgroundTop, 0.72))
+                          : Self.blend(bulb, toward: palette.backgroundTop, palette.unlitFade))
                 .frame(width: 9.2, height: 9.2)
             Circle()
                 .fill(Color.white.opacity(215 / 255))
