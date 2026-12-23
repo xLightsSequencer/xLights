@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include <filesystem>
+#include <memory>
 #include <spdlog/fmt/fmt.h>
 
 #include <glm/mat4x4.hpp>
@@ -19,6 +20,7 @@
 #include "DmxSkull.h"
 #include "Mesh.h"
 #include "Servo.h"
+#include "DmxChannelNode.h"
 #include "DmxColorAbilityRGB.h"
 #include "../../graphics/IModelPreview.h"
 #include "../ModelManager.h"
@@ -254,6 +256,51 @@ std::vector<const Servo*> DmxSkull::GetServoList() const
 {
     return { has_pan ? pan_servo.get() : nullptr, has_tilt ? tilt_servo.get() : nullptr, has_nod ? nod_servo.get() : nullptr,
              has_jaw ? jaw_servo.get() : nullptr, has_eye_ud ? eye_ud_servo.get() : nullptr, has_eye_lr ? eye_lr_servo.get() : nullptr };
+}
+
+std::vector<DmxModel::SubModelPart> DmxSkull::GetSubModelParts() const
+{
+    const int channels = (int)Nodes.size();
+    SubModelPart eyes{ "Eyes", {} };
+    if (const auto* rgb = dynamic_cast<const DmxColorAbilityRGB*>(color_ability.get()); has_color && rgb != nullptr) {
+        for (const int ch : { (int)rgb->GetRedChannel(), (int)rgb->GetGreenChannel(), (int)rgb->GetBlueChannel() }) {
+            if (ch > 0 && ch <= channels) {
+                eyes.channels.push_back(ch);
+            }
+        }
+        if (!eyes.channels.empty() && eye_brightness_channel > 0 && eye_brightness_channel <= channels) {
+            eyes.channels.push_back(eye_brightness_channel);
+        }
+    }
+    auto servo = [channels](const char* name, bool has, const std::unique_ptr<Servo>& s) {
+        return SubModelPart{ name, ServoSlots::Channels(has ? s.get() : nullptr, channels) };
+    };
+    return { std::move(eyes), servo("Jaw", has_jaw, jaw_servo), servo("Pan", has_pan, pan_servo), servo("Tilt", has_tilt, tilt_servo),
+             servo("Nod", has_nod, nod_servo), servo("Eye U-D", has_eye_ud, eye_ud_servo), servo("Eye L-R", has_eye_lr, eye_lr_servo) };
+}
+
+std::vector<Model::DefaultSubModel> DmxSkull::GetDefaultSubModels() const
+{
+    return PartSubModels(GetSubModelParts());
+}
+
+NodeBaseClass* DmxSkull::CreateSubModelNode(size_t idx) const
+{
+    if (NodeBaseClass* n = ServoSlots::SubModelNode(GetServoList(), *Nodes[idx], idx)) {
+        return n;
+    }
+    if (has_color && (int)idx + 1 == eye_brightness_channel) {
+        // Full on when lit, as the colour channels already carry the level. A
+        // table rather than a Gate, so the DMX effect still writes raw values.
+        static const auto lit = [] {
+            auto t = std::make_shared<DmxChannelNode::HeightTable>();
+            t->fill(255);
+            (*t)[0] = 0;
+            return std::shared_ptr<const DmxChannelNode::HeightTable>(t);
+        }();
+        return new DmxChannelNode(*Nodes[idx], DmxChannelNode::Kind::Height, 255, lit);
+    }
+    return DmxModel::CreateSubModelNode(idx);
 }
 
 const Servo* DmxSkull::SfxMainServo() const
@@ -662,6 +709,7 @@ std::list<std::string> DmxSkull::CheckModelSettings()
         res.push_back(fmt::format("    ERR: Model {} eye left/right servo channel refers to a channel ({}) not present on the model which only has {} channels.", GetName(), eye_lr_servo->GetChannel(), nodeCount));
     }
 
+    res.splice(res.end(), CheckPartSubModels(GetSubModelParts()));
     res.splice(res.end(), DmxModel::CheckModelSettings());
     return res;
 }

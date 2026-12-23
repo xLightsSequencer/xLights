@@ -2206,6 +2206,9 @@ public:
     // After an edit that may have removed effects (collaboration, automation): drops the settings panel's effect if it is gone.
     void ClearEffectSelectionIfRemoved();
     void ReloadSelectedEffectPanels();
+    // Also does now what a reload otherwise only posts, so the settings timer
+    // finds nothing to save.
+    void ReloadAndSettleSelectedEffectPanels();
     // A bulk edit sets its control from code, which sends no change event, and
     // edits the effects directly: bring the panels back in step with both.
     void RefreshPanelsAfterBulkEdit();

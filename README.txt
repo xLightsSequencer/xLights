@@ -109,6 +109,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
                                  skull and light bar models or a group of them, timed to marks or the audio, with
                                  each machine's limits kept and reported by Check Sequence
+    -enh (dkulp)                 New DMX Fountains get submodels for their pumps, valves and lights, and for the perimeter and
+                                 center or the sides of ring with center, grid and square ones (Submodels > Import >
+                                 Add Default SubModels adds them to an existing fountain)
+    -change (dkulp)              Pixel effects on a submodel with a DMX Fountain's height channels now use its Start Value and
+                                 Max Value, as Per Head does. The DMX effect still writes raw values
+    -enh (dkulp)                 New DMX Skulls get submodels for the eyes and each servo, servo models with more than one
+                                 servo get one per servo, and bubble machines with RGB lights get Lights (Submodels >
+                                 Import > Add Default SubModels adds them to an existing model). Check Sequence warns when
+                                 one of these ends up on another part's channels
+    -bug (dkulp)                 Pixel effects on a submodel with a DMX Skull's or servo model's servo channels ignored the
+                                 servo's limits and could drive it past them. The DMX effect still writes raw values
+    -change (dkulp)              A pixel effect on a submodel with a DMX Skull's eye brightness channel now turns it fully on
+                                 when lit, so the eye colors aren't dimmed twice
     -enh (dkulp)                 FPP Connect, controller upload, discovery and controller web links use the web UI port
                                  an FPP announces, for FPP installs whose web UI is not on port 80
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
@@ -116,8 +129,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Layout - A view cube in the corner of the 3D layout: click a face, edge or corner to look
                                  from that side, or drag it to orbit. Alt-click also centers and zooms to the selected models.
                                  The right-click menu hides it
+    -enh (dkulp)                 Layout - Orthographic view for the 3D layout: no perspective, so models line up squarely from the
+                                 front, top or side. Click the label under the view cube, or right-click, Orthographic View.
+                                 Saved viewpoints remember it
+    -bug (dkulp)                 Layout - In a 3D top or side view, dragging a model's move or scale arrows did nothing or made it
+                                 jump, and the arrow pointing at you took clicks meant for the model's center
     -enh (dkulp)                 iPad - The 3D Layout Editor has a view cube: tap a face, edge or corner to look from that
                                  side, or drag it to orbit. Touch and hold also centers and zooms to the selected models
+    -enh (dkulp)                 iPad - Orthographic view for the 3D Layout Editor and House Preview: the Ortho button turns off
+                                 perspective so models line up squarely. Saved viewpoints remember it
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
     -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
                                  while an effect is on them, or about to start
@@ -246,6 +266,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 3D previews: panning went the wrong way when looking up from below, and now follows the
                                  mouse at any camera angle
     -bug (dkulp)                 iPad - Two-finger pan in the 3D previews went the wrong way once the view was rotated
+    -bug (dkulp)                 DMX Channels set to Lights Only or Output Only turned off the other channels set by earlier
+                                 rows when Model Blending was off
+    -bug (dkulp)                 Picking an effect in the command palette with no grid cell selected could replace the
+                                 selected effect
+    -bug (dkulp)                 Previews: after moving the playhead, DMX fountains, flames and other effect machines, servos
+                                 and moving heads looked as if their current levels had been held all along; they now show
+                                 what the frames before that point left in the air or still moving
 
 2026.23  December 17, 2026
 

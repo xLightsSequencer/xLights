@@ -31,6 +31,7 @@
 #include "xLightsMain.h"
 #include "../../common/xlBaseApp.h"
 #include "shared/utils/wxUtilities.h"
+#include "render/LayoutRaster.h"
 #include "render/SequenceElements.h"
 #include "render/CommandExecutor.h"
 #include "render/SequenceMediaCommands.h"
@@ -1136,13 +1137,15 @@ void xLightsFrame::RenderScrubFrame(int ms, int frame, bool sendOutput)
             playModel->SetNodeChannelValues(node, &_seqData[frame][start]);
         }
         _modelPreviewPanel->setCurrentFrameTime(ms);
+        ReplayPreviewFrames(*playModel, *_modelPreviewPanel, _seqData, ms,
+                            [this](uint32_t t) { _modelPreviewPanel->setCurrentFrameTime(t); });
         playModel->DisplayEffectOnWindow(_modelPreviewPanel, mPointSize);
     }
-    _housePreviewPanel->GetModelPreview()->Render(ms, &_seqData[frame][0]);
+    _housePreviewPanel->GetModelPreview()->Render(ms, _seqData, frame);
     for (const auto& it : PreviewWindows) {
         ModelPreview* preview = it;
         if (preview->GetActive()) {
-            preview->Render(ms, &_seqData[frame][0]);
+            preview->Render(ms, _seqData, frame);
         }
     }
 }
@@ -1444,6 +1447,22 @@ void xLightsFrame::ReloadSelectedEffectPanels() {
     }
 }
 
+void xLightsFrame::ReloadAndSettleSelectedEffectPanels() {
+    if (selectedEffect == nullptr || !_sequenceElements.IsValidEffect(selectedEffect)) {
+        return;
+    }
+    ReloadSelectedEffectPanels();
+    // Both of these are otherwise only posted. The panels must settle before
+    // their text is taken as the baseline: validating can clear or disable
+    // controls, and the settings timer would save that as an edit.
+    SetEffectControlsApplyLast(selectedEffect->GetSettings());
+    auto* panel = dynamic_cast<xlEffectPanel*>(EffectsPanel1->GetSelectedPanel());
+    if (panel != nullptr) {
+        panel->ValidateWindow();
+    }
+    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+}
+
 void xLightsFrame::RefreshPanelsAfterBulkEdit() {
     // Deferred: a reload can rebuild the control whose menu handler called this.
     CallAfter([this]() {
@@ -1456,16 +1475,7 @@ void xLightsFrame::RefreshPanelsAfterBulkEdit() {
             ValidatePanels();
             return;
         }
-        ReloadSelectedEffectPanels();
-        // Both of these are otherwise only posted. The panels must settle before
-        // their text is taken as the baseline: validating can clear or disable
-        // controls, and the settings timer would save that as an edit.
-        SetEffectControlsApplyLast(selectedEffect->GetSettings());
-        panel = dynamic_cast<xlEffectPanel*>(EffectsPanel1->GetSelectedPanel());
-        if (panel != nullptr) {
-            panel->ValidateWindow();
-        }
-        selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+        ReloadAndSettleSelectedEffectPanels();
     });
 }
 
@@ -3216,15 +3226,17 @@ bool xLightsFrame::TimerRgbSeq(long msec)
                 playModel->SetNodeChannelValues(node, &_seqData[frame][start]);
             }
             _modelPreviewPanel->setCurrentFrameTime(curt);
+            ReplayPreviewFrames(*playModel, *_modelPreviewPanel, _seqData, curt,
+                                [this](uint32_t t) { _modelPreviewPanel->setCurrentFrameTime(t); });
             playModel->DisplayEffectOnWindow(_modelPreviewPanel, mPointSize);
         }
         if (!_presetRendering && NeedToRenderFrame(_housePreviewPanel->GetModelPreview(), OutputTimer, didRender)) {
-            _housePreviewPanel->GetModelPreview()->Render(curt, &_seqData[frame][0]);
+            _housePreviewPanel->GetModelPreview()->Render(curt, _seqData, frame);
         }
 
         for (const auto& it : PreviewWindows) {
             if (!_presetRendering && it->GetActive() && NeedToRenderFrame(it, OutputTimer, didRender)) {
-                it->Render(curt, &_seqData[frame][0]);
+                it->Render(curt, _seqData, frame);
             }
         }
     }

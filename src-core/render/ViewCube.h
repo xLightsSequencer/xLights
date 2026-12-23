@@ -80,6 +80,16 @@ std::optional<Placement> Place(float windowW, float windowH, float halfEdge, Cor
 std::vector<Polygon> VisiblePolygons(const Angles& camera, const Placement& p);
 std::optional<Region> HitTest(const Angles& camera, const Placement& p, float x, float y);
 
+// The button under a TOP_RIGHT cube that names the projection in use.
+struct Rect {
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    bool Contains(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
+};
+Rect ProjectionButton(const Placement& p);
+
 // The camera rotation that looks straight at a side, with up kept up. Whole
 // degrees, as the desktop camera drag latches whole degrees.
 Angles AnglesFor(const Region& r);
@@ -126,5 +136,7 @@ constexpr int FONT_SIZE = 28;
 void Draw(xlGraphicsContext* ctx, const glm::mat4& projView, float windowW, float windowH,
           const Angles& camera, const Placement& p, const std::optional<Region>& highlight,
           xlTexture* font);
+void DrawProjectionButton(xlGraphicsContext* ctx, const glm::mat4& projView, float windowW, float windowH,
+                          const Placement& p, bool orthographic, bool highlight, xlTexture* font);
 
 } // namespace ViewCube

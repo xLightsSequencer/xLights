@@ -212,20 +212,27 @@ CursorType BoxedScreenLocation::InitializeLocation(int &handle, int x, int y, co
             // plane) -- always sample the click against the z=0
             // vertical plane (same as a 2D click), so x/y track the
             // cursor, then pin z to 0.
+            // Seen edge-on (a top or side view) that plane has no click point;
+            // the one FindPlaneIntersection found, on the plane facing the
+            // viewer, stands.
+            bool onFrontPlane = true;
             if (active_plane != MSLPLANE::XY_PLANE) {
                 glm::vec3 clickIntersect(0.0f);
                 MSLAXIS savedAxis = active_axis;
                 MSLPLANE savedPlane = active_plane;
                 active_axis = MSLAXIS::X_AXIS;
                 active_plane = MSLPLANE::XY_PLANE;
-                if (DragHandle(preview, x, y, clickIntersect)) {
+                onFrontPlane = DragHandle(preview, x, y, clickIntersect);
+                if (onFrontPlane) {
                     worldPos_x = clickIntersect.x;
                     worldPos_y = clickIntersect.y;
                 }
                 active_axis = savedAxis;
                 active_plane = savedPlane;
             }
-            worldPos_z = 0.0f;
+            if (onFrontPlane) {
+                worldPos_z = 0.0f;
+            }
 
             if (supportsZScaling && !_startOnXAxis) {
                 active_axis = MSLAXIS::Y_AXIS;
@@ -747,7 +754,7 @@ public:
           _modelName(std::move(modelName)),
           _handleId(handleId),
           _savedWorldPos(loc->GetHcenterPos(), loc->GetVcenterPos(), loc->GetDcenterPos()) {
-        ComputeConstraintPlane(handleId.axis);
+        ComputeConstraintPlane(handleId.axis, startRay);
         if (!Intersect(startRay, _savedIntersect)) {
             // Ray parallel to plane — fall back to start position.
             _savedIntersect = _savedWorldPos;
@@ -797,23 +804,10 @@ public:
     handles::Id GetHandleId() const override { return _handleId; }
 
 private:
-    void ComputeConstraintPlane(handles::Axis axis) {
-        // X / Y drag along the XY plane at saved Z; Z drag along
-        // the XZ plane at saved Y. Constraining to a plane through
-        // the model's saved centre means the cursor ray intersects
-        // exactly one point along the chosen axis — that point's
-        // axis-component becomes the new world position.
-        switch (axis) {
-            case handles::Axis::X:
-            case handles::Axis::Y:
-                _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-                _planePoint  = glm::vec3(0.0f, 0.0f, _savedWorldPos.z);
-                break;
-            case handles::Axis::Z:
-                _planeNormal = glm::vec3(0.0f, 1.0f, 0.0f);
-                _planePoint  = glm::vec3(0.0f, _savedWorldPos.y, 0.0f);
-                break;
-        }
+    void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
+        const auto plane = handles::AxisDragPlane(axis, _savedWorldPos, ray);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
     }
 
     bool Intersect(const handles::WorldRay& ray, glm::vec3& out) const {
@@ -853,7 +847,11 @@ public:
                       loc->GetRenderWi()),
           _supportsZScale(loc->GetSupportsZScaling()),
           _isCreation(isCreation) {
-        ComputeConstraintPlane(handleId.axis);
+        ComputeConstraintPlane(handleId.axis, startRay);
+        if (_isCreation && handles::IsAxisEndOn(handleId.axis, startRay.direction)) {
+            // Sized from above: width still follows the mouse.
+            ComputeConstraintPlane(handles::Axis::X, startRay);
+        }
         if (_isCreation) {
             // Sample the drag on a plane near the origin (z=0) rather
             // than at the new model's own z. Ground-anchored models
@@ -1024,18 +1022,10 @@ public:
     handles::Id GetHandleId() const override { return _handleId; }
 
 private:
-    void ComputeConstraintPlane(handles::Axis axis) {
-        switch (axis) {
-            case handles::Axis::X:
-            case handles::Axis::Y:
-                _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-                _planePoint  = glm::vec3(0.0f, 0.0f, _savedWorldPos.z);
-                break;
-            case handles::Axis::Z:
-                _planeNormal = glm::vec3(0.0f, 1.0f, 0.0f);
-                _planePoint  = glm::vec3(0.0f, _savedWorldPos.y, 0.0f);
-                break;
-        }
+    void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
+        const auto plane = handles::AxisDragPlane(axis, _savedWorldPos, ray);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
     }
 
     bool Intersect(const handles::WorldRay& ray, glm::vec3& out) const {

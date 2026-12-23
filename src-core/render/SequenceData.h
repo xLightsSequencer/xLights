@@ -105,6 +105,7 @@ public:
 
     uint64_t _storageNeeded = 0;
     uint64_t _storageAvailable = 0;
+    std::atomic<uint64_t> _version{ 0 };
 
     void Cleanup();
     // On success `reserve` is left holding the lock that keeps another init() from
@@ -141,6 +142,11 @@ public:
     // What the last init() needed and found when storage was too short; otherwise 0.
     [[nodiscard]] uint64_t StorageNeeded() const { return _storageNeeded; }
     [[nodiscard]] uint64_t StorageAvailable() const { return _storageAvailable; }
+    // Differs from every earlier value, of any SequenceData, once the contents have
+    // changed: init() and a finished render batch call MarkChanged(), and so must
+    // anything else that fills in the frames. For what is worked out from many frames.
+    [[nodiscard]] uint64_t Version() const { return _version.load(); }
+    void MarkChanged();
     unsigned int TotalTime() const { return _numFrames * _frameTime; }
     bool OK(unsigned int frame, unsigned int channel) const { return frame < _numFrames && channel < _numChannels; }
     

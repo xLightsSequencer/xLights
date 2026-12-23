@@ -371,8 +371,15 @@ SequenceData::DataBlock::~DataBlock()
     }
 }
 
+void SequenceData::MarkChanged()
+{
+    static std::atomic<uint64_t> versions{ 0 };
+    _version.store(++versions);
+}
+
 void SequenceData::Cleanup()
 {
+    MarkChanged();
     _frames.clear();
 #ifdef USE_MMAP_BLOCKS
     for (auto& p : _dataBlocks) {

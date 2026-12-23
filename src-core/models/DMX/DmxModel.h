@@ -100,6 +100,21 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         // Red, Green, Blue or Level; channels past the end are Level.
         [[nodiscard]] virtual std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const;
         void PrepareSubModels() override;
+        // GetSubModelChannelKinds as of the last Setup
+        std::vector<DmxChannelNode::Kind> _subModelKinds;
+
+        // A part of the fixture that gets a default submodel of its own: its
+        // name and its channels (1-based), none when the fixture lacks it.
+        struct SubModelPart {
+            std::string name;
+            std::vector<int> channels;
+        };
+        // One submodel per part with channels, all of them on one pixel.
+        [[nodiscard]] static std::vector<DefaultSubModel> PartSubModels(const std::vector<SubModelPart>& parts);
+        // Warnings for the submodels named after a part that hold another
+        // part's channel, or none of their own: one that was edited doesn't
+        // follow a change to the channels.
+        [[nodiscard]] std::list<std::string> CheckPartSubModels(const std::vector<SubModelPart>& parts) const;
 
         virtual int GetChannelValue( int channel, bool bits16) const;
         int GetChannelValue(int channel_coarse, int channel_fine) const;
@@ -114,9 +129,5 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         std::unique_ptr<DmxOpticsAbility> optics_ability{ nullptr };
         std::unique_ptr<DmxGoboAbility> gobo_ability{ nullptr };
         std::unique_ptr<DmxPrismAbility> prism_ability{ nullptr };
-
-    private:
-        // GetSubModelChannelKinds as of the last Setup
-        std::vector<DmxChannelNode::Kind> _subModelKinds;
 };
 

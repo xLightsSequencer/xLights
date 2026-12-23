@@ -14,6 +14,7 @@
 #include <map>
 #include <vector>
 #include <list>
+#include <optional>
 #include <tuple>
 
 class BaseSerializingVisitor;
@@ -78,10 +79,17 @@ class Model : public BaseObject
 
 public:
     // Submodels a model type offers for its own parts (a light bar's amber cells, ...): a horizontal ranges
-    // submodel with the Default buffer style, one line of 1-based node ranges per buffer row.
+    // submodel, one line of 1-based node ranges per buffer row, or (Stacked Strands) every line over the same row.
+    // Where a preview's state for this model was last brought to: the frame time,
+    // and the SequenceData::Version it was worked out from.
+    struct PreviewReplay {
+        uint32_t ms = 0;
+        uint64_t dataVersion = 0;
+    };
     struct DefaultSubModel {
         std::string name;
         std::vector<std::string> lines;
+        std::string bufferStyle = "Default";
         bool operator==(const DefaultSubModel&) const = default;
     };
 
@@ -470,6 +478,7 @@ protected:
     std::string _modelChain = "";
     std::string _motionParent;
     std::string _motionParentPart;
+    std::map<std::string, PreviewReplay> _previewReplays;
     [[nodiscard]] uint32_t ApplyLowDefinition(uint32_t val) const;
 
     // Called next to PrepareToDraw by each DisplayModelOnWindow so the model's
@@ -542,6 +551,14 @@ public:
     // from the current channel values, without drawing; for a preview that
     // shows frames far apart and steps through the ones in between.
     virtual void AdvancePreviewState(IModelPreview* preview) {}
+    // What ReplayPreviewFrames last brought the named preview's state to. Kept
+    // with the state, so previews that share a name (and so the state) share
+    // it, and a rebuilt model starts over.
+    [[nodiscard]] std::optional<PreviewReplay> GetPreviewReplay(const std::string& preview) const {
+        const auto it = _previewReplays.find(preview);
+        return it != _previewReplays.end() ? std::optional<PreviewReplay>(it->second) : std::nullopt;
+    }
+    void SetPreviewReplay(const std::string& preview, const PreviewReplay& replay) { _previewReplays[preview] = replay; }
     // Names of the moving parts other models can follow.
     [[nodiscard]] virtual std::vector<std::string> GetMotionParts() const { return {}; }
     // World points the 3D preview draws beyond the model's lights (a

@@ -364,10 +364,10 @@ public:
           _gridIndex(handleId.index),
           _savedActivePos(activeHandlePos),
           _savedHeight(loc->GetGridHeight(handleId.index)) {
-        // Plane normal-to-X at savedActivePos.x — vertical YZ
-        // plane; the cursor's Y component picks elevation.
-        _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-        _planePoint  = glm::vec3(0.0f, 0.0f, _savedActivePos.z);
+        // A vertical plane; the cursor's Y component picks elevation.
+        const auto plane = handles::AxisDragPlane(handles::Axis::Y, _savedActivePos, startRay);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
         if (!Intersect(startRay, _savedIntersect)) {
             _savedIntersect = _savedActivePos;
         }

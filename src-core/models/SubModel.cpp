@@ -11,11 +11,11 @@
 #include "SubModel.h"
 #include "ModelManager.h"
 #include "ModelGroup.h"
+#include "DMX/DmxChannelNode.h"
 
 #include <log.h>
 
 static const std::string DEFAULT("Default");
-static const std::string STACKED_STRANDS("Stacked Strands");
 
 const std::vector<std::string> SubModel::BUFFER_STYLES{ DEFAULT, KEEP_XY, STACKED_STRANDS };
 
@@ -93,6 +93,17 @@ SubModel::SubModel(Model *newParent, const SubModel* source) :
     aliases = source->GetAliases();
 }
 
+const std::string SubModel::RAW_CHANNELS_BUFFER_STYLE = "DMX Channels";
+
+static bool IsCalibrated(const NodeBaseClassPtr& n) {
+    const auto* ch = dynamic_cast<const DmxChannelNode*>(n.get());
+    return ch != nullptr && DmxChannelNode::IsHeightKind(ch->GetKind());
+}
+
+const std::string& SubModel::GetDmxEffectBufferStyle() const {
+    return std::any_of(Nodes.begin(), Nodes.end(), IsCalibrated) ? RAW_CHANNELS_BUFFER_STYLE : Model::GetDmxEffectBufferStyle();
+}
+
 bool SubModel::IsXYBufferStyle() { return _bufferStyle == KEEP_XY; }
 
 
@@ -126,6 +137,10 @@ const std::string SubModel::AdjustBufferStyle(const std::string &style) const {
 }
 
 void SubModel::GetBufferSize(const std::string &type, const std::string &camera, const std::string &transform, int &BufferWi, int &BufferHi, int stagger) const {
+    if (type == RAW_CHANNELS_BUFFER_STYLE) {
+        Model::GetBufferSize(DEFAULT, camera, transform, BufferWi, BufferHi, stagger);
+        return;
+    }
     std::string ntype = type;
     if (_isRanges && (type == VERT_PER_STRAND || type == HORIZ_PER_STRAND)) {
         if (_vert && (type == HORIZ_PER_STRAND)) {
@@ -183,6 +198,15 @@ void SubModel::InitRenderBufferNodes(const std::string &type, const std::string 
                                      std::vector<NodeBaseClassPtr> &newNodes, int &BufferWi, int &BufferHi, int stagger, bool deep) const {
     std::string ntype = type;
     int firstNode = newNodes.size();
+    if (type == RAW_CHANNELS_BUFFER_STYLE) {
+        Model::InitRenderBufferNodes(DEFAULT, camera, transform, newNodes, BufferWi, BufferHi, stagger, deep);
+        for (size_t n = firstNode; n < newNodes.size(); ++n) {
+            if (IsCalibrated(newNodes[n])) {
+                newNodes[n] = NodeBaseClassPtr(new DmxChannelNode(*newNodes[n], DmxChannelNode::Kind::Level));
+            }
+        }
+        return;
+    }
     if (_isRanges && (type == VERT_PER_STRAND || type == HORIZ_PER_STRAND)) {
         // these can be optimized as the default for "isRanges" is per strand.  We can use "default" or a simple rotate
         // to avoid re-calculating everything
@@ -408,9 +432,9 @@ void SubModel::initRangeXY(std::string const& nodes) {
     _nodeIndexes.push_back(-1);
 }
 
-bool SubModel::HasDefaultLayout(const std::vector<std::string>& lines) const
+bool SubModel::HasDefaultLayout(const DefaultSubModel& d) const
 {
-    return _isRanges && !_vert && _bufferStyle == DEFAULT && _ranges == lines;
+    return _isRanges && !_vert && _bufferStyle == d.bufferStyle && _ranges == d.lines;
 }
 
 void SubModel::SetRangeLines(const std::vector<std::string>& lines)

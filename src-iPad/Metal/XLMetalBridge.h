@@ -272,6 +272,10 @@ NS_ASSUME_NONNULL_BEGIN
 // `ViewCube::Regions()`, or -1 for none; points are in view points.
 - (void)setShowViewCube:(BOOL)show;
 - (BOOL)showViewCube;
+// The 3D camera's projection. Saved viewpoints carry it, so applying one can
+// change it.
+- (void)setOrthographic:(BOOL)orthographic;
+- (BOOL)orthographic;
 - (NSInteger)viewCubeSideAtScreenPoint:(CGPoint)point;
 // Returns YES when the highlight changed and the pane needs a redraw.
 - (BOOL)setViewCubeHighlight:(NSInteger)side;

@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -297,7 +298,7 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
     bool keepFraming = false;
     if (o.camera != nullptr) {
         const float aspect = (float)std::max(1, o.cameraAspectW) / (float)std::max(1, o.cameraAspectH);
-        viewProj = glm::perspective(glm::radians(45.0f), aspect, 1.0f, 200000.0f) * o.camera->GetViewMatrix();
+        viewProj = o.camera->GetProjectionMatrix(aspect) * o.camera->GetViewMatrix();
         keepFraming = true;
         _impl->view.angleX = o.camera->GetAngleX();
         _impl->view.angleY = o.camera->GetAngleY();
@@ -403,7 +404,10 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
         fit[3][0] = 2.0f * (offX - rx0 * scaleX) / _width - 1.0f;
         fit[1][1] = 2.0f * scaleY / _height;
         fit[3][1] = 1.0f - 2.0f * (offY + ry1 * scaleY) / _height;
-        const glm::mat4 proj = OffscreenPreview::Projection(_width, _height, true);
+        if (o.camera != nullptr && o.camera->IsOrthographic()) {
+            gv.projection = o.camera->GetProjectionMatrix((float)_width / (float)_height);
+        }
+        const glm::mat4 proj = gv.projection.value_or(OffscreenPreview::Projection(_width, _height, true));
         gv.view = glm::inverse(proj) * fit * viewProj;
         gv.pixelScale = 1.0;
         // Picture pixels per world unit at the layout's centre (it varies with
@@ -608,6 +612,31 @@ int StepPreviewFrames(Model& model, const SequenceData& data, int frame, int las
     }
     ModelFrameColours(model, data, frame);
     return std::max(0, frame - from);
+}
+
+int ReplayPreviewFrames(Model& model, IModelPreview& preview, const SequenceData& data, uint32_t frameTimeMS,
+                        const std::function<void(uint32_t frameTimeMS)>& setFrameTime) {
+    if (model.GetPreviewMemoryMs() <= 0 || !data.IsValidData()) return 0;
+    const uint32_t frameMs = std::max(1u, (uint32_t)data.FrameTime());
+    const uint32_t frame = frameTimeMS / frameMs;
+    if (frame >= data.NumFrames()) return 0;
+    const std::string name = preview.getName();
+    const std::optional<Model::PreviewReplay> last = model.GetPreviewReplay(name);
+    const uint64_t version = data.Version();
+    model.SetPreviewReplay(name, { frameTimeMS, version });
+    int lastFrame = -1;
+    // Any step back, even inside a frame, makes the model forget, and after a
+    // render the frames it remembers may not be what is there now.
+    if (last && last->ms <= frameTimeMS && last->dataVersion == version) {
+        lastFrame = (int)(last->ms / frameMs);
+        if (lastFrame == (int)frame) return 0;
+    }
+    const int steps = StepPreviewFrames(model, data, (int)frame, lastFrame, [&](uint32_t ms) {
+        setFrameTime(ms);
+        model.AdvancePreviewState(&preview);
+    });
+    setFrameTime(frameTimeMS);
+    return steps;
 }
 
 LayoutRasterResult RasterizeLayout(ModelManager& mm, const LayoutRasterOptions& o, const SequenceData* data, int frame) {

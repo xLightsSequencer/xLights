@@ -9,7 +9,9 @@
  **************************************************************/
 
 #include "render/ViewpointMgr.h"
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <regex>
 #include <glm/mat4x4.hpp>
 #include <glm/glm.hpp>
@@ -50,6 +52,7 @@ PreviewCamera::~PreviewCamera()
 PreviewCamera::PreviewCamera(const PreviewCamera &cam)
 : posX(cam.posX), posY(cam.posY), posZ(cam.posZ), angleX(cam.angleX), angleY(cam.angleY), angleZ(cam.angleZ), distance(cam.distance), zoom(cam.zoom),
   panx(cam.panx), pany(cam.pany), panz(cam.panz), zoom_corrx(cam.zoom_corrx), zoom_corry(cam.zoom_corry), is_3d(cam.is_3d),
+  orthographic(cam.orthographic),
   name(cam.name), mat_valid(false)
 {
 }
@@ -71,6 +74,7 @@ PreviewCamera& PreviewCamera::operator= (const PreviewCamera& rhs)
     zoom_corrx = rhs.zoom_corrx;
     zoom_corry = rhs.zoom_corry;
     is_3d = rhs.is_3d;
+    orthographic = rhs.orthographic;
     mat_valid = false;
     return *this;
 }
@@ -87,6 +91,25 @@ glm::mat4& PreviewCamera::GetViewMatrix()
         mat_valid = true;
     }
     return view_matrix;
+}
+
+glm::mat4 PreviewCamera::GetProjectionMatrix(float aspect) const
+{
+    constexpr float FOV_Y = 45.0f;
+    // Scene kept on each side of the orbit pivot
+    constexpr float HALF_DEPTH = 50000.0f;
+
+    if (!(aspect > 0.0f)) {
+        aspect = 1.0f;
+    }
+    if (!orthographic) {
+        return glm::perspective(glm::radians(FOV_Y), aspect, 1.0f, 200000.0f);
+    }
+    const float pivot = std::max(std::fabs(distance * zoom), 1.0f);
+    const float halfH = pivot * std::tan(glm::radians(FOV_Y * 0.5f));
+    // Depth 0..1 is inside the clip range of every backend; Metal and Vulkan
+    // would cut the near half off glm::ortho's -1..1.
+    return glm::orthoRH_ZO(-halfH * aspect, halfH * aspect, -halfH, halfH, pivot - HALF_DEPTH, pivot + HALF_DEPTH);
 }
 
 void PreviewCamera::PanByScreenDelta(float dx, float dy)
@@ -275,6 +298,9 @@ void ViewpointMgr::SaveCameraToVisitor(BaseSerializingVisitor& visitor, const Pr
     attrs.Add("zoom_corrx", F::FloatToString(camera->zoom_corrx));
     attrs.Add("zoom_corry", F::FloatToString(camera->zoom_corry));
     attrs.Add("is_3d", std::to_string(static_cast<int>(camera->is_3d)));
+    if (camera->orthographic) {
+        attrs.Add("orthographic", "1");
+    }
     visitor.WriteOpenTag(nodename, attrs, /*selfClose=*/true);
 }
 
@@ -324,6 +350,7 @@ std::unique_ptr<PreviewCamera> ViewpointMgr::CreateCameraFromNode(pugi::xml_node
     new_camera->panz = c.attribute("panz").as_float(0.0f);
     new_camera->zoom_corrx = c.attribute("zoom_corrx").as_float(0.0f);
     new_camera->zoom_corry = c.attribute("zoom_corry").as_float(0.0f);
+    new_camera->orthographic = c.attribute("orthographic").as_int(0) != 0;
 
     return new_camera;
 }

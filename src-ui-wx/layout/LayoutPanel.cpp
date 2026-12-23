@@ -513,6 +513,7 @@ const long LayoutPanel::ID_PREVIEW_SAVE_VIEWPOINT = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT_DEFAULT = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE = wxNewId();
 const long LayoutPanel::ID_PREVIEW_SHOW_VIEW_CUBE = wxNewId();
+const long LayoutPanel::ID_PREVIEW_ORTHOGRAPHIC = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT2D = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT3D = wxNewId();
 const long LayoutPanel::ID_PREVIEW_DELETEVIEWPOINT2D = wxNewId();
@@ -4580,7 +4581,7 @@ bool LayoutPanel::IsViewOnlyMenuId(int id)
            id == ID_PREVIEW_EXPORT_FACESSTATESSUBMODELS || id == ID_PREVIEW_LAYOUT_DXF_EXPORT || id == ID_PREVIEW_MODEL_CAD_EXPORT ||
            id == ID_PREVIEW_MODEL_EXPORTASCUSTOM || id == ID_PREVIEW_MODEL_EXPORTASCUSTOM3D || id == ID_PREVIEW_MODEL_EXPORTXLIGHTSMODEL ||
            id == ID_PREVIEW_MODEL_NODELAYOUT || id == ID_PREVIEW_MODEL_WIRINGVIEW || id == ID_PREVIEW_PRINT_LAYOUT_IMAGE ||
-           id == ID_PREVIEW_SAVE_LAYOUT_IMAGE || id == ID_PREVIEW_SHOW_VIEW_CUBE;
+           id == ID_PREVIEW_SAVE_LAYOUT_IMAGE || id == ID_PREVIEW_SHOW_VIEW_CUBE || id == ID_PREVIEW_ORTHOGRAPHIC;
 }
 
 void LayoutPanel::UpdateLayoutLockState()
@@ -8325,6 +8326,7 @@ void LayoutPanel::ShowPreviewContextMenu(wxMouseEvent& event)
     mnu.Append(ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE, _("Restore Default ViewPoint"));
     if (is_3d) {
         mnu.AppendCheckItem(ID_PREVIEW_SHOW_VIEW_CUBE, _("Show View Cube"))->Check(modelPreview->GetShowViewCube());
+        mnu.AppendCheckItem(ID_PREVIEW_ORTHOGRAPHIC, _("Orthographic View"))->Check(modelPreview->IsOrthographic());
     }
     mnu.AppendSeparator();
     mnu.Append(ID_PREVIEW_SAVE_VIEWPOINT, _("Save Current ViewPoint"));
@@ -8388,6 +8390,8 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
     } else if (event.GetId() == ID_PREVIEW_SHOW_VIEW_CUBE) {
         modelPreview->SetShowViewCube(!modelPreview->GetShowViewCube());
         GetXLightsConfig()->Write("LayoutShowViewCube", modelPreview->GetShowViewCube());
+    } else if (event.GetId() == ID_PREVIEW_ORTHOGRAPHIC) {
+        modelPreview->SetOrthographic(!modelPreview->IsOrthographic());
     } else if (event.GetId() == ID_PREVIEW_MODELS_NOT_ON_CONTROLLER) {
         UnSelectAllModels();
         for (auto m : modelPreview->GetModels()) {

@@ -224,6 +224,10 @@ struct PreviewPaneView: UIViewRepresentable {
                 bridge.setIs3D(settings.is3D)
                 uiView.setNeedsDisplay()
             }
+            if bridge.orthographic() != settings.orthographic {
+                bridge.setOrthographic(settings.orthographic)
+                uiView.setNeedsDisplay()
+            }
             if bridge.showViewObjects() != settings.showViewObjects {
                 bridge.setShowViewObjects(settings.showViewObjects)
                 uiView.setNeedsDisplay()
@@ -648,6 +652,7 @@ struct PreviewPaneView: UIViewRepresentable {
             case "apply":
                 guard let n = name else { return }
                 _ = bridge.applyViewpointNamed(n, for: doc)
+                settings?.orthographic = bridge.orthographic()
                 mtkView?.setNeedsDisplay()
             case "save":
                 guard let n = name, !n.isEmpty else { return }
@@ -657,6 +662,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 _ = bridge.deleteViewpointNamed(n, for: doc)
             case "restore":
                 bridge.restoreDefaultViewpoint(for: doc)
+                settings?.orthographic = bridge.orthographic()
                 mtkView?.setNeedsDisplay()
             default:
                 return

@@ -54,6 +54,8 @@ public:
 
     // Setup the Viewport
     virtual xlGraphicsContext* SetViewport(int x1, int y1, int x2, int y2, bool is3D = false) = 0;
+    // Replaces the projection SetViewport chose. Call it right after, before SetCamera.
+    virtual xlGraphicsContext* SetProjection(const glm::mat4& m) = 0;
 
 
     //create various accumulators/buffers/textures

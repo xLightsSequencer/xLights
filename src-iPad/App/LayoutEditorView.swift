@@ -15713,6 +15713,12 @@ private struct LayoutEditorCanvasControls: View {
                 }
                 .toggleStyle(.button)
                 .controlSize(.small)
+
+                Toggle(isOn: $settings.orthographic) {
+                    Text("Ortho").font(.caption2)
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
             }
 
             // First-pixel highlight applies in 2D and 3D — keep

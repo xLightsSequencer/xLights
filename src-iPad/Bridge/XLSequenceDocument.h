@@ -1920,7 +1920,8 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
     NS_SWIFT_NAME(submodelDetails(fromXmodelFile:));
 
 // The submodels the model's type offers for its own parts (a light bar's
-// White / Amber / UV / Strobe cells; Model::GetDefaultSubModels). Same
+// White / Amber / UV / Strobe cells, a fountain's pumps and lights;
+// Model::GetDefaultSubModels). Same
 // dictionary shape; empty when the type offers none. Desktop: Import >
 // Add Default SubModels.
 - (NSArray<NSDictionary*>*)defaultSubmodelDetailsForModel:(NSString*)modelName

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
@@ -635,6 +636,54 @@ TEST_CASE("SFX heads take their places by where they are in the layout", "[sfx][
     CHECK(sfx::HeadOrderFromName("Left To Right") == HeadOrder::LeftToRight);
     CHECK(sfx::HeadOrderFromName("From Centre") == HeadOrder::FromCentre);
     CHECK(sfx::HeadOrderFromName("nonsense") == HeadOrder::Group);
+}
+
+TEST_CASE("SFX heads level with each other can share a place", "[sfx][pattern][order]") {
+    using sfx::HeadOrder;
+    using Places = std::vector<int>;
+    using At = std::vector<std::array<float, 3>>;
+    // Eight jets round a ring on the ground, the first at the front, and one
+    // in the middle; `off` moves them about as a hand would.
+    auto ring = [](float off) {
+        At at;
+        for (int k = 0; k < 8; ++k) {
+            const float a = (float)k * 3.14159265f / 4.0f;
+            const float o = k % 2 == 0 ? off : -off;
+            at.push_back({ 100.0f * std::sin(a) + o, 0.0f, 100.0f * std::cos(a) - o });
+        }
+        at.push_back({ off, 0.0f, off });
+        return at;
+    };
+    for (const float off : { 0.0f, 1.0f }) {
+        INFO("moved " << off);
+        // 1, then 2+8, 3+centre+7, 4+6, 5.
+        CHECK(sfx::OrderPlaces(ring(off), HeadOrder::FrontToBack, true) == Places{ 0, 1, 2, 3, 4, 3, 2, 1, 2 });
+        // The middle, then the whole ring.
+        CHECK(sfx::OrderPlaces(ring(off), HeadOrder::FromCentre, true) == Places{ 1, 1, 1, 1, 1, 1, 1, 1, 0 });
+        // Round it, the head at the left is first even when just short of all the way round.
+        CHECK(sfx::OrderPlaces(ring(off), HeadOrder::Around, true) == Places{ 7, 6, 5, 4, 3, 2, 1, 8, 0 });
+    }
+    // Without it every head has its own.
+    const Places own = sfx::OrderPlaces(ring(0.0f), HeadOrder::FrontToBack);
+    CHECK(std::set<int>(own.begin(), own.end()).size() == 9);
+
+    // A 4x4 grid goes by rows or by columns.
+    At grid;
+    Places rows;
+    Places columns;
+    for (int k = 0; k < 16; ++k) {
+        grid.push_back({ (float)(k % 4) * 10.0f, 0.0f, (float)(k / 4) * -10.0f });
+        rows.push_back(k / 4);
+        columns.push_back(k % 4);
+    }
+    CHECK(sfx::OrderPlaces(grid, HeadOrder::FrontToBack, true) == rows);
+    CHECK(sfx::OrderPlaces(grid, HeadOrder::LeftToRight, true) == columns);
+
+    // The tolerance is 5% of the radius (50 here), and does not chain.
+    CHECK(sfx::OrderPlaces({ { 0.0f, 0.0f, 0.0f }, { 2.4f, 0.0f, 0.0f }, { 4.8f, 0.0f, 0.0f }, { 97.0f, 0.0f, 0.0f }, { 100.0f, 0.0f, 0.0f } }, HeadOrder::LeftToRight, true) == Places{ 0, 0, 1, 2, 3 });
+    // The group's own order has nothing to go by; heads all in one spot are one.
+    CHECK(sfx::OrderPlaces(At(3, { 5.0f, 5.0f, 5.0f }), HeadOrder::Group, true) == Places{ 0, 1, 2 });
+    CHECK(sfx::OrderPlaces(At(3, { 5.0f, 5.0f, 5.0f }), HeadOrder::LeftToRight, true) == Places{ 0, 0, 0 });
 }
 
 TEST_CASE("SFX Leapfrog hands a burst from each position to the next", "[sfx][pattern][leapfrog]") {

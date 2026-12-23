@@ -271,6 +271,7 @@ std::list<std::string> DmxServo::CheckModelSettings()
         i++;
     }
 
+    res.splice(res.end(), CheckServoSubModels());
     res.splice(res.end(), Model::CheckModelSettings());
     return res;
 }

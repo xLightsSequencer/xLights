@@ -315,6 +315,7 @@ class LayoutPanel: public wxPanel
         static const long ID_PREVIEW_VIEWPOINT_DEFAULT;
         static const long ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE;
         static const long ID_PREVIEW_SHOW_VIEW_CUBE;
+        static const long ID_PREVIEW_ORTHOGRAPHIC;
         static const long ID_PREVIEW_VIEWPOINT2D;
         static const long ID_PREVIEW_VIEWPOINT3D;
         static const long ID_PREVIEW_DELETEVIEWPOINT2D;

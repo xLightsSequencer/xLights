@@ -40,6 +40,8 @@
 #include "xLightsMain.h"
 #include "xLightsApp.h"
 #include "models/ModelGroup.h"
+#include "render/LayoutRaster.h"
+#include "render/SequenceData.h"
 #include "shared/utils/ExternalHooksUI.h"
 #include "shared/utils/wxUtilities.h"
 
@@ -272,6 +274,7 @@ void ModelPreview::RestoreDefaultCameraPosition()
     if (is3d) {
         auto camera = xlights->viewpoint_mgr.GetDefaultCamera3D();
         if (camera == nullptr) {
+            camera3d->SetOrthographic(false);
             Reset();
         } else {
             *camera3d = *camera;
@@ -320,7 +323,7 @@ void ModelPreview::OnZoomGesture(wxZoomGestureEvent& event) {
                 Refresh();
                 Update();
                 if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                    Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                    Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
                 }
             }
         }
@@ -422,7 +425,7 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
                 Refresh();
                 Update();
                 if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                    Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                    Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
                 }
             }
         }
@@ -444,7 +447,7 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
                 Refresh();
                 Update();
                 if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                    Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                    Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
                 }
             }
         }
@@ -490,7 +493,7 @@ void ModelPreview::RefreshAfterCameraChange()
             Refresh();
             Update();
             if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
             }
         }
     }
@@ -655,7 +658,19 @@ void ModelPreview::SetShowViewCube(bool show)
     if (!show) {
         EndViewCubePress();
         _viewCubeHover.reset();
+        _projectionButtonHover = false;
+        _projectionButtonPressed = false;
     }
+    Refresh();
+}
+
+void ModelPreview::SetOrthographic(bool orthographic)
+{
+    if (camera3d->IsOrthographic() == orthographic) {
+        return;
+    }
+    camera3d->SetOrthographic(orthographic);
+    mWindowResized = true;
     Refresh();
 }
 
@@ -682,6 +697,12 @@ std::optional<ViewCube::Region> ModelPreview::HitTestViewCube(const wxPoint& pt)
     return ViewCube::HitTest(GetViewCubeAngles(), *placement, (float)pt.x, (float)pt.y);
 }
 
+bool ModelPreview::HitTestProjectionButton(const wxPoint& pt) const
+{
+    const auto placement = GetViewCubePlacement();
+    return placement && ViewCube::ProjectionButton(*placement).Contains((float)pt.x, (float)pt.y);
+}
+
 void ModelPreview::DrawViewCube()
 {
     const auto placement = GetViewCubePlacement();
@@ -693,6 +714,8 @@ void ModelPreview::DrawViewCube()
     }
     ViewCube::Draw(currentContext, ProjViewMatrix, (float)mWindowWidth, (float)mWindowHeight, GetViewCubeAngles(), *placement,
                    _viewCubePressed ? _viewCubePressed : _viewCubeHover, _viewCubeFont);
+    ViewCube::DrawProjectionButton(currentContext, ProjViewMatrix, (float)mWindowWidth, (float)mWindowHeight, *placement,
+                                   IsOrthographic(), _projectionButtonHover, _viewCubeFont);
 }
 
 void ModelPreview::RedrawForViewCube()
@@ -704,6 +727,11 @@ void ModelPreview::RedrawForViewCube()
 
 bool ModelPreview::ViewCubeLeftDown(const wxMouseEvent& event)
 {
+    if (HitTestProjectionButton(event.GetPosition())) {
+        SetFocus();
+        _projectionButtonPressed = true;
+        return true;
+    }
     const auto hit = HitTestViewCube(event.GetPosition());
     if (!hit) {
         return false;
@@ -725,6 +753,12 @@ bool ModelPreview::ViewCubeLeftDown(const wxMouseEvent& event)
 
 bool ModelPreview::ViewCubeMotion(const wxMouseEvent& event)
 {
+    if (_projectionButtonPressed) {
+        if (event.LeftIsDown()) {
+            return true;
+        }
+        _projectionButtonPressed = false; // the button-up was missed
+    }
     if (_viewCubePressed) {
         if (!event.LeftIsDown()) {
             EndViewCubePress(); // the button-up was missed
@@ -748,15 +782,25 @@ bool ModelPreview::ViewCubeMotion(const wxMouseEvent& event)
     // A drag that started elsewhere may pass over the cube.
     const bool anyButton = event.LeftIsDown() || event.MiddleIsDown() || event.RightIsDown();
     const auto hit = anyButton ? std::nullopt : HitTestViewCube(event.GetPosition());
-    if (hit != _viewCubeHover) {
+    const bool onButton = !anyButton && HitTestProjectionButton(event.GetPosition());
+    if (hit != _viewCubeHover || onButton != _projectionButtonHover) {
         _viewCubeHover = hit;
+        _projectionButtonHover = onButton;
         RedrawForViewCube();
     }
-    return hit.has_value();
+    return hit.has_value() || onButton;
 }
 
 bool ModelPreview::ViewCubeLeftUp(const wxMouseEvent& event, const std::function<std::optional<ViewCube::Bounds>()>& frame)
 {
+    if (_projectionButtonPressed) {
+        _projectionButtonPressed = false;
+        if (HitTestProjectionButton(event.GetPosition())) {
+            SetOrthographic(!IsOrthographic());
+        }
+        RedrawForViewCube();
+        return true;
+    }
     if (!_viewCubePressed) {
         return false;
     }
@@ -775,8 +819,9 @@ bool ModelPreview::ViewCubeLeftUp(const wxMouseEvent& event, const std::function
 void ModelPreview::ViewCubeLeave()
 {
     // While captured, a drag on the cube carries on outside the window.
-    if (_viewCubeHover && !_viewCubePressed) {
+    if ((_viewCubeHover || _projectionButtonHover) && !_viewCubePressed) {
         _viewCubeHover.reset();
+        _projectionButtonHover = false;
         RedrawForViewCube();
     }
 }
@@ -1018,7 +1063,7 @@ void ModelPreview::mouseWheelMoved(wxMouseEvent& event) {
             Refresh();
             Update();
             if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
             }
         }
     }
@@ -1561,12 +1606,14 @@ bool ModelPreview::ShouldDrawViewObject(const ViewObject* view_object) const
     return xlights != nullptr && xlights->GetOutputManager()->GetController(co->GetControllerName()) != nullptr;
 }
 
-void ModelPreview::Render(uint32_t frameTime, const unsigned char *data, bool swapBuffers/*=true*/) {
+void ModelPreview::Render(uint32_t frameTime, const SequenceData& seqData, int frame, bool swapBuffers/*=true*/) {
+    const unsigned char* data = seqData[frame][0];
     currentFrameTime = frameTime;
     if (StartDrawing(mPointSize)) {
         const std::vector<Model*> &models = GetModels();
         std::map<int32_t, std::list<Model*>> sortedModels;
         for (auto m : models) {
+            ReplayPreviewFrames(*m, *this, seqData, frameTime, [this](uint32_t ms) { currentFrameTime = ms; });
             int NodeCnt = m->GetNodeCount();
             for (int n = 0; n < NodeCnt; ++n) {
                 int start = m->NodeStartChannel(n);
@@ -1613,6 +1660,9 @@ void ModelPreview::ShowContextMenu() {
             if (allowPreviewChange) {
                 wxMenuItem* item = mnu.Append(0x1001, "3D", wxEmptyString, wxITEM_CHECK);
                 item->Check(is3d);
+                if (is3d) {
+                    mnu.Append(0x4001, _("Orthographic"), wxEmptyString, wxITEM_CHECK)->Check(IsOrthographic());
+                }
                 mnu.AppendSeparator();
                 mnu.Append(1, "House Preview");
                 int index = 2;
@@ -1689,6 +1739,8 @@ void ModelPreview::OnPopup(wxCommandEvent& event)
         Reset();
     } else if (id == 0x1000) {
         is3d = !is3d;
+    } else if (id == 0x4000) {
+        SetOrthographic(!IsOrthographic());
     } else if (id == 0x3000) {
         bool nowOnTop = !IsKeptOnTop();
         SetKeptOnTop(nowOnTop);
@@ -2200,10 +2252,13 @@ bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)
         glm::mat4 ViewRotateY = glm::rotate(glm::mat4(1.0f), glm::radians(camera3d->GetAngleY()), glm::vec3(0.0f, 1.0f, 0.0f));
         glm::mat4 ViewRotateZ = glm::rotate(glm::mat4(1.0f), glm::radians(camera3d->GetAngleZ()), glm::vec3(0.0f, 0.0f, 1.0f));
         ViewMatrix = ViewTranslateDistance * ViewRotateX * ViewRotateY * ViewRotateZ * ViewTranslatePan;
-        ProjMatrix = glm::perspective(glm::radians(45.0f), (float)translateToBacking(mWindowWidth) / (float)translateToBacking(mWindowHeight), 1.0f, 200000.0f);  // this must match prepare3DViewport call // bumped from 20,000 to 200,000 to allow bigger models without clipping
+        ProjMatrix = camera3d->GetProjectionMatrix((float)translateToBacking(mWindowWidth) / (float)translateToBacking(mWindowHeight));  // in perspective this must match the context's SetViewport
         ProjViewMatrix = ProjMatrix * ViewMatrix;
 
         currentContext->SetViewport(0, mWindowHeight, mWindowWidth, 0, true);
+        if (camera3d->IsOrthographic()) {
+            currentContext->SetProjection(ProjMatrix);
+        }
         currentContext->SetCamera(ViewMatrix);
         currentContext->PushMatrix();
         currentPixelScaleFactor = 1.0;
