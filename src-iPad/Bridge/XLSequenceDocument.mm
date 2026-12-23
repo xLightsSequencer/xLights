@@ -14780,8 +14780,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 
 // MARK: - Rendering
 
-- (void)prepareGroupsForRender {
-    if (_context) _context->PrepareGroupsForRender();
+- (BOOL)prepareGroupsForRender {
+    return _context && _context->PrepareGroupsForRender() ? YES : NO;
 }
 
 - (BOOL)renderAll {

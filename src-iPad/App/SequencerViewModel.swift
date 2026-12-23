@@ -4102,12 +4102,15 @@ class SequencerViewModel {
         let token = RenderSetupToken()
         renderSetupToken = token
         let doc = document
-        doc.prepareGroupsForRender()
         Self.renderSetupQueue.async { [weak self] in
             // Replaced or cancelled while it waited: whoever did that owns the
             // render state now.
             guard token.begin() else { return }
-            let started = doc.renderAll()
+            // Here and not before queuing: an earlier setup still running on
+            // this queue would hold the models. The main thread never waits
+            // for this queue.
+            let prepared = DispatchQueue.main.sync { doc.prepareGroupsForRender() }
+            let started = prepared && doc.renderAll()
             if token.finish() {
                 // Cancelled while it was being set up. The canceller's abort
                 // can have run before this pass existed, so stop it here.

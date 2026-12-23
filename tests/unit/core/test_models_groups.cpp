@@ -778,9 +778,60 @@ TEST_CASE("Rendering a group makes the nodes of the groups inside it", "[models]
     f.Line("A", 5);
     ModelGroup* inner = f.Group("Inner", "A");
     ModelGroup* outer = f.Group("Outer", "Inner");
-    outer->EnsureNodesForRender();
+    outer->EnsureNodesForRender(false);
     CHECK(outer->HasNodes());
+    CHECK_FALSE(inner->HasNodes());
+    outer->EnsureNodesForRender(true);
     CHECK(inner->HasNodes());
+}
+
+TEST_CASE("Only some buffer styles use the nodes of the groups inside a group", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5);
+    f.Line("B", 3, "16");
+    f.Group("Inner", "A,B");
+    ModelGroup* outer = f.Group("Outer", "Inner");
+    CHECK(outer->StyleUsesNestedGroupNodes("Per Preview", "A 3D camera"));
+    CHECK(outer->StyleUsesNestedGroupNodes("Per Model Default", "2D"));
+    CHECK_FALSE(outer->StyleUsesNestedGroupNodes("", ""));
+
+    // A style said not to use them must lay the group out without making them.
+    int without = 0;
+    for (const auto& style : outer->GetBufferStyles()) {
+        INFO(style);
+        if (outer->StyleUsesNestedGroupNodes(style, "2D")) {
+            continue;
+        }
+        ++without;
+        ShowFixture f2;
+        f2.Line("A", 5);
+        f2.Line("B", 3, "16");
+        ModelGroup* inner2 = f2.Group("Inner", "A,B");
+        ModelGroup* outer2 = f2.Group("Outer", "Inner");
+        int wi = 0;
+        int ht = 0;
+        std::vector<NodeBaseClassPtr> nodes;
+        outer2->InitRenderBufferNodes(style, "2D", "None", nodes, wi, ht, 0);
+        CHECK(nodes.size() == 8);
+        CHECK_FALSE(inner2->HasNodes());
+    }
+    CHECK(without >= 5);
+
+    ModelGroup* stack = f.Group("Stack", "Inner", "layout=\"Vertical Stack\"");
+    CHECK(stack->StyleUsesNestedGroupNodes("Default", "2D"));
+}
+
+TEST_CASE("A group given other members of the same size gets their channels", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5, "1");
+    f.Line("B", 5, "100");
+    ModelGroup* g = f.Group("G", "A");
+    REQUIRE_FALSE(g->HasNodes());
+    g->SetModels({ "B" });
+    CHECK(g->GetNodeCount() == 5);
+    CHECK(g->NodeStartChannel(0) == 99);
+    CHECK(g->ContainsChannel(99, 99));
+    CHECK_FALSE(g->ContainsChannel(0, 14));
 }
 
 TEST_CASE("A group with a changed member gives its new nodes", "[models][group]") {

@@ -683,6 +683,7 @@ bool ModelGroup::RebuildBuffers() {
     
     nodesLoaded.store(false, std::memory_order_release);
     Nodes.clear();
+    builtModels.clear(); // set last, so a build that throws is tried again
     builtNodeCount = 0;
     channelRanges.clear();
     models.clear();
@@ -707,9 +708,8 @@ bool ModelGroup::RebuildBuffers() {
         }
     }
 
-    builtModels = models;
-
     if (didnotexist) {
+        builtModels = models;
         nodesLoaded.store(true, std::memory_order_release); // there are none to make
         return false;
     }
@@ -726,6 +726,7 @@ bool ModelGroup::RebuildBuffers() {
 
     builtNodeCount = (uint32_t)Nodes.size();
     SetChannelRanges();
+    builtModels = models;
     if (nodesWanted.load(std::memory_order_relaxed)) {
         nodesLoaded.store(true, std::memory_order_release);
     } else {
@@ -836,8 +837,12 @@ static void EnsureNodesInside(const ModelGroup* group, std::set<const ModelGroup
     }
 }
 
-void ModelGroup::EnsureNodesForRender() const
+void ModelGroup::EnsureNodesForRender(bool nested) const
 {
+    if (!nested) {
+        EnsureNodes();
+        return;
+    }
     std::set<const ModelGroup*> seen;
     EnsureNodesInside(this, seen);
 }
@@ -861,6 +866,20 @@ bool ModelGroup::StyleCopiesNodes(const std::string& tp, bool sizeOnly) const
         return false;
     }
     return !(sizeOnly && (type == "Default" || type == PER_MODEL_DEFAULT));
+}
+
+bool ModelGroup::StyleUsesNestedGroupNodes(const std::string& tp, const std::string& camera) const
+{
+    const std::string& type = tp.empty() || tp == "Default" ? defaultBufferStyle : tp;
+    // These reach the models inside a nested group, or copy only this group's nodes.
+    static const std::set<std::string> withoutNested = {
+        "Default", SINGLE_LINE, DEFAULT_AS_PIXEL, HORIZ_PER_MODELSTRAND, VERT_PER_MODELSTRAND, SFX_CHANNELS_BUFFER_STYLE
+    };
+    if (withoutNested.count(type) != 0) {
+        return false;
+    }
+    // From a 3D camera each member is projected by itself.
+    return !(type == "Per Preview" && (camera.empty() || camera == "2D"));
 }
 
 ModelGroup::Geometry ModelGroup::BuildNodes(std::vector<NodeBaseClassPtr>& Nodes) const
@@ -1240,6 +1259,7 @@ bool ModelGroup::CheckForChanges() const {
     EnsureModelsCurrent();
     unsigned long l = 0;
     unsigned long expected = 0;
+    bool stale = false;
     {
         CacheReadLock _cacheRead(cacheLock, HoldsCacheWrite());
         for (const auto& it : models) {
@@ -1250,9 +1270,10 @@ bool ModelGroup::CheckForChanges() const {
             l += it->GetChangeCount();
         }
         expected = changeCount;
+        stale = NodesStale();
     }
 
-    if (l != expected) {
+    if (l != expected || stale) {
         if (!IsMainThread()) {
             //calling reset on any thread other than the main thread is bad.  In theory, any changes to the group/model
             //would only be done on the main thread after an abortRender call so we shouldn't get here, but we are
