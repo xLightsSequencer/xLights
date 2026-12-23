@@ -47,6 +47,7 @@ final class BatchRenderRunner {
         var failed = 0
         let total = entries.count
 
+        KeepAwake.set(.batchRender, true)
         task = Task { @MainActor in
             for (i, entry) in entries.enumerated() {
                 if cancelRequested { break }
@@ -70,6 +71,7 @@ final class BatchRenderRunner {
                           failed: failed,
                           cancelled: cancelRequested)
             task = nil
+            KeepAwake.set(.batchRender, false)
         }
     }
 

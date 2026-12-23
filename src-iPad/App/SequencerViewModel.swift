@@ -136,7 +136,9 @@ class SequencerViewModel {
 
     // Audio state
     var hasAudio = false
-    var isPlaying = false
+    var isPlaying = false {
+        didSet { if oldValue != isPlaying { KeepAwake.set(.playing, isPlaying) } }
+    }
     var isPaused = false
     var playPositionMS: Int = 0
     var volume: Int = 100
@@ -482,8 +484,12 @@ class SequencerViewModel {
     @ObservationIgnored private var sequenceSettingsObserver: NSObjectProtocol?
 
     // Rendering (background)
-    var isRendering = false
-    var isRenderDone = false
+    var isRendering = false {
+        didSet { if oldValue != isRendering { KeepAwake.set(.rendering, isRendering) } }
+    }
+    var isRenderDone = false {
+        didSet { if !isRenderDone { KeepAwake.set(.rendered, false) } }
+    }
     /// Overall render-all progress fraction (0...1) while
     /// `isRendering`. Driven from the poll in `beginFreshRender` off
     /// the bridge's `renderProgressFraction`. Surfaced as a small
@@ -509,7 +515,11 @@ class SequencerViewModel {
     private static let renderSetupQueue = DispatchQueue(label: "org.xlights.render-setup", qos: .userInitiated)
     /// Coalesces multiple render kickoffs into one poll. Set while
     /// `trackRenderCompletion()` has an asyncAfter chain in flight.
-    @ObservationIgnored private var renderPollInFlight: Bool = false
+    @ObservationIgnored private var renderPollInFlight: Bool = false {
+        didSet {
+            if oldValue != renderPollInFlight { KeepAwake.set(.partialRender, renderPollInFlight) }
+        }
+    }
     /// Desktop `TOGGLE_RENDER` keybind + `_suspendRender`: when true,
     /// per-edit background re-renders are deferred. Edit-driven range
     /// renders accumulate into `suspendedDirtyRange` instead of
@@ -1162,7 +1172,11 @@ class SequencerViewModel {
     var memoryWarning = false
     /// Low memory, or the app going to the background, hit a full render.
     /// Cleared if that render finishes anyway.
-    @ObservationIgnored private var renderInterrupted = false
+    @ObservationIgnored private var renderInterrupted = false {
+        didSet {
+            if oldValue != renderInterrupted { KeepAwake.set(.renderInterrupted, renderInterrupted) }
+        }
+    }
     /// The interruption was low memory, which counts toward `maxRenderRestarts`;
     /// going to the background doesn't.
     @ObservationIgnored private var interruptedByMemory = false
@@ -1764,6 +1778,7 @@ class SequencerViewModel {
         stopDirtyPolling()
         stopAutosaveTimer()
         cancelBackgroundRender()
+        isRenderDone = false
         isSequenceLoaded = false
         dropPendingFseq(Self.fseqClosedMessage)
         resetRenderInterruption()
@@ -1972,6 +1987,7 @@ class SequencerViewModel {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.isExtractingPackage = false
+                self.isRenderDone = false
                 if !ok { return }
                 self.dropPendingFseq(Self.fseqClosedMessage)
                 self.resetRenderInterruption()
@@ -2225,6 +2241,7 @@ class SequencerViewModel {
                         // Success path — clear any stale banner from
                         // a prior aborted save.
                         warningBannerMessage = nil
+                        KeepAwake.set(.rendered, false)
                     }
                 }
             }
@@ -3984,6 +4001,8 @@ class SequencerViewModel {
         if !document.writeFseq(toPath: fseqPath) {
             print("writePendingFseq: fseq write to \(fseqPath) failed")
             warningBannerMessage = Self.fseqWriteFailedMessage
+        } else {
+            KeepAwake.set(.rendered, false)
         }
     }
 
@@ -4088,6 +4107,7 @@ class SequencerViewModel {
 
     private func beginFreshRender() {
         isRendering = true
+        let hadUnsavedRender = KeepAwake.isOn(.rendered)
         isRenderDone = false
         renderProgress = 0
         let wasInterrupted = renderInterrupted
@@ -4136,6 +4156,8 @@ class SequencerViewModel {
                     print("SequencerViewModel: render pass skipped; nothing was rendered")
                     self.isRendering = false
                     self.isRenderDone = false
+                    // The last render's frames may still be there, unsaved.
+                    if hadUnsavedRender && !doc.wasRenderAborted() { KeepAwake.set(.rendered, true) }
                     self.renderProgress = 0
                     if self.showStorageProblem() {
                         // Trying again by itself wouldn't help. A waiting fseq
@@ -4204,6 +4226,7 @@ class SequencerViewModel {
                 interruptedByMemory = true
             }
         } else {
+            KeepAwake.set(.rendered, true)
             renderInterrupted = false
             interruptedByMemory = false
             renderRestarts = 0
@@ -4346,6 +4369,7 @@ class SequencerViewModel {
         stopDirtyPolling()
         stopAutosaveTimer()
         cancelBackgroundRender()
+        isRenderDone = false
         clearSelection()
         isSequenceLoaded = false
         dropPendingFseq(Self.fseqClosedMessage)

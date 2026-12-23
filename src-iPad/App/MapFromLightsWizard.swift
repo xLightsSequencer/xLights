@@ -99,9 +99,6 @@ struct MapFromLightsWizard: View {
     /// an `ARSession` alongside the `AVCaptureSession`.
     private let supportsLiDAR: Bool = ARWorldTrackingConfiguration
         .supportsFrameSemantics(.sceneDepth)
-    /// Tracks foreground/background so the idle-timer override is
-    /// cleared whenever the wizard isn't active.
-    @Environment(\.scenePhase) private var scenePhase
     @State private var host: String = ""
     /// LightMapping facade session — wraps the FPP probe, camera,
     /// DDP scan driver, snapshot store. Constructed on successful
@@ -204,14 +201,9 @@ struct MapFromLightsWizard: View {
         // Keep the screen awake for the whole wizard. The scan flow has
         // the user holding the device steady through framing + a ~10 s
         // pattern recording — a 30 s auto-lock could dim the screen
-        // mid-scan. iOS resets the idle-timer on background, but we also
-        // clear it explicitly on disappear and on scenePhase != .active
-        // as belt-and-suspenders.
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { UIApplication.shared.isIdleTimerDisabled = false }
-        }
+        // mid-scan.
+        .onAppear { KeepAwake.set(.lightMapping, true) }
+        .onDisappear { KeepAwake.set(.lightMapping, false) }
         .task {
             LightMapping.prewarmEncoders()
             if knownControllers.isEmpty {
