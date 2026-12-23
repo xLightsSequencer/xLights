@@ -56,6 +56,8 @@
 #include <string>
 #include <vector>
 
+class iPadModelPreview;
+
 class iPadRenderContext : public xLightsShowContext {
 public:
     iPadRenderContext();
@@ -279,8 +281,11 @@ public:
     // the time of a draw.
     // False when a render is starting or the models are changing: the nodes
     // still have the colours of an earlier frame.
-    bool SetHousePreviewColors(int frameMS, const std::vector<Model*>& models);
-    void SetModelPreviewColors(int frameMS, const std::string& name);
+    // `preview` is about to draw them at frameMS: after a seek, models that
+    // remember earlier frames replay them for it, and its frame time is set.
+    // On false it keeps its old time, to match the colours.
+    bool SetHousePreviewColors(int frameMS, const std::vector<Model*>& models, iPadModelPreview& preview);
+    bool SetModelPreviewColors(int frameMS, const std::string& name, iPadModelPreview& preview);
     SequenceData& GetSequenceData() { return _seqData; }
 
     // Set while a house-preview video export renders offscreen on a background
@@ -998,7 +1003,7 @@ private:
     // pixel getters take it once for the colour refresh and their own walk
     // (std::timed_mutex is not recursive).
     void SetModelColorsUnlocked(int frameMS);
-    void SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models);
+    void SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models, iPadModelPreview* preview = nullptr);
 
     // Read-only "From Base" preset library (the shared _effectPresetManager is
     // in the base).

@@ -224,7 +224,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
                     modelsAlive.emplace(*ctx, 100);
                     if (modelsAlive->ok()) {
                         models = ctx->GetModelsForActivePreview();
-                        if (ctx->SetHousePreviewColors(frameMS, models)) break;
+                        if (ctx->SetHousePreviewColors(frameMS, models, preview)) break;
                     }
                     modelsAlive.reset();
                     if (std::chrono::steady_clock::now() > giveUp) {
@@ -233,7 +233,6 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
                     }
                     std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 }
-                preview.SetCurrentFrameTime((uint32_t)frameMS);
 
                 if (preview.StartDrawing(2.0)) {
                     xlGraphicsContext* gctx = preview.getCurrentGraphicsContext();

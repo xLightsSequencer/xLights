@@ -4228,14 +4228,12 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         }
         auto videoLambda = [=, this](VideoWriterFrame& frame, unsigned frameIndex) {
             const unsigned seqFrame = (unsigned)startFrame + frameIndex;
-            const SequenceData::FrameData& frameData(this->_seqData[seqFrame]);
-            const uint8_t* data = frameData[0];
             // Per frame: the pane can repaint itself between frames.
             const wxSize liveSize(housePreview->getWidth(), housePreview->getHeight());
             const ModelPreview::View2DOffset liveOffset = housePreview->Get2DViewOffset();
             housePreview->Set2DViewOffset(housePreview->Scaled2DViewOffset(liveSize, wxSize(width, height)));
             const bool drawn = housePreview->renderOffscreen(width, height, [&]() {
-                housePreview->Render(seqFrame * this->_seqData.FrameTime(), data, false);
+                housePreview->Render(seqFrame * this->_seqData.FrameTime(), this->_seqData, (int)seqFrame, false);
             });
             housePreview->Set2DViewOffset(liveOffset);
             if (!drawn) {

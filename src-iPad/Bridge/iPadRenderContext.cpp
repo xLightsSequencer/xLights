@@ -62,6 +62,8 @@
 #include <log.h>
 #include "collab/CollabLayout.h"
 #include "render/SeqAutomation.h"
+#include "render/LayoutRaster.h"
+#include "../Metal/iPadModelPreview.h"
 
 #include <algorithm>
 #include <atomic>
@@ -3192,23 +3194,26 @@ std::vector<iPadRenderContext::RenderJobProgress> iPadRenderContext::GetRenderJo
     return out;
 }
 
-bool iPadRenderContext::SetHousePreviewColors(int frameMS, const std::vector<Model*>& models) {
+bool iPadRenderContext::SetHousePreviewColors(int frameMS, const std::vector<Model*>& models, iPadModelPreview& preview) {
     // The caller's ModelReadScope keeps the models; the gate keeps _seqData,
     // which a starting render can reallocate.
     // try_lock so a draw never blocks; a skipped frame just keeps the colours
     // it already had. The video export tries again instead.
     std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
     if (!gate.owns_lock()) return false;
-    SetModelColorsUnlocked(frameMS, models);
+    preview.SetCurrentFrameTime((uint32_t)frameMS);
+    SetModelColorsUnlocked(frameMS, models, &preview);
     return true;
 }
 
-void iPadRenderContext::SetModelPreviewColors(int frameMS, const std::string& name) {
-    if (name.empty()) return;
+bool iPadRenderContext::SetModelPreviewColors(int frameMS, const std::string& name, iPadModelPreview& preview) {
+    if (name.empty()) return false;
     // try_lock for the same reason as SetHousePreviewColors.
     std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
-    if (!gate.owns_lock()) return;
-    SetModelColorsUnlocked(frameMS, { AllModels[name] });
+    if (!gate.owns_lock()) return false;
+    preview.SetCurrentFrameTime((uint32_t)frameMS);
+    SetModelColorsUnlocked(frameMS, { AllModels[name] }, &preview);
+    return true;
 }
 
 void iPadRenderContext::SetModelColorsUnlocked(int frameMS) {
@@ -3221,7 +3226,7 @@ void iPadRenderContext::SetModelColorsUnlocked(int frameMS) {
     SetModelColorsUnlocked(frameMS, models);
 }
 
-void iPadRenderContext::SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models) {
+void iPadRenderContext::SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models, iPadModelPreview* preview) {
     if (!_seqData.IsValidData()) return;
 
     int frame = frameMS / _seqData.FrameTime();
@@ -3230,6 +3235,10 @@ void iPadRenderContext::SetModelColorsUnlocked(int frameMS, const std::vector<Mo
     auto& fd = _seqData[frame];
     for (Model* model : models) {
         if (model == nullptr || !model->HasNodes()) continue;
+        if (preview != nullptr) {
+            ReplayPreviewFrames(*model, *preview, _seqData, (uint32_t)frameMS,
+                                [preview](uint32_t ms) { preview->SetCurrentFrameTime(ms); });
+        }
         const int chansPerNode = model->GetChanCountPerNode();
         const size_t nodeCount = model->GetNodeCount();
         for (size_t n = 0; n < nodeCount; n++) {

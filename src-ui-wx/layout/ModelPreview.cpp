@@ -40,6 +40,8 @@
 #include "xLightsMain.h"
 #include "xLightsApp.h"
 #include "models/ModelGroup.h"
+#include "render/LayoutRaster.h"
+#include "render/SequenceData.h"
 #include "shared/utils/ExternalHooksUI.h"
 #include "shared/utils/wxUtilities.h"
 
@@ -320,7 +322,7 @@ void ModelPreview::OnZoomGesture(wxZoomGestureEvent& event) {
                 Refresh();
                 Update();
                 if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                    Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                    Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
                 }
             }
         }
@@ -422,7 +424,7 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
                 Refresh();
                 Update();
                 if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                    Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                    Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
                 }
             }
         }
@@ -444,7 +446,7 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
                 Refresh();
                 Update();
                 if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                    Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                    Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
                 }
             }
         }
@@ -490,7 +492,7 @@ void ModelPreview::RefreshAfterCameraChange()
             Refresh();
             Update();
             if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
             }
         }
     }
@@ -1018,7 +1020,7 @@ void ModelPreview::mouseWheelMoved(wxMouseEvent& event) {
             Refresh();
             Update();
             if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
-                Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+                Render(xlights->GetCurrentPlayTime(), xlights->_seqData, xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime());
             }
         }
     }
@@ -1561,12 +1563,14 @@ bool ModelPreview::ShouldDrawViewObject(const ViewObject* view_object) const
     return xlights != nullptr && xlights->GetOutputManager()->GetController(co->GetControllerName()) != nullptr;
 }
 
-void ModelPreview::Render(uint32_t frameTime, const unsigned char *data, bool swapBuffers/*=true*/) {
+void ModelPreview::Render(uint32_t frameTime, const SequenceData& seqData, int frame, bool swapBuffers/*=true*/) {
+    const unsigned char* data = seqData[frame][0];
     currentFrameTime = frameTime;
     if (StartDrawing(mPointSize)) {
         const std::vector<Model*> &models = GetModels();
         std::map<int32_t, std::list<Model*>> sortedModels;
         for (auto m : models) {
+            ReplayPreviewFrames(*m, *this, seqData, frameTime, [this](uint32_t ms) { currentFrameTime = ms; });
             int NodeCnt = m->GetNodeCount();
             for (int n = 0; n < NodeCnt; ++n) {
                 int start = m->NodeStartChannel(n);
