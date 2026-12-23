@@ -1262,3 +1262,14 @@ TEST_CASE("Each machine tells the SFX effect its limits", "[sfx][model]") {
     Show pix(p);
     CHECK(pix.ctx->AllModels.GetModel("M")->GetSfxHeadCount() == 0);
 }
+
+TEST_CASE("A finished render marks the sequence data as changed", "[sfx][render][seqdata]") {
+    Show show(Sfx(Fountain(false), "F", "E_CHOICE_SFX_Pattern=Steady"));
+    REQUIRE(show.result.rendered);
+    const SequenceData& data = show.ctx->GetSeqData();
+    const uint64_t before = data.Version();
+    CHECK(before != 0);
+    CHECK(data.Version() == before);
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    CHECK(data.Version() != before);
+}

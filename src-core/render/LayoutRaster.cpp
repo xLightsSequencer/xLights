@@ -618,12 +618,14 @@ int ReplayPreviewFrames(Model& model, IModelPreview& preview, const SequenceData
     const uint32_t frame = frameTimeMS / frameMs;
     if (frame >= data.NumFrames()) return 0;
     const std::string name = preview.getName();
-    const std::optional<uint32_t> last = model.GetPreviewReplayTime(name);
-    model.SetPreviewReplayTime(name, frameTimeMS);
+    const std::optional<Model::PreviewReplay> last = model.GetPreviewReplay(name);
+    const uint64_t version = data.Version();
+    model.SetPreviewReplay(name, { frameTimeMS, version });
     int lastFrame = -1;
-    // Any step back, even inside a frame, makes the model forget.
-    if (last && *last <= frameTimeMS) {
-        lastFrame = (int)(*last / frameMs);
+    // Any step back, even inside a frame, makes the model forget, and after a
+    // render the frames it remembers may not be what is there now.
+    if (last && last->ms <= frameTimeMS && last->dataVersion == version) {
+        lastFrame = (int)(last->ms / frameMs);
         if (lastFrame == (int)frame) return 0;
     }
     const int steps = StepPreviewFrames(model, data, (int)frame, lastFrame, [&](uint32_t ms) {

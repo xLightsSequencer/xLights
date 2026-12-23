@@ -721,6 +721,17 @@ TEST_CASE("A seek in an on-screen preview replays what the model remembers", "[d
     show("fresh", { 1730 });
     CHECK(replayed > 3);
 
+    // A render changed the frames before this one, so the same frame replays.
+    same(show("fresh", { 1600 }), played);
+    for (unsigned int fr = 40; fr < 60; ++fr) {
+        data[fr][0] = 0;
+    }
+    data.MarkChanged();
+    CHECK(show("fresh", { 1600 }).empty());
+    CHECK(replayed > 0);
+    show("fresh", { 1600 });
+    CHECK(replayed == 0);
+
     auto* plain = s.Add(Dmx("DmxGeneral", "DmxChannelCount=\"3\""));
     FakePreview p;
     CHECK(ReplayPreviewFrames(*plain, p, data, 1600, [](uint32_t) {}) == 0);

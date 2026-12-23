@@ -4982,6 +4982,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         // reach this polls IsRenderDone (the desktop status timer, headless's
         // wait loop), which fires the callback and deletes the entry.
         piGuard.handled = true;
+        seqData.MarkChanged(); // cleared above, with nothing to render over it
         pi->completed.store(true);
         // sink auto-deleted by unique_ptr
         return;
@@ -6029,6 +6030,7 @@ void RenderEngine::NotifyJobFinished(RenderProgressInfo* rpi) {
     // flips, while the batch still keeps seqData alive.
     if (rpi->seqData != nullptr) {
         ApplyHeldChannels(*rpi->seqData, rpi->heldChannels, rpi->startFrame, rpi->endFrame);
+        rpi->seqData->MarkChanged();
     }
 
     bool expected = false;
