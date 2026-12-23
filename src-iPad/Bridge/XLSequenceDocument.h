@@ -2726,8 +2726,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // nothing was rendered — the render-done flag will read YES immediately, so
 // callers must not treat that as completion or write the buffer out.
 - (BOOL)renderAll;
-/// Call on the main thread before `renderAll` on another one.
-- (void)prepareGroupsForRender;
+/// Call on the main thread before `renderAll` on another one, once no earlier
+/// `renderAll` is still running. NO means `renderAll` would skip the pass too.
+- (BOOL)prepareGroupsForRender;
 // Bytes of free storage the open sequence needs to render, and what there was,
 // when the last attempt found too little; 0 otherwise.
 - (uint64_t)renderStorageNeeded;

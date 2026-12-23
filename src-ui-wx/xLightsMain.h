@@ -385,7 +385,7 @@ class xLightsFrame: public xlFrame, public xLightsShowContext, public UICallback
 {
 public:
 
-    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false);
+    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false, bool checkSequenceMode = false);
     virtual ~xLightsFrame();
 
     static bool IsCheckSequenceOptionDisabledS(const std::string& option);
@@ -2005,6 +2005,10 @@ public:
     bool SaveSequence(); // false when the xsq was not written
     void SetSequenceTiming(int timingMS);
     bool CloseSequence();
+    // Set by an automation command with force=true: the next CloseSequence drops
+    // the unsaved changes, and their autosave, without asking.
+    bool _discardChangesOnClose = false;
+    void RemoveDiscardedAutosave();
 
     // Held across an operation that runs nested event loops (modal dialogs) over
     // the open sequence, such as Import Effects. While held, anything that would

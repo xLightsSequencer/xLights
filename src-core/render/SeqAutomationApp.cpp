@@ -17,6 +17,8 @@
 #include "xLightsShowContext.h"
 #include "../outputs/Controller.h"
 #include "../outputs/OutputManager.h"
+#include "../utils/ExternalHooks.h"
+#include "../utils/FileUtils.h"
 
 #include <filesystem>
 
@@ -145,3 +147,27 @@ void RegisterAppCommands(std::vector<SeqAutomationCommand>& out) {
 }
 
 } // namespace SeqAuto
+
+bool CheckNewSequenceArgs(const std::string& mediaFile, int durationMS, std::string& why) {
+    if (mediaFile.empty() && durationMS <= 0) {
+        why = "mediaFile, or a durationSecs of more than 0, is needed.";
+        return false;
+    }
+    return true;
+}
+
+bool ResolveNewSequenceMedia(const std::string& showDir, std::string& mediaFile, std::string& why) {
+    if (mediaFile.empty()) {
+        return true;
+    }
+    ObtainAccessToURL(mediaFile);
+    // The file may have been put there since something last looked for it.
+    FileUtils::ClearNonExistentFiles();
+    const std::string found = FileUtils::FixFile(showDir, mediaFile);
+    if (!FileExists(found)) {
+        why = "the media file '" + mediaFile + "' was not found.";
+        return false;
+    }
+    mediaFile = found;
+    return true;
+}

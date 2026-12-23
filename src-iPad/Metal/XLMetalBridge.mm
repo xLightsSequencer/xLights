@@ -4045,6 +4045,24 @@ public:
     return (NSInteger)v;
 }
 
+// The model with a node drawn at `p`, and that node's 1-based number.
+- (Model*)modelNearPoint:(xlPoint)p inContext:(iPadRenderContext*)rctx node:(long*)node {
+    auto hit = [&](Model* m) {
+        *node = m ? std::strtol(m->GetNodeNear(_preview.get(), p, false).c_str(), nullptr, 10) : 0;
+        return *node > 0;
+    };
+    if (_isModelPreview) {
+        // The pane shows just this one, a group from its own nodes.
+        Model* m = _previewModel.empty() ? nullptr : rctx->GetModelManager()[_previewModel];
+        return hit(m) ? m : nullptr;
+    }
+    for (const auto& [name, m] : rctx->GetModelManager()) {
+        // A group's lights are its members', which are here too.
+        if (m && m->GetDisplayAs() != DisplayAsType::ModelGroup && hit(m)) return m;
+    }
+    return nullptr;
+}
+
 - (NSString*)sampledColorHexNearPoint:(CGPoint)point
                              viewSize:(CGSize)viewSize
                           forDocument:(XLSequenceDocument*)doc {
@@ -4056,14 +4074,8 @@ public:
     if (scale <= 0) scale = 1.0;
     xlPoint p{(int)std::round(point.x * scale),
               (int)std::round(point.y * scale)};
-    for (const auto& [name, m] : rctx->GetModelManager()) {
-        // A group's lights are its members', which are here too.
-        if (!m || m->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
-        std::string s = m->GetNodeNear(_preview.get(), p, false);
-        if (s.empty()) continue;
-        char* endp = nullptr;
-        long v = std::strtol(s.c_str(), &endp, 10);
-        if (endp == s.c_str() || v <= 0) continue;
+    long v = 0;
+    if (Model* m = [self modelNearPoint:p inContext:rctx node:&v]) {
         xlColor c = m->GetNodeColor((size_t)(v - 1));
         return [NSString stringWithFormat:@"#%02X%02X%02X", c.red, c.green, c.blue];
     }
@@ -4081,19 +4093,13 @@ public:
     if (scale <= 0) scale = 1.0;
     xlPoint p{(int)std::round(point.x * scale),
               (int)std::round(point.y * scale)};
-    for (const auto& [name, m] : rctx->GetModelManager()) {
-        // A group's lights are its members', which are here too.
-        if (!m || m->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
-        std::string s = m->GetNodeNear(_preview.get(), p, false);
-        if (s.empty()) continue;
-        char* endp = nullptr;
-        long v = std::strtol(s.c_str(), &endp, 10);
-        if (endp == s.c_str() || v <= 0) continue;
+    long v = 0;
+    if (Model* m = [self modelNearPoint:p inContext:rctx node:&v]) {
         int32_t chan = m->NodeStartChannel((size_t)(v - 1)) + 1;  // 1-based absolute
         NSString* ctrl = [NSString stringWithUTF8String:m->GetControllerName().c_str()];
         NSString* portRange = [NSString stringWithUTF8String:m->GetControllerConnectionRangeString().c_str()];
         return @{
-            @"model": [NSString stringWithUTF8String:name.c_str()],
+            @"model": [NSString stringWithUTF8String:m->GetName().c_str()],
             @"node": @((NSInteger)v),
             @"channel": @((NSInteger)chan),
             @"controller": ctrl ?: @"",

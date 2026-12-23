@@ -26,13 +26,30 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  showed nothing instead of the last frame
     -bug (dkulp)                 Linux, or with hardware video off: AVI videos with B-frames showed each frame late, and
                                  files whose audio runs well past the video were slow to render there
+    -bug (ryanbuzzanca)          Linux, or with hardware video off: a video that starts later than its file ended early by
+                                 as much
+    -bug (ryanbuzzanca)          An MKV video added to a sequence ran to the next effect or the end. A trimmed MP4 was as
+                                 long as before the trim, except on iPad and on macOS with hardware video on
     -bug (dkulp)                 Video effect - Slow/Accelerate, Manual and Manual and Loop lost part of a millisecond on
                                  every frame, so clips ended early, and one stretched over a long effect never moved
     -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
     -bug (dkulp)                 macOS and iPad: Video effect went blank at the end of a clip with several damaged frames there
-    -bug (ryanbuzzanca)          macOS and iPad: a video that starts later than its file stopped moving before its end, and
-                                 a trimmed one could stick on one picture when an effect started partway into it
+    -bug (ryanbuzzanca)          macOS and iPad: a video that starts later than its file stopped moving before its end, a
+                                 trimmed one could stick on one picture when an effect started partway into it, and
+                                 one cut partway through a frame could start on its second frame
+    -bug (dkulp)                 macOS and iPad: a video whose edits join several parts or change its speed froze early or
+                                 showed the wrong frames, and trimmed ones could show a frame from outside the trim
+    -bug (dkulp)                 macOS and iPad: a video exported again under the same name could show black or damaged
+                                 frames until xLights was restarted
+    -bug (dkulp)                 macOS: the sequence video preview showed no picture, or an old one, before a video that
+                                 starts later than its file
+    -bug (dkulp)                 Linux, or with hardware video off: a trimmed MP4 looped back to a later frame than its first
     -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
+    -bug (ryanbuzzanca)          Windows - With some Windows versions most MP4 videos played two frames late, and a video
+                                 that starts later than its file started too early, and one with its start trimmed
+                                 off played the trimmed part
+    -bug (ryanbuzzanca)          Windows, Linux, and macOS with hardware video off: a video with its start trimmed off
+                                 could stop on its last frame when it looped
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
@@ -42,10 +59,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  preview wasn't on screen. It no longer resizes the preview pane while it runs
     -bug (dkulp)                 Linux: House Preview video export ignored the chosen size and used the preview pane's
     -bug (dkulp)                 House Preview video export framed a panned 2D preview differently from the screen
+    -bug (dkulp)                 iPad - Render All could use a group's old layout after a model in it was moved or resized
+    -bug (dkulp)                 Making a model or group inactive left its lights in some of the groups that contain it
     -bug (dkulp)                 Crash when a sequence with Text effects was opened from the command line or by double-clicking it
     -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
     -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
     -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
+    -bug (dkulp)                 Crash opening a sequence whose frame time is missing or zero; it now opens at 50 ms
+    -bug (ryanbuzzanca)          Check Sequence from the command line (-cs) skips a sequence that will not open instead of
+                                 reporting on an empty one
+    -bug (dkulp)                 Check Sequence from the command line no longer stops on message boxes, skips an .fseq that has
+                                 no sequence, and exits with an error status when a sequence could not be checked
+    -bug (dkulp)                 Rendering from the command line (-r) turned off the preference to prompt for issues
+                                 during batch render
 
     -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
                                  every member's nodes unless it is rendered or previewed
@@ -137,6 +163,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the paused position, and switching audio tracks while paused went back to the start
     -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a
                                  render, which could close xLights and lose the render
+    -bug (ryanbuzzanca)          Automation - newSequence with force=true waited on the Save Changes dialog when the open
+                                 sequence had unsaved changes (#7626). It now also refuses a mediaFile that doesn't exist,
+                                 or no mediaFile and no durationSecs, before closing anything
+    -bug (ryanbuzzanca)          Automation - checkSequence dropped the open sequence's unsaved changes without asking
+                                 (#7627). It is now refused (409) unless force=true, and the sequence that is already open
+                                 is checked as it is and stays open
 
 2026.23  December 17, 2026
 

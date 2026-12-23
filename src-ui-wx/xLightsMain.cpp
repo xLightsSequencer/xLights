@@ -749,7 +749,7 @@ xLightsFrame *xLightsFrame::GetFrame() {
     return xLightsApp::__frame;
 }
 
-xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode, bool unattended) :
+xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode, bool unattended, bool checkSequenceMode) :
     _presetSequenceElements(this),
     _renderMode(renderOnlyMode),
     color_mgr(this)
@@ -765,8 +765,12 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         return wxMessageBox(message, title, wxICON_QUESTION | wxYES_NO) == wxYES;
     });
 
-    AppCallbacks::SetDisplayMessageCallback([](AppCallbacks::DisplayMessageLevel level, const std::string& msg) {
-        auto showBox = [level, msg]() {
+    AppCallbacks::SetDisplayMessageCallback([this](AppCallbacks::DisplayMessageLevel level, const std::string& msg) {
+        auto showBox = [this, level, msg]() {
+            if ((_renderMode || _checkSequenceMode) && !_promptBatchRenderIssues) {
+                spdlog::warn("Message not shown, nobody is there to answer it: {}", msg);
+                return;
+            }
             switch (level) {
             case AppCallbacks::DisplayMessageLevel::Error:
                 wxMessageBox(msg, "Error", wxICON_ERROR | wxOK);
@@ -864,7 +868,11 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     mCurrentPerpective = nullptr;
     MenuItemPreviews = nullptr;
     _renderMode = renderOnlyMode;
-    _checkSequenceMode = false;
+    _checkSequenceMode = checkSequenceMode;
+    if (checkSequenceMode) {
+        // Before the show loads, which can have messages of its own.
+        DisablePromptBatchRenderIssues();
+    }
     _suspendAutoSave = false;
     _sequenceViewManager.SetModelManager(&AllModels);
     _pingTimer = new wxTimer(this, wxID_ANY);
@@ -1913,7 +1921,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("xLightsExcludeVideosPkgSeq", &_excludeVideosFromPackagedSequences, false);
     spdlog::debug("Exclude Videos From Packaged Sequences: {}.", toStr(_excludeVideosFromPackagedSequences));
 
-    config->Read("xLightsPromptBatchRenderIssues", &_promptBatchRenderIssues, true);
+    if (!_disablePromptBatchRenderIssues) {
+        config->Read("xLightsPromptBatchRenderIssues", &_promptBatchRenderIssues, true);
+    }
     spdlog::debug("Prompt for issues during batch render: {}.", toStr(_promptBatchRenderIssues));
 
     // I was willing to default this off ... but after multiple attempts to sneak this in ... this will default off in windows and if it is changed
@@ -2301,7 +2311,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     // needs cpu + gpu + slack threads (see RenderEngine::RecommendedPoolSize).
     jobPool.Start(RenderEngine::RecommendedPoolSize());
 
-    if (!xLightsApp::sequenceFiles.IsEmpty()) {
+    // -cs opens each sequence itself once startup is done.
+    if (!xLightsApp::sequenceFiles.IsEmpty() && !_checkSequenceMode) {
         spdlog::debug("Opening sequence: {}.", (const char*)xLightsApp::sequenceFiles[0].c_str());
         // In -r mode OpenRenderAndSaveSequences reopens and re-renders this same
         // sequence immediately, so reading its fseq here is wasted.
@@ -2418,6 +2429,7 @@ xLightsFrame::~xLightsFrame()
         return;
     }
     reenter = true;
+    AppCallbacks::SetDisplayMessageCallback(nullptr);
     // make sure we abort any render that is going on or we could crash as things get destroyed
     // however, only wait 2000ms to avoid complete hang on shutdown if a
     // render thread is completely stuck
@@ -2474,7 +2486,10 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsSaveFseqOnSave", mSaveFseqOnSave);
     config->Write("xLightsBackupSubdirectories", _backupSubfolders);
     config->Write("xLightsExcludeVideosPkgSeq", _excludeVideosFromPackagedSequences);
-    config->Write("xLightsPromptBatchRenderIssues", _promptBatchRenderIssues);
+    if (!_disablePromptBatchRenderIssues) {
+        // Off only for this command line run; keep the user's preference.
+        config->Write("xLightsPromptBatchRenderIssues", _promptBatchRenderIssues);
+    }
     config->Write("xLightsIgnoreVendorModelRecommendations2", _ignoreVendorModelRecommendations);
     config->Write("xLightsControllerPingInterval", _controllerPingInterval);
     config->Write("xLightsPurgeDownloadCacheOnStart", _purgeDownloadCacheOnStart);
@@ -5749,6 +5764,9 @@ private:
 
 std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile, std::string* why)
 {
+    // The check yields while it reads the open sequence; an automation request
+    // handled in a yield must not close it.
+    SequenceBusyScope busy(this, "Check Sequence");
 
     // make sure everything is up to date
     if (Notebook1->GetSelection() != LAYOUTTAB)
