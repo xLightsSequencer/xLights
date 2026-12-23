@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <list>
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -769,6 +771,20 @@ TEST_CASE("Model settings check flags a blanking dimming curve", "[modelcore][mo
         CHECK_FALSE(Has(e, "dimming curve"));
     }
     CHECK(m->GetDimmingInfo().size() == 1);
+}
+
+TEST_CASE("Only lines can swap their start and end", "[modelcore][model]") {
+    ShowFixture f;
+    std::set<std::string> swaps;
+    int built = 0;
+    for (int t = 0; t < (int)DisplayAsType::Unknown; ++t) {
+        std::unique_ptr<Model> m(f.mm.CreateDefaultModel(DisplayAsTypeToString((DisplayAsType)t), "1"));
+        if (m == nullptr) continue;
+        ++built;
+        if (m->SupportsSwapStartEnd()) swaps.insert(m->GetDisplayAsString());
+    }
+    CHECK(built > 30);
+    CHECK(swaps == std::set<std::string>{ "Poly Line", "Single Line" });
 }
 
 TEST_CASE("Model attributes as JSON", "[modelcore][model]") {

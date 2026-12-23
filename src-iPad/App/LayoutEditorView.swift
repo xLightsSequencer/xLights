@@ -1201,9 +1201,10 @@ struct LayoutEditorView: View {
     private var rosterList: some View {
         switch sidebarTab {
         case .models:
+            let shownNames = filteredModelNames
             List(selection: modelListBinding) {
                 Section {
-                    ForEach(filteredModelNames, id: \.self) { name in
+                    ForEach(shownNames, id: \.self) { name in
                         let s = modelSummaries[name] ?? [:]
                         let displayAs  = (s["displayAs"] as? String) ?? ""
                         let scString   = (s["startChannelString"] as? String) ?? ""
@@ -1222,7 +1223,7 @@ struct LayoutEditorView: View {
                             }
                     }
                 } header: {
-                    modelsSectionHeader
+                    modelsSectionHeader(shownCount: shownNames.count)
                 }
             }
             .listStyle(.sidebar)
@@ -1231,7 +1232,7 @@ struct LayoutEditorView: View {
                     ContentUnavailableView("No models",
                                             systemImage: "cube",
                                             description: Text("This layout group has no models. Tap + on the canvas to add one."))
-                } else if filteredModelNames.isEmpty {
+                } else if shownNames.isEmpty {
                     ContentUnavailableView.search(text: modelFilter)
                 }
             }
@@ -2033,7 +2034,7 @@ struct LayoutEditorView: View {
     /// Models tab today, where ordering by start/end channel /
     /// type is the most useful.
     @ViewBuilder
-    private var modelsSectionHeader: some View {
+    private func modelsSectionHeader(shownCount: Int) -> some View {
         HStack(spacing: 6) {
             Menu {
                 if layoutGroups.count > 1 {
@@ -2111,7 +2112,7 @@ struct LayoutEditorView: View {
             .buttonStyle(.borderless)
             .disabled(!viewModel.isShowFolderLoaded)
             .accessibilityLabel("Export models report")
-            Text("(\(filteredModelNames.count)\(modelNames.count != filteredModelNames.count ? " of \(modelNames.count)" : ""))")
+            Text("(\(shownCount)\(modelNames.count != shownCount ? " of \(modelNames.count)" : ""))")
                 .foregroundStyle(.secondary)
         }
     }
@@ -5574,7 +5575,7 @@ private struct LayoutEditorPropertiesView: View {
                     placeholderFor: { idx in
                         kind == .strands ? "Strand \(idx + 1)" : "Node \(idx + 1)"
                     },
-                    initial: entries(for: kind),
+                    loadInitial: { entries(for: kind) },
                     commit: { names in
                         onCommitIndexedNames(kind, names)
                     },
@@ -6595,7 +6596,9 @@ private struct LayoutEditorPropertiesView: View {
 
     @ViewBuilder
     private func modelDataRow(kind: ModelDataKind) -> some View {
-        let list = entries(for: kind)
+        let count = kind == .nodes
+            ? (extras["nodeNameCount"] as? NSNumber)?.intValue ?? 0
+            : entries(for: kind).count
         // Editable categories show a pencil even when empty so the
         // user can add the first entry. Read-only categories only
         // expose the bullet icon when there's something to view.
@@ -6603,9 +6606,9 @@ private struct LayoutEditorPropertiesView: View {
         let disabled = isDisabled(kind)
         row(kind.title) {
             HStack(spacing: 6) {
-                Text(list.isEmpty ? "—" : "\(list.count)")
+                Text(count == 0 ? "—" : "\(count)")
                     .foregroundStyle(.secondary)
-                if !disabled && (editable || !list.isEmpty) {
+                if !disabled && (editable || count > 0) {
                     Button {
                         if editable {
                             openLocked(kind.lockDescription) { modelDataViewer = kind }
@@ -6646,7 +6649,7 @@ private struct LayoutEditorPropertiesView: View {
         case .states:    return (extras["stateNames"]    as? [String]) ?? []
         case .aliases:   return (extras["aliasNames"]    as? [String]) ?? []
         case .strands:   return (extras["strandNames"]   as? [String]) ?? []
-        case .nodes:     return (extras["nodeNames"]     as? [String]) ?? []
+        case .nodes:     return document.nodeNames(forModel: modelName)
         case .groups:    return (extras["inModelGroups"] as? [String]) ?? []
         }
     }
@@ -7312,7 +7315,7 @@ private struct IndexedNamesEditorSheet: View {
     let modelName: String
     let title: String
     let placeholderFor: (Int) -> String
-    let initial: [String]
+    let loadInitial: () -> [String]
     let commit: (_ names: [String]) -> Void
     /// LAY-29: when non-nil, a "Generate" toolbar button appears that
     /// replaces the editable rows with auto-generated names (DMX models).
@@ -7373,7 +7376,7 @@ private struct IndexedNamesEditorSheet: View {
         }
         .presentationDetents([.medium, .large])
         .onAppear {
-            names = initial
+            names = loadInitial()
         }
     }
 }
@@ -15332,21 +15335,10 @@ private struct InlineModelActionBar: View {
         }
     }
 
-    private var locked: Bool {
-        guard let summary = viewModel.document.modelLayoutSummary(modelName) else {
-            return false
-        }
-        return (summary["locked"] as? NSNumber)?.boolValue ?? false
-    }
-
-    // Only Single Line / Poly Line models support Swap Start/End
-    // (matches core Model::SupportsSwapStartEnd()).
-    private var supportsSwapStartEnd: Bool {
-        guard let summary = viewModel.document.modelLayoutSummary(modelName) else {
-            return false
-        }
-        let displayAs = (summary["displayAs"] as? String) ?? ""
-        return displayAs == "Single Line" || displayAs == "Poly Line"
+    // Read every tick, not cached: automation and collaboration can change
+    // the lock without bumping `summaryToken`.
+    private var state: XLLayoutActionBarState {
+        viewModel.document.layoutActionBarState(forModel: modelName)
     }
 
     @ViewBuilder
@@ -15355,9 +15347,11 @@ private struct InlineModelActionBar: View {
                                        .screenAnchorPoint(forModel: modelName,
                                                           for: viewModel.document) {
             let anchor = value.cgPointValue
+            let state = self.state
+            let locked = state.contains(.locked)
             HStack(spacing: 6) {
                 Button {
-                    let newLocked = !locked
+                    let newLocked = !self.state.contains(.locked)
                     _ = viewModel.document.setLayoutModelProperty(
                         modelName, key: "locked",
                         value: NSNumber(value: newLocked))
@@ -15402,7 +15396,7 @@ private struct InlineModelActionBar: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.blue)
 
-                if supportsSwapStartEnd && !locked {
+                if state.contains(.supportsSwapStartEnd) && !locked {
                     Button {
                         onSwapStartEnd()
                     } label: {

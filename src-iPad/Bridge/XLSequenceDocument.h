@@ -1530,6 +1530,15 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 //   "nodeCount"         — NSNumber (int)
 - (nullable NSDictionary<NSString*, id>*)modelLayoutSummary:(NSString*)name;
 
+// What the inline action bar reads on every display tick, where
+// building the whole summary is too slow. 0 for unknown names.
+typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
+    XLLayoutActionBarStateLocked = 1 << 0,
+    XLLayoutActionBarStateSupportsSwapStartEnd = 1 << 1,
+};
+- (XLLayoutActionBarState)layoutActionBarStateForModel:(NSString*)name
+    NS_SWIFT_NAME(layoutActionBarState(forModel:));
+
 // Mutate a single layout-relevant property on `name`. Returns YES
 // if the value changed; NO if `name` was unknown, the property key
 // was unsupported, the model is locked (for setters that respect
@@ -1842,6 +1851,12 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // range numbers and animate playback through the full range.
 - (NSInteger)nodeCountForModel:(NSString*)modelName
     NS_SWIFT_NAME(nodeCount(forModel:));
+
+// Every node's name, `nodeNameCount` of them ("Node N" where none is
+// stored; a stored blank can be ""). Not in the summary itself, which
+// is rebuilt on every property edit: a big model has thousands.
+- (NSArray<NSString*>*)nodeNamesForModel:(NSString*)modelName
+    NS_SWIFT_NAME(nodeNames(forModel:));
 
 // Whether SubModels Symmetrize applies to this model's type (core
 // SubModelSymmetrize::SupportsModel — same gate as the desktop menu).
