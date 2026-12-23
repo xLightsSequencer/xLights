@@ -4102,6 +4102,7 @@ class SequencerViewModel {
         let token = RenderSetupToken()
         renderSetupToken = token
         let doc = document
+        doc.prepareGroupsForRender()
         Self.renderSetupQueue.async { [weak self] in
             // Replaced or cancelled while it waited: whoever did that owns the
             // render state now.

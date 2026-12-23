@@ -45,6 +45,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
     -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
 
+    -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
+                                 every member's nodes unless it is rendered or previewed
     -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
                                  across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
                                  skull and light bar models or a group of them, timed to marks or the audio, with

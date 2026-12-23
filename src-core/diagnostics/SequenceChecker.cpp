@@ -1520,7 +1520,7 @@ void SequenceChecker::CheckElement(Element* e, CheckSequenceReport& report,
 
                 if (m != nullptr) {
                     if (e->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
-                        if (m->GetNodeCount() == 0) {
+                        if (m->GetBuiltNodeCount() == 0) {
                             std::string msg = fmt::format("    ERR: Effect {} ({}-{}) on Model '{}' layer {} Has no nodes and wont do anything.",
                                                           ef->GetEffectName(), FORMATTIME(ef->GetStartTimeMS()),
                                                           FORMATTIME(ef->GetEndTimeMS()), name, layer);

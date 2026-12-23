@@ -94,6 +94,22 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         // member) were built from different members than the group now resolves to.
         [[nodiscard]] bool NodesStale() const { return builtModels != models; }
 
+        // A group's nodes are a copy of every member's, and most groups are
+        // never rendered or shown themselves. RebuildBuffers keeps only what it
+        // works out from them; they are made again for the first caller that
+        // needs them, and then kept.
+        [[nodiscard]] uint32_t GetNodeCount() const override;
+        [[nodiscard]] bool HasNodes() const override { return nodesLoaded.load(std::memory_order_acquire); }
+        void EnsureNodes() const;
+        // Also the groups inside this one: some buffer styles copy theirs. Render
+        // calls it so that no render thread is the first to need them.
+        void EnsureNodesForRender() const;
+        // How many nodes there are and the channels they use, without making them.
+        [[nodiscard]] uint32_t GetBuiltNodeCount() const override { return builtNodeCount; }
+        [[nodiscard]] const std::vector<std::pair<uint32_t, uint32_t>>& GetChannelRanges() const { return channelRanges; }
+        using Model::ContainsChannel;
+        bool ContainsChannel(uint32_t startChannel, uint32_t endChannel) const override;
+
         bool CheckForChanges() const;
 
         float GetCentreX() const { return centrex; }
@@ -130,6 +146,19 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
     private:
         int CountActiveMembers() const;
 
+        // What RebuildBuffers works out from the nodes.
+        struct Geometry {
+            int bufferWi = 0;
+            int bufferHt = 0;
+            float midX = 0;
+            float midY = 0;
+            float renderWi = 0;
+            float renderHt = 0;
+        };
+        Geometry BuildNodes(std::vector<NodeBaseClassPtr>& nodes) const;
+        void SetChannelRanges();
+        bool StyleCopiesNodes(const std::string& type, bool sizeOnly) const;
+
         int m_gridSize = 400;
         float m_xCentreOffset = 0;
         float m_yCentreOffset = 0;
@@ -164,6 +193,10 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         mutable std::vector<Model *> activeModels;
         // The members the current Nodes were cloned from, set only by RebuildBuffers.
         std::vector<Model *> builtModels;
+        uint32_t builtNodeCount = 0;
+        std::vector<std::pair<uint32_t, uint32_t>> channelRanges; // first and last channel, sorted and merged
+        mutable std::atomic<bool> nodesLoaded{ true };
+        mutable std::atomic<bool> nodesWanted{ false };
         mutable unsigned int modelsGeneration = std::numeric_limits<unsigned int>::max();
         mutable bool resolvingModels = false;
         bool selected;

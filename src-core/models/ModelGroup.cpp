@@ -681,7 +681,10 @@ bool ModelGroup::RebuildBuffers() {
         layout = "Default";
     }
     
+    nodesLoaded.store(false, std::memory_order_release);
     Nodes.clear();
+    builtNodeCount = 0;
+    channelRanges.clear();
     models.clear();
     activeModels.clear();
     changeCount = 0;
@@ -697,7 +700,7 @@ bool ModelGroup::RebuildBuffers() {
                 activeModels.push_back(c);
             }
             changeCount += c->GetChangeCount();
-            nc += c->GetNodeCount();
+            nc += c->GetBuiltNodeCount();
         } else if (c == nullptr && !modelName.empty()) {
             // model does not exist yet ... but it may soon
             didnotexist = true;
@@ -706,19 +709,170 @@ bool ModelGroup::RebuildBuffers() {
 
     builtModels = models;
 
-    if (didnotexist)
+    if (didnotexist) {
+        nodesLoaded.store(true, std::memory_order_release); // there are none to make
         return false;
+    }
 
     if (nc) {
         Nodes.reserve(nc);
     }
 
+    const Geometry g = BuildNodes(Nodes);
+    BufferWi = g.bufferWi;
+    BufferHt = g.bufferHt;
+    screenLocation.SetRenderSize(g.renderWi, g.renderHt);
+    screenLocation.SetPosition(g.midX, g.midY);
+
+    builtNodeCount = (uint32_t)Nodes.size();
+    SetChannelRanges();
+    if (nodesWanted.load(std::memory_order_relaxed)) {
+        nodesLoaded.store(true, std::memory_order_release);
+    } else {
+        std::vector<NodeBaseClassPtr>().swap(Nodes);
+    }
+    return true;
+}
+
+void ModelGroup::SetChannelRanges()
+{
+    channelRanges.clear();
+    for (const auto& it : Nodes) {
+        const int32_t first = it->ActChan;
+        const int32_t last = it->ActChan + it->GetChanCount() - 1;
+        if (first < 0 || last < 0) {
+            continue;
+        }
+        if (!channelRanges.empty() && channelRanges.back().second + 1 == (uint32_t)first) {
+            channelRanges.back().second = last;
+        } else {
+            channelRanges.emplace_back(first, last);
+        }
+    }
+    std::sort(channelRanges.begin(), channelRanges.end());
+    size_t kept = 0;
+    for (size_t i = 1; i < channelRanges.size(); ++i) {
+        if (channelRanges[i].first <= channelRanges[kept].second + 1) {
+            channelRanges[kept].second = std::max(channelRanges[kept].second, channelRanges[i].second);
+        } else {
+            channelRanges[++kept] = channelRanges[i];
+        }
+    }
+    if (!channelRanges.empty()) {
+        channelRanges.resize(kept + 1);
+    }
+    channelRanges.shrink_to_fit();
+}
+
+bool ModelGroup::ContainsChannel(uint32_t startChannel, uint32_t endChannel) const
+{
+    for (const auto& [first, last] : channelRanges) {
+        if (startChannel <= last && endChannel >= first) {
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t ModelGroup::GetNodeCount() const
+{
+    EnsureNodes();
+    return (uint32_t)Nodes.size();
+}
+
+void ModelGroup::EnsureNodes() const
+{
+    if (HasNodes() || HoldsCacheWrite()) {
+        return;
+    }
+    nodesWanted.store(true, std::memory_order_relaxed); // a rebuild from here on keeps them
+    CheckForChanges(); // or the members may have moved since the size was worked out
+    if (ThreadHoldsCacheRead(cacheLock)) {
+        spdlog::error("Model group '{}': its nodes were needed too late to make them.", GetName());
+        assert(false);
+        return;
+    }
+    CacheWriteLock _cacheWrite(cacheLock, cacheWriter, false);
+    if (HasNodes()) {
+        return; // made since
+    }
+    if (!IsMainThread()) {
+        spdlog::warn("Model group '{}': making its nodes off the main thread.", GetName());
+    }
+    std::vector<NodeBaseClassPtr> nodes;
+    nodes.reserve(builtNodeCount);
+    const Geometry g = BuildNodes(nodes);
+    if (g.bufferWi != BufferWi || g.bufferHt != BufferHt || nodes.size() != builtNodeCount) {
+        // Something changed without the group being rebuilt.
+        if (IsMainThread()) {
+            const_cast<ModelGroup*>(this)->RebuildBuffers();
+            return;
+        }
+        // Render threads read the size without a lock, so it stays; keep the
+        // nodes inside it.
+        spdlog::warn("Model group '{}': buffer is {}x{} but its members now need {}x{}.", GetName(), BufferWi, BufferHt, g.bufferWi, g.bufferHt);
+        for (const auto& it : nodes) {
+            for (auto& coord : it->Coords) {
+                coord.bufX = std::clamp(coord.bufX, 0, std::max(BufferWi - 1, 0));
+                coord.bufY = std::clamp(coord.bufY, 0, std::max(BufferHt - 1, 0));
+            }
+        }
+    }
+    const_cast<ModelGroup*>(this)->Nodes.swap(nodes);
+    nodesLoaded.store(true, std::memory_order_release);
+}
+
+static void EnsureNodesInside(const ModelGroup* group, std::set<const ModelGroup*>& seen)
+{
+    if (!seen.insert(group).second) {
+        return;
+    }
+    group->EnsureNodes();
+    for (const auto& m : group->ActiveModels()) {
+        const ModelGroup* g = dynamic_cast<const ModelGroup*>(m);
+        if (g != nullptr) {
+            EnsureNodesInside(g, seen);
+        }
+    }
+}
+
+void ModelGroup::EnsureNodesForRender() const
+{
+    std::set<const ModelGroup*> seen;
+    EnsureNodesInside(this, seen);
+}
+
+// Whether laying out this buffer style copies the group's own nodes. The rest
+// ask each member for its nodes, or only need a size the group keeps.
+bool ModelGroup::StyleCopiesNodes(const std::string& tp, bool sizeOnly) const
+{
+    std::string type = tp;
+    if (type.compare(0, 9, "Per Model") == 0) {
+        type = "Default";
+    }
+    if (type == "Default") {
+        type = defaultBufferStyle;
+    }
+    static const std::set<std::string> fromMembers = {
+        HORIZ, VERT, HORIZ_SCALED, VERT_SCALED, HORIZ_PER_MODEL, VERT_PER_MODEL, SINGLELINE_AS_PIXEL,
+        HORIZ_PER_MODELSTRAND, VERT_PER_MODELSTRAND, OVERLAY_CENTER, OVERLAY_SCALED, SINGLE_LINE, SFX_CHANNELS_BUFFER_STYLE
+    };
+    if (fromMembers.count(type) != 0) {
+        return false;
+    }
+    return !(sizeOnly && (type == "Default" || type == PER_MODEL_DEFAULT));
+}
+
+ModelGroup::Geometry ModelGroup::BuildNodes(std::vector<NodeBaseClassPtr>& Nodes) const
+{
     for (Model* c : models) {
         int bw, bh;
         LoadRenderBufferNodes(c, "Per Preview No Offset", "2D", Nodes, bw, bh, 0);
     }
 
-    bool minimal = layout != "grid";
+    int BufferWi = 0;
+    int BufferHt = 0;
+    bool minimal = m_layout != "grid";
 
     //now have all the nodes for all the models
     float minx = 99999;
@@ -796,8 +950,6 @@ bool ModelGroup::RebuildBuffers() {
     maxy = -999999;
     float nminx = 999999;
     float nminy = 999999;
-    BufferHt = 0;
-    BufferWi = 0;
 
     for (const auto& it : Nodes) {
         for (auto& coord : it->Coords) {
@@ -872,10 +1024,7 @@ bool ModelGroup::RebuildBuffers() {
         }
     }
 
-    screenLocation.SetRenderSize(maxx - nminx + 1, maxy - nminy + 1);
-    screenLocation.SetPosition(midX, midY);
-
-    return true;
+    return { BufferWi, BufferHt, midX, midY, maxx - nminx + 1, maxy - nminy + 1 };
 }
 
 void ModelGroup::EnsureModelsCurrent() const
@@ -1144,6 +1293,9 @@ static void LimitScaledStackSize(int& wi, int& ht, int numModels, bool horizonta
 
 void ModelGroup::GetBufferSize(const std::string &tp, const std::string &camera, const std::string &transform, int &BufferWi, int &BufferHt, int stagger) const {
     CheckForChanges();
+    if (StyleCopiesNodes(tp, true)) {
+        EnsureNodes(); // it takes the lock exclusively, so before this does
+    }
     CacheReadLock _cacheRead(cacheLock, HoldsCacheWrite());
     std::string type = tp;
     if (type.compare(0, 9, "Per Model") == 0) {
@@ -1171,9 +1323,9 @@ void ModelGroup::GetBufferSize(const std::string &tp, const std::string &camera,
             models++;
             grp->GetBufferSize(HORIZ_PER_MODELSTRAND, "2D", "None", bw, bh, stagger);
             strands += bw;
-            total += m->GetNodeCount();
-            if (m->GetNodeCount() > maxNodes) {
-                maxNodes = m->GetNodeCount();
+            total += m->GetBuiltNodeCount();
+            if (m->GetBuiltNodeCount() > maxNodes) {
+                maxNodes = m->GetBuiltNodeCount();
             }
             maxWid = std::max(maxWid, m->GetDefaultBufferWi());
             maxHi = std::max(maxHi, m->GetDefaultBufferHt());
@@ -1195,9 +1347,9 @@ void ModelGroup::GetBufferSize(const std::string &tp, const std::string &camera,
         } else if (m != nullptr && m->IsActive()) {
             models++;
             strands += m->GetNumStrands();
-            total += m->GetNodeCount();
-            if (m->GetNodeCount() > maxNodes) {
-                maxNodes = m->GetNodeCount();
+            total += m->GetBuiltNodeCount();
+            if (m->GetBuiltNodeCount() > maxNodes) {
+                maxNodes = m->GetBuiltNodeCount();
             }
             for (int x = 0; x < m->GetNumStrands(); x++) {
                 if (m->GetStrandLength(x) > maxStrandLen) {
@@ -1342,6 +1494,9 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
                                        int& BufferWi, int& BufferHt, int stagger, bool deep) const
 {
     CheckForChanges();
+    if (StyleCopiesNodes(tp, false)) {
+        EnsureNodes(); // it takes the lock exclusively, so before this does
+    }
     CacheReadLock _cacheRead(cacheLock, HoldsCacheWrite());
     std::string type = tp;
     if (type.compare(0, 9, "Per Model") == 0) {
@@ -1604,8 +1759,10 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
                 int cx = 0;
                 int cy = 0;
                 int cnt = 0;
+                // Nodes can be short of the members' count until this group is rebuilt.
+                const size_t count = std::min((size_t)c->GetBuiltNodeCount(), Nodes.size() - std::min((size_t)start, Nodes.size()));
                 //find the middle
-                for (size_t x = 0; x < c->GetNodeCount(); x++) {
+                for (size_t x = 0; x < count; x++) {
                     for (auto& coord : Nodes[start + x]->Coords) {
                         cx += coord.bufX;
                         cy += coord.bufY;
@@ -1615,14 +1772,14 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
                 if (cnt != 0) {
                     cx /= cnt;
                     cy /= cnt;
-                    for (size_t x = 0; x < c->GetNodeCount(); x++) {
+                    for (size_t x = 0; x < count; x++) {
                         for (auto& coord : Nodes[start + x]->Coords) {
                             coord.bufX = cx;
                             coord.bufY = cy;
                         }
                     }
                 }
-                start += c->GetNodeCount();
+                start += c->GetBuiltNodeCount();
             }
         }
         ApplyTransform(transform, Nodes, BufferWi, BufferHt);
@@ -1673,7 +1830,7 @@ void ModelGroup::InitRenderBufferNodes(const std::string& tp,
             }
             if (m != nullptr && m->IsActive()) {
                 int endBM = (int)Nodes.size();
-                if ((endBM - startBM) != (int)m->GetNodeCount()) {
+                if ((endBM - startBM) != (int)m->GetBuiltNodeCount()) {
                     
                     spdlog::warn("Model group '{}' had problems creating render buffer for Per Strand/Model. Problem model '{}'.",
                                      (const char*)GetFullName().c_str(),

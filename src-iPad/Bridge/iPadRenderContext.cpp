@@ -2966,6 +2966,25 @@ void iPadRenderContext::EnsureRenderEngine() {
     _renderCache.SetMaximumSizeMB(ReadRenderCacheMaxMB());
 }
 
+void iPadRenderContext::PrepareGroupsForRender() {
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock() || !_sequenceFile) return;
+    std::list<Model*> models;
+    for (auto& [name, model] : AllModels) {
+        if (model != nullptr) models.push_back(model);
+    }
+    RenderEngine::MakeGroupNodes(_sequenceElements, models, {}, true);
+}
+
+bool iPadRenderContext::EnsureModelNodes(const std::string& name) {
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock()) return false;
+    Model* m = AllModels[name];
+    if (m == nullptr) return false;
+    m->GetNodeCount();
+    return m->HasNodes();
+}
+
 bool iPadRenderContext::RenderAll() {
     // Runs on its own thread (SequencerViewModel.beginFreshRender), so it can
     // land mid-rebuild just as easily as the dirty poll can. Held for the whole
@@ -3180,6 +3199,7 @@ void iPadRenderContext::SetModelColorsUnlocked(int frameMS) {
     // preview draw (XLMetalBridge drawModelsForDocument:), i.e. at display
     // refresh, so the copy was pure per-frame allocation churn.
     for (auto& [name, model] : AllModels) {
+        if (!model->HasNodes()) continue; // a group nothing is showing
         int chansPerNode = model->GetChanCountPerNode();
         for (size_t n = 0; n < model->GetNodeCount(); n++) {
             int32_t startChan = model->NodeStartChannel(n);
@@ -3227,6 +3247,7 @@ std::vector<iPadRenderContext::PixelData> iPadRenderContext::GetAllModelPixels(i
     static bool loggedOnce = false;
     // Same reason as SetModelColors above: no by-value map copy on the draw path.
     for (auto& [name, model] : AllModels) {
+        if (!model->HasNodes()) continue;
         for (size_t n = 0; n < model->GetNodeCount(); n++) {
             xlColor color = model->GetNodeColor(n);
             std::vector<std::tuple<float, float, float>> pts;
