@@ -34,7 +34,6 @@
 #include "controllers/FPP.h"
 #include "controllers/Falcon.h"
 #include "utils/ip_utils.h"
-#include "utils/ShowAutosave.h"
 #include "utils/string_utils.h"
 #include "UtilFunctions.h"
 #include "utils/ExternalHooks.h"
@@ -401,6 +400,12 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     if (IsSequenceBusy() && cmd != "getVersion") {
         return sendResponse("xLights is busy (" + SequenceBusyReason() + "); try again when it has finished.", "msg", 503, false);
     }
+    // A batch render services requests while it waits for its sequence to render. These
+    // would close that sequence, and the batch would go on with it unfinished.
+    static constexpr const char* BATCH_RENDER_RUNNING = "A batch render is running; try again when it has finished.";
+    if (_batchRenderStarted && (cmd == "closeSequence" || cmd == "newSequence" || cmd == "checkSequence" || cmd == "changeShowFolder")) {
+        return sendResponse(BATCH_RENDER_RUNNING, "msg", 503, false);
+    }
     const AutomationCaller caller = AutomationCallerFromParams(params);
     const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
     if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
@@ -519,6 +524,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 j["alreadyOpen"] = true;
                 return sendResponse(j.dump(), "", 200, true);
             }
+            if (_batchRenderStarted) {
+                return sendResponse(BATCH_RENDER_RUNNING, "msg", 503, false);
+            }
             // Without promptIssues the open runs in render mode, where closing the
             // current sequence doesn't ask about unsaved changes, so refuse to throw
             // them away unless the caller says to.
@@ -530,7 +538,10 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             if (!prompt) _renderMode = true;
             _promptBatchRenderIssues = prompt; // off by default
             std::string why;
+            // With promptIssues the close would ask about them, holding this request.
+            _discardChangesOnClose = force;
             const bool opened = OpenSequence(seq, nullptr, "", false, &why);
+            _discardChangesOnClose = false; // the open can fail before it closes anything
             if (!opened) {
                 CloseHalfOpenedSequence();
             }
@@ -598,7 +609,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Sequence not created: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
         }
         EnableSequenceControls(true);
-        return sendResponse("Sequence created.", "msg", 200, false);
+        nlohmann::json j;
+        j["msg"] = "Sequence created.";
+        // A mediaFile that isn't where the caller said may have been found elsewhere.
+        j["media"] = CurrentSeqXmlFile->GetMediaFile();
+        return sendResponse(AutomationJsonText(j), "", 200, true);
     } else if (cmd == "batchRender") {
         if (_batchRenderStarted) {
             return sendResponse("A batch render is already running.", "msg", 503, false);
@@ -904,10 +919,8 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!prompt) _renderMode = true;
         _checkSequenceMode = true;
 
-        // Any changes left in the sequence this replaces are to be discarded, so their
-        // autosave goes too, unless that .xbkp is the file to check.
-        _discardChangesOnClose = !alreadyOpen && CurrentSeqXmlFile != nullptr &&
-                                 !wxFileName(ShowAutosave::SequenceAutosavePath(CurrentSeqXmlFile->GetFullPath())).SameAs(wxFileName(seq));
+        // Any changes left in the sequence this replaces are to be discarded.
+        _discardChangesOnClose = !alreadyOpen;
 
         std::string why;
         auto file = alreadyOpen ? CheckSequence(false, true, &why) : OpenAndCheckSequence(seq, &why);

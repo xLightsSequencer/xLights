@@ -169,6 +169,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the paused position, and switching audio tracks while paused went back to the start
     -enh (ryanbuzzanca)          iPad - The timeline scrolls more smoothly while a song plays: the previews only work out
                                  the colours of the models they show
+    -bug (ryanbuzzanca)          iPad - The Model Preview showed a submodel without its colours
+    -bug (dkulp)                 iPad - Color Dropper and Node Inspect could pick the wrong model in the House Preview,
+                                 and the wrong light in the Model Preview
+    -bug (dkulp)                 iPad - Tapping or boxing lights in the submodel editor picked them upside down, and in the
+                                 wrong place after a pan or zoom
+    -bug (dkulp)                 iPad - A house preview video could have a frame with the colours of the one before it
+    -bug (dkulp)                 iPad - Loading a show folder or updating from the base show could crash while a preview drew
     -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a
                                  render, which could close xLights and lose the render. After a long render that is
                                  not in an FSEQ it now stays on for up to 30 minutes, or 4 hours when plugged in
@@ -183,6 +190,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Bulk edits left controls that depend on the edited one enabled or disabled as they were
                                  until the effects were reselected
     -bug (dkulp)                 Moving Head effect - Bulk editing Ignore Pan or Ignore Tilt had no effect
+    -bug (dkulp)                 Automation - openSequence with force=true and promptIssues=true waited on the Save Changes
+                                 dialog, and a request could close the sequence a batch render was working on
+    -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead when both were there
+    -bug (dkulp)                 Changes dropped with Don't Save could be offered back the next time the sequence opened
+    -bug (dkulp)                 Batch Import Sequences script counted a sequence it could not create as imported
+    -bug (dkulp)                 Layout: a 2D Grid Spacing of 0, or a preview with no height, could hang xLights and use
+                                 up all the memory
 
 2026.23  December 17, 2026
 

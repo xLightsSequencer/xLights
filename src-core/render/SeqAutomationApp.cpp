@@ -164,7 +164,8 @@ bool ResolveNewSequenceMedia(const std::string& showDir, std::string& mediaFile,
     // The file may have been put there since something last looked for it.
     FileUtils::ClearNonExistentFiles();
     const std::string found = FileUtils::FixFile(showDir, mediaFile);
-    if (!FileExists(found)) {
+    std::error_code ec;
+    if (!FileExists(found) || std::filesystem::is_directory(found, ec)) {
         why = "the media file '" + mediaFile + "' was not found.";
         return false;
     }

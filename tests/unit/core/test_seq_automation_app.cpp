@@ -170,6 +170,12 @@ TEST_CASE("newSequence reports audio that isn't there", "[automation][app]") {
     REQUIRE(ResolveNewSequenceMedia(show.path.string(), media, why));
     CHECK(std::filesystem::equivalent(media, song));
 
+    // A folder exists, but there is no audio to load from it.
+    media = show.path.string();
+    why.clear();
+    CHECK_FALSE(ResolveNewSequenceMedia(show.path.string(), media, why));
+    CHECK_FALSE(why.empty());
+
     media.clear();
     CHECK(ResolveNewSequenceMedia(show.path.string(), media, why));
     CHECK(media.empty());

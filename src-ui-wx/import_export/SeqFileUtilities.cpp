@@ -353,6 +353,9 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         }
 
         // close any open sequences
+        // The file to open may be the autosave of the one being closed, which discarding
+        // its changes would otherwise remove.
+        _autosaveToKeep = filename;
         if (!CloseSequence()) {
             return fail("The sequence that is open could not be closed (see the log).");
         }
@@ -369,9 +372,9 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         if (rp.IsEmpty()) {
             // check if there is a autosave backup file which is newer than the file we have been asked to open
             if (!_renderMode && !_checkSequenceMode && wxFileName(filename).GetExt().Lower() != "xbkp" && wxFileName(filename).GetExt().Lower() != "fseq") {
-                wxFileName xx(filename);
-                xx.SetExt("xbkp");
-                OfferAutosaveRecovery(filename.ToStdString(), xx.GetLongPath().ToStdString(), "this sequence", true);
+                const wxFileName xx(filename);
+                const wxFileName autosave(ShowAutosave::SequenceAutosavePath(xx.GetLongPath().ToStdString()));
+                OfferAutosaveRecovery(filename.ToStdString(), autosave.GetFullPath().ToStdString(), "this sequence", true);
             }
         }
         wxStopWatch sw; // start a stopwatch timer
@@ -381,7 +384,9 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         wxFileName xml_file = selected_file;
         
         if (rp.IsEmpty()) {
-            if (xml_file.GetExt() != "xml") {
+            // A backup asked for by name is opened even when its .xsq is there too.
+            const bool openBackup = xml_file.GetExt().Lower() == "xbkp" && FileExists(xml_file);
+            if (xml_file.GetExt() != "xml" && !openBackup) {
                 xml_file.SetExt("xsq");
                 // maybe the filename has not changed
                 if (!FileExists(xml_file)) {
@@ -1047,12 +1052,17 @@ void xLightsFrame::CloseHalfOpenedSequence()
     AskCloseSequence();
 }
 
-void xLightsFrame::RemoveDiscardedAutosave()
+void xLightsFrame::DiscardSequenceChanges(const wxString& autosaveToKeep)
 {
     if (CurrentSeqXmlFile != nullptr) {
         // The changes were discarded, so their autosave is not offered back.
-        ShowAutosave::RemoveIfMine(ShowAutosave::SequenceAutosavePath(CurrentSeqXmlFile->GetFullPath()));
+        const std::string autosave = ShowAutosave::SequenceAutosavePath(CurrentSeqXmlFile->GetFullPath());
+        if (!autosave.empty() && (autosaveToKeep.empty() || !wxFileName(autosave).SameAs(wxFileName(autosaveToKeep)))) {
+            ShowAutosave::RemoveIfMine(autosave);
+        }
     }
+    // The rest of the close can yield, and an autosave then would write the changes out again.
+    mSavedChangeCount = _sequenceElements.GetChangeCount();
 }
 
 bool xLightsFrame::CloseSequence()
@@ -1061,6 +1071,7 @@ bool xLightsFrame::CloseSequence()
 
     // For this close only, whether or not it goes ahead.
     const bool discardChanges = std::exchange(_discardChangesOnClose, false);
+    const wxString autosaveToKeep = std::exchange(_autosaveToKeep, wxString());
 
     // Something that arrived through a nested event loop (an automation request,
     // a queued batch render) must not free the sequence from under the operation
@@ -1103,10 +1114,7 @@ bool xLightsFrame::CloseSequence()
 
     const bool unsavedChanges = mSavedChangeCount != (unsigned int)_sequenceElements.GetChangeCount();
     if (unsavedChanges && discardChanges) {
-        RemoveDiscardedAutosave();
-        // Nothing below refuses the close, but it can yield, and an autosave then
-        // would write the changes out again.
-        mSavedChangeCount = _sequenceElements.GetChangeCount();
+        DiscardSequenceChanges(autosaveToKeep);
     } else if (unsavedChanges && !_renderMode && !_checkSequenceMode) {
         SaveChangesDialog* dlg = new SaveChangesDialog(this);
         if (dlg->ShowModal() == wxID_CANCEL) {
@@ -1125,7 +1133,7 @@ bool xLightsFrame::CloseSequence()
                 wxYield();
             }
         } else {
-            RemoveDiscardedAutosave();
+            DiscardSequenceChanges(autosaveToKeep);
         }
     }
 

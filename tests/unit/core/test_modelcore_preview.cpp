@@ -7,6 +7,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <pugixml.hpp>
 
 #include "models/Model.h"
@@ -506,4 +508,39 @@ TEST_CASE("Model node coordinate queries", "[modelcore][preview]") {
     std::map<int, std::pair<float, float>> coords;
     FakePreview p(300, 200, false);
     CHECK_FALSE(s->GetScreenLocations(&p, coords));
+}
+
+TEST_CASE("Model node picking in the layout uses where the model is drawn", "[modelcore][preview]") {
+    ShowFixture f;
+    Model* a = f.Matrix("A", "ScaleX=\"20\" ScaleY=\"20\" RotateZ=\"90\"");
+    Model* b = f.Add(R"(<model name="B" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="5" StrandsPerString="1" WorldPosX="100" WorldPosY="200" X2="0" Y2="400"/>)");
+
+    // The line runs straight up from (100, 200) to (100, 600).
+    float dist = -1.0f;
+    const int low = b->GetNodeNearWorldPoint(100.0f, 200.0f, 60.0f, dist);
+    const int high = b->GetNodeNearWorldPoint(100.0f, 600.0f, 60.0f, dist);
+    CHECK(low == 1);
+    CHECK(high == 5);
+    CHECK(a->GetNodeNearWorldPoint(100.0f, 200.0f, 60.0f, dist) == 0);
+    CHECK(b->GetNodeNearWorldPoint(500.0f, 500.0f, 60.0f, dist) == 0);
+
+    // The matrix turned 90 degrees: its local x runs up the layout, its local y to the left.
+    REQUIRE(a->GetNodeCount() == 6);
+    for (uint32_t n = 0; n < a->GetNodeCount(); ++n) {
+        const auto& c = a->GetNode(n)->Coords[0];
+        const float x = 500.0f - 20.0f * c.screenY;
+        const float y = 500.0f + 20.0f * c.screenX;
+        INFO(n);
+        CHECK(a->GetNodeNearWorldPoint(x + 3.0f, y + 4.0f, 6.0f, dist) == (int)n + 1);
+        CHECK(dist == Approx(5.0f).margin(0.01));
+        // just out of reach
+        CHECK(a->GetNodeNearWorldPoint(x + 3.0f, y + 4.0f, 4.5f, dist) == 0);
+    }
+
+    // A model that follows a moving part is picked where it has moved to.
+    const auto& c = a->GetNode(0)->Coords[0];
+    a->GetModelScreenLocation().SetPreviewMotion(glm::translate(glm::mat4(1.0f), glm::vec3(1000.0f, 0.0f, 0.0f)));
+    CHECK(a->GetNodeNearWorldPoint(1500.0f - 20.0f * c.screenY, 500.0f + 20.0f * c.screenX, 1.0f, dist) == 1);
+    CHECK(a->GetNodeNearWorldPoint(500.0f - 20.0f * c.screenY, 500.0f + 20.0f * c.screenX, 1.0f, dist) == 0);
+    a->GetModelScreenLocation().ClearPreviewMotion();
 }

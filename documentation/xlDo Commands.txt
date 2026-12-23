@@ -40,6 +40,8 @@ GET /newSequence
     mediaFile= Media filename
     frameMS= frame time in MS (typically 25 or 50 or 0) optional
     view= view to use for master view ("Empty", "All Models" or a valid view name) optional
+    force=true to close the sequence that is open, discarding any unsaved changes; without it, the
+        command is refused with 503 when a sequence is open
 
 GET /saveSequence
     seq=  Sequence name to save as, don't specify to use current name
@@ -95,6 +97,11 @@ GET /uploadController
 GET /uploadFPPConfig
 GET /uploadSequence
 GET /checkSequence
+    seq=  Sequence name to check
+    force=true to check it even if another open sequence has unsaved changes (they are discarded);
+        without it, that case is refused with 409
+    promptIssues=true to prompt for any issues during opening
+
 GET /changeShowFolder
 GET /openController
 GET /openControllerProxy
@@ -214,12 +221,13 @@ New Sequence
     If force is not true then this command will fail if there is a sequence already open
     If force is true then the open sequence is closed and any unsaved changes are discarded
     If mediaFile is blank then durationSecs is the length of the animation opened, and must be more than 0
-    If mediaFile is not blank then sequence is created for the audio. A name without a path is looked for in the
-    show and media folders, and the command fails, leaving the open sequence alone, if there is no such file
+    If mediaFile is not blank then sequence is created for the audio. If it is not at the path given, a file of
+    that name is looked for in the show and media folders; media in the reply is the file that was used. The
+    command fails, leaving the open sequence alone, if there is no such file
     If frameMS is blank or not present then 50ms is used
     If view is blank or not present then All Models is used
 Response
-    {"res":200, "msg": "Sequence created."}
+    {"res":200, "msg": "Sequence created.", "media": "Path of the audio file, if any"}
 
 Save Sequence
     {"cmd":"saveSequence", "seq":"filename"}

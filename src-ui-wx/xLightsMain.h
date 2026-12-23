@@ -2008,7 +2008,10 @@ public:
     // Set by an automation command with force=true: the next CloseSequence drops
     // the unsaved changes, and their autosave, without asking.
     bool _discardChangesOnClose = false;
-    void RemoveDiscardedAutosave();
+    // Set by OpenSequence for the close it makes: the file it is about to open.
+    wxString _autosaveToKeep;
+    // Only once nothing can refuse the close any more.
+    void DiscardSequenceChanges(const wxString& autosaveToKeep);
 
     // Held across an operation that runs nested event loops (modal dialogs) over
     // the open sequence, such as Import Effects. While held, anything that would

@@ -55,8 +55,8 @@ TEST_CASE("BatchCheckSequence goes on after a sequence that can't be checked", "
 
 TEST_CASE("BatchImportSequences imports a sequence whose audio isn't there", "[scripts]") {
     Script s("BatchImportSequences.lua", R"(
-        open, imported = false, 0
-        function Log() end
+        open, imported, logged = false, 0, ''
+        function Log(m) logged = logged .. tostring(m) .. '\n' end
         function ShowMessage() end
         function PromptDirectory() return '/show' end
         function PromptSelection(choices) return choices[1] end
@@ -79,4 +79,34 @@ TEST_CASE("BatchImportSequences imports a sequence whose audio isn't there", "[s
     )");
     CHECK(s.error == "");
     CHECK(s.Eval("imported") == "1");
+    CHECK(s.Eval("logged").find("/gone.mp3") != std::string::npos);
+}
+
+TEST_CASE("BatchImportSequences skips a sequence it can't make", "[scripts]") {
+    Script s("BatchImportSequences.lua", R"(
+        ran, message = '', ''
+        function Log() end
+        function ShowMessage(m) message = m end
+        function PromptDirectory() return '/show' end
+        function PromptSelection(choices) return choices[1] end
+        function PromptMultiSelection(names) return names end
+        commands = {
+            listSequences = function() return { res = 200, sequences = { { name = 'a', type = 'xsq', path = '/a.xsq' }, { name = 'b', type = 'xsq', path = '/b.xsq' } } } end,
+            getSequenceInfo = function(p) return { res = 200, name = p.filename, duration = 30000, frameRate = 20, mediaFile = '/a.mp3' } end,
+            newSequence = function()
+                made = (made or 0) + 1
+                return { res = made <= 2 and 503 or 200, msg = '' }
+            end,
+        }
+        function RunCommand(cmd, p)
+            ran = ran .. cmd .. ' '
+            return commands[cmd] and commands[cmd](p) or { res = 200, msg = '' }
+        end
+    )");
+    CHECK(s.error == "");
+    // Both tries for the first one are refused; importing would go into whatever is open.
+    CHECK(s.Eval("ran") == "listSequences "
+                           "getSequenceInfo changeShowFolder newSequence newSequence "
+                           "getSequenceInfo changeShowFolder newSequence importXLightsSequence saveSequence closeSequence ");
+    CHECK(s.Eval("message").find("1 succeeded, 1 failed") != std::string::npos);
 }

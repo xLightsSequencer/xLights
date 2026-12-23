@@ -2619,9 +2619,7 @@ bool xLightsFrame::SaveSequence()
                                "Error Saving Sequence", wxOK | wxCENTRE);
         msgDlg.ShowModal();
     } else {
-        wxFileName autosave(CurrentSeqXmlFile->GetFullPath());
-        autosave.SetExt("xbkp");
-        ShowAutosave::RemoveIfMine(autosave.GetFullPath().ToStdString());
+        ShowAutosave::RemoveIfMine(ShowAutosave::SequenceAutosavePath(CurrentSeqXmlFile->GetFullPath()));
     }
     spdlog::info("XSQ file done.");
 

@@ -212,8 +212,8 @@ std::vector<std::string> LayoutUndoModelsWithEffects(const Collab::LayoutFiles& 
 // audio there must be a length, or the app would have to ask for one.
 bool CheckNewSequenceArgs(const std::string& mediaFile, int durationMS, std::string& why);
 // Finds newSequence's audio, also asked before the open sequence is closed: the
-// path as given or, as when a sequence is opened, from the show and media
-// folders. False, with `why`, when there is no such file.
+// path as given or, as when a sequence is opened, a file of that name in the show
+// and media folders. False, with `why`, when there is no such file.
 bool ResolveNewSequenceMedia(const std::string& showDir, std::string& mediaFile, std::string& why);
 
 // JSON text for a reply. Names from the show can hold bytes that aren't UTF-8

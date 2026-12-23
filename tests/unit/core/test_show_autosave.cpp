@@ -312,6 +312,9 @@ TEST_CASE("A sequence's autosave is the .xbkp beside it, never the sequence itse
     TempDir dir;
     CHECK(ShowAutosave::SequenceAutosavePath(dir.File("My Song.v2.xsq")) == dir.File("My Song.v2.xbkp"));
     CHECK(ShowAutosave::SequenceAutosavePath("").empty());
+    // Never saved: its path is the show folder, and a sequence can't share its autosave.
+    CHECK(ShowAutosave::SequenceAutosavePath(dir.path.string()) == dir.File("__.xbkp"));
+    CHECK(ShowAutosave::SequenceAutosavePath(dir.File("__.xsq")) == dir.File("___.xbkp"));
 
     // Opened from the backup, with no .xsq: discarding edits must leave the only copy.
     for (const char* name : { "seq.xbkp", "SEQ2.XBKP" }) {
