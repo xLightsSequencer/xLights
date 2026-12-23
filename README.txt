@@ -57,6 +57,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
     -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
     -bug (dkulp)                 Crash opening a sequence whose frame time is missing or zero; it now opens at 50 ms
+    -bug (dkulp)                 Rendering from the command line (-r) turned off the preference to prompt for issues
+                                 during batch render
 
     -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
                                  every member's nodes unless it is rendered or previewed

@@ -2111,7 +2111,7 @@ bool xLightsApp::OnInit()
     BitmapCache::SetupArtProvider();
     if (wxsOK)
     {
-    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode, unattended);
+    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode, unattended, parser.Found("cs"));
         if (Frame->CurrentDir == "") {
             spdlog::info("Show directory not set");
         }
@@ -2146,7 +2146,6 @@ bool xLightsApp::OnInit()
 
     if (parser.Found("cs")) {
         spdlog::info("-v: Check sequence mode is ON");
-        topFrame->_checkSequenceMode = true;
         topFrame->CallAfter(&xLightsFrame::OpenAndCheckSequence, sequenceFiles, true);
     }
 
