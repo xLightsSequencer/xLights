@@ -71,7 +71,9 @@ public:
     std::vector<float> notes;
 };
 
-class AudioManager {
+// Shared so that work on another thread can keep the track alive (shared_from_this) while the
+// sequence closes or replaces it.
+class AudioManager : public std::enable_shared_from_this<AudioManager> {
     std::shared_timed_mutex _mutex;
     std::shared_timed_mutex _mutexAudioLoad;
     long _loadedData = 0;
@@ -148,6 +150,8 @@ class AudioManager {
     void NormaliseFilteredAudioData(FilteredAudioData* fad);
     void FreeFilteredAudioData(FilteredAudioData* fad);
     void FreeSelected();
+    void EvictFiltered(const std::function<bool(AUDIOSAMPLETYPE)>& evict);
+    static int UsableHighNote(int lowNote, int highNote);
     FilteredAudioData* FindRaw() const;
     FilteredAudioData* FindFiltered(AUDIOSAMPLETYPE type, int lowNote, int highNote) const;
     float* SelectedData(int channel) const {
@@ -253,7 +257,13 @@ public:
         return _polyphonicTranscriptionDone;
     };
 
+    // An entry other than RAW is freed when something replaces it: another CUSTOM range,
+    // SetStemData or SetClassifyGate. Where another thread can do that, hold LockFilteredAudio
+    // from before the lookup until done with the samples.
     FilteredAudioData* GetFilteredAudioData(AUDIOSAMPLETYPE type, int lowNote, int highNote);
+    [[nodiscard]] std::unique_lock<std::recursive_mutex> LockFilteredAudio() const {
+        return std::unique_lock<std::recursive_mutex>(_filteredMutex);
+    }
 
     // A8: drop in the output of `StemSeparator::SeparateStems` so
     // the filter cache can serve it through `AUDIOSAMPLETYPE::

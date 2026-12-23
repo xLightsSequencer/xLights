@@ -50,6 +50,10 @@ public:
     // A submodel with its own "Active" flag set is still not active if its parent model is inactive.
     [[nodiscard]] bool IsActive() const override { return parent->IsActive() && Model::IsActive(); }
 
+    // Its place and whether it is active come from the parent, so the parent's
+    // changes are its changes too.
+    [[nodiscard]] unsigned long GetChangeCount() const override { return changeCount + parent->GetChangeCount(); }
+
     static const std::vector<std::string> GetBufferStyleList() {
         return BUFFER_STYLES;
     }
