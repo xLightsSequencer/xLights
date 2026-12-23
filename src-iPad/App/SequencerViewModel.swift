@@ -515,7 +515,11 @@ class SequencerViewModel {
     private static let renderSetupQueue = DispatchQueue(label: "org.xlights.render-setup", qos: .userInitiated)
     /// Coalesces multiple render kickoffs into one poll. Set while
     /// `trackRenderCompletion()` has an asyncAfter chain in flight.
-    @ObservationIgnored private var renderPollInFlight: Bool = false
+    @ObservationIgnored private var renderPollInFlight: Bool = false {
+        didSet {
+            if oldValue != renderPollInFlight { KeepAwake.set(.partialRender, renderPollInFlight) }
+        }
+    }
     /// Desktop `TOGGLE_RENDER` keybind + `_suspendRender`: when true,
     /// per-edit background re-renders are deferred. Edit-driven range
     /// renders accumulate into `suspendedDirtyRange` instead of
@@ -1168,7 +1172,11 @@ class SequencerViewModel {
     var memoryWarning = false
     /// Low memory, or the app going to the background, hit a full render.
     /// Cleared if that render finishes anyway.
-    @ObservationIgnored private var renderInterrupted = false
+    @ObservationIgnored private var renderInterrupted = false {
+        didSet {
+            if oldValue != renderInterrupted { KeepAwake.set(.renderInterrupted, renderInterrupted) }
+        }
+    }
     /// The interruption was low memory, which counts toward `maxRenderRestarts`;
     /// going to the background doesn't.
     @ObservationIgnored private var interruptedByMemory = false
