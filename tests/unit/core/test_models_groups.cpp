@@ -934,3 +934,78 @@ TEST_CASE("The size of a per model default group does not make its nodes", "[mod
     CHECK(wi == g->GetDefaultBufferWi());
     CHECK_FALSE(g->HasNodes());
 }
+
+TEST_CASE("Working out the channels again leaves a group alone when nothing moved", "[models][group]") {
+    ShowFixture f;
+    Model* tree = f.Add(R"(<model name="T" DisplayAs="Tree 360" NumStrings="1" NodesPerString="10" StrandsPerString="1" StartChannel="1">
+        <subModel name="h" layout="horizontal" type="ranges" bufferstyle="Default" line0="1-5"/>
+    </model>)");
+    Model* a = f.Line("A", 4, ">T:1");
+    ModelGroup* inner = f.Group("Inner", "T/h,A");
+    ModelGroup* outer = f.Group("Outer", "Inner");
+    f.mm.RecalcStartChannels();
+    outer->CheckForChanges();
+    const uint32_t innerBuilds = inner->GetRebuildCount();
+    const uint32_t outerBuilds = outer->GetRebuildCount();
+
+    f.mm.RecalcStartChannels();
+    f.mm.RecalcStartChannels();
+    CHECK_FALSE(outer->CheckForChanges());
+    CHECK(inner->GetRebuildCount() == innerBuilds);
+    CHECK(outer->GetRebuildCount() == outerBuilds);
+
+    // A start channel the others follow.
+    tree->SetStartChannel("101");
+    f.mm.RecalcStartChannels();
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->ContainsChannel(100, 100));
+    CHECK(outer->ContainsChannel(130, 130));
+    CHECK_FALSE(outer->ContainsChannel(0, 29));
+    f.mm.RecalcStartChannels();
+    CHECK_FALSE(outer->CheckForChanges());
+
+    // Only the model A follows gets longer.
+    f.Line("Before", 6, "1");
+    a->SetStartChannel(">Before:1");
+    f.mm.RecalcStartChannels();
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->ContainsChannel(18, 18));
+    f.Line("Before", 8, "1");
+    f.mm.RecalcStartChannels();
+    CHECK(outer->CheckForChanges());
+    CHECK_FALSE(outer->ContainsChannel(18, 18));
+    CHECK(outer->ContainsChannel(24, 24));
+}
+
+TEST_CASE("Working out the channels again picks up a member that moved", "[models][group]") {
+    ShowFixture f;
+    Model* a = f.Line("A", 5, "1");
+    Model* b = f.Line("B", 5, "16");
+    ModelGroup* g = f.Group("G", "A,B");
+    f.mm.RecalcStartChannels();
+    g->CheckForChanges();
+    const int width = g->GetDefaultBufferWi();
+    const int height = g->GetDefaultBufferHt();
+
+    // Straight to the location, which leaves the change count alone.
+    const float home = b->GetModelScreenLocation().GetWorldPos_Y();
+    b->GetModelScreenLocation().SetWorldPos_Y(home + 150);
+    REQUIRE_FALSE(g->CheckForChanges());
+    f.mm.RecalcStartChannels();
+    CHECK(g->CheckForChanges());
+    CHECK(g->GetDefaultBufferHt() > height);
+
+    // Moved, copied by the group because of something else, and moved back.
+    b->GetModelScreenLocation().SetWorldPos_Y(home);
+    f.mm.RecalcStartChannels();
+    CHECK(g->CheckForChanges());
+    b->GetModelScreenLocation().SetWorldPos_Y(home + 150);
+    a->IncrementChangeCount();
+    b->IncrementChangeCount();
+    CHECK(g->CheckForChanges());
+    b->GetModelScreenLocation().SetWorldPos_Y(home);
+    f.mm.RecalcStartChannels();
+    CHECK(g->CheckForChanges());
+    CHECK(g->GetDefaultBufferWi() == width);
+    CHECK(g->GetDefaultBufferHt() == height);
+}

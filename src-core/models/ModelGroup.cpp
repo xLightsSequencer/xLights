@@ -665,6 +665,7 @@ void ModelGroup::SetModels(const std::vector<std::string>& models)
 bool ModelGroup::RebuildBuffers() {
     // Rebuild buffer nodes and geometry from current member variables
     CacheWriteLock _cacheWrite(cacheLock, cacheWriter, HoldsCacheWrite());
+    ++rebuildCount;
 
     std::string layout = m_layout;
     defaultBufferStyle = layout;

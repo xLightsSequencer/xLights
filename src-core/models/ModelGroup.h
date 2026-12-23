@@ -114,6 +114,8 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         bool ContainsChannel(uint32_t startChannel, uint32_t endChannel) const override;
 
         bool CheckForChanges() const;
+        // How often RebuildBuffers has run: it copies every member's nodes, so loading a show should do it once.
+        [[nodiscard]] uint32_t GetRebuildCount() const { return rebuildCount; }
 
         float GetCentreX() const { return centrex; }
         float GetCentreY() const { return centrey; }
@@ -200,6 +202,7 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         unsigned long builtMemberChanges = 0;
         unsigned long builtChangeCount = 0;
         uint32_t builtNodeCount = 0;
+        uint32_t rebuildCount = 0;
         std::vector<std::pair<uint32_t, uint32_t>> channelRanges; // first and last channel, sorted and merged
         mutable std::atomic<bool> nodesLoaded{ true };
         mutable std::atomic<bool> nodesWanted{ false };
