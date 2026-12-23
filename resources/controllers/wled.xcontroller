@@ -64,19 +64,33 @@
             <Port8>33</Port8>
         </Variant>
         <!-- WLED set up as a 2D matrix: it takes one DDP stream and maps the rows to its pins itself. The ports are the
-             rows of the model, not pins, so there is nothing to upload. -->
+             rows of the model, not pins, so there is nothing to upload. They only set the order: models must fill the
+             rows from port 1 with no gaps. -->
         <Variant Name="2D Virtual Matrix (DDP)">
             <OpenSourceFirmware/>
             <MaxPixelPort>256</MaxPixelPort>
             <MaxSerialPort>0</MaxSerialPort>
             <MaxPixelPortChannels>49152</MaxPixelPortChannels>
             <MaxSerialPortChannels>0</MaxSerialPortChannels>
+            <MaxPacing>30</MaxPacing>
+            <DDPChannelsPerPixel>3</DDPChannelsPerPixel>
+            <PortsAreMatrixRows/>
             <SupportsAutoLayout/>
             <DDPStartsAtOne/>
+            <PreferredInputProtocol>DDP</PreferredInputProtocol>
             <PixelProtocols>
                 <Protocol>ws2811</Protocol>
                 <Protocol>sk6812rgbw</Protocol>
+                <Protocol>apa109</Protocol>
+                <Protocol>tm1814</Protocol>
+                <Protocol>tm1829</Protocol>
+                <Protocol>ucs8903</Protocol>
+                <Protocol>ucs8904</Protocol>
+                <Protocol>ws2801</Protocol>
                 <Protocol>apa102</Protocol>
+                <Protocol>lpd8806</Protocol>
+                <Protocol>p9813</Protocol>
+                <Protocol>lpd6803</Protocol>
             </PixelProtocols>
             <SerialProtocols/>
             <InputProtocols>

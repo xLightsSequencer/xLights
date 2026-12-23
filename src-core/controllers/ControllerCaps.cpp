@@ -682,6 +682,17 @@ int ControllerCaps::GetMaxDDPChannels() const {
     return (int)strtol(GetXmlNodeContent(_config, "MaxDDPChannels", "0").c_str(), nullptr, 10);
 }
 
+int ControllerCaps::GetDDPChannelsPerPixel() const {
+
+    // 0 (or absent) = not checked
+    return (int)strtol(GetXmlNodeContent(_config, "DDPChannelsPerPixel", "0").c_str(), nullptr, 10);
+}
+
+bool ControllerCaps::PortsAreMatrixRows() const {
+
+    return DoesXmlNodeExist(_config, "PortsAreMatrixRows");
+}
+
 int ControllerCaps::GetMaxInputUniverseChannels() const {
 
     return (int)strtol(GetXmlNodeContent(_config, "MaxInputUniverseChannels", "512").c_str(), nullptr, 10);

@@ -17,6 +17,7 @@
 #include "../models/ModelManager.h"
 #include "../models/Model.h"
 #include "../outputs/ControllerEthernet.h"
+#include "../outputs/DDPOutput.h"
 #include "ControllerCaps.h"
 #include "UtilFunctions.h"
 #include "../models/Pixels.h"
@@ -28,6 +29,7 @@
 
 #include <spdlog/fmt/fmt.h>
 #include <numeric>
+#include <set>
 
 #include <log.h>
 
@@ -1918,7 +1920,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
     }
     else {
         std::vector<int> blocksAreSmart;
-        blocksAreSmart.resize(100); // just add a lot ... lazy but i cant rely on may pixel port for the controller
+        blocksAreSmart.resize(std::max(100, (GetMaxPixelPort() + 3) / 4)); // models can be on ports past the max pixel port of the controller
         for (auto& it : blocksAreSmart) {
             it = 0;
         }
@@ -2169,6 +2171,47 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
         if (!rules->IsValidInputProtocol(eth->GetProtocol())) {
             res += fmt::format("ERR: {} is not a protocol this controller supports.\n", eth->GetProtocol());
             success = false;
+        }
+    }
+
+    if (const int perPixel = rules->GetDDPChannelsPerPixel(); perPixel > 0 && _controller->GetProtocol() == OUTPUT_DDP) {
+        const auto* ddp = dynamic_cast<const DDPOutput*>(_controller->GetFirstOutput());
+        if (ddp != nullptr && ddp->GetChannelsPerPacket() % perPixel != 0) {
+            res += fmt::format("WARN: Channels Per Packet is {}. This controller needs a number that divides by {}, or colours can be wrong after the first packet.\n", ddp->GetChannelsPerPacket(), perPixel);
+        }
+        std::set<Model*> reported;
+        for (const auto& it : _pixelPorts) {
+            for (const auto& it2 : it.second->GetModels()) {
+                Model* m = it2->GetModel();
+                // a superstring's colours can be spread over several pixels
+                if (m->GetStringType() == "Superstring") {
+                    if (it2->Channels() % perPixel != 0 && reported.insert(m).second) {
+                        res += fmt::format("ERR: Model {} has strings of {} channels but this controller reads {} channels per pixel from DDP. Give each string a number of channels that divides by {}.\n",
+                            m->GetName(), it2->Channels(), perPixel, perPixel);
+                        success = false;
+                    }
+                } else if (it2->GetChannelsPerPixel() != perPixel && reported.insert(m).second) {
+                    res += fmt::format("ERR: Model {} has {} channels per node but this controller reads {} channels per pixel from DDP. Set its String Type to RGB Nodes{}.\n",
+                        m->GetName(), it2->GetChannelsPerPixel(), perPixel, it2->GetChannelsPerPixel() > perPixel ? "; the controller can work out the white of RGBW pixels itself" : "");
+                    success = false;
+                }
+            }
+        }
+    }
+
+    if (rules->PortsAreMatrixRows() && _controller->IsAutoLayout()) {
+        int next = 1;
+        for (const auto& it : _pixelPorts) {
+            const auto& models = it.second->GetModels();
+            if (models.empty()) {
+                continue;
+            }
+            // only models assigned to the controller are laid out by port
+            if (it.first > next && models.front()->GetModel()->GetControllerName() == _controller->GetName()) {
+                res += fmt::format("WARN: Nothing is on pixel port {}. The ports are the rows of the matrix and are sent without gaps, so models on later ports show too high up.\n",
+                    it.first - 1 == next ? std::to_string(next) : fmt::format("{}-{}", next, it.first - 1));
+            }
+            next = it.first + 1;
         }
     }
 

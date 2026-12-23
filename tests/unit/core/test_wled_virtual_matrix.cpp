@@ -1,6 +1,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -22,7 +23,7 @@ namespace {
 
 constexpr const char* VARIANT = "2D Virtual Matrix (DDP)";
 
-// The controller files xLights ships, and one WLED controller on DDP.
+// The controller files xLights ships, and one WLED controller, which starts on E1.31 as a new one does.
 struct WledFixture {
     std::string prevResources = FileUtils::GetResourcesDir();
     OutputManager om;
@@ -39,7 +40,6 @@ struct WledFixture {
         ctl = new ControllerEthernet(&om);
         ctl->SetName("Wled");
         ctl->SetIP("10.0.0.5");
-        ctl->SetProtocol(OUTPUT_DDP);
         ctl->SetVendor("WLED");
         ctl->SetModel("WLED");
         ctl->SetVariant(variant);
@@ -53,10 +53,14 @@ struct WledFixture {
         FileUtils::SetResourcesDir(prevResources);
     }
 
-    Model* Matrix(int strings, int nodes) {
+    DDPOutput* Ddp() const {
+        return dynamic_cast<DDPOutput*>(ctl->GetFirstOutput());
+    }
+
+    Model* Matrix(int strings, int nodes, int port = 1, const std::string& stringType = "RGB Nodes", const std::string& protocol = "ws2811", const std::string& extra = "") {
         pugi::xml_document doc;
-        const std::string xml = "<model name=\"M\" DisplayAs=\"Horiz Matrix\" parm1=\"" + std::to_string(strings) + "\" parm2=\"" + std::to_string(nodes) +
-                                "\" parm3=\"1\" StringType=\"RGB Nodes\" StartChannel=\"1\" Controller=\"Wled\"><ControllerConnection Protocol=\"ws2811\" Port=\"1\"/></model>";
+        const std::string xml = "<model name=\"M" + std::to_string(port) + "\" DisplayAs=\"Horiz Matrix\" parm1=\"" + std::to_string(strings) + "\" parm2=\"" + std::to_string(nodes) +
+                                "\" parm3=\"1\" StringType=\"" + stringType + "\" " + extra + " StartChannel=\"1\" Controller=\"Wled\"><ControllerConnection Protocol=\"" + protocol + "\" Port=\"" + std::to_string(port) + "\"/></model>";
         REQUIRE(doc.load_string(xml.c_str()));
         Model* m = mm.createAndAddModel(doc.first_child(), 100, 100);
         REQUIRE(m != nullptr);
@@ -81,8 +85,9 @@ TEST_CASE("The WLED virtual matrix takes a 100 string matrix", "[controllers][wl
     CHECK(m->GetChanCount() == 4800);
     CHECK(f.ctl->GetChannels() == 4800);
     std::string res;
+    const bool ok = f.Check(res);
     INFO(res);
-    CHECK(f.Check(res));
+    CHECK(ok);
     CHECK(res.find("ERR") == std::string::npos);
 }
 
@@ -94,6 +99,190 @@ TEST_CASE("The WLED virtual matrix takes the whole matrix as one string", "[cont
     CHECK(res.find("ERR") == std::string::npos);
 }
 
+TEST_CASE("Matrices on the WLED virtual matrix are sent in row order past port 99", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    Model* bottom = f.Matrix(64, 16, 129);
+    Model* top = f.Matrix(64, 16, 1);
+    Model* middle = f.Matrix(64, 16, 65);
+    CHECK(top->GetModelStartChannel() == "!Wled:1");
+    CHECK(middle->GetModelStartChannel() == "!Wled:3073");
+    CHECK(bottom->GetModelStartChannel() == "!Wled:6145");
+    std::string res;
+    const bool ok = f.Check(res);
+    INFO(res);
+    CHECK(ok);
+}
+
+TEST_CASE("The WLED virtual matrix reports models without three channels per node", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(4, 16, 1);
+    std::string stringType;
+    std::string protocol;
+    std::string channels = "4";
+    SECTION("RGBW") {
+        stringType = "RGBW Nodes";
+        protocol = "ws2811";
+    }
+    SECTION("RGBW on an RGBW strip") {
+        stringType = "RGBW Nodes";
+        protocol = "sk6812rgbw";
+    }
+    SECTION("WRGB") {
+        stringType = "WRGB Nodes";
+        protocol = "ws2811";
+    }
+    SECTION("RGBWW") {
+        stringType = "RGBWW Nodes";
+        protocol = "ws2811";
+        channels = "5";
+    }
+    SECTION("Node Single Color") {
+        stringType = "Node Single Color";
+        protocol = "ws2811";
+        channels = "1";
+    }
+    f.Matrix(4, 16, 5, stringType, protocol);
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    const std::string error = "ERR: Model M5 has " + channels + " channels per node";
+    CHECK(res.find(error) != std::string::npos);
+    CHECK(res.find(error) == res.rfind(error));
+    CHECK(res.find("Model M1 has") == std::string::npos);
+}
+
+TEST_CASE("The WLED virtual matrix takes superstrings of whole pixels only", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    std::string extra = "SuperStringColour0=\"#FF0000\" SuperStringColour1=\"#00FF00\" SuperStringColour2=\"#0000FF\"";
+    bool valid = true;
+    SECTION("three colours") {
+    }
+    SECTION("four colours") {
+        extra += " SuperStringColour3=\"#FFFFFF\"";
+        valid = false;
+    }
+    f.Matrix(4, 16, 1, "Superstring", "ws2811", extra);
+    std::string res;
+    CHECK(f.Check(res) == valid);
+    INFO(res);
+    const std::string error = "ERR: Model M1 has strings of 4 channels";
+    CHECK((res.find(error) == std::string::npos) == valid);
+    CHECK(res.find(error) == res.rfind(error));
+}
+
+TEST_CASE("The WLED virtual matrix warns about packets that split a pixel", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(8, 16);
+    REQUIRE(f.Ddp() != nullptr);
+    std::string res;
+    CHECK(f.Check(res));
+    CHECK(res.find("Channels Per Packet") == std::string::npos);
+    f.Ddp()->SetChannelsPerPacket(500);
+    CHECK(f.Check(res));
+    CHECK(res.find("WARN: Channels Per Packet is 500.") != std::string::npos);
+}
+
+TEST_CASE("The WLED virtual matrix warns about unused rows above a model", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(8, 16, 33);
+    std::string res;
+    CHECK(f.Check(res));
+    CHECK(res.find("WARN: Nothing is on pixel port 1-32.") != std::string::npos);
+    f.ctl->SetAutoLayout(false);
+    res.clear();
+    f.Check(res);
+    CHECK(res.find("Nothing is on pixel port") == std::string::npos);
+    f.ctl->SetAutoLayout(true);
+    f.Matrix(31, 16, 1);
+    res.clear();
+    CHECK(f.Check(res));
+    CHECK(res.find("WARN: Nothing is on pixel port 32.") != std::string::npos);
+    f.Matrix(1, 16, 32);
+    res.clear();
+    CHECK(f.Check(res));
+    INFO(res);
+    CHECK(res.find("Nothing is on pixel port") == std::string::npos);
+}
+
+TEST_CASE("The WLED virtual matrix takes RGB nodes on an RGBW strip", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(16, 16, 1, "RGB Nodes", "sk6812rgbw");
+    std::string res;
+    const bool ok = f.Check(res);
+    INFO(res);
+    CHECK(ok);
+    CHECK(res.find("channels per node") == std::string::npos);
+}
+
+TEST_CASE("A WLED controller on E1.31 takes RGBW nodes", "[controllers][wled]") {
+    WledFixture f("Generic ESP32");
+    REQUIRE(f.ctl->GetProtocol() == OUTPUT_E131);
+    f.Matrix(4, 16, 1, "RGBW Nodes", "sk6812rgbw");
+    std::string res;
+    f.Check(res);
+    INFO(res);
+    CHECK(res.find("channels per node") == std::string::npos);
+}
+
+TEST_CASE("A matrix past port 400 only gets the invalid port error", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(200, 4, 256);
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    CHECK(res.find("Pixel port 256 is not valid") == std::string::npos);
+    CHECK(res.find("ERR: Pixel port 455 is not valid on this controller. Valid ports 1-256.") != std::string::npos);
+    CHECK(res.find("smart remote") == std::string::npos);
+}
+
+TEST_CASE("Choosing the WLED virtual matrix moves the controller to DDP counted from one", "[controllers][wled]") {
+    WledFixture f("Generic ESP32");
+    REQUIRE(f.ctl->GetProtocol() == OUTPUT_E131);
+    SECTION("from E1.31") {
+    }
+    SECTION("from DDP with Keep Channel Numbers on") {
+        f.ctl->SetProtocol(OUTPUT_DDP);
+        REQUIRE(f.Ddp() != nullptr);
+        f.Ddp()->SetKeepChannelNumber(true);
+    }
+    f.ctl->SetVariant(VARIANT);
+    CHECK(f.ctl->GetProtocol() == OUTPUT_DDP);
+    REQUIRE(f.ctl->GetOutputCount() == 1);
+    REQUIRE(f.Ddp() != nullptr);
+    CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+    CHECK(f.Ddp()->GetIP() == "10.0.0.5");
+}
+
+TEST_CASE("Choosing a DDP controller on a controller already on DDP keeps its DDP settings", "[controllers][wled]") {
+    WledFixture f("Generic ESP32");
+    f.ctl->SetProtocol(OUTPUT_DDP);
+    REQUIRE(f.Ddp() != nullptr);
+    f.Ddp()->SetChannelsPerPacket(480);
+    f.Ddp()->SetChannels(4800);
+    f.ctl->SetForceLocalIP("10.0.0.2");
+    const int id = f.ctl->GetId();
+    bool keep = false;
+    SECTION("WLED virtual matrix") {
+        f.ctl->SetVariant(VARIANT);
+    }
+    SECTION("FPP, which needs Keep Channel Numbers on") {
+        f.ctl->SetVendor("FPP");
+        f.ctl->SetModel("LED Panels");
+        f.ctl->SetVariant("");
+        keep = true;
+    }
+    REQUIRE(ControllerCaps::GetControllerConfig(f.ctl) != nullptr);
+    REQUIRE(ControllerCaps::GetControllerConfig(f.ctl)->GetPreferredInputProtocol() == OUTPUT_DDP);
+    CHECK(f.ctl->GetProtocol() == OUTPUT_DDP);
+    REQUIRE(f.ctl->GetOutputCount() == 1);
+    REQUIRE(f.Ddp() != nullptr);
+    CHECK(f.Ddp()->GetChannelsPerPacket() == 480);
+    CHECK(f.Ddp()->GetForceLocalIP() == "10.0.0.2");
+    CHECK(f.Ddp()->GetChannels() == 4800);
+    CHECK(f.Ddp()->IsKeepChannelNumbers() == keep);
+    CHECK(f.ctl->GetId() == id);
+}
+
 TEST_CASE("The WLED virtual matrix has nothing to upload and counts channels from one", "[controllers][wled]") {
     WledFixture f(VARIANT);
     auto* caps = ControllerCaps::GetControllerConfig(f.ctl);
@@ -103,11 +292,23 @@ TEST_CASE("The WLED virtual matrix has nothing to upload and counts channels fro
     CHECK(caps->GetConfigDriver().empty());
     CHECK(caps->SupportsAutoLayout());
     CHECK(caps->GetInputProtocols() == std::vector<std::string>{ "ddp" });
-    CHECK(caps->DDPStartsAtOne());
+    REQUIRE(f.Ddp() != nullptr);
+    CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+}
+
+TEST_CASE("The WLED virtual matrix has the pacing and pixel protocols of the other WLED controllers", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    auto* caps = ControllerCaps::GetControllerConfig(f.ctl);
+    auto* esp32 = ControllerCaps::GetControllerConfig("WLED", "WLED", "Generic ESP32");
+    REQUIRE(caps != nullptr);
+    REQUIRE(esp32 != nullptr);
+    CHECK(caps->GetMaxPacing() == 30);
+    CHECK(caps->GetPixelProtocols() == esp32->GetPixelProtocols());
 }
 
 TEST_CASE("A WLED controller with real pins still refuses more strings than it has", "[controllers][wled]") {
     WledFixture f("Generic ESP32");
+    f.ctl->SetProtocol(OUTPUT_DDP);
     f.Matrix(100, 16);
     std::string res;
     CHECK_FALSE(f.Check(res));

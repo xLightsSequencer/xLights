@@ -630,9 +630,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Layout editor's output settings), off by default: until it is
                                  turned on, xLights sends 0 to flame, cold spark and CO2 models
                                  while outputting to lights
-    -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant for a WLED set up as a 2D
-                                 matrix, with a port for each row. xLights sends it DDP and does not
-                                 upload to it (#7600)
+    -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
+                                 of a 2D matrix, filled from port 1 with no gaps; it has no upload (#7600)
+    -bug (ryanbuzzanca)          Controller ports 100 and up got their channels before ports 10-99. Shows
+                                 using both get new start channels: render again and update the controller
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet
     -enh (dkulp)                 GDTF import: CMY colour mixing, pan/tilt fine channels (even when
                                  not next to the coarse one) and their travel, and channels whose
                                  functions depend on a mode channel use the default mode's functions
