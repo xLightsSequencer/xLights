@@ -197,8 +197,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Batch Import Sequences script counted a sequence it could not create as imported
     -bug (dkulp)                 Layout: a 2D Grid Spacing of 0, or a preview with no height, could hang xLights and use
                                  up all the memory
+    -bug (dkulp)                 Bulk editing State Definition, Ripple's Object or Draw Style, or Buffer Style didn't update
+                                 the State list, the other Ripple setting or the camera
+    -bug (dkulp)                 Some effect settings' sliders and text boxes could be edited while a value curve was driving
+                                 them, which did nothing
     -bug (ryanbuzzanca)          iPad - Dragging the position slider or the ruler while stopped could start the song playing,
                                  with the play button and the previews still stopped
+    -bug (dkulp)                 iPad - Dragging the ruler during playback didn't move the playback position
 
 2026.23  December 17, 2026
 
