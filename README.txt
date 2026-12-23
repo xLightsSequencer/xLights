@@ -247,6 +247,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  wrong place after a pan or zoom
     -bug (ryanbuzzanca)          iPad - After extending a selection with Shift, the settings shown could be those of a
                                  different effect than the one that edits changed
+    -bug (dkulp)                 iPad - With several effects selected, an automation command or a collaborator's edit could
+                                 switch the settings shown to another effect, or show one effect's settings with another's
+    -bug (dkulp)                 iPad - Extending a selection with Shift could count the starting effect twice
     -bug (dkulp)                 iPad - A house preview video could have a frame with the colours of the one before it
     -bug (dkulp)                 iPad - Loading a show folder or updating from the base show could crash while a preview drew
     -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a

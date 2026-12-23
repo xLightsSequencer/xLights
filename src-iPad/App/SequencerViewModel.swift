@@ -4684,9 +4684,9 @@ class SequencerViewModel {
     /// Replace the full selection set (marquee result). If `newSet` is
     /// empty, acts like `clearSelection`. If size 1, promotes that
     /// effect to the single-select path so inspector + scrub + drag
-    /// handles all work normally. For N > 1 (G41): `preferredAnchor`,
-    /// or else the top-left effect (smallest row, then smallest
-    /// effectIndex), drives the inspector. Individual property
+    /// handles all work normally. For N > 1 (G41): `preferredAnchor`
+    /// when it is in `newSet`, or else the top-left effect (smallest
+    /// row, then smallest effectIndex), drives the inspector. Individual property
     /// controls read the anchor's values; the header chrome counts the
     /// full set so bulk operations (G11/G14) can target every member.
     /// Scrub is suppressed — the scrub loop is single-effect only.
@@ -4706,7 +4706,7 @@ class SequencerViewModel {
         // effectIndex. Matches desktop's "first selected" in the
         // common marquee case. Falls back to the raw first on ties
         // (won't happen — (row,idx) tuples are unique).
-        let anchor = preferredAnchor ?? newSet.min(by: { a, b in
+        let anchor = preferredAnchor.flatMap({ newSet.contains($0) ? $0 : nil }) ?? newSet.min(by: { a, b in
             if a.rowIndex != b.rowIndex { return a.rowIndex < b.rowIndex }
             return a.effectIndex < b.effectIndex
         })!
@@ -4767,10 +4767,13 @@ class SequencerViewModel {
     /// range overlaps the anchor→target time span, joins the set.
     func extendSelectEffect(rowIndex: Int, effectIndex: Int) {
         guard let target = effectSelection(rowIndex: rowIndex, effectIndex: effectIndex) else { return }
-        guard let anchor = selectedEffect else {
+        guard let saved = selectedEffect else {
             selectEffect(rowIndex: rowIndex, effectIndex: effectIndex)
             return
         }
+        // Re-read it so the set doesn't also get the saved copy when its
+        // times are out of date (EffectSelection hashes on them too).
+        let anchor = effectSelection(rowIndex: saved.rowIndex, effectIndex: saved.effectIndex) ?? saved
         let rowLo = min(anchor.rowIndex, target.rowIndex)
         let rowHi = max(anchor.rowIndex, target.rowIndex)
         let timeLo = min(anchor.startTimeMS, target.startTimeMS)
@@ -4792,8 +4795,7 @@ class SequencerViewModel {
         // Keep the anchor as the inspector anchor rather than letting
         // `setMultiSelection` pick top-left, so repeated shift-taps
         // extend from the same origin (desktop behaviour).
-        setMultiSelection(set, preferredAnchor: effectSelection(
-            rowIndex: anchor.rowIndex, effectIndex: anchor.effectIndex))
+        setMultiSelection(set, preferredAnchor: anchor)
     }
 
     // MARK: - Metadata Loading
