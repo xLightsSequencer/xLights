@@ -170,3 +170,34 @@ TEST_CASE("BreakdownWord maps phonemes", "[phoneme]") {
         CHECK(out == std::vector<std::string>{ "etc", "AI", "" });
     }
 }
+
+namespace {
+using Mouths = std::vector<std::string>;
+
+Mouths Break(const PhonemeDictionary& d, const std::string& word) {
+    Mouths out;
+    d.BreakdownWord(word, out);
+    return out;
+}
+}
+
+TEST_CASE("Lyric words are cleaned and capitalised with their accents", "[phoneme]") {
+    CHECK(CleanLyricWord("l\xE2\x80\x99hiver") == "l'hiver");
+    CHECK(CleanLyricWord("\xC2\xAB\xC2\xA0Oh!\xC2\xA0\xC2\xBB") == "Oh");
+    CHECK(CleanLyricWord("fin\xE2\x80\xA6") == "fin");
+    CHECK(UpperLyricWord("\xC3\xA9t\xC3\xA9") == "\xC3\x89T\xC3\x89");
+    CHECK(UpperLyricWord("c\xC5\x93ur") == "C\xC5\x92UR");
+    CHECK(UpperLyricWord("\xC3\xB7\xC3") == "\xC3\xB7\xC3");
+}
+
+TEST_CASE("A typographic apostrophe matches the plain one", "[phoneme]") {
+    PhonemeDictionary d;
+    d.InsertPhoneme({ "DON'T", "D", "OW1" });
+    CHECK(Break(d, "Don\xE2\x80\x99t").size() == 2);
+}
+
+TEST_CASE("Accented user words are found however they are typed", "[phoneme]") {
+    PhonemeDictionary d;
+    d.InsertPhoneme({ "\xC3\x89LO\xC3\x8FSE", "EH1" });
+    CHECK(Break(d, "\xC3\x89lo\xC3\xAFse").size() == 1);
+}

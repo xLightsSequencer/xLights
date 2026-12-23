@@ -8634,7 +8634,7 @@ void xLightsFrame::SetAutomationAllowNetwork(bool allow)
     }
 }
 
-void xLightsFrame::LoadPhonemeDictionaries()
+void xLightsFrame::LoadPhonemeDictionaries(bool showProgress)
 {
     wxString exeDir = wxFileName::FileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
     std::vector<std::string> searchDirs = {
@@ -8643,6 +8643,11 @@ void xLightsFrame::LoadPhonemeDictionaries()
         (exeDir + "/dictionaries").ToStdString(),
         exeDir.ToStdString()
     };
+
+    if (!showProgress) {
+        dictionary.LoadDictionaries(searchDirs);
+        return;
+    }
 
     wxProgressDialog dlg("Loading", "Loading phoneme dictionaries", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     dictionary.LoadDictionaries(searchDirs, [&dlg](int pct) { dlg.Update(pct); });

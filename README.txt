@@ -21,6 +21,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Playing from a point after the end of the music started somewhere else in the song
     -bug (dkulp)                 Resuming a paused sequence that has no music skipped ahead by the length of the pause
     -bug (dkulp)                 Sequencer: the time display dropped leading zeros, so 12.050 seconds showed as 12.50
+    -bug (frenchmakers)          Breaking down lyrics skipped words with a typographic apostrophe, such as don't pasted from
+                                 a web page, and accented words of the user lyric dictionary
+    -bug (frenchmakers)          Automation: breakdownLyrics made no phonemes until the lyric dictionaries had been loaded by
+                                 breaking down words in the window or opening the user lyric dictionary
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the
                                  list back to the top
     -bug (dkulp)                 Preferences, Services: the window froze for up to 15 seconds when a server didn't answer,

@@ -15,6 +15,11 @@
 #include <string>
 #include <vector>
 
+// The word as the dictionaries spell it: no punctuation, plain apostrophes.
+std::string CleanLyricWord(const std::string& text);
+// Capitals including accented Latin letters; Upper() only handles ASCII.
+std::string UpperLyricWord(const std::string& word);
+
 class PhonemeDictionary
 {
 public:
@@ -39,6 +44,9 @@ public:
     std::vector<std::string> GetPhoneme(const std::string& word) const;
 
 private:
+    using DictEntry = std::map<std::string, std::vector<std::string>>::const_iterator;
+    DictEntry FindWord(const std::string& cleanWord) const;
+
     std::vector<std::string> phonemes;
     std::map<std::string, std::string> phoneme_map;
     std::map<std::string, std::vector<std::string>> phoneme_dict;

@@ -12,6 +12,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include <string_view>
+#include <utility>
 
 #include <log.h>
 
@@ -63,6 +65,70 @@ std::vector<std::string> SplitWhitespace(const std::string& line)
 }
 
 } // namespace
+
+std::string CleanLyricWord(const std::string& text)
+{
+    static const std::string strip = "/#~@$%^*,!&-_+=[]{}\":;.<>?`";
+    // UTF-8 for the typographic quotes, guillemets, ellipsis, dashes and
+    // no-break spaces that come with lyrics copied from a web page.
+    static const std::pair<std::string_view, std::string_view> typographic[] = {
+        { "\xE2\x80\x98", "'" }, { "\xE2\x80\x99", "'" },
+        { "\xE2\x80\x9C", "" }, { "\xE2\x80\x9D", "" },
+        { "\xC2\xAB", "" }, { "\xC2\xBB", "" },
+        { "\xE2\x80\xA6", "" }, { "\xE2\x80\x93", "" }, { "\xE2\x80\x94", "" },
+        { "\xC2\xA0", "" }, { "\xE2\x80\xAF", "" },
+    };
+
+    std::string word;
+    word.reserve(text.size());
+    const std::string_view in(text);
+    for (size_t i = 0; i < in.size();) {
+        if (static_cast<unsigned char>(in[i]) >= 0x80) {
+            bool replaced = false;
+            for (const auto& [from, to] : typographic) {
+                if (in.substr(i, from.size()) == from) {
+                    word.append(to);
+                    i += from.size();
+                    replaced = true;
+                    break;
+                }
+            }
+            if (replaced) {
+                continue;
+            }
+        }
+        const char c = in[i++];
+        if (c == '\t') {
+            word.push_back(' ');
+        } else if (strip.find(c) == std::string::npos) {
+            word.push_back(c);
+        }
+    }
+    return word;
+}
+
+std::string UpperLyricWord(const std::string& word)
+{
+    std::string out = word;
+    for (size_t i = 0; i < out.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(out[i]);
+        if (c >= 'a' && c <= 'z') {
+            out[i] = static_cast<char>(c - 0x20);
+        } else if (i + 1 < out.size() && (c == 0xC3 || c == 0xC5)) {
+            const unsigned char d = static_cast<unsigned char>(out[i + 1]);
+            if (c == 0xC3 && d == 0xBF) { // y with diaeresis
+                out[i] = '\xC5';
+                out[i + 1] = '\xB8';
+            } else if (c == 0xC3 && d >= 0xA0 && d != 0xB7) { // U+00E0..U+00FE, not the division sign
+                out[i + 1] = static_cast<char>(d - 0x20);
+            } else if (c == 0xC5 && d == 0x93) { // oe ligature
+                out[i + 1] = '\x92';
+            }
+            ++i;
+        }
+    }
+    return out;
+}
 
 void PhonemeDictionary::LoadDictionaries(const std::vector<std::string>& searchDirs,
                                          const ProgressCallback& progress)
@@ -148,23 +214,20 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
     }
 }
 
+PhonemeDictionary::DictEntry PhonemeDictionary::FindWord(const std::string& cleanWord) const
+{
+    auto it = phoneme_dict.find(Upper(cleanWord));
+    if (it == phoneme_dict.end()) {
+        it = phoneme_dict.find(UpperLyricWord(cleanWord));
+    }
+    return it;
+}
+
 void PhonemeDictionary::BreakdownWord(const std::string& text, std::vector<std::string>& phonemes) const
 {
-    static const std::string strip = "/#~@$%^*,!&-_+=[]{}\":;.<>?`";
-    std::string word;
-    word.reserve(text.size());
-    for (char c : text) {
-        if (c == '\t') {
-            word.push_back(' ');
-        } else if (strip.find(c) == std::string::npos) {
-            word.push_back(c);
-        }
-    }
-
     phonemes.clear();
 
-    std::string upper = Upper(word);
-    auto it = phoneme_dict.find(upper);
+    const auto it = FindWord(CleanLyricWord(text));
     if (it == phoneme_dict.end()) {
         return;
     }
