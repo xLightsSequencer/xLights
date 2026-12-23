@@ -201,6 +201,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the State list, the other Ripple setting or the camera
     -bug (dkulp)                 Some effect settings' sliders and text boxes could be edited while a value curve was driving
                                  them, which did nothing
+    -bug (ryanbuzzanca)          iPad - Dragging the position slider or the ruler while stopped could start the song playing,
+                                 with the play button and the previews still stopped
+    -bug (dkulp)                 iPad - Dragging the ruler during playback didn't move the playback position
 
 2026.23  December 17, 2026
 
