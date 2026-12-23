@@ -12,6 +12,7 @@
 
 #include "VideoReaderImpl.h"
 
+#include <set>
 #include <string>
 
 extern "C" {
@@ -35,6 +36,23 @@ enum class WINHARDWARERENDERTYPE : int {
     FFMPEG_D3D11VA
 };
 
+// What an MP4/MOV file's edit list does to its video, for a reader that may not
+// apply the list as FFmpeg does. Times are in 100 ns units. All zero when
+// nothing is known: the file could not be read, or is a fragmented one that no
+// list moves earlier.
+struct EditListShift {
+    bool trimmed = false;         // it leaves out frames at the start; the rest is not worked out
+    int64_t shift = 0;            // taken off a frame's stored time, gives the time it shows
+    int64_t firstShown = 0;       // the time the first frame shows
+    bool negativeOffsets = false; // some frames show before the time they are stored under
+
+    // Whether Media Foundation applies an edit list depends on its version. For a
+    // list that trims the start, its times don't say whether it did: it can give
+    // every frame that was cut the time 0. And with negative composition offsets
+    // it can move only some of the frames, so no one shift puts them right.
+    bool NeedsFFmpeg() const { return trimmed || (shift != 0 && negativeOffsets); }
+};
+
 class FFmpegVideoReader : public VideoReaderImpl {
 public:
     FFmpegVideoReader(const std::string& filename, int maxwidth, int maxheight, bool keepaspectratio,
@@ -55,6 +73,7 @@ public:
 
     // Static helpers used by VideoReader
     static long GetVideoLengthStatic(const std::string& filename);
+    static EditListShift GetEditListShift(const std::string& filename);
     static void SetHardwareAcceleratedVideo(bool accel);
     static void SetHardwareRenderType(int type);
     static bool IsHardwareAcceleratedVideo() { return HW_ACCELERATION_ENABLED; }
@@ -126,6 +145,10 @@ private:
     bool _onLastFrame = false; // it has handed over all of them, and _dstFrame is the last
     int _dtsDelay = 0; // how far the packet times run behind the frames that have only those
     int _nextFramePos = -1; // where a frame that comes without a time goes; -1: not known yet
+    // Frames NVIDIA's decoder (h264_cuvid) holds that the file's edit list leaves
+    // out. It gives them out; FFmpeg's own decoders drop them, and a later edit can
+    // reuse their times, so for those nothing is kept here.
+    std::set<int64_t> _cutFrames;
     bool _videoToolboxAccelerated;
     VideoScaleAlgorithm _scaleAlgorithm = VideoScaleAlgorithm::Default;
     bool _abandonHardwareDecode = false;

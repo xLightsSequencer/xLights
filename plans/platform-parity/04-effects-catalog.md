@@ -266,6 +266,14 @@ theme):
   bridge finds the last frame that decodes when several are damaged or the file has no sample
   cursors, so the iPad gets that too. No UI work; no row status changes.
 
+- **2026-12-22, desktop only (`src-core/media/WindowsHardwareVideoReader.cpp`,
+  `src-core/media/FFmpegVideoReader.cpp`).** Some versions of Media Foundation ignore MP4 edit
+  lists, so a file with B-frames played two frames late. The Windows reader now takes the
+  difference off its times, and leaves files whose list trims the start to FFmpeg. The FFmpeg reader (Windows, Linux, and macOS with hardware video off) can now seek back
+  to the start of a file whose edit list trims it. The iPad reads video with AVFoundation, which
+  applies the list itself, and has no FFmpeg, so none of this is needed there. Still open on macOS
+  and iPad: a video that its list delays stops moving before its end. No row status changes.
+
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
   `resources/effectmetadata/*.json`, adding an effect setting on desktop lands on iPad

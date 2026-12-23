@@ -41,6 +41,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  starts later than its file
     -bug (dkulp)                 Linux, or with hardware video off: a trimmed MP4 looped back to a later frame than its first
     -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
+    -bug (ryanbuzzanca)          Windows - With some Windows versions most MP4 videos played two frames late, and a video
+                                 that starts later than its file started too early, and one with its start trimmed
+                                 off played the trimmed part
+    -bug (ryanbuzzanca)          Windows, Linux, and macOS with hardware video off: a video with its start trimmed off
+                                 could stop on its last frame when it looped
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
