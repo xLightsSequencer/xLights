@@ -91,7 +91,8 @@ jobs:
       timeout-minutes: 15
       run: |
         export LD_LIBRARY_PATH="$PWD/lib/linux:${LD_LIBRARY_PATH:-}"
-        xvfb-run -a python3 tests/automation/run.py --bin "$PWD/bin/xLights" --data "$PWD/xLights-test-data"
+        xvfb-run -a bash tests/automation/run.sh --bin "$PWD/bin/xLights" --data "$PWD/xLights-test-data" \
+          --junit results/automation-linux-x64.xml
 
     - name: Summary
       if: always()
