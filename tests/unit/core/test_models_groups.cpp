@@ -798,6 +798,30 @@ TEST_CASE("Preparing a group for a render updates the nodes it already has", "[m
     CHECK(g->GetBuiltNodeCount() == 3);
 }
 
+TEST_CASE("Making a nested group inactive updates the group containing it", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5, "1");
+    f.Line("B", 3, "16");
+    f.Line("C", 4, "100");
+    ModelGroup* inner = f.Group("Inner", "A,B");
+    ModelGroup* outer = f.Group("Outer", "Inner,C");
+    REQUIRE(outer->GetNodeCount() == 12);
+    inner->SetActive(false);
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->GetNodeCount() == 4);
+    CHECK_FALSE(outer->ContainsChannel(0, 23));
+    CHECK(outer->ActiveModels().size() == 1);
+    // Settled: nothing is rebuilt again until something changes.
+    CHECK_FALSE(outer->CheckForChanges());
+    inner->SetActive(true);
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->GetNodeCount() == 12);
+
+    // Rebuilding a group that hasn't changed leaves the ones around it alone.
+    inner->RebuildBuffers();
+    CHECK_FALSE(outer->CheckForChanges());
+}
+
 TEST_CASE("Only some buffer styles use the nodes of the groups inside a group", "[models][group]") {
     ShowFixture f;
     f.Line("A", 5);

@@ -196,6 +196,9 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         mutable std::vector<Model *> activeModels;
         // The members the current Nodes were cloned from, set only by RebuildBuffers.
         std::vector<Model *> builtModels;
+        // The members' change counts added up, and this group's own, as of then.
+        unsigned long builtMemberChanges = 0;
+        unsigned long builtChangeCount = 0;
         uint32_t builtNodeCount = 0;
         std::vector<std::pair<uint32_t, uint32_t>> channelRanges; // first and last channel, sorted and merged
         mutable std::atomic<bool> nodesLoaded{ true };

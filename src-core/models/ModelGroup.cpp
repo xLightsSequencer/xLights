@@ -683,13 +683,25 @@ bool ModelGroup::RebuildBuffers() {
     
     nodesLoaded.store(false, std::memory_order_release);
     Nodes.clear();
+    const std::vector<Model*> previous = std::move(builtModels);
     builtModels.clear(); // set last, so a build that throws is tried again
     builtNodeCount = 0;
     channelRanges.clear();
     models.clear();
     activeModels.clear();
-    changeCount = 0;
-    
+    unsigned long memberChanges = 0;
+
+    // This group's own count moves only when what a group containing it copies
+    // may have, and never goes back: that group compares it.
+    auto built = [&]() {
+        if (models != previous || memberChanges != builtMemberChanges || changeCount != builtChangeCount) {
+            ++changeCount;
+        }
+        builtModels = models;
+        builtMemberChanges = memberChanges;
+        builtChangeCount = changeCount;
+    };
+
     // Build models and activeModels from modelNames
     int nc = 0;
     bool didnotexist = false;
@@ -700,7 +712,7 @@ bool ModelGroup::RebuildBuffers() {
             if (c->IsActive()) {
                 activeModels.push_back(c);
             }
-            changeCount += c->GetChangeCount();
+            memberChanges += c->GetChangeCount();
             nc += c->GetBuiltNodeCount();
         } else if (c == nullptr && !modelName.empty()) {
             // model does not exist yet ... but it may soon
@@ -709,7 +721,7 @@ bool ModelGroup::RebuildBuffers() {
     }
 
     if (didnotexist) {
-        builtModels = models;
+        built();
         nodesLoaded.store(true, std::memory_order_release); // there are none to make
         return false;
     }
@@ -726,7 +738,7 @@ bool ModelGroup::RebuildBuffers() {
 
     builtNodeCount = (uint32_t)Nodes.size();
     SetChannelRanges();
-    builtModels = models;
+    built();
     if (nodesWanted.load(std::memory_order_relaxed)) {
         nodesLoaded.store(true, std::memory_order_release);
     } else {
@@ -1259,7 +1271,6 @@ bool ModelGroup::SubModelRenamed(const std::string &oldName, const std::string &
 bool ModelGroup::CheckForChanges() const {
     EnsureModelsCurrent();
     unsigned long l = 0;
-    unsigned long expected = 0;
     bool stale = false;
     {
         CacheReadLock _cacheRead(cacheLock, HoldsCacheWrite());
@@ -1270,11 +1281,10 @@ bool ModelGroup::CheckForChanges() const {
             }
             l += it->GetChangeCount();
         }
-        expected = changeCount;
-        stale = NodesStale();
+        stale = NodesStale() || l != builtMemberChanges || changeCount != builtChangeCount;
     }
 
-    if (l != expected || stale) {
+    if (stale) {
         if (!IsMainThread()) {
             //calling reset on any thread other than the main thread is bad.  In theory, any changes to the group/model
             //would only be done on the main thread after an abortRender call so we shouldn't get here, but we are
