@@ -436,11 +436,23 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
 }
 
 - (BOOL)loadShowFolder:(NSString*)path mediaFolders:(NSArray<NSString*>*)mediaFolders {
+    return [self loadShowFolder:path mediaFolders:mediaFolders progress:nil];
+}
+
+- (BOOL)loadShowFolder:(NSString*)path
+          mediaFolders:(NSArray<NSString*>*)mediaFolders
+              progress:(void (^)(NSString*, int))progress {
     std::list<std::string> folders;
     for (NSString* f in mediaFolders) {
         folders.push_back(std::string([f UTF8String]));
     }
-    return _context->LoadShowFolder(std::string([path UTF8String]), folders);
+    iPadRenderContext::LoadProgress report;
+    if (progress) {
+        report = [progress](const std::string& status, int percent) {
+            progress([NSString stringWithUTF8String:status.c_str()] ?: @"", percent);
+        };
+    }
+    return _context->LoadShowFolder(std::string([path UTF8String]), folders, report);
 }
 
 + (BOOL)obtainAccessToPath:(NSString*)path enforceWritable:(BOOL)enforceWritable {

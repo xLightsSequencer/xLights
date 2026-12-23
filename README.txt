@@ -185,6 +185,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  sequence is rendering
     -bug (ryanbuzzanca)          iPad - A render stopped by low memory or by leaving the app starts again by
                                  itself, instead of leaving props dark until the next Render All
+    -enh (ryanbuzzanca)          New startup splash: the bulbs under the logo light up as xLights loads. It follows
+                                 light or dark mode, is sharp on high-DPI screens, and its text clears the logo
+    -enh (ryanbuzzanca)          iPad - The show folder loading screen matches the desktop splash: the bulbs light
+                                 up as the show loads, it names what is loading, and it follows light or dark mode
     -enh (ryanbuzzanca)          Less memory used by large shows and while rendering: each copy of a model's
                                  node takes 64 bytes instead of 80
     -enh (ryanbuzzanca)          Less memory used late in a render: a row gives its memory back when it

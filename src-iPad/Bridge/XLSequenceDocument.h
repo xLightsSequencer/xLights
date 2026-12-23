@@ -59,6 +59,10 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // Show folder
 - (BOOL)loadShowFolder:(NSString*)path;
 - (BOOL)loadShowFolder:(NSString*)path mediaFolders:(NSArray<NSString*>*)mediaFolders;
+// `progress` runs on the loading thread with the phase name and 0-100.
+- (BOOL)loadShowFolder:(NSString*)path
+          mediaFolders:(NSArray<NSString*>*)mediaFolders
+              progress:(nullable void (^)(NSString* _Nonnull status, int percent))progress;
 
 // Register/refresh a persistent security-scoped bookmark for a folder path.
 // Call this whenever the user picks a folder via UIDocumentPicker so the
