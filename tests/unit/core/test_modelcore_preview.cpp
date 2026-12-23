@@ -583,7 +583,7 @@ TEST_CASE("Model takes its node colours from a frame", "[modelcore][preview][fra
     }
 }
 
-TEST_CASE("Nodes outside the frame keep their colour", "[modelcore][preview][framecolours]") {
+TEST_CASE("Nodes outside the frame are black", "[modelcore][preview][framecolours]") {
     ShowFixture f;
     Model* m = f.Matrix();
     REQUIRE(m->GetNodeCount() == 6);
@@ -602,17 +602,19 @@ TEST_CASE("Nodes outside the frame keep their colour", "[modelcore][preview][fra
             INFO(n);
             const uint32_t start = m->NodeStartChannel(n);
             const xlColor in(frame[start], frame[start + 1], frame[start + 2]);
-            CHECK(m->GetNodeColor(n) == (start + 3 <= channels ? in : xlBLUE));
+            CHECK(m->GetNodeColor(n) == (start + 3 <= channels ? in : xlBLACK));
         }
     }
     reset();
     m->SetNodeColorsFromFrame(nullptr, 0);
-    CHECK(m->GetNodeColor(0) == xlBLUE);
+    CHECK(m->GetNodeColor(0) == xlBLACK);
     // a node that has no channel yet
+    reset();
     m->GetNode(1)->ActChan = (uint32_t)-1;
     m->SetNodeColorsFromFrame(frame.data(), frame.size());
-    CHECK(m->GetNodeColor(1) == xlBLUE);
+    CHECK(m->GetNodeColor(1) == xlBLACK);
     CHECK(m->GetNodeColor(2) != xlBLUE);
+    CHECK(m->GetNodeColor(2) != xlBLACK);
 }
 
 TEST_CASE("Group nodes of different sizes are checked one by one against the frame", "[modelcore][preview][framecolours]") {
@@ -682,5 +684,7 @@ TEST_CASE("The frame past the end of a sequence is black for every node", "[mode
     SequenceData none;
     Paint(m);
     m->SetNodeColorsFromFrame(&none[0][0], none.NumChannels());
-    CHECK(m->GetNodeColor(0) == xlColor(10, 0, 0));
+    for (uint32_t n = 0; n < 6; ++n) {
+        CHECK(m->GetNodeColor(n) == xlBLACK);
+    }
 }

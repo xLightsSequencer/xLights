@@ -1769,11 +1769,16 @@ void Model::SetNodeChannelValues(size_t nodenum, const unsigned char* buf)
 
 void Model::SetNodeColorsFromFrame(const unsigned char* frame, size_t numChannels)
 {
-    const size_t count = GetNodeCount();
-    for (size_t n = 0; n < count; ++n) {
+    GetNodeCount(); // a group makes its nodes here
+    for (size_t n = 0; n < Nodes.size(); ++n) {
         NodeBaseClass* node = Nodes[n].get();
-        if (node != nullptr && node->ActChan < numChannels && node->GetChanCount() <= numChannels - node->ActChan) {
+        if (node == nullptr) {
+            continue;
+        }
+        if (node->ActChan < numChannels && node->GetChanCount() <= numChannels - node->ActChan) {
             node->SetFromChannels(frame + node->ActChan);
+        } else {
+            node->SetColor(xlBLACK);
         }
     }
 }

@@ -721,7 +721,7 @@ public:
     void GetNodeChannelValues(size_t nodenum, unsigned char* buf);
     void SetNodeChannelValues(size_t nodenum, const unsigned char* buf);
     // Every node's colour from a frame of numChannels channels. A node whose channels
-    // aren't all in the frame keeps the colour it has.
+    // aren't all in the frame is black, as the frames past the end of a sequence are.
     void SetNodeColorsFromFrame(const unsigned char* frame, size_t numChannels);
     xlColor GetNodeColor(size_t nodenum) const;
     virtual const xlColor &GetNodeMaskColor(size_t nodenum) const;
