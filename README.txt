@@ -162,7 +162,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
                                  the paused position, and switching audio tracks while paused went back to the start
     -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a
-                                 render, which could close xLights and lose the render
+                                 render, which could close xLights and lose the render. After a long render that is
+                                 not in an FSEQ it now stays on for up to 30 minutes, or 4 hours when plugged in
+    -bug (dkulp)                 iPad - The iPad could lock itself during a video or GIF export or an FPP Connect upload,
+                                 which could cut it off
     -bug (ryanbuzzanca)          Automation - newSequence with force=true waited on the Save Changes dialog when the open
                                  sequence had unsaved changes (#7626). It now also refuses a mediaFile that doesn't exist,
                                  or no mediaFile and no durationSecs, before closing anything

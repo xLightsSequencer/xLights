@@ -6,7 +6,7 @@ import UIKit
 @MainActor
 enum KeepAwake {
     enum Reason {
-        case rendering, batchRender, playing, lightMapping
+        case rendering, batchRender, playing, lightMapping, exporting, uploading
         /// Renders other than Render All: an edit, a range, a loop region.
         case partialRender
         /// A finished render that is not in an fseq.
@@ -16,14 +16,15 @@ enum KeepAwake {
         case renderInterrupted
     }
 
-    /// Nothing is running for these, so on battery they only hold for
-    /// `batteryLimit`.
-    private static let limitedOnBattery: Set<Reason> = [.rendered, .renderInterrupted]
+    /// Nothing is running for these, so they only hold for a while.
+    private static let limited: Set<Reason> = [.rendered, .renderInterrupted]
     private static let batteryLimit: TimeInterval = 30 * 60
+    private static let pluggedInLimit: TimeInterval = 4 * 60 * 60
 
     private static var reasons: Set<Reason> = []
-    private static var batteryTimer: Timer?
-    private static var batteryLimitReached = false
+    private static var limitTimer: Timer?
+    private static var limitReached = false
+    private static var limitIsForBattery = false
     private static var batteryObserver: NSObjectProtocol?
 
     static func isOn(_ reason: Reason) -> Bool { reasons.contains(reason) }
@@ -34,31 +35,34 @@ enum KeepAwake {
         } else {
             reasons.remove(reason)
         }
-        if limitedOnBattery.contains(reason) { restartBatteryLimit() }
+        if limited.contains(reason) { restartLimit() }
         update()
     }
 
-    private static func restartBatteryLimit() {
-        batteryTimer?.invalidate()
-        batteryTimer = nil
-        batteryLimitReached = false
-        guard !reasons.isDisjoint(with: limitedOnBattery) else { return }
+    private static func restartLimit() {
+        limitTimer?.invalidate()
+        limitTimer = nil
+        limitReached = false
+        guard !reasons.isDisjoint(with: limited) else { return }
         if batteryObserver == nil {
             UIDevice.current.isBatteryMonitoringEnabled = true
             batteryObserver = NotificationCenter.default.addObserver(
                 forName: UIDevice.batteryStateDidChangeNotification,
                 object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated {
-                    restartBatteryLimit()
+                    // Charging and full alternate on a charger; only
+                    // plugging in or unplugging starts the limit over.
+                    guard limitIsForBattery != (UIDevice.current.batteryState == .unplugged) else { return }
+                    restartLimit()
                     update()
                 }
             }
         }
-        guard UIDevice.current.batteryState == .unplugged else { return }
-        batteryTimer = Timer.scheduledTimer(withTimeInterval: batteryLimit,
-                                            repeats: false) { _ in
+        limitIsForBattery = UIDevice.current.batteryState == .unplugged
+        limitTimer = Timer.scheduledTimer(withTimeInterval: limitIsForBattery ? batteryLimit : pluggedInLimit,
+                                          repeats: false) { _ in
             MainActor.assumeIsolated {
-                batteryLimitReached = true
+                limitReached = true
                 update()
             }
         }
@@ -66,7 +70,7 @@ enum KeepAwake {
 
     private static func update() {
         var active = reasons
-        if batteryLimitReached { active.subtract(limitedOnBattery) }
+        if limitReached { active.subtract(limited) }
         let awake = !active.isEmpty
         if UIApplication.shared.isIdleTimerDisabled != awake {
             UIApplication.shared.isIdleTimerDisabled = awake
