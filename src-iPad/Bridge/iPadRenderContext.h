@@ -254,16 +254,16 @@ public:
     // quota; the next catalog/download repopulates. Defined in the .cpp
     // so the CachedFileDownloader header stays out of this header.
     void PurgeDownloadCache();
-    void SetModelColors(int frameMS);
-    // Only the models the House Preview draws, or the one the Model Preview
-    // shows: colouring every group too made up most of the time of a draw.
-    void SetHousePreviewColors(int frameMS);
+    // Only the models the House Preview draws (GetModelsForActivePreview), or
+    // the one the Model Preview shows: colouring every group too made up most of
+    // the time of a draw.
+    void SetHousePreviewColors(int frameMS, const std::vector<Model*>& models);
     void SetModelPreviewColors(int frameMS, const std::string& name);
     SequenceData& GetSequenceData() { return _seqData; }
 
     // Set while a house-preview video export renders offscreen on a background
     // thread. The live on-screen preview skips drawing so it doesn't race the
-    // export over per-model node colours (both call SetModelColors).
+    // export over per-model node colours (both call SetHousePreviewColors).
     void SetExportInProgress(bool v) { _exportInProgress.store(v); }
     bool IsExportInProgress() const { return _exportInProgress.load(); }
 
@@ -529,7 +529,7 @@ public:
     // Expanded list of models to render for the active layout group.
     // Filters by layout_group and expands ModelGroup children exactly
     // like desktop UpdateModelsList (TabSequence.cpp:1209), minus
-    // duplicate suppression. Call once per frame.
+    // duplicate suppression. Call once per frame and pass the list on.
     std::vector<Model*> GetModelsForActivePreview() const;
 
     // Whether the active group draws view objects. Only "Default"
@@ -965,7 +965,7 @@ private:
     };
     std::map<std::string, DeferredEditRender> _deferredEditRenders;
     void DeferEditRender(const std::string& model, int startms, int endms, bool clear);
-    // SetModelColors' body with the gate already held by the caller — lets the
+    // Sets node colours with the gate already held by the caller — lets the
     // pixel getters take it once for the colour refresh and their own walk
     // (std::timed_mutex is not recursive).
     void SetModelColorsUnlocked(int frameMS);

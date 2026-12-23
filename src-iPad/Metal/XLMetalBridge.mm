@@ -3550,7 +3550,7 @@ public:
 
     // A house-preview video export is rendering offscreen on a background
     // thread. Skip the live draw so we don't race it over per-model node
-    // colours (both this path and the exporter call SetModelColors). The
+    // colours (both this path and the exporter call SetHousePreviewColors). The
     // export is presented behind a blocking sheet, so the frozen preview
     // isn't visible anyway.
     if (ctx->IsExportInProgress()) {
@@ -3563,11 +3563,13 @@ public:
     // `SetNodeColor` overrides intact.
     // A group only has nodes to colour and draw once something asks for them.
     const bool previewReady = _isModelPreview && !_previewModel.empty() && ctx->EnsureModelNodes(_previewModel);
+    std::vector<Model*> models;
+    if (!_isModelPreview) models = ctx->GetModelsForActivePreview();
     if (!_suppressChannelUpdate) {
         if (_isModelPreview) {
             ctx->SetModelPreviewColors(frameMS, _previewModel);
         } else {
-            ctx->SetHousePreviewColors(frameMS);
+            ctx->SetHousePreviewColors(frameMS, models);
         }
     }
 
@@ -3617,8 +3619,7 @@ public:
         if (_previewModel.empty()) {
             [self setErrorReasonInternal:@"No model selected"];
         } else {
-            auto& models = ctx->GetModelManager();
-            Model* m = models[_previewModel];
+            Model* m = ctx->GetModelManager()[_previewModel];
             if (m) {
                 if (previewReady || m->HasNodes()) {
                     m->DisplayEffectOnWindow(_preview.get(), pointSize);
@@ -3650,7 +3651,6 @@ public:
             [self drawBackgroundWithContext:ctx graphicsCtx:graphicsCtx solidProg:solidProg];
         }
 
-        std::vector<Model*> models = ctx->GetModelsForActivePreview();
         if (models.empty()) {
             // Could be a freshly-loaded show with no models, an empty
             // layout group, or — most often — the show folder load
@@ -3739,7 +3739,7 @@ public:
         // ride the same `selectedGroupMembers` set so a single
         // tint rule handles both surfaces.
         if (_isLayoutEditor && !_selectedControllerName.empty()) {
-            for (Model* m : ctx->GetModelsForActivePreview()) {
+            for (Model* m : models) {
                 if (!m) continue;
                 if (m->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
                 if (m->GetDisplayAs() == DisplayAsType::SubModel) continue;

@@ -211,7 +211,8 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
             @autoreleasepool {
                 const int dataFrame = std::min(endFrame - 1, startFrame + (int)frameIndex);
                 const int frameMS = dataFrame * frameTime;
-                ctx->SetHousePreviewColors(frameMS);
+                const std::vector<Model*> models = ctx->GetModelsForActivePreview();
+                ctx->SetHousePreviewColors(frameMS, models);
                 preview.SetCurrentFrameTime((uint32_t)frameMS);
 
                 if (preview.StartDrawing(2.0)) {
@@ -276,7 +277,6 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
                     // Back-to-front by camera-space Z of each model's world
                     // centre, matching the live house preview's draw order so
                     // alpha-blended pixels composite correctly.
-                    std::vector<Model*> models = ctx->GetModelsForActivePreview();
                     const glm::mat4& vm = preview.GetViewMatrix();
                     std::vector<std::pair<Model*, float>> keyed;
                     keyed.reserve(models.size());
