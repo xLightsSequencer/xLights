@@ -197,6 +197,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Batch Import Sequences script counted a sequence it could not create as imported
     -bug (dkulp)                 Layout: a 2D Grid Spacing of 0, or a preview with no height, could hang xLights and use
                                  up all the memory
+    -bug (dkulp)                 Bulk editing State Definition, Ripple's Object or Draw Style, or Buffer Style didn't update
+                                 the State list, the other Ripple setting or the camera
 
 2026.23  December 17, 2026
 

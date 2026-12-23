@@ -226,6 +226,7 @@ bool StatePanel::BulkEditApplySetting(const std::string& rawId, const std::strin
             }
             return changed;
         });
+        PopulateStates();
         return true;
     }
     return false;

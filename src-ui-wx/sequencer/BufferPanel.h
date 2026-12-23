@@ -31,6 +31,7 @@ public:
     wxString GetBufferString();
     void SetDefaultControls(const Model* model, bool optionbased = false);
     void ValidateWindow() override;
+    bool BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid) override;
 
     void UpdateBufferStyles(const Model* model);
     void UpdateCamera(const Model* model);
@@ -52,6 +53,7 @@ private:
     // Handlers
     void OnResetBufferPanelClick(wxCommandEvent& event);
     void OnBufferStyleChoiceSelect(wxCommandEvent& event);
+    void UpdateCameraForBufferStyle();
     void OnBufferTransformSelect(wxCommandEvent& event);
     void OnPresetSelect(wxCommandEvent& event);
 
