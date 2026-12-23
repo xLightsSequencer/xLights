@@ -1352,11 +1352,11 @@ void FFmpegVideoReader::Seek(int timestampMS, bool readFrame)
         FlushDecoder();
 
         if (timestampMS <= 0) {
-            // An edit list that trims the start puts the first keyframe before 0.
-            int f = av_seek_frame(_formatContext, _streamIndex, 0, AVSEEK_FLAG_BACKWARD);
-            if (f < 0) {
-                f = av_seek_frame(_formatContext, _streamIndex, 0, AVSEEK_FLAG_FRAME);
-            }
+            // A trimmed MP4's first keyframe has a time before 0, and looking
+            // forward from 0 would find the one after it.
+            const AVIndexEntry* first = avformat_index_get_entry(_videoStream, 0);
+            const bool trimmed = first != nullptr && first->timestamp < 0;
+            int f = av_seek_frame(_formatContext, _streamIndex, 0, trimmed ? AVSEEK_FLAG_BACKWARD : AVSEEK_FLAG_FRAME);
             if (f != 0) {
                 spdlog::info("       VideoReader: Error seeking to {}.", timestampMS);
             }

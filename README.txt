@@ -30,6 +30,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  every frame, so clips ended early, and one stretched over a long effect never moved
     -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
     -bug (dkulp)                 macOS and iPad: Video effect went blank at the end of a clip with several damaged frames there
+    -bug (ryanbuzzanca)          macOS and iPad: a video that starts later than its file stopped moving before its end, a
+                                 trimmed one could stick on one picture when an effect started partway into it, and
+                                 one cut partway through a frame could start on its second frame
+    -bug (dkulp)                 macOS and iPad: a video whose edits join several parts or change its speed froze early or
+                                 showed the wrong frames, and trimmed ones could show a frame from outside the trim
+    -bug (dkulp)                 macOS and iPad: a video exported again under the same name could show black or damaged
+                                 frames until xLights was restarted
+    -bug (dkulp)                 macOS: the sequence video preview showed no picture, or an old one, before a video that
+                                 starts later than its file
+    -bug (dkulp)                 Linux, or with hardware video off: a trimmed MP4 looped back to a later frame than its first
     -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
     -bug (ryanbuzzanca)          Windows - With some Windows versions most MP4 videos played two frames late, and a video
                                  that starts later than its file started too early, and one with its start trimmed
@@ -45,11 +55,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  preview wasn't on screen. It no longer resizes the preview pane while it runs
     -bug (dkulp)                 Linux: House Preview video export ignored the chosen size and used the preview pane's
     -bug (dkulp)                 House Preview video export framed a panned 2D preview differently from the screen
+    -bug (dkulp)                 iPad - Render All could use a group's old layout after a model in it was moved or resized
+    -bug (dkulp)                 Making a model or group inactive left its lights in some of the groups that contain it
     -bug (dkulp)                 Crash when a sequence with Text effects was opened from the command line or by double-clicking it
     -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
     -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
     -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
 
+    -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
+                                 every member's nodes unless it is rendered or previewed
     -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
                                  across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
                                  skull and light bar models or a group of them, timed to marks or the audio, with
@@ -117,6 +131,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  in the status bar, and as an error from --headless. Batch render tries again
     -bug (ryanbuzzanca)          Waveform: Non Vocals was silent on mono files
     -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the Custom audio
+    -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters played and drew about 6 ms late
+    -bug (dkulp)                 Waveform: with Perceptual (LUFS) selected, exported audio, speech to lyrics and VAMP
+                                 plugins got a loud buzz instead of the song
+    -bug (dkulp)                 Waveform: every Custom range tried kept its own copy of the song in memory
+    -bug (dkulp)                 Waveform: after more than one Custom range, resizing or zooming could draw the wrong one
+    -bug (dkulp)                 Waveform: a Custom range with the same low and high note was silent
+    -bug (dkulp)                 iPad - Closing a sequence or changing its audio right after picking a waveform filter, or
+                                 while separating stems, could crash
+    -bug (dkulp)                 iPad - Dragging the Custom Band sliders filtered the song again at every step
     -bug (dkulp)                 VAMP plugins with a large step or block analysed the full song instead of the selected
                                  filter or stem, stopped playback, and lost the audio if its file had moved
     -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters could click on loud songs

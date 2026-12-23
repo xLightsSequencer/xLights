@@ -289,6 +289,35 @@ TEST_CASE("The host is told before the sequence deletes an AudioManager", "[seq2
     CHECK(released.back() == alt2);
 }
 
+TEST_CASE("Background work can keep a track the sequence has released", "[seq2][xsq][audio]") {
+    TempDir td;
+    std::string const show = td.path.string();
+    std::string const a = td.Write("a.wav", SilentWav());
+
+    auto sf = std::make_unique<SequenceFile>(td.File("audio.xsq"), 50);
+    sf->SetMediaFile(show, a, false);
+    sf->AddAltTrack(show, a, "Drums");
+    REQUIRE(sf->GetMedia() != nullptr);
+    REQUIRE(sf->GetAltTrackMedia(0) != nullptr);
+    std::shared_ptr<AudioManager> main = sf->GetMedia()->shared_from_this();
+    std::shared_ptr<AudioManager> alt = sf->GetAltTrackMedia(0)->shared_from_this();
+    std::weak_ptr<AudioManager> const mainGone = main;
+    std::weak_ptr<AudioManager> const altGone = alt;
+
+    sf->ClearMediaFile();
+    CHECK(sf->GetMedia() == nullptr);
+    sf.reset();
+    main->SwitchTo(AUDIOSAMPLETYPE::VOCALS, -1, -1);
+    alt->SwitchTo(AUDIOSAMPLETYPE::VOCALS, -1, -1);
+    CHECK(main->GetTrackSize() > 0);
+
+    // Nothing else holds on to them.
+    main.reset();
+    alt.reset();
+    CHECK(mainGone.expired());
+    CHECK(altGone.expired());
+}
+
 TEST_CASE("ClearMediaFile resets the song tags", "[seq2][xsq]") {
     SequenceFile sf("c.xsq");
     sf.SetHeaderInfo(HEADER_INFO_TYPES::SONG, "Song");

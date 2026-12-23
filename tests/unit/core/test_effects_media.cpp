@@ -2,6 +2,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -3199,6 +3203,106 @@ TEST_CASE("The edit list shift of a video file", "[effects][media]") {
     CHECK(FFmpegVideoReader::GetEditListShift(late).shift == 800000);
 }
 
+// Forty greys from 20 up in steps of 5, at 25 fps with a keyframe every eight.
+const char* kFortyGreysMp4 =
+    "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";
+
+struct VideoEdit {
+    int ms;            // on the timeline
+    int fromMS;        // into the video, or -1 for none
+    double speed = 1.0;
+};
+
+// kFortyGreysMp4 with these edits, and optionally with 10 ms between its first
+// twenty frames and 70 ms between the rest.
+static std::string FortyGreysEdited(const std::vector<VideoEdit>& edits, bool uneven = false) {
+    std::string b = Mp4(kFortyGreysMp4);
+    const auto be32 = [](uint32_t v) {
+        return std::string{ (char)(v >> 24), (char)(v >> 16), (char)(v >> 8), (char)v };
+    };
+    const auto get = [&](size_t at) {
+        return (uint32_t)(uint8_t)b[at] << 24 | (uint32_t)(uint8_t)b[at + 1] << 16 | (uint32_t)(uint8_t)b[at + 2] << 8 | (uint8_t)b[at + 3];
+    };
+    // Replaces a table's entries, and moves everything after it.
+    const auto setEntries = [&](const char* table, size_t entrySize, uint32_t count, const std::string& entries,
+                                std::initializer_list<const char*> parents) {
+        const size_t at = b.find(table);
+        REQUIRE(at != std::string::npos);
+        const uint32_t grown = (uint32_t)(entries.size() - get(at + 8) * entrySize);
+        for (const char* box : parents) {
+            const size_t size = b.find(box) - 4;
+            b.replace(size, 4, be32(get(size) + grown));
+        }
+        b.replace(at + 12, get(at + 8) * entrySize, entries);
+        b.replace(at + 8, 4, be32(count));
+        const size_t stco = b.find("stco");
+        b.replace(stco + 12, 4, be32(get(stco + 12) + grown));
+    };
+    constexpr int UNITS_PER_40MS = 512;
+    std::string entries;
+    int lengthMS = 0;
+    for (const auto& e : edits) {
+        entries += be32(e.ms) + be32(e.fromMS < 0 ? 0xFFFFFFFF : e.fromMS * UNITS_PER_40MS / 40) + be32((uint32_t)(e.speed * 0x10000));
+        lengthMS += e.ms;
+    }
+    setEntries("elst", 12, (uint32_t)edits.size(), entries, { "moov", "trak", "edts", "elst" });
+    if (uneven) {
+        setEntries("stts", 8, 2, be32(20) + be32(UNITS_PER_40MS / 4) + be32(20) + be32(UNITS_PER_40MS * 7 / 4),
+                   { "moov", "trak", "mdia", "minf", "stbl", "stts" });
+    }
+    b.replace(b.find("mvhd") + 20, 4, be32(lengthMS));
+    b.replace(b.find("tkhd") + 24, 4, be32(lengthMS));
+    return b;
+}
+
+// The frame of kFortyGreysMp4 that a reader serves at each time, or -1.
+static std::vector<int> FramesServed(const std::string& file, const std::vector<int>& times) {
+    std::vector<int> frames;
+    OnWorker([&] {
+        VideoReader r(file, 32, 32, false, true);
+        for (size_t i = 0; i < times.size(); ++i) {
+            if (i > 0 && times[i] < times[i - 1]) {
+                r.Seek(times[i]);
+            }
+            VideoFrame* f = r.GetNextFrame(times[i], 0);
+            const int grey = f ? GreyAt(*f) : -1;
+            frames.push_back(grey < 0 ? -1 : (grey - 20 + 2) / 5);
+        }
+    });
+    return frames;
+}
+
+TEST_CASE("The FFmpeg reader goes back to the first frame of a trimmed video", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    const int first = GENERATE(5, 8, 12); // 8 is a keyframe
+    INFO("trimmed to frame " << first);
+    WriteBytes(file, FortyGreysEdited({ { 1000, first * 40 } }));
+    HardwareVideoScope scope(false);
+    CHECK(FramesServed(file, { 0, 40, 600, 0, 40 }) == std::vector<int>{ first, first + 1, first + 15, first, first + 1 });
+}
+
 #ifdef __APPLE__
 TEST_CASE("A video reader serves the last frame that decodes when the last one is damaged", "[effects][media]") {
     struct Clip {
@@ -3237,6 +3341,255 @@ TEST_CASE("A video reader serves the last frame that decodes when the last one i
         }
     }
 }
+
+// kTenGreysMp4 with its video starting at `delayMS`, and `trimmed` frames off its start.
+static std::string GreysStartingAt(int delayMS, int trimmed = 0) {
+    std::string b = Mp4(kTenGreysMp4);
+    const auto get = [&](size_t at) {
+        uint32_t v = 0;
+        for (int i = 0; i < 4; ++i) {
+            v = v << 8 | (uint8_t)b[at + i];
+        }
+        return v;
+    };
+    const auto put = [&](size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            b[at + i] = (char)(v >> (24 - 8 * i));
+        }
+    };
+    const int videoMS = 400 - 40 * trimmed;
+    const size_t elst = b.find("elst"); // the video's: its track is first
+    REQUIRE(elst != std::string::npos);
+    REQUIRE(get(elst + 8) == 1);
+    put(elst + 12, videoMS);
+    put(elst + 16, 512 * trimmed); // 512 to a frame
+    put(b.find("mvhd") + 20, std::max<uint32_t>(get(b.find("mvhd") + 20), delayMS + videoMS));
+    put(b.find("tkhd") + 24, delayMS + videoMS);
+    if (delayMS > 0) {
+        // An empty edit in front, which moves everything after it.
+        constexpr int ENTRY = 12;
+        for (size_t at = b.find("stco"); at != std::string::npos; at = b.find("stco", at + 4)) {
+            for (uint32_t i = 0; i < get(at + 8); ++i) {
+                put(at + 12 + 4 * i, get(at + 12 + 4 * i) + ENTRY);
+            }
+        }
+        for (const char* box : { "moov", "trak", "edts", "elst" }) {
+            const size_t size = b.find(box) - 4;
+            put(size, get(size) + ENTRY);
+        }
+        put(elst + 8, 2);
+        b.insert(elst + 12, ENTRY, '\0');
+        put(elst + 12, delayMS);
+        put(elst + 16, 0xFFFFFFFF); // no media
+        put(elst + 20, 0x00010000);
+    }
+    return b;
+}
+
+TEST_CASE("The AVFoundation reader plays a video that starts late to its end", "[effects][media]") {
+    const int delayMS = GENERATE(200, 6000);
+    const int trimmed = GENERATE(0, 2);
+    const int lengthMS = delayMS + 400 - 40 * trimmed;
+    INFO("delay " << delayMS << ", trimmed " << trimmed);
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    WriteBytes(file, GreysStartingAt(delayMS, trimmed));
+    HardwareVideoScope scope(true);
+    std::vector<int> times{ 0, 0, 40, delayMS / 2 };
+    for (int t = delayMS; t < lengthMS; t += 40) {
+        times.push_back(t);
+    }
+    times.insert(times.end(), { 0, lengthMS - 40, delayMS, delayMS + 200 }); // a loop, and jumps
+    std::vector<int> greys;
+    int length = 0;
+    OnWorker([&] {
+        VideoReader r(file, 128, 96, false, true);
+        length = r.GetLengthMS();
+        for (int t : times) {
+            if (!greys.empty() && t < times[greys.size() - 1]) {
+                r.Seek(t);
+            }
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            greys.push_back(f ? GreyAt(*f) : -1);
+        }
+    });
+    CHECK(length == lengthMS);
+    REQUIRE(greys.size() == times.size());
+    for (size_t i = 0; i < times.size(); ++i) {
+        INFO("request " << i << " at " << times[i] << " ms");
+        CHECK(std::abs(greys[i] - (20 + 23 * (trimmed + std::max(times[i] - delayMS, 0) / 40))) <= 4);
+    }
+}
+
+TEST_CASE("A trimmed video first read partway in still shows its start", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    std::string bytes = Mp4(kFortyGreysMp4);
+    const size_t elst = bytes.find("elst");
+    REQUIRE(elst != std::string::npos);
+    bytes[elst + 14] = (char)(1400 >> 8); // five frames off the start: the length in ms,
+    bytes[elst + 15] = (char)(1400 & 0xFF);
+    bytes[elst + 18] = (char)(512 * 5 >> 8); // and where it begins, 512 to a frame
+    WriteBytes(file, bytes);
+    HardwareVideoScope scope(true);
+    std::vector<int> times{ 1000, 1040, 1080, 0, 40, 200, 400, 800, 1200, 600, 120, 0 };
+    std::vector<int> greys;
+    OnWorker([&] {
+        VideoReader r(file, 32, 32, false, true);
+        for (int t : times) {
+            if (!greys.empty() && t < times[greys.size() - 1]) {
+                r.Seek(t);
+            }
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            greys.push_back(f ? GreyAt(*f) : -1);
+        }
+    });
+    REQUIRE(greys.size() == times.size());
+    for (size_t i = 0; i < times.size(); ++i) {
+        INFO("request " << i << " at " << times[i] << " ms");
+        CHECK(std::abs(greys[i] - (20 + 5 * (5 + times[i] / 40))) <= 2);
+    }
+}
+
+TEST_CASE("A video cut partway through a frame starts with that frame", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    std::string bytes = Mp4(kFortyGreysMp4);
+    const size_t elst = bytes.find("elst");
+    REQUIRE(elst != std::string::npos);
+    const int frame = GENERATE(0, 7, 8); // 8 is a keyframe
+    const int cutMS = GENERATE(10, 30);
+    INFO("cut " << cutMS << " ms into frame " << frame);
+    const int from = 512 * frame + 512 * cutMS / 40;
+    bytes[elst + 18] = (char)(from >> 8);
+    bytes[elst + 19] = (char)(from & 0xFF);
+    WriteBytes(file, bytes);
+    HardwareVideoScope scope(true);
+    const std::vector<int> times{ 0, 0, 5, 20, 30, 70, 600, 0, 30 };
+    std::vector<int> greys;
+    OnWorker([&] {
+        VideoReader r(file, 32, 32, false, true);
+        for (int t : times) {
+            if (!greys.empty() && t < times[greys.size() - 1]) {
+                r.Seek(t);
+            }
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            greys.push_back(f ? GreyAt(*f) : -1);
+        }
+    });
+    REQUIRE(greys.size() == times.size());
+    for (size_t i = 0; i < times.size(); ++i) {
+        INFO("request " << i << " at " << times[i] << " ms");
+        // The cut frame is on screen at 0; after that the nearest one is served.
+        const int nearest = times[i] == 0 ? 0 : (times[i] + cutMS + 19) / 40;
+        CHECK(std::abs(greys[i] - (20 + 5 * (frame + nearest))) <= 2);
+    }
+}
+
+TEST_CASE("A trimmed video with uneven frame times starts with its first frame", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    WriteBytes(file, FortyGreysEdited({ { 1500, 100 } }, true));
+    HardwareVideoScope scope(true);
+    // Frames 10 to 19 are 10 ms apart, and the nearest within half of the average 40 is served.
+    const std::vector<int> times{ 0, 0, 25, 50, 100, 170, 240, 0, 1430, 0 };
+    const std::vector<int> frames{ 10, 10, 11, 13, 18, 21, 22, 10, 39, 10 };
+    CHECK(FramesServed(file, times) == frames);
+}
+
+TEST_CASE("A video edited in several parts plays each of them", "[effects][media]") {
+    struct Clip {
+        const char* name;
+        std::vector<VideoEdit> edits;
+        std::vector<std::pair<int, int>> served; // time, frame
+    };
+    const Clip clip = GENERATE(
+        Clip{ "two parts", { { 400, 0 }, { 400, 800 } }, { { 0, 0 }, { 360, 9 }, { 400, 20 }, { 600, 25 }, { 760, 29 }, { 790, 29 }, { 40, 1 }, { 440, 21 } } },
+        Clip{ "later part first", { { 400, 800 }, { 400, 0 } }, { { 0, 20 }, { 360, 29 }, { 400, 0 }, { 760, 9 }, { 790, 9 }, { 40, 21 } } },
+        Clip{ "parts cut in a frame", { { 385, 15 }, { 400, 830 } }, { { 0, 0 }, { 25, 1 }, { 345, 9 }, { 385, 20 }, { 415, 21 }, { 735, 29 }, { 780, 30 }, { 0, 0 } } },
+        Clip{ "a gap between", { { 400, 0 }, { 400, -1 }, { 400, 800 } }, { { 0, 0 }, { 360, 9 }, { 800, 20 }, { 1160, 29 }, { 1190, 29 }, { 800, 20 } } },
+        Clip{ "slowed", { { 1600, 160, 0.5 } }, { { 0, 4 }, { 80, 5 }, { 800, 14 }, { 1520, 23 }, { 1590, 23 }, { 0, 4 } } },
+        Clip{ "sped up", { { 400, 0, 2.0 } }, { { 0, 0 }, { 30, 1 }, { 210, 10 }, { 390, 19 }, { 0, 0 } } },
+        Clip{ "end trimmed", { { 390, 200 } }, { { 0, 5 }, { 360, 14 }, { 385, 14 }, { 0, 5 } } },
+        Clip{ "late and slowed", { { 1000, -1 }, { 1600, 0, 0.5 } }, { { 0, 0 }, { 500, 0 }, { 1000, 0 }, { 1080, 1 }, { 1800, 10 }, { 2520, 19 }, { 2590, 19 }, { 0, 0 }, { 1400, 5 } } });
+    INFO(clip.name);
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    WriteBytes(file, FortyGreysEdited(clip.edits));
+    HardwareVideoScope scope(true);
+    std::vector<int> times, frames;
+    for (const auto& [t, frame] : clip.served) {
+        times.push_back(t);
+        frames.push_back(frame);
+    }
+    CHECK(FramesServed(file, times) == frames);
+}
+
+// Forty frames of one 64x64 picture, a checkerboard of 200 and 220, only the
+// first a keyframe: the others are nothing without it.
+const char* kStillMp4 =
+    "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"
+    "AAAAAAAAAAAAAAhpbHN0";
+
+TEST_CASE("A video replaced by another of the same name is read afresh", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("video.mp4");
+    HardwareVideoScope scope(true);
+    WriteBytes(file, Mp4(kFortyGreysMp4)); // keyframes every eight
+    CHECK(FramesServed(file, { 1400 }) == std::vector<int>{ 35 });
+    WriteBytes(file, Mp4(kStillMp4));
+    std::vector<int> greys;
+    OnWorker([&] {
+        VideoReader r(file, 64, 64, false, true);
+        for (int t : { 0, 1400 }) { // far enough on not to decode all the way there
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            greys.push_back(f ? GreyAt(*f) : -1);
+        }
+    });
+    REQUIRE(greys.size() == 2);
+    CHECK(greys[0] > 190);
+    CHECK(std::abs(greys[1] - greys[0]) <= 4);
+}
+
+TEST_CASE("The video preview shows the first frame until a late video starts", "[effects][media]") {
+    TempDir d;
+    const std::string file = d.File("greys.mp4");
+    WriteBytes(file, GreysStartingAt(1001));
+    HardwareVideoScope scope(true);
+    VideoReader r(file, 128, 96, false, true); // on the main thread, as the preview is
+    REQUIRE(r.IsValid());
+    for (const auto& [t, grey] : { std::pair{ 200, 20 }, { 1221, 135 }, { 200, 20 }, { 0, 20 } }) {
+        int got = -1;
+        for (int tries = 0; tries < 100 && std::abs(got - grey) > 4; ++tries) {
+            VideoFrame* f = r.GetNextFrame(t, 0);
+            got = f ? GreyAt(*f) : -1;
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
+        }
+        INFO("at " << t << " ms");
+        CHECK(std::abs(got - grey) <= 4);
+    }
+}
+
 TEST_CASE("A video reader holds the last frame of a file without sample cursors", "[effects][media]") {
     struct NoCursors {
         NoCursors() { setenv("XL_VIDEO_NO_SAMPLE_CURSORS", "1", 1); }
