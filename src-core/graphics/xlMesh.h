@@ -86,6 +86,8 @@ protected:
 class xlMeshFilePrefetch {
 public:
     bool Ready(const std::string& objFile);
+    // The last file asked for never arrived; Ready() tries it again after a while.
+    bool Failed() const;
 
 private:
     std::string _file;

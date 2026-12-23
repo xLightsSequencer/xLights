@@ -69,6 +69,7 @@ protected:
     virtual void InitModel() override;
     void DrawModel(IModelPreview* preview, xlGraphicsContext *ctx, xlGraphicsProgram *sprogram, xlGraphicsProgram *tprogram, bool active);
     bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
+    [[nodiscard]] std::vector<const Mesh*> GetMeshes() const override;
     bool HasValidServoSetup() const;
     // From the servo positions, fills for each motion mesh the motion its own
     // servos give it (own, following Servo Linkage) and the motion of the

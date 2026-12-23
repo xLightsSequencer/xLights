@@ -1223,6 +1223,16 @@ float PolyPointScreenLocation::GetBack() const {
     return minZ * scalez + worldPos_z;
 }
 
+void PolyPointScreenLocation::GetWorldBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const {
+    if (num_points < 2) {
+        // PrepareToDraw only measures segments, so a single point has no usable matrix
+        const glm::vec3 pt = mPos.empty() ? glm::vec3(0.0f) : mPos[0].AsVector();
+        worldMin = worldMax = pt * glm::vec3(scalex, scaley, scalez) + glm::vec3(worldPos_x, worldPos_y, worldPos_z);
+        return;
+    }
+    GetCornerBounds(localMin, localMax, [&](const glm::vec3& corner) { return glm::vec3(main_matrix * glm::vec4(corner, 1.0f)); }, worldMin, worldMax);
+}
+
 void PolyPointScreenLocation::SetTop(float i) {
 
     if (_locked) return;

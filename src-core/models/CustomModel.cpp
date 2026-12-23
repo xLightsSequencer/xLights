@@ -143,6 +143,7 @@ void CustomModel::SetCustomBackground(std::string background)
         delete it.second;
     }
     _bkg_images.clear();
+    _bkg_loads.reset();
 }
 
 void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
@@ -155,7 +156,8 @@ void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext
         xlTexture* texture = _bkg_images[preview->getName()];
         if (texture == nullptr) {
             xlImage img;
-            if (img.LoadFromFile(_custom_background)) {
+            _bkg_loads = img.LoadFromFile(_custom_background);
+            if (*_bkg_loads) {
                 texture = ctx->createTexture(img, GetName() + "_bkg", true);
                 _bkg_images[preview->getName()] = texture;
             }
@@ -195,6 +197,42 @@ void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext
     }
     Model::DisplayModelOnWindow(preview, ctx, solidProgram, transparentProgram, is_3d,
                                 color, allowSelected, wiring, highlightFirst, highlightpixel, boundingBox);
+}
+
+bool CustomModel::IsDrawnInLayoutPreview() const
+{
+    // An inactive model still shows its background picture
+    return IsActive() || ShowsBackground();
+}
+
+bool CustomModel::ShowsBackground() const
+{
+    if (_bkg_transparency >= 100 || _custom_background.empty() || !FileExists(_custom_background)) {
+        return false;
+    }
+    if (!_bkg_loads) {
+        xlImage img;
+        _bkg_loads = img.LoadFromFile(_custom_background);
+    }
+    return *_bkg_loads;
+}
+
+void CustomModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
+{
+    if (!ShowsBackground()) {
+        return;
+    }
+    // The background picture, where DisplayModelOnWindow draws it
+    const float hw = (GetModelScreenLocation().GetRenderWi() / 2.0f) * _bkg_scale / 100.0f;
+    const float hh = (GetModelScreenLocation().GetRenderHt() / 2.0f) * _bkg_scale / 100.0f;
+    const float bkgZ = -((float)(_depth - 1) / 2.0f) - 0.5f;
+    for (float x : { -hw, hw }) {
+        for (float y : { -hh, hh }) {
+            glm::vec3 p(x - 0.5f, y - 0.5f, bkgZ);
+            GetModelScreenLocation().TranslatePoint(p.x, p.y, p.z);
+            points.push_back(p);
+        }
+    }
 }
 
 void CustomModel::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)

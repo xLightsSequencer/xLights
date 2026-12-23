@@ -10,10 +10,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <glm/glm.hpp>
 
+#include "models/CustomModel.h"
 #include "render/LayoutAlign.h"
 #include "render/LayoutRaster.h"
 #include "render/SequenceData.h"
 #include "render/ViewpointMgr.h"
+#include "support/TempDir.h"
+#include "utils/xlImage.h"
 #include "test_dmx2_support.h"
 
 using namespace dmx2;
@@ -138,6 +141,41 @@ TEST_CASE("A DMX model's 3D extent takes in its body and its beams", "[render][l
     std::vector<glm::vec3> none;
     line->GetPreviewExtent(none);
     CHECK(none.empty());
+}
+
+TEST_CASE("3D pictures make room for a background picture only when it is drawn", "[render][layoutraster]") {
+    TempDir dir;
+    std::vector<uint8_t> png;
+    REQUIRE(xlImage(4, 2).SaveAsPNG(png));
+    Show show;
+    auto* m = dynamic_cast<CustomModel*>(show.Add("<model name=\"C\" DisplayAs=\"Custom\" StartChannel=\"1\" CustomWidth=\"2\" CustomHeight=\"2\" CustomModel=\"1,2;3,4\" "
+                                                  "ScaleX=\"100\" ScaleY=\"100\" ScaleZ=\"100\" WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\" LayoutGroup=\"Default\"/>"));
+    REQUIRE(m != nullptr);
+    m->SetCustomBkgScale(400);
+    auto lightsWidth = [&](LayoutRasterRenderer renderer) {
+        LayoutRasterOptions o;
+        o.models = { "C" };
+        o.orbit = true;
+        o.width = 400;
+        o.height = 400;
+        o.renderer = renderer;
+        LayoutRasterizer r(show.mm, o);
+        if (r.GpuMissing()) {
+            return -1;
+        }
+        REQUIRE(r.Error().empty());
+        std::vector<LayoutRasterModel> infos;
+        r.Draw(nullptr, -1, &infos);
+        REQUIRE(infos.size() == 1);
+        return infos[0].w;
+    };
+    const int without = lightsWidth(LayoutRasterRenderer::Cpu);
+    CHECK(without > 200);
+    m->SetCustomBackground(dir.Write("bkg.png", std::string(png.begin(), png.end())));
+    CHECK(std::abs(lightsWidth(LayoutRasterRenderer::Cpu) - without) <= 1);
+    if (const int gpu = lightsWidth(LayoutRasterRenderer::Gpu); gpu >= 0) {
+        CHECK(gpu < without / 2);
+    }
 }
 
 TEST_CASE("3D pictures keep every light bar's beams in view", "[render][layoutraster][dmx][gpu]") {

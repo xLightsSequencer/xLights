@@ -359,6 +359,30 @@ TEST_CASE("Boxed depth extent comes from the rotated node extent", "[screenloc]"
     CHECK(b.GetFront() == Approx(10.0f).margin(1e-3));
 }
 
+TEST_CASE("Boxed world bounds match the edges until the box is rotated", "[screenloc][worldbounds]") {
+    Box x(glm::vec3(10, 20, 100), 20.0f, 4.0f);
+    auto& b = x.b;
+    b.SetScaleMatrix(glm::vec3(2, 3, 4));
+    const glm::vec3 lo(-9, -1, -1), hi(9, 1, 1);
+    b.UpdateBoundingBox(NodesAt({ lo, hi }));
+    glm::vec3 worldLo, worldHi;
+    b.GetWorldBounds(lo, hi, worldLo, worldHi);
+    CheckVec(worldLo, b.GetLeft(), b.GetBottom(), b.GetBack());
+    CheckVec(worldHi, b.GetRight(), b.GetTop(), b.GetFront());
+    CheckVec(worldLo, -10, 14, 96);
+    CheckVec(worldHi, 30, 26, 104);
+
+    b.SetRotateZ(90.0f);
+    b.GetWorldBounds(lo, hi, worldLo, worldHi);
+    CheckVec(worldLo, 4, 0, 96);
+    CheckVec(worldHi, 16, 40, 104);
+
+    b.SetRotate(90.0f, 0.0f, 0.0f);
+    b.GetWorldBounds(lo, hi, worldLo, worldHi);
+    CheckVec(worldLo, -10, 16, 94);
+    CheckVec(worldHi, 30, 24, 106);
+}
+
 TEST_CASE("Boxed size setters handle single pixel models", "[screenloc]") {
     BoxedScreenLocation b;
     b.SetRenderSize(1.0f, 1.0f, 0.0f);

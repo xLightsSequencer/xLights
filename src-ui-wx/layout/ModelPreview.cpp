@@ -14,6 +14,7 @@
 #include <wx/config.h>
 
 #include <algorithm>
+#include <limits>
 #include <unordered_set>
 
 #if defined(__WXMAC__)
@@ -2105,6 +2106,42 @@ ModelPreview::View2DOffset ModelPreview::Scaled2DViewOffset(const wxSize& from, 
     };
     const float k = fit(to) / fit(from);
     return { o.panX * k, o.panY * k, o.zoomCorrX * k, o.zoomCorrY * k };
+}
+
+PreviewCamera ModelPreview::GetWholeLayoutCamera(int width, int height)
+{
+    PreviewCamera camera(is3d);
+    // Like Reset: the camera moves, perspective or orthographic stays.
+    camera.SetOrthographic(is3d && camera3d->IsOrthographic());
+    const auto& models = GetModels();
+    if (!is3d || models.empty() || height <= 0) {
+        return camera;
+    }
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
+    for (const auto& m : models) {
+        glm::vec3 a, b;
+        if (m->IsDrawnInLayoutPreview() && m->GetWorldBounds(a, b)) {
+            lo = glm::min(lo, a);
+            hi = glm::max(hi, b);
+        }
+    }
+    if (lo.x > hi.x) {
+        return camera;
+    }
+    const auto f = CameraNavigation::FrameBounds3DFixedAngle(lo, hi, glm::vec3(0.0f), camera.GetDistance(), glm::mat3(camera.GetViewMatrix()),
+                                                             camera.IsOrthographic(), (float)width / (float)height);
+    camera.SetPanX(f.pan.x);
+    camera.SetPanY(f.pan.y);
+    camera.SetPanZ(f.pan.z);
+    camera.SetZoom(f.zoom);
+    return camera;
+}
+
+bool ModelPreview::IsWaitingForModelFiles()
+{
+    const auto& models = GetModels();
+    return std::any_of(models.begin(), models.end(), [](const Model* m) { return m->IsWaitingForFiles(); });
 }
 
 bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)

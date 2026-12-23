@@ -240,7 +240,9 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
     };
     std::vector<WorldModel> world;
     // In 3D, what the models draw beyond their lights (bodies, beams) is
-    // framed too, but isn't part of their light boxes.
+    // framed too, but isn't part of their light boxes. The CPU's dots show no
+    // text or pictures, so only the GPU's drawing makes room for those.
+    const bool drawsArtwork = is3d && !o.bufferView && o.renderer != LayoutRasterRenderer::Cpu && _impl->Gpu() != nullptr;
     std::vector<glm::vec3> extent;
     float minX = kBig, minY = kBig, minZ = kBig, maxX = -kBig, maxY = -kBig, maxZ = -kBig;
     for (Model* m : chosen) {
@@ -264,7 +266,7 @@ LayoutRasterizer::LayoutRasterizer(ModelManager& mm, const LayoutRasterOptions& 
                     wm.pts.emplace_back(sx, sy, sz, n);
                 }
             }
-            if (is3d && !wm.pts.empty()) {
+            if (is3d && !wm.pts.empty() && (drawsArtwork || m->IsDMXModel())) {
                 m->GetPreviewExtent(extent);
             }
         }

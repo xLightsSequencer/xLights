@@ -10,6 +10,11 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "Model.h"
 
 class xlTexture;
@@ -43,6 +48,8 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
                                           float *boundingBox = nullptr) override;
 
         virtual void DisplayEffectOnWindow(IModelPreview* preview, double pointSize) override;
+        virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const override;
+        [[nodiscard]] virtual bool IsDrawnInLayoutPreview() const override;
 
         [[nodiscard]] virtual std::string GetStartLocation() const override { return "n/a"; }
 
@@ -128,6 +135,7 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         [[nodiscard]] std::vector<int> GetStringStartNodes() const;
         [[nodiscard]] std::vector<int> GetStringStartNodes(int maxNode) const;
         void InitCustomMatrix();
+        [[nodiscard]] bool ShowsBackground() const;
 
         long _customWidth = 1;
         long _customHeight = 1;
@@ -137,6 +145,7 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         int _bkg_brightness = 20;
         int _bkg_transparency = 0;
         std::map<std::string, xlTexture*> _bkg_images;
+        mutable std::optional<bool> _bkg_loads; // whether the picture file could be read, once tried
         int _strings = 1;
         long _lightness = 0;
         std::vector<std::vector<std::vector<int>>> _locations;
