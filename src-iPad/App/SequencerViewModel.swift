@@ -1474,6 +1474,7 @@ class SequencerViewModel {
               document.baseShowDirectory() != nil,
               !document.isLayoutLocked(),
               !collab.inSession else { return }
+        setShowLoadProgress("Updating from base show folder…", 96)
         // updateFromBaseShowDirectory does heavy synchronous C++ work —
         // OutputManager/ModelManager/ViewObjectManager::MergeFromBase plus
         // security-scoped access on the base folder and every referenced mesh

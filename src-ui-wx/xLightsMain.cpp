@@ -853,8 +853,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     // so the splash stays out of the way of the folder picker and its warnings.
     _loadStatusHook = [&splash](const wxString& status, int percent) {
         splash.SetStatus(status, percent);
-        splash.Show();
-        splash.Update();
     };
     struct ClearLoadStatusHook {
         std::function<void(const wxString&, int)>& hook;

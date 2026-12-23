@@ -17,6 +17,7 @@
 
 #include <wx/control.h>
 #include <wx/dcbuffer.h>
+#include <wx/display.h>
 #include <wx/graphics.h>
 
 #include <algorithm>
@@ -137,25 +138,26 @@ SplashDialog::~SplashDialog()
 void SplashDialog::SetStatus(const wxString& status, int percent)
 {
     percent = std::clamp(percent, 0, 100);
-    if (status == _status && percent == _percent) {
+    if (IsShown() && status == _status && percent == _percent) {
         return;
     }
     _status = status;
     _percent = percent;
-    if (IsShown()) {
+    // Before the repaint: wx on macOS ignores paints of a hidden window.
+    Show();
 #ifdef __WXMSW__
-        // Startup never reaches the event loop, and after 5 s without a message check
-        // Windows swaps the splash for a frozen "not responding" copy. Looking at the
-        // queue prevents that without running any queued events mid-construction.
-        MSG msg;
-        ::PeekMessage(&msg, nullptr, 0, 0, PM_NOREMOVE);
+    // Startup never reaches the event loop, and after 5 s without a message check
+    // Windows swaps the splash for a frozen "not responding" copy. Looking at the
+    // queue restarts that clock without running any queued events mid-construction;
+    // a phase that goes longer than that without a status call can still freeze it.
+    MSG msg;
+    ::PeekMessage(&msg, nullptr, 0, 0, PM_NOREMOVE);
 #endif
-        Refresh();
-        Update();
+    Refresh();
+    Update();
 #ifdef __WXOSX__
-        SplashDisplayNow(this);
+    SplashDisplayNow(this);
 #endif
-    }
 }
 
 void SplashDialog::OnPaint(wxPaintEvent& event)
@@ -193,8 +195,10 @@ void SplashDialog::OnPaint(wxPaintEvent& event)
     }
     DrawBulbs(*gc, dip, palette.backgroundTop, palette.unlitFade);
 
+    // A point is 4/3 DIP, except on macOS where it is one.
+    const double pointScale = 96.0 / wxDisplay::GetStdPPIValue();
     wxFont font = GetFont();
-    font.SetPointSize(10);
+    font.SetFractionalPointSize(10 * pointScale);
     dc.SetFont(font);
     const int margin = FromDIP(TEXT_MARGIN);
     const wxString status = wxControl::Ellipsize(_status, dc, wxELLIPSIZE_MIDDLE, size.x - 2 * margin);
@@ -204,7 +208,7 @@ void SplashDialog::OnPaint(wxPaintEvent& event)
     gc->GetTextExtent(status, &w, &h);
     gc->DrawText(status, margin, std::round(FromDIP(STATUS_CENTER_Y) - h / 2));
 
-    font.SetPointSize(9);
+    font.SetFractionalPointSize(9 * pointScale);
     gc->SetFont(font, palette.text);
     const wxString version = GetDisplayVersionString();
     gc->GetTextExtent(version, &w, &h);

@@ -2,19 +2,18 @@ import SwiftUI
 
 /// The show-folder loading screen: the desktop startup splash's card, with
 /// the logo's bulbs lighting up as the load advances
-/// (src-ui-wx/app-shell/SplashDialog.cpp). Laid out in the desktop's 640x340
-/// coordinates and scaled down to fit narrow windows.
+/// (src-ui-wx/app-shell/SplashDialog.cpp). At full width it has the desktop's
+/// 640x340 layout; in a narrow window only the logo shrinks, never the text.
 struct ShowLoadingCard: View {
     let status: String
     let percent: Int
 
     private static let width: CGFloat = 640
-    private static let height: CGFloat = 340
+    private static let logoAreaHeight: CGFloat = 229
     private static let logoOrigin = CGPoint(x: 56, y: 40)
     private static let logoSize = CGSize(width: 528, height: 189)
-    private static let statusCenterY: CGFloat = 257
-    private static let footerY: CGFloat = 292
     private static let textMargin: CGFloat = 62
+    private static let iCloudNote = "Large iCloud-backed folders may take a few moments."
 
     // Where the logo's row of bulbs sits, relative to the logo.
     private static let bulbFirstX: CGFloat = 10.1
@@ -87,21 +86,56 @@ struct ShowLoadingCard: View {
 
     var body: some View {
         GeometryReader { geo in
-            let scale = min(1, (geo.size.width - 32) / Self.width, (geo.size.height - 32) / Self.height)
-            card
-                .scaleEffect(max(scale, 0.1))
-                .frame(width: geo.size.width, height: geo.size.height)
+            ScrollView {
+                card(width: min(Self.width, max(geo.size.width - 32, 64)))
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(status)
         .accessibilityValue("\(min(max(percent, 0), 100)) percent")
+        .accessibilityHint(Self.iCloudNote)
     }
 
-    private var card: some View {
+    private func card(width: CGFloat) -> some View {
         let palette = self.palette
-        return ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [Self.color(palette.backgroundTop), Self.color(palette.backgroundBottom)],
-                           startPoint: .top, endPoint: .bottom)
+        let scale = width / Self.width
+        return VStack(spacing: 0) {
+            logo(palette: palette)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: width, height: Self.logoAreaHeight * scale, alignment: .topLeading)
+            Text(status)
+                .font(.subheadline)
+                .foregroundStyle(Self.color(palette.text))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .padding(.horizontal, Self.textMargin * scale)
+                .padding(.bottom, 7)
+            footer(palette: palette)
+                .font(.caption)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .padding(.horizontal, Self.textMargin * scale)
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(Self.color(palette.footerLine))
+                        .frame(height: 1)
+                }
+        }
+        .frame(width: width)
+        .background(LinearGradient(colors: [Self.color(palette.backgroundTop), Self.color(palette.backgroundBottom)],
+                                   startPoint: .top, endPoint: .bottom))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Self.color(palette.border), lineWidth: 1))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.25 : 0.12), radius: 18, y: 8)
+        .animation(.easeOut(duration: 0.3), value: litCount)
+    }
+
+    private func logo(palette: Palette) -> some View {
+        ZStack(alignment: .topLeading) {
             Image("SplashLogo")
                 .resizable()
                 .frame(width: Self.logoSize.width, height: Self.logoSize.height)
@@ -111,34 +145,27 @@ struct ShowLoadingCard: View {
                     .position(x: Self.logoOrigin.x + Self.bulbFirstX + CGFloat(Self.bulbs[i].slot) * Self.bulbSpacing,
                               y: Self.logoOrigin.y + Self.bulbY)
             }
-            Text(status)
-                .font(.system(size: 15))
-                .foregroundStyle(Self.color(palette.text))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(width: Self.width - 2 * Self.textMargin, alignment: .leading)
-                .position(x: Self.width / 2, y: Self.statusCenterY)
-            Rectangle()
-                .fill(Self.color(palette.footerLine))
-                .frame(width: Self.width, height: 1)
-                .offset(y: Self.footerY)
-            HStack {
-                Text("Large iCloud-backed folders may take a few moments.")
-                    .foregroundStyle(Self.color(palette.secondaryText))
-                Spacer(minLength: 12)
-                Text(version)
-                    .foregroundStyle(Self.color(palette.text))
-            }
-            .font(.system(size: 12))
-            .lineLimit(1)
-            .frame(width: Self.width - 2 * Self.textMargin)
-            .position(x: Self.width / 2, y: (Self.footerY + Self.height) / 2)
         }
-        .frame(width: Self.width, height: Self.height)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Self.color(palette.border), lineWidth: 1))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.25 : 0.12), radius: 18, y: 8)
-        .animation(.easeOut(duration: 0.3), value: litCount)
+        .frame(width: Self.width, height: Self.logoAreaHeight, alignment: .topLeading)
+    }
+
+    private func footer(palette: Palette) -> some View {
+        let note = Text(Self.iCloudNote)
+            .foregroundStyle(Self.color(palette.secondaryText))
+        let versionText = Text(version)
+            .foregroundStyle(Self.color(palette.text))
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                note
+                Spacer(minLength: 12)
+                versionText
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                note
+                versionText
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func bulb(_ bulb: Bulb, lit: Bool, palette: Palette) -> some View {

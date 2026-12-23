@@ -26,6 +26,7 @@ class SplashDialog: public wxDialog
 		virtual ~SplashDialog();
 
         // Names the current startup phase and lights that share of the logo's bulbs.
+        // Shows the splash again if it was hidden.
         void SetStatus(const wxString& status, int percent);
 
 		//(*Declarations(SplashDialog)
