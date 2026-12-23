@@ -5575,7 +5575,7 @@ private struct LayoutEditorPropertiesView: View {
                     placeholderFor: { idx in
                         kind == .strands ? "Strand \(idx + 1)" : "Node \(idx + 1)"
                     },
-                    initial: entries(for: kind),
+                    loadInitial: { entries(for: kind) },
                     commit: { names in
                         onCommitIndexedNames(kind, names)
                     },
@@ -7315,7 +7315,7 @@ private struct IndexedNamesEditorSheet: View {
     let modelName: String
     let title: String
     let placeholderFor: (Int) -> String
-    let initial: [String]
+    let loadInitial: () -> [String]
     let commit: (_ names: [String]) -> Void
     /// LAY-29: when non-nil, a "Generate" toolbar button appears that
     /// replaces the editable rows with auto-generated names (DMX models).
@@ -7376,7 +7376,7 @@ private struct IndexedNamesEditorSheet: View {
         }
         .presentationDetents([.medium, .large])
         .onAppear {
-            names = initial
+            names = loadInitial()
         }
     }
 }

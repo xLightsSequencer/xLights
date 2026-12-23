@@ -1852,9 +1852,9 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 - (NSInteger)nodeCountForModel:(NSString*)modelName
     NS_SWIFT_NAME(nodeCount(forModel:));
 
-// Every node's name ("Node N" where none is set), as many as the
-// summary's `nodeNameCount`. Not in the summary itself, which is
-// rebuilt on every property edit: a big model has thousands.
+// Every node's name, `nodeNameCount` of them ("Node N" where none is
+// stored; a stored blank can be ""). Not in the summary itself, which
+// is rebuilt on every property edit: a big model has thousands.
 - (NSArray<NSString*>*)nodeNamesForModel:(NSString*)modelName
     NS_SWIFT_NAME(nodeNames(forModel:));
 
