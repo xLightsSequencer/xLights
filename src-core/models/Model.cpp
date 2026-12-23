@@ -1243,6 +1243,47 @@ void Model::SetNodeNames(std::string const& nodes)
         }
         nodeNames.push_back(t2);
     }
+    ApplyNodeNames();
+}
+
+void Model::ApplyNodeNames()
+{
+    for (size_t i = 0; i < Nodes.size(); i++) {
+        if (Nodes[i] != nullptr) {
+            Nodes[i]->SetName(i < nodeNames.size() ? nodeNames[i] : "");
+        }
+    }
+}
+
+std::vector<std::string> Model::GetNodeNameList() const
+{
+    std::vector<std::string> names = nodeNames;
+    names.resize(std::max(names.size(), GetNodeNameSlots()));
+    return names;
+}
+
+std::vector<std::string> Model::GetStrandNameList() const
+{
+    std::vector<std::string> names = strandNames;
+    names.resize(std::max(names.size(), (size_t)std::max(GetNumStrands(), 0)));
+    return names;
+}
+
+std::string Model::JoinNameList(const std::vector<std::string>& names)
+{
+    std::string joined;
+    size_t used = 0;
+    for (const auto& name : names) {
+        for (char c : name) {
+            if (c != ',') {
+                joined += c;
+                used = joined.size();
+            }
+        }
+        joined += ',';
+    }
+    joined.resize(used);
+    return joined;
 }
 
 void Model::SetStrandNames(std::string const& strands)
@@ -1773,6 +1814,22 @@ void Model::SetNodeChannelValues(size_t nodenum, const unsigned char* buf)
     assert(nodenum < Nodes.size()); // trying to catch an error i can see in crash reports
     if (nodenum < Nodes.size()) {
         Nodes[nodenum]->SetFromChannels(buf);
+    }
+}
+
+void Model::SetNodeColorsFromFrame(const unsigned char* frame, size_t numChannels)
+{
+    GetNodeCount(); // a group makes its nodes here
+    for (size_t n = 0; n < Nodes.size(); ++n) {
+        NodeBaseClass* node = Nodes[n].get();
+        if (node == nullptr) {
+            continue;
+        }
+        if (node->ActChan < numChannels && node->GetChanCount() <= numChannels - node->ActChan) {
+            node->SetFromChannels(frame + node->ActChan);
+        } else {
+            node->SetColor(xlBLACK);
+        }
     }
 }
 

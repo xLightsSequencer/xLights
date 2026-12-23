@@ -123,6 +123,9 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
 
     protected:
         virtual void InitModel() override;
+        // Names are stored by node number, which can have gaps
+        [[nodiscard]] virtual size_t GetNodeNameSlots() const override;
+        virtual void ApplyNodeNames() override;
         virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
         [[nodiscard]] virtual int PlacedStringLength(int x) const override;
         [[nodiscard]] virtual bool UsedToPackIndivStrings() const override { return true; }

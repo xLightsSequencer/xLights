@@ -1686,10 +1686,11 @@ public:
     void OnMRUSequence(wxCommandEvent& event);
     bool SetDir(const wxString& dirname, bool permanent);
     // Set only while the startup splash is up, so show-folder loading can name its phase there.
-    std::function<void(const wxString&)> _loadStatusHook;
-    void ReportLoadStatus(const wxString& status) {
+    std::function<void(const wxString&, int)> _loadStatusHook;
+    // percent is how far through startup the phase begins.
+    void ReportLoadStatus(const wxString& status, int percent) {
         if (_loadStatusHook) {
-            _loadStatusHook(status);
+            _loadStatusHook(status, percent);
         }
     }
     void SetBaseShowDir(const wxString& baseShowDir);

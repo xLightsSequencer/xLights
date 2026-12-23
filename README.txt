@@ -98,6 +98,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  no sequence, and exits with an error status when a sequence could not be checked
     -bug (dkulp)                 Rendering from the command line (-r) turned off the preference to prompt for issues
                                  during batch render
+    -bug (ryanbuzzanca)          The previews, Node Values in the grid and Convert To Effect could crash or use wrong colours
+                                 for a model with channels past the end of the sequence data
+    -bug (dkulp)                 Model export and the automation frame and clip pictures could use wrong colours for a model
+                                 with channels past the end of the sequence data
 
     -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
                                  every member's nodes unless it is rendered or previewed
@@ -185,6 +189,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  sequence is rendering
     -bug (ryanbuzzanca)          iPad - A render stopped by low memory or by leaving the app starts again by
                                  itself, instead of leaving props dark until the next Render All
+    -enh (ryanbuzzanca)          New startup splash: the bulbs under the logo light up as xLights loads. It follows
+                                 light or dark mode, is sharp on high-DPI screens, and its text clears the logo
+    -enh (ryanbuzzanca)          iPad - The show folder loading screen matches the desktop splash: the bulbs light
+                                 up as the show loads, it names what is loading, and it follows light or dark mode
     -enh (ryanbuzzanca)          Less memory used by large shows and while rendering: each copy of a model's
                                  node takes 64 bytes instead of 80
     -enh (ryanbuzzanca)          Less memory used late in a render: a row gives its memory back when it
@@ -223,11 +231,22 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the paused position, and switching audio tracks while paused went back to the start
     -enh (ryanbuzzanca)          iPad - The timeline scrolls more smoothly while a song plays: the previews only work out
                                  the colours of the models they show
+    -enh (ryanbuzzanca)          iPad - The layout editor does much less work while a model is selected, most of all for
+                                 models with many nodes, and less for each letter typed in the model filter
+    -bug (dkulp)                 iPad - Node Names on a Custom model showed the old names after a save, and gave names to the
+                                 wrong nodes when some node numbers aren't used
+    -bug (dkulp)                 iPad - Saving Node Names or Strand Names stored a made-up name for each one left unnamed
+    -bug (dkulp)                 iPad - Selecting a model could crash when one of its names has characters that aren't UTF-8
+    -bug (dkulp)                 iPad - Layout: Undo skipped a lock or unlock made on the bar over the model, and that bar
+                                 offered to swap the ends of a line from the base show folder, which did nothing
+    -bug (dkulp)                 Strand/Node Names on a Custom model with unused node numbers didn't list its last nodes
     -bug (ryanbuzzanca)          iPad - The Model Preview showed a submodel without its colours
     -bug (dkulp)                 iPad - Color Dropper and Node Inspect could pick the wrong model in the House Preview,
                                  and the wrong light in the Model Preview
     -bug (dkulp)                 iPad - Tapping or boxing lights in the submodel editor picked them upside down, and in the
                                  wrong place after a pan or zoom
+    -bug (ryanbuzzanca)          iPad - After extending a selection with Shift, the settings shown could be those of a
+                                 different effect than the one that edits changed
     -bug (dkulp)                 iPad - A house preview video could have a frame with the colours of the one before it
     -bug (dkulp)                 iPad - Loading a show folder or updating from the base show could crash while a preview drew
     -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a

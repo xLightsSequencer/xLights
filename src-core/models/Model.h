@@ -145,6 +145,11 @@ public:
     const std::string GetStrandNames() const { return _strandNamesString; }
     void SetNodeNames(std::string const& nodes);
     void SetStrandNames(std::string const& strands);
+    // One entry per name the user can set, "" where none is stored. Never shorter than what is stored.
+    [[nodiscard]] std::vector<std::string> GetNodeNameList() const;
+    [[nodiscard]] std::vector<std::string> GetStrandNameList() const;
+    // The stored form of a name list: commas inside a name and blanks at the end are dropped
+    [[nodiscard]] static std::string JoinNameList(const std::vector<std::string>& names);
     void SetCustomColor(std::string const& color) { customColor = color; }
     [[nodiscard]] xlColor GetCustomColor() const { return customColor; }
     
@@ -446,6 +451,10 @@ protected:
     std::vector<std::string> nodeNames;
     std::string _nodeNamesString;
     std::string _strandNamesString;
+    // How many positions nodeNames can usefully have
+    [[nodiscard]] virtual size_t GetNodeNameSlots() const { return GetNodeCount(); }
+    // Built nodes hold a copy of their name
+    virtual void ApplyNodeNames();
     // parm1/2/3 removed - each model subclass now has its own named member variables
     bool IsLtoR = true;     // true = left to right, false = right to left
     std::vector<int32_t> stringStartChan;
@@ -738,6 +747,9 @@ public:
 
     void GetNodeChannelValues(size_t nodenum, unsigned char* buf);
     void SetNodeChannelValues(size_t nodenum, const unsigned char* buf);
+    // Every node's colour from a frame of numChannels channels. A node whose channels
+    // aren't all in the frame is black, as the frames past the end of a sequence are.
+    void SetNodeColorsFromFrame(const unsigned char* frame, size_t numChannels);
     xlColor GetNodeColor(size_t nodenum) const;
     virtual const xlColor &GetNodeMaskColor(size_t nodenum) const;
     void SetNodeColor(size_t nodenum, const xlColor& c);

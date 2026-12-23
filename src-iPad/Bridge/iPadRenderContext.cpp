@@ -196,7 +196,11 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir) {
 }
 
 bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
-                                       const std::list<std::string>& mediaFolders) {
+                                       const std::list<std::string>& mediaFolders,
+                                       const LoadProgress& progress) {
+    auto report = [&progress](const char* status, int percent) {
+        if (progress) progress(status, percent);
+    };
     // A background render may still be in flight (house preview or an open
     // sequence) holding Model* / PixelBuffer references into the current
     // ModelManager. Switching show folders rebuilds _modelManager below
@@ -261,6 +265,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
     ShowFileGuard::RemoveStaleTempFiles(showDir);
 
     // Load network/controller configuration
+    report("Loading controllers…", 15);
     if (!_outputManager.Load(showDir)) {
         spdlog::warn("iPadRenderContext: Failed to load xlights_networks.xml from {}", showDir);
     } else if (_outputManager.DidConvert()) {
@@ -293,6 +298,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
         spdlog::error("iPadRenderContext: File NOT found: {}", rgbPath);
     }
 
+    report("Loading layout…", 25);
     ShowFileGuard::Instance().RecordFromDisk(rgbPath);
     pugi::xml_document doc;
     auto result = doc.load_file(rgbPath.c_str());
@@ -358,12 +364,14 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
             if (!modelsNode) {
                 spdlog::error("iPadRenderContext: No <models> element in {}", rgbPath);
             } else {
+                report("Loading models…", 35);
                 AllModels.LoadModels(modelsNode, _previewWidth, _previewHeight);
                 spdlog::info("iPadRenderContext: Loaded {} models", AllModels.GetModels().size());
 
                 // Load model groups
                 auto groupsNode = xlightsNode.child("modelGroups");
                 if (groupsNode) {
+                    report("Loading model groups…", 65);
                     AllModels.LoadGroups(groupsNode, _previewWidth, _previewHeight);
                     spdlog::info("iPadRenderContext: Loaded groups, total models now {}",
                                  AllModels.GetModels().size());
@@ -384,6 +392,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
                 // Load view objects (house meshes, ground images, gridlines, terrain, rulers)
                 auto viewObjectsNode = xlightsNode.child("view_objects");
                 if (viewObjectsNode) {
+                    report("Loading layout objects…", 78);
                     AllObjects.LoadViewObjects(viewObjectsNode);
                     spdlog::info("iPadRenderContext: Loaded {} view objects",
                                  AllObjects.size());
@@ -434,6 +443,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
     // (migration path, matching xLightsFrame::LoadEffectsFile). The
     // version stamp is needed so a later SaveEffectPresets writes a
     // current-format file.
+    report("Loading effect presets…", 85);
     _effectPresetManager.Reset();
     std::string presetsPath = showDir + "/" + XLIGHTS_PRESETS_FILE;
     ObtainAccessToURL(presetsPath, false);
@@ -3239,14 +3249,7 @@ void iPadRenderContext::SetModelColorsUnlocked(int frameMS, const std::vector<Mo
             ReplayPreviewFrames(*model, *preview, _seqData, (uint32_t)frameMS,
                                 [preview](uint32_t ms) { preview->SetCurrentFrameTime(ms); });
         }
-        const int chansPerNode = model->GetChanCountPerNode();
-        const size_t nodeCount = model->GetNodeCount();
-        for (size_t n = 0; n < nodeCount; n++) {
-            int32_t startChan = model->NodeStartChannel(n);
-            if (startChan >= 0 && (unsigned int)startChan + chansPerNode <= _seqData.NumChannels()) {
-                model->SetNodeChannelValues(n, &fd[startChan]);
-            }
-        }
+        model->SetNodeColorsFromFrame(&fd[0], _seqData.NumChannels());
     }
 }
 

@@ -152,16 +152,9 @@ std::vector<xlColor> ModelFrameColours(Model& model, const SequenceData& data, i
         out.assign(count, xlBLACK);
         return out;
     }
-    const auto& fd = data[frame];
-    const int chans = model.GetChanCountPerNode();
+    model.SetNodeColorsFromFrame(data[frame][0], data.NumChannels());
     for (uint32_t n = 0; n < count; ++n) {
-        const int32_t start = model.NodeStartChannel(n);
-        if (start >= 0 && (unsigned int)start + chans <= data.NumChannels()) {
-            model.SetNodeChannelValues(n, fd[start]);
-            out.push_back(model.GetNodeColor(n));
-        } else {
-            out.push_back(xlBLACK);
-        }
+        out.push_back(model.GetNodeColor(n));
     }
     return out;
 }

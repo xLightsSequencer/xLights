@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <list>
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -771,6 +773,20 @@ TEST_CASE("Model settings check flags a blanking dimming curve", "[modelcore][mo
     CHECK(m->GetDimmingInfo().size() == 1);
 }
 
+TEST_CASE("Only lines can swap their start and end", "[modelcore][model]") {
+    ShowFixture f;
+    std::set<std::string> swaps;
+    int built = 0;
+    for (int t = 0; t < (int)DisplayAsType::Unknown; ++t) {
+        std::unique_ptr<Model> m(f.mm.CreateDefaultModel(DisplayAsTypeToString((DisplayAsType)t), "1"));
+        if (m == nullptr) continue;
+        ++built;
+        if (m->SupportsSwapStartEnd()) swaps.insert(m->GetDisplayAsString());
+    }
+    CHECK(built > 30);
+    CHECK(swaps == std::set<std::string>{ "Poly Line", "Single Line" });
+}
+
 TEST_CASE("Model attributes as JSON", "[modelcore][model]") {
     ShowFixture f;
     Model* m = f.Line("Front Line", 4);
@@ -795,4 +811,27 @@ TEST_CASE("Node and strand names", "[modelcore][model]") {
     CHECK(m->GetStrandName(0).empty());
     CHECK(m->GetStrandName(1) == "second");
     CHECK(m->GetStrandName(5, true) == "Strand 6");
+}
+
+TEST_CASE("Name lists hold only stored names and join without trailing blanks", "[modelcore][model]") {
+    ShowFixture f;
+    Model* m = f.Line("L", 4);
+    CHECK(m->GetNodeNameList() == std::vector<std::string>(4));
+    CHECK(m->GetStrandNameList() == std::vector<std::string>(1));
+
+    auto names = m->GetNodeNameList();
+    names[1] = "To,p";
+    CHECK(Model::JoinNameList(names) == ",Top");
+    m->SetNodeNames(Model::JoinNameList(names));
+    CHECK(m->GetNodeNameList() == std::vector<std::string>{ "", "Top", "", "" });
+    // the built nodes hold a copy
+    CHECK(m->GetNode(1)->GetName() == "Top");
+
+    // names past the end are kept
+    m->SetStrandNames("a,b,c");
+    CHECK(m->GetStrandNameList() == std::vector<std::string>{ "a", "b", "c" });
+
+    CHECK(Model::JoinNameList({}).empty());
+    CHECK(Model::JoinNameList({ "", "", "" }).empty());
+    CHECK(Model::JoinNameList({ "a", "", "c", "", "" }) == "a,,c");
 }

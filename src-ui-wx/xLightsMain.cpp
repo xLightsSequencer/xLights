@@ -704,10 +704,10 @@ struct SplashScreenShow {
             splash->Update();
     }
 
-    void SetStatus(const wxString& status)
+    void SetStatus(const wxString& status, int percent)
     {
         if (splash)
-            splash->SetStatus(status);
+            splash->SetStatus(status, percent);
     }
 
     SplashDialog* splash = nullptr;
@@ -855,13 +855,11 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     wxYield();
     // Loading brings back a splash a startup prompt hid, but only once it starts,
     // so the splash stays out of the way of the folder picker and its warnings.
-    _loadStatusHook = [&splash](const wxString& status) {
-        splash.SetStatus(status);
-        splash.Show();
-        splash.Update();
+    _loadStatusHook = [&splash](const wxString& status, int percent) {
+        splash.SetStatus(status, percent);
     };
     struct ClearLoadStatusHook {
-        std::function<void(const wxString&)>& hook;
+        std::function<void(const wxString&, int)>& hook;
         ~ClearLoadStatusHook() { hook = nullptr; }
     } clearLoadStatusHook{ _loadStatusHook };
 
@@ -1811,11 +1809,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
 
     spdlog::debug("xLightsFrame constructor creating sequencer.");
+    ReportLoadStatus(_("Setting up the Sequencer tab..."), 10);
 
     CreateSequencer();
 
     spdlog::debug("xLightsFrame constructor sequencer creation done.");
 
+    ReportLoadStatus(_("Setting up the Layout tab..."), 35);
     layoutPanel = new LayoutPanel(PanelPreview, this, PanelSequencer);
     spdlog::debug("LayoutPanel creation done.");
     layoutPanel->LabelDirectoriesFooter->SetToolTip("Click to change the show folder. Shift+click to open it in the file manager.");
@@ -2150,7 +2150,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     ResetEffectsXml();
     EnableSequenceControls(true);
     if (ok && !dir.IsEmpty()) {
-        ReportLoadStatus(wxString::Format(_("Loading show folder %s..."), dir));
+        ReportLoadStatus(wxString::Format(_("Loading show folder %s..."), dir), 40);
         CloudShowFolderAnswer answer = (renderOnlyMode || unattended) ? CloudShowFolderAnswer::Ready : CheckShowFolderDownloaded(dir, splash);
         if (answer == CloudShowFolderAnswer::Quit) {
             CurrentDir = "";
@@ -2201,7 +2201,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
             return;
         }
     }
-    ReportLoadStatus(_("Finishing startup..."));
+    ReportLoadStatus(_("Finishing startup..."), 95);
 
     // This is for keith ... I like my debug version to be distinctive so I can tell it apart from the prior version
 #ifndef NDEBUG
@@ -2383,6 +2383,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     MenuItem_File_Save->Enable(true);
     MenuItem_File_Save->SetItemLabel("Save Setup\tCTRL-s");
 
+    ReportLoadStatus(_("Finishing startup..."), 100);
     splash.Hide();
 
     config->Read("xLightsUserEmail", &_userEmail, "");
