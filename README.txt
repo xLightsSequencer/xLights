@@ -26,6 +26,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  showed nothing instead of the last frame
     -bug (dkulp)                 Linux, or with hardware video off: AVI videos with B-frames showed each frame late, and
                                  files whose audio runs well past the video were slow to render there
+    -bug (ryanbuzzanca)          Linux, or with hardware video off: a video that starts later than its file ended early by
+                                 as much
+    -bug (ryanbuzzanca)          An MKV video added to a sequence ran to the next effect or the end. A trimmed MP4 was as
+                                 long as before the trim, except on iPad and on macOS with hardware video on
     -bug (dkulp)                 Video effect - Slow/Accelerate, Manual and Manual and Loop lost part of a millisecond on
                                  every frame, so clips ended early, and one stretched over a long effect never moved
     -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
@@ -39,8 +43,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  frames until xLights was restarted
     -bug (dkulp)                 macOS: the sequence video preview showed no picture, or an old one, before a video that
                                  starts later than its file
-    -bug (dkulp)                 Linux, or with hardware video off: a trimmed MP4 looped back to a later frame than its first
     -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
+    -bug (ryanbuzzanca)          Windows - With some Windows versions most MP4 videos played two frames late, and a video
+                                 that starts later than its file started too early, and one with its start trimmed
+                                 off played the trimmed part
+    -bug (ryanbuzzanca)          Windows, Linux, and macOS with hardware video off: a video with its start trimmed off
+                                 could stop on its last frame when it looped
+    -bug (dkulp)                 Linux, or with hardware video off: a video first read partway in couldn't go back to its
+                                 start, and one whose edits join several parts could jump to the wrong part
+    -bug (dkulp)                 Windows: MP4 videos whose edits join several parts showed the wrong frames with some
+                                 Windows versions, and could with NVIDIA decoding
+    -bug (dkulp)                 Windows: with Intel QuickSync decoding, a video that looped could show frames from its end
+    -bug (dkulp)                 Check Sequence ignored a Video effect's start time, so it didn't warn when the rest of the
+                                 video was too short
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
@@ -56,6 +71,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
     -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
     -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
+    -bug (dkulp)                 Crash opening a sequence whose frame time is missing or zero; it now opens at 50 ms
+    -bug (ryanbuzzanca)          Check Sequence from the command line (-cs) skips a sequence that will not open instead of
+                                 reporting on an empty one
+    -bug (dkulp)                 Check Sequence from the command line no longer stops on message boxes, skips an .fseq that has
+                                 no sequence, and exits with an error status when a sequence could not be checked
+    -bug (dkulp)                 Rendering from the command line (-r) turned off the preference to prompt for issues
+                                 during batch render
 
     -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
                                  every member's nodes unless it is rendered or previewed
@@ -145,6 +167,36 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  near the end could play noise
     -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
                                  the paused position, and switching audio tracks while paused went back to the start
+    -enh (ryanbuzzanca)          iPad - The timeline scrolls more smoothly while a song plays: the previews only work out
+                                 the colours of the models they show
+    -bug (ryanbuzzanca)          iPad - The Model Preview showed a submodel without its colours
+    -bug (dkulp)                 iPad - Color Dropper and Node Inspect could pick the wrong model in the House Preview,
+                                 and the wrong light in the Model Preview
+    -bug (dkulp)                 iPad - Tapping or boxing lights in the submodel editor picked them upside down, and in the
+                                 wrong place after a pan or zoom
+    -bug (dkulp)                 iPad - A house preview video could have a frame with the colours of the one before it
+    -bug (dkulp)                 iPad - Loading a show folder or updating from the base show could crash while a preview drew
+    -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a
+                                 render, which could close xLights and lose the render. After a long render that is
+                                 not in an FSEQ it now stays on for up to 30 minutes, or 4 hours when plugged in
+    -bug (dkulp)                 iPad - The iPad could lock itself during a video or GIF export or an FPP Connect upload,
+                                 which could cut it off
+    -bug (ryanbuzzanca)          Automation - newSequence with force=true waited on the Save Changes dialog when the open
+                                 sequence had unsaved changes (#7626). It now also refuses a mediaFile that doesn't exist,
+                                 or no mediaFile and no durationSecs, before closing anything
+    -bug (ryanbuzzanca)          Automation - checkSequence dropped the open sequence's unsaved changes without asking
+                                 (#7627). It is now refused (409) unless force=true, and the sequence that is already open
+                                 is checked as it is and stays open
+    -bug (ryanbuzzanca)          Bulk edits left controls that depend on the edited one enabled or disabled as they were
+                                 until the effects were reselected
+    -bug (dkulp)                 Moving Head effect - Bulk editing Ignore Pan or Ignore Tilt had no effect
+    -bug (dkulp)                 Automation - openSequence with force=true and promptIssues=true waited on the Save Changes
+                                 dialog, and a request could close the sequence a batch render was working on
+    -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead when both were there
+    -bug (dkulp)                 Changes dropped with Don't Save could be offered back the next time the sequence opened
+    -bug (dkulp)                 Batch Import Sequences script counted a sequence it could not create as imported
+    -bug (dkulp)                 Layout: a 2D Grid Spacing of 0, or a preview with no height, could hang xLights and use
+                                 up all the memory
     -bug (ryanbuzzanca)          iPad - Dragging the position slider or the ruler while stopped could start the song playing,
                                  with the play button and the previews still stopped
 

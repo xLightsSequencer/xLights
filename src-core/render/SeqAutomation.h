@@ -207,6 +207,15 @@ bool LayoutUndoTarget(const Collab::LayoutFiles& before, const Collab::LayoutFil
 // the step back loses no effects.
 std::vector<std::string> LayoutUndoModelsWithEffects(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, SequenceElements& seq);
 
+// Whether the newSequence command's arguments can make a sequence, asked before
+// the host closes the open one. False, with `why`, when they can't: with no
+// audio there must be a length, or the app would have to ask for one.
+bool CheckNewSequenceArgs(const std::string& mediaFile, int durationMS, std::string& why);
+// Finds newSequence's audio, also asked before the open sequence is closed: the
+// path as given or, as when a sequence is opened, a file of that name in the show
+// and media folders. False, with `why`, when there is no such file.
+bool ResolveNewSequenceMedia(const std::string& showDir, std::string& mediaFile, std::string& why);
+
 // JSON text for a reply. Names from the show can hold bytes that aren't UTF-8
 // (an older file's labels); they become U+FFFD instead of throwing.
 std::string AutomationJsonText(const nlohmann::json& j);

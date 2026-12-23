@@ -4474,10 +4474,6 @@ static void SetElementMasterVisible(SequenceElements& se, Element* elem, bool vi
 
 // MARK: - Model Preview
 
-- (void)setModelColorsAtMS:(int)frameMS {
-    _context->SetModelColors(frameMS);
-}
-
 - (void*)renderContext {
     return _context.get();
 }

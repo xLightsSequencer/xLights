@@ -77,29 +77,46 @@ for i, seq in ipairs(seqs) do
             frameMS      = tostring(frameMS)
         })
         Log('  newSequence: ' .. (result['msg'] or ''))
-
-        local mmValue = 'file'
-        if mapMethod == 'Auto Map' then mmValue = 'auto'
-        elseif mapMethod == 'Both' then mmValue = 'both'
+        if result['res'] ~= 200 then
+            -- Refused when the audio isn't on this computer: import without it
+            result = RunCommand('newSequence', {
+                durationSecs = tostring(durationSecs),
+                frameMS      = tostring(frameMS)
+            })
+            Log('  newSequence without audio: ' .. (result['msg'] or ''))
+            if result['res'] == 200 and (info['mediaFile'] or '') ~= '' then
+                Log('  Imported without its audio, add it later: ' .. info['mediaFile'])
+            end
         end
-        local importParams = {
-            filename    = seq['path'],
-            importmedia = 'true',
-            mapmethod   = mmValue
-        }
-        if mapFile ~= '' then importParams['mapfile'] = mapFile end
-        result = RunCommand('importXLightsSequence', importParams)
-        Log('  importXLightsSequence: ' .. (result['msg'] or ''))
 
-        -- saveSequence needs the full path for a new (unnamed) sequence
-        local savePath = destFolder .. sep .. info['name'] .. '.xsq'
-        result = RunCommand('saveSequence', {seq=savePath})
-        Log('  saveSequence: ' .. (result['msg'] or '') .. ' -> ' .. savePath)
+        if result['res'] ~= 200 then
+            -- Going on would import into, and save, whatever sequence is open
+            Log('ERROR: Not imported: ' .. seq['path'])
+            failCount = failCount + 1
+        else
+            local mmValue = 'file'
+            if mapMethod == 'Auto Map' then mmValue = 'auto'
+            elseif mapMethod == 'Both' then mmValue = 'both'
+            end
+            local importParams = {
+                filename    = seq['path'],
+                importmedia = 'true',
+                mapmethod   = mmValue
+            }
+            if mapFile ~= '' then importParams['mapfile'] = mapFile end
+            result = RunCommand('importXLightsSequence', importParams)
+            Log('  importXLightsSequence: ' .. (result['msg'] or ''))
 
-        result = RunCommand('closeSequence', {quiet='true', force='true'})
-        Log('  closeSequence: ' .. (result['msg'] or ''))
+            -- saveSequence needs the full path for a new (unnamed) sequence
+            local savePath = destFolder .. sep .. info['name'] .. '.xsq'
+            result = RunCommand('saveSequence', {seq=savePath})
+            Log('  saveSequence: ' .. (result['msg'] or '') .. ' -> ' .. savePath)
 
-        successCount = successCount + 1
+            result = RunCommand('closeSequence', {quiet='true', force='true'})
+            Log('  closeSequence: ' .. (result['msg'] or ''))
+
+            successCount = successCount + 1
+        end
     end
 end
 

@@ -424,6 +424,7 @@ final class FPPConnectRunner {
                       sequences: [SequenceEntry],
                       configs: [String: FPPInstanceConfig]) {
         guard task == nil, !targets.isEmpty, !sequences.isEmpty else { return }
+        KeepAwake.set(.uploading, true)
         forwarder.reset()
 
         // Poll the forwarder for per-target progress every ~150 ms.
@@ -629,6 +630,7 @@ final class FPPConnectRunner {
                           cancelled: forwarder.isCancelled(),
                           failures: failures)
             task = nil
+            KeepAwake.set(.uploading, false)
         }
     }
 

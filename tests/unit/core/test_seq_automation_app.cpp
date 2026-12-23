@@ -14,6 +14,7 @@
 #include "test_seq_automation_common.h"
 
 #include "render/SeqAutomationConsent.h"
+#include "support/TempDir.h"
 
 #include <filesystem>
 
@@ -131,4 +132,51 @@ TEST_CASE("App commands: renderAll and the lights", "[automation][app]") {
     CHECK(f.Run("lightsOn").code == 200); // no sequence needed
     CHECK(f.Run("lightsOff").code == 200);
     CHECK(f.host.lights == std::vector<bool>{ true, false });
+}
+
+TEST_CASE("newSequence needs audio or a length", "[automation][app]") {
+    std::string why;
+    // Neither: the app would show its New Sequence wizard and hold the request.
+    CHECK_FALSE(CheckNewSequenceArgs("", 0, why));
+    CHECK(why.find("durationSecs") != std::string::npos);
+    CHECK_FALSE(CheckNewSequenceArgs("", -1000, why));
+
+    why.clear();
+    CHECK(CheckNewSequenceArgs("", 30000, why));
+    CHECK(why.empty());
+}
+
+TEST_CASE("newSequence reports audio that isn't there", "[automation][app]") {
+    TempDir show;
+    const std::string song = show.Write("newseq_song.mp3", "audio");
+    std::string why;
+
+    std::string media = show.File("newseq_sogn.mp3");
+    const std::string mistyped = media;
+    CHECK_FALSE(ResolveNewSequenceMedia(show.path.string(), media, why));
+    CHECK(why.find(mistyped) != std::string::npos);
+
+    // A file that turns up after it was reported missing is found.
+    show.Write("newseq_sogn.mp3", "audio");
+    CHECK(ResolveNewSequenceMedia(show.path.string(), media, why));
+    CHECK(media == mistyped);
+
+    media = song;
+    CHECK(ResolveNewSequenceMedia(show.path.string(), media, why));
+    CHECK(media == song);
+
+    // A name in the show folder becomes the path the audio is loaded from.
+    media = "newseq_song.mp3";
+    REQUIRE(ResolveNewSequenceMedia(show.path.string(), media, why));
+    CHECK(std::filesystem::equivalent(media, song));
+
+    // A folder exists, but there is no audio to load from it.
+    media = show.path.string();
+    why.clear();
+    CHECK_FALSE(ResolveNewSequenceMedia(show.path.string(), media, why));
+    CHECK_FALSE(why.empty());
+
+    media.clear();
+    CHECK(ResolveNewSequenceMedia(show.path.string(), media, why));
+    CHECK(media.empty());
 }

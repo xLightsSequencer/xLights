@@ -1445,9 +1445,6 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (NSArray<NSNumber*>*)effectStartTimesForRow:(int)rowIndex;
 - (NSArray<NSNumber*>*)effectEndTimesForRow:(int)rowIndex;
 
-// Model preview — sets channel data on models for a given frame
-- (void)setModelColorsAtMS:(int)frameMS;
-
 // Opaque pointer to iPadRenderContext for Metal bridge
 - (void*)renderContext;
 

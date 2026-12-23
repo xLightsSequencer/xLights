@@ -76,7 +76,26 @@ public:
         ModelMutationScope& operator=(const ModelMutationScope&) = delete;
     private:
         std::unique_lock<std::timed_mutex> _lock;
+        std::unique_lock<std::timed_mutex> _lifetime;
         bool _ok = false;
+    };
+
+    // Hold one of these while walking or drawing the models from outside a
+    // render: no ModelMutationScope can free them until it goes. With no wait
+    // (the main thread), `ok()` is false when the models are being changed and
+    // the caller must leave them alone.
+    // Not the mutation gate: a render only tries that one, so a draw holding it
+    // for a whole frame would make renders skip their pass.
+    // Never wait for the gate while holding this; a mutation takes them in the
+    // other order.
+    class ModelReadScope {
+    public:
+        explicit ModelReadScope(iPadRenderContext& ctx, int maxWaitMs = 0);
+        bool ok() const { return _lock.owns_lock(); }
+        ModelReadScope(const ModelReadScope&) = delete;
+        ModelReadScope& operator=(const ModelReadScope&) = delete;
+    private:
+        std::unique_lock<std::timed_mutex> _lock;
     };
 
     // Show folder management
@@ -254,12 +273,18 @@ public:
     // quota; the next catalog/download repopulates. Defined in the .cpp
     // so the CachedFileDownloader header stays out of this header.
     void PurgeDownloadCache();
-    void SetModelColors(int frameMS);
+    // Only the models the House Preview draws (GetModelsForActivePreview), or
+    // the one the Model Preview shows: colouring every group too made up most of
+    // the time of a draw.
+    // False when a render is starting or the models are changing: the nodes
+    // still have the colours of an earlier frame.
+    bool SetHousePreviewColors(int frameMS, const std::vector<Model*>& models);
+    void SetModelPreviewColors(int frameMS, const std::string& name);
     SequenceData& GetSequenceData() { return _seqData; }
 
     // Set while a house-preview video export renders offscreen on a background
     // thread. The live on-screen preview skips drawing so it doesn't race the
-    // export over per-model node colours (both call SetModelColors).
+    // export over per-model node colours (both call SetHousePreviewColors).
     void SetExportInProgress(bool v) { _exportInProgress.store(v); }
     bool IsExportInProgress() const { return _exportInProgress.load(); }
 
@@ -525,7 +550,7 @@ public:
     // Expanded list of models to render for the active layout group.
     // Filters by layout_group and expands ModelGroup children exactly
     // like desktop UpdateModelsList (TabSequence.cpp:1209), minus
-    // duplicate suppression. Call once per frame.
+    // duplicate suppression. Call once per frame and pass the list on.
     std::vector<Model*> GetModelsForActivePreview() const;
 
     // Whether the active group draws view objects. Only "Default"
@@ -943,6 +968,8 @@ private:
     // ModelMutationScope to mutate, and via try_lock in every render kickoff.
     // It also guards reallocating _seqData and closing the sequence.
     std::timed_mutex _modelMutationGate;
+    // See ModelReadScope. Taken after _modelMutationGate.
+    std::timed_mutex _modelLifetimeLock;
     // No full render has finished, and no fseq was loaded, since the sequence was
     // opened, its frames were reallocated, or the last full render started:
     // frames may be blank. The engine's
@@ -961,10 +988,11 @@ private:
     };
     std::map<std::string, DeferredEditRender> _deferredEditRenders;
     void DeferEditRender(const std::string& model, int startms, int endms, bool clear);
-    // SetModelColors' body with the gate already held by the caller — lets the
+    // Sets node colours with the gate already held by the caller — lets the
     // pixel getters take it once for the colour refresh and their own walk
     // (std::timed_mutex is not recursive).
     void SetModelColorsUnlocked(int frameMS);
+    void SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models);
 
     // Read-only "From Base" preset library (the shared _effectPresetManager is
     // in the base).

@@ -385,7 +385,7 @@ class xLightsFrame: public xlFrame, public xLightsShowContext, public UICallback
 {
 public:
 
-    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false);
+    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false, bool checkSequenceMode = false);
     virtual ~xLightsFrame();
 
     static bool IsCheckSequenceOptionDisabledS(const std::string& option);
@@ -2005,6 +2005,13 @@ public:
     bool SaveSequence(); // false when the xsq was not written
     void SetSequenceTiming(int timingMS);
     bool CloseSequence();
+    // Set by an automation command with force=true: the next CloseSequence drops
+    // the unsaved changes, and their autosave, without asking.
+    bool _discardChangesOnClose = false;
+    // Set by OpenSequence for the close it makes: the file it is about to open.
+    wxString _autosaveToKeep;
+    // Only once nothing can refuse the close any more.
+    void DiscardSequenceChanges(const wxString& autosaveToKeep);
 
     // Held across an operation that runs nested event loops (modal dialogs) over
     // the open sequence, such as Import Effects. While held, anything that would
@@ -2191,6 +2198,9 @@ public:
     // After an edit that may have removed effects (collaboration, automation): drops the settings panel's effect if it is gone.
     void ClearEffectSelectionIfRemoved();
     void ReloadSelectedEffectPanels();
+    // A bulk edit sets its control from code, which sends no change event, and
+    // edits the effects directly: bring the panels back in step with both.
+    void RefreshPanelsAfterBulkEdit();
     // The next settings-panel change to the selected effect starts a new undo step.
     void EndPanelEditBurst() { _panelEditCoalescer.EndBurst(); }
     // The next effect panel change joins the undo step just recorded (a

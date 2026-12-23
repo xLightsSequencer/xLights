@@ -665,6 +665,7 @@ void BulkEditSlider::OnSliderPopup(wxCommandEvent &event)
             {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, dlg.BitmapButton_VC->GetValue(), vcid);
             }
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -994,6 +995,7 @@ void BulkEditSpinCtrl::OnSpinCtrlPopup(wxCommandEvent& event)
             {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
             }
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1037,6 +1039,7 @@ void BulkEditComboBox::OnComboBoxPopup(wxCommandEvent& event)
             } else {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
             }
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1115,10 +1118,8 @@ void BulkEditChoice::OnChoicePopup(wxCommandEvent& event)
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected(effect, id, value, nullptr, "");
             } else {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
-                if (GetPanelName(GetParent()) == "Buffer") {
-                    xLightsApp::GetFrame()->ValidatePanels();
-                }
             }
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1141,11 +1142,16 @@ void BulkEditCheckBox::OnCheckBoxPopup(wxCommandEvent& event)
 
     SetValue(checked);
 
-    std::string id = GetName().ToStdString();
+    std::string rawId = GetName().ToStdString();
     std::string value = checked ? "1" : "0";
-    id = FixIdForPanel(GetPanelName(GetParent()), id);
+    std::string id = FixIdForPanel(GetPanelName(GetParent()), rawId);
 
-    if (GetPanelName(GetParent()) == "Effect")
+    xlEffectPanel* owningPanel = GetOwningEffectPanel(GetParent());
+    if (owningPanel != nullptr && owningPanel->BulkEditApplySetting(rawId, value, nullptr, ""))
+    {
+        // panel took care of applying this to the other selected effects
+    }
+    else if (GetPanelName(GetParent()) == "Effect")
     {
         std::string effect = static_cast<EffectsPanel*>(GetPanel(GetParent()))->EffectChoicebook->GetChoiceCtrl()->GetStringSelection().ToStdString();
         xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected(effect, id, value, nullptr, "");
@@ -1154,6 +1160,7 @@ void BulkEditCheckBox::OnCheckBoxPopup(wxCommandEvent& event)
     {
         xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
     }
+    xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
 }
 #pragma endregion
 
@@ -1392,6 +1399,18 @@ void BulkEditSetExclusiveSetting(const std::string& effectName, const std::strin
             e->IncrementChangeCount();
         }
         return changed;
+    });
+}
+
+void BulkEditApplyToSettings(const std::string& effectName, const std::function<void(SettingsMap&)>& edit)
+{
+    xLightsApp::GetFrame()->GetMainSequencer()->ApplyCallbackToSelected(effectName, [&edit](Effect* e) -> bool {
+        SettingsMap& settings = e->GetSettings();
+        const std::string before = settings.AsString();
+        edit(settings);
+        if (settings.AsString() == before) return false;
+        e->IncrementChangeCount();
+        return true;
     });
 }
 

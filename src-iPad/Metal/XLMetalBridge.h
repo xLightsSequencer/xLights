@@ -22,6 +22,10 @@ NS_ASSUME_NONNULL_BEGIN
 // objects) is drawn — everything else is skipped. Empty/nil preview model =
 // full house preview behavior.
 - (void)drawModelsForDocument:(XLSequenceDocument*)doc atMS:(int)frameMS pointSize:(float)pointSize;
+// YES when the last drawModelsForDocument drew nothing because the show's
+// models were being changed. The view keeps its last frame; ask for another
+// draw shortly.
+- (BOOL)modelsWereBusy;
 
 // Preview-mode model filter. Empty/nil string clears the filter.
 - (void)setPreviewModel:(NSString*)modelName;
@@ -674,8 +678,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Color Dropper (desktop View ▸ Windows ▸ Color Dropper). Sample the
 // current rendered colour of whichever model node sits under `point`.
-// Walks every model in ModelManager iteration order and returns the
-// `#RRGGBB` colour of the first node hit (so it works on the multi-
+// Walks the models this pane draws and returns the
+// `#RRGGBB` colour of the node nearest the touch (so it works on the multi-
 // model House preview as well as a single-model preview), or nil for
 // a miss / 3D mode. The colour comes from the node's last-rendered
 // value, not a GPU pixel read-back — no drawable stall.
@@ -683,8 +687,8 @@ NS_ASSUME_NONNULL_BEGIN
                                       viewSize:(CGSize)viewSize
                                    forDocument:(XLSequenceDocument*)doc;
 
-// Node inspect (desktop layout hover tooltip). Walk every model and
-// return info about the node under `point`, or nil for a miss / 3D
+// Node inspect (desktop layout hover tooltip). Walk the models this pane
+// draws and return info about the node under `point`, or nil for a miss / 3D
 // mode. Keys: "model" (NSString), "node" (1-based NSNumber),
 // "channel" (absolute start channel, NSNumber), "controller"
 // (NSString, may be empty), "port" (NSString port/connection range,
@@ -749,7 +753,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<NSString*>*)submodelOrderPointsChoices;
 
 // J-30 — Submodel editor support. When YES, drawModelsForDocument
-// skips the per-frame `ctx->SetModelColors(frameMS)` step so any
+// skips the per-frame step that sets the models' colours so any
 // node colours set via `setSubmodelHighlightedNodes:` stay visible
 // across redraws. Per-bridge state — only meaningful on the
 // dedicated SubmodelEditor pane. Default: NO.

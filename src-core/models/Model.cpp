@@ -3846,6 +3846,42 @@ std::string Model::GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip)
     return "";
 }
 
+int Model::GetNodeNearWorldPoint(float worldX, float worldY, float maxDist, float& dist)
+{
+    const ModelScreenLocation& loc = GetModelScreenLocation();
+    loc.PrepareToDraw(false, false);
+    const auto* boxed = dynamic_cast<const BoxedScreenLocation*>(&loc);
+    const glm::mat4 boxedMatrix = boxed ? boxed->GetModelViewMatrix(false) : glm::mat4(1.0f);
+    const glm::mat4 motion = loc.GetPreviewMotion();
+
+    int found = 0;
+    float best = maxDist * maxDist;
+    int i = 1;
+    for (const auto& node : Nodes) {
+        if (node) {
+            for (const auto& c : node->Coords) {
+                glm::vec4 p(c.screenX, c.screenY, c.screenZ, 1.0f);
+                if (boxed) {
+                    p = boxedMatrix * p;
+                } else {
+                    loc.TranslatePoint(p.x, p.y, p.z);
+                }
+                p = motion * p;
+                const float dx = p.x - worldX;
+                const float dy = p.y - worldY;
+                const float d = dx * dx + dy * dy;
+                if (d <= best && (found == 0 || d < best)) {
+                    best = d;
+                    found = i;
+                }
+            }
+        }
+        ++i;
+    }
+    if (found != 0) dist = std::sqrt(best);
+    return found;
+}
+
 Model::PreviewXform Model::MakePreviewXform(float scale, int w, int h)
 {
     PreviewXform xf;

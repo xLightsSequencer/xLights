@@ -76,6 +76,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -142,7 +143,7 @@ iPadRenderContext::~iPadRenderContext() {
 }
 
 iPadRenderContext::ModelMutationScope::ModelMutationScope(iPadRenderContext& ctx, int maxWaitMs)
-    : _lock(ctx._modelMutationGate, std::defer_lock) {
+    : _lock(ctx._modelMutationGate, std::defer_lock), _lifetime(ctx._modelLifetimeLock, std::defer_lock) {
     if (maxWaitMs <= 0) maxWaitMs = 5000;
     // Bounded rather than blocking: "Update From Base Now" runs this straight
     // off a SwiftUI button on the main actor, and waiting there indefinitely for
@@ -154,6 +155,20 @@ iPadRenderContext::ModelMutationScope::ModelMutationScope(iPadRenderContext& ctx
     _ok = ctx.AbortRender(maxWaitMs);
     if (!_ok) {
         spdlog::error("iPadRenderContext: could not abort in-flight render; leaving the models alone rather than freeing them under a live render job");
+        return;
+    }
+    _ok = _lifetime.try_lock_for(std::chrono::milliseconds(maxWaitMs));
+    if (!_ok) {
+        spdlog::error("iPadRenderContext: a preview is still drawing the models; leaving them alone");
+    }
+}
+
+iPadRenderContext::ModelReadScope::ModelReadScope(iPadRenderContext& ctx, int maxWaitMs)
+    : _lock(ctx._modelLifetimeLock, std::defer_lock) {
+    if (maxWaitMs > 0) {
+        (void)_lock.try_lock_for(std::chrono::milliseconds(maxWaitMs));
+    } else {
+        (void)_lock.try_lock();
     }
 }
 
@@ -2347,15 +2362,15 @@ std::vector<Model*> iPadRenderContext::GetModelsForActivePreview() const {
         return g == active || g == "All Previews";
     };
 
+    std::unordered_set<const Model*> added;
     auto addModelIfAbsent = [&](Model* m) {
-        if (!m) return;
-        if (std::find(out.begin(), out.end(), m) == out.end()) {
-            out.push_back(m);
-        }
+        if (m && added.insert(m).second) out.push_back(m);
     };
 
     // Pass 1: individual (non-group) models whose layout_group matches.
-    for (const auto& [name, model] : AllModels.GetModels()) {
+    // Not AllModels.GetModels(): it returns the map by value, and this runs on
+    // every preview draw.
+    for (const auto& [name, model] : AllModels) {
         if (!model) continue;
         if (model->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
         if (matchesActive(model->GetLayoutGroup())) {
@@ -2374,13 +2389,13 @@ std::vector<Model*> iPadRenderContext::GetModelsForActivePreview() const {
                 if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
                     expand(static_cast<ModelGroup*>(m));
                 } else if (m->GetDisplayAs() != DisplayAsType::SubModel) {
-                    // SetModelColors only colours whole models, so a submodel drawn
-                    // here would cover its parent in black.
+                    // The parent draws a submodel's nodes. Drawn here too, the
+                    // submodel would cover them.
                     addModelIfAbsent(m);
                 }
             }
         };
-        for (const auto& [name, model] : AllModels.GetModels()) {
+        for (const auto& [name, model] : AllModels) {
             if (!model) continue;
             if (model->GetDisplayAs() != DisplayAsType::ModelGroup) continue;
             if (matchesActive(model->GetLayoutGroup())) {
@@ -3177,32 +3192,47 @@ std::vector<iPadRenderContext::RenderJobProgress> iPadRenderContext::GetRenderJo
     return out;
 }
 
-void iPadRenderContext::SetModelColors(int frameMS) {
-    // Walks every Model in AllModels from the preview draw path (main thread),
-    // while a show-folder load can be clearing them from its detached task -
-    // the read side of the same window LoadShowFolder holds the gate for.
+bool iPadRenderContext::SetHousePreviewColors(int frameMS, const std::vector<Model*>& models) {
+    // The caller's ModelReadScope keeps the models; the gate keeps _seqData,
+    // which a starting render can reallocate.
     // try_lock so a draw never blocks; a skipped frame just keeps the colours
-    // it already had, and the rebuild redraws when it finishes.
+    // it already had. The video export tries again instead.
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock()) return false;
+    SetModelColorsUnlocked(frameMS, models);
+    return true;
+}
+
+void iPadRenderContext::SetModelPreviewColors(int frameMS, const std::string& name) {
+    if (name.empty()) return;
+    // try_lock for the same reason as SetHousePreviewColors.
     std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
     if (!gate.owns_lock()) return;
-    SetModelColorsUnlocked(frameMS);
+    SetModelColorsUnlocked(frameMS, { AllModels[name] });
 }
 
 void iPadRenderContext::SetModelColorsUnlocked(int frameMS) {
+    // Iterate the manager rather than AllModels.GetModels(), which returns the
+    // map BY VALUE.
+    std::vector<Model*> models;
+    for (auto& [name, model] : AllModels) {
+        models.push_back(model);
+    }
+    SetModelColorsUnlocked(frameMS, models);
+}
+
+void iPadRenderContext::SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models) {
     if (!_seqData.IsValidData()) return;
 
     int frame = frameMS / _seqData.FrameTime();
     if (frame < 0 || (unsigned int)frame >= _seqData.NumFrames()) return;
 
     auto& fd = _seqData[frame];
-    // Iterate the manager rather than AllModels.GetModels(), which returns the
-    // map BY VALUE — a full red-black tree + key-string copy. This runs once per
-    // preview draw (XLMetalBridge drawModelsForDocument:), i.e. at display
-    // refresh, so the copy was pure per-frame allocation churn.
-    for (auto& [name, model] : AllModels) {
-        if (!model->HasNodes()) continue; // a group nothing is showing
-        int chansPerNode = model->GetChanCountPerNode();
-        for (size_t n = 0; n < model->GetNodeCount(); n++) {
+    for (Model* model : models) {
+        if (model == nullptr || !model->HasNodes()) continue;
+        const int chansPerNode = model->GetChanCountPerNode();
+        const size_t nodeCount = model->GetNodeCount();
+        for (size_t n = 0; n < nodeCount; n++) {
             int32_t startChan = model->NodeStartChannel(n);
             if (startChan >= 0 && (unsigned int)startChan + chansPerNode <= _seqData.NumChannels()) {
                 model->SetNodeChannelValues(n, &fd[startChan]);
@@ -3246,7 +3276,7 @@ std::vector<iPadRenderContext::PixelData> iPadRenderContext::GetAllModelPixels(i
     SetModelColorsUnlocked(frameMS);
 
     static bool loggedOnce = false;
-    // Same reason as SetModelColors above: no by-value map copy on the draw path.
+    // Not AllModels.GetModels(): it returns the map by value.
     for (auto& [name, model] : AllModels) {
         if (!model->HasNodes()) continue;
         for (size_t n = 0; n < model->GetNodeCount(); n++) {
