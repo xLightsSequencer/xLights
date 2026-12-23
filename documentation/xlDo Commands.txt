@@ -214,7 +214,8 @@ New Sequence
     If force is not true then this command will fail if there is a sequence already open
     If force is true then the open sequence is closed and any unsaved changes are discarded
     If mediaFile is blank then durationSecs is the length of the animation opened, and must be more than 0
-    If mediaFile is not blank then sequence is created for the audio
+    If mediaFile is not blank then sequence is created for the audio. A name without a path is looked for in the
+    show and media folders, and the command fails, leaving the open sequence alone, if there is no such file
     If frameMS is blank or not present then 50ms is used
     If view is blank or not present then All Models is used
 Response

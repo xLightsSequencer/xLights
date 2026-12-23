@@ -52,3 +52,31 @@ TEST_CASE("BatchCheckSequence goes on after a sequence that can't be checked", "
     CHECK(s.Eval("opened[2]").find("c.xsq.html") != std::string::npos);
     CHECK(s.Eval("logged").find("has unsaved changes") != std::string::npos);
 }
+
+TEST_CASE("BatchImportSequences imports a sequence whose audio isn't there", "[scripts]") {
+    Script s("BatchImportSequences.lua", R"(
+        open, imported = false, 0
+        function Log() end
+        function ShowMessage() end
+        function PromptDirectory() return '/show' end
+        function PromptSelection(choices) return choices[1] end
+        function PromptMultiSelection(names) return names end
+        commands = {
+            listSequences = function() return { res = 200, sequences = { { name = 'a', type = 'xsq', path = '/a.xsq' } } } end,
+            getSequenceInfo = function() return { res = 200, name = 'a', duration = 30000, frameRate = 20, mediaFile = '/gone.mp3' } end,
+            newSequence = function(p)
+                open = p.mediaFile == nil and p.durationSecs == '30'
+                return { res = open and 200 or 503, msg = '' }
+            end,
+            importXLightsSequence = function()
+                if open then imported = imported + 1 end
+                return { res = open and 200 or 503, msg = '' }
+            end,
+        }
+        function RunCommand(cmd, p)
+            return commands[cmd] and commands[cmd](p) or { res = 200, msg = '' }
+        end
+    )");
+    CHECK(s.error == "");
+    CHECK(s.Eval("imported") == "1");
+}

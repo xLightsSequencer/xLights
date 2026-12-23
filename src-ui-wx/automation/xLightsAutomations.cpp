@@ -593,7 +593,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
         std::string why;
         // Before the open sequence is closed: its unsaved changes can't be brought back.
-        if (!CheckNewSequenceArgs(media, duration, why)) {
+        if (!CheckNewSequenceArgs(media, duration, why) || !ResolveNewSequenceMedia(CurrentDir.ToStdString(), media, why)) {
             return sendResponse("Sequence not created: " + why, "msg", 503, false);
         }
         // force discards unsaved changes, as it does for closeSequence: NewSequence would
