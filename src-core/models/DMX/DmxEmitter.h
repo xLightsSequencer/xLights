@@ -310,6 +310,9 @@ public:
 
 protected:
     [[nodiscard]] std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const override;
+    // A submodel where pixel n is heads[n] and drives its channels with `roles`
+    // together; no lines when the heads have none of them.
+    [[nodiscard]] DefaultSubModel HeadSubModel(const std::string& name, const std::vector<ChannelRole>& roles, const std::vector<int>& heads) const;
     // The render nodes for every channel: pixel kinds (gates, centred aim)
     // when `perHead`, raw levels otherwise. bufX is the head (perHead) or the
     // channel.

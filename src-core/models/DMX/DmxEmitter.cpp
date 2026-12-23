@@ -22,6 +22,8 @@
 #include <spdlog/fmt/fmt.h>
 
 #include "../ModelScreenLocation.h"
+#include "../../utils/NodeUtils.h"
+#include "../SubModel.h"
 #include "../../graphics/IModelPreview.h"
 #include "../../graphics/xlGraphicsContext.h"
 #include "../../graphics/xlGraphicsAccumulators.h"
@@ -418,6 +420,30 @@ std::vector<DmxChannelNode::Kind> DmxEmitter::GetSubModelChannelKinds() const {
         kinds.push_back(ci.role == ChannelRole::Red ? Kind::Red : ci.role == ChannelRole::Green ? Kind::Green : ci.role == ChannelRole::Blue ? Kind::Blue : blocked && fires ? Kind::Zero : Kind::Level);
     }
     return kinds;
+}
+
+Model::DefaultSubModel DmxEmitter::HeadSubModel(const std::string& name, const std::vector<ChannelRole>& roles, const std::vector<int>& heads) const {
+    DefaultSubModel d{ name, {}, STACKED_STRANDS };
+    const auto info = GetChannelInfo();
+    for (ChannelRole role : roles) {
+        std::vector<int> byHead(_numHeads, 0);
+        bool found = false;
+        for (int ch = 0; ch < (int)info.size(); ++ch) {
+            if (info[ch].role == role && info[ch].head >= 0) {
+                byHead[info[ch].head] = ch + 1;
+                found = true;
+            }
+        }
+        if (!found) {
+            continue;
+        }
+        std::string line;
+        for (int h : heads) {
+            line += (line.empty() ? "" : ",") + std::to_string(byHead[h]);
+        }
+        d.lines.push_back(NodeUtils::CompressNodes(line));
+    }
+    return d;
 }
 
 const std::vector<std::string>& DmxEmitter::GetBufferStyles() const {

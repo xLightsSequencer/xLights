@@ -30,6 +30,7 @@
 #include "DmxGoboAbility.h"
 #include "DmxGoboImages.h"
 #include "DmxPrismAbility.h"
+#include "../SubModel.h"
 #include "../ModelScreenLocation.h"
 #include "../../graphics/IModelPreview.h"
 #include "../ModelManager.h"
@@ -111,6 +112,55 @@ NodeBaseClass* DmxModel::CreateSubModelNode(size_t idx) const
 {
     const auto kind = idx < _subModelKinds.size() ? _subModelKinds[idx] : DmxChannelNode::Kind::Level;
     return new DmxChannelNode(*Nodes[idx], kind);
+}
+
+std::vector<Model::DefaultSubModel> DmxModel::PartSubModels(const std::vector<SubModelPart>& parts)
+{
+    std::vector<DefaultSubModel> res;
+    for (const auto& part : parts) {
+        if (part.channels.empty()) {
+            continue;
+        }
+        DefaultSubModel d{ part.name, {}, STACKED_STRANDS };
+        for (int ch : part.channels) {
+            d.lines.push_back(std::to_string(ch));
+        }
+        res.push_back(std::move(d));
+    }
+    return res;
+}
+
+std::list<std::string> DmxModel::CheckPartSubModels(const std::vector<SubModelPart>& parts) const
+{
+    std::list<std::string> res;
+    auto has = [](const SubModelPart& p, int ch) { return std::find(p.channels.begin(), p.channels.end(), ch) != p.channels.end(); };
+    for (const auto& part : parts) {
+        const auto* sm = dynamic_cast<const SubModel*>(GetSubModel(part.name));
+        if (sm == nullptr) {
+            continue;
+        }
+        bool own = part.channels.empty();
+        bool stray = false;
+        for (const auto& [node, idx] : sm->GetNodeIndexMap()) {
+            const int ch = node + 1;
+            if (has(part, ch)) {
+                own = true;
+                continue;
+            }
+            const auto other = std::find_if(parts.begin(), parts.end(), [&](const SubModelPart& p) { return has(p, ch); });
+            if (other != parts.end()) {
+                res.push_back(fmt::format("    WARN: Model '{}' submodel '{}' holds channel {}, which belongs to {}. Fix or delete the submodel after changing the channels.",
+                                          GetName(), sm->GetName(), ch, other->name));
+                stray = true;
+                break;
+            }
+        }
+        if (!own && !stray) {
+            res.push_back(fmt::format("    WARN: Model '{}' submodel '{}' holds none of the channels of {}. Fix or delete the submodel after changing the channels.",
+                                      GetName(), sm->GetName(), part.name));
+        }
+    }
+    return res;
 }
 
 void DmxModel::InitModel()

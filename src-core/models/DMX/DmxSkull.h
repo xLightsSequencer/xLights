@@ -176,6 +176,12 @@ public:
     // The skull's servos (pan, tilt, nod, jaw, eye up/down, eye left/right),
     // nullptr for the ones it doesn't have.
     [[nodiscard]] std::vector<const Servo*> GetServoList() const;
+    // Eyes and the servos, with no channels for the ones it doesn't have.
+    [[nodiscard]] std::vector<SubModelPart> GetSubModelParts() const;
+    // One for each servo it has, and Eyes: their colour and brightness on one
+    // pixel.
+    [[nodiscard]] std::vector<DefaultSubModel> GetDefaultSubModels() const override;
+    [[nodiscard]] NodeBaseClass* CreateSubModelNode(size_t idx) const override;
     // SFX effect: the skull is one head. Its level is its main motion, the
     // jaw (else nod, else tilt, else pan); pan and tilt take the aim, the
     // other servos rest at the middle of their limits, and the eyes are its

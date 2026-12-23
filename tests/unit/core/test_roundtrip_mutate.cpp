@@ -1,3 +1,4 @@
+#include <map>
 #include <set>
 
 #include <catch2/catch_approx.hpp>
@@ -53,8 +54,13 @@ void Walk(const pugi::xml_node& in, const pugi::xml_node& out, const std::string
             bad.push_back(path + "@" + a.name() + " " + a.value() + " -> " + o.value());
         }
     }
+    std::map<std::string, int> seen;
     for (auto c : in.children()) {
+        // the nth child of a name goes with the nth one written
         auto oc = out.child(c.name());
+        for (int n = seen[c.name()]++; n > 0; --n) {
+            oc = oc.next_sibling(c.name());
+        }
         if (!oc) {
             bad.push_back(path + "/" + c.name() + " dropped");
             continue;

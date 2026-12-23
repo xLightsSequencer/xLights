@@ -13,12 +13,10 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <map>
 
 #include <spdlog/fmt/fmt.h>
 
 #include "../../graphics/xlGraphicsAccumulators.h"
-#include "../../utils/NodeUtils.h"
 #include "../SubModel.h"
 
 namespace {
@@ -436,31 +434,10 @@ std::vector<Model::DefaultSubModel> DmxFountain::GetDefaultSubModels() const {
     }
     regions.insert(regions.begin(), std::move(all));
 
-    std::map<ChannelRole, std::vector<int>> channels; // by nozzle
-    const auto info = GetChannelInfo();
-    for (int ch = 0; ch < (int)info.size(); ++ch) {
-        if (info[ch].head >= 0) {
-            auto& c = channels[info[ch].role];
-            c.resize(_numHeads, -1);
-            c[info[ch].head] = ch;
-        }
-    }
-
     std::vector<DefaultSubModel> res;
     for (const auto& region : regions) {
         for (const auto& job : SubModelJobs()) {
-            DefaultSubModel d{ region.name.empty() ? job.name : region.name + " " + job.name, {}, STACKED_STRANDS };
-            for (ChannelRole role : job.roles) {
-                const auto it = channels.find(role);
-                if (it == channels.end()) {
-                    continue;
-                }
-                std::string line;
-                for (int h : region.heads) {
-                    line += (line.empty() ? "" : ",") + std::to_string(it->second[h] + 1);
-                }
-                d.lines.push_back(NodeUtils::CompressNodes(line));
-            }
+            auto d = HeadSubModel(region.name.empty() ? job.name : region.name + " " + job.name, job.roles, region.heads);
             if (!d.lines.empty()) {
                 res.push_back(std::move(d));
             }

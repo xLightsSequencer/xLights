@@ -107,6 +107,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Add Default SubModels adds them to an existing fountain)
     -change (dkulp)              Pixel effects on a submodel with a DMX Fountain's height channels now use its Start Value and
                                  Max Value, as Per Head does. The DMX effect still writes raw values
+    -enh (dkulp)                 New DMX Skulls get submodels for the eyes and each servo, servo models with more than one
+                                 servo get one per servo, and bubble machines with RGB lights get Lights (Submodels >
+                                 Import > Add Default SubModels adds them to an existing model). Check Sequence warns when
+                                 one of these ends up on another part's channels
+    -bug (dkulp)                 Pixel effects on a submodel with a DMX Skull's or servo model's servo channels ignored the
+                                 servo's limits and could drive it past them. The DMX effect still writes raw values
+    -change (dkulp)              A pixel effect on a submodel with a DMX Skull's eye brightness channel now turns it fully on
+                                 when lit, so the eye colors aren't dimmed twice
     -enh (dkulp)                 FPP Connect, controller upload, discovery and controller web links use the web UI port
                                  an FPP announces, for FPP installs whose web UI is not on port 80
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
