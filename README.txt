@@ -33,6 +33,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          macOS and iPad: a video that starts later than its file stopped moving before its end, a
                                  trimmed one could stick on one picture when an effect started partway into it, and
                                  one cut partway through a frame could start on its second frame
+    -bug (dkulp)                 macOS and iPad: a video whose edits join several parts or change its speed froze early or
+                                 showed the wrong frames, and trimmed ones could show a frame from outside the trim
+    -bug (dkulp)                 macOS and iPad: a video exported again under the same name could show black or damaged
+                                 frames until xLights was restarted
+    -bug (dkulp)                 macOS: the sequence video preview showed no picture, or an old one, before a video that
+                                 starts later than its file
+    -bug (dkulp)                 Linux, or with hardware video off: a trimmed MP4 looped back to a later frame than its first
     -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
