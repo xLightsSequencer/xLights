@@ -4861,6 +4861,16 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
     };
 }
 
+- (XLLayoutActionBarState)layoutActionBarStateForModel:(NSString*)name {
+    XLLayoutActionBarState state = 0;
+    if (!_context || !_context->HasModelManager() || !name) return state;
+    Model* m = _context->GetModelManager()[std::string([name UTF8String])];
+    if (!m) return state;
+    if (m->GetModelScreenLocation().IsLocked()) state |= XLLayoutActionBarStateLocked;
+    if (m->SupportsSwapStartEnd()) state |= XLLayoutActionBarStateSupportsSwapStartEnd;
+    return state;
+}
+
 - (nullable NSDictionary<NSString*, id>*)modelLayoutSummary:(NSString*)name {
     if (!_context || !_context->HasModelManager() || !name) return nil;
     Model* m = _context->GetModelManager()[std::string([name UTF8String])];

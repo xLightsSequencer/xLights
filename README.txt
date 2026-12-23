@@ -204,6 +204,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the paused position, and switching audio tracks while paused went back to the start
     -enh (ryanbuzzanca)          iPad - The timeline scrolls more smoothly while a song plays: the previews only work out
                                  the colours of the models they show
+    -enh (ryanbuzzanca)          iPad - The layout editor does much less work while a model is selected, most of all for
+                                 models with many nodes
     -bug (ryanbuzzanca)          iPad - The Model Preview showed a submodel without its colours
     -bug (dkulp)                 iPad - Color Dropper and Node Inspect could pick the wrong model in the House Preview,
                                  and the wrong light in the Model Preview

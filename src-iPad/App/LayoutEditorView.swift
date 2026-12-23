@@ -15332,21 +15332,10 @@ private struct InlineModelActionBar: View {
         }
     }
 
-    private var locked: Bool {
-        guard let summary = viewModel.document.modelLayoutSummary(modelName) else {
-            return false
-        }
-        return (summary["locked"] as? NSNumber)?.boolValue ?? false
-    }
-
-    // Only Single Line / Poly Line models support Swap Start/End
-    // (matches core Model::SupportsSwapStartEnd()).
-    private var supportsSwapStartEnd: Bool {
-        guard let summary = viewModel.document.modelLayoutSummary(modelName) else {
-            return false
-        }
-        let displayAs = (summary["displayAs"] as? String) ?? ""
-        return displayAs == "Single Line" || displayAs == "Poly Line"
+    // Read every tick, not cached: automation and collaboration can change
+    // the lock without bumping `summaryToken`.
+    private var state: XLLayoutActionBarState {
+        viewModel.document.layoutActionBarState(forModel: modelName)
     }
 
     @ViewBuilder
@@ -15355,9 +15344,11 @@ private struct InlineModelActionBar: View {
                                        .screenAnchorPoint(forModel: modelName,
                                                           for: viewModel.document) {
             let anchor = value.cgPointValue
+            let state = self.state
+            let locked = state.contains(.locked)
             HStack(spacing: 6) {
                 Button {
-                    let newLocked = !locked
+                    let newLocked = !self.state.contains(.locked)
                     _ = viewModel.document.setLayoutModelProperty(
                         modelName, key: "locked",
                         value: NSNumber(value: newLocked))
@@ -15402,7 +15393,7 @@ private struct InlineModelActionBar: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.blue)
 
-                if supportsSwapStartEnd && !locked {
+                if state.contains(.supportsSwapStartEnd) && !locked {
                     Button {
                         onSwapStartEnd()
                     } label: {
