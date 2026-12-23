@@ -321,6 +321,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 FPP Connect retries a request an FPP doesn't answer, and an FPP
                                  that stops answering is reported once and skipped instead of
                                  failing at every step
+    -enh (ryanbuzzanca)          Show folders with many model groups open faster: each group is laid out
+                                 once while loading, not three times
+    -bug (ryanbuzzanca)          A group with the grid layout made while the show is open is sized by the
+                                 preview, as it is after the show is reloaded
     -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS,
                                  when the show folder's files have not downloaded yet from iCloud
                                  Drive, Dropbox or another sync app, startup offers Wait / Choose a

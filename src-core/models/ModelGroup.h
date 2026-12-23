@@ -114,6 +114,11 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         bool ContainsChannel(uint32_t startChannel, uint32_t endChannel) const override;
 
         bool CheckForChanges() const;
+        // Whether a member is somewhere else than when its nodes were last copied. Not every edit of a position
+        // moves the change count CheckForChanges looks at.
+        [[nodiscard]] bool MembersMoved() const;
+        // How often RebuildBuffers has run: it copies every member's nodes, so loading a show should do it once.
+        [[nodiscard]] uint32_t GetRebuildCount() const { return rebuildCount; }
 
         float GetCentreX() const { return centrex; }
         float GetCentreY() const { return centrey; }
@@ -160,6 +165,7 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         };
         Geometry BuildNodes(std::vector<NodeBaseClassPtr>& nodes) const;
         void SetChannelRanges();
+        [[nodiscard]] uint64_t HashMemberPlacement() const;
         bool StyleCopiesNodes(const std::string& type, bool sizeOnly) const;
 
         int m_gridSize = 400;
@@ -199,7 +205,10 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         // The members' change counts added up, and this group's own, as of then.
         unsigned long builtMemberChanges = 0;
         unsigned long builtChangeCount = 0;
+        // Where the members were when their nodes were last copied.
+        mutable uint64_t builtPlacement = 0;
         uint32_t builtNodeCount = 0;
+        uint32_t rebuildCount = 0;
         std::vector<std::pair<uint32_t, uint32_t>> channelRanges; // first and last channel, sorted and merged
         mutable std::atomic<bool> nodesLoaded{ true };
         mutable std::atomic<bool> nodesWanted{ false };
