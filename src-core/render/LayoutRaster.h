@@ -31,6 +31,7 @@
 #include "../utils/Color.h"
 #include "../utils/xlImage.h"
 
+class IModelPreview;
 class Model;
 class ModelManager;
 class OffscreenPreview;
@@ -165,3 +166,12 @@ std::vector<xlColor> ModelFrameColours(Model& model, const SequenceData& data, i
 // model that remembers nothing is left alone.
 int StepPreviewFrames(Model& model, const SequenceData& data, int frame, int lastFrame,
                       const std::function<void(uint32_t frameTimeMS)>& advance);
+
+// StepPreviewFrames for a preview on screen, before it draws `model` at
+// `frameTimeMS`: after a seek the frames the model still remembers are
+// replayed from the sequence data, and frames playback skipped are filled in.
+// The next frame, or the same one again, replays nothing. `setFrameTime` sets
+// the preview's current frame time, which is left at `frameTimeMS` after a
+// replay. Returns how many frames were replayed.
+int ReplayPreviewFrames(Model& model, IModelPreview& preview, const SequenceData& data, uint32_t frameTimeMS,
+                        const std::function<void(uint32_t frameTimeMS)>& setFrameTime);

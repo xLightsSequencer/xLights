@@ -3688,14 +3688,13 @@ public:
     if (!_isModelPreview) models = ctx->GetModelsForActivePreview();
     if (!_suppressChannelUpdate) {
         if (_isModelPreview) {
-            ctx->SetModelPreviewColors(frameMS, _previewModel);
+            ctx->SetModelPreviewColors(frameMS, _previewModel, *_preview);
         } else {
-            ctx->SetHousePreviewColors(frameMS, models);
+            ctx->SetHousePreviewColors(frameMS, models, *_preview);
         }
+    } else {
+        _preview->SetCurrentFrameTime(frameMS);
     }
-
-    // Set current frame time so models can query it
-    _preview->SetCurrentFrameTime(frameMS);
 
     // House Preview needs a virtual canvas so the 2D ortho projection in
     // iPadModelPreview::StartDrawing maps world coords (model positions

@@ -258,6 +258,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  rows when Model Blending was off
     -bug (dkulp)                 Picking an effect in the command palette with no grid cell selected could replace the
                                  selected effect
+    -bug (dkulp)                 Previews: after moving the playhead, DMX fountains, flames and other effect machines, servos
+                                 and moving heads looked as if their current levels had been held all along; they now show
+                                 what the frames before that point left in the air or still moving
 
 2026.23  December 17, 2026
 

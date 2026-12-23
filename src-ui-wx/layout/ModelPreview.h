@@ -48,6 +48,7 @@ class Model;
 class ModelGroup;
 class ViewObject;
 class PreviewPane;
+class SequenceData;
 class LayoutGroup;
 class xLightsFrame;
 class xlVertex3Accumulator;
@@ -154,9 +155,8 @@ public:
     void DrawGroupCentre(float x, float y);
     void SetCenterOffset(ModelGroup* mg, int x, int y);
     void Render();
-    void Render(uint32_t frameTime, const unsigned char *data, uint32_t numChannels, bool swapBuffers=true);
-    // swapBuffers would convert to a channel count.
-    void Render(uint32_t frameTime, const unsigned char *data, bool swapBuffers) = delete;
+    // Draws the models as they are at `frameTime`, in frame `frame` of `data`.
+    void Render(uint32_t frameTime, const SequenceData& data, int frame, bool swapBuffers = true);
     void RenderModels(const std::vector<Model*>& models, bool selected, bool showFirstPixel);
     void RenderModel(Model* m, bool wiring = false, bool highlightFirst = false, int highlightpixel = 0);
     // Also the authority for whether a controller box can be picked - see

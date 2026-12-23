@@ -31,6 +31,7 @@
 #include "xLightsMain.h"
 #include "../../common/xlBaseApp.h"
 #include "shared/utils/wxUtilities.h"
+#include "render/LayoutRaster.h"
 #include "render/SequenceElements.h"
 #include "render/CommandExecutor.h"
 #include "render/SequenceMediaCommands.h"
@@ -1132,13 +1133,15 @@ void xLightsFrame::RenderScrubFrame(int ms, int frame, bool sendOutput)
     if (playModel != nullptr) {
         playModel->SetNodeColorsFromFrame(&_seqData[frame][0], _seqData.NumChannels());
         _modelPreviewPanel->setCurrentFrameTime(ms);
+        ReplayPreviewFrames(*playModel, *_modelPreviewPanel, _seqData, ms,
+                            [this](uint32_t t) { _modelPreviewPanel->setCurrentFrameTime(t); });
         playModel->DisplayEffectOnWindow(_modelPreviewPanel, mPointSize);
     }
-    _housePreviewPanel->GetModelPreview()->Render(ms, &_seqData[frame][0], _seqData.NumChannels());
+    _housePreviewPanel->GetModelPreview()->Render(ms, _seqData, frame);
     for (const auto& it : PreviewWindows) {
         ModelPreview* preview = it;
         if (preview->GetActive()) {
-            preview->Render(ms, &_seqData[frame][0], _seqData.NumChannels());
+            preview->Render(ms, _seqData, frame);
         }
     }
 }
@@ -3214,15 +3217,17 @@ bool xLightsFrame::TimerRgbSeq(long msec)
         if (playModel != nullptr && NeedToRenderFrame(_modelPreviewPanel, OutputTimer, didRender)) {
             playModel->SetNodeColorsFromFrame(&_seqData[frame][0], _seqData.NumChannels());
             _modelPreviewPanel->setCurrentFrameTime(curt);
+            ReplayPreviewFrames(*playModel, *_modelPreviewPanel, _seqData, curt,
+                                [this](uint32_t t) { _modelPreviewPanel->setCurrentFrameTime(t); });
             playModel->DisplayEffectOnWindow(_modelPreviewPanel, mPointSize);
         }
         if (!_presetRendering && NeedToRenderFrame(_housePreviewPanel->GetModelPreview(), OutputTimer, didRender)) {
-            _housePreviewPanel->GetModelPreview()->Render(curt, &_seqData[frame][0], _seqData.NumChannels());
+            _housePreviewPanel->GetModelPreview()->Render(curt, _seqData, frame);
         }
 
         for (const auto& it : PreviewWindows) {
             if (!_presetRendering && it->GetActive() && NeedToRenderFrame(it, OutputTimer, didRender)) {
-                it->Render(curt, &_seqData[frame][0], _seqData.NumChannels());
+                it->Render(curt, _seqData, frame);
             }
         }
     }

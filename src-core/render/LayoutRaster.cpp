@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -608,6 +609,29 @@ int StepPreviewFrames(Model& model, const SequenceData& data, int frame, int las
     }
     ModelFrameColours(model, data, frame);
     return std::max(0, frame - from);
+}
+
+int ReplayPreviewFrames(Model& model, IModelPreview& preview, const SequenceData& data, uint32_t frameTimeMS,
+                        const std::function<void(uint32_t frameTimeMS)>& setFrameTime) {
+    if (model.GetPreviewMemoryMs() <= 0 || !data.IsValidData()) return 0;
+    const uint32_t frameMs = std::max(1u, (uint32_t)data.FrameTime());
+    const uint32_t frame = frameTimeMS / frameMs;
+    if (frame >= data.NumFrames()) return 0;
+    const std::string name = preview.getName();
+    const std::optional<uint32_t> last = model.GetPreviewReplayTime(name);
+    model.SetPreviewReplayTime(name, frameTimeMS);
+    int lastFrame = -1;
+    // Any step back, even inside a frame, makes the model forget.
+    if (last && *last <= frameTimeMS) {
+        lastFrame = (int)(*last / frameMs);
+        if (lastFrame == (int)frame) return 0;
+    }
+    const int steps = StepPreviewFrames(model, data, (int)frame, lastFrame, [&](uint32_t ms) {
+        setFrameTime(ms);
+        model.AdvancePreviewState(&preview);
+    });
+    setFrameTime(frameTimeMS);
+    return steps;
 }
 
 LayoutRasterResult RasterizeLayout(ModelManager& mm, const LayoutRasterOptions& o, const SequenceData* data, int frame) {

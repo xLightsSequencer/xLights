@@ -14,6 +14,7 @@
 #include <map>
 #include <vector>
 #include <list>
+#include <optional>
 #include <tuple>
 
 class BaseSerializingVisitor;
@@ -471,6 +472,7 @@ protected:
     std::string _modelChain = "";
     std::string _motionParent;
     std::string _motionParentPart;
+    std::map<std::string, uint32_t> _previewReplayTimes;
     [[nodiscard]] uint32_t ApplyLowDefinition(uint32_t val) const;
 
     // Called next to PrepareToDraw by each DisplayModelOnWindow so the model's
@@ -543,6 +545,14 @@ public:
     // from the current channel values, without drawing; for a preview that
     // shows frames far apart and steps through the ones in between.
     virtual void AdvancePreviewState(IModelPreview* preview) {}
+    // The frame time ReplayPreviewFrames last brought the named preview's
+    // state to. Kept with the state, so previews that share a name (and so
+    // the state) share it, and a rebuilt model starts over.
+    [[nodiscard]] std::optional<uint32_t> GetPreviewReplayTime(const std::string& preview) const {
+        const auto it = _previewReplayTimes.find(preview);
+        return it != _previewReplayTimes.end() ? std::optional<uint32_t>(it->second) : std::nullopt;
+    }
+    void SetPreviewReplayTime(const std::string& preview, uint32_t ms) { _previewReplayTimes[preview] = ms; }
     // Names of the moving parts other models can follow.
     [[nodiscard]] virtual std::vector<std::string> GetMotionParts() const { return {}; }
     // World points the 3D preview draws beyond the model's lights (a
