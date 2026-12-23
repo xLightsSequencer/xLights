@@ -224,6 +224,14 @@ NS_ASSUME_NONNULL_BEGIN
 // Default: NO. Per-session — not persisted to rgbeffects.xml.
 - (void)setSnapToGrid:(BOOL)snap;
 - (BOOL)snapToGrid;
+// Drags snap to other models' edges and centres and show guide lines. Call
+// endSnap when a drag gesture starts and when it ends.
+- (void)setSnapToModels:(BOOL)snap;
+- (BOOL)snapToModels;
+- (void)endSnap;
+// The grid behind square-on orthographic 3D views.
+- (void)setShowAlignGrid:(BOOL)show;
+- (BOOL)showAlignGrid;
 
 // Phase J-2 (touch UX) — persistent modifier state for handle
 // drags. Replaces held-key modifiers in the desktop UI; the

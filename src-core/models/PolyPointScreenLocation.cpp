@@ -1788,6 +1788,11 @@ public:
 
     handles::Id GetHandleId() const override { return _handleId; }
 
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        const glm::vec3 at = _loc->GetWorldPosition() + _loc->GetPoint(_handleId.index) * _loc->GetScaleMatrix();
+        return handles::AxisSnapSubject(_handleId.axis, at, false);
+    }
+
 private:
     void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
         const auto plane = handles::AxisDragPlane(axis, _savedActivePos, ray);
@@ -1891,6 +1896,15 @@ public:
     }
 
     handles::Id GetHandleId() const override { return _handleId; }
+
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        if (_kind != PolyHandleKind::Vertex) return std::nullopt;
+        handles::SnapSubject s;
+        s.point = _loc->GetWorldPosition() + _loc->GetPoint(_segOrVertex) * _loc->GetScaleMatrix();
+        s.whole = false;
+        s.axes = glm::bvec3(true, true, false);
+        return s;
+    }
 
 private:
     PolyPointScreenLocation* _loc;
@@ -2088,6 +2102,10 @@ public:
     }
 
     handles::Id GetHandleId() const override { return _handleId; }
+
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        return handles::AxisSnapSubject(_handleId.axis, _loc->GetCenterPosition(), true);
+    }
 
 private:
     void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {

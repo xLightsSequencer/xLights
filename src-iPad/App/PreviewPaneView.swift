@@ -343,6 +343,13 @@ struct PreviewPaneView: UIViewRepresentable {
                     // No repaint needed — snap only affects future
                     // moves, not current rendered state.
                 }
+                if bridge.snapToModels() != settings.snapToModels {
+                    bridge.setSnapToModels(settings.snapToModels)
+                }
+                if bridge.showAlignGrid() != settings.showAlignGrid {
+                    bridge.setShowAlignGrid(settings.showAlignGrid)
+                    uiView.setNeedsDisplay()
+                }
                 if bridge.uniformModifier() != settings.uniformModifier {
                     bridge.setUniformModifier(settings.uniformModifier)
                 }
@@ -953,6 +960,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 draggingLayoutModel = false
                 draggingLayoutHandle = -1
                 draggingLayoutViewObject = false
+                bridge.endSnap()
                 layoutDragViewObjectName = nil
                 // J-13 — drag-to-move a selected view object (2D
                 // only for now). Checked BEFORE the model path so
@@ -1150,6 +1158,8 @@ struct PreviewPaneView: UIViewRepresentable {
                 }
                 mtkView?.setNeedsDisplay()
             case .ended, .cancelled, .failed:
+                bridge.endSnap()
+                mtkView?.setNeedsDisplay()
                 if (draggingLayoutModel || draggingLayoutHandle >= 0),
                    let name = layoutDragModelName {
                     // Final summary refresh so the side panel sees

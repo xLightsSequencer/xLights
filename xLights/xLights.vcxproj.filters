@@ -209,6 +209,9 @@
     <ClCompile Include="..\src-core\render\ViewCube.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\LayoutAlign.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\sequencer\LyricUserDictDialog.cpp" />
     <ClCompile Include="..\src-core\render\RenderCache.cpp">
       <Filter>render</Filter>
@@ -2121,6 +2124,9 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\ViewCube.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\LayoutAlign.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\LyricUserDictDialog.h" />

@@ -125,12 +125,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Layout - Orthographic view for the 3D layout: no perspective, so models line up squarely from the
                                  front, top or side. Click the label under the view cube, or right-click, Orthographic View.
                                  Saved viewpoints remember it
+    -enh (dkulp)                 Layout - Square-on orthographic views have a grid behind the models, using the 2D Grid Spacing
+                                 setting. The right-click menu hides it
+    -enh (dkulp)                 Layout - Snap to Models and Snap to Grid in the right-click menu: a dragged model snaps to the
+                                 edges and centers of nearby models, with guide lines showing what it lined up with, or to the grid
     -bug (dkulp)                 Layout - In a 3D top or side view, dragging a model's move or scale arrows did nothing or made it
                                  jump, and the arrow pointing at you took clicks meant for the model's center
     -enh (dkulp)                 iPad - The 3D Layout Editor has a view cube: tap a face, edge or corner to look from that
                                  side, or drag it to orbit. Touch and hold also centers and zooms to the selected models
     -enh (dkulp)                 iPad - Orthographic view for the 3D Layout Editor and House Preview: the Ortho button turns off
                                  perspective so models line up squarely. Saved viewpoints remember it
+    -enh (dkulp)                 iPad - The Align button in the Layout Editor snaps a dragged model to the edges and centers of
+                                 nearby models, with guide lines. Square-on orthographic views have a grid behind the models
+    -bug (dkulp)                 iPad - With Snap on, slowly dragging a model in the 2D layout could leave it stuck on a grid line
     -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
     -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
                                  while an effect is on them, or about to start

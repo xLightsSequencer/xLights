@@ -45,6 +45,7 @@ namespace Collab { struct LayoutFiles; }
 #include "setup/ControllerConnectionDialog.h"
 #include "shared/utils/xlPropertyGrid.h"
 #include "render/CameraNavigation.h"
+#include "render/LayoutAlign.h"
 #include "render/ViewCube.h"
 #include <wx/aui/aui.h>
 
@@ -316,6 +317,9 @@ class LayoutPanel: public wxPanel
         static const long ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE;
         static const long ID_PREVIEW_SHOW_VIEW_CUBE;
         static const long ID_PREVIEW_ORTHOGRAPHIC;
+        static const long ID_PREVIEW_ALIGN_GRID;
+        static const long ID_PREVIEW_SNAP_MODELS;
+        static const long ID_PREVIEW_SNAP_GRID;
         static const long ID_PREVIEW_VIEWPOINT2D;
         static const long ID_PREVIEW_VIEWPOINT3D;
         static const long ID_PREVIEW_DELETEVIEWPOINT2D;
@@ -691,6 +695,14 @@ class LayoutPanel: public wxPanel
         // new-API drag is in progress; legacy `MoveHandle3D` path
         // is bypassed in mouse-move/up when this is set.
         std::unique_ptr<handles::DragSession> m_dragSession;
+        // Snapping for the drag in progress, handle or body
+        LayoutAlign::Snapper _snapper;
+        bool _snapToModels = false;
+        bool _snapToGrid = false;
+        LayoutAlign::Options GetSnapOptions(const glm::vec3& at) const;
+        void BeginSnap(const glm::vec3& at, bool wholeModel, bool ignoreSets);
+        void EndSnap();
+        handles::UpdateResult UpdateDragSession(const wxMouseEvent& event);
 
         // SpaceMouse 6-DOF session. Held across consecutive
         // EVT_MOTION3D frames so per-frame Apply() calls accumulate

@@ -514,6 +514,9 @@ const long LayoutPanel::ID_PREVIEW_VIEWPOINT_DEFAULT = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE = wxNewId();
 const long LayoutPanel::ID_PREVIEW_SHOW_VIEW_CUBE = wxNewId();
 const long LayoutPanel::ID_PREVIEW_ORTHOGRAPHIC = wxNewId();
+const long LayoutPanel::ID_PREVIEW_ALIGN_GRID = wxNewId();
+const long LayoutPanel::ID_PREVIEW_SNAP_MODELS = wxNewId();
+const long LayoutPanel::ID_PREVIEW_SNAP_GRID = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT2D = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT3D = wxNewId();
 const long LayoutPanel::ID_PREVIEW_DELETEVIEWPOINT2D = wxNewId();
@@ -895,6 +898,9 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     ChoiceLayoutGroups->Enable();
     modelPreview->Set3D(is_3d);
     modelPreview->SetShowViewCube(config->ReadBool("LayoutShowViewCube", true));
+    modelPreview->SetShowAlignGrid(config->ReadBool("LayoutShowAlignGrid", true));
+    _snapToModels = config->ReadBool("LayoutSnapToModels", false);
+    _snapToGrid = config->ReadBool("LayoutSnapToGrid", false);
 
     propertyEditor->Connect(wxEVT_PG_CHANGING, (wxObjectEventFunction)&LayoutPanel::OnPropertyGridChanging,0,this);
     propertyEditor->Connect(wxEVT_PG_CHANGED, (wxObjectEventFunction)&LayoutPanel::OnPropertyGridChange,0,this);
@@ -4581,7 +4587,8 @@ bool LayoutPanel::IsViewOnlyMenuId(int id)
            id == ID_PREVIEW_EXPORT_FACESSTATESSUBMODELS || id == ID_PREVIEW_LAYOUT_DXF_EXPORT || id == ID_PREVIEW_MODEL_CAD_EXPORT ||
            id == ID_PREVIEW_MODEL_EXPORTASCUSTOM || id == ID_PREVIEW_MODEL_EXPORTASCUSTOM3D || id == ID_PREVIEW_MODEL_EXPORTXLIGHTSMODEL ||
            id == ID_PREVIEW_MODEL_NODELAYOUT || id == ID_PREVIEW_MODEL_WIRINGVIEW || id == ID_PREVIEW_PRINT_LAYOUT_IMAGE ||
-           id == ID_PREVIEW_SAVE_LAYOUT_IMAGE || id == ID_PREVIEW_SHOW_VIEW_CUBE || id == ID_PREVIEW_ORTHOGRAPHIC;
+           id == ID_PREVIEW_SAVE_LAYOUT_IMAGE || id == ID_PREVIEW_SHOW_VIEW_CUBE || id == ID_PREVIEW_ORTHOGRAPHIC ||
+           id == ID_PREVIEW_ALIGN_GRID || id == ID_PREVIEW_SNAP_MODELS || id == ID_PREVIEW_SNAP_GRID;
 }
 
 void LayoutPanel::UpdateLayoutLockState()
@@ -5749,6 +5756,7 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
         return;
     }
     _dragUndoTaken = false;
+    EndSnap();
     bool clearedHighlight = false;
     for (auto m : modelPreview->GetModels()) {
         // Orange is a Controllers-page affordance; the visualiser's blue can be
@@ -6070,6 +6078,7 @@ void LayoutPanel::OnPreviewLeftUp(wxMouseEvent& event)
     if (modelPreview->ViewCubeLeftUp(event, [this] { return GetSelectionBounds(); })) {
         return;
     }
+    EndSnap();
     if (m_polyline_active) {
         m_mouse_down = false;
         SetMouseStateForModels(m_mouse_down);
@@ -6510,6 +6519,7 @@ void LayoutPanel::CancelNewModel()
         return;
     }
     m_dragSession.reset();
+    EndSnap();
     m_moving_handle = false;
     m_dragging = false;
     m_creating_bound_rect = false;
@@ -7252,9 +7262,7 @@ void LayoutPanel::OnPreviewMouseMove3D(wxMouseEvent& event)
             xlights->AddTraceMessage("LayoutPanel::OnPreviewMouseMove3D Mouse down moving handle");
             if (m_dragSession) {
                 if (!xlights->AbortRender()) return;
-                handles::WorldRay ray{};
-                GetMouseLocation(event.GetX(), event.GetY(), ray.origin, ray.direction);
-                auto result = m_dragSession->Update(ray, ModsFromEvent(event));
+                const auto result = UpdateDragSession(event);
                 // NeedsInit: rebuild Nodes when a vertex / curve move changes the
                 // spline. Without this, polyline lights stay at their pre-drag
                 // positions during creation and vertex moves.
@@ -7720,9 +7728,7 @@ void LayoutPanel::OnPreviewMouseMove(wxMouseEvent& event)
     if (m_moving_handle) {
         if (!xlights->AbortRender()) return;
         if (m_dragSession) {
-            handles::WorldRay ray{};
-            GetMouseLocation(event.GetX(), event.GetY(), ray.origin, ray.direction);
-            auto result = m_dragSession->Update(ray, ModsFromEvent(event));
+            const auto result = UpdateDragSession(event);
             if (result == handles::UpdateResult::NeedsInit) {
                 obj->Setup();
                 obj->IncrementChangeCount();
@@ -7809,6 +7815,19 @@ void LayoutPanel::OnPreviewMouseMove(wxMouseEvent& event)
             }
             for (auto* ts : blockedSets) {
                 touchedSets.erase(ts);
+            }
+
+            if (_snapToModels || _snapToGrid) {
+                const glm::vec3 at = obj->GetBaseObjectScreenLocation().GetCenterPosition();
+                if (!_snapper.Active()) {
+                    BeginSnap(at, true, event.AltDown());
+                }
+                auto o = GetSnapOptions(at);
+                o.axes.z = false;
+                const glm::vec3 step = _snapper.Step(glm::vec3((float)delta_x, (float)delta_y, 0.0f), o);
+                delta_x = step.x;
+                delta_y = step.y;
+                modelPreview->SetAlignGuides(_snapper.Guides());
             }
 
             auto createDragUndoPoint = [this](const std::string& type, const std::string& name) {
@@ -8201,6 +8220,93 @@ void LayoutPanel::EndNavigation()
 }
 
 // Frames the selected models (or 3D objects); with nothing selected, everything in the current layout group.
+LayoutAlign::Options LayoutPanel::GetSnapOptions(const glm::vec3& at) const
+{
+    constexpr float SNAP_PIXELS = 8.0f;
+    LayoutAlign::Options o;
+    o.toModels = _snapToModels;
+    o.gridSpacing = _snapToGrid ? (float)xlights->GetDisplay2DGridSpacing() : 0.0f;
+    o.tolerance = SNAP_PIXELS * LayoutAlign::WorldPerPixel(modelPreview->GetProjViewMatrix(), at, (float)modelPreview->getHeight());
+    if (is_3d) {
+        o.viewDirection = LayoutAlign::ViewDirection(modelPreview->GetProjViewMatrix());
+    }
+    return o;
+}
+
+// Measures what is about to move and what it can line up with: every other
+// model in the preview.
+void LayoutPanel::BeginSnap(const glm::vec3& at, bool wholeModel, bool ignoreSets)
+{
+    LayoutAlign::Box moving;
+    std::vector<LayoutAlign::Box> others;
+    if (!wholeModel) {
+        moving.Add(at);
+    }
+    auto& sets = xlights->AllModels.GetSetManager();
+    std::set<ModelSet*> moved;
+    std::set<ModelSet*> frozen;
+    if (wholeModel && !ignoreSets) {
+        for (Model* m : modelPreview->GetModels()) {
+            if (m != nullptr && (m->Selected() || m->GroupSelected())) {
+                if (ModelSet* s = sets.GetSetContaining(m->GetName())) {
+                    (xlights->AllModels.IsModelSetFrozen(s) ? frozen : moved).insert(s);
+                }
+            }
+        }
+    }
+    auto add = [&](BaseObject* o, bool moves) {
+        if (!moves) {
+            others.push_back(LayoutAlign::BoxOf(*o));
+        } else if (wholeModel) {
+            moving.Add(LayoutAlign::BoxOf(*o));
+        }
+    };
+    for (Model* m : modelPreview->GetModels()) {
+        if (m == nullptr || m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            continue;
+        }
+        bool moves = m == selectedBaseObject;
+        if (wholeModel) {
+            ModelSet* s = moved.empty() && frozen.empty() ? nullptr : sets.GetSetContaining(m->GetName());
+            moves = (moves || m->Selected() || m->GroupSelected() || moved.count(s) != 0) && frozen.count(s) == 0 && !m->IsLocked();
+        }
+        add(m, moves);
+    }
+    for (const auto& it : xlights->AllObjects) {
+        ViewObject* vo = it.second;
+        if (vo == selectedBaseObject || (wholeModel && (vo->Selected() || vo->GroupSelected()))) {
+            if (!vo->GetBaseObjectScreenLocation().IsLocked()) {
+                add(vo, true);
+            }
+        } else if (dynamic_cast<ControllerObject*>(vo) != nullptr && IsObjectEditable(vo)) {
+            add(vo, false);
+        }
+    }
+    _snapper.Begin(moving, std::move(others), at);
+}
+
+void LayoutPanel::EndSnap()
+{
+    if (!_snapper.Active()) {
+        return;
+    }
+    _snapper.End();
+    modelPreview->SetAlignGuides({});
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::EndSnap");
+}
+
+handles::UpdateResult LayoutPanel::UpdateDragSession(const wxMouseEvent& event)
+{
+    handles::WorldRay ray{};
+    GetMouseLocation(event.GetX(), event.GetY(), ray.origin, ray.direction);
+    const bool ignoreSets = event.AltDown();
+    const glm::vec3 at = selectedBaseObject != nullptr ? selectedBaseObject->GetBaseObjectScreenLocation().GetCenterPosition() : glm::vec3(0.0f);
+    const auto result = LayoutAlign::UpdateSnapped(*m_dragSession, ray, ModsFromEvent(event), _snapper, GetSnapOptions(at),
+                                                   [&](const handles::SnapSubject& s) { BeginSnap(s.point, s.whole, ignoreSets); });
+    modelPreview->SetAlignGuides(_snapper.Guides());
+    return result;
+}
+
 std::optional<ViewCube::Bounds> LayoutPanel::GetSelectionBounds()
 {
     glm::vec3 lo(std::numeric_limits<float>::max());
@@ -8327,7 +8433,12 @@ void LayoutPanel::ShowPreviewContextMenu(wxMouseEvent& event)
     if (is_3d) {
         mnu.AppendCheckItem(ID_PREVIEW_SHOW_VIEW_CUBE, _("Show View Cube"))->Check(modelPreview->GetShowViewCube());
         mnu.AppendCheckItem(ID_PREVIEW_ORTHOGRAPHIC, _("Orthographic View"))->Check(modelPreview->IsOrthographic());
+        if (modelPreview->IsOrthographic()) {
+            mnu.AppendCheckItem(ID_PREVIEW_ALIGN_GRID, _("Show Orthographic Grid"))->Check(modelPreview->GetShowAlignGrid());
+        }
     }
+    mnu.AppendCheckItem(ID_PREVIEW_SNAP_MODELS, _("Snap to Models"))->Check(_snapToModels);
+    mnu.AppendCheckItem(ID_PREVIEW_SNAP_GRID, _("Snap to Grid"))->Check(_snapToGrid);
     mnu.AppendSeparator();
     mnu.Append(ID_PREVIEW_SAVE_VIEWPOINT, _("Save Current ViewPoint"));
     if (is_3d) {
@@ -8392,6 +8503,16 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
         GetXLightsConfig()->Write("LayoutShowViewCube", modelPreview->GetShowViewCube());
     } else if (event.GetId() == ID_PREVIEW_ORTHOGRAPHIC) {
         modelPreview->SetOrthographic(!modelPreview->IsOrthographic());
+    } else if (event.GetId() == ID_PREVIEW_ALIGN_GRID) {
+        modelPreview->SetShowAlignGrid(!modelPreview->GetShowAlignGrid());
+        GetXLightsConfig()->Write("LayoutShowAlignGrid", modelPreview->GetShowAlignGrid());
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewModelPopup::ID_PREVIEW_ALIGN_GRID");
+    } else if (event.GetId() == ID_PREVIEW_SNAP_MODELS) {
+        _snapToModels = !_snapToModels;
+        GetXLightsConfig()->Write("LayoutSnapToModels", _snapToModels);
+    } else if (event.GetId() == ID_PREVIEW_SNAP_GRID) {
+        _snapToGrid = !_snapToGrid;
+        GetXLightsConfig()->Write("LayoutSnapToGrid", _snapToGrid);
     } else if (event.GetId() == ID_PREVIEW_MODELS_NOT_ON_CONTROLLER) {
         UnSelectAllModels();
         for (auto m : modelPreview->GetModels()) {
@@ -12629,9 +12750,12 @@ void LayoutPanel::OnChoiceLayoutGroupsSelect(wxCommandEvent& event)
 void LayoutPanel::PreviewSaveImage()
 {
 	const bool viewCube = modelPreview->GetShowViewCube();
+	const bool alignGrid = modelPreview->GetShowAlignGrid();
 	modelPreview->SetShowViewCube(false);
+	modelPreview->SetShowAlignGrid(false);
 	wxImage *image = modelPreview->GrabImage();
 	modelPreview->SetShowViewCube(viewCube);
+	modelPreview->SetShowAlignGrid(alignGrid);
 	if (image == nullptr)
 	{
 		

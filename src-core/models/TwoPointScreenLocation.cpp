@@ -845,6 +845,17 @@ public:
 
     handles::Id GetHandleId() const override { return _handleId; }
 
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        if (_handleId.index == CENTER_HANDLE) {
+            return handles::AxisSnapSubject(_handleId.axis, _loc->GetCenterPosition(), true);
+        }
+        glm::vec3 at = _loc->GetWorldPosition();
+        if (_handleId.index == END_HANDLE) {
+            at += glm::vec3(_loc->GetX2(), _loc->GetY2(), _loc->GetZ2());
+        }
+        return handles::AxisSnapSubject(_handleId.axis, at, false);
+    }
+
 private:
     void ApplyAxis(int subHandle, int axisIdx, float delta) {
         // axisIdx: 0=X, 1=Y, 2=Z.
@@ -1133,6 +1144,17 @@ public:
     }
 
     handles::Id GetHandleId() const override { return _handleId; }
+
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        handles::SnapSubject s;
+        s.point = _loc->GetWorldPosition();
+        if (_handleId.index == END_HANDLE) {
+            s.point += glm::vec3(_loc->GetX2(), _loc->GetY2(), _loc->GetZ2());
+        }
+        s.whole = false;
+        s.axes = glm::bvec3(true, true, false);
+        return s;
+    }
 
 private:
     TwoPointScreenLocation* _loc;
