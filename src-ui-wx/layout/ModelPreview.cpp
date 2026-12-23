@@ -2143,6 +2143,18 @@ PreviewCamera ModelPreview::GetWholeLayoutCamera(int width, int height)
     return camera;
 }
 
+std::vector<glm::vec3> ModelPreview::GetModelRenderSizes()
+{
+    const auto& models = GetModels();
+    std::vector<glm::vec3> sizes;
+    sizes.reserve(models.size());
+    for (const auto& m : models) {
+        const ModelScreenLocation& loc = m->GetModelScreenLocation();
+        sizes.emplace_back(loc.GetRenderWi(), loc.GetRenderHt(), loc.GetRenderDp());
+    }
+    return sizes;
+}
+
 bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)
 {
     

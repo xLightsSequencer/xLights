@@ -4226,9 +4226,11 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         if (audioMgr != nullptr) {
             videoExporter.setGetAudioCallback(audioLambda);
         }
-        // The event loop runs during the export, so a collaboration session can still change the layout.
+        // The event loop runs during the export, so a collaboration session can still change the layout,
+        // and drawing a model can load its mesh, which sets its size.
         auto layoutState = [this, housePreview]() {
-            return std::make_tuple(LayoutGeneration(), PreviewModelsGeneration, housePreview->Is3D(), housePreview->IsOrthographic());
+            return std::make_tuple(LayoutGeneration(), PreviewModelsGeneration, housePreview->Is3D(), housePreview->IsOrthographic(),
+                                   housePreview->GetModelRenderSizes());
         };
         std::optional<std::pair<decltype(layoutState()), PreviewCamera>> wholeCamera;
         auto videoLambda = [=, this, &wholeCamera](VideoWriterFrame& frame, unsigned frameIndex) {
@@ -4239,18 +4241,32 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
                 const PreviewCamera camera;
                 ~RestoreCamera() { preview->SetActiveCamera(camera); }
             } restoreCamera{ housePreview, housePreview->GetActiveCamera() };
-            if (wholeLayout) {
-                if (const auto state = layoutState(); !wholeCamera || wholeCamera->first != state) {
-                    wholeCamera.emplace(state, housePreview->GetWholeLayoutCamera(width, height));
+            // True when the camera had to change.
+            auto updateWholeCamera = [&]() {
+                auto state = layoutState();
+                if (wholeCamera && wholeCamera->first == state) {
+                    return false;
                 }
+                wholeCamera.emplace(std::move(state), housePreview->GetWholeLayoutCamera(width, height));
+                return true;
+            };
+            if (wholeLayout) {
+                updateWholeCamera();
                 housePreview->SetActiveCamera(wholeCamera->second);
             } else if (!housePreview->Is3D()) {
                 const wxSize liveSize(housePreview->getWidth(), housePreview->getHeight());
                 housePreview->Set2DViewOffset(housePreview->Scaled2DViewOffset(liveSize, wxSize(width, height)));
             }
-            const bool drawn = housePreview->renderOffscreen(width, height, [&]() {
-                housePreview->Render(seqFrame * this->_seqData.FrameTime(), this->_seqData, (int)seqFrame, false);
-            });
+            auto draw = [&]() {
+                return housePreview->renderOffscreen(width, height, [&]() {
+                    housePreview->Render(seqFrame * this->_seqData.FrameTime(), this->_seqData, (int)seqFrame, false);
+                });
+            };
+            bool drawn = draw();
+            if (drawn && wholeLayout && updateWholeCamera()) {
+                housePreview->SetActiveCamera(wholeCamera->second);
+                drawn = draw();
+            }
             if (!drawn) {
                 throw std::runtime_error("The House Preview could not be rendered.");
             }

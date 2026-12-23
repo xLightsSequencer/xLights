@@ -223,6 +223,9 @@ public:
     // A camera that shows everything in a window of this size, whatever the user's
     // zoom and pan: Reset's view, and in 3D also moved to fit all the models drawn.
     PreviewCamera GetWholeLayoutCamera(int width, int height);
+    // Some DMX models only know their size once their mesh is loaded, at the first draw or
+    // later: when these change, GetWholeLayoutCamera's answer can too.
+    std::vector<glm::vec3> GetModelRenderSizes();
     void Set3D(bool value) { is3d = value; }
     bool Is3D() const override { return is3d; }
     void SetControllerObjectContext(ControllerObjectContext c) { _controllerObjectContext = c; }
