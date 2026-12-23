@@ -100,7 +100,7 @@ public:
     }
 
 private:
-    static constexpr int TOOLBAR_WIDTH = 920;
+    static constexpr int TOOLBAR_WIDTH = 860;
     PrefPageDef m_page;
 };
 #else
