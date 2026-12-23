@@ -60,9 +60,9 @@ struct VideoWriterParams {
     bool cpuFrames = false;        // true: GetVideoFrameCb fills the CPU rgbBuffer (no GPU nativeSurface)
 };
 
-// Fill `frame` for the given output frame index. Return true if the CPU
-// rgbBuffer was filled; return false if the native surface was filled
-// directly (zero-copy) or the frame should be left as-is.
+// Fill `frame` for the given output frame index. Return true if the
+// active target (rgbBuffer or nativeSurface) was filled; return false if it
+// was not and the frame should be left as-is.
 typedef std::function<bool(VideoWriterFrame& frame, unsigned frameIndex)> GetVideoFrameCb;
 
 // Provide one encoder frame of stereo audio (planar float L/R).

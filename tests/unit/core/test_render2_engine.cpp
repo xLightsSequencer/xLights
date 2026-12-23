@@ -3202,9 +3202,10 @@ namespace {
 class UnusedClonesGPU : public WatchGPU {
 public:
     int lastActive = 0;
-    int checkFrame = 0;
+    int checkFrame = 0; // first frame to look at
+    int lastFrame = 0;  // and the last
     size_t holders = 0; // clones that had layer 1 built
-    int stillHeld = -1; // of them, at checkFrame
+    int stillHeld = -1; // of them, once settled or at lastFrame
 
 protected:
     bool doBlendLayers(PixelBufferClass* pb, int frame, const std::vector<bool>&, int, bool) override {
@@ -3220,12 +3221,20 @@ protected:
             together |= holders >= 3;
             changed.notify_all();
             changed.wait_for(l, std::chrono::seconds(3), [this] { return together; });
-        } else if (frame == checkFrame) {
-            stillHeld = 0;
+        } else if (frame >= checkFrame && stillHeld < 0) {
+            int holding = 0;
             for (PixelBufferClass* c : held) {
-                stillHeld += c->BufferForLayer(1, -1).GetPixelCount() > 0;
+                holding += c->BufferForLayer(1, -1).GetPixelCount() > 0;
             }
-            changed.notify_all();
+            // A worker can still be finishing one of the first frames, and its
+            // clone is only released once it is back on the free list.
+            if (holding == 0 || frame >= lastFrame) {
+                stillHeld = holding;
+                changed.notify_all();
+            } else {
+                l.unlock();
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
         }
         return false;
     }
@@ -3283,6 +3292,7 @@ TEST_CASE("Clones a window no longer uses give up the layers that have ended", "
     UnusedClonesGPU gpu;
     gpu.lastActive = 9;
     gpu.checkFrame = 100;
+    gpu.lastFrame = 199;
     ShowSpec s;
     s.models = Matrix("M", 1, 64, 64) + Matrix("W", 12289, 64, 64);
     s.modelElements = { "M", "W" };

@@ -186,6 +186,9 @@ public:
     void SetPan(float deltax, float deltay, float deltaz);
     struct View2DOffset { float panX, panY, zoomCorrX, zoomCorrY; };
     View2DOffset Get2DViewOffset() const { return { camera2d->GetPanX(), camera2d->GetPanY(), camera2d->GetZoomCorrX(), camera2d->GetZoomCorrY() }; }
+    // The 2D offset is in window pixels: this is it for a window of another size,
+    // so that both frame the same part of the layout.
+    View2DOffset Scaled2DViewOffset(const wxSize& from, const wxSize& to) const;
     void Set2DViewOffset(const View2DOffset& o) { camera2d->SetPanX(o.panX); camera2d->SetPanY(o.panY); camera2d->SetZoomCorrX(o.zoomCorrX); camera2d->SetZoomCorrY(o.zoomCorrY); }
     void Set3D(bool value) { is3d = value; }
     bool Is3D() const override { return is3d; }
@@ -239,7 +242,7 @@ public:
 
     void render() override;
     
-    bool drawingUsingLogicalSize() const override { return true; }
+    bool drawingUsingLogicalSize() const override { return !isOffscreenCapture(); }
     virtual bool RequiresDepthBuffer() const override { return true; }
 
     void setCurrentFrameTime(uint32_t ft) { currentFrameTime = ft; }

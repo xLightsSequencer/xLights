@@ -336,7 +336,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
                     progress((double)(frameIndex + 1) / (double)totalFrames);
                 }
             }
-            return false;  // nativeSurface (CVPixelBuffer) filled, not rgbBuffer
+            return vf.nativeSurface != nullptr;  // rgbBuffer is never filled here
         });
 
         if (hasAudio) {

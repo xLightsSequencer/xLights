@@ -34,6 +34,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
                                  stagger or the Per Preview camera from one effect to the next on a layer was ignored
+    -bug (dkulp)                 macOS: House Preview video export could crash, missed the chosen size by a pixel or two,
+                                 and kept its video memory afterwards
+    -bug (dkulp)                 House Preview video export came out blank, frozen or (Windows) showing the Layout tab when the
+                                 preview wasn't on screen. It no longer resizes the preview pane while it runs
+    -bug (dkulp)                 Linux: House Preview video export ignored the chosen size and used the preview pane's
+    -bug (dkulp)                 House Preview video export framed a panned 2D preview differently from the screen
     -bug (dkulp)                 Crash when a sequence with Text effects was opened from the command line or by double-clicking it
     -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
     -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
@@ -99,12 +105,25 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  with a line to the model when moved away, and print sharp at a size set in points
     -bug (scott)                 Print Layout: labels were white on white paper by default
     -enh (ryanbuzzanca)          Less memory used during and after Render All on large shows
+    -enh (ryanbuzzanca)          Songs take about half the memory: the audio is no longer kept twice
     -bug (dkulp)                 Closing a sequence gives back more memory on large shows, and rendering a sequence with
                                  nothing to render no longer leaks memory
     -bug (dkulp)                 iPad - A low memory warning frees more memory on large shows
     -bug (dkulp)                 Closing a sequence could hang after a render ran out of memory while starting
     -bug (dkulp)                 A render that had to leave out a model for lack of memory now says it is incomplete:
                                  in the status bar, and as an error from --headless. Batch render tries again
+    -bug (ryanbuzzanca)          Waveform: Non Vocals was silent on mono files
+    -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the Custom audio
+    -bug (dkulp)                 VAMP plugins with a large step or block analysed the full song instead of the selected
+                                 filter or stem, stopped playback, and lost the audio if its file had moved
+    -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters could click on loud songs
+    -bug (dkulp)                 Waveform: changing the filter while the song played or was paused was not heard until
+                                 the next seek (on Windows and Linux, only at speeds other than 1x)
+    -bug (dkulp)                 Windows and Linux: at slower playback speeds the song could play to its end and never stop
+    -bug (dkulp)                 Windows and Linux: the play position was wrong while scrubbing the waveform, and scrubbing
+                                 near the end could play noise
+    -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
+                                 the paused position, and switching audio tracks while paused went back to the start
 
 2026.23  December 17, 2026
 

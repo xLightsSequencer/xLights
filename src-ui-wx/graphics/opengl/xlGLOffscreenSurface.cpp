@@ -181,7 +181,19 @@ void RegisterGLOffscreenSurface(std::function<std::vector<xlGLCanvas*>()> canvas
     });
 }
 
+std::unique_ptr<xlOffscreenSurface> CreateGLOffscreenSurface(xlGLCanvas* canvas) {
+    if (!xlOGL3GraphicsContext::IsSharedContextReady() || !HaveFramebufferFunctions()) return nullptr;
+    return std::make_unique<GLOffscreenSurface>([canvas]() { return std::vector<xlGLCanvas*>{ canvas }; });
+}
+
 #else
+
+#include "graphics/xlOffscreenSurface.h"
+
+std::unique_ptr<xlOffscreenSurface> CreateGLOffscreenSurface(xlGLCanvas* canvas) {
+    (void)canvas;
+    return nullptr;
+}
 
 void RegisterGLOffscreenSurface(std::function<std::vector<xlGLCanvas*>()> canvases) {
     (void)canvases;

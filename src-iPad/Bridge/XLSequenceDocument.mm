@@ -15098,7 +15098,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     if (type != AUDIOSAMPLETYPE::RAW) {
         // Use `EnsureFilteredAudioData` so the cache entry is built on
         // demand for iPad callers — we can't use `SwitchTo` here since
-        // it would also overwrite `_pcmdata` / `_data` and change
+        // it would also overwrite `_pcmdata` / `_selected` and change
         // playback. For BASS/TREBLE/etc lowNote=-1 is the "any range"
         // sentinel — the ensure path uses hard-coded defaults per
         // type — while CUSTOM passes explicit lo/hi.
