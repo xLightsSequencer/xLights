@@ -112,7 +112,8 @@ public:
     }
 
     // Result of an image generation call. On success pngBytes holds encoded
-    // PNG data (host decodes into wxBitmap / UIImage / NSImage as needed).
+    // image data, usually PNG but JPEG from some servers (host detects the
+    // format and decodes into wxBitmap / UIImage / NSImage as needed).
     // On failure pngBytes is empty and error is non-empty.
     struct AIImageResult {
         std::vector<uint8_t> pngBytes;

@@ -25,10 +25,15 @@ void chatGPT::LoadSettings() {
     std::string const defaultImageModel = image_model;
     model = _sm->getServiceSetting("ChatGPTModel", model);
     image_model = _sm->getServiceSetting("ChatGPTImageModel", image_model);
-    // Saving the preferences stores the defaults of the time, so a saved
-    // retired default would keep failing after OpenAI shut it down.
-    if (model == "gpt-4o-mini") {
-        model = defaultModel;
+    // Saving the preferences stores the defaults of the time, so an old default
+    // has to be replaced here. gpt-4o-mini works until 2027-01-14, so it is only
+    // replaced once: a user who picks it again keeps it. gpt-image-1 is gone.
+    if (!_sm->getServiceSetting("ChatGPTModelMigrated", false)) {
+        if (model == "gpt-4o-mini") {
+            model = defaultModel;
+            _sm->setServiceSetting("ChatGPTModel", model);
+        }
+        _sm->setServiceSetting("ChatGPTModelMigrated", true);
     }
     if (image_model == "gpt-image-1") {
         image_model = defaultImageModel;

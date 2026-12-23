@@ -20,10 +20,21 @@ bool gemini::IsAvailable() const {
     return !api_key.empty() && !_enabledTypes.empty();
 }
 
+std::string gemini::ImageModelName() const {
+    static const std::string prefix = "models/";
+    std::string name = Trim(image_model);
+    if (name.compare(0, prefix.size(), prefix) == 0) {
+        name.erase(0, prefix.size());
+    }
+    return name.empty() ? DEFAULT_IMAGE_MODEL : name;
+}
+
 void gemini::SaveSettings() const {
 
     _sm->setServiceSetting("GeminiModel", model);
-    _sm->setServiceSetting("GeminiImageModel", image_model);
+    // The default is stored as blank so that a later default reaches users who never chose a model.
+    std::string const imageModel = ImageModelName();
+    _sm->setServiceSetting("GeminiImageModel", imageModel == DEFAULT_IMAGE_MODEL ? std::string() : imageModel);
     _sm->setSecretServiceToken("GeminiApiKey", api_key);
     for (auto t : GetTypes()) {
         _sm->setServiceSetting(std::string("GeminiEnable_") + aiType::TypeSettingsSuffix(t), IsEnabledForType(t));
@@ -34,6 +45,7 @@ void gemini::SaveSettings() const {
 void gemini::LoadSettings() {
     model = _sm->getServiceSetting("GeminiModel", model);
     image_model = _sm->getServiceSetting("GeminiImageModel", image_model);
+    image_model = ImageModelName();
     api_key = _sm->getSecretServiceToken("GeminiApiKey");
     bool oldEnabled = _sm->getServiceSetting("GeminiEnable", false);
     for (auto t : GetTypes()) {
@@ -58,8 +70,10 @@ std::vector<ServiceProperty> gemini::GetProperties() const {
     }
     props.push_back({ ServiceProperty::Kind::Secret, "Gemini.Key", "API Key", "Gemini",
                      "Your Google Gemini API key (masked for security)", {}, api_key });
-    props.push_back({ ServiceProperty::Kind::String, "Gemini.Model", "Model", "Gemini", {}, {}, model });
-    props.push_back({ ServiceProperty::Kind::String, "Gemini.ImageModel", "Image Model", "Gemini", {}, {}, image_model });
+    props.push_back({ ServiceProperty::Kind::String, "Gemini.Model", "Model", "Gemini",
+                     "Text model; not used for image generation", {}, model });
+    props.push_back({ ServiceProperty::Kind::String, "Gemini.ImageModel", "Image Model", "Gemini",
+                     "Model used to generate images; leave blank for the default", {}, image_model });
     return props;
 }
 
@@ -107,7 +121,7 @@ std::pair<std::string, bool> gemini::CallLLM(const std::string& prompt) const {
     spdlog::debug("Gemini: {}", request);
 
     int responseCode = 0;
-    std::string response = CurlManager::HTTPSPost(url, request, "", "", "JSON", 60, customHeaders, &responseCode);
+    std::string response = CurlManager::HTTPSPost(base_url + "/openai/chat/completions", request, "", "", "JSON", 60, customHeaders, &responseCode);
 
     spdlog::debug("Gemini Response {}: {}", responseCode, response);
 
@@ -147,6 +161,23 @@ std::pair<std::string, bool> gemini::CallLLM(const std::string& prompt) const {
     return { response, true };
 }
 
+std::pair<std::string, bool> gemini::TestLLM() const {
+    if (api_key.empty()) {
+        return { "Gemini: API Key is empty", false };
+    }
+
+    std::string const name = ImageModelName();
+    int responseCode = 0;
+    std::string error;
+    // Looks the model up rather than generating an image, which would be billed.
+    std::string const response = CurlManager::HTTPSGet(base_url + "/models/" + name, "", "", 30, { { "x-goog-api-key", api_key } }, &responseCode, false, &error);
+    if (responseCode != 200) {
+        spdlog::error("Gemini: image model {} check failed ({}): {}{}", name, responseCode, response, error);
+        return { "Image model " + name + ": " + (response.empty() ? error : response), false };
+    }
+    return { response, true };
+}
+
 namespace {
 
 constexpr const char* kGeminiStyleId = "Gemini.Style";
@@ -154,13 +185,14 @@ constexpr const char* kGeminiStyleCategory = "Gemini Image";
 
 class GeminiImageGenerator : public aiBase::AIImageGenerator {
 private:
+    std::string base_url;
     std::string api_key;
     std::string model;
     std::string style = "cartoon";
 
 public:
-    GeminiImageGenerator(std::string apiKey, std::string modelName)
-        : api_key(std::move(apiKey)), model(std::move(modelName)) {}
+    GeminiImageGenerator(std::string baseUrl, std::string apiKey, std::string modelName)
+        : base_url(std::move(baseUrl)), api_key(std::move(apiKey)), model(std::move(modelName)) {}
 
     ~GeminiImageGenerator() override = default;
 
@@ -223,7 +255,7 @@ public:
         Replace(fullPrompt, std::string("\t"), std::string(" "));
         Replace(fullPrompt, std::string("\r"), std::string(""));
 
-        std::string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
+        std::string endpoint = base_url + "/models/" + model + ":generateContent";
 
         nlohmann::json req;
         req["contents"][0]["parts"][0]["text"] = fullPrompt;
@@ -302,5 +334,5 @@ public:
 } // namespace
 
 aiBase::AIImageGenerator* gemini::createAIImageGenerator() const {
-    return new GeminiImageGenerator(api_key, image_model);
+    return new GeminiImageGenerator(base_url, api_key, ImageModelName());
 }

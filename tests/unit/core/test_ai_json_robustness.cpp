@@ -21,6 +21,7 @@
 #include "ai/IServiceSettingsStore.h"
 #include "ai/ServiceManager.h"
 #include "ai/aiBase.h"
+#include "ai/gemini.h"
 #include "support/FakeHttpServer.h"
 
 namespace {
@@ -199,6 +200,120 @@ TEST_CASE("OpenAI compatible CallLLM reports unexpected completion shapes instea
     auto r = g->CallLLM("hi");
     CHECK(r.second);
     CHECK(r.first == "hello there");
+}
+
+TEST_CASE("OpenAI compatible color palette reports why a request failed", "[ai]") {
+    RegisterCurlLogger();
+    int status = 400;
+    std::string body = R"({"error":{"message":"The model 'old' does not exist"}})";
+    std::string expected = "does not exist";
+    SECTION("server error") {}
+    SECTION("server error without a body") {
+        status = 500;
+        body.clear();
+        expected = "500";
+    }
+    SECTION("reply that is not JSON") {
+        status = 200;
+        body = "<html>";
+        expected = "Invalid response";
+    }
+    FakeHttpServer srv([&](const FakeRequest&) {
+        FakeResponse r;
+        r.status = status;
+        r.body = body;
+        return r;
+    });
+    REQUIRE(srv.ok());
+    MemStore store;
+    ServiceManager sm(&store);
+    aiBase* g = GenericClientFor(sm, srv);
+    REQUIRE(g != nullptr);
+    auto pal = g->GenerateColorPalette("sunset");
+    INFO(pal.error);
+    CHECK(pal.colors.empty());
+    CHECK(pal.error.find(expected) != std::string::npos);
+}
+
+TEST_CASE("OpenAI compatible color palette reports a dropped connection", "[ai]") {
+    RegisterCurlLogger();
+    FakeHttpServer srv(Reply(""), false, [](const FakeRequest&) { return -1; });
+    REQUIRE(srv.ok());
+    MemStore store;
+    ServiceManager sm(&store);
+    aiBase* g = GenericClientFor(sm, srv);
+    REQUIRE(g != nullptr);
+    CHECK_FALSE(g->GenerateColorPalette("sunset").error.empty());
+}
+
+TEST_CASE("Image steps are only offered and sent to models that take them", "[ai]") {
+    RegisterCurlLogger();
+    FakeHttpServer srv(Reply(R"({"data":[{"b64_json":"AAAA"}]})"));
+    REQUIRE(srv.ok());
+    MemStore store;
+    ServiceManager sm(&store);
+    aiBase* g = GenericClientFor(sm, srv);
+    REQUIRE(g != nullptr);
+    for (auto const& [model, takesSteps] : { std::pair<std::string, bool>{ "gpt-image-x", false }, { "sd-turbo", true } }) {
+        INFO(model);
+        g->SetProperty("GenericClient.ImageModel", model);
+        std::unique_ptr<aiBase::AIImageGenerator> gen(g->createAIImageGenerator());
+        REQUIRE(gen != nullptr);
+        bool offered = false;
+        for (auto const& p : gen->GetProperties()) {
+            offered = offered || p.id == "OpenAIImage.Steps";
+        }
+        CHECK(offered == takesSteps);
+        gen->SetProperty("OpenAIImage.Steps", std::string("20"));
+        std::string error = "not called";
+        gen->generateImage("a star", [&](aiBase::AIImageResult r) { error = r.error; });
+        CHECK(error.empty());
+        auto const sent = nlohmann::json::parse(srv.Requests().back().body);
+        CHECK(sent.contains("steps") == takesSteps);
+    }
+}
+
+namespace {
+class LoopbackGemini : public gemini {
+public:
+    LoopbackGemini(ServiceManager* sm, const FakeHttpServer& srv) : gemini(sm) {
+        base_url = "http://" + srv.Address();
+        SetProperty("Gemini.Key", std::string("k"));
+    }
+};
+}
+
+TEST_CASE("Gemini generates with and tests the cleaned up image model", "[ai]") {
+    RegisterCurlLogger();
+    FakeHttpServer srv([](const FakeRequest& req) {
+        FakeResponse r;
+        if (req.path == "/models/img-x") {
+            r.body = R"({"name":"models/img-x"})";
+        } else if (req.path == "/models/img-x:generateContent") {
+            r.body = R"({"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/jpeg","data":"/9j/"}}]}}]})";
+        } else {
+            r.status = 404;
+            r.body = "no such model";
+        }
+        return r;
+    });
+    REQUIRE(srv.ok());
+    MemStore store;
+    ServiceManager sm(&store);
+    LoopbackGemini g(&sm, srv);
+
+    g.SetProperty("Gemini.ImageModel", std::string(" models/img-x "));
+    CHECK(g.TestLLM().second);
+    std::unique_ptr<aiBase::AIImageGenerator> gen(g.createAIImageGenerator());
+    aiBase::AIImageResult result;
+    gen->generateImage("a star", [&](aiBase::AIImageResult r) { result = std::move(r); });
+    CHECK(result.error.empty());
+    CHECK(result.pngBytes == std::vector<uint8_t>{ 0xFF, 0xD8, 0xFF });
+
+    g.SetProperty("Gemini.ImageModel", std::string("typo"));
+    auto const bad = g.TestLLM();
+    CHECK_FALSE(bad.second);
+    CHECK(bad.first.find("no such model") != std::string::npos);
 }
 
 #endif

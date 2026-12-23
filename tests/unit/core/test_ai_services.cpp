@@ -73,6 +73,12 @@ const ServiceProperty* Find(const std::vector<ServiceProperty>& v, const std::st
     return nullptr;
 }
 
+std::string ModelOf(const aiBase* service, const std::string& id) {
+    auto const props = service->GetProperties();
+    auto const* p = Find(props, id);
+    return p ? std::get<std::string>(p->value) : std::string();
+}
+
 } // namespace
 
 TEST_CASE("aiType names and settings suffixes", "[misc][ai]") {
@@ -382,6 +388,25 @@ TEST_CASE("ChatGPT replaces saved retired default models", "[misc][ai]") {
     CHECK(std::get<std::string>(Find(props, "ChatGPT.ImgModel")->value) == "gpt-image-2.6-flare");
 }
 
+TEST_CASE("ChatGPT replaces gpt-4o-mini only once", "[misc][ai]") {
+    MemStore store;
+    store.strings["xLightsServiceSettingsChatGPTModel"] = "gpt-4o-mini";
+    {
+        ServiceManager sm(&store);
+        CHECK(ModelOf(sm.getService("ChatGPT"), "ChatGPT.Model") == "gpt-6-luna");
+    }
+    {
+        // the replacement holds without the preferences being saved
+        ServiceManager sm(&store);
+        auto* c = sm.getService("ChatGPT");
+        CHECK(ModelOf(c, "ChatGPT.Model") == "gpt-6-luna");
+        c->SetProperty("ChatGPT.Model", std::string("gpt-4o-mini"));
+        c->SaveSettings();
+    }
+    ServiceManager sm(&store);
+    CHECK(ModelOf(sm.getService("ChatGPT"), "ChatGPT.Model") == "gpt-4o-mini");
+}
+
 TEST_CASE("ChatGPT keeps saved models the user chose", "[misc][ai]") {
     MemStore store;
     store.strings["xLightsServiceSettingsChatGPTModel"] = "gpt-x";
@@ -439,6 +464,35 @@ TEST_CASE("Gemini image model is a setting of its own", "[misc][ai]") {
     auto props = again.getService("Gemini")->GetProperties();
     CHECK(std::get<std::string>(Find(props, "Gemini.ImageModel")->value) == "img-x");
     CHECK(std::get<std::string>(Find(props, "Gemini.Model")->value) == "gemini-2.5-flash");
+}
+
+TEST_CASE("Gemini image model falls back to the default and drops the models prefix", "[misc][ai]") {
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        { "", "gemini-2.5-flash-image" },
+        { "  ", "gemini-2.5-flash-image" },
+        { "models/", "gemini-2.5-flash-image" },
+        { " models/img-x ", "img-x" },
+        { "img-x", "img-x" },
+    };
+    for (auto const& [typed, expected] : cases) {
+        INFO("'" << typed << "'");
+        MemStore store;
+        {
+            ServiceManager sm(&store);
+            auto* g = sm.getService("Gemini");
+            g->SetProperty("Gemini.ImageModel", typed);
+            g->SaveSettings();
+        }
+        ServiceManager again(&store);
+        CHECK(ModelOf(again.getService("Gemini"), "Gemini.ImageModel") == expected);
+    }
+}
+
+TEST_CASE("Gemini does not store the default image model", "[misc][ai]") {
+    MemStore store;
+    ServiceManager sm(&store);
+    sm.getService("Gemini")->SaveSettings();
+    CHECK(store.strings["xLightsServiceSettingsGeminiImageModel"].empty());
 }
 
 TEST_CASE("ollama defaults to a local server and needs only a host", "[misc][ai]") {

@@ -204,11 +204,19 @@ aiBase::AIColorPalette OpenAIAPI::GenerateColorPalette(const std::string& prompt
     spdlog::debug("{}: {}", GetLLMName(), request);
 
     int responseCode = 0;
-    std::string const response = CurlManager::HTTPSPost(base_url + completion_url, request, "", "", "JSON", 60, customHeaders, &responseCode);
+    std::string curlError;
+    std::string const response = CurlManager::HTTPSPost(base_url + completion_url, request, "", "", "JSON", 60, customHeaders, &responseCode, &curlError);
 
     spdlog::debug("{} Response {}: {}", GetLLMName(), responseCode, response);
     if (responseCode != 200) {
-        ret.error = response;
+        if (!response.empty()) {
+            ret.error = response;
+        } else if (!curlError.empty()) {
+            ret.error = GetLLMName() + ": " + curlError;
+        } else {
+            ret.error = GetLLMName() + ": HTTP error " + std::to_string(responseCode);
+        }
+        return ret;
     }
     spdlog::debug("{} Response: {}", GetLLMName(), response);
     try {
@@ -250,6 +258,7 @@ aiBase::AIColorPalette OpenAIAPI::GenerateColorPalette(const std::string& prompt
         }
     } catch (const std::exception& e) {
         spdlog::error("{}", e.what());
+        ret.error = "Invalid response from " + GetLLMName() + " API.";
     }
 
     return ret;

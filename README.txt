@@ -15,6 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  list back to the top
     -bug (frenchmakers)          ChatGPT image generation failed with the default model, which OpenAI has retired; the
                                  defaults are now gpt-6-luna and gpt-image-2.6-flare, and the Gemini image model can be set
+    -bug (dkulp)                 AI color palettes from ChatGPT or a generic OpenAI client hid the reason a request failed,
+                                 and ChatGPT images were sent a Steps option that OpenAI does not have
     -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent each string after
                                  the previous one, not to its own start channel; shows saved before keep their channels
     -bug (ryanbuzzanca)          Indiv Start Chans strings naming a deleted model, or left empty, went to channel 1, and
