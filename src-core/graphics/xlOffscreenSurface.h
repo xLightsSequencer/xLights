@@ -54,5 +54,7 @@ std::unique_ptr<xlOffscreenSurface> xlCreateOffscreenSurface();
 std::unique_ptr<xlOffscreenSurface> xlCreateMetalOffscreenSurface();
 #endif
 #ifdef HAVE_VULKAN
-std::unique_ptr<xlOffscreenSurface> xlCreateVulkanOffscreenSurface();
+// A software device (lavapipe) is refused unless allowSoftware, or
+// XL_VULKAN_ALLOW_CPU is set in the environment.
+std::unique_ptr<xlOffscreenSurface> xlCreateVulkanOffscreenSurface(bool allowSoftware = false);
 #endif

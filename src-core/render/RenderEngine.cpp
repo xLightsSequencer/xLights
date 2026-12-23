@@ -696,7 +696,10 @@ private:
 class AggregatorRenderer: public NextRenderer {
 public:
 
+    static std::atomic<int> liveCount;
+
     AggregatorRenderer(int numFrames) : NextRenderer(), data(numFrames + 20), finalFrame(numFrames + 19) {
+        liveCount.fetch_add(1, std::memory_order_relaxed);
         for (int x = 0; x < (numFrames + 20); ++x) {
             data[x] = 0;
         }
@@ -704,6 +707,7 @@ public:
     }
 
     virtual ~AggregatorRenderer() {
+        liveCount.fetch_sub(1, std::memory_order_relaxed);
     }
 
     void incNumAggregated() {
@@ -750,6 +754,8 @@ private:
     const int finalFrame;
 };
 
+std::atomic<int> AggregatorRenderer::liveCount{ 0 };
+
 void RenderProgressInfo::CleanupJobs() {
     for (int i = 0; i < numRows; ++i) {
         delete jobs[i];
@@ -795,11 +801,10 @@ public:
 
 class RenderJob: public Job, public NextRenderer, public IRenderJobStatus {
 public:
+    // Delegates so that a throw while the buffers are built runs the destructor,
+    // which detaches the row. Left attached, ~ModelElement would wait forever.
     RenderJob(ModelElement *row, SequenceData &data, RenderContext *ctx, RenderEngine *engine, SequenceElements *seqElements = nullptr)
-        : Job(), NextRenderer(), rowToRender(row), _ctx(ctx), _engine(engine), seqData(&data),
-            _seqElements(seqElements),
-            supportsModelBlending(false), statusMap(nullptr), m_logger(spdlog::get("render")),
-            currentFrame(0), abort(false)
+        : RenderJob(EmptyJob{}, row, data, ctx, engine, seqElements)
     {
         name = "";
         if (row != nullptr) {
@@ -4081,10 +4086,18 @@ public:
         return b;
     }
 private:
+    struct EmptyJob {};
+    RenderJob(EmptyJob, ModelElement *row, SequenceData &data, RenderContext *ctx, RenderEngine *engine, SequenceElements *seqElements)
+        : Job(), NextRenderer(), rowToRender(row), _ctx(ctx), _engine(engine), seqData(&data),
+            _seqElements(seqElements),
+            supportsModelBlending(false), statusMap(nullptr), m_logger(spdlog::get("render")),
+            currentFrame(0), abort(false)
+    {
+    }
 
     ModelElement *rowToRender;
     std::string name;
-    PixelBufferClass *mainBuffer;
+    PixelBufferClass *mainBuffer = nullptr;
     int numLayers;
     std::atomic_int startFrame;
     std::atomic_int endFrame;
@@ -4245,6 +4258,12 @@ static bool HasEffects(ModelElement *me) {
     return false;
 }
 
+// Whether a render makes a job for this row. A render-disabled model never calls
+// an effect's Render, so it does not pay for buffers and per-frame passes either.
+static bool RowIsRendered(ModelElement* me, bool cleared) {
+    return cleared || (HasEffects(me) && !me->IsRenderDisabled());
+}
+
 // OnProgressBarDoubleClick, OnRenderStatusTimerTrigger, UpdateRenderStatus,
 // RenderDone - all moved to RenderUI.cpp (wx UI handlers / progress-bar updates).
 
@@ -4262,6 +4281,11 @@ public:
         if (mg != nullptr) {
             // might need to recalculate the group nodes
             mg->CheckForChanges();
+            // Every group is in the tree, so do not make them all build nodes.
+            for (const auto& [first, last] : mg->GetChannelRanges()) {
+                ranges.push_back(NodeRange(first, last));
+            }
+            return;
         }
 
         for (size_t node = 0; node < e->GetNodeCount(); ++node) {
@@ -4408,6 +4432,52 @@ private:
     RenderEngine* _engine;
 };
 
+// Whether a layer of this group's row can lay the groups inside it out from
+// their own nodes.
+static bool RowUsesNestedGroupNodes(ModelElement* me, const ModelGroup* group) {
+    // Every layer starts out with the Default style.
+    if (group->StyleUsesNestedGroupNodes("Default", "2D")) {
+        return true;
+    }
+    for (size_t l = 0; l < me->GetEffectLayerCount(); ++l) {
+        EffectLayer* layer = me->GetEffectLayer(l);
+        for (int i = 0; i < layer->GetEffectCount(); ++i) {
+            const Effect* e = layer->GetEffect(i);
+            // A Duplicate renders with another effect's settings.
+            if (e->GetEffectIndex() == EffectManager::eff_DUPLICATE ||
+                group->StyleUsesNestedGroupNodes(e->GetSetting("B_CHOICE_BufferStyle"), e->GetSetting("B_CHOICE_PerPreviewCamera"))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void RenderEngine::MakeGroupNodes(SequenceElements& seqElements,
+                                  const std::list<Model*>& models,
+                                  const std::list<Model*>& restrictToModels,
+                                  bool clear)
+{
+    for (const auto& m : models) {
+        const ModelGroup* group = dynamic_cast<const ModelGroup*>(m);
+        if (group == nullptr) {
+            continue;
+        }
+        ModelElement* me = dynamic_cast<ModelElement*>(seqElements.GetElement(m->GetName()));
+        const bool cleared = clear && std::find(restrictToModels.begin(), restrictToModels.end(), m) != restrictToModels.end();
+        if (me == nullptr || !RowIsRendered(me, cleared)) {
+            continue;
+        }
+        // Most likely out of memory. The rest still render: this row's setup
+        // tries again, and leaves out just the row if that fails too.
+        try {
+            group->EnsureNodesForRender(RowUsesNestedGroupNodes(me, group));
+        } catch (const std::exception& ex) {
+            spdlog::error("Could not make the nodes of model group '{}' before the render: {}", m->GetName(), ex.what());
+        }
+    }
+}
+
 void RenderEngine::Render(SequenceElements& seqElements,
                           SequenceData& seqData,
                           const std::list<Model*> models,
@@ -4472,6 +4542,9 @@ void RenderEngine::Render(SequenceElements& seqElements,
             }
         }
     } piGuard{ _renderProgressInfo, pi };
+
+    // Before the setup goes to the pool: a group makes its nodes from its members.
+    MakeGroupNodes(seqElements, models, restrictToModels, clear);
 
 #ifdef __APPLE__
     // Precompute the largest size each video file is used at so the decoder can
@@ -4549,6 +4622,10 @@ void RenderEngine::DrainRenderSetupQueue() {
         {
             std::lock_guard<std::mutex> lock(_setupQueueLock);
             if (_setupQueue.empty()) {
+                if (_releaseChannelMap) {
+                    _releaseChannelMap = false;
+                    FreeChannelMap();
+                }
                 _setupJobRunning = false;
                 return;
             }
@@ -4590,6 +4667,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         bool handled = false;
         ~CompleteOnEscape() {
             if (!handled) {
+                pi->setupFailed.store(true);
                 pi->completed.store(true);
             }
         }
@@ -4605,8 +4683,27 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     auto logger_render = spdlog::get("render");
     const std::list<NodeRange>& ranges = req.ranges;
     int numRows = models.size();
-    RenderJob **jobs = new RenderJob*[numRows];
-    AggregatorRenderer **aggregators = new AggregatorRenderer*[numRows];
+    // Owns every row until the batch takes them over, so a render with no jobs
+    // and a throw part way through both free what was built.
+    struct RowOwner {
+        int numRows;
+        RenderJob** jobs;
+        AggregatorRenderer** aggregators;
+        bool published = false;
+        explicit RowOwner(int n) : numRows(n), jobs(new RenderJob*[n]()), aggregators(new AggregatorRenderer*[n]()) {}
+        ~RowOwner() {
+            if (!published) {
+                for (int i = 0; i < numRows; ++i) {
+                    delete jobs[i];
+                    delete aggregators[i];
+                }
+                delete[] aggregators;
+            }
+            delete[] jobs;
+        }
+    } rows(numRows);
+    RenderJob** jobs = rows.jobs;
+    AggregatorRenderer** aggregators = rows.aggregators;
     auto setupStart = std::chrono::steady_clock::now();
     // Per-channel list of the rows that touch it, used just below to wire the
     // job dependency edges. Only the channels the rendered models occupy are
@@ -4616,30 +4713,45 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     // 6.65ms on a Ryzen 7640HS and 19.18ms on an Intel N95, against a 25ms
     // budget at 40fps, and paid again for every model a frame marks dirty.
     //
-    // Keep the storage between calls and clear only the entries actually
-    // touched. thread_local because Render() runs on the main thread and on job
-    // threads via completion callbacks; it is never re-entered on one thread
-    // while the map is live - nothing between here and the scope guard calls
-    // back into Render.
+    // Keep the storage between edit renders and clear only the entries
+    // actually touched. One copy per engine: DrainRenderSetupQueue runs the
+    // setups one at a time, on whichever pool thread picks the job up. A full
+    // render frees it instead - on a 3.5M-channel show it is well over 100 MB,
+    // and the next full render rebuilds it anyway. The price is that the first
+    // edit or playback render after one allocates the whole map again.
     auto mapStart = std::chrono::steady_clock::now();
-    static thread_local std::vector<std::vector<int>> channelMaps;
-    static thread_local std::vector<uint32_t> channelMapTouched;
+    auto& channelMaps = _channelMaps;
+    auto& channelMapTouched = _channelMapTouched;
     if (channelMaps.size() < seqData.NumChannels()) {
+        // Every list is empty here, so start over at the exact size: growing in
+        // place can double the capacity, and holds both copies while it moves.
+        FreeChannelMap();
         channelMaps.resize(seqData.NumChannels());
     }
     channelMapTouched.clear();
     struct ClearTouched {
-        std::vector<std::vector<int>>& maps;
-        std::vector<uint32_t>& touched;
-        ~ClearTouched() {
-            // clear() keeps each row list's capacity, so a repeated render over
-            // the same models stops allocating entirely.
-            for (uint32_t c : touched) {
-                maps[c].clear();
+        RenderEngine& e;
+        bool release;
+        bool done = false;
+        ~ClearTouched() { Finish(); }
+        void Finish() {
+            if (done) {
+                return;
             }
-            touched.clear();
+            done = true;
+            if (release) {
+                e.FreeChannelMap();
+            } else {
+                // clear() keeps each row list's capacity, so a repeated render
+                // over the same models stops allocating entirely.
+                for (uint32_t c : e._channelMapTouched) {
+                    e._channelMaps[c].clear();
+                }
+                e._channelMapTouched.clear();
+                e._channelMapBytes.store(e.ChannelMapBytesNow(), std::memory_order_relaxed);
+            }
         }
-    } clearTouched{ channelMaps, channelMapTouched };
+    } clearTouched{ *this, restrictToModels.empty() };
     double mapMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - mapStart).count();
 
     auto rowsStart = std::chrono::steady_clock::now();
@@ -4669,17 +4781,11 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         if (me == nullptr) {
             logger_render->critical("xLightsFrame::Render me is nullptr ... this is going to crash.");
         }
-        bool hasEffects = HasEffects(me);
         bool isRestricted = std::find(restrictToModels.begin(), restrictToModels.end(), modelVec[r]) != restrictToModels.end();
-        if (!hasEffects && !(isRestricted && clear)) {
+        if (!RowIsRendered(me, isRestricted && clear)) {
             return;
         }
-        // A render-disabled model never calls an effect's Render, so don't pay
-        // for its buffers and per-frame passes either.
-        if (me->IsRenderDisabled() && !(isRestricted && clear)) {
-            return;
-        }
-        RenderJob* job = new RenderJob(me, seqData, &_ctx, this, &seqElements);
+        auto job = std::make_unique<RenderJob>(me, seqData, &_ctx, this, &seqElements);
         job->setRenderRange(startFrame, endFrame);
         job->SetRangeRestriction(ranges);
         // No progress sink == per-edit micro-batch (RenderEffectForModel);
@@ -4693,20 +4799,32 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         }
         PixelBufferClass* buffer = job->getBuffer();
         if (buffer == nullptr || buffer->GetNodeCount() == 0) {
-            delete job;
             return;
         }
-        jobs[r] = job;
+        jobs[r] = job.release();
+    };
+    // A row that can't be built is left out and the rest still render. Caught per
+    // row because parallel_for drops an exception thrown on one of its workers.
+    auto tryBuildRow = [&](int r) {
+        try {
+            buildRow(r);
+            return;
+        } catch (const std::exception& ex) {
+            spdlog::error("Render setup failed for '{}', which will not be rendered: {}", modelVec[r]->GetName(), ex.what());
+        } catch (...) {
+            spdlog::error("Render setup failed for '{}', which will not be rendered: unknown exception", modelVec[r]->GetName());
+        }
+        pi->setupFailed.store(true);
     };
     // Small batches run serially. Handing four rows to the shared pool costs
     // more in dispatch than it saves, and the playback path renders one model
     // at a time - over-parallelising small units through that pool is a
     // recurring cost in this codebase.
     if (numRows >= 8) {
-        parallel_for(0, numRows, buildRow);
+        parallel_for(0, numRows, tryBuildRow);
     } else {
         for (int r = 0; r < numRows; ++r) {
-            buildRow(r);
+            tryBuildRow(r);
         }
     }
 
@@ -4748,6 +4866,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
                     // exactly the ordered, unique sequence the std::set
                     // produced.
                     if (channelMaps[cnum].empty()) {
+                        _channelMapLists += channelMaps[cnum].capacity() == 0;
                         channelMapTouched.push_back((uint32_t)cnum);
                         channelMaps[cnum].push_back((int)row);
                     } else if (channelMaps[cnum].back() != (int)row) {
@@ -4774,15 +4893,22 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         }
         std::sort(rowCost.begin(), rowCost.end(), std::greater<>());
         RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
-        fprintf(stderr, "XL_RENDER_MEM SETUP rows=%zu rowBuffers=%.1f MB seqData=%.1f MB footprint=%llu MB soft=%llu hard=%llu\n",
+        fprintf(stderr, "XL_RENDER_MEM SETUP rows=%zu rowBuffers=%.1f MB seqData=%.1f MB channelMaps>=%.1f MB%s footprint=%llu MB soft=%llu hard=%llu\n",
                 rowCost.size(), total / (1024.0 * 1024.0),
                 (double)seqData.NumFrames() * seqData.NumChannels() / (1024.0 * 1024.0),
+                ChannelMapBytesNow() / (1024.0 * 1024.0), clearTouched.release ? " (freed after setup)" : "",
                 (unsigned long long)gov.FootprintMB(), (unsigned long long)gov.SoftLimitMB(),
                 (unsigned long long)gov.HardLimitMB());
         for (size_t i = 0; i < rowCost.size() && i < 15; ++i) {
             fprintf(stderr, "XL_RENDER_MEM   row %6.1f MB  %s\n", rowCost[i].first / (1024.0 * 1024.0), rowCost[i].second.c_str());
         }
     }
+
+    // Before any job is pushed or the batch is marked complete: a render that is
+    // done has already given the map back.
+    auto releaseStart = std::chrono::steady_clock::now();
+    clearTouched.Finish();
+    double mapReleaseMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - releaseStart).count();
 
     if (xldbgRenderSetup) {
         double totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - setupStart).count();
@@ -4793,9 +4919,9 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
             }
             names += m->GetName();
         }
-        fprintf(stderr, "XL_RENDER_SETUP rows=%d frames=%d channels=%u channelMaps=%.2fms rowsAndBuffers=%.2fms total=%.2fms models=[%s]\n",
+        fprintf(stderr, "XL_RENDER_SETUP rows=%d frames=%d channels=%u channelMaps=%.2fms rowsAndBuffers=%.2fms mapRelease=%.2fms total=%.2fms models=[%s]\n",
                 numRows, endFrame - startFrame + 1, (unsigned)seqData.NumChannels(),
-                mapMs, rowsMs, totalMs, names.c_str());
+                mapMs, rowsMs, mapReleaseMs, totalMs, names.c_str());
     }
     auto clearStart = std::chrono::steady_clock::now();
     // A full-range render with nothing to render leaves the data alone, as it
@@ -4846,8 +4972,6 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     }
 
     if (count == 0) {
-        delete[] jobs;
-        delete[] aggregators;
         // Unregister and fire inline rather than leaving a completed entry for
         // the drain: a host with no status timer running (headless) would never
         // drain it, and AbortRender would then wait out its full timeout on a
@@ -4884,6 +5008,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     // Published last, after every field a walker would reach through it. See
     // RenderProgressInfo::numRows.
     pi->numRows.store(numRows);
+    rows.published = true;
 
     // Fully populated and about to own live jobs - the batch is real now, so
     // the guard must not take it back.
@@ -4941,8 +5066,6 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         }
     }
     logger_render->debug("Job pool new size {}.", (int)_jobPool.size());
-
-    delete[] jobs;
 }
 
 static void addModelsUpTo(std::list<Model*> &models, const std::list<Model *> &toAdd, Model *upTo) {
@@ -5461,6 +5584,7 @@ void RenderEngine::RequeueJob(Job* job) {
 bool RenderEngine::HandleMemoryWarning() {
     RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
     gov.NoteSystemPressure();
+    ReleaseSetupMemory();
     if (!gov.OverHardLimit()) {
         for (auto rpi : _renderProgressInfo) {
             for (size_t row = 0; row < (size_t)rpi->numRows; ++row) {
@@ -5477,6 +5601,34 @@ bool RenderEngine::HandleMemoryWarning() {
 
 int RenderEngine::AllowedFrameConcurrency(int want, uint64_t bytesPerFrame) {
     return RenderMemoryGovernor::Get().FrameConcurrency(want, bytesPerFrame);
+}
+
+void RenderEngine::ReleaseSetupMemory() {
+    std::lock_guard<std::mutex> lock(_setupQueueLock);
+    if (_setupJobRunning) {
+        // The setup job owns the map until it stops; it frees it on the way out.
+        _releaseChannelMap = true;
+    } else {
+        FreeChannelMap();
+    }
+}
+
+void RenderEngine::FreeChannelMap() {
+    std::vector<std::vector<int>>().swap(_channelMaps);
+    std::vector<uint32_t>().swap(_channelMapTouched);
+    _channelMapLists = 0;
+    _channelMapBytes.store(0, std::memory_order_relaxed);
+}
+
+int RenderEngine::LiveAggregatorsForTests() {
+    return AggregatorRenderer::liveCount.load(std::memory_order_relaxed);
+}
+
+uint64_t RenderEngine::ChannelMapBytesNow() const {
+    // A minimum: a list that owns storage costs at least one small heap block,
+    // but a longer list or a coarser allocator (32 bytes on glibc) costs more.
+    return (uint64_t)_channelMaps.capacity() * sizeof(std::vector<int>) +
+           (uint64_t)_channelMapTouched.capacity() * sizeof(uint32_t) + (uint64_t)_channelMapLists * 16;
 }
 
 void RenderEngine::SetMemoryLimitOverrideMB(long mb) {

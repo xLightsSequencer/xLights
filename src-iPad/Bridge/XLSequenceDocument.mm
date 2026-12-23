@@ -206,7 +206,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <map>
 #include <set>
 #include <sstream>
@@ -228,6 +230,7 @@
 - (void)recalcAndMarkControllersDirty;
 - (std::vector<std::pair<std::string, std::string>>)encodeStemFiles:(const StemOutput&)stems source:(AudioManager*)am;
 - (void)registerStemTracks:(const std::vector<std::pair<std::string, std::string>>&)encoded;
+- (BOOL)sequenceUsesAudio:(AudioManager*)am;
 - (BOOL)breakdownPhraseAtRow:(int)rowIndex atIndex:(int)phraseIndex createUndoStep:(BOOL)createUndoStep;
 - (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex createUndoStep:(BOOL)createUndoStep;
 @end
@@ -5197,7 +5200,7 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         @"startChannel":         @((unsigned long long)m->GetFirstChannel()),
         @"endChannel":           @((unsigned long long)m->GetLastChannel()),
         @"stringCount":          @(m->GetNumPhysicalStrings()),
-        @"nodeCount":            @((unsigned long long)m->GetNodeCount()),
+        @"nodeCount":            @((unsigned long long)m->GetBuiltNodeCount()),
         // J-18 — Controller Connection editable fields.
         @"modelStartChannel":          [NSString stringWithUTF8String:m->GetModelStartChannel().c_str()],
         @"hasIndividualStartChannels": @(m->HasIndividualStartChannels() ? YES : NO),
@@ -7511,7 +7514,7 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
     if (!_context || !_context->HasModelManager() || !modelName) return 0;
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return 0;
-    return (NSInteger)m->GetNodeCount();
+    return (NSInteger)m->GetBuiltNodeCount();
 }
 
 - (BOOL)canSymmetrizeModel:(NSString*)modelName {
@@ -14789,6 +14792,10 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 
 // MARK: - Rendering
 
+- (BOOL)prepareGroupsForRender {
+    return _context && _context->PrepareGroupsForRender() ? YES : NO;
+}
+
 - (BOOL)renderAll {
     return _context->RenderAll() ? YES : NO;
 }
@@ -15082,6 +15089,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     // of that filter) or when the source isn't filter-capable; fall
     // back to raw so the user still sees a waveform.
     float* sourceData = nullptr;
+    // A filter switch on the playback queue can free the entry being read here.
+    std::unique_lock<std::recursive_mutex> filteredLock;
     AUDIOSAMPLETYPE type = AUDIOSAMPLETYPE::RAW;
     int lo = 0, hi = 127;
     switch (filterType) {
@@ -15106,7 +15115,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     if (type != AUDIOSAMPLETYPE::RAW) {
         // Use `EnsureFilteredAudioData` so the cache entry is built on
         // demand for iPad callers — we can't use `SwitchTo` here since
-        // it would also overwrite `_pcmdata` / `_data` and change
+        // it would also overwrite `_pcmdata` / `_selected` and change
         // playback. For BASS/TREBLE/etc lowNote=-1 is the "any range"
         // sentinel — the ensure path uses hard-coded defaults per
         // type — while CUSTOM passes explicit lo/hi.
@@ -15114,9 +15123,12 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
         if (type != AUDIOSAMPLETYPE::CUSTOM) {
             qLo = -1; qHi = -1;
         }
+        filteredLock = am->LockFilteredAudio();
         FilteredAudioData* fad = am->EnsureFilteredAudioData(type, qLo, qHi);
         if (fad && fad->data0) {
             sourceData = fad->data0 + startSample;
+        } else {
+            filteredLock.unlock();
         }
     }
     if (!sourceData) {
@@ -15218,9 +15230,19 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     // Dispatch off the caller's queue — SwitchTo blocks on the
     // filter cache build, which is multi-second for FIR bandpass
     // filters and longer for stems. Swift callers can fire-and-
-    // forget without stalling the main actor.
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        am->SwitchTo(type, lo, hi);
+    // forget without stalling the main actor. In order, so the last
+    // choice wins, and skipping any choice already replaced. The block
+    // shares ownership of the track, which the sequence can release
+    // before the block runs.
+    static dispatch_queue_t queue = dispatch_queue_create("org.xlights.playback-filter",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    static std::atomic<uint64_t> latestRequest{ 0 };
+    const uint64_t request = ++latestRequest;
+    std::shared_ptr<AudioManager> track = am->shared_from_this();
+    dispatch_async(queue, ^{
+        if (request == latestRequest) {
+            track->SwitchTo(type, lo, hi);
+        }
     });
 }
 
@@ -15435,9 +15457,11 @@ static std::string iPadLiftNestedStemModel(const std::string& rootDir) {
     }
     // Copy the path for use inside the background block.
     NSString* path = [modelPath copy];
+    // The sequence can be closed, or its audio replaced, before this finishes.
+    std::shared_ptr<AudioManager> track = am->shared_from_this();
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         StemOutput stems;
-        bool ok = SeparateStems(am, [path UTF8String], stems,
+        bool ok = SeparateStems(track.get(), [path UTF8String], stems,
                                   StemSeparatorOptions{},
                                   [progress](int pct) {
                                       if (progress) {
@@ -15449,20 +15473,31 @@ static std::string iPadLiftNestedStemModel(const std::string& rootDir) {
         if (ok) {
             // The encode is the slow part and only writes files, so it stays
             // here; registering the tracks mutates the sequence and must not.
-            encoded = [self encodeStemFiles:stems source:am];
-            am->SetStemData(
+            encoded = [self encodeStemFiles:stems source:track.get()];
+            track->SetStemData(
                 std::move(stems.drumsL), std::move(stems.drumsR),
                 std::move(stems.bassL), std::move(stems.bassR),
                 std::move(stems.otherL), std::move(stems.otherR),
                 std::move(stems.vocalsL), std::move(stems.vocalsR));
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!encoded.empty()) {
+            const bool stillOpen = [self sequenceUsesAudio:track.get()];
+            if (stillOpen && !encoded.empty()) {
                 [self registerStemTracks:encoded];
             }
-            if (completion) completion(ok ? YES : NO);
+            if (completion) completion(ok && stillOpen ? YES : NO);
         });
     });
+}
+
+- (BOOL)sequenceUsesAudio:(AudioManager*)am {
+    SequenceFile* sf = _context ? _context->GetSequenceFile() : nullptr;
+    if (!sf) return NO;
+    if (sf->GetMedia() == am) return YES;
+    for (int i = 0; i < sf->GetAltTrackCount(); i++) {
+        if (sf->GetAltTrackMedia(i) == am) return YES;
+    }
+    return NO;
 }
 
 // Issue #6856: persist each non-empty stem as a standalone .m4a
@@ -21571,6 +21606,12 @@ NSString* fppTypeString(FPP_TYPE t) {
     return @"FPP";
 }
 
+// supportedForFPPConnect checks the FPP release, which means nothing for the other
+// controller types; discovery has already decided whether those can be uploaded to.
+bool CanUploadFromFPPConnect(const FPP* fpp) {
+    return fpp->fppType != FPP_TYPE::FPP || fpp->supportedForFPPConnect();
+}
+
 } // namespace
 
 - (NSArray<NSDictionary*>*)discoverFPPInstances {
@@ -21671,7 +21712,7 @@ NSString* fppTypeString(FPP_TYPE t) {
             @"version":             version,
             @"uuid":                uuid,
             @"fppType":             fppTypeString(fpp->fppType),
-            @"supportedForFPPConnect": @(fpp->supportedForFPPConnect()),
+            @"supportedForFPPConnect": @(CanUploadFromFPPConnect(fpp)),
             @"playlists":           playlists,
             // User-facing cape / hat model name (mirrors desktop's
             // PopulateFPPInstanceList m-string). Empty when the FPP
@@ -22111,7 +22152,7 @@ static std::string FPPFailureMessage(const FPP* f) {
         for (FPP* f : _fppInstances) {
             if (f && f->ipAddress == ip) { match = f; break; }
         }
-        if (!match || !match->supportedForFPPConnect()) continue;
+        if (!match || !CanUploadFromFPPConnect(match)) continue;
 
         TargetCtx ctx;
         ctx.fpp = match;

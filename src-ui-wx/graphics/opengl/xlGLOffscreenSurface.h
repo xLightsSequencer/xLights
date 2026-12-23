@@ -19,9 +19,15 @@
 // which a main-thread caller would deadlock on).
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 class xlGLCanvas;
+class xlOffscreenSurface;
 
 // `canvases` lists the canvases to borrow a context from, first choice first.
 void RegisterGLOffscreenSurface(std::function<std::vector<xlGLCanvas*>()> canvases);
+
+// A surface that draws in the context of `canvas`, which must outlive it.
+// Nullptr when OpenGL cannot be used.
+std::unique_ptr<xlOffscreenSurface> CreateGLOffscreenSurface(xlGLCanvas* canvas);

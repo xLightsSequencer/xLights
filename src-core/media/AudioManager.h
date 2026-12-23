@@ -71,7 +71,9 @@ public:
     std::vector<float> notes;
 };
 
-class AudioManager {
+// Shared so that work on another thread can keep the track alive (shared_from_this) while the
+// sequence closes or replaces it.
+class AudioManager : public std::enable_shared_from_this<AudioManager> {
     std::shared_timed_mutex _mutex;
     std::shared_timed_mutex _mutexAudioLoad;
     long _loadedData = 0;
@@ -88,7 +90,9 @@ class AudioManager {
     int _extra = 0;
     std::string _resultMessage;
     int _state = 0;
-    float* _data[2]; // audio data
+    float* _data[2]; // the track as decoded; never written to after loading
+    // What SwitchTo selected, for the readers that follow the selection. Null while that is RAW.
+    float* _selected[2] = { nullptr, nullptr };
     uint8_t* _pcmdata = nullptr;
     long _pcmdatasize = 0;
     std::string _title;
@@ -144,6 +148,15 @@ class AudioManager {
     void SetLoadedData(long pos);
 
     void NormaliseFilteredAudioData(FilteredAudioData* fad);
+    void FreeFilteredAudioData(FilteredAudioData* fad);
+    void FreeSelected();
+    void EvictFiltered(const std::function<bool(AUDIOSAMPLETYPE)>& evict);
+    static int UsableHighNote(int lowNote, int highNote);
+    FilteredAudioData* FindRaw() const;
+    FilteredAudioData* FindFiltered(AUDIOSAMPLETYPE type, int lowNote, int highNote) const;
+    float* SelectedData(int channel) const {
+        return _selected[channel] ? _selected[channel] : _data[channel];
+    }
 
 public:
     static double MidiToFrequency(int midi);
@@ -223,6 +236,8 @@ public:
     float GetRawLeftData(long offset);
     void SwitchTo(AUDIOSAMPLETYPE type, int lowNote = 0, int highNote = 127);
     void GetLeftDataMinMax(long start, long end, float& minimum, float& maximum, AUDIOSAMPLETYPE type = AUDIOSAMPLETYPE::ANY, int lowNote = -1, int highNote = -1, float* rms = nullptr);
+    // Valid only until the next SwitchTo or SetStepBlock, which can free the buffer. The raw
+    // pointers below stay valid for as long as the AudioManager does.
     float* GetFilteredRightDataPtr(long offset);
     float* GetFilteredLeftDataPtr(long offset);
     float* GetRawRightDataPtr(long offset);
@@ -242,7 +257,13 @@ public:
         return _polyphonicTranscriptionDone;
     };
 
+    // An entry other than RAW is freed when something replaces it: another CUSTOM range,
+    // SetStemData or SetClassifyGate. Where another thread can do that, hold LockFilteredAudio
+    // from before the lookup until done with the samples.
     FilteredAudioData* GetFilteredAudioData(AUDIOSAMPLETYPE type, int lowNote, int highNote);
+    [[nodiscard]] std::unique_lock<std::recursive_mutex> LockFilteredAudio() const {
+        return std::unique_lock<std::recursive_mutex>(_filteredMutex);
+    }
 
     // A8: drop in the output of `StemSeparator::SeparateStems` so
     // the filter cache can serve it through `AUDIOSAMPLETYPE::
@@ -296,7 +317,7 @@ public:
     // Lazy variant of `GetFilteredAudioData` — if the cache doesn't
     // already hold an entry matching `type`/`lowNote`/`highNote` it
     // builds one (same factory logic as `SwitchTo`) and returns it.
-    // Unlike `SwitchTo`, this does NOT overwrite `_pcmdata`/`_data`
+    // Unlike `SwitchTo`, this does NOT change `_pcmdata`/`_selected`
     // — it leaves playback untouched. Safe to call from the iPad
     // waveform bridge where we want filtered samples for display
     // only. Returns nullptr if the track isn't loaded yet.

@@ -22,6 +22,7 @@
 #include "render/IRenderProgressSink.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
+#include "models/SingleLineModel.h"
 #include "render/PixelBuffer.h"
 #include "render/RenderBuffer.h"
 #include "render/RenderEngine.h"
@@ -92,6 +93,19 @@ struct CountingSink : IRenderProgressSink {
     CountingSink(std::atomic<int>* s, std::atomic<int>* c) : setups(s), completes(c) {}
     void SetupJobProgress(IRenderJobStatus*) override { ++*setups; }
     void OnRenderSetupComplete() override { ++*completes; }
+};
+
+// Holds the render memory governor at `mb` for the scope, and ends any memory
+// warning sent in it. Setting XL_RENDER_MEM_LIMIT_MB instead does nothing once
+// an earlier test has rendered.
+struct MemoryLimitOverride {
+    explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
+    ~MemoryLimitOverride() {
+        RenderEngine::SetMemoryLimitOverrideMB(-1);
+        RenderEngine::ClearMemoryWarningForTests();
+    }
+    MemoryLimitOverride(const MemoryLimitOverride&) = delete;
+    MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
 };
 
 } // namespace
@@ -628,6 +642,188 @@ TEST_CASE("A finished row gives its buffers back while the rest of its batch ren
     CHECK(same);
 }
 
+TEST_CASE("A full render frees render setup's channel map; an edit render keeps it", "[render2][engine]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 600, 600); // 1,080,000 channels
+    s.durationMs = 100;
+    s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    CHECK(show.result.rgb(0, 0) == kRed);
+    auto* eng = show.ctx->_renderEngine.get();
+    CHECK(eng->ChannelMapBytes() == 0);
+
+    auto& sd = show.ctx->_seqData;
+    std::list<Model*> restrict{ show.ctx->AllModels["M"] };
+    REQUIRE(restrict.front() != nullptr);
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 1, nullptr, true, [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(eng->ChannelMapBytes() > 1080000ull * sizeof(std::vector<int>));
+
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, 1, nullptr, true, [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(eng->ChannelMapBytes() == 0);
+    show.Capture();
+    CHECK(show.result.rgb(1, 0) == kRed);
+}
+
+TEST_CASE("Render setup's channel map is freed by a memory warning and by closing the sequence", "[render2][engine]") {
+    MemoryLimitOverride highLimit(1024 * 1024);
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    auto& sd = show.ctx->_seqData;
+    std::list<Model*> restrict{ show.ctx->AllModels["A"] };
+    REQUIRE(restrict.front() != nullptr);
+    auto editRender = [&] {
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 1, nullptr, true, [](bool) {});
+    };
+    // The batch can finish before the setup job has left its queue, and a release
+    // asked for in that gap is done by the job on its way out.
+    auto freed = [&] {
+        for (int i = 0; i < 1000 && eng->ChannelMapBytes() != 0; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return eng->ChannelMapBytes() == 0;
+    };
+
+    editRender();
+    REQUIRE(WaitDone(*show.ctx));
+    REQUIRE(eng->ChannelMapBytes() > 0);
+    CHECK_FALSE(show.ctx->HandleRenderMemoryWarning());
+    CHECK(freed());
+
+    // Still renders, and builds the map again.
+    FillAll(sd, 0);
+    editRender();
+    REQUIRE(WaitDone(*show.ctx));
+    show.Capture();
+    CHECK(show.result.rgb(0, 0) == kRed);
+    REQUIRE(eng->ChannelMapBytes() > 0);
+
+    REQUIRE(show.ctx->CloseSequence());
+    CHECK(freed());
+}
+
+TEST_CASE("Memory warnings sent while renders are being set up leave the output right", "[render2][engine]") {
+    MemoryLimitOverride highLimit(1024 * 1024);
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    auto& sd = show.ctx->_seqData;
+    std::list<Model*> restrict{ show.ctx->AllModels["A"] };
+    for (int i = 0; i < 200; ++i) {
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 1, nullptr, true, [](bool) {});
+        show.ctx->HandleRenderMemoryWarning();
+        REQUIRE(WaitDone(*show.ctx));
+        show.ctx->HandleRenderMemoryWarning();
+    }
+    show.Capture();
+    CHECK(show.result.rgb(0, 0) == kRed);
+}
+
+TEST_CASE("Render setup's channel map grows to the size it needs, not double", "[render2][engine]") {
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    auto& sd = show.ctx->_seqData;
+    std::list<Model*> restrict{ show.ctx->AllModels["A"] };
+    auto editRender = [&](unsigned channels) {
+        sd.init(channels, sd.NumFrames(), sd.FrameTime());
+        eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), restrict, 0, 1, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+        return eng->ChannelMapBytes();
+    };
+    const uint64_t before = editRender(100000);
+    REQUIRE(before >= 100000 * sizeof(std::vector<int>));
+    const uint64_t after = editRender(100010);
+    CHECK(after >= 100010 * sizeof(std::vector<int>));
+    CHECK(after < before + before / 10);
+}
+
+TEST_CASE("A render with no jobs frees what it built for each row", "[render2][engine]") {
+    ShowSpec s = TwoModels();
+    s.effects.clear();
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    auto render = [&] {
+        eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0, 1, nullptr, true, [](bool) {});
+        REQUIRE(WaitDone(*show.ctx));
+    };
+    REQUIRE(eng->GetRenderTree().GetModels().size() == 2);
+    const int before = RenderEngine::LiveAggregatorsForTests();
+    for (int i = 0; i < 10; ++i) {
+        render();
+    }
+    // The batch is marked complete just before setup returns and frees the rows.
+    for (int i = 0; i < 1000 && RenderEngine::LiveAggregatorsForTests() > before; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(RenderEngine::LiveAggregatorsForTests() <= before);
+}
+
+namespace {
+// Throws from inside RenderJob's constructor, just after it attaches to its row.
+struct ThrowingModelContext : HeadlessRenderContext {
+    std::thread::id testThread = std::this_thread::get_id();
+    std::atomic<bool> armed{ false };
+    mutable std::atomic<int> thrown{ 0 };
+    Model* GetModel(const std::string& name) const override {
+        if (armed && name == "R0" && std::this_thread::get_id() != testThread) {
+            ++thrown;
+            throw std::bad_alloc();
+        }
+        return HeadlessRenderContext::GetModel(name);
+    }
+};
+}
+
+TEST_CASE("A row whose render job can't be built lets go of its element and the other rows render", "[render2][engine]") {
+    // Eight rows and up are built in parallel, fewer in order.
+    const int rows = GENERATE(2, 12);
+    CAPTURE(rows);
+    ShowSpec s;
+    s.models.clear();
+    s.modelElements.clear();
+    for (int i = 0; i < rows; ++i) {
+        const std::string name = "R" + std::to_string(i);
+        s.models += SingleLine(name, 1 + i * 6, 2);
+        s.modelElements.push_back(name);
+        s.effects.push_back(Eff(name, 0, "On", 0, 1000, Pal("#FF0000")));
+    }
+    Show show(s);
+    REQUIRE(show.result.rendered);
+
+    ThrowingModelContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.xsqPath));
+    auto* row = dynamic_cast<ModelElement*>(ctx._sequenceElements.GetElement("R0"));
+    REQUIRE(row != nullptr);
+    auto lit = [&](int r) { return ctx._seqData[0][r * 6] == 255; };
+
+    ctx.armed = true;
+    // Finishes, but is not reported as a complete render.
+    CHECK_FALSE(ctx.RenderAndWait(60000));
+    REQUIRE(ctx.IsRenderDone());
+    CHECK(ctx.thrown == 1);
+    CHECK(row->GetWaitCount() == 0);
+    // Still attached, the element's destructor would hang the test here.
+    while (row->GetWaitCount() > 0) {
+        row->DetachRenderJob();
+    }
+    CHECK_FALSE(lit(0));
+    for (int r = 1; r < rows; ++r) {
+        CHECK(lit(r));
+    }
+
+    ctx.armed = false;
+    REQUIRE(ctx.RenderAndWait(60000));
+    CHECK(lit(0));
+    CHECK(ctx.CloseSequence());
+}
+
 namespace {
 struct ReinitCountingContext : HeadlessRenderContext {
     int reinits = 0;
@@ -809,19 +1005,6 @@ TEST_CASE("A skipped output lands the row's pending GPU work on its own frame", 
 }
 
 namespace {
-
-// Holds the render memory governor at `mb` for the scope, and ends any memory
-// warning sent in it. Setting XL_RENDER_MEM_LIMIT_MB instead does nothing once
-// an earlier test has rendered.
-struct MemoryLimitOverride {
-    explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
-    ~MemoryLimitOverride() {
-        RenderEngine::SetMemoryLimitOverrideMB(-1);
-        RenderEngine::ClearMemoryWarningForTests();
-    }
-    MemoryLimitOverride(const MemoryLimitOverride&) = delete;
-    MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
-};
 
 // With `downstream` set, holds row "U" inside its blur on frame `holdFrame`
 // until row "G" (`downstream`) has produced that frame, then takes G's render
@@ -3020,9 +3203,10 @@ namespace {
 class UnusedClonesGPU : public WatchGPU {
 public:
     int lastActive = 0;
-    int checkFrame = 0;
+    int checkFrame = 0; // first frame to look at
+    int lastFrame = 0;  // and the last
     size_t holders = 0; // clones that had layer 1 built
-    int stillHeld = -1; // of them, at checkFrame
+    int stillHeld = -1; // of them, once settled or at lastFrame
 
 protected:
     bool doBlendLayers(PixelBufferClass* pb, int frame, const std::vector<bool>&, int, bool) override {
@@ -3038,12 +3222,20 @@ protected:
             together |= holders >= 3;
             changed.notify_all();
             changed.wait_for(l, std::chrono::seconds(3), [this] { return together; });
-        } else if (frame == checkFrame) {
-            stillHeld = 0;
+        } else if (frame >= checkFrame && stillHeld < 0) {
+            int holding = 0;
             for (PixelBufferClass* c : held) {
-                stillHeld += c->BufferForLayer(1, -1).GetPixelCount() > 0;
+                holding += c->BufferForLayer(1, -1).GetPixelCount() > 0;
             }
-            changed.notify_all();
+            // A worker can still be finishing one of the first frames, and its
+            // clone is only released once it is back on the free list.
+            if (holding == 0 || frame >= lastFrame) {
+                stillHeld = holding;
+                changed.notify_all();
+            } else {
+                l.unlock();
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
         }
         return false;
     }
@@ -3101,6 +3293,7 @@ TEST_CASE("Clones a window no longer uses give up the layers that have ended", "
     UnusedClonesGPU gpu;
     gpu.lastActive = 9;
     gpu.checkFrame = 100;
+    gpu.lastFrame = 199;
     ShowSpec s;
     s.models = Matrix("M", 1, 64, 64) + Matrix("W", 12289, 64, 64);
     s.modelElements = { "M", "W" };
@@ -3135,4 +3328,76 @@ TEST_CASE("A window does not grow into layers its clones were not priced for", "
     REQUIRE(gpu.heldUpstream);
     CAPTURE(gpu.early.size());
     CHECK(gpu.late.size() <= 4);
+}
+
+namespace {
+// Runs out of memory whenever its nodes are copied.
+struct NoMemoryLine : SingleLineModel {
+    bool fail = false;
+    explicit NoMemoryLine(const ModelManager& m) : SingleLineModel(m) {}
+    void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                               std::vector<NodeBaseClassPtr>& nodes, int& wi, int& ht, int stagger, bool deep = false) const override {
+        if (fail) throw std::bad_alloc();
+        SingleLineModel::InitRenderBufferNodes(type, camera, transform, nodes, wi, ht, stagger, deep);
+    }
+};
+} // namespace
+
+TEST_CASE("A group whose nodes can't be made leaves the other rows rendering", "[render2][engine]") {
+    ShowSpec spec = TwoModels();
+    spec.groups = R"(<modelGroup name="G" models="B"/>)";
+    spec.modelElements = { "A", "G" };
+    spec.disabledElements = { "G" };
+    spec.effects = { Eff("A", 0, "On", 0, 1000, Pal("#FF0000")), Eff("G", 0, "On", 0, 1000, Pal("#00FF00")) };
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    auto& ctx = *show.ctx;
+    auto* line = new NoMemoryLine(ctx.AllModels);
+    line->SetName("B");
+    line->SetDisplayAs(DisplayAsType::SingleLine);
+    line->SetStringType("RGB Nodes");
+    line->SetNumLines(1);
+    line->SetNodesPerLine(2);
+    line->SetLightsPerNode(1);
+    line->SetStartChannel("7");
+    line->Setup();
+    ctx.AllModels.AddModel(line);
+    auto* group = dynamic_cast<ModelGroup*>(ctx.AllModels["G"]);
+    REQUIRE(group != nullptr);
+    REQUIRE_FALSE(group->HasNodes());
+    REQUIRE(group->GetBuiltNodeCount() == 2);
+
+    auto& sd = ctx._seqData;
+    FillAll(sd, 0);
+    auto* eng = ctx._renderEngine.get();
+    REQUIRE(eng != nullptr);
+    ctx._sequenceElements.GetElement("G")->SetRenderDisabled(false);
+    std::atomic<bool> incomplete{ false };
+    line->fail = true;
+    CHECK_NOTHROW(eng->Render(ctx._sequenceElements, sd, { ctx.AllModels["A"], group }, {}, 0, 19, nullptr, true,
+                              [&incomplete](bool aborted) { incomplete = aborted; }));
+    REQUIRE(WaitDone(ctx));
+    line->fail = false;
+    CHECK(incomplete);
+    CHECK_FALSE(group->HasNodes());
+    show.Capture();
+    CHECK(show.result.rgb(10, 0) == kRed);
+    CHECK(show.result.rgb(10, 2) == kBlack);
+}
+
+TEST_CASE("Rendering a group makes the nodes of a group inside it only for styles that use them", "[render2][engine]") {
+    auto innerHasNodes = [](const EffectSpec& effect) {
+        ShowSpec spec = TwoModels();
+        spec.groups = R"(<modelGroup name="Inner" models="A,B"/><modelGroup name="Outer" models="Inner"/>)";
+        spec.modelElements = { "Outer" };
+        spec.effects = { effect };
+        Show show(spec);
+        REQUIRE(show.result.rendered);
+        CHECK(show.result.rgb(10, 0) == kRed);
+        CHECK(show.result.rgb(10, 2) == kRed);
+        CHECK(show.ctx->AllModels["Outer"]->HasNodes());
+        return show.ctx->AllModels["Inner"]->HasNodes();
+    };
+    CHECK_FALSE(innerHasNodes(Eff("Outer", 0, "On", 0, 1000, Pal("#FF0000"))));
+    CHECK(innerHasNodes(Eff("Outer", 0, "On", 0, 1000, Pal("#FF0000"), "B_CHOICE_BufferStyle=Vertical Stack")));
 }

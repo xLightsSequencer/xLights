@@ -236,6 +236,20 @@ theme):
   the decode: it is retried, then skipped to the next safe sync sample, so the reader doesn't
   report a false end of stream. Both apps link the bridge; no row status changes.
 
+- **2026-12-22, shared/auto-applied (`macOS/src-apple-core/media/AVFoundationVideoBridge.mm`).** A
+  video that its edit list delays now plays to its end, one it trims no longer sticks on a
+  frame when first read partway in, and one it cuts partway through a frame starts with that
+  frame. The iPad uses the same reader, so it gets all three. No UI work; no row status changes.
+
+- **2026-12-22, shared/auto-applied (same file), follow-up to #7702.** The bridge's frame index
+  follows edit lists with several parts or a speed change, leaves out frames trimmed off either
+  end, and gives a cut first frame its time on the AVAssetReader path (macOS 12) too. Its per-file
+  caches go by the file's size and date as well as its name. Both apps link the bridge; no row
+  status changes. Desktop only: the sequence video preview holds the first frame until a late
+  video starts, and the FFmpeg reader (`src-core/media/FFmpegVideoReader.cpp`) goes back to the
+  first frame of a trimmed MP4. Known difference: FFmpeg drops a frame that an MP4's edit list
+  cuts partway through, so Linux starts such a clip one frame later than macOS and iPad.
+
 - **2026-12-22, shared/auto-applied (`src-core/media/WindowsHardwareVideoReader.cpp`,
   `src-core/media/FFmpegVideoReader.cpp`, `src-core/effects/VideoEffect.cpp`, `macOS/src-apple-core/media/AVFoundationVideoBridge.mm`,
   #7669).** A clip's last frame is served until the clip's length. Media Foundation and
@@ -244,6 +258,13 @@ theme):
   the frames it still held at the end of the file. Loop also
   stays on the first frame, instead of drawing nothing, when a reader reports the end
   before the clip's length. The iPad uses the same bridge; no row status changes.
+
+- **2026-12-22, shared/auto-applied (same files), follow-up to #7669.** Video: Slow/Accelerate
+  and the Manual treatments keep fractions of a millisecond, Sample Spacing is centred on the
+  crop, FFmpeg serves frames positioned past the clip's length and times B-frame AVIs correctly,
+  and Media Foundation repeats a clip's first frame and seeks past its last one. The AVFoundation
+  bridge finds the last frame that decodes when several are damaged or the file has no sample
+  cursors, so the iPad gets that too. No UI work; no row status changes.
 
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same

@@ -4630,9 +4630,9 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
         // (main or one of the alt tracks attached under the audio-
         // track manager) and which filter/stem (RAW, STEM_VOCALS, a
         // band-passed filter, etc.). The track picks the AudioManager;
-        // the filter is reflected in that AudioManager's playback
-        // buffers (SwitchTo overwrites _data[0]/_data[1] each time the
-        // user changes filter/stem). WriteCurrentToTempWav serializes
+        // the filter is reflected in that AudioManager's selection
+        // buffers (SwitchTo fills _selected[0]/_selected[1] each time
+        // the user changes filter/stem). WriteCurrentToTempWav serializes
         // those buffers to a temp WAV so the recogniser sees exactly
         // what the user is hearing — including HTDemucs-isolated
         // vocals, which are dramatically cleaner for speech-to-text

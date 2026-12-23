@@ -1125,6 +1125,9 @@ bool xLightsFrame::CloseSequence()
 
     // just in case there is still rendering going on
     AbortRender();
+    if (_renderEngine) {
+        _renderEngine->ReleaseSetupMemory();
+    }
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");
