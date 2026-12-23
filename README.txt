@@ -26,6 +26,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  showed nothing instead of the last frame
     -bug (dkulp)                 Linux, or with hardware video off: AVI videos with B-frames showed each frame late, and
                                  files whose audio runs well past the video were slow to render there
+    -bug (ryanbuzzanca)          Linux, or with hardware video off: a video that starts later than its file ended early by
+                                 as much
+    -bug (ryanbuzzanca)          An MKV video added to a sequence ran to the next effect or the end. A trimmed MP4 was as
+                                 long as before the trim, except on iPad and on macOS with hardware video on
     -bug (dkulp)                 Video effect - Slow/Accelerate, Manual and Manual and Loop lost part of a millisecond on
                                  every frame, so clips ended early, and one stretched over a long effect never moved
     -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
