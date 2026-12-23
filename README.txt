@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
+    -bug (frenchmakers)          ChatGPT image generation failed with the default model, which OpenAI has retired; the
+                                 defaults are now gpt-6-luna and gpt-image-2.6-flare, and the Gemini image model can be set
     -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent each string after
                                  the previous one, not to its own start channel; shows saved before keep their channels
     -bug (ryanbuzzanca)          Indiv Start Chans strings naming a deleted model, or left empty, went to channel 1, and

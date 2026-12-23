@@ -23,6 +23,7 @@ bool gemini::IsAvailable() const {
 void gemini::SaveSettings() const {
 
     _sm->setServiceSetting("GeminiModel", model);
+    _sm->setServiceSetting("GeminiImageModel", image_model);
     _sm->setSecretServiceToken("GeminiApiKey", api_key);
     for (auto t : GetTypes()) {
         _sm->setServiceSetting(std::string("GeminiEnable_") + aiType::TypeSettingsSuffix(t), IsEnabledForType(t));
@@ -32,6 +33,7 @@ void gemini::SaveSettings() const {
 
 void gemini::LoadSettings() {
     model = _sm->getServiceSetting("GeminiModel", model);
+    image_model = _sm->getServiceSetting("GeminiImageModel", image_model);
     api_key = _sm->getSecretServiceToken("GeminiApiKey");
     bool oldEnabled = _sm->getServiceSetting("GeminiEnable", false);
     for (auto t : GetTypes()) {
@@ -57,6 +59,7 @@ std::vector<ServiceProperty> gemini::GetProperties() const {
     props.push_back({ ServiceProperty::Kind::Secret, "Gemini.Key", "API Key", "Gemini",
                      "Your Google Gemini API key (masked for security)", {}, api_key });
     props.push_back({ ServiceProperty::Kind::String, "Gemini.Model", "Model", "Gemini", {}, {}, model });
+    props.push_back({ ServiceProperty::Kind::String, "Gemini.ImageModel", "Image Model", "Gemini", {}, {}, image_model });
     return props;
 }
 
@@ -74,6 +77,8 @@ void gemini::SetProperty(const std::string& id, const std::string& value) {
         api_key = value;
     } else if (id == "Gemini.Model") {
         model = value;
+    } else if (id == "Gemini.ImageModel") {
+        image_model = value;
     }
 }
 
@@ -218,8 +223,7 @@ public:
         Replace(fullPrompt, std::string("\t"), std::string(" "));
         Replace(fullPrompt, std::string("\r"), std::string(""));
 
-        std::string imgModel = "gemini-2.5-flash-image";  // Correct model name
-        std::string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + imgModel + ":generateContent";
+        std::string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
 
         nlohmann::json req;
         req["contents"][0]["parts"][0]["text"] = fullPrompt;
@@ -298,5 +302,5 @@ public:
 } // namespace
 
 aiBase::AIImageGenerator* gemini::createAIImageGenerator() const {
-    return new GeminiImageGenerator(api_key, model);
+    return new GeminiImageGenerator(api_key, image_model);
 }

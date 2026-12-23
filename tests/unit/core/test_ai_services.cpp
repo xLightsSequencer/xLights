@@ -358,7 +358,8 @@ TEST_CASE("ChatGPT properties and key handling", "[misc][ai]") {
     auto* model = Find(props, "ChatGPT.Model");
     REQUIRE(model != nullptr);
     CHECK(model->kind == ServiceProperty::Kind::String);
-    CHECK(std::get<std::string>(model->value) == "gpt-4o-mini");
+    CHECK(std::get<std::string>(model->value) == "gpt-6-luna");
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.ImgModel")->value) == "gpt-image-2.6-flare");
     CHECK_FALSE(c->IsAvailable());
     c->SetProperty("ChatGPT.Token", std::string("sk"));
     c->SetProperty("ChatGPT.Enable_Prompt", true);
@@ -367,6 +368,26 @@ TEST_CASE("ChatGPT properties and key handling", "[misc][ai]") {
     c->SetProperty("ChatGPT.Model", std::string("gpt-x"));
     c->SetProperty("ChatGPT.ImgModel", std::string("img-x"));
     props = c->GetProperties();
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.Model")->value) == "gpt-x");
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.ImgModel")->value) == "img-x");
+}
+
+TEST_CASE("ChatGPT replaces saved retired default models", "[misc][ai]") {
+    MemStore store;
+    store.strings["xLightsServiceSettingsChatGPTModel"] = "gpt-4o-mini";
+    store.strings["xLightsServiceSettingsChatGPTImageModel"] = "gpt-image-1";
+    ServiceManager sm(&store);
+    auto props = sm.getService("ChatGPT")->GetProperties();
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.Model")->value) == "gpt-6-luna");
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.ImgModel")->value) == "gpt-image-2.6-flare");
+}
+
+TEST_CASE("ChatGPT keeps saved models the user chose", "[misc][ai]") {
+    MemStore store;
+    store.strings["xLightsServiceSettingsChatGPTModel"] = "gpt-x";
+    store.strings["xLightsServiceSettingsChatGPTImageModel"] = "img-x";
+    ServiceManager sm(&store);
+    auto props = sm.getService("ChatGPT")->GetProperties();
     CHECK(std::get<std::string>(Find(props, "ChatGPT.Model")->value) == "gpt-x");
     CHECK(std::get<std::string>(Find(props, "ChatGPT.ImgModel")->value) == "img-x");
 }
@@ -398,6 +419,26 @@ TEST_CASE("Gemini offers image generation only", "[misc][ai]") {
     CHECK_FALSE(g->IsAvailable());
     g->SetProperty("Gemini.Enable_Images", true);
     CHECK(g->IsAvailable());
+}
+
+TEST_CASE("Gemini image model is a setting of its own", "[misc][ai]") {
+    MemStore store;
+    {
+        ServiceManager sm(&store);
+        auto* g = sm.getService("Gemini");
+        auto props = g->GetProperties();
+        auto* img = Find(props, "Gemini.ImageModel");
+        REQUIRE(img != nullptr);
+        CHECK(std::get<std::string>(img->value) == "gemini-2.5-flash-image");
+        g->SetProperty("Gemini.ImageModel", std::string("img-x"));
+        g->SaveSettings();
+    }
+    CHECK(store.strings.at("xLightsServiceSettingsGeminiImageModel") == "img-x");
+    CHECK(store.strings.at("xLightsServiceSettingsGeminiModel") == "gemini-2.5-flash");
+    ServiceManager again(&store);
+    auto props = again.getService("Gemini")->GetProperties();
+    CHECK(std::get<std::string>(Find(props, "Gemini.ImageModel")->value) == "img-x");
+    CHECK(std::get<std::string>(Find(props, "Gemini.Model")->value) == "gemini-2.5-flash");
 }
 
 TEST_CASE("ollama defaults to a local server and needs only a host", "[misc][ai]") {
