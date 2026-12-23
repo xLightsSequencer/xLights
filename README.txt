@@ -117,6 +117,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters could click on loud songs
     -bug (dkulp)                 Waveform: changing the filter while the song played or was paused was not heard until
                                  the next seek (on Windows and Linux, only at speeds other than 1x)
+    -bug (dkulp)                 Windows and Linux: at slower playback speeds the song could play to its end and never stop
+    -bug (dkulp)                 Windows and Linux: the play position was wrong while scrubbing the waveform, and scrubbing
+                                 near the end could play noise
+    -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
+                                 the paused position, and switching audio tracks while paused went back to the start
 
 2026.23  December 17, 2026
 
