@@ -2664,50 +2664,6 @@ std::string Mp4(const char* base64) {
     return std::string(bytes.begin(), bytes.end());
 }
 
-// kTenGreysMp4 with its video starting at `delayMS`, and `trimmed` frames off its start.
-std::string GreysStartingAt(int delayMS, int trimmed = 0) {
-    std::string b = Mp4(kTenGreysMp4);
-    const auto get = [&](size_t at) {
-        uint32_t v = 0;
-        for (int i = 0; i < 4; ++i) {
-            v = v << 8 | (uint8_t)b[at + i];
-        }
-        return v;
-    };
-    const auto put = [&](size_t at, uint32_t v) {
-        for (int i = 0; i < 4; ++i) {
-            b[at + i] = (char)(v >> (24 - 8 * i));
-        }
-    };
-    const int videoMS = 400 - 40 * trimmed;
-    const size_t elst = b.find("elst"); // the video's: its track is first
-    REQUIRE(elst != std::string::npos);
-    REQUIRE(get(elst + 8) == 1);
-    put(elst + 12, videoMS);
-    put(elst + 16, 512 * trimmed); // 512 to a frame
-    put(b.find("mvhd") + 20, std::max<uint32_t>(get(b.find("mvhd") + 20), delayMS + videoMS));
-    put(b.find("tkhd") + 24, delayMS + videoMS);
-    if (delayMS > 0) {
-        // An empty edit in front, which moves everything after it.
-        constexpr int ENTRY = 12;
-        for (size_t at = b.find("stco"); at != std::string::npos; at = b.find("stco", at + 4)) {
-            for (uint32_t i = 0; i < get(at + 8); ++i) {
-                put(at + 12 + 4 * i, get(at + 12 + 4 * i) + ENTRY);
-            }
-        }
-        for (const char* box : { "moov", "trak", "edts", "elst" }) {
-            const size_t size = b.find(box) - 4;
-            put(size, get(size) + ENTRY);
-        }
-        put(elst + 8, 2);
-        b.insert(elst + 12, ENTRY, '\0');
-        put(elst + 12, delayMS);
-        put(elst + 16, 0xFFFFFFFF); // no media
-        put(elst + 20, 0x00010000);
-    }
-    return b;
-}
-
 int GreyAt(const VideoFrame& f) {
     const int bpp = (f.format == VideoPixelFormat::RGBA || f.format == VideoPixelFormat::BGRA) ? 4 : 3;
     return f.data[(f.height / 2) * f.linesize + (f.width / 2) * bpp + 1];
@@ -2984,6 +2940,51 @@ TEST_CASE("A video reader serves the last frame that decodes when the last one i
         }
     }
 }
+
+// kTenGreysMp4 with its video starting at `delayMS`, and `trimmed` frames off its start.
+static std::string GreysStartingAt(int delayMS, int trimmed = 0) {
+    std::string b = Mp4(kTenGreysMp4);
+    const auto get = [&](size_t at) {
+        uint32_t v = 0;
+        for (int i = 0; i < 4; ++i) {
+            v = v << 8 | (uint8_t)b[at + i];
+        }
+        return v;
+    };
+    const auto put = [&](size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            b[at + i] = (char)(v >> (24 - 8 * i));
+        }
+    };
+    const int videoMS = 400 - 40 * trimmed;
+    const size_t elst = b.find("elst"); // the video's: its track is first
+    REQUIRE(elst != std::string::npos);
+    REQUIRE(get(elst + 8) == 1);
+    put(elst + 12, videoMS);
+    put(elst + 16, 512 * trimmed); // 512 to a frame
+    put(b.find("mvhd") + 20, std::max<uint32_t>(get(b.find("mvhd") + 20), delayMS + videoMS));
+    put(b.find("tkhd") + 24, delayMS + videoMS);
+    if (delayMS > 0) {
+        // An empty edit in front, which moves everything after it.
+        constexpr int ENTRY = 12;
+        for (size_t at = b.find("stco"); at != std::string::npos; at = b.find("stco", at + 4)) {
+            for (uint32_t i = 0; i < get(at + 8); ++i) {
+                put(at + 12 + 4 * i, get(at + 12 + 4 * i) + ENTRY);
+            }
+        }
+        for (const char* box : { "moov", "trak", "edts", "elst" }) {
+            const size_t size = b.find(box) - 4;
+            put(size, get(size) + ENTRY);
+        }
+        put(elst + 8, 2);
+        b.insert(elst + 12, ENTRY, '\0');
+        put(elst + 12, delayMS);
+        put(elst + 16, 0xFFFFFFFF); // no media
+        put(elst + 20, 0x00010000);
+    }
+    return b;
+}
+
 TEST_CASE("The AVFoundation reader plays a video that starts late to its end", "[effects][media]") {
     const int delayMS = GENERATE(200, 6000);
     const int trimmed = GENERATE(0, 2);

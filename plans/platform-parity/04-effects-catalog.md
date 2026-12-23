@@ -237,8 +237,10 @@ theme):
   report a false end of stream. Both apps link the bridge; no row status changes.
 
 - **2026-12-22, shared/auto-applied (`macOS/src-apple-core/media/AVFoundationVideoBridge.mm`).** A
-  video that its edit list delays now plays to its end, and one it trims no longer sticks on a
-  frame when first read partway in. The iPad uses the same reader, so it gets both. No UI work; no row status changes.
+  video that its edit list delays now plays to its end, one it trims no longer sticks on a
+  frame when first read partway in, and one it cuts partway through a frame starts with that
+  frame. The iPad uses the same reader, so it gets all three. No UI work; no row status changes.
+
 - **2026-12-22, shared/auto-applied (`src-core/media/WindowsHardwareVideoReader.cpp`,
   `src-core/media/FFmpegVideoReader.cpp`, `src-core/effects/VideoEffect.cpp`, `macOS/src-apple-core/media/AVFoundationVideoBridge.mm`,
   #7669).** A clip's last frame is served until the clip's length. Media Foundation and

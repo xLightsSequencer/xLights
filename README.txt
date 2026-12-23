@@ -30,8 +30,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  every frame, so clips ended early, and one stretched over a long effect never moved
     -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
     -bug (dkulp)                 macOS and iPad: Video effect went blank at the end of a clip with several damaged frames there
-    -bug (ryanbuzzanca)          macOS and iPad: a video that starts later than its file stopped moving before its end, and
-                                 a trimmed one could stick on one picture when an effect started partway into it
+    -bug (ryanbuzzanca)          macOS and iPad: a video that starts later than its file stopped moving before its end, a
+                                 trimmed one could stick on one picture when an effect started partway into it, and
+                                 one cut partway through a frame could start on its second frame
     -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
     -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
     -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
