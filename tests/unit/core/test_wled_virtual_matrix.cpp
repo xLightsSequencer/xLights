@@ -189,6 +189,18 @@ TEST_CASE("The WLED virtual matrix refuses packets that split a pixel and Keep C
     CHECK(res.find("ERR: Keep Channel Numbers is on") != std::string::npos);
 }
 
+TEST_CASE("The WLED virtual matrix takes any packet size when one packet holds everything", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(8, 16);
+    REQUIRE(f.Ddp() != nullptr);
+    f.Ddp()->SetChannelsPerPacket(500);
+    std::string res;
+    const bool ok = f.Check(res);
+    INFO(res);
+    CHECK(ok);
+    CHECK(res.find("Channels Per Packet") == std::string::npos);
+}
+
 TEST_CASE("The WLED virtual matrix takes RGB nodes on an RGBW strip", "[controllers][wled]") {
     WledFixture f(VARIANT);
     f.Matrix(16, 16, 1, "RGB Nodes", "sk6812rgbw");

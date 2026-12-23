@@ -634,7 +634,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  of a 2D matrix, filled from port 1 with no gaps; it has no upload (#7600)
     -bug (ryanbuzzanca)          Controller ports 100 and up got their channels before ports 10-99. Shows
                                  using both get new start channels: render again and update the controller
-    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
+                                 a base show update could miss the DDP settings that came with a new one
+    -bug (ryanbuzzanca)          Checking a controller with models past port 400 could crash
     -enh (dkulp)                 GDTF import: CMY colour mixing, pan/tilt fine channels (even when
                                  not next to the coarse one) and their travel, and channels whose
                                  functions depend on a mode channel use the default mode's functions
