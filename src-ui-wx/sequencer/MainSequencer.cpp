@@ -415,10 +415,10 @@ bool MainSequencer::UpdateTimeDisplay(int time_ms, const std::vector<float> &fps
     int seconds = time / 1000;
     int minutes = seconds / 60;
     seconds = seconds % 60;
-    wxString play_time = wxString::Format("Time: %d:%02d.%02d", minutes, seconds, msec);
+    wxString play_time = wxString::Format("Time: %d:%02d.%03d", minutes, seconds, msec);
     if(mShowAlternateTimingFormat) {
         int totalSeconds = (minutes * 60) + seconds;
-        play_time = wxString::Format("Time: %d.%02ds", totalSeconds, msec);
+        play_time = wxString::Format("Time: %d.%03ds", totalSeconds, msec);
     }
     wxString fpsStr;
     if (!fps.empty()) {
@@ -441,7 +441,7 @@ void MainSequencer::UpdateSelectedDisplay(int selected)
         if(mShowAlternateTimingFormat) {
             int seconds = selected / 1000;
             int milliseconds = selected % 1000;
-            timeDisplay->SetSelected(wxString::Format("Selected: %d.%02ds", seconds, milliseconds));
+            timeDisplay->SetSelected(wxString::Format("Selected: %d.%03ds", seconds, milliseconds));
         } else {
             timeDisplay->SetSelected(wxString::Format("Selected: %s", FORMATTIME(selected)));
         }

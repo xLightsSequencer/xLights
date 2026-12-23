@@ -1120,7 +1120,13 @@ void xLightsFrame::StepSequenceFrame(int direction)
             }
         }
     } else {
+        const int endMS = timeline->GetSelectedPositionEndMS();
         timeline->SetSelectedPositionStartMS(targetMS);
+        const bool keepRange = endMS > targetMS;
+        if (keepRange) {
+            timeline->SetSelectedPositionEndMS(endMS);
+        }
+        mainSequencer->UpdateSelectedDisplay(keepRange ? endMS - targetMS : 0);
     }
 
     timeline->EnsureTimeVisible(targetMS, targetMS);
@@ -2061,6 +2067,8 @@ void xLightsFrame::PauseSequence(wxCommandEvent& event)
 {
     if (CurrentSeqXmlFile == nullptr) return;
 
+    SyncPausedPlaybackClock();
+
     if( CurrentSeqXmlFile->GetSequenceType() == "Media" ) {
         AudioManager* playAudio = GetPlaybackAudio();
         if (playAudio != nullptr) {
@@ -2362,6 +2370,7 @@ void xLightsFrame::SequenceLastFrame(wxCommandEvent& event)
 void xLightsFrame::SequenceRewind10(wxCommandEvent& event)
 {
     if (CurrentSeqXmlFile == nullptr) return;
+    SyncPausedPlaybackClock();
 
     int current_play_time;
     {
@@ -2399,7 +2408,7 @@ void xLightsFrame::SequenceRewind10(wxCommandEvent& event)
     }
     else
     {
-        starttime += wxTimeSpan(0, 0, (origtime - current_play_time) / 1000, (origtime - current_play_time) % 1000);
+        MovePlaybackClock(origtime, current_play_time);
     }
 
     mainSequencer->PanelWaveForm->UpdatePlayMarker();
@@ -2410,6 +2419,7 @@ void xLightsFrame::SequenceRewind10(wxCommandEvent& event)
 void xLightsFrame::SequenceFForward10(wxCommandEvent& event)
 {
     if (CurrentSeqXmlFile == nullptr) return;
+    SyncPausedPlaybackClock();
 
     int current_play_time;
     {
@@ -2448,7 +2458,7 @@ void xLightsFrame::SequenceFForward10(wxCommandEvent& event)
     }
     else
     {
-        starttime += wxTimeSpan(0, 0, (origtime - current_play_time) / 1000, (origtime - current_play_time) % 1000);
+        MovePlaybackClock(origtime, current_play_time);
     }
 
     mainSequencer->PanelWaveForm->UpdatePlayMarker();
@@ -2461,6 +2471,7 @@ void xLightsFrame::SequencePriorTag(wxCommandEvent& event) {
         return;
 
     steppedPastPlayEnd = false;
+    SyncPausedPlaybackClock();
 
     int current_play_time;
     {
@@ -2493,7 +2504,7 @@ void xLightsFrame::SequencePriorTag(wxCommandEvent& event) {
             playAudio->Seek(current_play_time);
         }
     } else {
-        starttime += wxTimeSpan(0, 0, (origtime - current_play_time) / 1000, (origtime - current_play_time) % 1000);
+        MovePlaybackClock(origtime, current_play_time);
     }
 
     mainSequencer->PanelWaveForm->UpdatePlayMarker();
@@ -2506,6 +2517,7 @@ void xLightsFrame::SequenceNextTag(wxCommandEvent& event) {
         return;
 
     steppedPastPlayEnd = false;
+    SyncPausedPlaybackClock();
 
     int current_play_time;
     {
@@ -2538,7 +2550,7 @@ void xLightsFrame::SequenceNextTag(wxCommandEvent& event) {
             playAudio->Seek(current_play_time);
         }
     } else {
-        starttime += wxTimeSpan(0, 0, (origtime - current_play_time) / 1000, (origtime - current_play_time) % 1000);
+        MovePlaybackClock(origtime, current_play_time);
     }
 
     mainSequencer->PanelWaveForm->UpdatePlayMarker();
@@ -2551,6 +2563,7 @@ void xLightsFrame::SequenceSeekTo(wxCommandEvent& event)
     if (CurrentSeqXmlFile == nullptr) return;
 
     steppedPastPlayEnd = false;
+    SyncPausedPlaybackClock();
 
     int pos = event.GetInt();
     int current_play_time;
@@ -2585,7 +2598,7 @@ void xLightsFrame::SequenceSeekTo(wxCommandEvent& event)
             playAudio->Seek(current_play_time);
         }
     } else {
-        starttime += wxTimeSpan(0, 0, (origtime - current_play_time) / 1000, (origtime - current_play_time) % 1000);
+        MovePlaybackClock(origtime, current_play_time);
     }
 
     mainSequencer->PanelWaveForm->UpdatePlayMarker();
@@ -2912,6 +2925,25 @@ long xLightsFrame::GetPlaybackClockMS() const
 {
     const long elapsed = (wxDateTime::UNow() - starttime).GetMilliseconds().ToLong();
     return playAnimation ? static_cast<long>(elapsed * playSpeed) : elapsed;
+}
+
+// The clock keeps running while paused but the output timer doesn't, so playStartMS
+// has to be brought up to date before it is used again. -1 means start over.
+void xLightsFrame::SyncPausedPlaybackClock()
+{
+    if ((playType == PLAY_TYPE_MODEL_PAUSED || playType == PLAY_TYPE_EFFECT_PAUSED) && playStartMS != -1) {
+        playStartMS = GetPlaybackClockMS() - playOffsetTime;
+    }
+}
+
+void xLightsFrame::MovePlaybackClock(int fromMS, int toMS)
+{
+    if (playType == PLAY_TYPE_MODEL_PAUSED || playType == PLAY_TYPE_EFFECT_PAUSED) {
+        playOffsetTime = toMS - playStartTime;
+        SyncPausedPlaybackClock();
+    } else {
+        starttime += wxTimeSpan(0, 0, (fromMS - toMS) / 1000, (fromMS - toMS) % 1000);
+    }
 }
 
 void xLightsFrame::SetPlayStatus(int status) {

@@ -1875,6 +1875,8 @@ public:
     bool IsNewModel(Model* m) const;
     int GetCurrentPlayTime();
     long GetPlaybackClockMS() const;
+    void SyncPausedPlaybackClock();
+    void MovePlaybackClock(int fromMS, int toMS);
     void StepSequenceFrame(int direction);
     Model *GetModel(const std::string& name) const override;
     void RenderGridToSeqData(std::function<void(bool)>&& callback);
