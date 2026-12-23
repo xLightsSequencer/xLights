@@ -392,18 +392,15 @@ class SequencerViewModel {
     /// is active re-samples the waveform through the new band.
     var customBandLowNote: Int = 48 {
         didSet {
-            if customBandLowNote != oldValue, waveformFilter == .custom {
-                reloadWaveformCurrent()
-            }
+            if customBandLowNote != oldValue { scheduleCustomBandReload() }
         }
     }
     var customBandHighNote: Int = 72 {
         didSet {
-            if customBandHighNote != oldValue, waveformFilter == .custom {
-                reloadWaveformCurrent()
-            }
+            if customBandHighNote != oldValue { scheduleCustomBandReload() }
         }
     }
+    @ObservationIgnored private var customBandReloadTask: Task<Void, Never>?
     // Peak count used to build the current `waveformPeaks`. Compared against
     // the target-for-current-zoom to decide whether to re-sample.
     @ObservationIgnored private var waveformSampleCount: Int = 0
@@ -10229,6 +10226,18 @@ class SequencerViewModel {
         loadWaveform(startMS: startMS, endMS: endMS,
                       numSamples: waveformSampleCount)
         syncPlaybackToWaveformFilter()
+    }
+
+    /// Every note range means filtering the whole song, so wait for a
+    /// slider drag to settle instead of filtering at each step.
+    private func scheduleCustomBandReload() {
+        customBandReloadTask?.cancel()
+        guard waveformFilter == .custom else { return }
+        customBandReloadTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard let self, !Task.isCancelled, self.waveformFilter == .custom else { return }
+            self.reloadWaveformCurrent()
+        }
     }
 
     /// B43: refresh `altAudioTrackNames` and `activeWaveformTrack`

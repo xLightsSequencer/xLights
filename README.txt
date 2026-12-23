@@ -112,6 +112,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  in the status bar, and as an error from --headless. Batch render tries again
     -bug (ryanbuzzanca)          Waveform: Non Vocals was silent on mono files
     -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the Custom audio
+    -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters played and drew about 6 ms late
+    -bug (dkulp)                 Waveform: with Perceptual (LUFS) selected, exported audio, speech to lyrics and VAMP
+                                 plugins got a loud buzz instead of the song
+    -bug (dkulp)                 Waveform: every Custom range tried kept its own copy of the song in memory
+    -bug (dkulp)                 Waveform: after more than one Custom range, resizing or zooming could draw the wrong one
+    -bug (dkulp)                 Waveform: a Custom range with the same low and high note was silent
+    -bug (dkulp)                 iPad - Closing a sequence or changing its audio right after picking a waveform filter, or
+                                 while separating stems, could crash
+    -bug (dkulp)                 iPad - Dragging the Custom Band sliders filtered the song again at every step
     -bug (dkulp)                 VAMP plugins with a large step or block analysed the full song instead of the selected
                                  filter or stem, stopped playback, and lost the audio if its file had moved
     -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters could click on loud songs
