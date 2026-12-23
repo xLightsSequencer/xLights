@@ -243,6 +243,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and the wrong light in the Model Preview
     -bug (dkulp)                 iPad - Tapping or boxing lights in the submodel editor picked them upside down, and in the
                                  wrong place after a pan or zoom
+    -bug (ryanbuzzanca)          iPad - After extending a selection with Shift, the settings shown could be those of a
+                                 different effect than the one that edits changed
     -bug (dkulp)                 iPad - A house preview video could have a frame with the colours of the one before it
     -bug (dkulp)                 iPad - Loading a show folder or updating from the base show could crash while a preview drew
     -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a
