@@ -187,6 +187,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Automation - checkSequence dropped the open sequence's unsaved changes without asking
                                  (#7627). It is now refused (409) unless force=true, and the sequence that is already open
                                  is checked as it is and stays open
+    -bug (dkulp)                 Automation - openSequence with force=true and promptIssues=true waited on the Save Changes
+                                 dialog, and a request could close the sequence a batch render was working on
+    -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead when both were there
+    -bug (dkulp)                 Changes dropped with Don't Save could be offered back the next time the sequence opened
+    -bug (dkulp)                 Batch Import Sequences script counted a sequence it could not create as imported
     -bug (dkulp)                 Layout: a 2D Grid Spacing of 0, or a preview with no height, could hang xLights and use
                                  up all the memory
 

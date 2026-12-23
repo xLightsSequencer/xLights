@@ -92,7 +92,7 @@ jobs:
       run: |
         export LD_LIBRARY_PATH="$PWD/lib/linux:${LD_LIBRARY_PATH:-}"
         xvfb-run -a bash tests/automation/run.sh --bin "$PWD/bin/xLights" --data "$PWD/xLights-test-data" \
-          --junit results/automation-linux-x64.xml
+          --junit results-automation/automation-linux-x64.xml
 
     - name: Summary
       if: always()
@@ -115,6 +115,15 @@ jobs:
       with:
         name: results-render-linux-x64
         path: results
+        retention-days: 14
+
+    # Its own artifact: the nightly reports a suite as missing only when its artifact has no report.
+    - name: Upload automation results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: results-automation-linux-x64
+        path: results-automation
         retention-days: 14
 
   # Reuse the Windows CI build (it uploads the exe as the xLights_Exe artifact).
