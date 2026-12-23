@@ -161,6 +161,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  near the end could play noise
     -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
                                  the paused position, and switching audio tracks while paused went back to the start
+    -enh (ryanbuzzanca)          iPad - The timeline scrolls more smoothly while a song plays: the previews only work out
+                                 the colours of the models they show
     -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a
                                  render, which could close xLights and lose the render. After a long render that is
                                  not in an FSEQ it now stays on for up to 30 minutes, or 4 hours when plugged in
