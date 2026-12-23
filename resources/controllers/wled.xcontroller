@@ -63,6 +63,26 @@
             <Port7>25</Port7>
             <Port8>33</Port8>
         </Variant>
+        <!-- WLED set up as a 2D matrix: it takes one DDP stream and maps the rows to its pins itself. The ports are the
+             rows of the model, not pins, so there is nothing to upload. -->
+        <Variant Name="2D Virtual Matrix (DDP)">
+            <OpenSourceFirmware/>
+            <MaxPixelPort>256</MaxPixelPort>
+            <MaxSerialPort>0</MaxSerialPort>
+            <MaxPixelPortChannels>49152</MaxPixelPortChannels>
+            <MaxSerialPortChannels>0</MaxSerialPortChannels>
+            <SupportsAutoLayout/>
+            <DDPStartsAtOne/>
+            <PixelProtocols>
+                <Protocol>ws2811</Protocol>
+                <Protocol>sk6812rgbw</Protocol>
+                <Protocol>apa102</Protocol>
+            </PixelProtocols>
+            <SerialProtocols/>
+            <InputProtocols>
+                <Protocol>ddp</Protocol>
+            </InputProtocols>
+        </Variant>
     </Controller>
     <Controller Name="QuinLED-Dig-Octa">
         <Variant Name="" Base="WLED:ESP32WLEDSettings">

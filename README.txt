@@ -630,6 +630,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Layout editor's output settings), off by default: until it is
                                  turned on, xLights sends 0 to flame, cold spark and CO2 models
                                  while outputting to lights
+    -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant for a WLED set up as a 2D
+                                 matrix, with a port for each row. xLights sends it DDP and does not
+                                 upload to it (#7600)
     -enh (dkulp)                 GDTF import: CMY colour mixing, pan/tilt fine channels (even when
                                  not next to the coarse one) and their travel, and channels whose
                                  functions depend on a mode channel use the default mode's functions
