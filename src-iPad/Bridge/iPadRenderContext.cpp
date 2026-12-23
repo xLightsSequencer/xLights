@@ -60,6 +60,8 @@
 #include "utils/CachedFileDownloader.h"
 #include <globals.h>
 #include <log.h>
+#include "collab/CollabLayout.h"
+#include "render/SeqAutomation.h"
 
 #include <algorithm>
 #include <atomic>
@@ -74,6 +76,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -140,7 +143,7 @@ iPadRenderContext::~iPadRenderContext() {
 }
 
 iPadRenderContext::ModelMutationScope::ModelMutationScope(iPadRenderContext& ctx, int maxWaitMs)
-    : _lock(ctx._modelMutationGate, std::defer_lock) {
+    : _lock(ctx._modelMutationGate, std::defer_lock), _lifetime(ctx._modelLifetimeLock, std::defer_lock) {
     if (maxWaitMs <= 0) maxWaitMs = 5000;
     // Bounded rather than blocking: "Update From Base Now" runs this straight
     // off a SwiftUI button on the main actor, and waiting there indefinitely for
@@ -152,6 +155,20 @@ iPadRenderContext::ModelMutationScope::ModelMutationScope(iPadRenderContext& ctx
     _ok = ctx.AbortRender(maxWaitMs);
     if (!_ok) {
         spdlog::error("iPadRenderContext: could not abort in-flight render; leaving the models alone rather than freeing them under a live render job");
+        return;
+    }
+    _ok = _lifetime.try_lock_for(std::chrono::milliseconds(maxWaitMs));
+    if (!_ok) {
+        spdlog::error("iPadRenderContext: a preview is still drawing the models; leaving them alone");
+    }
+}
+
+iPadRenderContext::ModelReadScope::ModelReadScope(iPadRenderContext& ctx, int maxWaitMs)
+    : _lock(ctx._modelLifetimeLock, std::defer_lock) {
+    if (maxWaitMs > 0) {
+        (void)_lock.try_lock_for(std::chrono::milliseconds(maxWaitMs));
+    } else {
+        (void)_lock.try_lock();
     }
 }
 
@@ -206,6 +223,7 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
     fseqDirectory = showDir; // iPad writes the fseq into the show folder
     // Memory is rebuilt from the files below.
     _layoutDirt.ClearAll();
+    _layoutUndoStack.clear();
     mediaDirectories.clear();
 
     if (!ObtainAccessToURL(showDir, false)) {
@@ -284,6 +302,8 @@ bool iPadRenderContext::LoadShowFolder(const std::string& showDir,
         if (!xlightsNode) {
             spdlog::error("iPadRenderContext: No <xrgb> or <xlights> root element in {}", rgbPath);
         } else {
+            // Covers the background images and view objects as well as the models
+            FileUtils::BulkLookupScope bulkLookup;
             _showGuid.clear();
             // Preview canvas size lives in the <settings> node as
             // <previewWidth value="..."/> / <previewHeight value="..."/>.
@@ -454,6 +474,7 @@ void iPadRenderContext::LoadLayoutSettings(pugi::xml_node settingsNode) {
     _backgroundAlpha = 100;
     _scaleBackgroundImage = false;
     if (!settingsNode) return;
+    LayoutRecordPatch::RepairSettingsBackground(settingsNode);
     for (auto s = settingsNode.first_child(); s; s = s.next_sibling()) {
         std::string name = s.name();
         const char* v = s.attribute("value").as_string();
@@ -941,10 +962,12 @@ void iPadRenderContext::DeclineLayoutAutosave() {
     _checkedLayoutAutosavePath.clear();
 }
 
-void iPadRenderContext::DiscardLayoutAutosave() {
+void iPadRenderContext::RetireAutosavesOf(const std::vector<std::string>& restoredFiles) {
     _checkedLayoutAutosavePath.clear();
     if (showDirectory.empty()) return;
-    ShowAutosave::Remove(ShowAutosave::LayoutAutosavePath(showDirectory, XLIGHTS_RGBEFFECTS_FILE));
+    for (const std::string& f : restoredFiles) {
+        ShowAutosave::RetireAutosavesOf(showDirectory, f);
+    }
 }
 
 // The patched document goes to this install's autosave folder and the
@@ -1402,6 +1425,8 @@ bool iPadRenderContext::PatchLayoutDocument(pugi::xml_document& doc) {
         }
     }
 
+    // A file an earlier build saved with the background on <settings> itself.
+    LayoutRecordPatch::RepairSettingsBackground(root.child("settings"));
     for (const auto& grpName : _layoutDirt.Backgrounds()) {
         std::string bgPath;
         int bri, alpha;
@@ -1427,39 +1452,7 @@ bool iPadRenderContext::PatchLayoutDocument(pugi::xml_document& doc) {
             scale  = src->scaleBackgroundImage;
         }
 
-        pugi::xml_node target;
-        if (grpName == "Default") {
-            target = root.child("settings");
-            if (!target) target = root.append_child("settings");
-        } else {
-            auto layoutGroupsNode = root.child("layoutGroups");
-            if (!layoutGroupsNode) {
-                layoutGroupsNode = root.append_child("layoutGroups");
-            }
-            for (auto n = layoutGroupsNode.first_child(); n; n = n.next_sibling()) {
-                if (std::string_view(n.name()) != "layoutGroup") continue;
-                if (grpName == n.attribute("name").as_string()) {
-                    target = n;
-                    break;
-                }
-            }
-            if (!target) {
-                target = layoutGroupsNode.append_child("layoutGroup");
-                target.append_attribute("name") = grpName.c_str();
-            }
-        }
-        auto patch = [&](const char* k, const std::string& v) {
-            if (target.attribute(k)) target.remove_attribute(k);
-            if (!v.empty()) target.append_attribute(k) = v.c_str();
-        };
-        auto patchInt = [&](const char* k, int v) {
-            if (target.attribute(k)) target.remove_attribute(k);
-            target.append_attribute(k) = v;
-        };
-        patch("backgroundImage", FileUtils::MakeRelativeFileOrOriginal(bgPath));
-        patchInt("backgroundBrightness", bri);
-        patchInt("backgroundAlpha", alpha);
-        patchInt("scaleImage", scale ? 1 : 0);
+        LayoutRecordPatch::WriteBackground(root, grpName, { FileUtils::MakeRelativeFileOrOriginal(bgPath), bri, alpha, scale });
     }
 
     if (_layoutDirt.Views()) {
@@ -1908,6 +1901,26 @@ void iPadRenderContext::PushLayoutUndoStep(LayoutUndoStep&& step) {
     while (_layoutUndoStack.size() > kLayoutUndoMaxDepth) {
         _layoutUndoStack.pop_front();
     }
+    // A LayoutFiles step holds four copies of the layout; keep the newest
+    // step regardless, and drop the oldest of the rest past the byte cap.
+    auto layoutFileBytes = [](const LayoutUndoStep& st) {
+        size_t n = 0;
+        for (const auto& e : st) {
+            if (e.target == UndoTarget::LayoutFiles) n += e.rgbEffects.size() + e.networks.size() + e.afterRgbEffects.size() + e.afterNetworks.size();
+        }
+        return n;
+    };
+    size_t total = 0;
+    for (const auto& st : _layoutUndoStack) total += layoutFileBytes(st);
+    for (auto it = _layoutUndoStack.begin(); total > kLayoutUndoMaxFileBytes && it + 1 != _layoutUndoStack.end();) {
+        const size_t b = layoutFileBytes(*it);
+        if (b == 0) {
+            ++it;
+            continue;
+        }
+        total -= b;
+        it = _layoutUndoStack.erase(it);
+    }
 }
 
 void iPadRenderContext::PushLayoutUndoSnapshotForModel(const std::string& modelName) {
@@ -1996,10 +2009,33 @@ void iPadRenderContext::PushTerrainHeightmapUndoSnapshot(const std::string& terr
     PushLayoutUndoStep({ std::move(e) });
 }
 
+void iPadRenderContext::PushLayoutFilesUndo(const Collab::LayoutFiles& before, const Collab::LayoutFiles& after) {
+    LayoutUndoEntry e;
+    e.target = UndoTarget::LayoutFiles;
+    e.rgbEffects = before.rgbEffects;
+    e.networks = before.networks;
+    e.afterRgbEffects = after.rgbEffects;
+    e.sharedNetworks = before.networks == after.networks;
+    if (!e.sharedNetworks) e.afterNetworks = after.networks;
+    PushLayoutUndoStep({ std::move(e) });
+}
+
 bool iPadRenderContext::UndoLastLayoutChange() {
+    _layoutUndoMessage.clear();
+    _layoutUndoNeverApplies = false;
     if (_layoutUndoStack.empty()) return false;
     LayoutUndoStep step = std::move(_layoutUndoStack.back());
     _layoutUndoStack.pop_back();
+    if (step.size() == 1 && step.front().target == UndoTarget::LayoutFiles) {
+        // The apply can wait for a render or a gesture; keep the step so
+        // the user can try again. A step that can never apply is dropped, or
+        // it would block every older step.
+        if (!ApplyLayoutUndoEntry(step.front())) {
+            if (!_layoutUndoNeverApplies) _layoutUndoStack.push_back(std::move(step));
+            return false;
+        }
+        return true;
+    }
     bool applied = false;
     for (const auto& e : step) {
         applied = ApplyLayoutUndoEntry(e) || applied;
@@ -2070,6 +2106,32 @@ bool iPadRenderContext::ApplyLayoutUndoEntry(const LayoutUndoEntry& e) {
         terrain->IncrementChangeCount();
         terrain->ReloadModel();
         MarkLayoutViewObjectDirty(e.modelName);
+        return true;
+    }
+    case UndoTarget::LayoutFiles: {
+        Collab::LayoutFiles now, target;
+        if (!SerializeLayoutFiles(now.rgbEffects, now.networks)) {
+            _layoutUndoMessage = "The layout can't be changed right now. Try again.";
+            return false;
+        }
+        std::string why;
+        if (!LayoutUndoTarget({ e.rgbEffects, e.networks }, { e.afterRgbEffects, e.sharedNetworks ? e.networks : e.afterNetworks }, now, target, why)) {
+            spdlog::warn("Layout undo: {}", why);
+            _layoutUndoMessage = "That change can't be undone, and was dropped from the undo list: " + why;
+            _layoutUndoNeverApplies = true;
+            return false;
+        }
+        if (const auto lost = LayoutUndoModelsWithEffects(now, target, GetSequenceElements()); !lost.empty()) {
+            spdlog::warn("Layout undo refused: it would remove {} model(s) that have effects in the open sequence (first: '{}')", lost.size(), lost.front());
+            _layoutUndoMessage = "Undoing that would remove '" + lost.front() + "' and its effects from the open sequence. Delete the effects first.";
+            return false;
+        }
+        ShowMergeApply::LayoutChanges changes;
+        if (!ApplyLiveLayout(now.rgbEffects, target.rgbEffects, now.rgbEffects != target.rgbEffects, target.networks,
+                             now.networks != target.networks, changes)) {
+            _layoutUndoMessage = "The layout can't be changed right now. Try again.";
+            return false;
+        }
         return true;
     }
     }
@@ -2300,15 +2362,15 @@ std::vector<Model*> iPadRenderContext::GetModelsForActivePreview() const {
         return g == active || g == "All Previews";
     };
 
+    std::unordered_set<const Model*> added;
     auto addModelIfAbsent = [&](Model* m) {
-        if (!m) return;
-        if (std::find(out.begin(), out.end(), m) == out.end()) {
-            out.push_back(m);
-        }
+        if (m && added.insert(m).second) out.push_back(m);
     };
 
     // Pass 1: individual (non-group) models whose layout_group matches.
-    for (const auto& [name, model] : AllModels.GetModels()) {
+    // Not AllModels.GetModels(): it returns the map by value, and this runs on
+    // every preview draw.
+    for (const auto& [name, model] : AllModels) {
         if (!model) continue;
         if (model->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
         if (matchesActive(model->GetLayoutGroup())) {
@@ -2326,12 +2388,14 @@ std::vector<Model*> iPadRenderContext::GetModelsForActivePreview() const {
                 if (!m) continue;
                 if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
                     expand(static_cast<ModelGroup*>(m));
-                } else {
+                } else if (m->GetDisplayAs() != DisplayAsType::SubModel) {
+                    // The parent draws a submodel's nodes. Drawn here too, the
+                    // submodel would cover them.
                     addModelIfAbsent(m);
                 }
             }
         };
-        for (const auto& [name, model] : AllModels.GetModels()) {
+        for (const auto& [name, model] : AllModels) {
             if (!model) continue;
             if (model->GetDisplayAs() != DisplayAsType::ModelGroup) continue;
             if (matchesActive(model->GetLayoutGroup())) {
@@ -2351,6 +2415,25 @@ void iPadRenderContext::AddSessionMediaFolder(const std::string& folder) {
     FileUtils::ClearNonExistentFiles();
 }
 
+bool iPadRenderContext::CloseSequence() {
+    ModelMutationScope mutate(*this);
+    return mutate.ok() && xLightsShowContext::CloseSequence();
+}
+
+void iPadRenderContext::EnsureSequenceDataSized(bool waitForStorage) {
+    // When it can't be had, the next RenderAll sizes the frames.
+    ModelMutationScope mutate(*this);
+    if (mutate.ok()) xLightsShowContext::EnsureSequenceDataSized(waitForStorage);
+}
+
+bool iPadRenderContext::SetSequenceDuration(int ms) {
+    ModelMutationScope mutate(*this);
+    if (!mutate.ok() || !_sequenceFile) return false;
+    _sequenceFile->SetSequenceDurationMS(ms);
+    xLightsShowContext::EnsureSequenceDataSized();
+    return true;
+}
+
 bool iPadRenderContext::OpenSequence(const std::string& path) {
     // A close that could not drain the render released nothing. Loading over the
     // top would clear and repopulate _sequenceElements (destroying the Elements
@@ -2359,6 +2442,7 @@ bool iPadRenderContext::OpenSequence(const std::string& path) {
         spdlog::warn("iPadRenderContext::OpenSequence: refusing to open '{}' - the previous sequence is still rendering", path);
         return false;
     }
+    _fullRenderIncomplete = true;
 
     if (!ObtainAccessToURL(path, false)) {
         spdlog::warn("iPadRenderContext::OpenSequence: ObtainAccessToURL failed for '{}' — bookmark likely stale", path);
@@ -2400,7 +2484,7 @@ bool iPadRenderContext::OpenSequence(const std::string& path) {
     // init() on every pass (Cleanup()+realloc of `_frames`), which a concurrent
     // worker read could OOB. Allocating here keeps the buffer stable for the
     // sequence's lifetime; RenderEngine::Render zeros per-frame data on clear.
-    EnsureSequenceDataSized();
+    EnsureSequenceDataSized(true);
 
     spdlog::info("iPadRenderContext: Opened sequence {} ({} elements, {} ms)",
                  path,
@@ -2764,7 +2848,7 @@ int iPadRenderContext::ReadFseqCompressionLevel() const {
 }
 
 bool iPadRenderContext::WasRenderAborted() const {
-    return _renderEngine && _renderEngine->GetAbortedRenderJobs() > 0;
+    return _fullRenderIncomplete.load() || (_renderEngine && _renderEngine->GetAbortedRenderJobs() > 0);
 }
 
 void iPadRenderContext::RenderEffectForModel(const std::string& model,
@@ -2860,7 +2944,7 @@ bool iPadRenderContext::RenderModelAndWait(const std::string& model, int maxTime
             spdlog::warn("iPadRenderContext: cannot render '{}' - the show's models are being rebuilt", model);
             return false;
         }
-        EnsureSequenceDataSized();
+        xLightsShowContext::EnsureSequenceDataSized();
         if (!_seqData.IsValidData()) return false;
         EnsureRenderEngine();
         // Make sure no stale jobs are touching the model's frames before we
@@ -2897,9 +2981,27 @@ void iPadRenderContext::EnsureRenderEngine() {
     _renderCache.SetMaximumSizeMB(ReadRenderCacheMaxMB());
 }
 
-bool iPadRenderContext::RenderAll() {
-    if (!_sequenceFile) return false;
+bool iPadRenderContext::PrepareGroupsForRender() {
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock() || !_sequenceFile) return false;
+    std::list<Model*> models;
+    for (auto& [name, model] : AllModels) {
+        if (model != nullptr) models.push_back(model);
+    }
+    RenderEngine::MakeGroupNodes(_sequenceElements, models, {}, true);
+    return true;
+}
 
+bool iPadRenderContext::EnsureModelNodes(const std::string& name) {
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock()) return false;
+    Model* m = AllModels[name];
+    if (m == nullptr) return false;
+    m->GetNodeCount();
+    return m->HasNodes();
+}
+
+bool iPadRenderContext::RenderAll() {
     // Runs on its own thread (SequencerViewModel.beginFreshRender), so it can
     // land mid-rebuild just as easily as the dirty poll can. Held for the whole
     // body: this is the path that reallocates _seqData and rebuilds every
@@ -2909,6 +3011,8 @@ bool iPadRenderContext::RenderAll() {
         spdlog::warn("iPadRenderContext::RenderAll: the show's models are being rebuilt; skipping this pass");
         return false;
     }
+    // Only with the gate: a close resets it.
+    if (!_sequenceFile) return false;
 
     // Refuse to start a second pass over a live one. Every caller can reach
     // here with the previous render still running: startBackgroundRender
@@ -2924,6 +3028,8 @@ bool iPadRenderContext::RenderAll() {
         return false;
     }
 
+    _fullRenderIncomplete = true;
+
     // SequenceData is normally allocated in OpenSequence and reused
     // across every render pass — avoids the allocation churn (and
     // the concurrent-render OOB crash) that came from re-`init()`
@@ -2931,7 +3037,7 @@ bool iPadRenderContext::RenderAll() {
     // changed (duration / frame rate / channel count); otherwise
     // it's a no-op. `RenderEngine::Render(..., clear=true)` zeros
     // the existing frames per-range so we don't need to ourselves.
-    EnsureSequenceDataSized();
+    xLightsShowContext::EnsureSequenceDataSized(true);
 
     unsigned int numFrames = _seqData.NumFrames();
     unsigned int numChannels = _seqData.NumChannels();
@@ -2952,21 +3058,21 @@ bool iPadRenderContext::RenderAll() {
                            models, empty,
                            0, (int)numFrames - 1,
                            nullptr, true,
-                           [](bool) {});
+                           [this](bool aborted) { _fullRenderIncomplete = aborted; });
 
     spdlog::info("iPadRenderContext: RenderAll started for {} frames, {} channels",
                  numFrames, numChannels);
     return true;
 }
 
-void iPadRenderContext::HandleMemoryWarning() {
+bool iPadRenderContext::HandleMemoryWarning() {
     // Lighter-touch response: try to free significant memory WITHOUT
     // interrupting active work. Callers may fire this repeatedly as
     // the pressure source stays elevated.
     //
-    //   * Signal the render engine to abort at the next safe point
-    //     (actual abort is cooperative; workers notice between
-    //     frames).
+    //   * Have the render engine give back what it can and render
+    //     fewer frames at once. It aborts at the next safe point
+    //     only when the app is over its own limit.
     //   * Drop the memory-resident render cache frames. The
     //     on-disk cache stays — it rebuilds its mmap window on
     //     next GetFrame.
@@ -2974,13 +3080,13 @@ void iPadRenderContext::HandleMemoryWarning() {
     //     preview thumbnails and scaled-image variants. Those
     //     rebuild lazily on the next media-picker or effect-panel
     //     access, usually sub-second.
-    if (_renderEngine) {
-        _renderEngine->SignalAbort();
-    }
+    // The engine goes last, so it decides on what is left after the purges.
     _renderCache.Purge(nullptr, false);
     _sequenceElements.GetSequenceMedia().PurgePreviewCaches();
+    const bool aborted = HandleRenderMemoryWarning();
     spdlog::warn("iPadRenderContext: memory warning handled "
-                 "(render abort signalled, cache + media previews purged)");
+                 "(render {}, cache + media previews purged)", aborted ? "abort signalled" : "continues");
+    return aborted;
 }
 
 void iPadRenderContext::HandleMemoryCritical() {
@@ -3086,31 +3192,47 @@ std::vector<iPadRenderContext::RenderJobProgress> iPadRenderContext::GetRenderJo
     return out;
 }
 
-void iPadRenderContext::SetModelColors(int frameMS) {
-    // Walks every Model in AllModels from the preview draw path (main thread),
-    // while a show-folder load can be clearing them from its detached task -
-    // the read side of the same window LoadShowFolder holds the gate for.
+bool iPadRenderContext::SetHousePreviewColors(int frameMS, const std::vector<Model*>& models) {
+    // The caller's ModelReadScope keeps the models; the gate keeps _seqData,
+    // which a starting render can reallocate.
     // try_lock so a draw never blocks; a skipped frame just keeps the colours
-    // it already had, and the rebuild redraws when it finishes.
+    // it already had. The video export tries again instead.
+    std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+    if (!gate.owns_lock()) return false;
+    SetModelColorsUnlocked(frameMS, models);
+    return true;
+}
+
+void iPadRenderContext::SetModelPreviewColors(int frameMS, const std::string& name) {
+    if (name.empty()) return;
+    // try_lock for the same reason as SetHousePreviewColors.
     std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
     if (!gate.owns_lock()) return;
-    SetModelColorsUnlocked(frameMS);
+    SetModelColorsUnlocked(frameMS, { AllModels[name] });
 }
 
 void iPadRenderContext::SetModelColorsUnlocked(int frameMS) {
+    // Iterate the manager rather than AllModels.GetModels(), which returns the
+    // map BY VALUE.
+    std::vector<Model*> models;
+    for (auto& [name, model] : AllModels) {
+        models.push_back(model);
+    }
+    SetModelColorsUnlocked(frameMS, models);
+}
+
+void iPadRenderContext::SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models) {
     if (!_seqData.IsValidData()) return;
 
     int frame = frameMS / _seqData.FrameTime();
     if (frame < 0 || (unsigned int)frame >= _seqData.NumFrames()) return;
 
     auto& fd = _seqData[frame];
-    // Iterate the manager rather than AllModels.GetModels(), which returns the
-    // map BY VALUE — a full red-black tree + key-string copy. This runs once per
-    // preview draw (XLMetalBridge drawModelsForDocument:), i.e. at display
-    // refresh, so the copy was pure per-frame allocation churn.
-    for (auto& [name, model] : AllModels) {
-        int chansPerNode = model->GetChanCountPerNode();
-        for (size_t n = 0; n < model->GetNodeCount(); n++) {
+    for (Model* model : models) {
+        if (model == nullptr || !model->HasNodes()) continue;
+        const int chansPerNode = model->GetChanCountPerNode();
+        const size_t nodeCount = model->GetNodeCount();
+        for (size_t n = 0; n < nodeCount; n++) {
             int32_t startChan = model->NodeStartChannel(n);
             if (startChan >= 0 && (unsigned int)startChan + chansPerNode <= _seqData.NumChannels()) {
                 model->SetNodeChannelValues(n, &fd[startChan]);
@@ -3154,8 +3276,9 @@ std::vector<iPadRenderContext::PixelData> iPadRenderContext::GetAllModelPixels(i
     SetModelColorsUnlocked(frameMS);
 
     static bool loggedOnce = false;
-    // Same reason as SetModelColors above: no by-value map copy on the draw path.
+    // Not AllModels.GetModels(): it returns the map by value.
     for (auto& [name, model] : AllModels) {
+        if (!model->HasNodes()) continue;
         for (size_t n = 0; n < model->GetNodeCount(); n++) {
             xlColor color = model->GetNodeColor(n);
             std::vector<std::tuple<float, float, float>> pts;
@@ -3317,6 +3440,7 @@ std::vector<std::shared_ptr<xlImage>> iPadRenderContext::RenderEffectToFrames(
 
     size_t channels = (size_t)width * (size_t)height * 3;
     seqData.init(channels, numFrames, frameTimeMs, true);
+    if (!seqData.IsValidData()) return result;
 
     EnsureRenderEngine();
 
@@ -3603,6 +3727,7 @@ bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,
         }
     }
 
+    _fullRenderIncomplete = false;
     spdlog::info("TryLoadFseq: loaded {} frames over {} sparse range(s) from {}",
                  fileFrames, expectedRanges.size(), fseqPath);
     return true;

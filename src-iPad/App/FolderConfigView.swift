@@ -68,6 +68,9 @@ struct FolderConfigView: View {
     // indicators. Read by SequencerViewModel.collab.
     @AppStorage(CollabState.enabledKey) private var collaborationEnabled: Bool = false
     @AppStorage(CollabState.displayNameKey) private var collaborationName: String = ""
+    @AppStorage(AutomationState.portKey) private var automationPort: Int = 0
+    @AppStorage(AutomationState.approvalKey) private var automationApproval: Int = 0
+    @AppStorage(AutomationState.networkKey) private var automationAllowNetwork: Bool = false
 
     enum PickerMode: Identifiable {
         case showFolder
@@ -363,6 +366,45 @@ struct FolderConfigView: View {
                 .onChange(of: collaborationEnabled) { _, on in
                     viewModel.collabPreferenceChanged(on)
                 }
+
+                Section {
+                    Picker("Automation API", selection: $automationPort) {
+                        Text("Off").tag(0)
+                        Text("Port A (49913)").tag(1)
+                        Text("Port B (49914)").tag(2)
+                    }
+                    if automationPort != 0 {
+                        Picker("Access from", selection: $automationAllowNetwork) {
+                            Text("This iPad only").tag(false)
+                            Text("Other computers too").tag(true)
+                        }
+                        Picker("Edit approval", selection: $automationApproval) {
+                            Text("Auto (web pages and other computers)").tag(0)
+                            Text("Always").tag(1)
+                            Text("Never").tag(2)
+                        }
+                        Text(viewModel.automation.statusText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        AutomationAddressView(port: automationPort == 2 ? 49914 : 49913, network: automationAllowNetwork)
+                        if !viewModel.automation.activeClients.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Allowed to edit: \(viewModel.automation.activeClients.joined(separator: ", "))")
+                                    .font(.caption)
+                                Button("End Automation Edit Sessions", role: .destructive) {
+                                    viewModel.endAutomationSessions()
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Automation")
+                } footer: {
+                    Text("Lets an assistant such as Claude Desktop or Claude Code edit the open sequence live (MCP at http://<this iPad's address>:\(automationPort == 2 ? 49914 : 49913)/mcp). Every change is one undo step, and it works only while xLights is on screen. To use it from a computer, set Access from to Other computers too; anything on the network can then read the show and the sequence without asking. Edit approval: Auto asks before web pages and other computers do anything that changes the show, and before any program, including one on this iPad, edits the open sequence or layout live (an edit session). Always asks before any client changes anything. Never turns the prompts off and trusts every caller, including web pages open in a browser on this iPad and, with Other computers too, other computers; Auto is recommended. File paths are still limited to programs on this iPad.")
+                }
+                .onChange(of: automationPort) { _, _ in viewModel.automationPreferencesChanged() }
+                .onChange(of: automationAllowNetwork) { _, _ in viewModel.automationPreferencesChanged() }
+                .onChange(of: automationApproval) { _, _ in viewModel.automationPreferencesChanged() }
 
                 Section {
                     Toggle("Save FSEQ on save", isOn: $fseqEnabled)
@@ -676,5 +718,33 @@ struct FolderConfigView: View {
         } else {
             viewModel.loadShowFolder(path: path, mediaFolders: mediaFolderPaths)
         }
+    }
+}
+
+/// Where a client connects: the MCP URL on each of the iPad's addresses
+/// (or on 127.0.0.1 when only this iPad may connect). Text can be selected
+/// to copy it.
+private struct AutomationAddressView: View {
+    let port: Int
+    let network: Bool
+    @State private var addresses: [String] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if !network {
+                Text("MCP: http://127.0.0.1:\(port)/mcp (this iPad only)")
+            } else if addresses.isEmpty {
+                Text("No network address: connect to Wi-Fi to use it from a computer.")
+            } else {
+                ForEach(addresses, id: \.self) { ip in
+                    Text("MCP: http://\(ip):\(port)/mcp")
+                }
+            }
+        }
+        .font(.caption.monospaced())
+        .textSelection(.enabled)
+        .foregroundStyle(.secondary)
+        .onAppear { addresses = XLAutomationServer.localAddresses() }
+        .onChange(of: network) { _, _ in addresses = XLAutomationServer.localAddresses() }
     }
 }

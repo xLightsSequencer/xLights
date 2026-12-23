@@ -10,14 +10,15 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-#include "DmxModel.h"
+#include "ServoMotion.h"
 
 class DmxImage;
 class Servo;
 
-class DmxServo : public DmxModel {
+class DmxServo : public DmxServoBase {
 public:
     DmxServo(const ModelManager &manager);
+    [[nodiscard]] std::vector<const Servo*> GetServoList() const override;
     virtual ~DmxServo();
 
     virtual void DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext *ctx,
@@ -58,7 +59,7 @@ public:
 protected:
     virtual void InitModel() override;
     void Clear();
-    bool GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) const override;
+    bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
     bool HasValidServoSetup() const;
 
     void DrawModel(IModelPreview* preview, xlGraphicsContext *ctx, xlGraphicsProgram *program, const xlColor* c, bool active);

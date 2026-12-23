@@ -33,6 +33,7 @@
 #include "render/SequencePackage.h"
 #include "render/RenderEngine.h"
 #include "render/FSEQFile.h"
+#include "render/FSEQFileIO.h"
 #include "render/ModelVideoExporter.h"
 #include "render/ModelGifExporter.h"
 #import "XLHousePreviewVideoExporter.h"
@@ -154,10 +155,22 @@
 #include "models/DMX/DmxPresetAbility.h"
 #include "models/DMX/DmxBeamAbility.h"
 #include "models/DMX/DmxShutterAbility.h"
+#include "models/DMX/DmxOpticsAbility.h"
+#include "models/DMX/DmxGoboAbility.h"
+#include "models/DMX/DmxGoboImages.h"
+#include "models/DMX/DmxPrismAbility.h"
 #include "models/DMX/DmxDimmerAbility.h"
 #include "models/DMX/DmxMotor.h"
 #include "models/DMX/DmxMovingHead.h"
 #include "models/DMX/DmxMovingHeadComm.h"
+#include "models/DMX/DmxFountain.h"
+#include "models/DMX/DmxColdSpark.h"
+#include "models/DMX/DmxFlame.h"
+#include "models/DMX/DmxCO2.h"
+#include "models/DMX/DmxSmoke.h"
+#include "models/DMX/DmxSnow.h"
+#include "models/DMX/DmxBubble.h"
+#include "models/DMX/DmxLightBar.h"
 #include "models/DMX/DmxGeneral.h"
 #include "models/DMX/DmxMovingHeadAdv.h"
 #include "models/DMX/DmxSkull.h"
@@ -193,7 +206,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <map>
 #include <set>
 #include <sstream>
@@ -215,6 +230,7 @@
 - (void)recalcAndMarkControllersDirty;
 - (std::vector<std::pair<std::string, std::string>>)encodeStemFiles:(const StemOutput&)stems source:(AudioManager*)am;
 - (void)registerStemTracks:(const std::vector<std::pair<std::string, std::string>>&)encoded;
+- (BOOL)sequenceUsesAudio:(AudioManager*)am;
 - (BOOL)breakdownPhraseAtRow:(int)rowIndex atIndex:(int)phraseIndex createUndoStep:(BOOL)createUndoStep;
 - (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex createUndoStep:(BOOL)createUndoStep;
 @end
@@ -322,6 +338,7 @@ typedef void (^XLFPPAuthPromptHandler)(NSString* host,
                                         XLFPPAuthPromptCompletion completion);
 
 NSString* const XLLayoutLockChangedNotification = @"XLLayoutLockChangedNotification";
+NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChangedNotification";
 
 @synthesize lastClassificationTimeStep = _lastClassificationTimeStep;
 
@@ -329,9 +346,16 @@ NSString* const XLLayoutLockChangedNotification = @"XLLayoutLockChangedNotificat
     self = [super init];
     if (self) {
         _context = std::make_unique<iPadRenderContext>();
+        // A per-device preference, not part of the show.
+        _context->SetEnableSFXOutput([[NSUserDefaults standardUserDefaults] boolForKey:@"xLightsEnableSFXOutput"]);
         _context->_layoutLockChanged = []() {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [[NSNotificationCenter defaultCenter] postNotificationName:XLLayoutLockChangedNotification object:nil];
+            });
+        };
+        _context->_sequenceSettingsChanged = []() {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter] postNotificationName:XLSequenceSettingsChangedNotification object:nil];
             });
         };
     }
@@ -1376,8 +1400,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     auto* sf = _context->GetSequenceFile();
     if (!sf || ms <= 0) return NO;
     if (sf->GetSequenceDurationMS() == ms) return NO;
-    sf->SetSequenceDurationMS(ms);
-    _context->EnsureSequenceDataSized();
+    if (!_context->SetSequenceDuration(ms)) return NO;
     _context->GetSequenceElements().IncrementChangeCount(nullptr);
     return YES;
 }
@@ -2160,7 +2183,36 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         v2->addFrame(fr - startFrame, &modelData[fr][0]);
     }
     v2->finalize();
-    return YES;
+    return v2->writeFailed() ? NO : YES;
+}
+
+- (BOOL)exportModelAsSparseFSEQAtRow:(int)rowIndex toPath:(NSString*)path
+                             startMS:(int)startMS endMS:(int)endMS {
+    if (!path || path.length == 0 || !_context) return NO;
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return NO;
+    if (row->element->GetType() == ElementType::ELEMENT_TYPE_TIMING) return NO;
+    Model* model = _context->GetModel(row->element->GetName());
+    if (!model) return NO;
+
+    SequenceData& fullData = _context->GetSequenceData();
+    const uint32_t totalFrames = (uint32_t)fullData.NumFrames();
+    if (totalFrames == 0 || fullData.NumChannels() == 0) return NO;
+
+    const int frameTime = fullData.FrameTime();
+    uint32_t startFrame = 0;
+    uint32_t endFrame = totalFrames;
+    if (startMS >= 0 && endMS > startMS && frameTime > 0) {
+        startFrame = std::min<uint32_t>(totalFrames, (uint32_t)(startMS / frameTime));
+        endFrame = std::min<uint32_t>(totalFrames,
+                                      (uint32_t)((endMS + frameTime - 1) / frameTime));
+    }
+    if (endFrame <= startFrame) return NO;
+
+    std::string media;
+    auto* sf = _context->GetSequenceFile();
+    if (sf && startFrame == 0 && endFrame == totalFrames) media = sf->GetMediaFile();
+    return FSEQFileIO::WriteModel([path UTF8String], fullData, model, startFrame, endFrame, media) ? YES : NO;
 }
 
 - (void)exportModelAsGIFAtRow:(int)rowIndex toPath:(NSString*)path
@@ -4422,10 +4474,6 @@ static void SetElementMasterVisible(SequenceElements& se, Element* elem, bool vi
 
 // MARK: - Model Preview
 
-- (void)setModelColorsAtMS:(int)frameMS {
-    _context->SetModelColors(frameMS);
-}
-
 - (void*)renderContext {
     return _context.get();
 }
@@ -5136,7 +5184,7 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         @"startChannel":         @((unsigned long long)m->GetFirstChannel()),
         @"endChannel":           @((unsigned long long)m->GetLastChannel()),
         @"stringCount":          @(m->GetNumPhysicalStrings()),
-        @"nodeCount":            @((unsigned long long)m->GetNodeCount()),
+        @"nodeCount":            @((unsigned long long)m->GetBuiltNodeCount()),
         // J-18 — Controller Connection editable fields.
         @"modelStartChannel":          [NSString stringWithUTF8String:m->GetModelStartChannel().c_str()],
         @"hasIndividualStartChannels": @(m->HasIndividualStartChannels() ? YES : NO),
@@ -5505,7 +5553,8 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         if (!typeOk) return NO;
         std::string newCh = s.UTF8String;
         if (newCh != m->GetModelStartChannel()) {
-            m->SetStartChannel(newCh);
+            // As on the desktop, String1 takes the new start channel too
+            m->SetStartChannelAndString1(newCh);
             changed = YES;
         }
     } else if (keyStr == "hasIndividualStartChannels") {
@@ -5767,8 +5816,13 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
     if (_context) _context->DeclineLayoutAutosave();
 }
 
-- (void)discardLayoutAutosave {
-    if (_context) _context->DiscardLayoutAutosave();
+- (void)retireAutosavesOfRestoredFiles:(NSArray<NSString*>*)paths {
+    if (!_context) return;
+    std::vector<std::string> files;
+    for (NSString* p in paths) {
+        files.emplace_back(p.UTF8String);
+    }
+    _context->RetireAutosavesOf(files);
 }
 
 - (BOOL)saveLayoutChanges {
@@ -6056,14 +6110,25 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
         // in CreateDefaultModel and creates a single-point boxed model that
         // the existing tap-to-place flow commits immediately (none use a
         // poly-point location).
+        @"DmxCO2",
+        @"DmxColdSpark",
+        @"DmxFlame",
         @"DmxFloodArea",
         @"DmxFloodlight",
+        @"DmxFountain",
         @"DmxGeneral",
         @"DmxMovingHead",
         @"DmxMovingHeadAdv",
         @"DmxServo",
         @"DmxServo3d",
         @"DmxSkull",
+        @"DmxSmoke",
+        @"DmxSnow",
+        @"DmxBubble",
+        @"DmxLightBar",
+        @"DmxBlinder",
+        @"DmxStrobeBar",
+        @"DmxMovingBar",
         @"Icicles",
         @"Image",
         @"Matrix",
@@ -6744,13 +6809,14 @@ static void repointSequenceFaceReferences(iPadRenderContext* ctx,
     std::string oldStd = oldName.UTF8String;
     std::string newStd = Model::SafeModelName(newName.UTF8String);
     if (newStd.empty() || oldStd == newStd) return NO;
-    Model* sm = parent->GetSubModel(oldStd);
-    if (!sm) return NO;
+    if (!parent->GetSubModel(oldStd)) return NO;
     if (parent->GetSubModel(newStd)) return NO; // collision
     _context->AbortRender(5000);
-    sm->name = newStd;
-    parent->IncrementChangeCount();
-    _context->MarkLayoutModelDirty(std::string(parentName.UTF8String));
+    const std::string parentStd = parentName.UTF8String;
+    if (!parent->RenameSubModel(oldStd, newStd)) return NO;
+    // Groups listing "Model/Old" and the submodel's sequence row follow.
+    _context->GetModelManager().RenameSubModel(parentStd + "/" + oldStd, parentStd + "/" + newStd);
+    _context->MarkLayoutModelDirty(parentStd);
     return YES;
 }
 
@@ -6873,6 +6939,23 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
         d[@"subBuffer"] = [NSString stringWithUTF8String:sm.subBuffer.c_str()];
     }
     return d;
+}
+
+- (NSArray<NSDictionary*>*)defaultSubmodelDetailsForModel:(NSString*)modelName {
+    NSMutableArray<NSDictionary*>* out = [NSMutableArray array];
+    if (!_context || !_context->HasModelManager() || !modelName) return out;
+    Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
+    if (!m) return out;
+    for (const auto& d : m->GetDefaultSubModels()) {
+        XmlSerialize::SubModelImportData sm;
+        sm.name = d.name;
+        sm.vertical = false;
+        sm.isRanges = true;
+        sm.bufferStyle = "Default";
+        sm.strands = d.lines;
+        [out addObject:SubModelImportDataToDict(sm)];
+    }
+    return out;
 }
 
 - (NSArray<NSDictionary*>*)submodelDetailsFromXmodelFile:(NSString*)path {
@@ -7073,7 +7156,8 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
             m.append_attribute("LayoutGroup") = lg.c_str();
             // A record of another show: imported here as a new one.
             LayoutObjectId::StripFromXml(m);
-            if (mm.createAndAddModel(m, pw, ph) != nullptr) {
+            // a layout file's record: one with no SourceVersion is rewritten as a load does
+            if (mm.createAndAddModelFromFile(m, pw, ph) != nullptr) {
                 ++modelCount;
                 renamedModels[name] = newName;
                 // There is no created-model set: SaveLayoutChanges
@@ -7414,7 +7498,7 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
     if (!_context || !_context->HasModelManager() || !modelName) return 0;
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return 0;
-    return (NSInteger)m->GetNodeCount();
+    return (NSInteger)m->GetBuiltNodeCount();
 }
 
 - (BOOL)canSymmetrizeModel:(NSString*)modelName {
@@ -7935,8 +8019,6 @@ static std::string LayoutGroupForNewItem(const std::string& active) {
     grp->SetGridSize(400);
     grp->SetDefaultCamera("2D");
     grp->SetLayoutGroup(LayoutGroupForNewItem(_context->GetActiveLayoutGroup()));
-    grp->SetPreviewSize(_context->GetPreviewWidth(),
-                         _context->GetPreviewHeight());
 
     mgr.AddModel(grp);
 
@@ -9178,9 +9260,8 @@ static void BuildMultiPointProps(MultiPointModel* mp, NSMutableArray* out) {
             int strings = mp->GetNumStrings();
             int nodeCount = std::max(1, (int)mp->GetNodeCount());
             for (int i = 0; i < strings; ++i) {
-                int v = i < mp->GetIndivStartNodesCount() ? mp->GetIndivStartNode(i)
-                                                          : mp->ComputeStringStartNode(i);
-                if (v < 1) v = 1;
+                int v = i < mp->GetIndivStartNodesCount() ? mp->GetIndivStartNode(i) : 0;
+                if (v < 1) v = mp->ComputeStringStartNode(i);
                 if (v > nodeCount) v = nodeCount;
                 NSString* nm = [NSString stringWithUTF8String:mp->StartNodeAttrName(i).c_str()];
                 NSString* key = [NSString stringWithFormat:@"IndivStartNode%d", i];
@@ -9346,6 +9427,17 @@ static void AppendDmxColorProps(DmxColorAbility* color, NSMutableArray* out) {
             @"kind":  @"wheelColorList",
             @"value": wheelEntries,
         }];
+        [out addObject:MakeBoolProp(@"DmxColorWheelSplit", @"Split Colors", wh->IsSplit() ? YES : NO)];
+        NSMutableArray* scrolls = [NSMutableArray array];
+        for (const auto& r : wh->GetScrolls()) {
+            [scrolls addObject:@{ @"min": @(r.dmx_min), @"max": @(r.dmx_max), @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+        }
+        [out addObject:@{
+            @"key":   @"DmxColorWheelScrollList",
+            @"label": @"Scroll Ranges",
+            @"kind":  @"colorScrollList",
+            @"value": scrolls,
+        }];
         break;
     }
     case CT::DMX_COLOR_UNUSED:
@@ -9375,6 +9467,24 @@ static void AppendDmxPresetProps(const DmxPresetAbility& preset, NSMutableArray*
     }];
 }
 
+// Which optics feature a "Dmx<Feature><Suffix>" property key edits, or -1.
+static int OpticsKeyFeature(const std::string& k) {
+    static const char* suffixes[] = { "Channel", "FineChannel", "DmxMin", "DmxMax", "From", "To" };
+    for (int i = 0; i < DmxOpticsAbility::FEATURE_COUNT; ++i) {
+        std::string base = std::string("Dmx") + DmxOpticsAbility::FeatureName((DmxOpticsAbility::Feature)i);
+        if (k.rfind(base, 0) != 0) continue;
+        std::string rest = k.substr(base.size());
+        for (const char* sfx : suffixes) {
+            if (rest == sfx) {
+                // focus has no physical span
+                if (i == (int)DmxOpticsAbility::Feature::Focus && (rest == "From" || rest == "To")) return -1;
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
 static void AppendDmxShutterProps(const DmxShutterAbility& shutter, NSMutableArray* out) {
     [out addObject:MakeHeaderDescriptor(@"DmxShutterHeader", @"Shutter")];
     [out addObject:MakeIntProp(@"DmxShutterChannel", @"Shutter Channel",
@@ -9383,6 +9493,175 @@ static void AppendDmxShutterProps(const DmxShutterAbility& shutter, NSMutableArr
                                  shutter.GetShutterThreshold(), -255, 255)];
     [out addObject:MakeIntProp(@"DmxShutterOnValue", @"On Value",
                                  shutter.GetShutterOnValue(), 0, 255)];
+    // Slices of the shutter channel (closed / open / strobe from n to m Hz).
+    // The SwiftUI `shutterRangeList` kind opens an editor sheet that commits
+    // the whole list back through the `DmxShutterRangeList` setter.
+    NSMutableArray* entries = [NSMutableArray array];
+    for (const auto& r : shutter.GetRanges()) {
+        [entries addObject:@{
+            @"type":   @(r.type),
+            @"min":    @(r.dmx_min),
+            @"max":    @(r.dmx_max),
+            @"from":   @(r.phys_from),
+            @"to":     @(r.phys_to),
+        }];
+    }
+    NSMutableArray<NSString*>* typeNames = [NSMutableArray array];
+    for (int t = 0; t < DmxShutterAbility::RANGE_TYPE_COUNT; ++t) {
+        [typeNames addObject:[NSString stringWithUTF8String:
+                              DmxShutterAbility::RangeTypeName((DmxShutterAbility::RangeType)t)]];
+    }
+    [out addObject:@{
+        @"key":     @"DmxShutterRangeList",
+        @"label":   @"Shutter Ranges",
+        @"kind":    @"shutterRangeList",
+        @"value":   entries,
+        @"options": typeNames,
+    }];
+}
+
+// Zoom / iris / focus / frost. The detail rows only show once the
+// feature has a channel, like desktop's AddOpticsProperties.
+static void AppendDmxOpticsProps(const DmxOpticsAbility& optics, NSMutableArray* out) {
+    [out addObject:MakeHeaderDescriptor(@"DmxOpticsHeader", @"Zoom, Iris, Focus & Frost")];
+    for (int i = 0; i < DmxOpticsAbility::FEATURE_COUNT; ++i) {
+        auto f = (DmxOpticsAbility::Feature)i;
+        const DmxLinearChannel& c = optics.Get(f);
+        NSString* name = [NSString stringWithUTF8String:DmxOpticsAbility::FeatureName(f)];
+        NSString* key = [@"Dmx" stringByAppendingString:name];
+        [out addObject:MakeIntProp([key stringByAppendingString:@"Channel"],
+                                    [name stringByAppendingString:@" Channel"], c.coarse, 0, 512)];
+        if (!c.IsSet()) continue;
+        [out addObject:MakeIntProp([key stringByAppendingString:@"FineChannel"],
+                                    [name stringByAppendingString:@" Fine Channel"], c.fine, 0, 512)];
+        [out addObject:MakeIntProp([key stringByAppendingString:@"DmxMin"],
+                                    [name stringByAppendingString:@" DMX Min"], c.dmx_min, 0, 255)];
+        [out addObject:MakeIntProp([key stringByAppendingString:@"DmxMax"],
+                                    [name stringByAppendingString:@" DMX Max"], c.dmx_max, 0, 255)];
+        if (f == DmxOpticsAbility::Feature::Focus) {
+            [out addObject:MakeDoubleProp(@"DmxFocusSharp", @"Focus Sharp at %",
+                                           optics.GetFocusSharp(), 0.0, 100.0, 1.0, 1)];
+            continue;
+        }
+        NSString* fromLabel = f == DmxOpticsAbility::Feature::Zoom ? @"Zoom Angle at Min (deg)"
+                            : f == DmxOpticsAbility::Feature::Iris ? @"Iris Open % at Min" : @"Frost % at Min";
+        NSString* toLabel = f == DmxOpticsAbility::Feature::Zoom ? @"Zoom Angle at Max (deg)"
+                          : f == DmxOpticsAbility::Feature::Iris ? @"Iris Open % at Max" : @"Frost % at Max";
+        double maxPhys = f == DmxOpticsAbility::Feature::Zoom ? 170.0 : 100.0;
+        [out addObject:MakeDoubleProp([key stringByAppendingString:@"From"], fromLabel,
+                                       c.phys_from, 0.0, maxPhys, 1.0, 1)];
+        [out addObject:MakeDoubleProp([key stringByAppendingString:@"To"], toLabel,
+                                       c.phys_to, 0.0, maxPhys, 1.0, 1)];
+    }
+}
+
+// "DmxGobo<w>..." keys: the wheel (0-based) and what follows the prefix, or -1.
+static int GoboKeyWheel(const std::string& k, std::string& rest) {
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        std::string p = DmxGoboAbility::AttrPrefix(w);
+        if (k.rfind(p, 0) == 0) {
+            rest = k.substr(p.size());
+            return w;
+        }
+    }
+    return -1;
+}
+
+// Gobo wheels. Each set wheel gets its rotation channels, a `goboWheel`
+// row whose sheet edits the slots, shakes and rotation ranges (committed
+// whole through `DmxGobo<w>Wheel`), and an image-file row per slot so a
+// slot can use a picked image (`DmxGobo<w>Slot<i>File`).
+static void AppendDmxGoboProps(const DmxGoboAbility& gobo, NSMutableArray* out) {
+    [out addObject:MakeHeaderDescriptor(@"DmxGoboHeader", @"Gobo Wheels")];
+    NSMutableArray<NSString*>* builtins = [NSMutableArray array];
+    for (const auto& n : DmxGoboImages::BuiltinNames()) {
+        [builtins addObject:[NSString stringWithUTF8String:n.c_str()]];
+    }
+    NSMutableArray<NSString*>* rotTypes = [NSMutableArray array];
+    for (int t = 0; t < DmxGoboWheel::ROTATION_TYPE_COUNT; ++t) {
+        [rotTypes addObject:[NSString stringWithUTF8String:DmxGoboAbility::RotationTypeName((DmxGoboWheel::RotationType)t)]];
+    }
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        const DmxGoboWheel& wheel = gobo.GetWheel(w);
+        NSString* p = [NSString stringWithUTF8String:DmxGoboAbility::AttrPrefix(w).c_str()];
+        NSString* label = [NSString stringWithFormat:@"Gobo Wheel %d", w + 1];
+        [out addObject:MakeIntProp([p stringByAppendingString:@"Channel"],
+                                    [label stringByAppendingString:@" Channel"], wheel.channel, 0, 512)];
+        if (!wheel.IsSet()) continue;
+        [out addObject:MakeIntProp([p stringByAppendingString:@"RotationChannel"],
+                                    [label stringByAppendingString:@" Rotation Channel"], wheel.rotation_channel, 0, 512)];
+        [out addObject:MakeIntProp([p stringByAppendingString:@"RotationFineChannel"],
+                                    [label stringByAppendingString:@" Rotation Fine"], wheel.rotation_fine, 0, 512)];
+        NSMutableArray* slots = [NSMutableArray array];
+        for (const auto& s : wheel.slots) {
+            [slots addObject:@{
+                @"name":  [NSString stringWithUTF8String:s.name.c_str()],
+                @"image": [NSString stringWithUTF8String:s.image.c_str()],
+                @"min":   @(s.dmx_min),
+                @"max":   @(s.dmx_max),
+            }];
+        }
+        NSMutableArray* shakes = [NSMutableArray array];
+        for (const auto& r : wheel.shakes) {
+            [shakes addObject:@{ @"slot": @(r.index), @"min": @(r.dmx_min), @"max": @(r.dmx_max),
+                                 @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+        }
+        NSMutableArray* rotations = [NSMutableArray array];
+        for (const auto& r : wheel.rotations) {
+            [rotations addObject:@{ @"type": @(r.type), @"min": @(r.dmx_min), @"max": @(r.dmx_max),
+                                    @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+        }
+        [out addObject:@{
+            @"key":           [p stringByAppendingString:@"Wheel"],
+            @"label":         [label stringByAppendingString:@" Slots"],
+            @"kind":          @"goboWheel",
+            @"value":         @{ @"slots": slots, @"shakes": shakes, @"rotations": rotations },
+            @"options":       builtins,
+            @"rotationTypes": rotTypes,
+        }];
+        for (size_t i = 0; i < wheel.slots.size(); ++i) {
+            const auto& s = wheel.slots[i];
+            std::string file = DmxGoboImages::BuiltinName(s.image).empty() ? s.image : "";
+            [out addObject:@{
+                @"key":   [NSString stringWithFormat:@"%@Slot%dFile", p, (int)i],
+                @"label": [NSString stringWithFormat:@"Slot %d (%s) Image File", (int)i + 1, s.name.c_str()],
+                @"kind":  @"imageFile",
+                @"value": [NSString stringWithUTF8String:file.c_str()],
+            }];
+        }
+    }
+}
+
+// The prism: its channels and a `prismWheel` row whose sheet edits the slots
+// and rotation ranges (committed whole through `DmxPrismWheel`).
+static void AppendDmxPrismProps(const DmxPrismAbility& prism_ability, NSMutableArray* out) {
+    const DmxPrism& prism = prism_ability.Get();
+    [out addObject:MakeHeaderDescriptor(@"DmxPrismHeader", @"Prism")];
+    [out addObject:MakeIntProp(@"DmxPrismChannel", @"Prism Channel", prism.channel, 0, 512)];
+    if (!prism.IsSet()) return;
+    [out addObject:MakeIntProp(@"DmxPrismRotationChannel", @"Prism Rotation Channel", prism.rotation_channel, 0, 512)];
+    [out addObject:MakeIntProp(@"DmxPrismRotationFineChannel", @"Prism Rotation Fine", prism.rotation_fine, 0, 512)];
+    NSMutableArray<NSString*>* rotTypes = [NSMutableArray array];
+    for (int t = 0; t < DMX_ROTATION_TYPE_COUNT; ++t) {
+        [rotTypes addObject:[NSString stringWithUTF8String:DmxRotationTypeName((DmxRotationType)t)]];
+    }
+    NSMutableArray* slots = [NSMutableArray array];
+    for (const auto& s : prism.slots) {
+        [slots addObject:@{ @"name": [NSString stringWithUTF8String:s.name.c_str()], @"facets": @(s.facets),
+                            @"linear": @(s.linear), @"min": @(s.dmx_min), @"max": @(s.dmx_max) }];
+    }
+    NSMutableArray* rotations = [NSMutableArray array];
+    for (const auto& r : prism.rotations) {
+        [rotations addObject:@{ @"type": @(r.type), @"min": @(r.dmx_min), @"max": @(r.dmx_max),
+                                @"from": @(r.phys_from), @"to": @(r.phys_to) }];
+    }
+    [out addObject:@{
+        @"key":           @"DmxPrismWheel",
+        @"label":         @"Prism Slots",
+        @"kind":          @"prismWheel",
+        @"value":         @{ @"slots": slots, @"rotations": rotations },
+        @"rotationTypes": rotTypes,
+    }];
 }
 
 static void AppendDmxBeamProps(const DmxBeamAbility& beam, NSMutableArray* out) {
@@ -9555,6 +9834,15 @@ static void BuildDmxMovingHeadAdvProps(DmxMovingHeadAdv* mh, NSMutableArray* out
     if (mh->HasBeamAbility()) {
         AppendDmxBeamProps(*mh->GetBeamAbility(), out);
     }
+    if (mh->HasOpticsAbility()) {
+        AppendDmxOpticsProps(*mh->GetOpticsAbility(), out);
+    }
+    if (mh->HasGoboAbility()) {
+        AppendDmxGoboProps(*mh->GetGoboAbility(), out);
+    }
+    if (mh->HasPrismAbility()) {
+        AppendDmxPrismProps(*mh->GetPrismAbility(), out);
+    }
     // 3D meshes — file picker per slot. Position-zone grid stays
     // desktop-only (the collision-avoidance 2D-grid editor needs
     // its own sheet, queued).
@@ -9615,6 +9903,39 @@ static void BuildDmxMovingHeadAdvProps(DmxMovingHeadAdv* mh, NSMutableArray* out
 // a checkbox sheet we haven't ported. Per-servo channel / min /
 // max / orient are editable inline when the matching `HasXxx`
 // bool is set; the four head/jaw/eye meshes stay desktop-only.
+static void AppendDmxServoDriveProps(NSString* keyPrefix, const Servo* s, NSMutableArray* out) {
+    // Drive and travel: Proportional servos get a travel time, pneumatic
+    // cylinders extend / retract times, a retract valve (double-acting)
+    // and the air supply Check Sequence counts.
+    [out addObject:MakeEnumProp([keyPrefix stringByAppendingString:@"Drive"],
+                                  @"Drive",
+                                  (int)s->GetDrive(),
+                                  @[@"Proportional", @"Pneumatic", @"Pneumatic Double"])];
+    if (!s->IsPneumatic()) {
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"TravelTime"],
+                                     @"Travel Time (ms)",
+                                     s->GetTravelMs(), 0, 60000)];
+    } else {
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"ExtendTime"],
+                                     @"Extend Time (ms)",
+                                     s->GetExtendMs(), 0, 60000)];
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"RetractTime"],
+                                     @"Retract Time (ms)",
+                                     s->GetRetractMs(), 0, 60000)];
+        if (s->GetDrive() == Servo::Drive::PneumaticDouble) {
+            [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"RetractChannel"],
+                                         @"Retract Channel",
+                                         s->GetRetractChannel(), 0, 512)];
+        }
+        [out addObject:MakeStringProp([keyPrefix stringByAppendingString:@"AirSupply"],
+                                        @"Air Supply",
+                                        [NSString stringWithUTF8String:s->GetAirSupply().c_str()])];
+        [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"AirMax"],
+                                     @"Air Max",
+                                     s->GetAirMax(), 0, 512)];
+    }
+}
+
 static void AppendDmxSkullServoProps(NSString* keyPrefix,
                                        NSString* header,
                                        Servo* servo,
@@ -9635,6 +9956,7 @@ static void AppendDmxSkullServoProps(NSString* keyPrefix,
     [out addObject:MakeIntProp([keyPrefix stringByAppendingString:@"Orient"],
                                  @"Orient (deg)",
                                  orient, -360, 360)];
+    AppendDmxServoDriveProps(keyPrefix, servo, out);
 }
 
 static void BuildDmxSkullProps(DmxSkull* sk, NSMutableArray* out) {
@@ -9785,6 +10107,7 @@ static void AppendDmxServoKnobProps(NSString* keyPrefix,
     [out addObject:MakeBoolProp([keyPrefix stringByAppendingString:@"ControllerReverse"],
                                   @"Reverse",
                                   s->GetControllerReverse() ? YES : NO)];
+    AppendDmxServoDriveProps(keyPrefix, s, out);
 }
 
 // J-3 (DMX) — DmxServo basic surface. N servos (1–25) with the
@@ -9920,6 +10243,358 @@ static void BuildDmxServo3dProps(DmxServo3d* ds, NSMutableArray* out) {
     }
 }
 
+// Shared by every DmxEmitter (fountain, cold spark, ...): head count and
+// layout first, the type's own channel options in between, then the shared
+// height/response/spray settings.
+static void AppendDmxEmitterHeadProps(DmxEmitter* e, NSMutableArray* out) {
+    NSString* head = [NSString stringWithUTF8String:e->GetHeadLabel().c_str()];
+    [out addObject:MakeIntProp(@"EmitterHeads", [NSString stringWithFormat:@"# %@s", head],
+                                 e->GetNumHeads(), 1, DmxEmitter::kMaxHeads)];
+    [out addObject:MakeEnumProp(@"EmitterArrangement", @"Arrangement",
+                                 (int)e->GetArrangement(), @[ @"Line", @"Ring", @"Ring With Center", @"Square", @"Grid" ])];
+    [out addObject:MakeBoolProp(@"EmitterReverseNumbering", @"Reverse Numbering",
+                                  e->GetReverseNumbering() ? YES : NO)];
+    [out addObject:MakeBoolProp(@"EmitterPool", @"Draw Pool", e->GetDrawPool() ? YES : NO)];
+    // On/off heads have no height channel to make 16 bit or shape.
+    if (e->GetRoleChannel(0, DmxEmitter::ChannelRole::Height) >= 0) {
+        [out addObject:MakeBoolProp(@"EmitterHeight16Bit", @"16 Bit Height",
+                                      e->IsHeight16Bit() ? YES : NO)];
+    }
+}
+
+// Machines that fire (flame, cold spark, CO2): whether pixel effects may fire
+// them, and how their arm / safety channel is driven and placed.
+static void AppendDmxEmitterFireProps(DmxEmitter* e, NSMutableArray* out) {
+    if (!e->IsFireMachine()) {
+        return;
+    }
+    [out addObject:MakeBoolProp(@"EmitterAllowPixelFire", @"Allow Pixel Effects To Fire",
+                                  e->GetAllowPixelFire() ? YES : NO)];
+    if (e->HasArmChannel()) {
+        NSString* arm = [NSString stringWithUTF8String:e->GetArmLabel().c_str()];
+        NSString* head = [NSString stringWithUTF8String:e->GetHeadLabel().c_str()];
+        [out addObject:MakeEnumProp(@"EmitterArmMode", [NSString stringWithFormat:@"%@ Mode", arm],
+                                     (int)e->GetArmMode(), @[ @"Held On All Sequence", @"Follows Fire", @"DMX Effect Only" ])];
+        [out addObject:MakeEnumProp(@"EmitterArmLayout", [NSString stringWithFormat:@"%@ Channel Position", arm],
+                                     (int)e->GetArmLayout(),
+                                     @[ [NSString stringWithFormat:@"One Per %@", head],
+                                        [NSString stringWithFormat:@"Shared, Before the %@s", head],
+                                        [NSString stringWithFormat:@"Shared, After the %@s", head],
+                                        @"Shared, At Its Own Address" ])];
+        if (e->GetArmLayout() == DmxEmitter::ArmLayout::AtAddress) {
+            [out addObject:MakeStringProp(@"EmitterArmAddress", [NSString stringWithFormat:@"%@ Address", arm],
+                                            [NSString stringWithUTF8String:e->GetArmAddress().c_str()])];
+        }
+    }
+}
+
+// Snow and bubble machines: the optional fan channel and how pixel effects
+// drive it.
+static void AppendDmxEmitterFanProps(DmxEmitter* e, NSMutableArray* out) {
+    if (!e->SupportsFan()) {
+        return;
+    }
+    [out addObject:MakeBoolProp(@"EmitterFan", @"Fan Channel",
+                                  e->GetHasFanSetting() ? YES : NO)];
+    if (e->HasFanChannel()) {
+        [out addObject:MakeEnumProp(@"EmitterFanMode", @"Fan Mode",
+                                     (int)e->GetFanMode(), @[ @"Held On All Sequence", @"Follows Output", @"DMX Effect Only" ])];
+        [out addObject:MakeIntProp(@"EmitterFanLevel", @"Fan Level", e->GetFanLevel(), 0, 255)];
+    }
+}
+
+// Optional per-head motion channels; shown after the type's own channel options.
+static void AppendDmxEmitterMotionChannelProps(DmxEmitter* e, NSMutableArray* out) {
+    [out addObject:MakeBoolProp(@"EmitterPanChannel", @"Pan Channel",
+                                  e->HasPanChannel() ? YES : NO)];
+    [out addObject:MakeBoolProp(@"EmitterTiltChannel", @"Tilt Channel",
+                                  e->HasTiltChannel() ? YES : NO)];
+}
+
+static void AppendDmxEmitterTailProps(DmxEmitter* e, NSMutableArray* out, NSString* responseLabel,
+                                      NSString* maxHeightLabel = @"Max Height (m)") {
+    NSString* head = [NSString stringWithUTF8String:e->GetHeadLabel().c_str()];
+    [out addObject:MakeEnumProp(@"EmitterChannelLayout", @"Channel Layout",
+                                 (int)e->GetChannelLayout(),
+                                 @[ [NSString stringWithFormat:@"Per %@", head], @"Grouped by Function" ])];
+    NSMutableDictionary* channels = MakeIntProp(@"EmitterChannels", @"# Channels",
+                                                 e->ComputeChannelCount(), 1, 4096);
+    channels[@"enabled"] = @NO;
+    [out addObject:channels];
+    [out addObject:MakeDoubleProp(@"EmitterMaxHeight", maxHeightLabel,
+                                    e->GetMaxHeight(), 0.1, 200.0, 0.5, 1)];
+    if (e->GetRoleChannel(0, DmxEmitter::ChannelRole::Height) >= 0) {
+        [out addObject:MakeDoubleProp(@"EmitterHeightGamma", @"Height Curve",
+                                        e->GetHeightGamma(), 0.1, 5.0, 0.1, 2)];
+        [out addObject:MakeIntProp(@"EmitterHeightStart", @"Start Value",
+                                     e->GetHeightStart(), 0, 254)];
+        [out addObject:MakeIntProp(@"EmitterHeightMax", @"Max Value",
+                                     e->GetHeightMax(), 1, 255)];
+    }
+    [out addObject:MakeIntProp(@"EmitterResponse", responseLabel,
+                                 e->GetResponseMs(), 0, 30000)];
+    [out addObject:MakeDoubleProp(@"EmitterSprayAngle", @"Spray Angle",
+                                    e->GetSprayAngle(), 0.0, 90.0, 0.5, 1)];
+    [out addObject:MakeDoubleProp(@"EmitterFixedTilt", @"Fixed Tilt",
+                                    e->GetFixedTilt(), -85.0, 85.0, 1.0, 1)];
+    [out addObject:MakeDoubleProp(@"EmitterFixedPan", @"Fixed Pan",
+                                    e->GetFixedPan(), -360.0, 360.0, 5.0, 1)];
+    [out addObject:MakeEnumProp(@"EmitterAimPattern", @"Aim Pattern",
+                                 (int)e->GetAimPattern(), @[ @"Same", @"Outward", @"Inward", @"Alternate" ])];
+    if (e->HasPanChannel()) {
+        [out addObject:MakeDoubleProp(@"EmitterPanRange", @"Pan Range",
+                                        e->GetPanRange(), 0.0, 720.0, 5.0, 0)];
+    }
+    if (e->HasTiltChannel()) {
+        [out addObject:MakeDoubleProp(@"EmitterTiltRange", @"Tilt Range",
+                                        e->GetTiltRange(), 0.0, 170.0, 5.0, 0)];
+    }
+    if (e->HasPanChannel() || e->HasTiltChannel()) {
+        [out addObject:MakeIntProp(@"EmitterMotionResponse", @"Motion Response (ms)",
+                                     e->GetMotionResponseMs(), 0, 30000)];
+    }
+}
+
+static void BuildDmxFountainProps(DmxFountain* f, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(f, out);
+    [out addObject:MakeBoolProp(@"FountainValve", @"Valve Channel",
+                                  f->HasValve() ? YES : NO)];
+    [out addObject:MakeEnumProp(@"FountainColor", @"Lights",
+                                 (int)f->GetColorMode(), @[ @"None", @"RGB", @"RGBW" ])];
+    AppendDmxEmitterMotionChannelProps(f, out);
+    AppendDmxEmitterTailProps(f, out, @"Pump Response (ms)");
+    [out addObject:MakeEnumProp(@"FountainStream", @"Stream",
+                                 (int)f->GetStreamStyle(), @[ @"Spray", @"Laminar" ])];
+    [out addObject:MakeBoolProp(@"FountainSplash", @"Splash", f->HasSplash() ? YES : NO)];
+    if (f->GetArrangement() == DmxEmitter::Arrangement::RingCenter && f->GetNumHeads() > 1) {
+        [out addObject:MakeDoubleProp(@"FountainCenterHeight", @"Center Max Height (m)",
+                                        f->GetCenterMaxHeight(), 0.0, 200.0, 0.5, 1)];
+    }
+    [out addObject:MakeIntProp(@"FountainFallResponse", @"Pump Fall (ms)",
+                                 f->GetFallResponseMs(), 0, 30000)];
+    [out addObject:MakeIntProp(@"FountainInstantRise", @"Instant Rise (%)",
+                                 (int)std::lround(f->GetInstantRise() * 100.0f), 0, 100)];
+    [out addObject:MakeIntProp(@"FountainPumpDelay", @"Pump Delay (ms)",
+                                 f->GetPumpDelayMs(), 0, 5000)];
+    if (f->HasValve()) {
+        [out addObject:MakeIntProp(@"FountainMinValveCycle", @"Min Valve Cycle (ms)",
+                                     f->GetMinValveCycleMs(), 0, 10000)];
+    } else {
+        [out addObject:MakeIntProp(@"FountainMinPumpRestart", @"Min Pump Restart (s)",
+                                     f->GetMinPumpRestartS(), 0, 600)];
+    }
+    if (f->HasPresetAbility()) {
+        AppendDmxPresetProps(*f->GetPresetAbility(), out);
+    }
+}
+
+static void BuildDmxFlameProps(DmxFlame* fl, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(fl, out);
+    [out addObject:MakeEnumProp(@"FlameFireMode", @"Fire Mode",
+                                 (int)fl->GetFireMode(), @[ @"On/Off", @"Variable Height" ])];
+    [out addObject:MakeBoolProp(@"FlameSafety", @"Safety Channel",
+                                  fl->HasSafety() ? YES : NO)];
+    if (fl->HasSafety()) {
+        [out addObject:MakeIntProp(@"FlameSafetyMin", @"Safety Window Min",
+                                     fl->GetSafetyMin(), 0, 255)];
+        [out addObject:MakeIntProp(@"FlameSafetyMax", @"Safety Window Max",
+                                     fl->GetSafetyMax(), 0, 255)];
+        [out addObject:MakeIntProp(@"FlameSafetyOn", @"Safety On Value",
+                                     fl->GetSafetyOn(), 0, 255)];
+    }
+    AppendDmxEmitterFireProps(fl, out);
+    AppendDmxEmitterMotionChannelProps(fl, out);
+    AppendDmxEmitterTailProps(fl, out, @"Response (ms)");
+    [out addObject:MakeEnumProp(@"FlameStyle", @"Flame Style",
+                                 (int)fl->GetFlameStyle(), @[ @"Projector", @"Poofer" ])];
+    if (fl->GetFlameStyle() == DmxFlame::FlameStyle::Poofer) {
+        [out addObject:MakeDoubleProp(@"FlameBurnOff", @"Burn-Off Time (s)",
+                                        fl->GetBurnOffS(), 0.2, 5.0, 0.1, 2)];
+        [out addObject:MakeDoubleProp(@"FlameRise", @"Rise Speed (m/s)",
+                                        fl->GetRiseSpeed(), 0.0, 10.0, 0.5, 1)];
+    }
+    [out addObject:MakeDoubleProp(@"FlameMaxBurn", @"Max Burn (s)",
+                                    fl->GetMaxBurnS(), 0.0, 600.0, 0.5, 1)];
+    [out addObject:MakeIntProp(@"FlameMaxDuty", @"Max Duty (%)",
+                                 fl->GetMaxDutyPct(), 0, 100)];
+    if (fl->GetNumHeads() > 1) {
+        [out addObject:MakeDoubleProp(@"FlameMaxBurnAll", @"Max Burn, All Heads (s)",
+                                        fl->GetMaxBurnAllS(), 0.0, 600.0, 0.5, 1)];
+    }
+    [out addObject:MakeBoolProp(@"FlameRequireSafety", @"Require Safety", fl->GetRequireSafety() ? YES : NO)];
+    if (fl->HasPresetAbility()) {
+        AppendDmxPresetProps(*fl->GetPresetAbility(), out);
+    }
+}
+
+static void BuildDmxCO2Props(DmxCO2* c, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(c, out);
+    AppendDmxEmitterFireProps(c, out);
+    AppendDmxEmitterMotionChannelProps(c, out);
+    AppendDmxEmitterTailProps(c, out, @"Response (ms)");
+    [out addObject:MakeIntProp(@"CO2MinValveCycle", @"Min Valve Cycle (ms)",
+                                 c->GetMinValveCycleMs(), 0, 10000)];
+    [out addObject:MakeDoubleProp(@"CO2MaxBlast", @"Max Blast (s)",
+                                    c->GetMaxBlastS(), 0.0, 600.0, 0.5, 1)];
+    if (c->HasPresetAbility()) {
+        AppendDmxPresetProps(*c->GetPresetAbility(), out);
+    }
+}
+
+static void BuildDmxSmokeProps(DmxSmoke* sm, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(sm, out);
+    AppendDmxEmitterMotionChannelProps(sm, out);
+    AppendDmxEmitterTailProps(sm, out, @"Response (ms)", @"Throw (m)");
+    [out addObject:MakeEnumProp(@"SmokeStyle", @"Smoke Style",
+                                 (int)sm->GetSmokeStyle(), @[ @"Fog", @"Low Fog" ])];
+    [out addObject:MakeDoubleProp(@"SmokeMaxRun", @"Max Run (s)",
+                                    sm->GetMaxRunS(), 0.0, 3600.0, 5.0, 1)];
+    if (sm->HasPresetAbility()) {
+        AppendDmxPresetProps(*sm->GetPresetAbility(), out);
+    }
+}
+
+static void BuildDmxSnowProps(DmxSnow* sn, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(sn, out);
+    AppendDmxEmitterFanProps(sn, out);
+    AppendDmxEmitterMotionChannelProps(sn, out);
+    AppendDmxEmitterTailProps(sn, out, @"Response (ms)", @"Throw (m)");
+    [out addObject:MakeDoubleProp(@"EmitterDropHeight", @"Drop Height (m)",
+                                    sn->GetDropHeight(), 0.0, 100.0, 0.5, 1)];
+    if (sn->HasFanChannel()) {
+        [out addObject:MakeIntProp(@"EmitterFanMin", @"Min Fan", sn->GetFanMin(), 0, 255)];
+    }
+    [out addObject:MakeDoubleProp(@"SnowMaxRun", @"Max Run (s)",
+                                    sn->GetMaxRunS(), 0.0, 3600.0, 5.0, 1)];
+    if (sn->HasPresetAbility()) {
+        AppendDmxPresetProps(*sn->GetPresetAbility(), out);
+    }
+}
+
+static void BuildDmxBubbleProps(DmxBubble* b, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(b, out);
+    [out addObject:MakeEnumProp(@"BubbleLights", @"Lights",
+                                 (int)b->GetColorMode(), @[ @"None", @"RGB" ])];
+    [out addObject:MakeBoolProp(@"BubbleHaze", @"Haze Channel", b->HasHaze() ? YES : NO)];
+    if (b->HasHaze()) {
+        [out addObject:MakeBoolProp(@"BubbleHazePixels", @"Haze With Pixel Effects", b->GetHazeFromPixels() ? YES : NO)];
+    }
+    AppendDmxEmitterFanProps(b, out);
+    AppendDmxEmitterMotionChannelProps(b, out);
+    AppendDmxEmitterTailProps(b, out, @"Response (ms)", @"Throw (m)");
+    [out addObject:MakeDoubleProp(@"EmitterDropHeight", @"Drop Height (m)",
+                                    b->GetDropHeight(), 0.0, 100.0, 0.5, 1)];
+    [out addObject:MakeDoubleProp(@"BubbleSize", @"Bubble Size (cm)",
+                                    b->GetBubbleSizeCm(), 0.5, 50.0, 0.5, 1)];
+    if (b->HasFanChannel()) {
+        [out addObject:MakeIntProp(@"EmitterFanMin", @"Min Fan", b->GetFanMin(), 0, 255)];
+    }
+    [out addObject:MakeDoubleProp(@"BubbleMaxRun", @"Max Run (s)",
+                                    b->GetMaxRunS(), 0.0, 3600.0, 5.0, 1)];
+    if (b->HasHaze()) {
+        [out addObject:MakeIntProp(@"BubbleHazeWarmUp", @"Haze Warm-Up (s)", b->GetHazeWarmUpS(), 0, 1800)];
+    }
+    if (b->HasPresetAbility()) {
+        AppendDmxPresetProps(*b->GetPresetAbility(), out);
+    }
+}
+
+// Light bars, blinders and other multi-cell fixtures. Mirrors desktop's
+// DmxLightBarPropertyAdapter: the shutter channel is the S channel, so it
+// shows but can't be edited.
+static void BuildDmxLightBarProps(DmxLightBar* lb, NSMutableArray* out) {
+    [out addObject:MakeIntProp(@"LightBarColumns", @"# Columns", lb->GetColumns(), 1, DmxLightBar::kMaxColumns)];
+    [out addObject:MakeIntProp(@"LightBarRows", @"# Rows", lb->GetRows(), 1, DmxLightBar::kMaxRows)];
+    [out addObject:MakeStringProp(@"LightBarCellChannels", @"Cell Channels (RGBWAUDSTZF-)",
+                                  [NSString stringWithUTF8String:lb->GetCellChannels().c_str()])];
+    [out addObject:MakeStringProp(@"LightBarChannelsBefore", @"Channels Before Cells (DSTZF-)",
+                                  [NSString stringWithUTF8String:lb->GetChannelsBefore().c_str()])];
+    [out addObject:MakeStringProp(@"LightBarChannelsAfter", @"Channels After Cells (DSTZF-)",
+                                  [NSString stringWithUTF8String:lb->GetChannelsAfter().c_str()])];
+    [out addObject:MakeEnumProp(@"LightBarCellLayout", @"Cell Layout",
+                                 (int)lb->GetCellLayout(), @[ @"Per Cell", @"Grouped by Color" ])];
+    [out addObject:MakeEnumProp(@"LightBarStartCorner", @"Cell 1 At",
+                                 (int)lb->GetStartCorner(), @[ @"Top Left", @"Top Right", @"Bottom Left", @"Bottom Right" ])];
+    if (lb->GetRows() > 1) {
+        [out addObject:MakeBoolProp(@"LightBarZigZag", @"Zig Zag", lb->GetZigZag() ? YES : NO)];
+    }
+    const std::string& cell = lb->GetCellChannels();
+    if (cell.find('W') != std::string::npos && cell.find_first_of("RGB") != std::string::npos) {
+        [out addObject:MakeEnumProp(@"LightBarWhiteMode", @"White",
+                                     (int)lb->GetWhiteMode(), @[ @"Mix", @"Add", @"RGB Only" ])];
+    }
+    [out addObject:MakeIntProp(@"LightBarMaxFlashRate", @"Max Flash Rate (0 = no limit)", lb->GetMaxFlashRate(), 0, DmxLightBar::kMaxFlashRateLimit)];
+    if (lb->GetFixtureChannel(DmxLightBar::Role::Dimmer) >= 0) {
+        [out addObject:MakeIntProp(@"LightBarDimmerLevel", @"Dimmer Level", lb->GetDimmerLevel(), 0, 255)];
+    }
+    if (lb->HasTilt() || lb->HasCellTilt()) {
+        [out addObject:MakeIntProp(@"LightBarTiltRange", @"Tilt Range (deg)", lb->GetTiltRange(), 0, 720)];
+        [out addObject:MakeIntProp(@"LightBarTiltTravel", @"Tilt Travel Time (ms)", lb->GetTiltTravelMs(), 0, 60000)];
+        [out addObject:MakeIntProp(@"LightBarTiltHold", @"Tilt Hold", lb->GetTiltHold(), 0, 255)];
+    }
+    if (lb->HasZoom()) {
+        [out addObject:MakeIntProp(@"LightBarZoomAt0", @"Zoom At 0 (deg)", lb->GetZoomAt0(), 1, 120)];
+        [out addObject:MakeIntProp(@"LightBarZoomAt255", @"Zoom At 255 (deg)", lb->GetZoomAt255(), 1, 120)];
+        [out addObject:MakeIntProp(@"LightBarZoomHold", @"Zoom Hold", lb->GetZoomHold(), 0, 255)];
+    }
+    NSMutableDictionary* count = MakeIntProp(@"LightBarChannels", @"# Channels", lb->ComputeChannelCount(), 0, 65535);
+    count[@"enabled"] = @NO;
+    [out addObject:count];
+    if (lb->HasPresetAbility()) {
+        AppendDmxPresetProps(*lb->GetPresetAbility(), out);
+    }
+    const bool strobe = lb->GetFixtureChannel(DmxLightBar::Role::Shutter) >= 0 || cell.find('S') != std::string::npos;
+    if (strobe && lb->HasShutterAbility()) {
+        NSMutableArray* shutter = [NSMutableArray array];
+        AppendDmxShutterProps(*lb->GetShutterAbility(), shutter);
+        for (NSMutableDictionary* d in shutter) {
+            if ([d[@"key"] isEqualToString:@"DmxShutterChannel"]) {
+                d[@"enabled"] = @NO;
+            }
+        }
+        [out addObjectsFromArray:shutter];
+    }
+    if (lb->HasBeamAbility()) {
+        AppendDmxBeamProps(*lb->GetBeamAbility(), out);
+    }
+}
+
+static void BuildDmxColdSparkProps(DmxColdSpark* c, NSMutableArray* out) {
+    AppendDmxEmitterHeadProps(c, out);
+    [out addObject:MakeEnumProp(@"ColdSparkFireMode", @"Fire Mode",
+                                 (int)c->GetFireMode(), @[ @"Variable Height", @"On/Off" ])];
+    if (c->GetFireMode() == DmxColdSpark::FireMode::OnOff) {
+        [out addObject:MakeIntProp(@"EmitterHeightStart", @"Fire At Value", c->GetHeightStart(), 0, 254)];
+    }
+    [out addObject:MakeBoolProp(@"ColdSparkArm", @"Arm Channel",
+                                  c->HasArm() ? YES : NO)];
+    if (c->HasArm()) {
+        [out addObject:MakeIntProp(@"ColdSparkArmMin", @"Arm Window Min", c->GetArmMin(), 0, 255)];
+        [out addObject:MakeIntProp(@"ColdSparkArmMax", @"Arm Window Max", c->GetArmMax(), 0, 255)];
+        [out addObject:MakeIntProp(@"ColdSparkArmOn", @"Arm On Value", c->GetArmOn(), 0, 255)];
+    }
+    AppendDmxEmitterFireProps(c, out);
+    AppendDmxEmitterMotionChannelProps(c, out);
+    AppendDmxEmitterTailProps(c, out, @"Response (ms)");
+    [out addObject:MakeIntProp(@"ColdSparkBurnTime", @"Spark Burn Time (ms)",
+                                 c->GetBurnTimeMs(), 100, 10000)];
+    [out addObject:MakeIntProp(@"ColdSparkIgnition", @"Ignition Delay (ms)",
+                                 c->GetIgnitionDelayMs(), 0, 5000)];
+    [out addObject:MakeIntProp(@"ColdSparkMinTrigger", @"Min Trigger (ms)",
+                                 c->GetMinTriggerMs(), 0, 10000)];
+    [out addObject:MakeDoubleProp(@"ColdSparkMaxFire", @"Max Fire (s)",
+                                    c->GetMaxFireS(), 0.0, 600.0, 0.5, 1)];
+    [out addObject:MakeDoubleProp(@"ColdSparkMinGap", @"Min Time Between Shots (s)",
+                                    c->GetMinGapS(), 0.0, 600.0, 0.5, 1)];
+    if (c->HasArm()) {
+        [out addObject:MakeIntProp(@"ColdSparkWarmUp", @"Warm-Up Time (s)",
+                                     c->GetWarmUpS(), 0, 1800)];
+    }
+    if (c->HasPresetAbility()) {
+        AppendDmxPresetProps(*c->GetPresetAbility(), out);
+    }
+}
+
 static void BuildDmxGeneralProps(DmxGeneral* g, NSMutableArray* out) {
     [out addObject:MakeIntProp(@"DmxChannelCount", @"# Channels",
                                  g->GetDmxChannelCount(), 1, 512)];
@@ -9969,6 +10644,15 @@ static void BuildDmxMovingHeadProps(DmxMovingHead* mh, NSMutableArray* out) {
     if (mh->HasBeamAbility()) {
         AppendDmxBeamProps(*mh->GetBeamAbility(), out);
     }
+    if (mh->HasOpticsAbility()) {
+        AppendDmxOpticsProps(*mh->GetOpticsAbility(), out);
+    }
+    if (mh->HasGoboAbility()) {
+        AppendDmxGoboProps(*mh->GetGoboAbility(), out);
+    }
+    if (mh->HasPrismAbility()) {
+        AppendDmxPrismProps(*mh->GetPrismAbility(), out);
+    }
 }
 
 static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
@@ -10007,11 +10691,11 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                                      @"Start Nodes", indiv)];
         if (indiv) {
             int strings = cm->GetNumStrings();
-            int nodeCount = std::max(1, (int)cm->GetNodeCount());
+            // Start nodes are node numbers, so unused numbers count (as on the desktop and in placement)
+            int nodeCount = std::max(1, cm->GetCustomMaxChannel());
             for (int i = 0; i < strings; ++i) {
-                int v = i < cm->GetIndivStartNodesCount() ? cm->GetIndivStartNode(i)
-                                                          : cm->ComputeStringStartNode(i);
-                if (v < 1) v = 1;
+                int v = i < cm->GetIndivStartNodesCount() ? cm->GetIndivStartNode(i) : 0;
+                if (v < 1) v = cm->ComputeStringStartNode(i);
                 if (v > nodeCount) v = nodeCount;
                 NSString* nm = [NSString stringWithUTF8String:cm->StartNodeAttrName(i).c_str()];
                 NSString* key = [NSString stringWithFormat:@"IndivStartNode%d", i];
@@ -10113,6 +10797,30 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         break;
     case DisplayAsType::DmxGeneral:
         BuildDmxGeneralProps(static_cast<DmxGeneral*>(m), out);
+        break;
+    case DisplayAsType::DmxFountain:
+        BuildDmxFountainProps(static_cast<DmxFountain*>(m), out);
+        break;
+    case DisplayAsType::DmxColdSpark:
+        BuildDmxColdSparkProps(static_cast<DmxColdSpark*>(m), out);
+        break;
+    case DisplayAsType::DmxFlame:
+        BuildDmxFlameProps(static_cast<DmxFlame*>(m), out);
+        break;
+    case DisplayAsType::DmxCO2:
+        BuildDmxCO2Props(static_cast<DmxCO2*>(m), out);
+        break;
+    case DisplayAsType::DmxSmoke:
+        BuildDmxSmokeProps(static_cast<DmxSmoke*>(m), out);
+        break;
+    case DisplayAsType::DmxSnow:
+        BuildDmxSnowProps(static_cast<DmxSnow*>(m), out);
+        break;
+    case DisplayAsType::DmxBubble:
+        BuildDmxBubbleProps(static_cast<DmxBubble*>(m), out);
+        break;
+    case DisplayAsType::DmxLightBar:
+        BuildDmxLightBarProps(static_cast<DmxLightBar*>(m), out);
         break;
     case DisplayAsType::DmxSkull:
         BuildDmxSkullProps(static_cast<DmxSkull*>(m), out);
@@ -10605,6 +11313,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         int v = asInt(&ok); if (!ok) return NO;
         auto* cm = dynamic_cast<CustomModel*>(m);
         if (cm && cm->GetNumStrings() != v) {
+            auto following = cm->GetStringsFollowingPrevious();
             cm->SetNumStrings(v);
             // Desktop mirrors this: forcing indiv-start-nodes on
             // when strings > 1 + populating per-string defaults.
@@ -10615,6 +11324,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                     cm->SetIndivStartNode(x, cm->ComputeStringStartNode(x));
                 }
             }
+            cm->RefillStringsFollowingPrevious(following);
             changed = YES;
         }
     } else if (k == "CustomBkgImage") {
@@ -10683,7 +11393,10 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
             m->AddIndivStartNode(m->ComputeStringStartNode(m->GetIndivStartNodesCount()));
         }
         if (m->GetIndivStartNode((size_t)idx) != v) {
+            // Strings that followed the previous one move with the new lengths, as on the desktop
+            auto following = m->GetStringsFollowingPrevious();
             m->SetIndivStartNode((int)idx, v);
+            m->RefillStringsFollowingPrevious(following);
             changed = YES;
         }
     }
@@ -10691,11 +11404,27 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     else if (k == "MultiPointNodes") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* mp = dynamic_cast<MultiPointModel*>(m);
-        if (mp && mp->GetNumPoints() != v) { mp->SetNumPoints(v); changed = YES; }
+        if (mp && mp->GetNumPoints() != v) {
+            auto following = mp->GetStringsFollowingPrevious();
+            mp->SetNumPoints(v);
+            mp->RefillStringsFollowingPrevious(following);
+            changed = YES;
+        }
     } else if (k == "MultiPointStrings") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* mp = dynamic_cast<MultiPointModel*>(m);
-        if (mp && mp->GetNumStrings() != v) { mp->SetNumStrings(v); changed = YES; }
+        if (mp && mp->GetNumStrings() != v) {
+            auto following = mp->GetStringsFollowingPrevious();
+            mp->SetNumStrings(v);
+            if (mp->HasIndivStartNodes()) {
+                mp->SetIndivStartNodesCount(v);
+                for (int x = 0; x < v; ++x) {
+                    mp->SetIndivStartNode(x, mp->ComputeStringStartNode(x));
+                }
+            }
+            mp->RefillStringsFollowingPrevious(following);
+            changed = YES;
+        }
     }
     // J-20.2 — PolyLine
     else if (k == "PolyLineNodes") {
@@ -10814,6 +11543,312 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     // fixture wired to `BuildXxxProps` today, but the setter is
     // shared so it auto-handles MovingHead / FloodArea / etc.
     // once their builders land.
+    // DmxEmitter (fountain, cold spark, ...) — keys that change the channel
+    // map also resize the model's channel count so start channels get recomputed.
+    else if ((k.rfind("Emitter", 0) == 0 || k.rfind("Fountain", 0) == 0 || k.rfind("ColdSpark", 0) == 0 || k.rfind("Flame", 0) == 0
+              || k.rfind("Smoke", 0) == 0 || k.rfind("CO2", 0) == 0 || k.rfind("Snow", 0) == 0 || k.rfind("Bubble", 0) == 0)
+             && dynamic_cast<DmxEmitter*>(m)) {
+        auto* e = static_cast<DmxEmitter*>(m);
+        auto* f = dynamic_cast<DmxFountain*>(m);
+        auto* c = dynamic_cast<DmxColdSpark*>(m);
+        auto* fl = dynamic_cast<DmxFlame*>(m);
+        auto* sm = dynamic_cast<DmxSmoke*>(m);
+        auto* co2 = dynamic_cast<DmxCO2*>(m);
+        auto* sn = dynamic_cast<DmxSnow*>(m);
+        auto* bb = dynamic_cast<DmxBubble*>(m);
+        bool channelMap = false;
+        if (k == "EmitterAllowPixelFire") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->GetAllowPixelFire() != (bool)v) { e->SetAllowPixelFire(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterArmMode") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetArmMode() != v) { e->SetArmMode((DmxEmitter::ArmMode)v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterArmAddress") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (e->GetArmAddress() != v) { e->SetArmAddress(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterArmLayout") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetArmLayout() != v) { e->SetArmLayout((DmxEmitter::ArmLayout)v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFan") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->GetHasFanSetting() != (bool)v) { e->SetHasFanChannel(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFanMode") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetFanMode() != v) { e->SetFanMode((DmxEmitter::FanMode)v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFanLevel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetFanLevel() != v) { e->SetFanLevel(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFanMin") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetFanMin() != v) { e->SetFanMin(v); changed = YES; }
+        } else if (k == "EmitterDropHeight") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetDropHeight() != (float)v) { e->SetDropHeight((float)v); changed = YES; }
+        } else if (k == "SnowMaxRun" && sn) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (sn->GetMaxRunS() != (float)v) { sn->SetMaxRunS((float)v); changed = YES; }
+        } else if (k == "BubbleLights" && bb) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)bb->GetColorMode() != v) { bb->SetColorMode((DmxBubble::ColorMode)v); changed = YES; channelMap = true; }
+        } else if (k == "BubbleSize" && bb) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (bb->GetBubbleSizeCm() != (float)v) { bb->SetBubbleSizeCm((float)v); changed = YES; }
+        } else if (k == "BubbleMaxRun" && bb) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (bb->GetMaxRunS() != (float)v) { bb->SetMaxRunS((float)v); changed = YES; }
+        } else if (k == "BubbleHaze" && bb) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (bb->HasHaze() != (bool)v) { bb->SetHasHaze(v); changed = YES; channelMap = true; }
+        } else if (k == "BubbleHazePixels" && bb) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (bb->GetHazeFromPixels() != (bool)v) { bb->SetHazeFromPixels(v); changed = YES; channelMap = true; }
+        } else if (k == "BubbleHazeWarmUp" && bb) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (bb->GetHazeWarmUpS() != v) { bb->SetHazeWarmUpS(v); changed = YES; }
+        } else if (k == "EmitterHeads") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetNumHeads() != v) { e->SetNumHeads(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterHeight16Bit") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->IsHeight16Bit() != (bool)v) { e->SetHeight16Bit(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterChannelLayout") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetChannelLayout() != v) { e->SetChannelLayout((DmxEmitter::ChannelLayout)v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterArrangement") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetArrangement() != v) {
+                e->SetArrangement((DmxEmitter::Arrangement)v);
+                changed = YES;
+            }
+        } else if (k == "EmitterReverseNumbering") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->GetReverseNumbering() != (bool)v) { e->SetReverseNumbering(v); changed = YES; }
+        } else if (k == "EmitterPool") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->GetDrawPool() != (bool)v) { e->SetDrawPool(v); changed = YES; }
+        } else if (k == "EmitterMaxHeight") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetMaxHeight() != (float)v) { e->SetMaxHeight((float)v); changed = YES; }
+        } else if (k == "EmitterHeightGamma") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetHeightGamma() != (float)v) { e->SetHeightGamma((float)v); changed = YES; }
+        } else if (k == "EmitterHeightStart") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetHeightStart() != v) { e->SetHeightStart(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterHeightMax") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetHeightMax() != v) { e->SetHeightMax(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterResponse") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetResponseMs() != v) { e->SetResponseMs(v); changed = YES; }
+        } else if (k == "EmitterSprayAngle") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetSprayAngle() != (float)v) { e->SetSprayAngle((float)v); changed = YES; }
+        } else if (k == "EmitterPanChannel") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->HasPanChannel() != (bool)v) { e->SetHasPanChannel(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterTiltChannel") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (e->HasTiltChannel() != (bool)v) { e->SetHasTiltChannel(v); changed = YES; channelMap = true; }
+        } else if (k == "EmitterFixedTilt") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetFixedTilt() != (float)v) { e->SetFixedTilt((float)v); changed = YES; }
+        } else if (k == "EmitterFixedPan") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetFixedPan() != (float)v) { e->SetFixedPan((float)v); changed = YES; }
+        } else if (k == "EmitterAimPattern") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)e->GetAimPattern() != v) { e->SetAimPattern((DmxEmitter::AimPattern)v); changed = YES; }
+        } else if (k == "EmitterPanRange") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetPanRange() != (float)v) { e->SetPanRange((float)v); changed = YES; }
+        } else if (k == "EmitterTiltRange") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (e->GetTiltRange() != (float)v) { e->SetTiltRange((float)v); changed = YES; }
+        } else if (k == "EmitterMotionResponse") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (e->GetMotionResponseMs() != v) { e->SetMotionResponseMs(v); changed = YES; }
+        } else if (k == "FountainValve" && f) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (f->HasValve() != (bool)v) { f->SetHasValve(v); changed = YES; channelMap = true; }
+        } else if (k == "FountainMinPumpRestart" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (f->GetMinPumpRestartS() != v) { f->SetMinPumpRestartS(v); changed = YES; }
+        } else if (k == "FountainMinValveCycle" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (f->GetMinValveCycleMs() != v) { f->SetMinValveCycleMs(v); changed = YES; }
+        } else if (k == "FountainStream" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)f->GetStreamStyle() != v) { f->SetStreamStyle((DmxFountain::StreamStyle)v); changed = YES; }
+        } else if (k == "FountainCenterHeight" && f) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (f->GetCenterMaxHeight() != (float)v) { f->SetCenterMaxHeight((float)v); changed = YES; }
+        } else if (k == "FountainFallResponse" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (f->GetFallResponseMs() != v) { f->SetFallResponseMs(v); changed = YES; }
+        } else if (k == "FountainInstantRise" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)std::lround(f->GetInstantRise() * 100.0f) != v) { f->SetInstantRise((float)v / 100.0f); changed = YES; }
+        } else if (k == "FountainPumpDelay" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (f->GetPumpDelayMs() != v) { f->SetPumpDelayMs(v); changed = YES; }
+        } else if (k == "FountainSplash" && f) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (f->HasSplash() != (bool)v) { f->SetSplash(v); changed = YES; }
+        } else if (k == "FountainColor" && f) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)f->GetColorMode() != v) { f->SetColorMode((DmxFountain::ColorMode)v); changed = YES; channelMap = true; }
+        } else if (k == "SmokeMaxRun" && sm) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (sm->GetMaxRunS() != (float)v) { sm->SetMaxRunS((float)v); changed = YES; }
+        } else if (k == "CO2MinValveCycle" && co2) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (co2->GetMinValveCycleMs() != v) { co2->SetMinValveCycleMs(v); changed = YES; }
+        } else if (k == "CO2MaxBlast" && co2) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (co2->GetMaxBlastS() != (float)v) { co2->SetMaxBlastS((float)v); changed = YES; }
+        } else if (k == "SmokeStyle" && sm) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)sm->GetSmokeStyle() != v) { sm->SetSmokeStyle((DmxSmoke::SmokeStyle)v); changed = YES; }
+        } else if (k == "FlameFireMode" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)fl->GetFireMode() != v) { fl->SetFireMode((DmxFlame::FireMode)v); changed = YES; channelMap = true; }
+        } else if (k == "FlameStyle" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)fl->GetFlameStyle() != v) { fl->SetFlameStyle((DmxFlame::FlameStyle)v); changed = YES; }
+        } else if (k == "FlameBurnOff" && fl) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (fl->GetBurnOffS() != (float)v) { fl->SetBurnOffS((float)v); changed = YES; }
+        } else if (k == "FlameRise" && fl) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (fl->GetRiseSpeed() != (float)v) { fl->SetRiseSpeed((float)v); changed = YES; }
+        } else if (k == "FlameMaxBurn" && fl) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (fl->GetMaxBurnS() != (float)v) { fl->SetMaxBurnS((float)v); changed = YES; }
+        } else if (k == "FlameMaxBurnAll" && fl) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (fl->GetMaxBurnAllS() != (float)v) { fl->SetMaxBurnAllS((float)v); changed = YES; }
+        } else if (k == "FlameMaxDuty" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (fl->GetMaxDutyPct() != v) { fl->SetMaxDutyPct(v); changed = YES; }
+        } else if (k == "FlameRequireSafety" && fl) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (fl->GetRequireSafety() != (bool)v) { fl->SetRequireSafety(v); changed = YES; }
+        } else if (k == "FlameSafety" && fl) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (fl->HasSafety() != (bool)v) { fl->SetHasSafety(v); changed = YES; channelMap = true; }
+        } else if (k == "FlameSafetyMin" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (fl->GetSafetyMin() != v) { fl->SetSafetyMin(v); changed = YES; channelMap = true; }
+        } else if (k == "FlameSafetyMax" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (fl->GetSafetyMax() != v) { fl->SetSafetyMax(v); changed = YES; channelMap = true; }
+        } else if (k == "FlameSafetyOn" && fl) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (fl->GetSafetyOn() != v) { fl->SetSafetyOn(v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkArmMin" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetArmMin() != v) { c->SetArmMin(v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkArmMax" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetArmMax() != v) { c->SetArmMax(v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkArmOn" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetArmOn() != v) { c->SetArmOn(v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkArm" && c) {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (c->HasArm() != (bool)v) { c->SetHasArm(v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkWarmUp" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetWarmUpS() != v) { c->SetWarmUpS(v); changed = YES; }
+        } else if (k == "ColdSparkFireMode" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)c->GetFireMode() != v) { c->SetFireMode((DmxColdSpark::FireMode)v); changed = YES; channelMap = true; }
+        } else if (k == "ColdSparkIgnition" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetIgnitionDelayMs() != v) { c->SetIgnitionDelayMs(v); changed = YES; }
+        } else if (k == "ColdSparkMinTrigger" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetMinTriggerMs() != v) { c->SetMinTriggerMs(v); changed = YES; }
+        } else if (k == "ColdSparkMaxFire" && c) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (c->GetMaxFireS() != (float)v) { c->SetMaxFireS((float)v); changed = YES; }
+        } else if (k == "ColdSparkMinGap" && c) {
+            double v = asDouble(&ok); if (!ok) return NO;
+            if (c->GetMinGapS() != (float)v) { c->SetMinGapS((float)v); changed = YES; }
+        } else if (k == "ColdSparkBurnTime" && c) {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (c->GetBurnTimeMs() != v) { c->SetBurnTimeMs(v); changed = YES; }
+        } else {
+            return NO;
+        }
+        if (channelMap) {
+            e->UpdateChannelCount(e->ComputeChannelCount(), /* do_work */ true);
+        }
+    }
+    // Light bars: every key but the white mode and the levels, tilt and zoom
+    // settings changes the channel map, so the channel count is refreshed too.
+    else if (k.rfind("LightBar", 0) == 0 && dynamic_cast<DmxLightBar*>(m)) {
+        auto* lb = static_cast<DmxLightBar*>(m);
+        bool channelMap = false;
+        if (k == "LightBarColumns") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetColumns() != v) { lb->SetColumns(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarRows") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetRows() != v) { lb->SetRows(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarCellChannels") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (DmxLightBar::NormalizeCellChannels(v) != lb->GetCellChannels()) { lb->SetCellChannels(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarChannelsBefore") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (DmxLightBar::NormalizeFixtureChannels(v) != lb->GetChannelsBefore()) { lb->SetChannelsBefore(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarChannelsAfter") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (DmxLightBar::NormalizeFixtureChannels(v) != lb->GetChannelsAfter()) { lb->SetChannelsAfter(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarCellLayout") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)lb->GetCellLayout() != v) { lb->SetCellLayout((DmxLightBar::CellLayout)v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarStartCorner") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)lb->GetStartCorner() != v) { lb->SetStartCorner((DmxLightBar::StartCorner)v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarZigZag") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (lb->GetZigZag() != (bool)v) { lb->SetZigZag(v); changed = YES; channelMap = true; }
+        } else if (k == "LightBarWhiteMode") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if ((int)lb->GetWhiteMode() != v) { lb->SetWhiteMode((DmxLightBar::WhiteMode)std::clamp(v, 0, 2)); changed = YES; }
+        } else if (k == "LightBarMaxFlashRate") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetMaxFlashRate() != v) { lb->SetMaxFlashRate(v); changed = YES; }
+        } else if (k == "LightBarDimmerLevel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetDimmerLevel() != v) { lb->SetDimmerLevel(v); changed = YES; }
+        } else if (k == "LightBarTiltRange") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetTiltRange() != v) { lb->SetTiltRange(v); changed = YES; }
+        } else if (k == "LightBarTiltTravel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetTiltTravelMs() != v) { lb->SetTiltTravelMs(v); changed = YES; }
+        } else if (k == "LightBarTiltHold") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetTiltHold() != v) { lb->SetTiltHold(v); changed = YES; }
+        } else if (k == "LightBarZoomAt0") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetZoomAt0() != v) { lb->SetZoomAt0(v); changed = YES; }
+        } else if (k == "LightBarZoomAt255") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetZoomAt255() != v) { lb->SetZoomAt255(v); changed = YES; }
+        } else if (k == "LightBarZoomHold") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (lb->GetZoomHold() != v) { lb->SetZoomHold(v); changed = YES; }
+        } else {
+            return NO;
+        }
+        if (channelMap) {
+            lb->UpdateChannelCount(lb->ComputeChannelCount(), /* do_work */ true);
+        }
+    }
     else if (k == "DmxChannelCount") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* dmx = dynamic_cast<DmxModel*>(m);
@@ -10900,6 +11935,188 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                        && std::fabs((double)b->GetBeamYOffset() - v) > 1e-4) {
                 b->SetBeamYOffset((float)v); changed = YES;
             }
+        }
+    } else if (k == "DmxShutterRangeList") {
+        NSArray* arr = ([value isKindOfClass:[NSArray class]] ? (NSArray*)value : nil);
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (!arr || !dmx || !dmx->HasShutterAbility()) return NO;
+        std::vector<DmxChannelRange> ranges;
+        for (id obj in arr) {
+            if (![obj isKindOfClass:[NSDictionary class]]) continue;
+            if ((int)ranges.size() >= DmxShutterAbility::MAX_RANGES) break;
+            NSDictionary* d = obj;
+            DmxChannelRange r;
+            r.type = std::clamp([(NSNumber*)d[@"type"] intValue], 0, DmxShutterAbility::RANGE_TYPE_COUNT - 1);
+            r.dmx_min = std::clamp([(NSNumber*)d[@"min"] intValue], 0, 255);
+            r.dmx_max = std::clamp([(NSNumber*)d[@"max"] intValue], 0, 255);
+            r.phys_from = [(NSNumber*)d[@"from"] floatValue];
+            r.phys_to = [(NSNumber*)d[@"to"] floatValue];
+            ranges.push_back(r);
+        }
+        dmx->GetShutterAbility()->SetRanges(ranges);
+        changed = YES;
+    } else if (k == "DmxPrismChannel" || k == "DmxPrismRotationChannel" || k == "DmxPrismRotationFineChannel" || k == "DmxPrismWheel") {
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (!dmx || !dmx->HasPrismAbility()) return NO;
+        DmxPrism& prism = dmx->GetPrismAbility()->Get();
+        auto num = [](NSDictionary* d, NSString* key, double def) {
+            id v = d[key];
+            return [v isKindOfClass:[NSNumber class]] ? [(NSNumber*)v doubleValue] : def;
+        };
+        if (k == "DmxPrismWheel") {
+            NSDictionary* d = [value isKindOfClass:[NSDictionary class]] ? (NSDictionary*)value : nil;
+            if (!d) return NO;
+            std::vector<DmxPrismSlot> slots;
+            for (id obj in ([d[@"slots"] isKindOfClass:[NSArray class]] ? (NSArray*)d[@"slots"] : @[])) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)slots.size() >= DmxPrismAbility::MAX_SLOTS) continue;
+                NSDictionary* e = obj;
+                DmxPrismSlot s;
+                s.name = [e[@"name"] isKindOfClass:[NSString class]] ? std::string([(NSString*)e[@"name"] UTF8String]) : "";
+                s.facets = std::clamp((int)num(e, @"facets", 0), 0, DmxPrismAbility::MAX_FACETS);
+                s.linear = num(e, @"linear", 0) != 0;
+                s.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                s.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                slots.push_back(s);
+            }
+            std::vector<DmxChannelRange> rotations;
+            for (id obj in ([d[@"rotations"] isKindOfClass:[NSArray class]] ? (NSArray*)d[@"rotations"] : @[])) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)rotations.size() >= DmxPrismAbility::MAX_RANGES) continue;
+                NSDictionary* e = obj;
+                DmxChannelRange r;
+                r.type = std::clamp((int)num(e, @"type", 0), 0, DMX_ROTATION_TYPE_COUNT - 1);
+                r.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                r.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                r.phys_from = (float)num(e, @"from", 0);
+                r.phys_to = (float)num(e, @"to", 0);
+                rotations.push_back(r);
+            }
+            prism.slots = slots;
+            prism.rotations = rotations;
+            changed = YES;
+        } else {
+            int v = asInt(&ok); if (!ok) return NO;
+            v = std::max(0, v);
+            int& target = k == "DmxPrismChannel" ? prism.channel
+                        : k == "DmxPrismRotationChannel" ? prism.rotation_channel : prism.rotation_fine;
+            if (target != v) { target = v; changed = YES; }
+        }
+    } else if (k == "DmxColorWheelSplit" || k == "DmxColorWheelScrollList") {
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        auto* wh = dmx ? dynamic_cast<DmxColorAbilityWheel*>(dmx->GetColorAbility()) : nullptr;
+        if (!wh) return NO;
+        if (k == "DmxColorWheelSplit") {
+            BOOL v = asBool(&ok); if (!ok) return NO;
+            if (wh->IsSplit() != (bool)v) { wh->SetSplit(v); changed = YES; }
+        } else {
+            NSArray* arr = [value isKindOfClass:[NSArray class]] ? (NSArray*)value : nil;
+            if (!arr) return NO;
+            auto num = [](NSDictionary* d, NSString* key, double def) {
+                id v = d[key];
+                return [v isKindOfClass:[NSNumber class]] ? [(NSNumber*)v doubleValue] : def;
+            };
+            std::vector<DmxChannelRange> scrolls;
+            for (id obj in arr) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)scrolls.size() >= DmxColorAbilityWheel::MAX_SCROLLS) continue;
+                NSDictionary* e = obj;
+                DmxChannelRange r;
+                r.type = (int)DmxRotationType::Spin;
+                r.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                r.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                r.phys_from = (float)num(e, @"from", 0);
+                r.phys_to = (float)num(e, @"to", 0);
+                scrolls.push_back(r);
+            }
+            wh->GetScrolls() = scrolls;
+            changed = YES;
+        }
+    } else if (std::string goboRest; k.rfind("DmxGobo", 0) == 0 && GoboKeyWheel(k, goboRest) >= 0) {
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (!dmx || !dmx->HasGoboAbility()) return NO;
+        DmxGoboWheel& wheel = dmx->GetGoboAbility()->GetWheel(GoboKeyWheel(k, goboRest));
+        auto num = [](NSDictionary* d, NSString* key, double def) {
+            id v = d[key];
+            return [v isKindOfClass:[NSNumber class]] ? [(NSNumber*)v doubleValue] : def;
+        };
+        if (goboRest == "Channel" || goboRest == "RotationChannel" || goboRest == "RotationFineChannel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            v = std::max(0, v);
+            int& target = goboRest == "Channel" ? wheel.channel
+                        : goboRest == "RotationChannel" ? wheel.rotation_channel : wheel.rotation_fine;
+            if (target != v) { target = v; changed = YES; }
+        } else if (goboRest == "Wheel") {
+            NSDictionary* d = [value isKindOfClass:[NSDictionary class]] ? (NSDictionary*)value : nil;
+            if (!d) return NO;
+            std::vector<DmxGoboSlot> slots;
+            for (id obj in ([d[@"slots"] isKindOfClass:[NSArray class]] ? (NSArray*)d[@"slots"] : @[])) {
+                if (![obj isKindOfClass:[NSDictionary class]] || (int)slots.size() >= DmxGoboAbility::MAX_SLOTS) continue;
+                NSDictionary* e = obj;
+                DmxGoboSlot s;
+                s.name = [e[@"name"] isKindOfClass:[NSString class]] ? std::string([(NSString*)e[@"name"] UTF8String]) : "";
+                s.image = [e[@"image"] isKindOfClass:[NSString class]] ? std::string([(NSString*)e[@"image"] UTF8String]) : "";
+                s.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                s.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                slots.push_back(s);
+            }
+            auto ranges = [&](NSString* key, bool shake) {
+                std::vector<DmxChannelRange> out;
+                for (id obj in ([d[key] isKindOfClass:[NSArray class]] ? (NSArray*)d[key] : @[])) {
+                    if (![obj isKindOfClass:[NSDictionary class]] || (int)out.size() >= DmxGoboAbility::MAX_RANGES) continue;
+                    NSDictionary* e = obj;
+                    DmxChannelRange r;
+                    if (shake) {
+                        r.index = std::max(0, (int)num(e, @"slot", 0));
+                    } else {
+                        r.type = std::clamp((int)num(e, @"type", 0), 0, DmxGoboWheel::ROTATION_TYPE_COUNT - 1);
+                    }
+                    r.dmx_min = std::clamp((int)num(e, @"min", 0), 0, 255);
+                    r.dmx_max = std::clamp((int)num(e, @"max", 255), 0, 255);
+                    r.phys_from = (float)num(e, @"from", 0);
+                    r.phys_to = (float)num(e, @"to", 0);
+                    out.push_back(r);
+                }
+                return out;
+            };
+            wheel.slots = slots;
+            wheel.shakes = ranges(@"shakes", true);
+            wheel.rotations = ranges(@"rotations", false);
+            changed = YES;
+        } else if (goboRest.rfind("Slot", 0) == 0 && goboRest.size() > 8 && goboRest.compare(goboRest.size() - 4, 4, "File") == 0) {
+            int idx = (int)std::strtol(goboRest.c_str() + 4, nullptr, 10);
+            if (idx < 0 || idx >= (int)wheel.slots.size()) return NO;
+            NSString* path = [value isKindOfClass:[NSString class]] ? (NSString*)value : @"";
+            std::string file = path.UTF8String ? std::string(path.UTF8String) : "";
+            // clearing the file leaves the slot open
+            std::string image = file.empty() ? DmxGoboImages::BuiltinKey("Open") : DmxGoboImages::ImportFile(*_context, file);
+            if (wheel.slots[idx].image != image) { wheel.slots[idx].image = image; changed = YES; }
+        } else {
+            return NO;
+        }
+    } else if (k == "DmxFocusSharp") {
+        double v = asDouble(&ok); if (!ok) return NO;
+        auto* dmx = dynamic_cast<DmxModel*>(m);
+        if (dmx && dmx->HasOpticsAbility()
+            && std::fabs((double)dmx->GetOpticsAbility()->GetFocusSharp() - v) > 1e-4) {
+            dmx->GetOpticsAbility()->SetFocusSharp((float)std::clamp(v, 0.0, 100.0));
+            changed = YES;
+        }
+    } else if (auto* dmxOptics = dynamic_cast<DmxModel*>(m);
+               dmxOptics && dmxOptics->HasOpticsAbility() && k.rfind("Dmx", 0) == 0
+               && OpticsKeyFeature(k) >= 0) {
+        auto f = (DmxOpticsAbility::Feature)OpticsKeyFeature(k);
+        DmxLinearChannel& c = dmxOptics->GetOpticsAbility()->Get(f);
+        std::string suffix = k.substr(3 + strlen(DmxOpticsAbility::FeatureName(f)));
+        if (suffix == "From" || suffix == "To") {
+            double v = asDouble(&ok); if (!ok) return NO;
+            float& target = suffix == "From" ? c.phys_from : c.phys_to;
+            if (std::fabs((double)target - v) > 1e-4) { target = (float)v; changed = YES; }
+        } else {
+            int v = asInt(&ok); if (!ok) return NO;
+            int* target = suffix == "Channel" ? &c.coarse
+                        : suffix == "FineChannel" ? &c.fine
+                        : suffix == "DmxMin" ? &c.dmx_min : &c.dmx_max;
+            if (suffix == "DmxMin" || suffix == "DmxMax") v = std::clamp(v, 0, 255);
+            else v = std::max(0, v);
+            if (*target != v) { *target = v; changed = YES; }
         }
     } else if (k == "DmxBeamOrient") {
         int v = asInt(&ok); if (!ok) return NO;
@@ -11004,7 +12221,11 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                && (k.find("Channel") != std::string::npos
                    || k.find("MinLimit") != std::string::npos
                    || k.find("MaxLimit") != std::string::npos
-                   || k.find("Orient") != std::string::npos)) {
+                   || k.find("Orient") != std::string::npos
+                   || k.find("Drive") != std::string::npos
+                   || k.find("Time") != std::string::npos
+                   || k.find("AirSupply") != std::string::npos
+                   || k.find("AirMax") != std::string::npos)) {
         auto* sk = dynamic_cast<DmxSkull*>(m);
         if (!sk) return NO;
         // Decode `Skull<servo><suffix>`. Servo name is whatever
@@ -11029,7 +12250,30 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
                                               servoName = "EyeLR"; }
         else return NO;
         const std::string suffix = k.substr(5 + servoName.size());
-        if (suffix == "Channel") {
+        if (suffix == "Drive") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && v >= 0 && v <= 2 && (int)servo->GetDrive() != v) {
+                servo->SetDrive((Servo::Drive)v); changed = YES;
+            }
+        } else if (suffix == "TravelTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetTravelMs() != v) { servo->SetTravelMs(v); changed = YES; }
+        } else if (suffix == "ExtendTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetExtendMs() != v) { servo->SetExtendMs(v); changed = YES; }
+        } else if (suffix == "RetractTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetRetractMs() != v) { servo->SetRetractMs(v); changed = YES; }
+        } else if (suffix == "RetractChannel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetRetractChannel() != v) { servo->SetRetractChannel(v); changed = YES; }
+        } else if (suffix == "AirSupply") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (servo && servo->GetAirSupply() != v) { servo->SetAirSupply(v); changed = YES; }
+        } else if (suffix == "AirMax") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo && servo->GetAirMax() != v) { servo->SetAirMax(v); changed = YES; }
+        } else if (suffix == "Channel") {
             int v = asInt(&ok); if (!ok) return NO;
             if (servo && servo->GetChannel() != v) {
                 servo->SetChannel(v); changed = YES;
@@ -11079,7 +12323,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         for (id obj in arr) {
             if (![obj isKindOfClass:[NSDictionary class]]) continue;
             NSDictionary* d = obj;
-            uint8_t ch  = (uint8_t)[(NSNumber*)d[@"channel"] intValue];
+            uint16_t ch = (uint16_t)std::clamp([(NSNumber*)d[@"channel"] intValue], 0, 65535);
             uint8_t val = (uint8_t)[(NSNumber*)d[@"value"]   intValue];
             NSString* descNS = (NSString*)d[@"description"] ?: @"";
             std::string desc = std::string([descNS UTF8String]);
@@ -11344,6 +12588,29 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
             if (servo->GetControllerReverse() != (bool)v) {
                 servo->SetControllerReverse(v); changed = YES;
             }
+        } else if (suffix == "Drive") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (v >= 0 && v <= 2 && (int)servo->GetDrive() != v) {
+                servo->SetDrive((Servo::Drive)v); changed = YES;
+            }
+        } else if (suffix == "TravelTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetTravelMs() != v) { servo->SetTravelMs(v); changed = YES; }
+        } else if (suffix == "ExtendTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetExtendMs() != v) { servo->SetExtendMs(v); changed = YES; }
+        } else if (suffix == "RetractTime") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetRetractMs() != v) { servo->SetRetractMs(v); changed = YES; }
+        } else if (suffix == "RetractChannel") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetRetractChannel() != v) { servo->SetRetractChannel(v); changed = YES; }
+        } else if (suffix == "AirSupply") {
+            std::string v = asString(&ok); if (!ok) return NO;
+            if (servo->GetAirSupply() != v) { servo->SetAirSupply(v); changed = YES; }
+        } else if (suffix == "AirMax") {
+            int v = asInt(&ok); if (!ok) return NO;
+            if (servo->GetAirMax() != v) { servo->SetAirMax(v); changed = YES; }
         } else {
             return NO;
         }
@@ -11467,6 +12734,11 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     if (!_context) return NO;
     _context->AbortRender(5000);
     return _context->UndoLastLayoutChange() ? YES : NO;
+}
+
+- (NSString*)layoutUndoMessage {
+    if (!_context || _context->LayoutUndoMessage().empty()) return nil;
+    return [NSString stringWithUTF8String:_context->LayoutUndoMessage().c_str()];
 }
 
 - (BOOL)canUndoLayoutChange {
@@ -12281,10 +13553,49 @@ std::string buildXccDocument(const std::string& serialised) {
     return m;
 }
 
+- (NSArray<NSString*>*)goboSlotNamesForRow:(int)rowIndex wheel:(int)wheel {
+    if (!_context) return @[];
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return @[];
+    // the group itself, not its first model: a group's heads can differ
+    Model* m = _context->GetModelManager()[row->element->GetModelName()];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& n : MovingHeadEffect::GoboSlotNames(m, wheel)) {
+        [out addObject:[NSString stringWithUTF8String:n.c_str()]];
+    }
+    return out;
+}
+
+- (NSArray<NSString*>*)prismSlotNamesForRow:(int)rowIndex {
+    if (!_context) return @[];
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return @[];
+    Model* m = _context->GetModelManager()[row->element->GetModelName()];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& n : MovingHeadEffect::PrismSlotNames(m)) {
+        [out addObject:[NSString stringWithUTF8String:n.c_str()]];
+    }
+    return out;
+}
+
 - (NSArray<NSString*>*)_keysOfFaceStateData:(const FaceStateData&)map {
     NSMutableArray<NSString*>* out = [NSMutableArray array];
     for (const auto& pair : map) {
         [out addObject:[NSString stringWithUTF8String:pair.first.c_str()]];
+    }
+    return out;
+}
+
+- (NSArray<NSString*>*)bufferStylesForRow:(int)rowIndex atIndex:(int)effectIndex {
+    (void)effectIndex;  // the style list is model-scoped
+    if (!_context) return @[];
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return @[];
+    Model* m = _context->GetModelManager()[row->element->GetFullName()];
+    if (!m) return @[];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& s : m->GetBufferStyles()) {
+        [out addObject:[NSString stringWithUTF8String:s.c_str()]];
     }
     return out;
 }
@@ -12321,6 +13632,12 @@ std::string buildXccDocument(const std::string& serialised) {
         // but its radio stays on phoneme so that selection is inert;
         // seeding the track here would instead flip the iPad row into
         // timing-track mode, which is not desktop's default state.
+        // Desktop also selects the first face definition when there is
+        // one ("Default" is only offered when there are none).
+        NSArray<NSString*>* faces = [self facesForRow:rowIndex atIndex:0];
+        if (faces.count > 0) {
+            return [NSString stringWithFormat:@"E_CHOICE_Faces_FaceDefinition=%@,E_CHOICE_Faces_Phoneme=AI", faces.firstObject];
+        }
         return @"E_CHOICE_Faces_Phoneme=AI";
     }
     return @"";
@@ -12368,6 +13685,26 @@ std::string buildXccDocument(const std::string& serialised) {
         [out addObject:[NSString stringWithUTF8String:s.c_str()]];
     }
     return out;
+}
+
+- (uint64_t)effectUidForRow:(int)rowIndex atIndex:(int)effectIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return 0;
+    Effect* e = layer->GetEffect(effectIndex);
+    return e ? (uint64_t)e->GetUid() : 0;
+}
+
+- (nullable NSArray<NSNumber*>*)locationOfEffectUid:(uint64_t)uid {
+    if (uid == 0 || !_context->IsSequenceLoaded()) return nil;
+    const int rows = _context->GetSequenceElements().GetRowInformationSize();
+    for (int r = 0; r < rows; ++r) {
+        auto* layer = [self effectLayerForRow:r];
+        if (!layer) continue;
+        for (int i = 0; i < layer->GetEffectCount(); ++i) {
+            if ((uint64_t)layer->GetEffect(i)->GetUid() == uid) return @[ @(r), @(i) ];
+        }
+    }
+    return nil;
 }
 
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex {
@@ -12837,6 +14174,23 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     Effect* e = layer->GetEffect(effectIndex);
     if (!e) return @"";
     return [NSString stringWithUTF8String:e->GetEffectName().c_str()];
+}
+
+- (NSArray<NSNumber*>*)timingCuesForRow:(int)rowIndex atIndex:(int)effectIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return @[];
+    Effect* e = layer->GetEffect(effectIndex);
+    Element* parent = layer->GetParentElement();
+    if (!e || !parent) return @[];
+    RenderableEffect* fx = _context->GetEffectManager().GetEffect(e->GetEffectName());
+    if (!fx) return @[];
+    NSMutableArray<NSNumber*>* out = [NSMutableArray array];
+    for (const auto& [start, end] : fx->GetTimingCues(e, _context->GetModel(parent->GetFullName()), _context->GetCurrentMediaManager(),
+                                                      _context->GetSequenceElements().GetFrameMS())) {
+        [out addObject:@(start)];
+        [out addObject:@(end)];
+    }
+    return out;
 }
 
 - (NSArray<NSDictionary*>*)copyModelInclSubmodelsAtRow:(int)rowIndex {
@@ -13327,6 +14681,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     [out addObject:CtrlIntProp(@"MaxSuppressFrames",
                                  @"Max Duplicate Frames To Suppress",
                                  om.GetSuppressFrames(), 0, 1000)];
+    [out addObject:CtrlBoolProp(@"EnableSFXOutput", @"Enable SFX Output (flame, spark, CO2)",
+                                  _context->GetEnableSFXOutput() ? YES : NO)];
 
     auto const localIPs = ip_utils::GetLocalIPs();
     NSMutableArray<NSString*>* flipOpts = [NSMutableArray array];
@@ -13357,6 +14713,13 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     } else if (k == "E131SyncUniverse") {
         int v = [(NSNumber*)value intValue];
         if (om.GetSyncUniverse() != v) { om.SetSyncUniverse(v); changed = YES; }
+    } else if (k == "EnableSFXOutput") {
+        // Stored on this device, not in the show's network setup.
+        BOOL v = [(NSNumber*)value boolValue];
+        if (_context->GetEnableSFXOutput() == (bool)v) return NO;
+        _context->SetEnableSFXOutput(v);
+        [[NSUserDefaults standardUserDefaults] setBool:v forKey:@"xLightsEnableSFXOutput"];
+        return YES; // nothing in the show changed, so no controllers marked dirty
     } else if (k == "MaxSuppressFrames") {
         int v = [(NSNumber*)value intValue];
         if (om.GetSuppressFrames() != v) { om.SetSuppressFrames(v); changed = YES; }
@@ -13398,6 +14761,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     int frame = frameMS / sd.FrameTime();
     if (frame < 0 || (unsigned int)frame >= sd.NumFrames()) return;
 
+    _context->RefreshSFXOutputBlockIfModelsChanged();
     om.StartFrame(frameMS);
     auto& fd = sd[frame];
     om.SetManyChannels(0, (unsigned char*)&fd[0], sd.NumChannels());
@@ -13410,8 +14774,20 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 
 // MARK: - Rendering
 
+- (BOOL)prepareGroupsForRender {
+    return _context && _context->PrepareGroupsForRender() ? YES : NO;
+}
+
 - (BOOL)renderAll {
     return _context->RenderAll() ? YES : NO;
+}
+
+- (uint64_t)renderStorageNeeded {
+    return _context ? _context->GetSequenceData().StorageNeeded() : 0;
+}
+
+- (uint64_t)renderStorageAvailable {
+    return _context ? _context->GetSequenceData().StorageAvailable() : 0;
 }
 
 - (BOOL)isRenderDone {
@@ -13420,6 +14796,10 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 
 - (BOOL)wasRenderAborted {
     return _context && _context->WasRenderAborted() ? YES : NO;
+}
+
+- (BOOL)isExportInProgress {
+    return _context && _context->IsExportInProgress() ? YES : NO;
 }
 
 - (int)renderDependentModels {
@@ -13458,8 +14838,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     return _context->AbortRender((int)(budget * 1000.0)) ? YES : NO;
 }
 
-- (void)handleMemoryWarning {
-    _context->HandleMemoryWarning();
+- (BOOL)handleMemoryWarning {
+    return _context->HandleMemoryWarning() ? YES : NO;
 }
 
 - (void)handleMemoryCritical {
@@ -13606,12 +14986,15 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 - (void)audioPlaySegmentFromMS:(long)positionMS lengthMS:(long)lengthMS {
     auto* am = [self audioManager];
     if (!am || !am->IsOk()) return;
-    // Skip when the user is already playing back — the scrub burst
-    // would overlap with the live playback engine. The drag-to-scrub
-    // flow already pauses on its own through the view model.
-    if (am->GetPlayingState() == PLAYING) return;
+    // The view model doesn't call this during playback. The audio still says
+    // it is playing after an earlier burst has ended, so don't ask it.
     if (lengthMS <= 0) return;
     am->Play(positionMS, lengthMS);
+}
+
+- (long)audioLengthMS {
+    auto* am = [self audioManager];
+    return am ? am->LengthMS() : 0;
 }
 
 - (long)audioTellMS {
@@ -13691,6 +15074,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     // of that filter) or when the source isn't filter-capable; fall
     // back to raw so the user still sees a waveform.
     float* sourceData = nullptr;
+    // A filter switch on the playback queue can free the entry being read here.
+    std::unique_lock<std::recursive_mutex> filteredLock;
     AUDIOSAMPLETYPE type = AUDIOSAMPLETYPE::RAW;
     int lo = 0, hi = 127;
     switch (filterType) {
@@ -13715,7 +15100,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     if (type != AUDIOSAMPLETYPE::RAW) {
         // Use `EnsureFilteredAudioData` so the cache entry is built on
         // demand for iPad callers — we can't use `SwitchTo` here since
-        // it would also overwrite `_pcmdata` / `_data` and change
+        // it would also overwrite `_pcmdata` / `_selected` and change
         // playback. For BASS/TREBLE/etc lowNote=-1 is the "any range"
         // sentinel — the ensure path uses hard-coded defaults per
         // type — while CUSTOM passes explicit lo/hi.
@@ -13723,9 +15108,12 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
         if (type != AUDIOSAMPLETYPE::CUSTOM) {
             qLo = -1; qHi = -1;
         }
+        filteredLock = am->LockFilteredAudio();
         FilteredAudioData* fad = am->EnsureFilteredAudioData(type, qLo, qHi);
         if (fad && fad->data0) {
             sourceData = fad->data0 + startSample;
+        } else {
+            filteredLock.unlock();
         }
     }
     if (!sourceData) {
@@ -13827,9 +15215,19 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     // Dispatch off the caller's queue — SwitchTo blocks on the
     // filter cache build, which is multi-second for FIR bandpass
     // filters and longer for stems. Swift callers can fire-and-
-    // forget without stalling the main actor.
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        am->SwitchTo(type, lo, hi);
+    // forget without stalling the main actor. In order, so the last
+    // choice wins, and skipping any choice already replaced. The block
+    // shares ownership of the track, which the sequence can release
+    // before the block runs.
+    static dispatch_queue_t queue = dispatch_queue_create("org.xlights.playback-filter",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    static std::atomic<uint64_t> latestRequest{ 0 };
+    const uint64_t request = ++latestRequest;
+    std::shared_ptr<AudioManager> track = am->shared_from_this();
+    dispatch_async(queue, ^{
+        if (request == latestRequest) {
+            track->SwitchTo(type, lo, hi);
+        }
     });
 }
 
@@ -14044,9 +15442,11 @@ static std::string iPadLiftNestedStemModel(const std::string& rootDir) {
     }
     // Copy the path for use inside the background block.
     NSString* path = [modelPath copy];
+    // The sequence can be closed, or its audio replaced, before this finishes.
+    std::shared_ptr<AudioManager> track = am->shared_from_this();
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         StemOutput stems;
-        bool ok = SeparateStems(am, [path UTF8String], stems,
+        bool ok = SeparateStems(track.get(), [path UTF8String], stems,
                                   StemSeparatorOptions{},
                                   [progress](int pct) {
                                       if (progress) {
@@ -14058,20 +15458,31 @@ static std::string iPadLiftNestedStemModel(const std::string& rootDir) {
         if (ok) {
             // The encode is the slow part and only writes files, so it stays
             // here; registering the tracks mutates the sequence and must not.
-            encoded = [self encodeStemFiles:stems source:am];
-            am->SetStemData(
+            encoded = [self encodeStemFiles:stems source:track.get()];
+            track->SetStemData(
                 std::move(stems.drumsL), std::move(stems.drumsR),
                 std::move(stems.bassL), std::move(stems.bassR),
                 std::move(stems.otherL), std::move(stems.otherR),
                 std::move(stems.vocalsL), std::move(stems.vocalsR));
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!encoded.empty()) {
+            const bool stillOpen = [self sequenceUsesAudio:track.get()];
+            if (stillOpen && !encoded.empty()) {
                 [self registerStemTracks:encoded];
             }
-            if (completion) completion(ok ? YES : NO);
+            if (completion) completion(ok && stillOpen ? YES : NO);
         });
     });
+}
+
+- (BOOL)sequenceUsesAudio:(AudioManager*)am {
+    SequenceFile* sf = _context ? _context->GetSequenceFile() : nullptr;
+    if (!sf) return NO;
+    if (sf->GetMedia() == am) return YES;
+    for (int i = 0; i < sf->GetAltTrackCount(); i++) {
+        if (sf->GetAltTrackMedia(i) == am) return YES;
+    }
+    return NO;
 }
 
 // Issue #6856: persist each non-empty stem as a standalone .m4a
@@ -14897,6 +16308,14 @@ public:
         return MediaCompatibility::CheckVideoFile(resolved);
     }
 
+    std::string CheckAudioCompatibility(const std::string& path) override {
+        if (path.empty()) return "";
+        std::string resolved = FileUtils::FixFile("", path);
+        if (resolved.empty()) resolved = path;
+        ObtainAccessToURL(resolved, false);
+        return MediaCompatibility::CheckAudioFile(resolved);
+    }
+
     void OnProgress(int percent, const std::string& step) override {
         if (!_progress) return;
         _progress(percent,
@@ -14963,6 +16382,7 @@ NSString* OptionalString(const std::string& s) {
                              _context->GetSequenceFile(),
                              _context->GetShowDirectory(),
                              &callbacks);
+    checker.SetSequenceData(&_context->GetSequenceData());
 
     CheckSequenceReport report;
     for (const auto& section : CheckSequenceReport::REPORT_SECTIONS) {
@@ -15366,7 +16786,7 @@ int cleanupExternalMedia(iPadRenderContext& ctx, bool execute,
     int moved = 0;
 
     const std::string bg = _context->GetBackgroundImage();
-    if (!bg.empty() && FileExists(bg) && !_context->IsInShowFolder(bg)) {
+    if (!bg.empty() && !_context->IsInShowFolder(bg) && FileExists(bg)) {
         std::string dest = _context->MoveToShowFolder(
             bg, std::string(1, std::filesystem::path::preferred_separator),
             /*reuse*/ false);
@@ -16072,6 +17492,87 @@ static bool syncMHShutterCommands(Effect& eff) {
     return any;
 }
 
+/// Beam tab commands: zoom / iris / focus / frost in percent, strobe in Hz.
+/// The sliders store raw slider units (`E_SLIDER_MH<name>`, Strobe in
+/// tenths) like desktop's MovingHeadPanel::UpdateBeamSettings reads them.
+struct MHBeamCommand {
+    const char* name;
+    int defaultRaw;
+    bool tenths;
+};
+static constexpr std::array<MHBeamCommand, 11> kMovingHeadBeamCmds = { {
+    { "Zoom", 50, false }, { "Iris", 100, false }, { "Focus", 50, false },
+    { "Frost", 0, false }, { "Strobe", 50, true },
+    { "Gobo1Rotate", 0, true }, { "Gobo1Shake", 50, true },
+    { "Gobo2Rotate", 0, true }, { "Gobo2Shake", 50, true },
+    { "PrismRotate", 0, true }, { "ColorScroll", 100, true },
+} };
+
+// The slot commands ("Gobo1: <slot name>", "Prism: <slot name>"), from a checkbox + text pair.
+static constexpr std::array<const char*, 3> kMovingHeadGoboSlotCmds = { "Gobo1", "Gobo2", "Prism" };
+
+static bool isMHBeamCommand(const std::string& cmd) {
+    for (const auto& b : kMovingHeadBeamCmds) {
+        if (cmd == b.name || cmd == std::string(b.name) + " VC") return true;
+    }
+    for (const char* g : kMovingHeadGoboSlotCmds) {
+        if (cmd == g) return true;
+    }
+    return false;
+}
+
+/// Re-fan the Beam tab into every active fixture: strip the beam block and
+/// re-append each feature whose enable checkbox is on.
+static bool syncMHBeamCommands(Effect& eff) {
+    auto& settings = eff.GetSettings();
+    bool any = false;
+    for (int i = 1; i <= 8; ++i) {
+        std::string key = std::string("E_TEXTCTRL_MH") + std::to_string(i) + "_Settings";
+        if (!settings.Contains(key)) continue;
+        std::string existing = settings.Get(key, "");
+        if (existing.empty()) continue;
+
+        MHCommandList rebuilt;
+        for (auto& [c, v] : parseMovingHeadSettings(existing)) {
+            if (!isMHBeamCommand(c)) {
+                rebuilt.emplace_back(c, v);
+            }
+        }
+        for (const auto& b : kMovingHeadBeamCmds) {
+            std::string name(b.name);
+            if (!settings.GetBool("E_CHECKBOX_MH" + name + "Enable", false)) continue;
+            std::string vc = readMHValueCurve(eff, name);
+            if (!vc.empty()) {
+                rebuilt.emplace_back(name + " VC", escapeForCommand(vc));
+                continue;
+            }
+            int raw = (int)std::strtol(settings.Get("E_SLIDER_MH" + name, std::to_string(b.defaultRaw)).c_str(), nullptr, 10);
+            char buf[32];
+            if (b.tenths) {
+                snprintf(buf, sizeof(buf), "%.1f", raw / 10.0);
+            } else {
+                snprintf(buf, sizeof(buf), "%d", raw);
+            }
+            rebuilt.emplace_back(name, buf);
+        }
+        for (const char* g : kMovingHeadGoboSlotCmds) {
+            std::string name(g);
+            if (!settings.GetBool("E_CHECKBOX_MH" + name + "Enable", false)) continue;
+            // ';' separates commands, so a slot name can't carry one
+            std::string slot = settings.Get("E_TEXTCTRL_MH" + name, "");
+            std::replace(slot.begin(), slot.end(), ';', ' ');
+            if (!slot.empty()) rebuilt.emplace_back(name, slot);
+        }
+
+        std::string serialised = serialiseMovingHeadSettings(rebuilt);
+        if (serialised != existing) {
+            settings[key] = SettingValue(serialised);
+            any = true;
+        }
+    }
+    return any;
+}
+
 /// Commands that define a head's Pan/Tilt at all — raw value, VC,
 /// offsets, path- or pattern-driven. Link strips every one of them
 /// before splicing in its static Pan/Tilt so the head ends the effect at
@@ -16195,6 +17696,7 @@ static void applyMHLinkedHeadPosition(Effect& eff, int headNum,
     // shutter commands the other fixtures already carry.
     syncMHPatternCommands(*look.effect);
     syncMHShutterCommands(*look.effect);
+    syncMHBeamCommands(*look.effect);
 
     look.effect->IncrementChangeCount();
     return YES;
@@ -16299,6 +17801,17 @@ static void applyMHLinkedHeadPosition(Effect& eff, int headNum,
     if (!look.ok()) return NO;
     if (look.effect->GetEffectName() != kMovingHeadEffectName) return NO;
     if (!syncMHPatternCommands(*look.effect)) return NO;
+    look.effect->IncrementChangeCount();
+    return YES;
+}
+
+- (BOOL)syncMovingHeadBeamForRow:(int)rowIndex
+                          atIndex:(int)effectIndex {
+    if (!_context) return NO;
+    auto look = lookupEffect(*_context, rowIndex, effectIndex);
+    if (!look.ok()) return NO;
+    if (look.effect->GetEffectName() != kMovingHeadEffectName) return NO;
+    if (!syncMHBeamCommands(*look.effect)) return NO;
     look.effect->IncrementChangeCount();
     return YES;
 }
@@ -16769,6 +18282,8 @@ static NSDictionary* BuildControllerSummary(const Controller* c) {
     // generic transport class.
     NSString* protocol  = [NSString stringWithUTF8String:c->GetProtocol().c_str()];
     NSString* ip        = [NSString stringWithUTF8String:c->GetIP().c_str()];
+    // The controller's own web UI, on the port it announced (an FPP need not be on 80).
+    NSString* url       = [NSString stringWithUTF8String:c->GetWebURL(false).c_str()];
     NSString* universes = [NSString stringWithUTF8String:c->GetColumn3Label().c_str()];
     NSString* channels  = [NSString stringWithUTF8String:c->GetColumn4Label().c_str()];
     NSString* vendor    = [NSString stringWithUTF8String:c->GetVendor().c_str()];
@@ -16794,6 +18309,7 @@ static NSDictionary* BuildControllerSummary(const Controller* c) {
         @"type":         type,
         @"protocol":     protocol,
         @"ip":           ip,
+        @"url":          url,
         @"universes":    universes,
         @"channels":     channels,
         @"vendor":       vendor,
@@ -16828,13 +18344,6 @@ static NSDictionary* BuildControllerSummary(const Controller* c) {
     // Detail-only extras the list pane doesn't need.
     d[@"longDescription"] = [NSString stringWithUTF8String:c->GetLongDescription().c_str()];
     d[@"pingDescription"] = [NSString stringWithUTF8String:c->GetPingDescription().c_str()];
-    // Construct a `http://<ip>/` URL for the Open action. The
-    // long-press menu surfaces this even on non-OSF controllers
-    // since plenty of fixtures still have a web UI.
-    if (c->GetIP().size() > 0) {
-        d[@"url"] = [NSString stringWithFormat:@"http://%s/",
-                      c->GetIP().c_str()];
-    }
     // FPP proxy (when set) — drives the detail-pane "Open Proxy" button.
     d[@"proxy"] = [NSString stringWithUTF8String:c->GetFPPProxy().c_str()];
     return d;
@@ -17150,6 +18659,11 @@ static NSArray<NSString*>* StdListToNSArray(const std::list<std::string>& list) 
         [out addObject:CtrlStringProp(@"IP", @"IP Address",
                                         [NSString stringWithUTF8String:ip.c_str()],
                                         ip != "MULTICAST")];
+        if (!eth->GetUUID().empty()) {
+            [out addObject:CtrlStringProp(@"UUID", @"Device ID",
+                                            [NSString stringWithUTF8String:eth->GetUUID().c_str()],
+                                            NO)];
+        }
         [out addObject:CtrlStringProp(@"FPPProxy", @"FPP Proxy IP/Hostname",
                                         [NSString stringWithUTF8String:eth->GetControllerFPPProxy().c_str()],
                                         YES)];
@@ -17254,12 +18768,8 @@ static NSArray<NSString*>* StdListToNSArray(const std::list<std::string>& list) 
             if (ddp) {
                 [out addObject:CtrlIntProp(@"ChannelsPerPacket", @"Channels Per Packet",
                                              ddp->GetChannelsPerPacket(), 1, 1440)];
-                // Desktop hides this for FPP, whose DDP input always
-                // wants channel 1 (OutputPropertyAdapters.cpp:448).
-                if (c->GetVendor() != "FPP") {
-                    [out addObject:CtrlBoolProp(@"KeepChannelNumbers", @"Keep Channel Numbers",
-                                                  ddp->IsKeepChannelNumbers() ? YES : NO)];
-                }
+                [out addObject:CtrlBoolProp(@"KeepChannelNumbers", @"Keep Channel Numbers",
+                                              ddp->IsKeepChannelNumbers() ? YES : NO)];
                 [out addObject:CtrlIntProp(@"Channels", @"Channels",
                                              ddp->GetChannels(), 1,
                                              (int)ddp->GetMaxChannels())];
@@ -18405,6 +19915,13 @@ public:
                               @"output upload.";
         return result;
     }
+    // Several vendor uploaders read GetFirstOutput() unchecked; a "Player
+    // Only" controller has no outputs at all.
+    if (c->GetFirstOutput() == nullptr) {
+        result[@"message"] = @"This controller has no outputs to upload. "
+                              @"Set its protocol first.";
+        return result;
+    }
     std::string ip = c->GetResolvedIP(true);
     if (ip.empty() || ip == "MULTICAST") {
         result[@"message"] = @"This controller's IP isn't set (or is "
@@ -18621,6 +20138,19 @@ public:
     for (DiscoveredData* d : discovery.GetResults()) {
         if (!d || !d->controller) continue;
         ControllerEthernet* eth = d->controller;
+
+        // A configured device found again by its uuid, possibly on a new IP.
+        if (![self refusesLayoutEdit]) {
+            bool configuredChanged = false;
+            ControllerEthernet* known = discovery.MatchConfiguredController(d, &configuredChanged);
+            if (configuredChanged) {
+                _context->MarkControllersDirty();
+            }
+            if (known != nullptr) {
+                ++already;
+                continue;
+            }
+        }
 
         // Existing controller(s) with this IP?
         auto byIP = om.GetControllers(eth->GetIP());
@@ -19843,7 +21373,8 @@ static std::string CSVQuote(const std::string& s) {
         SETTINGS_MODEL_DESCRIPTIONS |
         SETTINGS_MODEL_ABSADDRESS |
         SETTINGS_MODEL_CHANNELS |
-        SETTINGS_MODEL_PIXELS);
+        SETTINGS_MODEL_PIXELS |
+        SETTINGS_MODEL_NULLS);
     int columnSize = 0;
     auto rows = cud.ExportAsCSV(settings, /*brightness=*/100.0f, columnSize);
 
@@ -20060,6 +21591,12 @@ NSString* fppTypeString(FPP_TYPE t) {
     return @"FPP";
 }
 
+// supportedForFPPConnect checks the FPP release, which means nothing for the other
+// controller types; discovery has already decided whether those can be uploaded to.
+bool CanUploadFromFPPConnect(const FPP* fpp) {
+    return fpp->fppType != FPP_TYPE::FPP || fpp->supportedForFPPConnect();
+}
+
 } // namespace
 
 - (NSArray<NSDictionary*>*)discoverFPPInstances {
@@ -20109,6 +21646,7 @@ NSString* fppTypeString(FPP_TYPE t) {
         if (fpp) fpp->_authDelegate = _fppAuthDelegate.get();
     }
 
+    const std::set<std::string> showHosts = FPP::GetShowHosts(&om, forcedAddresses);
     for (FPP* fpp : _fppInstances) {
         if (!fpp) continue;
         // iPad scope: FPP + ESPixelStick only (both open-source firmware).
@@ -20133,23 +21671,18 @@ NSString* fppTypeString(FPP_TYPE t) {
             [playlists addObject:[NSString stringWithUTF8String:p.c_str()]];
         }
 
-        // Resolve a user-facing cape / hat model name using the same
-        // logic as desktop's FPPConnectDialog::PopulateFPPInstanceList
-        // (line 685-707). Start with FPP::GetModel mapping; if the
-        // OutputManager has a matching ControllerEthernet whose caps
-        // report a model, prefer that. Empty result means the FPP has
-        // no cape worth offering an upload checkbox for — the SwiftUI
-        // sheet hides the Pixel Hat/Cape toggle in that case.
-        std::string capeModel = FPP::GetModel(fpp->pixelControllerType);
+        // Cape / hat name, resolved the same way as desktop's
+        // FPPConnectDialog. Empty means the FPP has no cape worth offering
+        // an upload checkbox for — the SwiftUI sheet hides the Pixel
+        // Hat/Cape toggle in that case.
+        const ControllerCaps* caps = nullptr;
         auto controllers = om.GetControllers(fpp->ipAddress);
         if (controllers.size() == 1) {
             if (auto* eth = dynamic_cast<ControllerEthernet*>(controllers.front())) {
-                if (const ControllerCaps* caps = eth->GetControllerCaps()) {
-                    std::string capsModel = caps->GetModel();
-                    if (!capsModel.empty()) capeModel = capsModel;
-                }
+                caps = eth->GetControllerCaps();
             }
         }
+        std::string capeModel = FPP::GetCapeDisplayName(fpp->pixelControllerType, caps);
         if (!capeModel.empty() && !fpp->panelSize.empty()) {
             capeModel += " - " + fpp->panelSize;
         }
@@ -20164,7 +21697,7 @@ NSString* fppTypeString(FPP_TYPE t) {
             @"version":             version,
             @"uuid":                uuid,
             @"fppType":             fppTypeString(fpp->fppType),
-            @"supportedForFPPConnect": @(fpp->supportedForFPPConnect()),
+            @"supportedForFPPConnect": @(CanUploadFromFPPConnect(fpp)),
             @"playlists":           playlists,
             // User-facing cape / hat model name (mirrors desktop's
             // PopulateFPPInstanceList m-string). Empty when the FPP
@@ -20173,6 +21706,7 @@ NSString* fppTypeString(FPP_TYPE t) {
             // non-empty for FPPs with a real cape attached (e.g.
             // "K8-Pro", "F32-B", "PiHat - 64x32").
             @"capeModel":           [NSString stringWithUTF8String:capeModel.c_str()],
+            @"inShow":              @(FPP::IsShowHost(showHosts, fpp->ipAddress, fpp->hostName)),
         }];
     }
     return out;
@@ -20406,8 +21940,9 @@ NSString* fppTypeString(FPP_TYPE t) {
     // Conditional restart — Restart(true) means "if needed" (only
     // restarts when one of the uploads set the restart flag). Matches
     // the desktop line 1197 pattern.
+    bool restartFailed = false;
     if (!cancelled && !cancelledFlag) {
-        target->Restart(true);
+        restartFailed = target->Restart(true);
     }
 
     target->setProgress({});
@@ -20421,7 +21956,26 @@ NSString* fppTypeString(FPP_TYPE t) {
             : [NSString stringWithUTF8String:target->messages.front().c_str()];
         return @{@"ok": @NO, @"cancelled": @NO, @"message": msg};
     }
+    if (target->IsUnreachable() || restartFailed) {
+        std::string m = FPPFailureMessage(target);
+        if (m.empty()) m = "Configuration upload failed.";
+        return @{@"ok": @NO, @"cancelled": @NO, @"message": [NSString stringWithUTF8String:m.c_str()]};
+    }
     return @{@"ok": @YES, @"cancelled": @NO, @"message": @""};
+}
+
+- (void)resetFPPUnreachable {
+    for (FPP* f : _fppInstances) {
+        if (f) f->ResetUnreachable();
+    }
+}
+
+// The message FPP::MarkUnreachable added, else the newest one.
+static std::string FPPFailureMessage(const FPP* f) {
+    for (const auto& m : f->messages) {
+        if (m.rfind("ERROR - Not responding", 0) == 0) return m;
+    }
+    return f->messages.empty() ? std::string() : f->messages.back();
 }
 
 - (BOOL)updateChannelRangesForFPP:(NSString*)ipAddress {
@@ -20570,6 +22124,7 @@ NSString* fppTypeString(FPP_TYPE t) {
         bool finalized = false;
         bool cancelled = false;
         bool failed = false;
+        size_t failuresBeforeFinalize = 0;
         std::string message;
     };
     std::vector<TargetCtx> ctxs;
@@ -20582,7 +22137,7 @@ NSString* fppTypeString(FPP_TYPE t) {
         for (FPP* f : _fppInstances) {
             if (f && f->ipAddress == ip) { match = f; break; }
         }
-        if (!match || !match->supportedForFPPConnect()) continue;
+        if (!match || !CanUploadFromFPPConnect(match)) continue;
 
         TargetCtx ctx;
         ctx.fpp = match;
@@ -20660,6 +22215,9 @@ NSString* fppTypeString(FPP_TYPE t) {
         if (prepFail) {
             c.failed = true;
             c.message = "PrepareUploadSequence failed.";
+        } else if (c.fpp->IsUnreachable()) {
+            c.failed = true;
+            c.message = FPPFailureMessage(c.fpp);
         } else {
             c.prepared = true;
         }
@@ -20771,8 +22329,14 @@ NSString* fppTypeString(FPP_TYPE t) {
             continue;
         }
         if (!c.prepared || c.failed) continue;
+        const size_t failuresBefore = c.fpp->faileduploads.size();
+        c.failuresBeforeFinalize = failuresBefore;
         bool finFail = c.fpp->FinalizeUploadSequence();
-        if (finFail) {
+        if (!finFail && c.fpp->faileduploads.size() > failuresBefore) {
+            // The sequence file couldn't be written or opened, so nothing was queued.
+            c.failed = true;
+            if (c.message.empty() && !c.fpp->messages.empty()) c.message = c.fpp->messages.back();
+        } else if (finFail) {
             c.failed = true;
             if (c.message.empty()) {
                 if (!c.fpp->messages.empty()) c.message = c.fpp->messages.front();
@@ -20788,6 +22352,16 @@ NSString* fppTypeString(FPP_TYPE t) {
     // any of them complete and the data wouldn't actually land on the
     // FPP.
     pumpCurls();
+
+    // A transfer that failed while being pumped (FPP answered with an error,
+    // or stopped answering) is only recorded in faileduploads.
+    for (TargetCtx& c : ctxs) {
+        if (c.finalized && !c.failed && c.fpp->faileduploads.size() > c.failuresBeforeFinalize) {
+            c.failed = true;
+            c.message = FPPFailureMessage(c.fpp);
+            if (c.message.empty()) c.message = "Upload failed.";
+        }
+    }
 
     // Tear down per-target progress callbacks before returning so any
     // residual curl callbacks don't try to dereference the now-dropped
@@ -20868,7 +22442,8 @@ NSString* fppTypeString(FPP_TYPE t) {
         ExportSettings::SETTINGS_MODEL_UNIADDRESS |
         ExportSettings::SETTINGS_MODEL_CHANNELS |
         ExportSettings::SETTINGS_MODEL_PIXELS |
-        ExportSettings::SETTINGS_MODEL_CURRENT;
+        ExportSettings::SETTINGS_MODEL_CURRENT |
+        ExportSettings::SETTINGS_MODEL_NULLS;
 
     lxw_workbook* workbook = workbook_new(path.UTF8String);
     if (!workbook) return NO;

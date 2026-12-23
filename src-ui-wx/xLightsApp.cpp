@@ -93,6 +93,9 @@ void SetHeadlessNoDock(); // ExternalHooksMacOSUI.mm — demote to background (n
 #endif
 
 #if defined(_MSC_VER) && !defined(XLIGHTS_CMAKE_BUILD)
+// Taken from wx/version.h, as wx's own MSVC auto-link does, so the library
+// names follow whichever wxWidgets the dependency bundle ships.
+#define WXWIDGETS_VERSION wxSTRINGIZE(wxMAJOR_VERSION) wxSTRINGIZE(wxMINOR_VERSION)
 #ifdef _DEBUG
     #pragma comment(lib, "wxbase" WXWIDGETS_VERSION "ud.lib")
     #pragma comment(lib, "wxbase" WXWIDGETS_VERSION "ud_net.lib")
@@ -2070,7 +2073,10 @@ bool xLightsApp::OnInit()
                 spdlog::info("--headless: rendering {}", seqPath);
                 const auto seqStart = std::chrono::steady_clock::now();
                 if (!ctx.OpenSequence(seqPath)) { allOk = false; continue; }
-                if (!ctx.RenderAndWait()) { allOk = false; }
+                if (!ctx.RenderAndWait()) {
+                    allOk = false;
+                    fprintf(stderr, "%s: the render did not complete, so its fseq may be missing models\n", seqPath.c_str());
+                }
                 wxFileName outFn(seq);
                 outFn.SetExt("fseq");
                 if (!outDir.IsEmpty()) outFn.SetPath(outDir);
@@ -2096,13 +2102,16 @@ bool xLightsApp::OnInit()
         std::exit(allOk ? 0 : 1);
     }
 
+    // Launches from scripts or at show time have nobody to answer a startup prompt.
+    const bool unattended = parser.Found("cs") || parser.Found("o") || parser.Found("q");
+
     //(*AppInitialize
     bool wxsOK = true;
     wxInitAllImageHandlers();
     BitmapCache::SetupArtProvider();
     if (wxsOK)
     {
-    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode);
+    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode, unattended, parser.Found("cs"));
         if (Frame->CurrentDir == "") {
             spdlog::info("Show directory not set");
         }
@@ -2137,7 +2146,6 @@ bool xLightsApp::OnInit()
 
     if (parser.Found("cs")) {
         spdlog::info("-v: Check sequence mode is ON");
-        topFrame->_checkSequenceMode = true;
         topFrame->CallAfter(&xLightsFrame::OpenAndCheckSequence, sequenceFiles, true);
     }
 
@@ -2154,6 +2162,12 @@ bool xLightsApp::OnInit()
     spdlog::info("XLightsApp OnInit Done.");
 
     return wxsOK;
+}
+
+int xLightsApp::OnRun()
+{
+    const int rc = wxApp::OnRun();
+    return rc != 0 ? rc : exitCode;
 }
 
 void xLightsApp::WipeSettings()
@@ -2177,3 +2191,4 @@ wxString xLightsApp::mediaDir;
 wxString xLightsApp::showDir;
 wxString xLightsApp::cleanupDir;
 wxArrayString xLightsApp::sequenceFiles;
+int xLightsApp::exitCode = 0;

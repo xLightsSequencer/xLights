@@ -22,6 +22,12 @@ constexpr const char* kImageSizeId = "OpenAIImage.Size";
 constexpr const char* kImageStepsId = "OpenAIImage.Steps";
 constexpr const char* kImageCategory = "Image";
 
+// OpenAI's own image models reject parameters they don't know, including the
+// response_format and steps that Stable Diffusion servers accept.
+static bool IsGptImageModel(const std::string& model) {
+    return model.rfind("gpt-image", 0) == 0;
+}
+
 std::vector<ServiceProperty> OpenAIImageGenerator::GetProperties() const {
     std::vector<ServiceProperty> props;
 
@@ -58,6 +64,10 @@ std::vector<ServiceProperty> OpenAIImageGenerator::GetProperties() const {
     }
     size.value = image_size;
     props.push_back(size);
+
+    if (IsGptImageModel(image_model)) {
+        return props;
+    }
 
     // Diffusion steps. "auto" is omitted from the request (server default).
     // SD-Turbo needs very few (1-4); regular Stable Diffusion uses 20-50.
@@ -115,13 +125,13 @@ void OpenAIImageGenerator::generateImage(const std::string& prompt,
     // gpt-image-* models always return b64_json and reject an explicit
     // response_format ("Unknown parameter: 'response_format'"); only
     // dall-e-2/dall-e-3 (and OpenAI-compatible/SD servers) accept/need it.
-    if (image_model.rfind("gpt-image", 0) != 0) {
+    if (!IsGptImageModel(image_model)) {
         req["response_format"] = "b64_json";
     }
     if (!image_size.empty() && image_size != "auto") {
         req["size"] = image_size;
     }
-    if (!image_steps.empty() && image_steps != "auto") {
+    if (!IsGptImageModel(image_model) && !image_steps.empty() && image_steps != "auto") {
         // strtol (not std::stoi) — codebase avoids throwing conversions.
         long const steps = std::strtol(image_steps.c_str(), nullptr, 10);
         if (steps > 0) {

@@ -18,6 +18,7 @@
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/clrpicker.h>
+#include <wx/collpane.h>
 #include <wx/listctrl.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
@@ -76,6 +77,7 @@ public:
 	wxChoice* ChoiceModelLayoutType;
 	wxChoice* ChoicePreviews;
 	wxChoice* Choice_DefaultCamera;
+	wxCollapsiblePane* CollapsiblePaneSettings;
 	wxColourPickerCtrl* ColourPickerCtrl_ModelGroupTagColour;
 	wxFlexGridSizer* Panel_Sizer;
 	wxListCtrl* ListBoxAddToModelGroup;
@@ -84,7 +86,6 @@ public:
 	wxSpinCtrl* SpinCtrl_XCentreOffset;
 	wxSpinCtrl* SpinCtrl_YCentreOffset;
 	wxStaticText* GridSizeLabel;
-	wxStaticText* LabelModelGroupName;
 	wxStaticText* StaticText10;
 	wxStaticText* StaticText11;
 	wxStaticText* StaticText12;
@@ -93,20 +94,21 @@ public:
 	wxStaticText* StaticText3;
 	wxStaticText* StaticText5;
 	wxStaticText* StaticText7;
-	wxStaticText* StaticText8;
 	wxStaticText* StaticText9;
 	wxTextCtrl* TextCtrl_Filter;
+	wxTextCtrl* TextCtrl_ModelGroupName;
 	//*)
 
 protected:
 
 	//(*Identifiers(ModelGroupPanel)
 	static const wxWindowID ID_STATICTEXT5;
-	static const wxWindowID ID_STATICTEXT6;
+	static const wxWindowID ID_TEXTCTRL_GROUPNAME;
 	static const wxWindowID ID_CHOICE1;
 	static const wxWindowID ID_STATICTEXT12;
 	static const wxWindowID ID_CHOICE2;
 	static const wxWindowID ID_STATICTEXT4;
+	static const wxWindowID ID_COLLAPSIBLEPANESETTINGS;
 	static const wxWindowID ID_SPINCTRL1;
 	static const wxWindowID ID_CHOICE_PREVIEWS;
 	static const wxWindowID ID_STATICTEXT7;
@@ -114,7 +116,6 @@ protected:
 	static const wxWindowID ID_SPINCTRL2;
 	static const wxWindowID ID_STATICTEXT11;
 	static const wxWindowID ID_SPINCTRL3;
-	static const wxWindowID ID_STATICTEXT8;
 	static const wxWindowID ID_COLOURPICKERCTRL_MG_TAGCOLOUR;
 	static const wxWindowID ID_BUTTON2;
 	static const wxWindowID ID_CHECKBOX1;
@@ -146,6 +147,13 @@ private:
 	std::string mGroup;
 	bool _dragRowModel = false;
 	bool _dragRowNonModel = false;
+	// SaveGroupChanges() -> LayoutPanel::ModelGroupUpdated() -> SelectModelInTree()
+	// re-enters UpdatePanel(), which programmatically Set*()s several controls
+	// (size/offset spin, layout choice, colour picker, camera choice) whose
+	// change handlers call SaveGroupChanges() again; on MSW some of those
+	// native controls fire their change notification even for a programmatic
+	// Set*(), so without this guard that is unbounded recursion.
+	bool _savingGroupChanges = false;
 
 	//(*Handlers(ModelGroupPanel)
 	void OnButtonAddToModelGroupClick(wxCommandEvent& event);
@@ -175,6 +183,8 @@ private:
 	void OnColourPickerCtrl_ModelGroupTagColourColourChanged(wxColourPickerEvent& event);
 	void OnChoice_DefaultCameraSelect(wxCommandEvent& event);
 	void OnButtonAliasesClick(wxCommandEvent& event);
+	void OnTextCtrl_ModelGroupNameEnter(wxCommandEvent& event);
+	void OnCollapsiblePaneSettingsChanged(wxCollapsiblePaneEvent& event);
 	//*)
 
 	DECLARE_EVENT_TABLE()
@@ -198,4 +208,6 @@ private:
 	void CopyModelList();
 	wxArrayString getGroupList();
     void OnSpinCtrlTextEnter(wxCommandEvent& evt);
+    void OnTextCtrl_ModelGroupNameKillFocus(wxFocusEvent& event);
+    void CommitModelGroupNameEdit();
 };

@@ -62,7 +62,8 @@ enum class CommandType : int {
     SetElementRenderDisabled,
     RenameModelElement,
     SetEffectSymbol,
-    SetEffectSymbolLink
+    SetEffectSymbolLink,
+    SetSequenceSettings
 };
 
 const char* CommandTypeName(CommandType t);

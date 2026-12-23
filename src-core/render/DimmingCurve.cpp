@@ -16,6 +16,7 @@
 #include <string>
 
 #include "utils/ExternalHooks.h"
+#include "utils/FloatChecks.h"
 
 class BaseDimmingCurve : public DimmingCurve {
 public:
@@ -63,7 +64,7 @@ public:
         }
     }
     
-    virtual void apply(xlColor &c) const {
+    void apply(xlColor &c) const override {
         switch (channel) {
             case -1:
                 c.green = data[c.green];
@@ -86,7 +87,7 @@ public:
                 break;
         }
     }
-    virtual void reverse(xlColor &c) const {
+    void reverse(xlColor &c) const override {
         switch (channel) {
             case -1:
                 c.green = reverseData[c.green];
@@ -110,6 +111,45 @@ public:
         }
     }
 
+    virtual bool GetChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
+        return FillChannelTables(data, r, g, b);
+    }
+    virtual bool GetReverseChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
+        return FillChannelTables(reverseData, r, g, b);
+    }
+
+    // apply() and reverse() differ only in the array they look up.
+    bool FillChannelTables(const unsigned char* d, uint8_t* r, uint8_t* g, uint8_t* b) const {
+        for (int x = 0; x < 256; x++) {
+            r[x] = g[x] = b[x] = (uint8_t)x;
+        }
+        switch (channel) {
+            case -1:
+                for (int x = 0; x < 256; x++) {
+                    r[x] = g[x] = b[x] = d[x];
+                }
+                return true;
+            case 0:
+                for (int x = 0; x < 256; x++) {
+                    r[x] = d[x];
+                }
+                return true;
+            case 1:
+                for (int x = 0; x < 256; x++) {
+                    g[x] = d[x];
+                }
+                return true;
+            case 2:
+                for (int x = 0; x < 256; x++) {
+                    b[x] = d[x];
+                }
+                return true;
+            case 4: // applies only to grey pixels: not per-channel
+                return false;
+        }
+        return true; // any other channel value leaves the colour unchanged
+    }
+
     int channel;
     unsigned char data[256];
     unsigned char reverseData[256];
@@ -120,6 +160,7 @@ public:
     BasicDimmingCurve(int ch) : BaseDimmingCurve(ch) {
     }
     BasicDimmingCurve(int brightness, float gamma, int ch) : BaseDimmingCurve(ch) {
+        if (xl::isnan(gamma)) gamma = 1.0f;
         if (gamma > 50.0) gamma = 50.0;
         init(brightness, gamma);
     }
@@ -142,10 +183,6 @@ public:
                 i = 255;
             }
             if (i < 0) {
-                i = 0;
-            }
-            float fnan = std::nanf("0");
-            if (i == fnan) {
                 i = 0;
             }
             data[x] = i;
@@ -213,7 +250,7 @@ public:
             delete blue;
         }
     }
-    virtual void apply(xlColor &c) const {
+    void apply(xlColor &c) const override {
         if (red != nullptr) {
             red->apply(c);
         }
@@ -224,7 +261,35 @@ public:
             blue->apply(c);
         }
     }
-    virtual void reverse(xlColor &c) const {
+    virtual bool GetChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
+        return ComposeChannelTables(false, r, g, b);
+    }
+    virtual bool GetReverseChannelTables(uint8_t* r, uint8_t* g, uint8_t* b) const override {
+        return ComposeChannelTables(true, r, g, b);
+    }
+    // apply() and reverse() both run the parts in order red, green, blue;
+    // compose their tables in that order.
+    bool ComposeChannelTables(bool rev, uint8_t* r, uint8_t* g, uint8_t* b) const {
+        for (int x = 0; x < 256; x++) {
+            r[x] = g[x] = b[x] = (uint8_t)x;
+        }
+        for (const DimmingCurve* part : { red, green, blue }) {
+            if (part == nullptr) {
+                continue;
+            }
+            uint8_t pr[256], pg[256], pb[256];
+            if (!(rev ? part->GetReverseChannelTables(pr, pg, pb) : part->GetChannelTables(pr, pg, pb))) {
+                return false;
+            }
+            for (int x = 0; x < 256; x++) {
+                r[x] = pr[r[x]];
+                g[x] = pg[g[x]];
+                b[x] = pb[b[x]];
+            }
+        }
+        return true;
+    }
+    void reverse(xlColor &c) const override {
         if (red != nullptr) {
             red->reverse(c);
         }

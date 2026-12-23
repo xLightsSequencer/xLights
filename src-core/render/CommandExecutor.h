@@ -79,6 +79,15 @@ public:
     void BeginBatch(const std::string& label);
     // True if closing the outermost batch recorded an undo step.
     bool EndBatch();
+    // Closes the outermost batch like EndBatch but tells no observer, so
+    // nothing is published; the recorded step is left on the undo stack for
+    // the caller to take back (UndoManager::UndoLastStepLocal). Only acts at
+    // depth 1; an inner batch just closes. True if a step was recorded.
+    bool AbortBatch();
+    // Delivers the notifications the last AbortBatch held back, for when the
+    // caller could not take the step back after all. Without this the step
+    // would stay applied here but never reach the observers. No-op if none is held.
+    void CommitAbortedBatch();
     bool InBatch() const { return _batchDepth > 0; }
     // A command is being applied right now.
     bool IsApplying() const { return _applyDepth > 0; }
@@ -130,6 +139,12 @@ public:
     // change). A command may be reported more than once.
     void AddRecordListener(ICommandObserver* listener);
     void RemoveRecordListener(ICommandObserver* listener);
+    // Changes applied to the sequence without the executor (a live session
+    // applying other participants' edits, or this participant's undo it ran):
+    // whoever applies one reports it with NotifyExternal.
+    void AddExternalListener(ICommandObserver* listener);
+    void RemoveExternalListener(ICommandObserver* listener);
+    void NotifyExternal(const SequenceCommand& applied, const SequenceCommand& inverse);
     void SetGate(ICommandGate* gate) { _gate = gate; }
     ICommandGate* GetGate() const { return _gate; }
     // True when there is no gate or it lets `cmd` apply.
@@ -206,6 +221,7 @@ private:
     // records itself.
     static bool CapturedKind(const SequenceCommand& cmd);
 
+    bool FinishBatch(bool notify);
     void Notify(const SequenceCommand& applied, const SequenceCommand& inverse);
     void NotifyRecorded(const SequenceCommand& applied, const SequenceCommand& inverse);
     CommandResult ExecuteInStep(std::unique_ptr<SequenceCommand> cmd, bool recordUndo, bool gated);
@@ -232,12 +248,15 @@ private:
     UndoManager& _undo;
     std::vector<ICommandObserver*> _observers;
     std::vector<ICommandObserver*> _recordListeners;
+    std::vector<ICommandObserver*> _externalListeners;
     ICommandGate* _gate = nullptr;
 
     int _batchDepth = 0;
     SequenceEditCapture* _capture = nullptr; // the outermost open capture
     std::unique_ptr<BatchCommand> _batch;        // applied members, in order
     std::unique_ptr<BatchCommand> _batchInverse; // their inverses, in order
+    std::unique_ptr<BatchCommand> _abortedBatch; // held back by AbortBatch, with its inverse
+    std::unique_ptr<BatchCommand> _abortedInverse;
     std::vector<std::unique_ptr<SequenceCommand>> _batchUndo; // inverses to record for undo, in order
 
     struct PreviewSnapshot {
@@ -269,12 +288,21 @@ public:
     }
     // The sequence's executor.
     ScopedCommandBatch(SequenceElements& seq, const std::string& label);
-    ~ScopedCommandBatch() { _exec.EndBatch(); }
+    ~ScopedCommandBatch() {
+        if (_abort) {
+            _exec.AbortBatch();
+        } else {
+            _exec.EndBatch();
+        }
+    }
+    // Close without notifying observers (see CommandExecutor::AbortBatch).
+    void Abort() { _abort = true; }
     ScopedCommandBatch(const ScopedCommandBatch&) = delete;
     ScopedCommandBatch& operator=(const ScopedCommandBatch&) = delete;
 
 private:
     CommandExecutor& _exec;
+    bool _abort = false;
 };
 
 // Records every applied command as JSON, e.g. to replay an edit session.

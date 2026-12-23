@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <string>
 #include "VideoFrame.h"
+#include <functional>
 
 class VideoReaderImpl;
 
@@ -49,6 +50,10 @@ public:
     static bool IsHardwareAcceleratedVideo();
     static int GetHardwareRenderType();
     static void InitHWAcceleration();
+    // Tests only: while set, every new VideoReader takes its implementation from
+    // this factory instead of the platform decoder. Pass nullptr to clear.
+    using ImplFactory = std::function<VideoReaderImpl*(const std::string& filename, int width, int height)>;
+    static void SetImplFactoryForTests(ImplFactory factory);
 private:
     VideoReaderImpl* _impl = nullptr;
     const char* _decoderTag = "?";   // XL_VIDEO_DUMP label

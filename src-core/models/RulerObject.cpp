@@ -22,7 +22,6 @@ RulerObject::RulerObject(const ViewObjectManager &manager)
  : ObjectWithScreenLocation(manager)
 {
     DisplayAs = DisplayAsType::Ruler;
-	__rulerObject = this;
 
     // we need to call this so we can use it to measure in 2D
     screenLocation.PrepareToDraw(false, false);
@@ -30,7 +29,9 @@ RulerObject::RulerObject(const ViewObjectManager &manager)
 
 RulerObject::~RulerObject()
 {
-	__rulerObject = nullptr;
+	if (__rulerObject == this) {
+		__rulerObject = nullptr;
+	}
 }
 
 void RulerObject::InitModel() {

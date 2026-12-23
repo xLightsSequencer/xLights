@@ -64,6 +64,11 @@ public:
 
     // --- Utilities ---
     virtual double calcPixelSize(double i) = 0;
+    // calcPixelSize(i) in world units, for geometry that is drawn through the view transform
+    // (circle pixel styles): leaves out the window-to-virtual-canvas scale the view matrix
+    // applies anyway. It only follows the window size while calcPixelSize's 1-pixel minimum
+    // applies, so geometry built from it doesn't go stale when the preview is resized.
+    virtual double calcWorldPixelSize(double i) { return calcPixelSize(i); }
     // Returns the 2D viewport scale factor (zoom × world-to-screen) for sizing GL_POINTS correctly
     // in the 2D layout view. Returns 1.0 for 3D views (perspective projection makes per-node
     // depth compensation impractical) and for non-layout previews.

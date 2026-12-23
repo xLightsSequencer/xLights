@@ -245,6 +245,7 @@ private struct InfoTab: View {
             viewModel.sequenceDurationMS = Int(viewModel.document.sequenceDurationMS())
             viewModel.refreshTimelineExtent()
             viewModel.reloadRows()
+            viewModel.storageNeedChanged()
         }
         durationText = String(format: "%.3f", Double(viewModel.sequenceDurationMS) / 1000.0)
     }

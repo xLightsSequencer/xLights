@@ -14,6 +14,8 @@
 #include <wx/choice.h>
 #include <wx/stattext.h>
 
+#include "shared/controls/BulkEditControls.h"
+
 WarpPanel::WarpPanel(wxWindow* parent, const nlohmann::json& metadata)
     : JsonEffectPanel(parent, metadata) {
     // Connect choice change events to trigger ValidateWindow
@@ -22,6 +24,27 @@ WarpPanel::WarpPanel(wxWindow* parent, const nlohmann::json& metadata)
     if (typeCtrl) typeCtrl->Bind(wxEVT_CHOICE, [this](wxCommandEvent& e) { ValidateWindow(); e.Skip(); });
     if (treatmentCtrl) treatmentCtrl->Bind(wxEVT_CHOICE, [this](wxCommandEvent& e) { ValidateWindow(); e.Skip(); });
     ValidateWindow();
+}
+
+static bool IsConstantOnly(const std::string& warpType) {
+    return warpType == "water drops" || warpType == "single water drop" ||
+           warpType == "wavy" || warpType == "sample on" ||
+           warpType == "copy" || warpType == "mirror" || warpType == "flip" ||
+           warpType == "speed";
+}
+
+// Mirror ValidateWindow(): some types only support the constant treatment.
+bool WarpPanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* /*vc*/, const std::string& /*vcid*/) {
+    const bool isType = rawId == "ID_CHOICE_Warp_Type";
+    if (!isType && rawId != "ID_CHOICE_Warp_Treatment_APPLYLAST") return false;
+
+    BulkEditApplyToSettings("Warp", [&](SettingsMap& settings) {
+        settings[isType ? "E_CHOICE_Warp_Type" : "E_CHOICE_Warp_Treatment_APPLYLAST"] = value;
+        if (IsConstantOnly(settings.Get("E_CHOICE_Warp_Type", ""))) {
+            settings["E_CHOICE_Warp_Treatment_APPLYLAST"] = "constant";
+        }
+    });
+    return true;
 }
 
 void WarpPanel::ValidateWindow() {
@@ -33,11 +56,7 @@ void WarpPanel::ValidateWindow() {
     std::string warpTreatment = treatmentCtrl->GetStringSelection().ToStdString();
 
     // Force treatment to "constant" for types that only support constant
-    bool constantOnly = warpType == "water drops" || warpType == "single water drop" ||
-                        warpType == "wavy" || warpType == "sample on" ||
-                        warpType == "copy" || warpType == "mirror" || warpType == "flip" ||
-                        warpType == "speed";
-    if (constantOnly && !warpTreatment.empty() && warpTreatment != "constant") {
+    if (IsConstantOnly(warpType) && !warpTreatment.empty() && warpTreatment != "constant") {
         treatmentCtrl->SetStringSelection("constant");
         warpTreatment = "constant";
         wxBell();

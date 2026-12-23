@@ -19,6 +19,11 @@
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 #ifdef __APPLE__
 #include <fcntl.h>
@@ -274,6 +279,39 @@ TEST_CASE("ShowFileGuard keeps a hard-linked file linked", "[utils][showfileguar
     CHECK(std::filesystem::hard_link_count(path) == 2);
     CHECK(CountEntries(dir.path) == 2);
 }
+
+#ifdef _WIN32
+TEST_CASE("ShowFileGuard does not leave a saved file hidden when its temp copy was", "[utils][showfileguard]") {
+    // Samba shares hide names starting with "." and store that on the file,
+    // so the temp copy is hidden before it replaces the target.
+    auto isHidden = [](const std::string& p) {
+        const DWORD a = GetFileAttributesW(std::filesystem::path(p).wstring().c_str());
+        return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_HIDDEN) != 0;
+    };
+    const ShowFileGuard::Writer hiddenWriter([](const std::string& p) {
+        std::ofstream(p, std::ios::binary) << "new";
+        const std::wstring w = std::filesystem::path(p).wstring();
+        return SetFileAttributesW(w.c_str(), GetFileAttributesW(w.c_str()) | FILE_ATTRIBUTE_HIDDEN) != 0;
+    });
+
+    TempDir dir;
+    const std::string path = dir.Write("xlights_rgbeffects.xml", "old");
+    REQUIRE(ShowFileGuard::WriteFileAtomically(path, hiddenWriter));
+    CHECK(ReadAll(path) == "new");
+    CHECK_FALSE(isHidden(path));
+
+    const std::string fresh = dir.File("fresh.xsq");
+    REQUIRE(ShowFileGuard::WriteFileAtomically(fresh, hiddenWriter));
+    CHECK_FALSE(isHidden(fresh));
+
+    const std::string wasHidden = dir.Write("hidden.xml", "old");
+    const std::wstring w = std::filesystem::path(wasHidden).wstring();
+    REQUIRE(SetFileAttributesW(w.c_str(), FILE_ATTRIBUTE_HIDDEN));
+    REQUIRE(ShowFileGuard::WriteFileAtomically(wasHidden, "new"));
+    CHECK(isHidden(wasHidden));
+    CHECK(ReadAll(wasHidden) == "new");
+}
+#endif
 
 #ifndef _WIN32
 TEST_CASE("ShowFileGuard keeps the file's permissions", "[utils][showfileguard]") {

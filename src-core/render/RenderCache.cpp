@@ -16,6 +16,7 @@
 #include <log.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
@@ -107,6 +108,11 @@ RenderCache::RenderCache()
 RenderCache::~RenderCache()
 {
     Close();
+    // Close() keeps these: a render in GetItem may still be using one.
+    for (auto& a : _cache) {
+        delete a.second;
+    }
+    _cache.clear();
 
     EnforceMaximumSize();
 }
@@ -342,18 +348,26 @@ RenderCacheItem* RenderCache::GetItem(Effect* effect, const SettingsMap& setting
         std::unique_lock<std::mutex> lock(_loadMutex);
     }
 
+    if (_testHook) _testHook(TestPoint::BeforeCacheLock);
     PerEffectCache *cache = GetPerEffectCache(effect->GetEffectName());
     std::shared_lock<std::shared_mutex> lock(cache->lock);
     auto &l = cache->cache;
     for (auto it = l.begin(); it != l.end(); ++it) {
         if ((*it)->IsMatch(effect, buffer)) {
-            RenderCacheItem *item = *it;
             //release the readlock
             lock.unlock();
-            
+            if (_testHook) _testHook(TestPoint::MatchUnlocked);
+
             //grab the write lock
             std::unique_lock<std::shared_mutex> ulock(cache->lock);
-            l.erase(it);
+            // Neither lock was held for a moment: a purge may have deleted the
+            // match, and a new item may sit at its address. Match again.
+            auto again = std::find_if(l.begin(), l.end(), [&](RenderCacheItem* i) { return i->IsMatch(effect, buffer); });
+            if (again == l.end()) {
+                break;
+            }
+            RenderCacheItem* item = *again;
+            l.erase(again);
             spdlog::get("render")->info("RenderCache GetItem found an existing render cache item for effect {} on model {} on layer {} at start time {}ms.",
                 effect->GetEffectName(),
                 buffer->GetModelName(),
@@ -366,7 +380,9 @@ RenderCacheItem* RenderCache::GetItem(Effect* effect, const SettingsMap& setting
             return item;
         }
     }
-    lock.unlock();
+    if (lock.owns_lock()) {
+        lock.unlock();
+    }
 
     spdlog::get("render")->info("RenderCache GetItem created a new render cache item for effect {} on model {} on layer {} at start time {}ms.",
         effect->GetEffectName(),
@@ -392,13 +408,8 @@ void RenderCache::Close()
 
     Purge(nullptr, false);
     _cacheFolder = "";
-
-    std::unique_lock<std::recursive_mutex> lock(_cacheLock);
-    for (auto &a : _cache) {
-        delete a.second;
-        a.second = nullptr;
-    }
-    _cache.clear();
+    // The now-empty per-effect caches stay until the destructor: GetItem uses
+    // one after GetPerEffectCache has released _cacheLock.
     spdlog::get("render")->debug("    Closed.");
 }
 
@@ -448,6 +459,13 @@ static void purgeCache(Element *em, bool del) {
 
 static bool findMatch(Element *em, RenderCacheItem* item) {
     return doOnEffects(em, [item] (Effect* e) {
+        // IsMatch reads the effect's settings. A render holds this lock while it
+        // waits for the cache's, which our caller holds, so don't wait for it:
+        // keep the item when the effect is busy.
+        auto settingsLock = e->TryLockSettings();
+        if (!settingsLock.owns_lock()) {
+            return true;
+        }
         return item->IsMatch(e, nullptr);
     });
 }
@@ -465,6 +483,7 @@ void RenderCache::CleanupCache(SequenceElements* sequenceElements)
     std::unique_lock<std::recursive_mutex> lock(_cacheLock);
     for (auto &l : _cache) {
         if (l.second != nullptr) {
+            std::list<RenderCacheItem*> unused;
             std::unique_lock<std::shared_mutex> ulock(l.second->lock);
             auto it = l.second->cache.begin();
             while (it != l.second->cache.end()) {
@@ -475,20 +494,23 @@ void RenderCache::CleanupCache(SequenceElements* sequenceElements)
                     found = findMatch(em, *it);
                 }
 
+                auto item = it++;
                 if (!found) {
-                    auto todelete = it;
-                    ++it;
-                    ulock.unlock();
-                    (*todelete)->Delete();
-                    ulock.lock();
-                    deleted++;
-                } else {
-                    ++it;
+                    unused.splice(unused.end(), l.second->cache, item);
                 }
+            }
+            // Delete() takes this lock. The items are off the list, so GetItem can't
+            // hand them out meanwhile.
+            ulock.unlock();
+            for (auto* item : unused) {
+                item->Delete();
+                deleted++;
             }
         }
     }
     spdlog::get("render")->debug("    Cleaned up {} items in the cache.", deleted);
+    // A render holds the effect's lock when it asks for this one.
+    lock.unlock();
 
     for (int i = 0; i < (int)sequenceElements->GetElementCount(); ++i) {
         Element* em = sequenceElements->GetElement(i);
@@ -518,13 +540,19 @@ void RenderCache::Purge(SequenceElements* sequenceElements, bool dodelete)
         if (it.second != nullptr) {
             auto& l = it.second;
             std::unique_lock<std::shared_mutex> ulock(l->lock);
-            while (l->cache.size() > 0) {
-                auto frnt = l->cache.front();
-                if (dodelete) {
-                    ulock.unlock();
-                    frnt->Delete();
-                    ulock.lock();
-                } else {
+            if (dodelete) {
+                // Delete() takes this lock. The items are off the list, so GetItem
+                // can't hand them out meanwhile.
+                std::list<RenderCacheItem*> items;
+                items.swap(l->cache);
+                ulock.unlock();
+                for (auto* item : items) {
+                    if (_testHook) _testHook(TestPoint::PurgeDeleting);
+                    item->Delete();
+                }
+            } else {
+                while (l->cache.size() > 0) {
+                    auto frnt = l->cache.front();
                     frnt->Save();
                     delete frnt;
                     l->cache.pop_front();
@@ -532,6 +560,8 @@ void RenderCache::Purge(SequenceElements* sequenceElements, bool dodelete)
             }
         }
     }
+    // A render holds the effect's lock when it asks for this one.
+    lock.unlock();
 
     if (sequenceElements) {
         for (int i = 0; i < (int)sequenceElements->GetElementCount(); i++) {
@@ -795,7 +825,12 @@ void RenderCacheItem::AddFrame(RenderBuffer* buffer)
 
     unsigned char* frameBuffer = (unsigned char *)malloc(_frameSize.at(mname));
     if (frameBuffer == nullptr) {
-        spdlog::get("render")->warn("RenderCacheItem::AddFrame failed to allocate frameBuffer.");
+        spdlog::get("render")->warn("RenderCacheItem::AddFrame failed to allocate frameBuffer of {} bytes.", (size_t)_frameSize.at(mname));
+        // Only the first failures: once memory is gone every frame of every row lands here.
+        static std::atomic<int> described{ 0 };
+        if (described.fetch_add(1) < 3) {
+            spdlog::get("render")->warn("Process state at the failed allocation:\n{}", DescribeProcessState());
+        }
         PurgeFrames();
         assert(false);
         return;

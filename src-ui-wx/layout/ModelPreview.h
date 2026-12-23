@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -27,10 +28,13 @@
 #include "models/ControllerObject.h"
 
 #include "layout/Mouse3DManager.h"
+#include "render/CameraNavigation.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+
+#include "utils/NodeLabelLayout.h"
 
 // This does not actually fix the pixel size on dialog problem but consolidating this value into one location makes sense
 // This is the default size pixels render in things like submodel, faces etc dialogs
@@ -56,11 +60,22 @@ class ModelPreview : public GRAPHICS_BASE_CLASS, public IModelPreview
     int _cameraPos_latched_x = 0;
     int _cameraPos_latched_y = 0;
     bool _showFirstPixel = false;
-    bool _showModelNames = false;
-    bool _showModelInfo = false;
-    int _labelFontSize = 14; // matches the target height this always rendered at before it became adjustable
-    xlColor _labelColor = xlWHITE;
+    bool _hasClearColor = false;
+    xlColor _clearColor = xlBLACK;
     xlTexture* _fontTexture = nullptr;
+    // DrawNodeNumbers result, reused while the model, view and lit set are unchanged (e.g. during a drag-select).
+    struct NodeLabelCache {
+        std::string model;
+        unsigned long changeCount = 0;
+        size_t width = 0, height = 0;
+        glm::mat4 projView{ 0.0f };
+        std::vector<bool> lit;
+        std::shared_ptr<const std::vector<xlnodelabels::NodeLabel>> labels;
+        std::shared_ptr<const std::vector<bool>> isLit;
+        std::shared_ptr<const std::vector<xlnodelabels::NodeLabel>> starts; // node = 1-based string number
+        float labelHeight = 0.0f;
+        float factor = 1.0f;
+    } _nodeLabelCache;
     // Keyed by model name, not Model*: the highlight outlives model list
     // rebuilds, and a recycled allocation would otherwise highlight the wrong
     // model.
@@ -111,6 +126,13 @@ public:
 	void SetCameraPos(int camerax, int cameray, bool latch, bool reset = false);
     void SetZoomDelta(float delta);
     float GetCameraZoomForHandles() const override;
+
+    void ZoomToBounds(const glm::vec3& bmin, const glm::vec3& bmax);
+    CameraNavigation::Style GetNavigationStyle() const;
+    static CameraNavigation::ButtonState ButtonsFromMouseEvent(const wxMouseEvent& event);
+    // panFn overrides the screen-delta-to-pan conversion; returns true if the camera changed.
+    bool ApplyNavigationStep(const CameraNavigation::Step& step, const std::function<void(float, float)>& panFn = {});
+    void EndNavigationAction(CameraNavigation::Action ended);
     int GetHandleScale() const override;
 
     void DrawGroupCentre(float x, float y);
@@ -122,21 +144,18 @@ public:
     // Also the authority for whether a controller box can be picked - see
     // LayoutPanel::IsObjectEditable.
     bool ShouldDrawViewObject(const ViewObject* view_object) const;
-    void SetShowModelNames(bool b) { _showModelNames = b; Refresh(); }
-    void SetShowModelInfo(bool b) { _showModelInfo = b; Refresh(); }
-    // Invalidates the cached glyph texture when the size actually changes --
-    // implemented in the .cpp (see there for why this can't just be an inline
-    // field assignment).
-    void SetLabelFontSize(int size);
-    void SetLabelColor(const xlColor& c) { _labelColor = c; Refresh(); }
-    int GetLabelFontSize() const { return _labelFontSize; }
-    const xlColor& GetLabelColor() const { return _labelColor; }
+    void SetClearBackgroundColor(const xlColor& c) { _hasClearColor = true; _clearColor = c; }
+    xlColor ClearBackgroundColor() const override { return _hasClearColor ? _clearColor : GRAPHICS_BASE_CLASS::ClearBackgroundColor(); }
 
     double calcPixelSize(double i) override;
+    double calcWorldPixelSize(double i) override;
     double getViewScale() const override;
     double getBackingScaleFactor() const override;
 
     void SetModel(const Model* model, bool wiring = false, bool highlightFirst = false);
+    // Between StartDrawing and EndDrawing: node numbers over the model's dots, lit nodes always labelled,
+    // and S1, S2... under the first node of each string.
+    void DrawNodeNumbers(Model* m, const std::vector<bool>& lit);
     void SetActiveLayoutGroup(const std::string &grp = "Default") {
         currentLayoutGroup = grp;
         Refresh();
@@ -167,6 +186,9 @@ public:
     void SetPan(float deltax, float deltay, float deltaz);
     struct View2DOffset { float panX, panY, zoomCorrX, zoomCorrY; };
     View2DOffset Get2DViewOffset() const { return { camera2d->GetPanX(), camera2d->GetPanY(), camera2d->GetZoomCorrX(), camera2d->GetZoomCorrY() }; }
+    // The 2D offset is in window pixels: this is it for a window of another size,
+    // so that both frame the same part of the layout.
+    View2DOffset Scaled2DViewOffset(const wxSize& from, const wxSize& to) const;
     void Set2DViewOffset(const View2DOffset& o) { camera2d->SetPanX(o.panX); camera2d->SetPanY(o.panY); camera2d->SetZoomCorrX(o.zoomCorrX); camera2d->SetZoomCorrY(o.zoomCorrY); }
     void Set3D(bool value) { is3d = value; }
     bool Is3D() const override { return is3d; }
@@ -220,7 +242,7 @@ public:
 
     void render() override;
     
-    bool drawingUsingLogicalSize() const override { return true; }
+    bool drawingUsingLogicalSize() const override { return !isOffscreenCapture(); }
     virtual bool RequiresDepthBuffer() const override { return true; }
 
     void setCurrentFrameTime(uint32_t ft) { currentFrameTime = ft; }
@@ -249,13 +271,17 @@ private:
     void mouseMiddleUp(wxMouseEvent& event);
     //void mouseReleased(wxMouseEvent& event);
 	void rightClick(wxMouseEvent& event);
+    void mouseRightUp(wxMouseEvent& event);
+    void ShowContextMenu();
 	void mouseLeftWindow(wxMouseEvent& event);
+    void PanByMouseDelta(float new_x, float new_y);
+    void RefreshAfterCameraChange();
+    void EndNavigation();
     void mouseCaptureLost(wxMouseCaptureLostEvent& event);
 
     void OnZoomGesture(wxZoomGestureEvent& event);
 
     void OnPopup(wxCommandEvent& event);
-    void DrawModelNames(const std::vector<Model*>& models);
 
     bool mIsDrawing = false;
     bool mBackgroundImageExists = false;
@@ -303,6 +329,8 @@ private:
     bool m_wheel_down = false;
     int m_last_mouse_x = 0;
     int m_last_mouse_y = 0;
+    CameraNavigation::NavigationTracker _navTracker;
+    bool _navRightPending = false;
     
     float last_minx = 0.0f;
     float last_miny = 0.0f;

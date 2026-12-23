@@ -19,6 +19,7 @@
 #include "render/SequenceMutationGuard.h"
 #include "render/SequenceElementCommands.h"
 #include "models/Model.h"
+#include "models/DMX/DmxEmitter.h"
 #include "models/DisplayAsType.h"
 #include "models/ViewObject.h"
 #include "utils/FileUtils.h"
@@ -95,15 +96,15 @@ xLightsShowContext::MissingModelScan xLightsShowContext::ScanForMissingModels() 
         if (element && ElementType::ELEMENT_TYPE_MODEL == element->GetType()) {
             const std::string name = element->GetModelName();
             if (AllModels[name] == nullptr && element->GetEffectCount() > 0) {
-                // Not present under its own name — see whether some model claims
-                // it as an alias (an old-name alias remaps later; a current-name
-                // alias means it's genuinely missing and worth reporting).
+                bool renamed = false;
                 for (const auto& it : AllModels) {
-                    if (it.second->IsAlias(name, true)) {
-                        // will map to an alias later, skip it
-                    } else if (it.second->IsAlias(name, false)) {
-                        scan.missing.push_back(name + "(" + std::to_string(element->GetEffectCount()) + ")");
+                    if (it.second != nullptr && it.second->IsAlias(name, true)) {
+                        renamed = true; // an "oldname:" alias maps it later
+                        break;
                     }
+                }
+                if (!renamed) {
+                    scan.missing.push_back(name + "(" + std::to_string(element->GetEffectCount()) + ")");
                 }
             }
             // Drop the models the sequence uses so what remains is the pool of
@@ -325,12 +326,20 @@ bool xLightsShowContext::IsRenderDone() {
     // Outside the lock: callback() runs host code that can call back in here.
     for (RenderProgressInfo* rpi : finished) {
         rpi->CleanupJobs();
-        if (rpi->callback) rpi->callback(_renderEngine->GetAbortedRenderJobs() > 0);
+        // The batch's own flag: the engine's job count covers every batch, misses
+        // an abort that landed before this one had jobs, and any Render() resets it.
+        if (rpi->callback) rpi->callback(rpi->IsIncomplete());
         delete rpi;
         std::lock_guard<std::mutex> lock(_renderProgressDrainLock);
         --_renderProgressDraining;
     }
     return allDone;
+}
+
+bool xLightsShowContext::HandleRenderMemoryWarning() {
+    if (!_renderEngine) return false;
+    std::lock_guard<std::mutex> lock(_renderProgressDrainLock);
+    return _renderEngine->HandleMemoryWarning();
 }
 
 void xLightsShowContext::ForEachRenderProgress(const std::function<void(RenderProgressInfo*)>& fn) const {
@@ -359,7 +368,7 @@ bool xLightsShowContext::AbortRender(int maxTimeMs) {
     return IsRenderDone();
 }
 
-void xLightsShowContext::EnsureSequenceDataSized() {
+void xLightsShowContext::EnsureSequenceDataSized(bool waitForStorage) {
     if (!_sequenceFile) return;
     const unsigned int numFrames =
         (unsigned int)(_sequenceFile->GetSequenceDurationMS() / _sequenceFile->GetFrameMS());
@@ -379,15 +388,23 @@ void xLightsShowContext::EnsureSequenceDataSized() {
         && _seqData.FrameTime() == frameTime) {
         return;
     }
-    ReinitSeqData(numChannels, numFrames, frameTime);
+    ReinitSeqData(numChannels, numFrames, frameTime, waitForStorage);
 }
 
-bool xLightsShowContext::ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime) {
+void xLightsShowContext::OnSequenceSettingsChanged(bool duration, bool /*altTracks*/) {
+    if (duration && _sequenceFile) {
+        _sequenceElements.SetSequenceEnd(_sequenceFile->GetSequenceDurationMS());
+        EnsureSequenceDataSized();
+    }
+}
+
+bool xLightsShowContext::ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool waitForStorage) {
     if (!AbortRender()) {
         spdlog::error("xLightsShowContext: could not abort in-flight render; skipping the seqData reallocation");
         return false;
     }
-    _seqData.init(numChannels, numFrames, frameTime);
+    _seqData.init(numChannels, numFrames, frameTime, true, waitForStorage);
+    OnSequenceDataReinitialized();
     return true;
 }
 
@@ -404,6 +421,9 @@ bool xLightsShowContext::CloseSequence() {
     _remoteRenders.Reset();
     _sequenceElements.Clear();
     _seqData.Cleanup();
+    if (_renderEngine) {
+        _renderEngine->ReleaseSetupMemory();
+    }
     _sequenceDoc.reset();
     _sequenceFile.reset();
     return true;
@@ -516,4 +536,22 @@ bool xLightsShowContext::RemoteRendersIdle(uint64_t nowMs) {
 
 void xLightsShowContext::FlushRemoteRenders() {
     _remoteRenders.Flush();
+}
+
+OutputManager::ChannelRanges xLightsShowContext::SFXOutputBlockedChannels() const {
+    OutputManager::ChannelRanges ranges;
+    if (_enableSFXOutput) {
+        return ranges;
+    }
+    for (const auto& [name, m] : AllModels) {
+        const auto* e = dynamic_cast<const DmxEmitter*>(m);
+        if (e != nullptr && e->IsFireMachine()) {
+            ranges.emplace_back((int32_t)e->GetFirstChannel(), (int32_t)e->ComputeChannelCount());
+            // An arm channel at its own address is outside the model's range.
+            if (const int arm = e->GetArmAddressChannel(); arm >= 0) {
+                ranges.emplace_back((int32_t)arm, 1);
+            }
+        }
+    }
+    return ranges;
 }

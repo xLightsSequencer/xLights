@@ -35,13 +35,26 @@ pugi::xml_node FindByName(pugi::xml_node parent, std::string_view tag, std::stri
 // "Name") as `a`; true when `a` has neither.
 bool SameName(pugi::xml_node a, pugi::xml_node b);
 
-void SetAttribute(pugi::xml_node node, const char* name, const std::string& value);
+// An XML name pugixml can write unescaped: [A-Za-z_][A-Za-z0-9_.-]*. Attribute
+// names are not escaped on output, so anything else could inject markup.
+bool IsValidAttributeName(std::string_view name);
+// False, and nothing written, when `name` is not a valid attribute name.
+bool SetAttribute(pugi::xml_node node, const char* name, const std::string& value);
 
 // --- values -----------------------------------------------------------------
 
 // Attributes that never make two versions of a record different: the layout
 // id (each show holds its own) and the version of xLights that saved it.
 bool IsBookkeepingAttribute(std::string_view name);
+
+// Before this version Icicles, Custom and MultiPoint ignored String2..N with Indiv Start Chans and packed every
+// string from one channel (see Model::MigratePackedIndivStrings).
+bool SavedBeforeIndivStringsPlaced(const std::string& sourceVersion);
+// A model record of one of those types, with Indiv Start Chans, saved by such a version: its string start channels
+// aren't where its strings were until a load rewrites them.
+bool PacksIndivStrings(pugi::xml_node model);
+// String1..N, a model's per-string start channels
+bool IsStringStartChannelAttribute(std::string_view name);
 
 // Position, rotation, scale and length attributes. Older versions wrote them
 // to 4 decimal places, so they are equal when equal at 4 decimals.

@@ -1494,7 +1494,8 @@ std::string LOREditEffect::GetSettings(std::string& palette) const
         std::string vcCrap;
         auto type = SafeGetStringParm(parms, 0);
         auto repeatcount = SafeGetStringParm(parms, 1);    // 1-20 -> 1-30
-        repeatcount = RescaleWithRangeI(repeatcount, "IGNORE", 1, 20, 1 /*RIPPLE_CYCLES_MIN*/, RippleEffect::sCyclesMax, vcCrap, -1, -1); // not using min because i dont want it to scale to 0
+        // E_TEXTCTRL_Ripple_Cycles holds real cycles; sCyclesMax is the slider's raw range (real x sCyclesDivisor)
+        repeatcount = RescaleWithRangeF(repeatcount, "IGNORE", 1, 20, 1 /*RIPPLE_CYCLES_MIN*/, RippleEffect::sCyclesMax / RippleEffect::sCyclesDivisor, vcCrap, -1, -1); // not using min because i dont want it to scale to 0
         auto ringwidth = SafeGetIntParm(parms, 2);      // narrow is less
         //auto spacing = SafeGetIntParm(parms, 3);        // narrow is less
         //auto speed = SafeGetIntParm(parms, 4);          // slow is less

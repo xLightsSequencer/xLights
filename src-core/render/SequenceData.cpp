@@ -8,8 +8,13 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <map>
 
 #include <log.h>
 
@@ -19,8 +24,10 @@
 #include "utils/AppCallbacks.h"
 
 #ifdef USE_MMAP_BLOCKS
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #endif
 #ifdef __APPLE__
 #include <mach/vm_statistics.h>
@@ -36,6 +43,12 @@ const unsigned char SequenceData::FrameData::_constzero = 0;
 // the VM to find a huge block of space, but still not waste much
 // memory.  Most users sequences will likely fit in this anyway
 static const size_t MAX_BLOCK_SIZE = 1024 * 1024 * 1024;
+static std::atomic<size_t> BLOCK_SIZE_LIMIT_FOR_TESTING{ 0 };
+static std::atomic<bool> FILE_BACKED_FOR_TESTING{ false };
+static std::atomic<int64_t> FREE_STORAGE_FOR_TESTING{ -1 };
+// How many more temporary files may be opened / mapped before each fails; -1 = never fail.
+static std::atomic<int> TEMP_FILE_OPENS_LEFT_FOR_TESTING{ -1 };
+static std::atomic<int> TEMP_FILE_MAPS_LEFT_FOR_TESTING{ -1 };
 
 #ifdef USE_MMAP_BLOCKS
 std::list<std::unique_ptr<SequenceData::DataBlock>> SequenceData::HUGE_BLOCK_CACHE;
@@ -113,7 +126,163 @@ SequenceData::SequenceData() : _invalidFrame()
     _frameTime = 50;
 }
 
+#ifdef USE_MMAP_BLOCKS
+static bool InjectedFailure(std::atomic<int>& left) {
+    int n = left.load();
+    while (n > 0 && !left.compare_exchange_weak(n, n - 1)) {
+    }
+    return n == 0;
+}
+
+// The files behind every FILE_BACKED block in the process, by mapped address. They
+// are sparse, so storage promised to one but not yet written still counts as free;
+// keeping them open is what lets that be measured.
+struct MappedFile {
+    int fd;
+    size_t size;
+};
+static std::mutex MAPPED_FILES_LOCK;
+static std::map<unsigned char*, MappedFile>& MappedFiles() {
+    // never destroyed: blocks with static lifetime release their files at exit
+    static auto* files = new std::map<unsigned char*, MappedFile>();
+    return *files;
+}
+// Held from a passed storage check until the files it was for are mapped.
+static std::mutex STORAGE_RESERVE_LOCK;
+
+static void ReleaseMappedFile(unsigned char* data) {
+    std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+    auto it = MappedFiles().find(data);
+    if (it != MappedFiles().end()) {
+        close(it->second.fd);
+        MappedFiles().erase(it);
+    }
+}
+
+static uint64_t UnwrittenMappedFileBytes() {
+    std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+    uint64_t unwritten = 0;
+    for (const auto& [data, file] : MappedFiles()) {
+        struct stat st;
+        const uint64_t written = fstat(file.fd, &st) == 0 ? (uint64_t)st.st_blocks * 512 : 0;
+        if (written < file.size) {
+            unwritten += file.size - written;
+        }
+    }
+    return unwritten;
+}
+
+static std::string TempFolder() {
+    const char* tmp = std::getenv("TMPDIR");
+    return tmp ? tmp : "/tmp";
+}
+
+// A new sparse temporary file of sz bytes, already unlinked so it goes with its
+// last mapping. -1 when there is none to be had.
+static int OpenTempFile(size_t sz) {
+    if (InjectedFailure(TEMP_FILE_OPENS_LEFT_FOR_TESTING)) {
+        return -1;
+    }
+    std::string tmpPath = TempFolder() + "/xlseqXXXXXX";
+    int fd = mkstemp(tmpPath.data());
+    if (fd < 0) {
+        return -1;
+    }
+    unlink(tmpPath.c_str());
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+    if (ftruncate(fd, sz) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+// Maps fd, at `fixed` (replacing what is mapped there) when given, and takes it over:
+// ReleaseMappedFile closes it, or this does on failure.
+static unsigned char* MapTempFile(int fd, size_t sz, unsigned char* fixed) {
+    if (InjectedFailure(TEMP_FILE_MAPS_LEFT_FOR_TESTING)) {
+        close(fd);
+        return nullptr;
+    }
+    void* p = mmap(fixed, sz, PROT_READ | PROT_WRITE, MAP_SHARED | (fixed ? MAP_FIXED : 0), fd, 0);
+    if (p == MAP_FAILED) {
+        close(fd);
+        return nullptr;
+    }
+    ReleaseMappedFile((unsigned char*)p);
+    {
+        std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+        MappedFiles()[(unsigned char*)p] = { fd, sz };
+    }
+    madvise(p, sz, MADV_SEQUENTIAL);
+    return (unsigned char*)p;
+}
+#endif
+
+void SequenceData::SetFileBackedForTesting(bool force) {
+    FILE_BACKED_FOR_TESTING = force;
+}
+
+void SequenceData::FailTempFilesForTesting(int opensBeforeFailure, int mapsBeforeFailure) {
+    TEMP_FILE_OPENS_LEFT_FOR_TESTING = opensBeforeFailure;
+    TEMP_FILE_MAPS_LEFT_FOR_TESTING = mapsBeforeFailure;
+}
+
+std::atomic<uint64_t> SequenceData::fileBackedSwaps{ 0 };
+
+bool SequenceData::ZeroFileBackedBlocks() {
+#ifdef USE_MMAP_BLOCKS
+    if (_dataBlocks.empty()) {
+        return false;
+    }
+    for (const auto& b : _dataBlocks) {
+        if (b->type != BlockType::FILE_BACKED) {
+            return false;
+        }
+    }
+    // All the files first: without them every block is left exactly as it was.
+    std::vector<int> fds;
+    for (const auto& b : _dataBlocks) {
+        const int fd = OpenTempFile(b->size);
+        if (fd < 0) {
+            for (int f : fds) {
+                close(f);
+            }
+            return false;
+        }
+        fds.push_back(fd);
+    }
+    bool ok = true;
+    size_t next = 0;
+    for (auto& b : _dataBlocks) {
+        if (MapTempFile(fds[next++], b->size, b->data) == nullptr) {
+            // A failed MAP_FIXED may already have removed the old mapping; never
+            // leave a hole under live frame pointers.
+            ok = false;
+            if (mmap(b->data, b->size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_FIXED, -1, 0) == MAP_FAILED) {
+                // Render and playback threads hold pointers into this range, so
+                // carrying on would fault at some unrelated later write.
+                spdlog::critical("Could not remap {} bytes of sequence data; the frames have no memory behind them.", b->size);
+                spdlog::default_logger()->flush();
+                std::abort();
+            }
+            ReleaseMappedFile(b->data);
+            b->type = BlockType::NORMAL;
+        }
+    }
+    if (ok) {
+        ++fileBackedSwaps;
+    }
+    return ok;
+#else
+    return false;
+#endif
+}
+
 bool SequenceData::ShouldUseFileBacked(size_t totalSize) {
+    if (FILE_BACKED_FOR_TESTING) {
+        return true;
+    }
 #if TARGET_OS_IOS
     return true; // always on iPad — jetsam is the constraint
 #elif defined(__APPLE__)
@@ -128,6 +297,61 @@ bool SequenceData::ShouldUseFileBacked(size_t totalSize) {
 #endif
 }
 
+void SequenceData::SetFreeStorageForTesting(int64_t bytes) {
+    FREE_STORAGE_FOR_TESTING = bytes;
+}
+
+// iPadOS panics, restarting the iPad, when dirty pages of a mapped file have no
+// storage to be written to.
+bool SequenceData::StorageHasRoomFor(uint64_t totalSize, bool wait, std::unique_lock<std::mutex>& reserve) {
+#ifdef USE_MMAP_BLOCKS
+#if !TARGET_OS_IOS
+    if (FREE_STORAGE_FOR_TESTING < 0) {
+        return true;
+    }
+#endif
+    // Room for what else a render writes: the render cache and the fseq.
+    const uint64_t needed = totalSize + std::min<uint64_t>(totalSize / 4, 1024 * 1024 * 1024);
+    uint64_t available = 0;
+    // The space of files just unmapped can take a moment to come back.
+    const int maxTries = wait ? 10 : 1;
+    for (int tries = 1;; ++tries) {
+        reserve = std::unique_lock<std::mutex>(STORAGE_RESERVE_LOCK);
+        const int64_t injected = FREE_STORAGE_FOR_TESTING;
+        if (injected >= 0) {
+            available = (uint64_t)injected;
+        } else {
+            std::error_code ec;
+            const auto space = std::filesystem::space(TempFolder(), ec);
+            if (ec) {
+                spdlog::warn("Could not read the free storage: {}", ec.message());
+                return true;
+            }
+            available = space.available;
+        }
+        available -= std::min(available, UnwrittenMappedFileBytes());
+        if (available >= needed) {
+            return true;
+        }
+        reserve.unlock();
+        if (tries >= maxTries) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    _storageNeeded = needed;
+    _storageAvailable = available;
+    spdlog::error("Not enough free storage for the sequence data: {} MB needed, {} MB available.", needed / (1024 * 1024), available / (1024 * 1024));
+    return false;
+#else
+    return true;
+#endif
+}
+
+void SequenceData::SetBlockSizeLimitForTesting(size_t limit) {
+    BLOCK_SIZE_LIMIT_FOR_TESTING = limit;
+}
+
 SequenceData::~SequenceData()
 {
     Cleanup();
@@ -137,6 +361,9 @@ SequenceData::DataBlock::~DataBlock()
 {
     if (data) {
 #ifdef USE_MMAP_BLOCKS
+        if (type == BlockType::FILE_BACKED) {
+            ReleaseMappedFile(data);
+        }
         munmap(data, size); // works for both anonymous, huge page, and file-backed mappings
 #else
         free(data);
@@ -171,36 +398,37 @@ unsigned char* SequenceData::AllocBlock(size_t requested, size_t& szAllocated, B
     unsigned char* data = nullptr;
     size_t sz = requested;
     blockType = BlockType::NORMAL;
+    // stands in for the smaller blocks the fallbacks below return under memory pressure
+    const size_t testLimit = BLOCK_SIZE_LIMIT_FOR_TESTING;
 #ifdef USE_MMAP_BLOCKS
     if (fileBacked) {
         if (sz > MAX_BLOCK_SIZE) {
             sz = MAX_BLOCK_SIZE;
         }
-        // Create a temporary file, mmap it, then unlink so it auto-cleans on munmap
-        std::string tmpPath = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/xlseqXXXXXX";
-        int fd = mkstemp(tmpPath.data());
-        if (fd >= 0) {
-            unlink(tmpPath.c_str()); // unlink immediately — file disappears when mapping is destroyed
-            if (ftruncate(fd, sz) == 0) {
-                data = (unsigned char*)mmap(nullptr, sz,
-                    PROT_READ | PROT_WRITE,
-                    MAP_SHARED, fd, 0);
-                if (data == MAP_FAILED) {
-                    data = nullptr;
-                } else {
-                    blockType = BlockType::FILE_BACKED;
-                    madvise(data, sz, MADV_SEQUENTIAL);
-                }
-            }
-            close(fd);
+        if (testLimit != 0) {
+            sz = std::min(sz, testLimit);
         }
+        const int fd = OpenTempFile(sz);
+        data = fd < 0 ? nullptr : MapTempFile(fd, sz, nullptr);
         if (data) {
+            blockType = BlockType::FILE_BACKED;
             szAllocated = sz;
             return data;
         }
         // file-backed failed — fall through to anonymous mmap
         spdlog::warn("File-backed mmap failed for {} bytes, falling back to anonymous mmap", sz);
     }
+#endif
+    if (testLimit != 0) {
+        szAllocated = std::min(sz, testLimit);
+#ifdef USE_MMAP_BLOCKS
+        data = (unsigned char*)mmap(nullptr, szAllocated, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+        return data == MAP_FAILED ? nullptr : data;
+#else
+        return (unsigned char*)calloc(1, szAllocated);
+#endif
+    }
+#ifdef USE_MMAP_BLOCKS
     if (sz > MAX_BLOCK_SIZE) {
         sz = MAX_BLOCK_SIZE;
     } else {
@@ -333,25 +561,34 @@ unsigned char *SequenceData::checkBlockPtr(unsigned char *block, size_t sizeRema
     return block;
 }
 
-void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4)
+void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4, bool waitForStorage)
 {
     
     Cleanup();
-    if (roundto4) {
-        _numChannels = roundTo4(numChannels);
-    }
-    else {
-        _numChannels = numChannels;
-    }
-    _numFrames = numFrames;
+    // Nothing until the storage check, which can wait, has passed: other threads
+    // go by these counts.
+    _numFrames = 0;
+    _numChannels = 0;
+    _bytesPerFrame = 0;
+    _storageNeeded = 0;
+    _storageAvailable = 0;
     _frameTime = frameTime;
-    _bytesPerFrame = roundTo4(numChannels);
+
+    const unsigned int bytesPerFrame = roundTo4(numChannels);
+    size_t sizeRemaining = (size_t)bytesPerFrame * (size_t)numFrames;
+    const bool fileBacked = sizeRemaining > 0 && ShouldUseFileBacked(sizeRemaining);
+    std::unique_lock<std::mutex> storageReserve;
+    if (fileBacked && !StorageHasRoomFor(sizeRemaining, waitForStorage, storageReserve)) {
+        return;
+    }
+
+    _numChannels = roundto4 ? bytesPerFrame : numChannels;
+    _numFrames = numFrames;
+    _bytesPerFrame = bytesPerFrame;
 
     if (numFrames > 0 && numChannels > 0) {
         _frames.reserve(numFrames);
-        size_t sizeRemaining = (size_t)_bytesPerFrame * (size_t)_numFrames;
         size_t blockSize = 0;
-        bool fileBacked = ShouldUseFileBacked(sizeRemaining);
         if (fileBacked) {
             spdlog::debug("SequenceData using file-backed mmap for {} bytes ({} frames, {} channels)",
                          sizeRemaining, _numFrames, _numChannels);
@@ -365,6 +602,16 @@ void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsign
             if (blockSize < _bytesPerFrame) {
                 block = checkBlockPtr(AllocBlock(sizeRemaining, blockSize, type, fileBacked), sizeRemaining);
                 _dataBlocks.push_back(std::make_unique<DataBlock>(blockSize, block, type));
+            }
+            if (block == nullptr || blockSize < _bytesPerFrame) {
+                // AllocBlock falls back to smaller blocks under memory pressure, and one
+                // smaller than a frame cannot back it: hold no data rather than short frames.
+                spdlog::critical("Could not allocate the sequence data. Frames={}, Channels={}, Memory={}.", _numFrames, _numChannels, sizeRemaining);
+                Cleanup();
+                _numFrames = 0;
+                _numChannels = 0;
+                _bytesPerFrame = 0;
+                return;
             }
             _frames.push_back(FrameData(_numChannels, block));
             block += _bytesPerFrame;

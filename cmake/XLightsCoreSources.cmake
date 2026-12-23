@@ -11,9 +11,10 @@
 #   XL_MBEDTLS_LIBS - libraries those targets link (empty for the submodule)
 
 # The LAN collaboration transport (src-core/collab/CollabNetPortable.cpp) uses
-# Mbed TLS. By default it is compiled from the dependencies/mbedtls submodule
-# (src-core/collab/CollabTls*.c); XL_SYSTEM_MBEDTLS uses an installed one
-# instead (2.28 from the distro, or 3.x), with its default configuration.
+# Mbed TLS. Windows x64 links the one in the dependency bundle; elsewhere it is
+# compiled from the dependencies/mbedtls submodule (src-core/collab/CollabTls*.c).
+# XL_SYSTEM_MBEDTLS uses an installed one instead (2.28 from the distro, or
+# 3.x), with its default configuration.
 option(XL_SYSTEM_MBEDTLS "Link an installed Mbed TLS instead of building dependencies/mbedtls" OFF)
 if(XL_SYSTEM_MBEDTLS)
     find_package(PkgConfig QUIET)
@@ -37,6 +38,24 @@ if(XL_SYSTEM_MBEDTLS)
     endif()
     set(XL_MBEDTLS_DEFS XL_MBEDTLS_EXTERNAL)
     message(STATUS "Mbed TLS: installed (${XL_MBEDTLS_LIBS})")
+elseif(WIN32 AND NOT XLIGHTS_USE_VCPKG AND CMAKE_C_COMPILER_ARCHITECTURE_ID MATCHES "^(x64|AMD64)$")
+    # Windows x64 links the Mbed TLS the dependency bundle ships (3.6, stock
+    # configuration; ci_scripts/fetch_dependencies.ps1 stages it). libdbg holds
+    # the /MDd build, so Debug must not take lib/.
+    set(XL_MBEDTLS_BUNDLE ${XL_SRC_ROOT}/dependencies-bundle)
+    set(XL_MBEDTLS_LIBS "")
+    foreach(XL_MBEDTLS_PART mbedtls mbedx509 mbedcrypto)
+        if(NOT EXISTS ${XL_MBEDTLS_BUNDLE}/lib/${XL_MBEDTLS_PART}.lib OR NOT EXISTS ${XL_MBEDTLS_BUNDLE}/libdbg/${XL_MBEDTLS_PART}.lib)
+            message(FATAL_ERROR "Mbed TLS: ${XL_MBEDTLS_PART}.lib is not in ${XL_MBEDTLS_BUNDLE}/lib and libdbg - run ci_scripts/fetch_dependencies.ps1")
+        endif()
+        list(APPEND XL_MBEDTLS_LIBS
+            optimized ${XL_MBEDTLS_BUNDLE}/lib/${XL_MBEDTLS_PART}.lib
+            debug ${XL_MBEDTLS_BUNDLE}/libdbg/${XL_MBEDTLS_PART}.lib)
+    endforeach()
+    list(APPEND XL_MBEDTLS_LIBS bcrypt) # entropy_poll: BCryptGenRandom
+    set(XL_MBEDTLS_INC ${XL_MBEDTLS_BUNDLE}/include)
+    set(XL_MBEDTLS_DEFS XL_MBEDTLS_EXTERNAL)
+    message(STATUS "Mbed TLS: dependency bundle (${XL_MBEDTLS_BUNDLE})")
 else()
     set(XL_MBEDTLS_INC ${XL_SRC_ROOT}/dependencies/mbedtls/include)
     set(XL_MBEDTLS_DEFS "")
@@ -60,6 +79,7 @@ file(GLOB_RECURSE SRC_CORE
     ${XL_SRC_ROOT}/src-core/graphics/xlGraphicsAccumulators.cpp
     ${XL_SRC_ROOT}/src-core/graphics/xlGraphicsCapability.cpp
     ${XL_SRC_ROOT}/src-core/graphics/xlMesh.cpp
+    ${XL_SRC_ROOT}/src-core/graphics/xlOffscreenSurface.cpp
     ${XL_SRC_ROOT}/src-core/lyrics/*.cpp
     ${XL_SRC_ROOT}/src-core/media/AudioLoader.cpp
     ${XL_SRC_ROOT}/src-core/media/AIModelStore.cpp
@@ -120,6 +140,7 @@ set(SRC_VULKAN
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanLifeEffect.cpp
     ${XL_SRC_ROOT}/src-core/graphics/vulkan/VulkanPipelineCache.cpp
     ${XL_SRC_ROOT}/src-core/graphics/vulkan/xlVulkanGraphicsContext.cpp
+    ${XL_SRC_ROOT}/src-core/graphics/vulkan/xlVulkanOffscreenSurface.cpp
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanShaderEffect.cpp
 )
 

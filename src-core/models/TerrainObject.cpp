@@ -49,6 +49,10 @@ void TerrainObject::UpdateSize()
     mtx.lock();
     int num_points_wide = width / spacing + 1;
     int num_points_deep = depth / spacing + 1;
+    if ((long long)num_points_wide * num_points_deep > 1000000LL) {
+        num_points_wide = 41;
+        num_points_deep = 21;
+    }
     int num_points = num_points_wide * num_points_deep;
     screenLocation.UpdateSize(num_points_wide, num_points_deep, num_points);
     mtx.unlock();

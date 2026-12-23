@@ -440,3 +440,83 @@ TEST_CASE("Models not on a PWM port have no PWM outputs", "[models][nodes][pwm]"
     Model* m = f.Line("RGB Nodes", 2, "", "<ControllerConnection Protocol=\"ws2811\" Port=\"1\"/>");
     CHECK(m->GetPWMOutputs().empty());
 }
+
+TEST_CASE("Nodes stay small, as a show can hold tens of millions of them", "[models][nodes]") {
+    // Room for the vtable, colour, channel, string, name and model, plus one coordinate.
+    CHECK(sizeof(NodeBaseClass::CoordVec) == sizeof(uint32_t) + sizeof(NodeBaseClass::CoordStruct));
+    if (sizeof(void*) == 8) {
+        CHECK(sizeof(NodeBaseClass) <= 64);
+    }
+    // The coordinate pointer is the first member of Coords; keep it really aligned.
+    NodeBaseClass node;
+    CHECK(reinterpret_cast<uintptr_t>(&node.Coords) % alignof(void*) == 0);
+}
+
+TEST_CASE("Node coordinates survive growing, shrinking, copying and moving", "[models][nodes]") {
+    using Coord = NodeBaseClass::CoordStruct;
+    auto make = [](int i) {
+        Coord c;
+        c.bufX = i;
+        c.bufY = -i;
+        c.screenX = i + 0.5f;
+        c.screenY = i * 2.0f;
+        c.screenZ = i * 3.0f;
+        return c;
+    };
+    auto same = [](NodeBaseClass::CoordVec& v, const std::vector<Coord>& want) {
+        if (v.size() != want.size() || v.empty() != want.empty()) {
+            return false;
+        }
+        size_t i = 0;
+        for (const auto& c : v) {
+            const Coord& w = want[i++];
+            if (c.bufX != w.bufX || c.bufY != w.bufY || c.screenX != w.screenX || c.screenY != w.screenY || c.screenZ != w.screenZ) {
+                return false;
+            }
+        }
+        return i == want.size();
+    };
+
+    for (uint32_t n : { 0u, 1u, 2u, 3u, 5u }) {
+        CAPTURE(n);
+        NodeBaseClass::CoordVec v;
+        std::vector<Coord> want;
+        for (uint32_t i = 0; i < n; ++i) {
+            v.push_back(make(i + 1));
+            want.push_back(make(i + 1));
+        }
+        CHECK(same(v, want));
+
+        NodeBaseClass::CoordVec copy(v);
+        CHECK(same(copy, want));
+        copy.push_front(make(9));
+        CHECK(same(v, want));
+        std::vector<Coord> front = want;
+        front.insert(front.begin(), make(9));
+        CHECK(same(copy, front));
+
+        NodeBaseClass::CoordVec moved(std::move(copy));
+        CHECK(same(moved, front));
+
+        for (uint32_t to : { 4u, 2u, 1u, 3u, 1u, 1u }) {
+            CAPTURE(to);
+            v.resize(to);
+            want.resize(to);
+            CHECK(v.size() == to);
+            for (uint32_t i = 0; i < to; ++i) {
+                CHECK(v[i].screenX == want[i].screenX);
+                CHECK(v[i].screenZ == want[i].screenZ);
+            }
+        }
+        v.resize(0);
+        CHECK(v.empty());
+        v.resize(1);
+        CHECK(same(v, std::vector<Coord>(1)));
+        v.resize(0);
+        v.resize(3);
+        CHECK(same(v, std::vector<Coord>(3)));
+        v.resize(0);
+        v.push_back(make(7));
+        CHECK(same(v, { make(7) }));
+    }
+}

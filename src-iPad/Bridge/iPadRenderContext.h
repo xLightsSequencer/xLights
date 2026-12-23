@@ -24,6 +24,7 @@
 #include "render/RenderCache.h"
 #include "render/IRenderProgressSink.h"
 #include "render/ViewpointMgr.h"
+#include "collab/CollabLayout.h"
 #include "utils/LayoutDirt.h"
 #include "utils/LayoutObjectId.h"
 #include "utils/ShowAutosave.h"
@@ -34,6 +35,7 @@
 #include "effects/EffectManager.h"
 #include "effects/EffectPresetManager.h"
 #include "outputs/OutputManager.h"
+#include "models/Model.h"
 #include "models/ModelManager.h"
 #include "models/OutputModelManager.h"
 #include "models/ViewObjectManager.h"
@@ -75,7 +77,26 @@ public:
         ModelMutationScope& operator=(const ModelMutationScope&) = delete;
     private:
         std::unique_lock<std::timed_mutex> _lock;
+        std::unique_lock<std::timed_mutex> _lifetime;
         bool _ok = false;
+    };
+
+    // Hold one of these while walking or drawing the models from outside a
+    // render: no ModelMutationScope can free them until it goes. With no wait
+    // (the main thread), `ok()` is false when the models are being changed and
+    // the caller must leave them alone.
+    // Not the mutation gate: a render only tries that one, so a draw holding it
+    // for a whole frame would make renders skip their pass.
+    // Never wait for the gate while holding this; a mutation takes them in the
+    // other order.
+    class ModelReadScope {
+    public:
+        explicit ModelReadScope(iPadRenderContext& ctx, int maxWaitMs = 0);
+        bool ok() const { return _lock.owns_lock(); }
+        ModelReadScope(const ModelReadScope&) = delete;
+        ModelReadScope& operator=(const ModelReadScope&) = delete;
+    private:
+        std::unique_lock<std::timed_mutex> _lock;
     };
 
     // Show folder management
@@ -85,6 +106,14 @@ public:
 
     // Sequence management
     bool OpenSequence(const std::string& path);
+
+    // RenderAll resizes _seqData and walks the elements on the render-setup queue,
+    // before AbortRender has a pass to drain. These hide the base versions to hold
+    // the gate it holds. Not for a caller that has the gate already.
+    [[nodiscard]] bool CloseSequence();
+    void EnsureSequenceDataSized(bool waitForStorage = false);
+    // Returns false, with nothing changed, when a render would not let go in time.
+    bool SetSequenceDuration(int ms);
 
     // Shared-open hook: convert iOS-undecodable animated-GIF Video effects to
     // Pictures effects (base default is a no-op).
@@ -203,6 +232,18 @@ public:
     void OnLayoutLockChanged() override {
         if (_layoutLockChanged) _layoutLockChanged();
     }
+    // Set by XLSequenceDocument to tell the SwiftUI layer a command changed
+    // the duration or the alternate audio tracks (apply, undo, redo, a
+    // collaborator); runs on the thread that applied it.
+    std::function<void()> _sequenceSettingsChanged;
+    void OnSequenceSettingsChanged(bool duration, bool altTracks) override {
+        if (duration && _sequenceFile) {
+            _sequenceElements.SetSequenceEnd(_sequenceFile->GetSequenceDurationMS());
+            EnsureSequenceDataSized();
+        }
+        if (altTracks && GetWaveformTrackIndex() >= GetAltTrackCount()) SetWaveformTrackIndex(-1);
+        if (_sequenceSettingsChanged) _sequenceSettingsChanged();
+    }
     // Opt-in app preference (default OFF = full-definition render). See the
     // .cpp — reads the `render.lowDefinition` UserDefaults key the SwiftUI
     // toggle writes. Defaulting off matches desktop and keeps final FSEQ output
@@ -218,6 +259,13 @@ public:
     // not treat the (immediately true) render-done flag as completion, and
     // must never persist the buffer.
     bool RenderAll();
+    // Main thread, before RenderAll on another one: the preview draws the
+    // models that the groups' nodes are made from. False when RenderAll would
+    // skip the pass too: the models are being rebuilt, or no sequence is open.
+    bool PrepareGroupsForRender();
+    // Makes a group's nodes for the Model Preview pane. False while the show's
+    // models are being rebuilt.
+    bool EnsureModelNodes(const std::string& name);
     // TOOLS-1b: drop all on-disk render-cache items for this sequence
     // (mirrors desktop xLightsFrame::OnMenuItem_PurgeRenderCacheSelected).
     void PurgeRenderCache() { _renderCache.Purge(&_sequenceElements, true); }
@@ -226,12 +274,18 @@ public:
     // quota; the next catalog/download repopulates. Defined in the .cpp
     // so the CachedFileDownloader header stays out of this header.
     void PurgeDownloadCache();
-    void SetModelColors(int frameMS);
+    // Only the models the House Preview draws (GetModelsForActivePreview), or
+    // the one the Model Preview shows: colouring every group too made up most of
+    // the time of a draw.
+    // False when a render is starting or the models are changing: the nodes
+    // still have the colours of an earlier frame.
+    bool SetHousePreviewColors(int frameMS, const std::vector<Model*>& models);
+    void SetModelPreviewColors(int frameMS, const std::string& name);
     SequenceData& GetSequenceData() { return _seqData; }
 
     // Set while a house-preview video export renders offscreen on a background
     // thread. The live on-screen preview skips drawing so it doesn't race the
-    // export over per-model node colours (both call SetModelColors).
+    // export over per-model node colours (both call SetHousePreviewColors).
     void SetExportInProgress(bool v) { _exportInProgress.store(v); }
     bool IsExportInProgress() const { return _exportInProgress.load(); }
 
@@ -264,11 +318,13 @@ public:
         return true;
     }
 
-    // True when the most recent render had at least one job aborted
-    // (via SignalAbort — typically from HandleMemoryWarning or an
-    // explicit AbortRender). Counter resets at every Render() start
-    // (`_abortedRenderJobs = 0` in RenderEngine::Render).
+    // True when the frames may be partly blank: no full render has finished
+    // (and no fseq was loaded) since the sequence was opened, its frames were
+    // reallocated, or the last RenderAll started — or the most recent render
+    // had a job aborted (via SignalAbort; that counter resets at every
+    // Render() start).
     bool WasRenderAborted() const;
+    void OnSequenceDataReinitialized() override { _fullRenderIncomplete = true; }
 
     // Coarse fraction (0..1) of the in-flight Render() call's frame work
     // that has completed. Walks every active RenderProgressInfo's per-row
@@ -325,10 +381,12 @@ public:
     // from a utility-priority thread.
     void GenerateShaderPreview(class ShaderMediaCacheEntry* entry);
 
-    // Memory-pressure response. Called from Swift when the system signals
-    // memory warning / critical. Aborts any in-flight render and purges the
-    // render cache so we don't hold onto frame buffers we no longer need.
-    void HandleMemoryWarning();
+    // Memory-pressure response, called from Swift when the system signals a
+    // memory warning or critical. A warning has rows render one frame at a
+    // time for a minute and give back spare frame copies; it stops the render
+    // only when xLights is over its own hard memory limit. Critical stops it.
+    // Both purge the render cache.
+    bool HandleMemoryWarning(); // true when it stopped the render
     void HandleMemoryCritical();
 
     // Accessors
@@ -493,7 +551,7 @@ public:
     // Expanded list of models to render for the active layout group.
     // Filters by layout_group and expands ModelGroup children exactly
     // like desktop UpdateModelsList (TabSequence.cpp:1209), minus
-    // duplicate suppression. Call once per frame.
+    // duplicate suppression. Call once per frame and pass the list on.
     std::vector<Model*> GetModelsForActivePreview() const;
 
     // Whether the active group draws view objects. Only "Default"
@@ -560,7 +618,12 @@ public:
     // Layout edits. Every edit marks what it changed; a save patches those
     // records from memory into the file (see utils/LayoutDirt.h), and the
     // marks move LayoutGeneration(), which a live session watches.
-    void MarkLayoutModelDirty(const std::string& modelName) { _layoutDirt.MarkModel(modelName); }
+    // Many edits write straight to the model's screen location, which leaves its
+    // change count alone; the groups containing it only rebuild when that moves.
+    void MarkLayoutModelDirty(const std::string& modelName) {
+        _layoutDirt.MarkModel(modelName);
+        if (Model* m = AllModels.GetModel(modelName)) m->IncrementChangeCount();
+    }
     void MarkLayoutViewObjectDirty(const std::string& objectName) { _layoutDirt.MarkViewObject(objectName); }
     void MarkViewObjectCreated(const std::string& objectName) { _layoutDirt.MarkViewObjectCreated(objectName); }
     void MarkViewObjectDeleted(const std::string& objectName) { _layoutDirt.MarkViewObjectDeleted(objectName); }
@@ -608,8 +671,9 @@ public:
     std::string SaveLayoutAutosaveAsCopy();
     // Keeps the checked autosave but stops offering it.
     void DeclineLayoutAutosave();
-    // Removes this install's layout autosave.
-    void DiscardLayoutAutosave();
+    // Restore Backup replaced these files: their earlier autosaves are no
+    // longer offered (ShowAutosave::RetireAutosavesOf).
+    void RetireAutosavesOf(const std::vector<std::string>& restoredFiles);
 
     // Merging with what someone else saved (the files LayoutFilesChangedOnDisk()
     // names, or the effect presets). This session's side of the layout is the
@@ -705,6 +769,7 @@ public:
     void NoteLayoutEdit();
     // A touch gesture that moves or resizes layout objects is under way.
     void SetLayoutGestureActive(bool active) { _layoutGestureActive = active; }
+    bool IsLayoutGestureActive() const { return _layoutGestureActive; }
     // Layout objects (by name) someone else in the session has open in a
     // modal editor: read-only here until they close it.
     void SetCollabReadOnlyObjects(std::set<std::string> names) { _collabReadOnly = std::move(names); }
@@ -821,6 +886,9 @@ public:
         ModelPosition,
         ViewObject,
         ViewObjectHeightmap,
+        // The whole layout files (an automation layout edit), restored
+        // through ApplyLiveLayout.
+        LayoutFiles,
     };
     struct LayoutUndoEntry {
         UndoTarget target = UndoTarget::Model;
@@ -835,6 +903,13 @@ public:
         std::string controllerName;     // Model only.
         // Heightmap snapshot — comma-delimited point data string.
         std::string pointData;
+        // LayoutFiles: the layout before and after the step.
+        std::string rgbEffects;
+        std::string networks;
+        std::string afterRgbEffects;
+        std::string afterNetworks;
+        // The networks file is the same before and after; kept once in `networks`.
+        bool sharedNetworks = false;
     };
     using LayoutUndoStep = std::vector<LayoutUndoEntry>;
     void PushLayoutUndoSnapshotForModel(const std::string& modelName);
@@ -850,7 +925,11 @@ public:
     // J-17 — capture a terrain VO's heightmap data. Called once
     // per edit-tap so undo rolls back individual brushes.
     void PushTerrainHeightmapUndoSnapshot(const std::string& terrainName);
+    // One step that takes back an automation layout change, keeping later edits.
+    void PushLayoutFilesUndo(const Collab::LayoutFiles& before, const Collab::LayoutFiles& after);
     bool UndoLastLayoutChange();
+    // Why the last UndoLastLayoutChange did not apply ("" when it did or had no reason to give).
+    const std::string& LayoutUndoMessage() const { return _layoutUndoMessage; }
     bool CanUndoLayoutChange() const { return !_layoutUndoStack.empty(); }
     size_t LayoutUndoDepth() const { return _layoutUndoStack.size(); }
 
@@ -893,7 +972,15 @@ private:
     // squarely in that window and starts a fresh render whose workers then
     // resolve names out of the ModelManager being cleared. Take it through
     // ModelMutationScope to mutate, and via try_lock in every render kickoff.
+    // It also guards reallocating _seqData and closing the sequence.
     std::timed_mutex _modelMutationGate;
+    // See ModelReadScope. Taken after _modelMutationGate.
+    std::timed_mutex _modelLifetimeLock;
+    // No full render has finished, and no fseq was loaded, since the sequence was
+    // opened, its frames were reallocated, or the last full render started:
+    // frames may be blank. The engine's
+    // aborted job count can't tell, as any later Render() resets it.
+    std::atomic<bool> _fullRenderIncomplete{ false };
     // Edit renders that lost the _modelMutationGate try_lock. Dropping one lost
     // the edit's render outright: nothing marks the element dirty on that path,
     // so SequenceElements::modelsToRender never sees it and the 0.5s
@@ -907,10 +994,11 @@ private:
     };
     std::map<std::string, DeferredEditRender> _deferredEditRenders;
     void DeferEditRender(const std::string& model, int startms, int endms, bool clear);
-    // SetModelColors' body with the gate already held by the caller — lets the
+    // Sets node colours with the gate already held by the caller — lets the
     // pixel getters take it once for the colour refresh and their own walk
     // (std::timed_mutex is not recursive).
     void SetModelColorsUnlocked(int frameMS);
+    void SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models);
 
     // Read-only "From Base" preset library (the shared _effectPresetManager is
     // in the base).
@@ -958,7 +1046,10 @@ private:
 
     // J-2 — undo stack for layout edits. Bounded to 100 steps.
     std::deque<LayoutUndoStep> _layoutUndoStack;
+    std::string _layoutUndoMessage;
+    bool _layoutUndoNeverApplies = false;
     static constexpr size_t kLayoutUndoMaxDepth = 100;
+    static constexpr size_t kLayoutUndoMaxFileBytes = 64u * 1024 * 1024;
     bool CaptureModelUndoEntry(const std::string& modelName, LayoutUndoEntry& e) const;
     bool ApplyLayoutUndoEntry(const LayoutUndoEntry& e);
     void PushLayoutUndoStep(LayoutUndoStep&& step);

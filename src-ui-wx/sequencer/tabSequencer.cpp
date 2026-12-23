@@ -90,6 +90,8 @@
 #include "ai/aiBase.h"
 #include "ai/ServiceManager.h"
 
+#include "../automation/AutomationAgentBar.h"
+
 #include <log.h>
 
 void xLightsFrame::CreateSequencer()
@@ -103,6 +105,15 @@ void xLightsFrame::CreateSequencer()
 
     spdlog::debug("        Sequencer grid.");
     mainSequencer = new MainSequencer(PanelSequencer, _smallWaveform);
+
+    if (wxSizer* seqSizer = mainSequencer->GetSizer()) {
+        mainSequencer->SetSizer(nullptr, false);
+        auto* withBar = new wxBoxSizer(wxVERTICAL);
+        _agentBar = new AutomationAgentBar(mainSequencer, this);
+        withBar->Add(_agentBar, 0, wxEXPAND);
+        withBar->Add(seqSizer, 1, wxEXPAND);
+        mainSequencer->SetSizer(withBar);
+    }
 
     spdlog::debug("                Set render data sources.");
     mainSequencer->PanelEffectGrid->SetRenderDataSources(this, &_seqData);
@@ -394,10 +405,16 @@ void xLightsFrame::CheckForAndCreateDefaultPerpective()
         UnsavedRgbEffectsChanges = { true, "default perspective created" };
         UpdateLayoutSave();
     } else {
-        for (auto& p : _perspectives) {
-            if (!p.name.empty() && p.name == _currentPerspectiveName) {
-                mCurrentPerpective = &p;
-            }
+        RepointCurrentPerspective();
+    }
+}
+
+void xLightsFrame::RepointCurrentPerspective()
+{
+    mCurrentPerpective = nullptr;
+    for (auto& p : _perspectives) {
+        if (!p.name.empty() && p.name == _currentPerspectiveName) {
+            mCurrentPerpective = &p;
         }
     }
 }
@@ -585,29 +602,10 @@ void xLightsFrame::CheckForValidModels()
     bool ringBell = _promptBatchRenderIssues;
 
     if ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) {
-        for (int x = _sequenceElements.GetElementCount() - 1; x >= 0; x--) {
-            Element* element = _sequenceElements.GetElement(x);
-            if (element && ElementType::ELEMENT_TYPE_MODEL == element->GetType()) {
-                std::string name = element->GetModelName();
-                
-                if (AllModels[name] == nullptr && element->GetEffectCount()>0) {
-                    //check to see if we have an alias
-                    for (const auto& it : AllModels) {
-                        if (it.second->IsAlias(name, true)) {
-                            //this will map to an alias later, skip it
-                        } else if (it.second->IsAlias(name, false)) {
-                            int numfx = element->GetEffectCount(); // useful info for user
-                            std::string desc = name + "(" + std::to_string(numfx) + ")";
-                            missingModels.push_back(desc); // show which ones have effects (tells user how important)
-                        }
-                    }
-                    
-                }
-                //remove the current models from the list so we don't end up with the same model represented twice
-                Remove(AllNames, name);
-                Remove(ModelNames, name);
-            }
-        }
+        MissingModelScan scan = ScanForMissingModels();
+        missingModels = std::move(scan.missing);
+        AllNames = std::move(scan.availableNames);
+        ModelNames = std::move(scan.availableModels);
     }
 
     bool mapall = false;
@@ -1051,7 +1049,12 @@ void xLightsFrame::LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc
 
     spdlog::debug("Sequence all loaded.");
 
-    if ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) {
+    // Runs every time, including during a batch render where the popups it may
+    // show are suppressed (_promptBatchRenderIssues false) - it still needs to
+    // report into the progress dialog's Issues column (see ValidateEffectAssets).
+    // The Batch Render dialog can turn it off for a batch (it stats every
+    // referenced file, which is slow on network/cloud show folders).
+    if (!_checkSequenceMode && (!_renderMode || _batchRenderValidateAssets)) {
         ValidateEffectAssets();
     }
 
@@ -1084,7 +1087,7 @@ void xLightsFrame::Scrub(wxCommandEvent& event)
 
 void xLightsFrame::StepSequenceFrame(int direction)
 {
-    if (CurrentSeqXmlFile == nullptr || mRendering || (playType != PLAY_TYPE_STOPPED && playType != PLAY_TYPE_MODEL_PAUSED)) {
+    if (CurrentSeqXmlFile == nullptr || mRendering || playType == PLAY_TYPE_MODEL) {
         return;
     }
 
@@ -1092,6 +1095,12 @@ void xLightsFrame::StepSequenceFrame(int direction)
     const int frameCount = static_cast<int>(_seqData.NumFrames());
     if (frameMS <= 0 || frameCount <= 0) {
         return;
+    }
+
+    // selecting an effect loops its preview, which would draw over the stepped frame
+    if (playType == PLAY_TYPE_EFFECT || playType == PLAY_TYPE_EFFECT_PAUSED) {
+        SetPlayStatus(PLAY_TYPE_STOPPED);
+        SetAudioControls();
     }
 
     auto* timeline = mainSequencer->PanelTimeLine;
@@ -1103,12 +1112,8 @@ void xLightsFrame::StepSequenceFrame(int direction)
 
     if (paused) {
         playOffsetTime = targetMS - playStartTime;
-        const long elapsed = (wxDateTime::UNow() - starttime).GetMilliseconds().ToLong();
-        const long playbackTime = playAnimation ? static_cast<long>(elapsed * playSpeed) : elapsed;
-        playStartMS = playbackTime - playOffsetTime;
-        if (targetMS >= playEndTime) {
-            playEndTime = CurrentSeqXmlFile->GetSequenceDurationMS();
-        }
+        playStartMS = GetPlaybackClockMS() - playOffsetTime;
+        steppedPastPlayEnd = targetMS >= playEndTime;
         if (CurrentSeqXmlFile->GetSequenceType() == "Media") {
             if (auto* audio = GetPlaybackAudio()) {
                 audio->Seek(targetMS);
@@ -1136,8 +1141,15 @@ void xLightsFrame::RenderScrubFrame(int ms, int frame)
 
     sequenceVideoPanel->UpdateVideo(ms);
 
-    // have the frame, copy from SeqData
+    // have the frame, copy from SeqData. The output timer isn't running, so send it from here.
+    const bool outputting = _outputManager.IsOutputting();
+    if (outputting) {
+        _outputManager.StartFrame(GetPlaybackClockMS());
+    }
     TimerOutput(frame);
+    if (outputting) {
+        _outputManager.EndFrame();
+    }
     if (playModel != nullptr && !AllModels.IsModelValid(playModel)) {
         playModel = nullptr;
     }
@@ -1333,6 +1345,63 @@ void xLightsFrame::ClearEffectSelectionForDocumentChange() {
     if (mainSequencer != nullptr) {
         mainSequencer->PanelEffectGrid->ClearSelection();
     }
+}
+
+void xLightsFrame::ClearEffectSelectionIfRemoved() {
+    if (selectedEffect == nullptr || _sequenceElements.IsValidEffect(selectedEffect)) {
+        return;
+    }
+    // IsValidEffect leaves timing tracks out.
+    for (size_t i = 0; i < _sequenceElements.GetElementCount(); ++i) {
+        Element* e = _sequenceElements.GetElement(i);
+        if (e->GetType() == ElementType::ELEMENT_TYPE_TIMING && e->IsEffectValid(selectedEffect)) {
+            return;
+        }
+    }
+    ClearEffectSelectionForDocumentChange();
+}
+
+void xLightsFrame::ReloadSelectedEffectPanels() {
+    if (selectedEffect == nullptr || !_sequenceElements.IsValidEffect(selectedEffect)) {
+        return;
+    }
+    // The panels still show the effect as it was; their next edit would write
+    // all of it back over whatever changed it.
+    _panelEditCoalescer.EndBurst();
+    Effect* effect = selectedEffect;
+    SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
+                      effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
+                      effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
+    selectedEffectName = effect->GetEffectName();
+    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+    if (m_mgr->GetPane("EffectAssist").IsShown()) {
+        sEffectAssist->ForceRefresh();
+    }
+}
+
+void xLightsFrame::RefreshPanelsAfterBulkEdit() {
+    // Deferred: a reload can rebuild the control whose menu handler called this.
+    CallAfter([this]() {
+        if (EffectsPanel1 == nullptr || CurrentSeqXmlFile == nullptr) {
+            return;
+        }
+        auto* panel = dynamic_cast<xlEffectPanel*>(EffectsPanel1->GetSelectedPanel());
+        if (panel == nullptr || !panel->ReloadAfterBulkEdit() ||
+            selectedEffect == nullptr || !_sequenceElements.IsValidEffect(selectedEffect)) {
+            ValidatePanels();
+            return;
+        }
+        ReloadSelectedEffectPanels();
+        // Both of these are otherwise only posted. The panels must settle before
+        // their text is taken as the baseline: validating can clear or disable
+        // controls, and the settings timer would save that as an edit.
+        SetEffectControlsApplyLast(selectedEffect->GetSettings());
+        panel = dynamic_cast<xlEffectPanel*>(EffectsPanel1->GetSelectedPanel());
+        if (panel != nullptr) {
+            panel->ValidateWindow();
+        }
+        selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+    });
 }
 
 void xLightsFrame::EffectChanged(wxCommandEvent& event)
@@ -2004,6 +2073,9 @@ void xLightsFrame::PauseSequence(wxCommandEvent& event)
         SetPlayStatus(PLAY_TYPE_MODEL_PAUSED);
     } else if (playType == PLAY_TYPE_MODEL_PAUSED) {
         mainSequencer->PanelTimeLine->CheckNeedToScrollToPlayStart(true);
+        if (steppedPastPlayEnd && !mLoopAudio) {
+            playEndTime = CurrentSeqXmlFile->GetSequenceDurationMS();
+        }
         SetPlayStatus(PLAY_TYPE_MODEL);
     } else if (playType == PLAY_TYPE_EFFECT_PAUSED) {
         SetPlayStatus(PLAY_TYPE_EFFECT);
@@ -2385,6 +2457,8 @@ void xLightsFrame::SequencePriorTag(wxCommandEvent& event) {
     if (CurrentSeqXmlFile == nullptr)
         return;
 
+    steppedPastPlayEnd = false;
+
     int current_play_time;
     {
         AudioManager* playAudio = GetPlaybackAudio();
@@ -2428,6 +2502,8 @@ void xLightsFrame::SequenceNextTag(wxCommandEvent& event) {
     if (CurrentSeqXmlFile == nullptr)
         return;
 
+    steppedPastPlayEnd = false;
+
     int current_play_time;
     {
         AudioManager* playAudio = GetPlaybackAudio();
@@ -2470,6 +2546,8 @@ void xLightsFrame::SequenceNextTag(wxCommandEvent& event) {
 void xLightsFrame::SequenceSeekTo(wxCommandEvent& event)
 {
     if (CurrentSeqXmlFile == nullptr) return;
+
+    steppedPastPlayEnd = false;
 
     int pos = event.GetInt();
     int current_play_time;
@@ -2827,8 +2905,15 @@ int xLightsFrame::GetCurrentPlayTime()
     return curt;
 }
 
+long xLightsFrame::GetPlaybackClockMS() const
+{
+    const long elapsed = (wxDateTime::UNow() - starttime).GetMilliseconds().ToLong();
+    return playAnimation ? static_cast<long>(elapsed * playSpeed) : elapsed;
+}
+
 void xLightsFrame::SetPlayStatus(int status) {
     playType = status;
+    steppedPastPlayEnd = false;
     if (playType != PLAY_TYPE_STOPPED) {
         RemoteRendersPlaybackStarted();
         StartOutputTimer();
@@ -3198,8 +3283,12 @@ bool xLightsFrame::ApplySetting(wxString name, const wxString &value, int count)
 			wxSpinCtrl* ctrl = (wxSpinCtrl*)CtrlWin;
 			ctrl->SetValue(wxAtoi(value));
 		} else if (name.StartsWith("ID_CHOICE")) {
+			// A choice paired with a radio (State/Faces: state or phoneme vs timing
+			// track) only selects its radio when it holds a value. Effects can store
+			// the unused source as an empty key (e.g. E_CHOICE_State_TimingTrack=),
+			// which would otherwise flip the panel to that source and write it back.
 			wxString nn = "IDD_RADIOBUTTON" + name.SubString(9, name.size());
-			wxRadioButton *b = (wxRadioButton*)wxWindow::FindWindowByName(nn, ContextWin);
+			wxRadioButton *b = value.empty() ? nullptr : (wxRadioButton*)wxWindow::FindWindowByName(nn, ContextWin);
 			if (b != nullptr) {
 				b->SetValue(true);
 				wxCommandEvent evt(wxEVT_RADIOBUTTON, b->GetId());
@@ -3490,7 +3579,8 @@ void xLightsFrame::ViewSizePreferencesChanged()
     mGridSpacingPreference = mGridSpacing;
     mIconSizePreference = mIconSize;
 
-    if (mCurrentPerpective != nullptr) {
+    if (mCurrentPerpective != nullptr &&
+        (mCurrentPerpective->gridSpacing != mGridSpacing || mCurrentPerpective->iconSize != mIconSize)) {
         CapturePerspectiveViewSettings(*mCurrentPerpective);
         MarkRgbEffectsChanged();
     }
@@ -4280,6 +4370,9 @@ void xLightsFrame::ExecuteImportNotes(wxCommandEvent& command)
         NewElementsRecorder recorder(_sequenceElements, "Import Notes");
         _sequenceElements.DeactivateAllTimingElements(true);
         Element* element = AddTimingElement(std::string(name.ToStdString()));
+        if (element == nullptr) {
+            return;
+        }
         EffectLayer* effectLayer = element->GetEffectLayer(0);
         // _sequenceElements.AddTimingToCurrentView(name.ToStdString()); I dont think this is necessary
 
@@ -4634,9 +4727,9 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
         // (main or one of the alt tracks attached under the audio-
         // track manager) and which filter/stem (RAW, STEM_VOCALS, a
         // band-passed filter, etc.). The track picks the AudioManager;
-        // the filter is reflected in that AudioManager's playback
-        // buffers (SwitchTo overwrites _data[0]/_data[1] each time the
-        // user changes filter/stem). WriteCurrentToTempWav serializes
+        // the filter is reflected in that AudioManager's selection
+        // buffers (SwitchTo fills _selected[0]/_selected[1] each time
+        // the user changes filter/stem). WriteCurrentToTempWav serializes
         // those buffers to a temp WAV so the recogniser sees exactly
         // what the user is hearing — including HTDemucs-isolated
         // vocals, which are dramatically cleaner for speech-to-text
@@ -4714,6 +4807,9 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
 
         NewElementsRecorder recorder(_sequenceElements, "Generate AI Lyrics");
         Element* element = AddTimingElement(track_name);
+        if (element == nullptr) {
+            return;
+        }
         EffectLayer* effectLayer = element->GetEffectLayer(0);
 
         for (auto const& lyric : lyrics.lyrics) {

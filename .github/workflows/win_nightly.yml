@@ -163,21 +163,28 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
 
+      # With signing on, ISCC signs through the "trusted" Sign Tool so the setup
+      # program the installer unpacks to %TEMP%, the uninstaller and the installer
+      # are all signed. Signing only the finished installer leaves the unpacked
+      # .tmp unsigned, and Smart App Control blocks it (#7548).
       - name: Build Installer
         working-directory: build_scripts\msw
-        run: ISCC.exe xLights_4_64bit_VS.iss
+        shell: pwsh
+        run: |
+          if ($env:SIGN -eq 'true') {
+            ISCC.exe "/Strusted=pwsh -NoProfile -ExecutionPolicy Bypass -File `$q$PWD\sign_trusted.ps1`$q `$f" /DSIGN xLights_4_64bit_VS.iss
+          } else {
+            ISCC.exe xLights_4_64bit_VS.iss
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Sign installer (Trusted Signing)
+      - name: Verify installer signatures
         if: env.SIGN == 'true'
-        uses: azure/artifact-signing-action@v2
-        with:
-          endpoint: https://eus.codesigning.azure.net/
-          signing-account-name: kulplightssigning
-          certificate-profile-name: kulplights-public
-          files-folder: build_scripts\msw\output
-          files-folder-filter: exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+        working-directory: build_scripts\msw
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem output\*.exe | Select-Object -First 1
+          ./verify_installer_signatures.ps1 -Installer $installer.FullName
 
       # --- MSIX package + nightly auto-update channel --------------------------
       # Packages the (already-signed) build outputs into an MSIX, signs it with

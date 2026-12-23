@@ -1,5 +1,6 @@
 {
     "effectName": "Liquid",
+    "summary": "A physics simulation of particles (water, powder, elastic and other materials) poured from up to four sources, falling with gravity and held by optional walls; flow can follow the music.",
     "properties": [
         {
             "id": "TopBarrier",

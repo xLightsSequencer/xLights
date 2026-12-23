@@ -250,30 +250,188 @@ void DmxSkull::InitModel()
     }
 }
 
-float DmxSkull::GetServoPos(Servo* _servo, bool active)
+std::vector<const Servo*> DmxSkull::GetServoList() const
 {
-    float servo_pos = 0.0f;
-    if (active && _servo->GetChannel() > 0) {
-        servo_pos = _servo->GetPosition(GetChannelValue(_servo->GetChannel() - 1, _servo->Is16Bit()));
-        if (_servo->IsTranslate()) {
-            glm::vec3 scale = GetBaseObjectScreenLocation().GetScaleMatrix();
-            servo_pos /= scale.x;
-        }
-    }
-    return servo_pos;
+    return { has_pan ? pan_servo.get() : nullptr, has_tilt ? tilt_servo.get() : nullptr, has_nod ? nod_servo.get() : nullptr,
+             has_jaw ? jaw_servo.get() : nullptr, has_eye_ud ? eye_ud_servo.get() : nullptr, has_eye_lr ? eye_lr_servo.get() : nullptr };
 }
 
-float DmxSkull::GetServoPosConst(const Servo* _servo, bool active) const
+const Servo* DmxSkull::SfxMainServo() const
 {
-    float servo_pos = 0.0f;
-    if (active && _servo->GetChannel() > 0) {
-        servo_pos = _servo->GetPositionConst(GetChannelValue(_servo->GetChannel() - 1, _servo->Is16Bit()));
-        if (_servo->IsTranslate()) {
-            glm::vec3 scale = GetBaseObjectScreenLocation().GetScaleMatrix();
-            servo_pos /= scale.x;
+    const std::pair<bool, const Servo*> order[] = { { has_jaw, jaw_servo.get() }, { has_nod, nod_servo.get() }, { has_tilt, tilt_servo.get() }, { has_pan, pan_servo.get() } };
+    for (const auto& [has, servo] : order) {
+        if (has && servo != nullptr && servo->GetChannel() > 0) {
+            return servo;
         }
     }
-    return servo_pos;
+    return nullptr;
+}
+
+SfxHeadInfo DmxSkull::GetSfxHeadInfo(int head) const
+{
+    SfxHeadInfo info;
+    const Servo* main = SfxMainServo();
+    if (head != 0 || main == nullptr) {
+        return info;
+    }
+    info.variable = true;
+    info.hasPan = has_pan && pan_servo.get() != main && pan_servo->GetChannel() > 0;
+    info.hasTilt = has_tilt && tilt_servo.get() != main && tilt_servo->GetChannel() > 0;
+    info.hasLights = has_color;
+    info.x = screenLocation.GetWorldPos_X();
+    info.y = screenLocation.GetWorldPos_Y();
+    info.z = screenLocation.GetWorldPos_Z();
+    return info;
+}
+
+void DmxSkull::WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const
+{
+    const Servo* main = SfxMainServo();
+    if (head != 0 || main == nullptr) {
+        return;
+    }
+    // `at` 0..1 across the servo's limits.
+    auto move = [&](const Servo* s, float at) {
+        if (s == nullptr || s->GetChannel() <= 0) {
+            return;
+        }
+        const int lo = s->GetMinLimit();
+        const int hi = std::max(lo, s->GetMaxLimit());
+        // 0 tells a servo to stay where it is, so a limit of 0 is never sent as 0.
+        const int raw = std::max(1, lo + (int)std::lround(std::clamp(at, 0.0f, 1.0f) * (float)(hi - lo)));
+        const int ch = s->GetChannel() - 1;
+        if (s->Is16Bit()) {
+            set(ch, (uint8_t)std::clamp(raw >> 8, 0, 255));
+            set(ch + 1, (uint8_t)(raw & 0xFF));
+        } else {
+            set(ch, (uint8_t)std::clamp(raw, 0, 255));
+        }
+    };
+    const std::pair<bool, const Servo*> all[] = { { has_pan, pan_servo.get() }, { has_tilt, tilt_servo.get() }, { has_nod, nod_servo.get() },
+                                                  { has_jaw, jaw_servo.get() }, { has_eye_ud, eye_ud_servo.get() }, { has_eye_lr, eye_lr_servo.get() } };
+    for (const auto& [has, servo] : all) {
+        if (!has) {
+            continue;
+        }
+        if (servo == main) {
+            move(servo, cmd.level);
+        } else if (servo == pan_servo.get()) {
+            move(servo, cmd.pan);
+        } else if (servo == tilt_servo.get()) {
+            move(servo, cmd.tilt);
+        } else {
+            move(servo, 0.5f);
+        }
+    }
+    if (has_color && cmd.lights) {
+        auto put = [&](int channel, uint8_t v) {
+            if (channel > 0) {
+                set(channel - 1, v);
+            }
+        };
+        // The colour as the model's colour ability writes it (RGB, RGBW, a
+        // wheel, ...); a channel it leaves alone keeps alpha 0.
+        xlColorVector channels((size_t)GetNodeCount(), xlColor(0, 0, 0, 0));
+        color_ability->SetColorPixels(cmd.color, channels);
+        for (size_t ch = 0; ch < channels.size(); ++ch) {
+            if (channels[ch].alpha != 0) {
+                set((int)ch, channels[ch].red);
+            }
+        }
+        put(eye_brightness_channel, (cmd.color.red | cmd.color.green | cmd.color.blue) != 0 ? 255 : 0);
+    }
+}
+
+void DmxSkull::InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                                    std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const
+{
+    if (type != SFX_CHANNELS_BUFFER_STYLE) {
+        DmxModel::InitGroupMemberNodes(type, camera, transform, newNodes, BufferWi, BufferHi, stagger);
+        return;
+    }
+    // The raw channels, one pixel each.
+    BufferWi = (int)GetNodeCount();
+    BufferHi = 1;
+    for (int cur = 0; cur < BufferWi; ++cur) {
+        newNodes.push_back(NodeBaseClassPtr(Nodes[(size_t)cur]->clone()));
+        for (auto& coord : newNodes.back()->Coords) {
+            coord.bufX = cur;
+            coord.bufY = 0;
+        }
+    }
+}
+
+int DmxSkull::ServoIndex(const Servo* servo) const
+{
+    const Servo* all[] = { pan_servo.get(), tilt_servo.get(), nod_servo.get(), jaw_servo.get(), eye_ud_servo.get(), eye_lr_servo.get() };
+    for (int i = 0; i < 6; ++i) {
+        if (all[i] == servo) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+float DmxSkull::PreviewServoPos(const std::string& preview, int64_t nowMs, const Servo* servo, bool active)
+{
+    const int index = ServoIndex(servo);
+    if (!active || servo == nullptr || servo->GetChannel() <= 0 || index < 0) {
+        return 0.0f;
+    }
+    float pos = _motion.Advance(preview, nowMs, index, *servo, [this](int ch) { return ch > 0 ? GetChannelValue(ch - 1, false) : 0; });
+    if (servo->IsTranslate()) {
+        pos /= GetBaseObjectScreenLocation().GetScaleMatrix().x;
+    }
+    return pos;
+}
+
+float DmxSkull::LastServoPos(const std::string& preview, const Servo* servo, bool active) const
+{
+    const int index = ServoIndex(servo);
+    if (!active || servo == nullptr || servo->GetChannel() <= 0 || index < 0) {
+        return 0.0f;
+    }
+    float pos = _motion.Last(preview, index, *servo, [this](int ch) { return ch > 0 ? GetChannelValue(ch - 1, false) : 0; });
+    if (servo->IsTranslate()) {
+        pos /= GetBaseObjectScreenLocation().GetScaleMatrix().x;
+    }
+    return pos;
+}
+
+int64_t DmxSkull::GetPreviewMemoryMs() const
+{
+    return ServoPreviewMotion::MemoryMs(GetServoList());
+}
+
+void DmxSkull::AdvancePreviewState(IModelPreview* preview)
+{
+    if (!HasValidServoChannels()) {
+        return;
+    }
+    const std::string name = preview->getName();
+    const int64_t now = preview->getCurrentFrameTime();
+    for (const Servo* s : GetServoList()) {
+        if (s != nullptr) {
+            PreviewServoPos(name, now, s, true);
+        }
+    }
+}
+
+std::vector<ServoTimingIssue> DmxSkull::CheckOutputTiming(int numFrames, int frameMs,
+                                                          const std::function<int(int frame, int ch)>& channel) const
+{
+    static const char* const kNames[] = { "pan", "tilt", "nod", "jaw", "eye up/down", "eye left/right" };
+    std::vector<const Servo*> servos;
+    std::vector<std::string> names;
+    const auto all = GetServoList();
+    for (size_t i = 0; i < all.size(); ++i) {
+        if (all[i] != nullptr) {
+            servos.push_back(all[i]);
+            names.emplace_back(kNames[i]);
+        }
+    }
+    return CheckServoTiming("Skull model", GetName(), servos, numFrames, frameMs,
+                            [&channel](int frame, int ch) { return ch <= 0 ? 0 : channel(frame, ch - 1); }, names);
 }
 
 bool DmxSkull::HasValidServoChannels() const
@@ -327,7 +485,7 @@ std::vector<std::string> DmxSkull::GetMotionParts() const
     return { "Head", "Jaw" };
 }
 
-bool DmxSkull::GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) const
+bool DmxSkull::GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const
 {
     if (index < 0 || index > 1 || !HasValidServoChannels()) {
         return false;
@@ -335,7 +493,7 @@ bool DmxSkull::GetPartLocalMotion(int index, bool is_3d, glm::mat4& motion) cons
     glm::mat4 head_matrix;
     glm::mat4 jaw_matrix;
     glm::mat4 eye_matrix;
-    ComputeServoMatrices(true, [this](Servo* s, bool a) { return GetServoPosConst(s, a); }, head_matrix, jaw_matrix, eye_matrix);
+    ComputeServoMatrices(true, [this, &preview](Servo* s, bool a) { return LastServoPos(preview, s, a); }, head_matrix, jaw_matrix, eye_matrix);
 
     // Same composition Mesh::Draw uses for the head and the jaw in DrawModel.
     glm::mat4 Identity(1.0f);
@@ -365,7 +523,7 @@ void DmxSkull::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* c
         return;
 
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
     screenLocation.UpdateBoundingBox(1, 1, 1);
     if (boundingBox) {
         boundingBox[0] = -0.5;
@@ -551,7 +709,9 @@ void DmxSkull::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xlGraph
     glm::mat4 head_matrix;
     glm::mat4 jaw_matrix;
     glm::mat4 eye_x_matrix;
-    ComputeServoMatrices(active, [this](Servo* s, bool a) { return GetServoPos(s, a); }, head_matrix, jaw_matrix, eye_x_matrix);
+    const std::string previewName = preview != nullptr ? preview->getName() : std::string();
+    const int64_t now = preview != nullptr ? (int64_t)preview->getCurrentFrameTime() : 0;
+    ComputeServoMatrices(active, [&](Servo* s, bool a) { return PreviewServoPos(previewName, now, s, a); }, head_matrix, jaw_matrix, eye_x_matrix);
 
     // Adjust scaling to render size of 1
     float jaw_pivot_y = 3.3f;

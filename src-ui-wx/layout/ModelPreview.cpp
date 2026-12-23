@@ -46,6 +46,9 @@
 #include <log.h>
 
 #include "graphics/xlFontInfo.h"
+#include "utils/NodeLabelLayout.h"
+
+#include <chrono>
 
 BEGIN_EVENT_TABLE(ModelPreview, GRAPHICS_BASE_CLASS)
 	EVT_MOTION(ModelPreview::mouseMoved)
@@ -54,6 +57,7 @@ BEGIN_EVENT_TABLE(ModelPreview, GRAPHICS_BASE_CLASS)
 	EVT_LEAVE_WINDOW(ModelPreview::mouseLeftWindow)
 	EVT_MOUSE_CAPTURE_LOST(ModelPreview::mouseCaptureLost)
 	EVT_RIGHT_DOWN(ModelPreview::rightClick)
+	EVT_RIGHT_UP(ModelPreview::mouseRightUp)
 	//EVT_KEY_DOWN(ModelPreview::keyPressed)
 	//EVT_KEY_UP(ModelPreview::keyReleased)
 	EVT_MOUSEWHEEL(ModelPreview::mouseWheelMoved)
@@ -326,8 +330,7 @@ void ModelPreview::OnZoomGesture(wxZoomGestureEvent& event) {
 
 void ModelPreview::OnMotion3DButtonEvent(wxCommandEvent &event) {
     if (event.GetString() == "BUTTON_MENU") {
-        wxMouseEvent mev;
-        rightClick(mev);
+        ShowContextMenu();
     } else if (event.GetString() == "BUTTON_V1"
                || event.GetString() == "BUTTON_V2"
                || event.GetString() == "BUTTON_V3"
@@ -405,7 +408,12 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
         m_mouse_down = false;
         SetCameraView(0, 0, true);
     }
-	if (m_mouse_down) {
+    if (auto style = GetNavigationStyle(); CameraNavigation::UsesNavigationTracker(style)) {
+        auto step = _navTracker.Motion(style, ButtonsFromMouseEvent(event), event.GetX(), event.GetY());
+        if (ApplyNavigationStep(step)) {
+            RefreshAfterCameraChange();
+        }
+    } else if (m_mouse_down) {
 		int delta_x = event.GetPosition().x - m_last_mouse_x;
 		int delta_y = event.GetPosition().y - m_last_mouse_y;
 		SetCameraView(delta_x, delta_y, false);
@@ -427,35 +435,7 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
         if (!is3d) {
             SetPan(new_x / GetZoom(), new_y / GetZoom(), 0.0f);
         } else {
-            // account for grid rotation
-            float angleX = glm::radians(GetCameraRotationX());
-            float angleY = glm::radians(GetCameraRotationY());
-            float delta_x = 0.0f;
-            float delta_y = 0.0f;
-            float delta_z = 0.0f;
-            bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
-            bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
-            bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
-            if (top_view) {
-                delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
-                delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
-            }
-            else if (bottom_view) {
-                delta_x = -new_x * std::sin(angleY) - new_y * std::cos(angleY);
-                delta_z = new_y * std::sin(angleY) - new_x * std::cos(angleY);
-            }
-            else {
-                delta_x = new_x * std::cos(angleY);
-                delta_y = new_y;
-                delta_z = new_x * std::sin(angleY);
-                if (!upside_down_view && is3d) {
-                    delta_y *= -1.0f;
-                }
-            }
-            delta_x *= GetZoom() * 2.0f;
-            delta_y *= GetZoom() * 2.0f;
-            delta_z *= GetZoom() * 2.0f;
-            SetPan(delta_x, delta_y, delta_z);
+            PanByMouseDelta(new_x, new_y);
         }
         m_last_mouse_x = event.GetX();
         m_last_mouse_y = event.GetY();
@@ -497,6 +477,149 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
     event.Skip(); // continue the event
 }
 
+void ModelPreview::PanByMouseDelta(float new_x, float new_y)
+{
+    // account for grid rotation
+    float angleX = glm::radians(GetCameraRotationX());
+    float angleY = glm::radians(GetCameraRotationY());
+    float delta_x = 0.0f;
+    float delta_y = 0.0f;
+    float delta_z = 0.0f;
+    bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
+    bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
+    bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
+    if (top_view) {
+        delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
+        delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
+    }
+    else if (bottom_view) {
+        delta_x = -new_x * std::sin(angleY) - new_y * std::cos(angleY);
+        delta_z = new_y * std::sin(angleY) - new_x * std::cos(angleY);
+    }
+    else {
+        delta_x = new_x * std::cos(angleY);
+        delta_y = new_y;
+        delta_z = new_x * std::sin(angleY);
+        if (!upside_down_view && is3d) {
+            delta_y *= -1.0f;
+        }
+    }
+    delta_x *= GetZoom() * 2.0f;
+    delta_y *= GetZoom() * 2.0f;
+    delta_z *= GetZoom() * 2.0f;
+    SetPan(delta_x, delta_y, delta_z);
+}
+
+void ModelPreview::RefreshAfterCameraChange()
+{
+    if (xlights != nullptr) {
+        if (xlights->GetPlayStatus() == PLAY_TYPE_STOPPED || xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED || currentModel != "&---none---&") {
+            Refresh();
+            Update();
+            if ((xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) && currentModel == "&---none---&") {
+                Render(xlights->GetCurrentPlayTime(), &xlights->_seqData[xlights->GetCurrentPlayTime() / xlights->_seqData.FrameTime()][0]);
+            }
+        }
+    }
+}
+
+CameraNavigation::Style ModelPreview::GetNavigationStyle() const
+{
+    if (!is3d || xlights == nullptr) {
+        return CameraNavigation::Style::XLIGHTS;
+    }
+    return CameraNavigation::StyleFromInt(xlights->Get3DNavigationStyle());
+}
+
+CameraNavigation::ButtonState ModelPreview::ButtonsFromMouseEvent(const wxMouseEvent& event)
+{
+    CameraNavigation::ButtonState b;
+    b.left = event.LeftIsDown();
+    b.middle = event.MiddleIsDown();
+    b.right = event.RightIsDown();
+    b.shift = event.ShiftDown();
+    b.control = event.ControlDown();
+    b.alt = event.AltDown();
+    return b;
+}
+
+void ModelPreview::EndNavigationAction(CameraNavigation::Action ended)
+{
+    if (ended == CameraNavigation::Action::ORBIT) {
+        SetCameraView(0, 0, true);
+    }
+}
+
+bool ModelPreview::ApplyNavigationStep(const CameraNavigation::Step& step, const std::function<void(float, float)>& panFn)
+{
+    using CameraNavigation::Action;
+    bool changed = false;
+    if (step.ended != Action::NONE) {
+        EndNavigationAction(step.ended);
+        changed = true;
+    }
+    if (step.started) {
+        if (step.action == Action::ORBIT) {
+            SetCameraView(0, 0, false, true);
+        }
+        return changed;
+    }
+    switch (step.action) {
+    case Action::ORBIT:
+        SetCameraView(step.totalDx, step.totalDy, false);
+        return true;
+    case Action::PAN:
+        if (step.stepDx == 0 && step.stepDy == 0) {
+            return changed;
+        }
+        if (panFn) {
+            panFn((float)step.stepDx, (float)step.stepDy);
+        } else {
+            PanByMouseDelta((float)step.stepDx, (float)step.stepDy);
+        }
+        return true;
+    case Action::ZOOM:
+        if (step.stepDy == 0) {
+            return changed;
+        }
+        SetZoomDelta(CameraNavigation::DragZoomDelta(step.stepDy));
+        return true;
+    case Action::NONE:
+    default:
+        break;
+    }
+    return changed;
+}
+
+void ModelPreview::EndNavigation()
+{
+    EndNavigationAction(_navTracker.Stop());
+}
+
+void ModelPreview::ZoomToBounds(const glm::vec3& bmin, const glm::vec3& bmax)
+{
+    if (is3d) {
+        float aspect = mWindowHeight > 0 ? (float)mWindowWidth / (float)mWindowHeight : 1.0f;
+        glm::vec3 pos(camera3d->GetPosX(), camera3d->GetPosY(), camera3d->GetPosZ());
+        auto f = CameraNavigation::FrameBounds3D(bmin, bmax, pos, camera3d->GetDistance(), aspect);
+        camera3d->SetPanX(f.pan.x);
+        camera3d->SetPanY(f.pan.y);
+        camera3d->SetPanZ(f.pan.z);
+        camera3d->SetZoom(f.zoom);
+        SetCameraView(0, 0, false, true);
+    } else {
+        auto f = CameraNavigation::FrameBounds2D(bmin.x, bmin.y, bmax.x, bmax.y,
+                                                 (float)mWindowWidth, (float)mWindowHeight,
+                                                 (float)virtualWidth, (float)virtualHeight, _center2D0);
+        camera2d->SetZoom(f.zoom);
+        camera2d->SetZoomCorrX(f.zoomCorrX);
+        camera2d->SetZoomCorrY(f.zoomCorrY);
+        camera2d->SetPanX(f.panX);
+        camera2d->SetPanY(f.panY);
+    }
+    mWindowResized = true;
+}
+
 void ModelPreview::mouseLeftDown(wxMouseEvent& event) {
     SetFocus();
     if (HitTestPencilIcon(event.GetX(), event.GetY())) {
@@ -531,6 +654,7 @@ void ModelPreview::mouseLeftDClick(wxMouseEvent& event)
 void ModelPreview::mouseLeftUp(wxMouseEvent& event) {
 	m_mouse_down = false;
 	SetCameraView(0, 0, true);
+    EndNavigation();
 
 	event.ResumePropagation(1);
 	event.Skip(); // continue the event
@@ -539,6 +663,8 @@ void ModelPreview::mouseLeftUp(wxMouseEvent& event) {
 void ModelPreview::mouseLeftWindow(wxMouseEvent& event) {
     m_mouse_down = false;
     m_wheel_down = false;
+    EndNavigation();
+    _navRightPending = false;
     event.ResumePropagation(1);
     event.Skip(); // continue the event
 }
@@ -546,6 +672,8 @@ void ModelPreview::mouseLeftWindow(wxMouseEvent& event) {
 void ModelPreview::mouseCaptureLost(wxMouseCaptureLostEvent& event) {
     m_mouse_down = false;
     m_wheel_down = false;
+    EndNavigation();
+    _navRightPending = false;
 }
 
 ModelGroup* ModelPreview::GetSelectedModelGroup()
@@ -759,6 +887,17 @@ void ModelPreview::mouseMiddleDown(wxMouseEvent& event) {
 
 void ModelPreview::mouseMiddleUp(wxMouseEvent& event) {
     m_wheel_down = false;
+    EndNavigation();
+}
+
+void ModelPreview::mouseRightUp(wxMouseEvent& event) {
+    EndNavigation();
+    if (_navRightPending) {
+        _navRightPending = false;
+        if (_navTracker.RightUpIsClick(event.GetX(), event.GetY())) {
+            ShowContextMenu();
+        }
+    }
 }
 
 void ModelPreview::Paint(wxPaintEvent& event)
@@ -1081,144 +1220,123 @@ void ModelPreview::SetCenterOffset(ModelGroup* mg, int x, int y)
     mg->SetCentreDefined( true );
 }
 
-void ModelPreview::SetLabelFontSize(int size)
+void ModelPreview::DrawNodeNumbers(Model* m, const std::vector<bool>& lit)
 {
-    if (size < 6) size = 6;
-    if (size > 200) size = 200;
-    _labelFontSize = size;
-    Refresh();
-}
-
-void ModelPreview::DrawModelNames(const std::vector<Model*>& models)
-{
-    if (!solidProgram || !currentContext) {
+    if (m == nullptr || !solidProgram || !currentContext || mWindowWidth == 0 || mWindowHeight == 0) {
         return;
     }
-
-    // The glyph atlas is always baked at a fixed base resolution -- _labelFontSize
-    // is the *target on-screen height in pixels*, achieved by scaling that fixed
-    // atlas via `factor` below, not by re-baking a differently-sized atlas per
-    // setting (which would be wasteful and, before this fix, actually had no
-    // visible effect at all: font.getSize() cancels out of the old factor
-    // formula algebraically, since it appeared in both numerator and
-    // denominator -- changing the atlas size alone changed nothing on screen).
-    constexpr int GLYPH_ATLAS_BASE_SIZE = 20;
-    const xlFontInfo& font = xlFontInfo::FindFont(GLYPH_ATLAS_BASE_SIZE);
+    const xlFontInfo& font = xlFontInfo::FindFont(20);
     if (!_fontTexture) {
         _fontTexture = currentContext->createTextureForFont(font);
     }
     if (!_fontTexture) {
         return;
     }
-    // Scale text to render at _labelFontSize screen pixels tall, growing
-    // proportionally with zoom.
-    double const vs = getViewScale();
-    float factor = (vs > 0.0) ? (float)(font.getSize() * vs / (double)_labelFontSize) : 1.0F;
-    factor = std::max(0.1F, std::min(factor, 10.0F));
-    float const charH = (float)font.getSize() / factor;
+    const float wW = (float)mWindowWidth;
+    const float wH = (float)mWindowHeight;
 
-    xlTexture* tex = _fontTexture;
-    xLightsFrame* xl = xlights;
-    // populate() uses a Y-down coordinate system (origin at top), but the layout
-    // preview uses Y-up (origin at bottom).  We build vertices in Y-down space and
-    // then apply Scale(1,-1) + Translate(0,-H) in the draw step to flip them
-    // into the correct Y-up positions without inverting the glyphs.
-    float const vH = (float)virtualHeight;
-    bool const is3dMode = is3d;
-    float const wW = (float)mWindowWidth;
-    float const wH = (float)mWindowHeight;
-    glm::mat4 const pvm = ProjViewMatrix;
+    NodeLabelCache& c = _nodeLabelCache;
+    const bool cacheHit = c.labels && c.model == m->GetName() && c.changeCount == m->GetChangeCount() &&
+                          c.width == mWindowWidth && c.height == mWindowHeight && c.projView == ProjViewMatrix && c.lit == lit;
+    if (!cacheHit) {
+        const auto start = std::chrono::steady_clock::now();
+        std::vector<std::pair<float, float>> pos;
+        m->GetNodePreviewPositions(this, pos);
+        // Node index to Y-up window px; false when it has no position or is off screen.
+        auto toScreen = [&](size_t i, float& sx, float& sy) {
+            if (i >= pos.size() || pos[i].first == Model::NO_PREVIEW_POSITION) return false;
+            glm::vec4 ndc = ProjViewMatrix * glm::vec4(pos[i].first, pos[i].second, 0.0f, 1.0f);
+            if (ndc.w <= 0.0f) return false;
+            ndc /= ndc.w;
+            sx = (ndc.x + 1.0f) * wW * 0.5f;
+            sy = (ndc.y + 1.0f) * wH * 0.5f;
+            return sx >= 0.0f && sx <= wW && sy >= 0.0f && sy <= wH;
+        };
+        std::vector<xlnodelabels::NodeLabelInput> in;
+        in.reserve(pos.size());
+        for (size_t i = 0; i < pos.size(); ++i) {
+            float sx, sy;
+            if (!toScreen(i, sx, sy)) continue;
+            in.push_back({ (int)i + 1, sx, sy, i < lit.size() && lit[i] });
+        }
 
-    // In 3D mode we do a screen-space overlay: project each model's world position to
-    // screen pixels and draw labels using an ortho projection over window pixels.
-    // Pre-compute the transform that replaces the perspective MVP with the required ortho
-    // (Y-flip already baked in) while ProjViewMatrix is still valid.
-    // ApplyMatrix(T) does: new_MVP = current_MVP * T, so T = inverse(ProjViewMatrix) * target.
-    glm::mat4 screenTransform(1.0f);
-    if (is3dMode && mWindowWidth > 0 && mWindowHeight > 0) {
-        glm::mat4 const target =
-            glm::ortho(0.0f, wW, 0.0f, wH) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, -1.0f, 1.0f)) *
-            glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -wH, 0.0f));
-        screenTransform = glm::inverse(ProjViewMatrix) * target;
+        // Keep labels the same apparent size if this canvas ever draws in backing pixels.
+        const float pixelScale = drawingUsingLogicalSize() ? 1.0f : std::max(1.0f, (float)getBackingScaleFactor());
+        const float height = xlnodelabels::LabelHeight(in, pixelScale);
+        const float factor = (float)font.getSize() / height;
+        const float charRatio = font.widthOf("0", factor) / height;
+        // String starts, marked like the wiring view, sit just below their dot; node numbers sit above it.
+        std::vector<int> stringOf(pos.size());
+        for (size_t i = 0; i < pos.size(); ++i) {
+            stringOf[i] = m->GetNodePhysicalStringIndex(i);
+        }
+        auto starts = std::make_shared<std::vector<xlnodelabels::NodeLabel>>();
+        const std::vector<int> startNodes = xlnodelabels::StringStartNodes(stringOf);
+        for (size_t k = 0; k < startNodes.size(); ++k) {
+            const size_t i = (size_t)startNodes[k] - 1;
+            float sx, sy;
+            if (!toScreen(i, sx, sy)) continue;
+            const int str = stringOf[i] >= 0 ? stringOf[i] + 1 : (int)k + 1;
+            starts->push_back({ str, sx, sy - height / 2.0f - pixelScale });
+        }
+        // Sit each label just above its dot so the dot stays visible.
+        for (auto& p : in) {
+            p.y += height / 2.0f + pixelScale;
+        }
+        auto isLit = std::make_shared<std::vector<bool>>(pos.size() + 1, false);
+        for (const auto& p : in) {
+            (*isLit)[p.node] = p.lit;
+        }
+
+        c.labels = std::make_shared<const std::vector<xlnodelabels::NodeLabel>>(xlnodelabels::PlaceLabels(in, height, charRatio));
+        c.isLit = isLit;
+        c.starts = starts;
+        c.labelHeight = height;
+        c.factor = factor;
+        c.model = m->GetName();
+        c.changeCount = m->GetChangeCount();
+        c.width = mWindowWidth;
+        c.height = mWindowHeight;
+        c.projView = ProjViewMatrix;
+        c.lit = lit;
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        spdlog::debug("Node numbers for {}: {} nodes, {} labels, {} string starts placed in {:.2f} ms", m->GetName(), pos.size(), c.labels->size(), c.starts->size(), ms);
     }
+    if (c.labels->empty() && c.starts->empty()) return;
 
-    bool const showNames = _showModelNames;
-    bool const showInfo = _showModelInfo;
-    xlColor const labelColor = _labelColor;
-    solidProgram->addStep([models, tex, factor, charH, xl, vH, is3dMode, pvm, wW, wH, screenTransform, showNames, showInfo, labelColor](xlGraphicsContext* ctx) {
-        const xlFontInfo& font = xlFontInfo::FindFont(GLYPH_ATLAS_BASE_SIZE);
-        xlVertexTextureAccumulator* vta = ctx->createVertexTextureAccumulator();
-        const float gap = 2.0f;
-        const float lineGap = 2.0f;
-        for (auto m : models) {
-            if (!xl->AllModels.IsModelValid(m) && !xl->IsNewModel(m)) { continue; }
-            if (m->GetDisplayAs() == DisplayAsType::SubModel && !m->Selected() && !m->GroupSelected()) { continue; }
-            float const cx = m->GetHcenterPos();
-            float const modelBottom = m->GetBottom();
-
-            float nameX, nameYBase;
-            if (is3dMode) {
-                // Project the model's bottom-centre from world space to screen pixels.
-                glm::vec4 ndcPos = pvm * glm::vec4(cx, modelBottom, m->GetDcenterPos(), 1.0f);
-                if (ndcPos.w <= 0.0f) { continue; }
-                ndcPos /= ndcPos.w;
-                if (ndcPos.x < -1.5f || ndcPos.x > 1.5f || ndcPos.y < -1.5f || ndcPos.y > 1.5f) { continue; }
-                // NDC → Y-up screen pixels, then convert to Y-down yBase for populate()
-                // so that after the Y-flip baked into screenTransform the glyph top lands
-                // at screenY_up - gap on screen.
-                float const screenX = (ndcPos.x + 1.0f) * wW * 0.5f;
-                float const screenY_up = (ndcPos.y + 1.0f) * wH * 0.5f;
-                nameX    = screenX;
-                nameYBase = wH - screenY_up + gap + charH;
-            } else {
-                // 2D: place text just below the model's bottom handle edge.
-                // GetBottom() is in Y-up space; convert to Y-down yBase for populate():
-                //   top_of_text (Y-up) = bottom - gap
-                //   yBase (Y-down)     = vH - bottom + gap + charH
-                nameX    = cx;
-                nameYBase = vH - modelBottom + gap + charH;
-            }
-
-            if (showNames) {
-                const std::string& name = m->GetName();
-                float const textWidth = font.widthOf(name, factor);
-                font.populate(*vta, nameX - textWidth / 2.0f, nameYBase, name, factor);
-            }
-            if (showInfo) {
-                std::string infoStr;
-                std::string const ctrlName = m->GetControllerName();
-                if (!ctrlName.empty() && ctrlName != "No Controller") {
-                    std::string const connRange = m->GetControllerConnectionPortRangeString();
-                    infoStr = ctrlName;
-                    if (!connRange.empty()) {
-                        infoStr += ": " + connRange;
-                    }
-                } else {
-                    infoStr = m->GetStartChannelInDisplayFormat(xl->GetOutputManager());
-                }
-                float const infoYBase = showNames ? (nameYBase + charH + lineGap) : nameYBase;
-                float const infoWidth = font.widthOf(infoStr, factor);
-                font.populate(*vta, nameX - infoWidth / 2.0f, infoYBase, infoStr, factor);
-            }
+    // Screen-space overlay: replace the 2D/3D MVP with a Y-down window-pixel ortho.
+    const glm::mat4 target = glm::ortho(0.0f, wW, 0.0f, wH) *
+                             glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, -1.0f, 1.0f)) *
+                             glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -wH, 0.0f));
+    const glm::mat4 screenTransform = glm::inverse(ProjViewMatrix) * target;
+    xlTexture* tex = _fontTexture;
+    solidProgram->addStep([labels = c.labels, isLit = c.isLit, starts = c.starts, height = c.labelHeight, factor = c.factor, wH, screenTransform, tex](xlGraphicsContext* ctx) {
+        const xlFontInfo& font = xlFontInfo::FindFont(20);
+        xlVertexTextureAccumulator* litAcc = ctx->createVertexTextureAccumulator();
+        xlVertexTextureAccumulator* offAcc = ctx->createVertexTextureAccumulator();
+        xlVertexTextureAccumulator* startAcc = ctx->createVertexTextureAccumulator();
+        for (const auto& st : *starts) {
+            const std::string text = "S" + std::to_string(st.node);
+            const float x = st.x - font.widthOf(text, factor) / 2.0f;
+            const float yBase = (wH - st.y) + height / 2.0f;
+            font.populate(*startAcc, x, yBase, text, factor);
         }
-        if (vta->getCount() > 0) {
-            ctx->PushMatrix();
-            ctx->enableBlending();
-            if (is3dMode) {
-                // Replace perspective MVP with screen-space ortho (Y-flip already baked
-                // into screenTransform) so labels render as a 2D HUD overlay.
-                ctx->ApplyMatrix(screenTransform);
-            } else {
-                // Apply Y-flip to map Y-down vertices back to Y-up canvas space.
-                // MVP * Scale(1,-1) * Translate(0,-vH) maps (x, y_down) → (x, vH - y_down).
-                ctx->Scale(1.0f, -1.0f, 1.0f);
-                ctx->Translate(0.0f, -vH, 0.0f);
-            }
-            ctx->drawTexture(vta, tex, labelColor);
-            ctx->PopMatrix();
+        for (const auto& l : *labels) {
+            const std::string text = std::to_string(l.node);
+            const float x = l.x - font.widthOf(text, factor) / 2.0f;
+            const float yBase = (wH - l.y) + height / 2.0f;
+            font.populate((*isLit)[l.node] ? *litAcc : *offAcc, x, yBase, text, factor);
         }
-        delete vta;
+        ctx->PushMatrix();
+        ctx->enableBlending();
+        ctx->ApplyMatrix(screenTransform);
+        if (offAcc->getCount() > 0) ctx->drawTexture(offAcc, tex, xlLIGHT_GREY);
+        if (litAcc->getCount() > 0) ctx->drawTexture(litAcc, tex, xlYELLOW);
+        if (startAcc->getCount() > 0) ctx->drawTexture(startAcc, tex, xlGREEN);
+        ctx->PopMatrix();
+        delete litAcc;
+        delete offAcc;
+        delete startAcc;
     });
 }
 
@@ -1259,9 +1377,6 @@ void ModelPreview::Render()
             }
         }
         RenderModels(smodels, isModelSelected, _showFirstPixel);
-        if (_showModelNames || _showModelInfo) {
-            DrawModelNames(smodels);
-        }
     }
 
     // draw all the view objects. Most are 3D-only; those that opt out of
@@ -1332,6 +1447,19 @@ void ModelPreview::Render(uint32_t frameTime, const unsigned char *data, bool sw
 }
 
 void ModelPreview::rightClick(wxMouseEvent& event) {
+    if (!CameraNavigation::ContextMenuOnRightDown(GetNavigationStyle())) {
+        // the right button also drags in this style, so the menu waits for the release
+        SetFocus();
+        auto buttons = ButtonsFromMouseEvent(event);
+        buttons.right = true;
+        _navTracker.RightDown(buttons, event.GetX(), event.GetY());
+        _navRightPending = true;
+        return;
+    }
+    ShowContextMenu();
+}
+
+void ModelPreview::ShowContextMenu() {
     if (xlights != nullptr) {
         if (currentLayoutGroup != "") {
             wxMenu mnu;
@@ -1642,10 +1770,16 @@ double ModelPreview::calcPixelSize(double i) {
     return d;
 }
 
+double ModelPreview::calcWorldPixelSize(double i) {
+    double d = calcPixelSize(i);
+    if (currentPixelScaleFactor > 0.0) {
+        d /= currentPixelScaleFactor;
+    }
+    return d;
+}
+
 double ModelPreview::getViewScale() const {
     // Return 1.0 so GL_POINTS pixel sizes match the pre-zoom-scaling baseline.
-    // DrawModelNames uses this for font scaling and gets natural world-space text
-    // that grows proportionally as you zoom in, which is correct for a zoomable canvas.
     return 1.0;
 }
 
@@ -1761,11 +1895,24 @@ void ModelPreview::SetPan(float deltax, float deltay, float deltaz)
     mWindowResized = true;
 }
 
+ModelPreview::View2DOffset ModelPreview::Scaled2DViewOffset(const wxSize& from, const wxSize& to) const
+{
+    View2DOffset o = Get2DViewOffset();
+    if (virtualWidth <= 0 || virtualHeight <= 0 || from.GetWidth() <= 0 || from.GetHeight() <= 0) {
+        return o;
+    }
+    auto fit = [this](const wxSize& s) {
+        return std::min((float)s.GetWidth() / virtualWidth, (float)s.GetHeight() / virtualHeight);
+    };
+    const float k = fit(to) / fit(from);
+    return { o.panX * k, o.panY * k, o.zoomCorrX * k, o.zoomCorrY * k };
+}
+
 bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)
 {
     
 
-    if (!fromPaint && !IsShownOnScreen()) return false;
+    if (!fromPaint && !isOffscreenCapture() && !IsShownOnScreen()) return false;
     if (!mIsInitialized) {
         PrepareCanvas();
         mIsInitialized = true;
@@ -1831,6 +1978,11 @@ bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)
         if (!allowSelected && virtualWidth > 0 && virtualHeight > 0
             && ((size_t)virtualWidth != mWindowWidth || (size_t)virtualHeight != mWindowHeight)) {
             currentPixelScaleFactor = scale2d;
+        }
+        if (isOffscreenCapture() && !allowSelected && virtualWidth > 0 && virtualHeight > 0) {
+            // Point sizes follow the logical window size on screen; this window
+            // is in pixels, so take the display scale out to keep the same look.
+            currentPixelScaleFactor = scale2d / GetContentScaleFactor();
         }
         
         AddGridToAccumulator(ViewScale);
@@ -2053,23 +2205,27 @@ void ModelPreview::AddGridToAccumulator(const glm::mat4& ViewScale)
         auto diff = glm::translate(glm::mat4(1.0f), glm::vec3((float)_displayGridSpacing , (float)_displayGridSpacing, 0.0f));
         diff /= ViewScale;
 
-        for (float x = zero[3].x * zero[0].x; x < sz[3].x * sz[0].x; x += diff[3].x * diff[0].x) {
-            auto pt1 = glm::translate(glm::mat4(1.0f), glm::vec3(x, zero[3].y * zero[1].y, 0.0f));
-            pt1 /= ViewMatrix;
-            grid2d->AddVertex(pt1[3].x, pt1[3].y);
-            auto pt2 = glm::translate(glm::mat4(1.0f), glm::vec3(x, sz[3].y * sz[1].y, 0.0f));
-            pt2 /= ViewMatrix;
-            grid2d->AddVertex(pt2[3].x, pt2[3].y);
+        // A preview squashed to nothing has a scale of 0, and the spacing can be set to 0.
+        // Either makes a step that never reaches the far edge.
+        if (_displayGridSpacing > 0 && ViewScale[0].x > 0.0f && ViewScale[1].y > 0.0f) {
+            for (float x = zero[3].x * zero[0].x; x < sz[3].x * sz[0].x; x += diff[3].x * diff[0].x) {
+                auto pt1 = glm::translate(glm::mat4(1.0f), glm::vec3(x, zero[3].y * zero[1].y, 0.0f));
+                pt1 /= ViewMatrix;
+                grid2d->AddVertex(pt1[3].x, pt1[3].y);
+                auto pt2 = glm::translate(glm::mat4(1.0f), glm::vec3(x, sz[3].y * sz[1].y, 0.0f));
+                pt2 /= ViewMatrix;
+                grid2d->AddVertex(pt2[3].x, pt2[3].y);
+            }
+            for (float y = zero[3].y * zero[1].y; y < sz[3].y * sz[1].y; y += diff[3].y * diff[1].y) {
+                auto pt = glm::translate(glm::mat4(1.0f), glm::vec3(zero[3].x * zero[0].x, y, 0.0f));
+                pt /= ViewMatrix;
+                grid2d->AddVertex(pt[3].x, pt[3].y);
+                pt = glm::translate(glm::mat4(1.0f), glm::vec3(sz[3].x * sz[0].x, y, 0.0f));
+                pt /= ViewMatrix;
+                grid2d->AddVertex(pt[3].x, pt[3].y);
+            }
         }
-        for (float y = zero[3].y * zero[1].y; y < sz[3].y * sz[1].y; y += diff[3].y * diff[1].y) {
-            auto pt = glm::translate(glm::mat4(1.0f), glm::vec3(zero[3].x * zero[0].x, y, 0.0f));
-            pt /= ViewMatrix;
-            grid2d->AddVertex(pt[3].x, pt[3].y);
-            pt = glm::translate(glm::mat4(1.0f), glm::vec3(sz[3].x * sz[0].x, y, 0.0f));
-            pt /= ViewMatrix;
-            grid2d->AddVertex(pt[3].x, pt[3].y);
-        }
-        
+
         if (_center2D0) {
             float x = -virtualWidth;
             x /= 2.0f;

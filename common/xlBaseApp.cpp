@@ -562,8 +562,9 @@ void xlCrashHandler::AddSessionMetadata(wxDebugReportCompress& report, SessionTy
         // instead means scanning a rolling file that can hold weeks of startup
         // banners, with no way to tell which one describes the crashing run -
         // and it may have rotated away entirely.
-        std::string const machineConfig = GetMachineConfigText();
+        std::string machineConfig = GetMachineConfigText();
         if (!machineConfig.empty()) {
+            machineConfig += "State at this report:\n" + DescribeProcessState();
             report.AddText("machine_config.txt", wxString::FromUTF8(machineConfig), "Machine configuration");
         }
     } catch (...) {

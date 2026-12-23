@@ -60,6 +60,7 @@ public:
         AllModels.SetLayoutLock(&_layoutLock);
         AllObjects.SetLayoutLock(&_layoutLock);
         ApplyLayoutLockFromEnvironment();
+        _outputManager.SetBlockedChannelsProvider([this]() { return SFXOutputBlockedChannels(); });
     }
     ~xLightsShowContext() override;
 
@@ -77,6 +78,8 @@ private:
     // Before the managers: they hold a pointer to it until they are destroyed.
     LayoutLock _layoutLock;
     LayoutLock _sequenceSettingsLock;
+    bool _enableSFXOutput = false;
+    unsigned int _sfxBlockGeneration = 0;
 
 public:
     OutputManager _outputManager;
@@ -142,6 +145,28 @@ public:
     // XL_COLLAB_LAYOUT_LOCK=1 in the environment sets it at construction.
     void SetCollaborationLock(bool locked, const std::string& reason = std::string());
     bool IsLayoutLocked() const override { return _layoutLock.IsLocked(); }
+
+    // Live output to the machines that fire (flame, cold spark, CO2). Off by
+    // default: xLights sends their channels as 0, so a sequence can be tested
+    // with them connected. Only covers what xLights itself sends - an .fseq
+    // played by FPP is not affected.
+    bool GetEnableSFXOutput() const { return _enableSFXOutput; }
+    void SetEnableSFXOutput(bool b) {
+        _enableSFXOutput = b;
+        _outputManager.RefreshBlockedChannels();
+    }
+    // The channel ranges SFX output blocks now: every fire machine's
+    // channels, or none while SFX output is on.
+    OutputManager::ChannelRanges SFXOutputBlockedChannels() const;
+    // Hosts call this before sending a frame: models added, removed or
+    // rebuilt since the blocked channels were worked out refresh them.
+    void RefreshSFXOutputBlockIfModelsChanged() {
+        const unsigned int gen = GetModelGeneration();
+        if (gen != _sfxBlockGeneration) {
+            _sfxBlockGeneration = gen;
+            _outputManager.RefreshBlockedChannels();
+        }
+    }
     // Empty when not locked.
     std::string GetLayoutLockReason() const { return _layoutLock.GetReason(); }
     // For a host's layout-file save: true (and logged) while locked. Autosave
@@ -255,6 +280,10 @@ public:
     AudioManager* GetCurrentMediaManager() const override {
         return _sequenceFile ? _sequenceFile->GetMedia() : nullptr;
     }
+    SequenceFile* GetOpenSequenceFile() override { return _sequenceFile.get(); }
+    // Mirrors the duration into the sequence elements and resizes _seqData.
+    // The desktop frame keeps its own sequence file and overrides both.
+    void OnSequenceSettingsChanged(bool duration, bool altTracks) override;
 
     // Signal every in-flight render job to bail and block until they finish (or
     // maxTimeMs elapses). Once this returns, mutating _sequenceElements / _seqData
@@ -277,12 +306,18 @@ public:
 
     // (Re)allocate _seqData when the sequence shape (frames/channels/frameTime)
     // changes, aborting any in-flight render first to avoid a use-after-free.
-    void EnsureSequenceDataSized();
+    // waitForStorage: see SequenceData::init.
+    void EnsureSequenceDataSized(bool waitForStorage = false);
 
     // The only way to (re)allocate _seqData. init() frees the frame blocks a live
     // render job holds raw pointers into, so this drains the render first; when
     // the abort times out it leaves _seqData untouched and returns false.
-    bool ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime);
+    bool ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool waitForStorage = false);
+
+    // Called once ReinitSeqData has reallocated _seqData: every frame is blank
+    // until the next full render. A host tracking whether its frames are complete
+    // (to keep a partly blank .fseq off disk) resets that here.
+    virtual void OnSequenceDataReinitialized() {}
 
     // The only safe way to read the render progress list from a thread that is
     // not the one driving the render. IsRenderDone() erases completed entries
@@ -291,6 +326,10 @@ public:
     // thread reads freed RenderProgressInfo/RenderJob memory. `fn` runs with
     // the lock held: it must not call back into IsRenderDone()/AbortRender().
     void ForEachRenderProgress(const std::function<void(RenderProgressInfo*)>& fn) const;
+
+    // RenderEngine::HandleMemoryWarning, safe while another thread drains the
+    // render. True when it stopped the render.
+    bool HandleRenderMemoryWarning();
 
     // ---- Edits from other participants in a shared session ----
     // Re-render rows another participant changed (SequenceChange::rows /

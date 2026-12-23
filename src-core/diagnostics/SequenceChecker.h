@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -11,6 +12,7 @@ class Element;
 class ModelManager;
 class OutputManager;
 class SequenceElements;
+class SequenceData;
 class SequenceFile;
 
 // Optional callback surface for knobs that don't have a portable
@@ -42,12 +44,16 @@ public:
     // iPad ignores. Percent in [0,100].
     virtual void OnProgress(int /*percent*/, const std::string& /*step*/) {}
 
-    // Per-platform video codec compatibility probe. Returns "" if
-    // the file decodes cleanly on this platform, or a human-readable
-    // reason. Apple platforms wire this to
-    // `MediaCompatibility::CheckVideoFile`; desktop FFmpeg builds
-    // can skip the probe entirely (return "").
+    // Video compatibility probe. Returns "" if the file will decode on
+    // every platform, or a human-readable reason. Desktop and iPad wire
+    // this to `MediaCompatibility::CheckVideoFile`.
     virtual std::string CheckVideoCompatibility(const std::string& /*path*/) {
+        return "";
+    }
+
+    // Audio counterpart of CheckVideoCompatibility, wired to
+    // `MediaCompatibility::CheckAudioFile`.
+    virtual std::string CheckAudioCompatibility(const std::string& /*path*/) {
         return "";
     }
 };
@@ -73,6 +79,11 @@ public:
     SequenceChecker(const SequenceChecker&) = delete;
     SequenceChecker& operator=(const SequenceChecker&) = delete;
 
+    // The rendered output of the sequence, for the checks that look at what
+    // the channels actually do over time (DMX fountain / spark / flame
+    // timing). Optional: without it those checks are skipped with a note.
+    void SetSequenceData(const SequenceData* data) { _seqData = data; }
+
     // Runs every check this layer supports and writes to `report`.
     // Caller is responsible for adding `REPORT_SECTIONS` first.
     // Returns the total error count.
@@ -96,6 +107,12 @@ public:
     static int GetSequenceEndMS(int sequenceDurationMS, int frequency);
 
 private:
+    // Probes the sequence's audio and the files Video effects decode with
+    // the platform media framework (`SequenceCheckerCallbacks`). Called from
+    // `RunFileReferenceChecks`.
+    void RunMediaCompatibilityChecks(CheckSequenceReport& report,
+                                     const std::set<std::string>& videoFiles);
+
     // Per-effect / per-element body. Mirrors the desktop
     // `CheckEffect` / `CheckElement` shape; faces / states / view
     // points / file lists are accumulated across the whole sequence
@@ -124,6 +141,10 @@ private:
                       bool& usesShader,
                       std::list<std::string>& allFiles);
 
+    // Timing rules for DMX emitter models over the rendered output.
+    void RunEmitterTimingChecks(CheckSequenceReport& report);
+    void RunServoTimingChecks(CheckSequenceReport& report);
+
     // Recursive start-channel chain check for "model after model"
     // references. Returns true if the chain terminates normally;
     // false if a loop was detected (issue already added to report).
@@ -144,6 +165,7 @@ private:
     SequenceFile* _sequenceFile;
     std::string _showFolder;
     SequenceCheckerCallbacks* _callbacks;
+    const SequenceData* _seqData = nullptr;
 
     // Mutable counters threaded through the granular Run* entry
     // points — kept as members so the desktop wrapper can read

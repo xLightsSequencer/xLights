@@ -57,6 +57,12 @@ public:
     double      ReadDouble(const std::string& key, double def = 0.0,
                            const std::string& section = "main") const;
 
+    /// A list stored as a JSON array of strings. A plain string, the format
+    /// lists were saved in before, is split on commas for compatibility. A
+    /// missing key, or any other type, reads as an empty list.
+    std::vector<std::string> ReadStringList(const std::string& key,
+                                            const std::string& section = "main") const;
+
     // --- Write -----------------------------------------------------------
 
     void WriteString(const std::string& key, const std::string& val,
@@ -67,6 +73,8 @@ public:
                      const std::string& section = "main");
     void WriteDouble(const std::string& key, double val,
                      const std::string& section = "main");
+    void WriteStringList(const std::string& key, const std::vector<std::string>& val,
+                         const std::string& section = "main");
 
     // --- Iteration -------------------------------------------------------
 
@@ -75,7 +83,7 @@ public:
 
     // --- Value type (for debug dump) ------------------------------------
 
-    enum class ValueType { Unknown, String, Boolean, Integer, Float };
+    enum class ValueType { Unknown, String, Boolean, Integer, Float, StringList };
     ValueType GetValueType(const std::string& key,
                            const std::string& section = "main") const;
 

@@ -122,14 +122,38 @@ void MultiPointModel::InitLine() {
         ChanIncr = -ChanIncr;
     }
 
+    // Every point is on string 0, so with individual start channels the string comes from the start nodes
+    std::vector<int> stringStartNodes;
+    std::vector<int> stringFirstNodes;
+    std::vector<int> stringNodeCounts;
+    if (HasIndividualStartChannels() && _strings > 1 && !SingleNode && !IsSavedBeforeIndivStringsPlaced() && (int)stringStartChan.size() >= _strings) {
+        stringStartNodes = GetStringStartNodes();
+        for (int i = 0; i < (int)stringStartNodes.size(); i++) {
+            stringFirstNodes.push_back(StringFirstNode(stringStartNodes, i));
+            stringNodeCounts.push_back(StringNodeCount(stringStartNodes, i, (int)NodeCount));
+        }
+    }
+
     int idx = 0;
     for(size_t n=0; n<NodeCount; n++) {
+        if (!stringStartNodes.empty()) {
+            int nodeNum = (int)n + 1;
+            int str = StringOwningNode(stringStartNodes, nodeNum);
+            int offset = IsLtoR ? nodeNum - stringFirstNodes[str] : stringFirstNodes[str] + stringNodeCounts[str] - 1 - nodeNum;
+            chan = stringStartChan[str] + offset * GetNodeChannelCount(StringType);
+            LastStringNum = Nodes[n]->StringNum;
+        }
         if ((int)Nodes[n]->StringNum != LastStringNum) {
             LastStringNum=Nodes[n]->StringNum;
             chan=stringStartChan[LastStringNum];
+            int offset = PackedStringOffset(LastStringNum);
+            if (offset > 0) {
+                // back from where SetStringStartChannels put the string to the model's first channel
+                chan -= offset * GetNodeChannelCount(StringType);
+            }
             if (!IsLtoR) {
-                chan += NodesPerString(LastStringNum) * GetNodeChannelCount(StringType);
-                chan += ChanIncr;
+                // Every point is on string 0, so the first point takes the model's highest channel
+                chan += ((int)NodeCount - 1) * GetNodeChannelCount(StringType);
             }
         }
         Nodes[n]->ActChan=chan;
@@ -143,6 +167,119 @@ void MultiPointModel::InitLine() {
         idx++;
     }
 }
+
+// Without individual start channels, the nodes from the model start channel to where string x begins, or -1 when
+// the strings aren't split that way. Right to left the first point takes the highest channel, so a string's lowest
+// channel holds its last point.
+int MultiPointModel::PackedStringOffset(int x) const
+{
+    if (_hasIndivChans || SingleNode || _strings <= 1) {
+        return -1;
+    }
+    int points = screenLocation.num_points;
+    std::vector<int> startNodes = GetStringStartNodes();
+    int first = StringFirstNode(startNodes, x);
+    return IsLtoR ? first - 1 : points - (first + StringNodeCount(startNodes, x, points) - 1);
+}
+
+// Every point is on string 0, so without individual start channels the strings' start channels only say where
+// each string begins (controller upload, visualiser): at its start node, or the even split, as NodesPerString(int)
+// counts them. The base class would put a string with neither one node after the previous. The points are counted
+// on from where the base class put String1, as they always were.
+void MultiPointModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString)
+{
+    Model::SetStringStartChannels(NumberOfStrings, StartChannel, ChannelsPerString);
+    if (stringStartChan.empty() || PackedStringOffset(0) < 0) {
+        return;
+    }
+    int first = stringStartChan[0];
+    int cpn = GetNodeChannelCount(StringType);
+    for (int i = 0; i < (int)stringStartChan.size() && i < _strings; ++i) {
+        stringStartChan[i] = first + PackedStringOffset(i) * cpn;
+    }
+}
+
+int MultiPointModel::ComputeStringStartNode(int x) const
+{
+    if (x <= 0) {
+        return 1;
+    }
+    float nodesPerString = (float)screenLocation.num_points / (float)std::max(_strings, 1);
+    return (int)(x * nodesPerString + 1);
+}
+
+// One-based first node of each string: its start node, or the even split
+std::vector<int> MultiPointModel::GetStringStartNodes() const
+{
+    int strings = std::max(_strings, 1);
+    std::vector<int> starts;
+    for (int i = 0; i < strings; i++) {
+        int node = (_hasIndivNodes && i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
+        starts.push_back(node > 0 ? node : ComputeStringStartNode(i));
+    }
+    return starts;
+}
+
+// Every point was counted on from String1's start channel. Right to left, 2026.23 (#7635) counts down from the
+// model's highest channel: the first point on String1's start plus all but one point, the last on String1's start
+// (2026.22 started lower and ran below the start channel, over the previous model; 2026.23 already moved those).
+bool MultiPointModel::GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const
+{
+    if (_strings <= 1 || SingleNode || stringStartChan.empty()) {
+        return false;
+    }
+    int points = screenLocation.num_points;
+    int cpn = GetNodeChannelCount(StringType);
+    std::vector<int> startNodes = GetStringStartNodes();
+    starts.clear();
+    for (int i = 0; i < _strings; ++i) {
+        int count = StringNodeCount(startNodes, i, points);
+        int first = StringFirstNode(startNodes, i);
+        // right to left a string's lowest channel holds its last point
+        int offset = IsLtoR ? first - 1 : points - (first + count - 1);
+        starts.push_back(count == 0 ? -1 : stringStartChan[0] + offset * cpn);
+    }
+    fromString = 0;
+    return true;
+}
+
+int MultiPointModel::PlacedStringLength(int x) const
+{
+    if (_strings <= 1 || SingleNode) {
+        return -1;
+    }
+    return StringNodeCount(GetStringStartNodes(), x, screenLocation.num_points);
+}
+
+int MultiPointModel::NodesPerString(int string) const
+{
+    int nodes = PlacedStringLength(string);
+    if (nodes < 0) {
+        return Model::NodesPerString(string);
+    }
+    int ts = GetSmartTs();
+    return (ts <= 1) ? nodes : nodes * ts;
+}
+
+uint32_t MultiPointModel::GetNodeNumber(size_t nodenum) const
+{
+    if (nodenum >= Nodes.size()) {
+        return 0;
+    }
+    return IsLtoR ? (uint32_t)nodenum + 1 : (uint32_t)(Nodes.size() - nodenum);
+}
+
+int MultiPointModel::GetNodePhysicalStringIndex(size_t nodenum) const
+{
+    if (nodenum >= Nodes.size()) {
+        return -1;
+    }
+    if (_strings <= 1 || SingleNode) {
+        return 0;
+    }
+    return StringOwningNode(GetStringStartNodes(), (int)nodenum + 1);
+}
+
 int MultiPointModel::GetNumPhysicalStrings() const
 {
     int ts = GetSmartTs();

@@ -47,6 +47,9 @@ class OutputManager
     std::string _globalFPPProxy;
     std::string _globalForceLocalIP;
     std::mutex _outputCriticalSection; // used to protect areas that must be single threaded
+    std::function<std::vector<std::pair<int32_t, int32_t>>()> _blockedProvider;
+    std::vector<std::pair<int32_t, int32_t>> _blockedChannels; // sorted by start
+    mutable std::mutex _blockedLock;
     std::string _baseShowDir = "";
     bool _autoUpdateFromBaseShowDir = false;
     std::string _baseControllersSyncedTime = "";
@@ -284,6 +287,14 @@ public:
     void SetOneChannel(int32_t channel, unsigned char data);
     void SetManyChannels(int32_t channel, unsigned char* data, size_t size);
     void AllOff(bool send = true);
+    // Channel ranges (0-based start, count) always sent as 0, whatever the
+    // caller asks for: machines xLights must not drive (e.g. flame and spark
+    // machines while SFX output is off). The provider is asked again each
+    // time output starts and on RefreshBlockedChannels.
+    using ChannelRanges = std::vector<std::pair<int32_t, int32_t>>;
+    void SetBlockedChannelsProvider(std::function<ChannelRanges()> provider);
+    void RefreshBlockedChannels();
+    [[nodiscard]] ChannelRanges GetBlockedChannels() const;
     #pragma endregion 
 
     #pragma region Test Presets

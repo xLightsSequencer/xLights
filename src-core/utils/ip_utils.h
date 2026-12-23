@@ -85,5 +85,21 @@ namespace ip_utils
 	std::list<std::string> GetLocalIPs();
     bool IsValidLocalIP(const std::string& ip);
     bool IsInSameSubnet(const std::string& ip1, const std::string& ip2, const std::string& mask = "255.255.255.0");
+    // The netmask of a local IPv4 address ("" if no interface has that address).
+    std::string GetLocalIPv4Netmask(const std::string& ip);
+    // The local IPv4 address a 255.255.255.255 broadcast is sent from by a socket not bound
+    // to an address: the OS sends a limited broadcast out of one interface only ("" if unknown).
+    std::string GetBroadcastSourceIP();
 
+    // The TCP port a device's web UI is on.  FPP announces it when it is not 80
+    // (MultiSync ping v5, "port" in /api/fppd/multiSyncSystems), as a desktop
+    // install may have to use another.  Keyed by the address the device was heard
+    // at; anything not recorded is on 80.  SetWebPort returns true if it changed
+    // what is recorded.
+    bool SetWebPort(const std::string& host, int port);
+    int GetWebPort(const std::string& host);
+    // The host part of a URL to host: an IPv6 literal bracketed, and ":port"
+    // added when its web UI is not on 80.
+    std::string WebHost(const std::string& host);
+    std::string WebHost(const std::string& host, int port);
 };

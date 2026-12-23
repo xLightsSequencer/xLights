@@ -32,6 +32,7 @@
 
 #include "utils/CurlManager.h"
 
+#include "outputs/OutputManager.h"
 #include "utils/ip_utils.h"
 
 #if __has_include(<dns_sd.h>)
@@ -487,7 +488,7 @@ Discovery::CurlData::~CurlData() {
 
 void Discovery::AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback) {
     auto logger = spdlog::get("curl");
-    std::string furl = "http://" + host + url;
+    std::string furl = "http://" + ip_utils::WebHost(host) + url;
     Discovery::CurlData *data = https[host];
     if (data == nullptr) {
         https[host] = new Discovery::CurlData();
@@ -554,7 +555,7 @@ bool Discovery::HandleAuth(const std::string &host, CURL* curl, int origAuthStat
             if (_delegate->GetStoredPassword(host, username, password)) {
                 if (!password.empty()) {
                     data->authStatus = 2;
-                    CurlManager::INSTANCE.setHostUsernamePassword(host, username, password);
+                    CurlManager::INSTANCE.setHostUsernamePassword(ip_utils::WebHost(host), username, password);
                     //redo
                     handled = true;
                 }
@@ -578,7 +579,7 @@ bool Discovery::HandleAuth(const std::string &host, CURL* curl, int origAuthStat
                 if (savePassword) {
                     _delegate->StorePassword(ip, username, password);
                 }
-                CurlManager::INSTANCE.setHostUsernamePassword(host, username, password);
+                CurlManager::INSTANCE.setHostUsernamePassword(ip_utils::WebHost(host), username, password);
                 handled = true;
                 discoveryFinishTime = std::max(discoveryFinishTime, now + 10000L);
                 data->authStatus = 1;
@@ -720,6 +721,62 @@ DiscoveredData *Discovery::FindByUUID(const std::string &uuid, const std::string
     return nullptr;
 }
 
+
+std::string Discovery::UsableUUID(const std::string &uuid) {
+    std::string u = Trim(uuid);
+    if (Lower(u) == "unknown") {
+        return "";
+    }
+    return u;
+}
+
+ControllerEthernet *Discovery::MatchConfiguredController(DiscoveredData *discovered, bool *configuredChanged) {
+    if (discovered == nullptr || discovered->controller == nullptr || _outputManager == nullptr) {
+        return nullptr;
+    }
+    const std::string uuid = UsableUUID(discovered->uuid);
+    if (uuid.empty()) {
+        return nullptr;
+    }
+    ControllerEthernet *found = discovered->controller;
+    found->SetUUID(uuid);
+
+    // A device answering on several addresses (wifi and wired) cannot say which
+    // one the configured controller should use.
+    for (auto r : results) {
+        if (r != discovered && r->controller != nullptr && r->ip != discovered->ip && UsableUUID(r->uuid) == uuid) {
+            return nullptr;
+        }
+    }
+
+    auto atIp = _outputManager->GetControllers(found->GetIP());
+    atIp.remove(found);
+    if (!atIp.empty()) {
+        if (atIp.size() == 1 && atIp.front()->GetUUID().empty()) {
+            atIp.front()->SetUUID(uuid);
+            if (configuredChanged != nullptr) {
+                *configuredChanged = true;
+            }
+        }
+        return nullptr;
+    }
+
+    for (auto c : _outputManager->GetControllers()) {
+        auto eth = dynamic_cast<ControllerEthernet*>(c);
+        if (eth == nullptr || eth == found || eth->GetUUID() != uuid) {
+            continue;
+        }
+        if (!ip_utils::IsValidHostname(eth->GetIP()) && eth->GetIP() != found->GetIP()) {
+            spdlog::info("Discovery: {} ({}) moved from {} to {}", eth->GetName(), uuid, eth->GetIP(), found->GetIP());
+            eth->SetIP(found->GetIP());
+            if (configuredChanged != nullptr) {
+                *configuredChanged = true;
+            }
+        }
+        return eth;
+    }
+    return nullptr;
+}
 
 DiscoveredData* Discovery::DetectControllerType(const std::string &ip, const std::string &proxy, const std::string &htmlBuffer) {
 #ifndef EXCLUDENETWORKUI
@@ -876,19 +933,20 @@ void Discovery::Discover() {
     auto endBroadcastTime = curMs + 1000l;
     discoveryFinishTime = curMs + 5000L; // Start with 5 seconds max
     bool running = CurlManager::INSTANCE.processCurls();
-    uint8_t buffer[1500];
+    // one spare byte so every datagram is NUL terminated: the callbacks read it as a C string
+    uint8_t buffer[1501];
     finished = false;
     uint32_t instanceCount = 0;
     while ((running || (curMs < endBroadcastTime))
            && (curMs < discoveryFinishTime)){
-        memset(buffer, 0x00, sizeof(buffer));
         int readSize = 0;
         //first check to see if any of the socket have received data
         for (const auto& dg : datagrams) {
             for (auto* sock : dg->sockets) {
                 while (sock->WaitForData(0)) {
                     std::string fromIP;
-                    readSize = sock->ReceiveFrom(buffer, sizeof(buffer), &fromIP);
+                    memset(buffer, 0x00, sizeof(buffer));
+                    readSize = sock->ReceiveFrom(buffer, sizeof(buffer) - 1, &fromIP);
                     if (readSize <= 0) break;
                     for (auto &cb : dg->callbacks) {
                         cb(buffer, readSize, fromIP);

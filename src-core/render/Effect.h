@@ -225,6 +225,9 @@ public:
     bool GetFrame(RenderBuffer &buffer, RenderCache &renderCache, const SettingsMap &settings);
     void AddFrame(RenderBuffer &buffer, RenderCache &renderCache);
     void PurgeCache(bool deleteCachefile = false);
+    // For readers that must not wait for the settings, such as the render cache's
+    // cleanup: a render holding them may be waiting for the cache's lock.
+    std::unique_lock<std::recursive_mutex> TryLockSettings() const { return std::unique_lock<std::recursive_mutex>(settingsLock, std::try_to_lock); }
     
     
     // The grid preference: on or off for every effect.

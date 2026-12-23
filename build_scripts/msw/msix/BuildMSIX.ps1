@@ -198,7 +198,7 @@ function Add-File([string]$src, [string]$dest, [switch]$Optional) {
 function Add-Glob([string]$srcGlob, [string]$destDir, [switch]$Optional) {
     $items = Get-ChildItem -Path (Join-Path $repo $srcGlob) -File -ErrorAction SilentlyContinue
     if (-not $items) { if (-not $Optional) { throw "No files matched: $srcGlob" }; return }
-    foreach ($it in $items) { $files.Add([pscustomobject]@{ Src = $it.FullName; Dest = (Join-Path $destDir $it.Name) }) }
+    foreach ($it in $items) { $files.Add([pscustomobject]@{ Src = $it.FullName; Dest = [System.IO.Path]::Combine($destDir, $it.Name) }) }
 }
 function Add-Dir([string]$srcDir, [string]$destDir, [switch]$Optional) {
     $base = Join-Path $repo $srcDir
@@ -206,7 +206,7 @@ function Add-Dir([string]$srcDir, [string]$destDir, [switch]$Optional) {
     $base = (Resolve-Path $base).Path
     Get-ChildItem -Path $base -Recurse -File | ForEach-Object {
         $rel = $_.FullName.Substring($base.Length).TrimStart('\')
-        $files.Add([pscustomobject]@{ Src = $_.FullName; Dest = (Join-Path $destDir $rel) })
+        $files.Add([pscustomobject]@{ Src = $_.FullName; Dest = [System.IO.Path]::Combine($destDir, $rel) })
     }
 }
 
@@ -223,6 +223,9 @@ if ($Layout -eq 'VS') {
         'SDL2.dll','libcurl.dll','hidapi.dll','onnxruntime.dll','klightmapper.dll'
     )
     foreach ($d in $bin64dlls) { Add-File "bin64/$d" $d }
+    # Python for Tools > Run Script (staged by ci_scripts\fetch_dependencies.ps1).
+    Add-Glob 'bin64/python3*.dll' ''
+    Add-Dir  'bin64/python'       'python'
     # Vamp plugins are intentionally NOT bundled. The Vamp Plugin Pack is
     # GPL/AGPL; rather than redistribute it, xLights directs the user to install
     # the official pack on their own machine (DownloadVamp in wxUtilities.cpp) and

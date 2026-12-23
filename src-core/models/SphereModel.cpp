@@ -69,7 +69,12 @@ void SphereModel::SetSphereCoord() {
     //    (int)toDegrees(HStartAngle), (float)toDegrees(HAngleIncr), BufferWi);
 
     double VStartAngle = toRadians(_startLatitude-90);
-    double VAngleIncr = (toRadians(-1 * _startLatitude) + toRadians(_endLatitude)) / (BufferHt-1);
+    double VAngleIncr = 0.0;
+    if (BufferHt > 1) {
+        VAngleIncr = (toRadians(-1 * _startLatitude) + toRadians(_endLatitude)) / (BufferHt-1);
+    } else {
+        VStartAngle = toRadians((_startLatitude + _endLatitude) / 2.0 - 90);
+    }
 
     //spdlog::debug("Vertical Start {}: +{} x {}",
     //    (int)toDegrees(VStartAngle), (float)toDegrees(VAngleIncr), BufferHt);
@@ -115,9 +120,11 @@ void SphereModel::ExportAsCustomXModel3D(BaseSerializingVisitor& visitor) const
         maxy = std::max(maxy, n->Coords[0].screenY);
         maxz = std::max(maxz, n->Coords[0].screenZ);
     }
-    float w = maxx - minx;
-    float h = maxy - miny;
-    float d = maxz - minz;
+    // An axis the nodes don't spread along (a one-ring sphere is flat in Y) has no
+    // extent; every node is at its minimum, so any nonzero divisor maps them all to 0.
+    float w = maxx > minx ? maxx - minx : 1.0f;
+    float h = maxy > miny ? maxy - miny : 1.0f;
+    float d = maxz > minz ? maxz - minz : 1.0f;
 
     int scaleFactor3D = 2;
     while (!Find3DCustomModelScale(scaleFactor3D, minx, miny, minz, w, h, d)) {

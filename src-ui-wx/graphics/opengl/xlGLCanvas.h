@@ -19,15 +19,21 @@
 
 #include "wx/glcanvas.h"
 #include "graphics/xlGraphicsContext.h"
+#include "IGLCanvas.h"
 
 #include <log.h>
 
+#include <functional>
+#include <memory>
+
 class wxImage;
+class xlImage;
+class xlOffscreenSurface;
 
 struct VideoWriterFrame;
 
 class xlGLCanvas
-    : public wxGLCanvas
+    : public wxGLCanvas, public IGLCanvas
 {
     public:
         xlGLCanvas(wxWindow* parent,
@@ -43,6 +49,9 @@ class xlGLCanvas
         virtual ~xlGLCanvas();
 
         void SetCurrentGLContext();
+        // As SetCurrentGLContext; false when the context couldn't be made current
+        // (the window isn't shown yet, or has no context).
+        bool MakeGLContextCurrent();
 
         const std::string &getName() const { return _name; }
     
@@ -58,13 +67,20 @@ class xlGLCanvas
 		// Grab a copy of the front buffer (at window dimensions by default); it's the
 		// caller's responsibility to delete the image when done with it
 		wxImage *GrabImage( wxSize size = wxSize(0,0) );
-        void captureNextFrame(int w, int h) {}
+
+        // Runs draw() with the canvas acting as a w x h pixel window that draws into
+        // an offscreen surface, whatever the real window's size or visibility. True
+        // when a frame was drawn; getFrameForExport() then returns it.
+        bool renderOffscreen(int w, int h, const std::function<void()>& draw);
+        bool isOffscreenCapture() const { return offscreenCapture; }
         bool getFrameForExport(VideoWriterFrame& frame);
+        void releaseCapture();
 
         virtual void render() {};
     
-        int GetZDepth() const { return m_zDepth;}
-        bool IsCoreProfile() const { return isCoreProfile;}
+        int GetZDepth() const override { return m_zDepth;}
+        bool IsCoreProfile() const override { return isCoreProfile;}
+        double GetGLContentScaleFactor() const override { return GetContentScaleFactor(); }
         static wxGLContext *GetSharedContext() { return m_sharedContext; }
 
         virtual xlColor ClearBackgroundColor() const { return xlBLACK; }
@@ -77,10 +93,10 @@ class xlGLCanvas
         virtual void FinishDrawing(xlGraphicsContext* ctx, bool display = true);
         void Resized(wxSizeEvent& evt);
 
-        virtual bool RequiresDepthBuffer() const { return false; }
+        virtual bool RequiresDepthBuffer() const override { return false; }
 
     
-        bool bindVertexArrayID(GLuint pid);
+        bool bindVertexArrayID(uint32_t pid) override;
     protected:
       	DECLARE_EVENT_TABLE()
 
@@ -95,6 +111,9 @@ class xlGLCanvas
 
         void CreateGLContext();
 
+        // The surface renderOffscreen draws into; nullptr when there is none.
+        virtual std::unique_ptr<xlOffscreenSurface> createOffscreenSurface();
+
         bool is3d = false;
     private:
         std::string _name;
@@ -107,6 +126,12 @@ class xlGLCanvas
 
         std::shared_ptr<spdlog::logger> m_logger{ nullptr };
 
-        uint8_t* m_exportReadbackBuffer = nullptr;
-        size_t m_exportReadbackBufferSize = 0;
+        // True when the context can be used: the window is on screen, or is only
+        // lending its context to an offscreen frame.
+        bool CanUseGLContext();
+
+        bool offscreenCapture = false;
+        bool offscreenFrameReady = false;
+        std::unique_ptr<xlOffscreenSurface> offscreenSurface;
+        std::unique_ptr<xlImage> offscreenFrame;
 };

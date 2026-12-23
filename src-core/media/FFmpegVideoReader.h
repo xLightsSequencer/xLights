@@ -12,6 +12,7 @@
 
 #include "VideoReaderImpl.h"
 
+#include <set>
 #include <string>
 
 extern "C" {
@@ -35,6 +36,29 @@ enum class WINHARDWARERENDERTYPE : int {
     FFMPEG_D3D11VA
 };
 
+// What an MP4/MOV file's edit list does to its video, for a reader that may not
+// apply the list as FFmpeg does. Times are in 100 ns units. All zero when
+// nothing is known: the file could not be read, or is a fragmented one that no
+// list moves earlier.
+struct EditListShift {
+    bool trimmed = false;         // it leaves out frames at the start; the rest is not worked out
+    int64_t shift = 0;            // taken off a frame's stored time, gives the time it shows
+    int64_t firstShown = 0;       // the time the first frame shows
+    bool joined = false;          // it joins several parts of the video; the rest is not worked out
+    bool negativeOffsets = false; // some frames show before the time they are stored under
+    bool leadingFrames = false;   // some frames show before the first one stored
+
+    // Whether Media Foundation applies an edit list depends on its version. For a
+    // list that trims the start, its times don't say whether it did: it can give
+    // every frame that was cut the time 0. And with negative composition offsets
+    // it can move only some of the frames, so no one shift puts them right. Nor does
+    // one for a list that joins parts. Leading frames may not decode, and then the
+    // first frame Media Foundation gives is not the first the file has.
+    bool NeedsFFmpeg() const {
+        return trimmed || joined || (shift != 0 && negativeOffsets) || ((shift != 0 || firstShown != 0) && leadingFrames);
+    }
+};
+
 class FFmpegVideoReader : public VideoReaderImpl {
 public:
     FFmpegVideoReader(const std::string& filename, int maxwidth, int maxheight, bool keepaspectratio,
@@ -53,8 +77,12 @@ public:
     std::string GetFilename() const override { return _filename; }
     int GetPixelChannels() const override { return _wantAlpha ? 4 : 3; }
 
+    // Whether Windows' Media Foundation is decoding, rather than FFmpeg.
+    bool UsesMediaFoundation() const;
+
     // Static helpers used by VideoReader
     static long GetVideoLengthStatic(const std::string& filename);
+    static EditListShift GetEditListShift(const std::string& filename);
     static void SetHardwareAcceleratedVideo(bool accel);
     static void SetHardwareRenderType(int type);
     static bool IsHardwareAcceleratedVideo() { return HW_ACCELERATION_ENABLED; }
@@ -65,7 +93,9 @@ private:
     static bool HW_ACCELERATION_ENABLED;
     static WINHARDWARERENDERTYPE HW_ACCELERATION_TYPE;
 
-    bool readFrame(int timestampMS);
+    bool readFrame(int timestampMS, int* result = nullptr);
+    void FlushDecoder();
+    void SeekJoined(int64_t timestamp);
     void reopenContext(bool allowHWDecoder = true);
     void OpenWithFFmpeg(const std::string& filename, bool usenativeresolution, bool keepaspectratio, int maxwidth, int maxheight);
     void CropToPicture(AVFrame* f) const;
@@ -121,6 +151,17 @@ private:
     bool _atEnd = false;
     std::string _filename;
     bool _abort = false;
+    bool _joined = false; // the edit list joins parts, so the index's times go back
+    bool _draining = false; // the file has ended and the decoder is handing over the frames it held
+    bool _onLastFrame = false; // it has handed over all of them, and _dstFrame is the last
+    int _soughtMS = 0; // where the next frame decoded was sought; 0: the start, -1: it follows another
+    bool _dtsDelayKnown = false;
+    int _dtsDelay = 0; // how far the packet times run behind the frames that have only those
+    int _nextFramePos = -1; // where a frame that comes without a time goes; -1: not known yet
+    // Frames NVIDIA's decoder (h264_cuvid) holds that the file's edit list leaves
+    // out. It gives them out; FFmpeg's own decoders drop them, and a later edit can
+    // reuse their times, so for those nothing is kept here.
+    std::set<int64_t> _cutFrames;
     bool _videoToolboxAccelerated;
     VideoScaleAlgorithm _scaleAlgorithm = VideoScaleAlgorithm::Default;
     bool _abandonHardwareDecode = false;

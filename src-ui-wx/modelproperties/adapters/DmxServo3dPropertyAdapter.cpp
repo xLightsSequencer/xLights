@@ -148,7 +148,7 @@ void DmxServo3dPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
 
     for (int i = 0; i < num_servos; ++i) {
         ControllerCaps* caps = _servo3d.GetControllerCaps();
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_servo3d.GetServo(i), _servo3d.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM());
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_servo3d.GetServo(i), _servo3d.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM(), true);
     }
 
     for (int i = 0; i < _servo3d.GetNumStatic(); ++i) {

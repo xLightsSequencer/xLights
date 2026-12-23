@@ -282,6 +282,25 @@ TEST_CASE("xTiming importing the same file twice makes unique names", "[impexp][
     CHECK(TimingNames(c) == std::vector<std::string>{ "T", "T_1", "T_2" });
 }
 
+TEST_CASE("Timing imports report a track that is refused", "[impexp][timing][xtiming]") {
+    struct RefusingCtx : TimingCtx {
+        TimingElement* AddTimingElement(const std::string&, const std::string& = "") override { return nullptr; }
+    };
+    TempDir d;
+    RefusingCtx c;
+    Silence quiet;
+    SequenceFile sf("x.xsq");
+    sf.SetSequenceLoaded(true);
+    sf.ProcessXTiming({ d.Write("t.xtiming", XTimingDoc(
+        "<timing name=\"T\"><EffectLayer><Effect label=\"a\" starttime=\"0\" endtime=\"50\"/></EffectLayer></timing>")) }, &c);
+    CHECK(quiet.errors == 1);
+    sf.ProcessAudacityTimingFiles({ d.Write("a.txt", "0.0\t0.5\ta\n") }, &c);
+    CHECK(quiet.errors == 2);
+    sf.AddFixedTimingSection("50ms", &c);
+    CHECK(quiet.errors == 3);
+    CHECK(TimingNames(c).empty());
+}
+
 TEST_CASE("xTiming rejects bad files without adding tracks", "[impexp][timing][xtiming]") {
     TempDir d;
     TimingCtx c;

@@ -19,6 +19,7 @@
 
 #include "CustomModel.h"
 #include "Model.h"
+#include "../utils/LayoutRecords.h"
 #include "ModelGroup.h"
 #include "ModelManager.h"
 #include "BoxedScreenLocation.h"
@@ -52,6 +53,7 @@
 #include <log.h>
 
 #include <algorithm>
+#include <bit>
 #include <iostream>
 #include <sstream>
 #include <fstream>
@@ -89,6 +91,7 @@ static const std::string VERT_PER_MODELSTRAND("Vertical Per Model/Strand");
 static const std::string PER_PREVIEW_NO_OFFSET("Per Preview No Offset");
 
 const std::vector<std::string> Model::DEFAULT_BUFFER_STYLES{ DEFAULT, PER_PREVIEW, SINGLE_LINE, AS_PIXEL };
+const std::string Model::SFX_CHANNELS_BUFFER_STYLE = "SFX Channels";
 
 static const std::string EFFECT_PREVIEW_CACHE("ModelPreviewEffectCache");
 static const std::string MODEL_PREVIEW_CACHE_2D("ModelPreviewCache2D");
@@ -252,6 +255,66 @@ void Model::SetStartChannel(std::string const& startChannel)
     ModelStartChannel = startChannel;
     AddASAPWork(OutputModelManager::WORK_CALCULATE_START_CHANNELS, "Model::SetStartChannel");
     IncrementChangeCount();
+}
+
+void Model::SetStartChannelAndString1(std::string const& startChannel)
+{
+    bool refill = _hasIndivChans && !_indivStartChannels.empty() && UsedToPackIndivStrings();
+    std::vector<bool> following = refill ? GetStringsFollowingPrevious() : std::vector<bool>();
+    SetStartChannel(startChannel);
+    if (_hasIndivChans && !_indivStartChannels.empty()) {
+        _indivStartChannels[0] = startChannel;
+        if (refill) {
+            RefillStringsFollowingPrevious(following);
+        }
+    }
+}
+
+bool Model::SavedBeforeIndivStringsPlaced(const std::string& sourceVersion)
+{
+    return LayoutRecords::SavedBeforeIndivStringsPlaced(sourceVersion);
+}
+
+bool Model::MigratePackedIndivStrings()
+{
+    // Only a model read from such a version: one already rewritten can't tell where the packing started (right to
+    // left, String1 holds the top of the model), and strings typed in to follow one another only look rewritten
+    if (!_savedBeforeIndivStringsPlaced) {
+        return false;
+    }
+    _savedBeforeIndivStringsPlaced = false;
+    int strings = GetNumStrings();
+    if (!_hasIndivChans || strings <= 1 || !UsedToPackIndivStrings() || (int)stringStartChan.size() < strings) {
+        return false;
+    }
+    std::vector<int32_t> starts;
+    int from = 0;
+    if (!GetPackedStringStarts(starts, from) || (int)starts.size() < strings || from < 0 || from >= strings) {
+        return false;
+    }
+    _indivStartChannels.resize(strings);
+    // Written in the form of the string the packing started from, so they follow it as before. The offsets come
+    // from the strings' nodes, so they hold even while that string's start channel doesn't resolve. String2..N
+    // that don't resolve are rewritten like the others: the version that saved them never read them.
+    std::string base = _indivStartChannels[from].empty() ? ComputeStringStartChannel(from) : _indivStartChannels[from];
+    int32_t baseChan = stringStartChan[from];
+    bool fromResolved = StringStartResolved(from);
+    bool changed = false;
+    for (int i = 0; i < strings; ++i) {
+        if (starts[i] < 0) {
+            continue;
+        }
+        // a start channel that already resolves to where its string was keeps its own form
+        if (fromResolved && StringStartResolved(i) && !_indivStartChannels[i].empty() && starts[i] == stringStartChan[i]) {
+            continue;
+        }
+        std::string moved = OffsetStartChannel(base, starts[i] - baseChan);
+        if (moved != _indivStartChannels[i]) {
+            _indivStartChannels[i] = moved;
+            changed = true;
+        }
+    }
+    return changed;
 }
 
 void Model::ClearIndividualStartChannels()
@@ -596,6 +659,20 @@ void Model::UpdateFaceInfoNodes()
     }
 }
 
+void Model::SetStateInfo(FaceStateData const& info)
+{
+    stateInfo = info;
+    // The State effect lowercases its tokens before matching, so stored state names must be lowercase too
+    for (auto& [setName, entries] : stateInfo) {
+        for (auto& [key, value] : entries) {
+            if (EndsWith(key, "-Name")) {
+                value = Lower(value);
+            }
+        }
+    }
+    UpdateStateInfoNodes();
+}
+
 void Model::UpdateStateInfoNodes()
 {
     stateInfoNodes = ComputeStateInfoNodes(stateInfo);
@@ -685,15 +762,6 @@ std::string Model::SerialiseState() const
     return res;
 }
 
-void Model::AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask)
-{
-    std::string grpModels = n.attribute("models").as_string("");
-    if (grpModels.empty())
-        return;
-
-    const_cast<ModelManager&>(modelManager).AddModelGroups(n, name, merge, ask);
-}
-
 void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const std::string& layoutGroup) {
 
     int x = GetHcenterPos();
@@ -701,14 +769,12 @@ void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const st
 
     // import the shadow models as well
     for (auto m = n.first_child(); m; m = m.next_sibling()) {
-        bool cancelled = false;
-        Model* model = modelMgr.CreateDefaultModel("Custom", "1"); // start with a custom model
-        // only its cancelled answer is used; the model itself is deserialized again below
-        delete model->CreateDefaultModelFromSavedModelNode(model, m, modelMgr, cancelled);
+        // Read once: a read has side effects (the model's groups, its own
+        // shadow models, the names the import records).
         XmlSerializer serializer;
-        model = serializer.DeserializeModel(m, modelMgr, true);
+        Model* model = serializer.DeserializeModel(m, modelMgr, true);
 
-        if (!cancelled && model != nullptr) {
+        if (model != nullptr) {
             x += 20;
             model->SetLayoutGroup(layoutGroup);
             model->Selected(false);
@@ -747,57 +813,175 @@ std::string Model::ComputeStringStartChannel(int i)
             return existingStartChannelAsString;
         }
     }
+    return StartChannelAfterPreviousString(i);
+}
 
-    const std::string& stch = ModelStartChannel;
-    const std::string& priorStringStartChannelAsString = (i - 1 < (int)_indivStartChannels.size()) ? _indivStartChannels[i-1] : stch;
+// The model a start channel is relative to (>, < or @), or empty
+static std::string StartChannelRelativeTo(const std::string& sc)
+{
+    std::string t = Trim(sc);
+    auto colon = t.find(':');
+    if (t.empty() || (t[0] != '>' && t[0] != '<' && t[0] != '@') || colon == std::string::npos) {
+        return std::string();
+    }
+    return Trim(t.substr(1, colon - 1));
+}
+
+bool Model::IndivStartChannelsName(const std::string& modelName) const
+{
+    if (!_hasIndivChans) {
+        return false;
+    }
+    return std::any_of(_indivStartChannels.begin(), _indivStartChannels.end(),
+                       [&](const std::string& sc) { return StartChannelRelativeTo(sc) == modelName; });
+}
+
+std::string Model::StartChannelAfterPreviousString(int i)
+{
+    std::string priorStringStartChannelAsString = (i - 1 < (int)_indivStartChannels.size()) ? _indivStartChannels[i - 1] : std::string();
+    if (priorStringStartChannelAsString.empty()) {
+        priorStringStartChannelAsString = ComputeStringStartChannel(i - 1);
+    }
     int priorLength = CalcChannelsPerString();
-    // This will be required once custom model supports multiple strings ... working on that
-    // if (DisplayAs == "Custom")
-    //{
-    //    priorLength = GetStrandLength(i - 1) * GetChanCountPerNode();
-    //}
-    int32_t priorStringStartChannel = GetNumberFromChannelString(priorStringStartChannelAsString);
-    int32_t startChannel = priorStringStartChannel + priorLength;
-    if (stch.find(':') != std::string::npos) {
-        // split priorStringStartChannelAsString on ':'
-        std::vector<std::string> comps;
-        std::string::size_type pos = 0, found;
-        while ((found = priorStringStartChannelAsString.find(':', pos)) != std::string::npos) {
-            comps.push_back(priorStringStartChannelAsString.substr(pos, found - pos));
-            pos = found + 1;
-        }
-        comps.push_back(priorStringStartChannelAsString.substr(pos));
+    if (int priorNodes = PlacedStringLength(i - 1); priorNodes >= 0) {
+        priorLength = priorNodes * GetNodeChannelCount(StringType);
+    }
+    return OffsetStartChannel(priorStringStartChannelAsString, priorLength);
+}
 
-        if (!comps.empty() && !comps[0].empty() && comps[0][0] == '#') {
-            int32_t ststch;
-            Output* o = modelManager.GetOutputManager()->GetOutput(startChannel, ststch);
-            if (comps.size() == 2) {
-                if (o != nullptr) {
-                    return "#" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
-                } else {
-                    return std::to_string(startChannel);
-                }
-            } else {
-                if (o != nullptr) {
-                    return comps[0] + ":" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
-                } else {
-                    return std::to_string(startChannel);
-                }
+std::string Model::OffsetStartChannel(const std::string& from, int32_t channels)
+{
+    bool fromValid = false;
+    std::string dependsOn;
+    int32_t startChannel = GetNumberFromChannelString(from, fromValid, dependsOn) + channels;
+    if (from.find(':') == std::string::npos) {
+        return std::to_string(startChannel);
+    }
+    std::vector<std::string> comps;
+    std::string::size_type pos = 0, found;
+    while ((found = from.find(':', pos)) != std::string::npos) {
+        comps.push_back(from.substr(pos, found - pos));
+        pos = found + 1;
+    }
+    comps.push_back(from.substr(pos));
+
+    if (!comps[0].empty() && comps[0][0] == '#') {
+        if (!fromValid) {
+            // no such universe in this show (yet): count on in it, which is where the channel is once it is there
+            comps.back() = std::to_string(std::strtol(comps.back().c_str(), nullptr, 10) + channels);
+            std::string res = comps[0];
+            for (size_t i = 1; i < comps.size(); ++i) {
+                res += ":" + comps[i];
             }
-        } else if (!comps.empty() && !comps[0].empty() &&
-                   (comps[0][0] == '>' || comps[0][0] == '@' || comps[0][0] == '!')) {
-            long offset = 0;
-            if (comps.size() > 1) {
-                char* end = nullptr;
-                offset = std::strtol(comps[1].c_str(), &end, 10);
-            }
-            return comps[0] + ":" + std::to_string(offset + priorLength);
-        } else {
-            // This used to be on:sc but this is no longer supported
+            return res;
+        }
+        int32_t ststch;
+        Output* o = modelManager.GetOutputManager()->GetOutput(startChannel, ststch);
+        if (o == nullptr) {
             return std::to_string(startChannel);
         }
+        // the channel can be on the next controller, so name the one it is on. A universe number used by more than
+        // one controller (#universe:channel), or an output with no IP, can't say that: then the absolute channel.
+        std::string res;
+        if (comps.size() == 2) {
+            res = "#" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
+        } else if (!o->GetIP().empty()) {
+            res = "#" + o->GetIP() + ":" + std::to_string(o->GetUniverse()) + ":" + std::to_string(ststch);
+        }
+        if (res.empty() || GetNumberFromChannelString(res) != startChannel) {
+            return std::to_string(startChannel);
+        }
+        return res;
     }
+    if (!comps[0].empty() && (comps[0][0] == '>' || comps[0][0] == '<' || comps[0][0] == '@' || comps[0][0] == '!')) {
+        long offset = 0;
+        if (comps.size() > 1) {
+            offset = std::strtol(comps[1].c_str(), nullptr, 10);
+        }
+        return comps[0] + ":" + std::to_string(offset + channels);
+    }
+    // This used to be on:sc but this is no longer supported
     return std::to_string(startChannel);
+}
+
+std::vector<bool> Model::GetStringsFollowingPrevious()
+{
+    std::vector<bool> following;
+    if (!_hasIndivChans) {
+        return following;
+    }
+    following.resize(_indivStartChannels.size(), false);
+    for (size_t i = 1; i < _indivStartChannels.size(); ++i) {
+        following[i] = _indivStartChannels[i].empty() ||
+                       GetNumberFromChannelString(_indivStartChannels[i]) == GetNumberFromChannelString(StartChannelAfterPreviousString((int)i));
+    }
+    return following;
+}
+
+void Model::RefillStringsFollowingPrevious(const std::vector<bool>& following)
+{
+    if (!_hasIndivChans) {
+        return;
+    }
+    int strings = std::max(GetNumStrings(), 1);
+    _indivStartChannels.resize(strings);
+    if (_indivStartChannels[0].empty()) {
+        _indivStartChannels[0] = ComputeStringStartChannel(0);
+    }
+    for (int i = 1; i < strings; ++i) {
+        if (i >= (int)following.size() || following[i] || _indivStartChannels[i].empty()) {
+            _indivStartChannels[i] = StartChannelAfterPreviousString(i);
+        }
+    }
+}
+
+void Model::ResetIndividualStartChannels()
+{
+    RefillStringsFollowingPrevious({});
+}
+
+static int LowestStartString(const std::vector<int>& startNodes)
+{
+    int lowest = -1;
+    for (int i = 0; i < (int)startNodes.size(); ++i) {
+        if (lowest < 0 || startNodes[i] <= startNodes[lowest]) {
+            lowest = i;
+        }
+    }
+    return lowest;
+}
+
+int Model::StringOwningNode(const std::vector<int>& startNodes, int node)
+{
+    int str = -1;
+    for (int i = 0; i < (int)startNodes.size(); ++i) {
+        if (startNodes[i] <= node && (str < 0 || startNodes[i] >= startNodes[str])) {
+            str = i;
+        }
+    }
+    return str >= 0 ? str : LowestStartString(startNodes);
+}
+
+int Model::StringFirstNode(const std::vector<int>& startNodes, int str)
+{
+    if (str < 0 || str >= (int)startNodes.size()) {
+        return 0;
+    }
+    return str == LowestStartString(startNodes) ? 1 : startNodes[str];
+}
+
+int Model::StringNodeCount(const std::vector<int>& startNodes, int str, int lastNode)
+{
+    if (str < 0 || str >= (int)startNodes.size() || StringOwningNode(startNodes, startNodes[str]) != str) {
+        return 0;
+    }
+    int next = lastNode + 1;
+    for (int s : startNodes) {
+        if (s > startNodes[str] && s < next) {
+            next = s;
+        }
+    }
+    return std::max(next - StringFirstNode(startNodes, str), 0);
 }
 
 bool Model::ModelRenamed(const std::string& oldName, const std::string& newName)
@@ -1109,6 +1293,78 @@ void Model::UpdateChannels()
     IncrementChangeCount();
 }
 
+std::vector<unsigned long> Model::GetOwnChangeCounts() const
+{
+    std::vector<unsigned long> counts{ changeCount };
+    for (const auto& sm : subModels) {
+        counts.push_back(sm->changeCount);
+    }
+    return counts;
+}
+
+uint64_t Model::HashForGroups() const
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+    auto add = [&h](uint64_t v) {
+        h = (h ^ v) * 0x9E3779B97F4A7C15ULL;
+        h ^= h >> 32;
+    };
+    auto addFloats = [&add](float a, float b) {
+        add(((uint64_t)std::bit_cast<uint32_t>(a) << 32) | std::bit_cast<uint32_t>(b));
+    };
+    auto addModel = [&](const Model* m) {
+        add((uint64_t)(uintptr_t)m);
+        add(((uint64_t)(uint32_t)m->BufferWi << 32) | (uint32_t)m->BufferHt);
+        add((uint64_t)m->GetGroupHeadCount());
+        add(m->Nodes.size());
+        for (const auto& n : m->Nodes) {
+            if (n == nullptr) {
+                add(0);
+                continue;
+            }
+            const uint8_t* offsets = n->GetChannelOffsets();
+            add(((uint64_t)n->ActChan << 32) | n->StringNum);
+            add(((uint64_t)n->GetChanCount() << 24) | (offsets[0] << 16) | (offsets[1] << 8) | offsets[2]);
+            add(std::hash<std::string>{}(n->GetNodeType()));
+            add(std::hash<std::string>{}(n->GetName()));
+            add((uint64_t)(uintptr_t)n->model);
+            add(n->Coords.size());
+            for (const auto& c : n->Coords) {
+                add(((uint64_t)(uint32_t)c.bufX << 32) | (uint32_t)c.bufY);
+                addFloats(c.screenX, c.screenY);
+                addFloats(c.screenZ, 0.0f);
+            }
+        }
+    };
+    addModel(this);
+    for (const auto& sm : subModels) {
+        addModel(sm);
+    }
+
+    // Groups place the nodes with the model's 2D position, size and rotation, and not every edit of those moves
+    // the change count.
+    add(GetModelScreenLocation().Hash2DPlacement());
+    return h;
+}
+
+void Model::RecalcChannels()
+{
+    const std::vector<unsigned long> before = GetOwnChangeCounts();
+    UpdateChannels();
+    const uint64_t hash = HashForGroups();
+    // Counts that moved since the last time mean a group may have copied something else in between. A group that
+    // copied this model somewhere else without the count moving finds out itself (ModelGroup::MembersMoved).
+    if (before == _recalcChangeCounts && hash == _recalcHash) {
+        changeCount = before[0];
+        for (size_t i = 0; i < subModels.size(); ++i) {
+            subModels[i]->changeCount = before[i + 1];
+        }
+        return;
+    }
+    _recalcHash = hash;
+    _recalcChangeCounts = GetOwnChangeCounts();
+}
+
 void Model::CopyGeometryFrom(const Model& other)
 {
     ModelScreenLocation& dst = GetModelScreenLocation();
@@ -1182,9 +1438,58 @@ void Model::Setup()
     if (swElapsed > 10) {
         spdlog::debug("{} model {} took {}ms to initialise.", DisplayAsTypeToString(DisplayAs).c_str(), (const char*)name.c_str(), swElapsed);
     }
+    PrepareSubModels();
     for (auto &sm : subModels) {
         sm->Setup();
     }
+}
+
+NodeBaseClass* Model::CreateSubModelNode(size_t idx) const
+{
+    return Nodes[idx]->clone();
+}
+
+static SubModel* NewDefaultSubModel(Model* model, const Model::DefaultSubModel& d)
+{
+    auto* sm = new SubModel(model, d.name, false, true, "Default");
+    model->AddSubmodel(sm);
+    for (const auto& line : d.lines) {
+        sm->AddDefaultBuffer(line);
+    }
+    sm->CheckDuplicates();
+    return sm;
+}
+
+int Model::AddDefaultSubModels()
+{
+    int added = 0;
+    for (const auto& d : GetDefaultSubModels()) {
+        if (GetSubModel(d.name) == nullptr) {
+            NewDefaultSubModel(this, d);
+            ++added;
+        }
+    }
+    return added;
+}
+
+void Model::PrepareSubModels()
+{
+    std::vector<DefaultSubModel> now = GetDefaultSubModels();
+    if (_defaultSubModelsKnown && now != _defaultSubModels) {
+        for (const auto& d : now) {
+            auto was = std::find_if(_defaultSubModels.begin(), _defaultSubModels.end(), [&d](const DefaultSubModel& o) { return o.name == d.name; });
+            auto* sm = dynamic_cast<SubModel*>(GetSubModel(d.name));
+            if (was == _defaultSubModels.end()) {
+                if (sm == nullptr) {
+                    NewDefaultSubModel(this, d);
+                }
+            } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(was->lines)) {
+                sm->SetRangeLines(d.lines);
+            }
+        }
+    }
+    _defaultSubModels = std::move(now);
+    _defaultSubModelsKnown = true;
 }
 
 std::string Model::GetControllerConnectionString() const
@@ -1348,6 +1653,20 @@ Model* Model::GetSubModel(const std::string& name) const
     return nullptr;
 }
 
+bool Model::RenameSubModel(const std::string& from, const std::string& to)
+{
+    auto it = sortedSubModels.find(from);
+    if (it == sortedSubModels.end() || to.empty() || sortedSubModels.count(to) != 0) {
+        return false;
+    }
+    Model* sm = it->second;
+    sortedSubModels.erase(it);
+    sm->name = to;
+    sortedSubModels[to] = sm;
+    IncrementChangeCount();
+    return true;
+}
+
 std::string Model::GenerateUniqueSubmodelName(const std::string suggested) const
 {
     if (GetSubModel(suggested) == nullptr)
@@ -1376,13 +1695,30 @@ void Model::SetStringStartChannels(int NumberOfStrings, int StartChannel, int Ch
 {
     stringStartChan.clear();
     stringStartChan.resize(NumberOfStrings);
+    _stringStartResolved.assign(NumberOfStrings, true);
     int num_indiv_start_channels = _indivStartChannels.size();
     for (int i = 0; i < NumberOfStrings; ++i) {
-        if (_hasIndivChans && (i < num_indiv_start_channels)) {
+        if (_hasIndivChans && i > 0) {
+            // A string with no start channel of its own (a missing entry is saved empty), or one that
+            // can't be worked out (a deleted model, say), follows the previous string
+            int priorNodes = PlacedStringLength(i - 1);
+            stringStartChan[i] = stringStartChan[i - 1] + (priorNodes >= 0 ? priorNodes * GetNodeChannelCount(StringType) : ChannelsPerString);
+            if (i < num_indiv_start_channels && !_indivStartChannels[i].empty()) {
+                bool b = false;
+                std::string dependsonmodel;
+                int32_t ch = GetNumberFromChannelString(_indivStartChannels[i], b, dependsonmodel) - 1;
+                CouldComputeStartChannel &= b;
+                _stringStartResolved[i] = b;
+                if (b) {
+                    stringStartChan[i] = ch;
+                }
+            }
+        } else if (_hasIndivChans && i < num_indiv_start_channels) {
             bool b = false;
             std::string dependsonmodel;
             stringStartChan[i] = GetNumberFromChannelString(_indivStartChannels[i], b, dependsonmodel) - 1;
             CouldComputeStartChannel &= b;
+            _stringStartResolved[i] = b;
         } else if (_hasIndivNodes && i < (int)_indivStartNodes.size()) {
             int node = _indivStartNodes[i];
             if (node < 1) node = 1;
@@ -1919,6 +2255,15 @@ void Model::ApplyTransform(const std::string& type,
     }
 }
 
+bool Model::IsDmxBufferStyle(const std::string& style) const {
+    return IsDmxDisplayType(DisplayAs);
+}
+
+const std::string& Model::GetDmxEffectBufferStyle() const {
+    static const std::string none;
+    return none;
+}
+
 const std::string Model::AdjustBufferStyle(const std::string &style) const {
     auto styles = GetBufferStyles();
     if (std::find(styles.begin(), styles.end(), style) == styles.end()) {
@@ -1983,7 +2328,12 @@ void Model::InitRenderBufferNodes(const std::string& tp, const std::string& came
             }
         }
     }
+    LayoutRenderBufferNodes(tp, camera, transform, newNodes, firstNode, bufferWi, bufferHt, stagger);
+}
 
+void Model::LayoutRenderBufferNodes(const std::string& tp, const std::string& camera, const std::string& transform,
+                                    std::vector<NodeBaseClassPtr>& newNodes, int firstNode, int& bufferWi, int& bufferHt, int stagger) const {
+    std::string type = tp.starts_with("Per Model ") ? tp.substr(10) : tp;
     if (type == DEFAULT) {
         bufferHt = this->BufferHt;
         bufferWi = this->BufferWi;
@@ -2109,7 +2459,7 @@ void Model::InitRenderBufferNodes(const std::string& tp, const std::string& came
             }
             for (auto &c : mg->ActiveModels()) {
                 int bw, bh;
-                c->InitRenderBufferNodes("Per Preview No Offset", camera, transform, newNodes, bw, bh, stagger);
+                c->InitGroupMemberNodes("Per Preview No Offset", camera, transform, newNodes, bw, bh, stagger);
             }
         }
 
@@ -2536,7 +2886,8 @@ uint32_t Model::GetNodeNumber(size_t nodenum) const
     if (nodenum >= Nodes.size())
         return 0;
     int sn = Nodes[nodenum]->StringNum;
-    return (Nodes[nodenum]->ActChan - stringStartChan[sn]) / 3 + sn * NodesPerString() + 1;
+    int chanPerNode = std::max(1, (int)Nodes[nodenum]->GetChanCount());
+    return (Nodes[nodenum]->ActChan - stringStartChan[sn]) / chanPerNode + sn * NodesPerString() + 1;
 }
 
 uint32_t Model::GetNodeNumber(int bufY, int bufX) const
@@ -2597,7 +2948,7 @@ uint32_t Model::GetChanCount() const
 
 NodeBaseClass* Model::GetNode(uint32_t node) const
 {
-    if (node < Nodes.size()) {
+    if (node < GetNodeCount()) {
         return Nodes[node].get();
     }
     return nullptr;
@@ -3141,7 +3492,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
     if (!IsActive() && preview->IsNoCurrentModel()) {
         return;
     }
-    size_t NodeCount = Nodes.size();
+    size_t NodeCount = GetNodeCount();
     xlColor color;
     xlColor saveColor;
     if (c != nullptr) {
@@ -3154,22 +3505,32 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
 
     ModelScreenLocation& screenLocation = GetModelScreenLocation();
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
 
-    const std::string& cacheKey = allowSelected
-                                      ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
-                                      : (is_3d ? MODEL_PREVIEW_CACHE_3D : MODEL_PREVIEW_CACHE_2D);
+    const std::string& cacheFamily = allowSelected
+                                         ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
+                                         : (is_3d ? MODEL_PREVIEW_CACHE_3D : MODEL_PREVIEW_CACHE_2D);
+    // One cache per preview: circle geometry is built at the size its preview draws
+    // it, so previews of different sizes sharing one entry would rebuild it every frame.
+    // A freed preview's address being reused is harmless; the size check below still applies.
+    const std::string cacheKey = cacheFamily + "@" + std::to_string(reinterpret_cast<uintptr_t>(preview));
     if (uiObjectsInvalid) {
         deleteUIObjects();
     }
     bool created = false;
-    auto cache = uiCaches[cacheKey];
-    // Circle styles bake getBackingScaleFactor() into the geometry; rebuild if it changed.
-    if (cache != nullptr &&
-        (_pixelStyle == PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE || _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE) &&
-        cache->backingScaleFactor != (float)preview->getBackingScaleFactor()) {
+    PreviewGraphicsCacheInfo* cache = nullptr;
+    if (auto it = uiCaches.find(cacheKey); it != uiCaches.end()) {
+        cache = it->second;
+    }
+    // Circle styles bake their size into the geometry. It is in world units, so the view
+    // transform scales it with the window, but it follows the preview's size while the
+    // 1-pixel minimum applies (and its backing scale); rebuild when it changes.
+    const bool circleStyle = _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE || _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE;
+    const float circlePixelSize = circleStyle ? (float)preview->calcWorldPixelSize(pixelSize) : 0.0f;
+    if (cache != nullptr && circleStyle &&
+        (cache->backingScaleFactor != (float)preview->getBackingScaleFactor() || cache->circlePixelSize != circlePixelSize)) {
         delete cache;
-        uiCaches[cacheKey] = nullptr;
+        uiCaches.erase(cacheKey);
         cache = nullptr;
     }
 
@@ -3192,14 +3553,18 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
                            glm::normalize(currentSortAxis));
         if (d < 0.97f) {
             delete cache;
-            uiCaches[cacheKey] = nullptr;
+            uiCaches.erase(cacheKey);
             cache = nullptr;
         }
     }
-    if (cache == nullptr) {
+    if (cache != nullptr) {
+        cache->lastUsed = ++uiCacheUseCounter;
+    } else {
         screenLocation.UpdateBoundingBox(Nodes);
         cache = new PreviewGraphicsCacheInfo();
+        cache->lastUsed = ++uiCacheUseCounter;
         uiCaches[cacheKey] = cache;
+        TrimPreviewCaches(cacheFamily + "@");
         created = true;
 
         size_t vcount = 0;
@@ -3228,6 +3593,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
         }
         cache->isTransparent = needTransparent;
         cache->backingScaleFactor = (float)preview->getBackingScaleFactor();
+        cache->circlePixelSize = circlePixelSize;
         cache->program = ctx->createGraphicsProgram();
         cache->vica = ctx->createVertexIndexedColorAccumulator();
         cache->vica->SetName(GetName() + (is_3d ? " - 3DPreview" : " - 2DPreview"));
@@ -3237,7 +3603,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
         float modelPixelSize = pixelSize;
         // pixelSize is in world coordinate sizes, not model size.  Thus, we need to reverse the matrices to
         // get the size to use for the pixelStyle 3/4 that use triangles.       
-        if (_pixelStyle == PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE || _pixelStyle == PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE) {
+        if (circleStyle) {
             float x1 = -1, y1 = -1, z1 = -1;
             float x2 = 1, y2 = 1, z2 = 1;
             GetModelScreenLocation().TranslatePoint(x1, y1, z1);
@@ -3245,7 +3611,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
 
             glm::vec3 a = glm::vec3(x2, y2, z2) - glm::vec3(x1, y1, z1);
             float length = std::max(std::max(std::abs(a.x), std::abs(a.y)), std::abs(a.z));
-            modelPixelSize = 2.0f * (float)preview->calcPixelSize(pixelSize) / std::abs(length);
+            modelPixelSize = 2.0f * circlePixelSize / std::abs(length);
         }
 
         int nodeRenderOrder = NodeRenderOrder();
@@ -3535,36 +3901,14 @@ std::string Model::GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip)
         py = h - pt.y;
 
     // Pre-compute loop-invariant values to avoid O(n) GetMinScreenXY inside the O(n) node loop.
-    const bool centerBased = GetModelScreenLocation().IsCenterBased();
-    const float renderWi = GetModelScreenLocation().RenderWi;
-    const float renderHt = GetModelScreenLocation().RenderHt;
-    const float vScaleFactor = GetModelScreenLocation().GetVScaleFactor();
-    float ml = 0.0f, mb = 0.0f;
-    if (centerBased) {
-        GetMinScreenXY(ml, mb);
-        ml += renderWi / 2.0f;
-        mb += renderHt / 2.0f;
-    }
+    const PreviewXform xf = MakePreviewXform(scale, w, h);
 
     int i = 1;
     for (const auto& it : Nodes) {
         for (const auto& it2 : it->Coords) {
             float sx = it2.screenX;
             float sy = it2.screenY;
-            if (!centerBased) {
-                sx -= renderWi / 2.0f;
-                sy *= vScaleFactor;
-                if (vScaleFactor < 0.0f) {
-                    sy += renderHt / 2.0f;
-                } else {
-                    sy -= renderHt / 2.0f;
-                }
-                sy = (sy * scale) + (h / 2.0f);
-                sx = (sx * scale) + (w / 2.0f);
-            } else {
-                sx = ((sx - ml) * scale) + (w / 2.0f);
-                sy = ((sy - mb) * scale) + (h / 2.0f);
-            }
+            xf.Apply(sx, sy);
             if (sx >= (px - pointScale) && sx <= (px + pointScale) &&
                 sy >= (py - pointScale) && sy <= (py + pointScale)) {
                 return std::to_string(i);
@@ -3575,21 +3919,141 @@ std::string Model::GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip)
     return "";
 }
 
-bool Model::GetScreenLocations(IModelPreview* preview, std::map<int, std::pair<float, float>>& coords)
+int Model::GetNodeNearWorldPoint(float worldX, float worldY, float maxDist, float& dist)
+{
+    const ModelScreenLocation& loc = GetModelScreenLocation();
+    loc.PrepareToDraw(false, false);
+    const auto* boxed = dynamic_cast<const BoxedScreenLocation*>(&loc);
+    const glm::mat4 boxedMatrix = boxed ? boxed->GetModelViewMatrix(false) : glm::mat4(1.0f);
+    const glm::mat4 motion = loc.GetPreviewMotion();
+
+    int found = 0;
+    float best = maxDist * maxDist;
+    int i = 1;
+    for (const auto& node : Nodes) {
+        if (node) {
+            for (const auto& c : node->Coords) {
+                glm::vec4 p(c.screenX, c.screenY, c.screenZ, 1.0f);
+                if (boxed) {
+                    p = boxedMatrix * p;
+                } else {
+                    loc.TranslatePoint(p.x, p.y, p.z);
+                }
+                p = motion * p;
+                const float dx = p.x - worldX;
+                const float dy = p.y - worldY;
+                const float d = dx * dx + dy * dy;
+                if (d <= best && (found == 0 || d < best)) {
+                    best = d;
+                    found = i;
+                }
+            }
+        }
+        ++i;
+    }
+    if (found != 0) dist = std::sqrt(best);
+    return found;
+}
+
+Model::PreviewXform Model::MakePreviewXform(float scale, int w, int h)
+{
+    PreviewXform xf;
+    xf.centerBased = GetModelScreenLocation().IsCenterBased();
+    xf.renderWi = GetModelScreenLocation().RenderWi;
+    xf.renderHt = GetModelScreenLocation().RenderHt;
+    xf.vScaleFactor = GetModelScreenLocation().GetVScaleFactor();
+    xf.scale = scale;
+    xf.w = w;
+    xf.h = h;
+    if (xf.centerBased) {
+        GetMinScreenXY(xf.ml, xf.mb);
+        xf.ml += xf.renderWi / 2.0f;
+        xf.mb += xf.renderHt / 2.0f;
+    }
+    return xf;
+}
+
+void Model::PreviewXform::Apply(float& sx, float& sy) const
+{
+    if (!centerBased) {
+        sx -= renderWi / 2.0f;
+        sy *= vScaleFactor;
+        if (vScaleFactor < 0.0f) {
+            sy += renderHt / 2.0f;
+        } else {
+            sy -= renderHt / 2.0f;
+        }
+        sy = (sy * scale) + (h / 2.0f);
+        sx = (sx * scale) + (w / 2.0f);
+    } else {
+        sx = ((sx - ml) * scale) + (w / 2.0f);
+        sy = ((sy - mb) * scale) + (h / 2.0f);
+    }
+}
+
+void Model::BufCoordPreviewFrame(int w, int h, float& scale, float& ml, float& mb) const
+{
+    ml = GetModelScreenLocation().RenderWi / 2.0f;
+    mb = GetModelScreenLocation().RenderHt / 2.0f;
+    float mnX = 1e30f, mxX = -1e30f, mnY = 1e30f, mxY = -1e30f;
+    for (const auto& nd : Nodes) {
+        if (!nd) continue;
+        for (const auto& co : nd->Coords) {
+            mnX = std::min(mnX, (float)co.bufX);
+            mxX = std::max(mxX, (float)co.bufX);
+            mnY = std::min(mnY, (float)co.bufY);
+            mxY = std::max(mxY, (float)co.bufY);
+        }
+    }
+    if (mxX > mnX || mxY > mnY) {
+        float nw = mxX - mnX, nh = mxY - mnY;
+        float adjX = nw > 0.001f ? float(w) * 0.95f / nw : 1e30f;
+        float adjY = nh > 0.001f ? float(h) * 0.95f / nh : 1e30f;
+        scale = std::min(adjX, adjY);
+        ml = (mnX + mxX) / 2.0f;
+        mb = (mnY + mxY) / 2.0f;
+    }
+}
+
+void Model::GetNodePreviewPositions(IModelPreview* preview, std::vector<std::pair<float, float>>& pts)
 {
     int w, h;
     float scale = GetPreviewDimScale(preview, w, h);
 
-    const bool centerBased = GetModelScreenLocation().IsCenterBased();
-    const float renderWi = GetModelScreenLocation().RenderWi;
-    const float renderHt = GetModelScreenLocation().RenderHt;
-    const float vScaleFactor = GetModelScreenLocation().GetVScaleFactor();
-    float ml = 0.0f, mb = 0.0f;
-    if (centerBased) {
-        GetMinScreenXY(ml, mb);
-        ml += renderWi / 2.0f;
-        mb += renderHt / 2.0f;
+    // Match whichever coordinates DisplayEffectOnWindow draws the dots from.
+    const bool useBufCoords = UsesBufCoordsForModelPreview();
+    float bml = 0.0f, bmb = 0.0f;
+    PreviewXform xf;
+    if (useBufCoords) {
+        BufCoordPreviewFrame(w, h, scale, bml, bmb);
+    } else {
+        xf = MakePreviewXform(scale, w, h);
     }
+
+    pts.clear();
+    pts.reserve(Nodes.size());
+    for (const auto& it : Nodes) {
+        if (!it || it->Coords.empty()) {
+            pts.emplace_back(NO_PREVIEW_POSITION, NO_PREVIEW_POSITION);
+            continue;
+        }
+        const auto& c = it->Coords.front();
+        if (useBufCoords) {
+            pts.emplace_back((c.bufX - bml) * scale + w / 2.0f, (c.bufY - bmb) * scale + h / 2.0f);
+        } else {
+            float sx = c.screenX;
+            float sy = c.screenY;
+            xf.Apply(sx, sy);
+            pts.emplace_back(sx, sy);
+        }
+    }
+}
+
+bool Model::GetScreenLocations(IModelPreview* preview, std::map<int, std::pair<float, float>>& coords)
+{
+    int w, h;
+    float scale = GetPreviewDimScale(preview, w, h);
+    const PreviewXform xf = MakePreviewXform(scale, w, h);
 
     int i = 1;
     for (const auto& it : Nodes) {
@@ -3599,20 +4063,7 @@ bool Model::GetScreenLocations(IModelPreview* preview, std::map<int, std::pair<f
         for (const auto& it2 : c) {
             float sx = it2.screenX;
             float sy = it2.screenY;
-            if (!centerBased) {
-                sx -= renderWi / 2.0f;
-                sy *= vScaleFactor;
-                if (vScaleFactor < 0.0f) {
-                    sy += renderHt / 2.0f;
-                } else {
-                    sy -= renderHt / 2.0f;
-                }
-                sy = (sy * scale) + (h / 2.0f);
-                sx = (sx * scale) + (w / 2.0f);
-            } else {
-                sx = ((sx - ml) * scale) + (w / 2.0f);
-                sy = ((sy - mb) * scale) + (h / 2.0f);
-            }
+            xf.Apply(sx, sy);
             coords[i] = std::make_pair(sx, sy);
         }
         ++i;
@@ -3820,6 +4271,9 @@ std::vector<int> Model::GetNodesNearPath(IModelPreview* preview, const std::vect
 
 bool Model::IsMultiCoordsPerNode() const
 {
+    if (GetNodeCount() == 0) {
+        return false;
+    }
     for (const auto& it : Nodes) {
         if (it.get()->Coords.size() > 1)
             return true;
@@ -3855,32 +4309,14 @@ void Model::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)
 
         float ml, mb;
         if (useBufCoords) {
-            ml = GetModelScreenLocation().RenderWi / 2.0f;
-            mb = GetModelScreenLocation().RenderHt / 2.0f;
-            float mnX = 1e30f, mxX = -1e30f, mnY = 1e30f, mxY = -1e30f;
-            for (const auto& nd : Nodes) {
-                for (const auto& co : nd->Coords) {
-                    mnX = std::min(mnX, (float)co.bufX);
-                    mxX = std::max(mxX, (float)co.bufX);
-                    mnY = std::min(mnY, (float)co.bufY);
-                    mxY = std::max(mxY, (float)co.bufY);
-                }
-            }
-            if (mxX > mnX || mxY > mnY) {
-                float nw = mxX - mnX, nh = mxY - mnY;
-                float adjX = nw > 0.001f ? float(w) * 0.95f / nw : 1e30f;
-                float adjY = nh > 0.001f ? float(h) * 0.95f / nh : 1e30f;
-                scale = std::min(adjX, adjY);
-                ml = (mnX + mxX) / 2.0f;
-                mb = (mnY + mxY) / 2.0f;
-            }
+            BufCoordPreviewFrame(w, h, scale, ml, mb);
         } else {
             GetMinScreenXY(ml, mb);
             ml += GetModelScreenLocation().RenderWi / 2;
             mb += GetModelScreenLocation().RenderHt / 2;
         }
 
-        size_t NodeCount = Nodes.size();
+        size_t NodeCount = GetNodeCount();
         bool created = false;
 
         int renderWi = GetModelScreenLocation().RenderWi;
@@ -4717,7 +5153,7 @@ void Model::SetMotionParent(const std::string& model, const std::string& part)
     _motionParentPart = model.empty() ? std::string() : part;
 }
 
-bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
+bool Model::GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion, int depth) const
 {
     // a skull on an arm on a body is three levels; the cap also stops cycles
     static constexpr int MAX_MOTION_DEPTH = 8;
@@ -4729,12 +5165,12 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
         return false;
     }
     glm::mat4 partMotion(1.0f);
-    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, partMotion);
+    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, preview, partMotion);
     if (!moved) {
         partMotion = glm::mat4(1.0f);
     }
     glm::mat4 ancestors;
-    if (parent->GetMotionTransform(is_3d, ancestors, depth + 1)) {
+    if (parent->GetMotionTransform(is_3d, preview, ancestors, depth + 1)) {
         partMotion = ancestors * partMotion;
         moved = true;
     }
@@ -4744,7 +5180,7 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
     return moved;
 }
 
-void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
+void Model::PreparePreviewMotion(bool is_3d, bool allowSelected, const IModelPreview* preview)
 {
     // A submodel shares its parent's screen location, so it has to follow
     // the parent's motion rather than clear it.
@@ -4753,7 +5189,7 @@ void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
         owner = static_cast<const SubModel*>(this)->GetParent();
     }
     glm::mat4 motion;
-    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, motion)) {
+    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, preview != nullptr ? preview->getName() : std::string(), motion)) {
         GetModelScreenLocation().SetPreviewMotion(motion);
     } else {
         GetModelScreenLocation().ClearPreviewMotion();
@@ -4802,11 +5238,10 @@ bool Model::CleanupFileLocations(RenderContext* ctx)
         if (it.second.find("Type") != it.second.end() && it.second.at("Type") == "Matrix") {
             for (auto& it2 : it.second) {
                 if (it2.first != "CustomColors" && it2.first != "ImagePlacement" && it2.first != "Type" && it2.second != "") {
-                    if (FileExists(it2.second)) {
-                        if (!ctx->IsInShowFolder(it2.second)) {
-                            it2.second = ctx->MoveToShowFolder(it2.second, std::string(1, std::filesystem::path::preferred_separator) + "Faces");
-                            rc = true;
-                        }
+                    // Show-folder check first: FileExists waits for an online-only file to download.
+                    if (!ctx->IsInShowFolder(it2.second) && FileExists(it2.second)) {
+                        it2.second = ctx->MoveToShowFolder(it2.second, std::string(1, std::filesystem::path::preferred_separator) + "Faces");
+                        rc = true;
                     }
                 }
             }
@@ -4859,7 +5294,7 @@ bool Model::HasState(std::string const& state) const
 
 void Model::GetMinScreenXY(float& minx, float& miny) const
 {
-    if (Nodes.size() == 0) {
+    if (GetNodeCount() == 0) {
         minx = 0;
         miny = 0;
         return;
@@ -4986,6 +5421,28 @@ void Model::deleteUIObjects()
     uiObjectsInvalid = false;
 }
 
+void Model::TrimPreviewCaches(const std::string& prefix)
+{
+    // Nothing tells a model when a preview (a dialog's, a closed preview window's) goes
+    // away, so cap the per-preview caches and drop the least recently drawn.
+    static constexpr size_t MAX_PREVIEW_CACHES = 4;
+    while (true) {
+        size_t count = 0;
+        auto oldest = uiCaches.end();
+        for (auto it = uiCaches.lower_bound(prefix); it != uiCaches.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
+            ++count;
+            if (oldest == uiCaches.end() || it->second->lastUsed < oldest->second->lastUsed) {
+                oldest = it;
+            }
+        }
+        if (count <= MAX_PREVIEW_CACHES) {
+            return;
+        }
+        delete oldest->second;
+        uiCaches.erase(oldest);
+    }
+}
+
 // wxDropPatternProperty::ValidateValue moved to ui/modelproperties/PropertyGridHelpers.cpp
 
 std::string Model::GetAttributesAsJSON() const
@@ -5056,6 +5513,38 @@ std::string Model::DetermineClass(const std::string& displayAs, bool isSingingFa
 
     if (displayAs == "DmxFloodlight" || displayAs == "DmxFloodArea") {
         return "Floodlight";
+    }
+
+    if (displayAs == "DmxFountain") {
+        return "Fountain";
+    }
+
+    if (displayAs == "DmxColdSpark") {
+        return "Cold Spark";
+    }
+
+    if (displayAs == "DmxFlame") {
+        return "Flame";
+    }
+
+    if (displayAs == "DmxCO2") {
+        return "CO2 Jet";
+    }
+
+    if (displayAs == "DmxSmoke") {
+        return "Smoke Machine";
+    }
+
+    if (displayAs == "DmxSnow") {
+        return "Snow Machine";
+    }
+
+    if (displayAs == "DmxBubble") {
+        return "Bubble Machine";
+    }
+
+    if (displayAs == "DmxLightBar") {
+        return "Light Bar";
     }
 
     if (displayAs == "DmxGeneral" || displayAs == "DmxServo" || displayAs == "DmxSkull") {

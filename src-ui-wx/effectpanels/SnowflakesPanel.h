@@ -16,4 +16,5 @@ class SnowflakesPanel : public JsonEffectPanel {
 public:
     SnowflakesPanel(wxWindow* parent, const nlohmann::json& metadata);
     void ValidateWindow() override;
+    bool BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid) override;
 };

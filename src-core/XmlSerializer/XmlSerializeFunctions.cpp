@@ -13,6 +13,7 @@
 #include "XmlNodeKeys.h"
 #include "UtilFunctions.h"
 #include "FileUtils.h"
+#include "../models/BoxedScreenLocation.h"
 #include "../models/ModelGroup.h"
 #include "../models/ModelManager.h"
 #include "../render/UICallbacks.h"
@@ -75,6 +76,135 @@ void DeserializePolyPointScreenLocationAttributes(BaseObject* object, pugi::xml_
     screenLoc.SetCurveDataFromString(node.attribute(XmlNodeKeys::cPointDataAttribute).as_string());
 }
 
+static void SetLegacyUpgradeAttr(pugi::xml_node node, const char* name, const std::string& value) {
+    pugi::xml_attribute a = node.attribute(name);
+    if (!a) {
+        a = node.append_attribute(name);
+    }
+    a.set_value(value.c_str());
+}
+
+static std::vector<float> ParseFloatList(std::string_view s) {
+    std::vector<float> out;
+    while (!s.empty()) {
+        size_t comma = s.find(',');
+        std::string item(s.substr(0, comma));
+        out.push_back(std::strtof(item.c_str(), nullptr));
+        if (comma == std::string_view::npos) {
+            break;
+        }
+        s.remove_prefix(comma + 1);
+    }
+    return out;
+}
+
+static void LegacyPreviewSize(int& previewW, int& previewH) {
+    if (previewW <= 0) {
+        previewW = 1280;
+    }
+    if (previewH <= 0) {
+        previewH = 720;
+    }
+}
+
+void UpgradeLegacyScreenLocationNode(pugi::xml_node node, int previewW, int previewH) {
+    if (!node) {
+        return;
+    }
+    pugi::xml_attribute versionAttr = node.attribute(XmlNodeKeys::versionNumberAttribute);
+    const int version = versionAttr.as_int(0);
+    if (version > 2) {
+        return;
+    }
+    LegacyPreviewSize(previewW, previewH);
+    const float w = (float)previewW;
+    const float h = (float)previewH;
+
+    if (node.attribute("offsetXpct")) {
+        // Boxed. The scale needs the render size, so FinishLegacyScreenLocationUpgrade does it.
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::WorldPosXAttribute, fmt::format("{:.4f}", w * node.attribute("offsetXpct").as_float(0)));
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::WorldPosYAttribute, fmt::format("{:.4f}", h * node.attribute("offsetYpct").as_float(0)));
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::WorldPosZAttribute, "0.0000");
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::RotateXAttribute, "0");
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::RotateYAttribute, "0");
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::RotateZAttribute, fmt::format("{:.8f}", node.attribute("PreviewRotation").as_float(0)));
+        node.remove_attribute("PreviewRotation");
+    } else if (node.attribute("X1")) {
+        // Two point (and three point): both ends were preview fractions, the end is now relative to the start.
+        const float x1 = w * node.attribute("X1").as_float(0);
+        const float y1 = h * node.attribute("Y1").as_float(0);
+        const float x2 = w * node.attribute("X2").as_float(0) - x1;
+        const float y2 = h * node.attribute("Y2").as_float(0) - y1;
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::WorldPosXAttribute, fmt::format("{:.4f}", x1));
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::WorldPosYAttribute, fmt::format("{:.4f}", y1));
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::WorldPosZAttribute, "0.0000");
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::X2Attribute, fmt::format("{:.4f}", x2));
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::Y2Attribute, fmt::format("{:.4f}", y2));
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::Z2Attribute, "0.0000");
+        node.remove_attribute("X1");
+        node.remove_attribute("Y1");
+    } else if (versionAttr && node.attribute(XmlNodeKeys::NumPointsAttribute)) {
+        // Poly point. Old .xmodel exports carry current relative PointData with no versionNumber,
+        // so only an explicit old version is converted. Version 1 stored x,y pairs and 5-value
+        // curves, version 2 x,y,z and 7-value curves, all as preview fractions. The first point
+        // becomes the world position and the rest relative to it at the default scale of 1.
+        const int numPoints = std::max(2, node.attribute(XmlNodeKeys::NumPointsAttribute).as_int(2));
+        const int stride = version < 2 ? 2 : 3;
+        std::vector<float> pts = ParseFloatList(node.attribute(XmlNodeKeys::PointDataAttribute).as_string());
+        pts.resize(numPoints * stride, 0.0f);
+        const float wx = w * pts[0];
+        const float wy = h * pts[1];
+        std::string pointData;
+        for (int i = 0; i < numPoints; ++i) {
+            if (i > 0) {
+                pointData += ",";
+            }
+            pointData += fmt::format("{:f},{:f},{:f}", w * pts[i * stride] - wx, h * pts[i * stride + 1] - wy, 0.0f);
+        }
+        const int cstride = version < 2 ? 5 : 7;
+        const int cy0 = 2;
+        const int cx1 = version < 2 ? 3 : 4;
+        std::vector<float> cps = ParseFloatList(node.attribute(XmlNodeKeys::cPointDataAttribute).as_string());
+        std::string curveData;
+        for (size_t i = 0; i + cstride <= cps.size(); i += cstride) {
+            curveData += fmt::format("{},{:f},{:f},{:f},{:f},{:f},{:f},", (int)cps[i],
+                                     w * cps[i + 1] - wx, h * cps[i + cy0] - wy, 0.0f,
+                                     w * cps[i + cx1] - wx, h * cps[i + cx1 + 1] - wy, 0.0f);
+        }
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::WorldPosXAttribute, fmt::format("{:.4f}", wx));
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::WorldPosYAttribute, fmt::format("{:.4f}", wy));
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::WorldPosZAttribute, "0.0000");
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::PointDataAttribute, pointData);
+        SetLegacyUpgradeAttr(node, XmlNodeKeys::cPointDataAttribute, curveData);
+    } else {
+        return;
+    }
+    SetLegacyUpgradeAttr(node, XmlNodeKeys::versionNumberAttribute, CUR_MODEL_POS_VER);
+}
+
+void FinishLegacyScreenLocationUpgrade(BaseObject* object, pugi::xml_node node, int previewW, int previewH) {
+    if (object == nullptr || !node) {
+        return;
+    }
+    // Through the base: BoxedScreenLocation::SetRotation(int) hides the vec3 overload.
+    ModelScreenLocation& loc = object->GetBaseObjectScreenLocation();
+    if (dynamic_cast<BoxedScreenLocation*>(&loc) == nullptr) {
+        return;
+    }
+    if (node.attribute("offsetXpct")) {
+        LegacyPreviewSize(previewW, previewH);
+        const float rw = loc.GetRenderWi();
+        const float rh = loc.GetRenderHt();
+        if (rw > 0 && rh > 0) {
+            const float sy = (float)previewH / rh * node.attribute("PreviewScaleY").as_float(0);
+            loc.SetScaleMatrix(glm::vec3((float)previewW / rw * node.attribute("PreviewScaleX").as_float(0), sy, sy));
+        }
+    } else if (node.attribute(XmlNodeKeys::versionNumberAttribute).as_int(0) == 3) {
+        glm::vec3 r = loc.GetRotation();
+        loc.SetRotation(glm::vec3(-r.x, -r.y, r.z));
+    }
+}
+
 
 std::vector<std::vector<std::vector<int>>> ParseCustomModel(const std::string& customModel)
 {
@@ -99,8 +229,9 @@ std::vector<std::vector<std::vector<int>>> ParseCustomModel(const std::string& c
 
         rows.clear();
         Split(lv, ';', rows);
-        height = rows.size();
-        locations.back().resize(height);
+        if (rows.size() > height)
+            height = rows.size();
+        locations.back().resize(rows.size());
 
         int row = 0;
         for (auto rv : rows) {
@@ -261,6 +392,9 @@ void DeserializeStateInfo(pugi::xml_node f, FaceStateData & stateInfo) {
                         int num = (int)std::strtol(numStr.c_str(), nullptr, 10);
                         storedKey = fmt::format("s{:03d}{}", num, (dashPos != std::string::npos ? key.substr(dashPos) : ""));
                     }
+                }
+                if (EndsWith(storedKey, "-Name")) {
+                    value = Lower(value);
                 }
                 stateInfo[name][storedKey] = value;
             }

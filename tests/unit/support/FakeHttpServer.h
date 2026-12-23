@@ -25,6 +25,8 @@ struct FakeRequest {
     std::string path;
     std::string body;
     std::string headers; // raw header lines after the request line, as sent
+    int connection = 0;  // which accepted connection it arrived on, counted from 1
+    bool answeredEarly = false; // answered by the early handler, body left unread
 };
 
 struct FakeResponse {
@@ -33,11 +35,20 @@ struct FakeResponse {
     std::string contentType = "application/json";
 };
 
+// By default every connection carries one request and is then closed. With keepAlive
+// a connection serves requests until the client closes it, as a real FPP does. The
+// early handler, if set, sees each request before its body is read; a nonzero status
+// is sent at once and the body is left unread, so on a kept-alive connection it is
+// read as the start of the next request (what a server that answers early and keeps
+// the connection does with it). A negative status closes the connection with no
+// answer at all, which the client sees as HTTP code 0.
 class FakeHttpServer {
 public:
     using Handler = std::function<FakeResponse(const FakeRequest&)>;
+    using EarlyHandler = std::function<int(const FakeRequest&)>;
 
-    explicit FakeHttpServer(Handler h) : _handler(std::move(h)) {
+    explicit FakeHttpServer(Handler h, bool keepAlive = false, EarlyHandler early = nullptr) :
+        _handler(std::move(h)), _early(std::move(early)), _keepAlive(keepAlive) {
         _fd = ::socket(AF_INET, SOCK_STREAM, 0);
         int one = 1;
         ::setsockopt(_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
@@ -84,25 +95,50 @@ private:
             if (::poll(&p, 1, 50) <= 0) continue;
             int c = ::accept(_fd, nullptr, nullptr);
             if (c < 0) continue;
-            _workers.emplace_back([this, c] { Serve(c); });
+            int conn = ++_connections;
+            _workers.emplace_back([this, c, conn] { Serve(c, conn); });
         }
     }
-    static bool ReadSome(int c, std::string& buf) {
+    bool ReadSome(int c, std::string& buf) {
         pollfd p{ c, POLLIN, 0 };
-        if (::poll(&p, 1, 2000) <= 0) return false;
+        int r = 0;
+        for (int waited = 0; waited < 2000 && !_stop && (r = ::poll(&p, 1, 50)) == 0; waited += 50) {
+        }
+        if (r <= 0) return false;
         char tmp[4096];
         ssize_t n = ::recv(c, tmp, sizeof(tmp), 0);
         if (n <= 0) return false;
         buf.append(tmp, (size_t)n);
         return true;
     }
-    void Serve(int c) {
+    void Serve(int c, int conn) {
         std::string buf;
+        do {
+            if (!ServeOne(c, conn, buf)) break;
+        } while (_keepAlive);
+        ::shutdown(c, SHUT_RDWR);
+        ::close(c);
+    }
+    void Send(int c, const FakeResponse& r) {
+        std::string out = "HTTP/1.1 " + std::to_string(r.status) + " X\r\nContent-Type: " + r.contentType +
+                          "\r\nContent-Length: " + std::to_string(r.body.size()) +
+                          (_keepAlive ? "\r\nConnection: keep-alive\r\n\r\n" : "\r\nConnection: close\r\n\r\n") + r.body;
+        size_t off = 0;
+        while (off < out.size()) {
+            ssize_t n = ::send(c, out.data() + off, out.size() - off, 0);
+            if (n <= 0) break;
+            off += (size_t)n;
+        }
+    }
+    // Reads one request from buf (topping it up from c) and answers it; what follows
+    // the request stays in buf. False when the connection is done.
+    bool ServeOne(int c, int conn, std::string& buf) {
         size_t hdrEnd = std::string::npos;
         while ((hdrEnd = buf.find("\r\n\r\n")) == std::string::npos) {
-            if (!ReadSome(c, buf)) { ::close(c); return; }
+            if (!ReadSome(c, buf)) return false;
         }
         FakeRequest req;
+        req.connection = conn;
         size_t sp1 = buf.find(' ');
         size_t sp2 = buf.find(' ', sp1 + 1);
         req.method = buf.substr(0, sp1);
@@ -115,28 +151,38 @@ private:
         size_t cl = head.find("content-length:");
         if (cl != std::string::npos) clen = (size_t)strtoul(head.c_str() + cl + 15, nullptr, 10);
         std::string body = buf.substr(hdrEnd + 4);
+        if (int status = _early ? _early(req) : 0) {
+            req.answeredEarly = true;
+            {
+                std::lock_guard<std::mutex> l(_m);
+                _requests.push_back(req);
+            }
+            if (status < 0) {
+                return false;
+            }
+            FakeResponse r;
+            r.status = status;
+            Send(c, r);
+            buf = body;
+            return true;
+        }
         while (body.size() < clen) {
             if (!ReadSome(c, body)) break;
         }
         req.body = body.substr(0, clen);
+        buf = body.size() > clen ? body.substr(clen) : std::string();
         {
             std::lock_guard<std::mutex> l(_m);
             _requests.push_back(req);
         }
-        FakeResponse r = _handler(req);
-        std::string out = "HTTP/1.1 " + std::to_string(r.status) + " X\r\nContent-Type: " + r.contentType +
-                          "\r\nContent-Length: " + std::to_string(r.body.size()) + "\r\nConnection: close\r\n\r\n" + r.body;
-        size_t off = 0;
-        while (off < out.size()) {
-            ssize_t n = ::send(c, out.data() + off, out.size() - off, 0);
-            if (n <= 0) break;
-            off += (size_t)n;
-        }
-        ::shutdown(c, SHUT_RDWR);
-        ::close(c);
+        Send(c, _handler(req));
+        return true;
     }
 
     Handler _handler;
+    EarlyHandler _early;
+    bool _keepAlive = false;
+    std::atomic<int> _connections{ 0 };
     int _fd = -1;
     int _port = 0;
     std::atomic<bool> _stop{ false };

@@ -571,16 +571,18 @@ TEST_CASE("Hashing show files doesn't hold up the host or the joiner", "[collab]
     async.syncHashBytes = 0; // every file counts as large
     Sim sim(ms.show, Lan(), async);
     Node& h = sim.AddHost("", std::nullopt, ms.xsq);
-    SlowHashing slow(300);
+    SlowHashing slow(500);
     Node& a = sim.AddClientOn(da.path, async);
     // The Hello reaches the host, which lists its files; the manifest
-    // reaches the joiner, which checks its own. Neither may wait 300 ms a file.
+    // reaches the joiner, which checks its own. Neither may wait 500 ms a file.
+    // A step's own work reaches ~160 ms in the -O0 --coverage build, so the
+    // limit sits well between that and one file's hash.
     double longest = 0;
     REQUIRE(QuiesceReal(sim, &longest));
     REQUIRE(a.Client().IsActive());
     CHECK(slow.reads > 0);
     INFO("longest step " << longest << " ms");
-    CHECK(longest < 150);
+    CHECK(longest < 350);
     CHECK(h.session->HashedFiles() > 0);
     CHECK(a.session->HashedFiles() > 0);
 }

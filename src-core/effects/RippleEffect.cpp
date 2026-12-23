@@ -1960,11 +1960,9 @@ bool RippleEffect::CleanupFileLocations(RenderContext* ctx, SettingsMap& Setting
 {
     bool rc = false;
     std::string file = SettingsMap["E_FILEPICKERCTRL_Ripple_SVG"];
-    if (FileExists(file)) {
-        if (!ctx->IsInShowFolder(file)) {
-            SettingsMap["E_FILEPICKERCTRL_Ripple_SVG"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Images");
-            rc = true;
-        }
+    if (!ctx->IsInShowFolder(file) && FileExists(file)) {
+        SettingsMap["E_FILEPICKERCTRL_Ripple_SVG"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Images");
+        rc = true;
     }
 
     return rc;

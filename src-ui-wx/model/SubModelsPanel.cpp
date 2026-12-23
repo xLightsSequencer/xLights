@@ -111,6 +111,7 @@ const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_FACE = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_FILE = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_CUSTOM = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_CSV = wxNewId();
+const long SubModelsPanel::SUBMODEL_DIALOG_ADD_DEFAULTS = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_LAYOUT = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_DOWNLOAD = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_EXPORT_CSV = wxNewId();
@@ -906,6 +907,9 @@ void SubModelsPanel::OnButtonImportClick(wxCommandEvent& event)
         mnu.Append(SUBMODEL_DIALOG_IMPORT_CUSTOM, "Import Custom Model Overlay");
     }
     mnu.Append(SUBMODEL_DIALOG_IMPORT_CSV, "Import CSV as SubModel");
+    if (!model->GetDefaultSubModels().empty()) {
+        mnu.Append(SUBMODEL_DIALOG_ADD_DEFAULTS, "Add Default SubModels");
+    }
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)& SubModelsPanel::OnImportBtnPopup, nullptr, this);
     PopupMenu(&mnu);
     event.Skip();
@@ -1117,6 +1121,19 @@ void SubModelsPanel::OnImportBtnPopup(wxCommandEvent& event)
         wxString filename = wxFileSelector(_("Choose CSV file"), wxEmptyString, wxEmptyString, wxEmptyString, "CSV Files (*.csv)|*.csv", wxFD_OPEN);
         if (filename.IsEmpty()) return;
         ImportCSVSubModel(filename);
+        NotifyChange();
+    } else if (event.GetId() == SUBMODEL_DIALOG_ADD_DEFAULTS) {
+        std::vector<XmlSerialize::SubModelImportData> subModels;
+        for (const auto& d : model->GetDefaultSubModels()) {
+            XmlSerialize::SubModelImportData smData;
+            smData.name = d.name;
+            smData.vertical = false;
+            smData.isRanges = true;
+            smData.bufferStyle = "Default";
+            smData.strands = d.lines;
+            subModels.push_back(std::move(smData));
+        }
+        ImportSubModels(subModels);
         NotifyChange();
     } else if (event.GetId() == SUBMODEL_DIALOG_IMPORT_DOWNLOAD) {
         wxString const filename = GetDownloadSubmodels();

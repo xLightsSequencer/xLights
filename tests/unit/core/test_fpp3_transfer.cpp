@@ -7,6 +7,7 @@
 
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 
@@ -112,6 +113,130 @@ TEST_CASE("FPP 7 upload retries a failed chunk three times then gives up", "[fpp
     REQUIRE(f->faileduploads.size() == 1);
     CHECK(f->faileduploads.front() == "a.fseq");
     CHECK_THAT(f->messages.back(), ContainsSubstring("ERROR Uploading file: a.fseq. Response code: 500"));
+}
+
+// A chunk that gets no answer at all is sent again from the same offset after a wait,
+// not counted against the error retries that start the file over.
+TEST_CASE("FPP 7 upload sends a chunk that got no answer again", "[fpp3][transfer][resilience]") {
+    TempDir dir;
+    dir.Write("a.fseq", "abc");
+    FppServer srv;
+    srv.Drop("PATCH", "/api/file/sequences", 2);
+    auto f = MakeFpp(srv, 10);
+    f->retryDelaysMs = { 150, 150, 150 };
+    auto start = std::chrono::steady_clock::now();
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    auto up = srv.Sent("PATCH", "/api/file/sequences");
+    REQUIRE(up.size() == 3);
+    CHECK(up[2].body == "abc");
+    CHECK_THAT(up[2].headers, ContainsSubstring("Upload-Offset: 0"));
+    CHECK(ms >= 290);
+    CHECK(f->faileduploads.empty());
+    CHECK(f->messages.empty());
+    CHECK_FALSE(f->IsUnreachable());
+}
+
+TEST_CASE("FPP 7 upload to an FPP that stops answering fails once", "[fpp3][transfer][resilience]") {
+    TempDir dir;
+    dir.Write("a.fseq", "abc");
+    dir.Write("b.fseq", "def");
+    FppServer srv;
+    srv.Drop("PATCH", "/api/file/sequences", 100);
+    auto f = MakeFpp(srv, 10);
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+    CHECK(srv.Count("PATCH", "/api/file/sequences") == 4);
+    REQUIRE(f->faileduploads.size() == 1);
+    CHECK(f->IsUnreachable());
+    REQUIRE(f->messages.size() == 1);
+    CHECK_THAT(f->messages.front(), ContainsSubstring("Not responding"));
+    // the next file isn't tried
+    f->uploadFileV7("b.fseq", (dir.path / "b.fseq").string(), "sequences");
+    DrainCurls();
+    CHECK(srv.Count("PATCH", "/api/file/sequences") == 4);
+    CHECK(f->faileduploads.size() == 2);
+    CHECK(f->messages.size() == 1);
+}
+
+// FPP keeps connections open, and the chunks of one upload and later uploads should
+// go out on the same connection rather than one connection per chunk.
+TEST_CASE("FPP 7 uploads to one FPP share a kept-alive connection", "[fpp3][transfer][connection]") {
+    TempDir dir;
+    dir.Write("a.fseq", "aaaa");
+    dir.Write("b.fseq", "bbbb");
+    FppServer srv(true);
+    auto f = MakeFpp(srv, 9);
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+    f->uploadFileV7("b.fseq", (dir.path / "b.fseq").string(), "sequences");
+    DrainCurls();
+    INFO(srv.All());
+    auto up = srv.Sent("PATCH", "/api/file/sequences");
+    REQUIRE(up.size() == 2);
+    CHECK(up[0].connection == up[1].connection);
+    CHECK(f->faileduploads.empty());
+}
+
+// An FPP that answers a chunk with an error before reading its body leaves the rest of
+// the body on the connection. Anything sent on it afterwards would be stored as part of
+// that chunk, so the connection must never be used again.
+TEST_CASE("FPP 7 upload never reuses the connection of a chunk FPP rejected early", "[fpp3][transfer][connection]") {
+    TempDir dir;
+    const std::string a(4096, 'a');
+    const std::string b(4096, 'b');
+    dir.Write("a.fseq", a);
+    dir.Write("b.fseq", b);
+    FppServer srv(true);
+    srv.FailEarly("PATCH", "/api/file/sequences", 404);
+    auto f = MakeFpp(srv, 9);
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+    f->uploadFileV7("b.fseq", (dir.path / "b.fseq").string(), "sequences");
+    DrainCurls();
+    INFO(srv.All());
+    auto all = srv.Requests();
+    REQUIRE(all.size() == 3);
+    REQUIRE(all[0].answeredEarly);
+    CHECK(all[1].connection != all[0].connection);
+    CHECK(all[2].connection != all[0].connection);
+    auto up = srv.Sent("PATCH", "/api/file/sequences");
+    REQUIRE(up.size() == 3);
+    CHECK(up[1].body == a);
+    CHECK(up[2].body == b);
+    CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("The sequence and media checks don't hand their connection to the upload", "[fpp3][transfer][connection]") {
+    TempDir dir;
+    dir.Write("a.fseq", "abc");
+    dir.Write("song.mp3", "0123456789");
+    FppServer srv(true);
+    auto f = MakeFpp(srv, 10);
+
+    f->PrefetchSequenceMeta((dir.path / "a.fseq").string());
+    DrainCurls();
+    CHECK(f->_prefetchedMetaRC == 404);
+    f->uploadFileV7("a.fseq", (dir.path / "a.fseq").string(), "sequences");
+    DrainCurls();
+
+    std::string base;
+    f->CheckUploadMedia((dir.path / "song.mp3").string(), base);
+    DrainCurls();
+
+    INFO(srv.All());
+    auto seqMeta = srv.Sent("GET", "/api/sequence/a.fseq/meta");
+    auto seqUp = srv.Sent("PATCH", "/api/file/sequences");
+    auto mediaMeta = srv.Sent("GET", "/api/media/song.mp3/meta");
+    auto mediaUp = srv.Sent("PATCH", "/api/file/music");
+    REQUIRE(seqMeta.size() == 1);
+    REQUIRE(seqUp.size() == 1);
+    REQUIRE(mediaMeta.size() == 1);
+    REQUIRE(mediaUp.size() == 1);
+    CHECK(seqUp[0].connection != seqMeta[0].connection);
+    CHECK(mediaUp[0].connection != mediaMeta[0].connection);
+    CHECK(mediaUp[0].body == "0123456789");
 }
 
 // The chunks are pumped by whoever runs CurlManager next (the app's idle handler), so
@@ -391,6 +516,50 @@ TEST_CASE("Sequence upload uses a prefetched meta answer", "[fpp3][transfer][seq
     g->fppType = FPP_TYPE::GENIUS;
     g->PrefetchSequenceMeta(path);
     CHECK(g->_prefetchedMetaName.empty());
+}
+
+TEST_CASE("Sequence upload asks again when the prefetch got no answer", "[fpp3][transfer][sequence][resilience]") {
+    TempDir dir;
+    TmpDirOverride tmp(dir.path);
+    auto path = WriteSeq(dir.path / "show.fseq");
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    FppServer srv;
+    srv.GetJson("/api/sequence/show.fseq/meta", MetaFor(file.get()));
+    srv.Drop("GET", "/api/sequence/show.fseq/meta", 1);
+    auto f = MakeFpp(srv, 10);
+    f->PrefetchSequenceMeta(path);
+    DrainCurls();
+    CHECK(f->_prefetchedMetaRC == 0);
+    f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, false);
+    CHECK(srv.Count("GET", "/api/sequence/show.fseq/meta") == 2);
+    // the copy there is current, so nothing is sent
+    CHECK_FALSE(f->WillUploadSequence());
+    CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("Sequence upload to an unreachable FPP is not built", "[fpp3][transfer][sequence][resilience]") {
+    TempDir dir;
+    TmpDirOverride tmp(dir.path);
+    auto path = WriteSeq(dir.path / "show.fseq");
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    FppServer srv;
+    auto f = MakeFpp(srv, 10);
+    f->MarkUnreachable("GET http://test/", "Connection timed out");
+    f->PrefetchSequenceMeta(path);
+    CHECK_FALSE(f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, true));
+    CHECK_FALSE(f->WillUploadSequence());
+    REQUIRE(f->faileduploads.size() == 1);
+    CHECK(f->faileduploads.front() == "show.fseq");
+    CHECK(srv.Requests().empty());
+
+    SECTION("nor when the FPP stops answering during the meta check") {
+        auto g = MakeFpp(srv, 10);
+        srv.Drop("GET", "/api/sequence/show.fseq/meta", 100);
+        CHECK_FALSE(g->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, true));
+        CHECK_FALSE(g->WillUploadSequence());
+        CHECK(g->faileduploads.size() == 1);
+        CHECK(g->IsUnreachable());
+    }
 }
 
 TEST_CASE("Sparse sequence upload builds a copy with this controller's channels", "[fpp3][transfer][sequence]") {

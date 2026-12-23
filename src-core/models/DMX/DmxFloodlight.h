@@ -36,4 +36,6 @@ protected:
 
     void GetColors(xlColor &center, xlColor &edge, bool allowSelected, const xlColor *c);
     virtual void DrawModel(xlVertexColorAccumulator *vac, xlColor &center, xlColor &edge, float beam_length);
+    // The beam out of the front.
+    void AppendPreviewReach(std::vector<glm::vec3>& local) const override;
 };

@@ -33,9 +33,21 @@ class DmxColorAbilityCMY;
 class DmxColorAbilityRGB;
 class DmxColorAbilityWheel;
 class DmxDimmerAbility;
+class DmxOpticsAbility;
+class DmxGoboAbility;
+class DmxPrismAbility;
 class DmxImage;
 class DmxFloodArea;
 class DmxFloodlight;
+class DmxFountain;
+class DmxColdSpark;
+class DmxFlame;
+class DmxCO2;
+class DmxSmoke;
+class DmxSnow;
+class DmxBubble;
+class DmxLightBar;
+class DmxEmitter;
 class DmxGeneral;
 class DmxMotor;
 class DmxPresetAbility;
@@ -109,6 +121,14 @@ public:
     void Visit(const WreathModel& model) override;
     void Visit(const DmxFloodArea& model) override;
     void Visit(const DmxFloodlight& model) override;
+    void Visit(const DmxFountain& model) override;
+    void Visit(const DmxColdSpark& model) override;
+    void Visit(const DmxFlame& model) override;
+    void Visit(const DmxCO2& model) override;
+    void Visit(const DmxSmoke& model) override;
+    void Visit(const DmxSnow& model) override;
+    void Visit(const DmxBubble& model) override;
+    void Visit(const DmxLightBar& model) override;
     void Visit(const DmxGeneral& model) override;
     void Visit(const DmxMovingHeadAdv& model) override;
     void Visit(const DmxMovingHead& model) override;
@@ -183,7 +203,11 @@ protected:
     void AddPresetAbilityAttributes(const DmxPresetAbility* presets, AttrCollector& attrs);
     void AddShutterAbilityAttributes(const DmxShutterAbility* shutter, AttrCollector& attrs);
     void AddDimmerAbilityAttributes(const DmxDimmerAbility* dimmer, AttrCollector& attrs);
+    void AddOpticsAbilityAttributes(const DmxOpticsAbility* optics, AttrCollector& attrs);
+    void AddGoboAbilityAttributes(const DmxGoboAbility* gobo, AttrCollector& attrs);
+    void AddPrismAbilityAttributes(const DmxPrismAbility* prism, AttrCollector& attrs);
     void AddDmxModelAttributes(const DmxModel& dmx_model, AttrCollector& attrs);
+    void AddDmxEmitterAttributes(const DmxEmitter& model, AttrCollector& attrs);
     // Note: AddDmxMovingHeadCommAttributes collects ONLY parent-level attributes.
     // Motor child elements must be written separately in the Visit method.
     void AddDmxMovingHeadCommAttributes(const DmxMovingHeadComm& model, AttrCollector& attrs);

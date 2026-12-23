@@ -360,6 +360,11 @@ struct PreviewPaneView: UIViewRepresentable {
             }
         }
 
+        // Read so the pane is also redrawn, at a still playhead, when a render
+        // ends and while a full one fills in the frames.
+        _ = viewModel.renderedBackgroundsRevision
+        _ = viewModel.renderingPreviewRevision
+
         // The display link drives per-frame redraws. Keep it running not
         // just during full playback but also while the selection-scoped
         // scrub loop is advancing `playPositionMS` — otherwise the
@@ -370,6 +375,8 @@ struct PreviewPaneView: UIViewRepresentable {
                 context.coordinator.startDisplayLink(frameIntervalMS: viewModel.frameIntervalMS)
             }
         } else {
+            // Read so a seek or ruler drag while stopped redraws the pane.
+            _ = viewModel.playPositionMS
             context.coordinator.stopDisplayLink()
             uiView.setNeedsDisplay()
         }
@@ -1531,6 +1538,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 }
                 if let names = importedNames,
                    let primary = names.first {
+                    viewModel.layoutImportNotice = bridge.lastImportNameChangesMessage
                     viewModel.layoutPendingImportPath = nil
                     viewModel.layoutPendingImportTargetGroup = nil
                     viewModel.layoutPendingImportGdtfMode = nil
@@ -1740,6 +1748,11 @@ struct PreviewPaneView: UIViewRepresentable {
         func draw(in view: MTKView) {
             guard let viewModel, let bridge else { return }
             bridge.drawModels(for: viewModel.document, atMS: Int32(viewModel.playPositionMS), pointSize: 2.0)
+            if bridge.modelsWereBusy() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak view] in
+                    view?.setNeedsDisplay()
+                }
+            }
             // Post the bridge's diagnostic state to the host so the
             // overlay banner can decide whether to surface a message.
             // Cheap (two property reads) and the @Observable update

@@ -10,6 +10,9 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
+#include <list>
+
 // Round a time value to the nearest multiple of the frame period.
 // period is the frame rate (e.g. 20.0 for 50ms frames).
 inline int RoundToMultipleOfPeriod(int number, double period) {
@@ -69,3 +72,21 @@ public:
         return false;
     }
 };
+
+inline void SortAndMergeNodeRanges(std::list<NodeRange> &ranges) {
+    ranges.sort();
+    auto it = ranges.begin();
+    auto it2 = ranges.begin();
+    if (it2 != ranges.end()) {
+        ++it2;
+    }
+    while (it2 != ranges.end()) {
+        if (it2->start <= it->end + 1ULL) {
+            it->end = std::max(it->end, it2->end);
+            it2 = ranges.erase(it2);
+        } else {
+            ++it;
+            ++it2;
+        }
+    }
+}

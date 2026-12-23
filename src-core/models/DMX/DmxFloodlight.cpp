@@ -66,7 +66,7 @@ void DmxFloodlight::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsConte
     int w, h;
     preview->GetVirtualCanvasSize(w, h);
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
     screenLocation.UpdateBoundingBox(1, 1, 1);
     if (boundingBox) {
         boundingBox[0] = -0.5;
@@ -78,7 +78,7 @@ void DmxFloodlight::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsConte
     }
 
     // determine if shutter is open for floods that support it
-    bool shutter_open = allowSelected || shutter_ability->IsShutterOpen(Nodes);
+    bool shutter_open = allowSelected || shutter_ability->GetOpenness(Nodes, preview->getCurrentFrameTime(), 0) > 0.0f;
 
     if (!color_ability->IsValidModelSettings(this) || !preset_ability->IsValidModelSettings(this)) {
         DmxModel::DrawInvalid(solidProgram, &(GetModelScreenLocation()), is_3d, true);
@@ -118,13 +118,31 @@ void DmxFloodlight::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsConte
     }
 }
 
+void DmxFloodlight::AppendPreviewReach(std::vector<glm::vec3>& local) const
+{
+    // As DisplayModelOnWindow sizes it; an area flood's reaches half as far.
+    const float min_size = std::min(screenLocation.GetMWidth(), screenLocation.GetMHeight());
+    float length = beam_ability->GetBeamLength() * min_size;
+    if (GetDisplayAs() == DisplayAsType::DmxFloodArea) {
+        length /= 2.0f;
+    }
+    if (length <= 0.0f) {
+        return;
+    }
+    for (float x : { -0.5f, 0.5f }) {
+        for (float y : { -0.5f, 0.5f }) {
+            local.emplace_back(x, y, length);
+        }
+    }
+}
+
 void DmxFloodlight::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)
 {
     if (!IsActive() && preview->IsNoCurrentModel()) {
         return;
     }
 
-    bool shutter_open = shutter_ability->IsShutterOpen(Nodes);
+    bool shutter_open = shutter_ability->GetOpenness(Nodes, preview->getCurrentFrameTime(), 0) > 0.0f;
     if (!shutter_open) {
         return;
     }
@@ -180,9 +198,10 @@ void DmxFloodlight::DisplayEffectOnWindow(IModelPreview* preview, double pointSi
 
 void DmxFloodlight::EnableFixedChannels(xlColorVector& pixelVector) const
 {
-    if (shutter_ability->GetShutterChannel() != 0 && shutter_ability->GetShutterOnValue() != 0) {
+    const int open = shutter_ability->GetOpenValue();
+    if (shutter_ability->GetShutterChannel() != 0 && open != 0) {
         if ((int)Nodes.size() > shutter_ability->GetShutterChannel() - 1) {
-            xlColor c(shutter_ability->GetShutterOnValue(), shutter_ability->GetShutterOnValue(), shutter_ability->GetShutterOnValue());
+            xlColor c(open, open, open);
             pixelVector[shutter_ability->GetShutterChannel() - 1] = c;
         }
     }

@@ -24,6 +24,7 @@
 #include <tuple>
 
 class FPPUploadProgressDialog;
+class PromptFilterDiscoveryDelegate;
 class OutputManager;
 class wxProgressDialog;
 class xLightsFrame;
@@ -51,6 +52,7 @@ class FPPConnectDialog: public wxDialog
 		wxButton* AddFPPButton;
 		wxButton* Button_Upload;
 		wxButton* ReDiscover;
+		wxCheckBox* CheckBox_OnlyConfigured;
 		wxCheckBox* KeepWinOpen;
 		wxChoice* ChoiceFilter;
 		wxChoice* ChoiceFolder;
@@ -66,6 +68,7 @@ class FPPConnectDialog: public wxDialog
 		//*)
 
         wxTreeListCtrl* CheckListBox_Sequences;
+        wxStaticText* CloudNoticeLabel = nullptr;
 
 	protected:
 
@@ -82,6 +85,7 @@ class FPPConnectDialog: public wxDialog
 		static const wxWindowID ID_SPLITTERWINDOW1;
 		static const wxWindowID ID_BUTTON1;
 		static const wxWindowID ID_BUTTON2;
+		static const wxWindowID ID_CHECKBOX_ONLYCONFIGURED;
 		static const wxWindowID ID_CHECKBOX1;
 		static const wxWindowID ID_BUTTON_Upload;
 		//*)
@@ -89,7 +93,15 @@ class FPPConnectDialog: public wxDialog
         // Every FPP in `instances` keeps a raw pointer to this as its
         // _authDelegate, so it has to live as long as the dialog does.
         std::unique_ptr<DiscoveryDelegate> _discoveryDelegate;
+        // Wraps _discoveryDelegate; with Only Show Configured FPPs ticked it asks for a
+        // password only for FPPs in the show. FPPs point at this one too.
+        std::unique_ptr<PromptFilterDiscoveryDelegate> _authFilter;
         std::list<FPP*> instances;
+        // FPPs found that aren't in the show, owned here and kept out of `instances`
+        // (which is indexed by row everywhere) while Only Show Configured FPPs is ticked.
+        std::list<FPP*> _hiddenInstances;
+        // The address being looked up by Add FPP, which isn't a forced IP yet
+        std::string _addingHost;
         OutputManager* _outputManager;
         std::string _targetIp;
         xLightsFrame* _frame = nullptr;
@@ -111,6 +123,7 @@ class FPPConnectDialog: public wxDialog
 		void SequenceListPopup(wxTreeListEvent& event);
 		void OnAddFPPButtonClick(wxCommandEvent& event);
         void OnFPPReDiscoverClick(wxCommandEvent& event);
+		void OnCheckBox_OnlyConfiguredClick(wxCommandEvent& event);
 		void OnChoiceFolderSelect(wxCommandEvent& event);
 		void OnChoiceFilterSelect(wxCommandEvent& event);
 		void HostSortMenu(wxContextMenuEvent& event);
@@ -126,9 +139,18 @@ class FPPConnectDialog: public wxDialog
 
         void LoadSequencesFromFolder(wxString const& dir) const;
         void LoadSequencesFromFolder(wxString const& dir, std::set<wxString>& knownPaths) const;
-        void AddSequenceListItem(const wxString& fseqPath, const std::string& media, std::set<wxString>& knownPaths) const;
+        void AddSequenceListItem(const wxString& fseqPath, const std::string& media, std::set<wxString>& knownPaths, const wxString& cloudXsq = wxEmptyString) const;
+        std::string ResolveSequenceMedia(const std::string& mediaName) const;
+        // False if the upload was cancelled while the files were downloading
+        bool ResolveCloudSequence(FPPUploadProgressDialog* prgs, const wxTreeListItem& item);
         void LoadSequences();
         void PopulateFPPInstanceList(wxProgressDialog *prgs = nullptr);
+        bool OnlyConfigured() const;
+        std::set<std::string> ShowHosts() const;
+        bool AllowPasswordPrompt(const std::string& host) const;
+        void ApplyConfiguredFilter();
+        void SortInstances();
+        void Rediscover();
         void AddInstanceRow(const FPP &inst);
         wxPanel *AddInstanceHeader(const std::string &h, const std::string &tt = std::string());
         void OnInstanceListPaint(wxPaintEvent& event);

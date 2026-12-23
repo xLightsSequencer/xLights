@@ -1,5 +1,6 @@
 {
     "effectName": "Off",
+    "summary": "Turns every pixel of the model off (black), or leaves it unchanged when set to transparent.",
     "description": "This Effect simply turns every pixel off on this model.\n\nIf set to be transparent it does not change any pixels.",
     "properties": [
         {

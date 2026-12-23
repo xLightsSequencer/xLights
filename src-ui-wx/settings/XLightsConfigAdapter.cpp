@@ -261,6 +261,10 @@ double XLightsConfigAdapter::ReadDouble(const std::string& key, double def) cons
     return XLightsSettings::Get().ReadDouble(key, def, _section);
 }
 
+std::vector<std::string> XLightsConfigAdapter::ReadStringList(const std::string& key) const {
+    return XLightsSettings::Get().ReadStringList(key, _section);
+}
+
 void XLightsConfigAdapter::Write(const std::string& key, const std::string& val) {
     XLightsSettings::Get().WriteString(key, val, _section);
 }
@@ -291,6 +295,10 @@ void XLightsConfigAdapter::Write(const std::string& key, size_t val) {
 
 void XLightsConfigAdapter::Write(const std::string& key, double val) {
     XLightsSettings::Get().WriteDouble(key, val, _section);
+}
+
+void XLightsConfigAdapter::WriteStringList(const std::string& key, const std::vector<std::string>& val) {
+    XLightsSettings::Get().WriteStringList(key, val, _section);
 }
 
 void XLightsConfigAdapter::DeleteEntry(const std::string& key) {
@@ -337,6 +345,7 @@ XLightsConfigAdapter::EntryType XLightsConfigAdapter::GetEntryType(const std::st
     case VT::Integer: return EntryType::Integer;
     case VT::Float:   return EntryType::Float;
     case VT::String:  return EntryType::String;
+    case VT::StringList: return EntryType::StringList;
     default:          return EntryType::Unknown;
     }
 }

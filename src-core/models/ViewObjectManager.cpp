@@ -27,6 +27,7 @@
 #include "ModelGroup.h"
 #include "XmlSerializer/XmlSerializer.h"
 #include "../utils/LayoutObjectId.h"
+#include "../utils/FileUtils.h"
 #include "../utils/LayoutRecords.h"
 
 #include <log.h>
@@ -113,6 +114,9 @@ void ViewObjectManager::AddViewObject(ViewObject *view_object) {
             it->second = nullptr;
         }
         view_objects[view_object->name] = view_object;
+        if (auto* ruler = dynamic_cast<RulerObject*>(view_object)) {
+            ruler->MakeShowRuler();
+        }
     }
 }
 
@@ -157,6 +161,7 @@ void ViewObjectManager::clear() {
 
 void ViewObjectManager::LoadViewObjects(pugi::xml_node modelNode) {
     clear();
+    FileUtils::BulkLookupScope bulkLookup;
     for (pugi::xml_node e = modelNode.first_child(); e; e = e.next_sibling()) {
         if (std::string_view(e.name()) == "view_object") {
             std::string name = e.attribute("name").as_string();

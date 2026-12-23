@@ -40,6 +40,7 @@
 #include "../models/Model.h"
 #include "../media/VideoDecodeSizeRegistry.h"
 #include "UtilFunctions.h"
+#include "utils/BackgroundRelease.h"
 #include "utils/ExternalHooks.h"
 
 #include "utils/FileUtils.h"
@@ -215,7 +216,7 @@ std::list<std::string> VideoEffect::CheckEffectSettings(const SettingsMap& setti
                 std::string treatment = settings.Get("E_CHOICE_Video_DurationTreatment", sDurationTreatmentDefault);
 
                 if (treatment == "Normal") {
-                    int videoduration = videoreader->GetLengthMS() - starttime;
+                    int videoduration = videoreader->GetLengthMS() - (int)(starttime * 1000);
                     int effectduration = eff->GetEndTimeMS() - eff->GetStartTimeMS();
                     if (videoduration < effectduration) {
                         res.push_back(fmt::format("    WARN: Video effect video file '{}' is shorter {} than effect duration {}. Model '{}', Start {}", filename, FORMATTIME(videoduration), FORMATTIME(effectduration), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
@@ -489,13 +490,10 @@ bool VideoEffect::CleanupFileLocations(RenderContext* ctx, SettingsMap &Settings
 {
     bool rc = false;
     std::string file = SettingsMap["E_FILEPICKERCTRL_Video_Filename"];
-    if (FileExists(file))
+    if (!ctx->IsInShowFolder(file) && FileExists(file))
     {
-        if (!ctx->IsInShowFolder(file))
-        {
-            SettingsMap["E_FILEPICKERCTRL_Video_Filename"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Videos");
-            rc = true;
-        }
+        SettingsMap["E_FILEPICKERCTRL_Video_Filename"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Videos");
+        rc = true;
     }
 
     return rc;
@@ -543,12 +541,25 @@ public:
 			_videoreader = nullptr;
 		}
 	};
+    // The layer has moved off Video (a back-to-back Video effect keeps this
+    // cache, and its init decides about reuse). Any reader left here only holds
+    // a decoder open until the render ends: on Windows a D3D11 device and its
+    // driver threads, on Apple the file's shared decoder and frame caches.
+    // Closing a hardware decoder can take a while, so it is done in the
+    // background rather than on the render row.
+    virtual void ReleaseWhenIdle() override {
+        if (_videoreader != nullptr) {
+            VideoReader* reader = _videoreader;
+            _videoreader = nullptr;
+            BackgroundRelease::Post([reader]() { delete reader; });
+        }
+    }
 
     VideoReader* _videoreader;
 	int _videoframerate;
 	int _loops;
-    int _frameMS;
-    int _nextManualMS = 0;
+    double _frameMS;
+    double _nextManualMS = 0;
     int _openedWidth = 0;
     int _openedHeight = 0;
     bool _openedAspect = false;
@@ -601,8 +612,9 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
 
     int &_loops = cache->_loops;
     VideoReader* &_videoreader = cache->_videoreader;
-    int& _frameMS = cache->_frameMS;
-    int& _nextManualMS = cache->_nextManualMS;
+    // Fractional: whole milliseconds would lose up to one on every frame.
+    double& _frameMS = cache->_frameMS;
+    double& _nextManualMS = cache->_nextManualMS;
 
     // The raw settings filename — the key GetFrameParallelism classifies on
     // (classification can't resolve paths); recorded once the reader impl is
@@ -715,8 +727,7 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
                         {
                             int effectFrames = buffer.curEffEndPer - buffer.curEffStartPer + 1;
                             int videoFrames = (videolen - (starttime * 1000)) / buffer.frameTimeInMs;
-                            float speedFactor = (float)videoFrames / (float)effectFrames;
-                            _frameMS = (int)((float)buffer.frameTimeInMs * speedFactor);
+                            _frameMS = (double)buffer.frameTimeInMs * videoFrames / effectFrames;
                         }
                         spdlog::debug("Video effect length: {}, video length: {}, startoffset: {}, duration treatment: {}.",
                             (buffer.curEffEndPer - buffer.curEffStartPer + 1) * _frameMS, videolen, (float)starttime,
@@ -794,6 +805,11 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
         else
         {
             frame = starttime * 1000 + (buffer.curPeriod - buffer.curEffStartPer) * _frameMS - _loops * (_videoreader->GetLengthMS() + _frameMS);
+            // A reader that reported the end before the clip's length looped early:
+            // stay on the first frame until the next pass is due.
+            if (_loops > 0 && frame < 0) {
+                frame = 0;
+            }
         }
 
         // get the image for the current frame
@@ -848,27 +864,28 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
                     rdata.sampleSpacing = sampleSpacing;
 
                     // Clamp to the real allocation: GetPixelCount() can be < BufferWi*BufferHt
-                    // for a variable sub-buffer, and the ISPC kernel writes unguarded.
+                    // for a variable sub-buffer. The kernel keeps both the indices it walks
+                    // and the pixels it writes below it.
                     int max = std::min<int>(buffer.GetPixelCount(), buffer.BufferHt * buffer.BufferWi);
-                    constexpr int bfBlockSize = 4096;
-                    int blocks = max / bfBlockSize + 1;
+                    int bw = rdata.buffer_width;
+                    if (bw > 0 && max > 0) {
+                        int rows = (max + bw - 1) / bw;
+                        int rowsPerBlock = std::max(1, 16384 / bw);
+                        int blocks = (rows + rowsPerBlock - 1) / rowsPerBlock;
 
-                    parallel_for(0, blocks, [&rdata, &buffer, max](int y) {
-                        int start = y * bfBlockSize;
-                        int end = start + bfBlockSize;
-                        if (end > max) {
-                            end = max;
-                        }
-                        VideoEffectProcess(rdata, start, end, (ispc::uint8_t4 *)buffer.GetPixels());
-                    });
+                        parallel_for(0, blocks, [&rdata, &buffer, max, rows, rowsPerBlock](int b) {
+                            int yStart = b * rowsPerBlock;
+                            int yEnd = std::min(rows, yStart + rowsPerBlock);
+                            VideoEffectProcessRows(rdata, yStart, yEnd, max, (ispc::uint8_t4 *)buffer.GetPixels());
+                        });
+                    }
                 } else {
                     // this handles video sampling where we sample pixels from the image rather than scaling it and thus washing out the colours
                     int xneeded = buffer.BufferWi * sampleSpacing;
                     int yneeded = buffer.BufferHt * sampleSpacing;
-                    int imageWidthAfterCropping = ((100 - cropLeft + cropRight) * image->width) / 200;
-                    int imageHeightAferCropping = ((cropTop + 100 - cropBottom) * image->width) / 200;
-                    int startx = imageWidthAfterCropping / 2 - xneeded / 2 + (cropLeft * image->width) / 100;
-                    int starty = imageHeightAferCropping / 2 - yneeded / 2 + ((100 - cropTop) * image->height) / 100;
+                    // Centred on the crop; y runs up from the bottom of the image, as the crop does.
+                    int startx = (cropLeft + cropRight) * image->width / 200 - xneeded / 2;
+                    int starty = (cropBottom + cropTop) * image->height / 200 - yneeded / 2;
 
                     int xoffset = cropLeft * _videoreader->GetWidth() / 100;
                     int yoffset = cropBottom * _videoreader->GetHeight() / 100;

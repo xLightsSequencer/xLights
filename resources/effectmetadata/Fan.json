@@ -1,5 +1,6 @@
 {
     "effectName": "Fan",
+    "summary": "Rotating fan blades radiating from a centre point, between an inner and outer radius, each blade filled with palette colours.",
     "properties": [
         {
             "id": "Fan_CenterX",

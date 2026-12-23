@@ -770,11 +770,7 @@ void ControllerListPanel::OnItemActivated(wxTreeListEvent& event) {
     auto controller = _frame->GetOutputManager()->GetController(name);
     if (wxGetKeyState(WXK_CONTROL) || wxGetKeyState(WXK_SHIFT)) {
         if (controller != nullptr && controller->GetIP() != "") {
-            if (controller->GetFPPProxy() != "" && controller->GetFPPProxy() != controller->GetIP()) {
-                ::wxLaunchDefaultBrowser("http://" + controller->GetFPPProxy() + "/proxy/" + controller->GetIP() + "/");
-            } else {
-                ::wxLaunchDefaultBrowser("http://" + controller->GetIP());
-            }
+            ::wxLaunchDefaultBrowser(controller->GetWebURL());
         }
     } else {
         if (!NetworkChangesAllowed()) {
@@ -783,6 +779,9 @@ void ControllerListPanel::OnItemActivated(wxTreeListEvent& event) {
         if (controller != nullptr) {
             int usingip = _frame->GetOutputManager()->GetControllerCount(controller->GetType(), controller->GetColumn2Label());
             if (usingip == 1 && controller->CanVisualise()) {
+                // The dialog holds this Controller for its whole modal loop; a show folder
+                // change arriving in that loop (automation) would free it.
+                xLightsFrame::SequenceBusyScope busy(_frame, "Controller Visualise");
                 UDController cud(controller, _frame->GetOutputManager(), &_frame->AllModels, true);
                 ControllerModelDialog dlg(_frame, &cud, &_frame->AllModels, controller);
                 dlg.ShowModal();
@@ -1252,6 +1251,9 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
         if (!NetworkChangesAllowed()) return;
         auto controller = GetFirstSelectedController();
         if (controller != nullptr) {
+            // The dialog holds this Controller for its whole modal loop; a show folder
+            // change arriving in that loop (automation) would free it.
+            xLightsFrame::SequenceBusyScope busy(_frame, "Controller Visualise");
             UDController cud(controller, _frame->GetOutputManager(), &_frame->AllModels, true);
             ControllerModelDialog dlg(_frame, &cud, &_frame->AllModels, controller);
             dlg.ShowModal();
@@ -1276,19 +1278,15 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
     _btnOpen->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         auto controller = GetFirstSelectedController();
         if (controller != nullptr && controller->GetIP() != "") {
-            if (controller->GetFPPProxy() != "" && controller->GetFPPProxy() != controller->GetIP()) {
-                ::wxLaunchDefaultBrowser("http://" + controller->GetFPPProxy() + "/proxy/" + controller->GetIP() + "/");
-            } else {
-                ::wxLaunchDefaultBrowser("http://" + controller->GetIP());
-            }
+            ::wxLaunchDefaultBrowser(controller->GetWebURL());
         }
     });
     _btnOpenProxy->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         auto controller = GetFirstSelectedController();
         if (controller != nullptr && controller->GetFPPProxy() != "") {
-            ::wxLaunchDefaultBrowser("http://" + controller->GetFPPProxy());
+            ::wxLaunchDefaultBrowser("http://" + ip_utils::WebHost(controller->GetFPPProxy()));
         } else if (_frame->GetOutputManager()->GetGlobalFPPProxy() != "") {
-            ::wxLaunchDefaultBrowser("http://" + _frame->GetOutputManager()->GetGlobalFPPProxy());
+            ::wxLaunchDefaultBrowser("http://" + ip_utils::WebHost(_frame->GetOutputManager()->GetGlobalFPPProxy()));
         }
     });
     _btnFPPConnect->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) {

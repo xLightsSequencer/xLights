@@ -32,8 +32,11 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -204,6 +207,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
 
     const int totalFrames = endFrame - startFrame;
     bool ok = true;
+    bool modelsBusy = false;
     try {
         VideoWriter writer([path UTF8String], params, /*videoOnly*/ !hasAudio);
 
@@ -211,7 +215,24 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
             @autoreleasepool {
                 const int dataFrame = std::min(endFrame - 1, startFrame + (int)frameIndex);
                 const int frameMS = dataFrame * frameTime;
-                ctx->SetModelColors(frameMS);
+                // A frame drawn without its colours would stay in the file, so
+                // wait for a starting render or a model change to finish.
+                std::optional<iPadRenderContext::ModelReadScope> modelsAlive;
+                std::vector<Model*> models;
+                const auto giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+                while (true) {
+                    modelsAlive.emplace(*ctx, 100);
+                    if (modelsAlive->ok()) {
+                        models = ctx->GetModelsForActivePreview();
+                        if (ctx->SetHousePreviewColors(frameMS, models)) break;
+                    }
+                    modelsAlive.reset();
+                    if (std::chrono::steady_clock::now() > giveUp) {
+                        modelsBusy = true;
+                        return false;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                }
                 preview.SetCurrentFrameTime((uint32_t)frameMS);
 
                 if (preview.StartDrawing(2.0)) {
@@ -276,7 +297,6 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
                     // Back-to-front by camera-space Z of each model's world
                     // centre, matching the live house preview's draw order so
                     // alpha-blended pixels composite correctly.
-                    std::vector<Model*> models = ctx->GetModelsForActivePreview();
                     const glm::mat4& vm = preview.GetViewMatrix();
                     std::vector<std::pair<Model*, float>> keyed;
                     keyed.reserve(models.size());
@@ -314,6 +334,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
 
                     preview.EndDrawing(false);  // commits + waits: `target` is finished
                 }
+                modelsAlive.reset();
 
                 // GPU fill: CoreImage the rendered texture straight into the
                 // encoder's NV12 pixel buffer, flipped to the video (top-down)
@@ -336,7 +357,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
                     progress((double)(frameIndex + 1) / (double)totalFrames);
                 }
             }
-            return false;  // nativeSurface (CVPixelBuffer) filled, not rgbBuffer
+            return vf.nativeSurface != nullptr;  // rgbBuffer is never filled here
         });
 
         if (hasAudio) {
@@ -371,6 +392,10 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
         writer.initialize();
         writer.exportFrames(totalFrames);
         writer.completeExport();
+        if (modelsBusy) {
+            NSLog(@"House preview video export stopped: the models stayed busy");
+            ok = false;
+        }
     } catch (const std::exception& e) {
         NSLog(@"House preview video export failed: %s", e.what());
         ok = false;

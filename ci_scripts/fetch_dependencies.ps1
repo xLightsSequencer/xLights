@@ -80,6 +80,11 @@ $vcRedistMin = Read-VersionFile 'vcredist_min_version.txt'
 # versions identical across platforms.
 $ortVersion = Read-VersionFile 'onnxruntime_version.txt'
 
+# Python for Tools > Run Script (*.py). The NuGet package carries the headers
+# and import libraries to build against; the embeddable zip is the runtime that
+# ships beside xLights.exe. Both come from the same release so they always match.
+$pyVersion = Read-VersionFile 'python_version.txt'
+
 $Dependencies = @(
     @{
         Name     = 'Dependencies'
@@ -135,6 +140,43 @@ $Dependencies = @(
             @{ From = 'build\native\include\*';                 To = 'include\onnxruntime' }
             @{ From = 'runtimes\win-x64\native\onnxruntime.lib'; To = 'lib\windows64' }
             @{ From = 'runtimes\win-x64\native\onnxruntime.dll'; To = 'bin64' }
+        )
+    }
+    @{
+        Name     = 'Python'
+        Optional = $false
+        # PythonRunner switches itself off when Python.h is missing, so an
+        # optional fetch would quietly ship a build without Python scripting.
+        Sentinel = @('dependencies-bundle\python\include\Python.h',
+                     'dependencies-bundle\python\libs\python3.lib')
+        Stamp    = 'dependencies-bundle\python\.python_version'
+        Version  = $pyVersion
+        Url      = "https://api.nuget.org/v3-flatcontainer/python/$pyVersion/python.$pyVersion.nupkg"
+        Stage    = @(
+            @{ From = 'tools\include\*'; To = 'dependencies-bundle\python\include' }
+            @{ From = 'tools\libs\*';    To = 'dependencies-bundle\python\libs' }
+        )
+    }
+    @{
+        Name     = 'PythonRuntime'
+        Optional = $false
+        # python3XY.dll is imported by xLights.exe, so it goes beside it in
+        # bin64 with the other runtime DLLs. The stdlib zip and the extension
+        # modules go in bin64\python, which PythonRunner uses as the home.
+        # python.exe, the ._pth file and the VC runtime are left out: the
+        # installer already provides the runtime, and PythonRunner sets the
+        # search path itself.
+        Sentinel = @('bin64\python3.dll', 'bin64\python\LICENSE.txt')
+        Stamp    = 'bin64\python\.python_version'
+        Version  = $pyVersion
+        Url      = "https://www.python.org/ftp/python/$pyVersion/python-$pyVersion-embed-amd64.zip"
+        Stage    = @(
+            @{ From = 'python3*.dll'; To = 'bin64' }
+            @{ From = 'python3*.zip'; To = 'bin64\python' }
+            @{ From = '*.pyd';        To = 'bin64\python' }
+            @{ From = 'lib*.dll';     To = 'bin64\python' }
+            @{ From = 'sqlite3.dll';  To = 'bin64\python' }
+            @{ From = 'LICENSE.txt';  To = 'bin64\python' }
         )
     }
     @{

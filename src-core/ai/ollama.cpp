@@ -186,9 +186,11 @@ std::pair<std::string, bool> ollama::CallLLM(const std::string& prompt) const {
 
 aiBase::AIColorPalette ollama::GenerateColorPalette(const std::string& prompt) const {
 
+    aiBase::AIColorPalette ret;
     if (host.empty()) {
         spdlog::error("ollama: host is empty");
-        return {};
+        ret.error = "ollama: host is empty";
+        return ret;
     }
     std::string const reqUrl = (https ? "https://" : "http://") + host + ":" + std::to_string(port_num) + api;
 
@@ -244,12 +246,20 @@ aiBase::AIColorPalette ollama::GenerateColorPalette(const std::string& prompt) c
 
     spdlog::debug("ollama: {}", json_payload_str);
     int responseCode{ 0 };
-    std::string const response = CurlManager::HTTPSPost(reqUrl, json_payload_str, "", "", "JSON", 60 * 10, {}, &responseCode);
+    std::string curlError;
+    std::string const response = CurlManager::HTTPSPost(reqUrl, json_payload_str, "", "", "JSON", 60 * 10, {}, &responseCode, &curlError);
 
     spdlog::debug("ollama Response {}: {}", responseCode, response);
 
     if (responseCode != 200) {
-        return {};
+        if (!response.empty()) {
+            ret.error = response;
+        } else if (!curlError.empty()) {
+            ret.error = "ollama: " + curlError;
+        } else {
+            ret.error = "ollama: HTTP error " + std::to_string(responseCode);
+        }
+        return ret;
     }
 
     try {
@@ -263,29 +273,36 @@ aiBase::AIColorPalette ollama::GenerateColorPalette(const std::string& prompt) c
                 // Check if the response is valid JSON
                 nlohmann::json const color_root = nlohmann::json::parse(color_responce);
                 if (color_root.contains("colors") && color_root["colors"].is_array()) {
-                    aiBase::AIColorPalette ret;
-                    ret.description = prompt;
-                    if (color_root.contains("description")) {
-                        ret.description = color_root["description"].get<std::string>();
+                    aiBase::AIColorPalette out;
+                    out.description = prompt;
+                    if (std::string d = ReplyString(color_root, "description"); !d.empty()) {
+                        out.description = d;
                     }
                     for (size_t x = 0; x < color_root["colors"].size(); x++) {
                         auto& color = color_root["colors"][x];
-                        ret.colors.push_back(aiBase::AIColor());
-                        ret.colors.back().hexValue = color["hex_code"].get<std::string>();
-                        ret.colors.back().description = color["usage_notes"].get<std::string>();
-                        ret.colors.back().name = color["name"].get<std::string>();
+                        std::string hex = ReplyString(color, "hex_code");
+                        if (hex.empty()) {
+                            continue;
+                        }
+                        out.colors.push_back(aiBase::AIColor());
+                        out.colors.back().hexValue = hex;
+                        out.colors.back().description = ReplyString(color, "usage_notes");
+                        out.colors.back().name = ReplyString(color, "name");
                     }
-                    return ret;
+                    return out;
                 }
             } catch (const std::exception& ex) {
                 spdlog::error(ex.what());
             }
             spdlog::error("Response does not contain 'colors' array or is not in expected format.");
+            ret.error = "Response does not contain 'colors' array or is not in expected format.";
         } else {
             spdlog::error("Invalid response from Ollama API.");
+            ret.error = "Invalid response from Ollama API.";
         }
     } catch (const std::exception& e) {
         spdlog::error(e.what());
+        ret.error = "Invalid response from Ollama API.";
     }
-    return {};
+    return ret;
 }

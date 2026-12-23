@@ -19,6 +19,7 @@
 class BaseSerializingVisitor;
 
 #include "ControllerConnection.h"
+#include "SfxHead.h"
 #include "ModelScreenLocation.h"
 #include "BoxedScreenLocation.h"
 #include "TwoPointScreenLocation.h"
@@ -76,6 +77,14 @@ class Model : public BaseObject
     friend class SubModel;
 
 public:
+    // Submodels a model type offers for its own parts (a light bar's amber cells, ...): a horizontal ranges
+    // submodel with the Default buffer style, one line of 1-based node ranges per buffer row.
+    struct DefaultSubModel {
+        std::string name;
+        std::vector<std::string> lines;
+        bool operator==(const DefaultSubModel&) const = default;
+    };
+
 
     enum class PIXEL_STYLE {
         PIXEL_STYLE_SQUARE,
@@ -164,7 +173,6 @@ public:
     static void WriteFaceInfo(pugi::xml_node fiNode, const FaceStateData& faceInfo);
     std::string SerialiseFace() const;
     std::string SerialiseState() const;
-    void AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask);
     void ImportExtraModels(pugi::xml_node n, ModelManager& modelManager, const std::string& layoutGroup);
 
     void UpdateFaceInfoNodes();
@@ -183,7 +191,7 @@ public:
 
     virtual void SetFaceInfo(FaceStateData const& info) { faceInfo = info; UpdateFaceInfoNodes(); };
     virtual void SetFaceInfoNodes(FaceStateNodes const& nodes) { faceInfoNodes = nodes; };
-    virtual void SetStateInfo(FaceStateData const& info) { stateInfo = info; UpdateStateInfoNodes(); };
+    virtual void SetStateInfo(FaceStateData const& info);
     virtual void SetStateInfoNodes(FaceStateNodes const& nodes) { stateInfoNodes = nodes; };
 
     // Add face with data structure-based method
@@ -236,9 +244,41 @@ public:
         return DEFAULT_BUFFER_STYLES;
     };
     virtual const std::string AdjustBufferStyle(const std::string &style) const;
+    // Whether a render buffer of this style routes pixels through the DMX
+    // colour handling (only the first pixel counts) rather than storing them.
+    [[nodiscard]] virtual bool IsDmxBufferStyle(const std::string& style) const;
+    // The buffer style the DMX effect renders into on this model, when its
+    // "Default" buffer is not the raw channels; empty to use the effect's own.
+    [[nodiscard]] virtual const std::string& GetDmxEffectBufferStyle() const;
     virtual void GetBufferSize(const std::string& type, const std::string& camera, const std::string& transform, int& BufferWi, int& BufferHi, int stagger) const;
     virtual void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
         std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger, bool deep = false) const;
+    // The nodes this model adds to a model group's render buffer. A group's
+    // buffer always holds pixels, so a model whose own buffer styles write raw
+    // DMX channels can lay out its nodes differently here.
+    virtual void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+        std::vector<NodeBaseClassPtr>& Nodes, int& BufferWi, int& BufferHi, int stagger) const {
+        InitRenderBufferNodes(type, camera, transform, Nodes, BufferWi, BufferHi, stagger);
+    }
+    // Nonzero when InitGroupMemberNodes gives one buffer slot per head, this
+    // many, several nodes (channels) sharing each: its nodes' bufX is the
+    // slot, and the group styles that give every node its own slot, or size
+    // themselves by nodes or strands, count heads instead. Such a member's own
+    // Per Model buffer is a pixel buffer, not a DMX one.
+    [[nodiscard]] virtual int GetGroupHeadCount() const { return 0; }
+    // The SFX effect's view of the model (see SfxHead.h): how many heads it has, what each can do and its limits,
+    // and one head's command as channel values. A model with no heads is left alone by the effect.
+    [[nodiscard]] virtual int GetSfxHeadCount() const { return 0; }
+    [[nodiscard]] virtual SfxHeadInfo GetSfxHeadInfo(int head) const { return {}; }
+    virtual void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const {}
+    // The level at which the head's output lands `metres` away, and how long it is in the air then; -1 when it
+    // cannot land there (aimed straight up, or too far).
+    [[nodiscard]] virtual float GetSfxLevelForReach(int head, float metres, int& flightMs) const { return -1.0f; }
+    // Places the nodes from firstNode on in a render buffer of the given
+    // style; InitRenderBufferNodes is a copy of the model's nodes followed by
+    // this.
+    void LayoutRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+        std::vector<NodeBaseClassPtr>& newNodes, int firstNode, int& bufferWi, int& bufferHt, int stagger) const;
     [[nodiscard]] const ModelManager& GetModelManager() const {
         return modelManager;
     }
@@ -248,6 +288,21 @@ public:
     std::list<std::string> GetShadowedBy() const;
 
     void SetStartChannel(std::string const& startChannel);
+    // The model start channel edit: String1 takes the new value too, and for models that used to pack
+    // their strings, String2..N that followed the previous string move with it
+    void SetStartChannelAndString1(std::string const& startChannel);
+    // For a model marked as saved before 2026.23.2 (SetSavedBeforeIndivStringsPlaced) whose type used to pack its
+    // strings: rewrites the string start channels to where that version placed the strings, so loading or importing
+    // doesn't move them, and clears the mark. Needs the start channels worked out.
+    bool MigratePackedIndivStrings();
+    // Whether a model with this SourceVersion was saved by a version that packed those strings
+    [[nodiscard]] static bool SavedBeforeIndivStringsPlaced(const std::string& sourceVersion);
+    // Set on a model read from a layout saved by such a version. Whatever created the model (load, base show
+    // folder, paste), the next ModelManager::RecalcStartChannels rewrites its string start channels once every
+    // model's channels are worked out. Until then its strings are packed as that version packed them, so the
+    // models and strings that refer to it are worked out as they were too.
+    void SetSavedBeforeIndivStringsPlaced() { _savedBeforeIndivStringsPlaced = UsedToPackIndivStrings(); }
+    [[nodiscard]] bool IsSavedBeforeIndivStringsPlaced() const { return _savedBeforeIndivStringsPlaced; }
     void ReloadModel() override
     {
         GetModelScreenLocation().Reload();
@@ -255,6 +310,9 @@ public:
     }
 
     static const std::vector<std::string> DEFAULT_BUFFER_STYLES;
+    // Not a style a user picks: the SFX effect's buffer, one pixel per
+    // channel, a group's members one after another.
+    static const std::string SFX_CHANNELS_BUFFER_STYLE;
 
     int GetDefaultBufferWi() const { return BufferWi; }
     int GetDefaultBufferHt() const { return BufferHt; }
@@ -295,7 +353,29 @@ public:
     virtual bool SupportsModelScreenLocation() const { return true; }
 
     std::string ComputeStringStartChannel(int x);
-    int ComputeStringStartNode(int x) const;
+    // Whether String1..N (with Indiv Start Chans) start relative to that model (>, < or @)
+    [[nodiscard]] bool IndivStartChannelsName(const std::string& modelName) const;
+    // Where string x starts when it follows the previous string, whatever its own entry says
+    std::string StartChannelAfterPreviousString(int x);
+    // The start channel this many channels after `from`, written in `from`'s form (absolute, #universe, >model, @model, !controller)
+    std::string OffsetStartChannel(const std::string& from, int32_t channels);
+    // The start node string x gets when none is set: shown in the property grid, filled in, and placed with
+    virtual int ComputeStringStartNode(int x) const;
+    // Refills String2..N, each following the previous string; for turning the option on
+    void ResetIndividualStartChannels();
+    // Whether each string's start channel is where the fill puts it: empty, or right after the previous
+    // string. Take it before an edit that changes the strings (count, start nodes, points)...
+    [[nodiscard]] std::vector<bool> GetStringsFollowingPrevious();
+    // ...and after it refill those, and any new or empty ones, each after the previous string. Start
+    // channels set by hand stay as they are.
+    void RefillStringsFollowingPrevious(const std::vector<bool>& following);
+
+    // Strings cut from one run of nodes at their one-based start nodes (Custom, MultiPoint).
+    // A node belongs to the string with the highest start node at or below it (the later
+    // string on a tie), and the string with the lowest start node also takes the nodes below it.
+    [[nodiscard]] static int StringOwningNode(const std::vector<int>& startNodes, int node);
+    [[nodiscard]] static int StringFirstNode(const std::vector<int>& startNodes, int str);
+    [[nodiscard]] static int StringNodeCount(const std::vector<int>& startNodes, int str, int lastNode);
 
 protected:
     void ApplyTransform(const std::string& transform,
@@ -315,6 +395,17 @@ protected:
     int FindNodeAtXY(int bufx, int bufy);
     virtual void InitModel() {}
     virtual int CalcChannelsPerString();
+    // Nodes placed in string x when that isn't NodesPerString() (strings cut at start nodes, Icicles under
+    // Smart Remote Ts); -1 when every string has NodesPerString() nodes
+    [[nodiscard]] virtual int PlacedStringLength(int x) const { return -1; }
+    // Before 2026.23.2 this type ignored String2..N with Indiv Start Chans on and packed every string
+    // from one channel, so nobody kept String2..N up to date when the model moved
+    [[nodiscard]] virtual bool UsedToPackIndivStrings() const { return false; }
+    // For those types: the zero-based channel where the packing put each string's lowest channel (-1 for a
+    // string with no nodes), and the string whose start channel it packed from
+    virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const { return false; }
+    // Whether string x's own start channel resolved when the start channels were last worked out
+    [[nodiscard]] bool StringStartResolved(int x) const { return x < 0 || x >= (int)_stringStartResolved.size() || _stringStartResolved[x]; }
     virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString);
     void RecalcStartChannels();
 
@@ -358,7 +449,9 @@ protected:
 
     bool _hasIndivChans = false;
     bool _hasIndivNodes = false;
+    bool _savedBeforeIndivStringsPlaced = false;
     std::vector<std::string> _indivStartChannels;
+    std::vector<bool> _stringStartResolved;
     std::vector<int> _indivStartNodes;
 
     mutable std::list<std::string> aliases;
@@ -368,6 +461,12 @@ protected:
     
     std::vector<Model*> subModels;
     std::map<std::string, Model*> sortedSubModels;
+    // Runs in Setup before the submodels are set up again.
+    virtual void PrepareSubModels();
+    // The default submodels as of the last Setup. A default submodel nobody has edited follows the model when its
+    // parts move; one that appears after the first Setup is added. Nothing changes on the first Setup (loading).
+    std::vector<DefaultSubModel> _defaultSubModels;
+    bool _defaultSubModelsKnown = false;
     std::string _modelChain = "";
     std::string _motionParent;
     std::string _motionParentPart;
@@ -375,8 +474,8 @@ protected:
 
     // Called next to PrepareToDraw by each DisplayModelOnWindow so the model's
     // placement follows its motion parent while a sequence plays.
-    void PreparePreviewMotion(bool is_3d, bool allowSelected);
-    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const;
+    void PreparePreviewMotion(bool is_3d, bool allowSelected, const IModelPreview* preview);
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion, int depth) const;
 
     FaceStateData faceInfo;
     FaceStateNodes faceInfoNodes;
@@ -435,18 +534,35 @@ public:
     void SetMotionParent(const std::string& model, const std::string& part);
     [[nodiscard]] const std::string& GetMotionParent() const { return _motionParent; }
     [[nodiscard]] const std::string& GetMotionParentPart() const { return _motionParentPart; }
+    // How far back (ms) this model's look in a preview depends on earlier
+    // frames: parts that take time to move, particles still in the air. 0
+    // when each frame stands alone.
+    [[nodiscard]] virtual int64_t GetPreviewMemoryMs() const { return 0; }
+    // Moves `preview`'s state for this model on to its current frame time
+    // from the current channel values, without drawing; for a preview that
+    // shows frames far apart and steps through the ones in between.
+    virtual void AdvancePreviewState(IModelPreview* preview) {}
     // Names of the moving parts other models can follow.
     [[nodiscard]] virtual std::vector<std::string> GetMotionParts() const { return {}; }
-    // World-space transform taking the part from its rest pose to where the
-    // current channel values put it.
-    [[nodiscard]] virtual bool GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const { return false; }
+    // World points the 3D preview draws beyond the model's lights (a
+    // fixture's body, the reach of its beams), so a picture framed on the
+    // layout keeps them in. Placed as of the last PrepareToDraw.
+    virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const {}
+    // World-space transform taking the part from its rest pose to where it
+    // is in the preview named `preview` (moving parts with a travel time are
+    // somewhere different in each preview); "" for no particular preview.
+    [[nodiscard]] virtual bool GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const { return false; }
+    [[nodiscard]] bool GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const { return GetPartMotion(part, is_3d, std::string(), motion); }
     // Combined world-space transform from the whole motion parent chain.
-    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion) const { return GetMotionTransform(is_3d, motion, 0); }
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion) const { return GetMotionTransform(is_3d, preview, motion, 0); }
+    [[nodiscard]] bool GetMotionTransform(bool is_3d, glm::mat4& motion) const { return GetMotionTransform(is_3d, std::string(), motion, 0); }
     [[nodiscard]] std::string GetModelChain() const;
     [[nodiscard]] const std::vector<Model*>& GetSubModels() const {
         return subModels;
     }
     [[nodiscard]] Model* GetSubModel(const std::string& name) const;
+    // Renames one submodel (false when there is none named `from` or `to` is taken).
+    bool RenameSubModel(const std::string& from, const std::string& to);
     [[nodiscard]] std::string GenerateUniqueSubmodelName(const std::string suggested) const;
     [[nodiscard]] int GetNumSubModels() const {
         return subModels.size();
@@ -457,6 +573,13 @@ public:
     void RemoveSubModel(const std::string& name);
     void RemoveAllSubModels();
     void DeleteAllSubModels();
+
+    // The submodels a model type offers for its own parts (see DefaultSubModel).
+    [[nodiscard]] virtual std::vector<DefaultSubModel> GetDefaultSubModels() const { return {}; }
+    // Adds each default submodel whose name no submodel has yet; returns how many it added.
+    int AddDefaultSubModels();
+    // The node a submodel of this model holds for node `idx`.
+    [[nodiscard]] virtual NodeBaseClass* CreateSubModelNode(size_t idx) const;
     void ClearRenderCaches();
     [[nodiscard]] std::list<int> ParseFaceNodes(std::string channels);
 
@@ -464,7 +587,7 @@ public:
 
     std::vector<std::string> GetSmartRemoteValues(int smartRemoteCount) const;
 
-    [[nodiscard]] unsigned long GetChangeCount() const {
+    [[nodiscard]] virtual unsigned long GetChangeCount() const {
         return changeCount;
     }
 
@@ -485,13 +608,22 @@ public:
     std::string _shadowModelFor{ "" };
 
     void UpdateChannels();
+    // UpdateChannels for a pass over every model, most of which it leaves as they were. Those keep their
+    // change count, so the groups containing them aren't rebuilt.
+    void RecalcChannels();
     void Setup() override;
     // Take on another model's size, position and rotation. Used when a
     // replacement model has to keep the geometry of the model it replaces.
     // Callers still own Setup() / IncrementChangeCount().
     void CopyGeometryFrom(const Model& other);
     virtual bool ModelRenamed(const std::string& oldName, const std::string& newName);
-    [[nodiscard]] uint32_t GetNodeCount() const;
+    // A group makes its nodes when this is called, so ask before using Nodes.
+    [[nodiscard]] virtual uint32_t GetNodeCount() const;
+    // The same count for a caller that only wants the number: a group does not
+    // make its nodes for it.
+    [[nodiscard]] virtual uint32_t GetBuiltNodeCount() const { return GetNodeCount(); }
+    // False for a group that has not made its nodes: nothing is using them.
+    [[nodiscard]] virtual bool HasNodes() const { return true; }
     [[nodiscard]] NodeBaseClass* GetNode(uint32_t node) const;
     [[nodiscard]] uint32_t GetChanCount() const;
     [[nodiscard]] uint32_t GetActChanCount() const;
@@ -507,6 +639,9 @@ public:
     [[nodiscard]] bool IsValidStartChannelString() const;
     virtual uint32_t GetFirstChannel() const;
     virtual uint32_t GetLastChannel() const;
+    // Channels the render writes with a fixed value into every frame it
+    // renders, after the effects (0-based absolute channel, value).
+    virtual void GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const {}
     uint32_t GetNumChannels() const;
     [[nodiscard]] virtual uint32_t GetNodeNumber(size_t nodenum) const;
     uint32_t GetNodeNumber(int bufY, int bufX) const;
@@ -527,7 +662,14 @@ public:
     float GetPreviewDimScale(IModelPreview* preview, int& w, int& h);
     void GetScreenLocation(float& sx, float& sy, const NodeBaseClass::CoordStruct& it2, int w, int h, float scale);
     bool GetScreenLocations(IModelPreview* preview, std::map<int, std::pair<float, float>>& coords);
+    // One entry per node (index = node - 1): its first coordinate in the space GetNodeNear tests against.
+    // Nodes without coordinates get NO_PREVIEW_POSITION.
+    static constexpr float NO_PREVIEW_POSITION = -1e9f;
+    void GetNodePreviewPositions(IModelPreview* preview, std::vector<std::pair<float, float>>& pts);
     std::string GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip);
+    // The 1-based node drawn nearest to a world position of the 2D layout, 0 when none is within maxDist.
+    // `dist` gets its distance. GetNodeNear is for a preview that shows just this model, fitted to the window.
+    int GetNodeNearWorldPoint(float worldX, float worldY, float maxDist, float& dist);
     std::vector<int> GetNodesInBoundingBox(IModelPreview* preview, xlPoint start, xlPoint end);
     std::vector<int> GetNodesNearPath(IModelPreview* preview, const std::vector<xlPoint>& path);
     bool IsMultiCoordsPerNode() const;
@@ -743,7 +885,7 @@ public:
         }
         return res;
     }
-    bool ContainsChannel(uint32_t startChannel, uint32_t endChannel) const;
+    virtual bool ContainsChannel(uint32_t startChannel, uint32_t endChannel) const;
     bool ContainsChannel(int strand, uint32_t startChannel, uint32_t endChannel) const;
     bool ContainsChannel(const std::string& submodelName, uint32_t startChannel, uint32_t endChannel) const;
 
@@ -867,7 +1009,28 @@ public:
     ControllerConnection& GetCtrlConn() { return _controllerConnection; }
     const ControllerConnection& GetConstCtrlConn() const { return _controllerConnection; }
 private:
+    // Node screen coordinates to preview space, shared by GetNodeNear / GetScreenLocations / GetNodePreviewPositions.
+    struct PreviewXform {
+        bool centerBased = false;
+        float renderWi = 0.0f, renderHt = 0.0f, vScaleFactor = 1.0f;
+        float ml = 0.0f, mb = 0.0f, scale = 1.0f;
+        int w = 0, h = 0;
+        void Apply(float& sx, float& sy) const;
+    };
+    PreviewXform MakePreviewXform(float scale, int w, int h);
+    // Scale and centre DisplayEffectOnWindow uses for models drawn from buffer coords.
+    void BufCoordPreviewFrame(int w, int h, float& scale, float& ml, float& mb) const;
+
     ControllerConnection _controllerConnection;
+
+    // A hash of what a start channel pass can change in what a group copies from this model and its submodels, and
+    // of the 2D position. It leaves out the rest (RGBW handling, super string colours, a DMX model's channel jobs):
+    // an edit of those has to move the change count.
+    [[nodiscard]] uint64_t HashForGroups() const;
+    [[nodiscard]] std::vector<unsigned long> GetOwnChangeCounts() const;
+    // Both as RecalcChannels last left them.
+    uint64_t _recalcHash = 0;
+    std::vector<unsigned long> _recalcChangeCounts;
 
 protected:
     std::vector<int> layerSizes; // inside to outside
@@ -891,13 +1054,18 @@ protected:
         bool isTransparent = false;
         float boundingBox[6] = { 0 };
         float backingScaleFactor = 1.0f;
+        // calcWorldPixelSize(pixelSize) the circle geometry was built with
+        float circlePixelSize = 0.0f;
+        uint64_t lastUsed = 0;
         // Local-space sort axis (unnormalized 3rd row of ViewMatrix*ModelMatrix)
         // used when building the 3D depth-sorted node order. An all-zero vector
         // means this cache was not built with depth sorting.
         glm::vec3 viewSortAxis{ 0.0f, 0.0f, 0.0f };
     };
     std::map<std::string, PreviewGraphicsCacheInfo*> uiCaches;
+    uint64_t uiCacheUseCounter = 0;
     virtual void deleteUIObjects();
+    void TrimPreviewCaches(const std::string& prefix);
 
 };
 

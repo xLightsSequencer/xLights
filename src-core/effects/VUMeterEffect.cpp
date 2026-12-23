@@ -256,11 +256,9 @@ bool VUMeterEffect::CleanupFileLocations(RenderContext* ctx, SettingsMap& Settin
 {
     bool rc = false;
     std::string file = SettingsMap["E_FILEPICKERCTRL_SVGFile"];
-    if (FileExists(file)) {
-        if (!ctx->IsInShowFolder(file)) {
-            SettingsMap["E_FILEPICKERCTRL_SVGFile"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Images");
-            rc = true;
-        }
+    if (!ctx->IsInShowFolder(file) && FileExists(file)) {
+        SettingsMap["E_FILEPICKERCTRL_SVGFile"] = ctx->MoveToShowFolder(file, std::string(1, std::filesystem::path::preferred_separator) + "Images");
+        rc = true;
     }
 
     return rc;
@@ -287,6 +285,15 @@ void VUMeterEffect::adjustSettings(const std::string& version, Effect* effect, b
 void VUMeterEffect::loadFiles(Effect* effect)
 {
     SettingsMap& settings = effect->GetSettings();
+    // Older iPad builds saved the file under E_FILEPICKER_ (the desktop and
+    // the render use E_FILEPICKERCTRL_).
+    if (settings.Contains("E_FILEPICKER_SVGFile")) {
+        const std::string misnamed = settings.Get("E_FILEPICKER_SVGFile", "");
+        settings.erase("E_FILEPICKER_SVGFile");
+        if (!misnamed.empty() && settings.Get("E_FILEPICKERCTRL_SVGFile", "").empty()) {
+            settings["E_FILEPICKERCTRL_SVGFile"] = misnamed;
+        }
+    }
     std::string file = settings["E_FILEPICKERCTRL_SVGFile"];
     if (!file.empty()) {
         auto& media = effect->GetParentEffectLayer()->GetParentElement()->GetSequenceElements()->GetSequenceMedia();

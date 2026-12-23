@@ -30,6 +30,13 @@ public:
     virtual void DeleteHandle(int handle) override;
 
     virtual bool IsNodeFirst(int node) const override;
+    using Model::NodesPerString;
+    [[nodiscard]] virtual int NodesPerString(int string) const override;
+    using Model::GetNodeNumber;
+    // Every point is on string 0, so the base formula (offset from String1) fails once strings sit apart
+    [[nodiscard]] uint32_t GetNodeNumber(size_t nodenum) const override;
+    // Every point is on string 0, so the string comes from the start nodes, as the points are placed
+    [[nodiscard]] int GetNodePhysicalStringIndex(size_t nodenum) const override;
     
     virtual int GetNumStrings() const override{ return _strings; }
     float GetModelHeight() const { return _height; }
@@ -53,6 +60,17 @@ protected:
     };
 
     void NormalizePointData();
+    virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
+    [[nodiscard]] int PackedStringOffset(int x) const;
+    [[nodiscard]] virtual int PlacedStringLength(int x) const override;
+    [[nodiscard]] virtual bool UsedToPackIndivStrings() const override { return true; }
+    virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const override;
+    [[nodiscard]] std::vector<int> GetStringStartNodes() const;
+public:
+    // An even split of the points over every string. The base splits over physical strings, so under Smart
+    // Remote Ts the later strings would start past the last point.
+    [[nodiscard]] virtual int ComputeStringStartNode(int x) const override;
+protected:
 
     float _height = 1.0f;
     int _strings = 1;

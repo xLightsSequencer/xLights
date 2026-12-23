@@ -253,13 +253,13 @@ void TwinklyOutput::EndFrame(int suppressFrames)
         packet[i++] = fragmentNumber++;
 
         // send 900 channels
-        int payloadSize = std::min(900, (int)_channels);
+        int payloadSize = std::min(900, (int)_channels - offset);
         memcpy(&packet[i], &m_channelData[offset], payloadSize);
         offset += payloadSize;
         i += payloadSize;
 
         assert(i <= PACKET_SIZE);
-        _datagram->SendTo(_ip, UDP_PORT, packet, PACKET_SIZE);
+        _datagram->SendTo(_ip, UDP_PORT, packet, i);
     }
 
     FrameOutput();

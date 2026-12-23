@@ -13,6 +13,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <limits>
 #include <map>
 #include <set>
@@ -64,6 +65,7 @@
 #include "discovery/Discovery.h"
 #include "../utils/CurlManager.h"
 #include "../utils/ip_utils.h"
+#include "../outputs/SocketAbstraction.h"
 
 #include "../models/GridlinesObject.h"
 #include "../models/RulerObject.h"
@@ -93,6 +95,10 @@ static std::set<std::string> FPP_VIDEO_EXT = {
     "mp4", "MP4", "avi", "AVI", "mov", "MOV", "mkv", "MKV",
     "mpg", "MPG", "mpeg", "MPEG"
 };
+
+#define FPP_CTRL_PORT 32320
+static int PingWebPort(const uint8_t *buffer, int len);
+static void FillFPPPingBuffer(uint8_t *buffer);
 
 struct FPPDInfo {
     std::string hostname;
@@ -279,33 +285,162 @@ CURL *FPP::setupCurl(const std::string &url, bool isGet, int timeout) {
     return curl;
 }
 
-std::string FPP::MakeFullURL(const std::string& url, std::string& ipAddForGet) const {
-    std::string fullUrl = (ip_utils::IsIPv6(ipAddress) ? "[" + ipAddress + "]" : ipAddress) + url;
-    ipAddForGet = ipAddress;
-    if (fppType == FPP_TYPE::ESPIXELSTICK) {
-        fullUrl = ipAddress + "/fpp?path=" + url;
+int FPP::WebPort() const {
+    int port = ip_utils::GetWebPort(ipAddress);
+    if (port == 80 && !_ip.empty() && _ip != ipAddress) {
+        // addressed by name, but heard from at its address
+        port = ip_utils::GetWebPort(_ip);
     }
+    return port;
+}
+
+std::string FPP::BaseURL(std::string& ipAddForGet) const {
+    std::string const host = ip_utils::WebHost(ipAddress, WebPort());
     if (!_fppProxy.empty()) {
-        fullUrl = "http://" + (ip_utils::IsIPv6(_fppProxy) ? "[" + _fppProxy + "]" : _fppProxy) + "/proxy/" + fullUrl;
-        ipAddForGet = _fppProxy;
-    } else {
-        fullUrl = "http://" + fullUrl;
+        ipAddForGet = ip_utils::WebHost(_fppProxy);
+        return "http://" + ipAddForGet + "/proxy/" + host;
     }
-    return fullUrl;
+    ipAddForGet = host;
+    return "http://" + host;
+}
+
+std::string FPP::MakeFullURL(const std::string& url, std::string& ipAddForGet) const {
+    std::string const base = BaseURL(ipAddForGet);
+    if (fppType == FPP_TYPE::ESPIXELSTICK) {
+        return base + "/fpp?path=" + url;
+    }
+    return base + url;
+}
+
+// No answer at all, or FPP's web server saying fppd (which it proxies to) is down,
+// as it is while fppd restarts. Worth asking again; any other answer is final.
+static bool IsRetryableResponse(int rc) {
+    return rc == 0 || rc == 502 || rc == 503 || rc == 504;
+}
+
+void FPP::PumpFor(int ms) {
+    auto const end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < end) {
+        if (!CurlManager::INSTANCE.processCurls(CurlManager::PUMP_WAIT_MS)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(CurlManager::PUMP_WAIT_MS));
+        }
+        CurlManager::INSTANCE.yield();
+    }
+}
+
+void FPP::MarkUnreachable(const std::string& fullUrl, const std::string& error) {
+    if (unreachable) {
+        return;
+    }
+    unreachable = true;
+    unreachableError = error.empty() ? std::string("no response") : error;
+    spdlog::error("FPPConnect {} is not responding ({}: {}); skipping everything else for it", ipAddress, fullUrl, unreachableError);
+    messages.push_back("ERROR - Not responding: " + unreachableError + " (" + fullUrl + "). Nothing more was sent to it; check that it is powered on and on the network, then upload again.");
+}
+
+// An FPP whose web UI is not on 80 says where it is in its pings, which discovery
+// records.  Without a discovery since xLights started, nothing is recorded, so
+// when this FPP does not answer, or something else does, ask it for a ping, once.
+// True if its answer moved this FPP to another port.
+bool FPP::ProbeWebPort() {
+    if (webPortProbed || !_fppProxy.empty() || fppType != FPP_TYPE::FPP) {
+        return false;
+    }
+    webPortProbed = true;
+    std::string const target = _ip.empty() ? ipAddress : _ip;
+    // MultiSync is IPv4 only, and an address with a port already says where to go
+    if (target.empty() || target.find(':') != std::string::npos || !ip_utils::IsIPValid(target)) {
+        return false;
+    }
+    // FPP answers a discover ping on the MultiSync port, so listen there (sharing
+    // it with an fppd on this machine), and stop at the first answer from target.
+    sockets::UDPSocket sock;
+    if (!sock.Open(true) || !sock.Bind("", FPP_CTRL_PORT, true)) {
+        spdlog::info("FPPConnect {}: cannot listen for its ping ({})", ipAddress, sock.LastError());
+        return false;
+    }
+    sock.JoinMulticast("239.70.80.80");
+    uint8_t ping[512] = { 'F', 'P', 'P', 'D', 0x04 };
+    FillFPPPingBuffer(ping);
+    if (!sock.SendTo(target, FPP_CTRL_PORT, ping, 207)) {
+        return false;
+    }
+    int const before = WebPort();
+    auto const end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+    uint8_t buffer[1501];
+    while (std::chrono::steady_clock::now() < end) {
+        if (!sock.WaitForData(50)) {
+            continue;
+        }
+        memset(buffer, 0, sizeof(buffer));
+        int const len = sock.ReceiveFrom(buffer, sizeof(buffer) - 1);
+        if (len < 19 || buffer[0] != 'F' || buffer[1] != 'P' || buffer[2] != 'P' || buffer[3] != 'D' || buffer[4] != 0x04) {
+            continue;
+        }
+        std::string const ip = std::to_string(buffer[15]) + "." + std::to_string(buffer[16]) + "." + std::to_string(buffer[17]) + "." + std::to_string(buffer[18]);
+        if (ip == "0.0.0.0") {
+            continue;
+        }
+        ip_utils::SetWebPort(ip, PingWebPort(buffer, len));
+        if (ip == target) {
+            break;
+        }
+    }
+    sock.Close();
+    return WebPort() != before;
+}
+
+int FPP::SendRequest(const std::string& method, const std::string& url, const std::vector<uint8_t>* body,
+                     const std::string& contentType, std::string& resp, bool retry) {
+    std::string ipAddForGet;
+    std::string fullUrl = MakeFullURL(url, ipAddForGet);
+    if (unreachable) {
+        resp = unreachableError;
+        return 0;
+    }
+    static const std::vector<uint8_t> noBody;
+    size_t attempt = 0;
+    int rc = 0;
+    while (true) {
+        if (username != "") {
+            CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
+        }
+        rc = 0;
+        if (method == "GET") {
+            resp = CurlManager::INSTANCE.doGet(fullUrl, rc);
+        } else if (method == "POST") {
+            resp = CurlManager::INSTANCE.doPost(fullUrl, contentType, body ? *body : noBody, rc);
+        } else {
+            resp = CurlManager::INSTANCE.doPut(fullUrl, contentType, body ? *body : noBody, rc);
+        }
+        if (rc == 0 && ProbeWebPort()) {
+            fullUrl = MakeFullURL(url, ipAddForGet);
+            spdlog::info("FPPConnect {} serves its web UI on port {}; sending {} again", ipAddress, WebPort(), method);
+            continue;
+        }
+        if (!retry || !IsRetryableResponse(rc) || attempt >= retryDelaysMs.size()
+            || (_progress.IsCancelled && _progress.IsCancelled())) {
+            break;
+        }
+        int const delay = retryDelaysMs[attempt++];
+        spdlog::warn("FPPConnect {} {} - {}; trying again in {}ms", method, fullUrl,
+                     rc == 0 ? "no response (" + resp + ")" : "Response Code: " + std::to_string(rc), delay);
+        PumpFor(delay);
+    }
+    if (rc == 0 && retry) {
+        MarkUnreachable(method + " " + fullUrl, resp);
+    }
+    return rc;
 }
 
 bool FPP::GetURLAsString(const std::string& url, std::string& val, bool recordError) {
     
     auto logger = spdlog::get("curl");
 
+    int response_code = SendRequest("GET", url, nullptr, "", val);
+    lastResponseCode = response_code;
     std::string ipAddForGet;
     std::string fullUrl = MakeFullURL(url, ipAddForGet);
-
-    if (username != "") {
-        CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
-    }
-    int response_code = 0;
-    val = CurlManager::INSTANCE.doGet(fullUrl, response_code);
 
     logger->debug("RESPONSE START --------- RC: {} ----", response_code);
     logger->debug(val);
@@ -328,7 +463,8 @@ bool FPP::GetURLAsString(const std::string& url, std::string& val, bool recordEr
         return false;
     }
     if (response_code != 200) {
-        if (recordError) {
+        // no answer at all was reported once, by MarkUnreachable
+        if (recordError && response_code != 0) {
             messages.push_back("ERROR - Error on GET \"" + fullUrl + "\"    Response Code: " + std::to_string(response_code));
         }
         spdlog::info("FPPConnect GET {}  - Return: RC: {}  - {}", fullUrl.c_str(), response_code, val.c_str());
@@ -337,25 +473,17 @@ bool FPP::GetURLAsString(const std::string& url, std::string& val, bool recordEr
     }
     return response_code == 200;
 }
-int FPP::PostToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType) const {
+int FPP::PostToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType) {
     return TransferToURL(url, val, contentType, true);
 }
-int FPP::PutToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType) const {
+int FPP::PutToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType) {
     return TransferToURL(url, val, contentType, false);
 }
-int FPP::TransferToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType, bool isPost) const {
-
-    std::string ipAddForGet;
-    std::string fullUrl = MakeFullURL(url, ipAddForGet);
-
-    if (username != "") {
-        CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
-    }
-    int response_code = 0;
-    if (isPost) {
-        CurlManager::INSTANCE.doPost(fullUrl, contentType, val, response_code);
-    } else {
-        CurlManager::INSTANCE.doPut(fullUrl, contentType, val, response_code);
+int FPP::TransferToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType, bool isPost) {
+    std::string resp;
+    int const response_code = SendRequest(isPost ? "POST" : "PUT", url, &val, contentType, resp);
+    if (response_code < 200 || response_code >= 300) {
+        spdlog::info("FPPConnect {} {}  - Return: RC: {}  - {}", isPost ? "POST" : "PUT", url, response_code, resp);
     }
     return response_code;
 }
@@ -417,16 +545,29 @@ std::map<int, int> FPP::GetExpansionPorts(ControllerCaps* caps) const
 
 bool FPP::AuthenticateAndUpdateVersions() {
     if (!sysInfoLoaded) {
-        std::string conf;
-        if (GetURLAsString("/config.php", conf)) {
-            parseConfig(conf);
-            nlohmann::json val;
-            if (GetURLAsJSON("/api/system/info", val)) {
-                sysInfoLoaded = true;
-                return fppType == FPP_TYPE::FPP && parseSysInfo(val);
+        nlohmann::json val;
+        auto load = [this, &val]() {
+            std::string conf;
+            if (GetURLAsString("/config.php", conf)) {
+                parseConfig(conf);
+                if (GetURLAsJSON("/api/system/info", val)) {
+                    sysInfoLoaded = true;
+                    return true;
+                }
+            }
+            return false;
+        };
+        size_t const messageCount = messages.size();
+        bool loaded = load();
+        // FPP's web UI may be off 80 because something else answers there
+        if (!loaded && !unreachable && ProbeWebPort()) {
+            spdlog::info("FPPConnect {} serves its web UI on port {}", ipAddress, WebPort());
+            loaded = load();
+            if (loaded) {
+                messages.resize(messageCount);
             }
         }
-        return false;
+        return loaded && fppType == FPP_TYPE::FPP && parseSysInfo(val);
     }
     return fppType == FPP_TYPE::FPP;
 }
@@ -720,25 +861,40 @@ void FPP::DumpJSON(const nlohmann::json& json) const {
     }
 }
 
-int FPP::PostToURL(const std::string& url, const std::string& val, const std::string& contentType) const {
+int FPP::PostToURL(const std::string& url, const std::string& val, const std::string& contentType) {
     std::vector<uint8_t> memBuffPost;
     addString(memBuffPost, val);
     return PostToURL(url, memBuffPost, contentType);
 }
-// A read that fails (an older FPP, a file not there yet) counts as different.
-bool FPP::URLContentMatches(const std::string& url, const std::string& content) {
+// A file that isn't there (an older FPP, nothing uploaded yet) counts as different.
+FPP::ContentCheck FPP::CheckURLContent(const std::string& url, const std::string& content) {
     std::string current;
-    return GetURLAsString(url, current, false) && current == content;
+    if (GetURLAsString(url, current, false)) {
+        return current == content ? ContentCheck::Same : ContentCheck::Different;
+    }
+    return IsRetryableResponse(lastResponseCode) ? ContentCheck::Unknown : ContentCheck::Different;
 }
-// Returns true if the content was sent.
+bool FPP::URLContentMatches(const std::string& url, const std::string& content) {
+    return CheckURLContent(url, content) == ContentCheck::Same;
+}
+// Returns true if the content was sent. Not when the current file couldn't be read:
+// sending it then would ask for an fppd restart that may not be needed.
 bool FPP::PostToURLIfChanged(const std::string& url, const std::string& content, const std::string& contentType) {
-    if (URLContentMatches(url, content)) {
+    switch (CheckURLContent(url, content)) {
+    case ContentCheck::Same:
         return false;
+    case ContentCheck::Unknown:
+        if (!unreachable) {
+            messages.push_back("ERROR - Could not read " + url + " (Response Code: " + std::to_string(lastResponseCode) + "), so it was not sent.");
+        }
+        return false;
+    case ContentCheck::Different:
+        break;
     }
     PostToURL(url, content, contentType);
     return true;
 }
-int FPP::PutToURL(const std::string& url, const std::string& val, const std::string& contentType) const {
+int FPP::PutToURL(const std::string& url, const std::string& val, const std::string& contentType) {
     std::vector<uint8_t> memBuffPost;
     addString(memBuffPost, val);
     return PutToURL(url, memBuffPost, contentType);
@@ -814,20 +970,17 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
             }
             std::filesystem::path toPath(filename);
             toPath.replace_extension(".xlz");
-            fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(toPath.string());
+            fullUrl = "/fpp?path=uploadFile&filename=" + URLEncode(toPath.string());
         }
         else {
-			fullUrl = ipAddress + "/fpp?path=uploadFile&filename=" + URLEncode(filename);
+			fullUrl = "/fpp?path=uploadFile&filename=" + URLEncode(filename);
         }
         usingMove = false;
     } else {
-        fullUrl = ipAddress + "/api/file/uploads/" + URLEncode(filename);
+        fullUrl = "/api/file/uploads/" + URLEncode(filename);
     }
-    if (!_fppProxy.empty()) {
-        fullUrl = "http://" + _fppProxy + "/proxy/" + fullUrl;
-    } else {
-        fullUrl = "http://" + fullUrl;
-    }
+    std::string ipAddForGet;
+    fullUrl = BaseURL(ipAddForGet) + fullUrl;
     //if we cannot upload it in 5 minutes, we have serious issues
     CURL *curl = setupCurl(fullUrl, false, 5*60*1000);
     // Fast open gains nothing on a file upload, and on macOS the retry's fast-open
@@ -942,6 +1095,8 @@ public:
     size_t offset = 0;
     int lastPct = 0;
     int errorCount = 0;
+    // chunks that got no answer at all and were sent again
+    int transportRetries = 0;
     
     std::string fullUrl;
     std::string fileSizeHeader;
@@ -968,7 +1123,22 @@ int progress_callback(void *clientp,
 }
 
 
-void prepareCurlForMulti(V7ProgressStruct *ps) {
+// FPP may answer a chunk with an error before it has read the whole body. The rest of
+// the body is then still pending on the connection, and the next request sent on it would
+// be stored as part of this chunk. Aborting the transfer on an error status makes libcurl
+// close the connection instead of returning it to the pool.
+static size_t v7HeaderCallback(char *buffer, size_t size, size_t nitems, void *) {
+    size_t len = size * nitems;
+    if (len > 5 && strncmp(buffer, "HTTP/", 5) == 0) {
+        const char *sp = static_cast<const char *>(memchr(buffer, ' ', len));
+        if (sp && strtol(sp + 1, nullptr, 10) >= 300) {
+            return 0;
+        }
+    }
+    return len;
+}
+
+void prepareCurlForMulti(V7ProgressStruct *ps, int delayMs = 0) {
     auto logger = spdlog::get("curl");
 
     constexpr uint64_t BLOCK_SIZE = 16*1024*1024;
@@ -977,13 +1147,14 @@ void prepareCurlForMulti(V7ProgressStruct *ps) {
 
     //if we cannot upload a single chunk in 3 minutes, we have serious issues
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 1000*3*60);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, v7HeaderCallback);
 
     struct curl_slist *headers = nullptr;
     headers = curl_slist_append(headers, "Content-Type: application/offset+octet-stream");
     headers = curl_slist_append(headers, "X-Requested-With: FPPConnect");
     headers = curl_slist_append(headers, "Expect:");
     headers = curl_slist_append(headers, "Connection: keep-alive");
-    
+
     std::string offsetHeader = "Upload-Offset: " + std::to_string(ps->offset);
     headers = curl_slist_append(headers, offsetHeader.c_str());
     headers = curl_slist_append(headers, ps->fileSizeHeader.c_str());
@@ -1023,7 +1194,28 @@ void prepareCurlForMulti(V7ProgressStruct *ps) {
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &response_code);
         spdlog::info("    FPPConnect CURL Callback - URL: {}    Response: {}", ps->fullUrl, response_code);
         bool cancelled = false;
-        if (response_code != 200 && ps->errorCount < 3) {
+        int retryDelay = 0;
+        auto const& delays = ps->instance->retryDelaysMs;
+        bool const userCancelled = ps->instance->updateProgress(ps->length > 0 ? (int)((ps->offset * 1000) / ps->length) : 0, false);
+        if (response_code == 0 && !userCancelled && ps->transportRetries < (int)delays.size()) {
+            // No answer (a network drop, the FPP busy). FPP stores a chunk under its
+            // offset, so the same chunk is sent again once it has had a moment.
+            retryDelay = delays[ps->transportRetries++];
+            ps->in.clear();
+            ps->in.seekg(ps->offset);
+            CurlManager::CurlPrivateData* cpd = nullptr;
+            curl_easy_getinfo(c, CURLINFO_PRIVATE, &cpd);
+            spdlog::warn("FPPConnect upload of {} to {}: no response at offset {} ({}); trying again in {}ms", ps->filename, ps->instance->ipAddress,
+                         ps->offset, cpd ? cpd->errorResp : "", retryDelay);
+        } else if (response_code == 0) {
+            if (!userCancelled) {
+                CurlManager::CurlPrivateData* cpd = nullptr;
+                curl_easy_getinfo(c, CURLINFO_PRIVATE, &cpd);
+                ps->instance->MarkUnreachable("PATCH " + ps->fullUrl, cpd ? std::string(cpd->errorResp) : std::string());
+            }
+            ps->instance->faileduploads.push_back(ps->filename);
+            cancelled = true;
+        } else if (response_code != 200 && ps->errorCount < 3) {
             // strange error on upload, let's restart and try again (up to three attempts)
             ps->offset = 0;
             ps->in.clear();
@@ -1035,6 +1227,7 @@ void prepareCurlForMulti(V7ProgressStruct *ps) {
             cancelled = true;
         } else {
             ps->offset += remaining;
+            ps->transportRetries = 0;
         }
         uint64_t pct = ps->length > 0 ? (ps->offset * 1000) / ps->length : 1000;
         cancelled |= ps->instance->updateProgress(pct, false);
@@ -1043,9 +1236,9 @@ void prepareCurlForMulti(V7ProgressStruct *ps) {
             --ps->instance->pendingV7Uploads;
             delete ps;
         } else {
-            prepareCurlForMulti(ps);
+            prepareCurlForMulti(ps, retryDelay);
         }
-    });
+    }, true, delayMs);
 }
 
 
@@ -1053,6 +1246,10 @@ bool FPP::uploadFileV7(const std::string &filename,
                        const std::string &file,
                        const std::string &dir) {
     bool cancelled = false;
+    if (unreachable) {
+        faileduploads.push_back(filename);
+        return false;
+    }
 
     V7ProgressStruct *ps = new V7ProgressStruct();
     ps->in.open(file, std::ios::binary);
@@ -1063,12 +1260,8 @@ bool FPP::uploadFileV7(const std::string &filename,
         ps->length = static_cast<size_t>(ps->in.tellg());
         ps->in.seekg(0);
         ps->offset = 0;
-        ps->fullUrl = ipAddress + "/api/file/" + dir;
-        if (!_fppProxy.empty()) {
-            ps->fullUrl = "http://" + _fppProxy + "/proxy/" + ps->fullUrl;
-        } else {
-            ps->fullUrl = "http://" + ps->fullUrl;
-        }
+        std::string ipAddForGet;
+        ps->fullUrl = BaseURL(ipAddForGet) + "/api/file/" + dir;
         ps->fileSizeHeader = "Upload-Length: " + std::to_string(ps->length);
         ps->fileNameHeader = "Upload-Name: " + filename;
         ps->instance = this;
@@ -1181,17 +1374,12 @@ bool FPP::CheckUploadMedia(const std::string &media, std::string &mediaBaseName)
     lastUploadMediaSize = 0;
 
     std::string url = "/api/media/" + URLEncode(mediaBaseName) + "/meta";
-    std::string fullUrl = (ip_utils::IsIPv6(ipAddress) ? "[" + ipAddress + "]" : ipAddress) + url;
-    std::string ipAddForGet = ipAddress;
-    if (!_fppProxy.empty()) {
-        fullUrl = "http://" + _fppProxy + "/proxy/" + fullUrl;
-        ipAddForGet = _fppProxy;
-    } else {
-        fullUrl = "http://" + fullUrl;
-    }
+    std::string ipAddForGet;
+    std::string fullUrl = BaseURL(ipAddForGet) + url;
     if (username != "") {
         CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
     }
+    // Own connection for the same reason as in PrefetchSequenceMeta.
     CurlManager::INSTANCE.addGet(fullUrl, [this, mfn, mediaBaseName, mediaFile](int rc, const std::string &resp) {
         bool doMediaUpload = true;
         std::error_code sizeEc;
@@ -1235,7 +1423,7 @@ bool FPP::CheckUploadMedia(const std::string &media, std::string &mediaBaseName)
                 uploadOrCopyFile(mediaBaseName, mediaFile, dir);
             }
         }
-    });
+    }, true);
         
     return cancelled;
 }
@@ -1293,7 +1481,7 @@ void FPP::PrefetchSequenceMeta(const std::string &seq) {
     _prefetchedMetaName.clear();
     _prefetchedMeta.clear();
     _prefetchedMetaRC = -1;
-    if (fppType != FPP_TYPE::FPP) {
+    if (fppType != FPP_TYPE::FPP || unreachable) {
         return;
     }
     std::string baseName = std::filesystem::path(seq).filename().string();
@@ -1303,11 +1491,14 @@ void FPP::PrefetchSequenceMeta(const std::string &seq) {
         CurlManager::INSTANCE.setHostUsernamePassword(ipAddForGet, username, password);
     }
     _prefetchedMetaName = baseName;
+    // Own connection: when the sequence isn't on the FPP yet, FPP's error answer has been
+    // seen to leave data on a kept-alive connection that the next upload chunk then read
+    // as its own response.
     CurlManager::INSTANCE.addGet(fullUrl, [this, fullUrl](int rc, const std::string &resp) {
         _prefetchedMetaRC = rc;
         _prefetchedMeta = resp;
         spdlog::info("FPPConnect GET {}  - Return: RC: {}", fullUrl, rc);
-    });
+    }, true);
 }
 
 bool FPP::PrepareUploadSequence(FSEQFile *file,
@@ -1338,6 +1529,10 @@ bool FPP::PrepareUploadSequence(FSEQFile *file,
     std::string baseName = fn.filename().string();
     std::string mediaBaseName = "";
     bool cancelled = false;
+    if (unreachable) {
+        faileduploads.push_back(baseName);
+        return false;
+    }
     if (media != "" && fppType == FPP_TYPE::FPP) {
         cancelled = CheckUploadMedia(media, mediaBaseName);
         if (cancelled) {
@@ -1368,7 +1563,8 @@ bool FPP::PrepareUploadSequence(FSEQFile *file,
         nlohmann::json currentMeta;
         bool haveMeta = false;
         // A 401 goes through the synchronous path so the password prompt still runs.
-        if (_prefetchedMetaName == baseName && _prefetchedMetaRC >= 0 && _prefetchedMetaRC != 401) {
+        // a prefetch that got no answer is asked again, with retries
+        if (_prefetchedMetaName == baseName && _prefetchedMetaRC >= 0 && _prefetchedMetaRC != 401 && !IsRetryableResponse(_prefetchedMetaRC)) {
             if (_prefetchedMetaRC == 200) {
                 currentMeta = nlohmann::json::parse(_prefetchedMeta, nullptr, false);
                 haveMeta = !currentMeta.is_discarded();
@@ -1379,6 +1575,11 @@ bool FPP::PrepareUploadSequence(FSEQFile *file,
         _prefetchedMetaName.clear();
         _prefetchedMeta.clear();
         _prefetchedMetaRC = -1;
+        if (unreachable) {
+            // no point building a file that can't be sent
+            faileduploads.push_back(baseName);
+            return false;
+        }
         if (haveMeta) {
             doSeqUpload = false;
             char buf[24];
@@ -1594,11 +1795,26 @@ bool FPP::AddFrameToUpload(uint32_t frame, uint8_t *data) {
 bool FPP::FinalizeUploadSequence() {
     bool cancelled = false;
     if (outputFile) {
+        bool writeFailed = false;
         if (!outputFileIsOriginal) {
             outputFile->finalize();
+            writeFailed = outputFile->writeFailed();
             delete outputFile;
         }
         outputFile = nullptr;
+        if (writeFailed) {
+            spdlog::error("FPP::FinalizeUploadSequence - Unable to write the temporary FSEQ file {} for {}", tempFileName, ipAddress);
+            messages.push_back("ERROR Uploading file: " + baseSeqName + "    Could not write the sequence file " + tempFileName);
+            faileduploads.push_back(baseSeqName);
+            if (tempFileName != "") {
+                std::error_code ec;
+                std::filesystem::remove(tempFileName, ec);
+            }
+            tempFileName = "";
+            outputFileIsOriginal = false;
+            updateProgress(1000, false);
+            return cancelled;
+        }
         if (tempFileName != "" && (fppType == FPP_TYPE::FPP || fppType == FPP_TYPE::ESPIXELSTICK)) {
             std::string directory = "sequences";
             if (EndsWith(baseSeqName, ".eseq")) {
@@ -1705,11 +1921,28 @@ std::vector<std::string> FPP::GetPlaylistItems(const std::string& name) {
 // not ask for one: FPP Connect re-sends them on every sequence upload, and a
 // restart mid-show resumes the playlist part-way through.
 bool FPP::UploadModels(const nlohmann::json &models) {
+    if (modelMapIncomplete) {
+        // the models defined on the FPP itself couldn't be read, so they aren't in
+        // models and sending it would delete them
+        if (!unreachable) {
+            messages.push_back("ERROR - Could not read the models already on the FPP, so the models were not sent.");
+        }
+        return false;
+    }
     // fppd writes the posted body to model-overlays.json byte for byte
     std::string const str = models.dump(3, ' ', false, nlohmann::json::error_handler_t::replace);
-    if (!URLContentMatches("/api/configfile/model-overlays.json", str)) {
+    switch (CheckURLContent("/api/configfile/model-overlays.json", str)) {
+    case ContentCheck::Same:
+        break;
+    case ContentCheck::Unknown:
+        if (!unreachable) {
+            messages.push_back("ERROR - Could not read model-overlays.json (Response Code: " + std::to_string(lastResponseCode) + "), so the models were not sent.");
+        }
+        break;
+    case ContentCheck::Different:
         PostToURL("/api/models", str, "application/json");
-        SetRestartFlag(true);
+        SetRestartFlag(true, "model-overlays.json changed");
+        break;
     }
     return false;
 }
@@ -1733,7 +1966,7 @@ bool FPP::UploadDisplayMap(std::map<std::string, std::string> &virtualDisplayDat
         }
     }
     if (changed) {
-        SetRestartFlag(true);
+        SetRestartFlag(true, "virtual display map changed");
     }
     return false;
 }
@@ -1902,7 +2135,12 @@ nlohmann::json FPP::CreateModelMemoryMap(ModelManager* allmodels, int32_t startC
     }
 
     nlohmann::json ogModelJSON;
-    if (GetURLAsJSON("/api/models", ogModelJSON)) {
+    modelMapIncomplete = false;
+    if (!GetURLAsJSON("/api/models", ogModelJSON)) {
+        // A 200 that isn't JSON is a cut-off answer. A 404 is an FPP without the
+        // API, with nothing to keep.
+        modelMapIncomplete = lastResponseCode == 200 || IsRetryableResponse(lastResponseCode);
+    } else {
         try {
             if (!ogModelJSON.is_array()) {
                 spdlog::warn("GetURLAsJson /api/models returned non-array JSON");
@@ -2289,7 +2527,7 @@ bool FPP::UploadSubModelsAndGroups(ModelManager* allmodels, int32_t startChan, i
     auto const groups = CreateModelGroupMap(allmodels, startChan, endChannel);
     changed |= PostToURLIfChanged("/api/configfile/xlights-modelgroups.json", groups.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
     if (changed) {
-        SetRestartFlag(true);
+        SetRestartFlag(true, "submodels or model groups changed");
     }
     return false;
 }
@@ -2472,6 +2710,36 @@ inline std::string stripInvalidChars(std::string s) {
     return s;
 }
 
+// Two sources can claim the same start channel (FPP's saved ranges, the UDP
+// outputs, the ports); keep the longest so neither cuts the other short.
+static void AddRange(std::map<int, int>& rngs, int start, int len) {
+    // a range is 0 based channels of the sequence; nothing exists before channel 0
+    if (start < 0) {
+        len += start;
+        start = 0;
+    }
+    if (len <= 0) {
+        return;
+    }
+    auto [it, inserted] = rngs.try_emplace(start, len);
+    if (!inserted) {
+        it->second = std::max(it->second, len);
+    }
+}
+
+bool FPP::SerialPortUsable(const UDControllerPort* port, const Controller* controller) {
+    if (port->SerialStartIsOnController(controller)) {
+        return true;
+    }
+    auto const* first = port->GetFirstModel();
+    std::string const msg = "Serial port " + std::to_string(port->GetPort()) + " on " + ipAddress + " was not uploaded. Model " + first->GetName() + " is at DMX channel " + std::to_string(first->GetDMXChannelOffset()) + " but its start channel is only " + std::to_string(first->GetStartChannel()) + ", so the port would start at channel " + std::to_string(port->GetStartChannel()) + ", before the controller's first channel " + std::to_string(controller->GetStartChannel()) + ". Change the model's start channel or its DMX channel.";
+    spdlog::warn(msg);
+    if (_ui) {
+        _ui->ShowMessage(msg, "Serial Port");
+    }
+    return false;
+}
+
 void FPP::FillRanges(std::map<int, int> &rngs) {
     if (ranges != "") {
         auto const r1 = Split(ranges, ',');
@@ -2488,7 +2756,7 @@ void FPP::FillRanges(std::map<int, int> &rngs) {
             if (r.size() == 2) {
                 len = std::max(1, (int)std::strtol(r[1].c_str(), nullptr, 10) - start + 1);
             }
-            rngs[start] = len;
+            AddRange(rngs, start, len);
         }
     }
 }
@@ -2553,16 +2821,11 @@ bool FPP::UploadUDPOutputsForProxy(OutputManager* outputManager) {
         messages.push_back("WARNING - Upload Proxy Output is enabled but no controllers have " + ipAddress + " set as their FPP Proxy; nothing will be uploaded.");
     }
 
-    nlohmann::json f = CreateUniverseFile(selected, false);
-
+    // Only fully Active controllers add to the sparse ranges; an xLights Only
+    // remote plays its own fseq, so this FPP never outputs its channels.
     std::map<int, int> rng;
     FillRanges(rng);
-    for (int x = 0; x < (int)f["channelOutputs"][0]["universes"].size(); x++) {
-        nlohmann::json u = f["channelOutputs"][0]["universes"][x];
-        int const start = u["startChannel"].get<int>() - 1;
-        int const len = u["channelCount"].get<int>();
-        rng[start] = len;
-    }
+    nlohmann::json f = CreateUniverseFile(selected, false, &rng);
     SetNewRanges(rng);
 
     return UploadUDPOut(f);
@@ -2589,6 +2852,19 @@ std::string FPP::GetModel(const std::string& type)
 
     Controller::ConvertOldTypeToVendorModel(type, v, m, var);
     return m;
+}
+
+std::string FPP::GetCapeDisplayName(const std::string& type, const ControllerCaps* caps)
+{
+    if (caps == nullptr || caps->GetModel().empty()) {
+        caps = ControllerCaps::GetControllerConfigByID(type);
+    }
+    if (caps != nullptr && !caps->GetModel().empty()) {
+        return caps->GetDisplayName();
+    }
+    std::string v, m, var;
+    Controller::ConvertOldTypeToVendorModel(type, v, m, var);
+    return ControllerCaps::MakeDisplayName(m, var);
 }
 
 #ifndef DISCOVERYONLY
@@ -2664,6 +2940,20 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
 
         // Get universes based on IP
         std::list<Output*> outputs = eth->GetOutputs();
+        // Ranges follow the universe entries, so an output type FPP isn't sent
+        // never lands in its sparse fseq. A collapsed same-size entry stands
+        // for every output, so it adds all of their ranges.
+        bool const addRanges = rngs && !input && controllerEnabled == Controller::ACTIVESTATE::ACTIVE;
+        auto addOutputRange = [&](Output* o) {
+            if (addRanges && o->GetChannels() > 0) {
+                AddRange(*rngs, o->GetStartChannel() - 1, o->GetChannels());
+            }
+        };
+        auto addAllRanges = [&]() {
+            for (const auto& o : outputs) {
+                addOutputRange(o);
+            }
+        };
         for (const auto& it : outputs) {
             int c = it->GetStartChannel();
 
@@ -2682,10 +2972,6 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
             universe["deDuplicate"] = eth->IsSuppressDuplicateFrames() ? 1 : 0;
             universe["monitor"] = eth->IsMonitoring() ? 1 : 0;
 
-            if (rngs && it->GetChannels() > 0 && controllerEnabled == Controller::ACTIVESTATE::ACTIVE) {
-                (*rngs)[c] = c + it->GetChannels() - 1;
-            }
-
             if (it->GetType() == OUTPUT_E131) {
                 universe["type"] = (int)(it->GetIP() != "MULTICAST" ? 1 : 0);
                 if (!input && (it->GetIP() != "MULTICAST")) {
@@ -2702,11 +2988,13 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
                 if (allSameSize) {
                     universe["universeCount"] = it2->GetOutputCount();
                     universes.push_back(universe);
+                    addAllRanges();
                     break;
                 }
                 universe["universeCount"] = 1;
 
                 universes.push_back(universe);
+                addOutputRange(it);
             } else if (it->GetType() == OUTPUT_DDP || it->GetType() == OUTPUT_ZCPP) {
                 if (!input) {
                     universe["address"] = it->GetIP();
@@ -2717,6 +3005,7 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
                         universe["type"] = 5;
                     }
                     universes.push_back(universe);
+                    addOutputRange(it);
                 } else {
                     //create empty array DDP input
                     universes = nlohmann::json::array();
@@ -2744,19 +3033,23 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
                 if (allSameSize) {
                     universe["universeCount"] = it2->GetOutputCount();
                     universes.push_back(universe);
+                    addAllRanges();
                     break;
                 }
                 universe["universeCount"] = 1;
                 universes.push_back(universe);
+                addOutputRange(it);
             } else if (it->GetType() == OUTPUT_KINET) {
                 KinetOutput* kiNet = dynamic_cast<KinetOutput*>(it);
                 universe["address"] = kiNet->GetIP();
                 universe["type"] = kiNet->GetVersion() + 5;
                 universes.push_back(universe);
+                addOutputRange(it);
             } else if (it->GetType() == OUTPUT_TWINKLY) {
                 universe["address"] = it->GetIP();
                 universe["type"] = 8;
                 universes.push_back(universe);
+                addOutputRange(it);
             }
         }
 
@@ -2788,8 +3081,9 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
     return json;
 }
 
-bool FPP::SetRestartFlag(bool forceOn9) {
+bool FPP::SetRestartFlag(bool forceOn9, const std::string& why) {
     if (forceOn9 || !IsVersionAtLeast(9, 0)) {
+        spdlog::info("FPPConnect {}: fppd restart needed{}{}", ipAddress, why.empty() ? "" : ": ", why);
         restartNeeded = true;
         return PutToURL("/api/settings/restartFlag", "2", "text/plain");
     }
@@ -2797,14 +3091,76 @@ bool FPP::SetRestartFlag(bool forceOn9) {
 }
 
 bool FPP::Restart( bool ifNeeded) {
-    std::string val;
     if (ifNeeded && !restartNeeded) {
         return false;
     }
-    GetURLAsString("/api/system/fppd/restart?quick=1", val);
+    if (unreachable) {
+        // already reported; restartNeeded stays set
+        return true;
+    }
+    std::string resp;
+    int rc;
+    // GET is deprecated from FPP 10.3, which added the POST
+    if (IsVersionAtLeast(10, 3)) {
+        std::vector<uint8_t> const empty;
+        rc = SendRequest("POST", "/api/system/fppd/restart?quick=1", &empty, "text/plain", resp);
+    } else {
+        rc = SendRequest("GET", "/api/system/fppd/restart?quick=1", nullptr, "", resp);
+    }
+    if (rc != 200) {
+        // FPP's restart flag is left set, so its UI still says a restart is needed
+        if (!unreachable) {
+            messages.push_back("ERROR - Could not restart fppd (Response Code: " + std::to_string(rc) + "); restart it from the FPP's web page.");
+        }
+        return true;
+    }
+    spdlog::info("FPPConnect {}: fppd restarting", ipAddress);
     PutToURL("/api/settings/restartFlag", "0", "text/plain");
     restartNeeded = false;
+    restartPending = true;
+    restartRequestedAt = std::chrono::steady_clock::now();
     return false;
+}
+
+// A quick restart re-execs fppd, which takes from a couple of seconds on a Pi 5 to
+// half a minute on a BeagleBone. FPP's web server stays up, answering fppd's
+// routes with a 503 until the new fppd is listening.
+void FPP::WaitForRestartedFPPD() {
+    if (!restartPending) {
+        return;
+    }
+    restartPending = false;
+    if (unreachable) {
+        return;
+    }
+    // The old fppd answers for a moment after it was asked to restart, so an answer
+    // only counts once fppd has been seen down or long enough has passed.
+    constexpr int SHUTDOWN_GRACE_MS = 5000;
+    auto sinceRestart = [this]() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - restartRequestedAt).count();
+    };
+    bool sawDown = false;
+    while (sinceRestart() < restartWaitMs) {
+        std::string resp;
+        int const rc = SendRequest("GET", "/api/fppd/status", nullptr, "", resp, false);
+        if (rc == 200) {
+            if (sawDown || sinceRestart() >= SHUTDOWN_GRACE_MS) {
+                spdlog::info("FPPConnect {}: fppd back after {}ms", ipAddress, sinceRestart());
+                return;
+            }
+        } else if (IsRetryableResponse(rc)) {
+            sawDown = true;
+        } else {
+            // an FPP without this route, or one that wants a login: nothing to wait on
+            return;
+        }
+        if (_progress.IsCancelled && _progress.IsCancelled()) {
+            return;
+        }
+        PumpFor(250);
+    }
+    spdlog::warn("FPPConnect {}: fppd not back {}ms after the restart", ipAddress, sinceRestart());
+    messages.push_back("WARNING - fppd had not finished restarting after " + std::to_string(restartWaitMs / 1000) + " seconds.");
 }
 
 void FPP::UpdateChannelRanges()
@@ -2813,9 +3169,16 @@ void FPP::UpdateChannelRanges()
     if (fppType != FPP_TYPE::FPP) {
         return;
     }
+    bool const restarted = restartPending;
+    WaitForRestartedFPPD();
+    if (unreachable) {
+        return;
+    }
+    // a restarted fppd rewrites the file the ranges come from a little after it is up
+    int const tries = restarted ? 40 : 20;
     nlohmann::json jval;
     int count = 0;
-    while (count < 20) {
+    while (count < tries) {
         if (GetURLAsJSON("/api/system/info", jval, false) && jval.contains("channelRanges")) {
             std::string r = GetJSONStringValue(jval, "channelRanges");
             if (r.size() > 0) {
@@ -2832,7 +3195,10 @@ void FPP::UpdateChannelRanges()
         }
         // either the GET failed, fppd hasn't restarted yet, or it reports no ranges yet; wait a tiny bit and try again
         ++count;
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (unreachable) {
+            return;
+        }
+        PumpFor(restarted ? 250 : 100);
     }
     messages.push_back("WARNING - No channel ranges were reported by " + ipAddress + " after sending outputs; it may not have any outputs configured.");
 }
@@ -2845,7 +3211,15 @@ bool FPP::SetInputUniversesBridge(Controller* controller) {
 
     bool forceUpload = false;
     if (!IsDDPInputEnabled()){
-        forceUpload = restartNeeded = true;
+        if (IsRetryableResponse(lastResponseCode)) {
+            // couldn't read the inputs, so leave them as they are
+            return false;
+        }
+        forceUpload = true;
+        // fppd reloads ci-universes.json itself from FPP 9
+        if (!IsVersionAtLeast(9, 0)) {
+            restartNeeded = true;
+        }
     }
 
     auto c = dynamic_cast<ControllerEthernet*>(controller);
@@ -3291,7 +3665,7 @@ bool FPP::UploadPanelOutputs(ModelManager* allmodels,
             // or a second upload of an unchanged config drops the panel's channels
             int channelCount = GetJSONIntValue(co, "channelCount");
             if (channelCount > 0) {
-                rngs[startChannel - 1] = channelCount;
+                AddRange(rngs, startChannel - 1, channelCount);
             }
         } else if (fullcontrol || pp != nullptr) {
             changed |= UpdateJSONValue(co, "enabled", 0);
@@ -3379,7 +3753,7 @@ bool FPP::UploadVirtualMatrixOutputs(ModelManager* allmodels,
                         } else {
                             changed |= UpdateJSONValue(origJson["channelOutputs"][x], "scaling", "Hardware");
                         }
-                        rngs[m->GetStartChannel()] = m->GetEndChannel() - m->GetStartChannel() + 1;
+                        AddRange(rngs, startChannel - 1, m->GetEndChannel() - startChannel + 1);
                     }
                 }
                 if (!found) {
@@ -3408,7 +3782,7 @@ bool FPP::UploadVirtualMatrixOutputs(ModelManager* allmodels,
                         v["scaling"] = std::string("Hardware");
                     }
                     origJson["channelOutputs"].push_back(v);
-                    rngs[m->GetStartChannel()] = m->GetEndChannel() - m->GetStartChannel() + 1;
+                    AddRange(rngs, startChannel - 1, m->GetEndChannel() - startChannel + 1);
                     changed = true;
                 }
                 if (changed) {
@@ -3479,7 +3853,7 @@ bool FPP::UploadSerialOutputs(ModelManager* allmodels,
     nlohmann::json otherData;
     for (int sp = 1; sp <= rules->GetMaxSerialPort(); sp++) {
         nlohmann::json port;
-        if (cud.HasSerialPort(sp)) {
+        if (cud.HasSerialPort(sp) && SerialPortUsable(cud.GetControllerSerialPort(sp), controller)) {
             UDControllerPort* vport = cud.GetControllerSerialPort(sp);
             int sc = vport->GetStartChannel();
             port["startChannel"] = sc;
@@ -3528,7 +3902,7 @@ bool FPP::UploadSerialOutputs(ModelManager* allmodels,
             port["channelCount"] = mx;
             otherData["channelOutputs"].push_back(port);
 
-            rngs[sc - 1] = mx;
+            AddRange(rngs, sc - 1, mx);
 
             nlohmann::json otherOrigRoot = otherData;
             bool changed = true;
@@ -3889,7 +4263,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                     vs["startChannel"] = pvs->_startChannel - 1; // we need 0 based
                     vs["pixelCount"] = pvs->Channels() / pvs->_channelsPerPixel;
 
-                    rngs[pvs->_startChannel - 1] = pvs->Channels();
+                    AddRange(rngs, pvs->_startChannel - 1, pvs->Channels());
                 }
 
                 if (!pvs->_isDummy && (origStrings.find(vs["description"].get<std::string>()) != origStrings.end())) {
@@ -4075,7 +4449,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
     int maxChan = 0;
     bool hasSerial = false;
     for (int sp = 1; sp <= std::min(cud.GetMaxSerialPort(), rules->GetMaxSerialPort()); sp++) {
-        if (cud.HasSerialPort(sp)) {
+        if (cud.HasSerialPort(sp) && cud.GetControllerSerialPort(sp)->SerialStartIsOnController(controller)) {
             UDControllerPort* port = cud.GetControllerSerialPort(sp);
             isDMX &= ((port->GetProtocol() == "DMX") || (port->GetProtocol() == "dmx") || (port->GetProtocol() == "DMX-Open"));
 
@@ -4142,7 +4516,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
         if (portType != "BBBSerial") {
             otherDevices.insert(portType);
         }
-        if (cud.HasSerialPort(sp) && cud.GetControllerSerialPort(sp)->GetModels().size() > 0) {
+        if (cud.HasSerialPort(sp) && cud.GetControllerSerialPort(sp)->GetModels().size() > 0 && SerialPortUsable(cud.GetControllerSerialPort(sp), controller)) {
             UDControllerPort* vport = cud.GetControllerSerialPort(sp);
             //int dmxOffset = 1;
             //UDControllerPortModel* m = vport->GetFirstModel();
@@ -4157,7 +4531,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                 port["outputNumber"] = (sp - 1);
                 port["outputType"] = isDMX ? ("DMX") : ("Pixelnet");
                 bbbDmxData["outputs"].push_back(port);
-                rngs[sc] = isDMX ? (maxChan < 16 ? 16 : maxChan) : 4096;
+                AddRange(rngs, sc - 1, isDMX ? (maxChan < 16 ? 16 : maxChan) : 4096);
                 hasBBBDmx = true;
                 hasSerial = true;
             } else {
@@ -4200,7 +4574,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                 port["description"] = ("");
                 otherDmxData["channelOutputs"].push_back(port);
                 // so a sparse sequence carries the port's channels
-                rngs[sc - 1] = mx;
+                AddRange(rngs, sc - 1, mx);
             }
 
         } else if (portType == "BBBSerial") {
@@ -4313,7 +4687,6 @@ bool FPP::UploadControllerProxies(OutputManager* outputManager)
 }
 #endif
 
-#define FPP_CTRL_PORT 32320
 static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const std::string &proxyIp, const std::string &sysInfo);
 
 static bool resolvableHostname(const std::string &hn, const std::string &ip) {
@@ -4484,6 +4857,15 @@ static void ProcessFPPSystems(Discovery &discovery, const std::string &systemsSt
             //ignore for some reason, FPP is occasionally returning an IPV6 address
             continue;
         }
+        // An FPP lists another's port as 80 until that one's pings say otherwise,
+        // so only a port it heard (or its own) is worth recording.
+        if (system.contains("port") && system["port"].is_number_integer()) {
+            int const port = system["port"].get<int>();
+            bool const local = system.contains("local") && ((system["local"].is_number_integer() && system["local"].get<int>() != 0) || (system["local"].is_boolean() && system["local"].get<bool>()));
+            if (port != 80 || local) {
+                ip_utils::SetWebPort(address, port);
+            }
+        }
         DiscoveredData *found = discovery.FindByUUID(uuid, address);
         if (found == nullptr) {
             found = discovery.FindByIp(address, hostName);
@@ -4635,14 +5017,14 @@ static void ProcessFPPProxies(Discovery &discovery, const std::string &ip, const
         inst->hostname = "";
         inst->username = ipinst->username;
         inst->password = ipinst->password;
-        discovery.AddCurl(ip, "/proxy/" + proxy + "/", [&discovery, proxy, ip, inst](int rc, const std::string &buffer, const std::string &err) {
+        discovery.AddCurl(ip, "/proxy/" + ip_utils::WebHost(proxy) + "/", [&discovery, proxy, ip, inst](int rc, const std::string &buffer, const std::string &err) {
             if (rc == 200 && buffer.find("Falcon Player - FPP") != std::string::npos) {
                 std::string p = proxy;
                 std::string i = ip;
                 inst->extraData["httpConnected"] = true;
 
                 spdlog::info("Found proxied instance ip: {}     proxyip: {}", proxy.c_str(), ip.c_str());
-                discovery.AddCurl(ip, "/proxy/" + proxy + "/api/system/info", [&discovery, p, i](int rc, const std::string &buffer, const std::string &err) {
+                discovery.AddCurl(ip, "/proxy/" + ip_utils::WebHost(proxy) + "/api/system/info", [&discovery, p, i](int rc, const std::string &buffer, const std::string &err) {
                     if (rc == 200) {
                         ProcessFPPSysinfo(discovery, p, i, buffer);
                     }
@@ -4796,7 +5178,7 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
     std::string baseIp = inst->ip;
     if (inst->proxy != "") {
         baseIp = inst->proxy;
-        baseUrl = "/proxy/" + inst->ip;
+        baseUrl = "/proxy/" + ip_utils::WebHost(inst->ip);
     }
     discovery.AddCurl(baseIp, baseUrl + "/api/channel/output/" + file,
                         [&discovery, host] (int rc, const std::string &buffer, const std::string &err) {
@@ -4909,6 +5291,19 @@ static void FillFPPPingBuffer(uint8_t *buffer) {
     strcpy((char *)&buffer[84], ver.c_str());
 }
 
+// Ping v5 appends the sender's web UI port (MSB first) after the 359 byte v4
+// payload.  A ping without it comes from a sender on 80, as does a port of 0.
+static int PingWebPort(const uint8_t *buffer, int len) {
+    int extraDataLen = buffer[5] | (buffer[6] << 8);
+    if (extraDataLen >= 294 + 65 + 2 && len >= 7 + 294 + 65 + 2) {
+        int port = (buffer[7 + 294 + 65] << 8) | buffer[7 + 294 + 65 + 1];
+        if (port != 0) {
+            return port;
+        }
+    }
+    return 80;
+}
+
 static void ProcessFPPPingPacket(Discovery &discovery, uint8_t *buffer,int len) {
     if (buffer[0] == 'F' && buffer[1] == 'P' && buffer[2] == 'P' && buffer[3] == 'D' && buffer[4] == 0x04) {
         std::string ipStr = std::to_string((uint8_t)buffer[15]) + "." + std::to_string((uint8_t)buffer[16]) + "." + std::to_string((uint8_t)buffer[17]) + "." + std::to_string((uint8_t)buffer[18]);
@@ -4931,9 +5326,18 @@ static void ProcessFPPPingPacket(Discovery &discovery, uint8_t *buffer,int len) 
                 uuid = std::string(u, strnlen(u, 64));
             }
 
+            // Before any request goes to it below.  A ping is the device describing
+            // itself, so it is believed over anything else, 80 included.
+            bool const portChanged = ip_utils::SetWebPort(ipStr, PingWebPort(buffer, len));
+
             DiscoveredData* inst = discovery.FindByUUID(uuid, ipStr);
             if (!inst) {
                 inst = discovery.FindByIp(ipStr, hostname, false);
+            }
+            if (inst && portChanged && buffer[9] < 0x80) {
+                // What was asked of it so far went to the wrong port.
+                AddMultiSyncSystemsCurl(discovery, ipStr, false);
+                AddSystemInfoCurl(discovery, ipStr, false);
             }
 
             //int platform = buffer[9];
@@ -5107,6 +5511,52 @@ void FPP::FinishControllerSeeding(Discovery &discovery, const std::list<std::str
     }
     discovery.Discover();
 }
+std::set<std::string> FPP::GetShowHosts(const OutputManager* outputManager, const std::list<std::string>& extraAddresses) {
+    std::set<std::string> hosts;
+    auto add = [&hosts](const std::string& h) {
+        if (!h.empty() && h != "MULTICAST") {
+            hosts.insert(::Lower(h));
+        }
+    };
+    if (outputManager != nullptr) {
+        std::string globalProxy = outputManager->GetGlobalFPPProxy();
+        if (!globalProxy.empty()) {
+            add(globalProxy);
+            add(ip_utils::ResolveIP(globalProxy));
+        }
+        for (const auto& c : outputManager->GetControllers()) {
+            if (auto eth = dynamic_cast<ControllerEthernet*>(c)) {
+                add(eth->GetIP());
+                add(eth->GetResolvedIP());
+            }
+            add(c->GetFPPProxy());
+        }
+    }
+    for (const auto& a : extraAddresses) {
+        add(a);
+    }
+    return hosts;
+}
+
+bool FPP::IsShowHost(const std::set<std::string>& showHosts, const std::string& ipAddress, const std::string& hostName) {
+    if (!ipAddress.empty() && showHosts.count(::Lower(ipAddress)) > 0) {
+        return true;
+    }
+    if (hostName.empty()) {
+        return false;
+    }
+    std::string h = ::Lower(hostName);
+    if (showHosts.count(h) > 0) {
+        return true;
+    }
+    for (const auto& s : showHosts) {
+        if (s.size() > h.size() && s[h.size()] == '.' && s.compare(0, h.size(), h) == 0 && !ip_utils::IsIPValid(s)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool FPP::supportedForFPPConnect() const {
     if (this->IsVersionAtLeast(7, 1)) {
         return true;

@@ -155,6 +155,7 @@
     // J-30 — Submodel editor support. Skip the per-frame channel
     // update so explicit `SetNodeColor` overrides stay visible.
     BOOL _suppressChannelUpdate;
+    BOOL _modelsWereBusy;
 }
 
 - (instancetype)initWithName:(NSString*)name {
@@ -2784,6 +2785,31 @@ static bool LoadGdtfDescriptionXml(NSString* path, pugi::xml_document& outDoc) {
     return ok;
 }
 
+// The wheel images (gobos...) under wheels/ in a GDTF archive, by file name.
+static std::map<std::string, std::vector<uint8_t>> LoadGdtfWheelFiles(NSString* path) {
+    std::map<std::string, std::vector<uint8_t>> files;
+    unzFile uf = unzOpen([path UTF8String]);
+    if (!uf) return files;
+    for (int rc = unzGoToFirstFile(uf); rc == UNZ_OK; rc = unzGoToNextFile(uf)) {
+        char name[512] = {};
+        unz_file_info info;
+        if (unzGetCurrentFileInfo(uf, &info, name, sizeof(name) - 1, nullptr, 0, nullptr, 0) != UNZ_OK) continue;
+        std::string entry(name);
+        if (entry.rfind("wheels/", 0) != 0 || entry.size() <= 7 || entry.back() == '/') continue;
+        if (unzOpenCurrentFile(uf) != UNZ_OK) continue;
+        std::vector<uint8_t> bytes;
+        std::vector<char> chunk(64 * 1024);
+        int n;
+        while ((n = unzReadCurrentFile(uf, chunk.data(), (unsigned)chunk.size())) > 0) {
+            bytes.insert(bytes.end(), chunk.data(), chunk.data() + n);
+        }
+        unzCloseCurrentFile(uf);
+        files[entry.substr(7)] = std::move(bytes);
+    }
+    unzClose(uf);
+    return files;
+}
+
 // Enumerate the DMX mode names declared in a GDTF description.xml.
 // Mirrors the mode-walk in ParseGdtfDescriptionXml so the iPad can
 // present a mode picker before placement. Returns sorted names.
@@ -2868,10 +2894,12 @@ public:
                                              viewSize:(CGSize)viewSize
                                     targetLayoutGroup:(nullable NSString*)targetLayoutGroup
                                           forDocument:(XLSequenceDocument*)doc {
+    _lastImportNameChangesMessage = nil;
     if ([doc refusesLayoutEdit]) return nil;
     if (!_preview || !doc || !path || path.length == 0) return nil;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return nil;
+    rctx->GetModelManager().ClearImportRecord();
 
     const bool isGdtf = [[path.pathExtension lowercaseString] isEqualToString:@"gdtf"];
 
@@ -2899,6 +2927,8 @@ public:
                                                    gdtfCb, cancelled, gdtfData) || cancelled) {
             return nil;
         }
+        // gobo images go to the show folder so the model can point at them
+        XmlSerialize::ExtractGdtfWheelMedia(gdtfData, LoadGdtfWheelFiles(path), rctx->GetShowDirectory());
         // CreateDmxModelFromGdtfData consumes (deletes) its baseline
         // and returns a fresh DMX model; it requires a non-null one.
         Model* baseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
@@ -2925,10 +2955,19 @@ public:
         Model* baseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
         if (!baseline) return nil;
         bool cancelled = false;
-        imported = baseline->CreateDefaultModelFromSavedModelNode(
-            baseline, root, rctx->GetModelManager(), cancelled);
+        // CreateDefaultModelFromSavedModelNode takes the baseline: it
+        // returns it, or deletes it and returns the model it read (null
+        // when it can't read one), or deletes it and throws on a
+        // malformed file. Never delete the baseline here.
+        try {
+            imported = baseline->CreateDefaultModelFromSavedModelNode(
+                baseline, root, rctx->GetModelManager(), cancelled);
+        } catch (const std::exception& e) {
+            spdlog::error("Unable to load model from '{}': {}", path.UTF8String, e.what());
+            return nil;
+        }
         if (cancelled || !imported) {
-            delete baseline;
+            delete imported;
             return nil;
         }
     }
@@ -3008,11 +3047,11 @@ public:
     // anchor; here the primary is the anchor since we already pinned
     // it to the touch point above. The primary occupies index 0;
     // siblings follow it in document order.
+    std::map<std::string, std::string> renames;
     if (std::string_view(root.name()) == "models") {
         pugi::xml_node primaryNode = root.first_child();
         while (primaryNode && primaryNode.type() != pugi::node_element)
             primaryNode = primaryNode.next_sibling();
-        std::map<std::string, std::string> renames;
         if (primaryNode) {
             renames[primaryNode.attribute("name").as_string()] = imported->GetName();
         }
@@ -3032,10 +3071,16 @@ public:
             Model* extraBaseline = rctx->GetModelManager().CreateDefaultModel("Custom", "1");
             if (!extraBaseline) continue;
             bool extraCancelled = false;
-            Model* extra = extraBaseline->CreateDefaultModelFromSavedModelNode(
-                extraBaseline, child, rctx->GetModelManager(), extraCancelled);
+            Model* extra = nullptr;
+            try {
+                extra = extraBaseline->CreateDefaultModelFromSavedModelNode(
+                    extraBaseline, child, rctx->GetModelManager(), extraCancelled);
+            } catch (const std::exception& e) {
+                spdlog::error("Unable to load additional model: {}", e.what());
+                continue;
+            }
             if (extraCancelled || !extra) {
-                delete extraBaseline;
+                delete extra;
                 continue;
             }
             const glm::vec3 sibFilePos(
@@ -3061,13 +3106,20 @@ public:
             rctx->MarkLayoutModelDirty(extra->GetName());
             [names addObject:[NSString stringWithUTF8String:extra->GetName().c_str()]];
         }
-        rctx->GetModelManager().RemapMotionParents(renames);
         for (const auto& [from, to] : renames) {
             rctx->MarkLayoutModelDirty(to);
         }
     }
+    for (const auto& changed : rctx->GetModelManager().RemapImportedReferences(renames)) {
+        rctx->MarkLayoutModelDirty(changed);
+    }
 
     rctx->GetModelManager().RecalcStartChannels();
+    const std::string renamed = rctx->GetModelManager().ImportedNameChangesMessage();
+    rctx->GetModelManager().ClearImportRecord();
+    if (!renamed.empty()) {
+        _lastImportNameChangesMessage = [NSString stringWithUTF8String:renamed.c_str()];
+    }
     return names;
 }
 
@@ -3474,7 +3526,12 @@ public:
     return YES;
 }
 
+- (BOOL)modelsWereBusy {
+    return _modelsWereBusy;
+}
+
 - (void)drawModelsForDocument:(XLSequenceDocument*)doc atMS:(int)frameMS pointSize:(float)pointSize {
+    _modelsWereBusy = NO;
     // Reset any stale banner from the previous frame; each path below
     // (early return, info-banner, or successful draw) sets the correct
     // state for this frame.
@@ -3499,7 +3556,7 @@ public:
 
     // A house-preview video export is rendering offscreen on a background
     // thread. Skip the live draw so we don't race it over per-model node
-    // colours (both this path and the exporter call SetModelColors). The
+    // colours (both this path and the exporter call SetHousePreviewColors). The
     // export is presented behind a blocking sheet, so the frozen preview
     // isn't visible anyway.
     if (ctx->IsExportInProgress()) {
@@ -3507,11 +3564,26 @@ public:
         return;
     }
 
-    // Set channel data on all models for this frame, unless the
+    // A show-folder load or merge frees models from another thread.
+    iPadRenderContext::ModelReadScope modelsAlive(*ctx);
+    if (!modelsAlive.ok()) {
+        _modelsWereBusy = YES;
+        return;
+    }
+
+    // Set channel data on the models this pane draws for this frame, unless the
     // submodel-editor pane has asked us to keep its manual
     // `SetNodeColor` overrides intact.
+    // A group only has nodes to colour and draw once something asks for them.
+    const bool previewReady = _isModelPreview && !_previewModel.empty() && ctx->EnsureModelNodes(_previewModel);
+    std::vector<Model*> models;
+    if (!_isModelPreview) models = ctx->GetModelsForActivePreview();
     if (!_suppressChannelUpdate) {
-        ctx->SetModelColors(frameMS);
+        if (_isModelPreview) {
+            ctx->SetModelPreviewColors(frameMS, _previewModel);
+        } else {
+            ctx->SetHousePreviewColors(frameMS, models);
+        }
     }
 
     // Set current frame time so models can query it
@@ -3560,10 +3632,11 @@ public:
         if (_previewModel.empty()) {
             [self setErrorReasonInternal:@"No model selected"];
         } else {
-            auto& models = ctx->GetModelManager();
-            Model* m = models[_previewModel];
+            Model* m = ctx->GetModelManager()[_previewModel];
             if (m) {
-                m->DisplayEffectOnWindow(_preview.get(), pointSize);
+                if (previewReady || m->HasNodes()) {
+                    m->DisplayEffectOnWindow(_preview.get(), pointSize);
+                }
             } else {
                 [self setErrorReasonInternal:
                     [NSString stringWithFormat:@"Model '%s' not found in layout",
@@ -3591,7 +3664,6 @@ public:
             [self drawBackgroundWithContext:ctx graphicsCtx:graphicsCtx solidProg:solidProg];
         }
 
-        std::vector<Model*> models = ctx->GetModelsForActivePreview();
         if (models.empty()) {
             // Could be a freshly-loaded show with no models, an empty
             // layout group, or — most often — the show folder load
@@ -3680,7 +3752,7 @@ public:
         // ride the same `selectedGroupMembers` set so a single
         // tint rule handles both surfaces.
         if (_isLayoutEditor && !_selectedControllerName.empty()) {
-            for (Model* m : ctx->GetModelsForActivePreview()) {
+            for (Model* m : models) {
                 if (!m) continue;
                 if (m->GetDisplayAs() == DisplayAsType::ModelGroup) continue;
                 if (m->GetDisplayAs() == DisplayAsType::SubModel) continue;
@@ -3968,6 +4040,15 @@ public:
     return _isModelPreview;
 }
 
+// A touch in the space GetNodeNear and GetNodesInBoundingBox test against: the
+// pixels of a pane showing one fitted model, y up, before its pan and zoom.
+- (BOOL)fittedModelPoint:(CGPoint)point toPoint:(xlPoint*)out forContext:(iPadRenderContext*)rctx {
+    float x = 0.0f, y = 0.0f;
+    if (![self unprojectScreenPoint:point toWorldX:&x worldY:&y worldDenom:nullptr forContext:rctx]) return NO;
+    *out = xlPoint((int)std::lround(x), (int)std::lround(y));
+    return YES;
+}
+
 - (NSInteger)nodeNearPoint:(CGPoint)point
                    onModel:(NSString*)modelName
                   viewSize:(CGSize)viewSize
@@ -3976,18 +4057,50 @@ public:
     iPadRenderContext* rctx = static_cast<iPadRenderContext*>([doc renderContext]);
     if (!rctx) return 0;
     if (_preview->Is3D()) return 0;
+    iPadRenderContext::ModelReadScope modelsAlive(*rctx);
+    if (!modelsAlive.ok()) return 0;
     Model* m = rctx->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return 0;
-    double scale = _canvas->getScaleFactor();
-    if (scale <= 0) scale = 1.0;
-    xlPoint p{(int)std::round(point.x * scale),
-              (int)std::round(point.y * scale)};
+    xlPoint p;
+    if (![self fittedModelPoint:point toPoint:&p forContext:rctx]) return 0;
     std::string s = m->GetNodeNear(_preview.get(), p, false);
     if (s.empty()) return 0;
     char* endp = nullptr;
     long v = std::strtol(s.c_str(), &endp, 10);
     if (endp == s.c_str() || v <= 0) return 0;
     return (NSInteger)v;
+}
+
+// The model with a node drawn at `point`, and that node's 1-based number.
+- (Model*)modelNearPoint:(CGPoint)point inContext:(iPadRenderContext*)rctx node:(long*)node {
+    *node = 0;
+    if (_isModelPreview) {
+        // The pane shows just this one, a group from its own nodes.
+        Model* m = _previewModel.empty() ? nullptr : rctx->GetModelManager()[_previewModel];
+        xlPoint p;
+        if (!m || ![self fittedModelPoint:point toPoint:&p forContext:rctx]) return nullptr;
+        *node = std::strtol(m->GetNodeNear(_preview.get(), p, false).c_str(), nullptr, 10);
+        return *node > 0 ? m : nullptr;
+    }
+    float worldX = 0.0f, worldY = 0.0f, denom = 0.0f;
+    if (![self unprojectScreenPoint:point toWorldX:&worldX worldY:&worldY worldDenom:&denom forContext:rctx] || denom <= 0.0f) return nullptr;
+    // About a fingertip, whatever the zoom.
+    constexpr double TOUCH_RADIUS_POINTS = 10.0;
+    double scale = _canvas->getScaleFactor();
+    if (scale <= 0) scale = 1.0;
+    float reach = (float)(TOUCH_RADIUS_POINTS * scale) / denom;
+    Model* found = nullptr;
+    // Only the models this pane draws have this frame's colours.
+    for (Model* m : rctx->GetModelsForActivePreview()) {
+        if (!m->IsActive()) continue;
+        float dist = 0.0f;
+        if (int n = m->GetNodeNearWorldPoint(worldX, worldY, reach, dist)) {
+            found = m;
+            *node = n;
+            reach = dist;
+        }
+    }
+    return found;
 }
 
 - (NSString*)sampledColorHexNearPoint:(CGPoint)point
@@ -3997,17 +4110,10 @@ public:
     iPadRenderContext* rctx = static_cast<iPadRenderContext*>([doc renderContext]);
     if (!rctx) return nil;
     if (_preview->Is3D()) return nil;
-    double scale = _canvas->getScaleFactor();
-    if (scale <= 0) scale = 1.0;
-    xlPoint p{(int)std::round(point.x * scale),
-              (int)std::round(point.y * scale)};
-    for (const auto& [name, m] : rctx->GetModelManager()) {
-        if (!m) continue;
-        std::string s = m->GetNodeNear(_preview.get(), p, false);
-        if (s.empty()) continue;
-        char* endp = nullptr;
-        long v = std::strtol(s.c_str(), &endp, 10);
-        if (endp == s.c_str() || v <= 0) continue;
+    iPadRenderContext::ModelReadScope modelsAlive(*rctx);
+    if (!modelsAlive.ok()) return nil;
+    long v = 0;
+    if (Model* m = [self modelNearPoint:point inContext:rctx node:&v]) {
         xlColor c = m->GetNodeColor((size_t)(v - 1));
         return [NSString stringWithFormat:@"#%02X%02X%02X", c.red, c.green, c.blue];
     }
@@ -4021,22 +4127,15 @@ public:
     iPadRenderContext* rctx = static_cast<iPadRenderContext*>([doc renderContext]);
     if (!rctx) return nil;
     if (_preview->Is3D()) return nil;
-    double scale = _canvas->getScaleFactor();
-    if (scale <= 0) scale = 1.0;
-    xlPoint p{(int)std::round(point.x * scale),
-              (int)std::round(point.y * scale)};
-    for (const auto& [name, m] : rctx->GetModelManager()) {
-        if (!m) continue;
-        std::string s = m->GetNodeNear(_preview.get(), p, false);
-        if (s.empty()) continue;
-        char* endp = nullptr;
-        long v = std::strtol(s.c_str(), &endp, 10);
-        if (endp == s.c_str() || v <= 0) continue;
+    iPadRenderContext::ModelReadScope modelsAlive(*rctx);
+    if (!modelsAlive.ok()) return nil;
+    long v = 0;
+    if (Model* m = [self modelNearPoint:point inContext:rctx node:&v]) {
         int32_t chan = m->NodeStartChannel((size_t)(v - 1)) + 1;  // 1-based absolute
         NSString* ctrl = [NSString stringWithUTF8String:m->GetControllerName().c_str()];
         NSString* portRange = [NSString stringWithUTF8String:m->GetControllerConnectionRangeString().c_str()];
         return @{
-            @"model": [NSString stringWithUTF8String:name.c_str()],
+            @"model": [NSString stringWithUTF8String:m->GetName().c_str()],
             @"node": @((NSInteger)v),
             @"channel": @((NSInteger)chan),
             @"controller": ctrl ?: @"",
@@ -4055,14 +4154,13 @@ public:
     iPadRenderContext* rctx = static_cast<iPadRenderContext*>([doc renderContext]);
     if (!rctx) return out;
     if (_preview->Is3D()) return out;
+    iPadRenderContext::ModelReadScope modelsAlive(*rctx);
+    if (!modelsAlive.ok()) return out;
     Model* m = rctx->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return out;
-    double scale = _canvas->getScaleFactor();
-    if (scale <= 0) scale = 1.0;
-    xlPoint a{(int)std::round(CGRectGetMinX(rect) * scale),
-              (int)std::round(CGRectGetMinY(rect) * scale)};
-    xlPoint b{(int)std::round(CGRectGetMaxX(rect) * scale),
-              (int)std::round(CGRectGetMaxY(rect) * scale)};
+    xlPoint a, b;
+    if (![self fittedModelPoint:CGPointMake(CGRectGetMinX(rect), CGRectGetMinY(rect)) toPoint:&a forContext:rctx] ||
+        ![self fittedModelPoint:CGPointMake(CGRectGetMaxX(rect), CGRectGetMaxY(rect)) toPoint:&b forContext:rctx]) return out;
     std::vector<int> hits = m->GetNodesInBoundingBox(_preview.get(), a, b);
     for (int n : hits) {
         if (n > 0) [out addObject:@(n)];

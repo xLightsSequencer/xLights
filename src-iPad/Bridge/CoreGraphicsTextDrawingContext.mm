@@ -17,6 +17,7 @@
 
 #include "render/TextDrawingContext.h"
 #include "utils/Color.h"
+#include "utils/string_utils.h"
 
 #include <cctype>
 #include <cstring>
@@ -96,6 +97,7 @@ public:
         _width = w;
         _height = h;
         _pixels.resize(w * h * 4, 0);
+        _pixels.shrink_to_fit();
         createContext();
     }
 
@@ -211,8 +213,15 @@ public:
             (__bridge NSString*)kCTFontAttributeName: (__bridge id)_currentFont
         };
 
-        for (NSUInteger i = 0; i < str.length; i++) {
-            NSString* sub = [str substringToIndex:i + 1];
+        // One entry per code point (the Text effect indexes it that way), not
+        // per UTF-16 unit.
+        for (size_t end = 0; end < msg.size();) {
+            end += UTF8SequenceLength(msg, end);
+            NSString* sub = [NSString stringWithUTF8String:msg.substr(0, end).c_str()];
+            if (!sub) {
+                extents.push_back(extents.empty() ? 0.0 : extents.back());
+                continue;
+            }
             NSAttributedString* attrStr = [[NSAttributedString alloc] initWithString:sub attributes:attrs];
             CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)attrStr);
             CGRect bounds = CTLineGetBoundsWithOptions(line, 0);

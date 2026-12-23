@@ -466,6 +466,50 @@ TEST_CASE("OutputManager SetManyChannels spans outputs", "[outputs]") {
     CHECK(o1->manyCalls == 1);
 }
 
+TEST_CASE("OutputManager sends blocked channels as 0", "[outputs][sfx]") {
+    OutputManager om;
+    auto* c = new ControllerEthernet(&om);
+    c->ClearOutputs();
+    auto* o1 = new RecordingOutput(10, 1);
+    auto* o2 = new RecordingOutput(5, 2);
+    c->AppendOutput(o1);
+    c->AppendOutput(o2);
+    om.AddController(c);
+    om.SomethingChanged();
+
+    OutputManager::ChannelRanges blocked{ { 8, 4 }, { 2, 1 }, { -1, 3 }, { 13, 0 } };
+    om.SetBlockedChannelsProvider([&blocked]() { return blocked; });
+    // Bad ranges dropped, the rest sorted.
+    CHECK(om.GetBlockedChannels() == OutputManager::ChannelRanges{ { 2, 1 }, { 8, 4 } });
+
+    unsigned char block[15];
+    for (int i = 0; i < 15; ++i) block[i] = static_cast<unsigned char>(i + 1);
+    om.SetManyChannels(0, block, 15);
+    for (int i = 0; i < 10; ++i) {
+        INFO("channel " << i);
+        CHECK(o1->data[i] == ((i == 2 || i >= 8) ? 0 : i + 1));
+    }
+    CHECK(o2->data[0] == 0);
+    CHECK(o2->data[1] == 0);
+    CHECK(o2->data[2] == 13);
+    // The caller's frame is left alone.
+    CHECK(block[2] == 3);
+    CHECK(block[9] == 10);
+
+    om.SetOneChannel(9, 77);
+    om.SetOneChannel(4, 77);
+    CHECK(o1->data[9] == 0);
+    CHECK(o1->data[4] == 77);
+
+    // The provider is asked again on refresh.
+    blocked.clear();
+    om.RefreshBlockedChannels();
+    CHECK(om.GetBlockedChannels().empty());
+    om.SetManyChannels(0, block, 15);
+    CHECK(o1->data[2] == 3);
+    CHECK(o2->data[0] == 11);
+}
+
 TEST_CASE("OutputManager skips disabled outputs when routing", "[outputs]") {
     OutputManager om;
     auto* c = new ControllerEthernet(&om);

@@ -84,7 +84,7 @@ ScriptsDialog::ScriptsDialog(wxWindow* parent, wxWindowID id, const wxPoint& pos
     FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
     FlexGridSizer2->AddGrowableCol(0);
     FlexGridSizer2->AddGrowableRow(1);
-    StaticText1 = new wxStaticText(PanelTop, ID_STATICTEXT1, _("Select the Lua Script to Run."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
+    StaticText1 = new wxStaticText(PanelTop, ID_STATICTEXT1, _("Select the Lua/Python Script to Run."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
     FlexGridSizer2->Add(StaticText1, 1, wxALL|wxEXPAND, 5);
     SplitterWindow1 = new wxSplitterWindow(PanelTop, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3D|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
     SplitterWindow1->SetSashGravity(0.5);
@@ -397,6 +397,8 @@ void ScriptsDialog::OnListBoxScriptsSelect(wxCommandEvent& event)
 
     if (filePath.EndsWith(".lua")) {
        TextCtrlAbout->SetValue( ReadLuaHeader(filePath));
+    } else if (filePath.EndsWith(".py")) {
+        TextCtrlAbout->SetValue(ReadPythonHeader(filePath));
     }
 }
 
@@ -436,6 +438,49 @@ wxString ScriptsDialog::ReadLuaHeader(wxString const& filepath)
                     break;
                 }
             }
+        }
+    }
+    return help_text;
+}
+
+// The module docstring, or else the leading # comment lines.
+wxString ScriptsDialog::ReadPythonHeader(wxString const& filepath)
+{
+    wxString help_text;
+    if (!FileExists(filepath)) {
+        return help_text;
+    }
+    wxFileInputStream input(filepath);
+    if (!input.IsOk()) {
+        return help_text;
+    }
+    wxTextInputStream text(input);
+    wxString quote;
+    while (!input.Eof()) {
+        wxString line = text.ReadLine();
+        line.Trim().Trim(false);
+        if (!quote.empty()) {
+            if (line.Contains(quote)) {
+                help_text += line.Left(line.Find(quote)) + "\n";
+                break;
+            }
+            help_text += line + "\n";
+        } else if (line.StartsWith("#")) {
+            if (!line.StartsWith("#!") && !line.Contains("coding:") && !line.Contains("coding=")) {
+                help_text += line.Mid(1).Trim(false) + "\n";
+            }
+        } else if (line.StartsWith("\"\"\"") || line.StartsWith("'''")) {
+            quote = line.Left(3);
+            wxString const rest = line.Mid(3);
+            if (rest.Contains(quote)) {
+                help_text += rest.Left(rest.Find(quote)) + "\n";
+                break;
+            }
+            if (!rest.empty()) {
+                help_text += rest + "\n";
+            }
+        } else if (!line.empty() || !help_text.empty()) {
+            break;
         }
     }
     return help_text;

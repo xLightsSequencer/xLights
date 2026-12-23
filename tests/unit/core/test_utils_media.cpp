@@ -136,6 +136,28 @@ void AppendGifFrame(std::string& g, int delayCs, const std::string& lzw) {
     g += '\0';
 }
 
+std::string SizedGif(int cw, int ch) {
+    std::string g = TinyGif();
+    g[6] = static_cast<char>(cw & 0xFF);
+    g[7] = static_cast<char>(cw >> 8);
+    g[8] = static_cast<char>(ch & 0xFF);
+    g[9] = static_cast<char>(ch >> 8);
+    return g;
+}
+
+void AppendSizedGifFrame(std::string& g, int fw, int fh) {
+    g += '\x2C';
+    Put16(g, 0);
+    Put16(g, 0);
+    Put16(g, static_cast<uint32_t>(fw));
+    Put16(g, static_cast<uint32_t>(fh));
+    g += '\0';
+    g += '\x02';
+    g += '\x02';
+    g += std::string("\x44\x01", 2);
+    g += '\0';
+}
+
 } // namespace
 
 TEST_CASE("ZipUtils reads entries from a stored archive", "[utils]") {
@@ -439,6 +461,46 @@ TEST_CASE("LoadAnimatedGIFFromMemory rejects bad input", "[utils]") {
     CHECK(LoadAnimatedGIFFromMemory(notGif.data(), notGif.size()).frames.empty());
     const std::string headerOnly = TinyGif() + '\x3B';
     CHECK(LoadAnimatedGIFFromMemory(reinterpret_cast<const uint8_t*>(headerOnly.data()), headerOnly.size()).frames.empty());
+}
+
+TEST_CASE("LoadAnimatedGIFFromMemory refuses a canvas past the pixel cap", "[utils]") {
+    std::string g = SizedGif(65535, 65535);
+    AppendSizedGifFrame(g, 1, 1);
+    g += '\x3B';
+    CHECK(LoadAnimatedGIFFromMemory(reinterpret_cast<const uint8_t*>(g.data()), g.size()).frames.empty());
+}
+
+TEST_CASE("LoadAnimatedGIFFromMemory stops once frames times canvas passes the cap", "[utils]") {
+    std::string g = SizedGif(6000, 6000);
+    AppendSizedGifFrame(g, 1, 1);
+    AppendSizedGifFrame(g, 1, 1);
+    g += '\x3B';
+    AnimatedImageData a = LoadAnimatedGIFFromMemory(reinterpret_cast<const uint8_t*>(g.data()), g.size());
+    CHECK(static_cast<long long>(a.frames.size()) * a.width * a.height <= kMaxAnimatedImagePixels);
+    CHECK(a.frames.size() == 1);
+}
+
+TEST_CASE("LoadAnimatedGIFFromMemory survives a frame whose area overflows int", "[utils]") {
+    std::string g = TinyGif();
+    AppendSizedGifFrame(g, 46341, 46341);
+    g += '\x3B';
+    AnimatedImageData a = LoadAnimatedGIFFromMemory(reinterpret_cast<const uint8_t*>(g.data()), g.size());
+    CHECK(a.frames.size() <= 1);
+}
+
+TEST_CASE("GIF probe counts frames the way the decoder does across junk bytes", "[utils]") {
+    std::string g = TinyGif();
+    for (int i = 0; i < 3; i++) {
+        AppendGifFrame(g, 10, std::string("\x44\x01", 2));
+        g += '\x05';
+    }
+    g += '\x3B';
+    const auto* p = reinterpret_cast<const uint8_t*>(g.data());
+    AnimatedImageData a = LoadAnimatedGIFFromMemory(p, g.size());
+    int w = 0, h = 0, frames = 0;
+    REQUIRE(xlImage::ProbeMemory(p, g.size(), w, h, frames));
+    CHECK(a.frames.size() == 3);
+    CHECK(frames == static_cast<int>(a.frames.size()));
 }
 
 TEST_CASE("GIF bytes are also readable through xlImage::LoadFromMemory", "[utils]") {

@@ -606,3 +606,77 @@ bool xLightsFrame::ApplySessionLayout(const Collab::LayoutFiles& current, const 
     }
     return true;
 }
+
+std::string xLightsFrame::AutomationLayoutBusyReason()
+{
+    if (CurrentDir.empty()) {
+        return "no show folder is open";
+    }
+    if (IsLayoutLocked()) {
+        const std::string why = GetLayoutLockReason();
+        return why.empty() ? std::string("the layout is locked") : why;
+    }
+    if (LayoutPanel::IsFinalizingModel() || LayoutEditInProgress()) {
+        return "the user is in the middle of a layout edit (a drag, an open editor or typing in the properties); try again in a moment";
+    }
+    return {};
+}
+
+bool xLightsFrame::ApplyAutomationLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why)
+{
+    if (std::string busy = AutomationLayoutBusyReason(); !busy.empty()) {
+        why = "The layout can't be changed now: " + busy + ".";
+        return false;
+    }
+    Collab::LayoutApplied applied;
+    if (!ApplySessionLayout(current, target, applied)) {
+        why = "The layout could not be changed right now (rendering did not stop, or an editor holds a model).";
+        return false;
+    }
+    // ApplySessionLayout marks the change only for a collaboration session;
+    // this is the user's own edit (a session's temporary copy is never saved).
+    if (_collab == nullptr || !_collab->OnSessionCopy()) {
+        if (current.rgbEffects != target.rgbEffects) {
+            UnsavedRgbEffectsChanges = { true, "automation layout change" };
+        }
+        if (current.networks != target.networks) {
+            UnsavedNetworkChanges = { true, "automation controller change" };
+        }
+        UpdateLayoutSave();
+    }
+    return true;
+}
+
+void xLightsFrame::PushAutomationLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after)
+{
+    if (layoutPanel != nullptr) {
+        layoutPanel->PushLayoutFilesUndo(label, before, after);
+    }
+}
+
+bool xLightsFrame::SaveLayoutForAutomation(std::string& why)
+{
+    if (CurrentDir.empty() || layoutPanel == nullptr) {
+        why = "No show folder is open.";
+        return false;
+    }
+    if (IsLayoutLocked()) {
+        why = "The layout is locked: " + GetLayoutLockReason();
+        return false;
+    }
+    if (std::string host = CollabHostOnlyReason("save the layout"); !host.empty()) {
+        why = host;
+        return false;
+    }
+    if (_collab != nullptr && _collab->OnSessionCopy()) {
+        why = "This is a collaboration session's temporary copy; the session host saves the layout.";
+        return false;
+    }
+    if (!layoutPanel->SaveEffects() || !SaveNetworksFile()) {
+        why = "Saving the layout failed (see the log).";
+        UpdateLayoutSave();
+        return false;
+    }
+    UpdateLayoutSave();
+    return true;
+}

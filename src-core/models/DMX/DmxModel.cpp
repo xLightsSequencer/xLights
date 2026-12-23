@@ -26,6 +26,10 @@
 #include "DmxPresetAbility.h"
 #include "DmxShutterAbility.h"
 #include "DmxDimmerAbility.h"
+#include "DmxOpticsAbility.h"
+#include "DmxGoboAbility.h"
+#include "DmxGoboImages.h"
+#include "DmxPrismAbility.h"
 #include "../ModelScreenLocation.h"
 #include "../../graphics/IModelPreview.h"
 #include "../ModelManager.h"
@@ -57,11 +61,13 @@ void DmxModel::InitRenderBufferNodes(const std::string& type, const std::string&
     BufferHi = 1;
     BufferWi = GetNodeCount();
 
+    // newNodes may already hold other models' nodes (a group's).
+    const size_t first = newNodes.size();
     for (int cur = 0; cur < BufferWi; cur++) {
         newNodes.push_back(NodeBaseClassPtr(Nodes[cur]->clone()));
-        for (size_t c = 0; c < newNodes[cur]->Coords.size(); c++) {
-            newNodes[cur]->Coords[c].bufX = cur;
-            newNodes[cur]->Coords[c].bufY = 0;
+        for (auto& c : newNodes[first + cur]->Coords) {
+            c.bufX = cur;
+            c.bufY = 0;
         }
     }
 }
@@ -75,6 +81,36 @@ void DmxModel::UpdateChannelCount(int num_channels, bool do_work)
                     OutputModelManager::WORK_CALCULATE_START_CHANNELS |
                     OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "DmxModel::UpdateChannelCount::DMXChannelCount");
     }
+}
+
+std::vector<DmxChannelNode::Kind> DmxModel::GetSubModelChannelKinds() const
+{
+    using Kind = DmxChannelNode::Kind;
+    std::vector<Kind> kinds((size_t)std::max(0, _dmxChannelCount), Kind::Level);
+    if (const auto* rgb = dynamic_cast<const DmxColorAbilityRGB*>(color_ability.get())) {
+        auto set = [&kinds](uint32_t channel, Kind k) {
+            if (channel >= 1 && channel <= kinds.size()) {
+                kinds[channel - 1] = k;
+            }
+        };
+        set(rgb->GetRedChannel(), Kind::Red);
+        set(rgb->GetGreenChannel(), Kind::Green);
+        set(rgb->GetBlueChannel(), Kind::Blue);
+    }
+    return kinds;
+}
+
+void DmxModel::PrepareSubModels()
+{
+    // before the default submodels, which are built with these
+    _subModelKinds = GetSubModelChannelKinds();
+    Model::PrepareSubModels();
+}
+
+NodeBaseClass* DmxModel::CreateSubModelNode(size_t idx) const
+{
+    const auto kind = idx < _subModelKinds.size() ? _subModelKinds[idx] : DmxChannelNode::Kind::Level;
+    return new DmxChannelNode(*Nodes[idx], kind);
 }
 
 void DmxModel::InitModel()
@@ -109,7 +145,31 @@ void DmxModel::InitModel()
     SetBufferSize(1, _dmxChannelCount);
 }
 
-bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, glm::mat4& motion) const
+void DmxModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
+{
+    const ModelScreenLocation& loc = GetModelScreenLocation();
+    const float w = loc.GetRenderWi() / 2.0f;
+    const float h = loc.GetRenderHt() / 2.0f;
+    const float d = loc.GetRenderDp() / 2.0f;
+    std::vector<glm::vec3> local;
+    for (float x : { -w, w }) {
+        for (float y : { -h, h }) {
+            for (float z : { -d, d }) {
+                local.emplace_back(x, y, z);
+            }
+        }
+    }
+    AppendPreviewReach(local);
+    for (const glm::vec3& p : local) {
+        float x = p.x;
+        float y = p.y;
+        float z = p.z;
+        loc.TranslatePoint(x, y, z);
+        points.emplace_back(x, y, z);
+    }
+}
+
+bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const
 {
     const std::vector<std::string> parts = GetMotionParts();
     auto it = std::find(parts.begin(), parts.end(), part);
@@ -117,7 +177,7 @@ bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, glm::mat4& mot
         return false;
     }
     glm::mat4 local;
-    if (!GetPartLocalMotion((int)(it - parts.begin()), is_3d, local)) {
+    if (!GetPartLocalMotion((int)(it - parts.begin()), is_3d, preview, local)) {
         return false;
     }
     const glm::mat4 world = screenLocation.GetModelViewMatrix(is_3d);
@@ -199,6 +259,42 @@ void DmxModel::SetNodeNames(const std::string& default_names, bool force)
     }
 }
 
+std::list<std::string> DmxModel::GetFileReferences()
+{
+    std::list<std::string> res = Model::GetFileReferences();
+    if (gobo_ability != nullptr) {
+        for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+            for (const auto& s : gobo_ability->GetWheel(w).slots) {
+                if (!s.image.empty() && DmxGoboImages::BuiltinName(s.image).empty()) {
+                    res.push_back(s.image);
+                }
+            }
+        }
+    }
+    return res;
+}
+
+bool DmxModel::CleanupFileLocations(RenderContext* ctx)
+{
+    bool rc = false;
+    if (gobo_ability != nullptr && ctx != nullptr) {
+        for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+            for (auto& s : gobo_ability->GetWheel(w).slots) {
+                std::string moved = DmxGoboImages::ImportFile(*ctx, s.image);
+                if (moved != s.image) {
+                    s.image = moved;
+                    rc = true;
+                }
+            }
+        }
+    }
+    if (rc) {
+        IncrementChangeCount();
+        AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxModel::CleanupFileLocations");
+    }
+    return Model::CleanupFileLocations(ctx) || rc;
+}
+
 std::list<std::string> DmxModel::CheckModelSettings()
 {
     std::list<std::string> res;
@@ -211,7 +307,27 @@ std::list<std::string> DmxModel::CheckModelSettings()
         res.splice(res.end(), preset_ability->CheckModelSettings(this));
     }
 
-    if (nullptr != shutter_ability && shutter_ability->GetShutterChannel() != 0 && shutter_ability->GetShutterOnValue() == 0) {
+    if (nullptr != optics_ability) {
+        res.splice(res.end(), optics_ability->CheckModelSettings(this, (int)Nodes.size()));
+    }
+    if (nullptr != prism_ability) {
+        res.splice(res.end(), prism_ability->CheckModelSettings(this, (int)Nodes.size()));
+    }
+    if (nullptr != gobo_ability) {
+        res.splice(res.end(), gobo_ability->CheckModelSettings(this, (int)Nodes.size()));
+    }
+
+    if (nullptr != shutter_ability && shutter_ability->GetShutterChannel() > 0) {
+        for (const auto& r : shutter_ability->GetRanges()) {
+            if (r.dmx_max < r.dmx_min) {
+                res.push_back(fmt::format("    WARN: Model '{}' has a {} shutter range {}-{} that ends before it starts, so it never applies.", GetName(),
+                                          DmxShutterAbility::RangeTypeName((DmxShutterAbility::RangeType)r.type), r.dmx_min, r.dmx_max));
+            }
+        }
+    }
+
+    if (nullptr != shutter_ability && shutter_ability->GetShutterChannel() != 0 && shutter_ability->GetShutterOnValue() == 0 &&
+        DmxChannelRange::FindType(shutter_ability->GetRanges(), (int)DmxShutterAbility::RangeType::Open) == nullptr) {
         res.push_back(fmt::format("    WARN: Model '{}' has a shutter channel ({}) but its Shutter On Value is 0, so the shutter is never held open. The beam may stay dark and Auto Shutter will not work. Set the Shutter On Value to the fixture's 'shutter open' DMX value.", GetName(), shutter_ability->GetShutterChannel()));
     }
 
@@ -266,6 +382,15 @@ std::vector<std::string> DmxModel::GenerateNodeNames() const
     }
     if (nullptr != color_ability) {
         color_ability->SetNodeNames(names);
+    }
+    if (nullptr != optics_ability) {
+        optics_ability->SetNodeNames(names);
+    }
+    if (nullptr != prism_ability) {
+        prism_ability->SetNodeNames(names);
+    }
+    if (nullptr != gobo_ability) {
+        gobo_ability->SetNodeNames(names);
     }
     if (nullptr != preset_ability) {
         preset_ability->SetNodeNames(names);

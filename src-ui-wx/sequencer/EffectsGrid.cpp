@@ -1099,11 +1099,26 @@ void EffectsGrid::CreateTimingFromSelectedEffects() {
         EffectLayer* el = timing->GetEffectLayer(0);
         if (el != nullptr) {
             mSequenceElements->get_undo_mgr().CreateUndoStep();
-            if (mSelectedEffect != nullptr) {
-                // we only insert a timing mark if none are already there
-                if (el->GetAllEffectsByTime(mSelectedEffect->GetStartTimeMS(), mSelectedEffect->GetEndTimeMS()).size() == 0) {
-                    mSequenceElements->GetCommandExecutor().AddEffect(el, "", "", "", mSelectedEffect->GetStartTimeMS(), mSelectedEffect->GetEndTimeMS(), EFFECT_NOT_SELECTED, false);
+            // One mark the length of the effect, or the marks the effect asks for (an SFX effect's cues).
+            auto addMarks = [&](Effect* ef) {
+                std::vector<std::pair<int, int>> marks;
+                RenderableEffect* fx = xlights->GetEffectManager().GetEffect(ef->GetEffectName());
+                Element* parent = ef->GetParentEffectLayer() != nullptr ? ef->GetParentEffectLayer()->GetParentElement() : nullptr;
+                if (fx != nullptr && parent != nullptr) {
+                    marks = fx->GetTimingCues(ef, xlights->GetModel(parent->GetFullName()), xlights->GetCurrentMediaManager(), mSequenceElements->GetFrameMS());
                 }
+                if (marks.empty()) {
+                    marks.emplace_back(ef->GetStartTimeMS(), ef->GetEndTimeMS());
+                }
+                for (const auto& [start, end] : marks) {
+                    // we only insert a timing mark if none are already there
+                    if (el->GetAllEffectsByTime(start, end).size() == 0) {
+                        mSequenceElements->GetCommandExecutor().AddEffect(el, "", "", "", start, end, EFFECT_NOT_SELECTED, false);
+                    }
+                }
+            };
+            if (mSelectedEffect != nullptr) {
+                addMarks(mSelectedEffect);
             }
             if (MultipleEffectsSelected()) {
                 for (const auto& layer : GetLayersWithSelectedEffects()) {
@@ -1111,9 +1126,7 @@ void EffectsGrid::CreateTimingFromSelectedEffects() {
                         if (ef->GetSelected() == EFFECT_LT_SELECTED ||
                             ef->GetSelected() == EFFECT_RT_SELECTED ||
                             ef->GetSelected() == EFFECT_SELECTED) {
-                            if (el->GetAllEffectsByTime(ef->GetStartTimeMS(), ef->GetEndTimeMS()).size() == 0) {
-                                mSequenceElements->GetCommandExecutor().AddEffect(el, "", "", "", ef->GetStartTimeMS(), ef->GetEndTimeMS(), EFFECT_NOT_SELECTED, false);
-                            }
+                            addMarks(ef);
                         }
                     }
                 }
@@ -2450,10 +2463,12 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
                         if (el == nullptr) continue;
                         for (int i = 0; i < el->GetEffectCount(); i++) {
                             Effect* e = el->GetEffect(i);
-                            if (e->GetSelected() != EFFECT_NOT_SELECTED)
-                                mAdditiveDragBaseSelection.push_back(e);
+                            int selection = e->GetSelected();
+                            if (selection != EFFECT_NOT_SELECTED)
+                                mAdditiveDragBaseSelection.emplace_back(e, selection);
                         }
                     }
+                    mAdditiveDragBaseChangeCount = mSequenceElements->GetChangeCount() + mSequenceElements->GetMasterViewChangeCount();
                     EstablishSelectionRectangle();
                 } else {
                     mDragAddToSelection = false;
@@ -4241,11 +4256,12 @@ void EffectsGrid::mouseReleased(wxMouseEvent& event) {
             UnsetToolTip();
             mDragging = false;
             mDragThresholdExceeded = false;
-            mDragAddToSelection = false;
-            mAdditiveDragBaseSelection.clear();
-            if ((mDragStartX == event.GetX() && mDragStartY == event.GetY()) || (mSequenceElements->GetNumberOfActiveTimingEffects() > 0)) {
+            bool clicked = mDragStartX == event.GetX() && mDragStartY == event.GetY();
+            if (clicked || (!mDragAddToSelection && mSequenceElements->GetNumberOfActiveTimingEffects() > 0)) {
                 checkForEmptyCell = true;
             }
+            mDragAddToSelection = false;
+            mAdditiveDragBaseSelection.clear();
         } else if (!event.ControlDown()) {
             checkForEmptyCell = true;
         }
@@ -7385,13 +7401,25 @@ void EffectsGrid::UpdateZoomPosition(int time) const {
     mTimeline->SetZoomMarkerMS(time);
 }
 
-void EffectsGrid::EstablishSelectionRectangle() {
-    if (mDragAddToSelection) {
-        for (Effect* e : mAdditiveDragBaseSelection)
-            e->SetSelected(EFFECT_SELECTED);
-    } else {
-        mSequenceElements->UnSelectAllEffects();
+void EffectsGrid::RestoreAdditiveDragBaseSelection() {
+    if (!mDragging || !mDragAddToSelection) {
+        return;
     }
+    // Undo (Ctrl is already down) or a collaboration edit can delete effects mid-drag.
+    const unsigned int changeCount = mSequenceElements->GetChangeCount() + mSequenceElements->GetMasterViewChangeCount();
+    if (changeCount != mAdditiveDragBaseChangeCount) {
+        mAdditiveDragBaseChangeCount = changeCount;
+        std::erase_if(mAdditiveDragBaseSelection, [this](const auto& entry) { return !mSequenceElements->IsValidEffect(entry.first); });
+    }
+    // The selection values are bit flags (LT | RT == SELECTED), so OR-ing keeps whatever
+    // the marquee selected and merges a saved edge into it.
+    for (const auto& [effect, selection] : mAdditiveDragBaseSelection) {
+        effect->SetSelected(effect->GetSelected() | selection);
+    }
+}
+
+void EffectsGrid::EstablishSelectionRectangle() {
+    mSequenceElements->UnSelectAllEffects();
     int first_row = mSequenceElements->GetFirstVisibleModelRow();
     int row1 = GetRow(mDragStartY);
     if (row1 >= mSequenceElements->GetNumberOfTimingRows()) {
@@ -7437,6 +7465,7 @@ void EffectsGrid::EstablishSelectionRectangle() {
         UpdateSelectedEffects();
     } else {
         mSequenceElements->SelectEffectsInRowAndTimeRange(row1 - first_row, row2 - first_row, startTime, endTime);
+        RestoreAdditiveDragBaseSelection();
     }
     SetRCToolTip();
 }
@@ -7447,10 +7476,6 @@ void EffectsGrid::UpdateSelectionRectangle() {
     }
     UnselectEffect();
     mSequenceElements->UnSelectAllEffects();
-    if (mDragAddToSelection) {
-        for (Effect* e : mAdditiveDragBaseSelection)
-            e->SetSelected(EFFECT_SELECTED);
-    }
 
     if (GetRow(mDragEndY) < mSequenceElements->GetNumberOfTimingRows()) {
         mRangeEndRow = GetRow(mDragEndY);
@@ -7471,6 +7496,8 @@ void EffectsGrid::UpdateSelectionRectangle() {
                 mRangeEndCol = timingIndex;
             }
             UpdateSelectedEffects();
+        } else {
+            RestoreAdditiveDragBaseSelection();
         }
     } else {
         int row1 = mRangeStartRow;
@@ -7484,9 +7511,11 @@ void EffectsGrid::UpdateSelectionRectangle() {
         if (startTime > endTime) {
             std::swap(startTime, endTime);
         }
+        // Choose the panel's effect before the saved selection is restored, so it is one the marquee picked.
         if (mSequenceElements->SelectEffectsInRowAndTimeRange(row1, row2, startTime, endTime)) {
             SetFirstEffectSelected();
         }
+        RestoreAdditiveDragBaseSelection();
     }
     SetRCToolTip();
 }
@@ -7537,8 +7566,11 @@ void EffectsGrid::UpdateSelectedEffects() {
             } else {
                 SetFirstEffectSelected();
             }
+            RestoreAdditiveDragBaseSelection();
+            return;
         }
     }
+    RestoreAdditiveDragBaseSelection();
 }
 
 int EffectsGrid::GetEffectRow(Effect* ef) {
@@ -8281,6 +8313,7 @@ void EffectsGrid::Draw() {
         DrawEffects(ctx);
         DrawSongStructureOverlays(ctx);
         DrawCollabOverlay(ctx);
+        DrawAgentPresence(ctx);
         DrawEffectMoveDragOverlay(ctx);
         DrawPlayMarker(ctx);
 
@@ -9422,7 +9455,9 @@ void EffectsGrid::PasteModelEffectsWithSubModelLayers(ModelElement* me, Element*
 
     me->SetCollapsed(false);
     Model* destModel = xlights->AllModels[me->GetModelName()];
-    if (destModel == nullptr || destModel->GetDisplayAs() != DisplayAsType::ModelGroup) {
+    // A plain copy (singleUntaggedEntry) targets the model's own row (or whichever row was
+    // clicked), never a submodel/strand, so there's nothing underneath that needs revealing.
+    if (!singleUntaggedEntry && (destModel == nullptr || destModel->GetDisplayAs() != DisplayAsType::ModelGroup)) {
         me->ShowSubModels(true);
         me->ShowStrands(true);
     }
@@ -9833,6 +9868,46 @@ void EffectsGrid::DrawCollabOverlay(xlGraphicsContext* ctx) {
     delete outlineLines;
     delete ghostLines;
     delete labels;
+}
+
+void EffectsGrid::DrawAgentPresence(xlGraphicsContext* ctx) {
+    AgentPresence* ap = AgentPresence::Current();
+    if (ap == nullptr || ap->agents.empty() || mSequenceElements == nullptr || mTimeline == nullptr) return;
+    int width = getWidth();
+    xlVertexColorAccumulator* fills = ctx->createVertexColorAccumulator();
+    bool any = false;
+    for (int row = 0; row < (int)mSequenceElements->GetVisibleRowInformationSize(); row++) {
+        Row_Information_Struct* ri = mSequenceElements->GetVisibleRowInformation(row);
+        if (ri == nullptr || ri->element == nullptr) continue;
+        float y1 = row * DEFAULT_ROW_HEADING_HEIGHT + 1;
+        float y2 = (row + 1) * DEFAULT_ROW_HEADING_HEIGHT - 1;
+        for (const auto& a : ap->agents) {
+            bool focused = false;
+            for (const auto& r : a.rows) {
+                if (r == ri->element->GetName()) {
+                    focused = true;
+                    break;
+                }
+            }
+            if (!focused) continue;
+            float x1 = 0;
+            float x2 = width;
+            if (a.startMS >= 0 && a.endMS > a.startMS) {
+                x1 = std::max(0.0f, (float)mTimeline->GetPositionFromTimeMS(a.startMS));
+                x2 = std::min((float)width, (float)mTimeline->GetPositionFromTimeMS(a.endMS));
+            }
+            if (x2 <= x1) continue;
+            fills->AddRectAsTriangles(x1, y1, x2, y2, xlColor(a.colour.red, a.colour.green, a.colour.blue, 28));
+            fills->AddRectAsTriangles(x1, y2 - 2, x2, y2, xlColor(a.colour.red, a.colour.green, a.colour.blue, 150));
+            any = true;
+        }
+    }
+    if (any) {
+        ctx->enableBlending();
+        ctx->drawTriangles(fills->Flush());
+        ctx->disableBlending();
+    }
+    delete fills;
 }
 
 void EffectsGrid::FillRegionFromTimingMarks() {

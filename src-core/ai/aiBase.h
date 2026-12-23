@@ -28,6 +28,17 @@ class aiBase {
 protected:
     ServiceManager* _sm = nullptr;
     std::set<aiType::TYPE> _enabledTypes;
+
+    // LLM replies are untrusted text: a missing field, a field of another type, or an
+    // entry that isn't an object all read as "" instead of throwing.
+    template <typename Json>
+    static std::string ReplyString(const Json& j, const char* key) {
+        if (!j.is_object()) {
+            return {};
+        }
+        auto it = j.find(key);
+        return (it != j.end() && it->is_string()) ? it->template get<std::string>() : std::string();
+    }
 public:
     // Inline so plugin DLLs need no import linkage back to xLights.exe
     explicit aiBase(ServiceManager* sm) : _sm(sm) {}
@@ -101,7 +112,8 @@ public:
     }
 
     // Result of an image generation call. On success pngBytes holds encoded
-    // PNG data (host decodes into wxBitmap / UIImage / NSImage as needed).
+    // image data, usually PNG but JPEG from some servers (host detects the
+    // format and decodes into wxBitmap / UIImage / NSImage as needed).
     // On failure pngBytes is empty and error is non-empty.
     struct AIImageResult {
         std::vector<uint8_t> pngBytes;

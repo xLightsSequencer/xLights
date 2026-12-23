@@ -15,6 +15,9 @@ class wxPropertyGridEvent;
 class BaseObject;
 class DmxShutterAbility;
 class DmxDimmerAbility;
+class DmxOpticsAbility;
+class DmxGoboAbility;
+class DmxPrismAbility;
 class DmxBeamAbility;
 class DmxPresetAbility;
 class DmxColorAbility;
@@ -30,6 +33,14 @@ int OnColorPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent
 
 void AddShutterProperties(wxPropertyGridInterface* grid, const DmxShutterAbility& shutter);
 int OnShutterPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxShutterAbility& shutter, BaseObject* base);
+
+void AddOpticsProperties(wxPropertyGridInterface* grid, const DmxOpticsAbility& optics);
+int OnOpticsPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxOpticsAbility& optics, BaseObject* base);
+
+void AddGoboProperties(wxPropertyGridInterface* grid, const DmxGoboAbility& gobo);
+int OnGoboPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxGoboAbility& gobo, BaseObject* base);
+void AddPrismProperties(wxPropertyGridInterface* grid, const DmxPrismAbility& prism);
+int OnPrismPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxPrismAbility& prism, BaseObject* base);
 
 void AddDimmerProperties(wxPropertyGridInterface* grid, const DmxDimmerAbility& dimmer);
 int OnDimmerPropertyGridChange(wxPropertyGridInterface* grid, wxPropertyGridEvent& event, DmxDimmerAbility& dimmer, BaseObject* base);

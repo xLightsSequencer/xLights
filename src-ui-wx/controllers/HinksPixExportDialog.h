@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -444,6 +445,9 @@ private:
     void CreateDriveList();
     void LoadSequencesFromFolder(wxString dir) const;
     void LoadSequences();
+    std::string ResolveMediaName(std::string const& mediaName) const;
+    // Downloads the checked cloud-only xsqs to read their media; false if cancelled
+    bool ResolveCloudSequences();
     void PopulateControllerList(OutputManager* outputManager);
 
     void GetFolderList(const wxString& folder);
@@ -494,7 +498,7 @@ private:
 
     [[nodiscard]] std::optional<std::reference_wrapper<Schedule>> GetSchedule(std::string const& day);
 
-    void StoreToObjectPlayList(std::string const& playlist);
+    bool StoreToObjectPlayList(std::string const& playlist);
     void RedrawPlayList(std::string const& new_playlist, bool save_old = true);
     void StoreToObjectSchedule();
     void RedrawSchedules();
@@ -503,6 +507,9 @@ private:
     void UploadFile(ControllerEthernet* controller);
     void ExtractFirmware(ControllerEthernet* controller);
     void UploadSchedules(ControllerEthernet* controller);
+
+    // fseq path -> its cloud-only xsq; checked rows showing "(cloud only)" read their media from it when stored
+    mutable std::map<wxString, wxString> m_cloudXsq;
 
     DECLARE_EVENT_TABLE()
 };

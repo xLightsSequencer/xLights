@@ -7,6 +7,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <pugixml.hpp>
 
 #include "models/Model.h"
@@ -218,6 +220,86 @@ TEST_CASE("Model preview circle pixel styles draw triangles", "[modelcore][previ
     CHECK(Draw(m, p2) != nullptr);
 }
 
+namespace {
+// width of the triangles drawn for one node of a solid-circle model
+float CircleWidth(const RecIVA* v, uint32_t node) {
+    float minX = 1e9f, maxX = -1e9f;
+    for (auto& e : v->v) {
+        if (e.idx == node) {
+            minX = std::min(minX, e.x);
+            maxX = std::max(maxX, e.x);
+        }
+    }
+    return maxX - minX;
+}
+} // namespace
+
+TEST_CASE("Model preview circles are sized in world units", "[modelcore][preview]") {
+    // The view transform scales circle geometry with the window, so a resize (or a video
+    // export at another size) needs no rebuild. A house preview first drawn small used to
+    // keep the tiny circles it was built with.
+    ShowFixture f;
+    Model* m = f.Matrix();
+    m->SetPixelStyle(Model::PIXEL_STYLE::PIXEL_STYLE_SOLID_CIRCLE);
+    m->SetPixelSize(4);
+    FakePreview p(1000, 1000, false);
+    p.pixelScale = 0.5;
+    RecIVA* v = Draw(m, p);
+    REQUIRE(v != nullptr);
+    float width = CircleWidth(v, 0);
+    REQUIRE(width > 0.0f);
+    p.pixelScale = 1.0;
+    CHECK(Draw(m, p) == nullptr);
+    p.pixelScale = 0.3;
+    CHECK(Draw(m, p) == nullptr);
+
+    // below one pixel on screen the circles grow in world units to stay one pixel across,
+    // and go back once the preview is big enough again
+    p.pixelScale = 0.1;
+    RecIVA* tiny = Draw(m, p);
+    REQUIRE(tiny != nullptr);
+    CHECK(CircleWidth(tiny, 0) == Approx(width * 10.0f / 4.0f).epsilon(0.01));
+    p.pixelScale = 1.0;
+    RecIVA* back = Draw(m, p);
+    REQUIRE(back != nullptr);
+    CHECK(CircleWidth(back, 0) == Approx(width).epsilon(0.01));
+}
+
+TEST_CASE("Model previews of different sizes keep their own circle caches", "[modelcore][preview]") {
+    ShowFixture f;
+    Model* m = f.Matrix();
+    m->SetPixelStyle(Model::PIXEL_STYLE::PIXEL_STYLE_BLENDED_CIRCLE);
+    m->SetPixelSize(4);
+    FakePreview house(1000, 1000, false);
+    FakePreview thumbnail(1000, 1000, false);
+    thumbnail.pixelScale = 0.1; // small enough for the 1-pixel minimum
+
+    RecIVA* h = Draw(m, house);
+    REQUIRE(h != nullptr);
+    RecIVA* t = Draw(m, thumbnail);
+    REQUIRE(t != nullptr);
+    CHECK(CircleWidth(t, 0) == Approx(CircleWidth(h, 0) * 10.0f / 4.0f).epsilon(0.01));
+    // drawing them alternately (as playback does) rebuilds neither
+    for (int i = 0; i < 3; ++i) {
+        CHECK(Draw(m, house) == nullptr);
+        CHECK(Draw(m, thumbnail) == nullptr);
+    }
+}
+
+TEST_CASE("Model keeps a bounded number of preview caches", "[modelcore][preview]") {
+    ShowFixture f;
+    Model* m = f.Matrix();
+    std::vector<std::unique_ptr<FakePreview>> previews;
+    for (int i = 0; i < 6; ++i) {
+        previews.push_back(std::make_unique<FakePreview>(1000, 1000, false));
+        REQUIRE(Draw(m, *previews.back()) != nullptr);
+    }
+    // the most recently drawn previews still have theirs, the oldest were dropped
+    CHECK(Draw(m, *previews[5]) == nullptr);
+    CHECK(Draw(m, *previews[2]) == nullptr);
+    CHECK(Draw(m, *previews[0]) != nullptr);
+}
+
 TEST_CASE("Model 3D preview sorts nodes back to front", "[modelcore][preview]") {
     ShowFixture f;
     Model* m = f.Add(R"(<model name="C" DisplayAs="Cube" StartChannel="1" CubeWidth="2" CubeHeight="2" CubeDepth="3" Style="Horizontal Left/Right" Start="Front Bottom Left" WorldPosX="500" WorldPosY="500"/>)");
@@ -426,4 +508,39 @@ TEST_CASE("Model node coordinate queries", "[modelcore][preview]") {
     std::map<int, std::pair<float, float>> coords;
     FakePreview p(300, 200, false);
     CHECK_FALSE(s->GetScreenLocations(&p, coords));
+}
+
+TEST_CASE("Model node picking in the layout uses where the model is drawn", "[modelcore][preview]") {
+    ShowFixture f;
+    Model* a = f.Matrix("A", "ScaleX=\"20\" ScaleY=\"20\" RotateZ=\"90\"");
+    Model* b = f.Add(R"(<model name="B" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="5" StrandsPerString="1" WorldPosX="100" WorldPosY="200" X2="0" Y2="400"/>)");
+
+    // The line runs straight up from (100, 200) to (100, 600).
+    float dist = -1.0f;
+    const int low = b->GetNodeNearWorldPoint(100.0f, 200.0f, 60.0f, dist);
+    const int high = b->GetNodeNearWorldPoint(100.0f, 600.0f, 60.0f, dist);
+    CHECK(low == 1);
+    CHECK(high == 5);
+    CHECK(a->GetNodeNearWorldPoint(100.0f, 200.0f, 60.0f, dist) == 0);
+    CHECK(b->GetNodeNearWorldPoint(500.0f, 500.0f, 60.0f, dist) == 0);
+
+    // The matrix turned 90 degrees: its local x runs up the layout, its local y to the left.
+    REQUIRE(a->GetNodeCount() == 6);
+    for (uint32_t n = 0; n < a->GetNodeCount(); ++n) {
+        const auto& c = a->GetNode(n)->Coords[0];
+        const float x = 500.0f - 20.0f * c.screenY;
+        const float y = 500.0f + 20.0f * c.screenX;
+        INFO(n);
+        CHECK(a->GetNodeNearWorldPoint(x + 3.0f, y + 4.0f, 6.0f, dist) == (int)n + 1);
+        CHECK(dist == Approx(5.0f).margin(0.01));
+        // just out of reach
+        CHECK(a->GetNodeNearWorldPoint(x + 3.0f, y + 4.0f, 4.5f, dist) == 0);
+    }
+
+    // A model that follows a moving part is picked where it has moved to.
+    const auto& c = a->GetNode(0)->Coords[0];
+    a->GetModelScreenLocation().SetPreviewMotion(glm::translate(glm::mat4(1.0f), glm::vec3(1000.0f, 0.0f, 0.0f)));
+    CHECK(a->GetNodeNearWorldPoint(1500.0f - 20.0f * c.screenY, 500.0f + 20.0f * c.screenX, 1.0f, dist) == 1);
+    CHECK(a->GetNodeNearWorldPoint(500.0f - 20.0f * c.screenY, 500.0f + 20.0f * c.screenX, 1.0f, dist) == 0);
+    a->GetModelScreenLocation().ClearPreviewMotion();
 }

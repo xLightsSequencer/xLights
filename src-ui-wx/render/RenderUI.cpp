@@ -21,6 +21,7 @@
 #include "utils/ExternalHooks.h"
 #include "utils/UtilFunctions.h"
 #include "models/ModelGroup.h"
+#include "render/FSEQFileIO.h"
 
 #include <log.h>
 
@@ -252,7 +253,7 @@ void xLightsFrame::RenderRange(RenderCommandEvent& evt)
     }
     if (evt.model == "") {
         if ((evt.start != -1) && (evt.end != -1)) {
-            RenderTimeSlice(evt.start, evt.end, evt.clear);
+            RenderTimeSlice(evt.start, evt.end);
         } else {
             if (!_suspendRender)
                 _renderEngine->RenderDirtyModels(_sequenceElements, _seqData, _suspendRender, modelsChangeCount);
@@ -374,7 +375,9 @@ void xLightsFrame::UpdateRenderStatus()
             _appProgress->SetValue(0);
             _appProgress->Reset();
             RenderDone();
-            rpi->callback(_renderEngine->GetAbortedRenderJobs() > 0);
+            // The batch's own flag: the engine's count covers every batch and
+            // any Render() resets it (see xLightsShowContext::IsRenderDone).
+            rpi->callback(rpi->IsIncomplete());
             delete rpi;
             rpi = nullptr;
             it = _renderEngine->GetRenderProgressInfo().erase(it);
@@ -482,7 +485,7 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& callback)
 // RenderTimeSlice — renders a time range with full UI state management
 // ---------------------------------------------------------------------------
 
-void xLightsFrame::RenderTimeSlice(int startms, int endms, bool clear)
+void xLightsFrame::RenderTimeSlice(int startms, int endms)
 {
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     spdlog::debug("Render tree built for time slice {}ms-{}ms. {} entries.",
@@ -516,8 +519,11 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms, bool clear)
     _appProgress->Reset();
 
     auto sw = std::chrono::steady_clock::now();
+    // Never clear: like Render All, the effects render over the data layers
+    // RenderIseqData loaded, and rows without effects aren't re-rendered, so a
+    // clear would leave the data-layer channels in this slice black.
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, startframe, endframe,
-           std::make_unique<WxRenderProgressSink>(this), clear,
+           std::make_unique<WxRenderProgressSink>(this), false,
            [this, sw](bool /*aborted*/) {
                spdlog::info("   Effects done.");
                ProgressBar->SetValue(100);
@@ -542,20 +548,47 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms, bool clear)
 
 bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
                                   const std::string& model, const std::string& fn,
-                                  const std::string& fmt, bool doRender)
+                                  const std::string& fmt, bool doRender, std::string* error)
 {
+    if (error != nullptr) {
+        error->clear();
+    }
+    // The writers report through ConversionError; with `error` (automation)
+    // it collects the message instead of showing a box nobody may close.
+    struct ConversionScope {
+        xLightsFrame* frame;
+        std::string* prevSink;
+        bool prevFailed;
+        ConversionScope(xLightsFrame* f, std::string* sink) : frame(f), prevSink(f->_conversionErrorSink), prevFailed(f->_conversionFailed) {
+            frame->_conversionErrorSink = sink;
+            frame->_conversionFailed = false;
+        }
+        ~ConversionScope() {
+            frame->_conversionErrorSink = prevSink;
+            frame->_conversionFailed = prevFailed;
+        }
+    } scope(this, error);
+    auto fail = [this](const std::string& msg) {
+        ConversionError(msg);
+        return false;
+    };
+
     if (endFrame == 0)
         endFrame = _seqData.NumFrames();
 
     Model* m = GetModel(model);
     if (m == nullptr)
-        return false;
-
-    if (m->GetDisplayAs() == DisplayAsType::ModelGroup)
-        return false;
+        return fail("Unknown model: " + model);
 
     std::string filename(fn);
     std::string format(fmt);
+    const bool isGroup = m->GetDisplayAs() == DisplayAsType::ModelGroup;
+    // Groups have no single buffer, so the sparse fseq is their only format.
+    if (isGroup && format.substr(0, 3) != "xLi")
+        return fail("A model group can only be exported as an fseq file.");
+    // wxYield and the render wait below serve automation requests too; none may
+    // change or close the sequence being exported.
+    SequenceBusyScope busy(this, "Export Model");
 
     auto sw = std::chrono::steady_clock::now();
     std::string Out3 = format.substr(0, 3);
@@ -579,13 +612,31 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
             wxYield();
         }
     }
+    if (format.substr(0, 3) == "xLi") {
+        oName.replace_extension(".fseq");
+        fullpath = oName.string();
+        // Only a whole-sequence export lines up with the audio.
+        std::string media = (startFrame == 0 && endFrame >= _seqData.NumFrames()) ? mediaFilename : std::string();
+        bool ok = FSEQFileIO::WriteModel(fullpath, _seqData, m, startFrame, endFrame, media);
+        float s = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - sw).count();
+        s /= 1000;
+        if (ok) {
+            SetStatusText(fmt::format("Finished writing model: {} in {:.3f}s ", fullpath, s));
+        } else {
+            SetStatusText(fmt::format("Failed writing model: {}", fullpath));
+            ConversionError("Unable to write " + fullpath + ".");
+        }
+        return ok;
+    }
 
     auto exported = _renderEngine->ExportModelData(model, _seqData);
     if (!exported.data)
-        return false;
+        return fail("Unable to get the data of model " + model + ".");
 
     SequenceData* data = exported.data.get();
     int cpn = exported.chansPerNode;
+    bool canceled = false;
+    bool written = true; // the writers without a result report through ConversionError
 
     if (Out3 == "Lcb") {
         oName.replace_extension(".lcb");
@@ -617,29 +668,29 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
         int stChan = m->GetNumberFromChannelString(m->ModelStartChannel);
         oName.replace_extension(".mp4");
         fullpath = oName.string();
-        WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), true);
+        written = WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), true, false, false, 0, 0, canceled);
     } else if (Out3 == "Hig") {
         // High Quality Compressed Video, *.mp4 — HEVC at a high bitrate (AVFoundation).
         int stChan = m->GetNumberFromChannelString(m->ModelStartChannel);
         oName.replace_extension(".mp4");
         fullpath = oName.string();
-        WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), true, /*highQuality*/ true);
+        written = WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), true, /*highQuality*/ true, false, 0, 0, canceled);
     } else if (Out3 == "Unc") {
         int stChan = m->GetNumberFromChannelString(m->ModelStartChannel);
         fullpath = oName.string();
-        WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), false);
+        written = WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), false, false, false, 0, 0, canceled);
     } else if (Out3 == "Los") {
         int stChan = m->GetNumberFromChannelString(m->ModelStartChannel);
         oName.replace_extension(".mov");
         fullpath = oName.string();
-        WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), false);
+        written = WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), false, false, false, 0, 0, canceled);
     } else if (Out3 == "Pro") {
         // ProRes 4444 Video, *.mov — 4:4:4 near-lossless, smaller than rawvideo
         // (AVFoundation ProRes 4444 on macOS, prores_ks on FFmpeg elsewhere).
         int stChan = m->GetNumberFromChannelString(m->ModelStartChannel);
         oName.replace_extension(".mov");
         fullpath = oName.string();
-        WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), false, /*highQuality*/ false, /*forceProRes*/ true);
+        written = WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), false, /*highQuality*/ false, /*forceProRes*/ true, 0, 0, canceled);
     } else if (Out3 == "HD ") {
         // HD ProRes Video, *.mov — ProRes 4444 near-lossless at 1920x1080.
         // The model's native channel count is unchanged; the render is scaled
@@ -647,9 +698,9 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
         int stChan = m->GetNumberFromChannelString(m->ModelStartChannel);
         oName.replace_extension(".mov");
         fullpath = oName.string();
-        WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model),
-                            /*compressed*/ false, /*highQuality*/ false, /*forceProRes*/ true,
-                            /*exportWidth*/ 1920, /*exportHeight*/ 1080);
+        written = WriteVideoModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model),
+                                      /*compressed*/ false, /*highQuality*/ false, /*forceProRes*/ true,
+                                      /*exportWidth*/ 1920, /*exportHeight*/ 1080, canceled);
     } else if (Out3 == "Min") {
         int stChan = m->GetNumberFromChannelString(m->ModelStartChannel);
         oName.replace_extension(".bin");
@@ -659,13 +710,28 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
         int stChan = m->GetNumberFromChannelString(m->ModelStartChannel);
         oName.replace_extension(".gif");
         fullpath = oName.string();
-        WriteGIFModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), _seqData.FrameTime());
+        written = WriteGIFModelFile(fullpath, data->NumChannels(), startFrame, endFrame, data, stChan, data->NumChannels(), GetModel(model), _seqData.FrameTime());
+    } else {
+        return fail("Unknown export format: " + format);
+    }
+
+    if (canceled) {
+        SetStatusText(fmt::format("Export of model {} canceled.", model));
+        if (error != nullptr) {
+            *error = "The export was canceled.";
+        }
+        return false;
+    }
+    if (!written) {
+        return fail("Unable to write " + fullpath + ".");
+    }
+    if (_conversionFailed) {
+        SetStatusText(fmt::format("Failed writing model: {}", fullpath));
+        return false;
     }
     float s = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - sw).count();
     s /= 1000;
     SetStatusText(fmt::format("Finished writing model: {} in {:.3f}s ", fullpath, s));
-
-    EnableSequenceControls(true);
 
     return true;
 }
@@ -699,7 +765,7 @@ void xLightsFrame::ExportModel(wxCommandEvent& command)
     }
 
     SeqExportDialog dialog(this, m->GetName());
-    dialog.ModelExportTypes(isgroup || !isboxed);
+    dialog.ModelExportTypes(isgroup || !isboxed, isgroup);
     dialog.SetExportType(command.GetString().Contains('|'), command.GetInt() == 1);
 
     if (dialog.ShowModal() == wxID_OK) {
@@ -709,5 +775,6 @@ void xLightsFrame::ExportModel(wxCommandEvent& command)
         std::string format = dialog.GetExportFormat().ToStdString();
 
         DoExportModel(startFrame, endFrame, model, filename, format, command.GetInt() == 1);
+        EnableSequenceControls(true);
     }
 }

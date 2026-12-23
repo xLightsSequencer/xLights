@@ -1904,6 +1904,11 @@ void SeqSettingsDialog::MediaChooser()
             MediaLoad(fsPathToWxString(audioFile));
             SetCursor(wxCURSOR_DEFAULT);
 
+            // The package is where this sequence's effects will most likely be
+            // imported from, so offer it under Import -> Open Original File.
+            xml_file->RecordImportedFrom(std::string(name_and_path.GetFullPath().utf8_string()));
+            PopulateImportedFrom();
+
             // Import any alternate audio tracks bundled in the package.
             // Tracks referenced in the XSQ but absent from the package become
             // placeholder entries (empty path, audio == nullptr) so the user can

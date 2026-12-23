@@ -22,6 +22,7 @@
 #include <mutex>
 #include <sstream>
 #include <system_error>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
@@ -32,6 +33,9 @@ std::mutex s_identityLock;
 std::string s_installId;
 std::string s_deviceName;
 std::string s_appVersion;
+
+// The autosave, in the show folder, of a sequence that was never saved.
+constexpr const char* UNSAVED_SEQUENCE_AUTOSAVE = "__.xbkp";
 
 std::optional<std::filesystem::path> ToPath(const std::string& s) {
     try {
@@ -195,6 +199,35 @@ std::string PrepareLayoutAutosavePath(const std::string& showDir, const std::str
 
 std::string LegacyLayoutAutosavePath(const std::string& showDir, const std::string& realFileName) {
     return JoinPath(showDir, BackupNameFor(realFileName));
+}
+
+std::string SequenceAutosavePath(const std::string& sequencePath) {
+    auto p = ToPath(sequencePath);
+    if (!p || p->empty()) {
+        return {};
+    }
+    std::error_code ec;
+    if (std::filesystem::is_directory(*p, ec)) {
+        return JoinPath(sequencePath, UNSAVED_SEQUENCE_AUTOSAVE);
+    }
+    if (p->filename().empty()) {
+        return {};
+    }
+    std::string ext = p->extension().string();
+    for (auto& c : ext) {
+        c = (char)std::tolower((unsigned char)c);
+    }
+    if (ext == ".xbkp") {
+        return {};
+    }
+    const std::string stem = p->stem().string();
+    if (stem.find_first_not_of('_') == std::string::npos) {
+        // Kept apart from UNSAVED_SEQUENCE_AUTOSAVE.
+        p->replace_filename(stem + "_.xbkp");
+    } else {
+        p->replace_extension(".xbkp");
+    }
+    return p->string();
 }
 
 std::string SidecarPath(const std::string& backupPath) {
@@ -492,6 +525,58 @@ void Remove(const std::string& backupPath) {
         std::error_code ec;
         std::filesystem::remove(*p, ec);
     }
+}
+
+int RetireAutosavesOf(const std::string& showDir, const std::string& realPath) {
+    return RetireAutosavesOf(showDir, realPath, InstallId());
+}
+
+int RetireAutosavesOf(const std::string& showDir, const std::string& realPath, const std::string& myInstallId) {
+    auto real = ToPath(realPath);
+    if (!real || real->filename().empty()) {
+        return 0;
+    }
+    const std::string fileName = real->filename().string();
+    std::string ext = real->extension().string();
+    for (auto& c : ext) {
+        c = (char)std::tolower((unsigned char)c);
+    }
+    // "<stem>.xbkp" is the autosave of both "<stem>.xsq" and an old-format
+    // "<stem>.xml" sequence. Once the .xsq exists it is the .xsq's (saving the
+    // .xml writes the .xsq), so restoring the .xml must not decline it.
+    std::filesystem::path siblingXsq = *real;
+    siblingXsq.replace_extension(".xsq");
+    const bool xsqOwnsBeside = ext == ".xml" && FileExists(siblingXsq.string(), false);
+    std::vector<std::string> candidates;
+    if (!xsqOwnsBeside) {
+        candidates.push_back(LegacyLayoutAutosavePath(real->parent_path().string(), fileName));
+    }
+    if (auto show = ToPath(showDir); show && !showDir.empty() && IsValidInstallId(myInstallId)) {
+        std::error_code ec;
+        if (std::filesystem::equivalent(real->parent_path(), *show, ec)) {
+            candidates.push_back(LayoutAutosavePath(showDir, myInstallId, fileName));
+        }
+    }
+    int changed = 0;
+    for (const std::string& backup : candidates) {
+        switch (Check(realPath, backup, myInstallId).offer) {
+        case AutosaveOffer::None:
+            break;
+        case AutosaveOffer::Stale:
+            Remove(backup);
+            ++changed;
+            break;
+        case AutosaveOffer::Offer:
+        case AutosaveOffer::OfferConflict:
+        case AutosaveOffer::OfferLegacy:
+            if (Decline(backup)) {
+                spdlog::info("ShowAutosave: {} was replaced, so its autosave {} will not be offered", realPath, backup);
+                ++changed;
+            }
+            break;
+        }
+    }
+    return changed;
 }
 
 bool RemoveIfMine(const std::string& backupPath) {

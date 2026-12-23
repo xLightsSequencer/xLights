@@ -156,6 +156,115 @@ TEST_CASE("Average leaves the other layer alone when one is black", "[render][bl
     CHECK(Mix("#FF0000", "#000000", "Average") == Rgb{ 255, 0, 0 });
 }
 
+namespace {
+
+// Red channel of one node for each frame in [first, last].
+std::vector<int> RedPath(const Rendered& r, unsigned first, unsigned last, unsigned node = 0) {
+    std::vector<int> v;
+    for (unsigned f = first; f <= last; ++f) v.push_back(r.rgb(f, node).r);
+    return v;
+}
+
+std::string PathText(const std::vector<int>& v) {
+    std::string s;
+    for (int x : v) s += std::to_string(x) + " ";
+    return s;
+}
+
+// A fade moves the result one way, in steps no bigger than `maxStep`.
+void CheckSmoothRamp(const std::vector<int>& v, int maxStep) {
+    INFO("red per frame: " << PathText(v));
+    bool up = v.back() >= v.front();
+    for (size_t i = 1; i < v.size(); ++i) {
+        INFO("step " << i);
+        CHECK(std::abs(v[i] - v[i - 1]) <= maxStep);
+        CHECK((up ? v[i] >= v[i - 1] : v[i] <= v[i - 1]));
+    }
+}
+
+} // namespace
+
+TEST_CASE("Average layer fading out eases into the layer below without a last-frame flash", "[render][blend][fade]") {
+    // 0.2 s fade-out at 50 ms frames: frames 16-19, the factor is 0 on frame 19
+    ShowSpec s;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#404040"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"));
+    s.effects.push_back(Eff("M", 1, "On", 0, 1000, Pal("#FF0000")));
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    // before the fade: the plain 50/50 average
+    CHECK(Near(r.rgb(10, 0), 159, 32, 32, 1));
+    CheckSmoothRamp(RedPath(r, 15, 19), 40);
+}
+
+TEST_CASE("Average layer fading in eases out of the layer below", "[render][blend][fade]") {
+    // the bottom layer is already lit when the Average layer starts fading in at frame 10
+    ShowSpec s;
+    s.effects.push_back(Eff("M", 0, "On", 500, 1000, Pal("#404040"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadein=0.2"));
+    s.effects.push_back(Eff("M", 1, "On", 0, 1000, Pal("#FF0000")));
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    CHECK(r.rgb(9, 0) == Rgb{ 255, 0, 0 });
+    CHECK(Near(r.rgb(15, 0), 159, 32, 32, 1));
+    CheckSmoothRamp(RedPath(r, 9, 15), 40);
+}
+
+TEST_CASE("Average layer fading over black shows the faded layer", "[render][blend][fade]") {
+    ShowSpec s;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#404040"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"));
+    s.effects.push_back(Eff("M", 1, "Off", 0, 1000, Pal("#000000")));
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    CHECK(r.rgb(10, 0) == Rgb{ 64, 64, 64 });
+    // frame 18: fade factor 0.25
+    CHECK(Near(r.rgb(18, 0), 16, 16, 16, 1));
+    CHECK(r.rgb(19, 0) == Rgb{ 0, 0, 0 });
+}
+
+TEST_CASE("Average fade rounds the mix to the nearest level", "[render][blend][fade]") {
+    // weights 0.375, 0.25, 0.125 are exact in binary, so the expected bytes are too:
+    // red 255 + (65 - 255) * w = 183.75, 207.5, 231.25
+    ShowSpec s;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#414141"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"));
+    s.effects.push_back(Eff("M", 1, "On", 0, 1000, Pal("#FF0000")));
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    CHECK(r.rgb(16, 0) == Rgb{ 184, 24, 24 });
+    CHECK(r.rgb(17, 0) == Rgb{ 208, 16, 16 });
+    CHECK(r.rgb(18, 0) == Rgb{ 231, 8, 8 });
+    CHECK(r.rgb(19, 0) == Rgb{ 255, 0, 0 });
+}
+
+TEST_CASE("Average fade on canvas gap pixels rounds the mix to the nearest level", "[render][blend][fade][canvas]") {
+    // as above, but the eight empty pixels of the 3x3 buffer go through the per pixel
+    // CPU blend and the blur pulls them onto the centre node
+    ShowSpec s;
+    s.models = "<model name=\"M\" DisplayAs=\"Custom\" StartChannel=\"1\" CustomWidth=\"3\" CustomHeight=\"3\" CustomModel=\",,;,1,;,,\"/>";
+    s.effects.push_back(Eff("M", 0, "Off", 0, 1000, Pal("#000000"), "E_CHOICE_Off_Style=Transparent,T_CHECKBOX_Canvas=1,B_SLIDER_Blur=3"));
+    s.effects.push_back(Eff("M", 1, "On", 0, 1000, Pal("#414141"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"));
+    s.effects.push_back(Eff("M", 2, "On", 0, 1000, Pal("#FF0000")));
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    CHECK(r.rgb(16, 0) == Rgb{ 184, 24, 24 });
+    CHECK(r.rgb(17, 0) == Rgb{ 208, 16, 16 });
+    CHECK(r.rgb(18, 0) == Rgb{ 231, 8, 8 });
+}
+
+TEST_CASE("Average fade on canvas gap pixels has no last-frame flash", "[render][blend][fade][canvas]") {
+    // Only the centre of a 3x3 buffer has a node. The canvas layer on top
+    // inherits the blend of the two layers below; its eight empty pixels are
+    // filled by the per pixel CPU blend (GetMixedColor -> mixColors), and the
+    // blur pulls them onto the centre node.
+    ShowSpec s;
+    s.models = "<model name=\"M\" DisplayAs=\"Custom\" StartChannel=\"1\" CustomWidth=\"3\" CustomHeight=\"3\" CustomModel=\",,;,1,;,,\"/>";
+    s.effects.push_back(Eff("M", 0, "Off", 0, 1000, Pal("#000000"), "E_CHOICE_Off_Style=Transparent,T_CHECKBOX_Canvas=1,B_SLIDER_Blur=3"));
+    s.effects.push_back(Eff("M", 1, "On", 0, 1000, Pal("#404040"), "T_CHOICE_LayerMethod=Average,T_TEXTCTRL_Fadeout=0.2"));
+    s.effects.push_back(Eff("M", 2, "On", 0, 1000, Pal("#FF0000")));
+    Rendered r = Render(s);
+    REQUIRE(r.rendered);
+    CHECK(Near(r.rgb(10, 0), 159, 32, 32, 2));
+    CheckSmoothRamp(RedPath(r, 15, 19), 40);
+}
+
 TEST_CASE("Max takes the per channel maximum", "[render][blend]") {
     CHECK(Mix("#FF0000", "#0000FF", "Max") == Rgb{ 255, 0, 255 });
     CHECK(Mix("#204060", "#6040FF", "Max") == Rgb{ 0x60, 0x40, 0xFF });

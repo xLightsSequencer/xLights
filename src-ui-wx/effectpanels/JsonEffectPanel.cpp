@@ -25,6 +25,7 @@
 #include <wx/statline.h>
 #include <wx/tokenzr.h>
 #include <wx/wfstream.h>
+#include <wx/wupdlock.h>
 
 #include "shared/controls/BulkEditControls.h"
 #include "shared/controls/MediaPickerCtrl.h"
@@ -1802,15 +1803,16 @@ void JsonEffectPanel::ApplyVisibilityRules() {
             for (const auto& id : ids) {
                 auto it2 = properties_.find(id);
                 if (it2 != properties_.end()) {
+                    const bool enableValue = enabled && !EffectPanelUtils::IsValueCurveActive(it2->second.valueCurveBtn);
                     wxWindow* ctrl = FindControlForProperty(id);
-                    if (ctrl) ctrl->Enable(enabled);
+                    if (ctrl) ctrl->Enable(enableValue);
                     // Also enable/disable buddy controls and VC button
-                    if (it2->second.buddySlider) it2->second.buddySlider->Enable(enabled);
-                    if (it2->second.buddyText) it2->second.buddyText->Enable(enabled);
+                    if (it2->second.buddySlider) it2->second.buddySlider->Enable(enableValue);
+                    if (it2->second.buddyText) it2->second.buddyText->Enable(enableValue);
                     if (it2->second.textCtrl && ctrl != it2->second.textCtrl)
-                        it2->second.textCtrl->Enable(enabled);
+                        it2->second.textCtrl->Enable(enableValue);
                     if (it2->second.comboBox && ctrl != it2->second.comboBox)
-                        it2->second.comboBox->Enable(enabled);
+                        it2->second.comboBox->Enable(enableValue);
                     if (it2->second.valueCurveBtn) it2->second.valueCurveBtn->Enable(enabled);
                 }
             }
@@ -1977,13 +1979,21 @@ void JsonEffectPanel::SetRenderableEffect(RenderableEffect* eff) {
         if (info.dynamicOptions == "effect" && info.choice) {
             auto options = eff->GetSettingOptions(id);
             if (!options.empty()) {
-                wxString selection = info.choice->GetStringSelection();
-                info.choice->Clear();
-                for (const auto& opt : options) {
-                    info.choice->Append(wxString(opt));
+                bool sameOptions = info.choice->GetCount() == options.size();
+                for (unsigned int i = 0; sameOptions && i < options.size(); ++i) {
+                    sameOptions = info.choice->GetString(i) == wxString(options[i]);
                 }
-                if (!selection.empty()) {
-                    info.choice->SetStringSelection(selection);
+                if (!sameOptions) {
+                    wxString selection = info.choice->GetStringSelection();
+                    // Defer native updates while replacing the dropdown items.
+                    wxWindowUpdateLocker freezeChoice(info.choice);
+                    info.choice->Clear();
+                    for (const auto& opt : options) {
+                        info.choice->Append(wxString(opt));
+                    }
+                    if (!selection.empty()) {
+                        info.choice->SetStringSelection(selection);
+                    }
                 }
                 // If still no selection (e.g. brand-new effect), try the JSON
                 // default first, then fall back to the first available option.

@@ -24,9 +24,18 @@
 
 class gemini : public aiBase {
 
-    std::string url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+    static constexpr const char* DEFAULT_IMAGE_MODEL = "gemini-2.5-flash-image";
+
     std::string model = "gemini-2.5-flash";
+    std::string image_model = DEFAULT_IMAGE_MODEL;
     std::string api_key;
+
+    // image_model as typed may be blank, padded or carry the "models/" prefix
+    // Google's model list uses; this is the bare name to put in a URL.
+    [[nodiscard]] std::string ImageModelName() const;
+
+protected:
+    std::string base_url = "https://generativelanguage.googleapis.com/v1beta";
 
 public:
 
@@ -43,6 +52,8 @@ public:
     void SetProperty(const std::string& id, const std::string& value) override;
 
     [[nodiscard]] std::pair<std::string, bool> CallLLM(const std::string& prompt) const override;
+    // Images are all this service offers, so test the image model, not the text one.
+    [[nodiscard]] std::pair<std::string, bool> TestLLM() const override;
     [[nodiscard]] bool IsAvailable() const override;
     [[nodiscard]] std::string GetLLMName() const override {
         return "Gemini";

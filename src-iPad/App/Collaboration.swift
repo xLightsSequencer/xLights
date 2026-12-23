@@ -254,6 +254,7 @@ extension SequencerViewModel {
         guard let s = collab.session else { return }
         collab.available = s.available
         collab.role = s.role
+        automation.server?.collabClient = s.role == .client
         collab.state = s.state
         collab.statusText = s.statusText
         collab.pairingCode = s.pairingCode
@@ -744,6 +745,7 @@ extension SequencerViewModel {
         reloadPresets()
         loadAvailableEffects()
         loadWaveform(startMS: 0, endMS: sequenceDurationMS)
+        resetRenderInterruption()
         startBackgroundRender()
         startCollabDirtyPolling()
         refreshCollabOverlay()

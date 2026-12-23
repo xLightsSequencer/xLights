@@ -1,5 +1,6 @@
 {
     "effectName": "Life",
+    "summary": "Conway's Game of Life and related cellular automata: cells in the palette colours that are born and die each generation.",
     "properties": [
         {
             "id": "Life_Count",

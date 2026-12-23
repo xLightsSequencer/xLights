@@ -284,6 +284,7 @@ void SequencePackage::Extract()
         }
 
         std::filesystem::path fnEntry = _tempDir / entryNameStr;
+        fnEntry.make_preferred();
 
         if (fnEntry.string().find("__MACOSX") != std::string::npos) {
             spdlog::debug("   skipping MACOS Folder {}.", fnEntry.string());
@@ -651,6 +652,8 @@ bool SequencePackage::ImportsFacesToSequence(EffectLayer* target) const
 void SequencePackage::ImportFaceInfo(Effect* mappedEffect, EffectLayer* target, const std::string& faceName)
 {
     if (_modelManager == nullptr)
+        return;
+    if (!_importFacesToLayout && !IsTargetFromBase(target))
         return;
 
     // A base show folder model is replaced by the base copy on the next
