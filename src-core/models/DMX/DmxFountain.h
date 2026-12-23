@@ -124,6 +124,13 @@ public:
     }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Fountain"; }
 
+    // Pumps, Valves, Lights and White, for every nozzle and again for each
+    // part of the arrangement: Perimeter and Center (Ring With Center, a Grid
+    // with inner nozzles), or Front, Back, Left and Right (Square). One pixel
+    // is one nozzle.
+    [[nodiscard]] std::vector<DefaultSubModel> GetDefaultSubModels() const override;
+    std::list<std::string> CheckModelSettings() override;
+
 protected:
     [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
     [[nodiscard]] HeadState ReadHeadState(int head, const ChannelSource& value) const override;
@@ -141,6 +148,13 @@ protected:
     [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
 private:
+    // Named parts of the arrangement and their nozzles, in buffer order.
+    struct Region {
+        std::string name;
+        std::vector<int> heads;
+    };
+    [[nodiscard]] std::vector<Region> GetRegions() const;
+
     int _minValveCycleMs = 250;
     int _minPumpRestartS = 10;
     bool _hasValve = false;

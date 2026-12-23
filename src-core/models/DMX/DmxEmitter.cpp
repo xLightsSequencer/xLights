@@ -784,6 +784,10 @@ bool DmxEmitter::IsCenterHead(int head) const {
     return _arrangement == Arrangement::RingCenter && _numHeads > 1 && head == _numHeads - 1;
 }
 
+int DmxEmitter::GetGridColumns() const {
+    return (int)std::ceil(std::sqrt((float)_numHeads));
+}
+
 void DmxEmitter::GetHeadPosition(int head, float& x, float& z) const {
     x = 0.0f;
     z = 0.0f;
@@ -825,7 +829,7 @@ void DmxEmitter::GetHeadPosition(int head, float& x, float& z) const {
         break;
     }
     case Arrangement::Grid: {
-        const int cols = (int)std::ceil(std::sqrt((float)_numHeads));
+        const int cols = GetGridColumns();
         const int rows = (_numHeads + cols - 1) / cols;
         const int r = head / cols;
         const int c = head % cols;

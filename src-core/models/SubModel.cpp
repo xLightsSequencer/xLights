@@ -15,7 +15,6 @@
 #include <log.h>
 
 static const std::string DEFAULT("Default");
-static const std::string STACKED_STRANDS("Stacked Strands");
 
 const std::vector<std::string> SubModel::BUFFER_STYLES{ DEFAULT, KEEP_XY, STACKED_STRANDS };
 
@@ -408,9 +407,9 @@ void SubModel::initRangeXY(std::string const& nodes) {
     _nodeIndexes.push_back(-1);
 }
 
-bool SubModel::HasDefaultLayout(const std::vector<std::string>& lines) const
+bool SubModel::HasDefaultLayout(const DefaultSubModel& d) const
 {
-    return _isRanges && !_vert && _bufferStyle == DEFAULT && _ranges == lines;
+    return _isRanges && !_vert && _bufferStyle == d.bufferStyle && _ranges == d.lines;
 }
 
 void SubModel::SetRangeLines(const std::vector<std::string>& lines)

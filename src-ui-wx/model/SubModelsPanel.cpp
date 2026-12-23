@@ -1129,7 +1129,7 @@ void SubModelsPanel::OnImportBtnPopup(wxCommandEvent& event)
             smData.name = d.name;
             smData.vertical = false;
             smData.isRanges = true;
-            smData.bufferStyle = "Default";
+            smData.bufferStyle = d.bufferStyle;
             smData.strands = d.lines;
             subModels.push_back(std::move(smData));
         }

@@ -15,6 +15,7 @@
 #include "Model.h"
 
 static const std::string KEEP_XY("Keep XY");
+static const std::string STACKED_STRANDS("Stacked Strands");
 
 class SubModel : public Model {
 public:
@@ -89,8 +90,8 @@ public:
     
     int GetNumRanges() const { return _ranges.size(); }
     std::string GetRange(int idx) const { return _ranges[idx]; }
-    // A horizontal ranges submodel with the Default buffer style made of exactly these lines.
-    [[nodiscard]] bool HasDefaultLayout(const std::vector<std::string>& lines) const;
+    // A horizontal ranges submodel with exactly the lines and buffer style of `d`.
+    [[nodiscard]] bool HasDefaultLayout(const DefaultSubModel& d) const;
     // Replaces the lines of a ranges submodel; its nodes follow at the next Setup.
     void SetRangeLines(const std::vector<std::string>& lines);
     

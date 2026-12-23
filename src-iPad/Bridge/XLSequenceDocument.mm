@@ -6951,7 +6951,7 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
         sm.name = d.name;
         sm.vertical = false;
         sm.isRanges = true;
-        sm.bufferStyle = "Default";
+        sm.bufferStyle = d.bufferStyle;
         sm.strands = d.lines;
         [out addObject:SubModelImportDataToDict(sm)];
     }

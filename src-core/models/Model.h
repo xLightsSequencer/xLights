@@ -78,10 +78,11 @@ class Model : public BaseObject
 
 public:
     // Submodels a model type offers for its own parts (a light bar's amber cells, ...): a horizontal ranges
-    // submodel with the Default buffer style, one line of 1-based node ranges per buffer row.
+    // submodel, one line of 1-based node ranges per buffer row, or (Stacked Strands) every line over the same row.
     struct DefaultSubModel {
         std::string name;
         std::vector<std::string> lines;
+        std::string bufferStyle = "Default";
         bool operator==(const DefaultSubModel&) const = default;
     };
 

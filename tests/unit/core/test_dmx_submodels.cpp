@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "models/DMX/DmxFountain.h"
 #include "models/DMX/DmxLightBar.h"
 #include "models/SubModel.h"
 #include "test_dmx2_support.h"
@@ -256,5 +257,125 @@ TEST_CASE("A pixel effect on a fire machine's submodel only fires it when the mo
         auto show = RenderSubModels(models, "X", "", { { "All", "#FFFFFF" } });
         REQUIRE(show.result.rendered);
         CHECK(show.result.at(kFrame, 0) == 255);
+    }
+}
+
+TEST_CASE("Fountain default submodels split pumps, valves and lights", "[dmx][fountain][submodel]") {
+    using L = std::vector<std::string>;
+    dmx2::Show show;
+    auto add = [&show](const std::string& attrs) { return dmx2::As<DmxFountain>(show.Add(dmx2::Dmx("DmxFountain", attrs))); };
+    auto names = [](const std::vector<Model::DefaultSubModel>& v) {
+        L r;
+        for (const auto& d : v) {
+            r.push_back(d.name);
+        }
+        return r;
+    };
+    SECTION("a line has no parts") {
+        const auto d = add("EmitterHeads=\"3\"")->GetDefaultSubModels();
+        CHECK(names(d) == L{ "Pumps", "Lights" });
+        CHECK(Find(d, "Pumps")->lines == L{ "1,5,9" });
+        CHECK(Find(d, "Lights")->lines == L{ "2,6,10", "3,7,11", "4,8,12" });
+        CHECK(Find(d, "Lights")->bufferStyle == "Stacked Strands");
+    }
+    SECTION("ring with center, 16 bit, valve and RGBW") {
+        auto* f = add("EmitterHeads=\"4\" EmitterArrangement=\"2\"");
+        f->SetHeight16Bit(true);
+        f->SetHasValve(true);
+        f->SetColorMode(DmxFountain::ColorMode::RGBW);
+        f->Setup();
+        const auto d = f->GetDefaultSubModels();
+        CHECK(names(d) == L{ "Pumps", "Valves", "Lights", "White", "Perimeter Pumps", "Perimeter Valves", "Perimeter Lights",
+                             "Perimeter White", "Center Pumps", "Center Valves", "Center Lights", "Center White" });
+        CHECK(Find(d, "Perimeter Pumps")->lines == L{ "1,8,15", "2,9,16" });
+        CHECK(Find(d, "Center Pumps")->lines == L{ "22", "23" });
+        CHECK(Find(d, "Center Valves")->lines == L{ "24" });
+        CHECK(Find(d, "Center White")->lines == L{ "28" });
+    }
+    SECTION("a grid's edge runs clockwise from the front left") {
+        // Pumps only, so channel n is nozzle n: 4 columns, 3 rows.
+        auto* f = add("EmitterHeads=\"12\" EmitterArrangement=\"4\"");
+        f->SetColorMode(DmxFountain::ColorMode::None);
+        f->Setup();
+        const auto d = f->GetDefaultSubModels();
+        CHECK(names(d) == L{ "Pumps", "Perimeter Pumps", "Center Pumps" });
+        CHECK(Find(d, "Perimeter Pumps")->lines == L{ "1,5,9-12,8,4-2" });
+        CHECK(Find(d, "Center Pumps")->lines == L{ "6-7" });
+        // Nothing inside a 2 x 2.
+        f->SetNumHeads(4);
+        f->Setup();
+        CHECK(names(f->GetDefaultSubModels()) == L{ "Pumps" });
+    }
+    SECTION("a square's sides share their corners") {
+        auto* f = add("EmitterHeads=\"8\" EmitterArrangement=\"3\"");
+        f->SetColorMode(DmxFountain::ColorMode::None);
+        f->Setup();
+        const auto d = f->GetDefaultSubModels();
+        CHECK(names(d) == L{ "Pumps", "Front Pumps", "Back Pumps", "Left Pumps", "Right Pumps" });
+        CHECK(Find(d, "Front Pumps")->lines == L{ "2-1,8" });
+        CHECK(Find(d, "Back Pumps")->lines == L{ "4-6" });
+        CHECK(Find(d, "Left Pumps")->lines == L{ "2-4" });
+        CHECK(Find(d, "Right Pumps")->lines == L{ "8-6" });
+    }
+}
+
+TEST_CASE("A new fountain gets its default submodels and they follow its settings", "[dmx][fountain][submodel]") {
+    using L = std::vector<std::string>;
+    dmx2::Show show;
+    std::unique_ptr<Model> made(show.mm.CreateDefaultModel("DmxFountain", "1"));
+    auto* f = dmx2::As<DmxFountain>(made.get());
+    REQUIRE(f->GetNumSubModels() == 2);
+    // One pixel per nozzle, its red, green and blue together.
+    CHECK(f->GetSubModel("Lights")->GetDefaultBufferWi() == 5);
+    CHECK(f->GetSubModel("Lights")->GetDefaultBufferHt() == 1);
+    CHECK(f->GetSubModel("Lights")->GetNodeCount() == 15);
+
+    f->SetArrangement(DmxEmitter::Arrangement::RingCenter);
+    f->SetHasValve(true);
+    f->Setup();
+    CHECK(Lines(f->GetSubModel("Pumps")) == L{ "1,6,11,16,21" });
+    CHECK(Lines(f->GetSubModel("Center Lights")) == L{ "23", "24", "25" });
+    CHECK(Lines(f->GetSubModel("Perimeter Valves")) == L{ "2,7,12,17" });
+
+    auto warns = [f](const std::string& sub) {
+        for (const auto& s : f->CheckModelSettings()) {
+            if (s.find("submodel '" + sub + "'") != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // An edited one stays put; Check Sequence says when it is on the wrong kind of channel.
+    dynamic_cast<SubModel*>(f->GetSubModel("Pumps"))->SetRangeLines({ "1,6" });
+    f->Setup();
+    CHECK_FALSE(warns("Pumps"));
+    f->SetHasValve(false);
+    f->Setup();
+    CHECK(Lines(f->GetSubModel("Pumps")) == L{ "1,6" });
+    CHECK(warns("Pumps"));
+    CHECK_FALSE(warns("Lights"));
+
+    auto* loaded = show.Add(dmx2::Dmx("DmxFountain", "EmitterHeads=\"5\" EmitterArrangement=\"2\""));
+    CHECK(loaded->GetNumSubModels() == 0);
+}
+
+TEST_CASE("Effects on a fountain's Pumps and Lights submodels don't touch each other", "[dmx][fountain][submodel]") {
+    auto stacked = [](const std::string& name, const std::string& lines) {
+        return "<subModel name=\"" + name + "\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Stacked Strands\" " + lines + "/>";
+    };
+    const std::string models = "<model name=\"F\" DisplayAs=\"DmxFountain\" StartChannel=\"1\" StringType=\"Single Color White\" EmitterHeads=\"3\">" +
+                               stacked("Pumps", "line0=\"1,5,9\"") +
+                               stacked("Lights", "line0=\"2,6,10\" line1=\"3,7,11\" line2=\"4,8,12\"") + "</model>";
+    auto lights = RenderSubModels(models, "F", "", { { "Lights", "#FF8000" } });
+    REQUIRE(lights.result.rendered);
+    auto both = RenderSubModels(models, "F", "", { { "Pumps", "#404040" }, { "Lights", "#FF8000" } });
+    REQUIRE(both.result.rendered);
+    for (int n = 0; n < 3; ++n) {
+        INFO("nozzle " << n);
+        CHECK(lights.result.at(kFrame, 4 * n + 0) == 0);
+        CHECK(both.result.at(kFrame, 4 * n + 0) == 0x40);
+        CHECK(both.result.at(kFrame, 4 * n + 1) == 255);
+        CHECK(both.result.at(kFrame, 4 * n + 2) == 128);
+        CHECK(both.result.at(kFrame, 4 * n + 3) == 0);
     }
 }

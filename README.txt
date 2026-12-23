@@ -102,6 +102,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
                                  skull and light bar models or a group of them, timed to marks or the audio, with
                                  each machine's limits kept and reported by Check Sequence
+    -enh (dkulp)                 New DMX Fountains get submodels for their pumps, valves and lights, and for the perimeter and
+                                 center or the sides of ring with center, grid and square ones (Submodels > Import >
+                                 Add Default SubModels adds them to an existing fountain)
     -enh (dkulp)                 FPP Connect, controller upload, discovery and controller web links use the web UI port
                                  an FPP announces, for FPP installs whose web UI is not on port 80
     -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360

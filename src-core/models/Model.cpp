@@ -1451,7 +1451,7 @@ NodeBaseClass* Model::CreateSubModelNode(size_t idx) const
 
 static SubModel* NewDefaultSubModel(Model* model, const Model::DefaultSubModel& d)
 {
-    auto* sm = new SubModel(model, d.name, false, true, "Default");
+    auto* sm = new SubModel(model, d.name, false, true, d.bufferStyle);
     model->AddSubmodel(sm);
     for (const auto& line : d.lines) {
         sm->AddDefaultBuffer(line);
@@ -1483,7 +1483,7 @@ void Model::PrepareSubModels()
                 if (sm == nullptr) {
                     NewDefaultSubModel(this, d);
                 }
-            } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(was->lines)) {
+            } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(*was)) {
                 sm->SetRangeLines(d.lines);
             }
         }
