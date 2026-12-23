@@ -304,7 +304,11 @@ TEST_CASE("A band filter does not move the audio in time", "[media]") {
     TempDir td;
     constexpr long kClick = 20000;
     // The rate tracks are decoded to, so the click stays on its sample.
+#ifdef __APPLE__
     constexpr int kRate = 48000;
+#else
+    constexpr int kRate = 44100;
+#endif
     std::vector<int16_t> click(kRate * 2, 0);
     click[kClick * 2] = click[kClick * 2 + 1] = 32767;
     AudioManager am(td.Write("click.wav", MakeWav(kRate, 2, click)), 0);
