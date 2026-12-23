@@ -2849,10 +2849,8 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         colors.reserve(numFrames);
         SingleLineModel ssModel(model->GetModelManager());
         ssModel.Reset(1, *model, strand, node);
-        const int32_t startChan = ssModel.NodeStartChannel(0);
-        if (startChan < 0 || (size_t)startChan >= seqData.NumChannels()) return;
         for (size_t f = 0; f < numFrames; ++f) {
-            ssModel.SetNodeChannelValues(0, &seqData[f][startChan]);
+            ssModel.SetNodeColorsFromFrame(&seqData[f][0], seqData.NumChannels());
             colors.push_back(ssModel.GetNodeColor(0));
         }
         total += ConvertDataRowToEffects(layer, colors, frameTime, false);

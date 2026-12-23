@@ -3249,14 +3249,7 @@ void iPadRenderContext::SetModelColorsUnlocked(int frameMS, const std::vector<Mo
             ReplayPreviewFrames(*model, *preview, _seqData, (uint32_t)frameMS,
                                 [preview](uint32_t ms) { preview->SetCurrentFrameTime(ms); });
         }
-        const int chansPerNode = model->GetChanCountPerNode();
-        const size_t nodeCount = model->GetNodeCount();
-        for (size_t n = 0; n < nodeCount; n++) {
-            int32_t startChan = model->NodeStartChannel(n);
-            if (startChan >= 0 && (unsigned int)startChan + chansPerNode <= _seqData.NumChannels()) {
-                model->SetNodeChannelValues(n, &fd[startChan]);
-            }
-        }
+        model->SetNodeColorsFromFrame(&fd[0], _seqData.NumChannels());
     }
 }
 
