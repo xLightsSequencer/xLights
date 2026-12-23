@@ -1218,6 +1218,52 @@ TEST_CASE("Skull draws head jaw and both eyes", "[dmx2]") {
     CHECK(p.ctx.transparents.size() == 4);
 }
 
+TEST_CASE("The 3D extent takes in the meshes where they are drawn", "[dmx2][worldbounds]") {
+    CubeFiles cube; // 0 to 1 along each axis, so not centred
+    const std::string placed = " ScaleX=\"100\" ScaleY=\"100\" ScaleZ=\"100\" WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\"";
+    Show s;
+    Model* m = nullptr;
+    glm::mat4 place(1.0f);
+    SECTION("skull") {
+        // DisplayModelOnWindow shrinks and lowers the skull in the model's box
+        place = glm::translate(glm::scale(place, glm::vec3(0.7f)), glm::vec3(0.0f, -0.7f, 0.0f));
+        m = s.Add(Dmx("DmxSkull", "DmxChannelCount=\"26\" HasJaw=\"0\" HasPan=\"0\" HasTilt=\"0\" HasNod=\"0\" HasEyeUD=\"0\" HasEyeLR=\"0\" HasColor=\"0\"" + placed, SkullMeshes(cube)));
+    }
+    SECTION("advanced moving head") {
+        m = s.Add(Dmx("DmxMovingHeadAdv", "DmxChannelCount=\"12\" DmxBeamLength=\"0\"" + placed,
+                      "<PanMotor ChannelCoarse=\"1\"/><TiltMotor ChannelCoarse=\"3\"/>" + cube.Mesh("BaseMesh", "OffsetY=\"2\" RotateZ=\"90\"") + cube.Mesh("HeadMesh")));
+    }
+    SECTION("3D servo") {
+        m = s.Add(Dmx("DmxServo3d", "DmxChannelCount=\"2\" NumServos=\"1\" NumStatic=\"1\" NumMotion=\"1\"" + placed,
+                      cube.Mesh("StaticMesh1", "OffsetX=\"1\"") + cube.Mesh("MotionMesh1", "OffsetY=\"-2\"")));
+    }
+    REQUIRE(m != nullptr);
+    FakePreview p;
+    p.is3d = true;
+    DrawLayout(m, p, nullptr, true);
+    REQUIRE_FALSE(p.ctx.solids.empty());
+    CHECK_FALSE(m->IsWaitingForFiles());
+    m->GetModelScreenLocation().PrepareToDraw(true, false);
+    glm::vec3 lo, hi;
+    REQUIRE(m->GetWorldBounds(lo, hi));
+    glm::vec3 drawnLo(1e9f), drawnHi(-1e9f);
+    for (const auto& mesh : p.ctx.solids) {
+        for (int i = 0; i < 8; ++i) {
+            glm::vec3 c = Apply(place * mesh.matrix, glm::vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1));
+            m->GetModelScreenLocation().TranslatePoint(c.x, c.y, c.z);
+            drawnLo = glm::min(drawnLo, c);
+            drawnHi = glm::max(drawnHi, c);
+        }
+    }
+    CHECK((drawnHi.x > 51.0f || drawnHi.y > 51.0f || drawnHi.z > 51.0f));
+    for (int axis = 0; axis < 3; ++axis) {
+        INFO("axis " << axis << " box " << lo[axis] << ".." << hi[axis] << " drawn " << drawnLo[axis] << ".." << drawnHi[axis]);
+        // with the model's own box, 100 each way
+        CHECK(lo[axis] == Approx(std::min(drawnLo[axis], -50.0f)).margin(0.01));
+        CHECK(hi[axis] == Approx(std::max(drawnHi[axis], 50.0f)).margin(0.01));
+    }
+}
+
 TEST_CASE("Skull jaw servo opens the jaw", "[dmx2]") {
     CubeFiles cube;
     Show s;

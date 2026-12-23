@@ -4226,11 +4226,9 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         if (audioMgr != nullptr) {
             videoExporter.setGetAudioCallback(audioLambda);
         }
-        // The event loop runs during the export, so a collaboration session can still change the layout,
-        // and drawing a model can load its mesh, which sets its size.
+        // The event loop runs during the export, so a collaboration session can still change the layout.
         auto layoutState = [this, housePreview]() {
-            return std::make_tuple(LayoutGeneration(), PreviewModelsGeneration, housePreview->Is3D(), housePreview->IsOrthographic(),
-                                   housePreview->GetModelRenderSizes());
+            return std::make_tuple(LayoutGeneration(), PreviewModelsGeneration, housePreview->Is3D(), housePreview->IsOrthographic());
         };
         std::optional<std::pair<decltype(layoutState()), PreviewCamera>> wholeCamera;
         auto videoLambda = [=, this, &wholeCamera](VideoWriterFrame& frame, unsigned frameIndex) {
@@ -4241,32 +4239,29 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
                 const PreviewCamera camera;
                 ~RestoreCamera() { preview->SetActiveCamera(camera); }
             } restoreCamera{ housePreview, housePreview->GetActiveCamera() };
-            // True when the camera had to change.
-            auto updateWholeCamera = [&]() {
-                auto state = layoutState();
-                if (wholeCamera && wholeCamera->first == state) {
-                    return false;
-                }
-                wholeCamera.emplace(std::move(state), housePreview->GetWholeLayoutCamera(width, height));
-                return true;
-            };
-            if (wholeLayout) {
-                updateWholeCamera();
-                housePreview->SetActiveCamera(wholeCamera->second);
-            } else if (!housePreview->Is3D()) {
-                const wxSize liveSize(housePreview->getWidth(), housePreview->getHeight());
-                housePreview->Set2DViewOffset(housePreview->Scaled2DViewOffset(liveSize, wxSize(width, height)));
-            }
             auto draw = [&]() {
                 return housePreview->renderOffscreen(width, height, [&]() {
                     housePreview->Render(seqFrame * this->_seqData.FrameTime(), this->_seqData, (int)seqFrame, false);
                 });
             };
-            bool drawn = draw();
-            if (drawn && wholeLayout && updateWholeCamera()) {
+            if (wholeLayout) {
+                if (auto state = layoutState(); !wholeCamera || wholeCamera->first != state) {
+                    // Drawing a DMX model loads its meshes, which the fit needs. One still downloading
+                    // is waited for, within reason, so that the view doesn't jump when it arrives.
+                    if (housePreview->Is3D()) {
+                        const auto giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+                        while (draw() && housePreview->IsWaitingForModelFiles() && std::chrono::steady_clock::now() < giveUp) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                        }
+                    }
+                    wholeCamera.emplace(std::move(state), housePreview->GetWholeLayoutCamera(width, height));
+                }
                 housePreview->SetActiveCamera(wholeCamera->second);
-                drawn = draw();
+            } else if (!housePreview->Is3D()) {
+                const wxSize liveSize(housePreview->getWidth(), housePreview->getHeight());
+                housePreview->Set2DViewOffset(housePreview->Scaled2DViewOffset(liveSize, wxSize(width, height)));
             }
+            const bool drawn = draw();
             if (!drawn) {
                 throw std::runtime_error("The House Preview could not be rendered.");
             }

@@ -280,8 +280,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  what the frames before that point left in the air or still moving
     -enh (ryanbuzzanca)          Automation and MCP - resetHousePreview, resetModelPreview, and wholeLayout for
                                  exportVideoPreview to show the whole layout whatever the zoom and pan
-    -bug (ryanbuzzanca)          Automation - 3D exportFrame and exportClip pictures could cut off long labels and custom
-                                 models' background pictures
+    -bug (ryanbuzzanca)          Automation - 3D exportFrame and exportClip pictures could cut off long labels, custom
+                                 models' background pictures and DMX meshes such as a skull's head
+    -bug (dkulp)                 Lua scripts - RunCommand stopped the script with an error when a value was true, false or
+                                 a number instead of text
     -bug (ryanbuzzanca)          DMX models with an empty or damaged OBJ mesh file got a huge size
 
 2026.23  December 17, 2026

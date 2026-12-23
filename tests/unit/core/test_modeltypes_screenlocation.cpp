@@ -16,7 +16,9 @@
 #include "models/ThreePointScreenLocation.h"
 #include "models/TwoPointScreenLocation.h"
 #include "outputs/OutputManager.h"
+#include "utils/xlImage.h"
 #include "support/NonFinite.h"
+#include "support/TempDir.h"
 #include "utils/FloatChecks.h"
 
 namespace {
@@ -78,6 +80,12 @@ ThreePointScreenLocation& ThreePt(Model* m) {
     auto* b = dynamic_cast<ThreePointScreenLocation*>(&m->GetModelScreenLocation());
     REQUIRE(b != nullptr);
     return *b;
+}
+
+std::string WritePicture(const TempDir& d) {
+    std::vector<uint8_t> png;
+    REQUIRE(xlImage(4, 2).SaveAsPNG(png));
+    return d.Write("picture.png", std::string(png.begin(), png.end()));
 }
 
 struct WorldBox {
@@ -773,11 +781,15 @@ TEST_CASE("World bounds of a custom model take in its background picture", "[mod
     const WorldBox without(m);
     CHECK(without.hi.x - without.lo.x < 150.0f);
 
-    m->SetCustomBackground("no such picture.png");
-    CheckBox(WorldBox(m), without.lo, without.hi);
+    TempDir dir;
+    for (const std::string& bad : { std::string("no such picture.png"), dir.Write("bad.png", "not a picture") }) {
+        INFO(bad);
+        m->SetCustomBackground(bad);
+        CheckBox(WorldBox(m), without.lo, without.hi);
+    }
 
     // 400 x 200, half a cell left, down and back
-    m->SetCustomBackground(__FILE__);
+    m->SetCustomBackground(WritePicture(dir));
     CheckBox(WorldBox(m), { -105, -55, -5 }, { 295, 145, 0 });
     CheckLightsInside(m, WorldBox(m));
     m->SetActive(false);
@@ -840,6 +852,7 @@ TEST_CASE("An inactive model is not drawn in a layout preview, except for its pi
     CHECK_FALSE(custom->IsDrawnInLayoutPreview());
     custom->SetCustomBackground("no such picture.png");
     CHECK_FALSE(custom->IsDrawnInLayoutPreview());
-    custom->SetCustomBackground(__FILE__);
+    TempDir dir;
+    custom->SetCustomBackground(WritePicture(dir));
     CHECK(custom->IsDrawnInLayoutPreview());
 }

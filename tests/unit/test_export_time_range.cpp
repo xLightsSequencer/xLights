@@ -149,14 +149,14 @@ TEST_CASE("Export range: refused ranges", "[export][range]") {
 
 TEST_CASE("Export flag: true, false or not given", "[export][flag]") {
     std::string error;
-    for (const char* v : { "true", "1", " true " }) {
+    for (const char* v : { "true", "1", " true ", "1.0", "1.000000" }) {
         CAPTURE(v);
         auto f = ReadExportFlag(v, "wholeLayout", error);
         REQUIRE(f);
         CHECK(*f);
         CHECK(error.empty());
     }
-    for (const char* v : { "", "null", "false", "0" }) {
+    for (const char* v : { "", "null", "false", "0", "0.0", "0.000000" }) {
         CAPTURE(v);
         auto f = ReadExportFlag(v, "wholeLayout", error);
         REQUIRE(f);
@@ -167,7 +167,7 @@ TEST_CASE("Export flag: true, false or not given", "[export][flag]") {
 
 TEST_CASE("Export flag: anything else is refused, not taken for false", "[export][flag]") {
     std::string error;
-    for (const char* v : { "yes", "True", "2", "truee", "{}" }) {
+    for (const char* v : { "yes", "True", "2", "truee", "{}", "1.5", "2.0", "1.", "1.0x", "0.000001" }) {
         CAPTURE(v);
         CHECK_FALSE(ReadExportFlag(v, "wholeLayout", error));
         CHECK(error == std::string("'wholeLayout' must be true or false, not \"") + v + "\".");

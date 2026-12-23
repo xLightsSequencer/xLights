@@ -722,6 +722,17 @@ static void AppendBeamSphere(std::vector<glm::vec3>& local, float length, const 
     }
 }
 
+std::vector<const Mesh*> DmxMovingHeadAdv::GetMeshes() const
+{
+    std::vector<const Mesh*> res;
+    for (const Mesh* m : { base_mesh.get(), yoke_mesh.get(), head_mesh.get() }) {
+        if (m != nullptr) {
+            res.push_back(m);
+        }
+    }
+    return res;
+}
+
 void DmxMovingHeadAdv::AppendPreviewReach(std::vector<glm::vec3>& local) const
 {
     // As DrawModel sizes it.

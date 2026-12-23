@@ -143,6 +143,7 @@ void CustomModel::SetCustomBackground(std::string background)
         delete it.second;
     }
     _bkg_images.clear();
+    _bkg_loads.reset();
 }
 
 void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
@@ -155,7 +156,8 @@ void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext
         xlTexture* texture = _bkg_images[preview->getName()];
         if (texture == nullptr) {
             xlImage img;
-            if (img.LoadFromFile(_custom_background)) {
+            _bkg_loads = img.LoadFromFile(_custom_background);
+            if (*_bkg_loads) {
                 texture = ctx->createTexture(img, GetName() + "_bkg", true);
                 _bkg_images[preview->getName()] = texture;
             }
@@ -205,7 +207,14 @@ bool CustomModel::IsDrawnInLayoutPreview() const
 
 bool CustomModel::ShowsBackground() const
 {
-    return _bkg_transparency < 100 && !_custom_background.empty() && FileExists(_custom_background);
+    if (_bkg_transparency >= 100 || _custom_background.empty() || !FileExists(_custom_background)) {
+        return false;
+    }
+    if (!_bkg_loads) {
+        xlImage img;
+        _bkg_loads = img.LoadFromFile(_custom_background);
+    }
+    return *_bkg_loads;
 }
 
 void CustomModel::GetPreviewExtent(std::vector<glm::vec3>& points) const

@@ -10,6 +10,11 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "Model.h"
 
 class xlTexture;
@@ -137,6 +142,7 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         int _bkg_brightness = 20;
         int _bkg_transparency = 0;
         std::map<std::string, xlTexture*> _bkg_images;
+        mutable std::optional<bool> _bkg_loads; // whether the picture file could be read, once tried
         int _strings = 1;
         long _lightness = 0;
         std::vector<std::vector<std::vector<int>>> _locations;
