@@ -161,6 +161,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  near the end could play noise
     -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
                                  the paused position, and switching audio tracks while paused went back to the start
+    -bug (ryanbuzzanca)          Automation - newSequence with force=true waited on the Save Changes dialog when the open
+                                 sequence had unsaved changes (#7626). It now also refuses a mediaFile that doesn't exist,
+                                 or no mediaFile and no durationSecs, before closing anything
+    -bug (ryanbuzzanca)          Automation - checkSequence dropped the open sequence's unsaved changes without asking
+                                 (#7627). It is now refused (409) unless force=true, and the sequence that is already open
+                                 is checked as it is and stays open
 
 2026.23  December 17, 2026
 

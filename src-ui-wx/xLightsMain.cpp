@@ -5764,6 +5764,9 @@ private:
 
 std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile, std::string* why)
 {
+    // The check yields while it reads the open sequence; an automation request
+    // handled in a yield must not close it.
+    SequenceBusyScope busy(this, "Check Sequence");
 
     // make sure everything is up to date
     if (Notebook1->GetSelection() != LAYOUTTAB)
