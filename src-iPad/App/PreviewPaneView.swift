@@ -375,6 +375,8 @@ struct PreviewPaneView: UIViewRepresentable {
                 context.coordinator.startDisplayLink(frameIntervalMS: viewModel.frameIntervalMS)
             }
         } else {
+            // Read so a seek or ruler drag while stopped redraws the pane.
+            _ = viewModel.playPositionMS
             context.coordinator.stopDisplayLink()
             uiView.setNeedsDisplay()
         }

@@ -665,6 +665,7 @@ void ModelGroup::SetModels(const std::vector<std::string>& models)
 bool ModelGroup::RebuildBuffers() {
     // Rebuild buffer nodes and geometry from current member variables
     CacheWriteLock _cacheWrite(cacheLock, cacheWriter, HoldsCacheWrite());
+    ++rebuildCount;
 
     std::string layout = m_layout;
     defaultBufferStyle = layout;
@@ -722,6 +723,7 @@ bool ModelGroup::RebuildBuffers() {
 
     if (didnotexist) {
         built();
+        builtPlacement = HashMemberPlacement();
         nodesLoaded.store(true, std::memory_order_release); // there are none to make
         return false;
     }
@@ -730,6 +732,7 @@ bool ModelGroup::RebuildBuffers() {
         Nodes.reserve(nc);
     }
 
+    builtPlacement = HashMemberPlacement();
     const Geometry g = BuildNodes(Nodes);
     BufferWi = g.bufferWi;
     BufferHt = g.bufferHt;
@@ -831,6 +834,7 @@ void ModelGroup::EnsureNodes() const
             }
         }
     }
+    builtPlacement = HashMemberPlacement();
     const_cast<ModelGroup*>(this)->Nodes.swap(nodes);
     nodesLoaded.store(true, std::memory_order_release);
 }
@@ -1266,6 +1270,39 @@ bool ModelGroup::SubModelRenamed(const std::string &oldName, const std::string &
         ResetModels();
     }
     return changed;
+}
+
+static void AddPlacement(const std::vector<Model*>& members, std::set<const ModelGroup*>& visiting, uint64_t& h)
+{
+    // The models BuildNodes copies, in the same order.
+    for (const Model* m : members) {
+        if (!m->IsActive()) {
+            continue;
+        }
+        const ModelGroup* g = dynamic_cast<const ModelGroup*>(m);
+        if (g == nullptr) {
+            h = (h ^ m->GetModelScreenLocation().Hash2DPlacement()) * 0x9E3779B97F4A7C15ULL;
+            h ^= h >> 32;
+        } else if (visiting.insert(g).second) {
+            AddPlacement(g->ActiveModels(), visiting, h);
+            visiting.erase(g);
+        }
+    }
+}
+
+uint64_t ModelGroup::HashMemberPlacement() const
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+    std::set<const ModelGroup*> visiting;
+    AddPlacement(models, visiting, h);
+    return h;
+}
+
+bool ModelGroup::MembersMoved() const
+{
+    EnsureModelsCurrent();
+    CacheReadLock _cacheRead(cacheLock, HoldsCacheWrite());
+    return HashMemberPlacement() != builtPlacement;
 }
 
 bool ModelGroup::CheckForChanges() const {

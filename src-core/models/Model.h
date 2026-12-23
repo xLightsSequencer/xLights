@@ -608,6 +608,9 @@ public:
     std::string _shadowModelFor{ "" };
 
     void UpdateChannels();
+    // UpdateChannels for a pass over every model, most of which it leaves as they were. Those keep their
+    // change count, so the groups containing them aren't rebuilt.
+    void RecalcChannels();
     void Setup() override;
     // Take on another model's size, position and rotation. Used when a
     // replacement model has to keep the geometry of the model it replaces.
@@ -1019,6 +1022,15 @@ private:
     void BufCoordPreviewFrame(int w, int h, float& scale, float& ml, float& mb) const;
 
     ControllerConnection _controllerConnection;
+
+    // A hash of what a start channel pass can change in what a group copies from this model and its submodels, and
+    // of the 2D position. It leaves out the rest (RGBW handling, super string colours, a DMX model's channel jobs):
+    // an edit of those has to move the change count.
+    [[nodiscard]] uint64_t HashForGroups() const;
+    [[nodiscard]] std::vector<unsigned long> GetOwnChangeCounts() const;
+    // Both as RecalcChannels last left them.
+    uint64_t _recalcHash = 0;
+    std::vector<unsigned long> _recalcChangeCounts;
 
 protected:
     std::vector<int> layerSizes; // inside to outside

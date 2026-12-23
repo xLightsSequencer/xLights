@@ -108,6 +108,8 @@ public:
 
     virtual void PrepareToDraw(bool is_3d, bool allow_selected) const = 0;
     virtual void TranslatePoint(float &x, float &y, float &z) const = 0;
+    // Where this puts a model's nodes in the 2D view, whichever view it was last prepared for.
+    [[nodiscard]] uint64_t Hash2DPlacement() const;
     virtual void ApplyModelViewMatrices(xlGraphicsContext *ctx) const = 0;
 
     virtual std::string GetDimension(float factor = 1.0) const = 0;

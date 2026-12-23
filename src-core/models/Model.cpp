@@ -53,6 +53,7 @@
 #include <log.h>
 
 #include <algorithm>
+#include <bit>
 #include <iostream>
 #include <sstream>
 #include <fstream>
@@ -1290,6 +1291,78 @@ void Model::UpdateChannels()
     }
 
     IncrementChangeCount();
+}
+
+std::vector<unsigned long> Model::GetOwnChangeCounts() const
+{
+    std::vector<unsigned long> counts{ changeCount };
+    for (const auto& sm : subModels) {
+        counts.push_back(sm->changeCount);
+    }
+    return counts;
+}
+
+uint64_t Model::HashForGroups() const
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+    auto add = [&h](uint64_t v) {
+        h = (h ^ v) * 0x9E3779B97F4A7C15ULL;
+        h ^= h >> 32;
+    };
+    auto addFloats = [&add](float a, float b) {
+        add(((uint64_t)std::bit_cast<uint32_t>(a) << 32) | std::bit_cast<uint32_t>(b));
+    };
+    auto addModel = [&](const Model* m) {
+        add((uint64_t)(uintptr_t)m);
+        add(((uint64_t)(uint32_t)m->BufferWi << 32) | (uint32_t)m->BufferHt);
+        add((uint64_t)m->GetGroupHeadCount());
+        add(m->Nodes.size());
+        for (const auto& n : m->Nodes) {
+            if (n == nullptr) {
+                add(0);
+                continue;
+            }
+            const uint8_t* offsets = n->GetChannelOffsets();
+            add(((uint64_t)n->ActChan << 32) | n->StringNum);
+            add(((uint64_t)n->GetChanCount() << 24) | (offsets[0] << 16) | (offsets[1] << 8) | offsets[2]);
+            add(std::hash<std::string>{}(n->GetNodeType()));
+            add(std::hash<std::string>{}(n->GetName()));
+            add((uint64_t)(uintptr_t)n->model);
+            add(n->Coords.size());
+            for (const auto& c : n->Coords) {
+                add(((uint64_t)(uint32_t)c.bufX << 32) | (uint32_t)c.bufY);
+                addFloats(c.screenX, c.screenY);
+                addFloats(c.screenZ, 0.0f);
+            }
+        }
+    };
+    addModel(this);
+    for (const auto& sm : subModels) {
+        addModel(sm);
+    }
+
+    // Groups place the nodes with the model's 2D position, size and rotation, and not every edit of those moves
+    // the change count.
+    add(GetModelScreenLocation().Hash2DPlacement());
+    return h;
+}
+
+void Model::RecalcChannels()
+{
+    const std::vector<unsigned long> before = GetOwnChangeCounts();
+    UpdateChannels();
+    const uint64_t hash = HashForGroups();
+    // Counts that moved since the last time mean a group may have copied something else in between. A group that
+    // copied this model somewhere else without the count moving finds out itself (ModelGroup::MembersMoved).
+    if (before == _recalcChangeCounts && hash == _recalcHash) {
+        changeCount = before[0];
+        for (size_t i = 0; i < subModels.size(); ++i) {
+            subModels[i]->changeCount = before[i + 1];
+        }
+        return;
+    }
+    _recalcHash = hash;
+    _recalcChangeCounts = GetOwnChangeCounts();
 }
 
 void Model::CopyGeometryFrom(const Model& other)

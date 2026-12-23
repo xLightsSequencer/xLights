@@ -26,6 +26,7 @@ class gemini : public aiBase {
 
     std::string url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
     std::string model = "gemini-2.5-flash";
+    std::string image_model = "gemini-2.5-flash-image";
     std::string api_key;
 
 public:

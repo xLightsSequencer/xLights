@@ -267,6 +267,9 @@ class ModelManager : public ObjectManager
     // taken; `used` is updated.
     void ClaimObjectIdsInFileOrder(pugi::xml_node parent, const char* childName, std::unordered_set<std::string>& used);
     void AddASAPWorkIfAny(uint32_t work, const std::string& from) const;
+    // Marks the groups holding a member's old position for a rebuild. A start channel pass leaves the change count
+    // of a model it didn't change alone, so that alone doesn't tell them.
+    void MarkGroupsWithMovedMembers() const;
 
     OutputManager* _outputManager = nullptr;
     RenderContext* _renderContext = nullptr;

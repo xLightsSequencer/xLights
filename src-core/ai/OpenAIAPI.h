@@ -19,8 +19,8 @@ class OpenAIAPI : public aiBase {
 
 protected:
     std::string base_url = "https://api.openai.com/v1";
-    std::string model = "gpt-4o-mini";
-    std::string image_model = "gpt-image-1";
+    std::string model = "gpt-6-luna";
+    std::string image_model = "gpt-image-2.6-flare";
     std::string transcribe_model = "gpt-4o-transcribe";
     std::string token;
 

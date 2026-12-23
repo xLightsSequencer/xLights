@@ -35,6 +35,7 @@
 #include "effects/EffectManager.h"
 #include "effects/EffectPresetManager.h"
 #include "outputs/OutputManager.h"
+#include "models/Model.h"
 #include "models/ModelManager.h"
 #include "models/OutputModelManager.h"
 #include "models/ViewObjectManager.h"
@@ -617,7 +618,12 @@ public:
     // Layout edits. Every edit marks what it changed; a save patches those
     // records from memory into the file (see utils/LayoutDirt.h), and the
     // marks move LayoutGeneration(), which a live session watches.
-    void MarkLayoutModelDirty(const std::string& modelName) { _layoutDirt.MarkModel(modelName); }
+    // Many edits write straight to the model's screen location, which leaves its
+    // change count alone; the groups containing it only rebuild when that moves.
+    void MarkLayoutModelDirty(const std::string& modelName) {
+        _layoutDirt.MarkModel(modelName);
+        if (Model* m = AllModels.GetModel(modelName)) m->IncrementChangeCount();
+    }
     void MarkLayoutViewObjectDirty(const std::string& objectName) { _layoutDirt.MarkViewObject(objectName); }
     void MarkViewObjectCreated(const std::string& objectName) { _layoutDirt.MarkViewObjectCreated(objectName); }
     void MarkViewObjectDeleted(const std::string& objectName) { _layoutDirt.MarkViewObjectDeleted(objectName); }

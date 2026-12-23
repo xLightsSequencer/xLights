@@ -22,6 +22,19 @@ SnowflakesPanel::SnowflakesPanel(wxWindow* parent, const nlohmann::json& metadat
     ValidateWindow();
 }
 
+// Mirror ValidateWindow(): Driving has no Count or Speed value curve.
+bool SnowflakesPanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* /*vc*/, const std::string& /*vcid*/) {
+    if (rawId != "ID_CHOICE_Falling") return false;
+    BulkEditApplyToSettings("Snowflakes", [&](SettingsMap& settings) {
+        settings["E_CHOICE_Falling"] = value;
+        if (value == "Driving") {
+            settings.erase("E_VALUECURVE_Snowflakes_Count");
+            settings.erase("E_VALUECURVE_Snowflakes_Speed");
+        }
+    });
+    return true;
+}
+
 void SnowflakesPanel::ValidateWindow() {
     auto* fallingCtrl = dynamic_cast<wxChoice*>(wxWindow::FindWindowByName("ID_CHOICE_Falling", this));
     if (!fallingCtrl) return;

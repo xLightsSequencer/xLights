@@ -21,8 +21,18 @@ void chatGPT::SaveSettings() const {
 }
 
 void chatGPT::LoadSettings() {
+    std::string const defaultModel = model;
+    std::string const defaultImageModel = image_model;
     model = _sm->getServiceSetting("ChatGPTModel", model);
     image_model = _sm->getServiceSetting("ChatGPTImageModel", image_model);
+    // Saving the preferences stores the defaults of the time, so a saved
+    // retired default would keep failing after OpenAI shut it down.
+    if (model == "gpt-4o-mini") {
+        model = defaultModel;
+    }
+    if (image_model == "gpt-image-1") {
+        image_model = defaultImageModel;
+    }
     token = _sm->getSecretServiceToken("ChatGPTBearerToken");
     // Migrate from old single enable setting
     bool oldEnabled = _sm->getServiceSetting("ChatGPTEnable", false);

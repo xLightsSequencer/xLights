@@ -514,9 +514,10 @@ void BlendingPanel::ValidateWindow() {
 
     auto enableRow = [this](JsonEffectPanel::PropertyInfo* p, bool enabled) {
         if (p == nullptr) return;
-        if (p->slider) p->slider->Enable(enabled);
-        if (p->buddyText) p->buddyText->Enable(enabled);
-        if (p->textCtrl) p->textCtrl->Enable(enabled);
+        const bool enableValue = enabled && !EffectPanelUtils::IsValueCurveActive(p->valueCurveBtn);
+        if (p->slider) p->slider->Enable(enableValue);
+        if (p->buddyText) p->buddyText->Enable(enableValue);
+        if (p->textCtrl) p->textCtrl->Enable(enableValue);
         if (p->valueCurveBtn) p->valueCurveBtn->Enable(enabled);
         if (p->checkBox) p->checkBox->Enable(enabled);
         // Also disable the sibling static label so the row dims as a unit.

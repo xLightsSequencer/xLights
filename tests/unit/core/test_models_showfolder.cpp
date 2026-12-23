@@ -5,6 +5,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <pugixml.hpp>
+
 #include "support/TempDir.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
@@ -213,4 +215,76 @@ TEST_CASE("Show folder ignores non positive preview sizes", "[models][showfolder
     ctx.GetRenderPreviewSize(w, h);
     CHECK(w == 1280);
     CHECK(h == 720);
+}
+
+TEST_CASE("Loading a show folder builds each group once", "[models][showfolder][group]") {
+    TempDir dir;
+    dir.Write("xlights_networks.xml", kNetworks);
+    // Outer comes before the group inside it, and B before the model it follows.
+    dir.Write("xlights_rgbeffects.xml",
+              ShowXml(R"(<model name="B" DisplayAs="Single Line" StartChannel="&gt;C:1" NumStrings="1" NodesPerString="10"/>
+<model name="C" DisplayAs="Tree 360" StartChannel="31" NumStrings="1" NodesPerString="12" StrandsPerString="3">
+<subModel name="h" layout="horizontal" type="ranges" bufferstyle="Default" line0="1-5"/></model>)",
+                      R"(<modelGroup name="Outer" models="Inner,B"/>
+<modelGroup name="Inner" models="C/h,B"/>
+<modelGroup name="Plain" models="B,C"/>
+<modelGroup name="Grid" models="B,C" layout="grid"/>)"));
+    FixFileReset reset;
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(dir.path.string()));
+    for (const auto& name : { "Outer", "Inner", "Plain", "Grid" }) {
+        INFO(name);
+        auto* g = dynamic_cast<ModelGroup*>(ctx.GetModel(name));
+        REQUIRE(g != nullptr);
+        CHECK_FALSE(g->CheckForChanges());
+        CHECK(g->GetRebuildCount() == 1);
+
+        // The one build gave what another gives now.
+        const uint32_t nodes = g->GetBuiltNodeCount();
+        const auto channels = g->GetChannelRanges();
+        const int wi = g->GetDefaultBufferWi();
+        const int ht = g->GetDefaultBufferHt();
+        g->RebuildBuffers();
+        CHECK(g->GetBuiltNodeCount() == nodes);
+        CHECK(g->GetChannelRanges() == channels);
+        CHECK(g->GetDefaultBufferWi() == wi);
+        CHECK(g->GetDefaultBufferHt() == ht);
+    }
+    CHECK(ctx.GetModel("Inner")->GetBuiltNodeCount() == 15);
+    CHECK(ctx.GetModel("Outer")->GetBuiltNodeCount() == 25);
+}
+
+TEST_CASE("A grid group made while the show is open is sized like one loaded with it", "[models][showfolder][group]") {
+    TempDir dir;
+    dir.Write("xlights_networks.xml", kNetworks);
+    dir.Write("xlights_rgbeffects.xml",
+              ShowXml(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>)",
+                      R"(<modelGroup name="Loaded" models="A" layout="grid"/><modelGroup name="Minimal" models="A"/>)"));
+    FixFileReset reset;
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(dir.path.string()));
+    Model* loaded = ctx.GetModel("Loaded");
+    REQUIRE(loaded != nullptr);
+    // The grid covers the whole preview, not just the model.
+    CHECK(loaded->GetDefaultBufferHt() > ctx.GetModel("Minimal")->GetDefaultBufferHt());
+
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(R"(<modelGroup name="Made" models="A" layout="grid"/>)"));
+    Model* made = ctx.AllModels.createAndAddModel(doc.first_child(), ctx.AllModels.GetPreviewWidth(), ctx.AllModels.GetPreviewHeight());
+    REQUIRE(made != nullptr);
+    CHECK(made->GetDefaultBufferWi() == loaded->GetDefaultBufferWi());
+    CHECK(made->GetDefaultBufferHt() == loaded->GetDefaultBufferHt());
+}
+
+TEST_CASE("A model group record that builds another kind of model is skipped", "[models][showfolder][group]") {
+    TempDir dir;
+    dir.Write("xlights_networks.xml", kNetworks);
+    dir.Write("xlights_rgbeffects.xml",
+              ShowXml(R"(<model name="A" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="10"/>)",
+                      R"(<modelGroup name="Bad" models="A" DisplayAs="Arches"/><modelGroup name="Good" models="A"/>)"));
+    FixFileReset reset;
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(dir.path.string()));
+    CHECK(ctx.GetModel("Bad") == nullptr);
+    CHECK(ctx.GetModel("Good") != nullptr);
 }

@@ -5281,22 +5281,12 @@ bool xLightsFrame::SaveWorking()
     if (!lock.owns_lock())
         return true;
 
-    wxString p = CurrentSeqXmlFile->GetPath();
-    wxString fn = CurrentSeqXmlFile->GetFullName();
-    wxString tmp;
-
-    wxFileName fnp(fn);
-    if (fn == "") {
-        tmp = p + "/" + "__.xbkp";
-    } else if ((size_t)CountChar(fnp.GetName(), '_') == fnp.GetName().size()) {
-        tmp = p + "/" + fnp.GetName() + "_.xbkp";
-    } else {
-        tmp = p + "/" + fnp.GetName() + ".xbkp";
-    }
-    wxFileName ftmp(tmp);
-
     std::string origPath = CurrentSeqXmlFile->GetFullPath();
-    CurrentSeqXmlFile->SetFullPath(tmp.ToStdString());
+    std::string tmp = ShowAutosave::SequenceAutosavePath(origPath);
+    if (tmp.empty()) {
+        tmp = origPath; // opened from an .xbkp, which autosaves in place
+    }
+    CurrentSeqXmlFile->SetFullPath(tmp);
 
     // Sync jukebox UI state to sequence data before saving
     if (GetJukeboxPanel()) {
@@ -5311,7 +5301,7 @@ bool xLightsFrame::SaveWorking()
 
     CurrentSeqXmlFile->SetFullPath(origPath);
     if (b) {
-        ShowAutosave::WriteSidecar(tmp.ToStdString(), ShowAutosave::BaseFor(origPath, ShowFileGuard::Instance()));
+        ShowAutosave::WriteSidecar(tmp, ShowAutosave::BaseFor(origPath, ShowFileGuard::Instance()));
     }
     return b;
 }

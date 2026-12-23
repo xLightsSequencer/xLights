@@ -13,6 +13,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.24  December ??, 2026
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the
                                  list back to the top
+    -bug (frenchmakers)          ChatGPT image generation failed with the default model, which OpenAI has retired; the
+                                 defaults are now gpt-6-luna and gpt-image-2.6-flare, and the Gemini image model can be set
     -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent each string after
                                  the previous one, not to its own start channel; shows saved before keep their channels
     -bug (ryanbuzzanca)          Indiv Start Chans strings naming a deleted model, or left empty, went to channel 1, and
@@ -189,6 +191,26 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Automation - checkSequence dropped the open sequence's unsaved changes without asking
                                  (#7627). It is now refused (409) unless force=true, and the sequence that is already open
                                  is checked as it is and stays open
+    -bug (ryanbuzzanca)          Bulk edits left controls that depend on the edited one enabled or disabled as they were
+                                 until the effects were reselected
+    -bug (dkulp)                 Moving Head effect - Bulk editing Ignore Pan or Ignore Tilt had no effect
+    -bug (dkulp)                 Automation - openSequence with force=true and promptIssues=true waited on the Save Changes
+                                 dialog, and a request could close the sequence a batch render was working on
+    -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead when both were there
+    -bug (dkulp)                 Changes dropped with Don't Save could be offered back the next time the sequence opened
+    -bug (dkulp)                 Batch Import Sequences script counted a sequence it could not create as imported
+    -bug (dkulp)                 Layout: a 2D Grid Spacing of 0, or a preview with no height, could hang xLights and use
+                                 up all the memory
+    -bug (dkulp)                 Bulk editing State Definition, Ripple's Object or Draw Style, or Buffer Style didn't update
+                                 the State list, the other Ripple setting or the camera
+    -bug (dkulp)                 Some effect settings' sliders and text boxes could be edited while a value curve was driving
+                                 them, which did nothing
+    -bug (ryanbuzzanca)          iPad - Dragging the position slider or the ruler while stopped could start the song playing,
+                                 with the play button and the previews still stopped
+    -bug (dkulp)                 iPad - Dragging the ruler during playback didn't move the playback position
+    -bug (dkulp)                 iPad - Moving the play head with an effect selected jumped back into the effect
+    -bug (dkulp)                 iPad - Playing from past the end of the song, in a sequence longer than its song, jumped
+                                 back to an earlier position
 
 2026.23  December 17, 2026
 
@@ -303,6 +325,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 FPP Connect retries a request an FPP doesn't answer, and an FPP
                                  that stops answering is reported once and skipped instead of
                                  failing at every step
+    -enh (ryanbuzzanca)          Show folders with many model groups open faster: each group is laid out
+                                 once while loading, not three times
+    -bug (ryanbuzzanca)          A group with the grid layout made while the show is open is sized by the
+                                 preview, as it is after the show is reloaded
     -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS,
                                  when the show folder's files have not downloaded yet from iCloud
                                  Drive, Dropbox or another sync app, startup offers Wait / Choose a

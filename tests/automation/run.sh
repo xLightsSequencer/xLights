@@ -133,6 +133,38 @@ test_check_sequence_on_a_backup_does_not_warn() {
     call checkSequence seq=backup.xbkp; expect 200 "backup"
 }
 
+test_open_sequence_forced_does_not_ask_to_save() {
+    open_edited effect_on.xsq || return 1
+    call openSequence seq=effect_bars.xsq promptIssues=true; expect 409 "without force" || return 1
+    call openSequence seq=effect_bars.xsq promptIssues=true force=true; expect 200 "forced"
+}
+
+test_a_backup_is_opened_when_its_sequence_is_there() {
+    cp "$SHOW/effect_on.xsq" "$SHOW/effect_on.xbkp" || return 1
+    call openSequence seq=effect_on.xbkp; expect 200 "backup" || return 1
+    [[ "$BODY" == *"/effect_on.xbkp\""* ]] || fail "another file was opened: $BODY"
+}
+
+test_nothing_closes_the_sequence_during_a_batch_render() {
+    local rendering command
+    call -t 120 batchRender seqs_0=long.xsq seqs_1=long.xsq seqs_2=long.xsq seqs_3=long.xsq seqs_4=long.xsq &
+    rendering=$!
+    for command in "closeSequence force=true" "newSequence force=true durationSecs=5" "checkSequence seq=effect_on.xsq" "openSequence seq=effect_on.xsq"; do
+        # Only the batch's own refusal counts: a 503 also means that no sequence is open yet,
+        # or that the batch is between two sequences.
+        while :; do
+            # shellcheck disable=SC2086 # the command and its parameters are separate words
+            call $command
+            [[ "$BODY" == *"batch render is running"* ]] && break
+            expect 503 "$command" || return 1
+            kill -0 "$rendering" 2>/dev/null || { fail "the batch ended without refusing $command"; return 1; }
+            sleep 0.02
+        done
+        expect 503 "$command" || return 1
+    done
+    wait "$rendering"
+}
+
 test_nothing_closes_the_sequence_during_a_check() {
     local checking first=""
     open_edited long.xsq || return 1
@@ -181,6 +213,18 @@ test_a_forced_close_removes_the_autosave() {
         call $command force=true; expect 200 "$command" || return 1
         [ ! -e "$backup" ] || { fail "$command left the autosave"; return 1; }
     done
+}
+
+test_a_forced_close_removes_the_autosave_of_an_unsaved_sequence() {
+    local backup="$SHOW/__.xbkp" waited=0
+    call newSequence durationSecs=5; expect 200 "new" || return 1
+    call addTimingTrack name=Unsaved; expect 200 "edit" || return 1
+    until [ -e "$backup" ] && [ -e "$backup.json" ]; do
+        [ $waited -lt 100 ] || { fail "xLights didn't autosave"; return 1; }
+        sleep 1; waited=$((waited+1))
+    done
+    call closeSequence force=true; expect 200 "close" || return 1
+    [ ! -e "$backup" ] || fail "the autosave was left"
 }
 
 # What the cases need beyond the basic show: a model with an old name, a backup, and a
