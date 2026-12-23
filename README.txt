@@ -187,6 +187,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Automation - checkSequence dropped the open sequence's unsaved changes without asking
                                  (#7627). It is now refused (409) unless force=true, and the sequence that is already open
                                  is checked as it is and stays open
+    -bug (ryanbuzzanca)          Bulk edits left controls that depend on the edited one enabled or disabled as they were
+                                 until the effects were reselected
+    -bug (dkulp)                 Moving Head effect - Bulk editing Ignore Pan or Ignore Tilt had no effect
     -bug (dkulp)                 Automation - openSequence with force=true and promptIssues=true waited on the Save Changes
                                  dialog, and a request could close the sequence a batch render was working on
     -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead when both were there

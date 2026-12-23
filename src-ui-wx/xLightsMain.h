@@ -2198,6 +2198,9 @@ public:
     // After an edit that may have removed effects (collaboration, automation): drops the settings panel's effect if it is gone.
     void ClearEffectSelectionIfRemoved();
     void ReloadSelectedEffectPanels();
+    // A bulk edit sets its control from code, which sends no change event, and
+    // edits the effects directly: bring the panels back in step with both.
+    void RefreshPanelsAfterBulkEdit();
     // The next settings-panel change to the selected effect starts a new undo step.
     void EndPanelEditBurst() { _panelEditCoalescer.EndBurst(); }
     // The next effect panel change joins the undo step just recorded (a
