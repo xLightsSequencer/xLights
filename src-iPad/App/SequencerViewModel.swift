@@ -136,7 +136,9 @@ class SequencerViewModel {
 
     // Audio state
     var hasAudio = false
-    var isPlaying = false
+    var isPlaying = false {
+        didSet { if oldValue != isPlaying { KeepAwake.set(.playing, isPlaying) } }
+    }
     var isPaused = false
     var playPositionMS: Int = 0
     var volume: Int = 100
@@ -482,8 +484,12 @@ class SequencerViewModel {
     @ObservationIgnored private var sequenceSettingsObserver: NSObjectProtocol?
 
     // Rendering (background)
-    var isRendering = false
-    var isRenderDone = false
+    var isRendering = false {
+        didSet { if oldValue != isRendering { KeepAwake.set(.rendering, isRendering) } }
+    }
+    var isRenderDone = false {
+        didSet { if !isRenderDone { KeepAwake.set(.rendered, false) } }
+    }
     /// Overall render-all progress fraction (0...1) while
     /// `isRendering`. Driven from the poll in `beginFreshRender` off
     /// the bridge's `renderProgressFraction`. Surfaced as a small
@@ -1764,6 +1770,7 @@ class SequencerViewModel {
         stopDirtyPolling()
         stopAutosaveTimer()
         cancelBackgroundRender()
+        isRenderDone = false
         isSequenceLoaded = false
         dropPendingFseq(Self.fseqClosedMessage)
         resetRenderInterruption()
@@ -1972,6 +1979,7 @@ class SequencerViewModel {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.isExtractingPackage = false
+                self.isRenderDone = false
                 if !ok { return }
                 self.dropPendingFseq(Self.fseqClosedMessage)
                 self.resetRenderInterruption()
@@ -2225,6 +2233,7 @@ class SequencerViewModel {
                         // Success path — clear any stale banner from
                         // a prior aborted save.
                         warningBannerMessage = nil
+                        KeepAwake.set(.rendered, false)
                     }
                 }
             }
@@ -3984,6 +3993,8 @@ class SequencerViewModel {
         if !document.writeFseq(toPath: fseqPath) {
             print("writePendingFseq: fseq write to \(fseqPath) failed")
             warningBannerMessage = Self.fseqWriteFailedMessage
+        } else {
+            KeepAwake.set(.rendered, false)
         }
     }
 
@@ -4088,6 +4099,7 @@ class SequencerViewModel {
 
     private func beginFreshRender() {
         isRendering = true
+        let hadUnsavedRender = KeepAwake.isOn(.rendered)
         isRenderDone = false
         renderProgress = 0
         let wasInterrupted = renderInterrupted
@@ -4132,6 +4144,8 @@ class SequencerViewModel {
                     print("SequencerViewModel: render pass skipped; nothing was rendered")
                     self.isRendering = false
                     self.isRenderDone = false
+                    // The last render's frames may still be there, unsaved.
+                    if hadUnsavedRender && !doc.wasRenderAborted() { KeepAwake.set(.rendered, true) }
                     self.renderProgress = 0
                     if self.showStorageProblem() {
                         // Trying again by itself wouldn't help. A waiting fseq
@@ -4200,6 +4214,7 @@ class SequencerViewModel {
                 interruptedByMemory = true
             }
         } else {
+            KeepAwake.set(.rendered, true)
             renderInterrupted = false
             interruptedByMemory = false
             renderRestarts = 0
@@ -4342,6 +4357,7 @@ class SequencerViewModel {
         stopDirtyPolling()
         stopAutosaveTimer()
         cancelBackgroundRender()
+        isRenderDone = false
         clearSelection()
         isSequenceLoaded = false
         dropPendingFseq(Self.fseqClosedMessage)

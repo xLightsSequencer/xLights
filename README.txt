@@ -135,6 +135,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  near the end could play noise
     -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
                                  the paused position, and switching audio tracks while paused went back to the start
+    -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a
+                                 render, which could close xLights and lose the render
 
 2026.23  December 17, 2026
 
