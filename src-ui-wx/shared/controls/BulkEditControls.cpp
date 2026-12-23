@@ -552,6 +552,13 @@ void BulkEditSlider::BulkEdit()
 }
 
 #pragma region Do the bulk edit
+// Setting a control from code sends no change event, so the panel doesn't see the new value and
+// controls that depend on it stay enabled or disabled as they were until the effect is reselected.
+static void RevalidatePanelsAfterBulkEdit()
+{
+    xLightsApp::GetFrame()->ValidatePanels();
+}
+
 static wxString FormatSliderValueForText(BESLIDERTYPE type, int sliderValue)
 {
     switch (type) {
@@ -665,6 +672,7 @@ void BulkEditSlider::OnSliderPopup(wxCommandEvent &event)
             {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, dlg.BitmapButton_VC->GetValue(), vcid);
             }
+            RevalidatePanelsAfterBulkEdit();
         }
     }
 }
@@ -994,6 +1002,7 @@ void BulkEditSpinCtrl::OnSpinCtrlPopup(wxCommandEvent& event)
             {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
             }
+            RevalidatePanelsAfterBulkEdit();
         }
     }
 }
@@ -1037,6 +1046,7 @@ void BulkEditComboBox::OnComboBoxPopup(wxCommandEvent& event)
             } else {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
             }
+            RevalidatePanelsAfterBulkEdit();
         }
     }
 }
@@ -1115,10 +1125,8 @@ void BulkEditChoice::OnChoicePopup(wxCommandEvent& event)
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected(effect, id, value, nullptr, "");
             } else {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
-                if (GetPanelName(GetParent()) == "Buffer") {
-                    xLightsApp::GetFrame()->ValidatePanels();
-                }
             }
+            RevalidatePanelsAfterBulkEdit();
         }
     }
 }
@@ -1154,6 +1162,7 @@ void BulkEditCheckBox::OnCheckBoxPopup(wxCommandEvent& event)
     {
         xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
     }
+    RevalidatePanelsAfterBulkEdit();
 }
 #pragma endregion
 
