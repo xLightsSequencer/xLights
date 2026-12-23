@@ -1243,6 +1243,47 @@ void Model::SetNodeNames(std::string const& nodes)
         }
         nodeNames.push_back(t2);
     }
+    ApplyNodeNames();
+}
+
+void Model::ApplyNodeNames()
+{
+    for (size_t i = 0; i < Nodes.size(); i++) {
+        if (Nodes[i] != nullptr) {
+            Nodes[i]->SetName(i < nodeNames.size() ? nodeNames[i] : "");
+        }
+    }
+}
+
+std::vector<std::string> Model::GetNodeNameList() const
+{
+    std::vector<std::string> names = nodeNames;
+    names.resize(std::max(names.size(), GetNodeNameSlots()));
+    return names;
+}
+
+std::vector<std::string> Model::GetStrandNameList() const
+{
+    std::vector<std::string> names = strandNames;
+    names.resize(std::max(names.size(), (size_t)std::max(GetNumStrands(), 0)));
+    return names;
+}
+
+std::string Model::JoinNameList(const std::vector<std::string>& names)
+{
+    std::string joined;
+    size_t used = 0;
+    for (const auto& name : names) {
+        for (char c : name) {
+            if (c != ',') {
+                joined += c;
+                used = joined.size();
+            }
+        }
+        joined += ',';
+    }
+    joined.resize(used);
+    return joined;
 }
 
 void Model::SetStrandNames(std::string const& strands)

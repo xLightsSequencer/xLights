@@ -828,12 +828,6 @@ void CustomModel::InitCustomMatrix() {
                         } else {
                             Nodes.back()->ActChan = firstStartChan + idx * cpn;
                         }
-                        if (idx < (int)nodeNames.size() && !nodeNames[idx].empty()) {
-                            Nodes.back()->SetName(nodeNames[idx]);
-                        } else {
-                            Nodes.back()->SetName("Node " + std::to_string(idx + 1));
-                        }
-
                         Nodes.back()->AddBufCoord(layer * ((float)width) + col, ((float)height) - row - 1);
                         auto& cc = Nodes[nodemap[idx]]->Coords.back();
                         cc.screenX = (float)col - centerCol;
@@ -863,11 +857,7 @@ void CustomModel::InitCustomMatrix() {
         }
     }
 
-    for (size_t x = 0; x < Nodes.size(); x++) {
-        if (Nodes[x]->GetName().empty()) {
-            Nodes[x]->SetName(GetNodeName(Nodes[x]->StringNum));
-        }
-    }
+    ApplyNodeNames();
 
     // we have 2 sources of truth for the width, height and depth but we take the parm settings rather than the data
     //SetBufferSize(height, width * depth);
@@ -889,6 +879,23 @@ int CustomModel::GetCustomNodeStringNumber(int node) const
         return StringOwningNode(_stringStartNodes, node) + 1;
     }
     return StringOwningNode(GetStringStartNodes(), node) + 1;
+}
+
+size_t CustomModel::GetNodeNameSlots() const
+{
+    return (size_t)std::max(GetCustomMaxChannel(), 0);
+}
+
+void CustomModel::ApplyNodeNames()
+{
+    for (auto& node : Nodes) {
+        const size_t idx = node->StringNum;
+        if (idx < nodeNames.size() && !nodeNames[idx].empty()) {
+            node->SetName(nodeNames[idx]);
+        } else {
+            node->SetName("Node " + std::to_string(idx + 1));
+        }
+    }
 }
 
 std::string CustomModel::GetNodeName(size_t x, bool def) const {

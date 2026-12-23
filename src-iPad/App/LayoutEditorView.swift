@@ -3689,10 +3689,9 @@ struct LayoutEditorView: View {
                !selected.isEmpty {
                 InlineModelActionBar(modelName: selected,
                                       summaryToken: summaryToken,
-                                      onPropertyChange: {
-                                          summaryToken &+= 1
-                                          hasUnsavedChanges =
-                                              viewModel.document.hasUnsavedLayoutChanges()
+                                      onSetLocked: { locked in
+                                          commitProperty(modelName: selected, key: "locked",
+                                                         value: NSNumber(value: locked))
                                       },
                                       onRequestDelete: {
                                           pendingDeleteModelName = selected
@@ -4330,9 +4329,8 @@ struct LayoutEditorView: View {
     }
 
     /// J-18 pass 3 — wholesale-replace strand or node names.
-    /// Empty trailing slots are kept so positional indexing is
-    /// preserved on the bridge side (comma-join puts blanks
-    /// between commas).
+    /// A name's position is its index, so blanks between names are
+    /// stored; blanks after the last name are not.
     private func commitIndexedNames(modelName: String,
                                      kind: ModelDataKind,
                                      names: [String]) {
@@ -4766,9 +4764,10 @@ struct LayoutEditorView: View {
     /// core `Model::SwapStartEnd()` does the geometry, the bridge
     /// guards lock/from-base. Pushes one undo snapshot.
     private func performSwapStartEnd(of name: String) {
-        guard !name.isEmpty else { return }
+        let state = viewModel.document.layoutActionBarState(forModel: name)
+        guard state.contains(.canSwapStartEnd), !state.contains(.locked),
+              let bridge = XLightsBridgeBox.bridgeForLayoutEditor() else { return }
         viewModel.document.pushLayoutUndoSnapshot(forModel: name)
-        guard let bridge = XLightsBridgeBox.bridgeForLayoutEditor() else { return }
         let swapped = bridge.swapStartEnd(forModels: [name], for: viewModel.document)
         if swapped {
             summaryToken &+= 1
@@ -6596,9 +6595,11 @@ private struct LayoutEditorPropertiesView: View {
 
     @ViewBuilder
     private func modelDataRow(kind: ModelDataKind) -> some View {
-        let count = kind == .nodes
-            ? (extras["nodeNameCount"] as? NSNumber)?.intValue ?? 0
-            : entries(for: kind).count
+        let count = switch kind {
+        case .nodes:   (extras["nodeNameCount"]   as? NSNumber)?.intValue ?? 0
+        case .strands: (extras["strandNameCount"] as? NSNumber)?.intValue ?? 0
+        default:       entries(for: kind).count
+        }
         // Editable categories show a pencil even when empty so the
         // user can add the first entry. Read-only categories only
         // expose the bullet icon when there's something to view.
@@ -15316,7 +15317,7 @@ private struct InlineModelActionBar: View {
     @Environment(SequencerViewModel.self) var viewModel
     let modelName: String
     let summaryToken: Int
-    let onPropertyChange: () -> Void
+    let onSetLocked: (_ locked: Bool) -> Void
     let onRequestDelete: () -> Void
     let onRequestDuplicate: () -> Void
     let onRequestReplace: () -> Void
@@ -15351,11 +15352,7 @@ private struct InlineModelActionBar: View {
             let locked = state.contains(.locked)
             HStack(spacing: 6) {
                 Button {
-                    let newLocked = !self.state.contains(.locked)
-                    _ = viewModel.document.setLayoutModelProperty(
-                        modelName, key: "locked",
-                        value: NSNumber(value: newLocked))
-                    onPropertyChange()
+                    onSetLocked(!self.state.contains(.locked))
                 } label: {
                     Label(locked ? "Locked" : "Unlocked",
                           systemImage: locked ? "lock.fill" : "lock.open")
@@ -15396,7 +15393,7 @@ private struct InlineModelActionBar: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.blue)
 
-                if state.contains(.supportsSwapStartEnd) && !locked {
+                if state.contains(.canSwapStartEnd) && !locked {
                     Button {
                         onSwapStartEnd()
                     } label: {

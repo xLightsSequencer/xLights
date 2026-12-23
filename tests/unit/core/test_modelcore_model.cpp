@@ -812,3 +812,26 @@ TEST_CASE("Node and strand names", "[modelcore][model]") {
     CHECK(m->GetStrandName(1) == "second");
     CHECK(m->GetStrandName(5, true) == "Strand 6");
 }
+
+TEST_CASE("Name lists hold only stored names and join without trailing blanks", "[modelcore][model]") {
+    ShowFixture f;
+    Model* m = f.Line("L", 4);
+    CHECK(m->GetNodeNameList() == std::vector<std::string>(4));
+    CHECK(m->GetStrandNameList() == std::vector<std::string>(1));
+
+    auto names = m->GetNodeNameList();
+    names[1] = "To,p";
+    CHECK(Model::JoinNameList(names) == ",Top");
+    m->SetNodeNames(Model::JoinNameList(names));
+    CHECK(m->GetNodeNameList() == std::vector<std::string>{ "", "Top", "", "" });
+    // the built nodes hold a copy
+    CHECK(m->GetNode(1)->GetName() == "Top");
+
+    // names past the end are kept
+    m->SetStrandNames("a,b,c");
+    CHECK(m->GetStrandNameList() == std::vector<std::string>{ "a", "b", "c" });
+
+    CHECK(Model::JoinNameList({}).empty());
+    CHECK(Model::JoinNameList({ "", "", "" }).empty());
+    CHECK(Model::JoinNameList({ "a", "", "c", "", "" }) == "a,,c");
+}

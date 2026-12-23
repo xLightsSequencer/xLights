@@ -225,6 +225,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the colours of the models they show
     -enh (ryanbuzzanca)          iPad - The layout editor does much less work while a model is selected, most of all for
                                  models with many nodes, and less for each letter typed in the model filter
+    -bug (dkulp)                 iPad - Node Names on a Custom model showed the old names after a save, and gave names to the
+                                 wrong nodes when some node numbers aren't used
+    -bug (dkulp)                 iPad - Saving Node Names or Strand Names stored a made-up name for each one left unnamed
+    -bug (dkulp)                 iPad - Selecting a model could crash when one of its names has characters that aren't UTF-8
+    -bug (dkulp)                 iPad - Layout: Undo skipped a lock or unlock made on the bar over the model, and that bar
+                                 offered to swap the ends of a line from the base show folder, which did nothing
+    -bug (dkulp)                 Strand/Node Names on a Custom model with unused node numbers didn't list its last nodes
     -bug (ryanbuzzanca)          iPad - The Model Preview showed a submodel without its colours
     -bug (dkulp)                 iPad - Color Dropper and Node Inspect could pick the wrong model in the House Preview,
                                  and the wrong light in the Model Preview

@@ -1534,7 +1534,8 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // building the whole summary is too slow. 0 for unknown names.
 typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
     XLLayoutActionBarStateLocked = 1 << 0,
-    XLLayoutActionBarStateSupportsSwapStartEnd = 1 << 1,
+    // A line that isn't from the base show folder
+    XLLayoutActionBarStateCanSwapStartEnd = 1 << 1,
 };
 - (XLLayoutActionBarState)layoutActionBarStateForModel:(NSString*)name
     NS_SWIFT_NAME(layoutActionBarState(forModel:));
@@ -1852,9 +1853,11 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 - (NSInteger)nodeCountForModel:(NSString*)modelName
     NS_SWIFT_NAME(nodeCount(forModel:));
 
-// Every node's name, `nodeNameCount` of them ("Node N" where none is
-// stored; a stored blank can be ""). Not in the summary itself, which
-// is rebuilt on every property edit: a big model has thousands.
+// The stored node names, "" where a node has none (DMX models: their
+// default channel names). Entry N is node N+1, so a custom model with
+// unused node numbers has more entries than nodes. Not in the summary
+// itself, which is rebuilt on every property edit: a big model has
+// thousands.
 - (NSArray<NSString*>*)nodeNamesForModel:(NSString*)modelName
     NS_SWIFT_NAME(nodeNames(forModel:));
 
