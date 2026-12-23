@@ -479,35 +479,8 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
 
 void ModelPreview::PanByMouseDelta(float new_x, float new_y)
 {
-    // account for grid rotation
-    float angleX = glm::radians(GetCameraRotationX());
-    float angleY = glm::radians(GetCameraRotationY());
-    float delta_x = 0.0f;
-    float delta_y = 0.0f;
-    float delta_z = 0.0f;
-    bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
-    bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
-    bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
-    if (top_view) {
-        delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
-        delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
-    }
-    else if (bottom_view) {
-        delta_x = -new_x * std::sin(angleY) - new_y * std::cos(angleY);
-        delta_z = new_y * std::sin(angleY) - new_x * std::cos(angleY);
-    }
-    else {
-        delta_x = new_x * std::cos(angleY);
-        delta_y = new_y;
-        delta_z = new_x * std::sin(angleY);
-        if (!upside_down_view && is3d) {
-            delta_y *= -1.0f;
-        }
-    }
-    delta_x *= GetZoom() * 2.0f;
-    delta_y *= GetZoom() * 2.0f;
-    delta_z *= GetZoom() * 2.0f;
-    SetPan(delta_x, delta_y, delta_z);
+    camera3d->PanByScreenDelta(new_x, new_y);
+    mWindowResized = true;
 }
 
 void ModelPreview::RefreshAfterCameraChange()
@@ -550,7 +523,7 @@ void ModelPreview::EndNavigationAction(CameraNavigation::Action ended)
     }
 }
 
-bool ModelPreview::ApplyNavigationStep(const CameraNavigation::Step& step, const std::function<void(float, float)>& panFn)
+bool ModelPreview::ApplyNavigationStep(const CameraNavigation::Step& step)
 {
     using CameraNavigation::Action;
     bool changed = false;
@@ -572,11 +545,7 @@ bool ModelPreview::ApplyNavigationStep(const CameraNavigation::Step& step, const
         if (step.stepDx == 0 && step.stepDy == 0) {
             return changed;
         }
-        if (panFn) {
-            panFn((float)step.stepDx, (float)step.stepDy);
-        } else {
-            PanByMouseDelta((float)step.stepDx, (float)step.stepDy);
-        }
+        PanByMouseDelta((float)step.stepDx, (float)step.stepDy);
         return true;
     case Action::ZOOM:
         if (step.stepDy == 0) {

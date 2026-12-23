@@ -32,6 +32,8 @@ public:
     PreviewCamera(const PreviewCamera &cam);
     PreviewCamera& operator= (const PreviewCamera& rhs);
     glm::mat4& GetViewMatrix();
+    // 3D only: pans so the scene follows a pointer moved by dx, dy pixels (y down), whatever the rotation.
+    void PanByScreenDelta(float dx, float dy);
 
     float GetPosX() const { return posX; }
     float GetPosY() const { return posY; }

@@ -130,8 +130,10 @@ public:
     void ZoomToBounds(const glm::vec3& bmin, const glm::vec3& bmax);
     CameraNavigation::Style GetNavigationStyle() const;
     static CameraNavigation::ButtonState ButtonsFromMouseEvent(const wxMouseEvent& event);
-    // panFn overrides the screen-delta-to-pan conversion; returns true if the camera changed.
-    bool ApplyNavigationStep(const CameraNavigation::Step& step, const std::function<void(float, float)>& panFn = {});
+    // Returns true if the camera changed.
+    bool ApplyNavigationStep(const CameraNavigation::Step& step);
+    // 3D only
+    void PanByMouseDelta(float new_x, float new_y);
     void EndNavigationAction(CameraNavigation::Action ended);
     int GetHandleScale() const override;
 
@@ -274,7 +276,6 @@ private:
     void mouseRightUp(wxMouseEvent& event);
     void ShowContextMenu();
 	void mouseLeftWindow(wxMouseEvent& event);
-    void PanByMouseDelta(float new_x, float new_y);
     void RefreshAfterCameraChange();
     void EndNavigation();
     void mouseCaptureLost(wxMouseCaptureLostEvent& event);

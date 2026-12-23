@@ -590,7 +590,8 @@ void AudioManager::DoPrepareFrameData() {
         // only get the data if we are not ahead of the music
         while (pos < i * samplesperframe + samplesperframe && pos + (int)step < totalsamples) {
             pdata[0] = GetRawLeftDataPtr(pos);
-            assert(pdata[0] != nullptr);
+            // the last frame is rounded up, so a window can start past the end of the track
+            assert(pdata[0] != nullptr || pos > _trackSize);
             pdata[1] = GetRawRightDataPtr(pos);
             float max2 = 0;
 

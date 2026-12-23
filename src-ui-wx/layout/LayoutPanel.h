@@ -801,7 +801,6 @@ class LayoutPanel: public wxPanel
         CameraNavigation::Style GetNavigationStyle() const;
         bool HandleNavigationMotion(wxMouseEvent& event);
         void EndNavigation();
-        void PanCamera3DByMouseDelta(float new_x, float new_y);
         void ShowPreviewContextMenu(wxMouseEvent& event);
         void OnPreviewRightUp(wxMouseEvent& event);
         bool mouse_state_set = false;

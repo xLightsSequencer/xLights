@@ -89,6 +89,16 @@ glm::mat4& PreviewCamera::GetViewMatrix()
     return view_matrix;
 }
 
+void PreviewCamera::PanByScreenDelta(float dx, float dy)
+{
+    // The view matrix is rotation and translation only, so its transposed 3x3 turns screen axes into world axes
+    const glm::vec3 pan = glm::transpose(glm::mat3(GetViewMatrix())) * glm::vec3(dx, -dy, 0.0f) * (zoom * 2.0f);
+    panx += pan.x;
+    pany += pan.y;
+    panz += pan.z;
+    mat_valid = false;
+}
+
 void PreviewCamera::SetAngleX(float value)
 {
     angleX = value;

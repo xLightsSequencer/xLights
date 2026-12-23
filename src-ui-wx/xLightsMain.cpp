@@ -4309,8 +4309,7 @@ void xLightsFrame::SetGridSpacing(int size)
 {
     mGridSpacing = size;
     DEFAULT_ROW_HEADING_HEIGHT = size + 6;
-    mainSequencer->PanelRowHeadings->Refresh();
-    mainSequencer->PanelEffectGrid->Refresh();
+    ResizeMainSequencer();
 }
 
 void xLightsFrame::ResetToolbarLocations(wxCommandEvent& event)

@@ -794,7 +794,13 @@ struct PreviewPaneView: UIViewRepresentable {
                 let loc = recognizer.location(in: mtkView)
                 let dx = Float(loc.x - pinchStartCentroid.x)
                 let dy = Float(loc.y - pinchStartCentroid.y)
-                bridge.setCameraPanX(panStartX + dx, panY: panStartY - dy)
+                if bridge.is3D() {
+                    // Relative, as the zoom and so the pan scale changes during the pinch
+                    bridge.panCamera3D(byScreenDX: dx, dY: dy)
+                    pinchStartCentroid = loc
+                } else {
+                    bridge.setCameraPanX(panStartX + dx, panY: panStartY - dy)
+                }
 
                 mtkView?.setNeedsDisplay()
             case .ended, .cancelled, .failed:

@@ -1933,15 +1933,24 @@ void EffectsGrid::mouseMoved(wxMouseEvent& event) {
                 return;
 
             MainSequencer* ms = xLightsApp::GetFrame()->GetMainSequencer();
-            int pos = ms->ScrollBarEffectsHorizontal->GetThumbPosition();
-            double delta_x = ((double)event.GetX() - m_previous_mouse_x);
-            double ts = ms->ScrollBarEffectsHorizontal->GetThumbSize() / 5000.0;
-            if (ts < 1.0) {
-                ts = 1.0;
+            // Keep the time and row that were grabbed under the cursor
+            wxScrollBar* bar = ms->ScrollBarEffectsHorizontal;
+            if (bar->IsEnabled()) {
+                const int pos = bar->GetThumbPosition();
+                const int last = std::max(pos, bar->GetRange() - bar->GetThumbSize());
+                const int next = std::clamp(mPanGrabTimeMS - mTimeline->GetTimeMSfromPosition(event.GetX()), 0, last);
+                if (next != pos) {
+                    bar->SetThumbPosition(next);
+                    wxCommandEvent eventScroll(EVT_HORIZ_SCROLL);
+                    ms->HorizontalScrollChanged(eventScroll);
+                }
             }
-            ms->ScrollBarEffectsHorizontal->SetThumbPosition(pos - (delta_x * ts));
-            wxCommandEvent eventScroll(EVT_HORIZ_SCROLL);
-            ms->HorizontalScrollChanged(eventScroll);
+            const int firstRow = mSequenceElements->GetFirstVisibleModelRow();
+            const int lastRow = std::max(0, mSequenceElements->GetTotalNumberOfModelRows() - mSequenceElements->GetMaxModelsDisplayed());
+            const int nextRow = std::clamp(mPanGrabRow - rowIndex, 0, lastRow);
+            if (nextRow != firstRow) {
+                ms->ScrollToRow(nextRow);
+            }
         }
     } else {
         if (!xlights->IsACActive() || rowIndex < mSequenceElements->GetNumberOfTimingRows()) {
@@ -1977,7 +1986,11 @@ void EffectsGrid::mouseLeftWindow(wxMouseEvent& event) {
 }
 
 void EffectsGrid::mouseMiddleDown(wxMouseEvent& event) {
-    m_previous_mouse_x = event.GetX();
+    if (mSequenceElements == nullptr || mTimeline == nullptr) {
+        return;
+    }
+    mPanGrabTimeMS = mTimeline->GetRawTimeMSfromPosition(event.GetX());
+    mPanGrabRow = GetRow(event.GetY()) + mSequenceElements->GetFirstVisibleModelRow();
     m_wheel_down = true;
 }
 
@@ -2419,7 +2432,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
             }
             mEffectLayer = mSequenceElements->GetVisibleEffectLayer(row);
             mResizeEffectIndex = effectIndex;
-            CaptureMouse();
+            if (!HasCapture()) CaptureMouse();
             Draw();
         } else if (mResizingMode != EFFECT_RESIZE_NO) {
             if (selectedEffect != nullptr) {
@@ -2431,7 +2444,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
                 mResizeEffectIndex = effectIndex;
                 mDragEndX = event.GetX();
                 mDragEndY = event.GetY();
-                CaptureMouse();
+                if (!HasCapture()) CaptureMouse();
                 Draw();
             }
         } else {
@@ -2475,7 +2488,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
                     mAdditiveDragBaseSelection.clear();
                     EstablishSelectionRectangle();
                 }
-                CaptureMouse();
+                if (!HasCapture()) CaptureMouse();
                 Draw();
             }
         }
@@ -4254,10 +4267,12 @@ void EffectsGrid::mouseReleased(wxMouseEvent& event) {
             }
         } else if (mDragging) {
             UnsetToolTip();
+            // The empty cell check would clear what a drag or shift-click selected by time
+            const bool selectedByTime = mRangeStartCol < 0 && (mDragThresholdExceeded || event.ShiftDown());
             mDragging = false;
             mDragThresholdExceeded = false;
             bool clicked = mDragStartX == event.GetX() && mDragStartY == event.GetY();
-            if (clicked || (!mDragAddToSelection && mSequenceElements->GetNumberOfActiveTimingEffects() > 0)) {
+            if (clicked || (!mDragAddToSelection && !selectedByTime && mSequenceElements->GetNumberOfActiveTimingEffects() > 0)) {
                 checkForEmptyCell = true;
             }
             mDragAddToSelection = false;
@@ -7487,7 +7502,8 @@ void EffectsGrid::UpdateSelectionRectangle() {
         mRangeEndRow = mSequenceElements->GetRowInformationSize() - 1;
     }
 
-    if (mSequenceElements->GetNumberOfActiveTimingEffects() > 0) {
+    // A drag that started outside the marks has no start cell, so it selects by time
+    if (mSequenceElements->GetNumberOfActiveTimingEffects() > 0 && mRangeStartCol >= 0) {
         EffectLayer* tel = mSequenceElements->GetVisibleEffectLayer(mSequenceElements->GetSelectedTimingRow());
         if (tel != nullptr) {
             int time = mTimeline->GetAbsoluteTimeMSfromPosition(mDragEndX);
@@ -7638,28 +7654,36 @@ void EffectsGrid::DrawLines(xlGraphicsContext* ctx) const {
     int x1 = 0;
     int x2 = mWindowWidth - 1;
     int y;
-    bool isEvenLayer = false;
+    bool shaded = true;
 
     backgrounds->PreAlloc(mSequenceElements->GetVisibleRowInformationSize() * 6);
+
+    // Every element and every strand or node row starts a new band; an element's other layers share its band.
+    auto startsBand = [](const Row_Information_Struct* ri) {
+        return ri->strandIndex != -1 || ri->layerIndex == 0;
+    };
+    // Count the bands scrolled off the top too, so each row keeps its shade while scrolling
+    const int timingRows = mSequenceElements->GetNumberOfTimingRows();
+    const int firstModelRow = mSequenceElements->GetFirstVisibleModelRow();
 
     xlColor color(33, 33, 33);
     for (int row = 0; row < (int)mSequenceElements->GetVisibleRowInformationSize(); row++) {
         Row_Information_Struct* ri = mSequenceElements->GetVisibleRowInformation(row);
-        Element* e = ri->element;
         y = row * DEFAULT_ROW_HEADING_HEIGHT;
 
-        if (ri->layerIndex == 0 && ri->strandIndex == -1) {
-            if (isEvenLayer) {
-                // Element is collapsed only one row should be shaded
-                int h = e->GetCollapsed() ? DEFAULT_ROW_HEADING_HEIGHT : DEFAULT_ROW_HEADING_HEIGHT * e->GetEffectLayerCount();
-                backgrounds->AddRectAsTriangles(x1, y, x2, y + h, color);
+        if (row == timingRows) {
+            for (int hidden = timingRows; hidden < timingRows + firstModelRow; hidden++) {
+                const Row_Information_Struct* hri = mSequenceElements->GetRowInformation(hidden);
+                if (hri != nullptr && startsBand(hri)) {
+                    shaded = !shaded;
+                }
             }
-            isEvenLayer = !isEvenLayer;
-        } else if (ri->strandIndex != -1) {
-            if (isEvenLayer) {
-                backgrounds->AddRectAsTriangles(x1, y, x2, y + DEFAULT_ROW_HEADING_HEIGHT, color);
-            }
-            isEvenLayer = !isEvenLayer;
+        }
+        if (startsBand(ri)) {
+            shaded = !shaded;
+        }
+        if (shaded) {
+            backgrounds->AddRectAsTriangles(x1, y, x2, y + DEFAULT_ROW_HEADING_HEIGHT, color);
         }
     }
     float gridSize = 0.5f / translateToBacking(1.0);
@@ -8323,7 +8347,7 @@ void EffectsGrid::Draw() {
                 DrawSelectedCells(ctx);
             }
         }
-        if (mDragging && !has_timing_effects) {
+        if (mDragging && (!has_timing_effects || mRangeStartCol < 0)) {
             int offset = (mDragStartRow - mSequenceElements->GetFirstVisibleModelRow()) * DEFAULT_ROW_HEADING_HEIGHT;
             xlVertexAccumulator* va = ctx->createVertexAccumulator();
             va->AddRectAsDashedLines(mTimeline->GetPositionFromTimeMS(mDragStartTimeMS), mDragStartY + offset, mDragEndX, mDragEndY, translateToBacking(8));

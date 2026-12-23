@@ -474,6 +474,11 @@ static std::unique_ptr<xlImage> LoadImageFile(const std::string& path, int& outW
     cam.SetPanY(cam.GetPanY() + dy);
 }
 
+- (void)panCamera3DByScreenDX:(float)dx dY:(float)dy {
+    if (!_preview) return;
+    _preview->ActiveCamera().PanByScreenDelta(dx, dy);
+}
+
 - (float)cameraPanX {
     return _preview ? _preview->ActiveCamera().GetPanX() : 0.0f;
 }

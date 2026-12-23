@@ -224,7 +224,8 @@ public:
 
 protected:
     bool m_wheel_down = false;
-    int m_previous_mouse_x = 0;
+    int mPanGrabTimeMS = 0;
+    int mPanGrabRow = 0;
 
 private:
     Effect* GetEffectAtRowAndTime(int row, int ms,int &index, HitLocation &selectionType, int y = -1);

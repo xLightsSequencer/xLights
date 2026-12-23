@@ -217,6 +217,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 iPad - Moving the play head with an effect selected jumped back into the effect
     -bug (dkulp)                 iPad - Playing from past the end of the song, in a sequence longer than its song, jumped
                                  back to an earlier position
+    -bug (dkulp)                 Pasting an effect could give it settings, such as a fade, from the effect that was selected before
+    -bug (dkulp)                 Dragging to select in the grid did nothing when a timing track was active and the drag
+                                 started outside its marks
+    -bug (dkulp)                 Middle-button drag in the grid sped up as it went. The grid now follows the mouse, up and
+                                 down as well as sideways
+    -bug (dkulp)                 Alternate row shading in the grid jumped around while scrolling
+    -bug (dkulp)                 Changing the grid spacing could leave the wrong number of rows showing until a resize
+    -bug (dkulp)                 3D previews: panning went the wrong way when looking up from below, and now follows the
+                                 mouse at any camera angle
+    -bug (dkulp)                 iPad - Two-finger pan in the 3D previews went the wrong way once the view was rotated
 
 2026.23  December 17, 2026
 

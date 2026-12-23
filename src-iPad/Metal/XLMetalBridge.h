@@ -36,6 +36,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (float)cameraZoom;
 - (void)setCameraPanX:(float)x panY:(float)y;
 - (void)offsetCameraPanX:(float)dx panY:(float)dy;
+// 3D: pan by a screen movement in points (y down), following the camera's rotation.
+- (void)panCamera3DByScreenDX:(float)dx dY:(float)dy;
 - (float)cameraPanX;
 - (float)cameraPanY;
 - (void)setCameraAngleX:(float)ax angleY:(float)ay;

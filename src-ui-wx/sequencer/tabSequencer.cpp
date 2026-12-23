@@ -1226,7 +1226,8 @@ void xLightsFrame::ResizeMainSequencer()
 {
     // Set max rows to determine correct row information size
     _sequenceElements.SetMaxRowsDisplayed(mainSequencer->PanelRowHeadings->GetMaxRows());
-    _sequenceElements.PopulateVisibleRowInformation();
+    // Also refills the visible rows, and pulls the first one back if more rows now fit
+    _sequenceElements.SetFirstVisibleModelRow(_sequenceElements.GetFirstVisibleModelRow());
 
     mainSequencer->PanelWaveForm->Refresh();
     mainSequencer->PanelTimeLine->Refresh();
@@ -1492,9 +1493,11 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                     }, false);
                     resetStrings = true;
                 }
+                // Always reset first: settings at their default aren't stored, so without it the
+                // panels keep the last effect's values and they get written into this one.
                 SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
                     effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
-                    effect->GetStartTimeMS(), effect->GetEndTimeMS(), !event.isNew);
+                    effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
                 selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
                 selectedEffect = effect;
 
