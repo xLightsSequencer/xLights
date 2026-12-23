@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include "ModelListCache.h"
 #include "aiBase.h"
 #include "aiType.h"
 
@@ -33,15 +34,13 @@ class ollama : public aiBase {
     int port_num{ 11434 };
     bool https{ false };
 
-    // Cached model list from GET /api/tags. Mutable so the const
-    // GetAvailableModels()/GetProperties() can populate/read it.
-    mutable std::vector<std::string> _cachedModels;
-    mutable bool _modelsFetched = false;
+    // Model list from GET /api/tags. Mutable so the const GetAvailableModels()
+    // can fill it.
+    mutable ModelListCache _modelCache;
 
-    void clearModelCache() const {
-        _cachedModels.clear();
-        _modelsFetched = false;
-    }
+    // host, port_num and https are only written here: the model list is fetched
+    // from them on a worker thread.
+    void setEndpoint(const std::string& newHost, int newPort, bool newHttps);
 
 	public:
 

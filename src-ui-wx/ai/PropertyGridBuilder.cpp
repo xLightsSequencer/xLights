@@ -10,59 +10,51 @@
 
 namespace PropertyGridBuilder {
 
-void Append(wxPropertyGrid* page, const std::vector<ServiceProperty>& props) {
-    for (const auto& p : props) {
-        switch (p.kind) {
-            case ServiceProperty::Kind::Category: {
-                page->Append(new wxPropertyCategory(p.label.empty() ? p.category : p.label));
-                break;
+static wxPGProperty* MakeProperty(const ServiceProperty& p) {
+    wxPGProperty* prop = nullptr;
+    const std::string str = std::holds_alternative<std::string>(p.value) ? std::get<std::string>(p.value) : std::string();
+    switch (p.kind) {
+        case ServiceProperty::Kind::Category:
+            return new wxPropertyCategory(p.label.empty() ? p.category : p.label);
+        case ServiceProperty::Kind::Bool:
+            prop = new wxBoolProperty(p.label, p.id, std::holds_alternative<bool>(p.value) && std::get<bool>(p.value));
+            break;
+        case ServiceProperty::Kind::Int:
+            prop = new wxIntProperty(p.label, p.id, std::holds_alternative<int>(p.value) ? std::get<int>(p.value) : 0);
+            break;
+        case ServiceProperty::Kind::String:
+        case ServiceProperty::Kind::Secret:
+            prop = new wxStringProperty(p.label, p.id, str);
+            break;
+        case ServiceProperty::Kind::Choice: {
+            wxPGChoices choices;
+            for (const auto& c : p.choices) choices.Add(c);
+            int sel = 0;
+            for (size_t i = 0; i < p.choices.size(); ++i) {
+                if (p.choices[i] == str) { sel = static_cast<int>(i); break; }
             }
-            case ServiceProperty::Kind::Bool: {
-                bool v = std::holds_alternative<bool>(p.value) ? std::get<bool>(p.value) : false;
-                auto* prop = page->Append(new wxBoolProperty(p.label, p.id, v));
-                prop->SetEditor("CheckBox");
-                if (!p.help.empty()) prop->SetHelpString(p.help);
-                break;
-            }
-            case ServiceProperty::Kind::Int: {
-                int v = std::holds_alternative<int>(p.value) ? std::get<int>(p.value) : 0;
-                auto* prop = page->Append(new wxIntProperty(p.label, p.id, v));
-                if (!p.help.empty()) prop->SetHelpString(p.help);
-                break;
-            }
-            case ServiceProperty::Kind::String: {
-                const std::string& v = std::holds_alternative<std::string>(p.value)
-                                       ? std::get<std::string>(p.value)
-                                       : std::string();
-                auto* prop = page->Append(new wxStringProperty(p.label, p.id, v));
-                if (!p.help.empty()) prop->SetHelpString(p.help);
-                break;
-            }
-            case ServiceProperty::Kind::Secret: {
-                const std::string& v = std::holds_alternative<std::string>(p.value)
-                                       ? std::get<std::string>(p.value)
-                                       : std::string();
-                auto* prop = page->Append(new wxStringProperty(p.label, p.id, v));
-                prop->SetAttribute(wxPG_STRING_PASSWORD, true);
-                if (!p.help.empty()) prop->SetHelpString(p.help);
-                break;
-            }
-            case ServiceProperty::Kind::Choice: {
-                wxPGChoices choices;
-                for (const auto& c : p.choices) choices.Add(c);
-                const std::string& v = std::holds_alternative<std::string>(p.value)
-                                       ? std::get<std::string>(p.value)
-                                       : std::string();
-                int sel = 0;
-                for (size_t i = 0; i < p.choices.size(); ++i) {
-                    if (p.choices[i] == v) { sel = static_cast<int>(i); break; }
-                }
-                auto* prop = page->Append(new wxEnumProperty(p.label, p.id, choices, sel));
-                if (!p.help.empty()) prop->SetHelpString(p.help);
-                break;
-            }
+            prop = new wxEnumProperty(p.label, p.id, choices, sel);
+            break;
         }
     }
+    if (prop && !p.help.empty()) prop->SetHelpString(p.help);
+    return prop;
+}
+
+// Changing the editor or its attributes asserts on a property that is not in a grid yet.
+static void SetupEditor(wxPGProperty* prop, const ServiceProperty& p) {
+    if (p.kind == ServiceProperty::Kind::Bool) prop->SetEditor("CheckBox");
+    if (p.kind == ServiceProperty::Kind::Secret) prop->SetAttribute(wxPG_STRING_PASSWORD, true);
+}
+
+void Append(wxPropertyGrid* page, const std::vector<ServiceProperty>& props) {
+    for (const auto& p : props) {
+        SetupEditor(page->Append(MakeProperty(p)), p);
+    }
+}
+
+void Replace(wxPropertyGrid* page, wxPGProperty* row, const ServiceProperty& p) {
+    SetupEditor(page->ReplaceProperty(row, MakeProperty(p)), p);
 }
 
 wxPanel* MakePanel(wxWindow* parent,

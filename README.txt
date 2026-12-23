@@ -13,6 +13,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.24  December ??, 2026
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the
                                  list back to the top
+    -bug (dkulp)                 Preferences, Services: the window froze for up to 15 seconds when a server didn't answer,
+                                 and each edit took the keyboard focus away and reset the service picked for Test
+    -bug (dkulp)                 Preferences, Services: a blank model setting showed the server's first model as selected
+    -bug (dkulp)                 Windows: Cancel in Preferences kept the changes made on the Services page
     -bug (frenchmakers)          ChatGPT image generation failed with the default model, which OpenAI has retired; the
                                  defaults are now gpt-6-luna and gpt-image-2.6-flare, and the Gemini image model can be set
     -bug (dkulp)                 AI color palettes from ChatGPT, ollama or a generic OpenAI client hid the reason a request

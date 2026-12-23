@@ -825,6 +825,7 @@
 		<Unit filename="../src-core/ai/GenericClient.h" />
 		<Unit filename="../src-core/ai/IServiceSettingsStore.h" />
 		<Unit filename="../src-core/ai/ollama.cpp" />
+		<Unit filename="../src-core/ai/ModelListCache.h" />
 		<Unit filename="../src-core/ai/ollama.h" />
 		<Unit filename="../src-core/ai/OpenAIAPI.cpp" />
 		<Unit filename="../src-core/ai/OpenAIAPI.h" />

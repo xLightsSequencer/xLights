@@ -3370,6 +3370,9 @@
     <ClInclude Include="..\src-core\ai\IServiceSettingsStore.h">
       <Filter>ai</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\ai\ModelListCache.h">
+      <Filter>ai</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\ai\ServiceProperty.h">
       <Filter>ai</Filter>
     </ClInclude>

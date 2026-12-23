@@ -1326,6 +1326,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\ai\OpenVINOImageGenerator.h" />
     <ClInclude Include="..\src-core\ai\OpenVINOService.h" />
     <ClInclude Include="..\src-core\ai\ServiceManager.h" />
+    <ClInclude Include="..\src-core\ai\ModelListCache.h" />
     <ClInclude Include="..\src-core\ai\ServiceProperty.h" />
     <ClInclude Include="..\src-ui-wx\ai\AIColorPaletteDialog.h" />
     <ClInclude Include="..\src-ui-wx\ai\AIImageDialog.h" />

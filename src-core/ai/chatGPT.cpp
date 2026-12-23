@@ -38,7 +38,7 @@ void chatGPT::LoadSettings() {
     if (image_model == "gpt-image-1") {
         image_model = defaultImageModel;
     }
-    token = _sm->getSecretServiceToken("ChatGPTBearerToken");
+    setEndpoint(base_url, _sm->getSecretServiceToken("ChatGPTBearerToken"));
     // Migrate from old single enable setting
     bool oldEnabled = _sm->getServiceSetting("ChatGPTEnable", false);
     for (auto t : GetTypes()) {
@@ -79,8 +79,7 @@ void chatGPT::SetProperty(const std::string& id, bool value) {
 
 void chatGPT::SetProperty(const std::string& id, const std::string& value) {
     if (id == "ChatGPT.Token") {
-        token = value;
-        clearModelCache(); // a different key may expose a different model list
+        setEndpoint(base_url, value);
     } else if (id == "ChatGPT.Model") {
         model = value;
     } else if (id == "ChatGPT.ImgModel") {

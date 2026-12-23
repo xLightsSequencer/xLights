@@ -43,8 +43,9 @@ std::vector<ServiceProperty> OpenAIImageGenerator::GetProperties() const {
     } else {
         model.kind = ServiceProperty::Kind::Choice;
         model.choices = available_models;
-        // Keep the current model selectable even if the server didn't list it.
-        if (!image_model.empty() && std::find(model.choices.begin(), model.choices.end(), image_model) == model.choices.end()) {
+        // Keep the current model in the list even if the server didn't list it. An
+        // empty one too, or the first model would look selected.
+        if (std::find(model.choices.begin(), model.choices.end(), image_model) == model.choices.end()) {
             model.choices.insert(model.choices.begin(), image_model);
         }
     }

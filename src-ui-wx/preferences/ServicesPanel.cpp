@@ -11,7 +11,7 @@
 #include <wx/string.h>
 //*)
 
-#include <wx/wupdlock.h>
+#include <wx/app.h>
 
 //(*IdInit(ServicesPanel)
 const wxWindowID ServicesPanel::ID_PROPERYMANAGER_SERVICES = wxNewId();
@@ -142,6 +142,12 @@ ServicesPanel::ServicesPanel(wxWindow* parent, ServiceManager* sm, wxWindowID id
     servicesGrid->SetPropertyAttributeAll(wxPG_BOOL_USE_CHECKBOX, true);
     servicesGrid->Connect(wxEVT_PG_CHANGED, (wxObjectEventFunction)&ServicesPanel::OnPropertyGridChange, 0, this);
 
+    servicesGrid->Bind(wxEVT_PG_SELECTED, [this](wxPropertyGridEvent& e) {
+        e.Skip();
+        CallAfter([this]() { UpdateModelRows(); });
+    });
+
+    SaveBaseline();
     SetupTests();
 #ifdef _MSC_VER
     MSWDisableComposited();
@@ -152,9 +158,20 @@ ServicesPanel::~ServicesPanel()
 {
 	//(*Destroy(ServicesPanel)
 	//*)
+
+    // Edits go straight into the services so Test can use them. Closing without
+    // OK undoes the ones made since the last save.
+    if (!wxPreferencesEditor::ShouldApplyChangesImmediately()) {
+        for (auto const& ss : m_serviceManager->getServices()) {
+            if (auto it = m_baseline.find(ss->GetLLMName()); it != m_baseline.end()) {
+                ss->RestoreProperties(it->second);
+            }
+        }
+    }
 }
 
 void ServicesPanel::SetupTests() {
+    wxString const selected = ChoiceServicesTest->GetStringSelection();
     ChoiceServicesTest->Clear();
     int count = 0;
     for (auto const& ss : m_serviceManager->getServices()) {
@@ -163,7 +180,7 @@ void ServicesPanel::SetupTests() {
             count++;
         }
     }
-    if (count > 0) {
+    if (count > 0 && (selected.empty() || !ChoiceServicesTest->SetStringSelection(selected))) {
         ChoiceServicesTest->SetSelection(0);
     }
     ChoiceServicesTest->Enable(count > 0);
@@ -171,26 +188,69 @@ void ServicesPanel::SetupTests() {
 }
 
 
-bool ServicesPanel::TransferDataToWindow() {
-    // Rebuilding the grid after a setting change would otherwise jump back to
-    // the top and lose the selected row.
-    int const keep = wxPropertyGrid::SelectionState | wxPropertyGrid::ScrollPosState | wxPropertyGrid::ExpandedState;
-    wxString const state = servicesGrid->GetRoot()->GetChildCount() > 0 ? servicesGrid->SaveEditableState(keep) : wxString();
-    wxWindowUpdateLocker noUpdates(servicesGrid);
-    servicesGrid->Clear();
+void ServicesPanel::SaveBaseline() {
+    m_baseline.clear();
     for (auto const& ss : m_serviceManager->getServices()) {
-        // Populate the model dropdown for services that can list their models.
-        // GetAvailableModels() is a no-op once it has fetched (or attempted),
-        // so this only hits the network on first open / after a credential edit.
-        if (ss->SupportsModelListing() && ss->IsAvailable()) {
-            (void)ss->GetAvailableModels(false); // called for its cache-populating side effect
-        }
-        PropertyGridBuilder::Append(servicesGrid, ss->GetProperties());
+        m_baseline[ss->GetLLMName()] = ss->GetProperties();
     }
-    if (!state.empty()) {
-        servicesGrid->RestoreEditableState(state, keep);
+}
+
+static bool IsModelRow(ServiceProperty const& p) {
+    return p.kind == ServiceProperty::Kind::Choice || p.kind == ServiceProperty::Kind::String;
+}
+
+bool ServicesPanel::TransferDataToWindow() {
+    servicesGrid->Clear();
+    m_modelRows.clear();
+    for (auto const& ss : m_serviceManager->getServices()) {
+        auto const props = ss->GetProperties();
+        PropertyGridBuilder::Append(servicesGrid, props);
+        if (ss->SupportsModelListing()) {
+            for (auto const& p : props) {
+                if (IsModelRow(p)) {
+                    m_modelRows[p.id] = p;
+                }
+            }
+            if (ss->IsAvailable()) {
+                FetchModels(ss);
+            }
+        }
     }
     return true;
+}
+
+// The model list decides whether a model setting is a dropdown or a text box.
+// The request can take many seconds, so it must not run on the UI thread.
+void ServicesPanel::FetchModels(aiBase* service) {
+    m_serviceManager->fetchModelsAsync(service, [this, alive = std::weak_ptr<bool>(m_alive)]() {
+        wxTheApp->CallAfter([this, alive]() {
+            if (!alive.expired()) {
+                UpdateModelRows();
+            }
+        });
+    });
+}
+
+// Replaces only the rows whose kind or choices changed, so the rest of the grid
+// keeps its scroll position, selection, focus and half-typed text.
+void ServicesPanel::UpdateModelRows() {
+    for (auto const& ss : m_serviceManager->getServices()) {
+        if (!ss->SupportsModelListing()) {
+            continue;
+        }
+        for (auto const& p : ss->GetProperties()) {
+            auto shown = m_modelRows.find(p.id);
+            if (shown == m_modelRows.end() || (shown->second.kind == p.kind && shown->second.choices == p.choices)) {
+                continue;
+            }
+            wxPGProperty* row = servicesGrid->GetPropertyByName(p.id);
+            if (!row || row == servicesGrid->GetSelection()) {
+                continue; // may be in use: wxEVT_PG_SELECTED updates it when the selection moves on
+            }
+            PropertyGridBuilder::Replace(servicesGrid, row, p);
+            shown->second = p;
+        }
+    }
 }
 
 bool ServicesPanel::TransferDataFromWindow() {
@@ -198,6 +258,7 @@ bool ServicesPanel::TransferDataFromWindow() {
     for (auto const& ss : m_serviceManager->getServices()) {
         ss->SaveSettings();
     }
+    SaveBaseline();
 
     return true;
 }
@@ -240,17 +301,9 @@ void ServicesPanel::OnPropertyGridChange(wxPropertyGridEvent& event) {
     }
     SetupTests();
 
-    // A credential/endpoint change clears the service's cached model list.
-    // Re-fetch it and rebuild the grid so the model setting turns into (or
-    // refreshes) a dropdown. Deferred via CallAfter so we don't fetch or
-    // rebuild the grid from inside its own change event. GetAvailableModels()
-    // only hits the network when the cache was actually invalidated.
+    // Only asks the server again if the edit changed the credentials or endpoint.
     if (service->SupportsModelListing()) {
-        CallAfter([this, service]() {
-            (void)service->GetAvailableModels(false); // cache-populating side effect
-            TransferDataToWindow();
-            SetupTests();
-        });
+        FetchModels(service);
     }
 }
 

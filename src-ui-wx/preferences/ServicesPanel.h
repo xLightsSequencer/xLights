@@ -10,6 +10,14 @@
 #include <wx/stattext.h>
 //*)
 
+#include "ai/ServiceProperty.h"
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+class aiBase;
 class ServiceManager;
 class EditableListCtrl;
 class ServicesPanel : public wxPanel {
@@ -48,6 +56,16 @@ class ServicesPanel : public wxPanel {
 		void OnPropertyGridChange(wxPropertyGridEvent& event);
     
         void SetupTests();
+        void SaveBaseline();
+        void FetchModels(aiBase* service);
+        void UpdateModelRows();
+
+        // Service name -> its saved settings, to undo the edits on Cancel.
+        std::map<std::string, std::vector<ServiceProperty>> m_baseline;
+        // Property name -> the model rows as the grid shows them.
+        std::map<std::string, ServiceProperty> m_modelRows;
+        // Expires with the panel, for fetches that finish after it is closed.
+        std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 
 		DECLARE_EVENT_TABLE()
 };

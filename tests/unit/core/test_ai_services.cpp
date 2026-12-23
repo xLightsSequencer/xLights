@@ -588,3 +588,34 @@ TEST_CASE("Choice properties are only offered with a non empty list", "[misc][ai
         }
     }
 }
+
+TEST_CASE("RestoreProperties undoes edits to every kind of setting", "[misc][ai]") {
+    MemStore store;
+    ServiceManager sm(&store);
+    for (auto* s : sm.getServices()) {
+        INFO(s->GetLLMName());
+        auto const before = s->GetProperties();
+        for (auto const& p : before) {
+            if (auto const* b = std::get_if<bool>(&p.value)) {
+                s->SetProperty(p.id, !*b);
+            } else if (auto const* i = std::get_if<int>(&p.value)) {
+                s->SetProperty(p.id, *i + 1);
+            } else if (auto const* str = std::get_if<std::string>(&p.value)) {
+                s->SetProperty(p.id, *str + "x");
+            }
+        }
+        for (auto const& p : s->GetProperties()) {
+            if (p.kind != ServiceProperty::Kind::Category) {
+                INFO(p.id);
+                CHECK(p.value != Find(before, p.id)->value);
+            }
+        }
+        s->RestoreProperties(before);
+        for (auto const& p : s->GetProperties()) {
+            if (p.kind != ServiceProperty::Kind::Category) {
+                INFO(p.id);
+                CHECK(p.value == Find(before, p.id)->value);
+            }
+        }
+    }
+}
