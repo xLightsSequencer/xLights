@@ -2238,6 +2238,7 @@ public:
     // Also does now what a reload otherwise only posts, so the settings timer
     // finds nothing to save.
     void ReloadAndSettleSelectedEffectPanels();
+    void SettleEffectPanels(const SettingsMap& settings);
     // A bulk edit sets its control from code, which sends no change event, and
     // edits the effects directly: bring the panels back in step with both.
     void RefreshPanelsAfterBulkEdit();

@@ -1459,15 +1459,19 @@ void xLightsFrame::ReloadAndSettleSelectedEffectPanels() {
         return;
     }
     ReloadSelectedEffectPanels();
+    SettleEffectPanels(selectedEffect->GetSettings());
+    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+}
+
+void xLightsFrame::SettleEffectPanels(const SettingsMap& settings) {
     // Both of these are otherwise only posted. The panels must settle before
     // their text is taken as the baseline: validating can clear or disable
     // controls, and the settings timer would save that as an edit.
-    SetEffectControlsApplyLast(selectedEffect->GetSettings());
+    SetEffectControlsApplyLast(settings);
     auto* panel = dynamic_cast<xlEffectPanel*>(EffectsPanel1->GetSelectedPanel());
     if (panel != nullptr) {
         panel->ValidateWindow();
     }
-    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
 }
 
 void xLightsFrame::RefreshPanelsAfterBulkEdit() {
@@ -1636,14 +1640,27 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                 SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
                     effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
                     effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
-                selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
                 selectedEffect = effect;
+
+                // Selecting an effect is not an edit, but the panels write some settings differently than
+                // the effect stores them (it can lack ones at their default, say), and that is written back
+                // below. A sequence without unsaved changes stays that way.
+                const bool saved = mSavedChangeCount == _sequenceElements.GetChangeCount();
+                // The Moving Head panel validates against the grid's selected effect, which the Search
+                // and Select Effects panels don't set; it would move the settings to another head.
+                if (saved && (effect->GetEffectIndex() != EffectManager::eff_MOVINGHEAD || mainSequencer->GetSelectedEffect() == effect)) {
+                    SettleEffectPanels(effect->GetSettings());
+                }
+                selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
 
                 if (effect->GetPaletteMap().empty() || resetStrings || effect->SettingsChanged(selectedEffectString)) { // the settings changed is necessary because there are some situations where a new effect wont render because somehow the selectedEffectString changes without triggering a render. I think it relates to effects that auto-set certain values based on the model such as faces and states
                     _sequenceElements.GetCommandExecutor().EditEffect(effect, [&](Effect& e) {
                         e.SetPalette(selectedEffectPalette);
                         e.SetSettings(selectedEffectString, true);
                     }, false);
+                    if (saved) {
+                        mSavedChangeCount = _sequenceElements.GetChangeCount();
+                    }
                     if (!_suspendRender) {
                         RenderEffectForModel(effect->GetParentEffectLayer()->GetParentElement()->GetModelName(),
                             effect->GetStartTimeMS(),
