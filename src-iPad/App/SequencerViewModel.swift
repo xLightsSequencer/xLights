@@ -2565,6 +2565,9 @@ class SequencerViewModel {
     /// session that wrote it. The UI shell presents the recovery
     /// choice; every answer clears it.
     var pendingLayoutAutosave: XLAutosaveOffer? = nil
+    /// Why an autosave the user asked for could not be restored or
+    /// saved as a copy. It is still on disk.
+    var autosaveRecoveryError: String?
     /// Conflicted copies of the show files found at load, and whether
     /// their sheet is up.
     var conflictedCopyOffers: [ConflictedCopyOffer] = []
@@ -2577,7 +2580,10 @@ class SequencerViewModel {
     /// just replaced.
     func acceptLayoutAutosave(keepingCurrent: Bool) {
         pendingLayoutAutosave = nil
-        guard document.restoreLayoutAutosave(keepingCurrent: keepingCurrent) else { return }
+        guard document.restoreLayoutAutosave(keepingCurrent: keepingCurrent) else {
+            autosaveRecoveryError = "The autosaved layout could not be restored. xlights_rgbeffects.xml was not replaced, and the autosave was kept."
+            return
+        }
         if keepingCurrent {
             saveCopyNotice = "The autosaved layout was restored. The version it replaced was kept as a copy beside xlights_rgbeffects.xml."
         }
@@ -2591,6 +2597,8 @@ class SequencerViewModel {
         pendingLayoutAutosave = nil
         if let copy = document.saveLayoutAutosaveAsCopy() {
             saveCopyNotice = "Your autosaved layout was saved as \((copy as NSString).lastPathComponent). xlights_rgbeffects.xml was left as it is."
+        } else {
+            autosaveRecoveryError = "The autosaved layout could not be saved as a copy. The autosave was kept."
         }
     }
 
@@ -2631,9 +2639,9 @@ class SequencerViewModel {
     /// takes a forced show-folder backup first; so do we. With
     /// `keepingCurrent` the `.xsq` it replaces is also kept as a copy
     /// beside it -- used when someone else saved it since.
-    func applyAutosaveBackup(keepingCurrent: Bool) async -> Bool {
+    func applyAutosaveBackup(keepingCurrent: Bool) async {
         let xsqPath = document.currentSequencePath()
-        if xsqPath.isEmpty { return false }
+        if xsqPath.isEmpty { return }
         // Busy from here on; the openSequence below ends it.
         prepareToOpen(xsqPath)
         if let show = showFolderPath, !show.isEmpty {
@@ -2645,12 +2653,13 @@ class SequencerViewModel {
         await closeSequence()
         _ = XLSequenceDocument.obtainAccess(toPath: xsqPath, enforceWritable: true)
         let ok = XLSequenceDocument.restoreSequenceAutosave(forPath: xsqPath, keepingCurrent: keepingCurrent)
-        if ok && keepingCurrent {
+        if !ok {
+            autosaveRecoveryError = "The autosave could not be restored. \((xsqPath as NSString).lastPathComponent) was not replaced, and the autosave was kept."
+        } else if keepingCurrent {
             saveCopyNotice = "The autosave was restored. The version it replaced was kept as a copy beside \((xsqPath as NSString).lastPathComponent)."
         }
         // Re-open so in-memory state matches the file on disk.
         openSequence(path: xsqPath, checkPresence: false)
-        return ok
     }
 
     /// Keep the `.xsq` someone else saved and write the autosave
@@ -2660,6 +2669,8 @@ class SequencerViewModel {
         if xsqPath.isEmpty { return }
         if let copy = XLSequenceDocument.saveSequenceAutosaveAsCopy(forPath: xsqPath) {
             saveCopyNotice = "Your autosaved changes were saved as \((copy as NSString).lastPathComponent). \((xsqPath as NSString).lastPathComponent) was left as it is."
+        } else {
+            autosaveRecoveryError = "The autosaved changes could not be saved as a copy. The autosave was kept."
         }
     }
 

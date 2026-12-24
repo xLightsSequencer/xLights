@@ -914,6 +914,9 @@ struct ContentView: View {
     private func checkAutosaveRecovery() {
         let path = viewModel.document.currentSequencePath()
         guard !path.isEmpty, path != lastCheckedSequencePath else { return }
+        // Reopened after a failed restore, and that alert is still up.
+        // The next open asks again.
+        guard viewModel.autosaveRecoveryError == nil else { return }
         lastCheckedSequencePath = path
         autosaveRecovery = viewModel.recoverableBackup()
     }
@@ -1721,7 +1724,7 @@ private struct SequenceAutosaveRecoveryModifier: ViewModifier {
                     offer = nil
                 }
                 Button("Restore Anyway", role: .destructive) {
-                    Task { _ = await viewModel.applyAutosaveBackup(keepingCurrent: true) }
+                    Task { await viewModel.applyAutosaveBackup(keepingCurrent: true) }
                     offer = nil
                 }
                 Button("Ignore", role: .cancel) {
@@ -1730,7 +1733,7 @@ private struct SequenceAutosaveRecoveryModifier: ViewModifier {
                 }
             case .legacy:
                 Button("Recover") {
-                    Task { _ = await viewModel.applyAutosaveBackup(keepingCurrent: true) }
+                    Task { await viewModel.applyAutosaveBackup(keepingCurrent: true) }
                     offer = nil
                 }
                 Button("Ignore", role: .cancel) {
@@ -1739,7 +1742,7 @@ private struct SequenceAutosaveRecoveryModifier: ViewModifier {
                 }
             default:
                 Button("Recover") {
-                    Task { _ = await viewModel.applyAutosaveBackup(keepingCurrent: false) }
+                    Task { await viewModel.applyAutosaveBackup(keepingCurrent: false) }
                     offer = nil
                 }
                 Button("Ignore", role: .cancel) {
@@ -1749,6 +1752,14 @@ private struct SequenceAutosaveRecoveryModifier: ViewModifier {
             }
         } message: { o in
             Text(AutosaveRecoveryText.message(o, what: "this sequence", file: "the sequence file"))
+        }
+        .alert("Autosave Not Recovered",
+               isPresented: Binding(
+                get: { viewModel.autosaveRecoveryError != nil },
+                set: { if !$0 { viewModel.autosaveRecoveryError = nil } })) {
+            Button("OK", role: .cancel) { viewModel.autosaveRecoveryError = nil }
+        } message: {
+            Text(viewModel.autosaveRecoveryError ?? "")
         }
     }
 }
