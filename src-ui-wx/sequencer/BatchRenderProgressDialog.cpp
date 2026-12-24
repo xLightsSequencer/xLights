@@ -195,12 +195,17 @@ void BatchRenderProgressDialog::SetRowIssues(long row, const std::vector<std::st
 // The last column takes the rest of the list, or more when its text needs it.
 void BatchRenderProgressDialog::FitIssuesColumn()
 {
-    int others = 0;
+    // Not wxLIST_AUTOSIZE or the client size: on Windows both change with the scroll bars, which
+    // sends another size event, and that never ends.
+    int width = _list->GetSize().x - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, _list) - FromDIP(6);
     for (int col = 0; col < COL_ISSUES; ++col) {
-        others += _list->GetColumnWidth(col);
+        width -= _list->GetColumnWidth(col);
     }
-    _list->SetColumnWidth(COL_ISSUES, wxLIST_AUTOSIZE);
-    _list->SetColumnWidth(COL_ISSUES, std::max({ _list->GetColumnWidth(COL_ISSUES), _list->GetClientSize().x - others, FromDIP(120) }));
+    width = std::max(width, FromDIP(120));
+    for (int row = 0; row < _list->GetItemCount(); ++row) {
+        width = std::max(width, _list->GetTextExtent(_list->GetItemText(row, COL_ISSUES)).x + FromDIP(16));
+    }
+    _list->SetColumnWidth(COL_ISSUES, width);
 }
 
 void BatchRenderProgressDialog::SetRowResult(long row, Result result, const wxString& detail)
