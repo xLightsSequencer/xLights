@@ -317,8 +317,7 @@ void ModelPreview::SaveCurrentCameraPosition()
 
 void ModelPreview::OnZoomGesture(wxZoomGestureEvent& event) {
     if (!event.IsGestureStart()) {
-        float delta = (m_last_mouse_x - (event.GetZoomFactor() * 1000)) / 1000.0;
-        SetZoomDelta(delta);
+        ZoomBy(CameraNavigation::PinchZoomFactor(_lastGestureZoom, event.GetZoomFactor()));
         if (xlights != nullptr) {
             if (xlights->GetPlayStatus() == PLAY_TYPE_STOPPED || xlights->GetPlayStatus() == PLAY_TYPE_MODEL_PAUSED || xlights->GetPlayStatus() == PLAY_TYPE_EFFECT_PAUSED) {
                 Refresh();
@@ -329,7 +328,7 @@ void ModelPreview::OnZoomGesture(wxZoomGestureEvent& event) {
             }
         }
     }
-    m_last_mouse_x = (event.GetZoomFactor() * 1000);
+    _lastGestureZoom = event.GetZoomFactor();
 }
 
 void ModelPreview::OnMotion3DButtonEvent(wxCommandEvent &event) {
@@ -391,8 +390,8 @@ void ModelPreview::OnMotion3DEvent(Motion3DEvent &event) {
         camera3d->SetPanY(camera3d->GetPanY() - event.translations.z * GetZoom() * scale);
         camera3d->SetPanZ(camera3d->GetPanZ() + event.translations.y * GetZoom() * scale);
     } else {
-        camera2d->SetPanX(camera2d->GetPanX() + (event.translations.x * GetZoom() * scale));
-        camera2d->SetPanY(camera2d->GetPanY() - (event.translations.z + event.translations.y) * GetZoom() * scale);
+        camera2d->SetPanX(camera2d->GetPanX() + (event.translations.x * scale / GetZoom()));
+        camera2d->SetPanY(camera2d->GetPanY() - (event.translations.z + event.translations.y) * scale / GetZoom());
     }
     mWindowResized = true;
     
@@ -483,7 +482,7 @@ void ModelPreview::mouseMoved(wxMouseEvent& event) {
 
 void ModelPreview::PanByMouseDelta(float new_x, float new_y)
 {
-    camera3d->PanByScreenDelta(new_x, new_y);
+    camera3d->PanByScreenDelta(new_x, new_y, (float)getHeight());
     mWindowResized = true;
 }
 
@@ -555,7 +554,7 @@ bool ModelPreview::ApplyNavigationStep(const CameraNavigation::Step& step)
         if (step.stepDy == 0) {
             return changed;
         }
-        SetZoomDelta(CameraNavigation::DragZoomDelta(step.stepDy));
+        ZoomBy(CameraNavigation::DragZoomFactor(step.stepDy));
         return true;
     case Action::NONE:
     default:
@@ -584,6 +583,7 @@ void ModelPreview::ZoomToBounds(const glm::vec3& bmin, const glm::vec3& bmax)
         auto f = CameraNavigation::FrameBounds2D(bmin.x, bmin.y, bmax.x, bmax.y,
                                                  (float)mWindowWidth, (float)mWindowHeight,
                                                  (float)virtualWidth, (float)virtualHeight, _center2D0);
+        Fit2DViewToWindow();
         camera2d->SetZoom(f.zoom);
         camera2d->SetZoomCorrX(f.zoomCorrX);
         camera2d->SetZoomCorrY(f.zoomCorrY);
@@ -1006,42 +1006,14 @@ void ModelPreview::mouseWheelMoved(wxMouseEvent& event) {
                 new_y /= 4.0f;
             }
 
-            // account for grid rotation
-            float angleX = glm::radians(GetCameraRotationX());
-            float angleY = glm::radians(GetCameraRotationY());
-            float delta_x = 0.0f;
-            float delta_y = 0.0f;
-            float delta_z = 0.0f;
-            bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
-            bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
-            bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
-            if (top_view) {
-                delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
-                delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
-            }
-            else if (bottom_view) {
-                delta_x = -new_x * std::sin(angleY) - new_y * std::cos(angleY);
-                delta_z = new_y * std::sin(angleY) - new_x * std::cos(angleY);
-            }
-            else {
-                delta_x = new_x * std::cos(angleY);
-                delta_y = new_y;
-                delta_z = new_x * std::sin(angleY);
-                if (!upside_down_view) {
-                    delta_y *= -1.0f;
-                }
-            }
-            delta_x *= GetZoom() * 2.0f;
-            delta_y *= GetZoom() * 2.0f;
-            delta_z *= GetZoom() * 2.0f;
-            SetPan(delta_x, delta_y, delta_z);
+            PanByMouseDelta(new_x, new_y);
         } else if (!fromTrackPad || event.ControlDown()) {
             float delta = event.GetWheelRotation() > 0 ? -0.1f : 0.1f;
             if (fromTrackPad) {
                 float f = event.GetWheelRotation();
                 delta = -f / 100.0f;
             }
-            SetZoomDelta(delta);
+            ZoomBy(CameraNavigation::ZoomFactor(delta));
         } else {
             float delta_x = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? 0 : -event.GetWheelRotation();
             float delta_y = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? -event.GetWheelRotation() : 0;
@@ -1049,11 +1021,7 @@ void ModelPreview::mouseWheelMoved(wxMouseEvent& event) {
                 SetCameraView(delta_x, delta_y, false);
                 SetCameraView(0, 0, true);
             } else {
-                if (!fromTrackPad) {
-                    delta_x *= GetZoom() * 2.0f;
-                    delta_y *= GetZoom() * 2.0f;
-                }
-                SetPan(delta_x, delta_y, 0.0f);
+                SetPan(delta_x / GetZoom(), delta_y / GetZoom(), 0.0f);
                 m_last_mouse_x = event.GetX();
                 m_last_mouse_y = event.GetY();
             }
@@ -2070,14 +2038,13 @@ int ModelPreview::GetHandleScale() const
     return xlights->GetModelHandleSize();
 }
 
-void ModelPreview::SetZoomDelta(float delta)
+void ModelPreview::ZoomBy(float factor, float cursorDx, float cursorDy)
 {
     if (is3d) {
-        camera3d->SetZoom(camera3d->GetZoom() * (1.0f + delta));
+        camera3d->ZoomBy(factor, cursorDx, cursorDy, (float)getHeight());
     } else {
-        camera2d->SetZoom(camera2d->GetZoom() * (1.0f - delta));
-        camera2d->SetZoomCorrX(((mWindowWidth * camera2d->GetZoom()) - mWindowWidth) / 2.0f);
-        camera2d->SetZoomCorrY(((mWindowHeight * camera2d->GetZoom()) - mWindowHeight) / 2.0f);
+        Fit2DViewToWindow();
+        camera2d->ZoomBy2D(factor, cursorDx, cursorDy);
     }
     mWindowResized = true;
 }
@@ -2085,27 +2052,17 @@ void ModelPreview::SetZoomDelta(float delta)
 void ModelPreview::SetPan(float deltax, float deltay, float deltaz)
 {
     if (is3d) {
-        camera3d->SetPanX(camera3d->GetPanX() + deltax);
-        camera3d->SetPanY(camera3d->GetPanY() + deltay);
-        camera3d->SetPanZ(camera3d->GetPanZ() + deltaz);
+        camera3d->PanBy(deltax, deltay, deltaz);
     } else {
-        camera2d->SetPanX(camera2d->GetPanX() + deltax);
-        camera2d->SetPanY(camera2d->GetPanY() + deltay);
+        Fit2DViewToWindow();
+        camera2d->PanBy(deltax, deltay, 0.0f);
     }
     mWindowResized = true;
 }
 
-ModelPreview::View2DOffset ModelPreview::Scaled2DViewOffset(const wxSize& from, const wxSize& to) const
+void ModelPreview::Fit2DViewToWindow()
 {
-    View2DOffset o = Get2DViewOffset();
-    if (virtualWidth <= 0 || virtualHeight <= 0 || from.GetWidth() <= 0 || from.GetHeight() <= 0) {
-        return o;
-    }
-    auto fit = [this](const wxSize& s) {
-        return std::min((float)s.GetWidth() / virtualWidth, (float)s.GetHeight() / virtualHeight);
-    };
-    const float k = fit(to) / fit(from);
-    return { o.panX * k, o.panY * k, o.zoomCorrX * k, o.zoomCorrY * k };
+    camera2d->SetWindow2D((float)mWindowWidth, (float)mWindowHeight, (float)virtualWidth, (float)virtualHeight, _center2D0);
 }
 
 PreviewCamera ModelPreview::GetWholeLayoutCamera(int width, int height)
@@ -2180,6 +2137,7 @@ bool ModelPreview::StartDrawing(wxDouble pointSize, bool fromPaint)
 
     /*****************************   2D   ********************************/
     if (!is3d) {
+        Fit2DViewToWindow();
         float scale2d = 1.0f;
         float scale_corrx = 0.0f;
         float scale_corry = 0.0f;

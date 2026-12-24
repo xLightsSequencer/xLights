@@ -160,15 +160,12 @@ namespace
         if (canvas == nullptr || captureSize.GetWidth() <= 0 || captureSize.GetHeight() <= 0) {
             return nullptr;
         }
-        // The 2D pan/zoom offset is in window pixels but the layout scales with
-        // the canvas, so at a larger capture size the layout grows around a fixed
-        // offset and can slide entirely out of frame. Scale the offset by the
-        // same factor so every capture size frames what the Layout tab shows.
-        const bool scaleOffset = !canvas->Is3D() && canvas->GetVirtualCanvasWidth() > 0 && canvas->GetVirtualCanvasHeight() > 0 && restoreSize.GetWidth() > 0 && restoreSize.GetHeight() > 0;
-        const ModelPreview::View2DOffset originalOffset = canvas->Get2DViewOffset();
-        if (scaleOffset) {
-            canvas->Set2DViewOffset(canvas->Scaled2DViewOffset(restoreSize, captureSize));
+        // Drawing converts the 2D view to the size it draws at. Put the camera back afterwards rather
+        // than have it converted back.
+        if (!canvas->Is3D()) {
+            canvas->Fit2DViewToWindow();
         }
+        const PreviewCamera originalCamera = canvas->GetActiveCamera();
         wxSize originalMin = canvas->GetMinSize();
         wxSize originalMax = canvas->GetMaxSize();
         canvas->SetMinSize(captureSize);
@@ -180,9 +177,7 @@ namespace
         wxImage* img = canvas->GrabImage(wxSize(canvas->getWidth(), canvas->getHeight()));
         canvas->SetShowViewCube(viewCube);
         projView = canvas->GetProjViewMatrix(); // before the restore below redraws at another size
-        if (scaleOffset) {
-            canvas->Set2DViewOffset(originalOffset);
-        }
+        canvas->SetActiveCamera(originalCamera);
         canvas->SetMinSize(originalMin);
         canvas->SetMaxSize(originalMax);
         canvas->SetSize(restoreSize);
