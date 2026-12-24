@@ -4366,7 +4366,7 @@ void LayoutPanel::CreateStartCard()
     std::vector<wxStaticText*> quietTexts{ subtitle };
 
     const int gap = FromDIP(12);
-    auto* steps = new wxFlexGridSizer(3, 0, gap);
+    auto* steps = new wxFlexGridSizer(3, gap, gap);
     steps->AddGrowableCol(1);
     auto addStep = [&](const wxString& number, const wxString& heading, const wxString& text, const wxString& buttonLabel) {
         auto* circle = new wxWindow(card, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(28, 28)));
