@@ -10,6 +10,7 @@
 
 #include "PhonemeDictionary.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string_view>
@@ -194,20 +195,125 @@ std::string PhonemeDictionary::Key(const std::string& word)
 void PhonemeDictionary::LoadDictionaries(const std::vector<std::string>& searchDirs,
                                          const ProgressCallback& progress, bool showErrors)
 {
-    if (phoneme_dict.empty() || searchDirs != loaded_dirs) {
+    if (IsEmpty() || searchDirs != loaded_dirs) {
         phoneme_dict.clear();
+        user_dict.clear();
+        languages.clear();
         phoneme_map.clear();
+        mouth_sounds.clear();
         phonemes.clear();
         loaded_dirs = searchDirs;
         load_errors.clear();
         load_errors_shown = false;
         ReadFiles(searchDirs, progress);
     }
-    if (showErrors && !load_errors_shown) {
+    // Files can be added or removed while xLights runs.
+    FindLanguages(searchDirs);
+    if (showErrors) {
+        ShowErrors();
+    }
+}
+
+void PhonemeDictionary::ShowErrors()
+{
+    if (!load_errors_shown) {
         load_errors_shown = true;
         for (const auto& err : load_errors) {
             DisplayError(err);
         }
+    }
+    for (auto& language : languages) {
+        if (!language.error.empty() && !language.error_shown) {
+            language.error_shown = true;
+            DisplayError(language.error);
+        }
+    }
+}
+
+std::vector<std::string> PhonemeDictionary::LoadErrors() const
+{
+    std::vector<std::string> out = load_errors;
+    for (const auto& language : languages) {
+        if (!language.error.empty()) {
+            out.push_back(language.error);
+        }
+    }
+    return out;
+}
+
+void PhonemeDictionary::FindLanguages(const std::vector<std::string>& searchDirs)
+{
+    std::vector<InstalledLanguage> found;
+    for (auto& files : FindLyricLanguages(searchDirs)) {
+        InstalledLanguage language;
+        for (const auto& known : languages) {
+            if (known.files.SameFiles(files)) {
+                language = known;
+            }
+        }
+        // A file that is evicted to the cloud again keeps the header it had.
+        if (files.headerRead || !language.files.headerRead) {
+            language.files = std::move(files);
+        }
+        found.push_back(std::move(language));
+    }
+    languages = std::move(found);
+    languages_dirs = searchDirs;
+    languages_checked = true;
+}
+
+std::vector<LyricLanguage> PhonemeDictionary::AvailableLanguages(const std::vector<std::string>& searchDirs)
+{
+    if (!languages_checked || languages_dirs != searchDirs) {
+        FindLanguages(searchDirs);
+    }
+    std::vector<LyricLanguage> out;
+    for (const auto& language : languages) {
+        if (language.error.empty()) {
+            out.push_back(language.files);
+        }
+    }
+    return out;
+}
+
+// The code of a dictionary that is only in the cloud isn't known before it is
+// downloaded, which is only worth it when no other one has the wanted code.
+void PhonemeDictionary::FetchHeaders(const std::string& code)
+{
+    const bool known = std::any_of(languages.begin(), languages.end(), [&](const InstalledLanguage& l) { return l.files.headerRead && l.files.Is(code); });
+    if (known || code == LYRIC_LANGUAGE_ENGLISH) {
+        return;
+    }
+    std::vector<InstalledLanguage> kept;
+    for (auto& language : languages) {
+        FetchLyricLanguageHeader(language.files);
+        const std::string& found = language.files.code;
+        const bool taken = found == LYRIC_LANGUAGE_AUTO || found == LYRIC_LANGUAGE_ENGLISH ||
+                           std::any_of(kept.begin(), kept.end(), [&](const InstalledLanguage& l) { return l.files.code == found; });
+        if (!taken) {
+            kept.push_back(std::move(language));
+        }
+    }
+    languages = std::move(kept);
+}
+
+void PhonemeDictionary::LoadLanguage(const std::string& code, bool showErrors)
+{
+    FetchHeaders(code);
+    for (auto& language : languages) {
+        if (language.words || (code != LYRIC_LANGUAGE_AUTO && !language.files.Is(code))) {
+            continue;
+        }
+        auto words = std::make_shared<LyricWordList>();
+        language.error = words->Load(language.files);
+        if (language.error.empty()) {
+            language.words = std::move(words);
+        } else {
+            spdlog::warn("{}", language.error);
+        }
+    }
+    if (showErrors) {
+        ShowErrors();
     }
 }
 
@@ -215,7 +321,7 @@ void PhonemeDictionary::ReadFiles(const std::vector<std::string>& searchDirs, co
 {
     LoadDictionary("standard_dictionary", searchDirs, progress);
     LoadDictionary("extended_dictionary", searchDirs, progress);
-    LoadDictionary("user_dictionary", searchDirs, progress); // load user last so it overrides the other dictionaries
+    LoadDictionary("user_dictionary", searchDirs, progress);
 
     std::string mappingPath = FindFile("phoneme_mapping", searchDirs);
     if (mappingPath.empty()) {
@@ -224,22 +330,17 @@ void PhonemeDictionary::ReadFiles(const std::vector<std::string>& searchDirs, co
         return;
     }
 
-    std::ifstream input(mappingPath);
-    std::string line;
-    while (std::getline(input, line)) {
-        StripTrailingCR(line);
-        line = Trim(line);
-        if (line.empty() || StartsWith(line, "#") || StartsWith(line, ";;")) {
-            continue;
+    for (const auto& [sound, mouth] : ReadPhonemeMapping(mappingPath)) {
+        if (sound == ".") {
+            phonemes.push_back(mouth);
+        } else {
+            phoneme_map.emplace(sound, mouth);
+            mouth_sounds.emplace(mouth, sound);
         }
-        auto strList = SplitWhitespace(line);
-        if (strList.size() > 1) {
-            if (strList[0] == ".") {
-                phonemes.push_back(strList[1]);
-            } else {
-                phoneme_map.emplace(strList[0], strList[1]);
-            }
-        }
+    }
+    if (phoneme_map.empty()) {
+        spdlog::warn("Nothing in the phoneme mapping file. '{}'", mappingPath);
+        load_errors.push_back("Phoneme Mapping file '" + mappingPath + "' is empty or can't be read!");
     }
 }
 
@@ -262,7 +363,13 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
         totalSize = 0;
     }
 
+    WordMap& words = filename == "user_dictionary" ? user_dict : phoneme_dict;
     std::ifstream input(path);
+    if (!input) {
+        spdlog::warn("Failed to read phoneme dictionary. '{}'", path);
+        load_errors.push_back("Failed to read Phoneme dictionary '" + path + "'!");
+        return;
+    }
     std::string line;
     long linenum = 0;
     while (std::getline(input, line)) {
@@ -273,7 +380,7 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
         }
         auto strList = SplitWhitespace(line);
         if (strList.size() > 1) {
-            phoneme_dict[Key(strList[0])] = strList;
+            words[Key(strList[0])] = strList;
         }
         ++linenum;
         if (progress && totalSize > 0 && (linenum % 1000) == 0) {
@@ -291,56 +398,147 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
     }
 }
 
-PhonemeDictionary::DictEntry PhonemeDictionary::FindWord(const std::string& text) const
+// The spellings a word can be stored under, best first.
+static std::vector<std::string> LookupKeys(const std::string& text)
 {
     // T-SHIRT is spelled with its hyphen, so punctuation inside the word is
     // only dropped when that spelling is unknown. Outer apostrophes go last:
     // 'CAUSE is a word, 'hello' is a quoted one.
-    const std::string whole = Key(TrimChars(LyricSeparatorsToSpaces(text), LYRIC_PUNCTUATION + " \t"));
-    const std::string clean = Key(CleanLyricWord(text));
-    for (const auto& key : { whole, clean, TrimChars(whole, "'"), TrimChars(clean, "'") }) {
-        if (auto it = phoneme_dict.find(key); it != phoneme_dict.end()) {
-            return it;
-        }
-    }
-    return phoneme_dict.end();
+    const std::string whole = PhonemeDictionary::Key(TrimChars(LyricSeparatorsToSpaces(text), LYRIC_PUNCTUATION + " \t"));
+    const std::string clean = PhonemeDictionary::Key(CleanLyricWord(text));
+    return { whole, clean, TrimChars(whole, "'"), TrimChars(clean, "'") };
 }
 
-void PhonemeDictionary::BreakdownWord(const std::string& text, std::vector<std::string>& phonemes) const
+// peut-être as PEUT and ÊTRE; empty when there is no hyphen inside the word.
+static std::vector<std::string> HyphenatedParts(const std::string& text)
+{
+    std::vector<std::string> parts;
+    const std::string whole = LookupKeys(text)[0];
+    size_t start = 0;
+    while (start <= whole.size()) {
+        const size_t end = std::min(whole.find('-', start), whole.size());
+        if (end > start) {
+            parts.push_back(whole.substr(start, end - start));
+        }
+        start = end + 1;
+    }
+    if (parts.size() < 2) {
+        parts.clear();
+    }
+    return parts;
+}
+
+const LyricWordList* PhonemeDictionary::FindWordList(const std::string& language) const
+{
+    for (const auto& installed : languages) {
+        if (installed.files.Is(language)) {
+            return installed.words.get();
+        }
+    }
+    return nullptr;
+}
+
+const std::set<std::string>* PhonemeDictionary::CommonWords(const std::string& language) const
+{
+    for (const auto& installed : languages) {
+        if (installed.files.Is(language)) {
+            return &installed.files.commonWords;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<std::string> PhonemeDictionary::GetLanguages() const
+{
+    std::vector<std::string> out{ LYRIC_LANGUAGE_ENGLISH };
+    for (const auto& language : languages) {
+        if (language.words) {
+            out.push_back(language.files.code);
+        }
+    }
+    return out;
+}
+
+bool PhonemeDictionary::KnowsWord(const std::string& text, const std::string& language) const
+{
+    const LyricWordList* words = FindWordList(language);
+    for (const auto& key : LookupKeys(text)) {
+        if (user_dict.count(key) > 0 || (language == LYRIC_LANGUAGE_ENGLISH && phoneme_dict.count(key) > 0) ||
+            (words != nullptr && words->Contains(key))) {
+            return true;
+        }
+    }
+    const auto parts = HyphenatedParts(text);
+    return !parts.empty() && std::all_of(parts.begin(), parts.end(), [&](const std::string& part) { return KnowsWord(part, language); });
+}
+
+std::vector<std::string> PhonemeDictionary::MouthsOf(const WordMap::const_iterator& word) const
+{
+    std::vector<std::string> mouths;
+    for (size_t i = 1; i < word->second.size(); ++i) {
+        const std::string& sound = word->second[i];
+        if (!sound.empty()) {
+            // A sound without a mapping gives an empty mark.
+            const auto mouth = phoneme_map.find(sound);
+            mouths.push_back(mouth == phoneme_map.end() ? std::string() : mouth->second);
+        }
+    }
+    return mouths;
+}
+
+bool PhonemeDictionary::FindMouths(const std::string& text, const std::string& language, std::vector<std::string>& mouths) const
+{
+    const auto keys = LookupKeys(text);
+    const LyricWordList* words = FindWordList(language);
+    for (const auto& key : keys) {
+        if (const auto user = user_dict.find(key); user != user_dict.end()) {
+            mouths = MouthsOf(user);
+            return true;
+        }
+        if (words != nullptr) {
+            if (words->Contains(key)) {
+                mouths = words->Mouths(key);
+                return true;
+            }
+        } else if (const auto english = phoneme_dict.find(key); english != phoneme_dict.end()) {
+            mouths = MouthsOf(english);
+            return true;
+        }
+    }
+    if (words != nullptr) {
+        for (const auto& key : keys) {
+            if (const auto english = phoneme_dict.find(key); english != phoneme_dict.end()) {
+                mouths = MouthsOf(english);
+                return true;
+            }
+        }
+    }
+
+    std::vector<std::string> joined;
+    const auto parts = HyphenatedParts(text);
+    for (const auto& part : parts) {
+        std::vector<std::string> partMouths;
+        if (!FindMouths(part, language, partMouths)) {
+            return false;
+        }
+        joined.insert(joined.end(), partMouths.begin(), partMouths.end());
+    }
+    mouths = std::move(joined);
+    return !parts.empty();
+}
+
+void PhonemeDictionary::BreakdownWord(const std::string& text, std::vector<std::string>& phonemes,
+                                      const std::string& language) const
 {
     phonemes.clear();
-
-    const auto it = FindWord(text);
-    if (it == phoneme_dict.end()) {
-        return;
-    }
-
-    const auto& pronunciation = it->second;
-    if (pronunciation.size() <= 1) {
-        return;
-    }
-
-    for (size_t i = 1; i < pronunciation.size(); ++i) {
-        const std::string& p = pronunciation[i];
-        if (p.empty()) {
+    std::vector<std::string> mouths;
+    FindMouths(text, language, mouths);
+    for (auto& mouth : mouths) {
+        // Preserve legacy behavior: "etc" absorbs the next "etc" or unmapped sound.
+        if (!phonemes.empty() && phonemes.back() == "etc" && (mouth == "etc" || mouth.empty())) {
             continue;
         }
-
-        auto mapIt = phoneme_map.find(p);
-        if (mapIt != phoneme_map.end()) {
-            if (mapIt->second == "etc" && !phonemes.empty() && phonemes.back() == "etc") {
-                continue;
-            }
-            phonemes.push_back(mapIt->second);
-        } else {
-            // Preserve legacy behavior: if the phoneme has no mapping, push
-            // an empty string (phoneme_map[p] on a missing key) — unless the
-            // previous emitted phoneme was "etc", in which case skip it.
-            if (!phonemes.empty() && phonemes.back() == "etc") {
-                continue;
-            }
-            phonemes.emplace_back();
-        }
+        phonemes.push_back(std::move(mouth));
     }
 }
 
@@ -366,29 +564,47 @@ void PhonemeDictionary::InsertPhoneme(const std::vector<std::string>& phonemes)
     if (phonemes.empty()) {
         return;
     }
-    phoneme_dict[Key(phonemes[0])] = phonemes;
+    user_dict[Key(phonemes[0])] = phonemes;
 }
 
 void PhonemeDictionary::RemovePhoneme(const std::string& text)
 {
-    phoneme_dict.erase(Key(text));
+    // Without the user's version, the standard one is back.
+    if (user_dict.erase(Key(text)) == 0) {
+        phoneme_dict.erase(Key(text));
+    }
 }
 
 std::vector<std::string> PhonemeDictionary::GetPhonemeList() const
 {
-    std::vector<std::string> keys;
-    keys.reserve(phoneme_dict.size());
-    for (const auto& kv : phoneme_dict) {
-        keys.push_back(kv.first);
+    std::set<std::string> keys;
+    for (const auto* words : { &phoneme_dict, &user_dict }) {
+        for (const auto& kv : *words) {
+            keys.insert(keys.end(), kv.first);
+        }
     }
-    return keys;
+    return { keys.begin(), keys.end() };
 }
 
 std::vector<std::string> PhonemeDictionary::GetPhoneme(const std::string& word) const
 {
-    auto it = phoneme_dict.find(Key(word));
-    if (it == phoneme_dict.end()) {
-        return {};
+    const std::string key = Key(word);
+    for (const auto* words : { &user_dict, &phoneme_dict }) {
+        if (const auto it = words->find(key); it != words->end()) {
+            return it->second;
+        }
     }
-    return it->second;
+    for (const auto& language : languages) {
+        if (!language.words || !language.words->Contains(key)) {
+            continue;
+        }
+        std::vector<std::string> out{ word };
+        for (const auto& mouth : language.words->Mouths(key)) {
+            if (const auto sound = mouth_sounds.find(mouth); sound != mouth_sounds.end()) {
+                out.push_back(sound->second);
+            }
+        }
+        return out;
+    }
+    return {};
 }

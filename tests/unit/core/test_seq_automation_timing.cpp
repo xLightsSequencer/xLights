@@ -1,6 +1,7 @@
 #include "test_seq_automation_common.h"
 
 #include "lyrics/PhonemeDictionary.h"
+#include "support/TempDir.h"
 
 #include <filesystem>
 
@@ -422,6 +423,35 @@ TEST_CASE("Timing: breakdownLyrics builds words and phonemes", "[automation][tim
     SECTION("one undo step") {
         RequireOneUndoStep(f, before, "Breakdown Lyrics");
     }
+}
+
+TEST_CASE("Timing: breakdownLyrics refuses a language that is not installed", "[automation][timing]") {
+    AutoFixture f;
+    f.host.phonemes = &Dictionary();
+    f.AddTimingRow("Lyrics");
+    f.Seed("Lyrics", 0, "hello", 0, 2000);
+    const std::string before = f.Describe();
+    auto u = f.Undoable();
+    f.RequireNoChange(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "xx" } }), before, u);
+    f.RequireNoChange(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "xx" }, { "phonemes", false } }), before, u);
+    f.host.phonemes = nullptr;
+    f.RequireNoChange(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "xx" }, { "phonemes", false } }), before, u);
+    f.host.phonemes = &Dictionary();
+    REQUIRE(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "en" } }).code == 200);
+}
+
+TEST_CASE("Timing: breakdownLyrics uses an installed language", "[automation][timing]") {
+    TempDir dir;
+    dir.Write("german_dictionary", "## code: de\nHAUS  A\n");
+    dir.Write("german_phoneme_mapping", "A FV\n");
+    PhonemeDictionary dictionary;
+    dictionary.LoadDictionaries({ DictDir(), dir.path.string() });
+    AutoFixture f;
+    f.host.phonemes = &dictionary;
+    f.AddTimingRow("Lyrics");
+    f.Seed("Lyrics", 0, "haus", 0, 2000);
+    REQUIRE(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "de" } }).code == 200);
+    CHECK(f.Describe().find("FV") != std::string::npos);
 }
 
 TEST_CASE("Timing: breakdownLyrics words only needs no dictionary", "[automation][timing]") {
